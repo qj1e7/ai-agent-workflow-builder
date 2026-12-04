@@ -1606,6 +1606,7 @@ def _facts(record: ExecutionRecord) -> ExecutionFacts:
         record.version_id,
         record.settings,
         record.running,
+        record.started_at,
     )
 
 
@@ -1970,7 +1971,7 @@ class N8nWorkflows:
 
     async def started_by(
         self, workflow_id: str, nonce: str, since: datetime
-    ) -> StartedExecution | None:
+    ) -> StartedExecution | TryLater | None:
         """Run now and a start again arrive as mode webhook (P7 Q1), and n8n's answer to the
         start names no execution, so the start item of each one since is read."""
         try:
@@ -1983,6 +1984,7 @@ class N8nWorkflows:
                     return StartedExecution(N8nExecutionId(record.id), _facts(record))
         except (N8nError, httpx.HTTPError) as error:
             log.warning("could not read the executions of n8n workflow %s: %s", workflow_id, error)
+            return TryLater(f"n8n did not list them: {error}")
         return None
 
     async def stop(self, execution_id: N8nExecutionId) -> bool | TryLater:

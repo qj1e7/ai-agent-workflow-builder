@@ -109,11 +109,22 @@ class FakeFailures:
         self.waits_for_good.discard(execution_id)
         return going
 
+    n8n_down: bool = False
+    """n8n's API cannot be read just now."""
+    looked_for: list[str] = field(default_factory=list[str])
+    """Each start whose execution was looked for, by its nonce."""
+
     async def started_by(
         self, workflow_id: str, nonce: str, since: datetime
-    ) -> StartedExecution | None:
+    ) -> StartedExecution | TryLater | None:
+        self.looked_for.append(nonce)
+        if self.n8n_down:
+            return TryLater("n8n cannot be read.")
         found = self.starts.get(nonce)
-        return found if found is not None and found.facts.workflow_id == workflow_id else None
+        if found is None or found.facts.workflow_id != workflow_id:
+            return None
+        started_at = found.facts.started_at
+        return None if started_at is not None and started_at < since else found
 
     async def platform_workflows(self) -> dict[str, PlatformWorkflow]:
         recorded = {
@@ -557,11 +568,14 @@ async def run_now_waiting(r: Reports) -> tuple[RunId, str]:
     return run_id, start.nonce
 
 
-def ran_with_no_call(r: Reports, nonce: str, version: str = "v1") -> N8nExecutionId:
+def ran_with_no_call(
+    r: Reports, nonce: str, version: str = "v1", started_at: datetime | None = None
+) -> N8nExecutionId:
     """n8n ran execution 101 from the start, and no block of ours called: its Start from the
-    Portal leads to none, as in a workflow built of n8n's own blocks whose start is not wired."""
+    Portal leads to none, as in a workflow built of n8n's own blocks whose start is not wired.
+    `started_at`: when n8n's record says it started, by n8n's clock."""
     execution = N8nExecutionId("101")
-    facts = ExecutionFacts(WORKFLOW, "webhook", None, nonce, version)
+    facts = ExecutionFacts(WORKFLOW, "webhook", None, nonce, version, started_at=started_at)
     r.failures.starts[nonce] = StartedExecution(execution, facts)
     return execution
 
@@ -657,6 +671,131 @@ async def test_safety_the_sweep_stops_in_n8n_an_execution_it_refused_until_n8n_s
     assert await r.calls.sweep() == []
     assert r.failures.stops == [execution, execution], "never asked again once n8n stopped it"
     assert await r.state() == failed
+
+
+@pytest.mark.parametrize(
+    ("version", "ends"),
+    [
+        pytest.param("v1", "succeeded", id="the deployed version"),
+        pytest.param("v-edited-in-n8n", "stopped by the check", id="a version no record names"),
+    ],
+)
+async def test_a_start_n8n_took_in_time_is_linked_after_an_outage_past_its_expiry(
+    r: Reports, version: str, ends: str
+):
+    """The Fable review of W9b, finding 2. n8n took the start a second after our API sent it,
+    then its API could not be read for 5 minutes, past the start's 4. Whether a start came too
+    late is when n8n's own record says it started, against the start's expiry, never when the
+    platform links it, so the outage hides nothing from the version check."""
+    run_id, nonce = await run_now_waiting(r)
+    execution = ran_with_no_call(r, nonce, version, started_at=NOW + timedelta(seconds=1))
+    r.failures.finished.add(execution)
+    r.failures.n8n_down = True
+    assert await r.calls.sweep() == []
+    r.h.advance(timedelta(minutes=5))
+    r.failures.n8n_down = False
+
+    assert await r.calls.sweep() == [run_id]
+
+    state = await r.state()
+    if ends == "succeeded":
+        assert state == Succeeded(run_id, Outcome.NOTHING_TO_WRITE, ())
+    else:
+        assert isinstance(state, Failed)
+        assert (state.failure.reason, state.failure.message) == (
+            FailureReason.SAFETY_DENIED,
+            VERSION_FAILED_CHECK,
+        )
+
+
+async def test_safety_an_execution_whose_run_timed_out_in_an_outage_is_still_found_and_stopped(
+    r: Reports,
+):
+    """Finding 2: the run gave up waiting while n8n's API could not be read, though n8n had taken
+    its start and still holds the execution, a version no record names, waiting. The sweep still
+    finds it, and the run no longer waits for it, so the link refuses it and n8n stops it, as a
+    block of ours that called this late would stop it."""
+    run_id, nonce = await run_now_waiting(r)
+    execution = ran_with_no_call(r, nonce, "v-edited-in-n8n", started_at=NOW + timedelta(seconds=1))
+    r.failures.running.add(execution)
+    r.failures.n8n_down = True
+    r.h.advance(timedelta(minutes=5))
+    await r.h.orchestrator.tick()
+    timed_out = await r.state()
+    assert isinstance(timed_out, Failed) and timed_out.failure.reason is FailureReason.TIMED_OUT
+    r.failures.n8n_down = False
+
+    await r.calls.sweep()
+
+    assert r.failures.stops == [execution]
+    assert execution not in r.failures.running
+    assert await used_by(r, nonce) == execution
+    assert await r.state() == timed_out
+
+
+@pytest.mark.parametrize(
+    ("n8n_ahead", "in_time"),
+    [
+        pytest.param(timedelta(seconds=-110), True, id="n8n 110 s behind ours"),
+        pytest.param(timedelta(0), True, id="the same time"),
+        pytest.param(timedelta(seconds=230), True, id="n8n 230 s ahead, in time by its clock"),
+        pytest.param(timedelta(seconds=250), False, id="n8n 250 s ahead, past the expiry"),
+    ],
+)
+async def test_whether_a_start_came_in_time_is_n8n_s_start_time_whatever_the_clocks(
+    r: Reports, n8n_ahead: timedelta, in_time: bool
+):
+    """Findings 2 and 7. n8n took the start 10 s after our API sent it, and its record says when
+    by n8n's own clock. Start from the Portal takes a start only while n8n's clock runs at most
+    120 s behind ours: ours live 240 s, and it refuses one that lives longer than its 300 s and
+    60 s for clocks that differ (StartFromPortal.node.ts). So the sweep looks back that far, and
+    finds every execution of a start n8n took. A start counts in time while n8n's clock says it
+    started by the expiry. With n8n's clock ahead of ours that is earlier by ours, and a start n8n
+    took past the expiry by its own clock is refused and stopped, never run unchecked. With it
+    behind, a start counts in time for that much longer by ours, as long as n8n takes it."""
+    run_id, nonce = await run_now_waiting(r)
+    started_at = NOW + timedelta(seconds=10) + n8n_ahead
+    execution = ran_with_no_call(r, nonce, started_at=started_at)
+    r.failures.running.add(execution)
+
+    await r.calls.sweep()
+
+    state = await r.state()
+    if in_time:
+        assert isinstance(state, Working) and state.execution == execution
+        assert r.failures.stops == []
+    else:
+        assert isinstance(state, Pending), "the run waits on until its own time runs out"
+        assert r.failures.stops == [execution]
+        assert await used_by(r, nonce) == execution, "so the sweep is done with the start"
+
+
+async def test_a_start_n8n_never_took_is_looked_for_until_n8n_could_no_longer_take_it(r: Reports):
+    """No execution is ever found for a start n8n never took, so the sweep stops looking for it
+    once n8n, read after the last moment Start from the Portal could take it, holds none: 60 s
+    past its expiry by a clock 120 s behind ours. Until n8n is read, it goes on looking."""
+    _, nonce = await run_now_waiting(r)
+    r.failures.n8n_down = True
+    r.h.advance(timedelta(minutes=10))
+
+    await r.calls.sweep()
+    await r.calls.sweep()
+    assert r.failures.looked_for == [nonce, nonce], "n8n could not be read, so it looks again"
+
+    r.failures.n8n_down = False
+    await r.calls.sweep()
+    await r.calls.sweep()
+    assert r.failures.looked_for == [nonce, nonce, nonce], "n8n held none, so it is done"
+
+
+async def test_a_start_is_looked_for_while_n8n_could_still_take_it(r: Reports):
+    _, nonce = await run_now_waiting(r)
+    r.h.advance(timedelta(seconds=240 + 179))
+
+    await r.calls.sweep()
+    await r.calls.sweep()
+
+    assert r.failures.looked_for == [nonce, nonce]
 
 
 async def test_a_first_call_after_the_sweep_linked_its_execution_joins_the_same_run(r: Reports):

@@ -516,11 +516,29 @@ async def test_the_execution_of_a_start_is_found_by_the_nonce_in_its_start_item(
 
     found = await failures.started_by("wf1", "start_a", since)
 
-    assert found == StartedExecution(
-        N8nExecutionId("81"), ExecutionFacts("wf1", "webhook", None, "start_a", "v1")
-    )
+    started = datetime(2026, 12, 4, 12, 25, 16, 942000, tzinfo=UTC)
+    facts = ExecutionFacts("wf1", "webhook", None, "start_a", "v1", started_at=started)
+    assert found == StartedExecution(N8nExecutionId("81"), facts), "n8n's own start time"
     assert "82" not in n8n.data_reads, "one started before the start is never read whole"
     assert await failures.started_by("wf1", "start_c", since) is None
+
+
+@dataclass
+class UnlistedN8n(FakeN8n):
+    """n8n while it restarts, for the list of a workflow's executions."""
+
+    def handle(self, request: httpx.Request) -> httpx.Response:
+        if request.url.path == "/api/v1/executions":
+            raise httpx.ConnectError("n8n is restarting")
+        return super().handle(request)
+
+
+async def test_a_start_is_never_read_as_untaken_while_n8n_cannot_list_its_executions() -> None:
+    """The Fable review of W9b, finding 2: the sweep stops looking for a start's execution only
+    once n8n was read and held none, so n8n being down is never read as none."""
+    n8n = UnlistedN8n()
+    since = datetime(2026, 12, 4, 12, 24, tzinfo=UTC)
+    assert isinstance(await failures_for(n8n).started_by("wf1", "start_a", since), TryLater)
 
 
 async def test_a_failure_is_the_block_and_the_words_from_n8n_s_own_record() -> None:

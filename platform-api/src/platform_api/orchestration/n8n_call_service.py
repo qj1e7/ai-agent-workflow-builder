@@ -274,6 +274,11 @@ call or report saying so shows its end within seconds (ENGINE-PLAN 2.3.3 and 2.8
 CLOCKS_DIFFER = timedelta(seconds=60)
 """How far our API's clock and n8n's may differ, as Start from the Portal allows
 (n8n-node-pack/src/nodes/StartFromPortal.node.ts)."""
+N8N_BEHIND_AT_MOST = timedelta(seconds=120)
+"""How far n8n's clock may run behind ours for Start from the Portal to take a start we send: it
+refuses one that lives longer than 300 s and CLOCKS_DIFFER, and ours live 240 s. So the sweep
+looks back that far for a start's execution, by n8n's clock, and looks for it until CLOCKS_DIFFER
+past its expiry by a clock that far behind."""
 
 
 @dataclass(frozen=True)
@@ -637,16 +642,23 @@ class NodeCalls:
         """Links each execution n8n started from one of our starts that no block of ours called,
         from n8n's own record, as its first call would have, the version check included: in a
         workflow whose start leads to none, no block ever calls (walk 7, major 2). One the link
-        refuses is to be stopped in n8n, since no refused call of a block of ours ends it. The
-        runs the check stopped as it linked them."""
+        refuses is to be stopped in n8n, since no refused call of a block of ours ends it. A
+        start is looked for until an execution used it or it lapsed, whatever its run did
+        meanwhile, so n8n's API or ours being down hides no execution from the version check.
+        The runs the check stopped as it linked them."""
         assert self._failures is not None
         async with self._db.transaction("orchestration") as uow:
             unused = await self._book.unused_starts(uow)
         stopped: list[RunId] = []
         for start in unused:
-            since = start.issued_at - CLOCKS_DIFFER
+            since = start.issued_at - N8N_BEHIND_AT_MOST
             found = await self._failures.started_by(start.workflow_id, start.nonce, since)
+            if isinstance(found, TryLater):
+                continue
             if found is None:
+                if self._db.clock() > start.expires_at + CLOCKS_DIFFER + N8N_BEHIND_AT_MOST:
+                    async with self._db.transaction("orchestration") as uow:
+                        await self._book.lapse(uow, start.nonce)
                 continue
             execution = found.execution_id
             async with self._db.transaction("orchestration") as uow:
@@ -654,6 +666,11 @@ class NodeCalls:
                 if await self._book.linked_run(uow, execution) is not None:
                     continue
                 linked = await self._link(uow, execution, found.facts, None)
+                if isinstance(linked, TryLater):
+                    continue
+                # A start the check refused as it came too late is used up too, so the sweep is
+                # done with it.
+                await self._book.use_start(uow, start.nonce, execution)
                 if not isinstance(linked, Refused):
                     continue
                 await self._book.owe_stop(uow, execution, start.workflow_id, linked.detail)

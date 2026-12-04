@@ -170,6 +170,9 @@ class ExecutionFacts:
     """The block n8n runs now: the head of the execution stack n8n saved as the block before it
     ended, since every deployed version saves its progress (workflow_check, its settings). None
     when n8n gave none."""
+    started_at: datetime | None = None
+    """When n8n started it, by n8n's own clock, which says whether its start came in time. None
+    when n8n gave none."""
 
 
 class N8nReads(Protocol):
@@ -896,17 +899,19 @@ def start_signature(
 
 
 def check_start(
-    start: IssuedStart | None, workflow_id: str, now: datetime
+    start: IssuedStart | None, workflow_id: str, started_at: datetime
 ) -> IssuedStart | Refused:
     """A start item is only as good as our own record of it. The block's check is a first
-    filter that n8n forgets on a restart, and a test run's item never passes the block."""
+    filter that n8n forgets on a restart, and a test run's item never passes the block. It came
+    in time when n8n started its execution by the start's expiry, however late the platform
+    links it, as after an outage."""
     if start is None:
         return START_UNKNOWN
     if start.used_by is not None:
         return START_USED
     if start.workflow_id != workflow_id:
         return START_OTHER_WORKFLOW
-    if now > start.expires_at:
+    if started_at > start.expires_at:
         return START_EXPIRED
     return start
 
@@ -978,7 +983,7 @@ def decide_link(
     if facts.retry_of is not None and retried_run is not None:
         return problem or ByRetry(retried_run)
     if facts.start_nonce is not None:
-        match check_start(start, facts.workflow_id, now):
+        match check_start(start, facts.workflow_id, facts.started_at or now):
             case Refused() as refused:
                 return refused
             case IssuedStart() as checked:
@@ -1243,10 +1248,10 @@ class N8nFailures(Protocol):
 
     async def started_by(
         self, workflow_id: str, nonce: str, since: datetime
-    ) -> StartedExecution | None:
-        """The execution of the workflow that n8n started, at `since` or later, from the start
-        with this nonce, ended or not, from n8n's own record. None while n8n holds none, or
-        cannot be read."""
+    ) -> StartedExecution | TryLater | None:
+        """The execution of the workflow that n8n started, at `since` or later by its own clock,
+        from the start with this nonce, ended or not, from n8n's own record. None while n8n holds
+        none. TryLater when n8n cannot be read."""
         ...
 
     async def stop(self, execution_id: N8nExecutionId) -> bool | TryLater:
