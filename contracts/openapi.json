@@ -2650,6 +2650,18 @@
       "BlockView": {
         "additionalProperties": false,
         "properties": {
+          "approvers": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "On a workflow's Ask an Approver step: how many Approvers decide on each run, one after the other. Null on every other step, and in a template's list.",
+            "title": "Approvers"
+          },
           "description": {
             "title": "Description",
             "type": "string"

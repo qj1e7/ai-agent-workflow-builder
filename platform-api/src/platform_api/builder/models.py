@@ -53,6 +53,11 @@ class BlockView(WireModel):
     name: str
     description: str
     kind: BlockKind
+    approvers: int | None = Field(
+        default=None,
+        description="On a workflow's Ask an Approver step: how many Approvers decide on each run, "
+        "one after the other. Null on every other step, and in a template's list.",
+    )
 
 
 class ParamSpec(WireModel):

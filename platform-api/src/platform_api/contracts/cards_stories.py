@@ -194,7 +194,7 @@ USE_CASE = UseCaseView(
     state="on",
     next_run_at=None,
     schedule=None,
-    plan=plan_for_cards([VERSION_CHECKER]),
+    plan=plan_for_cards([VERSION_CHECKER], 1),
     agents=[
         UseCaseAgentView(
             card_id=VERSION_CHECKER.card_id,

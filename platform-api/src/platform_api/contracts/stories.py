@@ -7,6 +7,7 @@ from platform_api.auth import DEV_USERS
 from platform_api.builder import TEMPLATES as TEMPLATES_BY_KEY
 from platform_api.builder import Builder
 from platform_api.builder.models import TemplateList, UseCaseSchedule, UseCaseView
+from platform_api.builder.service import use_case_plan
 from platform_api.builder.templates import SOFTWARE_WATCHLIST, WATCHLIST_INSTRUCTION
 from platform_api.builder.views import template_view
 from platform_api.monitoring.agent_events import (
@@ -821,7 +822,7 @@ USE_CASE = UseCaseView(
     state="on",
     next_run_at=datetime(2026, 11, 9, 1, 0, tzinfo=UTC),
     schedule=USE_CASE_SCHEDULE,
-    plan=template_view(SOFTWARE_WATCHLIST).blocks,
+    plan=use_case_plan(SOFTWARE_WATCHLIST, [], None),
     agents=[],
     last_run=None,
     left_out=[],

@@ -161,7 +161,7 @@ from platform_api.builder.versions import (
 )
 from platform_api.builder.views import template_view
 from platform_api.builder.watchlist import Watchlist
-from platform_api.builder.workflow_report import Team, block_steps
+from platform_api.builder.workflow_report import Team, block_steps, each_run_approvers
 from platform_api.db import Connection, Database, UnitOfWork, hold_workflow, json
 from platform_api.orchestration import (
     TYPE_OF,
@@ -335,10 +335,22 @@ def _state(state: Lifecycle) -> UseCaseState:
 def use_case_plan(
     template: Template, cards: Sequence[CardView], document: Mapping[str, Any] | None
 ) -> list[BlockView]:
-    """The line a run of the version in use draws, which its page, run line and sentence read."""
+    """The line a run of the version in use draws, which its page, run line and sentence read. Its
+    Ask an Approver step is drawn only where the version's own n8n workflow has one before each of
+    its writes, with the count it asks (`each_run_approvers`). One on the shared run workflow has
+    no document, and its run always asks, as its cards say."""
+    approvers = (
+        max((a.approvers for card in cards for a in card.approvals), default=1)
+        if document is None
+        else each_run_approvers(document)
+    )
     if template.key == AGENT_CARDS.key:
-        return plan_for_cards(cards) or block_steps(document)
-    return template_view(template).blocks
+        return plan_for_cards(cards, approvers) or block_steps(document)
+    return [
+        block.model_copy(update={"approvers": approvers}) if block.kind == "approval" else block
+        for block in template_view(template).blocks
+        if block.kind != "approval" or approvers is not None
+    ]
 
 
 def _view(
