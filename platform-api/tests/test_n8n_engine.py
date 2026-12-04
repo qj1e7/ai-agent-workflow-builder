@@ -3,8 +3,10 @@
 as spike P7 recorded n8n answering, to our API's node calls."""
 
 import asyncio
+import gc
 import json
-from collections.abc import AsyncIterator, Callable, Mapping
+import logging
+from collections.abc import AsyncIterator, Callable, Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from datetime import timedelta
 from typing import Any, Literal
@@ -13,7 +15,7 @@ import anyio
 import httpx
 import pytest
 
-from platform_api.monitoring.troubleshooter import CanRetry
+from platform_api.monitoring.troubleshooter import CannotRetry, CanRetry
 from platform_api.orchestration import TYPE_OF
 from platform_api.orchestration.agents import CardsInputs, CardSpec
 from platform_api.orchestration.dispatch import RETRY_POLICY, N8nWaker
@@ -48,6 +50,7 @@ from platform_api.orchestration.n8n_calls import (
     OwnWorkflow,
     Publisher,
     RanVersion,
+    RetryFrom,
     TellCall,
     WriteAnswer,
     decide_link,
@@ -1431,6 +1434,47 @@ async def test_a_list_asks_n8n_about_its_stopped_runs_together_and_waits_only_br
     for event in e.failures.held.values():
         event.set()
     assert all(isinstance(run.retry, CanRetry) for run in await e.orchestrator.list_runs())
+
+
+@dataclass
+class OneCheckBreaks:
+    """The platform's retry checks, where the check of one execution raises, as a bug in it
+    would."""
+
+    checks: NodeCalls
+    breaks: str
+
+    async def retry_from(
+        self,
+        workflow_id: str,
+        execution: N8nExecutionId | None,
+        test: bool,
+        starts_again: bool,
+        earlier: Sequence[N8nExecutionId],
+    ) -> RetryFrom | CannotRetry:
+        if execution == self.breaks:
+            raise RuntimeError("the check broke")
+        return await self.checks.retry_from(workflow_id, execution, test, starts_again, earlier)
+
+
+async def test_a_list_still_lists_every_run_when_one_run_s_retry_check_breaks(
+    e: Engine, caplog: pytest.LogCaptureFixture
+):
+    """W7c review, minor 8: one check that raised failed the whole list, so Home and the
+    Workflows list failed for one run. That run offers no Retry there, the others still do, and
+    the error is logged, never left for asyncio to call unretrieved."""
+    stopped = [await e.stopped_at_n8n_s_own_block() for _ in range(3)]
+    broken, execution = stopped[1]
+    e.orchestrator.serve_retries(OneCheckBreaks(e.calls, execution))
+
+    with caplog.at_level(logging.WARNING):
+        runs = {run.record.run_id: run.retry for run in await e.orchestrator.list_runs()}
+        gc.collect()
+
+    assert runs[broken] == CannotRetry(NOT_CHECKED)
+    assert all(isinstance(runs[run_id], CanRetry) for run_id, _ in stopped if run_id != broken)
+    assert broken in caplog.text and "the check broke" in caplog.text
+    assert "never retrieved" not in caplog.text
 
 
 async def test_a_run_s_own_page_waits_for_its_retry_check(e: Engine):
