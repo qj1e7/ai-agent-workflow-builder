@@ -24,9 +24,9 @@ export const runStateLabel: Record<RunState, string> = {
   lost: 'Lost',
 }
 
-/** Who started a run, as people say it: "Alice", or "Alice's schedule" for a scheduled check. */
+/** Who started a run, as people say it: "Alice", or "Alice’s schedule" for a scheduled check. */
 export function starterName(name: string, trigger: Trigger | undefined): string {
-  return trigger === 'schedule' ? `${name}'s schedule` : name
+  return trigger === 'schedule' ? `${name}’s schedule` : name
 }
 
 export const failureStageLabel: Record<FailureStage, string> = {
