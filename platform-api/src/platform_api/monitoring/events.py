@@ -49,7 +49,9 @@ type DeniedReason = Literal[
     "not_deployed",
 ]
 type WireVerdict = Literal["approve", "decline"]
-type ToldStatus = Literal["sent", "not_confirmed", "would_have_sent", "nothing_to_report"]
+type ToldStatus = Literal[
+    "sent", "not_confirmed", "would_have_sent", "nothing_to_report", "not_set_up"
+]
 
 
 class Actor(WireModel):
@@ -226,7 +228,11 @@ class SupportReportedData(WireModel):
 
 class ToldData(WireModel):
     block: str = Field(description="The Tell block, by its name in the workflow.")
-    status: ToldStatus
+    status: ToldStatus = Field(
+        description="sent, or not_confirmed when the Tell flow's answer didn't say. Nothing was "
+        "sent otherwise: would_have_sent in a test run, nothing_to_report, or not_set_up when the "
+        "Tell flow isn't set up, so the practice copy kept the notice."
+    )
     line: str = Field(description="What the block did, in plain words.")
 
 

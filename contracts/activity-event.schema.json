@@ -2881,7 +2881,8 @@
           "type": "string"
         },
         "status": {
-          "$ref": "#/$defs/ToldStatus"
+          "$ref": "#/$defs/ToldStatus",
+          "description": "sent, or not_confirmed when the Tell flow's answer didn't say. Nothing was sent otherwise: would_have_sent in a test run, nothing_to_report, or not_set_up when the Tell flow isn't set up, so the practice copy kept the notice."
         }
       },
       "required": [
@@ -2897,7 +2898,8 @@
         "sent",
         "not_confirmed",
         "would_have_sent",
-        "nothing_to_report"
+        "nothing_to_report",
+        "not_set_up"
       ],
       "type": "string"
     },

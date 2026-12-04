@@ -1317,7 +1317,7 @@ class NodeCalls:
             await outlet.send(admitted.run_id, call.node_name, message)
             channel = outlet.setup.channel
             told = (
-                Told("would_have_sent", would_have_line(reach, channel, NO_FLOW_YET))
+                Told("not_set_up", would_have_line(reach, channel, NO_FLOW_YET))
                 if outlet.practice
                 else Told("sent", sent_line(reach, channel))
             )
