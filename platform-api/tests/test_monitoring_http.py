@@ -563,6 +563,6 @@ async def test_troubleshoot_fits_its_advice_to_whoever_reads_it(
     app.dependency_overrides[current_principal] = lambda: carol
     theirs = (await client.get(f"/api/v1/runs/{RUN}/troubleshoot", headers=ALICE)).json()
 
-    assert "Ask someone with n8n access" in others["answers"]["safe_to_retry"]
+    assert "sandbox copy" in others["answers"]["safe_to_retry"]
     assert "someone with n8n access" not in json.dumps(theirs)
-    assert "Look at this version in n8n" in theirs["answers"]["safe_to_retry"]
+    assert "in n8n" not in theirs["answers"]["safe_to_retry"]

@@ -45,6 +45,7 @@ from platform_api.builder.fixes import (
     FIXABLE_KINDS,
     HANDED_BACK,
     NEVER_PROPOSED,
+    FAILED_THE_CHECK,
     NOT_IN_THE_WORKFLOW,
     NOT_ITS_KIND,
     ON,
@@ -1276,6 +1277,26 @@ async def test_the_offer_says_why_not_in_the_words_the_start_would_refuse_with(f
     assert newer.why_not is not None and "newer version" in newer.why_not
 
 
+async def test_a_run_stopped_by_the_safety_check_of_its_version_names_the_step_that_works(
+    fix_lab: FixLab,
+):
+    """Walk 8, S2b-03: the cause of a version that failed the check is in the workflow, so "the
+    cause isn't in the workflow's own settings or wiring" was untrue. A fix can't help, and the
+    sandbox copy can."""
+    stop = RunFailedData.model_validate(
+        {
+            "stage": "pending",
+            "reason": "SafetyDenied",
+            "retryable": False,
+            "message": "This version failed the check.",
+        }
+    )
+    await fix_lab.set_up_and_stop(failed=stop)
+    offer = await fix_lab.fixes.offer(RUN)
+    assert (offer.can, offer.why_not, offer.instead) == (False, FAILED_THE_CHECK, "change")
+    assert "sandbox copy" in FAILED_THE_CHECK and "isn’t in the workflow" not in FAILED_THE_CHECK
+
+
 @pytest.mark.parametrize(
     ("reason", "message", "retryable"),
     [
@@ -1290,7 +1311,7 @@ async def test_the_offer_says_why_not_in_the_words_the_start_would_refuse_with(f
         ("WriteFailed", "Jira said no.", False),
         ("TimedOut", "Waited too long.", True),
         ("WorkflowNodeError", "GitHub returned 503 three times.", True),
-        ("WorkflowNodeError", '"Propose a ticket" failed in n8n: m.', False),
+        ("WorkflowNodeError", '“Propose a ticket” failed in n8n: m.', False),
     ],
 )
 async def test_a_stop_outside_the_workflow_is_offered_no_fix_and_a_start_is_refused(

@@ -730,8 +730,8 @@ const sentence = (words: string): string => (/[.!?]$/.test(words) ? words : `${w
 
 export const OWNER_WARNING = 'Saving makes you the owner of this schedule. Its runs then count as your work, so you won’t be able to approve them.'
 
-/** Who can clear a version that needs a fix when the page offers no fix of its own. A change in n8n is graded again as a new version. */
-export const WHO_FIXES = 'Anyone with n8n access can fix it in n8n.'
+/** Who can clear a version that needs a fix when the page offers no fix of its own. Nobody edits in the platform’s n8n (ADR 0058), so a change goes through a sandbox copy and is graded again as a new version. */
+export const WHO_FIXES = 'An Operator can change it through a sandbox copy.'
 
 /**
  * A version that needs a fix, with what to fix in the safety checker's words, so both roles read it on the page. A schedule on another
