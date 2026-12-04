@@ -58,6 +58,13 @@ class BlockView(WireModel):
         description="On a workflow's Ask an Approver step: how many Approvers decide on each run, "
         "one after the other. Null on every other step, and in a template's list.",
     )
+    only_when_proposed: bool | None = Field(
+        default=None,
+        description="On an Ask an Approver step drawn from the workflow's own blocks: true when "
+        "it asks only on a run that proposes a change, as every path to it passes a block that "
+        "proposes. A run that proposes nothing leaves it by Nothing to change, and nobody is "
+        "asked. Null on every other step.",
+    )
 
 
 class ParamSpec(WireModel):

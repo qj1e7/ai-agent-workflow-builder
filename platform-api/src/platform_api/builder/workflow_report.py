@@ -317,6 +317,14 @@ ASK_HOLDS = {
 }
 """Said of a version with an Ask an Approver step and no write: its steps after the yes change
 nothing, yet the run still waits for the Approvers."""
+ASK_HOLDS_A_PROPOSAL = {
+    1: " An Ask an Approver step asks only when a run proposes a change, and holds that run until "
+    "an Approver says yes.",
+    2: " An Ask an Approver step asks only when a run proposes a change, and holds that run until "
+    "2 Approvers say yes, one after the other.",
+}
+"""Said in its place when a step is after a proposal: a run that proposes nothing leaves it by
+Nothing to change, asking nobody (the Fable review of W11b, minor 5)."""
 NOT_YET = "Can’t run on this platform"
 NOT_CONNECTED = "Not connected, so it never runs"
 WAITS = {
@@ -454,6 +462,7 @@ def _report(
             _when(flow, document, team.time_zone, awaiting),
             touches,
             asked_approvers(document) or 0,
+            asks_on_each_run(document),
         ),
         tuple(_step(version, n) for n in order),
         touches,
@@ -627,7 +636,9 @@ def block_steps(document: Mapping[str, Any] | None) -> list[BlockView]:
         return []
     flow = read_flow(document)
     asked = {write.block for write in asked_before_writes(document) if write.asked}
-    approvers = {g.ask: g.approvers for g in guarded_by_asks(document)}
+    guarded = guarded_by_asks(document)
+    approvers = {g.ask: g.approvers for g in guarded}
+    only_when_proposed = {g.ask: not g.asks_with_nothing_proposed for g in guarded}
     on_line = [block for block in blocks if block.kind not in OFF_THE_LINE]
     loose = unconnected(flow)
     return [
@@ -639,6 +650,7 @@ def block_steps(document: Mapping[str, Any] | None) -> list[BlockView]:
             else tag_of(flow.blocks[block.name], unasked=block.name not in asked),
             kind=LINE_KINDS.get(block.kind, "step"),
             approvers=approvers.get(block.name),
+            only_when_proposed=only_when_proposed.get(block.name),
         )
         for number, block in enumerate(on_line, start=1)
     ]
@@ -954,6 +966,17 @@ def _asked_by(document: Mapping[str, Any]) -> dict[str, int]:
     }
 
 
+def asks_on_each_run(document: Mapping[str, Any]) -> bool:
+    """Whether every Ask an Approver step of the version asks on each run, as one with no
+    proposal before it does, or one that guards one of n8n's own changes. A step after a
+    proposal asks only when the run proposed a change. True when the checker can't read it, which
+    claims no step at all."""
+    try:
+        return all(g.asks_with_nothing_proposed for g in guarded_by_asks(document))
+    except Unreadable:
+        return True
+
+
 def asked_approvers(document: Mapping[str, Any]) -> int | None:
     """How many Approvers the version's Ask an Approver steps ask, the most any one asks, whether
     or not a write follows. None when it has no step, or the checker can't read it."""
@@ -1027,7 +1050,7 @@ def _when(
     return (NOTHING_STARTS,)
 
 
-def _in_short(when: Words, touches: Sequence[Touch], asks: int = 0) -> Words:
+def _in_short(when: Words, touches: Sequence[Touch], asks: int = 0, each_run: bool = True) -> Words:
     reads = list(
         dict.fromkeys((t.system, t.place, t.count) for t in touches if t.action == "reads")
     )
@@ -1042,7 +1065,7 @@ def _in_short(when: Words, touches: Sequence[Touch], asks: int = 0) -> Words:
     writes = any(t.action == "writes" for t in touches)
     said.append(CHANGES_NOTHING_ELSE if writes else CHANGES_NOTHING)
     if asks and not writes:
-        said.append(ASK_HOLDS[asks])
+        said.append((ASK_HOLDS if each_run else ASK_HOLDS_A_PROPOSAL)[asks])
     return tuple(said)
 
 
