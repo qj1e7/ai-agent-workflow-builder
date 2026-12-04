@@ -146,6 +146,7 @@ type RuleId = Literal[
     "change_not_allowed",
     "no_yes_before_write",
     "second_yes",
+    "yes_leads_nowhere",
     "proposed_after_the_step",
     "reads_before_the_step",
 ]
@@ -417,6 +418,7 @@ def grade(
         *_schedules(flow),
         *(() if known is None else _options(flow, known)),
         *_yes_before_writes(flow),
+        *_yes_leads_nowhere(flow),
         *_proposed_after_the_step(flow),
         *_reads_before_the_step(flow),
     ]
@@ -1501,6 +1503,20 @@ def _yes_before_writes(flow: Flow) -> Iterable[Finding]:
         )
 
 
+def _yes_leads_nowhere(flow: Flow) -> Iterable[Finding]:
+    """An Ask an Approver step with nothing on its Yes exit: an Approver's yes would end the run
+    there with nothing done, while the run waits for a change that never comes (walk 4, minor
+    4)."""
+    for name in (n for n in flow.blocks if asks(flow, n)):
+        if not any(edge.exit == YES for edge in flow.after(name)):
+            yield _found(
+                "yes_leads_nowhere",
+                name,
+                f"“{name}”: its Yes exit leads nowhere, so an Approver's yes would end the run "
+                "with nothing done. Join the Yes exit to the step it guards.",
+            )
+
+
 def asks(flow: Flow, name: str) -> bool:
     """The block is an Ask an Approver step that is turned on."""
     return _kind(flow, name) == "ask" and not flow.blocks[name].disabled
@@ -1953,6 +1969,13 @@ FLAG_RULES: Mapping[RuleId, FlagRow] = {
         "A path needs one approval before its write, and this one asks twice.",
         "No path asks for approval twice.",
         Note(),
+    ),
+    "yes_leads_nowhere": FlagRow(
+        "An approval's Yes leads nowhere",
+        "After an Approver says yes, the run has no step to go on to, so it ends with nothing "
+        "done.",
+        "Each approval step's Yes leads to the steps it guards.",
+        NeedsAnAnswer(),
     ),
     "proposed_after_the_step": FlagRow(
         "Proposes a change after the approval step",
