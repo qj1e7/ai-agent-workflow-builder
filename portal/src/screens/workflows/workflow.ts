@@ -670,6 +670,17 @@ export function movedStep(again: AgainFacts | null | undefined): string | null {
   return again.why_not_deploy === null ? null : curly(again.why_not_deploy)
 }
 
+export const TURN_IT_BACK_ON = 'Turn it back on'
+export const CHANGE_IT_THROUGH_THE_SANDBOX = 'Change it through the sandbox'
+
+/**
+ * The button that leads to `movedStep`'s step from a list, as Home's Needs you does: Change it through the sandbox once the platform
+ * says that is the one way back, else Turn it back on. It opens the workflow's page, whose banner says the step in full.
+ */
+export function movedPress(again: (AgainFacts & Pick<DeployAgainView, 'through_sandbox'>) | null | undefined): string {
+  return again != null && again.through_sandbox && movedStep(again) !== TURN_BACK_ON ? CHANGE_IT_THROUGH_THE_SANDBOX : TURN_IT_BACK_ON
+}
+
 /** What moved, in the platform's words from when it turned the workflow off. They name no step, which `movedStep` gives. */
 const whatMoved = (changes: readonly string[]): string => curly(changes.join(' '))
 

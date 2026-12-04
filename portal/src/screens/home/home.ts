@@ -5,7 +5,7 @@ import { deployFrom } from '../drafted/drafted'
 import { count, declineTail, factsOf, stageWords, withCurrentNames } from '../run/words'
 import { requestKindWords, requestPath } from '../workflows/requests'
 import { movedHeadline, notFoundHeadline, softwarePath } from '../software/software'
-import { lineWhen, runWhen } from '../workflows/workflow'
+import { lineWhen, runWhen, TURN_IT_BACK_ON } from '../workflows/workflow'
 import type { PanelItem } from '../../ui/sidePanel'
 import { TEST_AGAIN } from '../run/testAgain'
 
@@ -432,7 +432,11 @@ export type Action =
 const runItem = (runId: string): PanelItem => ({ kind: 'run', id: runId })
 export const approvalItem = (runId: string): PanelItem => ({ kind: 'approval', id: runId })
 
-export function actionsOf(need: Need, modelOff = false): readonly Action[] {
+/**
+ * The buttons of an item. `moved` names the press for a workflow turned off because a system it uses moved, as `movedPress` reads
+ * the platform's deploy-again answer: Turn it back on until it has answered.
+ */
+export function actionsOf(need: Need, modelOff = false, moved: string = TURN_IT_BACK_ON): readonly Action[] {
   switch (need.kind) {
     case 'approval':
       return [{ kind: 'open', label: 'Review and decide', to: `/runs/${need.item.run_id}`, item: approvalItem(need.item.run_id) }]
@@ -445,7 +449,7 @@ export function actionsOf(need: Need, modelOff = false): readonly Action[] {
     case 'address':
       return [{ kind: 'open', label: 'Show it on the watchlist', to: softwarePath(need.item.software_id), item: { kind: 'software', id: need.item.software_id } }]
     case 'fix':
-      return [{ kind: 'open', label: turnedOff(need.item.why) ? 'Turn it back on' : 'See what to fix', to: `/workflows/${need.item.use_case_id}` }]
+      return [{ kind: 'open', label: fixLabel(need.item.why, moved), to: `/workflows/${need.item.use_case_id}` }]
     case 'confirmation':
       return [{ kind: 'open', label: 'Review in Settings', to: need.item.kind === 'approver' ? '/settings?tab=people' : '/settings?tab=model' }]
     case 'stopped':
@@ -458,6 +462,8 @@ export function actionsOf(need: Need, modelOff = false): readonly Action[] {
       return [{ kind: 'open', label: 'Read the reply', to: requestPath(need.item.request_id) }]
   }
 }
+
+const fixLabel = (why: FixItem['why'], moved: string): string => (why === 'system_moved' ? moved : turnedOff(why) ? TURN_IT_BACK_ON : 'See what to fix')
 
 /** Where Open on the pinned line goes: the item's own page, which is the first thing its row offers that opens a page. */
 export function openPathOf(need: Need): string {

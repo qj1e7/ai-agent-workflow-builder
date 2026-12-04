@@ -121,6 +121,13 @@ class DeployAgainView(WireModel):
         "again as it was, and Put back can't either. The one way back is a change through the "
         "sandbox, which why_not_deploy says."
     )
+    through_sandbox: bool = Field(
+        description="The one way back is a change through the sandbox, deployed to live, which "
+        "why_not_deploy says: n8n holds another version of it (changed_in_n8n), or a check "
+        "refuses the version as it is, for a place it names that isn't found or a practice "
+        "address it calls. False while Deploy to live again may be pressed, while one is on its "
+        "way, and while a fix elsewhere, as a system that isn't working, lets it go."
+    )
     moved: list[MovedSystemView] = Field(
         description="Each system the version's deploy record names whose address or account the "
         "platform holds otherwise now. Empty when none moved."
@@ -274,9 +281,12 @@ class Redeploys:
         changed_in_n8n = marked and why_not is None and await self._held_otherwise(in_use)
         if changed_in_n8n:
             why_not = CHANGED_IN_N8N
+        through_sandbox = changed_in_n8n
         if marked and why_not is None:
             report = await self._report(in_use)
-            why_not = refused_again(await version_checks(self._places, in_use.document, report))
+            checks = await version_checks(self._places, in_use.document, report)
+            why_not = refused_again(checks)
+            through_sandbox = why_not is not None and as_it_is(checks)
         waiting = going if going is not None and going.state == "waiting" else None
         return DeployAgainView(
             use_case_id=in_use.use_case_id,
@@ -284,6 +294,7 @@ class Redeploys:
             why_not_deploy=why_not if marked else None,
             approval_off=off,
             changed_in_n8n=changed_in_n8n,
+            through_sandbox=through_sandbox,
             moved=moved,
             deploy=None if latest is None else await deploy_view(self._approvals, latest),
             approval_link=None

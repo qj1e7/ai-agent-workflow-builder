@@ -418,7 +418,9 @@ class UseCaseView(WireModel):
         default_factory=list[str],
         description="While state is changed_outside, what n8n ran differs in from the version an "
         "Approver approved, in plain words, one per line. Its versions are as the platform kept "
-        "them: the change made in n8n is never kept as a version. Empty otherwise.",
+        "them: the change made in n8n is never kept as a version. For a system that moved "
+        "(turned_off system_moved), what moved, with no step: the deploy-again answer names it. "
+        "Empty otherwise.",
     )
     drafted_id: str | None = Field(
         default=None,
@@ -438,7 +440,8 @@ class UseCaseView(WireModel):
         default=None,
         description="While state is changed_outside, why the platform turned it off: "
         "system_moved, a system its deploy record names has another address or account now, so "
-        "Deploy to live again turns it back on; or changed_in_n8n, someone changed it in n8n, so "
+        "GET /api/v1/use-cases/{use_case_id}/deploy-again names the way back, Deploy to live "
+        "again or a change through the sandbox; or changed_in_n8n, someone changed it in n8n, so "
         "Put back does. Either way it needs an Operator (needs_you). Null otherwise.",
     )
     deployed_with_approval_off: bool = Field(

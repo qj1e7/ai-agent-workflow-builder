@@ -4,6 +4,7 @@
   "why_not_deploy": "Waiting for an Approver. You can\u2019t approve your own deploy.",
   "approval_off": false,
   "changed_in_n8n": false,
+  "through_sandbox": false,
   "moved": [
     {
       "system": "Jira",
