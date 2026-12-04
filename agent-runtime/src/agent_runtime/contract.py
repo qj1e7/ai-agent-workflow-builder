@@ -1874,6 +1874,10 @@ type CauseCheck = Literal[
 ]
 
 
+type OwnError = Literal["code", "setting"]
+"""Where n8n says a block stopped on its own error: in its code, or in one of its settings."""
+
+
 class StoppedRun(WireModel):
     """A stop as the run's run_failed event records it."""
 
@@ -1881,6 +1885,16 @@ class StoppedRun(WireModel):
     reason: str = Field(max_length=40)
     retryable: bool
     message: str = Field(max_length=STOP_MESSAGE_LIMIT)
+    block: RunBlockName | None = Field(
+        default=None,
+        description="The block the run stopped at, by its name in n8n. Null when no block is "
+        "known.",
+    )
+    own_error: OwnError | None = Field(
+        default=None,
+        description="Where n8n says the block stopped on its own error: in its code, or in one "
+        "of its settings. Null for any other stop.",
+    )
 
 
 class CauseRequest(WireModel):

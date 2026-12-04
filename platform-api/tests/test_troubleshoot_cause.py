@@ -255,6 +255,8 @@ async def test_the_runtime_gets_the_stop_the_blocks_where_it_stopped_and_the_act
             "reason": "WorkflowNodeError",
             "retryable": True,
             "message": NODE_FAILURE,
+            "block": None,
+            "own_error": None,
         },
         "events": ["Alice started a run of FastAPI release check.", "The run failed."],
         "blocks": list(NODES),

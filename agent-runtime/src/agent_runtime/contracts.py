@@ -1233,8 +1233,9 @@ def cause_request() -> CauseRequest:
             stage="working",
             reason="WorkflowNodeError",
             retryable=True,
-            message="The n8n workflow 'FastAPI release check' failed at its step 'Read releases': "
-            "GitHub answered 404 Not Found for fastapi/fastapy",
+            message='"Read releases" failed in n8n: GitHub answered 404 Not Found for '
+            "fastapi/fastapy.",
+            block="Read releases",
         ),
         events=[
             "Alice started a run of FastAPI release check.",
@@ -1290,7 +1291,14 @@ def fix_start_request() -> FixStart:
             asked_by="alice",
             asked_by_name="Alice",
             ends_by=datetime(2026, 11, 25, 6, 20, tzinfo=UTC),
-            stop=asked.stop,
+            stop=StoppedRun(
+                stage="working",
+                reason="WorkflowNodeError",
+                retryable=True,
+                message='"Read releases" failed in n8n: Referenced node doesn\'t exist.',
+                block="Read releases",
+                own_error="setting",
+            ),
             version=version,
             stopped_at=["Read releases"],
         ),

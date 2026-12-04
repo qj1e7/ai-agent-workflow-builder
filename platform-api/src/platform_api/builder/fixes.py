@@ -701,6 +701,8 @@ class Fixes:
             reason=failure.data.reason,
             retryable=failure.data.retryable,
             message=failure.data.message[:STOP_MESSAGE_LIMIT],
+            block=failure.data.block,
+            own_error=failure.data.own_error,
         )
         begun = await self._begin(run_id, created, set_up, stopped_at, stop, asker)
         if not isinstance(begun, FixRow):
