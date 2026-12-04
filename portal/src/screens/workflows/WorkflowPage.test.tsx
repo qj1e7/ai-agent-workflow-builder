@@ -873,6 +873,14 @@ describe('the workflow page with a sandbox n8n', () => {
     expect(text(mainOf(render({ me: withN8n, change: asOffer(changechecked) })))).not.toContain('Checks before deploy')
   })
 
+  it('offers the sandbox copy on a place not found, where its line says so', () => {
+    const missing = { state: 'not_found' as const, words: 'GitHub repository acme/gone not found.', system: 'GitHub', system_id: null, setting: null }
+    const html = render({ me: withN8n, change: asOffer({ ...changechecks, checks: [missing] }) })
+    const line = /<li[^>]*data-state="not_found"[^>]*>([\s\S]*?)<\/li>/.exec(mainOf(html))?.[1] ?? ''
+    expect(text(line)).toContain('GitHub repository acme/gone not found.')
+    expect(text(line), 'walk 4, minor 8: a missing repo had no way to fix it on its line').toContain('Edit in the sandbox')
+  })
+
   it('shows a sent change waiting, with a link to what changed and no Make a sandbox copy', () => {
     const html = render({ me: withN8n, change: asOffer(changewaiting, { can_change: false, why_not: 'Waiting for approval.' }) })
     expect(text(mainOf(html))).toContain('Waiting for an Approver. Version 1 keeps running until an Approver says yes.')

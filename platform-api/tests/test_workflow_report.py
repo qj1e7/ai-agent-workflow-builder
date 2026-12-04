@@ -4,7 +4,7 @@ workflow, each one checked here against the workflow it came from."""
 import json
 from collections.abc import Iterator
 from copy import deepcopy
-from dataclasses import fields, is_dataclass
+from dataclasses import fields, is_dataclass, replace
 from pathlib import Path
 from typing import Any, get_args
 
@@ -847,6 +847,39 @@ def test_a_post_to_a_place_the_run_s_data_picks_names_no_place() -> None:
     assert post.place is None
     assert "in Slack, in a place the run's data picks" in text(post.phrase)
     assert "notice_place_expression" in {f.rule for f in report.flags}
+
+
+def test_a_system_an_operator_can_add_says_so_and_one_nobody_can_says_that() -> None:
+    """Walk 4, minor 8: "Nobody can clear it in the app" sat next to Add Slack."""
+    no_slack = Team(ERROR_WORKFLOW, TEAM_ZONE, replace(KNOWN, keys={}), tell_flow=True)
+    takes = {
+        f.block.text: f.takes
+        for f in report_of(made_in_n8n(), "n8n", no_slack).flags
+        if f.rule == "no_platform_key" and f.block
+    }
+    assert takes["Post summary"] == (
+        "An Operator adds Slack on Settings, Systems. No approval clears it."
+    )
+    teams = react()
+    node(teams, "Tell #releases").update(
+        type="n8n-nodes-base.microsoftTeams",
+        typeVersion=2,
+        parameters={"resource": "channelMessage"},
+        credentials={},
+    )
+    [flag] = [f for f in report_of(teams).flags if f.rule == "no_platform_key"]
+    assert flag.takes == "Nobody can clear it in the app. The platform itself would have to change."
+
+
+def test_a_post_to_a_place_still_asked_never_shows_its_placeholder() -> None:
+    """Walk 4, minor 8: the card said it would post in Slack “<<channel_1>>”."""
+    document = made_in_n8n()
+    node(document, "Post summary")["parameters"]["channelId"]["value"] = "<<channel_1>>"
+    [post] = [t for t in report_of(document, "n8n").touches if t.action == "posts"]
+    assert post.place is None
+    assert "<<" not in text(post.phrase)
+    assert "in Slack" in text(post.phrase)
+    assert "the run's data picks" not in text(post.phrase)
 
 
 def test_a_block_for_a_system_the_platform_has_no_key_for_still_says_where_it_posts() -> None:
