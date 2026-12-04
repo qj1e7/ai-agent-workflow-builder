@@ -30,7 +30,7 @@ describe('the slim list beside the chat', () => {
   it('draws Paused with the paused mark, never the red cross, even when the workflow was changed outside', () => {
     const html = draw([made('a', { state: 'changed_outside' })])
     expect(html).toMatch(/aria-label="Paused"[^>]*data-look="off"|data-look="off"[^>]*aria-label="Paused"/)
-    expect(html).not.toContain('data-look="bad"')
+    expect(html).not.toContain('data-look="err"')
   })
 
   it('names the list Workflows for someone who only approves', () => {
