@@ -20,6 +20,7 @@ import pytest
 
 from platform_api.builder import Builder
 from platform_api.builder.beside_deploys import Trying, WentLive
+from platform_api.builder.checks_before_deploy import Places
 from platform_api.builder.deploys import HeldNow, Systems, counted_for
 from platform_api.builder.layout import LayoutPlan, release_check, schedule_rule
 from platform_api.builder.lifecycle_http import NOT_APPROVED
@@ -140,6 +141,7 @@ def on_n8n(
     zone: str = TEAM_ZONE,
     simulations: UseCaseSimulations | None = None,
     systems: Systems | None = None,
+    places: Places | None = None,
 ) -> None:
     lab.builder = Builder(
         lab.h.db,
@@ -153,6 +155,7 @@ def on_n8n(
         time_zone=ZoneInfo(zone),
         simulations=simulations,
         systems=systems or HeldNow(HELD),
+        places=places,
     )
     lab.app.state.builder = lab.builder
 
@@ -340,6 +343,42 @@ def test_the_changes_are_a_plain_comparison_of_blocks_the_schedule_and_settings(
     rewired = {**before, "connections": {"Daily 8:00": {"main": [[{"node": "Create ticket"}]]}}}
     assert changes_between(before, rewired) == ["Changed how the blocks connect."]
     assert changes_between(before, before) == ["Published again, with no change to its blocks."]
+
+
+def test_a_block_renamed_in_n8n_reads_as_renamed_not_deleted_and_added():
+    """n8n's editor keeps a block's id when it renames it, and moves its links to the new name
+    (walk 6, H1-04)."""
+    no_op = "n8n-nodes-base.noOp"
+    read = {"id": "n-read", "name": "Read releases", "type": no_op, "parameters": {}}
+    post = {"id": "n-post", "name": "Post in Teams", "type": no_op, "parameters": {"a": 1}}
+    before = {
+        "nodes": [read, post],
+        "connections": {"Read releases": {"main": [[{"node": "Post in Teams"}]]}},
+        "settings": {},
+    }
+    renamed = {**post, "name": "Post releases in Teams"}
+    after = {
+        "nodes": [read, renamed],
+        "connections": {"Read releases": {"main": [[{"node": "Post releases in Teams"}]]}},
+        "settings": {},
+    }
+    assert changes_between(before, after) == [
+        "Renamed “Post in Teams” to “Post releases in Teams”."
+    ]
+    reworded = {**after, "nodes": [read, {**renamed, "parameters": {"a": 2}}]}
+    assert changes_between(before, reworded) == [
+        "Renamed “Post in Teams” to “Post releases in Teams”.",
+        "Changed “Post releases in Teams”.",
+    ]
+    unlinked = {**after, "connections": {}}
+    assert changes_between(before, unlinked) == [
+        "Renamed “Post in Teams” to “Post releases in Teams”.",
+        "Changed how the blocks connect.",
+    ]
+    new_id = {**before, "nodes": [read, {**post, "id": "n-other"}]}
+    assert changes_between(before, new_id) == ["Published again, with no change to its blocks."], (
+        "a block keeps its name's place when n8n gives it another id, as a move between n8ns can"
+    )
 
 
 def test_the_changes_name_a_block_turned_off_or_on_its_key_and_its_version():

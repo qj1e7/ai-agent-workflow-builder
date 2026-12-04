@@ -996,7 +996,7 @@ async def test_a_workflow_changed_outside_goes_back_on_only_through_a_change_fro
     done = await c.done(change)
     assert done["changes"] == ["Now runs every day at 7:30."], "from the approved version"
     sent = await c.deploy(done)
-    assert sent["said"] == "Waiting for an Approver. The workflow stays paused.", "turned off"
+    assert sent["said"] == "Waiting for an Approver. The workflow stays turned off."
     assert (await c.decide(sent["approval_id"], "bob")).status_code == 201
     await c.work()
     assert (await c.v.view(use_case_id))["state"] == "changed_outside", "off until it passes"
@@ -1270,10 +1270,13 @@ async def test_deploy_to_live_on_a_change_waits_until_every_check_passes(v: Vers
         ("passed", "Jira project MOCK found"),
     ]
     assert (done["can_deploy"], done["why_not_deploy"]) == (False, "Fix 1 check first")
+    assert done["said"] == "Checked on practice systems.", "not ready while a check fails"
     refused = await c.press(change)
     assert (refused.status_code, refused.json()["detail"]) == (409, "Fix 1 check first")
     assert await c.deploys.of_subject(change["change_id"]) is None
 
     places.places[("repository", REPO)] = Named(REPO, REPO)
-    assert (await c.change(change["change_id"]))["can_deploy"] is True
+    ready = await c.change(change["change_id"])
+    assert ready["can_deploy"] is True
+    assert ready["said"] == "Checked on practice systems. Deploy it to live when it’s ready."
     assert (await c.press(change)).status_code == 200

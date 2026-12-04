@@ -374,7 +374,8 @@ class CanRetry:
     """n8n's own blocks that could change or send something, which ran before the run stopped.
     None when nobody can tell."""
     runs_again: tuple[str, ...] | None = ()
-    """Those of them a retry runs again. None when nobody can tell which."""
+    """Those a retry runs again that could change or send something: those of them the version
+    it runs still has, and a Tell that would post again. None when nobody can tell which."""
     at_our_write: bool = False
     """It carries on at the platform's write, which finds a ticket an earlier try made instead of
     making a second one."""
@@ -691,6 +692,12 @@ def _safe_to_retry(failure: RunFailedData, check: RetryCheck, n8n_access: bool) 
             return (
                 f"Check first. A retry starts again from the first step, so {_named(again)} "
                 f"{runs} again."
+            )
+        case CanRetry(starts_again=True, ran=ran) if ran:
+            they = "it doesn’t" if len(ran) == 1 else "they don’t"
+            return (
+                "Yes. A retry starts again from the first step of the version in use, which no "
+                f"longer has {_named(ran)}, so {they} run again."
             )
         case CanRetry(starts_again=False, earlier=None):
             return (

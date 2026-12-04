@@ -51,7 +51,7 @@ export function CheckWorkflowsAnswer({ useCaseId, now, say }: { useCaseId: strin
   const asker = useAsker()
   const nameOf = useDisplayName()
   const [only] = rows?.length === 1 ? rows : []
-  const sentence = only ? oneWorkflowSay(only.useCase, now, nameOf) : rows ? workflowsSay(rows, asker) : null
+  const sentence = only ? oneWorkflowSay(only.useCase, now, nameOf, asker) : rows ? workflowsSay(rows, asker) : null
   useSaidOnce(sentence, say)
   if (!rows) {
     return (

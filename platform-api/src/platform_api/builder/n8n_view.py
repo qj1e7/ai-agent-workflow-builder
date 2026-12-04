@@ -6,8 +6,11 @@ from typing import Any, Literal, Protocol
 
 from pydantic import AwareDatetime, Field
 
-from platform_api.builder.models import N8nBadge, N8nBlockKind, N8nBlockView
+from platform_api.builder.card_store import CardLibrary
+from platform_api.builder.models import BlockView, N8nBadge, N8nBlockKind, N8nBlockView
 from platform_api.builder.n8n_draft import blocks_of, tag_of, view_kind
+from platform_api.builder.service import use_case_plan
+from platform_api.builder.templates import AGENT_CARDS, TEMPLATES
 from platform_api.db import Database
 from platform_api.orchestration import (
     NodeState,
@@ -90,10 +93,19 @@ class RunN8nView(WireModel):
 
 
 class RunBlocksView(WireModel):
-    """Which of a run's blocks ran, by name, as RunN8nView says it, for the steps everyone reads.
-    It names no more than those steps already show."""
+    """The steps of the version a run ran, and which of its blocks ran, by name, as RunN8nView
+    says it, for the steps everyone reads. It names no more than those steps already show."""
 
     run_id: RunId
+    plan: list[BlockView] | None = Field(
+        description="The steps of the version the run ran, as a workflow's plan draws them for "
+        "its version in use, so a run of an older version draws its own steps. Null when the "
+        "platform can't read the version."
+    )
+    blocks: list[N8nBlockView] = Field(
+        description="That version's blocks in the order a run meets them, as a workflow's blocks "
+        "list them for its version in use."
+    )
     states: dict[str, NodeState] = Field(description="As RunN8nView's states.")
     from_n8n: bool = Field(
         description="n8n's own record of the ended run was read, so a block that is not in "
@@ -168,15 +180,15 @@ def with_quiet_blocks(
 
 
 _IN_USE = """
-    SELECT u.n8n_workflow_id, u.current_version, v.document, v.n8n_version_id, v.published_by,
-           v.published_in, v.created_at
+    SELECT u.n8n_workflow_id, u.current_version, v.version, v.template, v.document,
+           v.n8n_version_id, v.published_by, v.published_in, v.created_at
     FROM builder.use_cases u
     JOIN builder.use_case_versions v
       ON v.use_case_id = u.use_case_id AND v.version = u.current_version
     WHERE u.use_case_id = %s AND u.deleted_at IS NULL
 """
 _RAN = """
-    SELECT document FROM builder.use_case_versions
+    SELECT version, template, document FROM builder.use_case_versions
     WHERE use_case_id = %s AND n8n_version_id = %s AND document IS NOT NULL
     ORDER BY version DESC LIMIT 1
 """
@@ -187,6 +199,7 @@ class InN8nViews:
         self._db = db
         self._names = names
         self._runs = runs
+        self._cards = CardLibrary(db)
 
     async def use_case(self, use_case_id: str) -> UseCaseN8nView | None:
         async with self._db.connection("builder") as conn:
@@ -211,16 +224,10 @@ class InN8nViews:
         )
 
     async def run(self, run_id: RunId) -> RunN8nView | None:
-        ran = await self._runs.read(run_id)
-        if ran is None:
+        found = await self._ran(run_id)
+        if found is None:
             return None
-        async with self._db.connection("builder") as conn:
-            row = None
-            if ran.version_id is not None:
-                found = await conn.execute(_RAN, (ran.use_case_id, ran.version_id))
-                row = await found.fetchone()
-            if row is None:
-                row = await (await conn.execute(_IN_USE, (ran.use_case_id,))).fetchone()
+        ran, row = found
         document = None if row is None else row["document"]
         nodes, edges = graph(document)
         return RunN8nView(
@@ -232,6 +239,48 @@ class InN8nViews:
             nodes=nodes,
             edges=edges,
             blocks=[] if document is None else blocks_of(document),
-            states=dict(ran.nodes) if ran.read_n8n else with_quiet_blocks(ran.nodes, nodes, edges),
+            states=_states(ran, nodes, edges),
             from_n8n=ran.read_n8n,
         )
+
+    async def blocks(self, run_id: RunId) -> RunBlocksView | None:
+        found = await self._ran(run_id)
+        if found is None:
+            return None
+        ran, row = found
+        document = None if row is None else row["document"]
+        nodes, edges = graph(document)
+        return RunBlocksView(
+            run_id=run_id,
+            plan=None if row is None else await self._plan(ran.use_case_id, row),
+            blocks=[] if document is None else blocks_of(document),
+            states=_states(ran, nodes, edges),
+            from_n8n=ran.read_n8n,
+        )
+
+    async def _ran(self, run_id: RunId) -> tuple[RunInN8n, Mapping[str, Any] | None] | None:
+        """The run as n8n carried it, with the version its last execution ran, or the version in
+        use while no execution names one the platform keeps."""
+        ran = await self._runs.read(run_id)
+        if ran is None:
+            return None
+        async with self._db.connection("builder") as conn:
+            row = None
+            if ran.version_id is not None:
+                found = await conn.execute(_RAN, (ran.use_case_id, ran.version_id))
+                row = await found.fetchone()
+            if row is None:
+                row = await (await conn.execute(_IN_USE, (ran.use_case_id,))).fetchone()
+        return ran, row
+
+    async def _plan(self, use_case_id: str, row: Mapping[str, Any]) -> list[BlockView]:
+        template = TEMPLATES[row["template"]]
+        pins = [(use_case_id, row["version"])] if template.key == AGENT_CARDS.key else []
+        agents = (await self._cards.agents_of(pins)).get((use_case_id, row["version"]), [])
+        return use_case_plan(template, [agent.card for agent in agents], row["document"])
+
+
+def _states(
+    ran: RunInN8n, nodes: list[N8nNodeView], edges: list[N8nEdgeView]
+) -> dict[str, NodeState]:
+    return dict(ran.nodes) if ran.read_n8n else with_quiet_blocks(ran.nodes, nodes, edges)

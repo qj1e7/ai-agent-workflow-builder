@@ -33,6 +33,8 @@ from platform_api.orchestration import (
     TYPE_OF,
     Block,
     Day,
+    Edge,
+    Flow,
     Grade,
     Schedule,
     Unreadable,
@@ -563,12 +565,16 @@ def changes_between(before: Mapping[str, Any] | None, after: Mapping[str, Any]) 
             else f"Now runs {schedule_words(*when_after)}."
         )
     schedule_said = when_before != when_after and when_after is not None
-    lines.extend(f"Deleted “{name}”." for name in old.blocks if name not in new.blocks)
+    paired = _paired(old, new)
+    kept = set(paired.values())
+    lines.extend(f"Deleted “{name}”." for name in old.blocks if name not in kept)
     for name, block in new.blocks.items():
-        was = old.blocks.get(name)
-        if was is None:
+        if name not in paired:
             lines.append(f"Added “{name}”.")
             continue
+        was = old.blocks[paired[name]]
+        if was.name != name:
+            lines.append(f"Renamed “{was.name}” to “{name}”.")
         if was.disabled != block.disabled:
             lines.append(f"Turned {'off' if block.disabled else 'on'} “{name}”.")
         changed = (was.type, dict(was.parameters)) != (block.type, dict(block.parameters))
@@ -583,11 +589,34 @@ def changes_between(before: Mapping[str, Any] | None, after: Mapping[str, Any]) 
             lines.append(f"Changed the key on “{name}”.")
         if (options := _options_changed(was, block)) is not None:
             lines.append(f"Changed {options} on “{name}”.")
-    if set(old.blocks) == set(new.blocks) and set(old.edges) != set(new.edges):
+    same_blocks = len(paired) == len(old.blocks) == len(new.blocks)
+    if same_blocks and _edges_now(old, paired) != set(new.edges):
         lines.append("Changed how the blocks connect.")
     if (settings := settings_changed(old.settings, new.settings)) is not None:
         lines.append(f"Changed its settings: {settings}.")
     return lines or [NO_CHANGE]
+
+
+def _paired(old: Flow, new: Flow) -> dict[str, str]:
+    """Each block of `new` that `old` has, with its name in `old`. A block is found by the id
+    n8n keeps as its editor renames it, then by its name, which it keeps when a move between
+    n8ns gives it another id."""
+    by_id = {block.id: name for name, block in old.blocks.items() if block.id is not None}
+    paired: dict[str, str] = {}
+    for name, block in new.blocks.items():
+        was = None if block.id is None else by_id.get(block.id)
+        if was is not None and was not in paired.values():
+            paired[name] = was
+    for name in new.blocks:
+        if name not in paired and name in old.blocks and name not in paired.values():
+            paired[name] = name
+    return paired
+
+
+def _edges_now(old: Flow, paired: Mapping[str, str]) -> set[Edge]:
+    """`old`'s edges, under the names its blocks have now."""
+    now = {was: name for name, was in paired.items()}
+    return {Edge(now.get(e.source, e.source), e.exit, now[e.target]) for e in old.edges}
 
 
 def _options_changed(was: Block, block: Block) -> str | None:

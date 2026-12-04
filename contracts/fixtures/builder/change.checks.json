@@ -3,7 +3,7 @@
   "use_case_id": "uc_01JDRAFTRELEASE",
   "name": "Release check",
   "state": "checked",
-  "said": "Checked on practice systems. Deploy it to live when it's ready.",
+  "said": "Checked on practice systems.",
   "base_version": 1,
   "opened_by": "carol",
   "opened_by_name": "Carol",

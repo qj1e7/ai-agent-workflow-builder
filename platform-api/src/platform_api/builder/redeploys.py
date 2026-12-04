@@ -18,6 +18,7 @@ import httpx
 from pydantic import Field
 
 from platform_api.builder.card_store import CardLibrary
+from platform_api.builder.checks_before_deploy import Places, why_not_live
 from platform_api.builder.deploys import (
     AGAIN,
     GONE,
@@ -43,7 +44,7 @@ from platform_api.builder.held_before import held_before
 from platform_api.builder.lifecycle import ChangedOutside, Lifecycle, lifecycle_of
 from platform_api.builder.sweep import CHANGED_IN_N8N_TOO, what_moved
 from platform_api.builder.versions import authors_from, run_digest
-from platform_api.builder.workflow_report import SetUp, workflow_report
+from platform_api.builder.workflow_report import SetUp, WorkflowReport, workflow_report
 from platform_api.db import Connection, Database, hold_workflow
 from platform_api.orchestration import (
     ApprovedSetUp,
@@ -143,8 +144,10 @@ class Redeploys:
         systems: Systems,
         n8n: Reading | None,
         turns_on: TurnsOn,
+        places: Places | None = None,
     ) -> None:
         self._db = db
+        self._places = places
         self._approvals = approvals
         self._deploys = deploys
         self._rules = rules
@@ -238,6 +241,8 @@ class Redeploys:
         changed_in_n8n = marked and why_not is None and await self._held_otherwise(in_use)
         if changed_in_n8n:
             why_not = CHANGED_IN_N8N
+        if marked and why_not is None:
+            why_not = await why_not_live(self._places, in_use.document, await self._report(in_use))
         waiting = going if going is not None and going.state == "waiting" else None
         return DeployAgainView(
             use_case_id=in_use.use_case_id,
@@ -361,11 +366,13 @@ class Redeploys:
         await self._deploys.decided(approved.approval_id)
 
     async def report(self, in_use: InUse) -> WorkflowExplained:
+        return view_of(await self._report(in_use), in_use.use_case_id, in_use.name)
+
+    async def _report(self, in_use: InUse) -> WorkflowReport:
         library = {c.card_id: c for c in await self._cards.list()}
-        report = workflow_report(
+        return workflow_report(
             SetUp("n8n", in_use.document, library), await self._rules.todays_rules()
         )
-        return view_of(report, in_use.use_case_id, in_use.name)
 
     async def held_now(self, use_case_id: str, digest: str, approval_id: str) -> str | None:
         """Why a yes can't be taken today: it was deleted, its version in use changed since the

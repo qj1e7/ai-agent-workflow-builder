@@ -143,11 +143,16 @@ class FakeWorkflows:
     recorded: WorkflowFacts | None = None
     """The use case builder's own facts, which find each version by its deploy records, for a
     test that needs them in place of `versions`."""
+    in_use_workflow: Mapping[str, Any] | None = None
+    """The n8n workflow of the version in use, when a test names one."""
 
     async def workflow(self, n8n_workflow_id: str) -> OwnWorkflow | NothingToRun | None:
         if n8n_workflow_id not in (WORKFLOW, OTHER_WORKFLOW):
             return None
         return OwnWorkflow(SPEC)
+
+    async def in_use(self, n8n_workflow_id: str) -> Mapping[str, Any] | None:
+        return self.in_use_workflow
 
     async def version(
         self, n8n_workflow_id: str, version_id: str, settings: SettingsCheck
@@ -290,7 +295,7 @@ async def test_a_scheduled_first_call_makes_a_run_of_the_publisher_and_reads(t: 
     run = await t.only_run()
     assert (run.started_by, run.spec.trigger) == (ALICE, "schedule")
     assert run.state == working_on(run.run_id, N8nExecutionId("101"), 1, NOW)
-    assert await t.kinds(run.run_id) == ["run_created", "execution_linked"]
+    assert await t.kinds(run.run_id) == ["run_created", "execution_linked", "read"]
     assert t.sources.reads == [("github_releases", REPO, None)]
 
 
@@ -641,6 +646,32 @@ async def test_a_repeated_call_gets_its_first_answer_and_reads_once(t: Calls):
     assert len(t.sources.reads) == 1
     [row] = await t.node_calls()
     assert (row["outcome"], row["attempts"]) == ("answered", 2)
+
+
+@pytest.mark.parametrize(
+    ("work", "items", "line"),
+    [
+        (ReadCall("github_releases", REPO, None), [RELEASE], "Found 1 release in GitHub."),
+        (ReadCall("jira_tickets", "OPS", "statusCategory = Done"), [], "Found no tickets in Jira."),
+    ],
+    ids=["one-release", "no-tickets"],
+)
+async def test_what_a_read_found_is_a_line_of_the_run_s_history_once(
+    t: Calls, work: ReadCall, items: list[dict[str, Any]], line: str
+):
+    """Walk 6, S2-01: a run whose Read answered said Run history (0 steps) beside its done Read,
+    as a Read left no line in the run's log. A repeat gets the first answer and no second line."""
+    t.sources.items = items
+    t.started("101")
+    await t.call("101", work)
+    await t.call("101", work)
+    run = await t.only_run()
+    said = [
+        (e.data.block, e.summary)
+        for e in await t.h.log.read_after(run.run_id, 0)
+        if e.kind == "read"
+    ]
+    assert said == [("Read release", line)]
 
 
 async def test_each_call_moves_the_working_deadline_on(t: Calls):

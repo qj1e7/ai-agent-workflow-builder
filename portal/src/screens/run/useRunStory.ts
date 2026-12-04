@@ -1,7 +1,7 @@
 import { displayName, usePeople } from '../../api/people'
 import { useApproval, useMe, useModelOff, useTroubleshoot, useUseCase } from '../../api/queries'
 import { isOperator } from '../../api/me'
-import type { ApprovalView, Me, RunView, UseCaseView } from '../../api/types'
+import type { ApprovalView, Me, RunBlocksView, RunView, UseCaseView } from '../../api/types'
 import { declineReasons, foundOf } from './decision'
 import type { LiveRun } from './liveRun'
 import { useRunBlocks } from '../../api/workflowQueries'
@@ -51,15 +51,19 @@ export interface StoryInputs {
   readonly adviceLoading: boolean
   readonly modelOff: boolean
   readonly now: Date
-  /** Which of the run's blocks ran, for a workflow of n8n blocks. It colours the steps only once the run shown has ended. */
-  readonly ran?: BlocksRan | null
+  /**
+   * For a workflow of n8n blocks: the steps of the version the run ran, drawn once read, and which of its blocks ran, which colours
+   * them only once the run shown has ended.
+   */
+  readonly ran?: (BlocksRan & Partial<Pick<RunBlocksView, 'plan' | 'blocks'>>) | null
 }
 
 /** The run's story from what was read: the pure part of useRunStory, so a card can be drawn from fixture events. */
 export function storyOf({ run, live, me, nameOf, useCase, approval, advice, adviceLoading, modelOff, now, ran = null }: StoryInputs): Omit<RunStory, 'useCase' | 'approvalId'> {
   const { shown, head, loadedUpTo } = live
   const quick = declineReasons(useCase?.template)
-  const stations = stationsOf(shown, planOf(useCase), triggerWords(shown, useCase?.schedule ?? null, nameOf, run.started_at), isFinished(shown.phase) ? ran : null)
+  const steps = ran?.plan ? { plan: ran.plan, blocks: ran.blocks ?? [] } : useCase
+  const stations = stationsOf(shown, planOf(steps), triggerWords(shown, useCase?.schedule ?? null, nameOf, run.started_at), isFinished(shown.phase) ? ran : null)
   const found = foundOf(head.found, approval?.found)
   return {
     model: shown,

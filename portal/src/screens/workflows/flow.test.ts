@@ -125,4 +125,20 @@ describe('the flow of a workflow n8n carries with no agent', () => {
     expect(statesOf(flow)).toEqual(['done', 'done', 'notrun'])
     expect(flowKeyOf(flow)).toEqual(['done', 'notrun'])
   })
+
+  it('draws only the start of a version that holds no block but its starts, never an Agent it doesn’t have (walk 6, E-04)', () => {
+    const starts: UseCaseView = {
+      ...N8N,
+      template: 'agent_cards',
+      schedule: null,
+      plan: [],
+      blocks: [
+        { name: 'When clicking ‘Execute workflow’', kind: 'manual', badge: 'n8n', tag: null, next: [] },
+        { name: 'Start from the Portal', kind: 'start', badge: 'ours', tag: null, next: [] },
+      ],
+    }
+    const done = run([created, event(2, 'run_succeeded', { outcome: 'test_passed' })])
+    expect(flowOf(starts, null, NOW).steps.map((step) => step.label)).toEqual(['Run now'])
+    expect(flowOf(starts, done, NOW).steps.map((step) => [step.label, step.state])).toEqual([['Run now', 'done']])
+  })
 })

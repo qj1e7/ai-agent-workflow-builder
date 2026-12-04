@@ -38,22 +38,12 @@ export interface ChangeWords {
   readonly text: string
 }
 
-/** The platform's words for a workflow that is not running, and for a check that passed, as its change says them. */
-const STAYS_PAUSED = 'stays paused'
-const READY_TO_DEPLOY = ' Deploy it to live when it’s ready.'
-
-/**
- * The banner's words. The state's own `said` for the person who has the copy and for every state after it is sent, else why it is not theirs.
- * The platform words every change for a workflow that is not running as paused, so a workflow it turned off reads "stays turned off". A
- * check that passed with something left to fix does not say it is ready to deploy, since the reason it can't be sits beside it.
- */
-export function changeWords(offer: WorkflowChangeOut, turnedOff = false): ChangeWords | null {
+/** The banner's words. The state's own `said` for the person who has the copy and for every state after it is sent, else why it is not theirs. */
+export function changeWords(offer: WorkflowChangeOut): ChangeWords | null {
   const { change } = offer
   if (!showsChange(change)) return null
   const someoneElses = WITH_OPENER.has(change.state) && !offer.can_change && offer.why_not !== null
-  let text = curly(someoneElses ? (offer.why_not ?? change.said) : change.said)
-  if (turnedOff) text = text.replace(STAYS_PAUSED, 'stays turned off')
-  if (change.state === 'checked' && !change.can_deploy && change.why_not_deploy) text = text.replace(READY_TO_DEPLOY, '')
+  const text = curly(someoneElses ? (offer.why_not ?? change.said) : change.said)
   return { tone: BAD.has(change.state) ? 'bad' : change.state === 'sent' ? 'wait' : 'off', text }
 }
 

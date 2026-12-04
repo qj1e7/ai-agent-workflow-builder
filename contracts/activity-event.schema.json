@@ -1944,6 +1944,79 @@
       "title": "LegDispatchedData",
       "type": "object"
     },
+    "Read": {
+      "additionalProperties": false,
+      "description": "What a Read block found, once its source answered. A repeat of the call, or another\nexecution of the run given the same answer, adds no line.",
+      "properties": {
+        "actor": {
+          "$ref": "#/$defs/Actor"
+        },
+        "data": {
+          "$ref": "#/$defs/ReadData"
+        },
+        "kind": {
+          "const": "read",
+          "default": "read",
+          "title": "Kind",
+          "type": "string"
+        },
+        "run_id": {
+          "title": "Run Id",
+          "type": "string"
+        },
+        "seq": {
+          "minimum": 1,
+          "title": "Seq",
+          "type": "integer"
+        },
+        "summary": {
+          "title": "Summary",
+          "type": "string"
+        },
+        "ts": {
+          "format": "date-time",
+          "title": "Ts",
+          "type": "string"
+        }
+      },
+      "required": [
+        "run_id",
+        "seq",
+        "ts",
+        "actor",
+        "summary",
+        "data"
+      ],
+      "title": "Read",
+      "type": "object"
+    },
+    "ReadData": {
+      "additionalProperties": false,
+      "properties": {
+        "block": {
+          "description": "The Read block, by its name in the workflow.",
+          "title": "Block",
+          "type": "string"
+        },
+        "found": {
+          "description": "How many items it passed on.",
+          "title": "Found",
+          "type": "integer"
+        },
+        "line": {
+          "description": "What it found, in plain words.",
+          "title": "Line",
+          "type": "string"
+        }
+      },
+      "required": [
+        "block",
+        "found",
+        "line"
+      ],
+      "title": "ReadData",
+      "type": "object"
+    },
     "RoomAddressee": {
       "additionalProperties": false,
       "properties": {
@@ -2881,7 +2954,8 @@
           "type": "string"
         },
         "status": {
-          "$ref": "#/$defs/ToldStatus"
+          "$ref": "#/$defs/ToldStatus",
+          "description": "sent, or not_confirmed when the Tell flow's answer didn't say. Nothing was sent otherwise: would_have_sent in a test run, nothing_to_report, or not_set_up when the Tell flow isn't set up, so the practice copy kept the notice."
         }
       },
       "required": [
@@ -2897,7 +2971,8 @@
         "sent",
         "not_confirmed",
         "would_have_sent",
-        "nothing_to_report"
+        "nothing_to_report",
+        "not_set_up"
       ],
       "type": "string"
     },
@@ -3175,6 +3250,7 @@
       "fix_tried": "#/$defs/FixTried",
       "key_renewed": "#/$defs/KeyRenewed",
       "leg_dispatched": "#/$defs/LegDispatched",
+      "read": "#/$defs/Read",
       "run_created": "#/$defs/RunCreated",
       "run_expired": "#/$defs/RunExpired",
       "run_failed": "#/$defs/RunFailed",
@@ -3284,6 +3360,9 @@
     },
     {
       "$ref": "#/$defs/Told"
+    },
+    {
+      "$ref": "#/$defs/Read"
     },
     {
       "$ref": "#/$defs/FixStarted"

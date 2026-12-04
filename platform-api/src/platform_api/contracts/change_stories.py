@@ -14,6 +14,7 @@ from platform_api.builder.changes import (
     APPROVAL_OFF,
     CHECK_WORDS,
     CHECKED,
+    CHECKED_ONLY,
     DECLINED,
     DONE_FIRST,
     LIVE,
@@ -229,6 +230,7 @@ def change_fixtures() -> dict[str, WireModel]:
         "builder/change.checked.json": checked,
         "builder/change.checks.json": checked.model_copy(
             update={
+                "said": CHECKED_ONLY,
                 "can_deploy": False,
                 "why_not_deploy": fix_first(1),
                 "checks": [

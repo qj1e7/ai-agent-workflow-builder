@@ -241,6 +241,7 @@
             "fix_tried": "#/components/schemas/FixTried",
             "key_renewed": "#/components/schemas/KeyRenewed",
             "leg_dispatched": "#/components/schemas/LegDispatched",
+            "read": "#/components/schemas/Read",
             "run_created": "#/components/schemas/RunCreated",
             "run_expired": "#/components/schemas/RunExpired",
             "run_failed": "#/components/schemas/RunFailed",
@@ -350,6 +351,9 @@
           },
           {
             "$ref": "#/components/schemas/Told"
+          },
+          {
+            "$ref": "#/components/schemas/Read"
           },
           {
             "$ref": "#/components/schemas/FixStarted"
@@ -14546,6 +14550,79 @@
         "title": "QuestionView",
         "type": "object"
       },
+      "Read": {
+        "additionalProperties": false,
+        "description": "What a Read block found, once its source answered. A repeat of the call, or another\nexecution of the run given the same answer, adds no line.",
+        "properties": {
+          "actor": {
+            "$ref": "#/components/schemas/Actor"
+          },
+          "data": {
+            "$ref": "#/components/schemas/ReadData"
+          },
+          "kind": {
+            "const": "read",
+            "default": "read",
+            "title": "Kind",
+            "type": "string"
+          },
+          "run_id": {
+            "title": "Run Id",
+            "type": "string"
+          },
+          "seq": {
+            "minimum": 1.0,
+            "title": "Seq",
+            "type": "integer"
+          },
+          "summary": {
+            "title": "Summary",
+            "type": "string"
+          },
+          "ts": {
+            "format": "date-time",
+            "title": "Ts",
+            "type": "string"
+          }
+        },
+        "required": [
+          "run_id",
+          "seq",
+          "ts",
+          "actor",
+          "summary",
+          "data"
+        ],
+        "title": "Read",
+        "type": "object"
+      },
+      "ReadData": {
+        "additionalProperties": false,
+        "properties": {
+          "block": {
+            "description": "The Read block, by its name in the workflow.",
+            "title": "Block",
+            "type": "string"
+          },
+          "found": {
+            "description": "How many items it passed on.",
+            "title": "Found",
+            "type": "integer"
+          },
+          "line": {
+            "description": "What it found, in plain words.",
+            "title": "Line",
+            "type": "string"
+          }
+        },
+        "required": [
+          "block",
+          "found",
+          "line"
+        ],
+        "title": "ReadData",
+        "type": "object"
+      },
       "ReadFieldView": {
         "additionalProperties": false,
         "properties": {
@@ -15711,12 +15788,35 @@
       },
       "RunBlocksView": {
         "additionalProperties": false,
-        "description": "Which of a run's blocks ran, by name, as RunN8nView says it, for the steps everyone reads.\nIt names no more than those steps already show.",
+        "description": "The steps of the version a run ran, and which of its blocks ran, by name, as RunN8nView\nsays it, for the steps everyone reads. It names no more than those steps already show.",
         "properties": {
+          "blocks": {
+            "description": "That version's blocks in the order a run meets them, as a workflow's blocks list them for its version in use.",
+            "items": {
+              "$ref": "#/components/schemas/N8nBlockView"
+            },
+            "title": "Blocks",
+            "type": "array"
+          },
           "from_n8n": {
             "description": "n8n's own record of the ended run was read, so a block that is not in states never ran.",
             "title": "From N8N",
             "type": "boolean"
+          },
+          "plan": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/BlockView"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The steps of the version the run ran, as a workflow's plan draws them for its version in use, so a run of an older version draws its own steps. Null when the platform can't read the version.",
+            "title": "Plan"
           },
           "run_id": {
             "title": "Run Id",
@@ -15733,6 +15833,8 @@
         },
         "required": [
           "run_id",
+          "plan",
+          "blocks",
           "states",
           "from_n8n"
         ],
@@ -19058,7 +19160,8 @@
             "type": "string"
           },
           "status": {
-            "$ref": "#/components/schemas/ToldStatus"
+            "$ref": "#/components/schemas/ToldStatus",
+            "description": "sent, or not_confirmed when the Tell flow's answer didn't say. Nothing was sent otherwise: would_have_sent in a test run, nothing_to_report, or not_set_up when the Tell flow isn't set up, so the practice copy kept the notice."
           }
         },
         "required": [
@@ -19074,7 +19177,8 @@
           "sent",
           "not_confirmed",
           "would_have_sent",
-          "nothing_to_report"
+          "nothing_to_report",
+          "not_set_up"
         ],
         "type": "string"
       },
@@ -27530,7 +27634,7 @@
     },
     "/api/v1/runs/{run_id}/blocks": {
       "get": {
-        "description": "Which of a run's blocks ran, by name, as GET /api/v1/runs/{run_id}/n8n says it, for the steps view that everyone signed in reads. Once n8n's own record of the ended run is read (from_n8n), a block that is not in states never ran.",
+        "description": "The steps of the version a run ran, and which of its blocks ran, by name, as GET /api/v1/runs/{run_id}/n8n says it, for the steps view that everyone signed in reads. Once n8n's own record of the ended run is read (from_n8n), a block that is not in states never ran.",
         "operationId": "run_blocks_api_v1_runs__run_id__blocks_get",
         "parameters": [
           {

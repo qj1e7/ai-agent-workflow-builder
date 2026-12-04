@@ -219,7 +219,14 @@ def planner_for(
     builder.when_deleted(planner_deploys.deleted)
     drafted.serve_side(planner_deploys.side)
     redeploys = Redeploys(
-        db, approvals, deploys, builder, systems, Drafts(n8n, db), BuilderTurnsOnAgain(builder)
+        db,
+        approvals,
+        deploys,
+        builder,
+        systems,
+        Drafts(n8n, db),
+        BuilderTurnsOnAgain(builder),
+        places=places,
     )
     drafted.serve_side(redeploys.side)
     lab.app.state.drafted = drafted
@@ -234,10 +241,11 @@ class N8nLab:
     lab: Lab
     n8n: FakeN8n
     systems: Systems = AS_HELD
+    places: Places | None = None
     planner: Planner = field(init=False)
 
     def __post_init__(self) -> None:
-        self.planner = planner_for(self.lab, self.n8n, self.systems)
+        self.planner = planner_for(self.lab, self.n8n, self.systems, self.places)
 
     async def create(self, body: Mapping[str, Any] = BODY) -> httpx.Response:
         return await self.lab.call("alice", "POST", "/api/v1/agent-use-cases", body)
@@ -518,6 +526,18 @@ async def test_a_deleted_use_case_s_workflow_is_no_longer_ours(n8n_lab: N8nLab):
     use_case_id = await n8n_lab.moved()
     await n8n_lab.lab.move("alice", "delete", use_case_id)
     assert await n8n_lab.facts().workflow("wf1") is None
+    assert await n8n_lab.facts().in_use("wf1") is None
+
+
+async def test_a_start_again_runs_the_workflow_of_the_version_in_use(n8n_lab: N8nLab):
+    use_case_id = await n8n_lab.moved()
+    row = await n8n_lab.row(
+        "SELECT document FROM builder.use_case_versions WHERE use_case_id = %s AND version = 1",
+        use_case_id,
+    )
+    assert row is not None
+    assert await n8n_lab.facts().in_use("wf1") == row["document"]
+    assert await n8n_lab.facts().in_use("wf-none") is None
 
 
 async def test_the_version_checker_runs_with_its_repository_as_what_its_change_is_about(

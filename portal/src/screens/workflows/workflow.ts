@@ -641,13 +641,28 @@ export const putBackButton = (of: PutBackOf): string => PUT_BACK_WORDS[of].butto
 
 /** The drift mark's banner, as the sketch says it: what happened, what n8n runs now that differs, and the next step for this person. */
 export function changedOutsideBanner(changes: readonly string[], sandbox: boolean, operator: boolean, of: PutBackOf = 'approved'): string {
-  const what = changes.length > 0 ? ` In n8n: ${changes.join(' ')}` : ''
+  return `${CHANGED_OUTSIDE} ${changedOutsideNext(changes, sandbox, operator, of)}`
+}
+
+function changedOutsideNext(changes: readonly string[], sandbox: boolean, operator: boolean, of: PutBackOf): string {
+  const what = changes.length > 0 ? `In n8n: ${changes.join(' ')} ` : ''
   const words = PUT_BACK_WORDS[of]
-  const next = !operator ? words.operator : sandbox ? words.orSandbox : words.toUndo
-  return `${CHANGED_OUTSIDE}${what} ${next}`
+  return `${what}${!operator ? words.operator : sandbox ? words.orSandbox : words.toUndo}`
 }
 
 const TURN_BACK_ON = 'Deploy to live again to turn it back on.'
+
+/**
+ * Why the platform turned a workflow off, and the step its page banner offers, in the banner's words: the platform's lines on a system
+ * that moved, which name Deploy to live again, or what changed in n8n and Put back. The chat's answer about it says these, so the two
+ * never offer different steps. The sandbox the page may also offer is left out, as the answer can't tell whether one is linked.
+ */
+export function turnedOffWhy(useCase: Pick<UseCaseView, 'turned_off' | 'changed_outside' | 'deployed_with_approval_off'>, operator: boolean): string {
+  const changes = useCase.changed_outside ?? []
+  if (useCase.turned_off !== 'system_moved') return `It was changed outside the platform. ${changedOutsideNext(changes, false, operator, putBackOf(useCase))}`
+  const said = changes.join(' ').replaceAll("'", '’')
+  return said !== '' ? said : `A system it uses changed. ${TURN_BACK_ON}`
+}
 
 /**
  * The banner of a workflow the sweep turned off because a system it uses moved (DG9), from the platform's own words on what changed,

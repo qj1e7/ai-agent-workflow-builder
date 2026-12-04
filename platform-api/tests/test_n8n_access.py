@@ -8,6 +8,7 @@ from typing import Any, cast
 
 import httpx
 import pytest
+from psycopg.types.json import Jsonb
 
 from platform_api.bootstrap import LoadedWorkflow, record_status
 from platform_api.builder import Builder
@@ -191,9 +192,88 @@ async def test_a_run_in_n8n_has_each_block_s_state_from_its_calls_then_n8n_s_rec
     assert (await s.call("bob", "GET", "/api/v1/runs/run_n8n/n8n")).status_code == 403
     ran = await s.call("bob", "GET", "/api/v1/runs/run_n8n/blocks")
     assert ran.status_code == 200, "the steps everyone reads say what ran (walk 5, M3-01)"
-    assert ran.json() == {"run_id": "run_n8n", "states": ended["states"], "from_n8n": True}
+    said = ran.json()
+    assert (said["run_id"], said["states"], said["from_n8n"]) == ("run_n8n", ended["states"], True)
+    assert said["blocks"] == ended["blocks"], "the steps are the blocks the In n8n tab draws"
     missing = await s.call("bob", "GET", "/api/v1/runs/run_none/blocks")
     assert missing.status_code == 404
+
+
+def _releases_to_teams(*after_tell: str) -> dict[str, Any]:
+    """A workflow of our blocks, as walk 6's Weekly LangGraph releases to Teams: Read, then Tell,
+    then the blocks named, in a line."""
+    line = ["Start from the Portal", "Read latest releases", "Post in Teams", *after_tell]
+    nodes = [
+        {"name": "Start from the Portal", "type": "CUSTOM.wabStartFromPortal", "parameters": {}},
+        {
+            "name": "Read latest releases",
+            "type": "CUSTOM.wabRead",
+            "parameters": {"source": "github_releases", "place": "langchain-ai/langgraph"},
+        },
+        {
+            "name": "Post in Teams",
+            "type": "CUSTOM.wabTell",
+            "parameters": {"what": "result", "where": "channel"},
+        },
+        *(
+            {"name": name, "type": "n8n-nodes-base.httpRequest", "typeVersion": 4.5}
+            for name in after_tell
+        ),
+    ]
+    connections = {
+        a: {"main": [[{"node": b, "type": "main", "index": 0}]]}
+        for a, b in zip(line, line[1:], strict=False)
+    }
+    return {"name": "Releases to Teams", "nodes": nodes, "connections": connections}
+
+
+async def test_a_run_s_steps_are_the_version_it_ran_not_the_one_in_use(s: InN8n):
+    use_case_id, workflow_id = await in_the_platforms_project(s)
+    ran_version = s.n8n.workflows[workflow_id]["activeVersionId"]
+    async with s.lab.h.db.transaction("builder") as uow:
+        await uow.conn.execute(
+            "DELETE FROM builder.use_case_cards WHERE use_case_id = %s", (use_case_id,)
+        )
+        await uow.conn.execute(
+            "UPDATE builder.use_case_versions SET document = %s"
+            " WHERE use_case_id = %s AND version = 1",
+            (Jsonb(_releases_to_teams("HTTP Request")), use_case_id),
+        )
+        await uow.conn.execute(
+            "INSERT INTO builder.use_case_versions (use_case_id, version, template, name,"
+            " instruction, params, created_at, n8n_version_id, published_by, published_in,"
+            " grade, document)"
+            " SELECT use_case_id, 2, template, name, instruction, params, created_at,"
+            " 'version-two', published_by, published_in, grade, %s"
+            " FROM builder.use_case_versions WHERE use_case_id = %s AND version = 1",
+            (Jsonb(_releases_to_teams()), use_case_id),
+        )
+        await uow.conn.execute(
+            "UPDATE builder.use_cases SET current_version = 2 WHERE use_case_id = %s",
+            (use_case_id,),
+        )
+    async with s.lab.h.db.transaction("orchestration") as uow:
+        await uow.conn.execute(
+            "INSERT INTO orchestration.runs (run_id, use_case_id, idempotency_key, spec,"
+            " started_by, started_at, updated_at, state, state_data)"
+            " VALUES ('run_v1', %s, 'k', '{}', 'carol', %s, %s, 'Failed', '{}')",
+            (use_case_id, NOW, NOW),
+        )
+        await uow.conn.execute(
+            "INSERT INTO orchestration.executions (execution_id, run_id, n8n_workflow_id, mode,"
+            " version_id, linked_at) VALUES ('958', 'run_v1', %s, 'webhook', %s, %s)",
+            (workflow_id, ran_version, NOW),
+        )
+    in_use = (await s.call("bob", "GET", f"/api/v1/use-cases/{use_case_id}")).json()
+    assert [step["name"] for step in in_use["plan"]] == ["Read latest releases", "Post in Teams"]
+
+    ran = (await s.call("bob", "GET", "/api/v1/runs/run_v1/blocks")).json()
+    assert [step["name"] for step in ran["plan"]] == [
+        "Read latest releases",
+        "Post in Teams",
+        "HTTP Request",
+    ], "the run's steps are the version it ran, HTTP Request too (walk 6, S2-04)"
+    assert "HTTP Request" in [block["name"] for block in ran["blocks"]]
 
 
 async def test_the_planner_says_nobody_opens_a_workflow_in_the_platform_s_n8n(s: InN8n):

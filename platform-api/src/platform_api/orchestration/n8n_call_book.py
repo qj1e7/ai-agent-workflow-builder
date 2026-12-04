@@ -353,6 +353,19 @@ class CallBook:
         ).fetchone()
         return None if row is None else row["answer"]
 
+    async def tells_answered(
+        self, uow: UnitOfWork, executions: Sequence[N8nExecutionId]
+    ) -> dict[str, str]:
+        """Each Tell the executions answered, by its block's name, with its answer's status."""
+        rows = await (
+            await uow.conn.execute(
+                "SELECT node_name, answer FROM orchestration.node_calls WHERE kind = 'tell' AND "
+                "outcome = 'answered' AND execution_id = ANY(%s) ORDER BY answered_at",
+                (list(executions),),
+            )
+        ).fetchall()
+        return {str(row["node_name"]): str(row["answer"]["status"]) for row in rows}
+
     async def working_in_run(self, uow: UnitOfWork, run_id: RunId, call: NodeCall) -> bool:
         row = await (
             await uow.conn.execute(

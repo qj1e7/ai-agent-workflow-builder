@@ -35,7 +35,6 @@ import {
   JIRA_CHOICE,
   hasTicketWrite,
   setUpWords,
-  secondName,
   timeWords,
   cardPhase,
   isQuestion,
@@ -1137,12 +1136,7 @@ describe('what the footer counts', () => {
   })
 })
 
-describe('a second workflow of the same name', () => {
-  it('gets the next number, so Set up another never makes two of one name', () => {
-    expect(secondName('LangGraph release check')).toBe('LangGraph release check 2')
-    expect(secondName('LangGraph release check 2')).toBe('LangGraph release check 3')
-  })
-
+describe('the time question', () => {
   it('asks the time in the words of how often it runs', () => {
     expect(timeWords({ often: 'every_day', day: '', at: '', filledFrom: null })).toBe('Every day, at what time?')
     expect(timeWords({ often: 'weekdays', day: '', at: '', filledFrom: null })).toBe('Every weekday, at what time?')

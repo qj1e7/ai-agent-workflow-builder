@@ -49,7 +49,9 @@ type DeniedReason = Literal[
     "not_deployed",
 ]
 type WireVerdict = Literal["approve", "decline"]
-type ToldStatus = Literal["sent", "not_confirmed", "would_have_sent", "nothing_to_report"]
+type ToldStatus = Literal[
+    "sent", "not_confirmed", "would_have_sent", "nothing_to_report", "not_set_up"
+]
 
 
 class Actor(WireModel):
@@ -226,8 +228,18 @@ class SupportReportedData(WireModel):
 
 class ToldData(WireModel):
     block: str = Field(description="The Tell block, by its name in the workflow.")
-    status: ToldStatus
+    status: ToldStatus = Field(
+        description="sent, or not_confirmed when the Tell flow's answer didn't say. Nothing was "
+        "sent otherwise: would_have_sent in a test run, nothing_to_report, or not_set_up when the "
+        "Tell flow isn't set up, so the practice copy kept the notice."
+    )
     line: str = Field(description="What the block did, in plain words.")
+
+
+class ReadData(WireModel):
+    block: str = Field(description="The Read block, by its name in the workflow.")
+    found: int = Field(description="How many items it passed on.")
+    line: str = Field(description="What it found, in plain words.")
 
 
 class _Envelope(WireModel):
@@ -391,6 +403,14 @@ class Told(_Envelope):
     data: ToldData
 
 
+class Read(_Envelope):
+    """What a Read block found, once its source answered. A repeat of the call, or another
+    execution of the run given the same answer, adds no line."""
+
+    kind: Literal["read"] = "read"
+    data: ReadData
+
+
 class FixStarted(_Envelope):
     kind: Literal["fix_started"] = "fix_started"
     data: FixStartedData
@@ -457,6 +477,7 @@ type ActivityEvent = Annotated[
     | RunLost
     | SupportReported
     | Told
+    | Read
     | FixStarted
     | FixHandoff
     | FixRound

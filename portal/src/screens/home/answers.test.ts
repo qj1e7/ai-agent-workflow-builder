@@ -308,6 +308,17 @@ describe('Check my workflows about the one workflow they have', () => {
     expect(unmoved, 'a workflow with no schedule that could not move says Not running as a next run too').toMatch(/ Next run: Not running\.$/)
   })
 
+  it('names the step the workflow’s page offers when the platform turned it off (walk 6, S6-01)', () => {
+    const moved = one({ state: 'changed_outside', turned_off: 'system_moved', changed_outside: ["Jira's address or account changed. Deploy to live again to turn it back on."] })
+    expect(oneWorkflowSay(moved, NOW, nameOf)).toBe(`“${PLANTED}” is turned off. Jira’s address or account changed. Deploy to live again to turn it back on. It hasn’t run yet.`)
+    const changed = one({ state: 'changed_outside', turned_off: 'changed_in_n8n', changed_outside: ['Deleted “Ask an Approver”.'] })
+    expect(oneWorkflowSay(changed, NOW, nameOf)).toBe(
+      `“${PLANTED}” is turned off. It was changed outside the platform. In n8n: Deleted “Ask an Approver”. Put back the approved version to undo the change. It hasn’t run yet.`,
+    )
+    expect(oneWorkflowSay(changed, NOW, nameOf, 'approver')).toContain('An Operator can put back the approved version.')
+    expect(oneWorkflowSay({ ...changed, deployed_with_approval_off: true }, NOW, nameOf)).toContain('Put back the deployed version')
+  })
+
   it('names no next run while it is paused, and says how its last run went', () => {
     const last: UseCaseView['last_run'] = {
       ...(stoppedUseCase as UseCaseView).last_run!,

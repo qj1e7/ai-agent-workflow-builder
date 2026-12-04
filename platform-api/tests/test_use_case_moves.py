@@ -15,7 +15,9 @@ import pytest
 
 from platform_api.bootstrap import ask_for_restore
 from platform_api.builder import Builder
+from platform_api.builder.checks_before_deploy import Places
 from platform_api.builder.deploys import APPROVED_JIRA, Deploys, HeldNow, counted_for
+from platform_api.builder.held_before import HeldBefore
 from platform_api.builder.layout import CREATE_TICKET, schedule_rule
 from platform_api.builder.models import UseCaseScheduleIn
 from platform_api.builder.moves import (
@@ -49,6 +51,7 @@ from tests.conftest import PostgresUrls
 from tests.fake_n8n import FakeN8n
 from tests.support import ALICE, BOB, CAROL, SPEC, TEAM_ZONE, schedule_owners_listed
 from tests.test_builder_lifecycle import Lab, ModelConnected
+from tests.test_checks_before_deploy import FakePlaces
 from tests.test_drafted_workflows import HELD
 from tests.test_n8n_builder import BODY, ERROR_WORKFLOW, WRITES, as_linked, lab
 from tests.test_n8n_calls import DEPLOYED
@@ -177,7 +180,12 @@ class Moving:
         return run_id
 
 
-def moving(lab: Lab, owner_url: str, simulations: UseCaseSimulations | None = None) -> Moving:
+def moving(
+    lab: Lab,
+    owner_url: str,
+    simulations: UseCaseSimulations | None = None,
+    places: Places | None = None,
+) -> Moving:
     n8n = FakeN8n()
     store = Errors(n8n, lab.h.db)
     cancels = Cancels()
@@ -193,6 +201,7 @@ def moving(lab: Lab, owner_url: str, simulations: UseCaseSimulations | None = No
         requests=cancels,
         simulations=simulations,
         systems=HeldNow(HELD),
+        places=places,
     )
     return Moving(lab, n8n, store, builder, owner_url, cancels)
 
@@ -239,6 +248,23 @@ async def test_the_move_lays_it_out_in_n8n_with_its_schedule_and_puts_it_live(m:
         (2, None),
         (1, None),
     ]
+
+
+async def test_the_move_runs_the_checks_deploy_to_live_runs_and_says_why_it_stays(
+    lab: Lab, postgres: PostgresUrls
+):
+    """Walk 6, M1: the move puts a version live, so it waits for the checks before deploy as
+    every other way to live does, and keeps their words for the workflow's page."""
+    m = moving(lab, postgres.owner, places=FakePlaces(places={}))
+    use_case_id = await m.shared()
+
+    moved = await m.moves.move(use_case_id)
+
+    gone = "GitHub repository langchain-ai/langgraph not found."
+    assert moved == HeldBefore(gone)
+    assert (await m.use_case(use_case_id))["engine"] != "own"
+    view = await m.builder.get_use_case(use_case_id)
+    assert view is not None and view.move_refused == gone
 
 
 async def test_safety_a_moved_workflow_asks_for_a_yes_before_its_write(m: Moving):

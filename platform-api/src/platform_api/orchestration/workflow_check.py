@@ -287,6 +287,8 @@ class Block:
     options: Mapping[str, JsonValue] = field(default_factory=dict[str, JsonValue])
     """n8n's options on it beyond what it does, as its editor's Settings tab sets them, such as
     its retries or going on past a failure: every field but n8n's own ids."""
+    id: str | None = None
+    """n8n's own id for it, which stays when its editor renames it."""
 
     @property
     def spec(self) -> NodeType | None:
@@ -355,6 +357,7 @@ def read_flow(document: Mapping[str, Any]) -> Flow:
             node.credentials,
             node.disabled,
             {k: v for k, v in (node.model_extra or {}).items() if k not in N8N_IDS},
+            _n8n_id(node),
         )
         for node in parsed.nodes
     }
@@ -374,6 +377,11 @@ def read_flow(document: Mapping[str, Any]) -> Flow:
         if target.node in blocks
     )
     return Flow(blocks, edges, parsed.settings, run_by)
+
+
+def _n8n_id(node: _Node) -> str | None:
+    found = (node.model_extra or {}).get("id")
+    return found if isinstance(found, str) else None
 
 
 _AI_LINKS = TypeAdapter(list[list[_Target] | None])

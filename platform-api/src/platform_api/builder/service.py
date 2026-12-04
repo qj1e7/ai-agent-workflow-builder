@@ -18,6 +18,7 @@ from platform_api.builder.cards import (
     plan_for_cards,
     tool_list,
 )
+from platform_api.builder.checks_before_deploy import Places, why_not_live
 from platform_api.builder.deploys import (
     Carrying,
     Deploy,
@@ -165,7 +166,13 @@ from platform_api.builder.versions import (
 )
 from platform_api.builder.views import template_view
 from platform_api.builder.watchlist import Watchlist
-from platform_api.builder.workflow_report import Team, block_steps, each_run_approvers
+from platform_api.builder.workflow_report import (
+    SetUp,
+    Team,
+    block_steps,
+    each_run_approvers,
+    workflow_report,
+)
 from platform_api.db import Connection, Database, UnitOfWork, hold_workflow, json
 from platform_api.orchestration import (
     TYPE_OF,
@@ -682,8 +689,11 @@ class Builder:
         reads: Mapping[str, SourceReads] | None = None,
         systems: Systems | None = None,
         addresses: PlatformAddresses | None = None,
+        places: Places | None = None,
     ) -> None:
         self._db = db
+        self._places = places
+        """What the team's keys reach, for the checks before a version goes live. None runs none."""
         self._tell_flow = tell_flow
         """Whether the team's Tell flow is set. Until it is, no report says a Tell tells the
         team."""
@@ -737,6 +747,7 @@ class Builder:
                 self._zone,
                 watchlist,
                 simulations=self.simulations,
+                why_not_live=self.why_not_live,
             )
         )
         """The moves off the shared run workflow, and Restore to n8n (ENGINE-PLAN 2.6, E10)."""
@@ -752,6 +763,11 @@ class Builder:
             rows = await cursor.fetchall()
         schedules = {saved.use_case_id: saved for saved in await self._schedules.all()}
         return UseCaseList(use_cases=await self._views(rows, schedules, viewer))
+
+    async def names_in_use(self) -> list[str]:
+        """Every name a new workflow's set-up keeps clear of."""
+        async with self._db.connection("builder") as conn:
+            return await names_in_use(conn, "")
 
     async def get_use_case(
         self, use_case_id: str, viewer: Principal | None = None
@@ -1065,6 +1081,15 @@ class Builder:
         error_workflow = None if self._n8n is None else await self._n8n.error_workflow_id()
         return Team(error_workflow, self._zone, await self.facts.known(), tell_flow=self._tell_flow)
 
+    async def why_not_live(self, document: Mapping[str, Any]) -> str | None:
+        """Why a version can't go live as it is: the checks Deploy to live runs, for each other
+        way a version goes live here (walk 6, M1)."""
+        if self._places is None:
+            return None
+        library = {c.card_id: c for c in await self._cards.list()}
+        report = workflow_report(SetUp("n8n", document, library), await self.todays_rules())
+        return await why_not_live(self._places, document, report)
+
     async def list_versions(self, use_case_id: str) -> VersionList | None:
         async with self._db.connection("builder") as conn:
             row = await (await conn.execute(_USE_CASE_ROW, (use_case_id,))).fetchone()
@@ -1170,7 +1195,11 @@ class Builder:
                 elif decided.undid is not None:
                     if await counted(uow.conn, use_case_id, run_digest(target)) is None:
                         return NotApproved()
+                    if (refused := await self.why_not_live(target)) is not None:
+                        return HeldBefore(refused)
                 elif target != row["document"]:
+                    if (refused := await self.why_not_live(target)) is not None:
+                        return HeldBefore(refused)
                     assert self._n8n is not None
                     if (error_workflow := await self._n8n.error_workflow_id()) is None:
                         return N8nNotReady(NO_ERROR_WORKFLOW)
@@ -1309,6 +1338,8 @@ class Builder:
             if not stale and held != current.held:
                 if await counted(uow.conn, use_case_id, run_digest(held.document)) is None:
                     return NotApproved()
+                if (refused := await self.why_not_live(held.document)) is not None:
+                    return HeldBefore(refused)
                 live = is_on(state)
                 put = await self._put_in_use(use_case_id, row, current, source, held, live)
                 if not isinstance(put, InUse):
@@ -1398,6 +1429,8 @@ class Builder:
             if await self._held_otherwise(row["n8n_workflow_id"], kept.version_id):
                 return HeldBefore(f"{what_moved(moved)} {CHANGED_IN_N8N_TOO}")
             return HeldBefore(systems_moved(moved))
+        if (refused := await self.why_not_live(kept.document)) is not None:
+            return HeldBefore(refused)
         after = went_live(state)
         live = is_on(after)
         workflow_id = row["n8n_workflow_id"]
@@ -1598,6 +1631,15 @@ class Builder:
                     and (held := await held_before(uow.conn, use_case_id)) is not None
                 ):
                     return held
+                if (
+                    _own(row)
+                    and deployed is None
+                    and is_on(after)
+                    and not is_on(before)
+                    and (refused := await self.why_not_live(row["document"])) is not None
+                ):
+                    # Deploy to live's own turn on ran them at its press.
+                    return HeldBefore(refused)
                 if _own(row) and isinstance(before, Deleted) and not isinstance(after, Deleted):
                     back = await self._bring_back(uow, use_case_id, row)
                     if isinstance(back, N8nNotReady):

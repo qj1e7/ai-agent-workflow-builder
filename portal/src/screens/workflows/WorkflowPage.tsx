@@ -366,7 +366,7 @@ function WorkflowView({ useCase, me, now, onReread }: ViewProps) {
           </div>
         ) : null}
       </div>
-      {offer ? <ChangeBanner useCaseId={id} offer={offer} primary={changeLeads} turnedOff={useCase.state === 'changed_outside'} /> : null}
+      {offer ? <ChangeBanner useCaseId={id} offer={offer} primary={changeLeads} /> : null}
       {n8nAccess ? <ViewTabs main="Summary" shown={shownView} onShow={showView} className={styles['views']} /> : null}
       {shownView === 'n8n' ? (
         <WorkflowInN8n useCase={useCase} inN8n={inN8n} now={now} sandbox={sandbox} leadsWith={changeLeads ? 'change' : null} />
