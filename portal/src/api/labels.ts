@@ -66,6 +66,7 @@ export const runOutcomeLabel: Record<RunOutcome, string> = {
   written: 'Written',
   nothing_to_write: 'Nothing to write',
   test_passed: 'Test run passed',
+  may_have_changed: 'May have changed data',
 }
 
 export const roleLabel: Record<Role, string> = {
