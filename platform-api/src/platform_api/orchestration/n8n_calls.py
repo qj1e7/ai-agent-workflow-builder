@@ -1147,6 +1147,8 @@ class FailedExecution:
     waited: bool = False
     """`block` was waiting when the execution stopped. n8n's own retry then passes it by its first
     exit without running it, for our Ask an Approver No answer, with nobody deciding."""
+    end: Literal["error", "canceled", "crashed"] = "error"
+    """How n8n says the execution ended. One cancelled or crashed holds no error of its own."""
 
 
 @dataclass(frozen=True)

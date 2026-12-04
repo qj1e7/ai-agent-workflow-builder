@@ -1594,18 +1594,24 @@ def _facts(record: ExecutionRecord) -> ExecutionFacts:
 def _failed(execution_id: N8nExecutionId, record: ExecutionRecord) -> FailedExecution:
     """n8n's retry picks up at the first of the blocks still to run in the progress it saved,
     which for an error is the block that failed. A cancelled or crashed execution's error names
-    no block, and its last block run may be the one before (n8n 2.42.6, spike 4 Dec 2026)."""
+    no block, and its last block run may be the one before (n8n 2.42.6, spike 4 Dec 2026). n8n
+    saves no run data for the block it was running when it cancelled the execution, which may
+    have done its part, so that block counts as run (spike q2-slow-stopped)."""
+    end = record.status if record.status in ("canceled", "crashed") else "error"
+    ran = set(record.ran)
+    if end != "error" and record.running is not None:
+        ran.add(record.running)
     workflow = record.workflow
     changed = (
         None
         if workflow is None
-        else tuple(name for name in skipped_in_tests(workflow) if name in record.ran)
+        else tuple(name for name in skipped_in_tests(workflow) if name in ran)
     )
     named = [n for n in _nodes(workflow or {}) if n.get("name") == record.running]
     block = record.failed_block or (named[0] if named else None)
     waited = block is not None and record.ran.get(str(block.get("name"))) == "waiting"
     return FailedExecution(
-        execution_id, _facts(record), record.failed_node, record.error, block, changed, waited
+        execution_id, _facts(record), record.failed_node, record.error, block, changed, waited, end
     )
 
 
