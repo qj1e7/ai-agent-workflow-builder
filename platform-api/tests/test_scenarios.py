@@ -294,70 +294,70 @@ def test_a_pinned_read_is_never_played_as_not_found_or_too_slow() -> None:
     [
         (
             spec("happy_path", reads={"Nowhere": {"serve": "recorded"}}),
-            'The version has no block "Nowhere" that reads a source.',
+            "The version has no block “Nowhere” that reads a source.",
         ),
         (
             spec("happy_path", reads={"Compare": {"serve": "recorded"}}),
-            'The version has no block "Compare" that reads a source.',
+            "The version has no block “Compare” that reads a source.",
         ),
         (
             spec("happy_path", agents={"Propose a change": {}}),
-            'The version has no Agent block "Propose a change".',
+            "The version has no Agent block “Propose a change”.",
         ),
         (
             spec("happy_path", reads={"Read releases": {"serve": "recorded", "sample": "nope"}}),
-            'There is no recorded sample "nope".',
+            "There is no recorded sample “nope”.",
         ),
         (
             spec(
                 "happy_path",
                 reads={"Read releases": {"serve": "recorded", "sample": "made_up.read.page"}},
             ),
-            'The sample "made_up.read.page" is not what "Read releases" reads.',
+            "The sample “made_up.read.page” is not what “Read releases” reads.",
         ),
         (
             spec("odd_data", reads={"Read releases": {"serve": "varied"}}),
-            '"Read releases" is varied, so it names how to vary it.',
+            "“Read releases” is varied, so it names how to vary it.",
         ),
         (
             spec("happy_path", reads={"Read releases": {"serve": "recorded", "vary": ["suffix"]}}),
-            '"Read releases" is not varied, so it names no way to vary it.',
+            "“Read releases” is not varied, so it names no way to vary it.",
         ),
         (
             spec(
                 "odd_data",
                 reads={"Read releases": {"serve": "varied", "vary": ["suffix", "suffix"]}},
             ),
-            '"Read releases" names "suffix" twice.',
+            "“Read releases” names “suffix” twice.",
         ),
         (
             spec("nothing_new", reads={"Read releases": {"serve": "recorded"}}),
-            '"Nothing new" serves every read empty.',
+            "“Nothing new” serves every read empty.",
         ),
         (
             spec("source_not_found", reads={"Read releases": {"serve": "recorded"}}),
-            '"Source not found" plays at least one read as not found, and serves every other '
+            "“Source not found” plays at least one read as not found, and serves every other "
             "as recorded.",
         ),
         (
             spec("timeout", reads={"Read releases": {"serve": "not_found"}}),
-            '"Timeout" plays at least one read as too slow, and serves every other as recorded.',
+            "“Timeout” plays at least one read as too slow, and serves every other as recorded.",
         ),
         (
             spec("happy_path", reads={"Read releases": {"serve": "empty"}}),
-            '"Happy path" serves every read as recorded.',
+            "“Happy path” serves every read as recorded.",
         ),
         (
             spec("approver_says_no", reads={"Read releases": {"serve": "too_slow"}}),
-            '"Approver says no" serves every read as recorded.',
+            "“Approver says no” serves every read as recorded.",
         ),
         (
             spec("odd_data", reads={"Read releases": {"serve": "empty"}}),
-            '"Odd data" varies at least one read, and serves every other as recorded.',
+            "“Odd data” varies at least one read, and serves every other as recorded.",
         ),
         (
             spec("happy_path", agents={"Compare": {"serve": "too_slow"}}),
-            'Only "Timeout" plays an agent as too slow.',
+            "Only “Timeout” plays an agent as too slow.",
         ),
     ],
 )
@@ -372,18 +372,18 @@ def test_a_variation_the_sample_has_no_field_for_is_refused() -> None:
     plan = planned(version)
     given = spec("odd_data", reads={"Read the page": {"serve": "varied", "vary": ["suffix"]}})
     assert check(given, plan, RecordedSamples()) == (
-        'A Confluence page has no version to vary with "suffix".',
+        "A Confluence page has no version to vary with “suffix”.",
     )
 
 
 def test_a_kind_that_does_not_apply_is_refused() -> None:
     no_ask = planned(release_check(ask=False, write=False))
     assert check(spec("approver_says_no"), no_ask, RecordedSamples()) == (
-        '"Approver says no" needs an Ask an Approver block, and this version has none.',
+        "“Approver says no” needs an Ask an Approver block, and this version has none.",
     )
     no_read = planned(release_check([]))
     assert check(spec("timeout"), no_read, RecordedSamples()) == (
-        '"Timeout" needs a block that reads a source, and this version has none.',
+        "“Timeout” needs a block that reads a source, and this version has none.",
     )
 
 
@@ -403,8 +403,8 @@ def test_every_problem_names_its_scenario_and_names_are_kept_apart() -> None:
     bad = spec("happy_path", name="first", reads={"Nowhere": {"serve": "recorded"}})
     again = spec("nothing_new", name="first")
     assert check_all([bad, again], plan, samples) == (
-        'first: The version has no block "Nowhere" that reads a source.',
-        'Two scenarios are named "first".',
+        "first: The version has no block “Nowhere” that reads a source.",
+        "Two scenarios are named “first”.",
     )
 
 

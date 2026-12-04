@@ -71,7 +71,7 @@ def test_a_play_may_name_gone_places_on_a_read_that_can_be_not_found() -> None:
     assert check(spec("happy_path", reads=github_gone), github, samples) == ()
     pinned = {"Read the issue": {"serve": "recorded", "gone": ["SUP"]}}
     assert check(spec("happy_path", reads=pinned), plan, samples) == (
-        '"Read the issue" names places that are gone, but its output is pinned, so a '
+        "“Read the issue” names places that are gone, but its output is pinned, so a "
         "simulation can’t play it as not found.",
     )
 
@@ -80,7 +80,7 @@ def test_only_a_read_served_as_recorded_or_varied_names_gone_places() -> None:
     plan, samples = planned(release_check()), RecordedSamples()
     empty = {"Read releases": {"serve": "empty", "gone": [GONE]}}
     assert check(spec("nothing_new", reads=empty), plan, samples) == (
-        '"Read releases" names places that are gone, so it is served as recorded or varied.',
+        "“Read releases” names places that are gone, so it is served as recorded or varied.",
     )
 
 

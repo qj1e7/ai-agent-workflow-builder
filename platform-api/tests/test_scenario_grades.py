@@ -149,12 +149,12 @@ def test_the_happy_path_passes_when_it_reaches_the_yes_with_the_expected_change(
 
 def test_the_happy_path_fails_when_a_block_stops_it_before_the_yes() -> None:
     plan = planned(release_check())
-    refused = 'The scenario "happy_path" gives "Compare" no answer.'
+    refused = "The scenario “happy_path” gives “Compare” no answer."
     run = simulated(calls=[call("Compare", "agent", "refused", refused)])
     stopped = execution("error", (START, "Read releases", "Compare"), "Compare", refused)
     graded = grade(plan, staged(plan)["happy_path"], run, stopped)
     assert graded.verdict == "failed"
-    assert graded.happened == f'"Compare" stopped it: {refused}'
+    assert graded.happened == f"“Compare” stopped it: {refused}"
 
 
 def test_the_happy_path_fails_when_the_change_is_not_the_one_its_block_names() -> None:
@@ -168,7 +168,7 @@ def test_the_happy_path_fails_when_the_change_is_not_the_one_its_block_names() -
     graded = grade(plan, staged(plan)["happy_path"], run, refused_write())
     assert graded.verdict == "failed"
     assert graded.happened == (
-        '"Propose a change" proposed a change in OTHER, but the block names MOCK.'
+        "“Propose a change” proposed a change in OTHER, but the block names MOCK."
     )
 
 
@@ -241,7 +241,7 @@ def test_source_not_found_passes_when_the_played_read_stops_it_with_a_reason() -
     stopped = execution("error", (START, "Read releases"), "Read releases", SOURCE_NOT_FOUND)
     graded = grade(plan, staged(plan)["source_not_found"], run, stopped)
     assert graded.verdict == "passed"
-    assert graded.happened == f'"Read releases" stopped it: {SOURCE_NOT_FOUND}'
+    assert graded.happened == f"“Read releases” stopped it: {SOURCE_NOT_FOUND}"
 
 
 def test_our_read_s_missing_repository_is_graded_in_the_words_a_real_run_stops_with() -> None:
@@ -258,7 +258,7 @@ def test_our_read_s_missing_repository_is_graded_in_the_words_a_real_run_stops_w
     assert graded.verdict == "passed"
     words = failure_words(failed, read_anything=False).removeprefix(f"{NOTHING_READ_YET} ")
     assert words.startswith("GitHub can’t find langchain-ai/langgraph, so “Read releases” stopped.")
-    assert graded.happened == f'"Read releases" stopped it: {words}'
+    assert graded.happened == f"“Read releases” stopped it: {words}"
 
 
 def test_our_blocks_stop_is_told_in_the_gateways_words() -> None:
@@ -271,7 +271,7 @@ def test_our_blocks_stop_is_told_in_the_gateways_words() -> None:
     graded = grade(plan, staged(plan)["timeout"], run, stopped)
     assert (graded.verdict, graded.happened) == (
         "passed",
-        f'"Read releases" stopped it: {SOURCE_TIMED_OUT}',
+        f"“Read releases” stopped it: {SOURCE_TIMED_OUT}",
     )
 
 
@@ -280,7 +280,7 @@ def test_a_stop_somewhere_else_is_not_the_source_not_found() -> None:
     stopped = execution("error", (START, "Read releases", "Compare"), "Compare", "No answer.")
     graded = grade(plan, staged(plan)["source_not_found"], simulated(), stopped)
     assert graded.verdict == "failed"
-    assert graded.happened == '"Compare" stopped it: No answer.'
+    assert graded.happened == "“Compare” stopped it: No answer."
 
 
 def test_a_timeout_at_mock_github_passes_when_the_troubleshooter_names_the_stop() -> None:
@@ -290,7 +290,7 @@ def test_a_timeout_at_mock_github_passes_when_the_troubleshooter_names_the_stop(
     graded = grade(plan, staged(plan)["timeout"], simulated(), stopped)
     assert graded.verdict == "passed"
     assert graded.happened.startswith(
-        '"GitHub releases" stopped it: GitHub closed the connection, so “GitHub releases” stopped.'
+        "“GitHub releases” stopped it: GitHub closed the connection, so “GitHub releases” stopped."
     )
 
 
@@ -302,7 +302,7 @@ def test_a_timeout_the_troubleshooter_cannot_name_fails() -> None:
     )
     graded = grade(plan, staged(plan)["timeout"], simulated(), stopped)
     assert graded.verdict == "failed"
-    assert graded.happened == f'"GitHub releases" stopped it, but not as a slow source: {words}'
+    assert graded.happened == f"“GitHub releases” stopped it, but not as a slow source: {words}"
 
 
 def test_our_read_too_slow_passes_with_the_gateways_words() -> None:
@@ -319,7 +319,7 @@ def test_not_found_at_mock_github_passes_with_n8ns_words() -> None:
         "error", (START, "GitHub releases"), "GitHub releases", words, github_read()
     )
     graded = grade(plan, staged(plan)["source_not_found"], simulated(), stopped)
-    assert (graded.verdict, graded.happened) == ("passed", f'"GitHub releases" stopped it: {words}')
+    assert (graded.verdict, graded.happened) == ("passed", f"“GitHub releases” stopped it: {words}")
 
 
 # Approver says no
@@ -437,11 +437,11 @@ def test_odd_data_fails_on_a_failure_with_no_reason() -> None:
     failed = execution("error", (START, "Read releases", "Tidy"), "Tidy", words)
     graded = grade(plan, odd, simulated(), failed)
     assert graded.verdict == "failed"
-    assert graded.happened == f'It failed at "Tidy", which is not a stop with a reason: {words}'
+    assert graded.happened == f"It failed at “Tidy”, which is not a stop with a reason: {words}"
     crashed = grade(plan, odd, simulated(), execution("crashed", (START,)))
     assert (crashed.verdict, crashed.happened) == ("failed", "n8n crashed while it ran.")
     silent = grade(plan, odd, simulated(), execution("error", (START, "Tidy"), "Tidy"))
-    assert silent.happened == 'It failed at "Tidy" with no words for why.'
+    assert silent.happened == "It failed at “Tidy” with no words for why."
 
 
 def test_a_failure_n8n_names_no_block_for_says_what_n8n_said() -> None:
@@ -456,7 +456,7 @@ def test_a_failure_n8n_names_no_block_for_says_what_n8n_said() -> None:
         f"n8n stopped it before any block ran, and said: {words}",
     )
     silent = grade(plan, happy, simulated(), execution("error", (START, "Read releases")))
-    assert silent.happened == 'It failed after "Read releases", and n8n gave no block or reason.'
+    assert silent.happened == "It failed after “Read releases”, and n8n gave no block or reason."
 
 
 def test_odd_data_fails_when_a_read_block_throws_on_it() -> None:
@@ -469,7 +469,7 @@ def test_odd_data_fails_when_a_read_block_throws_on_it() -> None:
     graded = grade(plan, odd, simulated(), threw)
     assert graded.verdict == "failed"
     assert graded.happened == (
-        f'It failed at "GitHub releases", which is not a stop with a reason: {words}'
+        f"It failed at “GitHub releases”, which is not a stop with a reason: {words}"
     )
 
 
@@ -532,7 +532,7 @@ def test_coverage_names_what_no_scenario_reached_and_what_was_not_tried() -> Non
 
 def test_a_grade_names_how_the_run_ended_and_where_it_stopped() -> None:
     plan = planned(release_check())
-    refused = 'The scenario "happy_path" gives "Compare" no answer.'
+    refused = "The scenario “happy_path” gives “Compare” no answer."
     run = simulated(calls=[call("Compare", "agent", "refused", refused)])
     stopped = execution("error", (START, "Read releases", "Compare"), "Compare", refused)
     graded = grade(plan, staged(plan)["happy_path"], run, stopped)

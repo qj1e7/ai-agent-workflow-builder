@@ -174,19 +174,19 @@ def _stopped(plan: SimulationPlan, run: SimulatedRun, execution: ExecutionRecord
         if stop is not None:
             # A place not found, in the words a real run's stop says it with (failure_words).
             said = stop_words(stop)
-            return _Seen("stopped", f'"{at}" stopped it: {said}', at, named=True, said=said)
+            return _Seen("stopped", f"“{at}” stopped it: {said}", at, named=True, said=said)
         # The gateway's own words, as n8n shows only its status for an answer to try again.
         said = next((c.detail for c in reversed(run.calls) if c.block == at and c.detail), words)
         if said:
-            return _Seen("stopped", f'"{at}" stopped it: {said}', at, named=True, said=said)
+            return _Seen("stopped", f"“{at}” stopped it: {said}", at, named=True, said=said)
     if not words:
-        return _Seen("failed", f'It failed at "{at}" with no words for why.', at)
+        return _Seen("failed", f"It failed at “{at}” with no words for why.", at)
     if block.role in ("read", "notice") and block.mode != "pinned":
         stop = source_stop(at, execution.failed_block, words)
         said = words if stop is None else stop_words(stop)
         named = stop is not None
-        return _Seen("stopped", f'"{at}" stopped it: {said}', at, named=named, said=said)
-    return _Seen("failed", f'It failed at "{at}", which is not a stop with a reason: {words}', at)
+        return _Seen("stopped", f"“{at}” stopped it: {said}", at, named=named, said=said)
+    return _Seen("failed", f"It failed at “{at}”, which is not a stop with a reason: {words}", at)
 
 
 def _unnamed(execution: ExecutionRecord, words: str) -> str:
@@ -196,7 +196,7 @@ def _unnamed(execution: ExecutionRecord, words: str) -> str:
     if not ran:
         lead = "n8n stopped it before any block ran"
         return f"{lead}, and said: {words}" if words else f"{lead}, and gave no reason."
-    lead = f'It failed after "{ran[-1]}"'
+    lead = f"It failed after “{ran[-1]}”"
     if words:
         return f"{lead}, at a block n8n doesn’t name. n8n said: {words}"
     return f"{lead}, and n8n gave no block or reason."
@@ -228,7 +228,7 @@ def _wrong_change(plan: SimulationPlan, run: SimulatedRun) -> str | None:
         if block is None or block.role != "propose":
             continue
         action, place = (_literal(block.parameters.get(k)) for k in ("action", "place"))
-        said = f'"{change.block}" proposed'
+        said = f"“{change.block}” proposed"
         if action is not None and change.action != action:
             return f"{said} {change.action}, but the block names {action}."
         if place is not None and change.place != place:
@@ -281,12 +281,12 @@ def _problem(
             block = plan.block(seen.at)
             own = block is not None and not block.node_type.startswith(OURS)
             if staged.kind == "timeout" and own and not seen.named:
-                return f'"{seen.at}" stopped it, but not as a slow source: {seen.said}'
+                return f"“{seen.at}” stopped it, but not as a slow source: {seen.said}"
             return None
         case "approver_says_no":
             return None if seen.ending == "declined" else seen.happened
         case "odd_data" if seen.ending == "stopped" and not seen.named:
-            return f'It failed at "{seen.at}", which is not a stop with a reason: {seen.said}'
+            return f"It failed at “{seen.at}”, which is not a stop with a reason: {seen.said}"
         case "odd_data":
             return None if seen.ending in WITH_A_REASON else seen.happened
 

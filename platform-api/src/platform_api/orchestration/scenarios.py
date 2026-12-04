@@ -308,7 +308,7 @@ def kinds_that_apply(plan: SimulationPlan) -> tuple[ScenarioKind, ...]:
 
 def _applies(kind: ScenarioKind, plan: SimulationPlan) -> str | None:
     """None when the kind applies, else words for why not."""
-    said = f'"{KIND_SAID[kind]}"'
+    said = f"“{KIND_SAID[kind]}”"
     if kind == "approver_says_no" and not plan.having("ask"):
         return f"{said} needs an Ask an Approver block, and this version has none."
     if kind in NEEDS_A_READ and not plan.reads:
@@ -384,25 +384,25 @@ def _sample_of(play: Play, block: PlanBlock, samples: RecordedSamples) -> Any:
 
 def _play_problems(name: str, block: PlanBlock, play: Play, samples: RecordedSamples) -> list[str]:
     if play.serve != "varied" and play.vary:
-        return [f'"{name}" is not varied, so it names no way to vary it.']
+        return [f"“{name}” is not varied, so it names no way to vary it."]
     if play.serve == "varied" and not play.vary:
-        return [f'"{name}" is varied, so it names how to vary it.']
+        return [f"“{name}” is varied, so it names how to vary it."]
     twice = sorted({v for v in play.vary if play.vary.count(v) > 1})
     if twice:
-        return [f'"{name}" names "{twice[0]}" twice.']
+        return [f"“{name}” names “{twice[0]}” twice."]
     if play.gone and play.serve not in GONE_SERVES:
-        return [f'"{name}" names places that are gone, so it is served as recorded or varied.']
+        return [f"“{name}” names places that are gone, so it is served as recorded or varied."]
     if play.gone and (why := _cannot(block, "not_found")) is not None:
-        return [f'"{name}" names places that are gone, but {why[0].lower()}{why[1:]}']
+        return [f"“{name}” names places that are gone, but {why[0].lower()}{why[1:]}"]
     if play.sample is not None:
         sample = samples.get(play.sample)
         if sample is None:
-            return [f'There is no recorded sample "{play.sample}".']
+            return [f"There is no recorded sample “{play.sample}”."]
         if sample.answer != block.answer:
-            return [f'The sample "{play.sample}" is not what "{name}" reads.']
+            return [f"The sample “{play.sample}” is not what “{name}” reads."]
     if play.serve == "varied":
         if block.answer is None:
-            return [f'"{name}" reads what no allow list covers, so it can’t be varied.']
+            return [f"“{name}” reads what no allow list covers, so it can’t be varied."]
         sample = _sample_of(play, block, samples)
         varied = vary(sample.items, block.answer, play.vary)
         if isinstance(varied, str):
@@ -411,7 +411,7 @@ def _play_problems(name: str, block: PlanBlock, play: Play, samples: RecordedSam
 
 
 def _kind_problem(kind: ScenarioKind, serves: Sequence[Serve]) -> str | None:
-    said = f'"{KIND_SAID[kind]}"'
+    said = f"“{KIND_SAID[kind]}”"
     match kind:
         case "nothing_new" if any(s != "empty" for s in serves):
             return f"{said} serves every read empty."
@@ -442,13 +442,13 @@ def check(spec: ScenarioSpec, plan: SimulationPlan, samples: RecordedSamples) ->
     for name, play in spec.reads.items():
         block = reads.get(name)
         if block is None:
-            problems.append(f'The version has no block "{name}" that reads a source.')
+            problems.append(f"The version has no block “{name}” that reads a source.")
         else:
             problems += _play_problems(name, block, play, samples)
     agents = {b.name for b in plan.agents}
-    problems += [f'The version has no Agent block "{n}".' for n in spec.agents if n not in agents]
+    problems += [f"The version has no Agent block “{n}”." for n in spec.agents if n not in agents]
     if spec.kind != "timeout" and any(r.serve == "too_slow" for r in spec.agents.values()):
-        problems.append('Only "Timeout" plays an agent as too slow.')
+        problems.append("Only “Timeout” plays an agent as too slow.")
     filled = _filled(spec, plan, samples)
     serves: list[Serve] = [filled.reads[b.name].serve for b in plan.reads]
     problem = _kind_problem(spec.kind, serves)
@@ -473,7 +473,7 @@ def check_all(
     for spec in specs:
         problems += [f"{spec.name}: {problem}" for problem in check(spec, plan, samples)]
         if spec.name in seen:
-            problems.append(f'Two scenarios are named "{spec.name}".')
+            problems.append(f"Two scenarios are named “{spec.name}”.")
         seen.add(spec.name)
     return tuple(problems)
 
