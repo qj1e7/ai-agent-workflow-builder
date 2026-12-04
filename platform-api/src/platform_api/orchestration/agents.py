@@ -207,14 +207,22 @@ class Finding(WireModel):
     """False when OSV listed more than the check read, so there are more than these."""
 
 
+REPORT_LIMIT: Final = 1000
+"""The most characters of a card run's report, as the runtime's contract gives it. Written as
+compact JSON it is under 6 KB, so it fits what an Ask an Approver step shows (ASKED_BYTES_LIMIT)
+and keeps the node call's store small (the Fable review of walk 4's fixes, minor 5). The runtime
+cuts a longer one with dots, so one past it is a broken answer."""
+
+
 class TaskOutput(WireModel):
     summary: str
     new_tags: list[str]
     proposed: list[ProposedIntentIn]
     carry_forward: CarryForward
     findings: list[Finding] = Field(default_factory=list[Finding])
-    report: str = ""
-    """A card run's last report, whole. Empty from a runtime before walk 4, or for a watchlist."""
+    report: str = Field(default="", max_length=REPORT_LIMIT)
+    """A card run's last report, cut with dots past REPORT_LIMIT. Empty from a runtime before
+    walk 4, or for a watchlist."""
 
 
 class TaskError(WireModel):

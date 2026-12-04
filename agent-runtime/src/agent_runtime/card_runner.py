@@ -32,6 +32,7 @@ from agent_runtime.confluence import (
 )
 from agent_runtime.contract import (
     RELEASE_TAG_PATTERN,
+    REPORT_LIMIT,
     AgentFailedData,
     AgentMessageData,
     AgentRef,
@@ -81,7 +82,6 @@ MAX_TURNS: Final = 8
 TASK_BUDGET_SECONDS: Final = 50.0
 TURN_TIMEOUT_SECONDS: Final = 25.0
 MAX_PROPOSALS: Final = 10
-REPORT_LENGTH: Final = 1000
 SUMMARY_LENGTH: Final = 300
 RESULT_LENGTH: Final = 8000
 RELEASES_SHOWN: Final = 10
@@ -371,7 +371,7 @@ class _AgentRun:
         report = final.get("report")
         assert isinstance(report, str)
         self._emit(self._say(report))
-        return AgentReport(cut(report, REPORT_LENGTH))
+        return AgentReport(cut(report, REPORT_LIMIT))
 
     def _build(self):
         graph = StateGraph(AgentState)
@@ -737,7 +737,7 @@ class _AgentRun:
         )
 
     def _say(self, report: str) -> Draft:
-        text = cut(report, REPORT_LENGTH)
+        text = cut(report, REPORT_LIMIT)
         return Draft(
             agent=self._ref,
             summary=f"{self._ref.display} reported to the room: {one_line(report, 120)}",

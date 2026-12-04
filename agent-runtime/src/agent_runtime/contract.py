@@ -484,6 +484,13 @@ class Finding(WireModel):
     )
 
 
+REPORT_LIMIT: Final = 1000
+"""The most characters of an agent's report: what the room shows and what a card run hands on,
+cut with dots past it. Written as compact JSON it is under 6 KB, so it fits what an Ask an
+Approver step shows its Approvers (platform-api's ASKED_BYTES_LIMIT, 128 KB) with room for the
+rest the run brings, and keeps the node call's store small."""
+
+
 class TaskOutput(WireModel):
     summary: str
     new_tags: list[str]
@@ -495,8 +502,10 @@ class TaskOutput(WireModel):
     )
     report: str = Field(
         default="",
-        description="A card run's last report, whole, as its agent wrote it. The summary is its "
-        "first 300 characters on one line. Empty for a watchlist check.",
+        max_length=REPORT_LIMIT,
+        description="A card run's last report as its agent wrote it, cut with dots past "
+        f"{REPORT_LIMIT:,} characters. The summary is its first 300 characters on one line. "
+        "Empty for a watchlist check.",
     )
 
 

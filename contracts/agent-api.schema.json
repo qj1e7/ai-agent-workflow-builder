@@ -5098,7 +5098,8 @@
         },
         "report": {
           "default": "",
-          "description": "A card run's last report, whole, as its agent wrote it. The summary is its first 300 characters on one line. Empty for a watchlist check.",
+          "description": "A card run's last report as its agent wrote it, cut with dots past 1,000 characters. The summary is its first 300 characters on one line. Empty for a watchlist check.",
+          "maxLength": 1000,
           "title": "Report",
           "type": "string"
         },
