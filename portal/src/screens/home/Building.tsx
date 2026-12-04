@@ -123,7 +123,7 @@ export function Building({ useCaseId, title, parts, newAgents, draftKept }: Buil
     <Button
       variant={main}
       loading={deploy.isPending}
-      onClick={() => pressOnce(latch, (outcome) => deploy.mutate(undefined, outcome), { onSuccess: () => setProblem(null), onError: (error) => setProblem(words(error)) })}
+      onClick={() => pressOnce(latch, (outcome) => deploy.mutate(useCase?.digest ?? null, outcome), { onSuccess: () => setProblem(null), onError: (error) => setProblem(words(error)) })}
     >
       {DEPLOY_TO_LIVE}
     </Button>

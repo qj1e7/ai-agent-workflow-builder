@@ -265,7 +265,7 @@ function Foot({ view, onProblem }: { view: DraftedWorkflowView; onProblem: (word
           key="deploy"
           variant={main}
           loading={deploy.isPending}
-          onClick={() => pressOnce(latch, (outcome) => deploy.mutate(view.revision, outcome), { onSuccess: () => onProblem(null), onError: (error) => onProblem(words(error)) })}
+          onClick={() => pressOnce(latch, (outcome) => deploy.mutate({ revision: view.revision }, outcome), { onSuccess: () => onProblem(null), onError: (error) => onProblem(words(error)) })}
         >
           {DEPLOY_TO_LIVE}
         </Button>

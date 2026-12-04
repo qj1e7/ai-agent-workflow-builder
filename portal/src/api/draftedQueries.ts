@@ -109,13 +109,20 @@ export function useChangeDrafted() {
   })
 }
 
+/** What a press of Deploy to live names: the revision, and from the workflow's own page the digest of the version it drew. */
+export interface DeployPress {
+  readonly revision: number
+  readonly digest?: string | null
+}
+
 /** Deploy to live: one press. A press on a deploy that is stuck tries it again. A 409 carries words to show. */
 export function useDeployDrafted(draftedId: string) {
   const client = useApiClient()
   const reread = useRereadDrafted()
   const keep = useKeepDrafted()
   return useMutation({
-    mutationFn: async (revision: number) => unwrap(await client.POST('/api/v1/drafted-workflows/{drafted_id}/deploy', { params: { path: { drafted_id: draftedId } }, body: { revision } })),
+    mutationFn: async ({ revision, digest = null }: DeployPress) =>
+      unwrap(await client.POST('/api/v1/drafted-workflows/{drafted_id}/deploy', { params: { path: { drafted_id: draftedId } }, body: { revision, digest } })),
     onSuccess: keep,
     onSettled: reread,
   })
@@ -281,10 +288,13 @@ export const readAgainOnceLive = (queryClient: QueryClient) => Promise.all(READ_
 
 const REREAD_AFTER_DEPLOY = ['planner-deploy', 'deploy-approval', ...READ_ONCE_LIVE]
 
-/** Deploy to live for a Planner layout: one press. The platform moves it, tests it and turns it on, and the answer is what the card reads next. */
+/**
+ * Deploy to live for a Planner layout: one press, naming the digest of the version the page drew, so nothing else goes live. The
+ * platform moves it, tests it and turns it on, and the answer is what the card reads next.
+ */
 export function deployPlannerOptions(client: ApiClient, queryClient: QueryClient, user: string, useCaseId: string) {
   return {
-    mutationFn: async () => unwrap(await client.POST('/api/v1/use-cases/{use_case_id}/deploy', { params: { path: { use_case_id: useCaseId } } })),
+    mutationFn: async (digest: string | null) => unwrap(await client.POST('/api/v1/use-cases/{use_case_id}/deploy', { params: { path: { use_case_id: useCaseId } }, body: { digest } })),
     onSuccess: (view: PlannerDeployView) => queryClient.setQueryData(plannerDeployKey(user, useCaseId), view),
     onSettled: () => Promise.all(REREAD_AFTER_DEPLOY.map((key) => queryClient.invalidateQueries({ queryKey: [key] }))),
   }

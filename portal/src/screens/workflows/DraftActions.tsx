@@ -58,8 +58,8 @@ export function useDraft(useCase: UseCaseView, viewer: Viewer): Draft | null {
   const answers = { onSuccess: () => setProblem(null), onError: (error: unknown) => setProblem(words(error)) }
   const goLive = () =>
     drafted && useCase.drafted_id
-      ? pressOnce(latch, (outcome) => deployDrafted.mutate(drafted.revision, outcome), answers)
-      : pressOnce(latch, (outcome) => deployPlanner.mutate(undefined, outcome), answers)
+      ? pressOnce(latch, (outcome) => deployDrafted.mutate({ revision: drafted.revision, digest: useCase.digest ?? null }, outcome), answers)
+      : pressOnce(latch, (outcome) => deployPlanner.mutate(useCase.digest ?? null, outcome), answers)
 
   return {
     words: said !== '' ? said : passed && last ? stageWords(stageOfLast(last), (id) => id) : DRAFT_WORDS,
