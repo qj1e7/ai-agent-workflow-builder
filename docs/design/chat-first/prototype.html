@@ -990,7 +990,7 @@ button.dneeds .dcount { background: #ffd7d2; color: #7d1209; }
   </div>
   <div class="demo">
     <div class="ctl"><span class="lbl" id="tasks-l">Play</span><div class="seg" id="tasks" role="group" aria-labelledby="tasks-l">
-      <button type="button" data-t="morning">Morning check</button><button type="button" data-t="words">Ask in my words</button><button type="button" data-t="edit">Change by talking</button><button type="button" data-t="cant">Something it can’t do</button><button type="button" data-t="decline">Bob declines</button><button type="button" data-t="browse">Browse</button><button type="button" data-t="n8n">Change in the sandbox</button><button type="button" data-t="draft">Draft a workflow</button><button type="button" data-t="setupyes">Bob approves a draft</button><button type="button" data-t="psetup">Bob approves a set-up</button><button type="button" data-t="chgyes">Bob approves a change</button><button type="button" data-t="access">Access review</button><button type="button" data-t="apoff">Bob turns approval off</button><button type="button" data-t="explain">Explain</button>
+      <button type="button" data-t="morning">Morning check</button><button type="button" data-t="words">Ask in my words</button><button type="button" data-t="edit">Change by talking</button><button type="button" data-t="cant">Something it can’t do</button><button type="button" data-t="decline">Bob declines</button><button type="button" data-t="browse">Browse</button><button type="button" data-t="n8n">Change in the sandbox</button><button type="button" data-t="draft">Draft a workflow</button><button type="button" data-t="setupyes">Bob approves a draft</button><button type="button" data-t="psetup">Bob approves a set-up</button><button type="button" data-t="chgyes">Bob approves a change</button><button type="button" data-t="access">Access review</button><button type="button" data-t="apoff">Bob turns approval off</button><button type="button" data-t="explain">Explain</button><button type="button" data-t="syschg">A system’s address changed</button>
     </div></div>
     <div class="ctl"><span class="lbl" id="finder-l">Repository finder</span><div class="seg" id="finderSeg" role="group" aria-labelledby="finder-l"><button type="button" data-finder="one">One match</button><button type="button" data-finder="several">Several</button><button type="button" data-finder="none">None</button><button type="button" data-finder="looking">Looking</button><button type="button" data-finder="slow">Slow</button><button type="button" data-finder="reach">Can’t reach GitHub</button><button type="button" data-finder="unchecked">Not checked</button><button type="button" data-finder="operator">Not an Operator</button></div></div>
     <div class="ctl"><span class="lbl" id="cause-l">Why it stopped</span><div class="seg" id="causeSeg" role="group" aria-labelledby="cause-l"><button type="button" data-cause="quiet">No answer</button><button type="button" data-cause="moved">A field moved</button></div></div>
@@ -1243,6 +1243,10 @@ const quiet = (p) => p.catch((e) => { if (e !== STOP) throw e; });
 let SBX = 'built';
 let DRIFT = false;
 const drifted = (id) => DRIFT && id === 'fastapi';
+/* SYSX: Jira's address changed and the sweep turned the FastAPI release check off. Deploy to live again puts the same version back, with today's places. W.rd is where that stands: sent (waits for an Approver), deploying, on or declined. */
+let SYSX = false;
+const sysChanged = (id) => SYSX && id === 'fastapi';
+const SYS_LINES = ['Jira: https://acme.atlassian.net as ops@acme.test, now https://acme-new.atlassian.net as ops@acme.test'];
 const sbxOn = () => SBX !== 'none';
 /* The approval switch (ADR 0061, proposed). On, Deploy to live waits for an Approver who isn't a party. Off, it goes live at once. Only an Approver flips it, turning it off asks first, and every flip is logged. */
 let APPR = { on: true, ask: false, log: [] };
@@ -1365,7 +1369,7 @@ let FIXPLAN = 'ready';
    the person who has something to do, the same rule as their Needs you list. Anyone else reads On, with what it waits on. */
 const NEEDS = 'Needs you';
 function wfState(id) {
-  if (drifted(id)) return ['Paused', 'err', 'Paused'];
+  if (drifted(id) || sysChanged(id)) return ['Paused', 'err', 'Paused'];
   if (W.paused[id]) return ['Paused', 'idle', 'Paused'];
   if (W.user === 'bob') {
     if (id === 'fastapi' && (W.appr === 'waiting' || fixNeeds().length)) return [NEEDS, 'wait', NEEDS];
@@ -1384,9 +1388,10 @@ function softState(k) {
   return s.run === s.latest ? ['Up to date', 'ok'] : ['Newer out', 'wait'];
 }
 /* A fix that waits for approval is a row in an Approver’s Needs you, as any set-up approval is. The person who asked has no row. */
+const rdNeeds = () => (W.user === 'bob' && sysChanged('fastapi') && W.rd === 'sent' ? [{ g: 'now', t: '<b>Alice</b> asks to deploy <b>FastAPI release check</b> to live again', s: '<b>FastAPI deploy</b> needs your approval', sub: 'Jira’s address or account changed. The workflow itself didn’t change.', go: 'Check it', open: 'rdappr', tone: 'wait' }] : []);
 const fixNeeds = () => (W.user === 'bob' && moved() && W.fix === 'ready' ? [{ g: 'now', t: '<b>Alice</b> asks for a check of a fix for <b>FastAPI release check</b>', s: '<b>FastAPI fix</b> needs your approval', sub: 'The cause, the change and the platform’s checks are on the approval.', go: 'Check it', open: 'fixappr', tone: 'wait' }] : []);
 function needs() {
-  if (W.user === 'bob') return [...fixNeeds(), ...(W.appr === 'waiting' ? [{ g: 'now', t: '<b>FastAPI upgrade ticket</b> needs your approval', s: '<b>FastAPI ticket</b> needs your approval', sub: 'Upgrade FastAPI from 0.115.2 to 0.121.0', go: 'Review and decide', open: 'appr', tone: 'wait' }] : []), ...setupNeeds()];
+  if (W.user === 'bob') return [...fixNeeds(), ...rdNeeds(), ...(W.appr === 'waiting' ? [{ g: 'now', t: '<b>FastAPI upgrade ticket</b> needs your approval', s: '<b>FastAPI ticket</b> needs your approval', sub: 'Upgrade FastAPI from 0.115.2 to 0.121.0', go: 'Review and decide', open: 'appr', tone: 'wait' }] : []), ...setupNeeds()];
   const l = [];
   if (W.order.includes('fastapi') && W.stage === 'stopped' && !W.paused.fastapi) l.push({ g: 'now', t: '<b>FastAPI release check</b> stopped at 8:00', s: '<b>FastAPI check</b> stopped', sub: stopWhy(), go: 'Open the run', open: 'run', tone: 'err' });
   if (!W.gone.langserve) l.push({ g: 'set', t: '<b>LangServe</b> can’t be found on GitHub', s: '<b>LangServe</b> not found', open: 'soft:langserve', tone: 'wait' });
@@ -2353,6 +2358,49 @@ function patchAppr(el) {
   const th = $('[data-live="appr-thread"]', el);
   if (th) th.innerHTML = W.asked ? `<p class="note-line"><b>You asked Alice:</b> ${esc(W.asked)}<br><span class="muted">No reply yet. The request stays open.</span></p>` : '';
 }
+const rdLines = (tag = 'li') => SYS_LINES.map((l) => `<${tag}>${nw(l)}</${tag}>`).join('');
+function rdBanner(id) {
+  const op = canEdit();
+  const say = nw('Jira’s address or account changed. Deploy to live again to turn it back on.');
+  const foot = W.rd === 'sent' ? `<span class="c-left">${nw(op ? 'Waiting for an Approver. You can’t approve your own deploy.' : 'Alice asked to deploy it to live again. It waits for your approval.')}</span>`
+    : W.rd === 'deploying' ? `<span class="c-left" role="status">${nw('It’s being deployed to live now.')}</span>`
+    : op ? `${W.rd === 'declined' ? `<span class="c-left">${nw('Bob declined it. It stays off.')}</span>` : ''}<span class="c-act"><button class="btn sm" type="button" data-rd="press">${nw('Deploy to live again')}</button></span>` : '';
+  return `<span>${say}</span><ul class="caps" style="flex-basis:100%;margin:0">${rdLines()}</ul>${foot}`;
+}
+const rdDoneLine = () => nw(`${W.rdBy ? `Approved by ${W.rdBy}, and deployed to live` : 'Deployed to live with approval off'}. The test run passed, so it’s on.`);
+async function rdDeploy() {
+  W.rd = 'deploying';
+  refresh();
+  await wait(1800);
+  W.rd = 'on';
+  SYSX = false;
+  if (paging) renderPage();
+  refresh();
+}
+function rdPress() {
+  if (!canEdit() || !sysChanged('fastapi') || ['sent', 'deploying'].includes(W.rd)) return;
+  W.rdBy = '';
+  if (APPR.on) { W.rd = 'sent'; refresh(); } else quiet(rdDeploy());
+}
+function rdDecide(ok) {
+  if (W.user !== 'bob' || W.rd !== 'sent') return;
+  if (ok) { W.rdBy = 'Bob'; quiet(rdDeploy()); } else { W.rd = 'declined'; if (paging) renderPage(); refresh(); }
+}
+function rdApprInner() {
+  const bob = W.user === 'bob';
+  const [pt, ps] = W.rd === 'declined' ? ['Declined', 'idle'] : ['deploying', 'on'].includes(W.rd) ? ['Approved', 'ok'] : [bob ? NEEDS : 'Waiting', 'wait'];
+  const foot = ['deploying', 'on'].includes(W.rd) ? `<span class="c-left okline done-line">${ICON.check}${W.rd === 'on' ? rdDoneLine() : nw('Approved by Bob. It’s being deployed to live now.')}</span>`
+    : W.rd === 'declined' ? `<span class="c-left">${nw('Declined by Bob. It stays off.')}</span>`
+    : bob ? `<button class="btn ghost" type="button" data-rd="no">Decline</button><span class="c-act"><button class="btn" type="button" data-rd="ok">${nw('Approve and deploy')}</button></span>`
+    : `<span class="c-left">${nw('You can’t approve your own deploy. You pressed it.')}</span>`;
+  return `<div class="pv-head"><div><p class="pv-kind">${nw('Deploy to live again, after a system changed')}</p><h3>FastAPI release check</h3></div><span class="pill lg" data-s="${ps}">${pt}</span></div>
+    <div class="pv-sec"><h4>${nw('What changed')}</h4><ul class="caps">${rdLines()}</ul><p class="small muted">${nw('The workflow itself didn’t change.')}</p></div>
+    <div class="pv-sec"><h4>${nw('What it reads and changes')}</h4><dl class="dl2 rp-rwp"><div><dt>Reads</dt><dd>GitHub</dd></div><div><dt>Changes</dt><dd>Jira</dd></div></dl></div>
+    <div class="pv-sec"><h4>${nw('What looks risky')}</h4><p>${nw('Nothing looks risky.')}</p></div>
+    <div class="pv-foot">${foot}</div>
+    <div class="pv-sec"><h4>What the platform checked</h4><ul class="fx-sc"><li><span class="v ok">Passed</span><span>${nw('It is the same version that was approved before.')}</span></li><li><span class="v ok">Passed</span><span>It passes the safety check.</span></li></ul></div>`;
+}
+const rdApprView = () => `<div class="pv" data-live="rdappr">${rdApprInner()}</div>`;
 function patchWf(el) {
   const id = el.dataset.wf;
   const f = W.wf[id];
@@ -2364,6 +2412,8 @@ function patchWf(el) {
   const b = $('[data-live="wf-banner"]', el);
   b.dataset.tone = '';
   if (drifted(id)) { const next = !canEdit() ? 'An Operator can put back the approved version.' : sbxOn() ? 'Put back the approved version, or change it through the sandbox.' : 'Put back the approved version to undo the change.'; b.dataset.tone = 'err'; b.innerHTML = `<span>${nw(`It was changed outside the platform, so it was turned off. In n8n, the run time is now 7:30 and “Ask an Approver” is gone. ${next}`)}</span>${canEdit() ? `<span class="c-act"><button class="btn sm" type="button" data-putback="${id}">${nw('Put back the approved version')}</button>${sbxOn() ? `<button class="btn ghost sm" type="button" data-editor="${id}">${nw('Make a sandbox copy to change')}</button>` : ''}</span>` : ''}`; }
+  else if (sysChanged(id)) { b.dataset.tone = 'err'; b.innerHTML = rdBanner(id); }
+  else if (id === 'fastapi' && W.rd === 'on') { b.dataset.tone = 'ok'; b.innerHTML = `<span class="okline">${ICON.check}${rdDoneLine()}</span>`; }
   else if (W.chg && W.chg.id === id && W.chg.status === 'sent') b.innerHTML = `<span>${nw(`A change waits for an Approver. Version ${W.wf[id].ver} keeps running until then.`)}</span><button class="btn ghost sm" type="button" data-open="chg:${id}">${nw('See what changed')}</button>`;
   else if (W.paused[id]) b.innerHTML = '<span>Paused. It won’t run until you resume it.</span>';
   else if (!full && id === 'fastapi' && (W.stage === 'stopped' || W.stage === 'waiting')) { b.dataset.tone = s; b.innerHTML = `<span>${W.stage === 'stopped' ? 'Stopped today at 8:00.' : 'Waiting for Bob to approve.'}</span><button class="btn sm" type="button" data-open="run">Open the run</button>`; }
@@ -2411,6 +2461,7 @@ function refresh() {
   patchHtml('conns', connHTML());
   patchHtml('defs', defsHTML());
   patchHtml('apprset', apprSetHTML());
+  patchHtml('rdappr', rdApprInner());
   renderApOff();
   $$('[data-live="cset"]').forEach(patchCset);
   $$('[data-live="soft-act"]').forEach((el) => { el.innerHTML = softActs(el.dataset.soft); });
@@ -2598,6 +2649,7 @@ function viewHTML(spec, full = false) {
   if (v === 'setup') return setupView(id);
   if (v === 'chg') return chgView(id);
   if (v === 'fixappr') return fixApprView();
+  if (v === 'rdappr') return rdApprView();
   if (v === 'dw') return dwView(id, full);
   if (v === 'slog') return slogView(id);
   if (v === 'settings') return settingsView();
@@ -4319,6 +4371,19 @@ const TASKS = {
     },
   },
 };
+Object.assign(TASKS, {
+  syschg: {
+    start: () => { SYSX = false; scene({}, true); },
+    async run() {
+      await wait(500);
+      toast('Jira’s address changed to https://acme-new.atlassian.net.');
+      await wait(1600);
+      toast('The sweep ran. Jira’s address or account changed, so FastAPI release check was turned off.');
+      SYSX = true;
+      await showPage('wf:fastapi', false, 'chat');
+    },
+  },
+});
 const lastDraft = () => lastIn('[data-live="dcard"]');
 const dqBtn = (v) => $$('#msgs [data-dq]').filter((b) => b.dataset.dq.split('|')[2] === v).pop();
 async function openSetup(k) {
@@ -4456,7 +4521,8 @@ function press(group, attr, value) { $$(`[${attr}]`, group).forEach((b) => b.set
 function setSpeed(k) { K = k; document.documentElement.style.setProperty('--k', String(k)); press($('#speed'), 'data-k', String(k)); }
 const causeNow = () => $('#causeSeg [aria-pressed="true"]')?.dataset.cause || 'quiet';
 /* With “A field moved” on, the run stays stopped for everyone, and switching person keeps the fix where it stands. */
-const whoWorld = (u, keepFix = false) => {
+const whoWorld = (u, keepFix = false) => ({ ...whoWorld0(u, keepFix), ...(W.rd ? { rd: W.rd, rdBy: W.rdBy || '' } : {}) });
+const whoWorld0 = (u, keepFix = false) => {
   if (causeNow() === 'moved') return { user: u === 'bob' ? 'bob' : 'alice', maint: u === 'maint', cause: 'moved', ...(keepFix ? { fix: W.fix, fixAns: W.fixAns || '', fixWas: W.fixWas || '' } : {}) };
   return u === 'bob' ? { user: 'bob', ...WAITING } : { maint: u === 'maint' };
 };
@@ -4471,7 +4537,7 @@ press($('#causeSeg'), 'data-cause', 'quiet');
 /* What the software finder says, for the Planner's card: one clear match, several, none, still looking, slow, or a trouble (25 Nov). */
 $('#finderSeg').addEventListener('click', (e) => { const b = e.target.closest('button'); if (!b) return; W.finder = b.dataset.finder; press($('#finderSeg'), 'data-finder', W.finder); $$('[data-parts]').forEach(patchParts); });
 press($('#finderSeg'), 'data-finder', 'one');
-$('#reset').addEventListener('click', () => { press($('#tasks'), 'data-t', ''); resetConn(); scene(whoWorld(whoNow()), true); });
+$('#reset').addEventListener('click', () => { SYSX = false; W.rd = ''; press($('#tasks'), 'data-t', ''); resetConn(); scene(whoWorld(whoNow()), true); });
 $('#composer').addEventListener('submit', (e) => {
   e.preventDefault();
   if (playing) return;
@@ -4587,6 +4653,7 @@ app.addEventListener('click', (e) => {
   if (pick('.cv.edit [data-node]')) { selectNode(pick('.cv.edit [data-node]').dataset.node); return; }
   if (pick('[data-rollback]')) { const [id, v] = pick('[data-rollback]').dataset.rollback.split(':'); rollback(id, +v); return; }
   if (pick('[data-putback]')) { putBack(pick('[data-putback]').dataset.putback); return; }
+  if (pick('[data-rd]')) { const a = pick('[data-rd]').dataset.rd; if (a === 'press') rdPress(); else rdDecide(a === 'ok'); return; }
   if (pick('[data-fix]')) {
     const a = pick('[data-fix]').dataset.fix;
     if (a === 'ask') quiet(fixAsk());

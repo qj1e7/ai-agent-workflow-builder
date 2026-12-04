@@ -342,3 +342,18 @@ Where to click: Settings, Systems, as Alice and as Bob.
 Open points: the Portal's Systems tab does not draw the second card yet, so its words come from the brief. The sketch's canvas still names the block "Make approved changes", and the brief says "Make the approved changes". Which one?
 
 New words for the team lead to confirm: "System key. Our reads and n8n’s Jira block go here.", "Jira, for approved changes", "Set in the platform’s settings, not here." and "The account our Make the approved changes block writes with, after an Approver says yes." The "Workflows read whatever…" sentence is the Portal's.
+
+### Deploy to live again, after a system changed (DG9)
+
+When a system a deployed version names changes address or account, the sweep turns the workflow off, and the workflow page says "Jira’s address or account changed. Deploy to live again to turn it back on." Under it, each system that changed is one line: "Jira: https://acme.atlassian.net as ops@acme.test, now https://acme-new.atlassian.net as ops@acme.test". An Operator has the button "Deploy to live again". It moves nothing: the same version goes live with today's places.
+
+- **Approval on.** The press shows "Waiting for an Approver. You can’t approve your own deploy." A Bob who is not a party gets a Needs you row and opens its page, titled "Deploy to live again, after a system changed". The page leads with What changed (the same lines), then "The workflow itself didn’t change.", then What it reads and changes, What looks risky, "What the platform checked" and "Approve and deploy". Decline keeps the workflow off and gives the Operator the button again.
+- **Approval off.** The press shows "It’s being deployed to live now." Then the real test run, which writes nothing, and "Deployed to live with approval off. The test run passed, so it’s on." After an approval the line reads "Approved by Bob, and deployed to live. The test run passed, so it’s on."
+- **An Approver who isn't an Operator** sees the banner and the lines, with no button.
+- Resume is not offered. The Teams drawer has no card for this yet.
+
+Where to click: press the Play button "A system’s address changed" (it turns Jira's address and runs the sweep, then opens the workflow page). As Alice press "Deploy to live again". Switch "View as" to Bob, open Needs you, then Approve and deploy. Set "Approval switch" to Off first to see the one-press path. "Start over" clears it.
+
+Open points: the Teams drawer needs a card for this approval if the team lead wants one (principle 6 open question applies). A renewed token that keeps the address and account turns nothing off, so the sketch does not draw it.
+
+New words for the team lead to confirm: "Jira’s address or account changed. Deploy to live again to turn it back on.", the line "Jira: https://acme.atlassian.net as ops@acme.test, now https://acme-new.atlassian.net as ops@acme.test", "Deploy to live again", "Waiting for an Approver. You can’t approve your own deploy.", "Alice asked to deploy it to live again. It waits for your approval.", "It’s being deployed to live now.", "Deployed to live with approval off. The test run passed, so it’s on.", "Approved by Bob, and deployed to live. The test run passed, so it’s on.", "Bob declined it. It stays off.", "Declined by Bob. It stays off.", "Approved by Bob. It’s being deployed to live now.", "Deploy to live again, after a system changed", "What changed", "The workflow itself didn’t change.", "It is the same version that was approved before.", "You can’t approve your own deploy. You pressed it.", the Needs you row "Alice asks to deploy FastAPI release check to live again", and the Play button "A system’s address changed" (sketch only).
