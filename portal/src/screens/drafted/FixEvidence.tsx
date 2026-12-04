@@ -1,6 +1,7 @@
 import type { FixEvidenceView } from '../../api/types'
 import { failureLine } from '../run/support'
 import styles from './Drafted.module.css'
+import { KIND_WORDS } from './simulation'
 
 type Fix = FixEvidenceView
 
@@ -11,7 +12,12 @@ export const NO_CHECKS = 'The platform has no checks to show for this fix.'
 const APPROVERS_IT_ASKS = 'Approvers it asks'
 
 /** The coordinator's own replay of the stop has a name made for code. Say it in plain words. */
-const SCENARIO_NAME: Readonly<Record<string, string>> = { replay_the_stop: 'Replay the stop' }
+const REPLAY_THE_STOP = 'Replay the stop'
+
+const namedByKind = (name: string): name is keyof typeof KIND_WORDS => Object.hasOwn(KIND_WORDS, name)
+
+/** A case of code's own is named by its kind, so it reads as the Check card names that kind. A name the Scenario writer gave is its own. */
+const caseName = (name: string): string => (name === 'replay_the_stop' ? REPLAY_THE_STOP : namedByKind(name) ? KIND_WORDS[name] : name)
 
 function ListHead({ children }: { children: string }) {
   return <h2 className={styles['kind']}>{children}</h2>
@@ -54,7 +60,7 @@ export function FixEvidence({ fix }: { fix: Fix }) {
         <ul className={styles['rows']}>
           {fix.scenarios.map((scenario) => (
             <li key={scenario.name}>
-              <span>{SCENARIO_NAME[scenario.name] ?? scenario.name}</span> <b>{VERDICT[scenario.verdict]}</b>
+              <span>{caseName(scenario.name)}</span> <b>{VERDICT[scenario.verdict]}</b>
               {scenario.why ? <span className="muted"> {scenario.why}</span> : null}
             </li>
           ))}

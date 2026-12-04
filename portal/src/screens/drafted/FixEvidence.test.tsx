@@ -80,6 +80,18 @@ describe('the approval page for a fix', () => {
     expect(words).toContain('Late answer Not tried')
   })
 
+  it('names each case of code’s own by its kind’s plain name, as the Check card does, and keeps a name the Scenario writer gave', () => {
+    const scenarios = [
+      { name: 'happy_path', kind: 'happy_path', verdict: 'passed', step: null, why: null },
+      { name: 'approver_says_no', kind: 'approver_says_no', verdict: 'passed', step: null, why: null },
+      { name: 'replay_the_stop', kind: 'happy_path', verdict: 'passed', step: null, why: null },
+      { name: 'A newer release', kind: 'happy_path', verdict: 'passed', step: null, why: null },
+    ] as const
+    const words = text(draw(view({ fix: { ...EVIDENCE, scenarios: [...scenarios] } })))
+    expect(words).toContain('Happy path Passed Approver says no Passed Replay the stop Passed A newer release Passed')
+    expect(words).not.toMatch(/happy_path|approver_says_no|replay_the_stop/)
+  })
+
   it('shows each of the platform’s checks in its words, passed or not', () => {
     const words = text(draw(view()))
     expect(words).toContain('Passed The change stays inside the blocks where the run stopped.')
