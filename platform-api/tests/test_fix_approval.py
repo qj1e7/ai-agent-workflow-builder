@@ -1359,11 +1359,12 @@ async def test_a_stop_in_a_setting_of_a_kind_of_block_a_fix_can_t_change_offers_
 
 async def test_a_stop_a_fix_can_change_has_no_other_step(fix_lab: FixLab):
     await fix_lab.set_up_and_stop()
-    offer = await fix_lab.fixes.offer(RUN)
-    assert (offer.can, offer.instead) == (True, None)
     fix_lab.models.access_now = None
     no_model = await fix_lab.fixes.offer(RUN)
     assert (no_model.can, no_model.instead) == (False, None)
+    fix_lab.models.access_now = Models().access_now
+    offer = await fix_lab.fixes.offer(RUN)
+    assert (offer.can, offer.instead) == (True, None)
 
 
 def test_the_kinds_of_block_a_fix_may_change_are_the_runtime_s_own():

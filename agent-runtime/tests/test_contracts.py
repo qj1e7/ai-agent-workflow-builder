@@ -24,6 +24,7 @@ from agent_runtime.contract import (
     ExplainWordingRequest,
     FindSoftwareRequest,
     FindSoftwareResult,
+    FixScope,
     GitHubCheckResult,
     KeyShapes,
     ModelAccess,
@@ -43,6 +44,7 @@ from agent_runtime.contract import (
 )
 from agent_runtime.contracts import answer_request
 from agent_runtime.explain_wording import explain_guard, fact_check
+from agent_runtime.fixing.scope import MAY_CHANGE
 from agent_runtime.fixing.starter import FixAccepted, FixStart, RefineStart
 from agent_runtime.monitoring.masking import KEY_SHAPE_SOURCES, KEY_SHAPES
 
@@ -117,6 +119,7 @@ PARSERS: dict[str, TypeAdapter[Any]] = {
     "planner-check-part-cant.json": check_part_result_adapter,
     "planner-check-part-fits.json": check_part_result_adapter,
     "key-shapes.json": TypeAdapter(KeyShapes),
+    "fix-scope.json": TypeAdapter(FixScope),
     "fix-start-request.json": TypeAdapter(FixStart),
     "refine-start-request.json": TypeAdapter(RefineStart),
     "scenario-write-cover-request.json": TypeAdapter(ScenarioWriteRequest),
@@ -138,6 +141,12 @@ def test_the_key_shapes_platform_api_holds_to_are_the_masker_s_own():
     shapes = KeyShapes.model_validate(load("key-shapes.json")).shapes
     assert shapes == list(KEY_SHAPE_SOURCES)
     assert KEY_SHAPES.pattern == "|".join(KEY_SHAPE_SOURCES)
+
+
+def test_what_platform_api_says_a_fix_may_change_is_the_scope_check_s_own():
+    """platform-api offers Fix it for me only where this file says a fix may change a block."""
+    scope = FixScope.model_validate(load("fix-scope.json")).may_change
+    assert {kind: frozenset(paths) for kind, paths in scope.items()} == MAY_CHANGE
 
 
 def test_every_fixture_file_has_a_parser():

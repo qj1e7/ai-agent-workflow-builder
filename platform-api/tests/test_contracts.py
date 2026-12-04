@@ -165,6 +165,7 @@ PARSERS: dict[str, TypeAdapter[Any]] = {
     "agent/key-shapes.json": TypeAdapter(
         dict[Literal["shapes", "kept", "secret_name_ends", "code_parameters"], list[str] | str]
     ),
+    "agent/fix-scope.json": TypeAdapter(dict[Literal["may_change"], dict[str, list[str]]]),
     "agent/planner-choose-request.json": TypeAdapter(ChooseRequest),
     "agent/planner-chosen.json": choose_result_adapter,
     "agent/software-find-request.json": TypeAdapter(FindSoftwareRequest),

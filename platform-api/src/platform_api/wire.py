@@ -210,6 +210,12 @@ class FixOffer(WireModel):
         description="Why a fix can't start now, in the words the start would refuse with. "
         "Null when it can."
     )
+    instead: Literal["change"] | None = Field(
+        default=None,
+        description="The step the run offers in its place when the cause is one a fix can't "
+        "change, such as a block's code: change it through a sandbox copy, on the workflow's "
+        "page. Null when a fix can start, or when nothing a person changes would let one.",
+    )
 
 
 # The package names the registries of ADR 0025 hold, kept the same as the agent runtime's.

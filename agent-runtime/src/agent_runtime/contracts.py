@@ -70,6 +70,7 @@ from agent_runtime.contract import (
     FailureNote,
     Finding,
     FindSoftwareRequest,
+    FixScope,
     FoundModel,
     FoundSoftware,
     FreeReplyAnswer,
@@ -121,6 +122,7 @@ from agent_runtime.contract import (
     agent_event_adapter,
 )
 from agent_runtime.fixing.coordinator import CheckedCase, FixRequest, RefineRequest
+from agent_runtime.fixing.scope import MAY_CHANGE
 from agent_runtime.fixing.starter import FixAccepted, FixStart, RefineStart
 from agent_runtime.free_reply import answer_of_envelope
 from agent_runtime.github import TOKEN_REFUSED
@@ -1553,6 +1555,9 @@ def fixtures() -> dict[str, WireModel]:
             kept=KEPT_KEY,
             secret_name_ends=list(SECRET_NAME_ENDS),
             code_parameters=list(CODE_PARAMETERS),
+        ),
+        "fix-scope.json": FixScope(
+            may_change={kind: sorted(paths) for kind, paths in sorted(MAY_CHANGE.items())}
         ),
     }
 
