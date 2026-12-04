@@ -1,6 +1,6 @@
 import re
 from collections.abc import Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import datetime
 from typing import Final, Literal, Protocol
 
@@ -378,6 +378,9 @@ class CanRetry:
     at_our_write: bool = False
     """It carries on at the platform's write, which finds a ticket an earlier try made instead of
     making a second one."""
+    earlier: tuple[str, ...] | None = ()
+    """Those of `ran` an earlier try of the run ran and the one n8n's retry carries on didn't, so
+    the retry may run them again. None when nobody can tell what an earlier try ran."""
 
 
 @dataclass(frozen=True)
@@ -688,6 +691,19 @@ def _safe_to_retry(failure: RunFailedData, check: RetryCheck, n8n_access: bool) 
             return (
                 f"Check first. A retry starts again from the first step, so {_named(again)} "
                 f"{runs} again."
+            )
+        case CanRetry(starts_again=False, earlier=None):
+            return (
+                "Check first. The platform can’t tell which steps an earlier try of this run ran. "
+                f"{MAY_RUN_AGAIN}"
+            )
+        case CanRetry(starts_again=False, earlier=earlier) if earlier:
+            alone = _safe_to_retry(failure, replace(check, earlier=()), n8n_access)
+            first = alone if alone.startswith("Check first.") else "Check first."
+            them = "it" if len(earlier) == 1 else "them"
+            return (
+                f"{first} {_named(earlier)} ran in an earlier try of this run, and a retry may "
+                f"run {them} again."
             )
         case CanRetry(runs_again=None, ran=ran) if ran:
             return (

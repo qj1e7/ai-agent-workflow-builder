@@ -329,6 +329,28 @@ class Kept:
 type Work = Done | Stopped | Asking | Kept | Refused | TryLater
 
 
+def _ran_in(executions: Sequence[FailedExecution | None]) -> tuple[str, ...] | None:
+    """n8n's own blocks that could change or send something which any of the executions ran,
+    oldest first. None when nobody can tell for one of them: n8n no longer holds it or ran it to
+    its end, or its record holds no workflow."""
+    ran: dict[str, None] = {}
+    for each in executions:
+        if each is None or each.changed is None:
+            return None
+        ran.update(dict.fromkeys(each.changed))
+    return tuple(ran)
+
+
+def _not_in(
+    earlier: tuple[str, ...] | None, newest: tuple[str, ...] | None
+) -> tuple[str, ...] | None:
+    """Those `earlier` executions ran that the newest didn't, all of them when nobody can tell
+    what the newest ran."""
+    if earlier is None:
+        return None
+    return tuple(name for name in earlier if newest is None or name not in newest)
+
+
 class NodeCalls:
     def __init__(
         self,
@@ -473,6 +495,7 @@ class NodeCalls:
         execution: N8nExecutionId | None,
         test: bool,
         starts_again: bool,
+        earlier: Sequence[N8nExecutionId],
     ) -> RetryFrom | CannotRetry:
         """Where a failed run of this workflow may carry on from, by the checks its first call
         makes, made before n8n is asked for anything. n8n's own retry only from a stop at one of
@@ -482,7 +505,9 @@ class NodeCalls:
         execution that failed, so a run that may not, with no failure n8n holds, can't be
         retried. A test run always starts again from its trigger: n8n's retry isn't a run by
         hand, so n8n may run a block that has pinned output for real, and the start checks every
-        block has its pin."""
+        block has its pin. `earlier`: the run's other executions, oldest first. A start again
+        makes a new execution whose run data starts fresh, so what the run ran is read from
+        every one, and none may still be running."""
         if await self._workflows.deleted(workflow_id):
             return CannotRetry(RETRY_DELETED)
         own = await self._workflows.workflow(workflow_id)
@@ -498,22 +523,27 @@ class NodeCalls:
             return FromTheTrigger()
         if execution is None:
             return FromTheTrigger() if starts_again else CannotRetry(RETRY_NOTHING_TO_CARRY_ON)
-        match await self._failures.failure(execution):
-            case TryLater():
-                return CannotRetry(RETRY_UNREAD)
-            case StillRunning():
-                return CannotRetry(RETRY_STILL_RUNNING, "wait")
-            case FailedExecution(waited=True) as failed if starts_again:
-                return FromTheTrigger(failed.changed)
+        found = [await self._failures.failure(each) for each in (*earlier, execution)]
+        ended = [each for each in found if each is None or isinstance(each, FailedExecution)]
+        if any(isinstance(each, TryLater) for each in found):
+            return CannotRetry(RETRY_UNREAD)
+        if len(ended) < len(found):
+            return CannotRetry(RETRY_STILL_RUNNING, "wait")
+        *before, newest = ended
+        ran = _ran_in(ended)
+        match newest:
+            case FailedExecution(waited=True) if starts_again:
+                return FromTheTrigger(ran)
             case FailedExecution(waited=True):
                 return CannotRetry(RETRY_PAST_A_WAIT)
             case FailedExecution(block=block) as failed if block is not None and calls_platform(
                 str(block.get("type"))
             ):
-                return FromTheStop(failed.changed, makes_approved_changes(str(block.get("type"))))
+                at_our_write = makes_approved_changes(str(block.get("type")))
+                return FromTheStop(ran, at_our_write, _not_in(_ran_in(before), failed.changed))
             case FailedExecution(block=block) as failed:
                 stopped_at = None if block is None else str(block.get("name"))
-                return FromTheTrigger(failed.changed, stopped_at)
+                return FromTheTrigger(ran, stopped_at, _not_in(_ran_in(before), failed.changed))
             case None if not starts_again:
                 return CannotRetry(RETRY_NOTHING_TO_CARRY_ON)
             case None:

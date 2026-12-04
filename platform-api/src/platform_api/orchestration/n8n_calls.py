@@ -1002,11 +1002,14 @@ class FromTheStop:
     after it runs (2.3.10)."""
 
     changed: tuple[str, ...] | None = ()
-    """n8n's own blocks that could change or send something, which ran before the stop. n8n's
-    retry keeps them as they ran. None when nobody can tell."""
+    """n8n's own blocks that could change or send something, which any execution of the run ran
+    before it stopped. n8n's retry keeps the newest's as they ran. None when nobody can tell."""
     at_our_write: bool = False
     """The block is Make the approved changes, whose write finds what an earlier try made
     instead of making it again."""
+    earlier: tuple[str, ...] | None = ()
+    """Those an earlier execution of the run ran and the newest didn't, so n8n's retry of the
+    newest may run them again. None when nobody can tell what an earlier one ran."""
 
 
 @dataclass(frozen=True)
@@ -1016,10 +1019,14 @@ class FromTheTrigger:
     a stop at one of n8n's own blocks would run on with nothing checked."""
 
     changed: tuple[str, ...] | None = ()
-    """n8n's own blocks that could change or send something, which ran before the run stopped.
-    Starting again from the trigger runs them again. None when nobody can tell."""
+    """n8n's own blocks that could change or send something, which any execution of the run ran
+    before it stopped. Starting again from the trigger runs them again. None when nobody can
+    tell."""
     stopped_at: str | None = None
     """The block n8n's own retry would pick up at, from n8n's record. None when it doesn't say."""
+    earlier: tuple[str, ...] | None = ()
+    """Those an earlier execution of the run ran and the newest didn't, so n8n's retry of the
+    newest may run them again. None when nobody can tell what an earlier one ran."""
 
     def runs_again_in_n8n(self) -> tuple[str, ...] | None:
         """Those of `changed` that n8n's own retry runs again: the block it picks up at. None

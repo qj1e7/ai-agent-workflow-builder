@@ -752,16 +752,25 @@ class Store:
         ).fetchone()
         return row is not None
 
-    async def newest_execution(self, uow: UnitOfWork, run_id: RunId) -> N8nExecutionId | None:
-        """The n8n execution that joined the run last, which is the one a retry picks up."""
-        row = await (
+    async def executions_of(
+        self, uow: UnitOfWork, run_ids: Collection[RunId]
+    ) -> dict[RunId, tuple[N8nExecutionId, ...]]:
+        """Each run's n8n executions, oldest first, in one query however many runs. The newest
+        joined the run last and is the one a retry picks up."""
+        if not run_ids:
+            return {}
+        rows = await (
             await uow.conn.execute(
-                "SELECT execution_id FROM orchestration.executions WHERE run_id = %s "
-                "ORDER BY linked_at DESC, execution_id DESC LIMIT 1",
-                (run_id,),
+                "SELECT run_id, execution_id FROM orchestration.executions "
+                "WHERE run_id = ANY(%s) ORDER BY linked_at, execution_id",
+                (list(run_ids),),
             )
-        ).fetchone()
-        return None if row is None else N8nExecutionId(row["execution_id"])
+        ).fetchall()
+        executions: dict[RunId, tuple[N8nExecutionId, ...]] = {}
+        for row in rows:
+            run_id = RunId(row["run_id"])
+            executions[run_id] = (*executions.get(run_id, ()), N8nExecutionId(row["execution_id"]))
+        return executions
 
     async def announcement_pending(self, uow: UnitOfWork, approval_id: ApprovalId) -> bool:
         row = await (
