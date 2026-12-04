@@ -5,12 +5,14 @@ from typing import Any
 
 from platform_api.builder.layout import (
     ABOUT,
+    BUILT_IN_SANDBOX,
     RECORD,
     RETRY,
     START,
     DraftedLayout,
     footprint,
     lay_out_drafted,
+    made_words,
     overlaps,
     record_runs,
 )
@@ -504,3 +506,14 @@ def test_a_plan_with_a_schedule_lays_out_as_before():
         "Ask for a yes": [[], [("Make the ticket", 0)]],
         START: [[("Read new releases", 0)]],
     }
+
+
+def test_the_portal_says_who_built_it_in_the_words_of_its_note():
+    """Walk 10, minor 5: the note and the Portal say who made a workflow from one source."""
+    drafted = DraftedLayout(
+        "uc_01JDRAFTED", "https://portal.example/w", hacker_news(), ERROR_WORKFLOW, ZONE, "person"
+    )
+    note = nodes(lay_out_drafted(drafted, {}))[ABOUT]["parameters"]["content"]
+
+    assert made_words(BUILT_IN_SANDBOX) == note.split("\n")[1]
+    assert made_words("Tell me when LangGraph has a new release.") is None

@@ -1035,8 +1035,13 @@ describe('the sentence on the workflow page', () => {
   })
 
   it('says a workflow built in the sandbox editor was built there by a person, never that anyone first asked (walk 7, S3-11)', () => {
-    const built = { ...AGENTS, agents: [], instruction: 'Built in the sandbox.' }
+    const built = { ...AGENTS, agents: [], instruction: 'Built in the sandbox.', made_words: 'Built in the sandbox editor by a person.' }
     expect(sentenceOf(built)).toBe('Built in the sandbox editor by a person.')
+  })
+
+  it('says who made it in the platform’s words, the ones its note in n8n says it with (walk 10, minor 5)', () => {
+    const built = { ...AGENTS, agents: [], instruction: 'Built in the sandbox.', made_words: 'Made by the note’s own words.' }
+    expect(sentenceOf(built)).toBe('Made by the note’s own words.')
   })
 
   it('never says a time the workflow no longer runs at as if it were now (walkthrough 2, E-09)', () => {

@@ -20016,6 +20016,18 @@
             "description": "Who made it in n8n, for a workflow made in n8n and then set up from Workflows (ENGINE-PLAN E15). Change it in n8n: its runs are their work, so they never approve them. Null for a workflow the Planner laid out.",
             "title": "Made In N8N By"
           },
+          "made_words": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Who made it, in the words the line under its note's heading in n8n says it with, for a workflow a person built in the sandbox editor, where nobody asked for anything. Null for one made from someone's words, whose page shows those words.",
+            "title": "Made Words"
+          },
           "move_refused": {
             "anyOf": [
               {

@@ -39,7 +39,13 @@ from platform_api.builder.deploys import POLL, Deploys, HeldNow, Passed, Stop
 from platform_api.builder.deploys import TEST_FAILED as DEPLOY_TEST_FAILED
 from platform_api.builder.drafted_sandbox import owner_of
 from platform_api.builder.drafted_workflows import DraftedWorkflows
-from platform_api.builder.layout import READ_RELEASE, RECORD, schedule_rule, when_label
+from platform_api.builder.layout import (
+    READ_RELEASE,
+    RECORD,
+    NoteLine,
+    schedule_rule,
+    when_label,
+)
 from platform_api.builder.lifecycle import On
 from platform_api.builder.place_links import Named
 from platform_api.builder.simulations import SIMULATING, Simulations
@@ -837,6 +843,59 @@ def test_the_candidate_keeps_the_live_settings_and_pins_and_says_each_change():
         "Added “Added”.",
         "Changed its settings: the time zone.",
     ]
+
+
+def _note_of(document: Mapping[str, Any]) -> str:
+    [note] = [n for n in document["nodes"] if n["type"] == "n8n-nodes-base.stickyNote"]
+    return note["parameters"]["content"]
+
+
+def _with_note(document: dict[str, Any], content: str) -> dict[str, Any]:
+    for node in document["nodes"]:
+        if node["type"] == "n8n-nodes-base.stickyNote":
+            node["parameters"]["content"] = content
+    return document
+
+
+def test_a_change_s_note_says_who_made_the_workflow_and_who_changed_it():
+    """Walk 10, minor 5: NW7 was built in the sandbox editor by a person, but its note, laid out
+    before the note named its maker, said the Workflow drafter drafted it, and a change kept that
+    line. Neither said who changed it."""
+    live = checked(hacker_news())
+    assert _note_of(live).split("\n")[1] == "Drafted by the Workflow drafter."
+    copy = sandbox_form(live)
+    _with_note(copy, _note_of(copy) + "\n\nWalk 10 note edit.")
+
+    candidate = candidate_of(copy, live, {}, "uc1", NoteLine("person", "Carol Lim"))
+
+    lines = _note_of(candidate).split("\n")
+    assert lines[1] == (
+        "Built in the sandbox editor by a person. Changed through a sandbox copy by Carol Lim."
+    )
+    assert lines[-1] == "Walk 10 note edit.", "the person's own words stay"
+    assert changes_between(live, candidate) == ["Changed the note."]
+
+
+def test_a_change_s_note_keeps_who_made_it_as_it_says_when_the_platform_doesn_t_know():
+    live = _with_note(checked(hacker_news()), "## Digest\nLaid out by the Planner.\n\nOurs.")
+    copy = sandbox_form(live)
+    copy["nodes"][-1]["parameters"] = {"edited": True}
+
+    candidate = candidate_of(copy, live, {}, "uc1", NoteLine(None, "Carol Lim"))
+
+    assert _note_of(candidate) == (
+        "## Digest\nLaid out by the Planner. Changed through a sandbox copy by Carol Lim.\n\nOurs."
+    )
+    assert "Changed the note." not in changes_between(live, candidate)
+
+
+def test_a_note_with_no_line_saying_who_made_it_stays_as_the_person_wrote_it():
+    live = _with_note(checked(hacker_news()), "## Digest\nReads the top stories.")
+    copy = sandbox_form(live)
+
+    candidate = candidate_of(copy, live, {}, "uc1", NoteLine("drafter", "Carol Lim"))
+
+    assert _note_of(candidate) == "## Digest\nReads the top stories."
 
 
 def test_the_candidate_pins_each_block_a_test_run_would_run_for_real_before_it_is_approved():

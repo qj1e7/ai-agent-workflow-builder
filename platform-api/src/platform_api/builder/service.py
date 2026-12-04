@@ -37,7 +37,7 @@ from platform_api.builder.fixes import STALE
 from platform_api.builder.held_before import HeldBefore, held_before
 from platform_api.builder.in_n8n import put_back, write_in_n8n
 from platform_api.builder.last_run import RunHistory, last_run_view
-from platform_api.builder.layout import LayoutPlan, PlannedAgent, lay_out
+from platform_api.builder.layout import LayoutPlan, PlannedAgent, lay_out, made_words
 from platform_api.builder.lifecycle import (
     AlreadyDeleted,
     ChangedOutside,
@@ -417,6 +417,7 @@ def _view(
         move_refused=None if _own(row) else row["move_refused"],
         start_refused=NO_START if _no_start(row) else None,
         made_in_n8n_by=row["made_in_n8n_by"],
+        made_words=made_words(row["instruction"]),
         changed_outside=said_now(lifecycle.changes)
         if isinstance(lifecycle, ChangedOutside)
         else [],

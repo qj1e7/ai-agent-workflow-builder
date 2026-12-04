@@ -1169,3 +1169,24 @@ async def test_with_no_sandbox_build_it_in_the_sandbox_isn_t_there(bare: Lab):
 
     assert (refused.status_code, refused.json()["detail"]) == (409, NO_EDITING)
     assert bare.sandbox.asked == []
+
+
+async def test_who_began_a_workflow_is_the_same_for_its_note_and_a_later_change(lab: Lab):
+    """Walk 10, minor 5: a change's note names who made the workflow as its layout did."""
+    built = (await build(lab)).json()
+    drafted = await lab.start()
+
+    async with lab.db.connection("builder") as conn:
+        made: list[str | None] = []
+        for view in (built, drafted):
+            row = await (
+                await conn.execute(
+                    "SELECT use_case_id FROM builder.drafted_workflows WHERE drafted_id = %s",
+                    (view["drafted_id"],),
+                )
+            ).fetchone()
+            assert row is not None
+            made.append(await drafted_workflows.made_of(conn, row["use_case_id"]))
+        unknown = await drafted_workflows.made_of(conn, "uc_00000000000000000000000000")
+
+    assert (made, unknown) == (["person", "drafter"], None)

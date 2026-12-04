@@ -73,9 +73,10 @@ from platform_api.builder.drafted_workflows import (
     Unavailable,
     cant_edit,
     holds_a_key,
+    made_of,
 )
 from platform_api.builder.explain import view_of
-from platform_api.builder.layout import record_runs
+from platform_api.builder.layout import NoteLine, record_runs, with_note_line
 from platform_api.builder.lifecycle import (
     ChangedOutside,
     Deleted,
@@ -409,14 +410,18 @@ def after_yes(row: ChangeRow, life: Lifecycle | None) -> AfterYesView:
 
 
 def candidate_of(
-    copy: Mapping[str, Any], live: Mapping[str, Any], keys: Mapping[str, MadeKey], use_case_id: str
+    copy: Mapping[str, Any],
+    live: Mapping[str, Any],
+    keys: Mapping[str, MadeKey],
+    use_case_id: str,
+    note: NoteLine | None = None,
 ) -> dict[str, Any]:
     """The copy as the platform would run it: the copy's name, blocks, links and the settings a
     sandbox copy keeps, with the live version's other settings and the pinned output of each
-    block it still has, Record the run after each trigger, and what the sandbox form took out and
-    the platform's keys put back (ADR 0058, point 2). Each block a test run would run for real is
-    pinned before an approval binds the candidate's digest, so the deploy's test run writes the
-    pins with it (DG-PIN)."""
+    block it still has, Record the run after each trigger, the note's line saying who made it and
+    who changed it, and what the sandbox form took out and the platform's keys put back (ADR 0058,
+    point 2). Each block a test run would run for real is pinned before an approval binds the
+    candidate's digest, so the deploy's test run writes the pins with it (DG-PIN)."""
     kept = hidden_back(copy, live)
     nodes = [
         {key: value for key, value in node.items() if key != "credentials"}
@@ -433,6 +438,8 @@ def candidate_of(
     }
     if kept_pins := {name: deepcopy(pin) for name, pin in pins.items() if name in names}:
         document["pinData"] = kept_pins
+    if note is not None:
+        document = with_note_line(document, note)
     return pin_for_tests(attach_keys(record_runs(document, use_case_id), keys))
 
 
@@ -751,6 +758,7 @@ class Changes:
             names = await self._approvals.names([row.opened_by])
             return Forbidden(only_the_opener(names[row.opened_by]))
         team = await self._rules.todays_rules()
+        changer = (await self._approvals.names([person.user_id]))[person.user_id]
         async with self._db.transaction("builder") as uow:
             await hold_workflow(uow.conn, f"change:{row.use_case_id}", alone=True)
             locked = await _row(uow.conn, change_id, lock=True)
@@ -779,7 +787,8 @@ class Changes:
                 return await self._put_back(
                     uow.conn, locked, held, person, Refused(NOTHING_CHANGED)
                 )
-            candidate = candidate_of(copy, base, team.known.keys, row.use_case_id)
+            note = NoteLine(await made_of(uow.conn, row.use_case_id), changer)
+            candidate = candidate_of(copy, base, team.known.keys, row.use_case_id, note)
             graded = grade(candidate, team.error_workflow, team.time_zone, team.known)
             await uow.conn.execute(
                 "UPDATE builder.changes SET document = %s, digest = %s, grade = %s,"

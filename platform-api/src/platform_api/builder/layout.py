@@ -68,6 +68,7 @@ READ_WATCHLIST = "Read the watchlist"
 CHECK_WATCHLIST = "Check the watchlist"
 PROJECT_INPUT = "Jira project"
 
+STICKY_NOTE = "n8n-nodes-base.stickyNote"
 STEP = 220
 ROW = 200
 TYPE_VERSIONS: Mapping[BlockKind, float] = {"schedule": 1.2, "branch": 2}
@@ -503,12 +504,76 @@ class DraftedLayout:
 type Maker = Literal["drafter", "person", "planner"]
 """Who first made a workflow laid out from a plan: the Workflow drafter, a person in the sandbox
 editor, or the Planner, whose layout a fix lays out again from its plan (ADR 0055)."""
+BUILT_IN_SANDBOX: Final = "Built in the sandbox."
+"""The words the first revision of a workflow built from nothing in the sandbox n8n keeps, and
+so its use case's instruction."""
 BUILT_BY_HAND: Final = "Built in the sandbox editor by a person."
 MADE_BY: Final[Mapping[Maker, str]] = {
     "drafter": "Drafted by the Workflow drafter.",
     "person": BUILT_BY_HAND,
     "planner": "Laid out by the Planner.",
 }
+"""Who made a workflow, as the line under its note's heading says it and its Portal page too."""
+CHANGED_BY: Final = "Changed through a sandbox copy by {who}."
+
+
+def made_words(instruction: str) -> str | None:
+    """Who made a workflow, as its page says it, in its note's words: only for one a person built
+    in the sandbox editor, where nobody asked for anything. One made from someone's words shows
+    those instead."""
+    return MADE_BY["person"] if instruction == BUILT_IN_SANDBOX else None
+
+
+@dataclass(frozen=True)
+class NoteLine:
+    """What a change through a sandbox copy puts on the line under the note's heading: who made
+    the workflow, None where the platform keeps no record of it, and who changed it."""
+
+    made: Maker | None
+    changed_by: str
+
+
+def with_note_line(document: Document, line: NoteLine) -> Document:
+    """The document with the line under its note's heading saying who made it and who changed it
+    last (walk 10, minor 5). Only a line that says who made it is the platform's: a note with
+    none, as a Planner layout's, or one a person rewrote, stays as it is. With no record of who
+    made it, the line keeps the maker it names."""
+    result: Document = deepcopy(document)
+    for node in cast(list[dict[str, Any]], result.get("nodes") or []):
+        content = _note_content(node)
+        if content is None:
+            continue
+        heading, _, rest = content.partition("\n")
+        said, newline, after = rest.partition("\n")
+        named = next((words for words in MADE_BY.values() if said.startswith(words)), None)
+        if named is None:
+            continue
+        made = named if line.made is None else MADE_BY[line.made]
+        changed = CHANGED_BY.format(who=line.changed_by)
+        node["parameters"]["content"] = f"{heading}\n{made} {changed}{newline}{after}"
+    return result
+
+
+def without_note_line(parameters: Mapping[str, Any]) -> dict[str, Any]:
+    """A note's parameters with the line that says who made it and who changed it taken out, so a
+    change compares only what a person wrote."""
+    content = _note_content({"type": STICKY_NOTE, "parameters": parameters})
+    if content is None:
+        return dict(parameters)
+    heading, _, rest = content.partition("\n")
+    said, _, after = rest.partition("\n")
+    if not any(said.startswith(words) for words in MADE_BY.values()):
+        return dict(parameters)
+    return {**parameters, "content": f"{heading}\n{after}"}
+
+
+def _note_content(node: Mapping[str, Any]) -> str | None:
+    """A Sticky Note's words, when they open with a heading as the platform's note does."""
+    parameters = node.get("parameters")
+    if node.get("type") != STICKY_NOTE or not isinstance(parameters, Mapping):
+        return None
+    content = cast(Mapping[str, Any], parameters).get("content")
+    return content if isinstance(content, str) and content.startswith("## ") else None
 
 
 def lay_out_drafted(drafted: DraftedLayout, values: Mapping[str, str]) -> Document:
@@ -712,7 +777,7 @@ def footprint(node: Mapping[str, Any]) -> list[Rect]:
     """The room a block takes on n8n's canvas: its box and its name under it. A sticky note is
     one box of its own size."""
     x, y = cast(list[float], node.get("position") or [0, 0])
-    if node.get("type") == "n8n-nodes-base.stickyNote":
+    if node.get("type") == STICKY_NOTE:
         parameters = cast(Mapping[str, float], node.get("parameters") or {})
         return [
             (
