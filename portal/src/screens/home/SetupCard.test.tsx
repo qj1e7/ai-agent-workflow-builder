@@ -10,6 +10,7 @@ import declined from '../../../../contracts/fixtures/builder/planner-deploy.decl
 import deploying from '../../../../contracts/fixtures/builder/planner-deploy.deploying.json'
 import deployedApprovalOff from '../../../../contracts/fixtures/builder/planner-deploy.on-approval-off.json'
 import deployed from '../../../../contracts/fixtures/builder/planner-deploy.on.json'
+import plannerChecks from '../../../../contracts/fixtures/builder/planner-deploy.checks.json'
 import ready from '../../../../contracts/fixtures/builder/planner-deploy.ready.json'
 import testFailed from '../../../../contracts/fixtures/builder/planner-deploy.test-failed.json'
 import waiting from '../../../../contracts/fixtures/builder/planner-deploy.waiting.json'
@@ -682,6 +683,30 @@ describe('the set-up card after Set up', () => {
     expect(buttons(html)).toEqual([])
     expect(text(html)).toContain('This platform isn\'t connected to n8n, so nothing can go live.')
     expect(html).not.toMatch(/<button[^>]*disabled/)
+  })
+
+  it('lists the checks before deploy, and says Fix 1 check first where Deploy to live would be', () => {
+    const html = building({ planner: view(plannerChecks) })
+    expect(text(html)).toContain('Checks before deploy')
+    expect(html).toContain('aria-label="Not found"')
+    expect(text(html)).toContain('GitHub repository langchain-ai/langgraph not found.')
+    expect(text(html)).toContain('Jira project MOCK found')
+    expect(text(html)).toContain('Fix 1 check first')
+    expect(buttons(html)).toEqual([])
+  })
+
+  it('gives an Operator Add Slack from a check, the same button the drafted card has, and an Approver only words', () => {
+    const slack = { state: 'not_added', words: 'Slack isn\'t added yet, so the workflow can\'t reach it.', system: 'Slack', system_id: 'slack', setting: null } as const
+    const no = { ...READY, can_deploy: false, why_not_deploy: 'Fix 1 check first', checks: [slack] }
+    expect(buttons(building({ planner: no }))).toEqual(['Add Slack'])
+    const bob = building({ planner: no, who: { id: 'bob', display: 'Bob', roles: ['approver'], on_list: true } })
+    expect(buttons(bob)).toEqual([])
+    expect(text(bob)).toContain('Operators add, update and fix systems.')
+  })
+
+  it('draws no checks once the deploy is on its way or on', () => {
+    expect(text(building({ planner: { ...view(deploying), checks: view(plannerChecks).checks ?? [] } }))).not.toContain('Checks before deploy')
+    expect(text(building({ planner: view(ready) }))).not.toContain('Checks before deploy')
   })
 
   it('draws Deploy to live even when the set-up is gone from this visit, since the platform holds where it stands', () => {

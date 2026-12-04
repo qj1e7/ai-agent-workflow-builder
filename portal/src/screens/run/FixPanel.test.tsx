@@ -47,6 +47,7 @@ interface Given {
 
 function draw(given: Given = {}): string {
   const queryClient = new QueryClient()
+  queryClient.setQueryData(['me', scope], OPERATOR)
   if (given.view) queryClient.setQueryData(fixKey(scope, given.view.fix_id), given.view)
   if (given.started) queryClient.setQueryData(startedKey(scope, 'run_01JB9'), given.started)
   return renderToStaticMarkup(
@@ -69,6 +70,7 @@ function draw(given: Given = {}): string {
 }
 
 const CAN = { can: true, why_not: null }
+const OPERATOR = { id: 'alice', display: 'Alice', roles: ['operator'], on_list: true }
 const text = (html: string) => html.replace(/<[^>]*>/g, ' ').replaceAll('&#x27;', "'").replace(/\s+/g, ' ').trim()
 const buttons = (html: string) => [...html.matchAll(/<button\b[^>]*>([\s\S]*?)<\/button>/g)].map((m) => text(m[1] ?? ''))
 const links = (html: string) => [...html.matchAll(/<a\b[^>]*href="([^"]*)"[^>]*>([\s\S]*?)<\/a>/g)].map((m) => [m[1], text(m[2] ?? '')])
@@ -136,6 +138,17 @@ describe('progress under the stop', () => {
     const cannot = draw({ fix: proposed, view: { ...ready, can_deploy: false, why_not_deploy: reason }, operator: false })
     expect(buttons(cannot)).toEqual([])
     expect(text(cannot)).toContain(reason)
+  })
+
+  it('lists the checks before deploy on a fix, with Fix 1 check first in the button’s place', () => {
+    const slack = { state: 'not_added', words: 'Slack isn’t added yet, so the workflow can’t reach it.', system: 'Slack', system_id: 'slack', setting: null } as const
+    const ready = view({ state: 'ready', can_deploy: false, why_not_deploy: 'Fix 1 check first', checks: [slack, { state: 'passed', words: 'Jira project MOCK found', system: 'Jira', system_id: null, setting: null }] })
+    const html = draw({ fix: fix({ ended: 'proposed' }), view: ready })
+    expect(text(html)).toContain('Checks before deploy')
+    expect(text(html)).toContain('Jira project MOCK found')
+    expect(text(html)).toContain('Fix 1 check first')
+    expect(buttons(html)).toEqual(['Add Slack'])
+    expect(text(draw({ fix: fix({ ended: 'proposed' }), view: view({ state: 'ready', can_deploy: true }) }))).not.toContain('Checks before deploy')
   })
 
   it('says approval is off beside Deploy to live while the switch is off', () => {

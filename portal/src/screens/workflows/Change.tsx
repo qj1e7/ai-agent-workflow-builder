@@ -4,6 +4,7 @@ import { useChangePress, useOpenChange } from '../../api/changeQueries'
 import { pressOnce, useLatch } from '../../api/latch'
 import type { ChangeView, WorkflowChangeOut } from '../../api/types'
 import { Button, ButtonLink } from '../../ui/Button'
+import { CheckLines } from '../drafted/ChecksBeforeDeploy'
 import { IconAlert, IconExternal, IconLock, IconPencil } from '../../ui/icons'
 import { APPROVAL_OFF_WORDS, changeLink, changeWords, DEPLOY_TO_LIVE, DISCARD, DONE_IN_SANDBOX, KEEPS_RUNNING, leadingPress, openWords, SEE_WHAT_CHANGED, SURE_DISCARD } from './sandboxChange'
 import { openEditorTab, type EditorTab } from './editorTab'
@@ -97,6 +98,7 @@ export function ChangeBanner({ useCaseId, offer, primary }: { readonly useCaseId
         <ChangeButtons useCaseId={useCaseId} change={change} lead={lead} />
       </div>
       {!change.can_deploy && change.why_not_deploy && (change.state === 'read_back' || change.state === 'checked') ? <p className={styles['small']}>{change.why_not_deploy}</p> : null}
+      {change.state === 'read_back' || change.state === 'checked' ? <CheckLines checks={change.checks ?? []} /> : null}
     </div>
   )
 }

@@ -12,6 +12,7 @@ import { Pill } from '../../ui/Pill'
 import { IconCheck } from '../../ui/icons'
 import { motionAllowed } from '../../ui/motion'
 import { useShownInPanel } from '../../ui/sidePanel'
+import { CheckLines } from '../drafted/ChecksBeforeDeploy'
 import { DEPLOY_TO_LIVE, deployLines, deployWords, type DeployLine } from '../drafted/drafted'
 import { RunLine } from '../run/RunLine'
 import { emptyModel, stationsOf } from '../run/runModel'
@@ -172,6 +173,7 @@ export function Building({ useCaseId, title, parts, newAgents, draftKept }: Buil
   return (
     <Card title={title} pill={<DraftPill label={pill.label} tone={pill.tone} />} status={<span role="status">{status}</span>} actions={actions}>
       <PartsList parts={[...parts, ...steps]} short />
+      {stage.kind === 'ready' || stage.kind === 'stopped' || stage.kind === 'declined' ? <CheckLines checks={planner?.checks ?? []} /> : null}
       {beside ? null : <RunLine stations={line.stations} arrivedLive={null} settled={null} small hidden={line.hidden} added={line.added} />}
       {notes.map((note) => (
         <p key={note} className={styles['note']}>
