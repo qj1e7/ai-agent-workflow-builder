@@ -1021,13 +1021,13 @@ class FromTheTrigger:
 
 type RetryFrom = FromTheStop | FromTheTrigger
 
-RETRY_DELETED = "This workflow was deleted, so the run can't be retried."
-RETRY_NOT_ON = "This workflow is not on, so the run can't be retried."
+RETRY_DELETED = "This workflow was deleted, so the run can’t be retried."
+RETRY_NOT_ON = "This workflow is not on, so the run can’t be retried."
 RETRY_UNKNOWN_PUBLISHER = (
-    "Someone we don't know published this version, so the run can't be retried."
+    "Someone we don’t know published this version, so the run can’t be retried."
 )
-RETRY_VERSION_FAILED = "This version failed the check, so the run can't be retried."
-RETRY_UNREAD = "n8n can't be read just now, so the run wasn't retried. Try again in a minute."
+RETRY_VERSION_FAILED = "This version failed the check, so the run can’t be retried."
+RETRY_UNREAD = "n8n can’t be read just now, so the run can’t be retried yet. Try again in a minute."
 RETRY_NOTHING_TO_CARRY_ON = (
     "n8n has no failed step in this run to carry on from, so the run can’t be retried. "
     f"{WRITE_STOP_ADVICE}"

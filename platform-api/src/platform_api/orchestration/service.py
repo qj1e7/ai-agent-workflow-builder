@@ -442,9 +442,9 @@ class RetryChecks(Protocol):
         ...
 
 
-NOT_CHECKED = "The platform can't check this run just now, so it wasn't retried."
+NOT_CHECKED = "The platform can’t check this run just now, so it can’t be retried yet."
 TEST_STARTS_AGAIN = (
-    "A test run can only start again from its first step, and this one can't. Start a new test run."
+    "A test run can only start again from its first step, and this one can’t. Do a test run again."
 )
 NO_EXECUTION = "n8n holds no execution of this run to retry."
 """n8n's own retry of a test run would run n8n's blocks in a run that isn't by hand, where their
