@@ -10,6 +10,7 @@ twice. Each call that finds the run working moves its deadline on.
 import asyncio
 import contextlib
 import logging
+from collections import Counter
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, replace
 from datetime import timedelta
@@ -43,6 +44,8 @@ from platform_api.orchestration.dispatch import HeldWait, Sealer
 from platform_api.orchestration.n8n_call_book import (
     CLAIM_LEASE,
     CallBook,
+    OwedStop,
+    UnusedStart,
     actions_adapter,
     answer_of,
     replayed,
@@ -435,6 +438,8 @@ class NodeCalls:
         self._watch = WatchStore()
         self._book = CallBook()
         self._self_tests = SelfTests()
+        self._unlinked: Counter[str] = Counter()
+        """How many sweeps in a row could not link each start's execution, by its nonce."""
 
     async def options(self, kind: OptionKind, of: Mapping[str, str]) -> list[NodeOption]:
         return await self._catalog.options(kind, of)
@@ -639,71 +644,100 @@ class NodeCalls:
         refuses is to be stopped in n8n, since no refused call of a block of ours ends it. A
         start is looked for until an execution used it or it lapsed, whatever its run did
         meanwhile, so n8n's API or ours being down hides no execution from the version check.
-        The runs the check stopped as it linked them."""
-        assert self._failures is not None
+        One start that fails counts against it alone, and the others go on. The runs the check
+        stopped as it linked them."""
         async with self._db.transaction("orchestration") as uow:
             unused = await self._book.unused_starts(uow)
         stopped: list[RunId] = []
         for start in unused:
-            since = start.issued_at - N8N_BEHIND_AT_MOST
-            found = await self._failures.started_by(start.workflow_id, start.nonce, since)
-            if isinstance(found, TryLater):
+            try:
+                run_id = await self._link_start(start)
+            except Exception:
+                self._unlinked[start.nonce] += 1
+                log.exception(
+                    "could not link the execution of start %s of run %s, %d sweeps in a row",
+                    start.nonce,
+                    start.run_id,
+                    self._unlinked[start.nonce],
+                )
                 continue
-            if found is None:
-                if self._db.clock() > start.expires_at + CLOCKS_DIFFER + N8N_BEHIND_AT_MOST:
-                    async with self._db.transaction("orchestration") as uow:
-                        await self._book.lapse(uow, start.nonce)
-                continue
-            execution = found.execution_id
-            async with self._db.transaction("orchestration") as uow:
-                await self._book.hold_execution(uow, execution)
-                if await self._book.linked_run(uow, execution) is not None:
-                    continue
-                linked = await self._link(uow, execution, found.facts, None)
-                if isinstance(linked, TryLater):
-                    continue
-                # A start the check refused as it came too late is used up too, so the sweep is
-                # done with it.
-                await self._book.use_start(uow, start.nonce, execution)
-                if not isinstance(linked, Refused):
-                    continue
-                await self._book.owe_stop(uow, execution, start.workflow_id, linked.detail)
-                if await self._book.linked_run(uow, execution) == start.run_id:
-                    stopped.append(start.run_id)
+            self._unlinked.pop(start.nonce, None)
+            if run_id is not None:
+                stopped.append(run_id)
         return stopped
+
+    async def _link_start(self, start: UnusedStart) -> RunId | None:
+        """The start's run, when the check stopped it as it linked the start's execution."""
+        assert self._failures is not None
+        since = start.issued_at - N8N_BEHIND_AT_MOST
+        found = await self._failures.started_by(start.workflow_id, start.nonce, since)
+        if isinstance(found, TryLater):
+            return None
+        if found is None:
+            if self._db.clock() > start.expires_at + CLOCKS_DIFFER + N8N_BEHIND_AT_MOST:
+                async with self._db.transaction("orchestration") as uow:
+                    await self._book.lapse(uow, start.nonce)
+            return None
+        execution = found.execution_id
+        async with self._db.transaction("orchestration") as uow:
+            await self._book.hold_execution(uow, execution)
+            if await self._book.linked_run(uow, execution) is not None:
+                return None
+            linked = await self._link(uow, execution, found.facts, None)
+            if isinstance(linked, TryLater):
+                return None
+            # A start the check refused as it came too late is used up too, so the sweep is done
+            # with it.
+            await self._book.use_start(uow, start.nonce, execution)
+            if not isinstance(linked, Refused):
+                return None
+            await self._book.owe_stop(uow, execution, start.workflow_id, linked.detail)
+            linked_to = await self._book.linked_run(uow, execution)
+            return start.run_id if linked_to == start.run_id else None
 
     async def _stop_refused(self) -> None:
         """Asks n8n to stop each execution the link refused, until n8n says it stopped it or it
-        had ended. One n8n could not be asked about is asked again at the next sweep."""
-        assert self._failures is not None
+        had ended. One n8n could not be asked about, or whose stop failed, is asked again at the
+        next sweep, and the others go on."""
         async with self._db.transaction("orchestration") as uow:
             owed = await self._book.stops_owed(uow)
         for each in owed:
-            match await self._failures.stop(each.execution_id):
-                case TryLater(detail=detail):
-                    log.warning(
-                        "could not stop n8n execution %s of %s yet, so the sweep asks again: %s",
-                        each.execution_id,
-                        each.workflow_id,
-                        detail,
-                    )
-                    continue
-                case True:
-                    log.warning(
-                        "stopped n8n execution %s of %s, which the platform refused: %s",
-                        each.execution_id,
-                        each.workflow_id,
-                        each.why,
-                    )
-                case False:
-                    log.warning(
-                        "n8n execution %s of %s, which the platform refused, had ended already: %s",
-                        each.execution_id,
-                        each.workflow_id,
-                        each.why,
-                    )
-            async with self._db.transaction("orchestration") as uow:
-                await self._book.stopped(uow, each.execution_id)
+            try:
+                await self._stop(each)
+            except Exception:
+                log.exception(
+                    "could not stop n8n execution %s of %s, so the sweep asks again",
+                    each.execution_id,
+                    each.workflow_id,
+                )
+
+    async def _stop(self, each: OwedStop) -> None:
+        assert self._failures is not None
+        match await self._failures.stop(each.execution_id):
+            case TryLater(detail=detail):
+                log.warning(
+                    "could not stop n8n execution %s of %s yet, so the sweep asks again: %s",
+                    each.execution_id,
+                    each.workflow_id,
+                    detail,
+                )
+                return
+            case True:
+                log.warning(
+                    "stopped n8n execution %s of %s, which the platform refused: %s",
+                    each.execution_id,
+                    each.workflow_id,
+                    each.why,
+                )
+            case False:
+                log.warning(
+                    "n8n execution %s of %s, which the platform refused, had ended already: %s",
+                    each.execution_id,
+                    each.workflow_id,
+                    each.why,
+                )
+        async with self._db.transaction("orchestration") as uow:
+            await self._book.stopped(uow, each.execution_id)
 
     async def _close(self, execution: N8nExecutionId) -> RunId | None:
         """A run whose execution n8n ran to its end while the run was still working never asked

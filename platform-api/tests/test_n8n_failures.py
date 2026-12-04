@@ -102,6 +102,8 @@ class FakeFailures:
 
     async def stop(self, execution_id: N8nExecutionId) -> bool | TryLater:
         self.stops.append(execution_id)
+        if execution_id in self.broken:
+            raise RuntimeError("n8n's answer to the stop could not be read")
         if execution_id in self.cannot_stop:
             return TryLater("n8n cannot be asked.")
         going = execution_id in self.running | self.waits_for_good
@@ -114,10 +116,16 @@ class FakeFailures:
     looked_for: list[str] = field(default_factory=list[str])
     """Each start whose execution was looked for, by its nonce."""
 
+    broken: set[str] = field(default_factory=set[str])
+    """The starts whose lookup, by their nonce, and the executions whose stop, break in a way
+    nobody foresaw."""
+
     async def started_by(
         self, workflow_id: str, nonce: str, since: datetime
     ) -> StartedExecution | TryLater | None:
         self.looked_for.append(nonce)
+        if nonce in self.broken:
+            raise RuntimeError("n8n's record of it could not be read as an execution")
         if self.n8n_down:
             return TryLater("n8n cannot be read.")
         found = self.starts.get(nonce)
@@ -556,14 +564,16 @@ async def test_the_sweep_passes_a_test_run_n8n_finished_before_any_block_called(
     assert await r.calls.sweep() == []
 
 
-async def run_now_waiting(r: Reports) -> tuple[RunId, str]:
+PORTAL_RUN = RunId("run_portal")
+
+
+async def run_now_waiting(r: Reports, run_id: RunId = PORTAL_RUN) -> tuple[RunId, str]:
     """A Run now whose signed start n8n took: the run waits for its execution."""
-    run_id = RunId("run_portal")
     own = replace(SPEC, n8n=N8nTarget(WORKFLOW, "hook-1"))
     pending = Pending(run_id, 1, None, NOW + timedelta(minutes=4))
     record = RunRecord(run_id, own, SPEC.owner, NOW, NOW, 1, pending, (), None)
     async with r.h.db.transaction("orchestration") as uow:
-        await Store().insert_run(uow, record, "portal:run-now")
+        await Store().insert_run(uow, record, f"portal:run-now:{run_id}")
         start = await CallBook().issue_start(uow, run_id, "run_now", WORKFLOW)
     return run_id, start.nonce
 
@@ -796,6 +806,47 @@ async def test_a_start_is_looked_for_while_n8n_could_still_take_it(r: Reports):
     await r.calls.sweep()
 
     assert r.failures.looked_for == [nonce, nonce]
+
+
+async def test_one_start_the_sweep_cannot_link_holds_up_no_other_run(
+    r: Reports, caplog: pytest.LogCaptureFixture
+):
+    """The Fable review of W9b, finding 4. Something nobody foresaw goes wrong as the sweep looks
+    for one start's execution. It counts against that start alone, and the other runs settle on
+    the same sweep."""
+    stuck, broken = await run_now_waiting(r, RunId("run_stuck"))
+    run_id, nonce = await run_now_waiting(r)
+    r.failures.broken.add(broken)
+    execution = ran_with_no_call(r, nonce)
+    r.failures.finished.add(execution)
+
+    assert await r.calls.sweep() == [run_id]
+    assert f"could not link the execution of start {broken} of run {stuck}, 1 sweeps" in caplog.text
+
+    await r.calls.sweep()
+    assert f"of run {stuck}, 2 sweeps in a row" in caplog.text
+    states = {run.run_id: run.state for run in await r.runs()}
+    assert isinstance(states[stuck], Pending), "its start is looked for again at the next sweep"
+    assert states[run_id] == Succeeded(run_id, Outcome.NOTHING_TO_WRITE, ())
+
+
+async def test_one_stop_that_breaks_holds_up_no_other_run(
+    r: Reports, caplog: pytest.LogCaptureFixture
+):
+    """Finding 4, for the stops of finding 1: a stop that breaks is asked again at the next
+    sweep, and the other runs settle on this one."""
+    refused = N8nExecutionId("99")
+    async with r.h.db.transaction("orchestration") as uow:
+        await CallBook().owe_stop(uow, refused, WORKFLOW, VERSION_FAILED_CHECK)
+    r.failures.broken.add(refused)
+    run_id, nonce = await run_now_waiting(r)
+    execution = ran_with_no_call(r, nonce)
+    r.failures.finished.add(execution)
+
+    assert await r.calls.sweep() == [run_id]
+    assert f"could not stop n8n execution {refused} of {WORKFLOW}" in caplog.text
+    await r.calls.sweep()
+    assert r.failures.stops == [refused, refused]
 
 
 async def test_a_first_call_after_the_sweep_linked_its_execution_joins_the_same_run(r: Reports):
