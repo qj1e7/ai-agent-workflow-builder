@@ -211,7 +211,20 @@ describe('a workflow page', () => {
     const html = render()
     expect(whenOf(html)).toBe('Runs only when you press Run now.')
     expect(mainOf(html), 'a workflow with no schedule has no next run to give').not.toContain('>Next run</h2>')
-    expect(sectionText(html, 'Who approves')).toBe('Any Approver but you, in Teams. The writes after the Ask an Approver step wait for an Approver on each run. Who can’t approve Nobody approves their own work. The workflow’s owner, whoever starts a run and whoever retries it can’t approve that run.')
+    expect(sectionText(html, 'Who approves')).toBe('Any Approver but you, in the Portal. The writes after the Ask an Approver step wait for an Approver on each run. Approvers get a notice in Teams. Who can’t approve Nobody approves their own work. The workflow’s owner, whoever starts a run and whoever retries it can’t approve that run.')
+  })
+
+  it('says how many Approvers its Ask an Approver step asks (walk 4, minor 11)', () => {
+    const two: UseCaseView = { ...AGENTS, plan: AGENTS.plan.map((block) => (block.kind === 'approval' ? { ...block, approvers: 2 } : block)) }
+    expect(sectionText(render({ useCase: two }), 'Who approves')).toMatch(/^2 Approvers but you, one after the other, in the Portal\. The writes after the Ask an Approver step wait for 2 Approvers on each run\. Approvers get a notice in Teams\./)
+  })
+
+  it('claims no approval at all for a workflow whose version has no Ask an Approver step (walk 4, major 1)', () => {
+    const removed: UseCaseView = { ...AGENTS, plan: AGENTS.plan.filter((block) => block.kind !== 'approval') }
+    const html = render({ useCase: removed })
+    expect(mainOf(html)).not.toContain('>Who approves</h2>')
+    expect(sentenceOfHtml(html)).toBe('Check langchain-ai/langgraph on GitHub for a new release when an Operator presses Run now. If there is one, create an upgrade ticket in Jira project MOCK.')
+    expect(text(mainOf(html))).not.toMatch(/Waits for approval|Writes after approval|Ask an Approver/)
   })
 
   it('keeps the sketch’s short Who says yes line, with the whole own-work rule folded one tap away', () => {
