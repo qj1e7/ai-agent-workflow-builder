@@ -313,7 +313,9 @@ def _outcome_blocks(outcome: ApprovalOutcome) -> list[CardElement]:
         inlines=[_plain(_decided(outcome), weight="bolder", color=color)],
     )
     if outcome.verdict == "approved":
-        return [decided]
+        if outcome.after is None:
+            return [decided]
+        return [decided, RichTextBlock(id=OUTCOME_NOTE_ID, inlines=[_plain(outcome.after)])]
     return [decided, RichTextBlock(id=OUTCOME_NOTE_ID, inlines=[_plain(_declined_note(outcome))])]
 
 
@@ -369,7 +371,11 @@ def with_outcome(card: AdaptiveCard, outcome: ApprovalOutcome) -> AdaptiveCard:
 
 def outcome_card(outcome: ApprovalOutcome) -> AdaptiveCard:
     """A second card with the outcome, for a channel that cannot edit the card it posted."""
-    after = "." if outcome.verdict == "approved" else f". {_declined_note(outcome)}"
+    after = (
+        ("." if outcome.after is None else f". {outcome.after}")
+        if outcome.verdict == "approved"
+        else f". {_declined_note(outcome)}"
+    )
     decided = _decided(outcome)
     return AdaptiveCard(
         body=[

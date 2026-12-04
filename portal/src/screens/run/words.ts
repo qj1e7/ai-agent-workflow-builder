@@ -209,7 +209,7 @@ export function lineOf(item: ChatItem, nameOf: NameOf, declinedNext: string | nu
       }
     case 'decided': {
       const who = nameOf(item.by)
-      const as = item.step ? ` as ${item.step}` : ''
+      const as = item.step ? ` step ${item.step.number} of ${item.step.of}` : ''
       return item.verdict === 'approve'
         ? { speaker: gate, text: `${who} approved${as}.`, tone: 'ok' }
         : { speaker: gate, text: `${who} declined${as}.`, tone: 'bad' }

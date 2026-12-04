@@ -250,6 +250,9 @@ class ApprovalOutcome:
     """On a decline, the reason the Approver gave, if any."""
     nothing: str = "Nothing was written."
     """What a decline left undone, in words to show."""
+    after: str | None = None
+    """On a yes, what happened after it when that wasn't what the yes asked for, such as a
+    deploy whose test run didn't pass, so nothing went live. None otherwise."""
 
 
 class ApprovalChannel(Protocol):

@@ -37,7 +37,7 @@ from platform_api.orchestration.dispatch import (
     SetUpNotice,
 )
 from platform_api.orchestration.people_store import People
-from platform_api.shared import TEAM_TIME_ZONE, Digest, Principal, SeedPerson
+from platform_api.shared import TEAM_TIME_ZONE, ApprovalId, Digest, Principal, SeedPerson
 from tests.conftest import PostgresUrls
 from tests.support import ALICE, BOB, CAROL
 
@@ -87,6 +87,9 @@ class SetUps:
 
     async def gave_up(self, approved: ApprovedSetUp, detail: str) -> None:
         self.given_up.append(detail)
+
+    async def after_yes(self, approval_id: ApprovalId) -> str | None:
+        return None
 
 
 @dataclass

@@ -141,6 +141,7 @@ from platform_api.orchestration import (
     DECLINE_REASONS,
     GITHUB_RELEASES,
     KEY_SHAPE,
+    NOTHING_WENT_LIVE,
     SANDBOX_NOT_MADE,
     TYPE_OF,
     Approved,
@@ -1673,6 +1674,14 @@ class DraftedWorkflows:
         if (side := self._side(approved.drafted_id)) is not None:
             await side.gave_up(approved, detail)
 
+    async def after_yes(self, approval_id: ApprovalId) -> str | None:
+        """Why an approved deploy ended without going live, as its record says, for the Teams
+        card. Every side's deploy is found by its approval."""
+        deploy = None if self._deploys is None else await self._deploys.of_approval(approval_id)
+        if deploy is None or deploy.state not in ("test_failed", "failed"):
+            return None
+        return NOTHING_WENT_LIVE if deploy.words is None else f"{deploy.words} {NOTHING_WENT_LIVE}"
+
     async def settle(self) -> None:
         """Waits for every draft and every ask about a sandbox copy this process started, as a
         test or a shutdown does. Each can start the other, as a refusal sends a draft back. It
@@ -2141,7 +2150,7 @@ WHY_NOT: Final[Mapping[Refusal, str]] = {
     Refusal.OWN_WORK: (
         "You can't approve it. You asked for it, changed it, answered its questions or sent it."
     ),
-    Refusal.NOT_AN_APPROVER: "Only an Approver can decide a set-up.",
+    Refusal.NOT_AN_APPROVER: "Only an Approver can decide a deploy.",
     Refusal.NOT_OPEN: "It's not waiting for approval any more.",
     Refusal.STALE_DIGEST: "It changed since you opened it. Open it again.",
     Refusal.INVALID_DECISIONS: "Its decisions don't add up, so nobody can decide it.",

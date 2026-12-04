@@ -100,7 +100,8 @@ export type ChatItem = { readonly seq: number; readonly at: RunTime } & (
   | { readonly kind: 'said'; readonly speaker: AgentRef; readonly text: string; readonly bad: boolean }
   /** A request for a yes. Once the platform says it was posted to Teams, who may decide each step, in step order. */
   | { readonly kind: 'asked'; readonly channel: string | null; readonly posted: boolean | null; readonly sentTo: readonly (readonly ApproverRef[])[] }
-  | { readonly kind: 'decided'; readonly by: string; readonly verdict: Verdict; readonly step: string | null }
+  /** `step` is which of two or more steps was decided, counted from 1. Null for a run with one step. */
+  | { readonly kind: 'decided'; readonly by: string; readonly verdict: Verdict; readonly step: { readonly number: number; readonly of: number } | null }
   | {
       readonly kind: 'written'
       readonly connector: string
@@ -331,8 +332,8 @@ function decided(model: RunModel, event: EventOf<'approval_decided'>): RunModel 
   const steps = model.steps.map((s) =>
     s.index === step ? { ...s, status: verdict === 'approve' ? ('approved' as const) : ('declined' as const), by } : s,
   )
-  const label = steps.length > 1 ? (steps.find((s) => s.index === step)?.label ?? null) : null
-  let next = say({ ...model, steps }, { kind: 'decided', seq: event.seq, at: event.at, by, verdict, step: label })
+  const which = steps.length > 1 ? { number: step + 1, of: steps.length } : null
+  let next = say({ ...model, steps }, { kind: 'decided', seq: event.seq, at: event.at, by, verdict, step: which })
   if (verdict === 'approve') {
     next = { ...next, approvedBy: next.approvedBy.includes(by) ? next.approvedBy : [...next.approvedBy, by] }
     const allApproved = steps.length === 0 || steps.every((s) => s.status === 'approved')

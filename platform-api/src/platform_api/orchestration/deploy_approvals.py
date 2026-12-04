@@ -168,6 +168,11 @@ class SetUps(Protocol):
 
     async def gave_up(self, approved: ApprovedSetUp, detail: str) -> None: ...
 
+    async def after_yes(self, approval_id: ApprovalId) -> str | None:
+        """What came of an approved deploy when it didn't go live, in words for the Teams card,
+        or None while it is on its way or once it is on."""
+        ...
+
 
 @dataclass(frozen=True)
 class Decided:
@@ -378,6 +383,18 @@ class DeployApprovals:
         self.nudge()
         return Decided(status, decision, False)
 
+    async def show_outcome_again(self, approval_id: ApprovalId) -> None:
+        """The approved deploy ended without going live, so its Teams card says so beside who
+        approved it. The card is edited again, as the first outcome was."""
+        async with self._db.transaction("orchestration") as uow:
+            await uow.conn.execute(
+                "UPDATE orchestration.setup_jobs SET done_at = NULL, gave_up_at = NULL,"
+                " attempt = 0, next_at = %s, error = NULL"
+                " WHERE approval_id = %s AND kind = 'outcome'",
+                (uow.now, approval_id),
+            )
+        self.nudge()
+
     async def set_up_again(self, approval_id: ApprovalId) -> bool:
         """Tries the set-up of an approved request again, once its job gave up. False when there
         is nothing to try again."""
@@ -465,7 +482,10 @@ class DeployApprovals:
                 ref = await self._message(request.id)
                 if ref is None:
                     return "it was never posted in Teams"
-                await self._channel.update(ref, self._outcome(request, state))
+                after = None
+                if isinstance(state.status, Approved) and self._setups is not None:
+                    after = await self._setups.after_yes(request.id)
+                await self._channel.update(ref, replace(self._outcome(request, state), after=after))
                 return None
             case "set_up":
                 setups = self._setups

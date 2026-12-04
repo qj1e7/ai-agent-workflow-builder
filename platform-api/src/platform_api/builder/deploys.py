@@ -113,6 +113,8 @@ NEXT: Final[Mapping[DeployState, frozenset[DeployState]]] = {
 }
 """Every step a deploy may take. Nothing leaves an ended state. A press withdraws a deploy that
 gave up at any step before on (`ends_at_a_press`)."""
+NOT_LIVE_AFTER_A_YES: Final[frozenset[DeployState]] = frozenset({"test_failed", "failed"})
+"""The ends of an approved deploy that leave it off, which its Teams card then says."""
 BY_THE_PRESSER: Final[frozenset[DeployState]] = frozenset({"pressed", "approval_off", "on"})
 """The steps logged in the name of the person who pressed: the press, the press with approval
 off, and the turn on, which publishes the version as theirs."""
@@ -705,6 +707,9 @@ class Deploys:
             log.info("deploy %s: %s, then %s", deploy.deploy_id, deploy.state, reached.state)
             if due:
                 self.nudge()
+            if reached.state in NOT_LIVE_AFTER_A_YES and deploy.approved_by is not None:
+                assert deploy.approval_id is not None
+                await self._approvals.show_outcome_again(deploy.approval_id)
 
     async def _send(self, deploy: Deploy, ask: DeployAsk) -> Deploy:
         request = await self._approvals.send(ask)
