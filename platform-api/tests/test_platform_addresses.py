@@ -419,6 +419,31 @@ async def test_a_browser_only_host_that_resolves_to_nothing_stops_only_an_addres
     assert await own.reached("unknown.example"), "a name that resolves to nothing"
 
 
+PORTAL_ON_A_NAME = platform_addresses(
+    settings_from_env(
+        {
+            **STACK,
+            "AUTH_MODE": "oidc",
+            "OIDC_ISSUER": "https://idp.test",
+            "OIDC_AUDIENCE": "platform-api",
+            "PUBLIC_BASE_URL": "https://portal.wab.example",
+        }
+    )
+)
+"""A stack whose Portal people open at a name of its own, as on Azure, which platform-api hands
+only to browsers and never calls."""
+
+
+@pytest.mark.anyio
+async def test_a_browser_only_host_off_this_machine_that_has_never_resolved_refuses_every_name():
+    """The Fable review of walk 4's fixes, minor 1: a Portal name that has not resolved since the
+    start would leave its addresses unguarded, so a name that resolves to them would pass."""
+    own = replace(PORTAL_ON_A_NAME, resolve=answer)
+    assert not await answer("portal.wab.example")
+
+    assert await own.reached("https://jira.devnet.example")
+
+
 def gone(*names: str, after: int = 0) -> Callable[[str], Awaitable[frozenset[IpAddress]]]:
     """Resolves as ANSWERS does, until each of `names` has answered `after` times. Then they
     resolve to nothing, as a service does in a DNS blip or while it restarts."""
