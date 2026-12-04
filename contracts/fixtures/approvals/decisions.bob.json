@@ -12,7 +12,8 @@
       "tickets": true,
       "connector": "jira",
       "approved_before": [],
-      "declined_by": "bob"
+      "declined_by": "bob",
+      "outcome": null
     },
     {
       "run_id": "run_01JB8",
@@ -26,7 +27,8 @@
       "tickets": true,
       "connector": "jira",
       "approved_before": [],
-      "declined_by": null
+      "declined_by": null,
+      "outcome": "written"
     },
     {
       "run_id": "run_01JBD",
@@ -42,7 +44,8 @@
       "approved_before": [
         "bob"
       ],
-      "declined_by": "alice"
+      "declined_by": "alice",
+      "outcome": null
     }
   ],
   "total": 3

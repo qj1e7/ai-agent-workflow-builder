@@ -160,20 +160,32 @@ JS_ERRORS: Final = frozenset(
 somewhere else."""
 
 
+RETURNED_WRONG: Final = re.compile(
+    r"(?:Code doesn't return |A '(?:json|binary)' property isn't |Unknown top-level item key: "
+    r"|Invalid output format\b)"
+)
+"""How n8n 2.42.6's check of what a Code block's code returned begins its words
+(Code/result-validation.js and reserved-key-found-error.js). n8n gives that error no name, as it
+gives none to any error it raised itself, such as a Python runner that isn't there."""
+
+
 def own_error(error: Mapping[str, Any], block: Mapping[str, Any] | None) -> OwnError | None:
     """Where n8n 2.42.6 says a failed block's own error is, from the error that ended the
-    execution (spike W9a, 4 Dec 2026, tests/golden/n8n_executions). n8n reads a block's settings
-    before it runs, so an expression it couldn't read is in a setting of any block, ours
+    execution (spikes W9a and W9d, 4 Dec 2026, tests/golden/n8n_executions). n8n reads a block's
+    settings before it runs, so an expression it couldn't read is in a setting of any block, ours
     included. The rest is read only for n8n's own blocks, since ours fail in the platform's
-    words: an error n8n caught from a Code block's code is in the code, and one a block raised
-    about its own settings is in a setting. Anything else, such as an answer from where the block
-    called, is neither."""
+    words: an error n8n caught from a Code block's code, or found in what the code returned, is
+    in the code, and one a block raised about its own settings is in a setting. Anything else,
+    such as an answer from where the block called, is neither."""
     name = error.get("name")
     if name == "ExpressionError":
         return "setting"
     node_type = None if block is None else str(block.get("type"))
     if node_type is None or node_type.startswith(OURS):
         return None
+    if node_type == CODE and name is None:
+        message = error.get("message")
+        return "code" if isinstance(message, str) and RETURNED_WRONG.match(message) else None
     if name == "WrappedExecutionError":
         return "code" if node_type == CODE and error.get("description") in JS_ERRORS else None
     return "setting" if name == "NodeOperationError" else None

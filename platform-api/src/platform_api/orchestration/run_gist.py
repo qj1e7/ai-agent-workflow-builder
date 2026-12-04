@@ -59,7 +59,8 @@ class RunGist:
     reason: FailureReason | None
     """Why it stopped, for a stopped run."""
     outcome: RunOutcome | None = None
-    """How a finished run ended: written, nothing_to_write or test_passed. None until then."""
+    """How a finished run ended: written, nothing_to_write, test_passed or may_have_changed.
+    None until then."""
     stop: Stop | None = None
     """When and why it stopped, for a stopped run."""
 

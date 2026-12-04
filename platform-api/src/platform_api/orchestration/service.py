@@ -141,7 +141,6 @@ from platform_api.orchestration.runs import (
     Replay,
     ResumeAct,
     RunState,
-    Skipped,
     StepName,
     Succeeded,
     Supersede,
@@ -151,7 +150,6 @@ from platform_api.orchestration.runs import (
     deadline,
     fail,
     failed_data,
-    holder_of,
     referee,
     run_created,
     state_name,
@@ -1139,42 +1137,6 @@ class Orchestrator:
             moved3 = acting.succeed(execution, written, detail)
             await self._commit(uow, current, moved3)
         return StepReply(True, "written", detail)
-
-    async def on_workflow_failure(
-        self, execution: N8nExecutionId, workflow: str, last_node: str, message: str
-    ) -> None:
-        async with self._db.transaction("orchestration") as uow:
-            run_id = await self._store.run_for_execution(uow, execution)
-            if run_id is None:
-                log.warning("workflow failure for an unknown execution %s", execution)
-                return
-            record = await self._store.load_run(uow, run_id, lock=True)
-            if record is None:
-                return
-            state = record.state
-            match state:
-                case Pending() | Working() | Proposed() | Acting():
-                    holder = holder_of(state)
-                    if holder is not None and holder != execution:
-                        return
-                    failure = Failure(
-                        FailureReason.WORKFLOW_NODE_ERROR,
-                        f"The n8n workflow '{workflow}' failed at its step '{last_node}': "
-                        f"{message}",
-                        retryable=True,
-                    )
-                    await self._commit(uow, record, fail(state, failure))
-                    await self._store.cancel_outbox(uow, run_id)
-                case (
-                    AwaitingApproval()
-                    | Succeeded()
-                    | Rejected()
-                    | Failed()
-                    | Skipped()
-                    | Expired()
-                    | Lost()
-                ):
-                    return
 
     async def get_approval(
         self, approval_id: ApprovalId, principal: Principal

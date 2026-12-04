@@ -699,6 +699,16 @@ class KeyShapes(WireModel):
     code_parameters: list[str]
 
 
+class FixScope(WireModel):
+    """What a fix may change, by block type: the parameter paths the scope check lets a fix change
+    in a block of each type (fixing/scope.py `MAY_CHANGE`). A fix changes no block of any other
+    type, and never code, a query or a command. platform-api offers Fix it for me only for a stop
+    in a setting of one of these types, and otherwise the change through a sandbox copy
+    (ADR 0055)."""
+
+    may_change: dict[str, list[str]]
+
+
 class CapabilityList(WireModel):
     capabilities: list[CapabilitySpec]
     examples: list[ExampleSpec]
@@ -1874,6 +1884,10 @@ type CauseCheck = Literal[
 ]
 
 
+type OwnError = Literal["code", "setting"]
+"""Where n8n says a block stopped on its own error: in its code, or in one of its settings."""
+
+
 class StoppedRun(WireModel):
     """A stop as the run's run_failed event records it."""
 
@@ -1881,6 +1895,16 @@ class StoppedRun(WireModel):
     reason: str = Field(max_length=40)
     retryable: bool
     message: str = Field(max_length=STOP_MESSAGE_LIMIT)
+    block: RunBlockName | None = Field(
+        default=None,
+        description="The block the run stopped at, by its name in n8n. Null when no block is "
+        "known.",
+    )
+    own_error: OwnError | None = Field(
+        default=None,
+        description="Where n8n says the block stopped on its own error: in its code, or in one "
+        "of its settings. Null for any other stop.",
+    )
 
 
 class CauseRequest(WireModel):

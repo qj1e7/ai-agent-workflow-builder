@@ -3,7 +3,7 @@ from collections.abc import Awaitable, Callable, Mapping, Sequence
 from copy import deepcopy
 from dataclasses import dataclass, replace
 from datetime import datetime
-from typing import Any, Literal, cast
+from typing import Any, Literal, Protocol, cast
 from zoneinfo import ZoneInfo
 
 import httpx
@@ -119,11 +119,10 @@ from platform_api.builder.planning import (
 )
 from platform_api.builder.simulations import Claimed, Simulations
 from platform_api.builder.sweep import (
-    CHANGED_IN_N8N_TOO,
     OpenRequests,
     VersionsSweep,
     moved_systems,
-    systems_moved,
+    said_now,
     what_moved,
 )
 from platform_api.builder.templates import (
@@ -418,7 +417,9 @@ def _view(
         move_refused=None if _own(row) else row["move_refused"],
         start_refused=NO_START if _no_start(row) else None,
         made_in_n8n_by=row["made_in_n8n_by"],
-        changed_outside=list(lifecycle.changes) if isinstance(lifecycle, ChangedOutside) else [],
+        changed_outside=said_now(lifecycle.changes)
+        if isinstance(lifecycle, ChangedOutside)
+        else [],
         went_live=None
         if live is None or state in ("draft", "changed_outside")
         else WentLiveView(approval=live.approval, by=live.by, off_since=live.off_since),
@@ -465,6 +466,15 @@ class Relaid:
     version_id: str
     document: dict[str, Any]
     grade: Grade
+
+
+class WayBack(Protocol):
+    """Deploy to live again's answer (`redeploys.Redeploys`), as Put back names the way back."""
+
+    async def way_back(self, use_case_id: str) -> str | None:
+        """The one next step for a workflow off for a system that moved, or None while there is
+        no answer."""
+        ...
 
 
 type NotWritten = N8nNotReady | DraftRefused | ChangedInN8n | HeldBefore
@@ -719,6 +729,7 @@ class Builder:
         """The Jira projects the team's writes may land in, which the Planner reads in any case."""
         self._requests = requests
         self._when_deleted: list[Callable[[str, UserId], Awaitable[None]]] = []
+        self._way_back: WayBack | None = None
         self.sweep = (
             None
             if n8n is None
@@ -1028,6 +1039,11 @@ class Builder:
         """Called after each delete, with who deleted it, as Deploy to live withdraws a Planner
         layout's waiting request."""
         self._when_deleted.append(hook)
+
+    def serve_way_back(self, way_back: WayBack) -> None:
+        """Deploy to live again, made after the builder, whose answer Put back's refusal names
+        for a workflow off for a system that moved."""
+        self._way_back = way_back
 
     async def restore_use_case(
         self, use_case_id: str, principal: Principal
@@ -1426,9 +1442,7 @@ class Builder:
         ):
             # Put back writes the same version, whose record names the old address or account,
             # so its runs would stop at their first call. Only Deploy to live records the new.
-            if await self._held_otherwise(row["n8n_workflow_id"], kept.version_id):
-                return HeldBefore(f"{what_moved(moved)} {CHANGED_IN_N8N_TOO}")
-            return HeldBefore(systems_moved(moved))
+            return HeldBefore(await self._after_moved(use_case_id, moved))
         if (refused := await self.why_not_live(kept.document)) is not None:
             return HeldBefore(refused)
         after = went_live(state)
@@ -1465,15 +1479,12 @@ class Builder:
         await _record(uow, use_case_id, Recorded("put_back", by, via))
         return None
 
-    async def _held_otherwise(self, workflow_id: str, version_id: str) -> bool:
-        """n8n holds another version of the workflow than this one, as Deploy to live again's
-        move finds it. n8n not answering finds nothing."""
-        assert self._n8n is not None
-        try:
-            now = await self._n8n.look(workflow_id)
-        except N8nError, httpx.HTTPError:
-            return False
-        return now is not None and now.version_id != version_id
+    async def _after_moved(self, use_case_id: str, moved: Sequence[str]) -> str:
+        """Why Put back can't, for a workflow off for a system that moved: what moved, then the
+        step Deploy to live again's answer leaves (`WayBack`), so Put back never names a step
+        that answer refuses, as Deploy to live again itself while a check refuses it."""
+        step = None if self._way_back is None else await self._way_back.way_back(use_case_id)
+        return what_moved(moved) if step is None else f"{what_moved(moved)} {step}"
 
     async def _write_approved(
         self, workflow_id: str, kept: Held, live: bool

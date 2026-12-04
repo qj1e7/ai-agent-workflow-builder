@@ -19,6 +19,7 @@ from platform_api.wire import (
     FoundBy,
     MavenCoordinate,
     NpmPackage,
+    OwnError,
     RepoName,
     SourceKind,
     WireModel,
@@ -991,10 +992,22 @@ type CauseCheck = Literal[
 
 
 class StoppedRun(WireModel):
+    """A stop as the run's run_failed event records it."""
+
     stage: str = Field(max_length=40)
     reason: str = Field(max_length=40)
     retryable: bool
     message: str = Field(max_length=STOP_MESSAGE_LIMIT)
+    block: RunBlockName | None = Field(
+        default=None,
+        description="The block the run stopped at, by its name in n8n. Null when no block is "
+        "known, and for a fix kept before the stop carried it.",
+    )
+    own_error: OwnError | None = Field(
+        default=None,
+        description="Where n8n says the block stopped on its own error: in its code, or in one "
+        "of its settings. Null for any other stop.",
+    )
 
 
 class CauseRequest(WireModel):

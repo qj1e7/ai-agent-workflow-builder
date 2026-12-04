@@ -151,6 +151,31 @@ NOT_STOPPED: Final = "This run isn’t stopped, so there’s nothing to fix."
 NOT_IN_THE_WORKFLOW: Final = (
     "The cause isn’t in the workflow’s own settings or wiring, so a fix can’t help."
 )
+CODE_IS_ITS_OWN: Final = (
+    "A fix can’t change a block’s code. Change it through a sandbox copy instead."
+)
+NOT_ITS_KIND: Final = (
+    "A fix can’t change this kind of block. Change it through a sandbox copy instead."
+)
+CHANGE_INSTEAD: Final = frozenset({CODE_IS_ITS_OWN, NOT_ITS_KIND})
+"""The refusals whose cause a person can change through a sandbox copy, though a fix can't."""
+FIXABLE_KINDS: Final = frozenset(
+    {
+        "CUSTOM.wabAgent",
+        "CUSTOM.wabProposeChange",
+        "CUSTOM.wabRead",
+        "CUSTOM.wabTell",
+        "n8n-nodes-base.filter",
+        "n8n-nodes-base.github",
+        "n8n-nodes-base.httpRequest",
+        "n8n-nodes-base.if",
+        "n8n-nodes-base.set",
+        "n8n-nodes-base.slack",
+    }
+)
+"""The block types whose settings the runtime's scope check lets a fix change (its
+fixing/scope.py MAY_CHANGE, through contracts/fixtures/agent/fix-scope.json). A test holds the
+two together. A fix never changes code, a query or a command."""
 CANT_TELL_OFFER: Final = "The platform couldn’t tell whether a fix can start. Try again soon."
 MODEL_CHECK_FOR: Final = timedelta(seconds=30)
 """A read of the run asks whether a model is set at most this often, and never opens its key."""
@@ -701,6 +726,8 @@ class Fixes:
             reason=failure.data.reason,
             retryable=failure.data.retryable,
             message=failure.data.message[:STOP_MESSAGE_LIMIT],
+            block=failure.data.block,
+            own_error=failure.data.own_error,
         )
         begun = await self._begin(run_id, created, set_up, stopped_at, stop, asker)
         if not isinstance(begun, FixRow):
@@ -745,7 +772,8 @@ class Fixes:
         if isinstance(ready, NotFound):
             return FixOffer(can=False, why_not=NOT_STOPPED)
         if isinstance(ready, Refused):
-            return FixOffer(can=False, why_not=ready.words)
+            instead = "change" if ready.words in CHANGE_INSTEAD else None
+            return FixOffer(can=False, why_not=ready.words, instead=instead)
         async with self._db.connection("builder") as conn:
             refused = await self._workflow_refusal(
                 conn, ready.created, ready.set_up, self._db.clock()
@@ -781,6 +809,21 @@ class Fixes:
             return Refused(NOT_STOPPED)
         if not inside_the_workflow(failure.data):
             return Refused(NOT_IN_THE_WORKFLOW)
+        if failure.data.own_error == "code":
+            return Refused(CODE_IS_ITS_OWN)
+        set_up = await self._drafted.set_up_plan(created.use_case_id)
+        if set_up is None:
+            return Refused(NOT_DRAFTED)
+        record = await self._records.read(run_id)
+        nodes: Mapping[str, str] = {} if record is None else record.nodes
+        stopped_at = [name for name, state in nodes.items() if state == "failed"]
+        kinds = {b.name: b.type for b in set_up.plan.blocks}
+        if not stopped_at or not set(stopped_at) <= kinds.keys():
+            return Refused(CANT_TELL)
+        failed = stopped_at if failure.data.block is None else [failure.data.block]
+        if any(kinds.get(name) not in FIXABLE_KINDS for name in failed):
+            return Refused(NOT_ITS_KIND)
+        # Last, so "needs an AI model" says only what connecting one would change.
         if for_offer:
             if not await self._model_is_set():
                 return Refused(NO_MODEL)
@@ -789,14 +832,6 @@ class Fixes:
             model = await self._models.access()
             if model is None:
                 return Refused(NO_MODEL)
-        set_up = await self._drafted.set_up_plan(created.use_case_id)
-        if set_up is None:
-            return Refused(NOT_DRAFTED)
-        record = await self._records.read(run_id)
-        nodes: Mapping[str, str] = {} if record is None else record.nodes
-        stopped_at = [name for name, state in nodes.items() if state == "failed"]
-        if not stopped_at or not set(stopped_at) <= {b.name for b in set_up.plan.blocks}:
-            return Refused(CANT_TELL)
         return _Ready(events, created, failure, model, set_up, stopped_at)
 
     async def _workflow_refusal(

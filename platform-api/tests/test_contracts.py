@@ -95,7 +95,6 @@ from platform_api.orchestration.http import (
     RefusalOut,
     StepResponseOut,
     TeamsStubMessages,
-    WorkflowFailureIn,
     run_view_adapter,
 )
 from platform_api.orchestration.people_http import (
@@ -110,7 +109,7 @@ from platform_api.orchestration.people_http import (
     PersonOut,
     SettingsHistoryOut,
 )
-from platform_api.orchestration.runs import FailureReason, Leg, Stage, StepName
+from platform_api.orchestration.runs import FailureReason, Leg, Outcome, Stage, StepName
 from platform_api.orchestration.settings_http import (
     ApprovalSwitchIn,
     ApprovalSwitchView,
@@ -129,7 +128,7 @@ from platform_api.orchestration.systems_http import (
 from platform_api.orchestration.write_actions import DenyReason
 from platform_api.practice_jira.http import MockJiraTicket, MockJiraTickets
 from platform_api.wire import FailureReason as WireFailureReason
-from platform_api.wire import FailureStage
+from platform_api.wire import FailureStage, RunOutcome
 from platform_api.wire import Leg as WireLeg
 from platform_api.wire import StepName as WireStepName
 from tests.support import FIXTURES
@@ -165,6 +164,7 @@ PARSERS: dict[str, TypeAdapter[Any]] = {
     "agent/key-shapes.json": TypeAdapter(
         dict[Literal["shapes", "kept", "secret_name_ends", "code_parameters"], list[str] | str]
     ),
+    "agent/fix-scope.json": TypeAdapter(dict[Literal["may_change"], dict[str, list[str]]]),
     "agent/planner-choose-request.json": TypeAdapter(ChooseRequest),
     "agent/planner-chosen.json": choose_result_adapter,
     "agent/software-find-request.json": TypeAdapter(FindSoftwareRequest),
@@ -313,7 +313,6 @@ PARSERS: dict[str, TypeAdapter[Any]] = {
     "builder/home.alice.question.json": TypeAdapter(HomeOut),
     "builder/home.day-one.json": TypeAdapter(HomeOut),
     "internal/step-responses.json": TypeAdapter(list[StepResponseOut]),
-    "internal/workflow-failure.json": TypeAdapter(WorkflowFailureIn),
     "stubs/dev-users.json": TypeAdapter(DevUsers),
     "stubs/teams-messages.json": TypeAdapter(TeamsStubMessages),
     "stubs/teams-messages.decided.json": TypeAdapter(TeamsStubMessages),
@@ -682,6 +681,7 @@ def test_wire_sets_cover_the_domain_enums():
     assert {s.value for s in Stage} == _literal_values(FailureStage)
     assert {s.value for s in StepName} == _literal_values(WireStepName)
     assert {leg.value for leg in Leg} == _literal_values(WireLeg)
+    assert {o.value for o in Outcome} == _literal_values(RunOutcome)
 
 
 def test_the_schedule_fixtures_show_the_owner_and_the_next_check():

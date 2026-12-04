@@ -23,6 +23,7 @@ from platform_api.shared import (
     RunId,
     as_said_now,
 )
+from platform_api.shared import named as _named
 from platform_api.wire import FailureReason, OwnError, WireModel
 
 type SuggestedAction = Literal[
@@ -680,12 +681,6 @@ def _wait_first(advice: Advice) -> str:
     if advice.suggested_action == "check_workflow_engine":
         return "Check that the workflow engine is running first. "
     return ""
-
-
-def _named(blocks: Sequence[str]) -> str:
-    """Block names as a person reads them in a sentence: “A”, “A” and “B”, “A”, “B” and “C”."""
-    quoted = [f"“{block}”" for block in blocks]
-    return quoted[0] if len(quoted) == 1 else f"{', '.join(quoted[:-1])} and {quoted[-1]}"
 
 
 def _what_affected(failure: RunFailedData, check: RetryCheck) -> str:

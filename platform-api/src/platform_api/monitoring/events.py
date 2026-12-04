@@ -164,6 +164,12 @@ class WriteActionDoneData(WireModel):
 
 class RunSucceededData(WireModel):
     outcome: RunOutcome
+    blocks: list[str] | None = Field(
+        default=None,
+        description="For may_have_changed, n8n's own blocks that could change or send something, "
+        "which the run ran, by their names in n8n. Null when the platform can't tell which ran, "
+        "for every other outcome, and on runs from before.",
+    )
 
 
 class RunRejectedData(WireModel):

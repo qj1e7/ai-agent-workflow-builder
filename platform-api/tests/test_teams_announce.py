@@ -28,6 +28,7 @@ from platform_api.orchestration.write_actions import WriteGateway
 from platform_api.shared import ApprovalId, Digest, N8nExecutionId, RunId
 from tests.conftest import PostgresUrls, truncate_all
 from tests.support import ALICE, BOB, SPEC, SUMMARY, TICKET_TITLE
+from tests.test_n8n_failures import failed_in_n8n
 from tests.test_orchestrator import (
     ASK_APPROVAL,
     PUBLIC_BASE_URL,
@@ -180,7 +181,7 @@ async def test_the_outcome_still_reaches_teams_when_the_run_fails_after_the_yes(
     await h.orchestrator.decide(
         approval_id, BOB, 0, Verdict.APPROVE, await digest_of(h, approval_id)
     )
-    await h.orchestrator.on_workflow_failure(N8nExecutionId("41"), "run", "Write", "boom")
+    await failed_in_n8n(h, "41", "Write", "boom")
     await h.orchestrator.tick()
     assert [leg for _, leg, _ in h.engine.legs] == [Leg.WORK]
     assert [outcome.verdict for _, outcome in channel.updated] == ["approved"]

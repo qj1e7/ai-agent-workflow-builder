@@ -3,6 +3,7 @@ import { useErrorWords } from '../../api/context'
 import { useAnswerFix, useDiscardFix, useFix, useStartedFix, useStartFix, useDeployFix } from '../../api/fixQueries'
 import { pressOnce, useLatch } from '../../api/latch'
 import { APPROVAL_OFF_WORDS, DEPLOY_TO_LIVE } from '../drafted/drafted'
+import { CHANGE_IT } from './Outcome'
 import type { FixOffer, FixQuestionView, FixView } from '../../api/types'
 import { Button, ButtonLink } from '../../ui/Button'
 import { ConfirmLine } from '../../ui/ConfirmLine'
@@ -42,8 +43,31 @@ function AskButton({ runId }: { runId: string }) {
   )
 }
 
-function Ask({ runId, ask }: { runId: string; ask: Ask }) {
-  return ask.is === 'button' ? <AskButton runId={runId} /> : <p className={styles['hint']}>{ask.words}</p>
+/** The step in place of a fix the platform can't make: its reason, and Change it on the workflow's page, where its sandbox copy starts. */
+function ChangeInstead({ useCaseId, words }: { useCaseId: string | undefined; words: string }) {
+  return (
+    <>
+      <p className={styles['hint']}>{words}</p>
+      {useCaseId ? (
+        <div className={styles['buttons']}>
+          <ButtonLink variant="primary" to={`/workflows/${encodeURIComponent(useCaseId)}`}>
+            {CHANGE_IT}
+          </ButtonLink>
+        </div>
+      ) : null}
+    </>
+  )
+}
+
+function Ask({ runId, useCaseId, ask }: { runId: string; useCaseId: string | undefined; ask: Ask }) {
+  switch (ask.is) {
+    case 'button':
+      return <AskButton runId={runId} />
+    case 'change':
+      return <ChangeInstead useCaseId={useCaseId} words={ask.words} />
+    case 'note':
+      return <p className={styles['hint']}>{ask.words}</p>
+  }
 }
 
 /** Deploy to live, while the platform says this person can press it. Otherwise its reason stands in the button's place. */
@@ -271,6 +295,8 @@ function Next({ stage, fix, view, operator, approverId, now }: { stage: FixStage
 
 interface FixingProps {
   readonly runId: string
+  /** The run's workflow, whose page Change it opens. */
+  readonly useCaseId?: string | undefined
   readonly fix: FixState | null
   readonly operator: boolean
   readonly next: NextStep | undefined
@@ -303,7 +329,7 @@ export function useFixLeads(props: FixingProps): boolean {
  * spinning. An Operator asks for one when the platform says it can start, and everyone else reads why not.
  */
 export function FixSection(props: FixingProps & { loadedUpTo?: number }) {
-  const { runId, fix, operator, now, loadedUpTo, approverId = null } = props
+  const { runId, useCaseId, fix, operator, now, loadedUpTo, approverId = null } = props
   const { view, started, stage, ask } = useFixing(props)
   if (started) {
     return (
@@ -315,7 +341,7 @@ export function FixSection(props: FixingProps & { loadedUpTo?: number }) {
   if (fix === null || stage === null) {
     return ask === null ? null : (
       <div className={styles['fix']}>
-        <Ask runId={runId} ask={ask} />
+        <Ask runId={runId} useCaseId={useCaseId} ask={ask} />
       </div>
     )
   }
@@ -326,7 +352,7 @@ export function FixSection(props: FixingProps & { loadedUpTo?: number }) {
       {ended ? <p className={styles['head']}>{HANDED_BACK_HEAD}</p> : null}
       <Next stage={stage} fix={fix} view={view} operator={operator} approverId={approverId} now={now} />
       {view?.can_discard ? <DiscardFix view={view} /> : null}
-      {ask === null ? null : <Ask runId={runId} ask={ask} />}
+      {ask === null ? null : <Ask runId={runId} useCaseId={useCaseId} ask={ask} />}
     </div>
   )
 }

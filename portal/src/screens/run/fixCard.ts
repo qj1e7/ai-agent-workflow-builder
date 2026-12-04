@@ -60,20 +60,23 @@ export function handedBackWords(fix: FixState, now: number): string | null {
   return fix.why === null ? TIME_LIMIT : HAND_BACK_WORDS[fix.why]
 }
 
-export type Ask = { readonly is: 'button' } | { readonly is: 'note'; readonly words: string }
+export type Ask = { readonly is: 'button' } | { readonly is: 'note'; readonly words: string } | { readonly is: 'change'; readonly words: string }
 
 const ASK_AGAIN: ReadonlySet<FixStage> = new Set(['declined', 'dropped'])
 
 /**
  * What a stopped run offers about a fix, from the platform's own answer to whether one can start (the run's fix_offer). An
- * Operator gets the button when it can, beside Retry too, since a block whose own code broke may also be retried. When it can't,
- * an Operator reads the platform's reason only where Report to support is the next step: beside Retry, Retry is the step. An
- * Approver reads why they can't ask, and nothing when a fix couldn't start anyway. Nothing shows while a fix is under way or done,
- * and again only after a no.
+ * Operator gets the button when it can, beside Retry too, since a block whose own setting broke may also be retried. When the
+ * cause is one a fix can't change, such as a block's code, an Operator gets the step the platform names in its place, Change it,
+ * with its reason, beside Retry too, and only the reason when Change it is already the stop's step. When it can't for any other
+ * reason, an Operator reads the platform's reason only where Report to support is the next step: beside Retry, Retry is the step.
+ * An Approver reads why they can't ask, and nothing when a fix couldn't start anyway. Nothing shows while a fix is under way or
+ * done, and again only after a no.
  */
 export function askFix({ operator, next, offer, stage }: { operator: boolean; next: NextStep | undefined; offer: FixOffer | null | undefined; stage: FixStage | null }): Ask | null {
   if (offer === null || offer === undefined) return null
   if (stage !== null && !ASK_AGAIN.has(stage)) return null
+  if (!offer.can && offer.instead === 'change' && offer.why_not !== null) return operator ? { is: next === 'change' ? 'note' : 'change', words: offer.why_not } : null
   if (!offer.can) return next === 'report' && operator && offer.why_not !== null && offer.why_not !== FIX_OFF ? { is: 'note', words: offer.why_not } : null
   return operator ? { is: 'button' } : { is: 'note', words: ONLY_OPERATORS }
 }
@@ -81,9 +84,9 @@ export function askFix({ operator, next, offer, stage }: { operator: boolean; ne
 /** The stages where the platform lets someone press Deploy to live. A fix an Approver approved before Deploy to live existed reads approved, and needs no new approval. */
 export const DEPLOYS: ReadonlySet<FixStage> = new Set(['ready', 'approved'])
 
-/** Whether a fix has the stop's one main button: Fix it for me while offered, Deploy to live while the platform lets this person press it, Review the fix for an Approver who didn't ask. */
+/** Whether a fix has the stop's one main button: Fix it for me while offered, Change it in its place, Deploy to live while the platform lets this person press it, Review the fix for an Approver who didn't ask. */
 export function fixLeads({ ask, stage, view, approverId }: { ask: Ask | null; stage: FixStage | null; view: Pick<FixView, 'can_deploy' | 'asked_by'> | undefined; approverId: string | null }): boolean {
-  if (ask?.is === 'button') return true
+  if (ask?.is === 'button' || ask?.is === 'change') return true
   if (stage !== null && DEPLOYS.has(stage)) return view?.can_deploy === true
   return stage === 'waiting' && approverId !== null && view !== undefined && view.asked_by !== approverId
 }

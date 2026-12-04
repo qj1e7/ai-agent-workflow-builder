@@ -87,6 +87,31 @@ async def test_n8n_s_own_record_says_whether_a_block_failed_on_its_own_error(cas
     assert failed.own_error == given["own_error"]
 
 
+async def test_a_code_block_s_unnamed_error_is_its_own_only_when_n8n_checked_what_it_returned():
+    """n8n names no error it raised itself (UserError), so the name alone can't tell them apart.
+    Its check of what the code returned is in the code (spike case code-bad-return, and the
+    check's other words in n8n 2.42.6's Code/result-validation.js). A Python runner that isn't
+    there is not, though n8n raises it the same way."""
+    block = spike_cases()["code-bad-return"]["block"]
+    for message in (
+        "Code doesn't return items properly",
+        "Code doesn't return an object [item 0]",
+        "Code doesn't return a single object [item 2]",
+        "A 'json' property isn't an object [item 0]",
+        "A 'binary' property isn't a dictionary",
+        "Unknown top-level item key: tag [item 0]",
+        "Invalid output format [item 1]",
+    ):
+        error = {"level": "info", "shouldReport": False, "tags": {}, "message": message}
+        assert (await failed_in(record_of(block, error))).own_error == "code", message
+    for message in ("Python runner unavailable: Python 3 is missing from this system", ""):
+        error = {"level": "info", "shouldReport": False, "tags": {}, "message": message}
+        assert (await failed_in(record_of(block, error))).own_error is None, message
+    http = spike_cases()["http-bad-url"]["block"]
+    said = {"level": "info", "tags": {}, "message": "Code doesn't return items properly"}
+    assert (await failed_in(record_of(http, said))).own_error is None, "only a Code block's"
+
+
 async def test_our_block_s_own_expression_is_its_own_error_and_its_platform_words_are_not():
     """n8n reads our blocks' settings before they run, so an expression that fails there is the
     block's own. Our blocks' own failures are the platform's words: an outage of the platform or

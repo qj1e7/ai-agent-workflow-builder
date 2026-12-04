@@ -41,7 +41,7 @@ from platform_api.settings import N8nOwner
 from platform_api.shared import N8nExecutionId, UserId
 from tests.conftest import PostgresUrls
 from tests.fake_n8n import OWNER_EMAIL, OWNER_ID, OWNER_PASSWORD, FakeN8n
-from tests.test_workflow_check import RUN_FOR_REAL
+from tests.test_workflow_check import RUN_AS_THEY_ARE, RUN_FOR_REAL
 
 pytestmark = pytest.mark.anyio
 
@@ -493,7 +493,8 @@ async def test_the_sweep_reads_how_each_execution_ended_from_n8n_s_own_record() 
         "45": FailedExecution(
             N8nExecutionId("45"), RAN, "Read release", "GitHub answered 503.", READ_BLOCK, None
         ),
-        "46": Finished(N8nExecutionId("46")),
+        # The fake's record holds no workflow, so nobody can tell what either one ran.
+        "46": Finished(N8nExecutionId("46"), None),
         "running": None,
     }
     assert await failures.ended(N8nExecutionId("waiting")) is None
@@ -592,6 +593,41 @@ async def test_a_failure_names_n8n_s_own_blocks_that_ran_and_could_change_or_sen
     failed = await failures_for(n8n).failure(N8nExecutionId("45"))
 
     assert isinstance(failed, FailedExecution) and failed.changed == ("Slack post",)
+
+
+async def test_an_end_names_n8n_s_own_blocks_that_ran_and_could_change_or_send_something():
+    """Walk 7, W9a open point 5: n8n ran a deployed workflow to its end with no Ask an Approver
+    step, and its own HTTP Request POST and Jira create ran. The record of a success is read for
+    them as a failure's is, by the same rule, so the run never reads as having changed nothing.
+    A read that ran, and a block that didn't run, are left out."""
+    n8n = FakeN8n()
+    n8n.execution("46", "success")
+    blocks = {
+        "Start from the Portal": (TYPE_OF["start"], 1, {}),
+        "Record the run": (TYPE_OF["record"], 1, {}),
+        "Find issues": RUN_AS_THEY_ARE["Find issues"],
+        "Post to the API": RUN_FOR_REAL["HTTP Request POST"],
+        "Create an issue": RUN_FOR_REAL["Jira create"],
+        "Slack post": RUN_FOR_REAL["Slack post"],
+    }
+    chain = list(blocks)
+    n8n.executions["46"]["workflowData"] = {
+        "nodes": [
+            {"name": name, "type": kind, "typeVersion": version, "parameters": parameters}
+            for name, (kind, version, parameters) in blocks.items()
+        ],
+        "connections": {
+            source: {"main": [[{"node": target, "type": "main", "index": 0}]]}
+            for source, target in zip(chain, chain[1:], strict=False)
+        },
+    }
+    ran = {name: [{"executionStatus": "success"}] for name in chain[:-1]}
+    n8n.executions["46"]["data"]["resultData"]["runData"] = ran
+
+    ended = await failures_for(n8n).ended(N8nExecutionId("46"))
+
+    assert ended == Finished(N8nExecutionId("46"), ("Post to the API", "Create an issue"))
+    assert "46" in n8n.data_reads, "an end is read whole, once n8n says it ended"
 
 
 async def test_a_failure_without_the_workflow_takes_the_block_from_n8n_s_error() -> None:
@@ -861,22 +897,23 @@ async def test_write_can_leave_the_change_a_draft_for_a_workflow_that_is_off() -
     )
 
 
-async def test_the_sweep_reads_an_execution_s_data_only_once_it_failed() -> None:
+async def test_the_sweep_reads_an_execution_s_data_only_once_it_ended() -> None:
     """Every few seconds for each open run: the status alone, and the data, which n8n sends in
-    full, only for a failure's block and words."""
+    full, only once it ended, for a failure's block and words and for what any end ran. The
+    sweep then settles the run, so an ended execution is read whole once."""
     n8n = FakeN8n()
     n8n.execution("45", "running")
     n8n.execution("46", "success")
     n8n.execution("47", "error", failed=("Read release", "GitHub answered 503."))
     failures = failures_for(n8n)
-    for execution in ("45", "46"):
-        await failures.ended(N8nExecutionId(execution))
+    await failures.ended(N8nExecutionId("45"))
     assert await N8nExecutions(api_for(n8n)).landed(N8nExecutionId("46"))
     assert n8n.data_reads == []
+    assert await failures.ended(N8nExecutionId("46")) == Finished(N8nExecutionId("46"), None)
     assert await failures.ended(N8nExecutionId("47")) == FailedExecution(
         N8nExecutionId("47"), RAN, "Read release", "GitHub answered 503.", READ_BLOCK, None
     )
-    assert n8n.data_reads == ["47"]
+    assert n8n.data_reads == ["46", "47"]
 
 
 async def test_the_platform_keeps_its_n8n_session_and_signs_in_again_only_when_it_ends() -> None:

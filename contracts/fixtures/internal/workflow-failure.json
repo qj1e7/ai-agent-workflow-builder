@@ -1,7 +1,0 @@
-{
-  "execution_id": "41",
-  "workflow": "run",
-  "last_node": "Run agents",
-  "message": "The service refused the connection",
-  "execution_url": "http://n8n:5678/execution/41"
-}

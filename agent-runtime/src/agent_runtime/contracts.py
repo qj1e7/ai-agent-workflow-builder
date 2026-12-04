@@ -70,6 +70,7 @@ from agent_runtime.contract import (
     FailureNote,
     Finding,
     FindSoftwareRequest,
+    FixScope,
     FoundModel,
     FoundSoftware,
     FreeReplyAnswer,
@@ -121,6 +122,7 @@ from agent_runtime.contract import (
     agent_event_adapter,
 )
 from agent_runtime.fixing.coordinator import CheckedCase, FixRequest, RefineRequest
+from agent_runtime.fixing.scope import MAY_CHANGE
 from agent_runtime.fixing.starter import FixAccepted, FixStart, RefineStart
 from agent_runtime.free_reply import answer_of_envelope
 from agent_runtime.github import TOKEN_REFUSED
@@ -1233,8 +1235,9 @@ def cause_request() -> CauseRequest:
             stage="working",
             reason="WorkflowNodeError",
             retryable=True,
-            message="The n8n workflow 'FastAPI release check' failed at its step 'Read releases': "
-            "GitHub answered 404 Not Found for fastapi/fastapy",
+            message='"Read releases" failed in n8n: GitHub answered 404 Not Found for '
+            "fastapi/fastapy.",
+            block="Read releases",
         ),
         events=[
             "Alice started a run of FastAPI release check.",
@@ -1290,7 +1293,16 @@ def fix_start_request() -> FixStart:
             asked_by="alice",
             asked_by_name="Alice",
             ends_by=datetime(2026, 11, 25, 6, 20, tzinfo=UTC),
-            stop=asked.stop,
+            stop=StoppedRun(
+                stage="working",
+                reason="WorkflowNodeError",
+                retryable=True,
+                message=(
+                    '"Read releases" failed in n8n: URL parameter must be a string, got undefined.'
+                ),
+                block="Read releases",
+                own_error="setting",
+            ),
             version=version,
             stopped_at=["Read releases"],
         ),
@@ -1545,6 +1557,9 @@ def fixtures() -> dict[str, WireModel]:
             kept=KEPT_KEY,
             secret_name_ends=list(SECRET_NAME_ENDS),
             code_parameters=list(CODE_PARAMETERS),
+        ),
+        "fix-scope.json": FixScope(
+            may_change={kind: sorted(paths) for kind, paths in sorted(MAY_CHANGE.items())}
         ),
     }
 

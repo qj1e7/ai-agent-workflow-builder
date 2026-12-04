@@ -115,7 +115,7 @@ type RunState = Literal[
     "expired",
     "lost",
 ]
-type RunOutcome = Literal["written", "nothing_to_write", "test_passed"]
+type RunOutcome = Literal["written", "nothing_to_write", "test_passed", "may_have_changed"]
 type FailureStage = Literal["pending", "working", "proposed", "acting"]
 type FailureReason = Literal[
     "AgentError",
@@ -209,6 +209,12 @@ class FixOffer(WireModel):
     why_not: str | None = Field(
         description="Why a fix can't start now, in the words the start would refuse with. "
         "Null when it can."
+    )
+    instead: Literal["change"] | None = Field(
+        default=None,
+        description="The step the run offers in its place when the cause is one a fix can't "
+        "change, such as a block's code: change it through a sandbox copy, on the workflow's "
+        "page. Null when a fix can start, or when nothing a person changes would let one.",
     )
 
 

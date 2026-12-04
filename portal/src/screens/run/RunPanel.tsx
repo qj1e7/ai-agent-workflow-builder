@@ -130,6 +130,7 @@ function RunSummary({ run, live }: { run: RunView; live: LiveRun }) {
   const now = useNow(() => new Date()).getTime()
   const fixAsk = {
     runId: run.run_id,
+    useCaseId: run.use_case_id,
     operator: story.stopped.me?.operator === true,
     next: story.stopped.advice?.answers.next,
     offer: run.state === 'failed' ? run.fix_offer : undefined,

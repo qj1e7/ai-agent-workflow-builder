@@ -32,6 +32,7 @@ import {
   bannerOf,
   CHANGED_OUTSIDE,
   movedBanner,
+  movedPress,
   movedStep,
   turnedOffWhy,
   putBackWords,
@@ -113,11 +114,12 @@ const lastOf = (change: Partial<LastRun>): Pick<UseCaseView, 'last_run'> => ({ l
 
 /** Deploy to live again as the platform answers it once a check refuses the version as it is, after an Approver declined an earlier press. */
 const REFUSED =
-  'It can’t go live again as it is. Change it through the sandbox, then deploy the change to live. “Get practice releases” calls mock-github, a practice address only the sandbox reaches, so its runs would fail on the live n8n. Change it to the real address in the sandbox.'
+  'It can’t go live again as it is. “Get practice releases” calls mock-github, a practice address that live runs can’t reach. Change it to the real address in the sandbox. Then deploy the change to live.'
 const againRefused: DeployAgainView = {
   ...(againTestFailed as DeployAgainView),
   can_deploy: false,
   why_not_deploy: REFUSED,
+  through_sandbox: true,
   deploy: { ...(againTestFailed as DeployAgainView).deploy!, state: 'declined', words: 'Too risky as it is' },
 }
 
@@ -1120,7 +1122,7 @@ describe('whether a sandbox n8n is linked, as the platform says it', () => {
 })
 
 describe('a workflow the sweep turned off because a system it uses moved (DG15b)', () => {
-  const MOVED = { ...AGENTS, state: 'changed_outside', changed_outside: ['Jira’s address or account changed. Deploy to live again to turn it back on.'] } as UseCaseView
+  const MOVED = { ...AGENTS, state: 'changed_outside', changed_outside: ['Jira’s address or account changed.'] } as UseCaseView
   const OPERATOR: Viewer = { id: 'alice', operator: true, approver: true }
   const APPROVER: Viewer = { id: 'bob', operator: false, approver: true }
   const base = (viewer: Viewer) => bannerOf({ useCase: MOVED, viewer, now: new Date('2026-12-04T09:00:00+08:00'), nameOf: (id) => id })
@@ -1197,6 +1199,21 @@ describe('a workflow the sweep turned off because a system it uses moved (DG15b)
   })
 })
 
+describe('Home’s button for a workflow turned off because a system it uses moved', () => {
+  it('names a change through the sandbox once the platform says that is the one way back (W9a’s M2 follow-up)', () => {
+    expect(movedPress(againRefused)).toBe('Change it through the sandbox')
+    expect(movedPress(againChangedInN8n as DeployAgainView)).toBe('Change it through the sandbox')
+  })
+
+  it('is Turn it back on while Deploy to live again may be pressed or goes, for a reason a change doesn’t clear, and until the platform has answered', () => {
+    for (const view of [againReady, againTestFailed, againWaiting, againDeploying]) expect(movedPress(view as DeployAgainView)).toBe('Turn it back on')
+    const broken = { ...(againReady as DeployAgainView), can_deploy: false, why_not_deploy: 'Jira isn’t working, so the workflow can’t reach it.' }
+    expect(movedPress(broken)).toBe('Turn it back on')
+    expect(movedPress(null)).toBe('Turn it back on')
+    expect(movedPress(undefined)).toBe('Turn it back on')
+  })
+})
+
 describe('the one next step for a workflow turned off because a system it uses moved', () => {
   it('is Deploy to live again while it may be pressed, or while one is on its way', () => {
     for (const view of [againReady, againTestFailed, againWaiting, againDeploying]) expect(movedStep(view as DeployAgainView)).toBe('Deploy to live again to turn it back on.')
@@ -1212,8 +1229,8 @@ describe('the one next step for a workflow turned off because a system it uses m
     expect(movedStep(undefined)).toBeNull()
   })
 
-  it('follows what moved in the chat’s answer, never the step the sweep wrote when it turned it off', () => {
-    const moved: Pick<UseCaseView, 'turned_off' | 'changed_outside'> = { turned_off: 'system_moved', changed_outside: ['Jira’s address or account changed. Deploy to live again to turn it back on.'] }
+  it('follows what moved in the chat’s answer with the step the platform’s answer gives', () => {
+    const moved: Pick<UseCaseView, 'turned_off' | 'changed_outside'> = { turned_off: 'system_moved', changed_outside: ['Jira’s address or account changed.'] }
     expect(turnedOffWhy(moved, true, REFUSED)).toBe(`Jira’s address or account changed. ${REFUSED}`)
     expect(turnedOffWhy(moved, true, movedStep(againReady as DeployAgainView))).toBe('Jira’s address or account changed. Deploy to live again to turn it back on.')
     expect(turnedOffWhy(moved, true, null)).toBe('Jira’s address or account changed.')

@@ -146,6 +146,15 @@ export function speakerName(speaker: Speaker): string {
 const app = { kind: 'app' } as const
 /** Outcomes of a run that wrote nothing. Its end says only that, so it never contradicts a Tell line before it. */
 const WROTE_NOTHING: ReadonlySet<RunOutcome> = new Set(['nothing_to_write', 'test_passed'])
+
+/** A finished run whose own n8n blocks that may change data ran, or that can't say which ran: the platform saw no write, so it names none and never says nothing was written. */
+export const MAY_HAVE_CHANGED = 'May have changed data in another system'
+
+/** "“HTTP Request” and “Code in JavaScript” ran, and they may have changed data in another system.", as the platform words it. */
+export function mayHaveChangedWords(blocks: readonly string[] | null): string {
+  if (blocks === null || blocks.length === 0) return 'The platform can’t tell which steps ran, so it may have changed data in another system.'
+  return `${andList(blocks.map((block) => `“${block}”`))} ran, and ${blocks.length === 1 ? 'it' : 'they'} may have changed data in another system.`
+}
 const platform = { kind: 'platform' } as const
 const gate = { kind: 'gate' } as const
 
@@ -222,6 +231,7 @@ export function lineOf(item: ChatItem, nameOf: NameOf, declinedNext: string | nu
       return { speaker: app, text: item.by ? `${nameOf(item.by)} retried the run.` : 'The run was retried.', tone: 'plain' }
     case 'finished':
       if (WROTE_NOTHING.has(item.outcome)) return { speaker: app, text: 'Done. Nothing was written.', tone: 'ok' }
+      if (item.outcome === 'may_have_changed') return { speaker: app, text: `Done. ${mayHaveChangedWords(item.blocks)}`, tone: 'ok' }
       return {
         speaker: app,
         text: item.operation === 'create_ticket' ? `Done. ${count(item.count, 'ticket')} created.` : `Done. ${count(item.count, 'change')} written.`,
@@ -547,8 +557,9 @@ export function logClock(at: number): string {
 
 /**
  * What happened, in plain steps built by code from the run's events, one sentence a row with the time to the second. The run's top
- * line already says who ran it, so there is no row for the start, and the status says how it ended, so none for that. What the
- * agents said is not here: it is under "Show agent messages", from messageRowsOf, so their report is never repeated as a step.
+ * line already says who ran it, so there is no row for the start, and the status says how it ended, so none for that, but for a
+ * run whose own n8n blocks ran, whose row names them. What the agents said is not here: it is under "Show agent messages", from
+ * messageRowsOf, so their report is never repeated as a step.
  */
 export function logRowsOf(items: readonly ChatItem[], nameOf: NameOf, quick: readonly string[]): LogRow[] {
   const firstDay = items[0] ? dayAndClock(items[0].at).day : ''
@@ -560,8 +571,11 @@ export function logRowsOf(items: readonly ChatItem[], nameOf: NameOf, quick: rea
     let agent: AgentRef | null = null
     let tone: LogRow['tone'] = 'plain'
     switch (item.kind) {
-      case 'joined':
       case 'finished':
+        if (item.outcome !== 'may_have_changed') return
+        text = mayHaveChangedWords(item.blocks)
+        break
+      case 'joined':
       case 'started':
       case 'said':
         return
@@ -706,6 +720,7 @@ export function stageWords(run: StageFacts, nameOf: NameOf): string {
       return run.tickets ? `Creating the ${run.count > 1 ? 'tickets' : 'ticket'}` : 'Writing the changes'
     case 'succeeded': {
       if (testPassed(run)) return 'Test run passed. Nothing was written.'
+      if (run.outcome === 'may_have_changed') return MAY_HAVE_CHANGED
       // Writing nothing is no sign the run found nothing new: a workflow that reads and tells has no step that writes.
       if (run.count === 0) return 'Nothing to write'
       const refs = run.refs ?? []

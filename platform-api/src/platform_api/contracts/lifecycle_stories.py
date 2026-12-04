@@ -372,6 +372,7 @@ READY_AGAIN = DeployAgainView(
     why_not_deploy=None,
     approval_off=False,
     changed_in_n8n=False,
+    through_sandbox=False,
     moved=[JIRA_MOVED],
     deploy=None,
     approval_link=None,
@@ -404,7 +405,12 @@ DEPLOY_AGAIN: dict[str, DeployAgainView] = {
         update={"can_deploy": False, "why_not_deploy": NOTHING_MOVED, "moved": []}
     ),
     "changed-in-n8n": READY_AGAIN.model_copy(
-        update={"can_deploy": False, "why_not_deploy": CHANGED_IN_N8N, "changed_in_n8n": True}
+        update={
+            "can_deploy": False,
+            "why_not_deploy": CHANGED_IN_N8N,
+            "changed_in_n8n": True,
+            "through_sandbox": True,
+        }
     ),
 }
 DRAFT_USE_CASE = AGENT_USE_CASE.model_copy(

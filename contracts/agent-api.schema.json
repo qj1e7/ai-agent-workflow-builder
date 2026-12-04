@@ -3141,6 +3141,13 @@
       "title": "NpmSource",
       "type": "object"
     },
+    "OwnError": {
+      "enum": [
+        "code",
+        "setting"
+      ],
+      "type": "string"
+    },
     "PartAnswer": {
       "additionalProperties": false,
       "properties": {
@@ -4922,10 +4929,34 @@
       "additionalProperties": false,
       "description": "A stop as the run's run_failed event records it.",
       "properties": {
+        "block": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/RunBlockName"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "The block the run stopped at, by its name in n8n. Null when no block is known."
+        },
         "message": {
           "maxLength": 2000,
           "title": "Message",
           "type": "string"
+        },
+        "own_error": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/OwnError"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Where n8n says the block stopped on its own error: in its code, or in one of its settings. Null for any other stop."
         },
         "reason": {
           "maxLength": 40,

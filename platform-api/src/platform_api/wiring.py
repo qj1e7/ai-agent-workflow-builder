@@ -1079,6 +1079,7 @@ async def build(settings: Settings) -> Services:
         places=places,
     )
     drafted.serve_side(redeploys.side)
+    builder.serve_way_back(redeploys)
     fixes = Fixes(
         db,
         activity,

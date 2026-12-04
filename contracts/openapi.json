@@ -5432,6 +5432,11 @@
             "title": "Moved",
             "type": "array"
           },
+          "through_sandbox": {
+            "description": "The one way back is a change through the sandbox, deployed to live, which why_not_deploy says: n8n holds another version of it (changed_in_n8n), or a check refuses the version as it is, for a place it names that isn't found or a practice address it calls. False while Deploy to live again may be pressed, while one is on its way, and while a fix elsewhere, as a system that isn't working, lets it go.",
+            "title": "Through Sandbox",
+            "type": "boolean"
+          },
           "use_case_id": {
             "title": "Use Case Id",
             "type": "string"
@@ -5455,6 +5460,7 @@
           "why_not_deploy",
           "approval_off",
           "changed_in_n8n",
+          "through_sandbox",
           "moved",
           "deploy",
           "approval_link"
@@ -9123,7 +9129,7 @@
             "type": "string"
           },
           "why": {
-            "description": "Why it can't run: no deploy record counts for its version in use (not_deployed), it has a stop the safety checker found (cant_run), or, for an Operator, the platform turned it off because a system it uses moved (system_moved, Deploy to live again turns it back on) or it was changed in n8n (changed_in_n8n, Put back does).",
+            "description": "Why it can't run: no deploy record counts for its version in use (not_deployed), it has a stop the safety checker found (cant_run), or, for an Operator, the platform turned it off because a system it uses moved (system_moved, its deploy-again answer names the way back) or it was changed in n8n (changed_in_n8n, Put back does).",
             "enum": [
               "cant_run",
               "not_deployed",
@@ -9190,6 +9196,19 @@
           "can": {
             "title": "Can",
             "type": "boolean"
+          },
+          "instead": {
+            "anyOf": [
+              {
+                "const": "change",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The step the run offers in its place when the cause is one a fix can't change, such as a block's code: change it through a sandbox copy, on the workflow's page. Null when a fix can start, or when nothing a person changes would let one.",
+            "title": "Instead"
           },
           "why_not": {
             "anyOf": [
@@ -11054,7 +11073,7 @@
                 "type": "null"
               }
             ],
-            "description": "How a finished run ended: written, nothing_to_write, or test_passed for a test run that stopped before the approval step and wrote nothing. Null until it succeeded."
+            "description": "How a finished run ended: written, nothing_to_write, test_passed for a test run that stopped before the approval step and wrote nothing, or may_have_changed when n8n's own blocks that could change data in another system ran, or the platform can't tell which ran, and the platform wrote nothing itself. Null until it succeeded."
           },
           "proposed": {
             "description": "How many writes the run asked approval for. Counted only while the run waits for approval or after it was declined. 0 for a run that finished or stopped.",
@@ -12890,6 +12909,17 @@
             ],
             "description": "Who declined the run, when it was declined.",
             "title": "Declined By"
+          },
+          "outcome": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/RunOutcome"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "How the run ended, once it succeeded, as the run's own outcome says. Null until then."
           },
           "reason": {
             "anyOf": [
@@ -16263,7 +16293,8 @@
         "enum": [
           "written",
           "nothing_to_write",
-          "test_passed"
+          "test_passed",
+          "may_have_changed"
         ],
         "type": "string"
       },
@@ -16577,6 +16608,21 @@
       "RunSucceededData": {
         "additionalProperties": false,
         "properties": {
+          "blocks": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "For may_have_changed, n8n's own blocks that could change or send something, which the run ran, by their names in n8n. Null when the platform can't tell which ran, for every other outcome, and on runs from before.",
+            "title": "Blocks"
+          },
           "outcome": {
             "$ref": "#/components/schemas/RunOutcome"
           }
@@ -19804,7 +19850,7 @@
             "type": "array"
           },
           "changed_outside": {
-            "description": "While state is changed_outside, what n8n ran differs in from the version an Approver approved, in plain words, one per line. Its versions are as the platform kept them: the change made in n8n is never kept as a version. Empty otherwise.",
+            "description": "While state is changed_outside, what n8n ran differs in from the version an Approver approved, in plain words, one per line. Its versions are as the platform kept them: the change made in n8n is never kept as a version. For a system that moved (turned_off system_moved), what moved, with no step: the deploy-again answer names it. Empty otherwise.",
             "items": {
               "type": "string"
             },
@@ -20046,7 +20092,7 @@
                 "type": "null"
               }
             ],
-            "description": "While state is changed_outside, why the platform turned it off: system_moved, a system its deploy record names has another address or account now, so Deploy to live again turns it back on; or changed_in_n8n, someone changed it in n8n, so Put back does. Either way it needs an Operator (needs_you). Null otherwise."
+            "description": "While state is changed_outside, why the platform turned it off: system_moved, a system its deploy record names has another address or account now, so GET /api/v1/use-cases/{use_case_id}/deploy-again names the way back, Deploy to live again or a change through the sandbox; or changed_in_n8n, someone changed it in n8n, so Put back does. Either way it needs an Operator (needs_you). Null otherwise."
           },
           "use_case_id": {
             "title": "Use Case Id",
@@ -21212,40 +21258,6 @@
           "needs_an_answer"
         ],
         "title": "WorkflowExplained",
-        "type": "object"
-      },
-      "WorkflowFailureIn": {
-        "additionalProperties": false,
-        "properties": {
-          "execution_id": {
-            "title": "Execution Id",
-            "type": "string"
-          },
-          "execution_url": {
-            "title": "Execution Url",
-            "type": "string"
-          },
-          "last_node": {
-            "title": "Last Node",
-            "type": "string"
-          },
-          "message": {
-            "title": "Message",
-            "type": "string"
-          },
-          "workflow": {
-            "title": "Workflow",
-            "type": "string"
-          }
-        },
-        "required": [
-          "execution_id",
-          "workflow",
-          "last_node",
-          "message",
-          "execution_url"
-        ],
-        "title": "WorkflowFailureIn",
         "type": "object"
       },
       "WorkflowPlan": {
@@ -36336,61 +36348,6 @@
           }
         },
         "summary": "Run Step",
-        "tags": [
-          "internal"
-        ]
-      }
-    },
-    "/internal/v1/workflow-failures": {
-      "post": {
-        "operationId": "report_workflow_failure_internal_v1_workflow_failures_post",
-        "parameters": [
-          {
-            "in": "header",
-            "name": "X-Step-Key",
-            "required": true,
-            "schema": {
-              "title": "X-Step-Key",
-              "type": "string"
-            }
-          }
-        ],
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/WorkflowFailureIn"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "202": {
-            "description": "Successful Response"
-          },
-          "401": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorBody"
-                }
-              }
-            },
-            "description": "Bad step key"
-          },
-          "422": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            },
-            "description": "Validation Error"
-          }
-        },
-        "summary": "Report Workflow Failure",
         "tags": [
           "internal"
         ]

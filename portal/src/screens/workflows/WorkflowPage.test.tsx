@@ -1006,7 +1006,7 @@ describe('a workflow changed outside the platform', () => {
 })
 
 describe('a workflow turned off because a system it uses moved (DG15b)', () => {
-  const MOVED: UseCaseView = { ...AGENTS, state: 'changed_outside', turned_off: 'system_moved', needs_you: 'fix', next_run_at: null, changed_outside: ['Jira’s address or account changed. Deploy to live again to turn it back on.'] }
+  const MOVED: UseCaseView = { ...AGENTS, state: 'changed_outside', turned_off: 'system_moved', needs_you: 'fix', next_run_at: null, changed_outside: ['Jira’s address or account changed.'] }
   const LINE = 'Jira: https://acme.atlassian.net as ops@acme.test, now https://acme-new.atlassian.net as ops@acme.test'
   const named = (html: string) => buttons(html).map((b) => b.replace(/ \(opens in a new tab\)/, ''))
   const links = (html: string) => [...mainOf(html).matchAll(/<a\b[^>]*href="([^"]*)"[^>]*>([\s\S]*?)<\/a>/g)].map((m) => [m[1], text(m[2] ?? '')])
@@ -1043,7 +1043,7 @@ describe('a workflow turned off because a system it uses moved (DG15b)', () => {
   })
 
   it('names the way that works, with no button and no earlier decline, once a check refuses Deploy to live again (walk 7, S1-01)', () => {
-    const REFUSED = 'It can’t go live again as it is. Change it through the sandbox, then deploy the change to live. Jira project MOCK not found.'
+    const REFUSED = 'It can’t go live again as it is. Jira project MOCK not found. Change it through the sandbox, then deploy the change to live.'
     const failed = againTestFailed as DeployAgainView
     const refused: DeployAgainView = { ...failed, can_deploy: false, why_not_deploy: REFUSED, deploy: { ...failed.deploy!, state: 'declined', words: 'Too risky as it is' } }
     const words = text(mainOf(render({ me: ALICE, useCase: MOVED, again: refused })))

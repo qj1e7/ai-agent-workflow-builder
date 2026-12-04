@@ -41,6 +41,7 @@ from tests.conftest import PostgresUrls
 from tests.practice import PracticeKit
 from tests.support import ALICE as ALICE_PRINCIPAL
 from tests.support import BOB, FIXTURES, LOCAL_ENV, SPEC
+from tests.test_n8n_failures import failed_in_n8n
 from tests.test_orchestrator import (
     PUBLIC_BASE_URL,
     Harness,
@@ -470,9 +471,7 @@ async def engine_timed_out(h: Harness) -> None:
 
 async def engine_failed_at_the_write(h: Harness) -> None:
     await h.orchestrator.tick()
-    await h.orchestrator.on_workflow_failure(
-        N8nExecutionId("42"), "run", "Do write action", "timed out"
-    )
+    await failed_in_n8n(h, "42", "Do write action", "timed out")
 
 
 async def engine_down(h: Harness) -> None:

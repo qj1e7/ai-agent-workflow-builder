@@ -9,7 +9,9 @@
     "stage": "working",
     "reason": "WorkflowNodeError",
     "retryable": true,
-    "message": "The n8n workflow 'FastAPI release check' failed at its step 'Read releases': GitHub answered 404 Not Found for fastapi/fastapy"
+    "message": "\"Read releases\" failed in n8n: GitHub answered 404 Not Found for fastapi/fastapy.",
+    "block": "Read releases",
+    "own_error": null
   },
   "events": [
     "Alice started a run of FastAPI release check.",

@@ -181,6 +181,7 @@ function RunView({ run, useCase, live, fromApproval, detail }: RunViewProps) {
   const shownView = n8nAccess ? view : 'main'
   const fixAsk = {
     runId: run.run_id,
+    useCaseId: run.use_case_id,
     operator: story.stopped.me?.operator === true,
     next: story.stopped.advice?.answers.next,
     offer: run.state === 'failed' ? run.fix_offer : undefined,

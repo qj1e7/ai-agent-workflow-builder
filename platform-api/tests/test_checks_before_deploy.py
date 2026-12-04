@@ -203,9 +203,10 @@ async def test_a_block_that_calls_a_practice_address_only_the_sandbox_reaches_st
     [line] = [c for c in checks if not c.passed]
     assert (line.state, line.setting) == ("not_found", None)
     assert line.words == (
-        "“HTTP Request” calls mock-github, a practice address only the sandbox reaches, so its "
-        "runs would fail on the live n8n. Change it to the real address in the sandbox."
+        "“HTTP Request” calls mock-github, a practice address that live runs can’t reach. Change "
+        "it to the real address in the sandbox."
     )
+    assert line.words.count("sandbox") == 1, "W9a's open point 6: it said sandbox twice"
     assert checks_wait(checks) == "Fix 1 check first"
 
     real = calling("https://api.github.com/repos/langchain-ai/langgraph/releases")

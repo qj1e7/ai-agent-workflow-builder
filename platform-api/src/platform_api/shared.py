@@ -1,6 +1,7 @@
 import re
 import secrets
 import time
+from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import date, datetime
 from datetime import time as clock_time
@@ -75,6 +76,12 @@ def would_run_for_real(blocks: list[str]) -> str:
     approved, so only an edit in n8n, or a version from before DG-PIN, leaves one with none."""
     names = ", ".join(f'"{name}"' for name in blocks)
     return f"{names} {WOULD_RUN_FOR_REAL} Pin the output of each in n8n."
+
+
+def named(blocks: Sequence[str]) -> str:
+    """Block names as a person reads them in a sentence: “A”, “A” and “B”, “A”, “B” and “C”."""
+    quoted = [f"“{block}”" for block in blocks]
+    return quoted[0] if len(quoted) == 1 else f"{', '.join(quoted[:-1])} and {quoted[-1]}"
 
 
 def as_said_now(words: str) -> str:

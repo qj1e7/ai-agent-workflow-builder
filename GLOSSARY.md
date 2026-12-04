@@ -272,6 +272,10 @@ _Avoid_: Job, execution (n8n uses "execution" for its own internal runs)
 A run an Operator starts by hand to try a workflow, and the run Deploy to live makes before it turns a version on. It asks nobody, writes nothing and posts nothing (ADR 0044, ADR 0061).
 _Avoid_: Dry run
 
+**May have changed data**:
+How a Done run reads when n8n ran it to its end and n8n's own blocks that may change data in another system ran, or the platform can't tell which ran. The run's log names those blocks. The platform made no write of its own and saw none, so such a run never reads Nothing to write and never names a write. A test run runs those blocks only by their pins, so it never reads this (outcome `may_have_changed`, walk 7).
+_Avoid_: Nothing to write, Written, for such a run
+
 **Sandbox n8n**:
 A second n8n, on the same pinned image, node pack and guards as the platform's n8n, where drafts are built and changed, and a workflow version is tried against mock systems before its test run. Every block n8n loads works there, HTTP Request and Code included. It holds only mock keys, has its own database and encryption key, and reaches only the mocks and the simulation gateway. Only Deploy to live moves a version from it to the platform's n8n (ADR 0054, ADR 0058, ADR 0061).
 _Avoid_: Simulation n8n, test n8n

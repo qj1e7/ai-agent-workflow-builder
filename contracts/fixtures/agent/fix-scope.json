@@ -1,0 +1,41 @@
+{
+  "may_change": {
+    "CUSTOM.wabAgent": [
+      "inputs"
+    ],
+    "CUSTOM.wabProposeChange": [
+      "body",
+      "place",
+      "subject",
+      "title"
+    ],
+    "CUSTOM.wabRead": [
+      "place"
+    ],
+    "CUSTOM.wabTell": [
+      "what"
+    ],
+    "n8n-nodes-base.filter": [
+      "conditions.conditions[].leftValue",
+      "conditions.conditions[].rightValue"
+    ],
+    "n8n-nodes-base.github": [
+      "owner",
+      "repository"
+    ],
+    "n8n-nodes-base.httpRequest": [
+      "queryParameters.parameters[].value",
+      "url"
+    ],
+    "n8n-nodes-base.if": [
+      "conditions.conditions[].leftValue",
+      "conditions.conditions[].rightValue"
+    ],
+    "n8n-nodes-base.set": [
+      "assignments.assignments[].value"
+    ],
+    "n8n-nodes-base.slack": [
+      "text"
+    ]
+  }
+}
