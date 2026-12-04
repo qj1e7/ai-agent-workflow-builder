@@ -20,9 +20,12 @@ from platform_api.orchestration.n8n import N8nApi, N8nError, RetryRefused, Still
 from platform_api.orchestration.n8n_call_book import CallBook
 from platform_api.orchestration.n8n_calls import (
     RanVersion,
+    RanWith,
     SettingsCheck,
     StartKind,
+    counted_for,
     start_signature,
+    version_problem,
 )
 from platform_api.orchestration.spec import N8nTarget
 from platform_api.orchestration.workflow_check import pins_digest, unpinned_for_tests
@@ -118,8 +121,9 @@ class RunStarts(Protocol):
         self, run_id: RunId, target: N8nTarget, kind: StartKind
     ) -> N8nExecutionId | None:
         """The execution of a test run, which n8n names at once. None for a start sent to the
-        trigger, whose execution the first block's call names. Raises DispatchFailure when n8n
-        did not take it, to be tried again with a new nonce."""
+        trigger, whose execution the first block's call names, or the sweep finds. Raises
+        DispatchFailure when n8n did not take it, to be tried again with a new nonce, and
+        StoppedByTheCheck, sending nothing, when the version n8n runs live may not run."""
         ...
 
     async def retry(self, execution_id: N8nExecutionId, workflow_id: str) -> RetryRefused | None:
@@ -132,6 +136,11 @@ class RunStarts(Protocol):
         a retry is pressed. None when it would go, or when n8n can't be read, which the start
         itself tries again."""
         ...
+
+
+class StoppedByTheCheck(DispatchRefused):
+    """The version n8n runs live may not run, by the check a run's first call makes, so its start
+    is never sent and the run stops as that call would stop it."""
 
 
 class VersionCheck(Protocol):
@@ -172,6 +181,7 @@ class N8nStarts:
             raise DispatchFailure("WAB_START_SECRET is not set, so no start can be signed")
         if target.webhook_id is None:
             raise DispatchRefused(NO_START.said)
+        await self._check_live(target.workflow_id)
         signed = await issue_start(
             self._db, self._secret, run_id, kind, target.workflow_id, target.webhook_id
         )
@@ -185,6 +195,27 @@ class N8nStarts:
         if response.status_code != 200:
             raise DispatchFailure(f"n8n answered the start with {response.status_code}")
         return None
+
+    async def _check_live(self, workflow_id: str) -> None:
+        """The check a run's first call makes, on the version n8n runs live and the settings it
+        runs it with, made before the start is sent. Start from the Portal calls nothing, so a
+        version whose start leads to no block of ours would otherwise run unchecked (P1)."""
+        if self._versions is None:
+            raise DispatchFailure("the platform can’t check yet which version n8n runs")
+        try:
+            live = await self._api.workflow(workflow_id)
+        except (N8nError, httpx.HTTPError) as error:
+            raise DispatchFailure(
+                f"n8n did not say which version it runs: {_words(error)}"
+            ) from None
+        if live is None:
+            raise DispatchRefused(GONE_FROM_N8N)
+        if live.active_version_id is None:
+            return  # Nothing runs live, and n8n answers the start so.
+        ran_with = RanWith(live.document.get("settings"))
+        version = await self._versions.version(workflow_id, live.active_version_id, ran_with)
+        if (problem := version_problem(counted_for(version, test=False))) is not None:
+            raise StoppedByTheCheck(problem.detail)
 
     async def _run_draft(self, run_id: RunId, target: N8nTarget) -> N8nExecutionId:
         """The draft runs by hand, with the start item as the trigger's output (P7 Q3). It needs
