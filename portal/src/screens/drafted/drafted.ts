@@ -22,6 +22,7 @@ const DEPLOYING_PILL: PillWords = { label: 'Deploying', tone: 'wait' }
 const IN_N8N: PillWords = { label: 'In n8n', tone: 'quiet' }
 export const ON: PillWords = { label: 'On', tone: 'on' }
 const PAUSED: PillWords = { label: 'Paused', tone: 'quiet' }
+const TURNED_OFF: PillWords = { label: 'Turned off', tone: 'bad' }
 const DISCARDED: PillWords = { label: 'Discarded', tone: 'quiet' }
 
 /**
@@ -40,7 +41,7 @@ export function draftedPill(state: DraftedWorkflowView['state'], inN8n = false, 
     case 'deploying':
       return DEPLOYING_PILL
     case 'deployed':
-      return life === 'paused' || life === 'changed_outside' ? PAUSED : life === 'draft' ? DRAFT : ON
+      return life === 'paused' ? PAUSED : life === 'changed_outside' ? TURNED_OFF : life === 'draft' ? DRAFT : ON
     case 'waiting':
       return WAITING
     case 'declined':

@@ -95,7 +95,8 @@ describe('the order of what needs you', () => {
     const changed = { use_case_id: 'uc_changed', use_case_name: 'Software watchlist', why: 'changed_in_n8n' } as const
     const home = { ...BOB, fixes: [moved, changed] } as HomeOut
     expect(needsTotal(home)).toBe(needsTotal({ ...home, fixes: [] }) + 2)
-    const [first, second] = needsOf(home).shown.filter((need) => need.kind === 'fix') as [Need, Need]
+    const fixes = needsOf(home).shown.filter((need) => need.kind === 'fix')
+    const [first, second] = [fixes.find((need) => need.key === 'fix:uc_moved'), fixes.find((need) => need.key === 'fix:uc_changed')] as [Need, Need]
     expect(groupOf(first)).toBe('now')
     expect(lineOf(first, NOW)).toEqual({ tone: 'err', subject: 'Weekly closed tickets to Teams', rest: 'was turned off', short: 'turned off' })
     expect(wordsOf(first, NOW)).toMatchObject({

@@ -9,7 +9,7 @@ import { cx } from '../../ui/cx'
 import { Pill } from '../../ui/Pill'
 import { IconCheck } from '../../ui/icons'
 import { OpenButton } from '../../ui/OpenItem'
-import { isOff, nextRunAt, undoProblem } from '../workflows/workflow'
+import { nextRunAt, undoProblem } from '../workflows/workflow'
 import type { Page } from './AnswerCards'
 import { CardMemoryContext } from './cardMemory'
 import { useNote } from './ChatProvider'
@@ -116,7 +116,8 @@ export function EditCard({ reply, typed, page, say, now, about }: EditCardProps)
   const since = mine !== null ? changedSince(live.data, versions.data, mine) : phase.kind === 'saved' ? sinceUnversioned(phase.after, read) : null
   const nextAt = target?.watchlist ? watchlist.data?.schedule?.next_at : live.data?.next_run_at
   const zone = target?.watchlist ? watchlist.data?.schedule?.time_zone : live.data?.schedule?.time_zone
-  const state: Now = { paused: live.data !== undefined && isOff(live.data.state), next: nextAt ? nextRunAt(nextAt, now, zone) : null }
+  const life = live.data?.state
+  const state: Now = { off: life === 'paused' ? 'paused' : life === 'changed_outside' ? 'turned_off' : null, next: nextAt ? nextRunAt(nextAt, now, zone) : null }
   const sentence = phase.kind === 'open' ? openSay(reply, view, watchlist.data?.schedule?.day ?? null) : doneSay(phase, state, since, live.data)
   useSaidOnce(sentence, say)
 

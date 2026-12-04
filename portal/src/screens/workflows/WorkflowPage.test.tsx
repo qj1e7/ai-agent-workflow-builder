@@ -948,14 +948,14 @@ describe('the workflow page with a sandbox n8n', () => {
 })
 
 describe('a workflow changed outside the platform', () => {
-  const DRIFTED: UseCaseView = { ...AGENTS, state: 'changed_outside', next_run_at: null, changed_outside: (changedOutside as UseCaseView).changed_outside ?? [] }
+  const DRIFTED: UseCaseView = { ...AGENTS, state: 'changed_outside', turned_off: 'changed_in_n8n', needs_you: 'fix', next_run_at: null, changed_outside: (changedOutside as UseCaseView).changed_outside ?? [] }
   const named = (html: string) => buttons(html).map((b) => b.replace(/ \(opens in a new tab\)/, ''))
 
-  it('reads Paused, says what changed in n8n, and leads with Put back the approved version, the sandbox copy second', () => {
+  it('reads Needs you for the Operator it needs, says what changed in n8n, and leads with Put back the approved version, the sandbox copy second', () => {
     const html = render({ me: withN8n, useCase: DRIFTED, change: OFFER })
     const words = text(mainOf(html))
     expect(words).toContain(`${CHANGED_OUTSIDE} In n8n: Now runs every day at 7:30. Deleted “Ask an Approver”. ${PUT_BACK_OR_SANDBOX}`)
-    expect(mainOf(html)).toMatch(/data-life="changed_outside"[^>]*>Paused</)
+    expect(mainOf(html)).toMatch(/data-life="changed_outside"[^>]*>Needs you</)
     expect(named(html).filter((name) => name === PUT_BACK)).toHaveLength(1)
     expect(named(html).filter((name) => name === MAKE)).toHaveLength(1)
     expect(named(html).some((name) => name === 'Resume' || name === 'Run now' || name === 'Pause')).toBe(false)
@@ -994,7 +994,7 @@ describe('a workflow changed outside the platform', () => {
 })
 
 describe('a workflow turned off because a system it uses moved (DG15b)', () => {
-  const MOVED: UseCaseView = { ...AGENTS, state: 'changed_outside', next_run_at: null, changed_outside: ['Jira’s address or account changed. Deploy to live again to turn it back on.'] }
+  const MOVED: UseCaseView = { ...AGENTS, state: 'changed_outside', turned_off: 'system_moved', needs_you: 'fix', next_run_at: null, changed_outside: ['Jira’s address or account changed. Deploy to live again to turn it back on.'] }
   const LINE = 'Jira: https://acme.atlassian.net as ops@acme.test, now https://acme-new.atlassian.net as ops@acme.test'
   const named = (html: string) => buttons(html).map((b) => b.replace(/ \(opens in a new tab\)/, ''))
   const links = (html: string) => [...mainOf(html).matchAll(/<a\b[^>]*href="([^"]*)"[^>]*>([\s\S]*?)<\/a>/g)].map((m) => [m[1], text(m[2] ?? '')])

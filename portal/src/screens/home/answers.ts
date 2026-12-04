@@ -365,13 +365,15 @@ export function workflowsSay(rows: readonly Row[], asker: Asker = 'operator'): s
   if (rows.length === 0) return asker === 'operator' ? 'You have no workflows yet.' : 'There are no workflows yet. Operators set them up.'
   const stopped = rows.filter((row) => row.useCase.last_run?.state === 'failed').length
   const waiting = rows.filter((row) => row.useCase.last_run?.state === 'awaiting_approval').length
-  const paused = rows.filter((row) => isOff(row.useCase.state)).length
+  const paused = rows.filter((row) => row.useCase.state === 'paused').length
+  const off = rows.filter((row) => row.useCase.state === 'changed_outside').length
   // Counted from the same fact the row's Running pill reads, so the sentence never says more than the rows show.
   const running = rows.filter((row) => isRunning(row.useCase.last_run)).length
   const parts = [
     stopped > 0 ? `${stopped} stopped` : null,
     waiting > 0 ? `${waiting} ${waiting === 1 ? 'is' : 'are'} waiting for approval` : null,
     paused > 0 ? `${paused} ${paused === 1 ? 'is' : 'are'} paused` : null,
+    off > 0 ? `${off} ${off === 1 ? 'was' : 'were'} turned off` : null,
     running > 0 ? `${running} ${running === 1 ? 'is' : 'are'} running` : null,
   ].filter((part) => part !== null)
   return `${asker === 'operator' ? 'You have' : 'The team has'} ${count(rows.length, 'workflow')}. ${parts.length > 0 ? `${parts.join(', ')}.` : 'None needs you.'}`
