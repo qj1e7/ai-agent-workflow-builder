@@ -11,6 +11,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from platform_api.db import json
+from platform_api.orchestration.approvals import Verdict
 from platform_api.orchestration.n8n_call_service import (
     CallBook,
     FailedRun,
@@ -42,6 +43,7 @@ from platform_api.orchestration.runs import (
     Acting,
     Failed,
     FailureReason,
+    Leg,
     Outcome,
     Pending,
     RunState,
@@ -50,14 +52,22 @@ from platform_api.orchestration.runs import (
     Working,
 )
 from platform_api.orchestration.self_test import SelfTests, SelfTestsSeen
+from platform_api.orchestration.service import Retried
 from platform_api.orchestration.spec import N8nTarget
 from platform_api.orchestration.store import RunRecord, Store
 from platform_api.shared import VERSION_FAILED_CHECK, ApprovalId, N8nExecutionId, ProposalId, RunId
 from tests.conftest import PostgresUrls
 from tests.declared import NODE_KEY, NODE_KEY_ENV, FakeNodeCalls, app_with, declared_status
-from tests.support import NOW, SPEC
+from tests.support import ALICE, BOB, NOW, SPEC
 from tests.test_n8n_calls import JIRA, REPO, WORKFLOW, FakeN8n, FakeSources, FakeWorkflows
-from tests.test_orchestrator import Harness, mint, open_harness, start
+from tests.test_orchestrator import (
+    WRITE_ACTION,
+    Harness,
+    mint,
+    open_harness,
+    start,
+    work_leg_to_approval,
+)
 
 pytestmark = pytest.mark.anyio
 
@@ -204,23 +214,33 @@ class Reports:
         return run_id
 
 
+def reports_for(h: Harness) -> Reports:
+    n8n, workflows, failures = FakeN8n(), FakeWorkflows(), FakeFailures()
+    calls = NodeCalls(
+        h.db,
+        h.log,
+        h.agent,
+        mint,
+        NodeCatalog(workflows, FakeSources(), [JIRA]),
+        workflows,
+        n8n,
+        FakeSources(),
+        {},
+        failures=failures,
+    )
+    return Reports(h, n8n, workflows, failures, calls)
+
+
+async def failed_in_n8n(h: Harness, execution: str, node: str, message: str) -> FailureResult:
+    """n8n's error workflow reports that the execution failed at this block, with these words:
+    the one way a failure in n8n reaches the platform."""
+    return await reports_for(h).report(execution, node=node, message=message)
+
+
 @pytest.fixture
 async def r(postgres: PostgresUrls) -> AsyncIterator[Reports]:
     async with open_harness(postgres) as h:
-        n8n, workflows, failures = FakeN8n(), FakeWorkflows(), FakeFailures()
-        calls = NodeCalls(
-            h.db,
-            h.log,
-            h.agent,
-            mint,
-            NodeCatalog(workflows, FakeSources(), [JIRA]),
-            workflows,
-            n8n,
-            FakeSources(),
-            {},
-            failures=failures,
-        )
-        yield Reports(h, n8n, workflows, failures, calls)
+        yield reports_for(h)
 
 
 async def test_a_report_fails_the_linked_run_with_the_blocks_words(r: Reports):
@@ -746,6 +766,29 @@ async def test_a_report_fails_a_run_of_the_shared_run_workflow_with_n8n_s_words(
     assert state.failure.message == '"Run agents" failed in n8n: ECONNREFUSED.'
     assert isinstance(await r.report("41"), LeftAsIs), "a run that failed stays as it failed"
     assert await r.h.state(run_id) == state
+
+
+async def test_a_failed_write_is_retried_as_acting_and_makes_one_ticket(r: Reports):
+    h = r.h
+    run_id, _, approval_id = await work_leg_to_approval(h)
+    detail = await h.orchestrator.get_approval(approval_id, BOB)
+    assert detail is not None
+    await h.orchestrator.decide(approval_id, BOB, 0, Verdict.APPROVE, detail.request.digest)
+    await h.orchestrator.tick()
+    assert await r.report("42", node="Do write action", message="timed out") == FailedRun(run_id)
+    failed = await h.state(run_id)
+    assert isinstance(failed, Failed)
+    assert await h.orchestrator.retry(run_id, ALICE) == Retried("acting")
+    acting = await h.state(run_id)
+    assert isinstance(acting, Acting) and acting.attempt == 2
+    h.advance(timedelta(seconds=3))
+    await h.orchestrator.tick()
+    assert h.engine.legs[-1][1] is Leg.ACT
+    reply = await h.orchestrator.on_step(run_id, WRITE_ACTION, N8nExecutionId("43"))
+    assert reply.outcome == "written"
+    assert [t.key for t in await h.jira.tickets()] == ["MOCK-1"]
+    kinds = await h.kinds(run_id)
+    assert kinds.count("approval_decided") == 1 and kinds[-1] == "run_succeeded"
 
 
 REPORT = {

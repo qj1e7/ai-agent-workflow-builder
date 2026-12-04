@@ -400,14 +400,6 @@ class RetryLater(WireModel):
     detail: str
 
 
-class WorkflowFailureIn(WireIn):
-    execution_id: str
-    workflow: str
-    last_node: str
-    message: str
-    execution_url: str
-
-
 class TeamsStubMessage(WireModel):
     id: str
     ts: datetime
@@ -911,22 +903,6 @@ async def run_step(
     except RetryLaterError as error:
         return _json(503, RetryLater(detail=str(error)))
     return StepResponseOut(proceed=reply.proceed, outcome=reply.outcome, detail=reply.detail)
-
-
-@router.post(
-    "/internal/v1/workflow-failures",
-    status_code=202,
-    tags=["internal"],
-    response_class=Response,
-    responses={401: error_response("Bad step key")},
-)
-async def report_workflow_failure(
-    body: WorkflowFailureIn, step_key: StepKey, request: Request, orchestrator: CurrentOrchestrator
-) -> None:
-    check_step_key(request, step_key)
-    await orchestrator.on_workflow_failure(
-        N8nExecutionId(body.execution_id), body.workflow, body.last_node, body.message
-    )
 
 
 @router.get("/api/v1/teams-stub/messages", tags=["stubs"], responses=SIGNED_IN)

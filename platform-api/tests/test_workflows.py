@@ -133,7 +133,7 @@ def run_id_read_from_the_other_leg(docs: dict[str, Document]) -> None:
 
 def run_id_not_encoded(docs: dict[str, Document]) -> None:
     """The webhook's body can say anything, so an unencoded run_id such as
-    "../../workflow-failures#" would move the call to another route, with the real step key."""
+    "../n8n/failures#" would move the call to another route, with the real step key."""
     node(docs["run"], "Run agents")["parameters"]["url"] = (
         f"={PLATFORM_INTERNAL_URL}/internal/v1/runs/"
         "{{ $('Start work').first().json.body.run_id }}/steps/run_agents"

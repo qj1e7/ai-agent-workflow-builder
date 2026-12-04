@@ -37,6 +37,7 @@ from tests.support import (
     SUMMARY,
     WATCHLIST_SPEC,
 )
+from tests.test_n8n_failures import failed_in_n8n
 from tests.test_orchestrator import (
     ASK_APPROVAL,
     RUN_AGENTS,
@@ -208,9 +209,7 @@ async def test_a_retry_after_the_yes_does_not_change_whom_the_approval_names(
     digest = (await client.get(f"/api/v1/approvals/{approval_id}", headers=bob)).json()["digest"]
     assert (await decide(client, approval_id, bob, digest)).status_code == 201
     await harness.orchestrator.tick()
-    await harness.orchestrator.on_workflow_failure(
-        N8nExecutionId("42"), "run", "Do write action", "timed out"
-    )
+    await failed_in_n8n(harness, "42", "Do write action", "timed out")
     assert isinstance(await harness.orchestrator.retry(run_id, CAROL), Retried)
     view = (await client.get(f"/api/v1/approvals/{approval_id}", headers=bob)).json()
     assert (view["owner"], view["started_by"], view["retried_by"]) == ("alice", "alice", [])

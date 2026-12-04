@@ -81,7 +81,6 @@ from platform_api.orchestration.http import (
     SucceededView,
     TeamsStubMessage,
     TeamsStubMessages,
-    WorkflowFailureIn,
     WorkingView,
     WriteActionView,
     WriteDoneView,
@@ -842,15 +841,6 @@ STEP_RESPONSES = [
     StepResponseOut(proceed=True, outcome="written", detail=f"Created {TICKET_KEY}"),
 ]
 
-WORKFLOW_FAILURE = WorkflowFailureIn(
-    execution_id="41",
-    workflow="run",
-    last_node="Run agents",
-    message="The service refused the connection",
-    execution_url="http://n8n:5678/execution/41",
-)
-
-
 PORTAL_URL = "http://localhost:8080"
 """The Portal's address in the local stack, which PUBLIC_BASE_URL names."""
 
@@ -972,7 +962,6 @@ def fixtures() -> dict[str, WireModel | list[WireModel]]:
         "builder/use-case.json": USE_CASE,
         "builder/suggest.json": SUGGESTION,
         "internal/step-responses.json": list(STEP_RESPONSES),
-        "internal/workflow-failure.json": WORKFLOW_FAILURE,
         "stubs/dev-users.json": DEV_USERS,
         "stubs/teams-messages.json": teams_messages(success),
         "stubs/teams-messages.decided.json": teams_messages(

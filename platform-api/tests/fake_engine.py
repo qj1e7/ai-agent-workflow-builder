@@ -68,13 +68,10 @@ class FakeWorkflowEngine:
                 except RetryLater:
                     continue
             if reply is None:
+                # The block errors, and n8n runs our error workflow, whose report fails the run
+                # (tests/test_n8n_failures.py). This fake has no error workflow, so the run
+                # stays as the last answered step left it.
                 record.status = "error"
-                await self._orchestrator.on_workflow_failure(
-                    queued.execution,
-                    queued.workflow,
-                    node.node_name,
-                    "The service answered 503 on every try",
-                )
                 return
             record.steps.append((node.step.value, reply.proceed, reply.outcome))
             if not reply.proceed:

@@ -21227,40 +21227,6 @@
         "title": "WorkflowExplained",
         "type": "object"
       },
-      "WorkflowFailureIn": {
-        "additionalProperties": false,
-        "properties": {
-          "execution_id": {
-            "title": "Execution Id",
-            "type": "string"
-          },
-          "execution_url": {
-            "title": "Execution Url",
-            "type": "string"
-          },
-          "last_node": {
-            "title": "Last Node",
-            "type": "string"
-          },
-          "message": {
-            "title": "Message",
-            "type": "string"
-          },
-          "workflow": {
-            "title": "Workflow",
-            "type": "string"
-          }
-        },
-        "required": [
-          "execution_id",
-          "workflow",
-          "last_node",
-          "message",
-          "execution_url"
-        ],
-        "title": "WorkflowFailureIn",
-        "type": "object"
-      },
       "WorkflowPlan": {
         "additionalProperties": false,
         "properties": {
@@ -36349,61 +36315,6 @@
           }
         },
         "summary": "Run Step",
-        "tags": [
-          "internal"
-        ]
-      }
-    },
-    "/internal/v1/workflow-failures": {
-      "post": {
-        "operationId": "report_workflow_failure_internal_v1_workflow_failures_post",
-        "parameters": [
-          {
-            "in": "header",
-            "name": "X-Step-Key",
-            "required": true,
-            "schema": {
-              "title": "X-Step-Key",
-              "type": "string"
-            }
-          }
-        ],
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/WorkflowFailureIn"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "202": {
-            "description": "Successful Response"
-          },
-          "401": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorBody"
-                }
-              }
-            },
-            "description": "Bad step key"
-          },
-          "422": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            },
-            "description": "Validation Error"
-          }
-        },
-        "summary": "Report Workflow Failure",
         "tags": [
           "internal"
         ]

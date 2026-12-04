@@ -562,47 +562,6 @@ async def test_the_outbox_gives_up_after_its_schedule_and_fails_the_run(h: Harne
     assert state.failure.retryable is True
 
 
-async def test_n8n_error_reports_map_back_by_execution_id(h: Harness):
-    run_id = await start(h)
-    await h.orchestrator.tick()
-    await h.orchestrator.on_workflow_failure(
-        N8nExecutionId("41"), "run", "Run agents", "The service refused the connection"
-    )
-    state = await h.state(run_id)
-    assert isinstance(state, Failed)
-    assert state.failure.reason is FailureReason.WORKFLOW_NODE_ERROR
-    assert state.failure.message == (
-        "The n8n workflow 'run' failed at its step 'Run agents': The service refused the connection"
-    )
-    await h.orchestrator.on_workflow_failure(N8nExecutionId("41"), "run", "x", "again")
-    assert await h.state(run_id) == state
-    await h.orchestrator.on_workflow_failure(N8nExecutionId("404"), "run", "x", "y")
-
-
-async def test_a_failed_write_is_retried_as_acting_and_makes_one_ticket(h: Harness):
-    run_id, _, approval_id = await work_leg_to_approval(h)
-    detail = await h.orchestrator.get_approval(approval_id, BOB)
-    assert detail is not None
-    await h.orchestrator.decide(approval_id, BOB, 0, Verdict.APPROVE, detail.request.digest)
-    await h.orchestrator.tick()
-    await h.orchestrator.on_workflow_failure(
-        N8nExecutionId("42"), "run", "Do write action", "timed out"
-    )
-    failed = await h.state(run_id)
-    assert isinstance(failed, Failed)
-    assert await h.orchestrator.retry(run_id, ALICE) == Retried("acting")
-    acting = await h.state(run_id)
-    assert isinstance(acting, Acting) and acting.attempt == 2
-    h.advance(timedelta(seconds=3))
-    await h.orchestrator.tick()
-    assert h.engine.legs[-1][1] is Leg.ACT
-    reply = await h.orchestrator.on_step(run_id, WRITE_ACTION, N8nExecutionId("43"))
-    assert reply.outcome == "written"
-    assert [t.key for t in await h.jira.tickets()] == ["MOCK-1"]
-    kinds = await h.kinds(run_id)
-    assert kinds.count("approval_decided") == 1 and kinds[-1] == "run_succeeded"
-
-
 async def test_the_announcement_gives_up_without_failing_the_run(h: Harness):
     class FlakyTeams:
         name = "CODESparks Ops"

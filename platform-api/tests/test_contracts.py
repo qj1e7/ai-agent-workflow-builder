@@ -95,7 +95,6 @@ from platform_api.orchestration.http import (
     RefusalOut,
     StepResponseOut,
     TeamsStubMessages,
-    WorkflowFailureIn,
     run_view_adapter,
 )
 from platform_api.orchestration.people_http import (
@@ -314,7 +313,6 @@ PARSERS: dict[str, TypeAdapter[Any]] = {
     "builder/home.alice.question.json": TypeAdapter(HomeOut),
     "builder/home.day-one.json": TypeAdapter(HomeOut),
     "internal/step-responses.json": TypeAdapter(list[StepResponseOut]),
-    "internal/workflow-failure.json": TypeAdapter(WorkflowFailureIn),
     "stubs/dev-users.json": TypeAdapter(DevUsers),
     "stubs/teams-messages.json": TypeAdapter(TeamsStubMessages),
     "stubs/teams-messages.decided.json": TypeAdapter(TeamsStubMessages),

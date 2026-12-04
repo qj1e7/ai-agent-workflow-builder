@@ -126,7 +126,6 @@ OTHER_PATHS = (
     "/openapi.json",
     "/docs",
     "/internal/v1/runs/run_1/steps/check",
-    "/internal/v1/workflow-failures",
     "/internal/v1/n8nx/options",
     "/internal/v1/n8n",
     "//internal/v1/n8n/options",

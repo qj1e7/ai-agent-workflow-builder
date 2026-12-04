@@ -67,6 +67,7 @@ from tests.support import (
     WATCHLIST_TASK,
     watched,
 )
+from tests.test_n8n_failures import failed_in_n8n
 from tests.test_orchestrator import PUBLIC_BASE_URL, Harness, mint, open_harness
 
 pytestmark = pytest.mark.anyio
@@ -528,7 +529,7 @@ async def test_declining_drops_the_tickets_and_the_software_shows_behind(h: Harn
 async def test_a_failed_write_drops_the_tickets_and_a_retry_still_writes_them(h: Harness):
     run_id = await work_leg(h)
     await bob_decides(h, run_id, Verdict.APPROVE)
-    await h.orchestrator.on_workflow_failure(ACT, "run", "Do write action", "timed out")
+    await failed_in_n8n(h, ACT, "Do write action", "timed out")
     assert isinstance(await h.state(run_id), Failed)
     assert (await standings(h)).software[LANGGRAPH].status == "behind"
 
@@ -548,7 +549,7 @@ async def test_a_run_that_fails_after_proposing_drops_its_tickets(h: Harness):
     await h.orchestrator.on_step(run_id, StepName.RUN_AGENTS, WORK)
     assert isinstance(await h.state(run_id), Proposed)
     assert (await standings(h)).software[LANGGRAPH].status == "awaiting_approval"
-    await h.orchestrator.on_workflow_failure(WORK, "run", "Ask approval", "boom")
+    await failed_in_n8n(h, WORK, "Ask approval", "boom")
     assert isinstance(await h.state(run_id), Failed)
     assert (await standings(h)).software[LANGGRAPH].status == "behind"
 
