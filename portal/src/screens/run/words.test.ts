@@ -213,7 +213,7 @@ describe('What happened, in plain steps', () => {
     expect(rows(replay(success))).toEqual([
       '10:14:04 Checked GitHub: found 1.2.16',
       '10:14:05 Drafted 1 Jira ticket',
-      '10:14:08 Asked an Approver in Teams',
+      '10:14:08 Asked an Approver, with a notice in Teams',
       '10:20:23 Bob approved',
       '10:20:26 Created MOCK-142',
     ])

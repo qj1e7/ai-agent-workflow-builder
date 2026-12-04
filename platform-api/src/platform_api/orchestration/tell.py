@@ -282,10 +282,17 @@ def sent_line(reach: Reach, channel: str) -> str:
     return f"{line[0].upper()}{line[1:]}."
 
 
-def would_have_line(reach: Reach, channel: str) -> str:
+def would_have_line(
+    reach: Reach, channel: str, why: str = "Nothing was sent in a test run."
+) -> str:
     posted, emailed = _where(reach, channel)
     said = [f"posted to {posted}" if posted else "", f"emailed {emailed}" if emailed else ""]
-    return f"Would have {' and '.join(s for s in said if s)}. Nothing was sent in a test run."
+    return f"Would have {' and '.join(s for s in said if s)}. {why}"
+
+
+NO_FLOW_YET = "Nothing was sent: the Tell flow isn't set up yet."
+"""Why a Tell the practice copy kept sent nothing, as the card says it: nothing goes out until the
+Tell flow is set up."""
 
 
 SENDING_LINE = "Sending, not confirmed. It is not sent again."
@@ -323,6 +330,11 @@ class TellOutlet(Protocol):
     @property
     def setup(self) -> TellSetup: ...
 
+    @property
+    def practice(self) -> bool:
+        """It only keeps each notice, so nothing reaches Teams or email."""
+        ...
+
     async def send(self, run_id: RunId, block: str, message: TellMessage) -> None: ...
 
 
@@ -336,6 +348,10 @@ class TellPractice:
     @property
     def setup(self) -> TellSetup:
         return self._setup
+
+    @property
+    def practice(self) -> bool:
+        return True
 
     async def send(self, run_id: RunId, block: str, message: TellMessage) -> None:
         async with self._db.transaction("orchestration") as uow:
@@ -371,6 +387,10 @@ class TellFlow:
     @property
     def setup(self) -> TellSetup:
         return self._setup
+
+    @property
+    def practice(self) -> bool:
+        return False
 
     async def send(self, run_id: RunId, block: str, message: TellMessage) -> None:
         try:

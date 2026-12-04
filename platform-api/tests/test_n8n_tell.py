@@ -398,8 +398,9 @@ async def test_the_practice_copy_keeps_the_notice_once_as_the_flow_would_get_it(
     t.started("101")
     await t.read_and_compare("101")
     assert await t.tell(tell=TellCall("email", "result")) == Told(
-        "sent", "Emailed the team's list."
-    )
+        "would_have_sent",
+        "Would have emailed the team's list. Nothing was sent: the Tell flow isn't set up yet.",
+    ), 'walk 5, minor 5 (H-03): a practice Tell read "Posted to CODESparks Ops."'
     [kept] = await practice.messages()
     assert kept["block"] == "Tell you"
     assert kept["body"]["attachments"] == []

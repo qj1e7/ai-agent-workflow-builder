@@ -254,7 +254,12 @@ SIMULATED = simulation(
     cases=[
         _case("happy_path", "passed", REACHED_YES),
         _case("nothing_new", "passed", "It ended with nothing new and proposed nothing."),
-        _case("source_not_found", "failed", "It failed, and n8n names no block.", NOT_FOUND_NOTE),
+        _case(
+            "source_not_found",
+            "failed",
+            "n8n stopped it before any block ran, and gave no reason.",
+            NOT_FOUND_NOTE,
+        ),
         _case("timeout", "not_tried", NOT_PLAYED),
         _case("approver_says_no", "passed", "It ended as Declined, with nothing written."),
         _case("odd_data", "passed", REACHED_YES),

@@ -74,6 +74,7 @@ ABOUT_A_PART = frozenset(
         "no_yes_before_write",
         "write_place_not_allowed",
         "second_yes",
+        "yes_leads_nowhere",
         "proposed_after_the_step",
         "reads_before_the_step",
         "change_not_allowed",
@@ -82,6 +83,10 @@ ABOUT_A_PART = frozenset(
         "tell_place",
         "no_run_time",
         "run_time_unshowable",
+        "notice_place_expression",
+        "notice_words_expression",
+        "notice_words_unreadable",
+        "calls_everyone",
     }
 )
 """The rules about a part a workflow may not have, which show only when it has one."""
@@ -567,6 +572,69 @@ def test_a_write_with_its_yes_taken_away_runs_with_no_approval_and_says_so() -> 
     assert text(write.phrase) == "can create Jira tickets in “MOCK”, with no approval on each run"
     assert [f.rule for f in report.notes] == ["no_yes_before_write"]
     assert report.stops == ()
+
+
+POST_RULES = frozenset(
+    {
+        "notice_place_expression",
+        "notice_words_expression",
+        "notice_words_unreadable",
+        "calls_everyone",
+    }
+)
+
+
+def without_the_ask(document: Doc) -> Doc:
+    document["connections"]["Newer?"]["main"][0] = [
+        {"node": "Create ticket", "type": "main", "index": 0}
+    ]
+    document["nodes"] = [n for n in document["nodes"] if n["name"] != "Ask an Approver"]
+    del document["connections"]["Ask an Approver"]
+    return document
+
+
+def test_passed_claims_no_approval_step_or_post_the_workflow_does_not_have() -> None:
+    """Walk 5, minor 7 (M1-07, G-13): Deploy to live's page listed "Each approval step's Yes
+    leads to the steps it guards." for a workflow with no Ask an Approver step, and the post
+    checks for one that posts nothing with n8n's own blocks."""
+    asked = {c.rule for c in report_of(fastapi()).passed}
+    assert "yes_leads_nowhere" in asked
+    assert not asked & POST_RULES, "our Tell and Ask post nothing of n8n's"
+    unasked = {c.rule for c in report_of(without_the_ask(fastapi())).passed}
+    assert "yes_leads_nowhere" not in unasked
+    posting = report_of(react())
+    assert {c.rule for c in posting.passed} | {f.rule for f in posting.flags} >= POST_RULES
+
+
+def test_a_code_block_says_plainly_that_it_runs_its_own_code() -> None:
+    """Walk 5, minor 7 (G-13): the row read "could change or send data through “Code in
+    JavaScript”", which doesn't say what the block is."""
+    document = fastapi()
+    document["nodes"].append(
+        {
+            "name": "Code in JavaScript",
+            "type": "n8n-nodes-base.code",
+            "typeVersion": 2,
+            "position": [0, 0],
+            "parameters": {"jsCode": "return $input.all();"},
+        }
+    )
+    document["connections"]["Create ticket"] = {
+        "main": [[{"node": "Code in JavaScript", "type": "main", "index": 0}]]
+    }
+    [code] = [t for t in report_of(document).touches if t.block.text == "Code in JavaScript"]
+    assert (code.action, code.system, code.place) == ("writes", None, None)
+    assert text(code.phrase) == (
+        "runs the code written in “Code in JavaScript”, which could change data or send it to a "
+        "web address, with no approval on each run"
+    )
+
+
+def test_a_post_with_no_words_yet_says_so_with_no_empty_quotes() -> None:
+    """Walk 5, minor 8 (C-01): "It would post “” in Slack"."""
+    [post] = [t for t in report_of(react("")).touches if t.action == "posts"]
+    assert "“”" not in text(post.phrase)
+    assert text(post.phrase).startswith("posts a message with no words written yet in Slack")
 
 
 def test_a_write_some_paths_reach_with_no_yes_says_so() -> None:

@@ -208,22 +208,6 @@
         "words": "A schedule or Start from the Portal starts it."
       },
       {
-        "rule": "notice_place_expression",
-        "words": "Every post goes to a place written in the block."
-      },
-      {
-        "rule": "notice_words_expression",
-        "words": "Every post's words are written in the block."
-      },
-      {
-        "rule": "notice_words_unreadable",
-        "words": "The checker read every post's words."
-      },
-      {
-        "rule": "calls_everyone",
-        "words": "No post calls out a whole channel."
-      },
-      {
         "rule": "no_platform_key",
         "words": "The platform has a key for every system a block uses."
       },

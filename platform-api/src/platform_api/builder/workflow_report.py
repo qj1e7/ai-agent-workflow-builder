@@ -22,6 +22,7 @@ from platform_api.builder.models import BlockView, CardView, N8nBlockKind
 from platform_api.builder.n8n_draft import blocks_of
 from platform_api.builder.versions import schedule_of, schedule_words
 from platform_api.orchestration import (
+    CODE,
     FLAG_RULES,
     HIDDEN,
     HTTP_REQUEST,
@@ -320,6 +321,12 @@ SOME_PATHS = "Some paths skip the Ask an Approver step."
 WRITES_UNASKED = "Runs with no approval on each run."
 POSTS_UNASKED = "Posts with no approval on each run."
 NO_YES_EACH_RUN = ", with no approval on each run"
+NO_WORDS_YET = "a message with no words written yet"
+"""A post's words when its block writes none, so the summary never shows empty quotes."""
+RUNS_CODE = "runs the code written in "
+CODE_CAN = ", which could change data or send it to a web address"
+"""What n8n's Code block can do: its code may change the run's data, and n8n's request helper lets
+it send to any web address n8n's SSRF protection doesn't refuse."""
 HELD = ", but it can't run on this platform"
 TELL_RULE: frozenset[RuleId] = frozenset(
     {
@@ -530,8 +537,12 @@ def _applies(rule: RuleId, flow: Flow) -> bool:
             return bool(flow.of_kind("record"))
         case "no_yes_before_write" | "write_place_not_allowed":
             return bool(flow.of_kind("write"))
-        case "second_yes" | "proposed_after_the_step" | "reads_before_the_step":
+        case (
+            "second_yes" | "yes_leads_nowhere" | "proposed_after_the_step" | "reads_before_the_step"
+        ):
             return bool(flow.of_kind("ask"))
+        case rule if rule in TELL_RULE:
+            return any(_posts(block) for block in flow.blocks.values())
         case "change_not_allowed":
             return bool(flow.of_kind("propose", "agent"))
         case "unknown_agent" | "unknown_agent_input":
@@ -676,13 +687,15 @@ def _touches(version: _Version, name: str) -> list[Touch]:
             spec = KEY_FOR_TYPE.get(block.type)
             system = None if spec is None else spec.said
             host = _called_host(block)
+            then = HELD if name in version.held else NO_YES_EACH_RUN
+            if block.type == CODE:
+                return [Touch("writes", None, None, quoted, (RUNS_CODE, quoted, CODE_CAN, then))]
             if system is not None and name in version.changes:
                 does: Words = (f"could change data in {system} through ",)
             elif host is not None:
                 does = ("could change or send data at ", host, " through ")
             else:
                 does = ("could change or send data through ",)
-            then = HELD if name in version.held else NO_YES_EACH_RUN
             return [Touch("writes", system, host, quoted, (*does, quoted, then))]
         case _:
             return []
@@ -877,7 +890,9 @@ def _texts(value: JsonValue) -> Iterable[str]:
 
 def _said(flow: Flow, name: str, values: Sequence[JsonValue]) -> Words:
     """A post's words in full when they are written out, or which blocks' output they read."""
-    texts = [t for value in values for t in _texts(value) if t]
+    texts = [t for value in values for t in _texts(value) if t.strip()]
+    if not texts:
+        return (NO_WORDS_YET,)
     expressions = [t for t in texts if t.startswith("=")]
     if not expressions:
         return (_quote(" ".join(texts)),)

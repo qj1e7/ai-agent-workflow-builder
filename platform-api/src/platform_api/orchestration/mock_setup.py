@@ -48,6 +48,7 @@ from dataclasses import dataclass, field
 from typing import Any, Literal, Protocol, cast
 from urllib.parse import urlsplit
 
+from platform_api.orchestration.block_sources import CODE, HTTP_REQUEST
 from platform_api.orchestration.key_shapes import HIDDEN, KEY_SHAPE
 from platform_api.orchestration.n8n import N8nCredential, N8nWorkflow
 from platform_api.orchestration.node_classes import (
@@ -79,8 +80,6 @@ CALLS_OUT = (
     "It calls an address that isn't written out to one of the simulation's mocks, so its output "
     "is pinned."
 )
-HTTP_REQUEST = "n8n-nodes-base.httpRequest"
-CODE = "n8n-nodes-base.code"
 WRITTEN_OUT = re.compile(r"https?://([a-z0-9.-]+)(?::\d{1,5})?(?:[/?][^\s\\@#]*)?", re.IGNORECASE)
 """An address written out in full, with nothing in it that could read as another host to n8n."""
 SENT_ON = ("proxy", "pagination")
@@ -226,6 +225,13 @@ def mock_keys(
         slack = {"accessToken": slack_token}
         keys.append(MockKey("slackApi", "sim-mock-slack", "Mock Slack", slack, SLACK_HOST))
     return {key.kind: key for key in keys}
+
+
+def practice_hosts(keys: Mapping[str, MockKey]) -> tuple[str, ...]:
+    """The hosts the mocks answer at that only the simulation's network has, which a block that
+    goes live can't reach: every mock key's, but mock Slack's, which that network gives Slack's
+    own name. The one list of the sandbox's practice addresses."""
+    return tuple(sorted({key.host for key in keys.values() if key.host != SLACK_HOST}))
 
 
 def _host(url: str) -> str:
@@ -562,6 +568,10 @@ class MockSetups:
         self._keys = dict(keys)
         self._made: set[str] = set()
         self._lock = asyncio.Lock()
+
+    @property
+    def practice_hosts(self) -> tuple[str, ...]:
+        return practice_hosts(self._keys)
 
     def modes(self, version: Mapping[str, Any]) -> tuple[BlockMode, ...] | SetupRefused:
         """How a copy would run each block of the version, without making anything."""

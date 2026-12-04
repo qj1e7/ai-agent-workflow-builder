@@ -39,7 +39,7 @@
         "kind": "source_not_found",
         "verdict": "failed",
         "expected": "It stops with a reason when the source is not found, and writes nothing.",
-        "happened": "It failed, and n8n names no block.",
+        "happened": "n8n stopped it before any block ran, and gave no reason.",
         "note": "\"Read new releases\" stopped the run with no reason people can act on when \"Read new releases\" could not find its source."
       },
       {

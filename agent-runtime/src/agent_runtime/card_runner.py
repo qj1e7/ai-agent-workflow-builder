@@ -5,6 +5,7 @@ an Ask an Approver step stands before them (ADR 0061)."""
 
 import json
 import logging
+import re
 import time
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
@@ -111,6 +112,24 @@ PAGE_SHOWN: Final = 6000
 
 def _only_projects(projects: Sequence[str]) -> str:
     return f"You can only read the Jira project on your card: {', '.join(projects)}"
+
+
+_MARKS: Final = (
+    (re.compile(r"^#{1,6}[ \t]+", re.MULTILINE), ""),
+    (re.compile(r"\[([^\]\n]+)\]\((https?://[^)\s]+)\)"), r"\1 (\2)"),
+    (re.compile(r"(\*\*|__)(?=\S)(.+?)(?<=\S)\1"), r"\2"),
+    (re.compile(r"`([^`\n]+)`"), r"\1"),
+)
+"""Markdown's headings, links, bold and code marks, which nothing that shows a report draws."""
+
+
+def plain_text(report: str) -> str:
+    """A report as plain text: its words and line breaks, a link's address beside its words, and
+    none of Markdown's marks, so a page or a notice that shows it as text shows no ** (walk 5,
+    minor 10). A list's dashes are plain text already."""
+    for mark, kept in _MARKS:
+        report = mark.sub(kept, report)
+    return report
 
 
 def cut(text: str, length: int) -> str:
@@ -370,6 +389,7 @@ class _AgentRun:
             return self._with_drafts_note(error)
         report = final.get("report")
         assert isinstance(report, str)
+        report = plain_text(report)
         self._emit(self._say(report))
         return AgentReport(cut(report, REPORT_LIMIT))
 

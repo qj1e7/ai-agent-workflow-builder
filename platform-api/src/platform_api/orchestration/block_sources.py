@@ -15,6 +15,7 @@ from platform_api.monitoring import REQUEST_LIMIT_SECONDS, SourceStop, delay_in,
 from platform_api.orchestration.node_classes import NODE_CLASSES, NodeClasses, OnType
 
 HTTP_REQUEST: Final = "n8n-nodes-base.httpRequest"
+CODE: Final = "n8n-nodes-base.code"
 OURS: Final = "CUSTOM."
 """Our blocks call only our platform, which reads each source with a limit of its own and answers
 in its own words, so their failures keep those words."""

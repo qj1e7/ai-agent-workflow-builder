@@ -154,7 +154,7 @@ def _stopped(plan: SimulationPlan, run: SimulatedRun, execution: ExecutionRecord
         )
         return _Seen("reached_yes", happened, at)
     if at is None or block is None:
-        return _Seen("failed", "It failed, and n8n names no block.")
+        return _Seen("failed", _unnamed(execution, words))
     if block.node_type.startswith(OURS):
         stop = source_stop(at, execution.failed_block, words)
         if stop is not None:
@@ -173,6 +173,19 @@ def _stopped(plan: SimulationPlan, run: SimulatedRun, execution: ExecutionRecord
         named = stop is not None
         return _Seen("stopped", f'"{at}" stopped it: {said}', at, named=named, said=said)
     return _Seen("failed", f'It failed at "{at}", which is not a stop with a reason: {words}', at)
+
+
+def _unnamed(execution: ExecutionRecord, words: str) -> str:
+    """A failure n8n names no block for, by what n8n's record does say: whether any block ran,
+    and n8n's own words, such as its refusal to run a workflow whose blocks have issues."""
+    ran = list(execution.ran)
+    if not ran:
+        lead = "n8n stopped it before any block ran"
+        return f"{lead}, and said: {words}" if words else f"{lead}, and gave no reason."
+    lead = f'It failed after "{ran[-1]}"'
+    if words:
+        return f"{lead}, at a block n8n doesn't name. n8n said: {words}"
+    return f"{lead}, and n8n gave no block or reason."
 
 
 def _ended(run: SimulatedRun) -> _Seen:

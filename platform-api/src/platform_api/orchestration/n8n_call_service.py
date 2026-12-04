@@ -185,6 +185,7 @@ from platform_api.orchestration.spec import CardsTask, Task, WatchlistTask
 from platform_api.orchestration.store import RunRecord, Store
 from platform_api.orchestration.system_keys import renewals_in
 from platform_api.orchestration.tell import (
+    NO_FLOW_YET,
     NOTHING_TO_REPORT,
     REACH,
     SENDING_LINE,
@@ -1210,7 +1211,12 @@ class NodeCalls:
             return BUSY
         try:
             await outlet.send(admitted.run_id, call.node_name, message)
-            told = Told("sent", sent_line(reach, outlet.setup.channel))
+            channel = outlet.setup.channel
+            told = (
+                Told("would_have_sent", would_have_line(reach, channel, NO_FLOW_YET))
+                if outlet.practice
+                else Told("sent", sent_line(reach, channel))
+            )
         except NotConfirmed as why:
             told = Told("not_confirmed", not_confirmed_line(str(why)))
         async with self._db.transaction("orchestration") as uow:

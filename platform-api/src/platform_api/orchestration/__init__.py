@@ -119,7 +119,7 @@ from platform_api.orchestration.approvals import (
 )
 from platform_api.orchestration.ask_steps import APPROVERS as STEP_APPROVERS
 from platform_api.orchestration.ask_steps import approvers_of, fewest_approvers, guarded_by_asks
-from platform_api.orchestration.block_sources import HTTP_REQUEST, written_host
+from platform_api.orchestration.block_sources import CODE, HTTP_REQUEST, written_host
 from platform_api.orchestration.cards import (
     INPUT_KINDS,
     KIND_EXAMPLES,
@@ -396,6 +396,7 @@ from platform_api.orchestration.workflow_check import (
     WriteAsked,
     asked_before_writes,
     block_id,
+    called_hosts,
     check_platform,
     face,
     fed_by,
@@ -432,6 +433,7 @@ __all__ = [
     "NOTHING_WENT_LIVE",
     "SwitchState",
     "asked_before_writes",
+    "called_hosts",
     "fed_by",
     "DIDNT_ANSWER",
     "SIMULATION_SECONDS",
@@ -768,6 +770,7 @@ __all__ = [
     "write_tools_used",
     "written_host",
     "HTTP_REQUEST",
+    "CODE",
     "Checked",
     "CouldNotCheck",
     "FromFirstCheck",
