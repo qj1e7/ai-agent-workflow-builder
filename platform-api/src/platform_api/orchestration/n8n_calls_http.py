@@ -359,8 +359,9 @@ async def agent(body: AgentIn, calls: CurrentNodeCalls) -> AnswerOut | JSONRespo
     "/calls/propose",
     response_model=AnswerOut,
     description="Adds one change at an allowed place to the run's proposal. Nothing is written "
-    "here: Make the approved changes makes it, after an Approver's yes where an Ask an Approver "
-    "step stands before it, and with none on each run where the deploy record asks for none.",
+    "here: Make the approved changes makes it, once an Approver approves it where an Ask an "
+    "Approver step stands before it, and with no approval on each run where the deploy record "
+    "asks for none.",
     responses=REFUSALS,
 )
 async def propose(body: ProposeIn, calls: CurrentNodeCalls) -> AnswerOut | JSONResponse:

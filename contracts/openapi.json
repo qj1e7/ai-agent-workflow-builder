@@ -33675,7 +33675,7 @@
     },
     "/internal/v1/n8n/calls/propose": {
       "post": {
-        "description": "Adds one change at an allowed place to the run's proposal. Nothing is written here: Make the approved changes makes it, after an Approver's yes where an Ask an Approver step stands before it, and with none on each run where the deploy record asks for none.",
+        "description": "Adds one change at an allowed place to the run's proposal. Nothing is written here: Make the approved changes makes it, once an Approver approves it where an Ask an Approver step stands before it, and with no approval on each run where the deploy record asks for none.",
         "operationId": "propose_internal_v1_n8n_calls_propose_post",
         "parameters": [
           {
