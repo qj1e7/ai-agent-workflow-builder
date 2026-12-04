@@ -180,19 +180,15 @@ class Records:
     """n8n's record of the stopped run: where it stopped."""
 
     stopped_at: str = PROPOSE
-    beside: bool = False
-    """The run was the test run of a version beside the one in use."""
-    version_id: str | None = "v1"
-    """The n8n version its execution ran: version 1's, unless a test says otherwise."""
+    version_id: str | None = None
+    """The n8n version its execution ran."""
 
     async def read(self, run_id: RunId) -> RunInN8n | None:
         nodes: dict[str, NodeState] = {
             name: ("failed" if name == self.stopped_at else "done")
             for name in dict.fromkeys(("Every Monday", READ, PROPOSE, self.stopped_at))
         }
-        return RunInN8n(
-            run_id, "", "Failed", "exec-1", "wf1", self.version_id, nodes, True, beside=self.beside
-        )
+        return RunInN8n(run_id, "", "Failed", "exec-1", "wf1", self.version_id, nodes, True)
 
 
 @dataclass
@@ -342,11 +338,22 @@ class FixLab:
         failed: RunFailedData | None = None,
         version: int = 1,
         run: RunId = RUN,
+        ran: str | None = None,
     ) -> None:
         """The run of `version` stops as `failed` says, by default as the platform fails it when
-        n8n says Propose a ticket stopped on an expression in its own settings."""
+        n8n says Propose a ticket stopped on an expression in its own settings. n8n ran `ran`, by
+        default the n8n version that holds `version`."""
         if failed is None:
             failed = await expression_stop({"name": PROPOSE, "type": TYPE_OF["propose"]})
+        async with self.db.connection("builder") as conn:
+            held = await (
+                await conn.execute(
+                    "SELECT n8n_version_id FROM builder.use_case_versions"
+                    " WHERE use_case_id = %s AND version = %s",
+                    (use_case_id, version),
+                )
+            ).fetchone()
+        self.records.version_id = ran or (None if held is None else held["n8n_version_id"])
         async with self.db.transaction("monitoring") as uow:
             created = RunCreatedData(
                 use_case_id=use_case_id, use_case_version=version, started_by=UserId("alice")
@@ -1483,8 +1490,7 @@ async def test_a_test_run_of_a_version_not_live_yet_offers_the_sandbox_step_not_
     """Walk 11, major 1: a change's test run stopped, and Fix it for me started from version 1,
     the version in use, which never ran it. The test run tried the change, a version beside the
     one in use, so a fix of the version in use can't help."""
-    fix_lab.records.beside = True
-    await fix_lab.set_up_and_stop()
+    await fix_lab.set_up_and_stop(ran=TRIED_DRAFT)
     offer = await fix_lab.fixes.offer(RUN)
     assert (offer.can, offer.why_not, offer.instead) == (False, NOT_LIVE_YET, "change")
     assert (await fix_lab.ask(status=409))["detail"] == NOT_LIVE_YET
@@ -1505,8 +1511,7 @@ async def test_a_plain_test_run_of_the_draft_a_failed_fix_left_offers_the_sandbo
     await fix_lab.work()
     assert (await fix_lab.view(first["fix_id"]))["state"] == "test_failed"
 
-    fix_lab.records.version_id = TRIED_DRAFT
-    await fix_lab.stop(use_case_id, run=LATER_RUN)
+    await fix_lab.stop(use_case_id, run=LATER_RUN, ran=TRIED_DRAFT)
     offer = await fix_lab.fixes.offer(LATER_RUN)
     assert (offer.can, offer.why_not, offer.instead) == (False, NOT_LIVE_YET, "change")
     asked = await fix_lab.call("alice", "POST", f"/api/v1/runs/{LATER_RUN}/fixes", {})

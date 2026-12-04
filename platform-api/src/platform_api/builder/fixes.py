@@ -861,14 +861,16 @@ class Fixes:
         if failure.data.own_error == "code":
             return Refused(CODE_IS_ITS_OWN)
         record = await self._records.read(run_id)
-        # A fix starts from the version the run names. A test run beside it ran another one.
-        if record is not None and record.beside:
+        # A fix starts from the version the run names, so only when n8n ran that version. A test
+        # run runs n8n's draft, which a change or a failed fix test may have left there.
+        if record is None or record.version_id is None:
+            return Refused(NOT_LIVE_YET)
+        if record.version_id != await self._n8n_version_of(created):
             return Refused(NOT_LIVE_YET)
         ran = await self._drafted.version_plan(created.use_case_id, created.use_case_version)
         if ran is None:
             return Refused(NOT_HELD)
-        nodes: Mapping[str, str] = {} if record is None else record.nodes
-        stopped_at = [name for name, state in nodes.items() if state == "failed"]
+        stopped_at = [name for name, state in record.nodes.items() if state == "failed"]
         kinds = {b.name: b.type for b in ran.plan.blocks}
         if not stopped_at or not set(stopped_at) <= kinds.keys():
             return Refused(CANT_TELL)
@@ -885,6 +887,18 @@ class Fixes:
             if model is None:
                 return Refused(NO_MODEL)
         return _Ready(events, created, failure, model, ran, stopped_at)
+
+    async def _n8n_version_of(self, created: RunCreatedData) -> str | None:
+        """The n8n version that holds the version the run names, or None when none does."""
+        async with self._db.connection("builder") as conn:
+            row = await (
+                await conn.execute(
+                    "SELECT n8n_version_id FROM builder.use_case_versions"
+                    " WHERE use_case_id = %s AND version = %s",
+                    (created.use_case_id, created.use_case_version),
+                )
+            ).fetchone()
+        return None if row is None else row["n8n_version_id"]
 
     async def _workflow_refusal(
         self, conn: Any, created: RunCreatedData, ran: VersionPlan, now: datetime
