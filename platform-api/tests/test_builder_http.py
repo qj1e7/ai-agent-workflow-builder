@@ -622,6 +622,19 @@ async def test_a_set_up_card_comes_back_with_its_rows_and_a_similar_workflow(fro
     assert again["similar"] == {"use_case_id": existing, "name": "friday SUMMARY"}
 
 
+async def test_a_workflow_that_asks_an_approver_is_not_the_one_asked_for_without_approval(
+    front: Front,
+):
+    """Walk 6, B2-01: "You already have this one" pointed at a workflow with 2 Approvers."""
+    await make_workflow(front, "Friday summary")
+    card = SetupCardAnswer(name="Friday summary", rows=FOUR_ROWS, ask_before_writes=False)
+    front.answers.result = answered(card)
+    assert (await say(front))["similar"] is None
+    front.answers.result = answered(CantAnswer(cant=[EMAIL], alternative=card))
+    alternative = cast(dict[str, object], (await say(front))["alternative"])
+    assert alternative["similar"] is None
+
+
 async def test_a_card_for_no_approval_on_each_run_reaches_the_portal_with_no_step(front: Front):
     card = SetupCardAnswer(name="Friday summary", rows=FOUR_ROWS, ask_before_writes=False)
     front.answers.result = answered(card)
