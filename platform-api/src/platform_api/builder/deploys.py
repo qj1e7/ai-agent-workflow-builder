@@ -569,6 +569,7 @@ class Deploys:
         await self._each("state = 'pressed'", self._resend)
         await self._each("state = 'waiting'", self._follow)
         await self._jira_again()
+        await self._steps_again()
         await self._each(
             "systems_before IS NOT NULL OR systems IS NULL AND NOT press_again"
             " OR run_digest IS NULL AND state = 'on' OR asks IS NULL AND state IN"
@@ -784,6 +785,14 @@ class Deploys:
             await uow.conn.execute(
                 _ONE_JIRA, {"states": sorted(GOING | set(COUNTS)), "writer": APPROVED_JIRA}
             )
+
+    async def _steps_again(self) -> None:
+        """Steps that say nothing of a proposal before them are forgotten again, as builder 0050
+        does, so the worker works them out again: a revision from before running beside this one
+        may have filled a record builder 0050 cleared in the shape it knows (the Fable review of
+        W11b, minor 2)."""
+        async with self._db.transaction("builder") as uow:
+            await uow.conn.execute(_OLD_STEPS, {"states": sorted(GOING | set(COUNTS))})
 
     async def _fill(self, deploy: Deploy) -> None:
         """What a record from before Deploy to live, or a press the migration made, is missing,
@@ -1576,6 +1585,15 @@ _ONE_JIRA: Final = """
 """
 """As builder 0044, for a record that names one Jira and a write of ours. A record from before
 DG10 names only ours, with no "ours" kept."""
+
+
+_OLD_STEPS: Final = """
+    UPDATE builder.deploys SET asks = NULL
+    WHERE asks IS NOT NULL AND state = ANY(%(states)s) AND EXISTS (
+        SELECT 1 FROM jsonb_each(asks) AS step WHERE NOT step.value ? 'after_a_proposal'
+    )
+"""
+"""As builder 0050, for a record whose steps don't say whether a proposal comes before each."""
 
 
 def _places(rows: Sequence[Mapping[str, Any]]) -> tuple[SystemPlace, ...]:

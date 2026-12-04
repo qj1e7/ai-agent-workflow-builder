@@ -974,6 +974,42 @@ async def test_steps_recorded_before_they_said_what_comes_before_them_are_worked
     assert not release.asks["Ask an Approver"].asks_with_nothing_proposed
 
 
+async def test_steps_an_older_worker_filled_in_the_old_shape_are_worked_out_again(
+    lab: Lab, postgres: PostgresUrls
+):
+    """The Fable review of W11b, minor 2. During a rolling restart the worker of the revision
+    before fills a record builder 0050 cleared in the shape it knows, which says nothing of a
+    proposal before each step. Nothing cleared it again, so the release check's step asked an
+    Approver on every run with nothing proposed. The worker clears such steps on each pass, as it
+    does a record that names one Jira, and works them out again."""
+    document = lay_out(RELEASE_CHECK)
+    old_shape = {
+        name: {"approvers": step.approvers, "guards": [vars(g) for g in step.guards]}
+        for name, step in ask_steps(document).items()
+    }
+    with psycopg.connect(postgres.owner, autocommit=True) as conn:
+        _use_case(conn, "uc_old", draft=False)
+        conn.execute(
+            "UPDATE builder.use_case_versions SET document = %s WHERE use_case_id = 'uc_old'",
+            (json(document),),
+        )
+        conn.execute(
+            "INSERT INTO builder.deploys (deploy_id, use_case_id, state, pressed_by, pressed_at,"
+            " approval, version, n8n_workflow_id, n8n_version_id, settings, run_digest, systems,"
+            " writes, asks) VALUES ('dep_old', 'uc_old', 'on', 'carol', %s, 'before_adr_0061',"
+            " 1, 'wf_uc_old', 'v1', '{}', 'dg', '[]', '[]', %s)",
+            (NOW, json(old_shape)),
+        )
+    assert lab.deploys is not None
+
+    await lab.deploys.work_once()
+
+    again = await lab.deploys.record_of("wf_uc_old", "v1")
+    assert again is not None and again.asks is not None
+    assert again.asks == ask_steps(document)
+    assert not again.asks["Ask an Approver"].asks_with_nothing_proposed
+
+
 def test_a_system_recorded_with_no_address_is_never_in_place():
     """DG4 safety review, minor 11. A system the platform held no address for is recorded with
     none, and two nulls must never read as the same address."""
