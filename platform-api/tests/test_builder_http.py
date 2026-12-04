@@ -635,6 +635,22 @@ async def test_a_workflow_that_asks_an_approver_is_not_the_one_asked_for_without
     assert alternative["similar"] is None
 
 
+async def test_a_set_up_card_is_named_as_setting_it_up_names_the_workflow(front: Front):
+    """Walk 6, B2-02 and S5-12: the card said "LangGraph release check 2", a name in use, and
+    the workflow it set up was "LangGraph release check 3"."""
+    await make_workflow(front, "Friday summary")
+    await make_workflow(front, "Friday summary 2")
+    front.answers.result = answered(SetupCardAnswer(name="Friday summary", rows=FOUR_ROWS))
+    another = await say(front)
+    assert another["similar"] is not None and another["name"] == "Friday summary 3"
+    asked = SetupCardAnswer(name="Friday summary", rows=FOUR_ROWS, ask_before_writes=False)
+    front.answers.result = answered(asked)
+    card = await say(front)
+    assert card["name"] == "Friday summary 3"
+    set_up = await make_workflow(front, str(card["name"]))
+    assert (await front.builder.get_use_case(set_up)).name == card["name"]  # type: ignore[union-attr]
+
+
 async def test_a_card_for_no_approval_on_each_run_reaches_the_portal_with_no_step(front: Front):
     card = SetupCardAnswer(name="Friday summary", rows=FOUR_ROWS, ask_before_writes=False)
     front.answers.result = answered(card)
