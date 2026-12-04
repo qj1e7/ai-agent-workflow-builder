@@ -878,7 +878,8 @@ class _Fix:
         """The round's first simulation closes it. Code writes how many of the scenarios that
         apply passed, and ends the fix when the round made no progress."""
         applies = draft.applies()
-        progress = made_progress(self.ledger.simulated_before(draft), draft)
+        ledger = self.ledger
+        progress = made_progress(ledger.simulated_before(draft), draft, ledger.baseline)
         if applies:
             stop = self._record(
                 lambda: FixRoundData(

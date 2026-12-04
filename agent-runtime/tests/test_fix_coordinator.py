@@ -31,7 +31,7 @@ from evals.fix import (
     run_case,
 )
 
-from agent_runtime.contract import CauseFound, WorkflowPlan
+from agent_runtime.contract import CauseFound, PlanBlock, PlanWire, WorkflowPlan
 from agent_runtime.fixing import coordinator
 from agent_runtime.fixing.coordinator import (
     HAND_BACK,
@@ -52,7 +52,8 @@ from agent_runtime.fixing.events import (
     FixRefusal,
     FixStartedData,
 )
-from agent_runtime.fixing.ports import FixDraftRequest, NotDrafted
+from agent_runtime.fixing.ledger import DraftTried, made_progress
+from agent_runtime.fixing.ports import FixDraftRequest, NotDrafted, ScenarioResult
 
 CASES = {case.id: case for case in FIX.cases()}
 READ = "Read new releases"
@@ -530,3 +531,87 @@ def test_the_coordinator_guards_with_checks_that_run_whatever_python_s_flags():
     source = Path(coordinator.__file__).read_text()
     asserts = [node.lineno for node in ast.walk(ast.parse(source)) if isinstance(node, ast.Assert)]
     assert asserts == []
+
+
+# Progress (walk 8, 4 Dec 2026): a round makes progress when more scenarios pass, or when a run
+# stops later than before.
+
+LINE = ("Start from the Portal", "Edit Fields", "Ask 2 Approvers")
+IN_A_LINE = WorkflowPlan(
+    name="New workflow 8",
+    blocks=[PlanBlock(name=name, type="CUSTOM.wabTell", version=1, parameters={}) for name in LINE],
+    wires=[
+        PlanWire(from_block=a, exit="main", to_block=b, exit_index=0, input_index=0)
+        for a, b in zip(LINE, LINE[1:], strict=False)
+    ],
+    settings=[],
+)
+
+
+def graded(**said: str) -> dict[str, ScenarioResult]:
+    """Each scenario's grade: passed, failed:<the block where it stopped>, or ended:<how>, a
+    failure past every block."""
+    results: dict[str, ScenarioResult] = {}
+    for name, grade in said.items():
+        verdict, _, where = grade.partition(":")
+        if verdict == "passed":
+            results[name] = ScenarioResult(name=name, verdict="passed")
+        elif verdict == "ended":
+            results[name] = ScenarioResult(name=name, verdict="failed", why=where)
+        else:
+            results[name] = ScenarioResult(name=name, verdict="failed", step=where, why="failed")
+    return results
+
+
+def a_round(**said: str) -> DraftTried:
+    return DraftTried(1, (LINE[1],), "inside", plan=IN_A_LINE, results=graded(**said))
+
+
+AT_EDIT = graded(happy_path="failed:Edit Fields", approver_says_no="failed:Edit Fields")
+
+
+@pytest.mark.parametrize(
+    "now",
+    [
+        a_round(happy_path="ended:nothing_new", approver_says_no="ended:nothing_new"),
+        a_round(happy_path="failed:Ask 2 Approvers", approver_says_no="failed:Edit Fields"),
+    ],
+    ids=["past every block", "at a later block"],
+)
+def test_a_round_whose_runs_stop_later_than_the_stopped_version_makes_progress(now: DraftTried):
+    assert made_progress(None, now, AT_EDIT)
+
+
+def test_a_later_round_whose_runs_stop_later_than_the_round_before_makes_progress():
+    before = a_round(happy_path="failed:Edit Fields", approver_says_no="passed")
+    now = a_round(happy_path="ended:nothing_new", approver_says_no="passed")
+    assert made_progress(before, now, {})
+
+
+@pytest.mark.parametrize(
+    ("before", "now"),
+    [
+        (None, a_round(happy_path="failed:Edit Fields", approver_says_no="failed:Edit Fields")),
+        (
+            None,
+            a_round(
+                happy_path="ended:nothing_new", approver_says_no="failed:Start from the Portal"
+            ),
+        ),
+        (None, a_round(happy_path="ended:did_not_end", approver_says_no="failed:Edit Fields")),
+        (
+            a_round(happy_path="passed", approver_says_no="failed:Edit Fields"),
+            a_round(happy_path="failed:Edit Fields", approver_says_no="ended:nothing_new"),
+        ),
+    ],
+    ids=["where it stopped", "one later, one earlier", "a run that never ended", "loses a pass"],
+)
+def test_a_round_that_gets_no_further_makes_no_progress(before: DraftTried | None, now: DraftTried):
+    assert not made_progress(before, now, AT_EDIT)
+
+
+def test_the_first_round_is_held_to_none_passing_before_it_as_before():
+    now = a_round(happy_path="passed", approver_says_no="failed:Edit Fields")
+    assert made_progress(
+        None, now, graded(happy_path="passed", approver_says_no="failed:Edit Fields")
+    )

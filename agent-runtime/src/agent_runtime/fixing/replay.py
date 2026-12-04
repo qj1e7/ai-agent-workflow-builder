@@ -7,11 +7,12 @@ code adds this scenario to the set, and tries the stopped version in it first. I
 version passes it, the practice systems can't show the stop, so no fix can be proven.
 
 The replay is a happy path: the run should get through the situation that stopped it and reach
-the yes, or, in a version with no write, end as the version says (platform-api's grade). Where the stop was a source not found, at one of our Read blocks or n8n's GitHub block,
-the replay serves that block as recorded everywhere but the place the stopped run read, which is
-gone: the name the cause copied from the stop, else the place the block reads, written out. Any
-other stop replays as the happy path with the stopped run's samples, and the baseline decides
-whether it shows the stop. A place an expression picks is never guessed.
+the yes, or, in a version with no write, end as the version says (platform-api's grade). Where
+the stop was a source not found, at one of our Read blocks or n8n's GitHub block, the replay
+serves that block as recorded everywhere but the place the stopped run read, which is gone: the
+name the cause copied from the stop, else the place the block reads, written out. Any other stop
+replays as the happy path with the stopped run's samples, and the baseline decides whether it
+shows the stop. A place an expression picks is never guessed.
 
 Pure."""
 

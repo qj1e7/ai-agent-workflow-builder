@@ -9529,7 +9529,7 @@
             "type": "integer"
           },
           "progress": {
-            "description": "More scenarios passed than in the round before, and none that passed fails.",
+            "description": "More scenarios passed than in the round before, or a run stopped later and none earlier, and none that passed fails.",
             "title": "Progress",
             "type": "boolean"
           },

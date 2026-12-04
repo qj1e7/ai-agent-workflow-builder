@@ -9,6 +9,8 @@ starts with round 0, the draft as the Check tried it, which the coordinator may 
 any change. There is no stopped run, so no replay of the stop. Its failed part is code's: the
 blocks where a scenario failed on that draft, which grows as more scenarios run on it."""
 
+from collections import deque
+from collections.abc import Mapping
 from dataclasses import dataclass, field
 from typing import Final, Literal
 
@@ -20,6 +22,8 @@ from agent_runtime.fixing.replay import REPLAY
 NEEDS_A_REPLAY: Final = "a replay of the stop that fails on the stopped version"
 NEEDS_A_CHANGE: Final = "a draft that changes the failed part"
 NEEDS_THE_GAPS: Final = "a scenario that reaches each block no scenario reached"
+ENDED: Final = frozenset({"reached_yes", "finished", "nothing_new", "declined", "no_answer"})
+"""platform-api's grade of a run that ended past every block, rather than stopping at one."""
 
 
 @dataclass
@@ -176,9 +180,53 @@ class Ledger:
         )
 
 
-def made_progress(before: DraftTried | None, now: DraftTried) -> bool:
-    """ADR 0055, section 4: more scenarios pass than in the round before, and none that passed
-    then fails now. The first round is held to none passing before it."""
+def made_progress(
+    before: DraftTried | None, now: DraftTried, stopped: Mapping[str, ScenarioResult]
+) -> bool:
+    """ADR 0055, section 4, as walk 8 amended it: none that passed in the round before fails now,
+    and either more scenarios pass, or a run stops later than it did then and none stops earlier.
+    The first round is held to none passing before it, and to where the stopped version's runs
+    stopped (`stopped`)."""
     earlier = before.passed() if before is not None else set[str]()
     passed = now.passed()
-    return len(passed) > len(earlier) and earlier <= passed
+    if not earlier <= passed:
+        return False
+    if len(passed) > len(earlier):
+        return True
+    then = before.results if before is not None else stopped
+    after = _after(now.plan)
+    pairs = [(then[name], result) for name, result in now.results.items() if name in then]
+    later = any(_later(was, now_, after) for was, now_ in pairs)
+    return later and not any(_later(now_, was, after) for was, now_ in pairs)
+
+
+def _later(then: ScenarioResult, now: ScenarioResult, after: Mapping[str, frozenset[str]]) -> bool:
+    """Whether the run now got further than it did then: then it stopped at a block, and now it
+    passed, ended past every block, or stopped at a block a wire leads to from that one."""
+    if then.verdict != "failed" or then.step is None:
+        return False
+    if now.verdict == "passed":
+        return True
+    if now.verdict != "failed":
+        return False
+    if now.step is None:
+        return now.why in ENDED
+    return now.step != then.step and now.step in after.get(then.step, frozenset())
+
+
+def _after(plan: WorkflowPlan | None) -> dict[str, frozenset[str]]:
+    """Each block, with every block its wires lead to, near or far."""
+    exits: dict[str, set[str]] = {}
+    for wire in plan.wires if plan is not None else ():
+        exits.setdefault(wire.from_block, set()).add(wire.to_block)
+    after: dict[str, frozenset[str]] = {}
+    for start in exits:
+        seen: set[str] = set()
+        queue = deque(exits[start])
+        while queue:
+            name = queue.popleft()
+            if name not in seen:
+                seen.add(name)
+                queue.extend(exits.get(name, ()))
+        after[start] = frozenset(seen)
+    return after

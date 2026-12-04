@@ -106,7 +106,7 @@ UNCHANGED_SAID: Final = (
 )
 GAVE_UP_SAID: Final = "I couldn’t refine it. {why}"
 WHY_SAID: Final[Mapping[str, str]] = {
-    "no_progress": "A change didn’t make more cases pass.",
+    "no_progress": "A change didn’t make more cases pass or get further.",
     "widened": "A change went past the blocks where cases failed.",
     "round_limit": "It took more than 3 rounds.",
     "handoff_limit": "It took too many steps.",

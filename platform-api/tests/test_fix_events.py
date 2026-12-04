@@ -351,7 +351,7 @@ async def test_a_fix_never_changes_the_run_it_is_on(postgres: PostgresUrls):
             handoff(to="checker", found="failed", blocks=[]),
             "The platform checked the fixed version, and it didn’t pass.",
         ),
-        (round_(2, passed=3), "Round 2: 3 of 3 scenarios passed, more than before."),
+        (round_(2, passed=3), "Round 2: 3 of 3 scenarios passed, better than before."),
         (
             round_(3, passed=1, progress=False),
             "Round 3: 1 of 3 scenarios passed, no better than before.",

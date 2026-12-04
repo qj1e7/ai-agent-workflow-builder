@@ -155,7 +155,8 @@ class FixRoundData(WireModel):
     passed: int = Field(ge=0)
     scenarios: int = Field(ge=1, le=MOST_SCENARIOS, description="The scenarios that apply.")
     progress: bool = Field(
-        description="More scenarios passed than in the round before, and none that passed fails."
+        description="More scenarios passed than in the round before, or a run stopped later and "
+        "none earlier, and none that passed fails."
     )
 
     @model_validator(mode="after")

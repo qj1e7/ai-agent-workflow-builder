@@ -157,7 +157,8 @@ class FixRoundData(WireModel):
     passed: int = Field(ge=0)
     scenarios: int = Field(ge=1, le=MOST_SCENARIOS, description="The scenarios that apply.")
     progress: bool = Field(
-        description="More scenarios passed than in the round before, and none that passed fails."
+        description="More scenarios passed than in the round before, or a run stopped later and "
+        "none earlier, and none that passed fails."
     )
 
     @model_validator(mode="after")
@@ -310,7 +311,7 @@ def fix_summary(data: FixData) -> str:
             passed = f"Round {data.round}: {data.passed} of {of} passed"
             if data.round == 1:
                 return f"{passed}."
-            return f"{passed}, {'more than' if data.progress else 'no better than'} before."
+            return f"{passed}, {'better than' if data.progress else 'no better than'} before."
         case FixProposedData():
             return (
                 f"A fix is ready as version {data.version}. Nothing changes until it is deployed "
