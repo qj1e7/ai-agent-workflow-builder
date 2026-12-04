@@ -342,6 +342,42 @@ def test_the_changes_are_a_plain_comparison_of_blocks_the_schedule_and_settings(
     assert changes_between(before, before) == ["Published again, with no change to its blocks."]
 
 
+def test_a_block_renamed_in_n8n_reads_as_renamed_not_deleted_and_added():
+    """n8n's editor keeps a block's id when it renames it, and moves its links to the new name
+    (walk 6, H1-04)."""
+    no_op = "n8n-nodes-base.noOp"
+    read = {"id": "n-read", "name": "Read releases", "type": no_op, "parameters": {}}
+    post = {"id": "n-post", "name": "Post in Teams", "type": no_op, "parameters": {"a": 1}}
+    before = {
+        "nodes": [read, post],
+        "connections": {"Read releases": {"main": [[{"node": "Post in Teams"}]]}},
+        "settings": {},
+    }
+    renamed = {**post, "name": "Post releases in Teams"}
+    after = {
+        "nodes": [read, renamed],
+        "connections": {"Read releases": {"main": [[{"node": "Post releases in Teams"}]]}},
+        "settings": {},
+    }
+    assert changes_between(before, after) == [
+        "Renamed “Post in Teams” to “Post releases in Teams”."
+    ]
+    reworded = {**after, "nodes": [read, {**renamed, "parameters": {"a": 2}}]}
+    assert changes_between(before, reworded) == [
+        "Renamed “Post in Teams” to “Post releases in Teams”.",
+        "Changed “Post releases in Teams”.",
+    ]
+    unlinked = {**after, "connections": {}}
+    assert changes_between(before, unlinked) == [
+        "Renamed “Post in Teams” to “Post releases in Teams”.",
+        "Changed how the blocks connect.",
+    ]
+    new_id = {**before, "nodes": [read, {**post, "id": "n-other"}]}
+    assert changes_between(before, new_id) == ["Published again, with no change to its blocks."], (
+        "a block keeps its name's place when n8n gives it another id, as a move between n8ns can"
+    )
+
+
 def test_the_changes_name_a_block_turned_off_or_on_its_key_and_its_version():
     """Each of these changes what n8n runs, though the block's type and parameters stay."""
     ask = {"name": "Ask an Approver", "type": "CUSTOM.wabAskForYes", "parameters": {}}
