@@ -762,6 +762,73 @@ async def test_a_start_again_from_the_first_step_never_posts_a_tell_that_already
     assert len(e.flow.posts) == 1, "posted once"
 
 
+def in_a_line(*blocks: Mapping[str, Any]) -> dict[str, Any]:
+    """An n8n workflow of these blocks, each leading to the next."""
+    names = [str(block["name"]) for block in blocks]
+    return {
+        "name": "Release check",
+        "nodes": [dict(block) for block in blocks],
+        "connections": {
+            a: {"main": [[{"node": b, "type": "main", "index": 0}]]}
+            for a, b in zip(names, names[1:], strict=False)
+        },
+    }
+
+
+def tell_block(name: str) -> dict[str, Any]:
+    return {"name": name, "type": TYPE_OF["tell"], "typeVersion": 1, "parameters": {}}
+
+
+START_BLOCK = {"name": "Start from the Portal", "type": TYPE_OF["start"], "typeVersion": 1}
+
+
+@pytest.mark.parametrize(
+    ("tell", "top_stories", "safe"),
+    [
+        (
+            "Tell the team",
+            False,
+            "Check first. A retry starts again from the first step, so “Tell the team” runs again.",
+        ),
+        (
+            "Tell you",
+            False,
+            "Yes. A retry starts again from the first step of the version in use, which no "
+            "longer has “Top stories”, so it doesn’t run again.",
+        ),
+        (
+            "Tell you",
+            True,
+            "Check first. A retry starts again from the first step, so “Top stories” runs again.",
+        ),
+    ],
+    ids=["tell-renamed", "post-gone", "same-version"],
+)
+async def test_a_start_again_names_what_the_version_in_use_runs_again(
+    e: Engine, postgres: PostgresUrls, tell: str, top_stories: bool, safe: str
+):
+    """Walk 6, S4-03: a start again runs the version in use, which may not be the one the run
+    ran. n8n's own block the run ran runs again only where that version still has it, and a Tell
+    answered in the run gives its answer again, so only one the version in use names otherwise
+    posts again."""
+    run_id = await e.start()
+    await e.tick()
+    first = e.trigger.executions[-1]
+    await e.call(first, READ, "Read release")
+    told = await e.call(first, TellCall("channel", "result"), "Tell you")
+    assert isinstance(told, Told) and told.status == "sent"
+    e.stopped_at(first, TOP_STORIES)
+    e.failures.failed[first] = replace(e.failures.failed[first], changed=("Top stories",))
+    await e.calls.sweep()
+    after_tell = [TOP_STORIES] if top_stories else []
+    e.pinned.in_use_workflow = in_a_line(START_BLOCK, READ_BLOCK, tell_block(tell), *after_tell)
+
+    said = (await troubleshoot(e, postgres, run_id))["answers"]
+
+    assert said["safe_to_retry"] == safe
+    assert said["what_affected"] == "“Top stories” ran before the run stopped."
+
+
 async def started_again_and_stopped(e: Engine) -> tuple[RunId, str, str]:
     """A run whose first execution stopped at n8n's own block, then started again from its trigger
     as a second execution, whose run data starts fresh, which stopped there too."""

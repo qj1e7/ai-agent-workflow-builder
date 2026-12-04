@@ -143,11 +143,16 @@ class FakeWorkflows:
     recorded: WorkflowFacts | None = None
     """The use case builder's own facts, which find each version by its deploy records, for a
     test that needs them in place of `versions`."""
+    in_use_workflow: Mapping[str, Any] | None = None
+    """The n8n workflow of the version in use, when a test names one."""
 
     async def workflow(self, n8n_workflow_id: str) -> OwnWorkflow | NothingToRun | None:
         if n8n_workflow_id not in (WORKFLOW, OTHER_WORKFLOW):
             return None
         return OwnWorkflow(SPEC)
+
+    async def in_use(self, n8n_workflow_id: str) -> Mapping[str, Any] | None:
+        return self.in_use_workflow
 
     async def version(
         self, n8n_workflow_id: str, version_id: str, settings: SettingsCheck
