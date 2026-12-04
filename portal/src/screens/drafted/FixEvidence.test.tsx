@@ -21,6 +21,7 @@ const EVIDENCE: Evidence = {
   cause: 'GitHub answered, but the “Read release” block couldn’t find the field “tag”.',
   failed_part: ['Read release'],
   changes: [{ block: 'Read release', parameter: 'field', before: 'tag', after: 'tag_name' }],
+  approvers: [],
   scenarios: [
     { name: 'replay_the_stop', kind: 'replay_the_stop', verdict: 'passed', step: null, why: null },
     { name: 'A newer release', kind: 'newer', verdict: 'passed', step: null, why: null },
@@ -93,6 +94,13 @@ describe('the approval page for a fix', () => {
     expect(words).toContain('Read release Place it reads a/b')
     expect(words).toContain('Make ticket Title Old')
     expect(words).toContain('Tell Value x')
+  })
+
+  it('shows a step’s Approver count on a row of its own, never among the data it reads', () => {
+    const approvers = [{ step: 'Ask for a yes', before: 1, after: 2 }]
+    const words = text(draw(view({ fix: { ...EVIDENCE, changes: [], approvers } })))
+    expect(words).toMatch(/Ask for a yes\s+Approvers it asks\s+1\s+→\s+2/)
+    expect(words).not.toContain('No value changed.')
   })
 
   it('says who made the change when a person did', () => {
