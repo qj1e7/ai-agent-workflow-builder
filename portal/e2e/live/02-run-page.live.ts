@@ -308,8 +308,8 @@ test('scenario B: a stopped run opens on the three answers, an Operator retries 
   } finally {
     await setMockGithubMode('ok')
   }
-  const stopped = await backend.run(runId)
-  expect(stopped.retryable, 'the platform says this stop can be retried').toBe(true)
+  // n8n ends the execution a moment after the run stops, and until it does a retry is refused as still running.
+  await expect.poll(async () => (await backend.run(runId)).retryable, { message: 'the platform says this stop can be retried', timeout: 30_000 }).toBe(true)
 
   const bobContext = await devContext(browser, 'bob')
   const bob = await bobContext.newPage()

@@ -39,15 +39,15 @@ describe('when a Planner layout’s deploy is read again', () => {
 })
 
 describe('pressing Deploy to live on a Planner layout', () => {
-  it('posts to the workflow’s deploy route with nothing else, and holds the platform’s answer for the card to read', async () => {
+  it('posts to the workflow’s deploy route with the digest of the version the page drew, and holds the platform’s answer for the card to read', async () => {
     const queryClient = new QueryClient()
     const sent: unknown[] = []
     const client = { POST: (path: string, init: unknown) => (sent.push([path, init]), Promise.resolve({ data: view(waiting), response: { ok: true, status: 200 } })) } as unknown as ApiClient
     const options = deployPlannerOptions(client, queryClient, 'me', 'uc_01JD0')
 
-    options.onSuccess(await options.mutationFn())
+    options.onSuccess(await options.mutationFn('drawn'))
 
-    expect(sent).toEqual([['/api/v1/use-cases/{use_case_id}/deploy', { params: { path: { use_case_id: 'uc_01JD0' } } }]])
+    expect(sent).toEqual([['/api/v1/use-cases/{use_case_id}/deploy', { params: { path: { use_case_id: 'uc_01JD0' } }, body: { digest: 'drawn' } }]])
     expect(queryClient.getQueryData(plannerDeployKey('me', 'uc_01JD0'))).toEqual(view(waiting))
   })
 })

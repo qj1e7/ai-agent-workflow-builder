@@ -35,10 +35,11 @@ from platform_api.builder.cards import library_card
 from platform_api.builder.checks_before_deploy import (
     Check,
     Places,
-    fix_first,
+    checks_wait,
     version_checks,
 )
 from platform_api.builder.deploys import (
+    NOT_AS_DRAWN,
     Deploy,
     Deploys,
     Described,
@@ -236,6 +237,11 @@ REFUSED_THERE: Final = (
 )
 NEWER_BELOW: Final = "A newer revision is below."
 SET_UP_ALREADY: Final = "It's on Workflows now. Change it from there."
+CHANGED_SINCE_SET_UP: Final = (
+    "It changed after it was set up, so it can't go live as it is. Delete it and draft it again."
+)
+"""Once set up, Deploy to live puts live only the version the workflow holds, as its page draws
+it (`_moved_before`), so a newer revision, or a version changed on Workflows since, can't go."""
 SETTING_UP: Final = "It's being deployed to live now."
 FLAGGED_NOW: Final = (
     "It can't run on this platform under today's rules, so it can't be approved now. Ask the "
@@ -976,12 +982,13 @@ class DraftedWorkflows:
             )
 
     async def deploy(
-        self, drafted_id: str, person: Principal, revision: int
+        self, drafted_id: str, person: Principal, revision: int, drawn: str | None = None
     ) -> DraftedWorkflowView | Refused | NotFound:
         """Deploy to live (ADR 0061), only when nothing is still needed and the check found
         nothing. Its parties are everyone who described it, changed it or answered its questions,
         and the person who pressed. With approval off, a press while an Approver's yes is still
-        awaited withdraws that request and goes."""
+        awaited withdraws that request and goes. `drawn` is the digest of the version the
+        workflow's page drew, which must be the revision pressed."""
         async with self._db.transaction("builder") as uow:
             await hold_workflow(uow.conn, f"drafted:{drafted_id}", alone=True)
             kept = await _kept(uow.conn, drafted_id)
@@ -995,6 +1002,8 @@ class DraftedWorkflows:
             if not view.can_deploy:
                 return Refused(view.why_not_deploy or _not_now(view.state) or COULDNT_DRAFT)
             newest = kept.newest
+            if drawn is not None and drawn != newest.digest:
+                return Refused(NOT_AS_DRAWN)
             assert newest.document is not None and newest.digest is not None
             assert newest.plan is not None and view.report is not None
             if workflow_digest(newest.document) != newest.digest:
@@ -1909,6 +1918,21 @@ class DraftedWorkflows:
     async def _mine(self, kept: Kept) -> Deploy | None:
         return _of_newest(kept, await self._latest(kept))
 
+    async def _holds(self, kept: Kept) -> bool:
+        """Whether the workflow it set up holds its newest revision, the one version a move can
+        put live (`_moved_before`)."""
+        async with self._db.connection("builder") as conn:
+            row = await (
+                await conn.execute(
+                    "SELECT v.document FROM builder.use_cases u JOIN builder.use_case_versions v"
+                    " ON v.use_case_id = u.use_case_id AND v.version = u.current_version"
+                    " WHERE u.use_case_id = %s",
+                    (kept.use_case_id,),
+                )
+            ).fetchone()
+        held = None if row is None else row["document"]
+        return held is not None and workflow_digest(held) == kept.newest.digest
+
     async def _deploy_view(self, deploy: Deploy) -> DeployView:
         return await deploy_view(self._approvals, deploy)
 
@@ -2011,15 +2035,15 @@ class DraftedWorkflows:
             if stopped
             else (KEYS_WAIT if waiting[0][0].kind == "key" else waiting[0][1].waits)
             if waiting
-            else fix_first(failing)
-            if failing
-            else None
+            else checks_wait(checks)
         )
         sandbox = self._copies.view(newest.sandbox, kept.set_up_at is not None)
         built = sandbox is not None and sandbox.state == "built"
         question = next_question(checked.settings, options) if editing else None
         if why is None and sandbox is not None:
             why = SANDBOX_HOLDS.get(sandbox.state)
+        if editing and kept.set_up_at is not None and not await self._holds(kept):
+            why = CHANGED_SINCE_SET_UP
         if kept.in_n8n is not None:
             why = IN_N8N_NOW
         # A blank would fail every case, so a revision that still needs a setting waits, and the

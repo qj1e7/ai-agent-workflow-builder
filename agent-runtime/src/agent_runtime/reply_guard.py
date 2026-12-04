@@ -245,7 +245,7 @@ HAPPENED: Final = re.compile(
     r"|\bgot\s+it\s+done\b|\breceived\b|\bis\s+in\s*(?:[.!?]|$)|\b(?:went|gone|is)\s+through\b"
     r"|\bsaid\s+(?:yes|ok(?:ay)?)\b|\bsigned\s+off\b|\bgave\s+(?:it\s+|you\s+)?(?:a\s+|the\s+|their\s+)?"
     r"(?:yes|go-?ahead|ok(?:ay)?)\b|\bexists?\b|\bfrom\s+now\s+on\b"
-    r"|\b(?:is|are|['’]s|['’]re)\s+(?:now\s+|already\s+)?(?:live|active|running|underway|"
+    r"|\b(?:is|are|['’]s|['’]re)\s+(?:now\s+|already\s+|still\s+)?(?:live|active|running|underway|"
     r"in\s+progress|happening|in\s+place)\b"
     r"|\b(?:holds|has|shows|lists|contains)\s+your\s+new\b",
     re.IGNORECASE,
@@ -254,6 +254,16 @@ HAPPENED: Final = re.compile(
 passive, by the Planner, the platform or anyone, a decision someone made, that something is
 done, exists, or is now on or running, or that a list holds the person's new thing. A first
 net only: the verifier asks the same question in other words (`reply_verifier`)."""
+SAYS_ON: Final = re.compile(
+    r"\b(?:is|are|['’]s|['’]re)\s+(?:still\s+)?on\s*(?:[,;.!?]|$)", re.IGNORECASE
+)
+"""That something is on, as "Yes, it's still on", even for a workflow that is paused or turned
+off. "Is on your Watchlist" is left to the list check."""
+ON_WHILE: Final = re.compile(
+    r"\b(?:while|whether|if|when|whenever|once|until|unless|as\s+long\s+as)\b", re.IGNORECASE
+)
+"""A condition before "is on", as "while approval is on" or "whether it is on", which describes
+rather than claims."""
 WILL_HAPPEN: Final = re.compile(
     r"\b(?:will|['’]ll)\s+(?:now\s+|then\s+|also\s+)?(?:run|check|start|post|send|create|"
     r"raise|file|go\s+out|write|email|notify)\b",
@@ -284,6 +294,8 @@ def _says_it_happened(sentence: str) -> bool:
             before = clause[: found.start()]
             if not SUBORDINATE.search(before):
                 return True
+    if any(not ON_WHILE.search(sentence[: on.start()]) for on in SAYS_ON.finditer(sentence)):
+        return True
     promised = IS_WRITTEN.search(sentence) or WILL_HAPPEN.search(sentence)
     return promised is not None and not CONDITION.search(sentence)
 

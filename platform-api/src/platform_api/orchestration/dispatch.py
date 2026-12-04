@@ -24,6 +24,9 @@ class RetryPolicy:
         timedelta(seconds=60),
     )
     operator_retry_delay: timedelta = timedelta(seconds=3)
+    list_check_wait: timedelta = timedelta(seconds=2)
+    """How long Home, the Workflows list and the run lists wait for the retry checks of their
+    stopped runs, which ask n8n. The run's own page and the press wait for theirs."""
     tick_interval: timedelta = timedelta(seconds=5)
     lease: timedelta = timedelta(minutes=1)
     """How long a tick holds an outbox row, so another replica does not send it too. Each row's

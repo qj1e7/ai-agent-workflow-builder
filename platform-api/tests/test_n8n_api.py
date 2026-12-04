@@ -32,6 +32,7 @@ from platform_api.orchestration.n8n_calls import (
     Finished,
     PlatformWorkflow,
     Publisher,
+    StillRunning,
     TryLater,
 )
 from platform_api.orchestration.workflow_check import ERROR_WORKFLOW, TYPE_OF
@@ -489,7 +490,7 @@ async def test_the_sweep_reads_how_each_execution_ended_from_n8n_s_own_record() 
     ended = {e: await failures.ended(N8nExecutionId(e)) for e in ("45", "46", "running")}
     assert ended == {
         "45": FailedExecution(
-            N8nExecutionId("45"), RAN, "Read release", "GitHub answered 503.", READ_BLOCK
+            N8nExecutionId("45"), RAN, "Read release", "GitHub answered 503.", READ_BLOCK, None
         ),
         "46": Finished(N8nExecutionId("46")),
         "running": None,
@@ -507,11 +508,11 @@ async def test_a_failure_is_the_block_and_the_words_from_n8n_s_own_record() -> N
     n8n.execution("46", "error", last_node="Compare", nonce="start_1", retry_of="44")
     failures = failures_for(n8n)
     assert await failures.failure(N8nExecutionId("45")) == FailedExecution(
-        N8nExecutionId("45"), RAN, "Read release", "GitHub answered 503.", READ_BLOCK
+        N8nExecutionId("45"), RAN, "Read release", "GitHub answered 503.", READ_BLOCK, None
     )
     retried = ExecutionFacts("wf1", "webhook", N8nExecutionId("44"), "start_1", "v1")
     assert await failures.failure(N8nExecutionId("46")) == FailedExecution(
-        N8nExecutionId("46"), retried, "Compare", None
+        N8nExecutionId("46"), retried, "Compare", None, None, None
     )
 
 
@@ -578,13 +579,101 @@ async def test_a_failure_without_the_workflow_takes_the_block_from_n8n_s_error()
     assert failed.block == READ_BLOCK
 
 
-async def test_an_execution_that_did_not_end_in_an_error_is_no_failure() -> None:
+async def test_an_execution_n8n_ran_to_its_end_or_no_longer_holds_is_no_failure() -> None:
     n8n = FakeN8n()
-    for status in ("success", "running", "waiting", "canceled"):
+    n8n.execution("success", "success")
+    failures = failures_for(n8n)
+    for status in ("success", "gone"):
+        assert await failures.failure(N8nExecutionId(status)) is None, status
+
+
+async def test_an_execution_n8n_still_runs_or_waits_in_is_still_running() -> None:
+    """Walk 5 review, M1: n8n's record of such an execution holds no error, and a retry read that
+    as nothing having run."""
+    n8n = FakeN8n()
+    for status in ("running", "waiting", "new"):
         n8n.execution(status, status, failed=("Read release", "words"))
     failures = failures_for(n8n)
-    for status in ("success", "running", "waiting", "canceled", "gone"):
-        assert await failures.failure(N8nExecutionId(status)) is None, status
+    for status in ("running", "waiting", "new"):
+        assert await failures.failure(N8nExecutionId(status)) == StillRunning(), status
+
+
+STOPPED_BEFORE_THE_WRITE = {
+    "Start from the Portal": (TYPE_OF["start"], 1, {}),
+    "Record the run": (TYPE_OF["record"], 1, {}),
+    "Slack post": RUN_FOR_REAL["Slack post"],
+    "Ask an Approver": (TYPE_OF["ask"], 1, {}),
+    "Make the changes": (TYPE_OF["write"], 1, {}),
+}
+
+
+def stopped_at(n8n: FakeN8n, execution: str, status: str, head: str, waited: bool = False) -> None:
+    """n8n's record of an execution that ran each block before `head` and stopped there, with the
+    progress n8n saved: `head` first among the blocks still to run, as n8n 2.42.6 keeps it for a
+    run it cancelled or that crashed (spike, 4 Dec 2026). `waited`: `head` was waiting."""
+    n8n.execution(execution, status, last_node=head)
+    record = n8n.executions[execution]
+    chain = list(STOPPED_BEFORE_THE_WRITE)
+    record["workflowData"] = {
+        "nodes": [
+            {"name": name, "type": kind, "typeVersion": version, "parameters": parameters}
+            for name, (kind, version, parameters) in STOPPED_BEFORE_THE_WRITE.items()
+        ],
+        "connections": {
+            source: {"main": [[{"node": target, "type": "main", "index": 0}]]}
+            for source, target in zip(chain, chain[1:], strict=False)
+        },
+    }
+    ran = {name: [{"executionStatus": "success"}] for name in chain[: chain.index(head)]}
+    if waited:
+        ran[head] = [{"executionStatus": "waiting"}]
+    record["data"]["resultData"]["runData"] = ran
+    record["data"]["executionData"] = {
+        "nodeExecutionStack": [{"node": {"name": head, "type": STOPPED_BEFORE_THE_WRITE[head][0]}}]
+    }
+
+
+@pytest.mark.parametrize("status", ["canceled", "crashed"])
+async def test_a_cancelled_or_crashed_execution_is_a_failure_with_what_it_ran(status: str):
+    """Walk 5 review, M1 and minor 1: n8n's own retry carries on such an execution too, from the
+    block at the head of the progress it saved, and the blocks it ran are read the same way as a
+    failure's."""
+    n8n = FakeN8n()
+    stopped_at(n8n, "45", status, "Make the changes")
+
+    failed = await failures_for(n8n).failure(N8nExecutionId("45"))
+
+    assert isinstance(failed, FailedExecution)
+    assert failed.changed == ("Slack post",)
+    assert failed.block is not None and failed.block["name"] == "Make the changes"
+    assert failed.block["type"] == TYPE_OF["write"]
+    assert not failed.waited
+
+
+async def test_a_run_cancelled_while_it_waited_says_n8n_s_retry_would_pass_the_wait() -> None:
+    """Spike, 4 Dec 2026, n8n 2.42.6: n8n's retry of an execution stopped while a block waited
+    runs that block as if its wait had ended, with no answer, and goes on past it."""
+    n8n = FakeN8n()
+    stopped_at(n8n, "45", "canceled", "Ask an Approver", waited=True)
+
+    failed = await failures_for(n8n).failure(N8nExecutionId("45"))
+
+    assert isinstance(failed, FailedExecution) and failed.waited
+    assert failed.block is not None and failed.block["name"] == "Ask an Approver"
+
+
+async def test_a_failure_n8n_holds_no_workflow_for_can_t_say_what_it_ran() -> None:
+    """Walk 5 review, minor 2: with no workflowData nobody can tell which of n8n's own blocks
+    ran, so it is never read as none of them having run."""
+    n8n = FakeN8n()
+    n8n.execution("45", "error", failed=("Top stories", "Hacker News answered 503."))
+    n8n.executions["45"]["data"]["resultData"]["runData"] = {
+        "Slack post": [{"executionStatus": "success"}]
+    }
+
+    failed = await failures_for(n8n).failure(N8nExecutionId("45"))
+
+    assert isinstance(failed, FailedExecution) and failed.changed is None
 
 
 async def test_what_n8n_says_of_an_ended_execution_is_read_from_n8n_once():
@@ -599,7 +688,7 @@ async def test_what_n8n_says_of_an_ended_execution_is_read_from_n8n_once():
 
     for _ in range(3):
         answers = [await failures.failure(N8nExecutionId(e)) for e in ("45", "46", "47")]
-        assert isinstance(answers[0], FailedExecution) and answers[1:] == [None, None]
+        assert isinstance(answers[0], FailedExecution) and answers[1:] == [None, StillRunning()]
 
     asked = {e: n8n.calls.count(f"GET /api/v1/executions/{e}") for e in ("45", "46", "47")}
     assert asked == {"45": 1, "46": 1, "47": 3}
@@ -724,7 +813,7 @@ async def test_the_sweep_reads_an_execution_s_data_only_once_it_failed() -> None
     assert await N8nExecutions(api_for(n8n)).landed(N8nExecutionId("46"))
     assert n8n.data_reads == []
     assert await failures.ended(N8nExecutionId("47")) == FailedExecution(
-        N8nExecutionId("47"), RAN, "Read release", "GitHub answered 503.", READ_BLOCK
+        N8nExecutionId("47"), RAN, "Read release", "GitHub answered 503.", READ_BLOCK, None
     )
     assert n8n.data_reads == ["47"]
 

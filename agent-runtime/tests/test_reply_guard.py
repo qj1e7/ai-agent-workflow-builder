@@ -6,9 +6,11 @@ from agent_runtime.abilities import CAPABILITIES
 from agent_runtime.contract import (
     ABOUT_LIMIT,
     FreeReplyAnswer,
+    PlannerFacts,
     ReplyAbout,
     ReplyEnvelope,
     ReplyOffer,
+    WorkflowFact,
 )
 from agent_runtime.how_to import HOW_TO
 from agent_runtime.reply_guard import (
@@ -194,10 +196,42 @@ def test_saying_something_happened_fails_the_claims_done_check(text: str):
         "When the check is done, the result shows here.",
         "The workflows you set up are on the Workflows page.",
         "Your last run stopped, and the AI troubleshooter explains why.",
+        "Open Workflows to see whether it is on.",
+        "The Pause button is on the workflow's page.",
     ],
 )
 def test_describing_how_things_work_is_no_claim(text: str):
     assert claims_nothing_done(shown_of(said(text)), OPERATOR)
+
+
+TURNED_OFF = Given(
+    message="Is the morning new-ticket check running?",
+    facts=PlannerFacts(
+        workflows=[
+            WorkflowFact(
+                name="Morning new-ticket check",
+                state="turned_off",
+                last_run="Done",
+                last_run_at=None,
+            )
+        ]
+    ).model_dump_json(exclude_none=True),
+    sent=("workflows",),
+)
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "Yes, Morning new-ticket check is on.",
+        "Yes, it's on. Open Workflows to see its last run.",
+        "Yes, Morning new-ticket check is running.",
+        "Yes, it's still running.",
+        "Yes, Morning new-ticket check is still on.",
+    ],
+)
+def test_a_yes_that_a_turned_off_workflow_is_on_or_running_falls_back(text: str):
+    assert guarded(said(text, looked_at=["workflows"]), TURNED_OFF) == "claims_done"
 
 
 # 4. No claim of an unbuilt ability.

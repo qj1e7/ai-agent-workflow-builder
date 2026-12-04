@@ -3,7 +3,7 @@
 import logging
 import re
 from dataclasses import replace
-from typing import Any
+from typing import Any, get_args
 
 import pytest
 from fastapi.testclient import TestClient
@@ -951,6 +951,17 @@ def test_the_briefing_quotes_only_what_a_person_types_never_a_reply() -> None:
 
     assert quoted and set(quoted) == set(examples)
     assert "The nearest thing" not in BRIEFING and "Your Watchlist holds" not in BRIEFING
+
+
+def test_the_rule_against_writing_a_state_names_each_state_a_workflow_can_be_in() -> None:
+    """The facts carry each workflow's state, so a state the rule leaves out reads as one the
+    model may write, as turned off did. Draft is left out: the guide uses it for a card left
+    unfinished."""
+    lines = BRIEFING.splitlines()
+    rule = next(line for line in lines if line.startswith("- Never write the state"))
+    states = set(get_args(WorkflowFact.model_fields["state"].annotation)) - {"draft"}
+    unnamed = [s for s in states if not re.search(rf"\b{s.replace('_', ' ')}\b", rule)]
+    assert unnamed == []
 
 
 def test_the_turn_before_is_its_typed_request_and_a_fixed_line_never_the_clients_answer() -> None:

@@ -43,13 +43,14 @@ def day_start(day: date, zone: ZoneInfo) -> datetime:
 
 
 WRITE_STOP_ADVICE = (
-    "Check Jira for a ticket with this run's label. If there is one, the work is done and no "
-    "new run is needed. If there is none, report it to support, and start a new run only once "
-    "the cause is fixed."
+    "Check whether the approved change was made, for example a Jira ticket with this run’s "
+    "label. If it was, the work is done and no new run is needed. If it wasn’t, report it to "
+    "support, and start a new run only once the cause is fixed."
 )
 """What to do after a stop at the write step that retrying cannot fix. A new run does not look
-for this run's ticket, so it can make a duplicate. The run's failure summary, the retry refusal
-and the AI troubleshooter all use this one text (ADR 0035)."""
+for what this run made, so it can make it twice. The run's failure summary, the retry refusal and
+the AI troubleshooter all use this one text (ADR 0035). The approved change may be n8n's own
+step's, not only a ticket the platform makes."""
 NO_START_BLOCK = "the workflow has no Start from the Portal block to start it"
 """Why n8n can't take a start from the Portal. The run stops at once, since trying again can't
 start it, and the troubleshooter names the block."""

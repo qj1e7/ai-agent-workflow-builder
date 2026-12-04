@@ -1001,9 +1001,12 @@ class FromTheStop:
     platform. Its call is the retry's first, so it checks the version again before any block
     after it runs (2.3.10)."""
 
-    changed: tuple[str, ...] = ()
+    changed: tuple[str, ...] | None = ()
     """n8n's own blocks that could change or send something, which ran before the stop. n8n's
-    retry keeps them as they ran."""
+    retry keeps them as they ran. None when nobody can tell."""
+    at_our_write: bool = False
+    """The block is Make the approved changes, whose write finds what an earlier try made
+    instead of making it again."""
 
 
 @dataclass(frozen=True)
@@ -1012,11 +1015,19 @@ class FromTheTrigger:
     blocks runs. n8n's retry keeps every block before the stop as it ran, Record the run too, so
     a stop at one of n8n's own blocks would run on with nothing checked."""
 
-    changed: tuple[str, ...] = ()
+    changed: tuple[str, ...] | None = ()
     """n8n's own blocks that could change or send something, which ran before the run stopped.
-    Starting again from the trigger runs them again."""
+    Starting again from the trigger runs them again. None when nobody can tell."""
     stopped_at: str | None = None
-    """The block n8n's record says the run stopped at, where n8n's own retry would pick up."""
+    """The block n8n's own retry would pick up at, from n8n's record. None when it doesn't say."""
+
+    def runs_again_in_n8n(self) -> tuple[str, ...] | None:
+        """Those of `changed` that n8n's own retry runs again: the block it picks up at. None
+        when nobody can tell which, since n8n's record doesn't say where it picks up or what
+        ran."""
+        if self.changed is None or (self.stopped_at is None and self.changed):
+            return None
+        return tuple(name for name in self.changed if name == self.stopped_at)
 
 
 type RetryFrom = FromTheStop | FromTheTrigger
@@ -1033,7 +1044,19 @@ RETRY_NOTHING_TO_CARRY_ON = (
     f"{WRITE_STOP_ADVICE}"
 )
 """Why a run at its write step, which only n8n's own retry may carry on, can't be: n8n retries only
-an execution that failed, and this one finished, still runs, or is gone."""
+an execution that stopped, and this one finished or is gone."""
+RETRY_STILL_RUNNING = (
+    "This run is still running in n8n, so it can’t be retried yet. Try again once it ends, or "
+    "ask someone with n8n access to stop it."
+)
+"""A retry would run beside an execution whose blocks may still change or send something."""
+RETRY_PAST_A_WAIT = (
+    "The run stopped while it waited for an answer, and n8n’s retry would go on without one, so "
+    f"the run can’t be retried. {WRITE_STOP_ADVICE}"
+)
+"""n8n's own retry of an execution stopped while a block waited runs on past that block as if it
+had been woken (n8n 2.42.6, spike 4 Dec 2026), so n8n's blocks after an Ask an Approver would run
+with nobody's yes. Only a run that can't start again from its trigger meets it."""
 
 
 def retry_refusal(
@@ -1104,8 +1127,8 @@ MESSAGE_LIMIT = 500
 
 @dataclass(frozen=True)
 class FailedExecution:
-    """An execution that ended in an error, as Report a failure sends it or the sweep reads it
-    from n8n (ENGINE-PLAN 2.8)."""
+    """An execution that ended other than at its end, in an error, cancelled or crashed, as Report
+    a failure sends it or the sweep reads it from n8n (ENGINE-PLAN 2.8)."""
 
     execution_id: N8nExecutionId
     facts: ExecutionFacts
@@ -1113,9 +1136,15 @@ class FailedExecution:
     node: str | None
     message: str | None
     block: Mapping[str, Any] | None = None
-    """The failed block as the execution ran it, when n8n's record holds it."""
-    changed: tuple[str, ...] = ()
-    """n8n's own blocks that could change or send something, which the execution ran."""
+    """The block n8n's own retry picks up at, as the execution ran it, when n8n's record holds
+    it: the block whose error ended the execution, or else the first of the blocks still to run
+    in the progress n8n saved (n8n 2.42.6, spike 4 Dec 2026)."""
+    changed: tuple[str, ...] | None = ()
+    """n8n's own blocks that could change or send something, which the execution ran. None when
+    n8n's record holds no workflow for it, so nobody can tell."""
+    waited: bool = False
+    """`block` was waiting when the execution stopped. n8n's own retry then runs it as if its wait
+    had ended, with no answer, and goes on past it."""
 
 
 @dataclass(frozen=True)
@@ -1123,6 +1152,11 @@ class Finished:
     """n8n ran the execution to its end."""
 
     execution_id: N8nExecutionId
+
+
+@dataclass(frozen=True)
+class StillRunning:
+    """n8n still runs the execution, or waits in it."""
 
 
 type Ended = Finished | FailedExecution
@@ -1165,9 +1199,12 @@ class N8nFailures(Protocol):
         n8n cannot be read."""
         ...
 
-    async def failure(self, execution_id: N8nExecutionId) -> FailedExecution | TryLater | None:
-        """The node that failed and its error text, from the execution's data. None unless n8n
-        has the execution and it ended in an error. TryLater while n8n cannot be read, so the
+    async def failure(
+        self, execution_id: N8nExecutionId
+    ) -> FailedExecution | StillRunning | TryLater | None:
+        """The node that failed and its error text, from the execution's data, for an execution
+        that ended other than at its end. StillRunning while n8n runs it or waits in it. None
+        when n8n ran it to its end or no longer has it. TryLater while n8n cannot be read, so the
         block sends the report again: no sweep finds a failure no block linked."""
         ...
 

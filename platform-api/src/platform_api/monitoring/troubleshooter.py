@@ -359,9 +359,9 @@ def source_advice(stop: SourceStop) -> Advice:
     )
 
 
-type NextStep = Literal["report", "test_again", "change"]
+type NextStep = Literal["report", "test_again", "change", "wait"]
 """The one step a stop that can't be retried offers instead: Report to support, Do a test run
-again, or Change it."""
+again, Change it, or wait while n8n still runs the run."""
 
 
 @dataclass(frozen=True)
@@ -370,10 +370,14 @@ class CanRetry:
     first step. Else it carries on at the step that stopped."""
 
     starts_again: bool
-    ran: tuple[str, ...] = ()
-    """n8n's own blocks that could change or send something, which ran before the run stopped."""
-    runs_again: tuple[str, ...] = ()
-    """Those of them a retry runs again."""
+    ran: tuple[str, ...] | None = ()
+    """n8n's own blocks that could change or send something, which ran before the run stopped.
+    None when nobody can tell."""
+    runs_again: tuple[str, ...] | None = ()
+    """Those of them a retry runs again. None when nobody can tell which."""
+    at_our_write: bool = False
+    """It carries on at the platform's write, which finds a ticket an earlier try made instead of
+    making a second one."""
 
 
 @dataclass(frozen=True)
@@ -399,6 +403,7 @@ NEXT_ACTIONS: Final[Mapping[NextStep, SuggestedAction]] = {
     "report": "ask_maintainer",
     "test_again": "test_again",
     "change": "change_it",
+    "wait": "check_workflow_engine",
 }
 
 
@@ -419,7 +424,8 @@ def alone(failure: RunFailedData) -> RetryCheck:
     """What the stop says by itself, for a run no check goes beyond: a run of the shared run
     workflow, whose retry runs its leg again on the platform."""
     if failure.retryable:
-        return CanRetry(starts_again=failure.stage != "acting")
+        acting = failure.stage == "acting"
+        return CanRetry(starts_again=not acting, at_our_write=acting)
     return CannotRetry(explain_failure(failure).suggestion, next_step(failure))
 
 
@@ -624,15 +630,17 @@ class Answers(WireModel):
     what_affected: str
     safe_to_retry: str
     retry: RetryAnswer
-    next: Literal["retry", "report", "test_again", "change"]
+    next: Literal["retry", "report", "test_again", "change", "wait"]
     """The one next step the page offers: Retry, Report to support, Do a test run again for a
-    test run whose start would be refused again, or Change it for one whose block needs a
-    change."""
+    test run whose start would be refused again, Change it for one whose block needs a change, or
+    wait while n8n still runs the run, which the page reads again for."""
 
 
 # The log holds a write's done event only once the whole write step succeeds, and Jira can make a
 # ticket and lose its answer, so at the write step nobody can say from the log what was written.
 MAYBE_WRITTEN = "The approved write may or may not have reached Jira."
+CANT_TELL_WHAT_RAN = "The platform can’t tell which steps ran before the run stopped."
+MAY_RUN_AGAIN = "A step that changes or sends something may run again."
 
 
 def _wait_first(advice: Advice) -> str:
@@ -653,7 +661,10 @@ def _what_affected(failure: RunFailedData, check: RetryCheck) -> str:
     if _advice_for(failure) is ENDED_WITHOUT_THE_CHANGE:
         return CHANGE_NOT_MADE
     ran = check.ran if isinstance(check, CanRetry) else ()
-    said = f"{_named(ran)} ran before the run stopped." if ran else ""
+    if ran is None:
+        said = CANT_TELL_WHAT_RAN
+    else:
+        said = f"{_named(ran)} ran before the run stopped." if ran else ""
     if failure.stage == "acting":
         return f"{MAYBE_WRITTEN} {said}".rstrip()
     return said or NOTHING_WRITTEN
@@ -667,22 +678,42 @@ def _safe_to_retry(failure: RunFailedData, check: RetryCheck, n8n_access: bool) 
         case CannotRetry():
             advice = explain_failure(failure, n8n_access)
             return f"No. This kind of stop can't be retried. {advice.suggestion}"
+        case CanRetry(starts_again=True, runs_again=None):
+            return (
+                "Check first. A retry starts again from the first step, and the platform can’t "
+                f"tell which steps ran before the run stopped. {MAY_RUN_AGAIN}"
+            )
         case CanRetry(starts_again=True, runs_again=again) if again:
             runs = "runs" if len(again) == 1 else "run"
             return (
                 f"Check first. A retry starts again from the first step, so {_named(again)} "
                 f"{runs} again."
             )
+        case CanRetry(runs_again=None, ran=ran) if ran:
+            return (
+                "Check first. n8n doesn’t say which step a retry carries on at, so "
+                f"{_named(ran)} may run again."
+            )
+        case CanRetry(runs_again=None):
+            return (
+                "Check first. n8n doesn’t say which step a retry carries on at, and the platform "
+                f"can’t tell which steps ran before the run stopped. {MAY_RUN_AGAIN}"
+            )
         case CanRetry(runs_again=again) if again:
             return (
                 f"Check first. A retry carries on at {_named(again)}, so it runs again, and it "
                 "may have done its part before the run stopped."
             )
-        case CanRetry() if failure.stage == "acting":
+        case CanRetry(at_our_write=True):
             return (
                 "Yes. A retry carries on from the write that was already approved, so nobody has "
                 "to approve again. It checks the approval before it writes, and it finds a ticket "
                 "an earlier try made instead of making a second one."
+            )
+        case CanRetry() if failure.stage == "acting":
+            return (
+                "Yes. A retry carries on from the step that stopped, after the approval, so "
+                "nobody has to approve again."
             )
         case CanRetry(ran=ran) if ran:
             wait = _wait_first(explain_failure(failure))
@@ -690,6 +721,12 @@ def _safe_to_retry(failure: RunFailedData, check: RetryCheck, n8n_access: bool) 
             return (
                 f"Yes. {wait}A retry carries on from the step that stopped, so {_named(ran)} "
                 f"{runs} run again."
+            )
+        case CanRetry(ran=None):
+            wait = _wait_first(explain_failure(failure))
+            return (
+                f"Yes. {wait}A retry carries on from the step that stopped, so no step before it "
+                "runs again."
             )
         case CanRetry():
             wait = _wait_first(explain_failure(failure))

@@ -1,0 +1,359 @@
+{
+ "status": 200,
+ "answer": {
+  "id": "3",
+  "mode": "retry",
+  "startedAt": "2026-12-04T07:41:30.551Z",
+  "workflowId": "MnJXXjCp6fHphjvY",
+  "finished": true,
+  "retryOf": "2",
+  "status": "success",
+  "data": {
+   "version": 1,
+   "startData": {},
+   "resultData": {
+    "runData": {
+     "Webhook": [
+      {
+       "startTime": 1796370087457,
+       "executionIndex": 0,
+       "source": [],
+       "hints": [],
+       "executionTime": 0,
+       "executionStatus": "success",
+       "data": {
+        "main": [
+         [
+          {
+           "json": {
+            "headers": {
+             "accept-encoding": "identity",
+             "content-length": "18",
+             "host": "127.0.0.1:5791",
+             "user-agent": "Python-urllib/3.14",
+             "content-type": "application/json",
+             "connection": "close"
+            },
+            "params": {},
+            "query": {},
+            "body": {
+             "hello": "spike"
+            },
+            "webhookUrl": "http://localhost:5791/webhook/4411da7f-62d5-4e8e-b801-3507e1d9f246",
+            "executionMode": "production"
+           },
+           "pairedItem": {
+            "item": 0
+           }
+          }
+         ]
+        ]
+       }
+      }
+     ],
+     "First": [
+      {
+       "startTime": 1796370087461,
+       "executionIndex": 1,
+       "source": [
+        {
+         "previousNode": "Webhook",
+         "previousNodeOutput": 0,
+         "previousNodeRun": 0
+        }
+       ],
+       "hints": [],
+       "executionTime": 0,
+       "executionStatus": "success",
+       "data": {
+        "main": [
+         [
+          {
+           "json": {
+            "headers": {
+             "accept-encoding": "identity",
+             "content-length": "18",
+             "host": "127.0.0.1:5791",
+             "user-agent": "Python-urllib/3.14",
+             "content-type": "application/json",
+             "connection": "close"
+            },
+            "params": {},
+            "query": {},
+            "body": {
+             "hello": "spike"
+            },
+            "webhookUrl": "http://localhost:5791/webhook/4411da7f-62d5-4e8e-b801-3507e1d9f246",
+            "executionMode": "production",
+            "first": "yes"
+           },
+           "pairedItem": {
+            "item": 0
+           }
+          }
+         ]
+        ]
+       }
+      }
+     ],
+     "Slow": [
+      {
+       "startTime": 1796370090552,
+       "executionIndex": 0,
+       "source": [
+        {
+         "previousNode": "First",
+         "previousNodeOutput": 0,
+         "previousNodeRun": 0
+        }
+       ],
+       "hints": [],
+       "executionTime": 20005,
+       "executionStatus": "success",
+       "data": {
+        "main": [
+         [
+          {
+           "json": {
+            "headers": {
+             "accept-encoding": "identity",
+             "content-length": "18",
+             "host": "127.0.0.1:5791",
+             "user-agent": "Python-urllib/3.14",
+             "content-type": "application/json",
+             "connection": "close"
+            },
+            "params": {},
+            "query": {},
+            "body": {
+             "hello": "spike"
+            },
+            "webhookUrl": "http://localhost:5791/webhook/4411da7f-62d5-4e8e-b801-3507e1d9f246",
+            "executionMode": "production",
+            "first": "yes"
+           },
+           "pairedItem": {
+            "item": 0
+           }
+          }
+         ]
+        ]
+       }
+      }
+     ],
+     "After": [
+      {
+       "startTime": 1796370110562,
+       "executionIndex": 1,
+       "source": [
+        {
+         "previousNode": "Slow",
+         "previousNodeOutput": 0,
+         "previousNodeRun": 0
+        }
+       ],
+       "hints": [],
+       "executionTime": 1,
+       "executionStatus": "success",
+       "data": {
+        "main": [
+         [
+          {
+           "json": {
+            "headers": {
+             "accept-encoding": "identity",
+             "content-length": "18",
+             "host": "127.0.0.1:5791",
+             "user-agent": "Python-urllib/3.14",
+             "content-type": "application/json",
+             "connection": "close"
+            },
+            "params": {},
+            "query": {},
+            "body": {
+             "hello": "spike"
+            },
+            "webhookUrl": "http://localhost:5791/webhook/4411da7f-62d5-4e8e-b801-3507e1d9f246",
+            "executionMode": "production",
+            "first": "yes",
+            "after": "yes"
+           },
+           "pairedItem": {
+            "item": 0
+           }
+          }
+         ]
+        ]
+       }
+      }
+     ]
+    },
+    "lastNodeExecuted": "After"
+   },
+   "executionData": {
+    "contextData": {},
+    "nodeExecutionStack": [],
+    "metadata": {},
+    "waitingExecution": {},
+    "waitingExecutionSource": {},
+    "runtimeData": {
+     "version": 1,
+     "establishedAt": 1796370087449,
+     "source": "webhook",
+     "triggerNode": {
+      "name": "Webhook",
+      "type": "n8n-nodes-base.webhook"
+     },
+     "redaction": {
+      "version": 2,
+      "production": false,
+      "manual": false
+     }
+    }
+   },
+   "resumeToken": "c84081a46cbe121f2e2ba27d22ddd5190378c90f163a767c24c60ef3defc2015"
+  },
+  "workflowData": {
+   "id": "MnJXXjCp6fHphjvY",
+   "name": "retry-spike slow",
+   "nodes": [
+    {
+     "id": "4c9b9b25-dcc5-4281-9212-3df20c5861f7",
+     "name": "Webhook",
+     "webhookId": "4411da7f-62d5-4e8e-b801-3507e1d9f246",
+     "type": "n8n-nodes-base.webhook",
+     "typeVersion": 2,
+     "position": [
+      0,
+      0
+     ],
+     "parameters": {
+      "multipleMethods": false,
+      "httpMethod": "POST",
+      "path": "4411da7f-62d5-4e8e-b801-3507e1d9f246",
+      "authentication": "none",
+      "responseMode": "onReceived",
+      "contentTypeNotice": "",
+      "options": {}
+     }
+    },
+    {
+     "id": "478bf7c9-9deb-441a-a331-206e32872a6e",
+     "name": "First",
+     "type": "n8n-nodes-base.set",
+     "typeVersion": 3.4,
+     "position": [
+      220,
+      0
+     ],
+     "parameters": {
+      "mode": "manual",
+      "duplicateItem": false,
+      "assignments": {
+       "assignments": [
+        {
+         "id": "2055bb6f-dcd7-433b-bb2b-6ec5b4334197",
+         "name": "first",
+         "value": "yes",
+         "type": "string"
+        }
+       ]
+      },
+      "includeOtherFields": true,
+      "include": "all",
+      "options": {}
+     }
+    },
+    {
+     "id": "ac9cef2c-2449-4266-be75-dbfced9014d2",
+     "name": "Slow",
+     "type": "n8n-nodes-base.code",
+     "typeVersion": 2,
+     "position": [
+      440,
+      0
+     ],
+     "parameters": {
+      "mode": "runOnceForAllItems",
+      "language": "javaScript",
+      "jsCode": "await new Promise((resolve) => setTimeout(resolve, 20000));\nreturn $input.all();",
+      "notice": ""
+     }
+    },
+    {
+     "id": "a13c874a-0323-4cfb-b424-34984ae3e077",
+     "name": "After",
+     "type": "n8n-nodes-base.set",
+     "typeVersion": 3.4,
+     "position": [
+      660,
+      0
+     ],
+     "parameters": {
+      "mode": "manual",
+      "duplicateItem": false,
+      "assignments": {
+       "assignments": [
+        {
+         "id": "e4b3b094-802d-4283-a239-0106145e128c",
+         "name": "after",
+         "value": "yes",
+         "type": "string"
+        }
+       ]
+      },
+      "includeOtherFields": true,
+      "include": "all",
+      "options": {}
+     }
+    }
+   ],
+   "connections": {
+    "Webhook": {
+     "main": [
+      [
+       {
+        "node": "First",
+        "type": "main",
+        "index": 0
+       }
+      ]
+     ]
+    },
+    "First": {
+     "main": [
+      [
+       {
+        "node": "Slow",
+        "type": "main",
+        "index": 0
+       }
+      ]
+     ]
+    },
+    "Slow": {
+     "main": [
+      [
+       {
+        "node": "After",
+        "type": "main",
+        "index": 0
+       }
+      ]
+     ]
+    }
+   },
+   "settings": {
+    "saveExecutionProgress": true,
+    "saveManualExecutions": true,
+    "executionOrder": "v1"
+   },
+   "nodeGroups": [],
+   "active": false,
+   "activeVersionId": null
+  },
+  "customData": {},
+  "storedAt": "db"
+ },
+ "seconds": 20.0
+}

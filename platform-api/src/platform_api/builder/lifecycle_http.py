@@ -3,7 +3,7 @@ from typing import Annotated
 from fastapi import APIRouter, Body, Depends, HTTPException, Request
 
 from platform_api.auth import OPERATORS_ONLY, SIGNED_IN, CurrentPrincipal
-from platform_api.builder.deploys import NotCarried
+from platform_api.builder.deploys import NOT_AS_DRAWN, NotCarried
 from platform_api.builder.drafted_workflows import NotFound, Refused
 from platform_api.builder.held_before import HeldBefore
 from platform_api.builder.http import NO_SUCH, NOT_FOUND, CurrentBuilder, WorkflowOperator
@@ -22,6 +22,7 @@ from platform_api.builder.planner_deploys import (
     DEPLOYING,
     NO_N8N,
     WAITING,
+    PlannerDeployIn,
     PlannerDeploys,
     PlannerDeployView,
 )
@@ -215,6 +216,7 @@ def current_planner_deploys(request: Request) -> PlannerDeploys:
 
 CurrentPlannerDeploys = Annotated[PlannerDeploys, Depends(current_planner_deploys)]
 NO_SUCH_LAYOUT = "No such workflow set up by the Planner"
+NOTHING_DRAWN = PlannerDeployIn()
 
 
 @router.get(
@@ -240,18 +242,22 @@ async def get_planner_deploy(
     "it off, it goes at once, and a press while an Approver's approval is awaited withdraws that "
     "request. Then the platform moves the version into its n8n, runs the real test run, which "
     "writes nothing, and turns it on in the presser's name if the test passes. Pressing again "
-    "while a deploy is on its way answers the same. 409 when it can't be pressed now, with the "
+    "while a deploy is on its way answers the same. The page sends the digest of the version it "
+    "drew, and the press goes only with that version. 409 when it can't be pressed now, with the "
     "words to show.",
     responses={
         **OPERATORS_ONLY,
         404: error_response(NO_SUCH_LAYOUT),
-        409: error_response(f"{WAITING} Or: {DEPLOYING} Or: {NO_N8N}"),
+        409: error_response(f"{WAITING} Or: {DEPLOYING} Or: {NO_N8N} Or: {NOT_AS_DRAWN}"),
     },
 )
 async def deploy_planner_layout(
-    use_case_id: str, principal: WorkflowOperator, planner: CurrentPlannerDeploys
+    use_case_id: str,
+    principal: WorkflowOperator,
+    planner: CurrentPlannerDeploys,
+    body: Annotated[PlannerDeployIn, Body()] = NOTHING_DRAWN,
 ) -> PlannerDeployView:
-    match await planner.press(use_case_id, principal):
+    match await planner.press(use_case_id, principal, body.digest):
         case NotFound():
             raise HTTPException(404, NO_SUCH_LAYOUT)
         case Refused(words):

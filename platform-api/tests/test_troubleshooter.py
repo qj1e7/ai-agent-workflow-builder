@@ -612,12 +612,37 @@ def test_a_retry_after_none_of_n8n_s_blocks_that_change_things_ran_is_safe():
 
 def test_a_retry_at_the_write_says_it_finds_an_earlier_ticket_only_where_our_write_runs_again():
     """Our write is keyed, so a retry of it never makes a second ticket. A retry that runs one of
-    n8n's own blocks again at the write step can say no such thing for it."""
+    n8n's own blocks again at the write step, or carries on anywhere else, can say no such
+    thing (the walk 5 review, minor 3)."""
     stop = failure("WorkflowNodeError", True, "acting")
-    ours = answers(stop, check=CanRetry(False, ("Slack post",)))
+    ours = answers(stop, check=CanRetry(False, ("Slack post",), at_our_write=True))
     assert "it finds a ticket an earlier try made" in ours.safe_to_retry
+    elsewhere = answers(stop, check=CanRetry(False, ("Slack post",)))
+    assert elsewhere.safe_to_retry.startswith("Yes. ") and "ticket" not in elsewhere.safe_to_retry
     theirs = answers(stop, check=CanRetry(False, ("Slack post",), ("Slack post",)))
     assert "ticket" not in theirs.safe_to_retry
     assert theirs.safe_to_retry.startswith("Check first.")
     assert NAMED[0] in theirs.safe_to_retry and NAMED[0] in theirs.what_affected
     assert (theirs.retry.possible, theirs.retry.asks_again) == (True, False)
+
+
+def test_a_retry_nobody_can_tell_what_ran_before_never_says_nothing_was_written():
+    """Walk 5 review, M1 and minor 2: n8n holds no record of what ran, so neither answer may say
+    nothing was written or that a retry is safe."""
+    stop = failure("WorkflowNodeError", True)
+    for check in (CanRetry(True, None, None), CanRetry(False, None, None)):
+        said = answers(stop, check=check)
+        assert said.safe_to_retry.startswith("Check first. "), check
+        assert "Nothing was written" not in said.safe_to_retry + said.what_affected, check
+        assert said.retry.possible
+    kept = answers(stop, check=CanRetry(False, None, ()))
+    assert kept.safe_to_retry.startswith("Yes. ") and "no step before it" in kept.safe_to_retry
+    assert "Nothing was written" not in kept.safe_to_retry + kept.what_affected
+
+
+def test_a_retry_n8n_can_t_say_where_it_carries_on_names_what_may_run_again():
+    said = answers(
+        failure("WorkflowNodeError", True, "acting"), check=CanRetry(False, ("Slack post",), None)
+    )
+    assert said.safe_to_retry.startswith("Check first. ") and NAMED[0] in said.safe_to_retry
+    assert "ticket" not in said.safe_to_retry

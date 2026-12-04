@@ -11,6 +11,7 @@ import httpx
 import pytest
 
 from platform_api.builder.cards import VERSION_CHECKER_ID
+from platform_api.builder.deploys import TEST_FAILED, Stop
 from platform_api.builder.lifecycle import (
     AlreadyDeleted,
     Deleted,
@@ -544,6 +545,46 @@ async def test_deleting_a_layout_while_its_deploy_waits_withdraws_its_request(pl
     deploy = await planner.deploys.latest(use_case_id)
     assert deploy is not None and deploy.state == "withdrawn"
     assert planner.n8n.workflows == {}
+
+
+NOT_AS_DRAWN = "It changed after you looked at it. Look again before you deploy it."
+
+
+async def test_a_layout_s_page_deploys_only_the_version_it_drew(
+    planner: Planner, monkeypatch: pytest.MonkeyPatch
+):
+    """Walk 5 review, m7: a layout whose deploy's test failed stays a draft in n8n, where a saved
+    schedule changes its version 1 in place. Its page pressed Deploy to live with nothing to say
+    what it drew, so a schedule saved after the page read it went in its place."""
+
+    async def failed(run_id: str) -> Stop:
+        return Stop(TEST_FAILED)
+
+    monkeypatch.setattr(planner.runs, "outcome", failed)
+    use_case_id = await set_up_in(planner)
+    await planner.deployed(use_case_id)
+    drawn = await use_case(planner.lab, use_case_id)
+    saved = await planner.lab.call(
+        "alice",
+        "PUT",
+        f"/api/v1/use-cases/{use_case_id}/schedule",
+        {"day": "friday", "at": "17:30", "expected_version": 1},
+    )
+    assert saved.status_code == 200, saved.text
+    tried = await planner.deploys.latest(use_case_id)
+    path = f"/api/v1/use-cases/{use_case_id}/deploy"
+
+    refused = await planner.lab.call("carol", "POST", path, {"digest": drawn["digest"]})
+
+    assert (refused.status_code, refused.json()["detail"]) == (409, NOT_AS_DRAWN)
+    assert await planner.deploys.latest(use_case_id) == tried
+    pressed = await planner.lab.call("carol", "POST", path, {"digest": saved.json()["digest"]})
+    assert pressed.status_code == 200, pressed.text
+    held = await planner.row(
+        "SELECT digest FROM builder.use_case_versions WHERE use_case_id = %s", use_case_id
+    )
+    deploy = await planner.deploys.latest(use_case_id)
+    assert deploy is not None and deploy != tried and deploy.digest == held["digest"]
 
 
 async def test_only_an_operator_presses_deploy_to_live(planner: Planner):
