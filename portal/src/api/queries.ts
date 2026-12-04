@@ -16,6 +16,7 @@ import type {
   SaveIn,
   ScheduleSaveIn,
   ToolList,
+  TroubleshootingOut,
   WatchlistView,
 } from './types'
 
@@ -408,6 +409,13 @@ async function retriedSinceTheStop(client: ApiClient, runId: string): Promise<st
   }
 }
 
+export const N8N_ENDS_POLL_MS = 3000
+
+/** While n8n still runs a stopped run, the answers are read again, so Retry shows once n8n ends it. */
+export function askAgainWhileN8nRuns(advice: TroubleshootingOut | undefined): number | false {
+  return advice?.answers.next === 'wait' ? N8N_ENDS_POLL_MS : false
+}
+
 /** Keyed by attempt, so a second failure never shows the first one's cached advice. */
 export function useTroubleshoot(runId: string, enabled: boolean, attempt: number) {
   const client = useApiClient()
@@ -416,6 +424,7 @@ export function useTroubleshoot(runId: string, enabled: boolean, attempt: number
     queryKey: keys.troubleshoot(user, runId, attempt),
     queryFn: async () =>
       unwrap(await client.GET('/api/v1/runs/{run_id}/troubleshoot', { params: { path: { run_id: runId } } })),
+    refetchInterval: (query) => askAgainWhileN8nRuns(query.state.data),
     enabled,
   })
 }

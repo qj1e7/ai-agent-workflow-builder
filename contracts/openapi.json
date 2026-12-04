@@ -1610,7 +1610,8 @@
               "retry",
               "report",
               "test_again",
-              "change"
+              "change",
+              "wait"
             ],
             "title": "Next",
             "type": "string"

@@ -502,7 +502,7 @@ class NodeCalls:
             case TryLater():
                 return CannotRetry(RETRY_UNREAD)
             case StillRunning():
-                return CannotRetry(RETRY_STILL_RUNNING)
+                return CannotRetry(RETRY_STILL_RUNNING, "wait")
             case FailedExecution(waited=True) as failed if starts_again:
                 return FromTheTrigger(failed.changed)
             case FailedExecution(waited=True):
