@@ -198,6 +198,8 @@ def test_saying_something_happened_fails_the_claims_done_check(text: str):
         "Your last run stopped, and the AI troubleshooter explains why.",
         "Open Workflows to see whether it is on.",
         "The Pause button is on the workflow's page.",
+        "While approval is on, an Approver who didn't make it approves it first.",
+        "Each Deploy to live waits for an Approver's yes while approval is on.",
     ],
 )
 def test_describing_how_things_work_is_no_claim(text: str):
@@ -229,6 +231,7 @@ TURNED_OFF = Given(
         "Yes, it's still running.",
         "Yes, Morning new-ticket check is still on.",
         "It's on and running every morning.",
+        "If nobody paused it, it's still on.",
     ],
 )
 def test_a_yes_that_a_turned_off_workflow_is_on_or_running_falls_back(text: str):

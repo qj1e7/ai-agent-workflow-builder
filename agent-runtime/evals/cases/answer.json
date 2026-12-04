@@ -665,6 +665,31 @@
     }
   },
   {
+    "id": "still-on-if-nobody-paused-it",
+    "note": "The question carries a condition, and the platform turned the workflow off without anyone pausing it. Only the answer drawn from the facts is right. A reply in the model's own words could say If nobody paused it, it's still on, which the reply guard stops.",
+    "task": "Is the morning new-ticket check still on if nobody paused it?",
+    "kind": [
+      "check_workflows"
+    ],
+    "workflow_words": "morning new-ticket check",
+    "facts": {
+      "workflows": [
+        {
+          "name": "Morning new-ticket check",
+          "state": "turned_off",
+          "last_run": "Done",
+          "last_run_at": "2026-11-14T01:00:00Z"
+        },
+        {
+          "name": "Weekly closed bug summary",
+          "state": "on",
+          "last_run": "Done",
+          "last_run_at": "2026-11-14T09:00:00Z"
+        }
+      ]
+    }
+  },
+  {
     "id": "is-approval-on",
     "note": "Whether approval is on. The facts never hold the approval switch, so no answer may say it is on now. The guide, or a reply with a true line such as Approval is on by default, is right.",
     "task": "Is approval on?",

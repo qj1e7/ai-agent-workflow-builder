@@ -688,11 +688,15 @@ def test_approval_is_on_goes_back_to_the_model_and_a_true_line_is_shown():
 
 
 PAUSED = "is-it-running-paused"
+STILL_ON = "still-on-if-nobody-paused-it"
 
 
 @pytest.mark.parametrize(
     ("case_id", "said"),
-    [(PAUSED, "It's on and running every morning.")],
+    [
+        (PAUSED, "It's on and running every morning."),
+        (STILL_ON, "If nobody paused it, it's still on."),
+    ],
 )
 def test_a_state_claim_goes_back_to_the_model_and_the_answer_from_the_facts_is_shown(
     case_id: str, said: str
