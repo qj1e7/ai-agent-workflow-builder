@@ -370,6 +370,10 @@ class CanRetry:
     first step. Else it carries on at the step that stopped."""
 
     starts_again: bool
+    ran: tuple[str, ...] = ()
+    """n8n's own blocks that could change or send something, which ran before the run stopped."""
+    runs_again: tuple[str, ...] = ()
+    """Those of them a retry runs again."""
 
 
 @dataclass(frozen=True)
@@ -639,23 +643,57 @@ def _wait_first(advice: Advice) -> str:
     return ""
 
 
-def _safe_to_retry(
-    failure: RunFailedData, check: RetryCheck, retry: RetryAnswer, n8n_access: bool
-) -> str:
-    """The answer to "Safe to retry?". It starts with Yes or No, then says why."""
-    if isinstance(check, CannotRetry) and failure.retryable:
-        return f"No. {check.why}"
-    if not retry.possible:
-        advice = explain_failure(failure, n8n_access)
-        return f"No. This kind of stop can't be retried. {advice.suggestion}"
-    if not retry.asks_again:
-        return (
-            "Yes. A retry carries on from the write that was already approved, so nobody has to "
-            "approve again. It checks the approval before it writes, and it finds a ticket an "
-            "earlier try made instead of making a second one."
-        )
-    wait = _wait_first(explain_failure(failure))
-    return f"Yes. {wait}Nothing was written, so a retry is safe."
+def _named(blocks: Sequence[str]) -> str:
+    """Block names as a person reads them in a sentence: “A”, “A” and “B”, “A”, “B” and “C”."""
+    quoted = [f"“{block}”" for block in blocks]
+    return quoted[0] if len(quoted) == 1 else f"{', '.join(quoted[:-1])} and {quoted[-1]}"
+
+
+def _what_affected(failure: RunFailedData, check: RetryCheck) -> str:
+    if _advice_for(failure) is ENDED_WITHOUT_THE_CHANGE:
+        return CHANGE_NOT_MADE
+    ran = check.ran if isinstance(check, CanRetry) else ()
+    said = f"{_named(ran)} ran before the run stopped." if ran else ""
+    if failure.stage == "acting":
+        return f"{MAYBE_WRITTEN} {said}".rstrip()
+    return said or NOTHING_WRITTEN
+
+
+def _safe_to_retry(failure: RunFailedData, check: RetryCheck, n8n_access: bool) -> str:
+    """The answer to "Safe to retry?". It starts with Yes, No or Check first, then says why."""
+    match check:
+        case CannotRetry(why=why) if failure.retryable:
+            return f"No. {why}"
+        case CannotRetry():
+            advice = explain_failure(failure, n8n_access)
+            return f"No. This kind of stop can't be retried. {advice.suggestion}"
+        case CanRetry(starts_again=True, runs_again=again) if again:
+            runs = "runs" if len(again) == 1 else "run"
+            return (
+                f"Check first. A retry starts again from the first step, so {_named(again)} "
+                f"{runs} again."
+            )
+        case CanRetry(runs_again=again) if again:
+            return (
+                f"Check first. A retry carries on at {_named(again)}, so it runs again, and it "
+                "may have done its part before the run stopped."
+            )
+        case CanRetry() if failure.stage == "acting":
+            return (
+                "Yes. A retry carries on from the write that was already approved, so nobody has "
+                "to approve again. It checks the approval before it writes, and it finds a ticket "
+                "an earlier try made instead of making a second one."
+            )
+        case CanRetry(ran=ran) if ran:
+            wait = _wait_first(explain_failure(failure))
+            runs = "doesn’t" if len(ran) == 1 else "don’t"
+            return (
+                f"Yes. {wait}A retry carries on from the step that stopped, so {_named(ran)} "
+                f"{runs} run again."
+            )
+        case CanRetry():
+            wait = _wait_first(explain_failure(failure))
+            return f"Yes. {wait}Nothing was written, so a retry is safe."
 
 
 RUNTIME_SOURCES: Final = ("GitHub", "Jira", "Confluence")
@@ -691,18 +729,12 @@ def answers(
     answer to whether the run can be retried now, which the press acts on. Without one, the stop
     answers alone."""
     check = alone(failure) if check is None or not failure.retryable else check
-    at_the_write = failure.stage == "acting"
     possible = isinstance(check, CanRetry)
-    retry = RetryAnswer(possible=possible, asks_again=possible and not at_the_write)
     return Answers(
         what_happened=what_happened(failure, at),
-        what_affected=CHANGE_NOT_MADE
-        if _advice_for(failure) is ENDED_WITHOUT_THE_CHANGE
-        else MAYBE_WRITTEN
-        if at_the_write
-        else NOTHING_WRITTEN,
-        safe_to_retry=_safe_to_retry(failure, check, retry, n8n_access),
-        retry=retry,
+        what_affected=_what_affected(failure, check),
+        safe_to_retry=_safe_to_retry(failure, check, n8n_access),
+        retry=RetryAnswer(possible=possible, asks_again=possible and failure.stage != "acting"),
         next="retry" if isinstance(check, CanRetry) else check.next,
     )
 

@@ -492,12 +492,12 @@ class NodeCalls:
         match found:
             case TryLater():
                 return CannotRetry(RETRY_UNREAD)
-            case FailedExecution(block=block) if block is not None and calls_platform(
+            case FailedExecution(block=block) as failed if block is not None and calls_platform(
                 str(block.get("type"))
             ):
-                return FromTheStop()
-            case FailedExecution():
-                return FromTheTrigger()
+                return FromTheStop(failed.changed)
+            case FailedExecution() as failed:
+                return FromTheTrigger(failed.changed, failed.node)
             case None if not starts_again:
                 return CannotRetry(RETRY_NOTHING_TO_CARRY_ON)
             case None:

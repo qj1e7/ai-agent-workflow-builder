@@ -1001,12 +1001,22 @@ class FromTheStop:
     platform. Its call is the retry's first, so it checks the version again before any block
     after it runs (2.3.10)."""
 
+    changed: tuple[str, ...] = ()
+    """n8n's own blocks that could change or send something, which ran before the stop. n8n's
+    retry keeps them as they ran."""
+
 
 @dataclass(frozen=True)
 class FromTheTrigger:
     """The run starts again from its trigger, so its first call checks it before any of n8n's own
     blocks runs. n8n's retry keeps every block before the stop as it ran, Record the run too, so
     a stop at one of n8n's own blocks would run on with nothing checked."""
+
+    changed: tuple[str, ...] = ()
+    """n8n's own blocks that could change or send something, which ran before the run stopped.
+    Starting again from the trigger runs them again."""
+    stopped_at: str | None = None
+    """The block n8n's record says the run stopped at, where n8n's own retry would pick up."""
 
 
 type RetryFrom = FromTheStop | FromTheTrigger
@@ -1104,6 +1114,8 @@ class FailedExecution:
     message: str | None
     block: Mapping[str, Any] | None = None
     """The failed block as the execution ran it, when n8n's record holds it."""
+    changed: tuple[str, ...] = ()
+    """n8n's own blocks that could change or send something, which the execution ran."""
 
 
 @dataclass(frozen=True)

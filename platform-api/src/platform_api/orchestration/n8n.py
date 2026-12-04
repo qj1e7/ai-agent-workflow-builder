@@ -28,7 +28,11 @@ from platform_api.orchestration.n8n_calls import (
     Publisher,
     TryLater,
 )
-from platform_api.orchestration.workflow_check import ERROR_WORKFLOW, pin_for_tests
+from platform_api.orchestration.workflow_check import (
+    ERROR_WORKFLOW,
+    pin_for_tests,
+    skipped_in_tests,
+)
 from platform_api.settings import N8nOwner
 from platform_api.shared import N8nExecutionId, UserId
 
@@ -639,6 +643,9 @@ class ExecutionRecord:
     running: str | None = None
     """The block n8n runs now, the head of the execution stack it saved. Read only with the
     execution's data."""
+    changed: tuple[str, ...] = ()
+    """n8n's own blocks that could change or send something, which it ran: each a test run skips
+    by its pin, in the workflow the execution ran. Read only with the execution's data."""
 
 
 @dataclass(frozen=True)
@@ -1008,7 +1015,14 @@ def _record_of(execution: _ExecutionOut) -> ExecutionRecord:
         node_runs(_at(execution.data, *result, "runData")),
         _settings_ran(execution),
         _running(execution),
+        _changed(execution),
     )
+
+
+def _changed(execution: _ExecutionOut) -> tuple[str, ...]:
+    ran = _ran(execution)
+    could = skipped_in_tests(execution.workflow_data or {})
+    return tuple(name for name in could if name in ran)
 
 
 def _running(execution: _ExecutionOut) -> str | None:
@@ -1580,7 +1594,12 @@ def _facts(record: ExecutionRecord) -> ExecutionFacts:
 
 def _failed(execution_id: N8nExecutionId, record: ExecutionRecord) -> FailedExecution:
     return FailedExecution(
-        execution_id, _facts(record), record.failed_node, record.error, record.failed_block
+        execution_id,
+        _facts(record),
+        record.failed_node,
+        record.error,
+        record.failed_block,
+        record.changed,
     )
 
 

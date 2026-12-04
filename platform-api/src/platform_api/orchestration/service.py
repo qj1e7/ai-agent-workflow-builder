@@ -1402,16 +1402,18 @@ class Orchestrator:
         match await self._retries.retry_from(target.workflow_id, execution, test, starts_again):
             case CannotRetry() as refused:
                 return refused
-            case FromTheTrigger() if starts_again:
+            case FromTheTrigger(changed=changed) if starts_again:
                 kind: StartKind = "test" if test else "retry"
                 start = None if self._starts is None else await self._starts.refusal(target, kind)
-                return CanRetry(True) if start is None else start.retry
+                return CanRetry(True, changed, changed) if start is None else start.retry
             case FromTheStop() | FromTheTrigger() if test:
                 return CannotRetry(TEST_STARTS_AGAIN, "test_again")
             case FromTheStop() | FromTheTrigger() if execution is None:
                 return CannotRetry(NO_EXECUTION)
-            case FromTheStop() | FromTheTrigger():
-                return CanRetry(False)
+            case FromTheStop(changed=changed):
+                return CanRetry(False, changed)
+            case FromTheTrigger(changed=changed, stopped_at=stopped_at):
+                return CanRetry(False, changed, tuple(n for n in changed if n == stopped_at))
 
     async def get_run(self, run_id: RunId) -> RunDetail | None:
         async with self._db.transaction("orchestration") as uow:
