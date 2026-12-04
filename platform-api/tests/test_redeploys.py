@@ -2,11 +2,11 @@
 it uses has another address or account goes live again as the same version, recorded with the
 places held today, with an Approver's yes while the switch is on."""
 
-from typing import Any
+from typing import Any, cast
 
 import pytest
 
-from platform_api.builder.deploys import SystemPlace, again_of
+from platform_api.builder.deploys import HeldNow, SystemPlace, again_of
 from platform_api.builder.redeploys import CHANGED_IN_N8N, NOTHING_MOVED, WAITING
 from platform_api.builder.service import DeployedVersion, TurnedOff
 from platform_api.builder.sweep import Drifted, systems_moved
@@ -94,6 +94,27 @@ async def test_with_approval_on_an_author_of_the_version_never_approves_it(
     record = await v.own.planner.deploys.of_subject(again_of(use_case_id))
     assert record is not None and (record.state, record.approved_by) == ("on", BOB.user_id)
     assert (await v.view(use_case_id))["state"] == "on"
+
+
+async def test_whoever_last_saved_the_moved_system_s_key_never_approves_it_again(
+    moving: tuple[Versions, dict[str, SystemPlace]],
+):
+    """The final review of the deploy gate, minor 2: only the key's address or account changed,
+    so the person who saved that key is a party, as the presser and the version's authors are."""
+    v, held = moving
+    use_case_id, _ = await off_for_jira(v, held)
+    cast(HeldNow, v.own.systems).savers["Jira"] = UserId("bob")
+    await v.own.planner.switch.turn_on(BOB)
+
+    pressed = await again(v, use_case_id, user="carol", method="POST")
+    assert pressed.status_code == 200, pressed.text
+    approval_id = pressed.json()["approval_link"].rsplit("/", 1)[-1]
+    state = await v.own.planner.approvals.latest(again_of(use_case_id))
+    assert state is not None and "bob" in state.request.parties
+
+    bob = await v.own.planner.approve(approval_id)
+    assert bob.status_code == 403, bob.text
+    assert (await v.view(use_case_id))["state"] == "changed_outside"
 
 
 async def test_a_copy_n8n_holds_otherwise_never_goes_live(

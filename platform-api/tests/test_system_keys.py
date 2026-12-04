@@ -226,6 +226,20 @@ async def test_the_systems_port_names_each_renewed_key_with_who_renewed_it_last_
     }
 
 
+async def test_the_systems_port_names_who_last_saved_each_key(sk: Lab):
+    """The final review of the deploy gate, minor 2: whoever last saved a system's key is a
+    party to its Deploy to live again. A key the settings gave has nobody."""
+    await sk.keys.adopt()
+    await sk.keys.sweep()
+    held = SystemsHeld(sk.systems, {})
+    assert await held.key_savers() == {}
+
+    await sk.put("zendesk", ZENDESK)
+    assert await held.key_savers() == {"Zendesk": "alice"}
+    await sk.put("zendesk", {**ZENDESK, "apiToken": "zen-token-5678"}, user="carol")
+    assert await held.key_savers() == {"Zendesk": "carol"}
+
+
 async def test_a_key_n8n_s_test_fails_saves_nothing_and_says_n8n_s_reason(sk: Lab):
     def answer(data: dict[str, Any]) -> tuple[str, str]:
         if data.get("apiToken") == "wrong-token":
