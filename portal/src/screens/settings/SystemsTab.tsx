@@ -89,7 +89,7 @@ interface CardProps {
   readonly onDone: (saved: SavedSystem) => void
 }
 
-function SystemCard({ system, canChange, now, open, onOpen, onClose, onDone }: CardProps) {
+export function SystemCard({ system, canChange, now, open, onOpen, onClose, onDone }: CardProps) {
   const where = whereLine(system)
   const broken = system.state === 'not_working'
   return (
