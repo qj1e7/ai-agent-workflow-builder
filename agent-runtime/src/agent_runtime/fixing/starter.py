@@ -198,7 +198,7 @@ def hand_back_again(
     why: FixHandBack = outcome.why
     while now() < until:
         try:
-            refused = recorder.note(FixHandedBackData(fix_id=fix_id, why=why))
+            refused = recorder.note(FixHandedBackData(fix_id=fix_id, why=why, spent=outcome.spent))
         except Exception as error:
             log.warning("fix %s: the log took no hand-back yet: %s", fix_id, type(error).__name__)
             sleep(every)

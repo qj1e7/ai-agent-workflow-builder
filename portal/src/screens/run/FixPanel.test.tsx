@@ -14,7 +14,7 @@ const ASKED = Date.parse('2026-11-04T02:20:00Z')
 const ENDS = ASKED + 20 * 60_000
 const BEFORE = ENDS - 1
 
-const fix = (over: Partial<FixState> = {}): FixState => ({ id: 'fix_01FIRST', agents: [], ended: null, endsBy: ENDS as FixState['endsBy'], rounds: [], why: null, ...over })
+const fix = (over: Partial<FixState> = {}): FixState => ({ id: 'fix_01FIRST', agents: [], ended: null, endsBy: ENDS as FixState['endsBy'], rounds: [], why: null, spent: null, ...over })
 const view = (over: Partial<FixView> = {}): FixView => ({
   fix_id: 'fix_01FIRST',
   run_id: 'run_01JB9',
@@ -264,6 +264,26 @@ describe('the hand-back card', () => {
 
   it('doesn’t offer another fix after a hand-back', () => {
     expect(buttons(draw({ fix: back, view: view({ state: 'handed_back', approval_id: null }) }))).toEqual([])
+  })
+})
+
+describe('what a fix spent on AI models (walk 8)', () => {
+  it('says it in one plain line once the fix ended, after its next step and before Discard', () => {
+    const ready = view({ state: 'ready', can_deploy: true, can_discard: true })
+    const html = draw({ fix: fix({ ended: 'proposed', spent: { calls: 4, dollars: 0.0312 } }), view: ready })
+    expect(text(html)).toContain('This fix made 4 AI model calls, costing about $0.03.')
+    expect(text(html).indexOf('Deploy to live')).toBeLessThan(text(html).indexOf('This fix made'))
+    expect(text(html).indexOf('This fix made')).toBeLessThan(text(html).lastIndexOf('Discard'))
+  })
+
+  it('says it on a hand-back too, with one call and a cost under a cent', () => {
+    const back = fix({ ended: 'handed_back', why: 'no_progress', spent: { calls: 1, dollars: 0.004 } })
+    expect(text(draw({ fix: back, view: view({ state: 'handed_back', approval_id: null }) }))).toContain('This fix made 1 AI model call, costing less than $0.01.')
+  })
+
+  it('says nothing while the fix runs, or when its end didn’t count it', () => {
+    expect(text(draw({ fix: fix(), view: view({ state: 'drafting' }) }))).not.toContain('AI model call')
+    expect(text(draw({ fix: fix({ ended: 'proposed' }), view: view() }))).not.toContain('AI model call')
   })
 })
 

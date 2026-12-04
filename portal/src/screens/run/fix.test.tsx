@@ -179,6 +179,15 @@ describe('what a hand-back and the later steps keep', () => {
     )
     expect(model.fix?.rounds).toEqual(['Round 1: 0 of 3 scenarios passed.', 'Round 2: 0 of 3 scenarios passed, no better than before.'])
     expect(model.fix?.why).toBe('no_progress')
+    expect(model.fix?.spent).toBeNull()
+  })
+
+  it('keeps what the fix spent on AI models from its end, as the event says it (walk 8)', () => {
+    const spent = { calls: 4, dollars: 0.0312 }
+    const back = withFix(started(), wire('fix_handed_back', "I couldn’t fix this. A round made no progress. Nothing was changed.", { fix_id: FIX, why: 'no_progress', spent }))
+    expect(back.fix?.spent).toEqual(spent)
+    const proposed = withFix(started(), wire('fix_proposed', 'A fix is ready as version 4. Nothing changes until it is deployed to live.', { fix_id: FIX, version: 4, digest: `sha256:${'ab'.repeat(32)}`, spent }))
+    expect(proposed.fix?.spent).toEqual(spent)
   })
 
   it('puts the Approver’s yes and no in the log, a no marked as a stop', () => {

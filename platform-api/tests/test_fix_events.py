@@ -166,7 +166,8 @@ async def test_a_whole_fix_goes_on_the_stopped_run_with_the_agent_as_its_actor(
         "Round 1: 3 of 3 scenarios passed.",
         "A fix is ready as version 4. Nothing changes until it is deployed to live.",
     ]
-    assert fixes[-1].data.model_dump() == {"fix_id": FIX, "version": 4, "digest": DIGEST}
+    kept = {"fix_id": FIX, "version": 4, "digest": DIGEST, "spent": None}
+    assert fixes[-1].data.model_dump() == kept
 
 
 @pytest.mark.parametrize(
@@ -527,8 +528,33 @@ def test_a_hand_off_out_of_bounds_is_refused(fields: dict[str, Any]):
         pytest.param(
             lambda: FixHandedBackData.model_validate({"fix_id": FIX, "why": "x"}), id="unknown-why"
         ),
+        pytest.param(
+            lambda: FixHandedBackData.model_validate(
+                {"fix_id": FIX, "why": "no_progress", "spent": {"calls": -1, "dollars": 0}}
+            ),
+            id="fewer-than-no-calls",
+        ),
+        pytest.param(
+            lambda: FixProposedData.model_validate(
+                {"fix_id": FIX, "version": 2, "digest": DIGEST, "spent": {"calls": 1}}
+            ),
+            id="calls-without-their-cost",
+        ),
     ],
 )
 def test_other_fix_events_out_of_bounds_are_refused(build: Any):
     with pytest.raises(ValidationError):
         build()
+
+
+def test_a_fix_s_end_keeps_its_model_calls_and_their_cost_and_its_words_stay_as_they_were():
+    """Walk 8: the end of a fix records what it spent on AI models, which the fix's page shows.
+    The log's sentence is unchanged."""
+    spent = {"calls": 4, "dollars": 0.0312}
+    proposed = FixProposedData.model_validate(
+        {"fix_id": FIX, "version": 2, "digest": DIGEST, "spent": spent}
+    )
+    back = FixHandedBackData.model_validate({"fix_id": FIX, "why": "no_progress", "spent": spent})
+    for data in (proposed, back):
+        assert data.model_dump(mode="json")["spent"] == spent
+    assert fix_summary(back) == fix_summary(back.model_copy(update={"spent": None}))

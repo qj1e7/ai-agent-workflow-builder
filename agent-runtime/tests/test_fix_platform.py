@@ -179,6 +179,7 @@ def test_a_call_that_asked_the_model_counts_at_its_most_toward_the_fix_s_cost():
         parts(platform).write(VERSION, [], 30.0, plenty)
         parts(platform).run(VERSION, [HAPPY], 60.0, plenty)
     assert cost.dollars == pytest.approx(WRITE_CHARGE + EXPLAIN_CHARGE)
+    assert cost.calls == 2
     assert 0 < EXPLAIN_CHARGE < WRITE_CHARGE < 0.2
 
 

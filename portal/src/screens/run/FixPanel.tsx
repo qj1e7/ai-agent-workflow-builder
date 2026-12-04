@@ -10,11 +10,15 @@ import { ConfirmLine } from '../../ui/ConfirmLine'
 import { CheckLines } from '../drafted/ChecksBeforeDeploy'
 import { FixCrew } from './FixCrew'
 import { askFix, DISCARD_FIX, fixLeads, fixLine, fixStageOf, HANDED_BACK_HEAD, handedBackWords, KEEP_THE_FIX, NEXT_STEP, OPERATOR_ANSWERS, sureDiscardFix, YES_DISCARD_FIX, type Ask, type FixStage, type NextStep } from './fixCard'
-import type { FixState } from './runModel'
+import type { FixSpent, FixState } from './runModel'
 import styles from './FixPanel.module.css'
 
 const ASK_HINT = 'Drafts a change to the failed block, and proves it on practice systems. Nothing changes until it is deployed to live.'
 const NO_ROUND = 'No round finished.'
+
+/** What a fix spent on AI models, in one plain line. Calls the platform made for it count at the most they can cost, so the cost is about. */
+export const spentLine = ({ calls, dollars }: FixSpent): string =>
+  `This fix made ${calls} AI model call${calls === 1 ? '' : 's'}, costing ${dollars < 0.01 ? 'less than $0.01' : `about $${dollars.toFixed(2)}`}.`
 
 /** Fix it for me, on a stopped run. The platform says at once if it can't start, and its words show here. */
 function AskButton({ runId }: { runId: string }) {
@@ -351,6 +355,7 @@ export function FixSection(props: FixingProps & { loadedUpTo?: number }) {
       <FixCrew fix={fix} now={now} line={ended ? null : fixLine(fix, view, now)} {...(loadedUpTo === undefined ? {} : { loadedUpTo })} />
       {ended ? <p className={styles['head']}>{HANDED_BACK_HEAD}</p> : null}
       <Next stage={stage} fix={fix} view={view} operator={operator} approverId={approverId} now={now} />
+      {fix.spent ? <p className={styles['hint']}>{spentLine(fix.spent)}</p> : null}
       {view?.can_discard ? <DiscardFix view={view} /> : null}
       {ask === null ? null : <Ask runId={runId} useCaseId={useCaseId} ask={ask} />}
     </div>

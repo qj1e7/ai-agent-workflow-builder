@@ -50,6 +50,7 @@ from agent_runtime.fixing.events import (
     FixHandoffData,
     FixProposedData,
     FixRefusal,
+    FixSpent,
     FixStartedData,
 )
 from agent_runtime.fixing.ledger import DraftTried, made_progress
@@ -339,6 +340,22 @@ def test_every_model_call_in_the_fix_counts_toward_its_cost_a_sub_agent_s_too():
     assert len(chat.seen) == 1
 
 
+def test_a_fix_s_end_records_its_model_calls_and_their_cost():
+    """Walk 8: two fixes made model calls, and nothing recorded them or what they cost."""
+    for id_ in ("fixable-renamed-repository", "endless-rounds-no-better"):
+        run = run_case(CASES[id_])
+        [end] = [
+            e for e in run.fakes.log.events if isinstance(e, FixProposedData | FixHandedBackData)
+        ]
+        cost, spent = run.fixing.cost, end.spent
+        assert spent is not None, id_
+        assert spent == FixSpent(calls=cost.calls, dollars=round(cost.dollars, 6)), id_
+        assert isinstance(run.chat, RecordedChat)
+        assert spent.calls == len(run.chat.seen) > 0 and spent.dollars > 0, id_
+        outcome = run.fixing.outcome
+        assert isinstance(outcome, HandedIn | HandedBack) and outcome.spent == end.spent, id_
+
+
 def test_a_model_the_fix_can_t_price_breaks_the_cost_cap():
     base = CASES["fixable-renamed-repository"]
     clock = Clock(STARTED)
@@ -359,7 +376,10 @@ def test_a_turn_that_fails_hands_the_fix_back():
         raise ConnectionError("the provider is down")
 
     fixing = coordinating(request_of(base), no_model, fakes.parts(), prices(), clock)
-    assert fixing.outcome == HandedBack(why="no_cause", cause=None, rounds=(), unlogged=())
+    nothing = FixSpent(calls=0, dollars=0)
+    assert fixing.outcome == HandedBack(
+        why="no_cause", cause=None, rounds=(), unlogged=(), spent=nothing
+    )
     assert fakes.log.kinds() == ["fix_started", "fix_handed_back"]
 
 
@@ -492,7 +512,9 @@ def test_a_hand_back_the_log_refuses_as_ended_is_for_time_only_when_the_log_take
     fixing = coordinating(request_of(base), lambda _t: chat, fakes.parts(), prices(), clock)
     outcome = fixing.outcome
     assert isinstance(outcome, HandedBack) and outcome.why == "time_limit"
-    assert fakes.log.events[-1] == FixHandedBackData(fix_id=FIX_ID, why="time_limit")
+    assert fakes.log.events[-1] == FixHandedBackData(
+        fix_id=FIX_ID, why="time_limit", spent=outcome.spent
+    )
     assert [kind for kind, why in fakes.log.refused] == ["fix_handed_back"]
 
 

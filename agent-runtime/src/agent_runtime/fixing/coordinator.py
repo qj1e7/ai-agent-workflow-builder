@@ -75,6 +75,7 @@ from agent_runtime.fixing.events import (
     FixProposedData,
     FixRefusal,
     FixRoundData,
+    FixSpent,
     FixWidening,
     ShownName,
 )
@@ -346,6 +347,7 @@ class HandedIn:
     """None for a refinement handed in unchanged, as no scenario failed on it."""
     rounds: tuple[RoundTried, ...]
     unlogged: tuple[Unlogged, ...]
+    spent: FixSpent | None = None
 
 
 @dataclass(frozen=True)
@@ -359,6 +361,7 @@ class HandedBack:
     words: str = HAND_BACK
     stored: StoredRevision | None = None
     """A revision code stored before the fix ran out of time, which nothing proposed."""
+    spent: FixSpent | None = None
 
 
 @dataclass(frozen=True)
@@ -942,9 +945,13 @@ class _Fix:
             ledger.refused.append("hand_in")
             said = "Not handed in: the platform couldn't store the fix. Try hand_in again."
             return self._then(state, call_id, said, error=True)
+        spent = self._spent()
         refused = self._note(
             lambda: FixProposedData(
-                fix_id=self._request.fix_id, version=stored.version, digest=stored.digest
+                fix_id=self._request.fix_id,
+                version=stored.version,
+                digest=stored.digest,
+                spent=spent,
             ),
             "fix_proposed",
             end=True,
@@ -963,6 +970,7 @@ class _Fix:
                 cause=cause,
                 rounds=ledger.rounds(),
                 unlogged=tuple(ledger.unlogged),
+                spent=spent,
             )
         )
 
@@ -982,6 +990,10 @@ class _Fix:
         if self._cost.over(MOST_DOLLARS):
             return "cost_limit"
         return None
+
+    def _spent(self) -> FixSpent:
+        """What the fix spent on models so far, as the cost count has it."""
+        return FixSpent(calls=self._cost.calls, dollars=round(self._cost.dollars, 6))
 
     def _dollars_left(self) -> float:
         """What is left of the fix's cost cap, as code counts it now. Nothing, once a call it
@@ -1113,11 +1125,14 @@ class _Fix:
         tries that one. If the log takes it, time was the reason. If it refuses that too, the
         fix had already ended, and code stops with the log's own reason. A revision code stored
         that nothing proposed goes with the outcome."""
-        fix_id = self._fix_id
-        refused = self._note(lambda: FixHandedBackData(fix_id=fix_id, why=why), "fix_handed_back")
+        fix_id, spent = self._fix_id, self._spent()
+        refused = self._note(
+            lambda: FixHandedBackData(fix_id=fix_id, why=why, spent=spent), "fix_handed_back"
+        )
         if refused == "ended" and why != "time_limit":
             refused = self._note(
-                lambda: FixHandedBackData(fix_id=fix_id, why="time_limit"), "fix_handed_back"
+                lambda: FixHandedBackData(fix_id=fix_id, why="time_limit", spent=spent),
+                "fix_handed_back",
             )
             if refused is None:
                 why = "time_limit"
@@ -1130,6 +1145,7 @@ class _Fix:
             rounds=self.ledger.rounds(),
             unlogged=tuple(self.ledger.unlogged),
             stored=stored,
+            spent=spent,
         )
 
     def _pending[A: _Args](self, state: FixState, shape: type[A]) -> tuple[A, str] | None:

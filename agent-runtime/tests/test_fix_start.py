@@ -13,7 +13,7 @@ from agent_runtime.api import Settings, create_app
 from agent_runtime.contract import CauseFound, WorkflowPlan
 from agent_runtime.contracts import cause_request, draft_request
 from agent_runtime.fixing.coordinator import HandedBack, HandedIn, Stopped
-from agent_runtime.fixing.events import FixData, FixHandedBackData, FixRefusal
+from agent_runtime.fixing.events import FixData, FixHandedBackData, FixRefusal, FixSpent
 from agent_runtime.fixing.ledger import Unlogged
 from agent_runtime.fixing.ports import StoredRevision
 from agent_runtime.fixing.starter import (
@@ -176,8 +176,11 @@ class Log:
         return answer
 
 
+SPENT = FixSpent(calls=5, dollars=0.04)
+
+
 def handed_back(*unlogged: Unlogged) -> HandedBack:
-    return HandedBack(why="no_progress", cause=None, rounds=(), unlogged=unlogged)
+    return HandedBack(why="no_progress", cause=None, rounds=(), unlogged=unlogged, spent=SPENT)
 
 
 def test_a_hand_back_a_log_that_stays_down_never_took_is_tried_until_the_token_s_grace_ends():
@@ -188,7 +191,8 @@ def test_a_hand_back_a_log_that_stays_down_never_took_is_tried_until_the_token_s
     assert taken is False
     assert clock.now >= until
     assert len(log.noted) > 2
-    assert all(data == FixHandedBackData(fix_id=FIX, why="no_progress") for data in log.noted[:2])
+    again = FixHandedBackData(fix_id=FIX, why="no_progress", spent=SPENT)
+    assert all(data == again for data in log.noted[:2])
 
 
 def test_the_tries_stop_once_the_log_takes_the_hand_back():
@@ -198,7 +202,7 @@ def test_the_tries_stop_once_the_log_takes_the_hand_back():
         handed_back(LOST_HAND_BACK), log, FIX, ENDS_BY + TOKEN_GRACE, clock, clock.wait
     )
     assert taken is True
-    assert log.noted == [FixHandedBackData(fix_id=FIX, why="no_progress")] * 3
+    assert log.noted == [FixHandedBackData(fix_id=FIX, why="no_progress", spent=SPENT)] * 3
 
 
 def test_past_the_deadline_the_hand_back_is_tried_for_time():
@@ -208,7 +212,7 @@ def test_past_the_deadline_the_hand_back_is_tried_for_time():
         handed_back(LOST_HAND_BACK), log, FIX, ENDS_BY + TOKEN_GRACE, clock, clock.wait
     )
     assert taken is True
-    assert log.noted[-1] == FixHandedBackData(fix_id=FIX, why="time_limit")
+    assert log.noted[-1] == FixHandedBackData(fix_id=FIX, why="time_limit", spent=SPENT)
 
 
 def test_nothing_is_tried_again_when_the_log_took_the_end():

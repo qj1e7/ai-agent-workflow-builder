@@ -168,17 +168,38 @@ class FixRoundData(WireModel):
         return self
 
 
+class FixSpent(WireModel):
+    """What a fix spent on AI models, as code counted it (ADR 0055, section 5)."""
+
+    calls: int = Field(
+        ge=0,
+        description="Every model call the fix made: the coordinator's, its sub-agents', and "
+        "each platform-api made for it.",
+    )
+    dollars: float = Field(
+        ge=0,
+        description="Their cost in US dollars, each of platform-api's at the most it can cost.",
+    )
+
+
+SPENT: Final = Field(
+    default=None, description="What the fix spent on AI models. None when it wasn't counted."
+)
+
+
 class FixProposedData(WireModel):
     fix_id: FixId
     version: int = Field(
         ge=1, description="The fixed version, which goes live only through Deploy to live."
     )
     digest: str = Field(pattern=r"^sha256:[0-9a-f]{64}$")
+    spent: FixSpent | None = SPENT
 
 
 class FixHandedBackData(WireModel):
     fix_id: FixId
     why: FixHandBack
+    spent: FixSpent | None = SPENT
 
 
 type FixData = FixStartedData | FixHandoffData | FixRoundData | FixProposedData | FixHandedBackData
