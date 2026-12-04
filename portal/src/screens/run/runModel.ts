@@ -847,8 +847,11 @@ export function stationsOf(model: RunModel, plan: readonly PlanBlock[] | null, t
   const failed = model.phase.state === 'failed' ? stoppedStationOf(stations, plan, model) : -1
   const proven = provenOf(model, stations)
   const record = ran?.from_n8n && fromBlocks(plan) ? ran.states : null
+  // n8n ran the Ask step that was declined, so its record reads it done. The run's events say it was declined.
+  const declined = record && model.phase.state === 'rejected' ? stations.findLastIndex((station) => station.spot.at === 'gate' && record[station.label] !== undefined) : -1
   return stations.map((station, index) => {
-    const reached = record && station.key !== 'trigger' ? RAN_AS[record[station.label] ?? 'none'] : stateOf(model, station, index, current, failed, proven)
+    const recorded = record && station.key !== 'trigger' ? (index === declined ? 'no' : RAN_AS[record[station.label] ?? 'none']) : null
+    const reached = recorded ?? stateOf(model, station, index, current, failed, proven)
     const state = reached === 'done' && sentNothing(model, station) !== null ? 'skip' : reached
     const agent = faceAgent(model, station, state)
     const face = agent === null ? 'idle' : agent.id === PLANNER_ID && state === 'now' ? 'thinking' : FACE[state]
