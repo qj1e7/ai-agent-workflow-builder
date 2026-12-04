@@ -1020,6 +1020,11 @@ describe('the sentence on the workflow page', () => {
     expect(sentenceOf({ ...AGENTS, agents: [{ ...AGENTS.agents[0]!, values: {} }] })).toBe(asked)
   })
 
+  it('says a workflow built in the sandbox editor was built there by a person, never that anyone first asked (walk 7, S3-11)', () => {
+    const built = { ...AGENTS, agents: [], instruction: 'Built in the sandbox.' }
+    expect(sentenceOf(built)).toBe('Built in the sandbox editor by a person.')
+  })
+
   it('never says a time the workflow no longer runs at as if it were now (walkthrough 2, E-09)', () => {
     const drafted = { ...AGENTS, agents: [], instruction: 'Every Monday at 9am, read the latest releases of langchain-ai/langgraph and post them in Teams' }
     expect(sentenceOf(drafted)).toBe('First asked: “Every Monday at 9am, read the latest releases of langchain-ai/langgraph and post them in Teams”')

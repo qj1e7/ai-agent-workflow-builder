@@ -1373,8 +1373,10 @@ class DraftedWorkflows:
                     " use_case_id, idempotency_key) VALUES (%s, %s, %s, %s, %s)",
                     (drafted_id, person.user_id, uow.now, use_case_id, idempotency_key),
                 )
-                made = Made(person.user_id, BUILT_IN_SANDBOX, "n8n", FROM_NOTHING, {}, None)
-                laid = await self._laid(use_case_id, FROM_NOTHING, error_workflow, {})
+                taken = await names_in_use(uow.conn, use_case_id)
+                plan = FROM_NOTHING.model_copy(update={"name": free_name(FROM_NOTHING.name, taken)})
+                made = Made(person.user_id, BUILT_IN_SANDBOX, "n8n", plan, {}, None)
+                laid = await self._laid(use_case_id, plan, error_workflow, {}, by_hand=True)
                 await _insert_revision(uow.conn, drafted_id, 1, made, laid, None, uow.now)
                 number = 1
             else:
@@ -1822,15 +1824,25 @@ class DraftedWorkflows:
         return await self._viewed(drafted_id, person)
 
     async def _laid(
-        self, use_case_id: str, plan: WorkflowPlan, error_workflow: str, sources: Sources
+        self,
+        use_case_id: str,
+        plan: WorkflowPlan,
+        error_workflow: str,
+        sources: Sources,
+        by_hand: bool = False,
     ) -> Laid:
-        document = await self._check(use_case_id, plan, error_workflow, sources)
+        document = await self._check(use_case_id, plan, error_workflow, sources, by_hand)
         graded = grade(document, error_workflow, self._zone, await self._facts.known())
         findings = [{"rule": f.rule, "block": f.block, "text": f.text} for f in graded.findings]
         return Laid(document, graded.grade, findings)
 
     async def _check(
-        self, use_case_id: str, plan: WorkflowPlan, error_workflow: str, sources: Sources
+        self,
+        use_case_id: str,
+        plan: WorkflowPlan,
+        error_workflow: str,
+        sources: Sources,
+        by_hand: bool = False,
     ) -> dict[str, Any]:
         """Laid out with what every layout adds and the Ask an Approver steps the plan has, each
         asking as many Approvers as who approves says, then the platform's keys, as Made in n8n's
@@ -1842,6 +1854,7 @@ class DraftedWorkflows:
                 counted(plan, sources),
                 error_workflow,
                 self._zone,
+                by_hand,
             ),
             {s.id: s.value for s in plan.settings if s.value is not None},
         )
