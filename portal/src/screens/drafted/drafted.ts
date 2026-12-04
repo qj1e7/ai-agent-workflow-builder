@@ -91,6 +91,7 @@ export const SURE_STOP_EDITING = 'Stop editing? What you changed in the sandbox 
 /** Discard sits last on a draft its drafter may drop, and asks first, in Stop editing's way. */
 export const DISCARD = 'Discard'
 export const KEEP_THE_DRAFT = 'Keep the draft'
+export const KEEP_THE_CHANGE = 'Keep the change'
 export const YES_DISCARD = 'Yes, discard it'
 export const DISCARDED_WORDS = 'Discarded. Nothing went live.'
 export const sureDiscard = (view: Pick<DraftedWorkflowView, 'state'>): string =>

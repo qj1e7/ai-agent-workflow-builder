@@ -28,6 +28,6 @@ export function decidedSay(total: number, shown: number, only: Only): string {
 export function decisionSub(decision: PastDecisionView, now: Date, nameOf: NameOf): string {
   const day = lineWhen(decision.at, now)
   if (decision.verdict === 'decline') return decision.reason ? `${day} · ${decision.reason}` : day
-  const facts = factsOf(decision.run_state, { count: decision.written, tickets: decision.tickets, declinedBy: decision.declined_by, outcome: decision.outcome ?? null })
+  const facts = factsOf(decision.run_state, { count: decision.written, tickets: decision.tickets, declinedBy: decision.declined_by, outcome: decision.outcome ?? null, writes: decision.connector !== null || decision.written > 0 })
   return `${day} · ${stageWords(facts, nameOf)}`
 }

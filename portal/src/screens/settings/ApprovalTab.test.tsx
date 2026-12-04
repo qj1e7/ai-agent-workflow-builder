@@ -85,7 +85,7 @@ describe('the Approval tab once it is ready', () => {
     expect(text(control)).toBe('On')
     const words = text(html)
     expect(words).toContain('Approve each deploy to live')
-    expect(words).toContain('Only Approvers can change this.')
+    expect(words).toContain('Only an Approver can change this.')
     expect(words).toContain('Runs don’t wait for anyone, unless a workflow has its own approval step. This switch never turns those steps off.')
     expect(html).not.toContain('Turn approval off?')
   })

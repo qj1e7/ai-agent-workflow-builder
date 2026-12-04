@@ -168,7 +168,7 @@ type Read = Extract<ChatItem, { kind: 'checked' }>
 /**
  * The plain step for a read of releases: "Checked GitHub: found 0.165.0". A run that read more than one software names each ("Checked
  * Express on npm: found 5.1.0"). A read that failed says so and why, and is never "no releases found": that is a read that worked
- * and found nothing a stable release rule counts. A newest release the software check found isn't newer than our version, or read on
+ * and found nothing a stable release rule counts. A newest release the software check found isn't newer than the version the checks compare from, or read on
  * the first check, is never said as found, which reads as a new release.
  */
 export function checkedWords(read: Pick<Read, 'newest' | 'problem' | 'reason' | 'source' | 'software' | 'state'>, named: boolean): string {
@@ -183,7 +183,7 @@ export function checkedWords(read: Pick<Read, 'newest' | 'problem' | 'reason' | 
   }
   const head = named && read.software ? `Checked ${read.software} on ${where}` : `Checked ${where}`
   if (read.newest === null) return `${head}: no stable releases found`
-  if (read.state === 'up_to_date') return `${head}: the newest release is ${read.newest}, which isn’t newer than our version`
+  if (read.state === 'up_to_date') return `${head}: the newest release is ${read.newest}, which isn’t newer than the version the checks compare from`
   if (read.state === 'starting_point') return `${head}: the newest release is ${read.newest}. It’s the first check, so later checks look for newer ones`
   return `${head}: found ${read.newest}`
 }
@@ -672,6 +672,8 @@ export interface StageFacts {
   readonly outcome?: RunOutcome | null
   /** A test run, which never writes. */
   readonly test?: boolean
+  /** Whether the workflow has a step that writes. False when it proposed nothing, so its words name no ticket and no write. Unset reads as true. */
+  readonly writes?: boolean
 }
 
 /** A run's facts when only its state and a few facts are known, as the strip and the chat's decided card know it. */
@@ -693,6 +695,7 @@ export function stageFactsOf(model: RunModel): StageFacts {
     retried: model.chat.some((item) => item.kind === 'retried'),
     refs: model.written.map((item) => item.ref).filter((ref) => ref !== ''),
     outcome: phase.state === 'succeeded' ? phase.outcome : null,
+    writes: operations.length > 0,
   }
 }
 
@@ -706,8 +709,12 @@ const testPassed = (run: StageFacts): boolean => run.state === 'succeeded' && (r
 export function stageWords(run: StageFacts, nameOf: NameOf): string {
   const noun = (n: number) => count(n, run.tickets ? 'ticket' : 'change')
   switch (run.state) {
-    case 'failed':
-      return run.whyStopped ? run.whyStopped.replace(/\.$/, '') : 'Stopped'
+    case 'failed': {
+      const why = run.whyStopped ? run.whyStopped.replace(/\.$/, '') : null
+      // A test run says it is one, so a stop in a copy that never went live is never read as the live workflow's.
+      if (run.test === true) return why ? `Test run stopped: ${why.charAt(0).toLowerCase()}${why.slice(1)}` : 'Test run stopped'
+      return why ?? 'Stopped'
+    }
     case 'awaiting_approval':
       return 'Waiting for approval'
     case 'skipped':
@@ -721,6 +728,8 @@ export function stageWords(run: StageFacts, nameOf: NameOf): string {
     case 'proposed':
       return run.retried ? 'Retrying' : 'Running'
     case 'acting':
+      // A workflow with no write step still passes its yes: it names no ticket, because it creates none.
+      if (run.writes === false) return 'Running'
       return run.tickets ? `Creating the ${run.count > 1 ? 'tickets' : 'ticket'}` : 'Writing the changes'
     case 'succeeded': {
       if (testPassed(run)) return 'Test run passed. Nothing was written.'
@@ -742,7 +751,7 @@ export type StageTone = 'ok' | 'wait' | 'bad' | 'new' | 'quiet'
 export function runPill(run: StageFacts): { readonly label: string; readonly tone: StageTone } {
   switch (run.state) {
     case 'failed':
-      return { label: 'Stopped', tone: 'bad' }
+      return { label: run.test === true ? 'Test run stopped' : 'Stopped', tone: 'bad' }
     case 'awaiting_approval':
       return { label: 'Waiting for approval', tone: 'wait' }
     case 'pending':

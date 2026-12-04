@@ -70,6 +70,7 @@ import {
   stageOfRun,
   runWhen,
   firstRunWhen,
+  newestLiveRun,
   runsOf,
   timesZone,
   whenWords,
@@ -431,6 +432,8 @@ describe('the runs of a workflow', () => {
   const runs = [run(scheduled), run(done), run(declined), run(failed)]
 
   it('keep only that workflow’s runs, newest first', () => {
+    expect(newestLiveRun([run(runs[0], { test: true, run_id: 'run_t' }), run(runs[0], { test: false, run_id: 'run_l' })])?.run_id).toBe('run_l')
+    expect(newestLiveRun([run(runs[0], { test: true })])).toBeUndefined()
     expect(runsOf(runs, 'uc_01JB7').map((r) => r.run_id)).toEqual(['run_01JBA', 'run_01JB9', 'run_01JB8'])
   })
 })

@@ -112,6 +112,7 @@ export function stageOfLast(last: LastRun): StageFacts {
     whyStopped: last.stop?.what_happened ?? null,
     outcome: last.outcome ?? null,
     test: last.test,
+    writes: last.proposed > 0 || last.written > 0,
   }
 }
 
@@ -125,7 +126,7 @@ export function stageOfRun(run: RunView): StageFacts {
     case 'awaiting_approval':
     case 'acting': {
       const { actions } = run.proposal
-      return { ...none, state: run.state, count: actions.length, tickets: actions.every((action) => action.operation === 'create_ticket') }
+      return { ...none, state: run.state, count: actions.length, tickets: actions.every((action) => action.operation === 'create_ticket'), writes: actions.length > 0 }
     }
     case 'succeeded': {
       const tickets = run.written.every((write) => write.operation === 'create_ticket')
@@ -243,6 +244,11 @@ const newestFirst = (a: RunView, b: RunView) => b.started_at.localeCompare(a.sta
 
 export function runsOf(runs: readonly RunView[], useCaseId: string): RunView[] {
   return runs.filter((run) => run.use_case_id === useCaseId).sort(newestFirst)
+}
+
+/** The run the Steps card draws: the newest run of the live version. A test run is of a copy that may never go live, so it never colours the live version's steps. */
+export function newestLiveRun(runs: readonly RunView[]): RunView | undefined {
+  return runs.find((run) => !run.test)
 }
 
 const VERSION_CHECKER_CARD = 'crd_version_checker'

@@ -6,6 +6,7 @@ import type { ChangeView, WorkflowChangeOut } from '../../api/types'
 import { Button, ButtonLink } from '../../ui/Button'
 import { CheckLines } from '../drafted/ChecksBeforeDeploy'
 import { IconAlert, IconExternal, IconLock, IconPencil } from '../../ui/icons'
+import { KEEP_THE_CHANGE, YES_DISCARD } from '../drafted/drafted'
 import { APPROVAL_OFF_WORDS, changeLink, changeWords, DEPLOY_TO_LIVE, DISCARD, DONE_IN_SANDBOX, KEEPS_RUNNING, leadingPress, openWords, SEE_WHAT_CHANGED, SURE_DISCARD } from './sandboxChange'
 import { openEditorTab, type EditorTab } from './editorTab'
 import { WithN8nLogin } from './N8nLoginHint'
@@ -143,9 +144,9 @@ function ChangeButtons({ useCaseId, change, lead }: { readonly useCaseId: string
         <>
           <span>{SURE_DISCARD}</span>
           <Button variant="danger-outline" loading={pending('discard')} onClick={() => go('discard')}>
-            {DISCARD}
+            {YES_DISCARD}
           </Button>
-          <Button onClick={() => setAsking(false)}>Cancel</Button>
+          <Button onClick={() => setAsking(false)}>{KEEP_THE_CHANGE}</Button>
         </>
       ) : null}
       {problem ? (

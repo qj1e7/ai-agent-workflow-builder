@@ -12,7 +12,7 @@ import { Toast, type ToastMessage } from '../../ui/Toast'
 import { useFromChat } from '../../ui/fromChat'
 import { useView, ViewTabs } from '../../ui/ViewTabs'
 import { motionAllowed } from '../../ui/motion'
-import { nextRunOf } from '../workflows/workflow'
+import { nextRunOf, workflowPath } from '../workflows/workflow'
 import { DECISION_ID, DecisionArea } from './Chat'
 import { FixSection, useFixLeads } from './FixPanel'
 import { foundLine, runByWords, statusOf, tenseOf, workingLine } from './happened'
@@ -127,10 +127,6 @@ function LiveRunPage({ run, fromApproval }: { run: RunView; fromApproval: boolea
   if (!ready) return <FeedNotReady connection={live.connection} onRetry={tryAgain} />
   if (useCase.isLoading) return <Loading />
   return <RunView run={latest} useCase={useCase.data} live={live} fromApproval={fromApproval} detail={{ choice: detail, choose: setDetail }} />
-}
-
-function backTo(useCase: UseCaseView | undefined): string {
-  return useCase?.template === 'software_watchlist' ? `/workflows/${useCase.use_case_id}` : '/workflows'
 }
 
 function useFollowUntilScrolled(newest: number, loadedUpTo: number, list: RefObject<HTMLOListElement | null>): void {
@@ -291,7 +287,7 @@ function RunView({ run, useCase, live, fromApproval, detail }: RunViewProps) {
   return (
     <div className={styles['page']}>
       {fromChat ? null : (
-        <Link to={backTo(useCase)} className={styles['back']}>
+        <Link to={workflowPath(run)} className={styles['back']}>
           <IconChevronLeft size={16} />
           {run.use_case_name}
         </Link>

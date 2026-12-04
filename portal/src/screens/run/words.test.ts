@@ -9,7 +9,7 @@ import rejected from '@contracts/fixtures/runs/rejected.json'
 import success from '@contracts/fixtures/runs/success.json'
 import { emptyModel, foldWire, type ChatItem, type RunModel } from './runModel'
 import { stageAnswers } from './stageAnswers'
-import { announcementOf, declinedBy, declinedNext, declinedNowWords, declinedOfSteps, declinedRecord, declinedWithNext, declineTail, feedTroubleOf, lineOf, logRowsOf, messageRowsOf, runKind, runPill, scheduleShort, speakerName, stageFactsOf, stageWords, type StageFacts } from './words'
+import { announcementOf, declinedBy, declinedNext, declinedNowWords, declinedOfSteps, declinedRecord, factsOf, declinedWithNext, declineTail, feedTroubleOf, lineOf, logRowsOf, messageRowsOf, runKind, runPill, scheduleShort, speakerName, stageFactsOf, stageWords, type StageFacts } from './words'
 
 describe('the run chat', () => {
   it('names the app by its full name', () => {
@@ -292,6 +292,13 @@ describe('the stage words, one function for the row, the banner, the strip and R
     )
   })
 
+  it('says a stopped test run is a test run, in the words and the pill', () => {
+    expect(stage({ state: 'failed', test: true, whyStopped: 'A step in the workflow engine failed.' })).toBe('Test run stopped: a step in the workflow engine failed')
+    expect(stage({ state: 'failed', test: true })).toBe('Test run stopped')
+    expect(runPill(factsOf('failed', { test: true })).label).toBe('Test run stopped')
+    expect(runPill(factsOf('failed')).label).toBe('Stopped')
+  })
+
   it('says only Stopped when the platform has not said why, and never guesses from the reason code', () => {
     expect(stage({ state: 'failed' })).toBe('Stopped')
   })
@@ -305,6 +312,11 @@ describe('the stage words, one function for the row, the banner, the strip and R
     expect(stage({ state: 'acting', count: 1 })).toBe('Creating the ticket')
     expect(stage({ state: 'acting', count: 2 })).toBe('Creating the tickets')
     expect(stage({ state: 'acting', count: 2, tickets: false })).toBe('Writing the changes')
+  })
+
+  it('names no ticket, and no write, for a run that is past its yes with nothing proposed to write', () => {
+    expect(stage({ state: 'acting', count: 0, writes: false })).toBe('Running')
+    expect(stage({ state: 'acting', count: 0, tickets: false, writes: false })).toBe('Running')
   })
 
   it('says what a finished run wrote and who said yes, and only that there was nothing to write when it wrote nothing', () => {
@@ -383,7 +395,7 @@ describe('a read in the plain steps', () => {
   })
 
   it('never says a release that isn’t newer than our version as if it were found new (walk 10, minor 10)', () => {
-    expect(texts([read(1, { software: 'LangGraph', newest: '1.2.25', state: 'up_to_date' })])).toEqual(['Checked GitHub: the newest release is 1.2.25, which isn’t newer than our version'])
+    expect(texts([read(1, { software: 'LangGraph', newest: '1.2.25', state: 'up_to_date' })])).toEqual(['Checked GitHub: the newest release is 1.2.25, which isn’t newer than the version the checks compare from'])
     expect(texts([read(1, { software: 'LangGraph', newest: '1.2.25', state: 'starting_point' })])).toEqual(['Checked GitHub: the newest release is 1.2.25. It’s the first check, so later checks look for newer ones'])
     expect(texts([read(1, { software: 'LangGraph', newest: '1.2.26', state: 'behind' })])).toEqual(['Checked GitHub: found 1.2.26'])
   })

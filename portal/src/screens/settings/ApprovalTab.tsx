@@ -16,8 +16,8 @@ export const ASK_NAME = 'Turn approval off?'
 export const ASK_WORDS =
   'Workflows then go live as soon as an Operator deploys them, and nobody else looks first. The log keeps your name, and everyone sees a banner while it is off.'
 export const APPROVAL_NOTE = 'Runs don’t wait for anyone, unless a workflow has its own approval step. This switch never turns those steps off.'
-export const APPROVER_ONLY_WORDS = 'Only Approvers can change this.'
-export const NOT_APPROVER_WORDS = 'Only an Approver can change this.'
+/** Said to everyone, the Approver who can change it and the Operator who can't, in the same words. */
+export const APPROVER_ONLY_WORDS = 'Only an Approver can change this.'
 export const APPROVAL_HISTORY_TITLE = 'Changes to this setting'
 
 export type SwitchEvent = 'press' | 'keep' | 'yes'
@@ -49,7 +49,7 @@ export function ApprovalPanel({ view, asking, busy, problem, onEvent }: PanelPro
         <div>
           <h3>{SWITCH_NAME}</h3>
           <p className={styles['small']}>{APPROVAL_WHAT}</p>
-          <p className={styles['small']}>{canChange ? APPROVER_ONLY_WORDS : NOT_APPROVER_WORDS}</p>
+          <p className={styles['small']}>{APPROVER_ONLY_WORDS}</p>
         </div>
         {canChange ? (
           <button
