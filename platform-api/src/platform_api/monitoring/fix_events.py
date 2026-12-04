@@ -311,8 +311,8 @@ def fix_summary(data: FixData) -> str:
             return f"{passed}, {'more than' if data.progress else 'no better than'} before."
         case FixProposedData():
             return (
-                f"A fix is ready as version {data.version}. Nothing changes until an Approver "
-                "approves it."
+                f"A fix is ready as version {data.version}. Nothing changes until it is deployed "
+                "to live."
             )
         case FixHandedBackData():
             return f"I couldn't fix this. {HANDED_BACK[data.why]} Nothing was changed."

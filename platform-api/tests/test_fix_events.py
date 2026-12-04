@@ -164,7 +164,7 @@ async def test_a_whole_fix_goes_on_the_stopped_run_with_the_agent_as_its_actor(
         "checked the change stays inside the failed part.",
         "I ran 3 scenarios in the simulation, and 3 passed.",
         "Round 1: 3 of 3 scenarios passed.",
-        "A fix is ready as version 4. Nothing changes until an Approver approves it.",
+        "A fix is ready as version 4. Nothing changes until it is deployed to live.",
     ]
     assert fixes[-1].data.model_dump() == {"fix_id": FIX, "version": 4, "digest": DIGEST}
 
