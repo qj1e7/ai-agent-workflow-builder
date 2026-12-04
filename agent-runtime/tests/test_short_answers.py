@@ -59,11 +59,7 @@ def _cants(answer: PlannerAnswer) -> list[CantRow]:
 
 
 TEAMS = ("I can't post in Teams channels yet.", "Run results show here, in the chat.", False)
-EMAIL = (
-    "I can't send email yet.",
-    "Approvers get a notice in Teams and decide in the Portal.",
-    False,
-)
+EMAIL = ("I can't send email yet.", None, False)
 CONFLUENCE = (
     "I can't update Confluence yet.",
     "I can create a Jira ticket.",
@@ -96,7 +92,7 @@ def test_a_cant_the_registry_names_says_its_one_liner_and_what_she_has_instead(
     task: str, fields: dict[str, Any], said: tuple[str, str, bool]
 ):
     answer = answer_of(read(**fields), task, WORKFLOWS)
-    [row] = [r for r in _cants(answer) if r.instead is not None]
+    [row] = [r for r in _cants(answer) if r.note == said[0]]
     assert (row.note, row.instead, row.unsupported) == said
     marked = [p for p in parts_of(read(**fields), task, answer, WORKFLOWS) if p.mark == "cant"]
     assert [p.note for p in marked] == [said[0]]
