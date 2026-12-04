@@ -11,7 +11,7 @@ from platform_api.builder.redeploys import CHANGED_IN_N8N, NOTHING_MOVED, WAITIN
 from platform_api.builder.service import DeployedVersion, TurnedOff
 from platform_api.builder.sweep import Drifted, systems_moved
 from platform_api.orchestration import ApprovalOff
-from platform_api.shared import Principal, Role, UseCaseId, UserId
+from platform_api.shared import ApprovalId, Principal, Role, UseCaseId, UserId
 from tests.support import BOB
 from tests.test_n8n_lifecycle import made
 from tests.test_n8n_versions import Versions, lab, without_yes
@@ -115,6 +115,42 @@ async def test_whoever_last_saved_the_moved_system_s_key_never_approves_it_again
     bob = await v.own.planner.approve(approval_id)
     assert bob.status_code == 403, bob.text
     assert (await v.view(use_case_id))["state"] == "changed_outside"
+
+
+async def test_an_approval_of_places_that_moved_again_is_refused_and_a_new_press_asks_anew(
+    moving: tuple[Versions, dict[str, SystemPlace]],
+):
+    """The final review of the deploy gate, minor 6: Jira moved again while the request waited.
+    The Approver would approve places that are no longer today's, so the yes is refused as out
+    of date, and the Operator's new press asks again with today's places."""
+    v, held = moving
+    use_case_id, _ = await off_for_jira(v, held)
+    await v.own.planner.switch.turn_on(BOB)
+    first = await again(v, use_case_id, user="carol", method="POST")
+    stale = first.json()["approval_link"].rsplit("/", 1)[-1]
+    third = "https://third.example.test"
+    held["Jira"] = SystemPlace("Jira", third, held["Jira"].account)
+
+    bob = await v.own.planner.approve(stale)
+    assert (bob.status_code, bob.json()["detail"]) == (
+        403,
+        "A system it uses changed again since this was asked, so it can't be approved. An "
+        "Operator can press Deploy to live again to ask again.",
+    )
+    shown = (await again(v, use_case_id)).json()
+    assert (shown["can_deploy"], shown["why_not_deploy"]) == (True, None)
+
+    pressed = await again(v, use_case_id, user="carol", method="POST")
+    assert pressed.status_code == 200, pressed.text
+    fresh = pressed.json()["approval_link"].rsplit("/", 1)[-1]
+    assert fresh != stale
+    old = await v.own.planner.approvals.get(ApprovalId(stale))
+    assert old is not None and old.request.ended is not None, "the old request ended"
+    page = await v.call("bob", "GET", f"/api/v1/deploy-approvals/{fresh}")
+    assert [(m["system"], m["address"]) for m in page.json()["again"]["moved"]] == [("Jira", third)]
+    assert (await v.own.planner.approve(fresh)).status_code == 201
+    await v.own.planner.work()
+    assert (await v.view(use_case_id))["state"] == "on"
 
 
 async def test_a_copy_n8n_holds_otherwise_never_goes_live(
