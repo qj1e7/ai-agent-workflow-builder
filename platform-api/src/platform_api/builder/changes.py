@@ -118,8 +118,8 @@ from platform_api.orchestration import (
     attach_keys,
     copy_owner,
     grade,
+    hidden_back,
     pin_for_tests,
-    put_back,
     sandbox_digest,
     sandbox_form,
     workflow_digest,
@@ -403,7 +403,7 @@ def candidate_of(
     the platform's keys put back (ADR 0058, point 2). Each block a test run would run for real is
     pinned before an approval binds the candidate's digest, so the deploy's test run writes the
     pins with it (DG-PIN)."""
-    kept = put_back(copy, live)
+    kept = hidden_back(copy, live)
     nodes = [
         {key: value for key, value in node.items() if key != "credentials"}
         for node in cast(list[Mapping[str, Any]], kept.get("nodes") or [])

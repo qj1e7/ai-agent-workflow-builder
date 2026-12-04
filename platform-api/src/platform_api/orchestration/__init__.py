@@ -258,7 +258,7 @@ from platform_api.orchestration.runs import state_name
 from platform_api.orchestration.sandbox import (
     CopyOwner,
     copy_owner,
-    put_back,
+    hidden_back,
     sandbox_digest,
     sandbox_form,
 )
@@ -452,7 +452,7 @@ __all__ = [
     "CanEdit",
     "NO_SANDBOX",
     "SANDBOX_NOT_MADE",
-    "put_back",
+    "hidden_back",
     "sandbox_digest",
     "sandbox_form",
     "SandboxDown",

@@ -189,8 +189,8 @@ from platform_api.orchestration import (
     block_id,
     deploy_link,
     grade,
+    hidden_back,
     holds_a_key,
-    put_back,
     set_up_ended,
     workflow_digest,
 )
@@ -1171,7 +1171,7 @@ class DraftedWorkflows:
             if self._n8n is None or (error_workflow := await self._n8n.error_workflow_id()) is None:
                 return await self._put_back(uow, kept, copy, person, Refused(N8N_NOT_READY))
             read = read_back(
-                put_back(document, opened.document),
+                hidden_back(document, opened.document),
                 opened.plan,
                 opened.document,
                 await self._options(),

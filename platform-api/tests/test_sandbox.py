@@ -28,7 +28,7 @@ from platform_api.orchestration.sandbox import (
     SandboxAccount,
     SandboxAccounts,
     copy_owner,
-    put_back,
+    hidden_back,
     sandbox_digest,
     sandbox_form,
 )
@@ -196,7 +196,7 @@ async def test_a_key_hidden_in_the_copy_is_put_back_where_the_person_left_it() -
     held["nodes"][-2]["parameters"]["url"] = "http://mock-github:8200/repos/redis/redis/releases"
     held["nodes"][-2]["parameters"]["queryParameters"]["parameters"][0]["value"] = "typed-again"
 
-    back = put_back(held, given)
+    back = hidden_back(held, given)
 
     calls = back["nodes"][-2]["parameters"]
     assert calls["url"].endswith("/redis/redis/releases"), "what the person changed stays"

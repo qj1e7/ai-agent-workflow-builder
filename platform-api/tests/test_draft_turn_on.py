@@ -350,6 +350,7 @@ async def test_set_up_keeps_the_layout_and_puts_nothing_in_the_platform_s_n8n(pl
             "write": "Create ticket",
             "kept": True,
             "words": "It waits for an Approver on each run, before each ticket is made.",
+            "from_words": False,
         }
     ]
     assert body["build_log"][-1]["text"] == READY

@@ -5,7 +5,7 @@ never reaches the sandbox n8n itself.
 A draft's copy is built for editing, not for a run. It keeps every block n8n loads, since a block
 the class file turns off is only stored there, names no key and hides a key typed into a block as
 a simulation's copy does (`sandbox_form`, P2). A value shaped like a key refuses the copy
-(`keys_in`), and Done puts back what the copy hid (`put_back`). It gets no pinned output, as a
+(`keys_in`), and Done puts back what the copy hid (`hidden_back`). It gets no pinned output, as a
 version's pins may be what a real run read. Nothing here activates or runs it.
 n8n accepting the copy, and the copy read back matching the revision in sandbox form, are its
 first checks.
@@ -72,7 +72,7 @@ def sandbox_form(document: Mapping[str, Any]) -> dict[str, Any]:
     simulation's copy keeps it (`kept_of`: what n8n runs it by, no key reference, and every key the
     scrubber finds hidden), its links, and of its settings only those a simulation copy keeps
     (P2). The platform's other settings and the pinned output stay with the revision. Done puts
-    back what it took out with `put_back`, and the platform's keys with attach_keys, before it
+    back what it took out with `hidden_back`, and the platform's keys with attach_keys, before it
     makes a new revision's digest (ADR 0058, point 2). The document is left as it is."""
     return _form(document, kept_of)
 
@@ -105,7 +105,7 @@ def _sent(node: Mapping[str, Any]) -> dict[str, Any]:
     return {field: node[field] for field in KEPT_ON_A_BLOCK if field in node}
 
 
-def put_back(copy: Mapping[str, Any], version: Mapping[str, Any]) -> dict[str, Any]:
+def hidden_back(copy: Mapping[str, Any], version: Mapping[str, Any]) -> dict[str, Any]:
     """The copy as a person left it in the sandbox n8n, with what its sandbox form took out of
     `version` put back: each value it hid, where the copy still holds it as the form showed it,
     and each field of a block the form never sent, such as a note. A block is the version's when
