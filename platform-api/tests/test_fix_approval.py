@@ -48,6 +48,7 @@ from platform_api.builder.fixes import (
     NEVER_PROPOSED,
     NOT_IN_THE_WORKFLOW,
     NOT_ITS_KIND,
+    NOT_LIVE_YET,
     ON,
     ON_PAUSED,
     READY,
@@ -173,13 +174,17 @@ class Records:
     """n8n's record of the stopped run: where it stopped."""
 
     stopped_at: str = PROPOSE
+    beside: bool = False
+    """The run was the test run of a version beside the one in use."""
 
     async def read(self, run_id: RunId) -> RunInN8n | None:
         nodes: dict[str, NodeState] = {
             name: ("failed" if name == self.stopped_at else "done")
             for name in dict.fromkeys(("Every Monday", READ, PROPOSE, self.stopped_at))
         }
-        return RunInN8n(run_id, "", "Failed", "exec-1", "wf1", "v1", nodes, True)
+        return RunInN8n(
+            run_id, "", "Failed", "exec-1", "wf1", "v1", nodes, True, beside=self.beside
+        )
 
 
 @dataclass
@@ -1397,6 +1402,21 @@ async def test_a_stop_outside_the_workflow_is_offered_no_fix_and_a_start_is_refu
     assert (offer.can, offer.why_not) == (False, NOT_IN_THE_WORKFLOW)
     refused = await fix_lab.ask(status=409)
     assert refused["detail"] == NOT_IN_THE_WORKFLOW
+    assert fix_lab.runtime.started == []
+    assert await fix_lab.fix_events() == []
+
+
+async def test_a_test_run_of_a_version_not_live_yet_offers_the_sandbox_step_not_a_fix(
+    fix_lab: FixLab,
+):
+    """Walk 11, major 1: a change's test run stopped, and Fix it for me started from version 1,
+    the version in use, which never ran it. The test run tried the change, a version beside the
+    one in use, so a fix of the version in use can't help."""
+    fix_lab.records.beside = True
+    await fix_lab.set_up_and_stop()
+    offer = await fix_lab.fixes.offer(RUN)
+    assert (offer.can, offer.why_not, offer.instead) == (False, NOT_LIVE_YET, "change")
+    assert (await fix_lab.ask(status=409))["detail"] == NOT_LIVE_YET
     assert fix_lab.runtime.started == []
     assert await fix_lab.fix_events() == []
 
