@@ -262,8 +262,9 @@ that is paused or turned off. "Is on your Watchlist" is left to the list check."
 ON_WHILE: Final = re.compile(
     r"\b(?:while|whether|if|when|whenever|once|until|unless|as\s+long\s+as)\b", re.IGNORECASE
 )
-"""A condition before "is on", as "while approval is on" or "whether it is on", which describes
-rather than claims."""
+"""A condition before "is on" in its own clause, as "while approval is on" or "whether it is on",
+which describes rather than claims. One in another clause, as "If nobody paused it, it's still
+on", excuses nothing."""
 WILL_HAPPEN: Final = re.compile(
     r"\b(?:will|['’]ll)\s+(?:now\s+|then\s+|also\s+)?(?:run|check|start|post|send|create|"
     r"raise|file|go\s+out|write|email|notify)\b",
@@ -286,6 +287,13 @@ SUBORDINATE: Final = re.compile(
 updated"."""
 
 
+def _own_clause(sentence: str, at: int) -> str:
+    """The words of the clause that `at` sits in, from the word that starts it up to `at`, as
+    "while approval is" in "It waits while approval is on"."""
+    starts = [cut.start() for cut in CLAUSE_BREAK.finditer(sentence, 0, at)]
+    return sentence[max(starts, default=0) : at]
+
+
 def _says_it_happened(sentence: str) -> bool:
     """No negation exempts a claim here. The reply is told never to say what was or wasn't
     done, so an honest "nothing was created" falls back too, on the safe side."""
@@ -294,8 +302,9 @@ def _says_it_happened(sentence: str) -> bool:
             before = clause[: found.start()]
             if not SUBORDINATE.search(before):
                 return True
-    if any(not ON_WHILE.search(sentence[: on.start()]) for on in SAYS_ON.finditer(sentence)):
-        return True
+    for on in SAYS_ON.finditer(sentence):
+        if not ON_WHILE.search(_own_clause(sentence, on.start())):
+            return True
     promised = IS_WRITTEN.search(sentence) or WILL_HAPPEN.search(sentence)
     return promised is not None and not CONDITION.search(sentence)
 
