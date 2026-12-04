@@ -19,7 +19,7 @@ from platform_api.orchestration.agents import CardsInputs, CardSpec
 from platform_api.orchestration.dispatch import RETRY_POLICY, N8nWaker
 from platform_api.orchestration.jira import PRACTICE_SITE
 from platform_api.orchestration.model_settings import KeyBox
-from platform_api.orchestration.n8n import N8nApi
+from platform_api.orchestration.n8n import N8nApi, N8nWorkflows
 from platform_api.orchestration.n8n_call_service import NodeCalls
 from platform_api.orchestration.n8n_calls import (
     NOT_ON,
@@ -96,6 +96,7 @@ from tests.fake_n8n import FakeN8n as N8nRecords
 from tests.support import ALICE, BOB, NOW, SPEC
 from tests.test_monitoring_http import ALICE as DEV_ALICE
 from tests.test_monitoring_http import app_for
+from tests.test_n8n_api import stopped_at
 from tests.test_n8n_calls import (
     CARD,
     DEPLOYED,
@@ -652,6 +653,25 @@ async def test_a_retry_from_the_first_step_n8n_holds_no_failure_for_says_check_f
     assert said["safe_to_retry"].startswith("Check first.")
     assert "Nothing was written" not in said["safe_to_retry"]
     assert "Nothing was written" not in said["what_affected"]
+
+
+async def test_a_run_n8n_cancelled_while_its_own_post_ran_never_says_nothing_was_written(
+    e: Engine, postgres: PostgresUrls
+):
+    """W7c review, M1: n8n keeps no run data for the block it was running when it cancelled the
+    execution, so its post read as never run and Safe to retry said a retry is safe, though a
+    start again posts again."""
+    run_id, execution = await e.stopped_at_n8n_s_own_block()
+    stopped_at(e.records, execution, "canceled", "Slack post")
+    read = await N8nWorkflows(e.api, e.h.db).failure(N8nExecutionId(execution))
+    assert isinstance(read, FailedExecution)
+    e.failures.failed[execution] = read
+
+    said = (await troubleshoot(e, postgres, run_id))["answers"]
+
+    assert said["safe_to_retry"] != "Yes. Nothing was written, so a retry is safe."
+    assert said["safe_to_retry"].startswith("Check first.")
+    assert "“Slack post”" in said["safe_to_retry"]
 
 
 async def test_a_retry_while_n8n_still_runs_the_execution_is_refused_with_a_next_step(

@@ -648,6 +648,20 @@ async def test_a_cancelled_or_crashed_execution_is_a_failure_with_what_it_ran(st
     assert failed.block is not None and failed.block["name"] == "Make the changes"
     assert failed.block["type"] == TYPE_OF["write"]
     assert not failed.waited
+    assert failed.end == status
+
+
+async def test_a_run_cancelled_while_n8n_s_own_block_ran_counts_that_block_as_run() -> None:
+    """W7c review, M1: n8n saves no run data for the block it was running when it cancelled the
+    execution (spike q2-slow-stopped.trim.json), so a cancelled post read as never having run."""
+    n8n = FakeN8n()
+    stopped_at(n8n, "45", "canceled", "Slack post")
+
+    failed = await failures_for(n8n).failure(N8nExecutionId("45"))
+
+    assert isinstance(failed, FailedExecution)
+    assert failed.changed == ("Slack post",)
+    assert failed.end == "canceled"
 
 
 async def test_a_run_cancelled_while_it_waited_says_n8n_s_retry_would_pass_the_wait() -> None:
