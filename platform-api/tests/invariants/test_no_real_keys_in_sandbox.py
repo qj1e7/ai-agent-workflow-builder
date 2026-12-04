@@ -17,7 +17,14 @@ import pytest
 import platform_api
 from platform_api.builder.drafted_workflows import KEY_IN_N8N, KEY_PASTED
 from platform_api.orchestration.key_shapes import HIDDEN
-from platform_api.orchestration.mock_setup import KEY_IN, MockSetup, MockSetups, plan_copy
+from platform_api.orchestration.mock_setup import (
+    KEY_IN,
+    NO_KEY_FIELDS,
+    MockSetup,
+    MockSetups,
+    keys_left,
+    plan_copy,
+)
 from platform_api.orchestration.sandbox import CopyMade, DraftRefused, sandbox_form
 from platform_api.orchestration.sandbox_editor import Refused, read_request
 from tests.test_drafted_questions import TOKEN, copy_of, in_a_header, opened
@@ -33,6 +40,7 @@ pytestmark = pytest.mark.anyio
 __all__ = ["gatewayed", "lab"]
 
 PACKAGE = Path(platform_api.__file__).parent
+CATALOGUE = Path(__file__).parents[3] / "contracts" / "n8n" / "catalogue.json"
 TYPED = "typed-by-hand-" + secrets.token_hex(8)
 
 MAKES_A_CREDENTIAL = {
@@ -187,8 +195,8 @@ async def test_a_key_typed_into_a_block_never_reaches_the_copy_for_editing_in_n8
     assert refused == DraftRefused((KEY_IN.format(block="Run code"),))
 
 
-ORDINARY = {"issueKey": "WAB-12", "projectKey": "WAB", "sortKey": "created"}
 NAMED_FOR_A_KEY = ("token", "apiKey", "password", "secret", "authorization")
+JIRA = "n8n-nodes-base.jira"
 
 
 def a_simulations_copy(given: dict[str, Any]) -> dict[str, Any]:
@@ -197,37 +205,90 @@ def a_simulations_copy(given: dict[str, Any]) -> dict[str, Any]:
     return planned.document
 
 
-@pytest.mark.parametrize("copy", [a_simulations_copy, sandbox_form])
-def test_an_ordinary_name_ending_in_key_is_kept_and_every_name_for_a_key_still_hides(copy: Any):
-    """Jira's Issue key, a project key and a sort key are no keys, so both copies keep them as
-    written, as a field and as a pair's name. Every name for a key is still hidden."""
-    jira = block(
-        "Read the ticket",
-        "n8n-nodes-base.jira",
-        1,
-        {"resource": "issue", "operation": "get", **ORDINARY}
-        | {name: TYPED for name in NAMED_FOR_A_KEY},
-    )
+def jira_get(name: str, issue_key: str, **more: str) -> dict[str, Any]:
+    parameters = {"resource": "issue", "operation": "get", "issueKey": issue_key, **more}
+    return block(name, JIRA, 1, parameters)
+
+
+def sending(name: str, **parameters: Any) -> dict[str, Any]:
     called = http_request()
-    called["parameters"] |= {
-        "sendQuery": True,
-        "queryParameters": {
-            "parameters": [{"name": name, "value": TYPED} for name in (*ORDINARY, "apiKey")]
-        },
+    called["name"] = name
+    called["parameters"] |= parameters
+    return called
+
+
+def header(name: str, value: str) -> dict[str, Any]:
+    return {
+        "sendHeaders": True,
+        "headerParameters": {"parameters": [{"name": name, "value": value}]},
     }
 
-    blocks = {n["name"]: n for n in copy(version(jira, called))["nodes"]}
+
+@pytest.mark.parametrize("copy", [a_simulations_copy, sandbox_form])
+def test_jiras_issue_key_shows_and_every_name_for_a_key_still_hides(copy: Any):
+    """Jira's Issue key names a ticket, not a key, so both copies keep it as written. Every name
+    for a key on the same block is still hidden."""
+    jira = jira_get("Read the ticket", "WAB-12", **dict.fromkeys(NAMED_FOR_A_KEY, TYPED))
+
+    blocks = {n["name"]: n for n in copy(version(jira))["nodes"]}
 
     assert blocks["Read the ticket"]["parameters"] == {
         "resource": "issue",
         "operation": "get",
-        **ORDINARY,
+        "issueKey": "WAB-12",
         **dict.fromkeys(NAMED_FOR_A_KEY, HIDDEN),
     }
-    pairs = blocks["Call anything"]["parameters"]["queryParameters"]["parameters"]
-    assert {p["name"]: p["value"] for p in pairs} == dict.fromkeys(ORDINARY, TYPED) | {
-        "apiKey": HIDDEN
+
+
+@pytest.mark.parametrize("copy", [a_simulations_copy, sandbox_form])
+def test_a_jira_name_on_what_a_block_sends_still_hides_its_value(copy: Any):
+    """Only the Jira block's own field is exempt. As a header, query or body pair's name, or a
+    JSON field a block sends, issueKey and projectKey are names for a key."""
+    called = sending(
+        "Call anything",
+        **header("projectKey", TYPED),
+        sendQuery=True,
+        queryParameters={"parameters": [{"name": "issueKey", "value": TYPED}]},
+        sendBody=True,
+        specifyBody="json",
+        jsonBody=json.dumps({"issueKey": TYPED, "title": "New"}),
+    )
+
+    sent = {n["name"]: n for n in copy(version(called))["nodes"]}["Call anything"]["parameters"]
+
+    assert TYPED not in json.dumps(sent)
+    assert sent["headerParameters"]["parameters"] == [{"name": "projectKey", "value": HIDDEN}]
+    assert sent["queryParameters"]["parameters"] == [{"name": "issueKey", "value": HIDDEN}]
+    assert json.loads(sent["jsonBody"]) == {"issueKey": HIDDEN, "title": "New"}
+
+
+def test_the_backstop_does_not_share_the_exemption_for_what_a_block_sends():
+    """keys_left reads a copy again whole. Jira's own Issue key passes unless it is shaped like a
+    key; a plain value under a header named projectKey, or a key-shaped one in a JSON field named
+    issueKey, refuses the copy."""
+    copy = {
+        "name": "Release check",
+        "nodes": [
+            jira_get("Read the ticket", "WAB-12"),
+            jira_get("Read a shaped ticket", TOKEN),
+            sending("Send the header", **header("projectKey", TYPED)),
+            sending("Send the body", jsonBody=json.dumps({"issueKey": TOKEN})),
+        ],
+        "connections": {},
     }
+
+    refused = {found.block for found in keys_left(copy)}
+
+    assert refused == {"Read a shaped ticket", "Send the header", "Send the body"}
+
+
+def test_each_exempt_field_is_a_text_field_of_its_block_in_the_catalogue():
+    blocks = json.loads(CATALOGUE.read_text())["blocks"]
+    for node_type, names in NO_KEY_FIELDS.items():
+        fields = {
+            (p["name"], p["type"]) for v in blocks[node_type]["versions"] for p in v["parameters"]
+        }
+        assert {(name, "string") for name in names} <= fields, node_type
 
 
 async def test_a_key_hidden_from_the_sandbox_editor_stays_in_the_revision_after_done(lab: Lab):

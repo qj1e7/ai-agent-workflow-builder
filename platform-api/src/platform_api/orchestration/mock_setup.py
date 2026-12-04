@@ -92,9 +92,14 @@ NAMED_LIKE_A_KEY = re.compile(
     re.IGNORECASE,
 )
 """A parameter, pair or JSON field name whose value is a key, after camelCase is split."""
-NO_KEY_NAMES = frozenset({"issueKey", "projectKey", "sortKey"})
-"""Names the rule above would read as a key's, which name a Jira issue, a project or an order, so
-a copy keeps their values as written."""
+NO_KEY_FIELDS: Mapping[str, frozenset[str]] = {
+    "n8n-nodes-base.jira": frozenset({"issueKey"}),
+    "n8n-nodes-base.elasticSecurity": frozenset({"projectKey"}),
+}
+"""Text fields at the top of a block's parameters that the rule above reads as a key's but that
+name a Jira ticket or project, by block type (contracts/n8n/catalogue.json). A copy keeps their
+text with only what is shaped like a key hidden. Nowhere else, so the same name on a pair or a
+JSON field a block sends still hides its value, in the scrubber and in the backstop."""
 SENT = re.compile(r"header|query|body|^json", re.IGNORECASE)
 """A parameter of one of n8n's blocks that holds what it sends with a request."""
 KEPT_ON_A_BLOCK = (
@@ -345,11 +350,24 @@ def kept_of(node: Mapping[str, Any]) -> dict[str, Any]:
     """What a copy keeps of a block, for a simulation or for editing in the sandbox: the fields
     n8n runs it by, with every key the scrubber finds hidden."""
     ours = str(node.get("type")).startswith(OURS)
-    return {
+    kept = {
         field_name: _hidden(node[field_name], by_name=field_name == "parameters" and not ours)
         for field_name in KEPT_ON_A_BLOCK
         if field_name in node
     }
+    for name, text in _no_key_fields(node).items():
+        kept["parameters"][name] = KEY_SHAPE.sub(HIDDEN, text)
+    return kept
+
+
+def _no_key_fields(node: Mapping[str, Any]) -> dict[str, str]:
+    """The block's text fields that NO_KEY_FIELDS names, as written."""
+    parameters = node.get("parameters")
+    if not isinstance(parameters, Mapping):
+        return {}
+    named = cast(Mapping[str, object], parameters)
+    fields = NO_KEY_FIELDS.get(str(node.get("type")), frozenset())
+    return {name: text for name in fields if isinstance(text := named.get(name), str)}
 
 
 def _copied(node: Mapping[str, Any], mode: BlockMode, key: MockKey | None) -> dict[str, Any]:
@@ -439,7 +457,7 @@ def keys_left(document: Mapping[str, Any], *, names: bool = True) -> tuple[Refus
         name, node_type = str(node.get("name")), str(node.get("type"))
         if KEY_SHAPE.search(name):
             left.append(RefusedBlock(HIDDEN, node_type, KEY_IN_THE_WORKFLOW, "key"))
-        elif _holds_a_key(node, by_name=names and not node_type.startswith(OURS)):
+        elif _block_holds_a_key(node, by_name=names and not node_type.startswith(OURS)):
             left.append(RefusedBlock(name, node_type, KEY_IN.format(block=name), "key"))
     links = cast(Mapping[str, object], document["connections"])
     for source, targets in links.items():
@@ -450,6 +468,16 @@ def keys_left(document: Mapping[str, Any], *, names: bool = True) -> tuple[Refus
     if _holds_a_key({k: v for k, v in document.items() if k not in ("nodes", "connections")}):
         left.append(RefusedBlock(HIDDEN, "", KEY_IN_THE_WORKFLOW, "key"))
     return tuple(left)
+
+
+def _block_holds_a_key(node: Mapping[str, Any], *, by_name: bool) -> bool:
+    """`_holds_a_key` for a block, with each field NO_KEY_FIELDS names read by its shape alone."""
+    fields = _no_key_fields(node)
+    if not fields:
+        return _holds_a_key(node, by_name=by_name)
+    parameters = cast(Mapping[str, object], node["parameters"])
+    rest = {**node, "parameters": {k: v for k, v in parameters.items() if k not in fields}}
+    return _holds_a_key(rest, by_name=by_name) or _holds_a_key(list(fields.values()))
 
 
 def _holds_a_key(value: object, *, by_name: bool = False) -> bool:
@@ -480,8 +508,6 @@ def _plain(value: object) -> bool:
 
 
 def _named_like_a_key(name: str) -> bool:
-    if name in NO_KEY_NAMES:
-        return False
     return NAMED_LIKE_A_KEY.search(re.sub(r"([a-z0-9])([A-Z])", r"\1_\2", name)) is not None
 
 
