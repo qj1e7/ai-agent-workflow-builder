@@ -610,6 +610,12 @@ class DeployApprovalView(WireModel):
         "Ask an Approver step asks on each run, one after the other, whether or not a write "
         "follows. Null when it has no such step.",
     )
+    asks_on_each_run: bool = Field(
+        default=True,
+        description="False when its Ask an Approver step comes after a proposal, so it asks only "
+        "when a run proposes a change, as the workflow page says it. The same reading the "
+        "workflow's short words use.",
+    )
 
 
 class DraftWorkflowIn(WireIn):

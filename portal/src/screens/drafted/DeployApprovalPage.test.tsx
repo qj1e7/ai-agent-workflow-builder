@@ -150,6 +150,13 @@ describe('the deploy approval page an Approver reads', () => {
     expect(said.indexOf('Tried 1 case')).toBeLessThan(said.indexOf('What it reads and changes'))
   })
 
+  it('W12a: says a step after a proposal asks only when a run proposes a change, as the workflow page does', () => {
+    const said = text(draw({ ...view, approvers: 1, asks_on_each_run: false }, null))
+    expect(said).toContain('Who approves a run that proposes a change')
+    expect(said).not.toContain('Who approves each run')
+    expect(said).toContain('Any Approver but Carol, in the Portal. A run that proposes nothing isn’t asked.')
+  })
+
   it('walk 8: says nothing of cases or an Ask step when the platform sent none', () => {
     const said = text(draw({ ...view, simulation: null, approvers: null }, null))
     expect(said).not.toContain('practice systems')

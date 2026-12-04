@@ -254,6 +254,8 @@ export const GONE_WORDS = {
 export const DEPLOY_TO_LIVE = 'Deploy to live'
 export const APPROVE_AND_DEPLOY = 'Approve and deploy'
 export const WHO_APPROVES_EACH_RUN = 'Who approves each run'
+export const WHO_APPROVES_A_PROPOSAL = 'Who approves a run that proposes a change'
+export const NOTHING_PROPOSED_ISNT_ASKED = 'A run that proposes nothing isn’t asked.'
 export const ON_PRACTICE_SYSTEMS = 'On practice systems'
 
 /** Who says yes on each run at the workflow's Ask an Approver step, as the workflow page says it, for the person who sent the draft. */

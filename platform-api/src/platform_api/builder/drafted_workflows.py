@@ -144,6 +144,7 @@ from platform_api.builder.workflow_report import (
     Team,
     WorkflowReport,
     asked_approvers,
+    asks_on_each_run,
     workflow_report,
 )
 from platform_api.db import Connection, Database, UnitOfWork, hold_workflow, json
@@ -1725,6 +1726,7 @@ class DraftedWorkflows:
             if revision.digest is None
             else await self._simulations.view(revision.digest, False),
             approvers=asked_approvers(revision.document),
+            asks_on_each_run=asks_on_each_run(revision.document),
         )
 
     async def _side_approval(
@@ -1761,6 +1763,7 @@ class DraftedWorkflows:
             change=shown.change,
             again=shown.again,
             approvers=None if shown.document is None else asked_approvers(shown.document),
+            asks_on_each_run=shown.document is None or asks_on_each_run(shown.document),
         )
 
     async def decide(
