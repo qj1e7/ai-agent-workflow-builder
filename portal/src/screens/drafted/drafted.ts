@@ -185,15 +185,18 @@ function ledTo(name: string, byName: ReadonlyMap<string, N8nBlockView>, seen: Se
 /**
  * The small step line: the blocks in the order a run meets them, with Record the run left out, and Start from the Portal left
  * out where it is a second way to start the steps a trigger starts. It shows where a person wired it to a step no trigger starts.
- * A link is drawn only into a step something leads into, so a block left unconnected in n8n never reads as joined (walk 8, major 3).
+ * A link is drawn only where the step before really leads into the next, so a block left unconnected in n8n never reads as joined (walk 8, major 3; walk 9, m3).
  */
 export function stepLineOf(blocks: readonly N8nBlockView[]): StepLine {
   const byName = new Map(blocks.map((block) => [block.name, block]))
   const others = blocks.filter((block) => block.kind !== 'start' && block.kind !== 'record')
   const started = new Set(others.flatMap((block) => ledTo(block.name, byName)))
   const shown = blocks.filter((block) => block.kind !== 'record' && (block.kind !== 'start' || ledTo(block.name, byName).some((to) => !started.has(to))))
-  const joined = new Set(shown.flatMap((block) => ledTo(block.name, byName)))
-  const stations = shown.map(
+  const reached = new Set(shown.flatMap((block) => ledTo(block.name, byName)))
+  // A block nothing reaches and that leads nowhere sits last, so the line reads from the real start (walk 9, m3).
+  const alone = (block: N8nBlockView): boolean => !reached.has(block.name) && ledTo(block.name, byName).length === 0
+  const ordered = [...shown.filter((block) => !alone(block)), ...shown.filter(alone)]
+  const stations = ordered.map(
     (block, index): Station => ({
       key: `${String(index)}:${block.name}`,
       spot: block.kind === 'ask' ? { at: 'gate' } : block.kind === 'write' ? { at: 'write' } : { at: 'agent', index },
@@ -205,7 +208,9 @@ export function stepLineOf(blocks: readonly N8nBlockView[]): StepLine {
       under: null,
     }),
   )
-  return { stations, unjoined: new Set(stations.filter((_, index) => !joined.has(shown[index]!.name)).map((station) => station.key)) }
+  // A link is drawn only where the step before it really leads into it.
+  const unjoined = stations.filter((_, index) => index === 0 || !ledTo(ordered[index - 1]!.name, byName).includes(ordered[index]!.name))
+  return { stations, unjoined: new Set(unjoined.map((station) => station.key)) }
 }
 
 /** What the check added, or null when it added nothing. */
