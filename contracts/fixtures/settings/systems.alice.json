@@ -230,5 +230,14 @@
       "tested": true
     }
   ],
-  "you_can_change": true
+  "you_can_change": true,
+  "approved_changes": {
+    "system": "jira",
+    "name": "Jira, for approved changes",
+    "address": "https://codesparks.atlassian.net",
+    "account": "changes@codesparks.example",
+    "changes": [
+      "Create a Jira ticket"
+    ]
+  }
 }

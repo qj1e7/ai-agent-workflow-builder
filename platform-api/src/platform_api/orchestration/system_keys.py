@@ -109,9 +109,21 @@ class Offered:
 
 
 @dataclass(frozen=True)
+class ApprovedChanges:
+    """Where our Make the approved changes block writes: the write connector's Jira account, set
+    in the platform's settings, so everyone sees it and nobody changes it on Settings, Systems
+    (walk 4, minor 9)."""
+
+    name: str
+    address: str
+    account: str | None
+
+
+@dataclass(frozen=True)
 class SystemsNow:
     added: tuple[SystemRow, ...]
     offered: tuple[Offered, ...]
+    approved_changes: ApprovedChanges | None
 
 
 @dataclass(frozen=True)
@@ -157,8 +169,10 @@ class SystemKeys:
         addresses: PlatformAddresses,
         people: RolesNow,
         pin: Callable[[], Awaitable[str | None]],
+        approved_changes: ApprovedChanges | None = None,
     ) -> None:
         self._db = db
+        self._approved_changes = approved_changes
         self._keys = keys
         self._n8n = n8n
         self._addresses = addresses
@@ -179,7 +193,7 @@ class SystemKeys:
             )
             for system in CATALOGUE.values()
         )
-        return SystemsNow(tuple(rows), offered)
+        return SystemsNow(tuple(rows), offered, self._approved_changes)
 
     async def places(self) -> dict[str, tuple[str | None, str | None]]:
         """Each added system's address and account, by the name the workflow report gives it."""

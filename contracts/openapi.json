@@ -2405,6 +2405,53 @@
         "title": "ApprovalView",
         "type": "object"
       },
+      "ApprovedChangesOut": {
+        "additionalProperties": false,
+        "properties": {
+          "account": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Who the write connector signs in as, when its key names one.",
+            "title": "Account"
+          },
+          "address": {
+            "description": "Where approved changes are written, as deploy records name it.",
+            "title": "Address",
+            "type": "string"
+          },
+          "changes": {
+            "description": "What our Make the approved changes block can change there, in the write registry's words.",
+            "items": {
+              "type": "string"
+            },
+            "title": "Changes",
+            "type": "array"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "system": {
+            "$ref": "#/components/schemas/SystemId",
+            "description": "The system whose card it stands beside."
+          }
+        },
+        "required": [
+          "system",
+          "name",
+          "address",
+          "account",
+          "changes"
+        ],
+        "title": "ApprovedChangesOut",
+        "type": "object"
+      },
       "ApproverRef": {
         "additionalProperties": false,
         "description": "Someone a request was sent to: who, and their name on the People list. Two people may share\na name, so only the id tells them apart.",
@@ -18224,6 +18271,17 @@
             "title": "Added",
             "type": "array"
           },
+          "approved_changes": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ApprovedChangesOut"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The account our Make the approved changes block writes with. It is set in the platform's settings, so nobody changes it here. Null when the platform has none."
+          },
           "offered": {
             "description": "Every system, in the sketch's order.",
             "items": {
@@ -18241,7 +18299,8 @@
         "required": [
           "added",
           "offered",
-          "you_can_change"
+          "you_can_change",
+          "approved_changes"
         ],
         "title": "SystemsView",
         "type": "object"

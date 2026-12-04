@@ -10,9 +10,11 @@ from pydantic import Field
 from platform_api.auth import OPERATORS_ONLY, SIGNED_IN, CurrentPrincipal
 from platform_api.orchestration.connections import CONNECTION_IDS, Connections
 from platform_api.orchestration.http import Operator
+from platform_api.orchestration.n8n_calls import NODE_WRITES
 from platform_api.orchestration.n8n_credentials import KeyState, NotPassed, TryLater
 from platform_api.orchestration.system_catalogue import FieldKind, Refused, SystemForm, SystemId
 from platform_api.orchestration.system_keys import (
+    ApprovedChanges,
     CantKeep,
     CantRead,
     NotAnOperator,
@@ -69,10 +71,29 @@ class OfferedOut(WireModel):
     tested: bool = Field(description="n8n has a connection test for it.")
 
 
+class ApprovedChangesOut(WireModel):
+    system: SystemId = Field(description="The system whose card it stands beside.")
+    name: str
+    address: str = Field(
+        description="Where approved changes are written, as deploy records name it."
+    )
+    account: str | None = Field(
+        description="Who the write connector signs in as, when its key names one."
+    )
+    changes: list[str] = Field(
+        description="What our Make the approved changes block can change there, in the write "
+        "registry's words."
+    )
+
+
 class SystemsView(WireModel):
     added: list[SystemOut]
     offered: list[OfferedOut] = Field(description="Every system, in the sketch's order.")
     you_can_change: bool = Field(description="True for an Operator.")
+    approved_changes: ApprovedChangesOut | None = Field(
+        description="The account our Make the approved changes block writes with. It is set in "
+        "the platform's settings, so nobody changes it here. Null when the platform has none."
+    )
 
 
 class ChoiceOut(WireModel):
@@ -194,6 +215,19 @@ async def get_systems(principal: CurrentPrincipal, keys: CurrentSystemKeys) -> S
             for o in now.offered
         ],
         you_can_change=Role.OPERATOR in principal.roles,
+        approved_changes=approved_changes_out(now.approved_changes),
+    )
+
+
+def approved_changes_out(found: ApprovedChanges | None) -> ApprovedChangesOut | None:
+    if found is None:
+        return None
+    return ApprovedChangesOut(
+        system="jira",
+        name=found.name,
+        address=found.address,
+        account=found.account,
+        changes=[write.name for write in NODE_WRITES if write.connector == "jira"],
     )
 
 

@@ -163,7 +163,7 @@ from platform_api.orchestration.simulation_model import SimulationModel, connect
 from platform_api.orchestration.slack_channels import WAITS as SLACK_WAITS
 from platform_api.orchestration.slack_channels import SlackChannels
 from platform_api.orchestration.system_jira import SettingsJira, SystemJira
-from platform_api.orchestration.system_keys import SystemKeys
+from platform_api.orchestration.system_keys import ApprovedChanges, SystemKeys
 from platform_api.orchestration.team_request_card import TeamsRequestChannel
 from platform_api.orchestration.teams import TeamsStub, TeamsWorkflowsWebhook
 from platform_api.orchestration.tell import TellFlow, TellOutlet, TellPractice, TellSetup
@@ -568,7 +568,15 @@ async def system_keys_of(
     if keys is None or api is None or workflows is None:
         return None
     await keys.adopt()
-    return SystemKeys(db, keys, api, platform_addresses(settings), people, workflows.n8n_version)
+    return SystemKeys(
+        db,
+        keys,
+        api,
+        platform_addresses(settings),
+        people,
+        workflows.n8n_version,
+        ApprovedChanges(APPROVED_JIRA, jira_address(settings), jira_account(settings)),
+    )
 
 
 @dataclass(frozen=True)
