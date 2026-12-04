@@ -246,7 +246,7 @@ def fix_dedupe_key(data: FixData) -> str:
 WIDENED: Final[Mapping[FixWidening, str]] = {
     "outside_failed_part": "changes a block outside the failed part",
     "adds_a_block": "adds a block",
-    "adds_a_write": "changes what a block does",
+    "adds_a_write": "makes a block do something else",
     "adds_a_system": "adds a system",
     "adds_a_key": "touches a key",
     "reads_a_key": "reads where a key can be",
