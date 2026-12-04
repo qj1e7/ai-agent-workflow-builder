@@ -119,11 +119,16 @@ export function Building({ useCaseId, title, parts, newAgents, draftKept }: Buil
   const steps = replay.done ? stepParts(planner?.approval_steps ?? setUp?.created.approval_steps ?? []) : []
   const said = planner ? deployWords(planner) : ''
   const canDeploy = planner?.can_deploy === true
+  // With no digest the platform checks no version, so the card waits until it knows the one it drew.
+  const drawn = useCase?.digest ?? null
   const press = (
     <Button
       variant={main}
       loading={deploy.isPending}
-      onClick={() => pressOnce(latch, (outcome) => deploy.mutate(useCase?.digest ?? null, outcome), { onSuccess: () => setProblem(null), onError: (error) => setProblem(words(error)) })}
+      disabled={drawn === null}
+      onClick={() => {
+        if (drawn !== null) pressOnce(latch, (outcome) => deploy.mutate(drawn, outcome), { onSuccess: () => setProblem(null), onError: (error) => setProblem(words(error)) })
+      }}
     >
       {DEPLOY_TO_LIVE}
     </Button>
