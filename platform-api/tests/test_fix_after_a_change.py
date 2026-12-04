@@ -377,6 +377,35 @@ async def test_the_person_who_described_a_planner_layout_never_approves_its_fix(
     assert (await fix_lab.page(approval_id, user="dave"))["you_can_decide"] is True
 
 
+async def test_a_version_laid_out_again_while_its_fix_starts_gives_no_fix(
+    fix_lab: FixLab, monkeypatch: pytest.MonkeyPatch
+):
+    """The Fable review of W10b, minor 5: the plan is read before the fix's lock is held, and
+    the version's document is rewritten in place meanwhile when n8n takes a deleted workflow
+    back (moves._keep_restored, service._bring_back). Under the lock the start compares the
+    document the version holds now with the one the plan was read from, and refuses."""
+    await fix_lab.set_up_and_stop()
+    read = fix_lab.lab.drafted.version_plan
+
+    async def restored_meanwhile(use_case: str, version: int) -> Any:
+        ran = await read(use_case, version)
+        async with fix_lab.db.transaction("builder") as uow:
+            await uow.conn.execute(
+                "UPDATE builder.use_case_versions SET document = jsonb_set(document,"
+                " '{settings,errorWorkflow}', '\"wfTakenBack\"') WHERE use_case_id = %s"
+                " AND version = %s",
+                (use_case, version),
+            )
+        return ran
+
+    monkeypatch.setattr(fix_lab.lab.drafted, "version_plan", restored_meanwhile)
+
+    refused = await fix_lab.ask(status=409)
+
+    assert refused["detail"] == NOT_HELD
+    assert fix_lab.runtime.started == []
+
+
 CAUSE_IN_THE_DIGEST = {
     "failed_part": ["Sprint digest"],
     "system": None,

@@ -877,6 +877,8 @@ class Fixes:
         ).fetchone()
         if held is None or held["document"] is None:
             return Refused(NOT_HELD)
+        # The plan was read before this, and a version's document is rewritten in place when n8n
+        # takes a deleted workflow back (moves._keep_restored, service._bring_back).
         if workflow_digest(held["document"]) != ran.digest:
             return Refused(NOT_HELD)
         for row in await _rows_of(conn, use_case_id):
