@@ -1443,21 +1443,56 @@ async def test_a_refused_fix_keeps_the_draft_its_cause_and_why_and_says_one_reas
     async with fix_lab.db.connection("builder") as conn:
         row = await (
             await conn.execute(
-                "SELECT refused_plan, refused_by, cause, handed_back_why, plan, stored_at"
-                " FROM builder.fixes WHERE fix_id = %s",
+                "SELECT refused_plan, refused_by, refused_cause, cause, handed_back_why, plan,"
+                " stored_at FROM builder.fixes WHERE fix_id = %s",
                 (fix_id,),
             )
         ).fetchone()
     assert row is not None
     assert WorkflowPlan.model_validate(row["refused_plan"]) == refused
     assert (row["refused_by"], row["handed_back_why"]) == ("adds_a_write", "widened")
-    assert {k: row["cause"][k] for k in CAUSE} == CAUSE
-    assert (row["plan"], row["stored_at"]) == (None, None)
+    assert {k: row["refused_cause"][k] for k in CAUSE} == CAUSE
+    assert (row["cause"], row["plan"], row["stored_at"]) == (None, None, None)
     shown = await fix_lab.view(fix_id)
     [back] = [e for e in await fix_lab.fix_events() if e.kind == "fix_handed_back"]
     assert shown["state"] == "handed_back"
     assert shown["why_handed_back"] == handed_back_words("widened", "adds_a_write")
     assert back.summary == f"I couldn’t fix this. {shown['why_handed_back']} Nothing was changed."
+
+
+async def test_an_answered_hand_back_shows_the_platform_s_own_cause_not_the_refused_one(
+    fix_lab: FixLab,
+):
+    """W13a review, major 2: the refused draft's cause went into the column the approval page
+    reads, unchecked against where the run stopped. A person then answered the hand-back, and the
+    Approver read the runtime's cause words and failed part, not the platform's own."""
+    fix_lab.records.stopped_at = READ
+    await fix_lab.set_up_and_stop()
+    [stopped] = [e.data for e in await fix_lab.log.read_after(RUN, 0) if e.kind == "run_failed"]
+    assert isinstance(stopped, RunFailedData)
+    fix_id = (await fix_lab.ask())["fix_id"]
+    refused = {
+        "version": fixed(fix_lab.stopped()).model_dump(mode="json"),
+        "cause": CAUSE,
+        "widened_by": "adds_a_write",
+    }
+    assert (await fix_lab.internal("/refusals", refused)).status_code == 204
+    data = {"fix_id": fix_id, "why": "widened", "widened_by": "adds_a_write"}
+    noted = await fix_lab.internal("/events", {"kind": "fix_handed_back", "data": data})
+    assert noted.json() == {"refused": None}, noted.text
+    answered = await fix_lab.call(
+        "carol",
+        "POST",
+        f"/api/v1/fixes/{fix_id}/answers",
+        {"setting": "repository", "typed": REPO},
+    )
+    assert answered.status_code == 200, answered.text
+    fix_lab.places.places[("repository", REPO)] = Named(REPO, REPO)
+    pressed = await fix_lab.deploy(fix_id)
+    assert pressed.status_code == 202, pressed.text
+    evidence = (await fix_lab.page(pressed.json()["approval_id"]))["fix"]
+    assert evidence["cause"] == explain_failure(stopped).likely_cause
+    assert evidence["failed_part"] == [READ]
 
 
 async def test_a_draft_is_kept_as_refused_only_while_nothing_was_stored(fix_lab: FixLab):
