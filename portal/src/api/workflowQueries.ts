@@ -1,9 +1,9 @@
 import { useEffect } from 'react'
-import { skipToken, useMutation, useQuery, useQueryClient, type QueryClient } from '@tanstack/react-query'
+import { queryOptions, skipToken, useMutation, useQuery, useQueryClient, type QueryClient } from '@tanstack/react-query'
 import { unwrap, type ApiClient } from './client'
 import { useApiClient, useCacheScope } from './context'
 import { keys } from './queries'
-import type { CreateAgentUseCase, RepublishIn, ScheduleIn, ScheduleSaveIn, UseCaseCreated, UseCaseView, VersionView, WatchlistView } from './types'
+import type { CreateAgentUseCase, RepublishIn, RunBlocksView, ScheduleIn, ScheduleSaveIn, UseCaseCreated, UseCaseView, VersionView, WatchlistView } from './types'
 
 type Move = 'pause' | 'resume' | 'restore' | 'put-back'
 
@@ -352,16 +352,25 @@ export function useRunInN8n(runId: string, seq: number, ended: boolean) {
  * Which of a run's blocks ran, for the steps everyone reads, at the run's last event. Once the run ended it is read again a few times
  * until n8n's own record is in. Off for a run on the shared run workflow, whose steps are its agents.
  */
-export function useRunBlocks(run: { readonly runId: string; readonly seq: number; readonly ended: boolean } | null) {
-  const client = useApiClient()
-  const user = useCacheScope()
-  return useQuery({
+export function runBlocksOptions(client: ApiClient, user: string, run: BlocksRead | null) {
+  return queryOptions({
     queryKey: keys.runBlocks(user, run?.runId ?? '', run?.seq ?? 0),
     queryFn: run ? async () => unwrap(await client.GET('/api/v1/runs/{run_id}/blocks', { params: { path: { run_id: run.runId } } })) : skipToken,
-    placeholderData: (before) => before,
+    placeholderData: (before: RunBlocksView | undefined) => before,
     refetchInterval: (query) => (run?.ended && query.state.data?.from_n8n === false && query.state.dataUpdateCount < RECORD_TRIES ? RECORD_EVERY_MS : false),
     retry: false,
   })
+}
+
+/** Which run to read the blocks of, and at which event: a new event the page reads at is a new read. */
+export interface BlocksRead {
+  readonly runId: string
+  readonly seq: number
+  readonly ended: boolean
+}
+
+export function useRunBlocks(run: BlocksRead | null) {
+  return useQuery(runBlocksOptions(useApiClient(), useCacheScope(), run))
 }
 
 /** Asks the platform to look in n8n for this workflow now, once, as its In n8n tab opens (ENGINE-PLAN section 1, row 5). */

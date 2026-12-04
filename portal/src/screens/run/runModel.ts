@@ -723,31 +723,52 @@ function stoppedStationOf(stations: readonly Skeleton[], plan: readonly PlanBloc
   return Math.max(0, stations.findIndex((station) => station.key !== 'trigger' && station.label === block))
 }
 
-function stateOf(model: RunModel, station: Skeleton, index: number, current: number, failed: number): StepState {
+/**
+ * How far along a line of n8n blocks the run's events show it went: the gate once it asked, a write it made, and each block a Read
+ * or a Tell names. A passed test run stops at the gate. The events say nothing of n8n's own blocks, so a block past this is drawn not
+ * reached until n8n's record says whether it ran.
+ */
+function provenOf(model: RunModel, stations: readonly Skeleton[]): number {
+  const named = new Set(model.chat.flatMap((item) => (item.kind === 'read' || item.kind === 'told' ? [item.block] : [])))
+  const tested = model.phase.state === 'succeeded' && model.phase.outcome === 'test_passed'
+  return stations.reduce((furthest, station, index) => {
+    const { at } = station.spot
+    const shown = (at === 'gate' && (model.approvalId !== null || tested)) || (at === 'write' && model.written.length > 0) || (at === 'step' && named.has(station.label))
+    return shown ? index : furthest
+  }, 0)
+}
+
+function stateOf(model: RunModel, station: Skeleton, index: number, current: number, failed: number, proven: number): StepState {
   const { phase } = model
   const at = station.spot.at
   const unfilled = at === 'agent' && station.agent === null
   if (at === 'started') return phase.state === 'failed' && index === failed ? 'err' : 'done'
+  const passed: StepState = at === 'step' ? (index <= proven ? 'done' : 'todo') : unfilled ? 'skip' : 'done'
   switch (phase.state) {
     case 'failed':
       if (index === failed) return 'err'
       return index < failed ? (unfilled ? 'skip' : 'done') : 'todo'
     case 'succeeded':
-      if (phase.outcome !== 'written' && (at === 'gate' || at === 'write')) return 'skip'
-      return unfilled ? 'skip' : 'done'
+      if (at === 'gate') return model.approvalId !== null ? 'done' : 'skip'
+      if (at === 'write') return phase.outcome === 'written' ? 'done' : 'skip'
+      return passed
     case 'rejected':
       if (at === 'gate') return 'no'
       if (at === 'write') return 'skip'
-      return unfilled ? 'skip' : 'done'
+      return passed
     case 'skipped':
       return 'skip'
     case 'expired':
     case 'lost':
       if (at === 'gate') return phase.state === 'lost' ? 'done' : 'skip'
       if (at === 'write') return 'skip'
-      return unfilled ? 'skip' : 'done'
+      return passed
     case 'awaiting_approval':
       if (at === 'gate') return 'wait'
+      break
+    case 'acting':
+      if (at === 'gate') return 'done'
+      if (at === 'step') return passed
       break
     default:
       break
@@ -824,9 +845,10 @@ export function stationsOf(model: RunModel, plan: readonly PlanBlock[] | null, t
   const stations = skeleton(model, plan, trigger)
   const current = stationOf(stations, model.spot)
   const failed = model.phase.state === 'failed' ? stoppedStationOf(stations, plan, model) : -1
+  const proven = provenOf(model, stations)
   const record = ran?.from_n8n && fromBlocks(plan) ? ran.states : null
   return stations.map((station, index) => {
-    const reached = record && station.key !== 'trigger' ? RAN_AS[record[station.label] ?? 'none'] : stateOf(model, station, index, current, failed)
+    const reached = record && station.key !== 'trigger' ? RAN_AS[record[station.label] ?? 'none'] : stateOf(model, station, index, current, failed, proven)
     const state = reached === 'done' && sentNothing(model, station) !== null ? 'skip' : reached
     const agent = faceAgent(model, station, state)
     const face = agent === null ? 'idle' : agent.id === PLANNER_ID && state === 'now' ? 'thinking' : FACE[state]
