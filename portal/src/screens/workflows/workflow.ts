@@ -200,9 +200,9 @@ type ByHandFacts = Pick<UseCaseView, 'schedule'> & Partial<Pick<UseCaseView, 'st
 /** On with no schedule, while Run now can start it: pressing Run now is the only way it runs. Run now refuses a draft or a paused one. */
 export const runsOnlyByHand = ({ state, schedule, start_refused: refused }: ByHandFacts): boolean => state === 'on' && !schedule && !refused
 
-export function nextRunWords(useCase: Pick<UseCaseView, 'state' | 'next_run_at' | 'schedule'> & Partial<Pick<UseCaseView, 'move_refused' | 'start_refused'>>, now: Date): string {
+export function nextRunWords(useCase: Pick<UseCaseView, 'state' | 'next_run_at' | 'schedule'> & Partial<Pick<UseCaseView, 'move_refused' | 'start_refused' | 'not_deployed'>>, now: Date): string {
   if (isOff(useCase.state)) return 'Paused'
-  if (useCase.schedule?.held || useCase.move_refused) return 'Not running'
+  if (useCase.schedule?.held || useCase.move_refused || useCase.not_deployed) return 'Not running'
   if (runsOnlyByHand(useCase)) return RUN_NOW_ONLY
   return useCase.next_run_at ? nextRunAt(useCase.next_run_at, now, useCase.schedule?.time_zone) : 'Not scheduled'
 }
@@ -386,7 +386,7 @@ export function undoProblem(version: number, name: string, error: unknown, words
 }
 
 type ActionFacts = Pick<UseCaseView, 'template' | 'state' | 'schedule'> &
-  Partial<Pick<UseCaseView, 'start_refused' | 'made_in_n8n_by' | 'grade' | 'deleted_in_n8n_at' | 'move_refused'>>
+  Partial<Pick<UseCaseView, 'start_refused' | 'not_deployed' | 'made_in_n8n_by' | 'grade' | 'deleted_in_n8n_at' | 'move_refused'>>
 
 /**
  * The page's own main button: Run now for a workflow with no schedule, since pressing it is the only way that workflow runs. Never for one
@@ -414,7 +414,7 @@ export function menuActionsOf(useCase: ActionFacts, viewer: Viewer): readonly Me
  * What an Operator can do to a workflow. A draft never runs on its schedule or by Run now, so it has a test run instead, and Turn it on
  * once a test run passed (ADR 0044). Pausing a draft would change nothing, so it has no Pause.
  */
-export function controlsOf(useCase: Pick<UseCaseView, 'template' | 'state'> & Partial<Pick<UseCaseView, 'last_run' | 'start_refused'>>, viewer: Viewer): readonly Control[] {
+export function controlsOf(useCase: Pick<UseCaseView, 'template' | 'state'> & Partial<Pick<UseCaseView, 'last_run' | 'start_refused' | 'not_deployed'>>, viewer: Viewer): readonly Control[] {
   if (!viewer.operator) return []
   const offered: readonly Control[] =
     useCase.state === 'draft'
@@ -426,7 +426,7 @@ export function controlsOf(useCase: Pick<UseCaseView, 'template' | 'state'> & Pa
         : useCase.state === 'changed_outside'
           ? ['delete']
           : ['run', 'pause', 'delete']
-  const allowed = useCase.start_refused ? offered.filter((control) => control !== 'run' && control !== 'test') : offered
+  const allowed = useCase.start_refused || useCase.not_deployed ? offered.filter((control) => control !== 'run' && control !== 'test') : offered
   // Deleting the workflow would delete the list it checks, so the watchlist keeps no Delete.
   return isWatchlist(useCase) ? allowed.filter((control) => control !== 'delete') : allowed
 }
@@ -587,7 +587,7 @@ export interface Banner {
 
 interface BannerFacts {
   readonly useCase: Pick<UseCaseView, 'use_case_id' | 'template' | 'state' | 'next_run_at' | 'schedule' | 'last_run'> &
-    Partial<Pick<UseCaseView, 'grade' | 'findings' | 'blocks' | 'deleted_in_n8n_at' | 'version' | 'move_refused' | 'made_in_n8n_by' | 'start_refused' | 'changed_outside' | 'deployed_with_approval_off'>>
+    Partial<Pick<UseCaseView, 'grade' | 'findings' | 'blocks' | 'deleted_in_n8n_at' | 'version' | 'move_refused' | 'made_in_n8n_by' | 'start_refused' | 'not_deployed' | 'changed_outside' | 'deployed_with_approval_off'>>
   readonly viewer: Viewer
   readonly now: Date
   readonly nameOf: NameOf
@@ -703,6 +703,8 @@ export function bannerOf({ useCase, viewer, now, nameOf, sandbox = false }: Bann
   if (useCase.move_refused) return { tone: 'bad', text: useCase.move_refused, action: null }
   const version = useCase.version ?? 1
   // A version the safety checker says can't run leads: it matters more than a pause or the last run.
+  // Every run is refused at its first call, so it leads as a stop does, while on or paused, with the platform's next step.
+  if (useCase.not_deployed) return { tone: 'bad', text: useCase.not_deployed, action: null }
   if (useCase.grade === 'cant_run') return needsFixOf(useCase, viewer, version)
   if (useCase.state === 'changed_outside') {
     return { tone: 'bad', text: changedOutsideBanner(useCase.changed_outside ?? [], sandbox, viewer.operator, putBackOf(useCase)), action: viewer.operator ? { kind: 'putback', of: putBackOf(useCase) } : null }
