@@ -71,10 +71,10 @@ TRYING = "wab-t-"
 TRY_AGAIN_SAID: Final = ("Expression timed out", "EAI_AGAIN")
 """What n8n says when it couldn't test a key now, which says nothing of the key (spike DG-S1,
 change 6): its 5-second limit to work out the key's address, and a lookup that failed for now."""
-CANT_TEST_NOW: Final = "n8n couldn't test it just now. Try again in a minute."
-COULDNT_TEST: Final = "n8n couldn't test {name} with what was filled in, so check each field."
+CANT_TEST_NOW: Final = "n8n couldn’t test it just now. Try again in a minute."
+COULDNT_TEST: Final = "n8n couldn’t test {name} with what was filled in, so check each field."
 DATABASE_DIDNT_CONNECT: Final = (
-    "{name} didn't take these details, or couldn't be reached with them, so check each one."
+    "{name} didn’t take these details, or couldn’t be reached with them, so check each one."
 )
 """What a failed test of a system n8n reaches outside its SSRF protection says, whatever n8n said,
 so no answer tells whether a port is open or a password works (the Fable review of DG9, M2)."""
@@ -337,7 +337,7 @@ class PlatformKeys:
                 summary = (
                     f"{putting.name} was added at {now}."
                     if row is None
-                    else f"{putting.name}'s key was renewed. Before: "
+                    else f"{putting.name}’s key was renewed. Before: "
                     f"{_place_words(row['address'], row['account'])}. Now: {now}."
                 )
                 await _history.record_change(uow, "systems", UserId(putting.by), summary)
@@ -389,7 +389,7 @@ class PlatformKeys:
             if error.status == 400:
                 return NotPassed(
                     _scrubbed(
-                        f"n8n didn't take what was filled in: {error}", secrets_in(putting.data)
+                        f"n8n didn’t take what was filled in: {error}", secrets_in(putting.data)
                     )
                 )
             return TryLater(CANT_TEST_NOW)
@@ -428,7 +428,7 @@ class PlatformKeys:
             return NoTest()
         if outside_ssrf(system_id):
             return NotPassed(DATABASE_DIDNT_CONNECT.format(name=name))
-        return NotPassed(_scrubbed(f"{name} didn't accept it. n8n said: {said}", hidden))
+        return NotPassed(_scrubbed(f"{name} didn’t accept it. n8n said: {said}", hidden))
 
     async def _test_again(self, row: Mapping[str, Any]) -> Tested:
         try:
@@ -619,7 +619,7 @@ class PlatformKeys:
                 await uow.conn.execute(
                     "UPDATE orchestration.system_keys SET fingerprint = %s, n8n_created_at = NULL,"
                     " n8n_updated_at = NULL, refused = %s, checked_at = %s WHERE id = %s",
-                    (print_, f"n8n didn't take the key: {answered(error)}", uow.now, row["id"]),
+                    (print_, f"n8n didn’t take the key: {answered(error)}", uow.now, row["id"]),
                 )
             log.warning("n8n didn't take %s's key: %s", name, answered(error))
             return

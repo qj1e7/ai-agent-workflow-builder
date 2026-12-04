@@ -410,7 +410,7 @@ def settings_fixtures() -> dict[str, WireModel]:
                 "https://codesparks.zendesk.com",
                 "ops@codesparks.example",
                 state="not_working",
-                state_words="Zendesk didn't accept it. n8n said: Couldn't connect with these "
+                state_words="Zendesk didn’t accept it. n8n said: Couldn't connect with these "
                 "settings",
             )
         ),

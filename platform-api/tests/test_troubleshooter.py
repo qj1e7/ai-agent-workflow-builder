@@ -14,10 +14,13 @@ from platform_api.monitoring.troubleshooter import (
     what_happened,
 )
 from platform_api.shared import (
+    CANNOT_SEAL,
     DRAFT_CHANGED,
     FINISHED_WITHOUT_THE_CHANGE,
+    JIRA_SITE_CHANGED,
     NO_START_BLOCK,
     TEAM_TIME_ZONE,
+    UNKNOWN_PUBLISHER_WORDS,
     WRITE_STOP_ADVICE,
     would_run_for_real,
 )
@@ -44,7 +47,7 @@ def test_a_refused_write_is_told_to_check_jira_before_any_new_run():
     assert advice != explain("WriteFailed")
     assert advice.suggested_action == "ask_maintainer"
     assert "refused the write" in advice.likely_cause
-    assert "can't prove it made" in advice.likely_cause
+    assert "can’t prove it made" in advice.likely_cause
     assert WRITE_STOP_ADVICE in advice.suggestion
 
 
@@ -69,7 +72,7 @@ def test_other_reasons_ignore_the_retryable_flag():
         assert explain_failure(failure(reason, True)) == explain(reason)
 
 
-AGENTS_STOPPED = "The agents couldn't finish this step."
+AGENTS_STOPPED = "The agents couldn’t finish this step."
 
 # Each stop as the platform writes it (orchestration's service.py and runs.py), with what the
 # person is told happened. That answer may hold only what the stop itself carries.
@@ -80,7 +83,7 @@ STOPS: list[tuple[FailureStage, FailureReason, bool, str, str]] = [
         True,
         "UpstreamUnavailable: Could not check LangGraph: GitHub returned 503 Service "
         "Unavailable three times",
-        "GitHub didn't answer.",
+        "GitHub didn’t answer.",
     ),
     (
         "working",
@@ -94,7 +97,7 @@ STOPS: list[tuple[FailureStage, FailureReason, bool, str, str]] = [
         "AgentError",
         False,
         "ModelNeeded: Connect an AI model in Settings to run agents.",
-        "No AI model is connected, so the agents couldn't start.",
+        "No AI model is connected, so the agents couldn’t start.",
     ),
     (
         "working",
@@ -199,7 +202,7 @@ STOPS: list[tuple[FailureStage, FailureReason, bool, str, str]] = [
         "acting",
         "WriteFailed",
         False,
-        "jira create_ticket was refused: Jira already has MOCK-1 with this run's label, but "
+        "jira create_ticket was refused: Jira already has MOCK-1 with this run’s label, but "
         "the platform did not make it. A person needs to check that ticket.",
         "The approved write was refused.",
     ),
@@ -245,15 +248,15 @@ STOPS: list[tuple[FailureStage, FailureReason, bool, str, str]] = [
         "SafetyDenied",
         False,
         "This version failed the check.",
-        "The run stopped as it started, because this version of the workflow hasn't passed the "
+        "The run stopped as it started, because this version of the workflow hasn’t passed the "
         "safety check.",
     ),
     (
         "pending",
         "SafetyDenied",
         False,
-        "Published by someone we don't know.",
-        "The run stopped as it started, because the platform can't tell who published this "
+        "Published by someone we don’t know.",
+        "The run stopped as it started, because the platform can’t tell who published this "
         "version of the workflow.",
     ),
     (
@@ -267,9 +270,9 @@ STOPS: list[tuple[FailureStage, FailureReason, bool, str, str]] = [
         "working",
         "SafetyDenied",
         False,
-        "This platform cannot keep n8n's resume address safe, because SETTINGS_ENCRYPTION_KEY is "
+        "This platform cannot keep n8n’s resume address safe, because SETTINGS_ENCRYPTION_KEY is "
         "not set.",
-        "The run stopped before it asked for approval, because the platform can't keep n8n's "
+        "The run stopped before it asked for approval, because the platform can’t keep n8n’s "
         "resume address safe.",
     ),
 ]
@@ -328,7 +331,7 @@ def test_what_happened_is_the_advice_explanation_unless_github_didnt_answer():
 def test_github_not_answering_is_one_sentence_with_the_time_it_stopped(said: str):
     stop = failure("AgentError", True, message=f"UpstreamUnavailable: {said}")
     at = datetime(2026, 11, 13, 8, 0, 31, tzinfo=TEAM_TIME_ZONE)
-    assert answers(stop, at).what_happened == "GitHub didn't answer at 8:00."
+    assert answers(stop, at).what_happened == "GitHub didn’t answer at 8:00."
 
 
 def test_a_github_refusal_is_not_github_not_answering():
@@ -403,7 +406,7 @@ def test_the_two_refused_cases_cannot_be_retried_and_go_to_support():
         got = answers(stop)
         assert got.retry.possible is False and got.retry.asks_again is False
         assert got.next == "report"
-        assert got.safe_to_retry.startswith("No. This kind of stop can't be retried. ")
+        assert got.safe_to_retry.startswith("No. This kind of stop can’t be retried. ")
         assert explain_failure(stop).suggestion in got.safe_to_retry
 
 
@@ -501,7 +504,7 @@ def test_a_workflow_with_no_start_from_the_portal_is_named_and_not_safe_to_retry
     assert "workflow engine" not in f"{advice.likely_cause} {advice.suggestion}"
     said = answers(stop)
     assert said.what_happened == advice.explanation
-    assert said.safe_to_retry == f"No. This kind of stop can't be retried. {advice.suggestion}"
+    assert said.safe_to_retry == f"No. This kind of stop can’t be retried. {advice.suggestion}"
     assert (said.retry.possible, said.next) == (False, "report")
 
 
@@ -514,7 +517,7 @@ def test_a_test_run_whose_draft_changed_in_n8n_says_so_and_offers_a_new_test_run
     advice = explain_failure(stop)
     said = answers(stop)
     assert said.what_happened == (
-        "The test run didn't start, because the workflow changed in n8n after the platform "
+        "The test run didn’t start, because the workflow changed in n8n after the platform "
         "checked it."
     )
     assert "workflow engine" not in f"{advice.likely_cause} {advice.suggestion}"
@@ -527,7 +530,7 @@ def test_a_test_run_with_a_block_that_would_run_for_real_offers_to_change_it():
     stop = failure("DispatchFailed", False, "pending", f"n8n did not take the start: {words}")
     said = answers(stop)
     assert (
-        said.what_happened == "The test run didn't start, because a block in it would run for real."
+        said.what_happened == "The test run didn’t start, because a block in it would run for real."
     )
     assert (said.retry.possible, said.next) == (False, "change")
     assert "workflow engine" not in said.safe_to_retry
@@ -538,7 +541,7 @@ def test_a_run_whose_execution_finished_without_the_change_says_so_and_guesses_n
     stop = failure("WorkflowNodeError", False, "acting", FINISHED_WITHOUT_THE_CHANGE)
     said = answers(stop)
     assert said.what_happened == FINISHED_WITHOUT_THE_CHANGE
-    assert said.what_affected == "The approved change wasn't made."
+    assert said.what_affected == "The approved change wasn’t made."
     assert (said.retry.possible, said.next) == (False, "change")
     assert "Yes exit" in explain_failure(stop).likely_cause
     assert not asks_the_model(stop)
@@ -575,7 +578,7 @@ def test_someone_with_n8n_access_is_never_told_to_ask_someone_with_it():
 def test_a_version_that_failed_the_check_is_theirs_to_look_at_in_n8n():
     stop = failure("SafetyDenied", False, "pending", "This version failed the check.")
     assert answers(stop, n8n_access=True).safe_to_retry == (
-        "No. This kind of stop can't be retried. Nothing was read or written. Look at this "
+        "No. This kind of stop can’t be retried. Nothing was read or written. Look at this "
         "version in n8n, then start a new run once it passes the check."
     )
 
@@ -677,3 +680,16 @@ def test_n8n_s_retry_after_an_earlier_try_of_the_run_says_check_first():
         "retry may run it again."
     )
     assert (carried.retry.possible, carried.retry.asks_again) == (True, False)
+
+
+@pytest.mark.parametrize("words", [UNKNOWN_PUBLISHER_WORDS, CANNOT_SEAL, JIRA_SITE_CHANGED])
+def test_a_safety_stop_stored_before_the_words_turned_curly_gets_the_same_advice(words: str):
+    """A run stopped before 4 Dec 2026 holds the platform's words with a straight apostrophe."""
+    now = failure("SafetyDenied", False, "pending", words)
+    before = failure("SafetyDenied", False, "pending", words.replace("’", "'"))
+    assert before.message != now.message
+    assert (
+        explain_failure(before)
+        == explain_failure(now)
+        != explain_failure(failure("SafetyDenied", False, "pending", "m"))
+    )

@@ -97,7 +97,7 @@ SKIPPED = "An earlier run is still waiting for approval."
 NO_ANSWER = "No answer. Nothing was written."
 DELETED_BEFORE_AN_ANSWER = "Deleted before an answer. Nothing was written."
 STOPPED_BEFORE_WRITING = (
-    "This run started before the update and couldn't finish. Nothing was written. Start it again."
+    "This run started before the update and couldn’t finish. Nothing was written. Start it again."
 )
 STOPPED_WHILE_WRITING = (
     "This run started before the update and may have partly finished. Check Jira before you "
@@ -455,7 +455,7 @@ class Acting:
 
     def __post_init__(self) -> None:
         if (self.approval_id is None) == (self.deployed_by is None):
-            raise ValueError("a run acts under its request's approval, or its deploy, never both")
+            raise ValueError("a run acts under its request’s approval, or its deploy, never both")
 
     def claim(self, execution: N8nExecutionId) -> Acting:
         return replace(self, claimant=execution)
@@ -978,7 +978,7 @@ def run_created(
     summary = (
         f"{by.display} started a run of the {use_case_name}."
         if trigger == "person"
-        else f"{by.display}'s schedule started a check of the {use_case_name}."
+        else f"{by.display}’s schedule started a check of the {use_case_name}."
     )
     return PendingEvent(
         by,
@@ -1021,7 +1021,7 @@ def key_renewed(system: str, by: str, at: datetime, zone: ZoneInfo) -> PendingEv
     return PendingEvent(
         PLATFORM,
         "key_renewed",
-        f"{system}'s key was renewed by {by} on {shown.day} {shown:%b}, {shown:%H:%M}, after "
+        f"{system}’s key was renewed by {by} on {shown.day} {shown:%b}, {shown:%H:%M}, after "
         "this version was deployed.",
         KeyRenewedData(system=system, by=by, at=at),
     )

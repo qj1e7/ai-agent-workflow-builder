@@ -29,7 +29,7 @@ router = APIRouter()
 
 NOT_CONNECTED: Final = "This platform is not connected to n8n, so it holds no System keys."
 NO_SUCH_SYSTEM: Final = "No such system"
-NOT_ADDED: Final = "That system isn't added yet."
+NOT_ADDED: Final = "That system isn’t added yet."
 
 
 class SystemOut(WireModel):

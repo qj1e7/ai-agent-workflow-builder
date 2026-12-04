@@ -631,7 +631,7 @@ class Health(WireModel):
 REFUSED = {401: error_response("Not signed with the simulation's start secret")}
 SANDBOX_REFUSED = {401: error_response("Not signed with the sandbox routes' secret")}
 SANDBOX_DOWN = error_response("The sandbox n8n did not answer")
-CANT_COPY = "The simulation can't copy this version as it is."
+CANT_COPY = "The simulation can’t copy this version as it is."
 
 control = APIRouter(prefix="/simulation/v1", tags=["simulation"])
 
@@ -933,7 +933,7 @@ async def make_draft(
             CopyOwner(owner), digest, version, given.workflow_id, adopt=given.adopt
         )
     except N8nError, httpx.HTTPError:
-        return _sandbox_down("made a draft's copy")
+        return _sandbox_down("made a draft’s copy")
     match done:
         case DraftRefused(findings=findings):
             refused = DraftRefusedOut(detail=findings[0], findings=list(findings))
@@ -957,7 +957,7 @@ async def read_draft(
     try:
         held = await drafts.read(CopyOwner(owner), digest)
     except N8nError, httpx.HTTPError:
-        return _sandbox_down("read a draft's copy")
+        return _sandbox_down("read a draft’s copy")
     if held is None:
         return JSONResponse(status_code=404, content={"detail": NO_COPY})
     return _held_out(held)
@@ -981,7 +981,7 @@ async def read_kept_draft(
     try:
         held = await drafts.read(CopyOwner(owner), digest, workflow_id)
     except N8nError, httpx.HTTPError:
-        return _sandbox_down("read a draft's copy")
+        return _sandbox_down("read a draft’s copy")
     if held is None:
         return JSONResponse(status_code=404, content={"detail": NO_COPY})
     return _held_out(held)
@@ -1012,7 +1012,7 @@ async def remove_draft(
     try:
         await drafts.remove(CopyOwner(owner), digest)
     except N8nError, httpx.HTTPError:
-        return _sandbox_down("removed a draft's copy")
+        return _sandbox_down("removed a draft’s copy")
     return Response(status_code=204)
 
 
@@ -1034,7 +1034,7 @@ async def remove_kept_draft(
     try:
         await drafts.remove(CopyOwner(owner), digest, workflow_id)
     except N8nError, httpx.HTTPError:
-        return _sandbox_down("removed a draft's copy")
+        return _sandbox_down("removed a draft’s copy")
     return Response(status_code=204)
 
 
@@ -1060,7 +1060,7 @@ async def move_draft(
     try:
         moved = await drafts.move(CopyOwner(owner), digest, given.email, given.workflow_id)
     except N8nError, httpx.HTTPError:
-        return _sandbox_down("moved a draft's copy")
+        return _sandbox_down("moved a draft’s copy")
     match moved:
         case None:
             return JSONResponse(status_code=404, content={"detail": NO_COPY})
@@ -1089,7 +1089,7 @@ async def return_kept_draft(
     try:
         found = await drafts.give_back(CopyOwner(owner), digest, workflow_id)
     except N8nError, httpx.HTTPError:
-        return _sandbox_down("returned a draft's copy")
+        return _sandbox_down("returned a draft’s copy")
     if not found:
         return JSONResponse(status_code=404, content={"detail": NO_COPY})
     return Response(status_code=204)

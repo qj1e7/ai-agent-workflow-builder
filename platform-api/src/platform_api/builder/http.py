@@ -139,7 +139,7 @@ NO_SUCH = "No such workflow"
 NOT_FOUND = error_response("No such workflow, or it is deleted")
 NO_MODEL = "Connect an AI model in Settings first."
 NO_MODEL_TO_RUN = "Connect an AI model in Settings to run agents."
-NOT_ON_YET = "This workflow isn't on yet. Do a test run, or turn it on to run it."
+NOT_ON_YET = "This workflow isn’t on yet. Do a test run, or turn it on to run it."
 NOT_OFFERED = {
     SOFTWARE_WATCHLIST.key: "Add software on the Software page",
     AGENT_CARDS.key: "Describe the task on the Builder page",

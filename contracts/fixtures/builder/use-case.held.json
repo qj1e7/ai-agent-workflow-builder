@@ -3,7 +3,7 @@
   "version": 1,
   "template": "software_watchlist",
   "name": "Software watchlist",
-  "instruction": "Check the team's watched software for new releases and raise an upgrade ticket for each one that is behind.",
+  "instruction": "Check the team\u2019s watched software for new releases and raise an upgrade ticket for each one that is behind.",
   "params": {
     "ticket_project": "MOCK"
   },
@@ -30,7 +30,7 @@
     {
       "key": "approval_gate",
       "name": "Approval gate",
-      "description": "An Approver reviews all of the check's tickets in the Portal with one decision.",
+      "description": "An Approver reviews all of the check\u2019s tickets in the Portal with one decision.",
       "kind": "approval",
       "approvers": 1
     },

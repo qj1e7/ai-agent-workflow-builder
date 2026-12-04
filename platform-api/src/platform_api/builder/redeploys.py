@@ -61,23 +61,23 @@ from platform_api.orchestration import (
 from platform_api.shared import ApprovalId, Digest, Principal, UserId
 from platform_api.wire import WireModel
 
-WAITING: Final = "Waiting for an Approver. You can't approve your own deploy."
-DEPLOYING: Final = "It's being deployed to live now."
+WAITING: Final = "Waiting for an Approver. You can’t approve your own deploy."
+DEPLOYING: Final = "It’s being deployed to live now."
 ANOTHER_DEPLOY: Final = "Another deploy of this workflow is on its way. Wait for it to end first."
 NOTHING_MOVED: Final = (
     "No system it uses has changed since it was deployed, so put back the approved version instead."
 )
-NOT_OFF: Final = "It isn't off for a changed system any more, so nothing went live."
+NOT_OFF: Final = "It isn’t off for a changed system any more, so nothing went live."
 CHANGED: Final = (
     "Its version in use changed since Deploy to live again was pressed, so it stays off."
 )
 CHANGED_IN_N8N: Final = CHANGED_IN_N8N_TOO
-NO_N8N: Final = "This platform isn't connected to n8n, so nothing can go live."
+NO_N8N: Final = "This platform isn’t connected to n8n, so nothing can go live."
 MOVED_AGAIN: Final = (
-    "A system it uses changed again since this was asked, so it can't be approved. An Operator "
+    "A system it uses changed again since this was asked, so it can’t be approved. An Operator "
     "can press Deploy to live again to ask again."
 )
-SAME_VERSION: Final = "The workflow itself didn't change."
+SAME_VERSION: Final = "The workflow itself didn’t change."
 
 
 class DeployAgainView(WireModel):

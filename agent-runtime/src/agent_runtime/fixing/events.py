@@ -132,7 +132,7 @@ class FixHandoffData(WireModel):
     @model_validator(mode="after")
     def _fits(self) -> Self:
         if self.found not in FOUND_BY[self.to]:
-            raise ValueError(f"{self.found} isn't something code finds of {self.to}")
+            raise ValueError(f"{self.found} isn’t something code finds of {self.to}")
         named = self.to == "fix_drafter" or self.found in ("confirmed", "not_where_it_stopped")
         if named != bool(self.blocks):
             raise ValueError("blocks name the failed part, only for the hand-offs about it")

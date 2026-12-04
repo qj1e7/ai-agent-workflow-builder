@@ -399,7 +399,7 @@ def drafted_fixtures() -> dict[str, WireModel]:
             "state": "waiting",
             "can_deploy": False,
             "can_edit_in_n8n": False,
-            "why_not_deploy": "Waiting for an Approver. You can't approve your own draft.",
+            "why_not_deploy": "Waiting for an Approver. You can’t approve your own draft.",
             "approval": _approval("waiting"),
             "deploy": _deploy("waiting"),
         }
@@ -410,7 +410,7 @@ def drafted_fixtures() -> dict[str, WireModel]:
             "can_deploy": False,
             "can_discard": False,
             "can_edit_in_n8n": False,
-            "why_not_deploy": "It's on Workflows now. Change it from there.",
+            "why_not_deploy": "It’s on Workflows now. Change it from there.",
             "approval": _approval("approved"),
             "deploy": _deploy("on"),
             "sandbox": _sandbox(state="removed"),
@@ -525,7 +525,7 @@ def drafted_fixtures() -> dict[str, WireModel]:
                 ),
                 CheckView(
                     state="not_added",
-                    words="Slack isn't added yet, so the workflow can't reach it.",
+                    words="Slack isn’t added yet, so the workflow can’t reach it.",
                     system="Slack",
                     system_id="slack",
                     setting=None,
@@ -584,7 +584,7 @@ def drafted_fixtures() -> dict[str, WireModel]:
                 "name": None,
                 "state": "not_drafted",
                 "can_discard": False,
-                "said": "I couldn't draft that.",
+                "said": "I couldn’t draft that.",
                 "blocks": [],
                 "report": None,
                 "settings": [],
@@ -636,7 +636,7 @@ def drafted_fixtures() -> dict[str, WireModel]:
         "builder/drafted.deploying.json": deployed.model_copy(
             update={
                 "state": "deploying",
-                "why_not_deploy": "It's being deployed to live now.",
+                "why_not_deploy": "It’s being deployed to live now.",
                 "deploy": _deploy("moved"),
             }
         ),
@@ -664,7 +664,7 @@ def drafted_fixtures() -> dict[str, WireModel]:
             update={
                 "you_can_decide": False,
                 "why_not": (
-                    "You can't approve it. You asked for it, changed it, answered its questions "
+                    "You can’t approve it. You asked for it, changed it, answered its questions "
                     "or sent it."
                 ),
             }
@@ -674,7 +674,7 @@ def drafted_fixtures() -> dict[str, WireModel]:
                 "approval": _approval("withdrawn"),
                 "deploy": _deploy("withdrawn"),
                 "you_can_decide": False,
-                "why_not": "It's not waiting for approval any more.",
+                "why_not": "It’s not waiting for approval any more.",
             }
         ),
     }

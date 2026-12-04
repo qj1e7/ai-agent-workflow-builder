@@ -674,7 +674,7 @@ async def test_a_draft_with_a_stop_can_t_be_deployed_and_says_why(lab: Lab):
     view = await lab.start()
 
     assert (view["risky"], view["can_deploy"]) == (0, False)
-    why = "Can't run on this platform as it is: proposes a change the team hasn't allowed."
+    why = "Can’t run on this platform as it is: proposes a change the team hasn’t allowed."
     assert view["why_not_deploy"] == why
     assert [f["rule"] for f in view["report"]["flags"]] == ["change_not_allowed"]
     refused = await lab.deploy(view["drafted_id"], view["revision"])
@@ -718,16 +718,16 @@ async def test_a_draft_with_only_a_risk_note_can_be_deployed_and_counts_it(lab: 
         (
             WorkflowNotDrafted(
                 why="gave_up",
-                message="I couldn't draft that.",
+                message="I couldn’t draft that.",
                 catalogue="x",
                 sent_back=[],
                 turns=4,
             ),
-            "I couldn't draft that.",
+            "I couldn’t draft that.",
         ),
-        (NoModel(), "I couldn't draft that. No AI model is connected yet."),
-        (RuntimeDown("503"), "I couldn't draft that."),
-        (ModelProblem(reason="too_slow", message="slow"), "I couldn't draft that."),
+        (NoModel(), "I couldn’t draft that. No AI model is connected yet."),
+        (RuntimeDown("503"), "I couldn’t draft that."),
+        (ModelProblem(reason="too_slow", message="slow"), "I couldn’t draft that."),
     ],
 )
 async def test_a_draft_that_didn_t_work_says_so_and_offers_nothing_to_send(
@@ -742,7 +742,7 @@ async def test_a_draft_that_didn_t_work_says_so_and_offers_nothing_to_send(
 
 async def test_a_draft_it_couldn_t_make_offers_the_task_the_drafter_could_draft_instead(lab: Lab):
     """The card offers it as a chip that sends it to the Planner (walkthrough 2, B4-02)."""
-    said = "I couldn't draft that. The only Jira change I can make is creating a ticket."
+    said = "I couldn’t draft that. The only Jira change I can make is creating a ticket."
     lab.drafter.answers = [
         WorkflowNotDrafted(
             why="no_tool_call",
@@ -908,7 +908,7 @@ async def test_a_sent_revision_waits_for_an_approver_who_is_not_a_party(lab: Lab
     assert sorted(notice.not_deciding) == ["Alice", "Carol"]
     page = await lab.call("alice", "GET", f"/api/v1/deploy-approvals/{approval['approval_id']}")
     assert page.json()["you_can_decide"] is False
-    assert page.json()["why_not"].startswith("You can't approve it.")
+    assert page.json()["why_not"].startswith("You can’t approve it.")
     refused = await lab.call(
         "alice",
         "POST",

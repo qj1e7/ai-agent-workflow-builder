@@ -65,7 +65,7 @@ class SourceUnreadable(Exception):
 
 
 TOO_LARGE = "answered with more than a check reads"
-NOT_READ = "answered in a shape we don't read"
+NOT_READ = "answered in a shape we don’t read"
 
 
 class SourceRejected(Exception):

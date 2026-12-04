@@ -63,7 +63,7 @@ REFUSED_WORDS = (
     " help."
 )
 NOT_TAKEN_WORDS = (
-    "Not running. n8n did not take it yet, so it can't run on its schedule. The platform tries"
+    "Not running. n8n did not take it yet, so it can’t run on its schedule. The platform tries"
     " again every minute. If this stays, ask for help."
 )
 """What the workflow's page says while it cannot move, as nothing ticks its schedule (E10)."""

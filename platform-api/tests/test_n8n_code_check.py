@@ -123,7 +123,7 @@ def test_it_fails_on_a_block_reaching_what_section_2_does_not_name_for_it(
     found = problems(scan(sources), [*LISTED, "child_process", "vm2"])
 
     assert found == [
-        f"n8n-nodes-base.jira reaches {reached}, which ADR 0051 doesn't name for it. Read its "
+        f"n8n-nodes-base.jira reaches {reached}, which ADR 0051 doesn’t name for it. Read its "
         "code, then hold it off or add it to KNOWN in platform_api/n8n_code_check.py."
     ]
 
@@ -154,9 +154,9 @@ def test_a_package_nobody_has_looked_at_fails(sources: Path):
     jira_also_runs(sources, 'const git = require("simple-git/promise"); require("@scope/pkg/x");')
 
     assert problems(scan(sources), LISTED) == [
-        "n8n's blocks now read in @scope/pkg, which platform_api/n8n_block_imports.json doesn't "
+        "n8n’s blocks now read in @scope/pkg, which platform_api/n8n_block_imports.json doesn’t "
         "list. Look at what it can do, then add it.",
-        "n8n's blocks now read in simple-git, which platform_api/n8n_block_imports.json doesn't "
+        "n8n’s blocks now read in simple-git, which platform_api/n8n_block_imports.json doesn’t "
         "list. Look at what it can do, then add it.",
     ]
 

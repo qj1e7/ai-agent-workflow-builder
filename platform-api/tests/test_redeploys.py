@@ -134,7 +134,7 @@ async def test_an_approval_of_places_that_moved_again_is_refused_and_a_new_press
     bob = await v.own.planner.approve(stale)
     assert (bob.status_code, bob.json()["detail"]) == (
         403,
-        "A system it uses changed again since this was asked, so it can't be approved. An "
+        "A system it uses changed again since this was asked, so it can’t be approved. An "
         "Operator can press Deploy to live again to ask again.",
     )
     shown = (await again(v, use_case_id)).json()
@@ -197,7 +197,7 @@ async def test_a_workflow_also_changed_in_n8n_has_one_way_back_through_the_sandb
     for words in (shown["why_not_deploy"], pressed.json()["detail"], put.json()["detail"]):
         assert "through the sandbox" in words, words
         assert "Put back" not in words and "Deploy to live again" not in words, words
-    assert put.json()["detail"].startswith("Jira's address or account changed.")
+    assert put.json()["detail"].startswith("Jira’s address or account changed.")
     assert (shown["can_deploy"], shown["changed_in_n8n"]) == (False, True)
 
 

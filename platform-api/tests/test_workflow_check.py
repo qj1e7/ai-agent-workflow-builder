@@ -194,8 +194,8 @@ def stops_after_the_step(document: Doc) -> list[str]:
 
 
 READS_BEFORE = (
-    "“Create ticket” reads data from before the approval step, so the Approvers wouldn't see "
-    "what it acts on. Take it from the step's items instead."
+    "“Create ticket” reads data from before the approval step, so the Approvers wouldn’t see "
+    "what it acts on. Take it from the step’s items instead."
 )
 
 
@@ -278,7 +278,7 @@ def test_safety_the_access_review_that_removes_whoever_the_read_found_stops() ->
             "reads_before_the_step",
             "Remove from group",
             "“Remove from group” reads data from before the approval step, so the Approvers "
-            "wouldn't see what it acts on. Take it from the step's items instead.",
+            "wouldn’t see what it acts on. Take it from the step’s items instead.",
         )
     ]
 
@@ -491,7 +491,7 @@ def test_a_block_n8n_loads_that_the_checker_can_t_describe_is_a_risk_note(
     """n8n loads every built-in block (ADR 0051, build step 12), so it runs this one as it is
     once the version is deployed. The Approver reads the note (ADR 0061, section 5)."""
     assert off_findings(with_block(release_check(), block_type, "Off")) == [
-        ("operation_off", f'"Off" uses {block_type}, which the checker can\'t describe.', False)
+        ("operation_off", f'"Off" uses {block_type}, which the checker can’t describe.', False)
     ]
 
 
@@ -510,9 +510,7 @@ def test_a_block_n8n_loads_that_can_t_run_here_says_why_and_runs_anyway(
 ) -> None:
     [(rule, text, runs_anyway)] = off_findings(with_block(release_check(), block_type, "Held"))
     assert (rule, runs_anyway) == ("block_held", True)
-    assert text.startswith(
-        f'"Held" uses {block_type}, which can\'t run on this platform. {because}'
-    )
+    assert text.startswith(f'"Held" uses {block_type}, which can’t run on this platform. {because}')
 
 
 @pytest.mark.parametrize(
@@ -535,12 +533,12 @@ def test_a_block_n8n_does_not_load_can_t_run_and_never_runs(block_type: str) -> 
     """The Fable review of DG10, minor 6: a name in n8n's package or ours that the image doesn't
     serve loads no more than a community block, so the deploy page must not say it runs."""
     assert off_findings(with_block(release_check(), block_type, "Off")) == [
-        ("block_off", f'"Off" uses {block_type}, which our n8n doesn\'t load.', False)
+        ("block_off", f'"Off" uses {block_type}, which our n8n doesn’t load.', False)
     ]
 
 
 DATE = "n8n-nodes-base.dateTime"
-CANT_DESCRIBE = "the checker can't describe"
+CANT_DESCRIBE = "the checker can’t describe"
 
 
 @pytest.mark.parametrize(
@@ -842,7 +840,7 @@ def unlinked(document: Doc) -> None:
     ("name", "change", "says"),
     [
         (ERROR_WORKFLOW_NAME, lambda d: d["settings"].pop("callerPolicy"), "callerPolicy"),
-        (ERROR_WORKFLOW_NAME, http_reporter, "the checker can't describe"),
+        (ERROR_WORKFLOW_NAME, http_reporter, "the checker can’t describe"),
         (ERROR_WORKFLOW_NAME, second_report, "nothing else"),
         (ERROR_WORKFLOW_NAME, unlinked, "nothing else"),
         (SELF_TEST, lambda d: d["settings"].pop("errorWorkflow"), "error workflow"),
@@ -963,7 +961,7 @@ def test_a_notice_whose_blocks_the_checker_can_t_read_is_off() -> None:
     document = release_notice()
     node(document, "Tell Slack")["parameters"]["blocksUi"] = '{"blocks": [<!channel>'
     assert notice_findings(document) == [
-        ('"Tell Slack" has a message the checker can\'t read.', False)
+        ('"Tell Slack" has a message the checker can’t read.', False)
     ]
 
 
@@ -1024,7 +1022,7 @@ def test_a_key_the_platform_did_not_make_needs_a_fix_that_runs_anyway() -> None:
     document = release_notice()
     node(document, "Tell Slack")["credentials"] = {"slackApi": {"id": "aliceSlack", "name": "Mine"}}
     assert notice_findings(document) == [
-        ('"Tell Slack" does not use the platform\'s key.', False),
+        ('"Tell Slack" does not use the platform’s key.', False),
         ('"Tell Slack" uses a key the platform did not make.', True),
     ]
     reads = jira_read(release_notice(), {"operation": "get"}, key="aliceJira")
@@ -1065,7 +1063,7 @@ def test_a_key_on_one_of_our_own_blocks_is_not_the_platform_s_either() -> None:
 def test_a_block_n8n_loads_but_the_platform_has_not_classed_needs_a_fix_that_runs_anyway() -> None:
     document = with_block(release_notice(), "n8n-nodes-base.httpRequest", "Post it", "Newer?", 4.2)
     assert notice_findings(document) == [
-        ('"Post it" uses n8n-nodes-base.httpRequest, which the checker can\'t describe.', False)
+        ('"Post it" uses n8n-nodes-base.httpRequest, which the checker can’t describe.', False)
     ]
 
 
@@ -1113,7 +1111,7 @@ def test_a_block_for_a_system_with_no_platform_key_needs_a_fix() -> None:
 def test_a_block_with_its_key_taken_off_does_not_use_the_platform_s_key() -> None:
     document = release_notice()
     del node(document, "Tell Slack")["credentials"]
-    assert notice_findings(document) == [('"Tell Slack" does not use the platform\'s key.', False)]
+    assert notice_findings(document) == [('"Tell Slack" does not use the platform’s key.', False)]
 
 
 FEED = "https://azure.microsoft.com/en-us/updates/feed/"
@@ -1171,7 +1169,7 @@ def test_a_feed_whose_address_an_expression_picks_is_a_risk_note(url: str) -> No
     n8n's SSRF protection still judges the address when it runs."""
     document = n8n_read("n8n-nodes-base.rssFeedRead", 1.2, {"url": url}, "Read feed")
     assert run_findings(document) == [
-        ("address_by_expression", '"Read feed" calls an address the run\'s data picks.', False)
+        ("address_by_expression", '"Read feed" calls an address the run’s data picks.', False)
     ]
     assert isinstance(FLAG_RULES["address_by_expression"].clears, Note)
 
@@ -1242,7 +1240,7 @@ def test_a_block_that_calls_one_of_the_platform_s_own_addresses_stops(url: str) 
     document = n8n_read("n8n-nodes-base.rssFeedRead", 1.2, {"url": url}, "Read feed")
     [(rule, said, runs_anyway)] = run_findings(document)
     assert (rule, runs_anyway) == ("platform_address", True)
-    assert said.endswith("one of the platform's own addresses.")
+    assert said.endswith("one of the platform’s own addresses.")
     assert [f.rule for f in platform_stops(document, KEYS_MADE, PLATFORM)] == ["platform_address"]
 
 
@@ -1320,7 +1318,7 @@ def test_a_password_in_an_address_stops_as_a_key_and_never_shows() -> None:
         (
             True,
             "operation_off",
-            '"Read feed" does something the checker can\'t describe: options.ignoreSSL.',
+            '"Read feed" does something the checker can’t describe: options.ignoreSSL.',
         ),
         (
             "={{ $json.insecure }}",

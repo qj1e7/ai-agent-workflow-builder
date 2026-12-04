@@ -12,7 +12,7 @@ from typing import Final, Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
-from agent_runtime.abilities import capabilities_here
+from agent_runtime.abilities import as_prompted, capabilities_here
 from agent_runtime.contract import FreeReplyAnswer, ModelProblem
 from agent_runtime.drafting import ask_model
 from agent_runtime.how_to import HOW_TO
@@ -90,7 +90,9 @@ def verify_messages(answer: FreeReplyAnswer, ready_here: Collection[str] = ()) -
     """The system and user text: the built abilities, the how-to guide the reply was given, and
     the reply exactly as the person would see it, with its choices and its button. Nothing from
     the person's message or facts."""
-    built = [f"- {c.plain}" for c in capabilities_here(ready_here) if c.state == "ready"]
+    built = [
+        f"- {as_prompted(c.plain)}" for c in capabilities_here(ready_here) if c.state == "ready"
+    ]
     built += [f"- {line}" for line in BUILT_IN_THE_APP]
     guide = [f"- {line}" for line in HOW_TO]
     shown = [f"The reply:\n{answer.text}"]

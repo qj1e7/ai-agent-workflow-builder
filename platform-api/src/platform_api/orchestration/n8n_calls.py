@@ -304,7 +304,7 @@ def not_shown(items: Sequence[Mapping[str, Json]]) -> Refused | None:
         if _written(item) is None:
             return Refused(
                 422,
-                f"Item {number} holds broken text that can't be shown, so the run stops here and "
+                f"Item {number} holds broken text that can’t be shown, so the run stops here and "
                 "nobody is asked. Fix or leave out that field before the step.",
             )
         where = _key_in(item)
@@ -340,7 +340,7 @@ def _key_in(item: Mapping[str, Json]) -> str | None:
     without ever repeating it."""
     for name, value in item.items():
         if KEY_SHAPE.search(name):
-            return "in a field's name"
+            return "in a field’s name"
         if shaped_like_a_key(value):
             return f"in its field “{one_line(name, NAME_IN_WORDS)}”"
     return None
@@ -790,10 +790,10 @@ def read_answer(read: SourceRead) -> Answer | Refused | TryLater:
 NOT_OURS = Refused(403, "This workflow is not one our platform runs.")
 SELF_TEST_FAILS = Refused(
     409,
-    "The daily self-test fails here on purpose, to prove that n8n's error workflow reports to "
+    "The daily self-test fails here on purpose, to prove that n8n’s error workflow reports to "
     "the platform. Nothing is wrong.",
 )
-BY_HAND = Refused(403, "Nobody runs a workflow by hand in the platform's n8n.")
+BY_HAND = Refused(403, "Nobody runs a workflow by hand in the platform’s n8n.")
 VERSION_FAILED = Refused(403, VERSION_FAILED_CHECK)
 UNKNOWN_PUBLISHER = Refused(403, UNKNOWN_PUBLISHER_WORDS)
 DELETED_BEFORE = Refused(403, DELETED_BEFORE_WORDS)
@@ -816,7 +816,7 @@ NO_YES = Refused(403, "No approval for this run.")
 request, with no approved request (ADR 0061, section 4)."""
 TEST_RUN_WRITES_NOTHING = Refused(403, "A test run never writes.")
 NOT_THE_RUNNING_BLOCK = Refused(
-    403, "This block isn't the one n8n is running, so our platform doesn't answer it."
+    403, "This block isn’t the one n8n is running, so our platform doesn’t answer it."
 )
 """A write with no Ask is let through by its block's name, and makes what the blocks feeding it
 proposed, so for those calls the name must be the block n8n's own record of the execution says
@@ -826,10 +826,10 @@ NAMED_BY_N8N: Final[frozenset[NodeKind]] = frozenset({"propose", "agent", "ask"}
 whose name picks its step in the deploy record, and so its count of Approvers (DG-ASK)."""
 STEP_NOT_IN_RECORD = Refused(
     403,
-    "This block isn't an Ask an Approver step of the version that was deployed, so the run stops "
+    "This block isn’t an Ask an Approver step of the version that was deployed, so the run stops "
     "and nobody is asked.",
 )
-STEPS_NOT_READ = TryLater("Our platform is still reading this version's approval steps.")
+STEPS_NOT_READ = TryLater("Our platform is still reading this version’s approval steps.")
 
 
 def step_of(version: RanVersion, block: str) -> AskStep | Refused | TryLater | None:
@@ -849,9 +849,9 @@ def step_of(version: RanVersion, block: str) -> AskStep | Refused | TryLater | N
 
 
 DENIED: Mapping[DenyReason, str] = {
-    DenyReason.RUN_MISMATCH: "This run's records do not match its request.",
+    DenyReason.RUN_MISMATCH: "This run’s records do not match its request.",
     DenyReason.NOT_APPROVED: NO_YES.detail,
-    DenyReason.INVALID_DECISIONS: "The decisions on this run's request break the approval rules.",
+    DenyReason.INVALID_DECISIONS: "The decisions on this run’s request break the approval rules.",
     DenyReason.DIGEST_MISMATCH: "These are not the changes the Approvers approved.",
     DenyReason.UNREGISTERED_ACTION: "A change is not one our platform can make.",
     DenyReason.TARGET_CHANGED: JIRA_SITE_CHANGED,

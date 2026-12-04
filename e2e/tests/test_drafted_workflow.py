@@ -161,9 +161,9 @@ def test_a_run_time_the_words_left_out_is_asked_and_never_guessed(api: Api, mock
     assert (view["question"], asked["question"]) == ("run_time", "Mondays, at what time?")
     assert view["report"]["flags"] == [], "the place still needed is the question, not a flag"
     unread = answer(api, "carol", view, "run_time", typed="9", expect=(409,))
-    assert unread["detail"].startswith("I couldn't read a time in that.")
+    assert unread["detail"].startswith("I couldn’t read a time in that.")
     key = answer(api, "carol", view, "run_time", typed="ghp_" + "a" * 36, expect=(409,))
-    assert key["detail"] == "Don't paste keys here. An Operator adds keys in Settings."
+    assert key["detail"] == "Don’t paste keys here. An Operator adds keys in Settings."
 
     view = answer(api, "carol", view, "run_time", choice="09:00")
     assert setting_of(view, "run_time")["value"] == "every Monday at 9:00"
@@ -201,7 +201,7 @@ def test_a_draft_is_never_edited_in_the_platforms_n8n(api: Api, mock_model: None
         {"revision": view["revision"]},
         expect=(409,),
     )
-    assert refused.json()["detail"] == "Editing a draft in the sandbox isn't available here."
+    assert refused.json()["detail"] == "Editing a draft in the sandbox isn’t available here."
     assert api.get(erin, f"/api/v1/drafted-workflows/{drafted_id}")["in_n8n"] is None
     built = api.post(erin, "/api/v1/drafted-workflows/in-sandbox", expect=(409,))
-    assert built.json()["detail"] == "Editing a draft in the sandbox isn't available here."
+    assert built.json()["detail"] == "Editing a draft in the sandbox isn’t available here."

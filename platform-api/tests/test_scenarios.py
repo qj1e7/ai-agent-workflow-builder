@@ -41,7 +41,7 @@ PROPOSE = {
     "subject": "langgraph",
 }
 EXITS = ("No answer", "Make the approved changes", "Declined", "Nothing to change")
-HOW_PINNED = "Its output is pinned, so a simulation can't play it as {how}."
+HOW_PINNED = "Its output is pinned, so a simulation can’t play it as {how}."
 
 
 def block(name: str, node_type: str, version: float = 1, **parameters: Any) -> dict[str, Any]:

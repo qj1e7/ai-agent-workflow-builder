@@ -528,7 +528,7 @@ def check_platform(
             _found(
                 "not_platform_workflow",
                 None,
-                f'"{name}" is not one of the platform\'s own workflows.',
+                f'"{name}" is not one of the platform’s own workflows.',
             ),
         )
     try:
@@ -603,7 +603,7 @@ def _off_blocks(flow: Flow) -> Iterable[Finding]:
             yield _found(
                 "block_held",
                 block.name,
-                f'"{block.name}" uses {block.type}, which can\'t run on this platform. '
+                f'"{block.name}" uses {block.type}, which can’t run on this platform. '
                 f"{hold.because} It waits for {hold.waits_for}.",
                 _runs_anyway(block),
             )
@@ -615,7 +615,7 @@ def _off_blocks(flow: Flow) -> Iterable[Finding]:
             yield _found(
                 "operation_off",
                 block.name,
-                f'"{block.name}" uses {block.type}, which the checker can\'t describe.',
+                f'"{block.name}" uses {block.type}, which the checker can’t describe.',
             )
             continue
         yield _found(OFF_RULES[verdict.because], block.name, _off_words(block, verdict))
@@ -703,7 +703,7 @@ def _addresses(flow: Flow, addresses: PlatformAddresses) -> Iterable[Finding]:
             yield _found(
                 "address_by_expression",
                 block.name,
-                f'"{block.name}" calls an address the run\'s data picks.',
+                f'"{block.name}" calls an address the run’s data picks.',
             )
 
 
@@ -725,9 +725,9 @@ def called_hosts(document: Mapping[str, Any]) -> list[tuple[str, str]]:
 
 def _platform_words(name: str, called: set[Called | None]) -> str:
     said = (
-        f'"{name}" calls one of the platform\'s own addresses.'
+        f'"{name}" calls one of the platform’s own addresses.'
         if "platform" in called
-        else f'"{name}" calls an address the checker can\'t read.'
+        else f'"{name}" calls an address the checker can’t read.'
     )
     return f"{said} {WRITE_IT_OUT}" if "unknown" in called else said
 
@@ -1019,7 +1019,7 @@ before anything after it runs."""
 OURS_FIRST = "Add one of our steps first, so each run is recorded."
 
 
-CANT_DESCRIBE: Final = "Does something the checker can't describe"
+CANT_DESCRIBE: Final = "Does something the checker can’t describe"
 """The tag of one of n8n's own blocks the class file can't describe, which runs once deployed."""
 
 
@@ -1149,7 +1149,7 @@ MASS_MENTION = re.compile(r"<!(?:channel|here|everyone)\b|<!subteam\^|@(?:channe
 """Slack's words that call out everyone in a channel, a workspace or a user group, matched on text
 in NFKC and case-folded."""
 SAYS_WHAT_A_RUN_READ = "writes its message with an expression"
-UNREADABLE_WORDS = "has a message the checker can't read"
+UNREADABLE_WORDS = "has a message the checker can’t read"
 CALLS_EVERYONE = "calls out a whole channel"
 type NoticeWordsRule = Literal[
     "notice_words_expression", "notice_words_unreadable", "calls_everyone"
@@ -1264,7 +1264,7 @@ def _keys(flow: Flow, keys: Mapping[str, MadeKey]) -> Iterable[Finding]:
                 yield _found(
                     "not_platform_key",
                     block.name,
-                    f'"{block.name}" does not use the platform\'s key.',
+                    f'"{block.name}" does not use the platform’s key.',
                 )
         for kind, named in block.credentials.items():
             key = named.get("id") if isinstance(named, dict) else None
@@ -1295,7 +1295,7 @@ def _keys(flow: Flow, keys: Mapping[str, MadeKey]) -> Iterable[Finding]:
 def _off_words(block: Block, off: Off) -> str:
     match off.because:
         case "type":
-            return f'"{block.name}" uses {block.type}, which our n8n doesn\'t load.'
+            return f'"{block.name}" uses {block.type}, which our n8n doesn’t load.'
         case "version":
             return (
                 f'"{block.name}" uses version {off.value} of {block.type}, which nobody here '
@@ -1304,9 +1304,9 @@ def _off_words(block: Block, off: Off) -> str:
         case "expression":
             return f'"{block.name}" picks what it does with an expression.'
         case "operation":
-            return f'"{block.name}" does something the checker can\'t describe: {off.value}.'
+            return f'"{block.name}" does something the checker can’t describe: {off.value}.'
         case "address":
-            return f'"{block.name}" calls an address the run\'s data picks.'
+            return f'"{block.name}" calls an address the run’s data picks.'
 
 
 def _triggers(flow: Flow) -> Iterable[Finding]:
@@ -1318,7 +1318,7 @@ def _triggers(flow: Flow) -> Iterable[Finding]:
         )
 
 
-NOT_REPORTED = "Its failures do not go to the platform's error workflow."
+NOT_REPORTED = "Its failures do not go to the platform’s error workflow."
 
 
 def _settings(flow: Flow, error_workflow: str | None, time_zone: str) -> Iterable[Finding]:
@@ -1644,8 +1644,8 @@ def _reads_before_the_step(flow: Flow) -> Iterable[Finding]:
         yield _found(
             "reads_before_the_step",
             name,
-            f"“{name}” reads data from before the approval step, so the Approvers wouldn't see "
-            "what it acts on. Take it from the step's items instead.",
+            f"“{name}” reads data from before the approval step, so the Approvers wouldn’t see "
+            "what it acts on. Take it from the step’s items instead.",
         )
 
 
@@ -1788,7 +1788,7 @@ def added_on_settings(block_type: str) -> str | None:
 
 def _only_in_settings(kind: str) -> NeedsASetting:
     return NeedsASetting(
-        f"Only the platform's settings allow {kind}, and nobody can change them in the app. "
+        f"Only the platform’s settings allow {kind}, and nobody can change them in the app. "
         "Ask the team that runs the platform."
     )
 
@@ -1811,20 +1811,20 @@ class FlagRow:
 
 FLAG_RULES: Mapping[RuleId, FlagRow] = {
     "unreadable": FlagRow(
-        "The checker can't read it",
+        "The checker can’t read it",
         "Nothing in it can be checked, so nobody can say what it does.",
         "The checker read the whole workflow.",
         NeedsAnAnswer(),
     ),
     "block_off": FlagRow(
-        "Uses a block our n8n doesn't load",
-        "n8n can't run a block it doesn't load, so the workflow can't run as it is.",
+        "Uses a block our n8n doesn’t load",
+        "n8n can’t run a block it doesn’t load, so the workflow can’t run as it is.",
         "Every block loads in our n8n.",
         CantRun(),
     ),
     "block_held": FlagRow(
-        "Uses a block that can't run on this platform",
-        "n8n loads it, but it could reach n8n's own secrets or run a workflow nobody approved, "
+        "Uses a block that can’t run on this platform",
+        "n8n loads it, but it could reach n8n’s own secrets or run a workflow nobody approved, "
         "so no approval lets it run here.",
         "No block is one this platform holds off.",
         CantRun(),
@@ -1836,30 +1836,30 @@ FLAG_RULES: Mapping[RuleId, FlagRow] = {
         Note(),
     ),
     "picked_by_expression": FlagRow(
-        "Does whatever the run's data picks",
+        "Does whatever the run’s data picks",
         "What the block does is known only when it runs, so nobody can check it first.",
         "Every block does one thing, written in the block.",
         Note(),
     ),
     "operation_off": FlagRow(
-        "Does something the checker can't describe",
+        "Does something the checker can’t describe",
         "It could change data, and n8n runs it as it is on every run. HTTP Request, Code and "
-        "every block the checker doesn't know meet this.",
+        "every block the checker doesn’t know meet this.",
         "The checker can describe what each block does.",
         Note(),
     ),
     "address_by_expression": FlagRow(
-        "Reads an address the run's data picks",
+        "Reads an address the run’s data picks",
         "The run picks where it calls, so it could send what it read to any address. n8n still "
-        "refuses the platform's own addresses and private ones.",
+        "refuses the platform’s own addresses and private ones.",
         "Every address a block calls is written out in the block.",
         Note(),
     ),
     "platform_address": FlagRow(
-        "Calls one of the platform's own addresses",
-        "It could reach the platform's own services, such as its database, n8n or the cloud's "
+        "Calls one of the platform’s own addresses",
+        "It could reach the platform’s own services, such as its database, n8n or the cloud’s "
         "metadata, so no workflow may call them. Any other address works, a private one too.",
-        "No block calls one of the platform's own addresses.",
+        "No block calls one of the platform’s own addresses.",
         CantRun(),
     ),
     "nothing_starts": FlagRow(
@@ -1869,37 +1869,37 @@ FLAG_RULES: Mapping[RuleId, FlagRow] = {
         NeedsAnAnswer(),
     ),
     "no_error_workflow": FlagRow(
-        "A stopped run isn't reported",
-        "Its failures don't go to the platform's error workflow, so a stopped run wouldn't show.",
+        "A stopped run isn’t reported",
+        "Its failures don’t go to the platform’s error workflow, so a stopped run wouldn’t show.",
         "A stopped run is reported in the Portal.",
         FixedForYou("Added our error workflow, so a stopped run shows in the Portal."),
     ),
     "other_time_zone": FlagRow(
         "Runs on another time zone",
-        "Its run times wouldn't match the times the Portal shows.",
-        "Runs on the team's time zone.",
-        FixedForYou("Set the team's time zone."),
+        "Its run times wouldn’t match the times the Portal shows.",
+        "Runs on the team’s time zone.",
+        FixedForYou("Set the team’s time zone."),
     ),
     "test_runs_not_kept": FlagRow(
-        "Test runs aren't kept",
-        "n8n wouldn't keep its test runs, so nobody could look at one afterwards.",
+        "Test runs aren’t kept",
+        "n8n wouldn’t keep its test runs, so nobody could look at one afterwards.",
         "n8n keeps its test runs.",
         FixedForYou("Turned on keeping test runs."),
     ),
     "progress_not_saved": FlagRow(
-        "Progress isn't saved",
-        "n8n wouldn't save each step, so a run couldn't be linked to its record.",
+        "Progress isn’t saved",
+        "n8n wouldn’t save each step, so a run couldn’t be linked to its record.",
         "n8n saves each step of a run.",
         FixedForYou("Turned on saved progress."),
     ),
     "tell_place": FlagRow(
-        "Tells a place that isn't one of the fixed ones",
-        "Our Tell posts only to the team's Teams channel, its email list, or both.",
+        "Tells a place that isn’t one of the fixed ones",
+        "Our Tell posts only to the team’s Teams channel, its email list, or both.",
         "Every Tell goes to one of the fixed places.",
         NeedsAnAnswer(),
     ),
     "notice_place_expression": FlagRow(
-        "Posts wherever the run's data says",
+        "Posts wherever the run’s data says",
         "Where it posts is known only when it runs, so a run could post anywhere the key reaches.",
         "Every post goes to a place written in the block.",
         Note(),
@@ -1907,13 +1907,13 @@ FLAG_RULES: Mapping[RuleId, FlagRow] = {
     "notice_words_expression": FlagRow(
         "Posts words from what the run read",
         "The words are known only when it runs, and what a run reads could say anything.",
-        "Every post's words are written in the block.",
+        "Every post’s words are written in the block.",
         Note(),
     ),
     "notice_words_unreadable": FlagRow(
-        "Has words the checker can't read",
+        "Has words the checker can’t read",
         "Nobody can check what it would post.",
-        "The checker read every post's words.",
+        "The checker read every post’s words.",
         Note(),
     ),
     "calls_everyone": FlagRow(
@@ -1929,15 +1929,15 @@ FLAG_RULES: Mapping[RuleId, FlagRow] = {
         CantRun(),
     ),
     "not_platform_key": FlagRow(
-        "Doesn't use the platform's key",
-        "Each of n8n's blocks for a system runs with the key the platform made for that system.",
-        "Every block uses the platform's key for its system.",
-        FixedForYou("Put the platform's key on each of n8n's blocks."),
+        "Doesn’t use the platform’s key",
+        "Each of n8n’s blocks for a system runs with the key the platform made for that system.",
+        "Every block uses the platform’s key for its system.",
+        FixedForYou("Put the platform’s key on each of n8n’s blocks."),
     ),
     "key_not_made": FlagRow(
-        "Uses a key the platform didn't make",
-        "In the platform's n8n project a workflow could use any key kept there, a member's too.",
-        "No block uses a key the platform didn't make.",
+        "Uses a key the platform didn’t make",
+        "In the platform’s n8n project a workflow could use any key kept there, a member’s too.",
+        "No block uses a key the platform didn’t make.",
         FixedForYou("Put no other key on any block."),
     ),
     "key_for_other_block": FlagRow(
@@ -1973,32 +1973,32 @@ FLAG_RULES: Mapping[RuleId, FlagRow] = {
         NeedsAnAnswer(),
     ),
     "run_time_unshowable": FlagRow(
-        "Runs at times the Portal can't show",
+        "Runs at times the Portal can’t show",
         "n8n would pick part of the time itself, so nobody can see the next run to the minute.",
         "The Portal can show each next run.",
         Note(),
     ),
     "unknown_agent": FlagRow(
         "Names an agent card nobody saved",
-        "Our platform refuses to run an agent it doesn't know, whatever an approval says.",
+        "Our platform refuses to run an agent it doesn’t know, whatever an approval says.",
         "Every agent is a saved card.",
         IN_THE_AGENT_LIBRARY,
     ),
     "unknown_agent_input": FlagRow(
-        "Gives its agent an input the card doesn't have",
-        "Our platform refuses an input the card doesn't have, whatever an approval says.",
+        "Gives its agent an input the card doesn’t have",
+        "Our platform refuses an input the card doesn’t have, whatever an approval says.",
         "Every agent gets only its own inputs.",
         IN_THE_AGENT_LIBRARY,
     ),
     "write_place_not_allowed": FlagRow(
-        "Writes to a place the team hasn't allowed",
-        "Our platform refuses a write to a place that isn't on the team's list.",
+        "Writes to a place the team hasn’t allowed",
+        "Our platform refuses a write to a place that isn’t on the team’s list.",
         "Writes only to places the team allows.",
         JIRA_PROJECTS,
     ),
     "change_not_allowed": FlagRow(
-        "Proposes a change the team hasn't allowed",
-        "Our platform refuses a change, or a place for it, that isn't on the team's list.",
+        "Proposes a change the team hasn’t allowed",
+        "Our platform refuses a change, or a place for it, that isn’t on the team’s list.",
         "Proposes only changes the team allows.",
         JIRA_PROJECTS,
     ),
@@ -2015,10 +2015,10 @@ FLAG_RULES: Mapping[RuleId, FlagRow] = {
         Note(),
     ),
     "yes_leads_nowhere": FlagRow(
-        "An approval's Yes leads nowhere",
+        "An approval’s Yes leads nowhere",
         "After an Approver says yes, the run has no step to go on to, so it ends with nothing "
         "done.",
-        "Each approval step's Yes leads to the steps it guards.",
+        "Each approval step’s Yes leads to the steps it guards.",
         NeedsAnAnswer(),
     ),
     "proposed_after_the_step": FlagRow(

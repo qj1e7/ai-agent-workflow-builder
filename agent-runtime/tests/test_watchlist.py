@@ -202,7 +202,7 @@ class NameRefused(RepoSource):
     """The platform refuses the name lookup, as it does for a GitHub key it can't use (DG13)."""
 
     def current_name(self, repo: str) -> str:
-        raise SourceUnreadable("has a key on Settings, Systems that the platform can't use now")
+        raise SourceUnreadable("has a key on Settings, Systems that the platform can’t use now")
 
 
 def test_a_name_the_platform_would_not_look_up_is_unknown_and_the_check_still_reads_the_releases():
@@ -394,7 +394,7 @@ def test_one_source_that_answers_404_is_reported_and_the_rest_carry_on():
         e for e in result.events if isinstance(e, AgentMessageEvent) and e.agent.id != "planner"
     ]
     assert [e.data.text for e in said][0] == (
-        "I could not read FastAPI's releases: GitHub answered 404 Not Found. "
+        "I could not read FastAPI’s releases: GitHub answered 404 Not Found. "
         "I will carry on with the rest."
     )
     assert result.output.summary.endswith("FastAPI could not be checked.")

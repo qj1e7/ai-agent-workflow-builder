@@ -136,13 +136,13 @@ class KeyPlaces:
                     case "none":
                         return NotAdded()
                     case "unusable":
-                        return Unreached("Slack's key can't be used to list its channels.")
+                        return Unreached("Slack’s key can’t be used to list its channels.")
                     case "usable":
                         pass
                 listed = await self.slack.listed()
                 if value in listed.channels:
                     return Named(value, value)
-                return Unreached("Slack didn't answer.") if listed.stale else None
+                return Unreached("Slack didn’t answer.") if listed.stale else None
 
     async def now(self) -> Mapping[str, SystemNow]:
         """Each system Settings, Systems offers, by the name the workflow report gives it, and

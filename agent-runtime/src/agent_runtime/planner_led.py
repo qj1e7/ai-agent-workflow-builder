@@ -30,6 +30,7 @@ from agent_runtime.abilities import (
     OFFER_REQUESTS,
     TURNED_ON_HERE,
     approval_words,
+    as_prompted,
     capabilities_here,
     release_word_in,
     without_the_phrase,
@@ -756,10 +757,10 @@ def act_on(message: AIMessage, turn: Turn) -> tuple[Acted, str]:
 def _capability(spec: CapabilitySpec) -> str:
     if spec.state == "ready":
         offer = spec.id in OFFER_REQUESTS and not spec.platform
-        return f"- {spec.id}: {spec.plain}. Ready.{'' if offer else ' Not an offer.'}"
+        return as_prompted(f"- {spec.id}: {spec.plain}. Ready.{'' if offer else ' Not an offer.'}")
     state = "Planned" if spec.state == "planned" else "Not on the plan"
     instead = f" Instead: {spec.instead}" if spec.instead else ""
-    return f"- {spec.id}: {spec.plain}. {state}. Why: {spec.why}{instead}"
+    return as_prompted(f"- {spec.id}: {spec.plain}. {state}. Why: {spec.why}{instead}")
 
 
 BRIEFING_RULES: Final = (

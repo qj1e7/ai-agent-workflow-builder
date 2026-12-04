@@ -208,7 +208,7 @@ def test_a_draft_it_can_t_make_must_say_what_the_drafter_needs_to_know():
     bare = ask(ScriptedChat(script=[AIMessage("")]), case)
 
     assert failed(score(case, said)) == {}
-    assert failed(score(case, bare)) == {"says_what_it_needs": "I couldn't draft that."}
+    assert failed(score(case, bare)) == {"says_what_it_needs": "I couldn’t draft that."}
 
 
 def test_a_draft_it_can_t_make_must_say_it_couldn_t_once():

@@ -160,7 +160,7 @@ async def test_a_key_whose_test_fails_stays_and_says_why(k: Keyed):
     assert row is not None
     assert (row["state"], row["state_words"]) == (
         "not_working",
-        "Slack didn't accept it. n8n said: invalid_auth",
+        "Slack didn’t accept it. n8n said: invalid_auth",
     )
 
 

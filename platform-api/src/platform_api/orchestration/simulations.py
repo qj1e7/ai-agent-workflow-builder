@@ -57,7 +57,7 @@ from platform_api.orchestration.simulated_calls import GitHubPlay, SimulatedCall
 log = logging.getLogger(__name__)
 
 POLL_GAP: Final = 0.5
-DONT_FIT: Final = "The scenarios don't fit this version, so nothing ran."
+DONT_FIT: Final = "The scenarios don’t fit this version, so nothing ran."
 NOTHING_TO_RUN: Final = "There is no scenario to run."
 
 

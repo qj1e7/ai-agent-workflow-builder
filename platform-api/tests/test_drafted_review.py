@@ -111,8 +111,8 @@ async def test_a_channel_typed_in_n8n_that_doesn_t_count_is_said_on_the_card(lab
     assert r.status_code == 200, r.text
     after = r.json()
     assert after["notes"] == [
-        "You typed “#random” in n8n for “channel 1”, but that isn't a Slack channel the "
-        "platform's key can see. So it's asked again."
+        "You typed “#random” in n8n for “channel 1”, but that isn’t a Slack channel the "
+        "platform’s key can see. So it’s asked again."
     ]
     assert after["question"] == "channel_1"
     answered = await lab.answer(after, "channel_1", choice="#support")
@@ -138,7 +138,7 @@ async def test_a_channel_list_slack_gave_before_it_stopped_answering_says_how_ol
 
     channel = next(s for s in view["settings"] if s["id"] == "channel_1")
     assert channel["question"] == (
-        "Which Slack channel should it post in? Slack didn't answer just now, so these are the "
+        "Which Slack channel should it post in? Slack didn’t answer just now, so these are the "
         "channels it listed at 10:05."
     )
     assert [c["value"] for c in channel["choices"]] == ["#support", "#eng-housekeeping"]

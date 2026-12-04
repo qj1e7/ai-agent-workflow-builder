@@ -130,12 +130,12 @@ class FixedPlanner:
         if tickets > 1:
             return Reply(
                 summary=f"Planner agreed and will propose {tickets} tickets for approval.",
-                text=f"Agreed. I'll draft {tickets} tickets for an Approver to check together.",
+                text=f"Agreed. I’ll draft {tickets} tickets for an Approver to check together.",
             )
         if tickets:
             return Reply(
                 summary="Planner agreed and will propose the ticket for approval.",
-                text="Agreed. I'll draft one ticket for an Approver to check.",
+                text="Agreed. I’ll draft one ticket for an Approver to check.",
             )
         return Reply(
             summary="Planner noted that there is nothing to propose.",
@@ -289,9 +289,9 @@ TEXT_LIMIT: Final = 200
 NOTE_LIMIT: Final = 300
 WORD_LIMIT: Final = 80
 WATCHLIST_ROOTS: Final = RELEASE_ROOTS | VULNERABILITY_ROOTS
-NOT_SAID: Final = "I couldn't tell from your words."
+NOT_SAID: Final = "I couldn’t tell from your words."
 READ_IN: Final = "I read this into your words. Please check it."
-CANT_YET: Final = "I can't do this yet."
+CANT_YET: Final = "I can’t do this yet."
 CONTROL, FORMAT, SURROGATE = "Cc", "Cf", "Cs"
 INVISIBLE: Final = frozenset(
     "\u034f\u115f\u1160\u17b4\u17b5\u180b\u180c\u180d\u180f\u2800\u3164\uffa0"

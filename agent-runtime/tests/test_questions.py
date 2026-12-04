@@ -452,7 +452,7 @@ def test_a_change_to_a_workflow_whose_name_was_not_sent_says_how_many_were_read(
     result, _ = ask(unused, facts, "pause keep our software up to date", reading("change"))
     assert isinstance(result, Answered)
     assert result.answer == QuestionAnswer(
-        text="I could only read 2 of your 1,202 workflows, so I couldn't find the one you named.",
+        text="I could only read 2 of your 1,202 workflows, so I couldn’t find the one you named.",
         looked_at=["workflows"],
     )
 

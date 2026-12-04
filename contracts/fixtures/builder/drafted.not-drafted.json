@@ -6,7 +6,7 @@
   "name": null,
   "state": "not_drafted",
   "words": "Draft an n8n workflow that every Monday at 9:00 checks langchain-ai/langgraph for a new release and raises a ticket in MOCK",
-  "said": "I couldn't draft that.",
+  "said": "I couldn\u2019t draft that.",
   "instead": null,
   "started_at": "2026-11-17T01:00:00Z",
   "blocks": [],

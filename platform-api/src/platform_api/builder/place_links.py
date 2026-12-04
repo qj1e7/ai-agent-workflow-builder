@@ -128,11 +128,11 @@ def read_link(kind: LinkKind, link: str) -> FromLink | None:
 
 
 def not_named(kind: PlaceKind) -> str:
-    return f"I couldn't find a {NOUN[kind].lower()} in that link."
+    return f"I couldn’t find a {NOUN[kind].lower()} in that link."
 
 
 def other_site(kind: PlaceKind, host: str, ours: str) -> str:
-    return f"That link is to {host}, not the team's {SYSTEM_OF[kind]} at {ours}."
+    return f"That link is to {host}, not the team’s {SYSTEM_OF[kind]} at {ours}."
 
 
 def no_such(kind: PlaceKind, value: str) -> str:
@@ -140,7 +140,7 @@ def no_such(kind: PlaceKind, value: str) -> str:
 
 
 def no_key(kind: PlaceKind) -> str:
-    return f"{SYSTEM_OF[kind]} isn't added yet, so I can't look up that link."
+    return f"{SYSTEM_OF[kind]} isn’t added yet, so I can’t look up that link."
 
 
 async def named_by(reach: Reach, kind: LinkKind, link: str) -> Named | str:

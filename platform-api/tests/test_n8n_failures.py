@@ -233,12 +233,12 @@ async def test_a_place_the_source_does_not_have_fails_the_run_with_no_retry(r: R
     r.started("101")
     await r.call("101", READ, "Read release")
     block = {"name": "Read release", "type": "CUSTOM.wabRead", "parameters": {"place": REPO}}
-    said = f"GitHub can't find {REPO}."
+    said = f"GitHub can’t find {REPO}."
     assert isinstance(await r.report(node="Read release", message=said, block=block), FailedRun)
     [run] = await r.runs()
     assert isinstance(run.state, Failed)
     failure = run.state.failure
-    assert failure.message.startswith(f'GitHub can\'t find {REPO}, so "Read release" stopped.')
+    assert failure.message.startswith(f'GitHub can’t find {REPO}, so "Read release" stopped.')
     assert not failure.retryable
 
 

@@ -191,13 +191,13 @@ NAME_LIMIT: Final = 60
 ACCEPTED: Final = ("understood", "changed")
 ARTICLES: Final = re.compile(r"^(?:the|my|our|a|an)\s+", re.IGNORECASE)
 LEFT_OUT_SEARCH: Final = (
-    "I can't search by this yet. A ticket search sees each ticket's type, owner, whether it is "
+    "I can’t search by this yet. A ticket search sees each ticket’s type, owner, whether it is "
     "open or done, and when it was created, updated and done."
 )
-LEFT_OUT_YES: Final = "I can't see approvals, or who approved or reviewed a ticket, yet."
-LEFT_OUT_DO: Final = "I can't do this yet. The only change I can make is one new Jira ticket."
+LEFT_OUT_YES: Final = "I can’t see approvals, or who approved or reviewed a ticket, yet."
+LEFT_OUT_DO: Final = "I can’t do this yet. The only change I can make is one new Jira ticket."
 LEFT_OUT_WHERE: Final = "I can only put the result in a Jira project."
-LEFT_OUT_SCHEDULE: Final = "I couldn't read this as a schedule."
+LEFT_OUT_SCHEDULE: Final = "I couldn’t read this as a schedule."
 LEFT_OUT_PART: Final = NOT_FOLLOWED
 
 ANSWER_SYSTEM: Final = (
@@ -1393,7 +1393,7 @@ def could_only_read(facts: PlannerFacts) -> QuestionAnswer:
     some names were left out of the facts, and the one asked about may be among them."""
     named, total = len(facts.workflow_names()), facts.workflows_in_all()
     return QuestionAnswer(
-        text=f"I could only read {named:,} of your {total:,} workflows, so I couldn't find the one "
+        text=f"I could only read {named:,} of your {total:,} workflows, so I couldn’t find the one "
         "you named.",
         looked_at=["workflows"],
     )

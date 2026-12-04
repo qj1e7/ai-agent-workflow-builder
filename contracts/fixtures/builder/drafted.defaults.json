@@ -221,7 +221,7 @@
       },
       {
         "rule": "other_time_zone",
-        "words": "Set the team's time zone."
+        "words": "Set the team\u2019s time zone."
       },
       {
         "rule": "test_runs_not_kept",
@@ -263,7 +263,7 @@
       },
       {
         "rule": "platform_address",
-        "words": "No block calls one of the platform's own addresses."
+        "words": "No block calls one of the platform\u2019s own addresses."
       },
       {
         "rule": "nothing_starts",
@@ -307,7 +307,7 @@
       },
       {
         "rule": "yes_leads_nowhere",
-        "words": "Each approval step's Yes leads to the steps it guards."
+        "words": "Each approval step\u2019s Yes leads to the steps it guards."
       },
       {
         "rule": "proposed_after_the_step",
@@ -373,7 +373,7 @@
           }
         ],
         "mark": "guessed",
-        "said": "From your team's defaults"
+        "said": "From your team\u2019s defaults"
       },
       {
         "label": [
@@ -389,7 +389,7 @@
           }
         ],
         "mark": "guessed",
-        "said": "From your team's defaults"
+        "said": "From your team\u2019s defaults"
       }
     ],
     "approval": "It goes live only through Deploy to live.",
@@ -482,7 +482,7 @@
       ],
       "value": "MOCK",
       "mark": "guessed",
-      "said": "From your team's defaults",
+      "said": "From your team\u2019s defaults",
       "question": "Which Jira project should it use?",
       "choices": [
         {
@@ -508,7 +508,7 @@
       ],
       "value": "Any Approver on the team",
       "mark": "guessed",
-      "said": "From your team's defaults",
+      "said": "From your team\u2019s defaults",
       "question": "Who approves \u201cMake the ticket\u201d on each run?",
       "choices": [
         {

@@ -65,10 +65,10 @@ def test_a_write_refused_for_another_jira_says_why_then_the_write_step_advice_on
     assert cannot_retry(Stage.ACTING, failure) == f"SafetyDenied cannot be retried: {said}"
     advice = explain_failure(wire(Stage.ACTING, FailureReason.SAFETY_DENIED, JIRA_SITE_CHANGED))
     assert f"{advice.explanation} {advice.suggestion}".startswith(said)
-    assert "check Jira's settings" in advice.suggestion
+    assert "check Jira’s settings" in advice.suggestion
 
 
 def test_only_that_refusal_sends_people_to_jira_s_settings():
     other = explain_failure(wire(Stage.ACTING, FailureReason.SAFETY_DENIED))
     assert other.explanation != JIRA_SITE_CHANGED
-    assert "Jira's settings" not in other.suggestion
+    assert "Jira’s settings" not in other.suggestion

@@ -174,7 +174,7 @@ class LegacyN8nDrain:
         if await self._api.home_project(workflow_id) != home:
             await self._api.transfer(workflow_id, home)
             if await self._api.home_project(workflow_id) != home:
-                raise NotYet(f"n8n did not move {workflow_id} to the platform's project")
+                raise NotYet(f"n8n did not move {workflow_id} to the platform’s project")
         landed = await self._api.workflow(workflow_id)
         if landed is not None and landed.active_version_id is not None:
             await self._api.unpublish(workflow_id)

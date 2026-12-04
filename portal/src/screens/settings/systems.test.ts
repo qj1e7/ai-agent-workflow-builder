@@ -70,7 +70,7 @@ describe('the picker', () => {
     const rows = pickerRows(VIEW.offered, '')
     expect(rows).toHaveLength(21)
     expect(rows.slice(-4).map((row) => [row.name, row.reason])).toEqual([['Jira', 'Added'], ['Slack', 'Added'], ['Zendesk', 'Added'], ['PagerDuty', 'Added']])
-    expect(rows.find((row) => row.name === 'Microsoft Teams')?.reason).toBe("Needs setup. Signing in to Microsoft needs an app the platform doesn't have yet.")
+    expect(rows.find((row) => row.name === 'Microsoft Teams')?.reason).toBe("Needs setup. Signing in to Microsoft needs an app the platform doesn’t have yet.")
     expect(rows.filter((row) => row.reason === null).map((row) => row.system)).toContain('gitlab')
   })
 

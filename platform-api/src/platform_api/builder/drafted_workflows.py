@@ -208,14 +208,14 @@ off, as by a restart, and reads as not drafted."""
 PASTED_KEY: Final = KEY_SHAPE
 """Every shape the runtime's masker knows, and the report's, so neither a log nor the records
 ever hold a pasted key."""
-KEY_PASTED: Final = "Don't paste keys here. An Operator adds keys in Settings."
+KEY_PASTED: Final = "Don’t paste keys here. An Operator adds keys in Settings."
 KEY_IN_N8N: Final = (
     "A block in the sandbox holds something shaped like a key. Remove it there, then press Done "
     "in the sandbox again. An Operator adds keys in Settings."
 )
-COULDNT_DRAFT: Final = "I couldn't draft that."
-NO_MODEL: Final = "I couldn't draft that. No AI model is connected yet."
-N8N_NOT_READY: Final = "I couldn't draft that. n8n is not ready yet."
+COULDNT_DRAFT: Final = "I couldn’t draft that."
+NO_MODEL: Final = "I couldn’t draft that. No AI model is connected yet."
+N8N_NOT_READY: Final = "I couldn’t draft that. n8n is not ready yet."
 PAUSED: Final = "Drafting is paused while the platform updates."
 N8N_IMAGE: Final = "n8nio/n8n"
 """The repository of the n8n image the drafter's catalogue names (contracts/n8n/catalogue.json)."""
@@ -226,36 +226,36 @@ NO_LONGER_PASSES: Final = (
     "It no longer passes the safety check, so nothing went live. Ask for a change to draft it "
     "again."
 )
-NO_N8N: Final = "n8n isn't connected, so nothing went live."
-NO_DEPLOYS: Final = "Deploy to live isn't connected here."
-STUCK: Final = "n8n didn't take it, so nothing went live yet. Press Deploy to live to try again."
-NO_EDITING: Final = "Editing a draft in the sandbox isn't available here."
+NO_N8N: Final = "n8n isn’t connected, so nothing went live."
+NO_DEPLOYS: Final = "Deploy to live isn’t connected here."
+STUCK: Final = "n8n didn’t take it, so nothing went live yet. Press Deploy to live to try again."
+NO_EDITING: Final = "Editing a draft in the sandbox isn’t available here."
 """Drafts are edited in the sandbox n8n, never the platform's (ADR 0058, decision 3), so Edit in
 n8n is not offered where no sandbox n8n with its editor is linked (decision 6)."""
 REFUSED_THERE: Final = (
-    "The sandbox n8n refused this draft, so it can't be edited there. Ask for a change first."
+    "The sandbox n8n refused this draft, so it can’t be edited there. Ask for a change first."
 )
 NEWER_BELOW: Final = "A newer revision is below."
-SET_UP_ALREADY: Final = "It's on Workflows now. Change it from there."
+SET_UP_ALREADY: Final = "It’s on Workflows now. Change it from there."
 CHANGED_SINCE_SET_UP: Final = (
-    "It changed after it was set up, so it can't go live as it is. Delete it and draft it again."
+    "It changed after it was set up, so it can’t go live as it is. Delete it and draft it again."
 )
 """Once set up, Deploy to live puts live only the version the workflow holds, as its page draws
 it (`_moved_before`), so a newer revision, or a version changed on Workflows since, can't go."""
-SETTING_UP: Final = "It's being deployed to live now."
+SETTING_UP: Final = "It’s being deployed to live now."
 FLAGGED_NOW: Final = (
-    "It can't run on this platform under today's rules, so it can't be approved now. Ask the "
+    "It can’t run on this platform under today’s rules, so it can’t be approved now. Ask the "
     "person who pressed Deploy to live to draft it again."
 )
-NEEDED_NOW: Final = "A setting is still needed, so it can't be approved now."
+NEEDED_NOW: Final = "A setting is still needed, so it can’t be approved now."
 SAME_WORDS_WITHIN: Final = timedelta(minutes=2)
 """The same words from the same Operator within this long are one request asked twice, as a
 retried send of the chat would ask it, so they answer the drafted workflow already started."""
-STILL_DRAFTING: Final = "It's still drafting."
-IN_N8N_NOW: Final = "It's open in the sandbox. Press Done in the sandbox first."
+STILL_DRAFTING: Final = "It’s still drafting."
+IN_N8N_NOW: Final = "It’s open in the sandbox. Press Done in the sandbox first."
 WAITING_FOR_SANDBOX: Final = "Waiting for the sandbox"
 ASK_FOR_CHANGE_FIRST: Final = "Ask for a change first"
-SANDBOX_DIDNT_ANSWER: Final = "The sandbox didn't answer. Try again."
+SANDBOX_DIDNT_ANSWER: Final = "The sandbox didn’t answer. Try again."
 SANDBOX_HOLDS: Final[Mapping[SandboxState, str]] = {
     "building": WAITING_FOR_SANDBOX,
     "refused": ASK_FOR_CHANGE_FIRST,
@@ -264,11 +264,11 @@ SANDBOX_HOLDS: Final[Mapping[SandboxState, str]] = {
 """Why a draft can't be sent while the sandbox n8n has no good copy of it, by its copy's state, in
 the card's words (ADR 0058, amended on 3 Dec 2026). The platform's n8n would refuse at set-up a
 revision the sandbox n8n refused. It comes after every other reason, as the card shows it."""
-NOT_IN_N8N: Final = "It isn't open in the sandbox."
-NOT_THIS_COPY: Final = "The sandbox moved another copy than this draft's, so nothing was opened."
+NOT_IN_N8N: Final = "It isn’t open in the sandbox."
+NOT_THIS_COPY: Final = "The sandbox moved another copy than this draft’s, so nothing was opened."
 NO_SUCH_SETTING: Final = "It has no such setting."
-NOT_OPENED: Final = "The sandbox didn't take it, so it isn't open. Try again."
-NOT_READ: Final = "The sandbox didn't show it, so nothing changed. Try again."
+NOT_OPENED: Final = "The sandbox didn’t take it, so it isn’t open. Try again."
+NOT_READ: Final = "The sandbox didn’t show it, so nothing changed. Try again."
 GONE_IN_N8N: Final = (
     "The sandbox no longer has it, so nothing came back. The revision before stays as it was."
 )
@@ -328,7 +328,7 @@ def answer_first(needed: int) -> str:
 
 def cant_run(what: str) -> str:
     """Why a revision with a stop can't be deployed, naming the first."""
-    return f"Can't run on this platform as it is: {what[:1].lower()}{what[1:]}."
+    return f"Can’t run on this platform as it is: {what[:1].lower()}{what[1:]}."
 
 
 def stop_words(stops: Sequence[Flag], failing: int) -> str | None:
@@ -1628,7 +1628,7 @@ class DraftedWorkflows:
                 return Stop(NO_N8N)
             error_workflow = await n8n.error_workflow_id()
             if error_workflow is None:
-                return TryAgain("n8n's error workflow is not loaded")
+                return TryAgain("n8n’s error workflow is not loaded")
             known = await self._facts.known()
             graded = grade(newest.document, error_workflow, self._zone, known)
             if graded.stops:
@@ -2189,15 +2189,15 @@ class DraftedWorkflows:
 
 WHY_NOT: Final[Mapping[Refusal, str]] = {
     Refusal.OWN_WORK: (
-        "You can't approve it. You asked for it, changed it, answered its questions or sent it."
+        "You can’t approve it. You asked for it, changed it, answered its questions or sent it."
     ),
     Refusal.NOT_AN_APPROVER: "Only an Approver can decide a deploy.",
-    Refusal.NOT_OPEN: "It's not waiting for approval any more.",
+    Refusal.NOT_OPEN: "It’s not waiting for approval any more.",
     Refusal.STALE_DIGEST: "It changed since you opened it. Open it again.",
-    Refusal.INVALID_DECISIONS: "Its decisions don't add up, so nobody can decide it.",
-    Refusal.WRONG_STEP: "It's not waiting for this step.",
+    Refusal.INVALID_DECISIONS: "Its decisions don’t add up, so nobody can decide it.",
+    Refusal.WRONG_STEP: "It’s not waiting for this step.",
     Refusal.DECIDED_EARLIER_STEP: "You decided an earlier step.",
-    Refusal.NOT_ELIGIBLE: "You're not one of the Approvers who can decide it.",
+    Refusal.NOT_ELIGIBLE: "You’re not one of the Approvers who can decide it.",
 }
 
 
@@ -2238,7 +2238,7 @@ async def _out_of_n8n(conn: Connection, drafted_id: str) -> None:
 
 def stray_words(block: str) -> str:
     return (
-        f"“{block}” holds a placeholder no setting fills, so it can't be sent. Ask for a change "
+        f"“{block}” holds a placeholder no setting fills, so it can’t be sent. Ask for a change "
         "to draft it again."
     )
 
@@ -2252,7 +2252,7 @@ def _drafted_before(kept: Kept, number: int) -> Revision | None:
 def _not_now(state: DraftedState) -> str | None:
     match state:
         case "waiting":
-            return "Waiting for an Approver. You can't approve your own draft."
+            return "Waiting for an Approver. You can’t approve your own draft."
         case "deploying":
             return SETTING_UP
         case "deployed":
@@ -2528,7 +2528,7 @@ async def _left_by_an_earlier_try(n8n: SettingUp, kept: Kept, digest: str) -> He
         return None
     project = await n8n.platform_project()
     if project is None:
-        raise N8nError("the platform's n8n project is not recorded")
+        raise N8nError("the platform’s n8n project is not recorded")
     there = [listed.workflow for listed in await n8n.workflows_in(project)]
     recorded = kept.set_up_n8n_id
     left = [
@@ -2657,8 +2657,8 @@ async def _kept(conn: Connection, drafted_id: str) -> Kept | None:
 
 JIRA_LISTED: Final = 100
 """The most Jira projects the drafter and the question take, the team's own first."""
-NO_LINK: Final = "A link can't answer this question. Pick one of the choices."
-NOT_OURS: Final = "Propose a change writes only to the team's own Jira projects. Pick one of them."
+NO_LINK: Final = "A link can’t answer this question. Pick one of the choices."
+NOT_OURS: Final = "Propose a change writes only to the team’s own Jira projects. Pick one of them."
 
 
 def _writes_elsewhere(setting: SettingNow, facts: DrafterFacts, project: str) -> bool:

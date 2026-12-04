@@ -91,8 +91,8 @@ import { runPill, stageWords } from '../run/words'
 const WATCHLIST = watchlistUseCase as UseCaseView
 const PAUSED = pausedWatchlist as UseCaseView
 const AGENTS = agentUseCase as UseCaseView
-const NO_START = "It has no Start from the Portal block, so the Portal can't start it. Add the block in n8n."
-const NO_START_WORDS = "The workflow has no Start from the Portal block, so the Portal couldn't start it."
+const NO_START = "It has no Start from the Portal block, so the Portal can’t start it. Add the block in n8n."
+const NO_START_WORDS = "The workflow has no Start from the Portal block, so the Portal couldn’t start it."
 const AGENT_STOPPED = 'An agent could not finish its work.'
 const HELD = heldWatchlist as UseCaseView
 const run = (view: unknown, change: Partial<RunView> = {}) => ({ ...(view as RunView), ...change }) as RunView
@@ -123,7 +123,7 @@ describe('the status words', () => {
   it('read a run as the same stage words the row and the banner use', () => {
     expect(stageOfRun(run(waiting))).toMatchObject({ state: 'awaiting_approval', count: 1, tickets: true })
     expect(stageWords(stageOfRun(run(threeWaiting)), nameOf)).toBe('Waiting for approval')
-    expect(stageWords(stageOfRun(run(failed)), nameOf)).toBe("GitHub didn't answer")
+    expect(stageWords(stageOfRun(run(failed)), nameOf)).toBe("GitHub didn’t answer")
   })
 
   it('say what a finished run wrote and who said yes, and that nothing was new', () => {
@@ -184,7 +184,7 @@ describe('a workflow row’s line', () => {
 
   it('says why a run stopped in the troubleshooter’s words from the platform, never a guess from the reason code', () => {
     const noStart = { state: 'failed', declined_by: null, reason: 'DispatchFailed', at: '2026-11-02T06:53:05Z', stop: { at: '2026-11-04T04:06:57Z', what_happened: NO_START_WORDS } } as const
-    expect(line(noStart)).toBe("Daily 8:00 · last run today, the workflow has no Start from the Portal block, so the Portal couldn't start it")
+    expect(line(noStart)).toBe("Daily 8:00 · last run today, the workflow has no Start from the Portal block, so the Portal couldn’t start it")
     expect(line(noStart)).not.toMatch(/could not be reached/)
   })
 

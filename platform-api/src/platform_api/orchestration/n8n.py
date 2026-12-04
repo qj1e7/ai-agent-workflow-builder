@@ -189,7 +189,7 @@ class N8nClient:
             waited += delay
         if response.status_code == 429:
             raise N8nError(
-                f"could not sign in as {email}: n8n's sign-in was still rate limited after "
+                f"could not sign in as {email}: n8n’s sign-in was still rate limited after "
                 f"{waited:.0f}s"
             )
         if response.status_code != 200:
@@ -399,7 +399,7 @@ def _first_error(execution: Mapping[str, Any], node: str) -> str | None:
 
 def _type_names(listed: object) -> set[str]:
     if not isinstance(listed, list):
-        raise N8nError("n8n's /types/nodes.json is not a list of node types")
+        raise N8nError("n8n’s /types/nodes.json is not a list of node types")
     return {
         str(cast(dict[str, Any], t).get("name"))
         for t in cast(list[object], listed)
@@ -1126,7 +1126,7 @@ class N8nApi:
             if self._user is None:
                 await self._sign_in()
             if self._user is None:
-                raise N8nError("n8n's sign-in did not say who the owner account is")
+                raise N8nError("n8n’s sign-in did not say who the owner account is")
             return self._user
 
     async def _rest(
@@ -1407,7 +1407,7 @@ class N8nApi:
             response = await self._http.get("/types/credentials.json")
         listed = _expect(response).json()
         if not isinstance(listed, list):
-            raise N8nError("n8n's /types/credentials.json is not a list of credential types")
+            raise N8nError("n8n’s /types/credentials.json is not a list of credential types")
         return [cast(dict[str, Any], t) for t in cast(list[object], listed) if isinstance(t, dict)]
 
     async def credential_fields(self, kind: str) -> frozenset[str]:

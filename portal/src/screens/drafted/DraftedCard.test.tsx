@@ -203,7 +203,7 @@ describe('the drafted workflow card', () => {
     const html = card(waiting as DraftedWorkflowView)
     expect(text(html)).toContain('Revision 2 Waiting for approval')
     expect(text(html)).toContain(WAITING_WORDS)
-    expect(text(html), 'the platform’s own reason is not said a second time').not.toContain('You can\'t approve your own draft')
+    expect(text(html).split('You can’t approve your own draft').length - 1, 'the platform’s own reason is not said a second time').toBe(1)
     expect(buttons(html)).toEqual(['Discard'])
   })
 
@@ -285,7 +285,7 @@ describe('the drafted workflow card', () => {
   const BECAUSE = 'The only Jira change I can make is creating a ticket. I can’t close, delete or edit old tickets.'
 
   it('says once that it couldn’t draft it, under a heading that says so, never “The n8n workflow” (walkthrough 2, B4-02)', () => {
-    const words = text(card({ ...NOT_DRAFTED, said: `I couldn't draft that. ${BECAUSE}` }))
+    const words = text(card({ ...NOT_DRAFTED, said: `I couldn’t draft that. ${BECAUSE}` }))
     expect(words.startsWith('I couldn’t draft that')).toBe(true)
     expect(words).toContain(BECAUSE)
     expect(words.match(/couldn['’]t draft/gi)).toHaveLength(1)
@@ -293,7 +293,7 @@ describe('the drafted workflow card', () => {
   })
 
   it('offers the task the drafter could draft instead as a button that sends it, to an Operator in the chat', () => {
-    const view = { ...NOT_DRAFTED, said: `I couldn't draft that. ${BECAUSE}`, instead: 'List the tickets not updated for 90 days' }
+    const view = { ...NOT_DRAFTED, said: `I couldn’t draft that. ${BECAUSE}`, instead: 'List the tickets not updated for 90 days' }
     const inChat = (me?: Me) => render(<AskPlanner.Provider value={() => undefined}><DraftedCard draftedId={view.drafted_id} revision={view.card_revision} /></AskPlanner.Provider>, { view, ...(me ? { me } : {}) })
     expect(buttons(inChat())).toEqual(['Try “List the tickets not updated for 90 days”', 'Ask the team'])
     expect(buttons(inChat(BOB)), 'an Approver’s words never start a draft').toEqual(['Ask the team'])
@@ -397,9 +397,9 @@ describe('the drafted card’s simulation (ADR 0054, PR 7)', () => {
 
   it('says why nothing was tried, and offers Try again only to whoever can start it, never a dead button', () => {
     const view = simulated as DraftedWorkflowView
-    const notRun = { ...view.simulation!, state: 'not_run' as const, tried: 0, passed: 0, cases: [], said: 'The practice systems didn\'t answer, so nothing was tried.', can_try_again: true }
+    const notRun = { ...view.simulation!, state: 'not_run' as const, tried: 0, passed: 0, cases: [], said: 'The practice systems didn’t answer, so nothing was tried.', can_try_again: true }
     const html = card({ ...view, simulation: notRun })
-    expect(text(html)).toContain('The practice systems didn\'t answer, so nothing was tried.')
+    expect(text(html)).toContain('The practice systems didn’t answer, so nothing was tried.')
     expect(buttons(html)).toContain('Try again')
     const bob = card({ ...view, simulation: { ...notRun, can_try_again: false } })
     expect(buttons(bob)).not.toContain('Try again')
@@ -585,7 +585,7 @@ describe('the deploy approval page', () => {
 
   it('gives the person who asked for it the reason in place of Approve and deploy and Decline', () => {
     const html = render(<DeployApproval view={carolSetUp as DeployApprovalView} />)
-    expect(text(html)).toContain('You can\'t approve it. You asked for it, changed it, answered its questions or sent it.')
+    expect(text(html)).toContain('You can’t approve it. You asked for it, changed it, answered its questions or sent it.')
     expect(text(html)).toContain('Waiting for approval')
     expect(buttons(html)).not.toContain('Approve and deploy')
     expect(buttons(html)).not.toContain('Decline')

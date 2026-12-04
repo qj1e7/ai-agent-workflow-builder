@@ -414,7 +414,7 @@ for (const phone of [false, true]) {
     await page.goto(`/runs/${runId}`)
     await expect(state(page)).toHaveText('Stopped')
     await expect(page.locator('#decision dt'), 'three answers, no fourth').toHaveText(['What happened', 'Affected', 'Safe to retry'])
-    await expect(answer(page, 'Safe to retry')).toContainText(/No\. This kind of stop can't be retried\./)
+    await expect(answer(page, 'Safe to retry')).toContainText(/No\. This kind of stop can’t be retried\./)
     await expect(page.getByRole('main')).toContainText('Report it. Support gets the run and this explanation')
     await expect(page.getByRole('button', { name: 'Retry', exact: true }), 'no Retry for a stop that cannot be retried').toHaveCount(0)
     await expect(page.getByRole('main')).not.toContainText(/write key/i)

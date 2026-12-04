@@ -249,7 +249,7 @@ def test_the_words_follow_the_portal() -> None:
     asked = Answered(
         answer=AbilitiesAnswer(), parts=[part("list the steps", "cant", "ask_on_its_own")]
     )
-    assert "Can't do: “list the steps” Ask this on its own, and I'll answer it." in words_of(asked)
+    assert "Can’t do: “list the steps” Ask this on its own, and I’ll answer it." in words_of(asked)
     assert words_of(None) == "(no answer was recorded)"
 
 
@@ -260,7 +260,7 @@ def test_a_free_reply_and_the_fallback_card_draw_no_crosses_as_the_portal_draws_
     room = Answered(answer=cant, parts=[part("book me a room", "cant", "cant_do")])
     lost = Answered(answer=DidntFollowAnswer(), parts=[part("and", "cant", "not_followed")])
     assert words_of(room) == "I can't book meeting rooms.\n[Ask the team]"
-    assert words_of(lost) == "I didn't follow that. [Say it another way]"
+    assert words_of(lost) == "I didn’t follow that. [Say it another way]"
 
 
 def test_a_card_shows_the_portals_buttons() -> None:
@@ -278,10 +278,10 @@ def test_a_software_card_shows_only_the_actions_the_person_sees() -> None:
     assert listed.endswith("LangGraph (Newer out): You run 1.2.14. Newest is 1.2.16. [Open it]")
     unlisted = Answered(answer=WatchlistAnswer(word="track", software="Kubernetes"), parts=[])
     assert words_of(unlisted, operator=True).endswith(
-        "Kubernetes: It isn't on the watchlist yet. [Watch it]"
+        "Kubernetes: It isn’t on the watchlist yet. [Watch it]"
     )
     asked = Answered(answer=WatchlistAnswer(word="releases", software="Kubernetes"), parts=[])
-    assert "so I don't know which version you run. [Watch it]" in words_of(asked, operator=True)
+    assert "so I don’t know which version you run. [Watch it]" in words_of(asked, operator=True)
     assert "Watch it" not in words_of(unlisted, operator=False)
     for shown in (listed, words_of(unlisted, operator=True)):
         assert "[Add" not in shown and "Never mind" not in shown
@@ -290,7 +290,7 @@ def test_a_software_card_shows_only_the_actions_the_person_sees() -> None:
 def test_how_to_start_shows_the_portals_steps_and_chips() -> None:
     shown = words_of(Answered(answer=AbilitiesAnswer(how_to_start=True), parts=[]))
     assert shown.startswith(
-        "How to start:\nThis app runs repetitive work for you. Tell me the task and I'll draft "
+        "How to start:\nThis app runs repetitive work for you. Tell me the task and I’ll draft "
         "it. A draft goes live only through Deploy to live.\n1. "
     )
     assert "1. Tell me what should run by itself, in your own words, like “Keep track of" in shown
@@ -346,7 +346,7 @@ def test_the_report_puts_the_models_side_by_side_with_each_failure_in_full() -> 
     )
     assert "“list me the steps to use this app”" in text
     assert "Kind `abilities`. Judge: 2. Failed: `not_all_crossed`" in text
-    assert "Ask this on its own, and I'll answer it." in text
+    assert "Ask this on its own, and I’ll answer it." in text
 
 
 def test_a_state_answer_shows_the_persons_own_state_as_the_portal_does() -> None:
@@ -372,7 +372,7 @@ ONLY_PLANTED = PlannerFacts(
 
 def test_one_workflow_is_answered_as_the_portal_says_it_with_its_name_quoted() -> None:
     shown = words_of(Answered(answer=CheckWorkflowsAnswer(), parts=[]), ONLY_PLANTED)
-    assert shown == f"“{PLANTED}” is on. It hasn't run yet."
+    assert shown == f"“{PLANTED}” is on. It hasn’t run yet."
 
 
 def test_explaining_the_only_workflow_shows_its_sentence_and_several_ask_which() -> None:
@@ -389,7 +389,7 @@ def test_explaining_the_only_workflow_shows_its_sentence_and_several_ask_which()
 
 
 OWN_TIME = (
-    "The Software watchlist checks all your software together, on one schedule. I can't give one "
+    "The Software watchlist checks all your software together, on one schedule. I can’t give one "
     "software its own time yet."
 )
 
@@ -420,7 +420,7 @@ def test_a_card_from_our_blocks_offers_the_quiet_link_to_an_operator_only():
 EMAIL_ROW = CantRow(
     kind="do",
     text="email it",
-    note="I can't send email yet.",
+    note="I can’t send email yet.",
     needs="new_system",
     instead="Run results show here, in the chat.",
 )
@@ -517,8 +517,8 @@ def test_a_time_of_its_own_names_when_the_watchlist_checks_as_the_portal_does() 
     )
     shown = words_of(own_time(), weekdays)
     assert (
-        "Can't do: “every weekday at 9” The Software watchlist checks all your software "
-        "together, every weekday at 9:00. I can't give one software its own time yet."
+        "Can’t do: “every weekday at 9” The Software watchlist checks all your software "
+        "together, every weekday at 9:00. I can’t give one software its own time yet."
     ) in shown
 
 
@@ -581,7 +581,7 @@ def test_the_email_question_s_golden_case_says_where_approval_requests_go():
 
     assert isinstance(answered.value, Answered), answered.value
     shown = words_of(answered.value, golden.facts)
-    assert "I can't send email yet." in shown
+    assert "I can’t send email yet." in shown
     assert "Instead:" not in shown
     assert "Run results" not in shown
 

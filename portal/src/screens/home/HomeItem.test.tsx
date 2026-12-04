@@ -45,7 +45,7 @@ describe('a row after the card', () => {
 
   it('carries the AI troubleshooter’s reason on the row itself', () => {
     expect(text(render(<NeedItem need={STOPPED} card={false} now={NOW} motion={STILL} />))).toContain(
-      "AI troubleshooter: GitHub didn't answer. Retry the run.",
+      "AI troubleshooter: GitHub didn’t answer. Retry the run.",
     )
   })
 })

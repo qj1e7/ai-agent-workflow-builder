@@ -21,7 +21,7 @@
     "approved_by": null,
     "approval_off_by": null,
     "use_case_id": "uc_01JD0",
-    "words": "The test run didn't pass, so it stays off.",
+    "words": "The test run didn\u2019t pass, so it stays off.",
     "stuck": false
   },
   "approval_link": null

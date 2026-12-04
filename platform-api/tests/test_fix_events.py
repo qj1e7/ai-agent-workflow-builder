@@ -286,15 +286,15 @@ async def test_a_fix_never_changes_the_run_it_is_on(postgres: PostgresUrls):
         ),
         (
             handoff(to="troubleshooter", found="not_where_it_stopped", blocks=["Read a", "Read b"]),
-            "I named the “Read a” and “Read b” blocks, but the run didn't stop there.",
+            "I named the “Read a” and “Read b” blocks, but the run didn’t stop there.",
         ),
         (
             handoff(to="troubleshooter", found="not_in_version", blocks=[]),
-            "I named a block that isn't in this workflow, so the platform didn't use it.",
+            "I named a block that isn’t in this workflow, so the platform didn’t use it.",
         ),
         (
             handoff(to="troubleshooter", found="too_wide", blocks=[]),
-            "I named more than 10 blocks, too many for one fix, so the platform didn't use them.",
+            "I named more than 10 blocks, too many for one fix, so the platform didn’t use them.",
         ),
         (
             handoff(to="troubleshooter", found="no_answer", blocks=[]),
@@ -308,16 +308,16 @@ async def test_a_fix_never_changes_the_run_it_is_on(postgres: PostgresUrls):
         (
             handoff(found="widened", widened_by="cant_check"),
             "I asked the Fix drafter to change only the “Read releases” block, but its change "
-            "is one the platform can't check, so the platform refused it.",
+            "is one the platform can’t check, so the platform refused it.",
         ),
         (
             handoff(found="not_in_catalogue"),
             "I asked the Fix drafter to change only the “Read releases” block, but its change "
-            "uses a block the platform can't run.",
+            "uses a block the platform can’t run.",
         ),
         (
             handoff(found="no_answer"),
-            "I asked the Fix drafter to change only the “Read releases” block, but it didn't "
+            "I asked the Fix drafter to change only the “Read releases” block, but it didn’t "
             "answer.",
         ),
         (
@@ -327,7 +327,7 @@ async def test_a_fix_never_changes_the_run_it_is_on(postgres: PostgresUrls):
         ),
         (
             handoff(to="scenario_writer", found="refused", blocks=[]),
-            "I asked the Scenario writer for scenarios, but they didn't fit this workflow.",
+            "I asked the Scenario writer for scenarios, but they didn’t fit this workflow.",
         ),
         (
             handoff(to="simulation", found="ran", blocks=[], passed=0, scenarios=1),
@@ -335,11 +335,11 @@ async def test_a_fix_never_changes_the_run_it_is_on(postgres: PostgresUrls):
         ),
         (
             handoff(to="simulation", found="no_answer", blocks=[]),
-            "I tried to run the scenarios in the simulation, but it didn't answer.",
+            "I tried to run the scenarios in the simulation, but it didn’t answer.",
         ),
         (
             handoff(to="checker", found="failed", blocks=[]),
-            "The platform checked the fixed version, and it didn't pass.",
+            "The platform checked the fixed version, and it didn’t pass.",
         ),
         (round_(2, passed=3), "Round 2: 3 of 3 scenarios passed, more than before."),
         (
@@ -348,16 +348,16 @@ async def test_a_fix_never_changes_the_run_it_is_on(postgres: PostgresUrls):
         ),
         (
             FixHandedBackData(fix_id=FIX, why="no_answer"),
-            "I couldn't fix this. The Fix drafter didn't answer. Nothing was changed.",
+            "I couldn’t fix this. The Fix drafter didn’t answer. Nothing was changed.",
         ),
         (
             FixHandedBackData(fix_id=FIX, why="widened"),
-            "I couldn't fix this. The change went further than the failed part. Nothing was "
+            "I couldn’t fix this. The change went further than the failed part. Nothing was "
             "changed.",
         ),
         (
             FixHandedBackData(fix_id=FIX, why="round_limit"),
-            "I couldn't fix this. I reached the limit of 3 rounds. Nothing was changed.",
+            "I couldn’t fix this. I reached the limit of 3 rounds. Nothing was changed.",
         ),
     ],
 )

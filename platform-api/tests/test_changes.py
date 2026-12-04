@@ -689,7 +689,7 @@ async def test_its_words_say_the_live_version_keeps_running_only_while_the_workf
     await c.work()
     c.trials.answer = Stop(DEPLOY_TEST_FAILED)
     await c.work()
-    failed = "The test run didn't pass, so the change didn't go live."
+    failed = "The test run didn’t pass, so the change didn’t go live."
     assert (await c.change(sent["change_id"]))["said"] == f"{failed} The workflow stays paused."
 
     assert (await c.v.own.lab.move("alice", "resume", use_case_id)).status_code == 200
@@ -920,7 +920,7 @@ async def test_safety_done_refuses_one_of_ours_set_to_go_on_and_the_copy_stays_o
 
     assert refused.status_code == 409, "read back and graded"
     assert refused.json()["detail"] == (
-        f"“{READ_RELEASE}” has {field} set in n8n, which the platform can't read back yet. "
+        f"“{READ_RELEASE}” has {field} set in n8n, which the platform can’t read back yet. "
         "Undo it in the sandbox, then press Done in the sandbox again."
     )
     assert (await c.open(use_case_id))["state"] == "open"
@@ -1213,7 +1213,7 @@ async def test_the_person_who_made_it_and_the_person_who_pressed_can_t_approve_i
     state = await c.approvals.latest(made_by_alice["change_id"])
     assert state is not None and state.request.parties == {"alice", "carol"}
     maker = await c.decide(sent["approval_id"], "alice")
-    assert (maker.status_code, maker.json()["detail"].startswith("You can't approve it.")) == (
+    assert (maker.status_code, maker.json()["detail"].startswith("You can’t approve it.")) == (
         403,
         True,
     )

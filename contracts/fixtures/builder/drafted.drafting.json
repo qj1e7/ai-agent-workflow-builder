@@ -21,7 +21,7 @@
   "can_edit_in_n8n": false,
   "can_deploy": false,
   "can_discard": false,
-  "why_not_deploy": "It's still drafting.",
+  "why_not_deploy": "It\u2019s still drafting.",
   "checks": [],
   "replaced_waiting": false,
   "approval": null,

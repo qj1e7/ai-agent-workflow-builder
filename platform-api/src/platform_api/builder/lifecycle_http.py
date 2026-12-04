@@ -55,9 +55,9 @@ from platform_api.wire import error_response
 
 router = APIRouter(prefix="/api/v1", tags=["builder"])
 
-SCHEDULE_ON_SOFTWARE_PAGE = "The Software watchlist's schedule is saved on the Software page."
+SCHEDULE_ON_SOFTWARE_PAGE = "The Software watchlist’s schedule is saved on the Software page."
 SCHEDULE_IN_N8N = "This workflow was made in n8n, so change when it runs there, with Open in n8n."
-WATCHLIST_STAYS = "The Software watchlist can't be deleted. Remove its software instead."
+WATCHLIST_STAYS = "The Software watchlist can’t be deleted. Remove its software instead."
 NO_SUCH_VERSION = "No such version"
 CHANGED_SINCE = (
     "The workflow changed again since this version, so Undo would throw that change away."
@@ -67,10 +67,10 @@ NO_UNDO_BODY = UndoIn()
 NO_REPUBLISH_BODY = RepublishIn()
 IN_USE_CHANGED = "Another version is in use by now, so nothing changed."
 NOT_APPROVED = (
-    "This version never went live through the platform, so it can't be put in use again. Make "
+    "This version never went live through the platform, so it can’t be put in use again. Make "
     "a sandbox copy to change the workflow, and deploy the change to live."
 )
-DELETED_IN_N8N = "This workflow was deleted in n8n, so it can't change there."
+DELETED_IN_N8N = "This workflow was deleted in n8n, so it can’t change there."
 CHANGED_IN_N8N = "Changed again since, in n8n. Nothing was saved."
 CHANGED_SINCE_OPENED = "Changed since you opened it. Nothing was saved."
 N8N_NOT_READY = error_response(
@@ -272,7 +272,7 @@ def current_redeploys(request: Request) -> Redeploys:
 
 
 CurrentRedeploys = Annotated[Redeploys, Depends(current_redeploys)]
-NO_SUCH_IN_N8N = "No such workflow in the platform's n8n"
+NO_SUCH_IN_N8N = "No such workflow in the platform’s n8n"
 
 
 @router.get(
@@ -363,7 +363,7 @@ async def restore_use_case(
     match await builder.restore_use_case(use_case_id, principal):
         case TooLate():
             raise HTTPException(
-                410, "This workflow was deleted more than a day ago, so it can't be put back."
+                410, "This workflow was deleted more than a day ago, so it can’t be put back."
             )
         case N8nNotReady() | NotSafe() | HeldBefore() as refused:
             raise refused_in_n8n(refused)

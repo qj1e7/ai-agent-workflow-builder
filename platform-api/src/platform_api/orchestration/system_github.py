@@ -36,7 +36,7 @@ LISTED: Final = 50
 NOTES_LENGTH: Final = 400
 """How much of a release's notes an agent reads."""
 RETRY_STATUSES: Final = frozenset({429})
-NO_KEY: Final = "GitHub has a key on Settings, Systems that the platform can't use now."
+NO_KEY: Final = "GitHub has a key on Settings, Systems that the platform can’t use now."
 LIMITED: Final = "GitHub is limiting how often we can ask it. Try again later."
 EXPIRY_HEADER: Final = "github-authentication-token-expiration"
 EXPIRY_FORMATS: Final = ("%Y-%m-%d %H:%M:%S %Z", "%Y-%m-%d %H:%M:%S %z")

@@ -40,7 +40,7 @@ WAITS: Final = 3.0
 """The longest one check waits on its system, in seconds."""
 SANDBOX: Final = "Sandbox"
 SANDBOX_WAITS: Final = (
-    "The sandbox didn't answer, so I can't tell a practice address from a real one, and Deploy "
+    "The sandbox didn’t answer, so I can’t tell a practice address from a real one, and Deploy "
     "to live waits until I can."
 )
 KIND_OF: Final[Mapping[str, PlaceKind]] = {name: kind for kind, name in SYSTEM_OF.items()}
@@ -161,13 +161,13 @@ def place_check(place: PlaceToCheck, found: Found, system: SystemNow | None) -> 
         case None:
             return Check("not_found", f"{noun} {place.value} not found.", name, None, place.setting)
         case NotAdded():
-            words = f"{name} isn't added yet, so I can't check {place.value}."
+            words = f"{name} isn’t added yet, so I can’t check {place.value}."
             return Check("not_added", words, name, _fixes(system), place.setting)
         case Unreached():
             if system is not None and system.state == "not_working":
-                words = f"{name} isn't working, so I can't check {place.value}."
+                words = f"{name} isn’t working, so I can’t check {place.value}."
                 return Check("not_working", words, name, system.system_id, place.setting)
-            words = f"{name} didn't answer, so I can't check {place.value}."
+            words = f"{name} didn’t answer, so I can’t check {place.value}."
             return Check("no_answer", words, name, None, place.setting)
 
 
@@ -176,10 +176,10 @@ def system_check(name: str, system: SystemNow) -> Check:
         case "working":
             return Check("passed", f"{name} is added and working", name, None, None)
         case "not_working":
-            words = f"{name} isn't working, so the workflow can't reach it."
+            words = f"{name} isn’t working, so the workflow can’t reach it."
             return Check("not_working", words, name, system.system_id, None)
         case "not_added":
-            words = f"{name} isn't added yet, so the workflow can't reach it."
+            words = f"{name} isn’t added yet, so the workflow can’t reach it."
             return Check("not_added", words, name, system.system_id, None)
 
 
@@ -258,11 +258,11 @@ def _practice(block: str, host: str) -> str:
 
 
 def _unsure(block: str) -> str:
-    return f"The sandbox didn't answer, so I can't check that “{block}” calls a real address."
+    return f"The sandbox didn’t answer, so I can’t check that “{block}” calls a real address."
 
 
 async def _find(reach: Reach, place: PlaceToCheck) -> Found:
     try:
         return await asyncio.wait_for(reach.find(place.kind, place.value), WAITS)
     except TimeoutError:
-        return Unreached(f"{SYSTEM_OF[place.kind]} didn't answer in time.")
+        return Unreached(f"{SYSTEM_OF[place.kind]} didn’t answer in time.")

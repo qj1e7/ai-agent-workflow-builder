@@ -348,7 +348,7 @@ def _read_sources(tl: Timeline, base: float) -> float:
                 AgentMessageData(
                     speaker=CHECKER,
                     addressee=TO_ROOM,
-                    text=f"I could not read {w.name}'s releases: {w.problem} "
+                    text=f"I could not read {w.name}’s releases: {w.problem} "
                     "I will carry on with the rest.",
                 ),
             )
@@ -425,7 +425,7 @@ def check_events() -> Timeline:
         AgentMessageData(
             speaker=PLANNER,
             addressee=TO_CHECKER,
-            text=f"Agreed. I'll draft {tickets} tickets for an Approver to check together.",
+            text=f"Agreed. I’ll draft {tickets} tickets for an Approver to check together.",
         ),
     )
     lines = [describe(action) for action in ACTIONS]

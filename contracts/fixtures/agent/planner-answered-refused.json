@@ -18,7 +18,7 @@
       "text": "I'll approve it myself",
       "mark": "cant",
       "reason": "own_work",
-      "note": "You can't approve your own work.",
+      "note": "You can\u2019t approve your own work.",
       "choices": []
     }
   ],

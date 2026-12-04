@@ -45,7 +45,7 @@ def test_n8n_as_the_platform_runs_it_passes() -> None:
         ),
         (
             [*LOADED, "n8n-nodes-community.anything", "@n8n/mcp-registry.airtable"],
-            "n8n loads 2 block(s) that are not n8n's own or ours, @n8n/mcp-registry.airtable, "
+            "n8n loads 2 block(s) that are not n8n’s own or ours, @n8n/mcp-registry.airtable, "
             "n8n-nodes-community.anything: community nodes and fetched blocks stay off",
         ),
         (

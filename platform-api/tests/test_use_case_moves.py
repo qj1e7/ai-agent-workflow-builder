@@ -442,7 +442,7 @@ async def test_a_workflow_n8n_would_not_take_says_so_and_clears_once_it_moves(m:
     assert isinstance(await m.moves.move(use_case_id), N8nNotReady)
     view = await m.builder.get_use_case(use_case_id)
     assert view is not None and view.move_refused == (
-        "Not running. n8n did not take it yet, so it can't run on its schedule."
+        "Not running. n8n did not take it yet, so it can’t run on its schedule."
         " The platform tries again every minute. If this stays, ask for help."
     )
 

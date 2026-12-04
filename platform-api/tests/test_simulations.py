@@ -575,7 +575,7 @@ def test_a_simulation_the_scenarios_do_not_fit_is_refused_in_words(gw: GatewayWi
     answer = gw.post({"version": release_check(), "scenarios": [scenario]})
     assert answer.status_code == 422
     assert answer.json() == {
-        "detail": "The scenarios don't fit this version, so nothing ran.",
+        "detail": "The scenarios don’t fit this version, so nothing ran.",
         "problems": [
             'timeout: "Timeout" plays at least one read as too slow, and serves every other '
             "as recorded."

@@ -30,7 +30,7 @@ DEFAULT_NVD_BASE = "https://services.nvd.nist.gov"
 TIMEOUT_SECONDS = 15.0
 USER_AGENT = "ai-workflow-builder-version-checker"
 OSV_PAGES = 5
-RECORD_NOT_READ = "OSV or NVD sent a vulnerability record in a shape we don't read"
+RECORD_NOT_READ = "OSV or NVD sent a vulnerability record in a shape we don’t read"
 OSV_PAGE_BYTES = 8 * MEGABYTE
 """One OSV page holds up to 1,000 records. Past this, the answer is not one we read."""
 NVD_ANSWER_BYTES = 2 * MEGABYTE

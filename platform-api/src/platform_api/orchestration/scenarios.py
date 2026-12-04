@@ -102,9 +102,9 @@ STEERED: Final[frozenset[Mock]] = frozenset({"github"})
 FAILURES: Final[frozenset[Serve]] = frozenset({"not_found", "too_slow"})
 
 NO_START: Final = "A simulation starts a version from Start from the Portal, and this one has none."
-PINNED_PLAY: Final = "Its output is pinned, so a simulation can't play it as {how}."
-ONE_WAY_MOCK: Final = "Its mock answers only one way, so a simulation can't play it as {how}."
-NO_ALLOW_LIST: Final = "No allow list covers what it reads, so a simulation can't play it as {how}."
+PINNED_PLAY: Final = "Its output is pinned, so a simulation can’t play it as {how}."
+ONE_WAY_MOCK: Final = "Its mock answers only one way, so a simulation can’t play it as {how}."
+NO_ALLOW_LIST: Final = "No allow list covers what it reads, so a simulation can’t play it as {how}."
 
 SAMPLE_REPLY: Final[dict[str, JsonValue]] = {"summary": "An answer made up for a simulation."}
 SAMPLE_CHANGE: Final = Change(
@@ -402,7 +402,7 @@ def _play_problems(name: str, block: PlanBlock, play: Play, samples: RecordedSam
             return [f'The sample "{play.sample}" is not what "{name}" reads.']
     if play.serve == "varied":
         if block.answer is None:
-            return [f'"{name}" reads what no allow list covers, so it can\'t be varied.']
+            return [f'"{name}" reads what no allow list covers, so it can’t be varied.']
         sample = _sample_of(play, block, samples)
         varied = vary(sample.items, block.answer, play.vary)
         if isinstance(varied, str):

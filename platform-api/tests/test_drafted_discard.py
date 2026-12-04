@@ -127,10 +127,10 @@ async def test_an_approved_draft_is_not_discarded(lab: Lab):
     assert (await decide(lab, approval_id)).status_code == 201
 
     r = await discard(lab, view["drafted_id"])
-    assert (r.status_code, r.json()["detail"]) == (409, "It's being deployed to live now.")
+    assert (r.status_code, r.json()["detail"]) == (409, "It’s being deployed to live now.")
     await lab.work()
     assert (await discard(lab, view["drafted_id"])).json()["detail"] == (
-        "It's on Workflows now. Change it from there."
+        "It’s on Workflows now. Change it from there."
     )
     assert (await kept_row(lab, view["drafted_id"]))["discarded_at"] is None
 

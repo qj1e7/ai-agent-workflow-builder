@@ -553,7 +553,7 @@ def changes_between(before: Mapping[str, Any] | None, after: Mapping[str, Any]) 
         new = read_flow(after)
         old = None if before is None else read_flow(before)
     except Unreadable:
-        return ["Changed in a way our platform can't read."]
+        return ["Changed in a way our platform can’t read."]
     if old is None:
         return ["Published in n8n."]
     lines: list[str] = []

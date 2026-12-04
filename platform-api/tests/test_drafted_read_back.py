@@ -93,8 +93,8 @@ def test_a_typed_value_the_check_refuses_is_still_needed():
     propose = next(b for b in read.plan.blocks if b.name == "Propose a ticket")
     assert propose.parameters["place"] == "<<jira_project>>"
     assert read.notes == (
-        "You typed “SECRET” in n8n for “jira project”, but that isn't one of the team's Jira "
-        "projects. So it's asked again.",
+        "You typed “SECRET” in n8n for “jira project”, but that isn’t one of the team’s Jira "
+        "projects. So it’s asked again.",
     )
 
 
@@ -107,7 +107,7 @@ def test_an_expression_where_a_setting_goes_is_asked_again_with_words():
     assert settings(read)["repository"] == (None, "needed")
     assert read.notes == (
         "You put an expression in n8n where “repository” goes. A setting takes a value written "
-        "out, so it's asked again.",
+        "out, so it’s asked again.",
     )
 
 
@@ -142,7 +142,7 @@ def test_a_key_picked_on_a_block_in_n8n_is_not_kept_and_says_so():
     read = back(edited(pick))
 
     assert read.notes == (
-        "The key picked on “Propose a ticket” in n8n isn't kept. The platform puts on only the "
+        "The key picked on “Propose a ticket” in n8n isn’t kept. The platform puts on only the "
         "keys it may use.",
     )
 
@@ -222,8 +222,8 @@ def test_a_slack_post_added_in_n8n_takes_a_channel_the_platform_can_see():
     [channel] = [s for s in unseen.plan.settings if s.kind == "channel"]
     assert (channel.value, channel.mark) == (None, "needed")
     assert unseen.notes == (
-        "You typed “#random” in n8n for “Slack channel”, but that isn't a Slack channel the "
-        "platform's key can see. So it's asked again.",
+        "You typed “#random” in n8n for “Slack channel”, but that isn’t a Slack channel the "
+        "platform’s key can see. So it’s asked again.",
     )
 
 
@@ -446,7 +446,7 @@ def test_two_blocks_sharing_one_id_are_refused_with_words():
 
     assert isinstance(read, NotReadBack), read
     assert read.words == (
-        "“Tell support” and “Tell copy” in n8n share one id, which n8n's editor never makes. "
+        "“Tell support” and “Tell copy” in n8n share one id, which n8n’s editor never makes. "
         "Delete one of them in the sandbox, then press Done in the sandbox again."
     )
 

@@ -61,21 +61,21 @@ from platform_api.shared import Principal, Role, UserId
 log = logging.getLogger(__name__)
 
 OWN_ADDRESS: Final = (
-    "That address is one of the platform's own, so no workflow may use it. Use the system's own "
+    "That address is one of the platform’s own, so no workflow may use it. Use the system’s own "
     "address."
 )
 NOT_FOUND: Final = (
-    "The platform can't find {host}, or it leads to one of the platform's own addresses. Check "
+    "The platform can’t find {host}, or it leads to one of the platform’s own addresses. Check "
     "the address."
 )
 PRIVATE_ADDRESS: Final = (
     "{host} is on a private network, which n8n reaches for a database only once the team names "
-    "the host in the platform's settings, PRIVATE_SYSTEM_HOSTS."
+    "the host in the platform’s settings, PRIVATE_SYSTEM_HOSTS."
 )
 ONLY_OPERATORS: Final = "Only an Operator can add, update or fix a system."
-NOT_DESCRIBED: Final = "n8n doesn't describe {name}, so it can't be added here."
-N8N_DOWN: Final = "The platform can't read what n8n asks for now. Try again in a minute."
-CANT_KEEP: Final = "Systems can't be saved until SETTINGS_ENCRYPTION_KEY is set for platform-api."
+NOT_DESCRIBED: Final = "n8n doesn’t describe {name}, so it can’t be added here."
+N8N_DOWN: Final = "The platform can’t read what n8n asks for now. Try again in a minute."
+CANT_KEEP: Final = "Systems can’t be saved until SETTINGS_ENCRYPTION_KEY is set for platform-api."
 WRITER_TOKEN: Final = (
     "That token belongs to the Jira account that makes approved changes, and every Jira block in "
     "n8n could use it. Give a Jira account that can only read."

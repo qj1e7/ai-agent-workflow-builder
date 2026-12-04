@@ -21,9 +21,9 @@ from platform_api.db import Database
 from platform_api.orchestration import DeployAsk, TryAgain, workflow_digest
 from platform_api.shared import Principal, UserId
 
-NEWER_CAME_FIRST: Final = "The workflow has a newer version since, so this one didn't go live."
-NOT_TRIED: Final = "n8n didn't take it, so it wasn't tried. Press Deploy to live to try again."
-NOT_AS_PRESSED: Final = "It changed after Deploy to live was pressed, so it wasn't tried."
+NEWER_CAME_FIRST: Final = "The workflow has a newer version since, so this one didn’t go live."
+NOT_TRIED: Final = "n8n didn’t take it, so it wasn’t tried. Press Deploy to live to try again."
+NOT_AS_PRESSED: Final = "It changed after Deploy to live was pressed, so it wasn’t tried."
 
 
 @dataclass(frozen=True)

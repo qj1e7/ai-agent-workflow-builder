@@ -752,7 +752,7 @@ describe('the set-up card after Set up', () => {
   })
 
   it('puts the reason in place of Deploy to live when it can’t be pressed, never a dead button', () => {
-    const no = { ...READY, can_deploy: false, why_not_deploy: 'This platform isn\'t connected to n8n, so nothing can go live.' }
+    const no = { ...READY, can_deploy: false, why_not_deploy: 'This platform isn’t connected to n8n, so nothing can go live.' }
     const html = building({ planner: no })
     expect(buttons(html)).toEqual([])
     expect(text(html)).toContain('This platform isn’t connected to n8n, so nothing can go live.')
@@ -770,7 +770,7 @@ describe('the set-up card after Set up', () => {
   })
 
   it('gives an Operator Add Slack from a check, the same button the drafted card has, and an Approver only words', () => {
-    const slack = { state: 'not_added', words: 'Slack isn\'t added yet, so the workflow can\'t reach it.', system: 'Slack', system_id: 'slack', setting: null } as const
+    const slack = { state: 'not_added', words: 'Slack isn’t added yet, so the workflow can’t reach it.', system: 'Slack', system_id: 'slack', setting: null } as const
     const no = { ...READY, can_deploy: false, why_not_deploy: 'Fix 1 check first', checks: [slack] }
     expect(buttons(building({ planner: no }))).toEqual(['Add Slack'])
     const bob = building({ planner: no, who: { id: 'bob', display: 'Bob', roles: ['approver'], on_list: true } })

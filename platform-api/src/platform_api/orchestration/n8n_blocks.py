@@ -50,15 +50,20 @@ class Hold:
     waits_for: str
 
     def as_json(self) -> dict[str, str]:
-        return {"because": self.because, "waits_for": self.waits_for}
+        """The catalogue's entry, which the workflow drafter's model reads. Its apostrophes stay
+        straight, as the drafter has always read them, so its prompts keep their bytes."""
+        return {
+            "because": self.because.replace("’", "'"),
+            "waits_for": self.waits_for.replace("’", "'"),
+        }
 
 
 A_NEW_ADR = "a new ADR"
 CALLS = Hold(
-    "It runs another workflow, which its approval doesn't cover.",
-    "an amendment that makes a version's approval cover the workflows it calls",
+    "It runs another workflow, which its approval doesn’t cover.",
+    "an amendment that makes a version’s approval cover the workflows it calls",
 )
-N8N_ITSELF = Hold("It changes n8n itself, and Settings refuses a key to n8n's own API.", A_NEW_ADR)
+N8N_ITSELF = Hold("It changes n8n itself, and Settings refuses a key to n8n’s own API.", A_NEW_ADR)
 
 HELD: Mapping[str, Hold] = {
     "n8n-nodes-base.executeWorkflow": CALLS,

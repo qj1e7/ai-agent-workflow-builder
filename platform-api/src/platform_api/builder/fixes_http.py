@@ -18,7 +18,7 @@ router = APIRouter(prefix="/api/v1", tags=["builder"])
 ASK_FOR_FIXES = "Only an Operator can ask for a fix. Ask an Operator on the team."
 NO_SUCH_FIX = "No such fix"
 NO_SUCH_RUN = "No such run"
-NOT_HERE = "Fix it for me isn't set up here."
+NOT_HERE = "Fix it for me isn’t set up here."
 
 FixAsker = Annotated[Principal, Depends(operators_only(ASK_FOR_FIXES))]
 

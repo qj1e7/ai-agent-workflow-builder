@@ -702,7 +702,7 @@ async def test_a_place_the_source_does_not_have_is_refused_in_words_and_read_onc
     none, so it is refused in words the Read block shows, and n8n's next try gets the same."""
     t.started("101")
     t.sources.gone = True
-    refused = Refused(404, f"GitHub can't find {REPO}.")
+    refused = Refused(404, f"GitHub can’t find {REPO}.")
     assert await t.call("101") == refused
     assert await t.call("101") == refused
     assert len(t.sources.reads) == 1

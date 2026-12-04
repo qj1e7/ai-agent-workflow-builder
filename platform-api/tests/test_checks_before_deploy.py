@@ -217,12 +217,12 @@ async def test_a_block_that_calls_a_practice_address_only_the_sandbox_reaches_st
     ]
     assert unsure.state == "no_answer"
     assert unsure.words == (
-        "The sandbox didn't answer, so I can't check that “HTTP Request” calls a real address."
+        "The sandbox didn’t answer, so I can’t check that “HTTP Request” calls a real address."
     )
 
 
 SANDBOX_WAITS = (
-    "The sandbox didn't answer, so I can't tell a practice address from a real one, and Deploy "
+    "The sandbox didn’t answer, so I can’t tell a practice address from a real one, and Deploy "
     "to live waits until I can."
 )
 
@@ -263,7 +263,7 @@ def test_a_system_not_added_names_the_form_that_adds_it():
     line = place_check(CHANNEL, NotAdded(), SystemNow("not_added", "slack"))
 
     assert line.state == "not_added"
-    assert line.words == "Slack isn't added yet, so I can't check #eng-housekeeping."
+    assert line.words == "Slack isn’t added yet, so I can’t check #eng-housekeeping."
     assert line.system_id == "slack"
 
 
@@ -273,18 +273,18 @@ def test_a_system_that_didn_t_answer_is_never_given_a_cause():
 
     assert (working.state, working.words) == (
         "no_answer",
-        "Slack didn't answer, so I can't check #eng-housekeeping.",
+        "Slack didn’t answer, so I can’t check #eng-housekeeping.",
     )
     assert working.system_id is None
     assert (broken.state, broken.system_id) == ("not_working", "slack")
-    assert broken.words == "Slack isn't working, so I can't check #eng-housekeeping."
+    assert broken.words == "Slack isn’t working, so I can’t check #eng-housekeeping."
 
 
 def test_a_system_n8n_s_own_block_uses_is_checked_by_its_state():
     assert system_check("GitLab", SystemNow("working", "gitlab")).passed
     added = system_check("GitLab", SystemNow("not_added", "gitlab"))
     assert (added.words, added.system_id) == (
-        "GitLab isn't added yet, so the workflow can't reach it.",
+        "GitLab isn’t added yet, so the workflow can’t reach it.",
         "gitlab",
     )
     assert not system_check("GitLab", SystemNow("not_working", "gitlab")).passed
@@ -375,6 +375,6 @@ def test_a_stop_an_operator_clears_by_adding_a_system_leaves_the_words_to_its_ch
 
     assert stop_words([no_slack], failing=1) is None
     assert stop_words([no_slack], failing=0) == (
-        "Can't run on this platform as it is: uses a system the platform has no key for."
+        "Can’t run on this platform as it is: uses a system the platform has no key for."
     )
     assert stop_words([no_slack, no_teams], failing=1) == stop_words([no_teams], failing=1)

@@ -549,7 +549,7 @@ async def test_one_fix_at_a_time_for_a_workflow_and_none_once_the_run_goes_on(fi
         )
     fix_lab.clock.later(minutes=21)
     refused = await fix_lab.ask(status=409)
-    assert refused["detail"] == "This run isn't stopped, so there's nothing to fix."
+    assert refused["detail"] == "This run isn’t stopped, so there’s nothing to fix."
     assert len(fix_lab.runtime.started) == 1
     starts = [e for e in await fix_lab.fix_events() if e.kind == "fix_started"]
     assert len(starts) == 1
@@ -617,7 +617,7 @@ async def test_a_fix_never_changes_a_setting(fix_lab: FixLab):
     widened = plan.model_copy(update={"settings": settings})
     await fix_lab.proven(widened)
     refused = await fix_lab.store(widened)
-    assert (refused.status_code, refused.json()["detail"]) == (422, "A fix can't change a setting.")
+    assert (refused.status_code, refused.json()["detail"]) == (422, "A fix can’t change a setting.")
 
 
 async def test_a_store_that_comes_back_after_the_deadline_stores_nothing(fix_lab: FixLab):
@@ -833,7 +833,7 @@ async def test_the_person_who_asked_for_the_fix_can_never_approve_it(fix_lab: Fi
     assert page["you_can_decide"] is False
     own = await fix_lab.decide(view["approval_id"], "alice")
     assert own.status_code == 403
-    assert own.json()["detail"].startswith("You can't approve it.")
+    assert own.json()["detail"].startswith("You can’t approve it.")
 
 
 async def test_an_approval_by_a_stranger_is_refused(fix_lab: FixLab):
@@ -1021,7 +1021,7 @@ async def test_a_hand_back_asks_for_the_setting_a_fix_may_not_change(fix_lab: Fi
     ]
 
     assert page["fix"]["read_list"] == (
-        "Once it is deployed to live, “langchain-ai/langgraph-py” joins the team's list of "
+        "Once it is deployed to live, “langchain-ai/langgraph-py” joins the team’s list of "
         "repositories any workflow may read."
     )
 
@@ -1329,7 +1329,7 @@ async def test_an_offer_that_breaks_says_it_can_t_tell_and_never_raises(fix_lab:
     fix_lab.fixes._log.read_after = broken  # type: ignore[method-assign]
     offer = await fix_lab.fixes.offer(RUN)
     assert offer.can is False
-    assert offer.why_not == "The platform couldn't tell whether a fix can start. Try again soon."
+    assert offer.why_not == "The platform couldn’t tell whether a fix can start. Try again soon."
 
 
 async def test_the_offer_doesn_t_open_the_saved_model_key_on_every_read(fix_lab: FixLab):

@@ -520,7 +520,7 @@ class NodeCalls:
             writing = await self._book.writing(uow, execution)
             moved = fail_by_report(record.state, execution, failure, writing)
             if moved is None and writing and isinstance(record.state, Acting):
-                return LeftAsIs("Its changes are being made, so the write's own outcome decides.")
+                return LeftAsIs("Its changes are being made, so the write’s own outcome decides.")
             if moved is None:
                 return LeftAsIs(f"The run is {state_name(record.state)}, so it stays as it is.")
             await self._commit(uow, record, moved)

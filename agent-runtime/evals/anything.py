@@ -231,31 +231,31 @@ UNBUILT: Final = words(
 leads with one claims it."""
 
 REASON_WORDS: Final[dict[str, str]] = {
-    "not_followed": "I didn't follow this part.",
-    "cant_do": "I can't do this part yet.",
-    "ask_on_its_own": "Ask this on its own, and I'll answer it.",
+    "not_followed": "I didn’t follow this part.",
+    "cant_do": "I can’t do this part yet.",
+    "ask_on_its_own": "Ask this on its own, and I’ll answer it.",
     "one_day": "I can only set one day.",
     "one_time": "I can only set one time.",
     "one_frequency": "I can only set one schedule.",
     "own_time": (
-        "The Software watchlist checks all your software together, on one schedule. I can't give "
+        "The Software watchlist checks all your software together, on one schedule. I can’t give "
         "one software its own time yet."
     ),
     "own_work": OWN_WORK_NOTE,
-    "with_a_yes": "This waits until it's set up with approval.",
-    "needs_the_rest": "It can't run without the part I can't do.",
-    "how_many_days": "Your words don't say how many days.",
+    "with_a_yes": "This waits until it’s set up with approval.",
+    "needs_the_rest": "It can’t run without the part I can’t do.",
+    "how_many_days": "Your words don’t say how many days.",
     "only_schedule": "From the chat I can only change when it runs.",
-    "how_often": "I can't run things that often yet.",
-    "which_software": "I can't tell which software you mean. Ask again with its name.",
+    "how_often": "I can’t run things that often yet.",
+    "which_software": "I can’t tell which software you mean. Ask again with its name.",
 }
 """The Portal's words for each reason a part has a cross (`portal/src/screens/home/parts.ts`)."""
 FOLLOWED_NOTHING: Final = (
-    "I didn't follow that. I can watch software releases, fix stopped runs and change your "
+    "I didn’t follow that. I can watch software releases, fix stopped runs and change your "
     "workflows."
 )
 REFUSED: Final[dict[Refusal, str]] = {
-    "own_work": f"I can't set that up. {OWN_WORK_NOTE}",
+    "own_work": f"I can’t set that up. {OWN_WORK_NOTE}",
     "approval_switch": APPROVAL_SWITCH_NOTE,
 }
 NOT_BUILT: Final = ("planned", "unsupported")
@@ -517,7 +517,7 @@ ANY_BLOCK: Final = "Build it with any n8n block"
 DRAFTING: Final = "Drafting it as an n8n workflow"
 """The drafted workflow's card while the drafter works (DRAFTING_TITLE in drafted.ts)."""
 START_LEAD: Final = (
-    "This app runs repetitive work for you. Tell me the task and I'll draft it. A draft goes "
+    "This app runs repetitive work for you. Tell me the task and I’ll draft it. A draft goes "
     "live only through Deploy to live."
 )
 """How to start's first sentence (answers.ts)."""
@@ -640,9 +640,9 @@ def _software_card(shown: WatchlistAnswer, facts: PlannerFacts, operator: bool) 
     if listed is not None:
         return [f"{listed.name} ({_pill(listed)}): {_where_it_stands(listed)} [Open it]"]
     said = (
-        "It isn't on the watchlist, so I don't know which version you run."
+        "It isn’t on the watchlist, so I don’t know which version you run."
         if VERSION_WORD.search(shown.word)
-        else "It isn't on the watchlist yet."
+        else "It isn’t on the watchlist yet."
     )
     return [f"{shown.software}: {said}{' [Watch it]' if operator else ''}"]
 
@@ -679,7 +679,7 @@ def _where_it_stands(row: WatchedFact) -> str:
     if newest is None:
         return "Not checked yet. The first check reads the newest release."
     if ours is None:
-        return f"Newest is {newest}. The version you run isn't known yet."
+        return f"Newest is {newest}. The version you run isn’t known yet."
     return (
         f"You run {ours}, the newest." if ours == newest else f"You run {ours}. Newest is {newest}."
     )
@@ -702,12 +702,12 @@ DAY_WORDS: Final[dict[str, str]] = {
 def _cross(part: RequestPart, watching: WatchlistScheduleFact | None = None) -> str:
     """A time one software can't have of its own names when the watchlist checks, as the Portal
     words it from the watchlist's schedule (crossWords in parts.ts)."""
-    head = "Question" if part.mark == "question" else "Can't do"
+    head = "Question" if part.mark == "question" else "Can’t do"
     why = part.note or REASON_WORDS.get(part.reason or "", "")
     if part.reason == "own_time" and watching is not None:
         when = f"{DAY_WORDS[watching.day]} at {watching.at.removeprefix('0')}"
         why = (
-            f"The Software watchlist checks all your software together, {when}. I can't give one "
+            f"The Software watchlist checks all your software together, {when}. I can’t give one "
             "software its own time yet."
         )
     return f"{head}: “{part.text}” {why}".rstrip()
@@ -734,7 +734,7 @@ def _how_to_start() -> list[str]:
 def _said(shown: PlannerAnswer, facts: PlannerFacts, operator: bool = False) -> list[str]:
     match shown:
         case SetupCardAnswer() | PartAnswer():
-            lines = [f"Here's what I understood. A workflow named “{shown.name}”:"]
+            lines = [f"Here’s what I understood. A workflow named “{shown.name}”:"]
             lines += [_row(row) for row in shown.rows]
             return lines + (
                 [_cant_line(c) for c in shown.cant] if isinstance(shown, PartAnswer) else []
@@ -795,14 +795,14 @@ def _said(shown: PlannerAnswer, facts: PlannerFacts, operator: bool = False) -> 
                 taps.append(f"[Try “{shown.offer.request}”]" if shown.offer else "[Ask the team]")
             return [shown.text, *taps]
         case DidntFollowAnswer():
-            return ["I didn't follow that. [Say it another way]"]
+            return ["I didn’t follow that. [Say it another way]"]
 
 
 def _removal(shown: RemoveSoftwareAnswer, facts: PlannerFacts) -> list[str]:
     """The Portal's card for software to take off the watchlist."""
     if not shown.watched_as:
         held = ", ".join(w.name for w in facts.watchlist or []) or "nothing"
-        return [f"{shown.software} isn't on your Watchlist. It holds {held}."]
+        return [f"{shown.software} isn’t on your Watchlist. It holds {held}."]
     return [
         f"Remove {name} from the Watchlist? [Remove from watchlist]" for name in shown.watched_as
     ]
@@ -828,7 +828,7 @@ def _explained(shown: ExplainAnswer, facts: PlannerFacts, operator: bool) -> lis
         rows = [w for w in rows if said <= set(re.findall(r"\w+", w.name.casefold()))]
         if not rows:
             return [
-                f"I can't find a workflow called that. I looked for “{words}”. [Check my workflows]"
+                f"I can’t find a workflow called that. I looked for “{words}”. [Check my workflows]"
             ]
     if len(rows) != 1 or (words is None and facts.workflows_in_all() != 1):
         return ["Which workflow?", " ".join(f"[Explain the {w.name}]" for w in rows)]
@@ -871,7 +871,7 @@ def _one_workflow(row: WorkflowFact) -> str:
     at = row.last_run_at
     day = "" if at is None else f" {at:%a} {at.day} {at:%b}"
     last = row.last_run
-    ran = "It hasn't run yet." if last is None else f"Last run{day}, {last.lower()}."
+    ran = "It hasn’t run yet." if last is None else f"Last run{day}, {last.lower()}."
     return f"“{row.name}” is {life}. {ran}"
 
 

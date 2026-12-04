@@ -300,15 +300,15 @@ OUR_TAGS: Mapping[BlockKind, str] = {
     "merge": SHAPES,
     "end": "Ends the run",
 }
-UNCLASSED = "Does something the checker can't describe"
-UNREAD = "The checker can't read this workflow, so nothing more can be said of it."
-UNSHOWN_SCHEDULE = "On a schedule the Portal can't show"
+UNCLASSED = "Does something the checker can’t describe"
+UNREAD = "The checker can’t read this workflow, so nothing more can be said of it."
+UNSHOWN_SCHEDULE = "On a schedule the Portal can’t show"
 RUN_TIME_NEEDED = "At a run time still needed"
 SOMEONE_STARTS = "When someone starts it"
 NOTHING_STARTS = "Nothing starts it. When it runs"
 CHANGES_NOTHING_ELSE = " It changes nothing else."
 CHANGES_NOTHING = " It changes nothing."
-NOT_YET = "Can't run on this platform"
+NOT_YET = "Can’t run on this platform"
 WAITS = {
     1: "Waits for an Approver on each run, who decides in the Portal. Nobody who started the "
     "run or made the workflow can approve it.",
@@ -327,7 +327,7 @@ RUNS_CODE = "runs the code written in "
 CODE_CAN = ", which could change data or send it to a web address"
 """What n8n's Code block can do: its code may change the run's data, and n8n's request helper lets
 it send to any web address n8n's SSRF protection doesn't refuse."""
-HELD = ", but it can't run on this platform"
+HELD = ", but it can’t run on this platform"
 TELL_RULE: frozenset[RuleId] = frozenset(
     {
         "notice_place_expression",
@@ -677,7 +677,7 @@ def _touches(version: _Version, name: str) -> list[Touch]:
             return _writes(version, name)
         case "tell":
             where = str(block.parameters.get("where"))
-            system, whom = TELL_PLACES.get(where, ("Teams", "a place that isn't fixed"))
+            system, whom = TELL_PLACES.get(where, ("Teams", "a place that isn’t fixed"))
             said = f"tells {whom}" if version.tell_flow else f"would tell {whom}{NO_TELL_FLOW}"
             return [Touch("posts", system, None, quoted, (said,))]
         case "system":
@@ -813,7 +813,7 @@ def _n8n_touches(flow: Flow, name: str, told: bool, held: bool) -> list[Touch]:
         if at is not None
         else (f" in {system}",)
         if _asked(block, use)
-        else (f" in {system}, in a place the run's data picks",)
+        else (f" in {system}, in a place the run’s data picks",)
     )
     said = _said(flow, name, [_at(block.parameters, path) for path in use.text])
     then = HELD if held else NO_YES_EACH_RUN
@@ -901,7 +901,7 @@ def _said(flow: Flow, name: str, values: Sequence[JsonValue]) -> Words:
         named += [e.source for e in flow.edges if e.target == name]
     read = [n for n in dict.fromkeys(named) if n in flow.blocks]
     if not read:
-        return ("words the run's data picks",)
+        return ("words the run’s data picks",)
     return ("what ", *_joined([(_quote(n),) for n in read]), " returned")
 
 
@@ -1017,7 +1017,7 @@ def _set_settings(
     if flow.of_kind("schedule"):
         schedule = schedule_of(document, team_zone)
         when = (
-            "a time the Portal can't show"
+            "a time the Portal can’t show"
             if schedule is None
             else schedule_words(schedule.day, schedule.at)
         )
@@ -1076,7 +1076,7 @@ def _n8n_settings(flow: Flow, name: str, said: str) -> list[Setting]:
         # A read that names nothing, such as Hacker News's stories, reads its system as a whole.
         return []
     verb = " reads" if on == "read" else " posts"
-    value: Words = ("a place the run's data picks",) if at is None else (at,)
+    value: Words = ("a place the run’s data picks",) if at is None else (at,)
     return [Setting(("Where ", _quote(name), verb), value, "set", said)]
 
 

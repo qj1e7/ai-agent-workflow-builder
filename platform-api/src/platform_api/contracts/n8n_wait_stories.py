@@ -50,7 +50,7 @@ def asked_in_n8n(tl: Timeline) -> None:
         RunCreated,
         0.0,
         USER_ALICE,
-        f"Alice's schedule started a check of the {USE_CASE_NAME}.",
+        f"Alice’s schedule started a check of the {USE_CASE_NAME}.",
         RunCreatedData(
             use_case_id=USE_CASE_ID,
             use_case_version=1,

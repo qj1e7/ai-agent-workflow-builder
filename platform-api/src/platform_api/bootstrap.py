@@ -46,7 +46,7 @@ RETIRED_WORKFLOWS = ("schedule_tick", "run")
 E10: each workflow's own n8n workflow has its Schedule Trigger. The shared run workflow is made of
 Webhook, HTTP Request and Respond to Webhook blocks, which the class file doesn't let run (E11), and
 platform-api ends any run still on it as it starts."""
-GUARDS_FAIL = "n8n's blocks or settings fail the check"
+GUARDS_FAIL = "n8n’s blocks or settings fail the check"
 RESET_HINT = (
     "This stack holds data from before the release check was retired, which the platform can "
     "no longer read. Reset a local practice stack with "
@@ -160,7 +160,7 @@ def _ran_findings(fields: HandRun, env: HandRun, python: HandRun) -> list[str]:
     findings: list[str] = []
     if fields.status != "success" or fields.output != FIELDS_RAN:
         findings.append(
-            f"n8n's Edit Fields check {_how(fields)}, so its $env check proves nothing on this n8n"
+            f"n8n’s Edit Fields check {_how(fields)}, so its $env check proves nothing on this n8n"
         )
     if env.status == "success":
         findings.append(
@@ -169,16 +169,16 @@ def _ran_findings(fields: HandRun, env: HandRun, python: HandRun) -> list[str]:
         )
     elif env.status == "error" and ENV_REFUSED not in (env.error or ""):
         findings.append(
-            f"n8n's $env check ended in an error other than \"{ENV_REFUSED}\", so bootstrap can't "
+            f'n8n’s $env check ended in an error other than "{ENV_REFUSED}", so bootstrap can’t '
             "tell that $env is closed"
         )
     elif env.status != "error":
         findings.append(
-            f"n8n's $env check {_how(env)}, so bootstrap can't tell that $env is closed"
+            f"n8n’s $env check {_how(env)}, so bootstrap can’t tell that $env is closed"
         )
     if python.status != "success" or python.output != PYTHON_RAN:
         findings.append(
-            f"n8n's Python check {_how(python)}: its external task runner must be connected, "
+            f"n8n’s Python check {_how(python)}: its external task runner must be connected, "
             "with N8N_RUNNERS_MODE external and the token n8n-runners holds"
         )
     return findings
@@ -186,9 +186,9 @@ def _ran_findings(fields: HandRun, env: HandRun, python: HandRun) -> list[str]:
 
 def _how(run: HandRun) -> str:
     if not run.started:
-        return "didn't start"
+        return "didn’t start"
     if run.status is None:
-        return "didn't end in time"
+        return "didn’t end in time"
     if run.status == "success":
         return "gave back something else"
     return f"ended with status {run.status}"
@@ -240,7 +240,7 @@ def load_into_n8n(settings: BootstrapSettings, say: Say) -> N8nLoad:
     findings = [
         *platform.findings,
         *(
-            f"{w.name} ({w.id}) is not in the platform's n8n project"
+            f"{w.name} ({w.id}) is not in the platform’s n8n project"
             for w in platform.loaded
             if w.project != place.project
         ),
@@ -252,7 +252,7 @@ def load_into_n8n(settings: BootstrapSettings, say: Say) -> N8nLoad:
         *shown_findings(shown),
         *(
             f"n8n runs a workflow with {t} by hand, which NODES_EXCLUDE must leave out, and "
-            "which runs code in n8n's own process"
+            "which runs code in n8n’s own process"
             for t in took
         ),
         *ran,
@@ -279,7 +279,7 @@ class Place:
         recorded = self.recorded.get(name)
         held = None if recorded is None else self.client.workflow(recorded)
         if held is not None and held.project != self.project:
-            raise NotThePlatforms(f"{name} ({held.id}) is no longer in the platform's n8n project")
+            raise NotThePlatforms(f"{name} ({held.id}) is no longer in the platform’s n8n project")
         if held is not None:
             return held.id
         named = self.client.workflows_named(name)
@@ -291,7 +291,7 @@ class Place:
         ours = [w.id for w in named if w.project == self.project]
         if len(ours) > 1:
             raise NotThePlatforms(
-                f"{len(ours)} workflows named {name} are in the platform's n8n project: "
+                f"{len(ours)} workflows named {name} are in the platform’s n8n project: "
                 f"{', '.join(ours)}"
             )
         return ours[0] if ours else None

@@ -411,7 +411,7 @@ def test_read_plays_a_missing_source_and_a_timeout_at_once(gw: Gateway) -> None:
     nonce = gw.run(scenario(blocks))
     missing = gw.call("calls/read", READ)
     slow = gw.call("calls/read", {**READ, "node_name": "Read slow"})
-    assert (missing.status_code, missing.json()) == (404, {"detail": "GitHub can't find a/b."})
+    assert (missing.status_code, missing.json()) == (404, {"detail": "GitHub can’t find a/b."})
     assert slow.status_code == 503
     assert slow.json()["retryable"] is True
     assert "in time" in slow.json()["detail"]
@@ -439,7 +439,7 @@ def test_a_missing_repository_is_played_as_the_real_read_answers_it(
     with gateway.client:
         gateway.run(scenario({"Read releases": answer}))
         played = gateway.call("calls/read", READ)
-    assert (played.status_code, played.json()) == (404, {"detail": "GitHub can't find a/b."})
+    assert (played.status_code, played.json()) == (404, {"detail": "GitHub can’t find a/b."})
 
 
 def test_mock_github_failing_is_a_try_again() -> None:

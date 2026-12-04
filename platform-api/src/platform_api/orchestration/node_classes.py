@@ -603,7 +603,7 @@ def _check_n8ns_own(name: str, entry: OnType) -> None:
             continue
         if on != {"notice"} or use is None or not use.target or not use.text:
             raise ValueError(
-                f"{name} version {key}: n8n's own nodes only read, or post where their row says "
+                f"{name} version {key}: n8n’s own nodes only read, or post where their row says "
                 "and what their row names as its text, until the write proxy (ADR 0045, E18) "
                 "exists"
             )
@@ -704,7 +704,7 @@ def _offered(what: str, classed: Operations, offered: list[Mapping[str, Any]] | 
     ]
     if defaults != {classed.default}:
         problems.append(
-            f"n8n's default for {what} is {', '.join(sorted(defaults))}, not {classed.default}."
+            f"n8n’s default for {what} is {', '.join(sorted(defaults))}, not {classed.default}."
         )
     return problems
 

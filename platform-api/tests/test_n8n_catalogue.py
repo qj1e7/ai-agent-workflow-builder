@@ -545,7 +545,7 @@ def test_main_fails_when_the_runner_is_not_n8n_s_version(
     path.write_text(json.dumps(served()[:1]))
 
     assert main([str(path), PIN, str(tmp_path)]) == 1
-    assert "The runner must match n8n's version" in capsys.readouterr().err
+    assert "The runner must match n8n’s version" in capsys.readouterr().err
 
 
 def test_a_block_whose_code_the_check_did_not_read_fails(tmp_path: Path):
@@ -554,7 +554,7 @@ def test_a_block_whose_code_the_check_did_not_read_fails(tmp_path: Path):
     served = ["n8n-nodes-base.jira", "n8n-nodes-base.jiraTool", "n8n-nodes-base.newThing"]
 
     assert pin_problems(scan(tmp_path), [*served, "CUSTOM.wabRead"], []) == [
-        "n8n serves n8n-nodes-base.newThing, whose code the pin check didn't read."
+        "n8n serves n8n-nodes-base.newThing, whose code the pin check didn’t read."
     ]
 
 
@@ -571,7 +571,7 @@ def test_a_block_that_runs_shell_commands_must_be_left_out_at_load_time():
     )
     said = pin_problems(found, ["n8n-nodes-base.executeCommand", "n8n-nodes-base.shellNew"], [])
     assert [p for p in said if "LEFT_OUT" in p] == [
-        "n8n-nodes-base.shellNew reaches child_process, so it can run anything in n8n's container. "
+        "n8n-nodes-base.shellNew reaches child_process, so it can run anything in n8n’s container. "
         "Add it to LEFT_OUT in platform_api/orchestration/n8n_blocks.py, which NODES_EXCLUDE and "
-        "bootstrap's check follow."
+        "bootstrap’s check follow."
     ]

@@ -41,7 +41,7 @@ MARK_WAIT = "SET LOCAL lock_timeout = '5s'"
 """A mark waits on a workflow's row this long at most, so a lock cycle fails, and the next sweep
 runs, in place of hanging."""
 TAKEN_OFF = (
-    "The version published in n8n can't run on this platform now, such as with a key the "
+    "The version published in n8n can’t run on this platform now, such as with a key the "
     "platform no longer holds, so the platform took it off in n8n. Deploy it to live again."
 )
 OFF_IN_N8N = (
@@ -49,7 +49,7 @@ OFF_IN_N8N = (
     "back on, or open it in n8n to see why."
 )
 STILL_ON = (
-    "The version published in n8n can't run on this platform now, and n8n did not take it off "
+    "The version published in n8n can’t run on this platform now, and n8n did not take it off "
     "when asked. The platform tries again each minute."
 )
 

@@ -129,7 +129,7 @@ from platform_api.orchestration import (
     approvers_of,
     workflow_digest,
 )
-from platform_api.shared import ApprovalId, Digest, Principal, RunId, UserId, new_id
+from platform_api.shared import ApprovalId, Digest, Principal, RunId, UserId, as_said_now, new_id
 from platform_api.wire import FixOffer, WireIn, WireModel
 
 log = logging.getLogger(__name__)
@@ -147,17 +147,17 @@ CALL_COLUMNS: Final[Mapping[ModelCall, LiteralString]] = {
 # The words people see. Each is listed under "Words to confirm" in the pull request.
 OFF: Final = "Fix it for me is off here."
 NO_MODEL: Final = "Fix it for me needs an AI model, and none is connected yet."
-NOT_STOPPED: Final = "This run isn't stopped, so there's nothing to fix."
+NOT_STOPPED: Final = "This run isn’t stopped, so there’s nothing to fix."
 NOT_IN_THE_WORKFLOW: Final = (
-    "The cause isn't in the workflow's own settings or wiring, so a fix can't help."
+    "The cause isn’t in the workflow’s own settings or wiring, so a fix can’t help."
 )
-CANT_TELL_OFFER: Final = "The platform couldn't tell whether a fix can start. Try again soon."
+CANT_TELL_OFFER: Final = "The platform couldn’t tell whether a fix can start. Try again soon."
 MODEL_CHECK_FOR: Final = timedelta(seconds=30)
 """A read of the run asks whether a model is set at most this often, and never opens its key."""
 NOT_DRAFTED: Final = "Fix it for me works only for a workflow drafted here, as it was approved."
-CANT_TELL: Final = "The platform can't tell where the run stopped, so it can't be fixed."
+CANT_TELL: Final = "The platform can’t tell where the run stopped, so it can’t be fixed."
 NEWER: Final = (
-    "The workflow has a newer version since this run, so there's nothing to fix in this run."
+    "The workflow has a newer version since this run, so there’s nothing to fix in this run."
 )
 BUSY: Final = "A fix for this workflow is already under way."
 DRAFTING: Final = "Drafting a fix. Nothing changes until it is deployed to live."
@@ -176,16 +176,16 @@ ON_PAUSED: Final = (
     "someone resumes it."
 )
 READ_LIST: Final = (
-    "Once it is deployed to live, {places} joins the team's list of repositories any workflow may "
+    "Once it is deployed to live, {places} joins the team’s list of repositories any workflow may "
     "read."
 )
 REPLAY_THE_STOP: Final = "replay_the_stop"
 """The coordinator's own replay of the stop (agent_runtime.fixing.replay.REPLAY)."""
 READ_BLOCK: Final = TYPE_OF["read"]
 TEST_FAILED: Final = (
-    "The test run didn't pass, so the fix wasn't turned on. The workflow stays as it was."
+    "The test run didn’t pass, so the fix wasn’t turned on. The workflow stays as it was."
 )
-HANDED_BACK: Final = "I couldn't fix this. Here's the cause and what I tried."
+HANDED_BACK: Final = "I couldn’t fix this. Here’s the cause and what I tried."
 """The team lead's own words (ADR 0055, section 5)."""
 DECLINED: Final = "An Approver said no, so the fix stays off. The workflow stays as it was."
 EXPIRED: Final = "Nobody approved it in time, so the fix stays off. The workflow stays as it was."
@@ -193,23 +193,23 @@ STALE: Final = "The workflow changed since, so this fix was dropped. Ask for a f
 NEVER_PROPOSED: Final = "This fix ended before it was handed in, so it was dropped."
 DISCARDED: Final = "This fix was discarded, so it stays off. The workflow stays as it was."
 DISCARD_WHILE_DRAFTING: Final = (
-    "The fix is still being drafted. You can discard it once it's ready, or it ends by itself."
+    "The fix is still being drafted. You can discard it once it’s ready, or it ends by itself."
 )
-DISCARD_DECIDED: Final = "An Approver already decided on this fix, so it can't be discarded now."
-YES_FIRST: Final = "The fix isn't ready to deploy yet."
+DISCARD_DECIDED: Final = "An Approver already decided on this fix, so it can’t be discarded now."
+YES_FIRST: Final = "The fix isn’t ready to deploy yet."
 ANOTHER_GOING: Final = "Another version of it is being deployed to live now."
 FLAGGED: Final = (
-    "It can't run on this platform under today's rules, so it can't be approved now. Ask for a "
+    "It can’t run on this platform under today’s rules, so it can’t be approved now. Ask for a "
     "fix again."
 )
 ENDED: Final = "The fix ended, so nothing was stored."
-UNPROVEN: Final = "No simulation here passed every scenario on this version, so it wasn't stored."
-SETTING: Final = "A fix can't change a setting."
-OUTSIDE: Final = "The change reaches past the blocks where the run stopped, so it wasn't stored."
-UNSAFE: Final = "It doesn't pass the safety check, so it wasn't stored."
-NOT_READY: Final = "n8n isn't ready, so nothing was stored. Try again."
-NOT_THE_STORED: Final = "The proposal isn't the version stored for this fix."
-NO_QUESTION: Final = "There's no question to answer for this fix."
+UNPROVEN: Final = "No simulation here passed every scenario on this version, so it wasn’t stored."
+SETTING: Final = "A fix can’t change a setting."
+OUTSIDE: Final = "The change reaches past the blocks where the run stopped, so it wasn’t stored."
+UNSAFE: Final = "It doesn’t pass the safety check, so it wasn’t stored."
+NOT_READY: Final = "n8n isn’t ready, so nothing was stored. Try again."
+NOT_THE_STORED: Final = "The proposal isn’t the version stored for this fix."
+NO_QUESTION: Final = "There’s no question to answer for this fix."
 IN_SHORT: Final = "A fix for a run that stopped. Nothing changes until an Approver approves it."
 FIX_NAME: Final = "a fix for {name}"
 """How the Teams card names it: "Alice asks to set up a fix for Release check."."""
@@ -911,7 +911,7 @@ class Fixes:
         waits for a deploy approval. A hand-back the log took is kept, so the fix's state agrees
         with the log."""
         if isinstance(data, FixStartedData):
-            raise NotStored("The platform writes a fix's start.")
+            raise NotStored("The platform writes a fix’s start.")
         if isinstance(data, FixProposedData):
             stored = await self._row(data.fix_id)
             if (
@@ -1435,7 +1435,9 @@ class Fixes:
                 await self._drop(row.fix_id, "expired")
             case "withdrawn":
                 await self._drop(row.fix_id, "stale")
-            case "failed" if deploy is not None and deploy.words == NEWER_CAME_FIRST:
+            case "failed" if (
+                deploy is not None and as_said_now(deploy.words or "") == NEWER_CAME_FIRST
+            ):
                 await self._drop(row.fix_id, "stale")
                 await self._note_tried(row, "not_put_live")
             case "test_failed" | "failed":

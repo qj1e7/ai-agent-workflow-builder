@@ -406,7 +406,7 @@ def test_set_up_puts_right_each_setting_and_adds_the_start_beside_the_schedule()
     made = made_in_the_editor()
     fixed = fixed_for_you(made, "wf9", ERROR_WORKFLOW, TEAM_ZONE)
     assert fixed.fixed == (
-        "sends its failures to the platform's error workflow",
+        "sends its failures to the platform’s error workflow",
         "runs it on Singapore time",
         "keeps its test runs",
         "saves its progress",
@@ -459,7 +459,7 @@ def test_a_setting_that_is_not_exactly_the_platform_s_is_put_right(setting: str,
 def test_with_no_error_workflow_loaded_its_failures_are_left_to_the_check() -> None:
     fixed = fixed_for_you(made_in_the_editor(), "wf9", None, TEAM_ZONE)
     assert "errorWorkflow" not in fixed.document["settings"]
-    assert "sends its failures to the platform's error workflow" not in fixed.fixed
+    assert "sends its failures to the platform’s error workflow" not in fixed.fixed
     own = fixed_for_you(made_in_the_editor(errorWorkflow="wfTheirs"), "wf9", None, TEAM_ZONE)
     assert own.document["settings"]["errorWorkflow"] == "wfTheirs", "never named as nothing"
 

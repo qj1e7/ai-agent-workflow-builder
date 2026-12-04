@@ -68,7 +68,7 @@ NOT_ANSWERING: Final = "{name} is not answering."
 TOKEN_REFUSED: Final = "{name} does not accept the key."
 CHECK_FAILED: Final = "The check of {name} did not finish."
 KEY_UNUSABLE: Final = (
-    "{name}'s key on Settings, Systems can't be read with now. Add it again there."
+    "{name}’s key on Settings, Systems can’t be read with now. Add it again there."
 )
 FOR_APPROVED_CHANGES: Final = "Jira, for approved changes,"
 

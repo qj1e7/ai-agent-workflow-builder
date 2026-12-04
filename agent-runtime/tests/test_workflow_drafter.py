@@ -205,7 +205,7 @@ def test_a_draft_it_can_t_make_says_it_couldn_t_once(catalogue: Catalogue):
     result = draft_workflow(request(), lambda _: chat, catalogue)
 
     assert isinstance(result, WorkflowNotDrafted)
-    assert result.message.casefold().count("couldn't draft") == 1, result.message
+    assert result.message.casefold().count("couldn’t draft") == 1, result.message
     assert result.message == (
         f"{COULDNT_DRAFT} The only Jira change I can make is creating a ticket. I can't close, "
         "delete or edit old tickets, so I'd need to know whether you want something else, such "

@@ -513,7 +513,7 @@ async def test_troubleshoot_carries_on_after_the_yes_when_the_engine_fails_the_w
                 message="Connect an AI model in Settings to run agents.",
                 retryable=False,
             ),
-            "No AI model is connected, so the agents couldn't start.",
+            "No AI model is connected, so the agents couldn’t start.",
         ),
         (
             TaskError(
@@ -527,7 +527,7 @@ async def test_troubleshoot_carries_on_after_the_yes_when_the_engine_fails_the_w
             TaskError(
                 type="UpstreamRejected", message="GitHub answered 404 Not Found", retryable=False
             ),
-            "The agents couldn't finish this step.",
+            "The agents couldn’t finish this step.",
         ),
     ],
     ids=["model-needed", "too-slow", "upstream-rejected"],

@@ -93,16 +93,16 @@ TYPE_A_TIME: Final = "Type a time"
 TYPE_ONE: Final = "Type one"
 KEYS_LATER: Final = "It needs a write key. Write keys come in a later step."
 NO_CHANNEL: Final = (
-    "The platform's Slack key can't see any channel yet, so there is nothing to pick. An "
+    "The platform’s Slack key can’t see any channel yet, so there is nothing to pick. An "
     "Operator can check the Slack connection in Settings."
 )
 UNREAD: Final[Mapping[Kind, str]] = {
-    "run_time": "I couldn't read a time in that. Try 7:45 or 6pm.",
-    "jira_project": "That isn't one of the team's Jira projects.",
-    "channel": "That isn't a Slack channel the platform's key can see.",
-    "address": "That isn't an email address.",
+    "run_time": "I couldn’t read a time in that. Try 7:45 or 6pm.",
+    "jira_project": "That isn’t one of the team’s Jira projects.",
+    "channel": "That isn’t a Slack channel the platform’s key can see.",
+    "address": "That isn’t an email address.",
     "repository": "Write the repository as owner/name, like langchain-ai/langgraph.",
-    "confluence_page": "That isn't one of the team's Confluence pages.",
+    "confluence_page": "That isn’t one of the team’s Confluence pages.",
     "text": "Type a few words.",
     "approvers": "Pick one of the choices.",
     "key": KEYS_LATER,
@@ -327,7 +327,7 @@ def asking(setting: SettingNow, facts: DrafterFacts, listed_at: str | None = Non
             words = "Which Slack channel should it post in?"
             if listed_at is not None:
                 words += (
-                    " Slack didn't answer just now, so these are the channels it listed at "
+                    " Slack didn’t answer just now, so these are the channels it listed at "
                     f"{listed_at}."
                 )
             return _pick("Slack", words, facts.channels, False)
@@ -408,7 +408,7 @@ def read_answer(
     return Unread(UNREAD[setting.kind]) if read is None else _given(setting, read)
 
 
-NOT_OURS: Final = "Propose a change writes only to the team's own Jira projects. Pick one of them."
+NOT_OURS: Final = "Propose a change writes only to the team’s own Jira projects. Pick one of them."
 
 
 def _ours_only(setting: SettingNow, facts: DrafterFacts, project: str) -> bool:

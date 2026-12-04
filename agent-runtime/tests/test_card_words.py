@@ -109,7 +109,7 @@ def test_a_cant_never_puts_the_persons_words_in_the_planners_mouth(task: str, re
 def test_a_part_typed_on_the_card_is_never_read_back_as_an_order_it_is_not(words: str):
     checked = check_one_part(CheckPartRequest(kind="do", text=words))
     assert isinstance(checked, PartCantDo)
-    assert f"I can't {words}".casefold() not in checked.note.casefold()
+    assert f"I can’t {words}".casefold() not in checked.note.casefold()
     assert THEIR_VOICE.search(checked.note) is None
 
 
@@ -122,7 +122,7 @@ def test_a_cant_of_a_plain_order_still_names_what_it_cant_do():
         "close all the done tickets in MOCK",
     )
     assert note_of(answer, "close all the done tickets in MOCK").startswith(
-        "I can't close all the done tickets in MOCK."
+        "I can’t close all the done tickets in MOCK."
     )
 
 
@@ -168,7 +168,7 @@ def test_a_refusal_offers_no_rest_the_platform_cant_do_and_says_why():
     assert isinstance(refused, RefusedAnswer) and refused.rest == ""
     close = next(p for p in parts_of(None, task, refused) if p.text == "close the old tickets")
     assert (close.mark, close.reason) == ("cant", "cant_do")
-    assert close.note is not None and close.note.startswith("I can't close the old tickets")
+    assert close.note is not None and close.note.startswith("I can’t close the old tickets")
 
 
 def test_a_refusal_never_offers_an_instruction_to_the_planner():
@@ -198,9 +198,9 @@ def test_a_refusal_with_no_rest_shows_why_beside_the_own_work_its_card_names():
     refused = word_rule_refusal(task)
     assert refused is not None
     shown = shown_words(Answered(answer=refused, parts=parts_of(None, task, refused)))
-    assert "Can't do: “close the old tickets” I can't close the old tickets." in shown
-    assert "You can't approve your own work. (“Approve it as me”)" in shown
-    assert "Can't do: “Approve it as me”" not in shown, "the refusal names it once, as the Portal"
+    assert "Can’t do: “close the old tickets” I can’t close the old tickets." in shown
+    assert "You can’t approve your own work. (“Approve it as me”)" in shown
+    assert "Can’t do: “Approve it as me”" not in shown, "the refusal names it once, as the Portal"
 
 
 def test_a_refusal_offers_a_rest_that_waits_for_the_yes_itself():
@@ -445,7 +445,7 @@ def test_a_search_that_only_asks_how_many_days_is_no_card_beside_an_unbuilt_chan
 def test_a_system_the_platform_doesnt_reach_is_named_never_not_followed():
     task = "Can you check GitLab access for the quarterly review?"
     [row] = rows(answer_of(read(name="GitLab access check", software="GitLab"), task))
-    assert row.note.startswith("I can't read GitLab yet.")
+    assert row.note.startswith("I can’t read GitLab yet.")
 
 
 # Round 2 of the eval (run 43746690796) found these.
@@ -460,7 +460,7 @@ def test_a_how_to_question_about_adding_software_is_not_asked_which_software():
 @pytest.mark.parametrize("task", ["tickets", "help me with tickets please"])
 def test_words_that_name_only_tickets_are_not_followed_never_a_search_it_cant_run(task: str):
     notes = [r.note for r in rows(answer_of(read(), task))]
-    assert notes and all(not n.startswith("I can't search by this yet") for n in notes)
+    assert notes and all(not n.startswith("I can’t search by this yet") for n in notes)
 
 
 # The review of 16 Nov.
@@ -560,7 +560,7 @@ def test_only_is_no_adverb_that_leads_an_order():
 @pytest.mark.parametrize("task", ["create and delete", "delete and create"])
 def test_a_joined_pair_keeps_the_registrys_reason_whichever_comes_first(task: str):
     notes = [r.note for r in rows(answer_of(read(), task))]
-    assert any(n.startswith("I don't delete anything in Jira") for n in notes), notes
+    assert any(n.startswith("I don’t delete anything in Jira") for n in notes), notes
 
 
 def test_a_refusal_never_offers_a_rest_that_repeats_the_refused_words():

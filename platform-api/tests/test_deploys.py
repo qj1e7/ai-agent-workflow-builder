@@ -99,7 +99,7 @@ async def test_with_approval_on_a_press_waits_for_an_approver_who_is_not_a_party
     assert after["approval"]["link"].startswith("/deploy-approvals/")
     assert (after["can_deploy"], after["why_not_deploy"]) == (
         False,
-        "Waiting for an Approver. You can't approve your own draft.",
+        "Waiting for an Approver. You can’t approve your own draft.",
     )
     await lab.approvals.work_once()
     [notice] = lab.channel.posted

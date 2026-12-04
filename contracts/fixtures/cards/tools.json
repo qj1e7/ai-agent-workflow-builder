@@ -24,7 +24,7 @@
       "id": "packages.find_vulnerabilities",
       "kind": "read",
       "name": "Look up known vulnerabilities in packages",
-      "description": "Finds known vulnerabilities in the version we run of each Maven or npm package in OSV, then reads each one's official score from NVD. Only the Maven and npm packages on the Software watchlist, and only a version someone gave.",
+      "description": "Finds known vulnerabilities in the version we run of each Maven or npm package in OSV, then reads each one\u2019s official score from NVD. Only the Maven and npm packages on the Software watchlist, and only a version someone gave.",
       "system": "OSV and NVD",
       "in_cards": false,
       "target_input": null,

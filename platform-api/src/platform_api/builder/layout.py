@@ -672,7 +672,7 @@ def _records(node: Mapping[str, Any] | None) -> bool:
 
 
 FIXED_SETTINGS: Mapping[str, str] = {
-    "errorWorkflow": "sends its failures to the platform's error workflow",
+    "errorWorkflow": "sends its failures to the platform’s error workflow",
     "timezone": "runs it on {zone}",
     "saveManualExecutions": "keeps its test runs",
     "saveExecutionProgress": "saves its progress",

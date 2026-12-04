@@ -105,7 +105,7 @@ async def test_a_ticket_the_platform_cannot_prove_it_made_is_not_met_with_start_
         advice = (await troubleshoot(h, postgres, run_id))["advice"]
 
     assert "refused the write" in advice["likely_cause"]
-    assert "can't prove it made" in advice["likely_cause"]
+    assert "can’t prove it made" in advice["likely_cause"]
     assert "failure text" in advice["likely_cause"]
     suggestion = advice["suggestion"]
     assert WRITE_STOP_ADVICE in suggestion

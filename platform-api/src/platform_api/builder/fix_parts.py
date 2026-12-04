@@ -68,7 +68,7 @@ MOST_CALLS: Final[Mapping[ModelCall, int]] = {"writer": 3, "explainer": 4}
 """The model calls one fix, or one refinement, may make here: the Scenario writer once for its
 first scenarios and twice more to reach blocks no scenario reached, and the explainer a few
 times, at most one for each simulation of a draft."""
-NOT_HERE: Final = "Simulation on practice systems isn't available here."
+NOT_HERE: Final = "Simulation on practice systems isn’t available here."
 """The Check card's words for a platform with no simulation gateway (ADR 0054, PR 7)."""
 
 type FixId = Annotated[str, StringConstraints(pattern=r"^fix_[0-9A-Za-z]{1,40}$")]
@@ -367,7 +367,7 @@ class FixParts:
 
     async def note(self, run_id: RunId, data: FixData) -> str | None:
         """Writes one event of the fix on the stopped run, or gives the log's refusal."""
-        assert self._log is not None, "a refinement's events go to the drafted workflow"
+        assert self._log is not None, "a refinement’s events go to the drafted workflow"
         refused = await self._log.note_fix(run_id, data)
         return None if refused is None else refused.why
 

@@ -184,7 +184,7 @@ def _unnamed(execution: ExecutionRecord, words: str) -> str:
         return f"{lead}, and said: {words}" if words else f"{lead}, and gave no reason."
     lead = f'It failed after "{ran[-1]}"'
     if words:
-        return f"{lead}, at a block n8n doesn't name. n8n said: {words}"
+        return f"{lead}, at a block n8n doesn’t name. n8n said: {words}"
     return f"{lead}, and n8n gave no block or reason."
 
 

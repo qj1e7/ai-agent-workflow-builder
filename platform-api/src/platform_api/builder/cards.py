@@ -228,7 +228,7 @@ def check_card(card: CardDefinition) -> CardChecked:
         elif rule is not None and not rule.in_cards:
             problem(
                 f"blocks.{index}.tool",
-                f"{rule.name} runs only in the Software watchlist check, so an agent can't use it.",
+                f"{rule.name} runs only in the Software watchlist check, so an agent can’t use it.",
             )
         blocks.append(CardBlock(say=say, tool=tool))
 

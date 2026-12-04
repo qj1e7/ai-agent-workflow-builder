@@ -346,7 +346,7 @@ class JiraWriteConnector:
 
         def refuse(why: str) -> WriteRefused:
             return WriteRefused(
-                f"Jira already has {found.key} with this run's label, but {why}. A person "
+                f"Jira already has {found.key} with this run’s label, but {why}. A person "
                 "needs to check that ticket."
             )
 
@@ -358,6 +358,6 @@ class JiraWriteConnector:
         if recorded is not None and recorded != key.text:
             raise refuse("the platform made it for another write")
         if any(_WRITE_LABEL.match(other) and other != label for other in found.labels):
-            raise refuse("it also carries another write's label")
+            raise refuse("it also carries another write’s label")
         if found.title != jira_summary(title):
-            raise refuse("its title is not this write's title")
+            raise refuse("its title is not this write’s title")

@@ -38,7 +38,7 @@ async def test_a_draft_whose_deploy_test_failed_names_the_drafted_workflow_that_
 
 
 CHANGED_SINCE_SET_UP = (
-    "It changed after it was set up, so it can't go live as it is. Delete it and draft it again."
+    "It changed after it was set up, so it can’t go live as it is. Delete it and draft it again."
 )
 
 

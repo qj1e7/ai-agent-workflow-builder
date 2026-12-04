@@ -48,12 +48,12 @@ type SkipWhose = Literal["nobody", "only_me", "an_approver_or_anyone_else"]
 type ClashReason = Literal["one_day", "one_time", "one_frequency"]
 type AsksAbout = Literal["none", "my_workflows", "why_stopped", "needs_me", "abilities", "change"]
 
-FILLED_IN: Final = "I filled this in. Your words didn't say it, so please check it."
+FILLED_IN: Final = "I filled this in. Your words didn’t say it, so please check it."
 FILLED_IN_FROM: Final = 'I filled some of this in from your words "{}". Please check it.'
 READ_FROM: Final = 'Read from your words "{}".'
-NO_TIME_SAID: Final = "Your words didn't say a time. Please choose one."
+NO_TIME_SAID: Final = "Your words didn’t say a time. Please choose one."
 NO_TIME_BUT: Final = 'Your words said "{}" but not a time. Please choose one.'
-NO_TIME_READ: Final = "I couldn't read the time in your words. Please choose one."
+NO_TIME_READ: Final = "I couldn’t read the time in your words. Please choose one."
 NOT_A_RUN_TIME: Final = 'Your words said "{}", which is not a time it runs at. Please choose one.'
 NOT_EXACT: Final = 'Your words said "{}", which is not an exact time. Please choose one.'
 NOT_HELD: Final = (
@@ -1159,7 +1159,7 @@ def render_ticket(read: TicketRead, text: str) -> Rendered:
         details.append(
             {
                 "owner": "who owns each one",
-                "type": "each one's type",
+                "type": "each one’s type",
                 "status": "whether each one is open or done",
                 "created": "when each one was created",
                 "updated": "when each one was last updated",

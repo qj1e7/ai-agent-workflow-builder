@@ -275,7 +275,7 @@ describe('a report to support', () => {
 describe('a Tell block', () => {
   const done = replay(success)
   const next = done.seq + 1
-  const posted = 'Posted to CODESparks Ops and emailed the team\'s list.'
+  const posted = 'Posted to CODESparks Ops and emailed the team’s list.'
 
   it('says in the activity what it sent, in the platform\'s words, and leaves the run as it was', () => {
     const told = fold(done, event(next, 'told', { block: 'Tell the team', status: 'sent', line: posted }))
@@ -292,7 +292,7 @@ describe('a Tell block', () => {
 
 describe('a key renewed after the version was deployed', () => {
   const done = replay(success)
-  const said = "Jira's key was renewed by Carol on 4 Dec, 10:02, after this version was deployed."
+  const said = "Jira’s key was renewed by Carol on 4 Dec, 10:02, after this version was deployed."
   const renewed = parseEvent(
     { run_id: 'run_01JB9', seq: done.seq + 1, ts: '2026-12-04T02:20:00Z', actor: { kind: 'platform', id: 'platform', display: 'Platform' }, summary: said, kind: 'key_renewed', data: { system: 'Jira', by: 'Carol', at: '2026-12-04T02:02:00Z' } },
     runId('run_01JB9'),

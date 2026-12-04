@@ -200,7 +200,7 @@ def test_an_answer_we_dont_read_is_said_as_such_and_never_asked_again():
     assert not isinstance(result, list)
     assert (result.type, result.message, result.retryable) == (
         "UpstreamRejected",
-        "npm answered in a shape we don't read",
+        "npm answered in a shape we don’t read",
         False,
     )
 

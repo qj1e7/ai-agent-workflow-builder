@@ -23146,7 +23146,7 @@
                 }
               }
             },
-            "description": "Changing a workflow through the sandbox isn't set up here."
+            "description": "Changing a workflow through the sandbox isn\u2019t set up here."
           }
         },
         "security": [
@@ -25551,7 +25551,7 @@
                 }
               }
             },
-            "description": "Fix it for me isn't set up here."
+            "description": "Fix it for me isn\u2019t set up here."
           }
         },
         "security": [
@@ -25662,7 +25662,7 @@
                 }
               }
             },
-            "description": "Fix it for me isn't set up here."
+            "description": "Fix it for me isn\u2019t set up here."
           }
         },
         "security": [
@@ -25743,7 +25743,7 @@
                 }
               }
             },
-            "description": "The fix isn't ready to deploy yet."
+            "description": "The fix isn\u2019t ready to deploy yet."
           },
           "422": {
             "content": {
@@ -25763,7 +25763,7 @@
                 }
               }
             },
-            "description": "Fix it for me isn't set up here."
+            "description": "Fix it for me isn\u2019t set up here."
           }
         },
         "security": [
@@ -25864,7 +25864,7 @@
                 }
               }
             },
-            "description": "Fix it for me isn't set up here."
+            "description": "Fix it for me isn\u2019t set up here."
           }
         },
         "security": [
@@ -27376,7 +27376,7 @@
                 }
               }
             },
-            "description": "You've asked the Planner a lot in the last minute. Wait a moment, then ask again."
+            "description": "You\u2019ve asked the Planner a lot in the last minute. Wait a moment, then ask again."
           },
           "503": {
             "content": {
@@ -27931,7 +27931,7 @@
                 }
               }
             },
-            "description": "Fix it for me isn't set up here."
+            "description": "Fix it for me isn\u2019t set up here."
           }
         },
         "security": [
@@ -29229,7 +29229,7 @@
                 }
               }
             },
-            "description": "That system isn't added yet."
+            "description": "That system isn\u2019t added yet."
           },
           "422": {
             "content": {
@@ -30442,7 +30442,7 @@
                 }
               }
             },
-            "description": "The Software watchlist can't be deleted. Remove its software instead."
+            "description": "The Software watchlist can\u2019t be deleted. Remove its software instead."
           },
           "422": {
             "content": {
@@ -30641,7 +30641,7 @@
                 }
               }
             },
-            "description": "Changing a workflow through the sandbox isn't set up here."
+            "description": "Changing a workflow through the sandbox isn\u2019t set up here."
           }
         },
         "security": [
@@ -30922,7 +30922,7 @@
                 }
               }
             },
-            "description": "Waiting for an Approver. You can't approve your own draft. Or: It's being deployed to live now. Or: This platform isn't connected to n8n, so nothing can go live. Or: It changed after you looked at it. Look again before you deploy it."
+            "description": "Waiting for an Approver. You can\u2019t approve your own draft. Or: It\u2019s being deployed to live now. Or: This platform isn\u2019t connected to n8n, so nothing can go live. Or: It changed after you looked at it. Look again before you deploy it."
           },
           "422": {
             "content": {
@@ -31013,7 +31013,7 @@
                 }
               }
             },
-            "description": "No such workflow in the platform's n8n"
+            "description": "No such workflow in the platform\u2019s n8n"
           },
           "422": {
             "content": {
@@ -31102,7 +31102,7 @@
                 }
               }
             },
-            "description": "No such workflow in the platform's n8n"
+            "description": "No such workflow in the platform\u2019s n8n"
           },
           "409": {
             "content": {
@@ -31112,7 +31112,7 @@
                 }
               }
             },
-            "description": "Waiting for an Approver. You can't approve your own deploy. Or: It's being deployed to live now. Or: No system it uses has changed since it was deployed, so put back the approved version instead."
+            "description": "Waiting for an Approver. You can\u2019t approve your own deploy. Or: It\u2019s being deployed to live now. Or: No system it uses has changed since it was deployed, so put back the approved version instead."
           },
           "422": {
             "content": {
@@ -31395,7 +31395,7 @@
                 }
               }
             },
-            "description": "It wasn't changed outside the platform, so there is nothing to put back. Or: This version never went live through the platform, so it can't be put in use again. Make a sandbox copy to change the workflow, and deploy the change to live. Or: The platform has no copy of the deployed version it can write, so it can't put it back."
+            "description": "It wasn\u2019t changed outside the platform, so there is nothing to put back. Or: This version never went live through the platform, so it can\u2019t be put in use again. Make a sandbox copy to change the workflow, and deploy the change to live. Or: The platform has no copy of the deployed version it can write, so it can\u2019t put it back."
           },
           "422": {
             "content": {
@@ -31850,7 +31850,7 @@
                 }
               }
             },
-            "description": "Changed since you opened it. Nothing was saved. Or: The Software watchlist's schedule is saved on the Software page. Or: This workflow was made in n8n, so change when it runs there, with Open in n8n. Or: Changed again since, in n8n. Nothing was saved."
+            "description": "Changed since you opened it. Nothing was saved. Or: The Software watchlist\u2019s schedule is saved on the Software page. Or: This workflow was made in n8n, so change when it runs there, with Open in n8n. Or: Changed again since, in n8n. Nothing was saved."
           },
           "422": {
             "content": {
@@ -32364,7 +32364,7 @@
                 }
               }
             },
-            "description": "Another version is in use by now, so nothing changed. Or: This version never went live through the platform, so it can't be put in use again. Make a sandbox copy to change the workflow, and deploy the change to live. Or: Changed again since, in n8n. Nothing was saved. Or: This version did not pass the safety check, so it was not put in use. Or: This workflow was deleted in n8n, so it can't change there."
+            "description": "Another version is in use by now, so nothing changed. Or: This version never went live through the platform, so it can\u2019t be put in use again. Make a sandbox copy to change the workflow, and deploy the change to live. Or: Changed again since, in n8n. Nothing was saved. Or: This version did not pass the safety check, so it was not put in use. Or: This workflow was deleted in n8n, so it can\u2019t change there."
           },
           "422": {
             "content": {
@@ -32486,7 +32486,7 @@
                 }
               }
             },
-            "description": "The workflow changed again since this version, so Undo would throw that change away. Or: Only a change of when the workflow runs can be undone. Or: This version never went live through the platform, so it can't be put in use again. Make a sandbox copy to change the workflow, and deploy the change to live. Or: Changed again since, in n8n. Nothing was saved."
+            "description": "The workflow changed again since this version, so Undo would throw that change away. Or: Only a change of when the workflow runs can be undone. Or: This version never went live through the platform, so it can\u2019t be put in use again. Make a sandbox copy to change the workflow, and deploy the change to live. Or: Changed again since, in n8n. Nothing was saved."
           },
           "422": {
             "content": {
@@ -33530,7 +33530,7 @@
                 }
               }
             },
-            "description": "Fixes aren't set up here."
+            "description": "Fixes aren\u2019t set up here."
           }
         },
         "summary": "Refine Check",
@@ -33620,7 +33620,7 @@
                 }
               }
             },
-            "description": "The event is another fix's."
+            "description": "The event is another fix\u2019s."
           },
           "503": {
             "content": {
@@ -33630,7 +33630,7 @@
                 }
               }
             },
-            "description": "Fixes aren't set up here."
+            "description": "Fixes aren\u2019t set up here."
           }
         },
         "summary": "Note Refine Event",
@@ -33740,7 +33740,7 @@
                 }
               }
             },
-            "description": "Fixes aren't set up here."
+            "description": "Fixes aren\u2019t set up here."
           }
         },
         "summary": "Keep Refined",
@@ -33840,7 +33840,7 @@
                 }
               }
             },
-            "description": "Fixes aren't set up here."
+            "description": "Fixes aren\u2019t set up here."
           }
         },
         "summary": "Refine Scenarios",
@@ -33940,7 +33940,7 @@
                 }
               }
             },
-            "description": "Fixes aren't set up here."
+            "description": "Fixes aren\u2019t set up here."
           }
         },
         "summary": "Refine Simulation",
@@ -35337,7 +35337,7 @@
                 }
               }
             },
-            "description": "The event is another fix's."
+            "description": "The event is another fix\u2019s."
           }
         },
         "summary": "Note Fix Event",
@@ -35446,7 +35446,7 @@
                 }
               }
             },
-            "description": "Fixes aren't set up here."
+            "description": "Fixes aren\u2019t set up here."
           }
         },
         "summary": "Store Fix",

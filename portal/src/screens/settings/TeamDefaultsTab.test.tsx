@@ -57,7 +57,7 @@ describe('the Team defaults tab', () => {
     expect(text(html)).toContain('It never guesses a time to run.')
     expect(text(html)).toContain('Jira project Operations OPS')
     expect(text(html)).toContain('Who approves The Planner asks each time. Ask each time')
-    expect(text(html)).toContain('Time zone The platform\'s settings set it, and every workflow runs on it. Asia/Singapore')
+    expect(text(html)).toContain('Time zone The platform’s settings set it, and every workflow runs on it. Asia/Singapore')
   })
 
   it('gives an Operator Change only on a row the platform lets change', () => {

@@ -1,7 +1,7 @@
 {
   "use_case_id": "uc_01JD0",
   "can_deploy": false,
-  "why_not_deploy": "It's being deployed to live now.",
+  "why_not_deploy": "It\u2019s being deployed to live now.",
   "approval_off": false,
   "deploy": {
     "deploy_id": "dep_01JPLANNERRELEASE",

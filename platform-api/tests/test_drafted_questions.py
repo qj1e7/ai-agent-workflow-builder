@@ -45,7 +45,7 @@ async def test_the_run_time_is_asked_how_often_then_at_what_time_and_never_guess
     assert (asked["question"], asked["typed"]) == ("Mondays, at what time?", "Type a time")
 
     unread = await lab.answer(view, "run_time", typed="9", status=409)
-    assert unread["detail"].startswith("I couldn't read a time in that.")
+    assert unread["detail"].startswith("I couldn’t read a time in that.")
     view = await lab.answer(view, "run_time", typed="9:30")
 
     asked = setting_of(view, "run_time")

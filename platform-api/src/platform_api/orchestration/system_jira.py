@@ -32,7 +32,7 @@ from platform_api.orchestration.jira import (
 from platform_api.orchestration.jira_rest import JiraAuth, JiraReach, JiraRestAdapter
 from platform_api.orchestration.keys_in_use import KeyInUse, KeysNow, KeyUnusable
 
-CANT_READ: Final = "Jira's key on Settings, Systems can't be read with now. Add it again there."
+CANT_READ: Final = "Jira’s key on Settings, Systems can’t be read with now. Add it again there."
 CLOUD: Final = "jiraSoftwareCloudApi"
 DATA_CENTER: Final = "jiraSoftwareServerPatApi"
 FLAVOR_OF: Final[Mapping[str, JiraFlavor]] = {CLOUD: "cloud", DATA_CENTER: "datacenter"}

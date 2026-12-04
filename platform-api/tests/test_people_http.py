@@ -317,7 +317,7 @@ async def test_a_closed_request_takes_off_someone_left_with_no_role(client: http
     assert [line["summary"] for line in (await history(client))[:3]] == [
         "Alice removed Gina from the list.",
         "Hal was removed from the list, because Hal has no other role.",
-        "Gina's request to make Hal an Approver was closed, because Gina left the list.",
+        "Gina’s request to make Hal an Approver was closed, because Gina left the list.",
     ]
 
 
@@ -506,7 +506,7 @@ async def test_a_request_whose_asker_left_the_list_is_closed_and_can_be_asked_ag
     lines = await history(client)
     assert [line["summary"] for line in lines[:2]] == [
         "Alice removed Dave from the list.",
-        "Dave's request to make Erin an Approver was closed, because Dave left the list.",
+        "Dave’s request to make Erin an Approver was closed, because Dave left the list.",
     ]
     assert (lines[1]["by"], lines[1]["confirmed_by"]) == ("alice", None)
     closed = await people.confirmation(waiting["confirmation_id"])
@@ -532,8 +532,8 @@ async def test_a_request_whose_asker_lost_the_operator_role_is_closed(
     assert await pending_for(client, BOB) == []
     lines = await history(client)
     assert [line["summary"] for line in lines[:2]] == [
-        "Carol removed Alice's Operator role.",
-        "Alice's request to make Dave an Approver was closed, because Alice is no longer an "
+        "Carol removed Alice’s Operator role.",
+        "Alice’s request to make Dave an Approver was closed, because Alice is no longer an "
         "Operator.",
     ]
     assert (lines[1]["by"], lines[1]["confirmed_by"]) == ("carol", None)
@@ -582,7 +582,7 @@ async def test_a_waiting_model_address_is_closed_when_its_asker_leaves_the_list(
     lines = await history(client)
     assert [line["summary"] for line in lines[:2]] == [
         "Alice removed Dave from the list.",
-        "Dave's request to use ncs-llm-small at ai-gateway.ncs.example was closed, because Dave "
+        "Dave’s request to use ncs-llm-small at ai-gateway.ncs.example was closed, because Dave "
         "left the list. Its key was deleted.",
     ]
     assert (lines[1]["area"], lines[1]["by"], lines[1]["confirmed_by"]) == ("model", "alice", None)
@@ -600,8 +600,8 @@ async def test_a_waiting_model_address_is_closed_when_its_asker_loses_the_operat
     await no_approver_can_confirm(client, people, waiting, closed_by="carol")
     lines = await history(client)
     assert [line["summary"] for line in lines[:2]] == [
-        "Carol removed Alice's Operator role.",
-        "Alice's request to use ncs-llm-small at ai-gateway.ncs.example was closed, because "
+        "Carol removed Alice’s Operator role.",
+        "Alice’s request to use ncs-llm-small at ai-gateway.ncs.example was closed, because "
         "Alice is no longer an Operator. Its key was deleted.",
     ]
     assert (lines[1]["area"], lines[1]["by"], lines[1]["confirmed_by"]) == ("model", "carol", None)

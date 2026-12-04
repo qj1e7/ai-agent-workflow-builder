@@ -731,7 +731,7 @@ YES_WORDS: Final = re.compile(
 runtime first, whose word rule refuses a request to approve one's own work and answers a request
 to turn approval off before anything else (ADR 0061, section 6)."""
 NOT_IN_N8N: Final = (
-    "Workflows don't open in the platform's n8n any more. Ask for a change in the chat."
+    "Workflows don’t open in the platform’s n8n any more. Ask for a change in the chat."
 )
 
 

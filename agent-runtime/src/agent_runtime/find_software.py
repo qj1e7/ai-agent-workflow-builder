@@ -137,7 +137,7 @@ KNOWN_PROJECTS = (
     ),
     KnownProject(
         "org.springframework:spring-core",
-        "Spring Framework's core, for Java applications",
+        "Spring Framework’s core, for Java applications",
         ("spring", "spring framework", "spring core"),
         "maven",
     ),
@@ -148,7 +148,7 @@ KNOWN_PROJECTS = (
         "maven",
     ),
     KnownProject(
-        "com.google.guava:guava", "Guava, Google's core libraries for Java", ("guava",), "maven"
+        "com.google.guava:guava", "Guava, Google’s core libraries for Java", ("guava",), "maven"
     ),
     KnownProject(
         "express", "Express, a web framework for Node.js", ("express", "expressjs"), "npm"
@@ -229,7 +229,7 @@ def check_project(source: ProjectSource, project: KnownProject, tag_pattern: str
     )
 
 
-TYPE_IT = "Choose where it's published and type its name there."
+TYPE_IT = "Choose where it’s published and type its name there."
 
 
 class SoftwareFinder:
@@ -257,7 +257,7 @@ class SoftwareFinder:
             return SoftwareNotKnown(message=f"That name is too long to look up. {TYPE_IT}")
         name = name.strip()
         guesses = known_for(name)
-        unknown = SoftwareNotKnown(message=f"I don't know software called {name}. {TYPE_IT}")
+        unknown = SoftwareNotKnown(message=f"I don’t know software called {name}. {TYPE_IT}")
         if not guesses:
             words = search_words(name)
             return unknown if words is None else self._search(name, words, tag_pattern)
@@ -280,7 +280,7 @@ class SoftwareFinder:
             if not not_found:
                 return unknown
             return SoftwareNotKnown(
-                message=f"I couldn't find {tag_list(not_found)}, which our list has for "
+                message=f"I couldn’t find {tag_list(not_found)}, which our list has for "
                 f"{name}. {TYPE_IT}"
             )
         return FoundSoftware(matches=matches)
@@ -292,7 +292,7 @@ class SoftwareFinder:
             hits = self._source.search(words, SEARCH_HITS)
         except SourceRejected as refused:
             if refused.status == 422:
-                return SoftwareNotChecked(message=f"GitHub couldn't search for {name}. {TYPE_IT}")
+                return SoftwareNotChecked(message=f"GitHub couldn’t search for {name}. {TYPE_IT}")
             return _search_trouble(name, refused)
         except SourceUnavailable as unavailable:
             return _search_trouble(name, unavailable)
@@ -315,7 +315,7 @@ class SoftwareFinder:
             if newest is not None:
                 matches.append(_searched(hit, newest))
         if not matches:
-            message = f"I couldn't find {name} on our list or by searching GitHub. {TYPE_IT}"
+            message = f"I couldn’t find {name} on our list or by searching GitHub. {TYPE_IT}"
             return SoftwareNotKnown(message=message)
         return FoundSoftware(matches=matches)
 
@@ -333,7 +333,7 @@ def _searched(hit: FoundRepo, newest: str) -> SoftwareMatch:
     return SoftwareMatch(
         repo=hit.repo,
         what=_plain(hit.description) or NO_DESCRIPTION,
-        why=f"Found by searching GitHub, so make sure it's the one you mean. It has {stars}.",
+        why=f"Found by searching GitHub, so make sure it’s the one you mean. It has {stars}.",
         releases="published",
         newest=newest,
         found_by="github_search",
@@ -358,7 +358,7 @@ def _search_trouble(name: str, error: SourceRejected | SourceUnavailable) -> Sof
     if not limited:
         return _not_checked(name, error)
     return SoftwareNotChecked(
-        message=f"GitHub search is busy just now, so I couldn't look up {name}. "
+        message=f"GitHub search is busy just now, so I couldn’t look up {name}. "
         "Type its repository as owner/name instead, or try again later."
     )
 
@@ -372,7 +372,7 @@ def _not_checked(
     name: str, error: SourceRejected | SourceUnavailable, where: str = "GitHub"
 ) -> SoftwareNotChecked:
     trouble = _trouble(error, where)
-    message = f"{trouble.what_happened}, so I can't check {name} yet. {trouble.next_step}"
+    message = f"{trouble.what_happened}, so I can’t check {name} yet. {trouble.next_step}"
     return SoftwareNotChecked(message=message.strip())
 
 
@@ -391,5 +391,5 @@ def _trouble(error: SourceRejected | SourceUnavailable, where: str = "GitHub") -
     if error.status == 429:
         return limited
     if error.status is None:
-        return Trouble(f"I couldn't reach {where}", later)
+        return Trouble(f"I couldn’t reach {where}", later)
     return Trouble(f"{where} answered {phrase(error.status)}", later)

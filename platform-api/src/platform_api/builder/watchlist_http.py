@@ -143,7 +143,7 @@ async def restore_software(
             raise HTTPException(404, "This software was never on the watchlist")
         case TooLate():
             raise HTTPException(
-                410, "This software was removed more than a day ago, so it can't be put back."
+                410, "This software was removed more than a day ago, so it can’t be put back."
             )
         case RepoAddedAgainSinceRemoval(ref):
             raise HTTPException(
@@ -216,7 +216,7 @@ async def put_address_back(
             raise HTTPException(409, f"{ref} is already watched")
         case TooLate():
             raise HTTPException(
-                410, "The address was changed more than a day ago, so it can't be put back."
+                410, "The address was changed more than a day ago, so it can’t be put back."
             )
 
 
