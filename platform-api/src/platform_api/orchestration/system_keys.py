@@ -38,6 +38,7 @@ from platform_api.orchestration.system_catalogue import (
     CATALOGUE,
     Form,
     NeedsSetup,
+    Place,
     Refused,
     System,
     SystemForm,
@@ -45,6 +46,7 @@ from platform_api.orchestration.system_catalogue import (
     UrlField,
     Uses,
     form_of,
+    host_in,
     place_of,
     platform_fields,
     uses_of,
@@ -109,9 +111,21 @@ class Offered:
 
 
 @dataclass(frozen=True)
+class ApprovedChanges:
+    """Where our Make the approved changes block writes: the write connector's Jira account, set
+    in the platform's settings, so everyone sees it and nobody changes it on Settings, Systems
+    (walk 4, minor 9)."""
+
+    name: str
+    address: str
+    account: str | None
+
+
+@dataclass(frozen=True)
 class SystemsNow:
     added: tuple[SystemRow, ...]
     offered: tuple[Offered, ...]
+    approved_changes: ApprovedChanges | None
 
 
 @dataclass(frozen=True)
@@ -157,8 +171,10 @@ class SystemKeys:
         addresses: PlatformAddresses,
         people: RolesNow,
         pin: Callable[[], Awaitable[str | None]],
+        approved_changes: ApprovedChanges | None = None,
     ) -> None:
         self._db = db
+        self._approved_changes = approved_changes
         self._keys = keys
         self._n8n = n8n
         self._addresses = addresses
@@ -179,7 +195,7 @@ class SystemKeys:
             )
             for system in CATALOGUE.values()
         )
-        return SystemsNow(tuple(rows), offered)
+        return SystemsNow(tuple(rows), offered, self._approved_changes)
 
     async def places(self) -> dict[str, tuple[str | None, str | None]]:
         """Each added system's address and account, by the name the workflow report gives it."""
@@ -228,6 +244,21 @@ class SystemKeys:
         drawn = form_of(system, types)
         return Refused(NOT_DESCRIBED.format(name=system.name)) if drawn is None else drawn
 
+    async def form_to_fill(self, system_id: str) -> SystemForm | Refused | CantRead | None:
+        """The form, starting from the address and account the system's key has now, so an
+        update keeps them unless the person changes them. A secret is never filled in."""
+        drawn = await self.form(system_id)
+        row = await self._row(system_id) if isinstance(drawn, SystemForm) else None
+        if not isinstance(drawn, SystemForm) or row is None:
+            return drawn
+        now: dict[str, str] = {}
+        if isinstance(drawn.form.address, UrlField) and row.address:
+            now[drawn.form.address.name] = row.address
+        if drawn.form.account is not None and row.account:
+            now[drawn.form.account] = row.account
+        fields = tuple(replace(f, default=now.get(f.name, f.default)) for f in drawn.fields)
+        return replace(drawn, fields=fields)
+
     async def save(self, system_id: str, given: Mapping[str, object], person: Principal) -> Saving:
         """The key a person filled in becomes the system's, once n8n's test passes. A person
         who is no Operator now, by the People list, is refused (ADR 0029). Each try that changes
@@ -261,27 +292,33 @@ class SystemKeys:
         place = place_of(drawn, values)
         if isinstance(place, Refused):
             return place
-        if self._addresses.named(place.address) or self._addresses.named(place.host):
-            return Refused(OWN_ADDRESS)
-        found = await self._addresses.vetted(place.host)
-        if not found:
-            return Refused(NOT_FOUND.format(host=place.host))
-        outside_ssrf = isinstance(drawn.form.address, DatabaseAddress)
-        if outside_ssrf and self._addresses.private_unnamed(place.host, found):
-            return Refused(PRIVATE_ADDRESS.format(host=place.host))
         data: dict[str, Any] = dict(values)
-        if isinstance(drawn.form.address, UrlField):
-            data[drawn.form.address.name] = place.address
-        if isinstance(drawn.form.address, DatabaseAddress):
-            # n8n looks a database host up again as it connects, outside its SSRF protection, so
-            # the key holds the address checked here (DG-NET).
-            data[drawn.form.address.host] = str(min(found, key=lambda ip: (ip.version, int(ip))))
+        reached_at = place.host
+        field = drawn.form.address
+        kept = self._kept(drawn.system, field, place) if isinstance(field, UrlField) else None
+        if isinstance(field, UrlField) and kept is not None:
+            data[field.name], reached_at = kept
+        else:
+            if self._addresses.named(place.address) or self._addresses.named(place.host):
+                return Refused(OWN_ADDRESS)
+            found = await self._addresses.vetted(place.host)
+            if not found:
+                return Refused(NOT_FOUND.format(host=place.host))
+            outside_ssrf = isinstance(field, DatabaseAddress)
+            if outside_ssrf and self._addresses.private_unnamed(place.host, found):
+                return Refused(PRIVATE_ADDRESS.format(host=place.host))
+            if isinstance(field, UrlField):
+                data[field.name] = place.address
+            if isinstance(field, DatabaseAddress):
+                # n8n looks a database host up again as it connects, outside its SSRF protection,
+                # so the key holds the address checked here (DG-NET).
+                data[field.host] = str(min(found, key=lambda ip: (ip.version, int(ip))))
         assert self._n8n is not None
         try:
             sendable = await self._n8n.credential_fields(drawn.form.kind)
         except N8nError, httpx.HTTPError:
             return CantRead()
-        data |= platform_fields(place.host, sendable)
+        data |= platform_fields(reached_at, sendable)
         put = await self._keys.put(
             Putting(
                 system_id,
@@ -310,6 +347,18 @@ class SystemKeys:
         if isinstance(tested, TryLater):
             return tested
         return await self._row(system_id)
+
+    def _kept(self, system: System, field: UrlField, place: Place) -> tuple[str, str] | None:
+        """Where n8n reaches the system, and that place's host, when the person keeps the address
+        the platform's settings give the system, as the practice Jira's on platform-api (walk 4,
+        minor 9). The platform team chose it, so it is not judged as an address, and n8n reaches
+        it where the settings' own key does. Any other system, or any other address, is."""
+        given = self._keys.given(system.id)
+        if given is None or place.address != given.asks:
+            return None
+        door = str(given.data.get(field.name) or "")
+        host = host_in(system, given.data)
+        return None if not door or host is None else (door, host)
 
     @staticmethod
     def _needs_setup(system: System) -> str | None:

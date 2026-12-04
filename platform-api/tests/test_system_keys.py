@@ -34,7 +34,12 @@ from platform_api.orchestration.people_store import People
 from platform_api.orchestration.platform_addresses import IpAddress, PlatformAddresses
 from platform_api.orchestration.system_catalogue import CATALOGUE, Form
 from platform_api.orchestration.system_github import SystemGitHub
-from platform_api.orchestration.system_keys import NOT_FOUND, OWN_ADDRESS, SystemKeys
+from platform_api.orchestration.system_keys import (
+    NOT_FOUND,
+    OWN_ADDRESS,
+    ApprovedChanges,
+    SystemKeys,
+)
 from platform_api.settings import KeySystem, N8nKey
 from platform_api.wiring import SystemsHeld
 from tests.fake_n8n import FakeN8n
@@ -61,6 +66,7 @@ NAMES: Mapping[str, str] = {
     "db.bench.example": "198.18.0.5",
     "db.public.example": "93.184.216.34",
     "ghe.example.test": "203.0.113.16",
+    "api.github.com": "140.82.112.5",
 }
 """What each name resolves to. sneaky.example.test answers with the database's address."""
 GIVEN: dict[KeySystem, N8nKey] = {
@@ -396,6 +402,15 @@ async def test_the_form_is_drawn_from_n8n_with_every_field_it_shows_with_no_defa
     assert github["user"]["required"] is True
 
 
+async def test_github_s_server_field_says_github_as_the_product_writes_it(sk: Lab):
+    """Walk 4, minor 9: n8n labels the field "Github Server"."""
+    drawn = (await sk.call("alice", "GET", "/api/v1/settings/systems/github/form")).json()
+    refused = await sk.put("github", {"server": "ftp://x", "user": "c", "accessToken": "ghp-1"})
+
+    assert [f["label"] for f in drawn["fields"]] == ["GitHub server", "User", "Access Token"]
+    assert refused.json()["detail"] == "GitHub server isn't a web address n8n can use."
+
+
 async def test_an_address_typed_with_no_scheme_is_kept_as_n8n_reads_it(sk: Lab):
     fields = {"domain": "jira.example.test", "email": "bot@example.test", "apiToken": "jt-1234"}
 
@@ -607,7 +622,12 @@ SETTINGS_JIRA = N8nKey(
 JIRA_PLACE = ("https://jira.example.test", "bot@a")
 
 
-def wired(sk: Lab, keys: PlatformKeys) -> SystemKeys:
+def wired(
+    sk: Lab,
+    keys: PlatformKeys,
+    addresses: PlatformAddresses = ADDRESSES,
+    approved_changes: ApprovedChanges | None = None,
+) -> SystemKeys:
     """Settings, Systems as wiring builds it, over these keys."""
 
     async def pin() -> str:
@@ -617,9 +637,10 @@ def wired(sk: Lab, keys: PlatformKeys) -> SystemKeys:
         sk.db,
         keys,
         api_for(sk.n8n),
-        ADDRESSES,
+        addresses,
         People(sk.db),
         pin,
+        approved_changes=approved_changes,
     )
     sk.app.state.system_keys = systems
     return systems
@@ -745,6 +766,139 @@ async def test_an_operator_s_jira_key_stays_at_restart_and_its_place_is_the_one_
     assert (in_use.address, in_use.account) == ("https://jira-b.example.test", "carol@b")
     row = await sk.row("jira")
     assert row is not None and row["from_settings"] is False
+
+
+LOCAL_STACK = PlatformAddresses(
+    frozenset({"platform-api", "n8n", "postgres", "sandbox.localhost"}),
+    resolve=resolve,
+    browser_only_hosts=frozenset({"sandbox.localhost"}),
+)
+"""The local stack's own hosts as walk 4 found them: sandbox.localhost, the sandbox editor's name
+for people's browsers, resolves to nothing inside platform-api."""
+
+
+async def test_a_browser_only_host_that_resolves_to_nothing_stops_only_an_address_naming_it(
+    sk: Lab,
+):
+    """Walk 4, major 2: the sandbox editor's host resolved to nothing and refused every save. Now
+    GitHub is added and Jira moves, and an address naming that host, or resolving to a platform
+    address, is still refused before n8n is asked."""
+    keys = platform_keys(sk, {**GIVEN, "jira": SETTINGS_JIRA})
+    await keys.adopt()
+    await keys.sweep()
+    systems = wired(sk, keys, LOCAL_STACK)
+
+    github = await sk.put(
+        "github", {"server": "https://api.github.com", "user": "carol", "accessToken": "ghp-1234"}
+    )
+    moved = await sk.put(
+        "jira", {"domain": "jira-b.example.test", "email": "c@b", "apiToken": "jt-1234"}
+    )
+    tried = len(sk.creates())
+    named = await sk.put("gitlab", {"server": "http://sandbox.localhost:5690", "accessToken": "g"})
+    rebound = await sk.put(
+        "gitlab", {"server": "http://sneaky.example.test", "accessToken": "glpat-1234"}
+    )
+
+    assert (github.status_code, moved.status_code) == (200, 200), (github.text, moved.text)
+    places = await systems.places()
+    assert places["GitHub"] == ("https://api.github.com", "carol")
+    assert places["Jira"] == ("https://jira-b.example.test", "c@b")
+    assert (named.status_code, named.json()["detail"]) == (422, OWN_ADDRESS)
+    assert (rebound.status_code, rebound.json()["detail"]) == (
+        422,
+        NOT_FOUND.format(host="sneaky.example.test"),
+    )
+    assert len(sk.creates()) == tried, "n8n was never asked to test either"
+
+
+async def test_everyone_sees_where_approved_changes_go_and_nobody_changes_it_here(sk: Lab):
+    """Walk 4, minor 9: deploy records name "Jira, for approved changes", the account our Make
+    the approved changes block writes with, and Systems had no card for it. It is set in the
+    platform's settings, so everyone sees it and nobody changes it there."""
+    await sk.keys.adopt()
+    writer = ApprovedChanges(
+        "Jira, for approved changes", "http://platform-api:8000/practice-jira", "p@x"
+    )
+    wired(sk, sk.keys, approved_changes=writer)
+    views = [(await sk.call(u, "GET", "/api/v1/settings/systems")).json() for u in ("alice", "bob")]
+
+    for view in views:
+        assert view["approved_changes"] == {
+            "system": "jira",
+            "name": "Jira, for approved changes",
+            "address": "http://platform-api:8000/practice-jira",
+            "account": "p@x",
+            "changes": ["Create a Jira ticket"],
+        }
+    wired(sk, sk.keys)
+    plain = (await sk.call("alice", "GET", "/api/v1/settings/systems")).json()
+    assert plain["approved_changes"] is None
+
+
+async def test_update_starts_from_the_address_and_account_the_key_has_and_never_its_secret(
+    sk: Lab,
+):
+    """Walk 4, minor 9: Update Jira drew an empty Domain."""
+    keys = platform_keys(sk, {**GIVEN, "jira": SETTINGS_JIRA})
+    await keys.adopt()
+    await keys.sweep()
+    wired(sk, keys)
+
+    async def defaults(system: str) -> dict[str, Any]:
+        drawn = await sk.call("alice", "GET", f"/api/v1/settings/systems/{system}/form")
+        return {f["name"]: f["default"] for f in drawn.json()["fields"]}
+
+    assert await defaults("jira") == {
+        "email": "bot@a",
+        "apiToken": None,
+        "domain": "https://jira.example.test",
+    }
+    assert (await defaults("github"))["server"] == "http://github"
+    assert await defaults("zendesk") == {"subdomain": None, "email": None, "apiToken": None}
+
+
+PRACTICE_JIRA = "http://platform-api:8000/practice-jira"
+PRACTICE_KEY = N8nKey(
+    "jiraSoftwareServerPatApi",
+    {"domain": "http://blocks-api:8001/practice-jira", "personalAccessToken": "practice-reader"},
+    PRACTICE_JIRA,
+)
+"""The practice Jira's browse-only key the settings give n8n: platform-api reads it at its own
+address, and n8n at its door (wiring.n8n_keys)."""
+
+
+async def test_an_operator_keeps_the_address_the_settings_gave_and_n8n_reaches_it_at_its_door(
+    sk: Lab,
+):
+    """Walk 4, minor 9: keeping the practice Jira's address, as the seeded key has it, was refused
+    as one of the platform's own. An Operator may keep the address the settings gave that system,
+    and only that one, and n8n's key reaches it as the settings' key does."""
+    keys = platform_keys(sk, {**GIVEN, "jira": PRACTICE_KEY})
+    await keys.adopt()
+    await keys.sweep()
+    systems = wired(sk, keys)
+    form = await sk.call("alice", "GET", "/api/v1/settings/systems/jira/form")
+    domain = next(f for f in form.json()["fields"] if f["name"] == "domain")
+
+    kept = await sk.put(
+        "jira", {"domain": domain["default"], "email": "ops2@example.test", "apiToken": "reader"}
+    )
+    elsewhere = await sk.put(
+        "jira", {"domain": "http://platform-api:8000/other", "email": "o@x", "apiToken": "r"}
+    )
+    gitlab = await sk.put("gitlab", {"server": PRACTICE_JIRA, "accessToken": "glpat-1234"})
+
+    assert (domain["default"], kept.status_code) == (PRACTICE_JIRA, 200), kept.text
+    assert (await systems.places())["Jira"] == (PRACTICE_JIRA, "ops2@example.test")
+    key = sk.n8n.credentials["wab-jira-read"]
+    assert (key["type"], key["data"]["domain"], key["data"]["allowedDomains"]) == (
+        "jiraSoftwareCloudApi",
+        "http://blocks-api:8001/practice-jira",
+        "blocks-api",
+    )
+    assert (elsewhere.status_code, elsewhere.json()["detail"]) == (422, OWN_ADDRESS)
+    assert (gitlab.status_code, gitlab.json()["detail"]) == (422, OWN_ADDRESS)
 
 
 async def test_check_now_on_a_system_not_added_calls_out_nowhere(sk: Lab):

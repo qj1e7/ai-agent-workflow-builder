@@ -27,7 +27,8 @@ class KeyInUse:
     account: str | None
     from_settings: bool
     """Key Vault gives it through the platform's settings, so the platform team chose the address.
-    An Operator's key is called only through the vetted transport (platform_addresses)."""
+    An Operator's key is called only through the vetted transport (platform_addresses), unless it
+    keeps the address the settings give its system."""
 
 
 class KeysInUse(Protocol):

@@ -44,11 +44,12 @@ from platform_api.orchestration.system_catalogue import (
     form_of,
     uses_of,
 )
-from platform_api.orchestration.system_keys import SystemRow
+from platform_api.orchestration.system_keys import ApprovedChanges, SystemRow
 from platform_api.orchestration.systems_http import (
     OfferedOut,
     SystemIn,
     SystemsView,
+    approved_changes_out,
     form_out,
     system_out,
 )
@@ -320,8 +321,14 @@ def systems_view(principal: Principal) -> SystemsView:
             for system in CATALOGUE.values()
         ],
         you_can_change=Role.OPERATOR in principal.roles,
+        approved_changes=approved_changes_out(APPROVED_CHANGES),
     )
 
+
+APPROVED_CHANGES = ApprovedChanges(
+    "Jira, for approved changes", "https://codesparks.atlassian.net", "changes@codesparks.example"
+)
+"""The JIRA_ account approved changes are written with, apart from Jira's read key (DG13)."""
 
 DEFAULT_CHANGED = datetime(2026, 12, 4, 2, 5, tzinfo=UTC)
 

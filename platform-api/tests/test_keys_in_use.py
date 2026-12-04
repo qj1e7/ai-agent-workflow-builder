@@ -5,7 +5,7 @@ which only platform-api's write connector holds, and a record names each identit
 for what reads and n8n's blocks reach and APPROVED_JIRA for where approved changes go."""
 
 from collections.abc import Mapping
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 
 import httpx
 import pytest
@@ -20,7 +20,12 @@ from platform_api.orchestration.model_settings import KeyBox
 from platform_api.orchestration.n8n_credentials import PlatformKeys
 from platform_api.orchestration.platform_addresses import VettedTransport
 from platform_api.orchestration.system_jira import SettingsJira, SystemJira
-from platform_api.practice_jira import PracticeJira, practice_reader_token, practice_token
+from platform_api.practice_jira import (
+    PRACTICE_EMAIL,
+    PracticeJira,
+    practice_reader_token,
+    practice_token,
+)
 from platform_api.practice_jira import router as practice_router
 from platform_api.settings import ConfigError, settings_from_env
 from platform_api.wiring import SystemsHeld, deploy_systems, key_in_use, n8n_keys
@@ -57,7 +62,9 @@ class Stack:
 
 
 STACKS = {
-    "practice Jira": Stack({}, (PRACTICE, None), (PRACTICE, None), practice_reader_token(SIGNING)),
+    "practice Jira": Stack(
+        {}, (PRACTICE, None), (PRACTICE, PRACTICE_EMAIL), practice_reader_token(SIGNING)
+    ),
     "Data Center Jira with no read key": Stack(
         REAL, None, ("https://jira.example.test", None), None
     ),
@@ -82,7 +89,7 @@ STACKS = {
     "practice Jira writes and a real Jira reads": Stack(
         READER_ELSEWHERE,
         ("https://reader.example.test", None),
-        (PRACTICE, None),
+        (PRACTICE, PRACTICE_EMAIL),
         "n8n-reader-token",
     ),
 }
@@ -289,6 +296,20 @@ async def test_an_operator_s_jira_that_resolves_to_the_platform_s_own_address_is
     with pytest.raises(JiraUnavailable):
         await reads.whoami()
     assert settings.seen == writer.seen == []
+
+
+async def test_an_operator_s_key_at_the_jira_the_settings_name_is_read_as_the_settings_one_is():
+    """Walk 4, minor 9: an Operator may keep the practice Jira's address, which is the platform's
+    own, so the vetted transport would refuse every read. The settings chose that address, so
+    our reads call it as they call the settings' key."""
+    kept = replace(OPERATOR_KEY, address=TOLD.address, data={**OPERATOR_KEY.data, "domain": "d"})
+    rows, settings, operators, writer = Rows(kept), Called(), Called(), Called()
+    reads = reads_of(rows, settings, operators.client(), writer)
+
+    await reads.whoami()
+
+    assert [u.split("/rest")[0] for u, _ in settings.seen] == ["https://jira.example.test"]
+    assert operators.seen == writer.seen == []
 
 
 async def test_a_ticket_read_from_another_jira_opens_at_that_jira():

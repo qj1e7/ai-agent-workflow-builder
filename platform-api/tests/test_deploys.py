@@ -1212,6 +1212,81 @@ def test_each_record_that_named_one_jira_is_described_again_with_both_identities
                 conn.execute(f"DELETE FROM builder.{table} WHERE use_case_id = ANY(%s)", (ids,))
 
 
+PRACTICE_JIRA = f"{LOCAL_ENV['PLATFORM_INTERNAL_URL']}/practice-jira"
+
+
+def test_the_record_names_the_account_approved_changes_are_made_with():
+    """Walk 4, minor 9: the record named no account for "Jira, for approved changes", though the
+    write connector signs in to the practice Jira as the practice account. A real Jira's is
+    JIRA_EMAIL, and a Data Center token with none names no account."""
+    practice = deploy_systems(settings_from_env(LOCAL_ENV), {})[APPROVED_JIRA]
+    real = {
+        **LOCAL_ENV,
+        "JIRA_BASE_URL": "https://acme.atlassian.net",
+        "JIRA_API_FLAVOR": "cloud",
+        "JIRA_API_TOKEN": "jira-token-" + "1234",
+        "JIRA_EMAIL": "ops@acme.test",
+    }
+    cloud = deploy_systems(settings_from_env(real), {})[APPROVED_JIRA]
+    token_only = {k: v for k, v in real.items() if k not in ("JIRA_EMAIL", "JIRA_API_FLAVOR")}
+    datacenter = deploy_systems(settings_from_env(token_only), {})[APPROVED_JIRA]
+
+    assert (practice.address, practice.account) == (PRACTICE_JIRA, "practice@platform.invalid")
+    assert (cloud.address, cloud.account) == ("https://acme.atlassian.net", "ops@acme.test")
+    assert datacenter.account is None
+
+
+def test_builder_0048_names_the_practice_account_on_each_record_of_approved_changes(
+    postgres: PostgresUrls,
+):
+    """A record from before names "Jira, for approved changes" on the practice Jira with no
+    account. builder 0048 names the practice account there, so the sweep finds nothing moved,
+    and leaves every other system, and a real Jira, as the record named them."""
+    laid = lay_out(RELEASE_CHECK)
+    before = [
+        {"system": "GitHub", "address": GITHUB_API, "account": None},
+        {"system": "Jira", "address": PRACTICE_JIRA, "account": None},
+        {"system": APPROVED_JIRA, "address": PRACTICE_JIRA, "account": None},
+    ]
+    real = [{"system": APPROVED_JIRA, "address": "https://acme.atlassian.net", "account": None}]
+    with psycopg.connect(postgres.owner, autocommit=True) as conn:
+        try:
+            downgrade("builder", postgres.owner, "0047")
+            _deployed(conn, "uc_practice", laid)
+            _deployed(conn, "uc_real", laid)
+            for use_case_id, systems in (("uc_practice", before), ("uc_real", real)):
+                conn.execute(
+                    "UPDATE builder.deploys SET systems = %s, systems_before = %s"
+                    " WHERE use_case_id = %s",
+                    (json(systems), json(systems), use_case_id),
+                )
+
+            upgrade("builder", postgres.owner)
+
+            rows = conn.execute(
+                "SELECT use_case_id, systems, systems_before FROM builder.deploys"
+                " WHERE use_case_id IN ('uc_practice', 'uc_real') ORDER BY use_case_id"
+            ).fetchall()
+            named = [*before[:2], {**before[2], "account": "practice@platform.invalid"}]
+            assert rows == [("uc_practice", named, named), ("uc_real", real, real)]
+
+            downgrade("builder", postgres.owner, "0047")
+            back = conn.execute(
+                "SELECT systems FROM builder.deploys WHERE use_case_id = 'uc_practice'"
+            ).fetchone()
+            assert back == (before,)
+        finally:
+            upgrade("builder", postgres.owner)
+            ids = ["uc_practice", "uc_real"]
+            conn.execute(
+                "DELETE FROM builder.deploy_steps WHERE deploy_id = ANY(%s)",
+                ([f"dep_{u}" for u in ids],),
+            )
+            conn.execute("DELETE FROM builder.deploys WHERE use_case_id = ANY(%s)", (ids,))
+            for table in ("use_case_versions", "use_cases"):
+                conn.execute(f"DELETE FROM builder.{table} WHERE use_case_id = ANY(%s)", (ids,))
+
+
 def test_the_platform_holds_an_address_for_each_system_it_reaches_through_its_own_services():
     """DG7: a record that names a system with no address never runs, so the systems our own
     blocks reach through the platform, GitHub's releases and the Tell flow, have one. A Tell

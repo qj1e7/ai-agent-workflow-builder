@@ -1,14 +1,16 @@
-import { useState } from 'react'
+import { Fragment, useState } from 'react'
 import { useSearchParams } from 'react-router'
 import { useCheckSystem, useSystems } from '../../api/capabilityQueries'
 import { useErrorWords } from '../../api/context'
 import { useLatch } from '../../api/latch'
-import type { SystemId, SystemOut } from '../../api/types'
+import type { ApprovedChangesOut, SystemId, SystemOut } from '../../api/types'
 import { Button } from '../../ui/Button'
 import { Pill, type PillTone } from '../../ui/Pill'
 import { AlertMark, SystemMark } from './marks'
 import {
   addedLine,
+  APPROVED_CHANGES_WORDS,
+  changesElsewhereWords,
   checkedWords,
   CHECK_READS_WORDS,
   doneWords,
@@ -21,6 +23,7 @@ import {
   pickerRows,
   READ_ONLY_WORDS,
   saveFailWords,
+  SET_IN_SETTINGS_WORDS,
   STATE_HEALTH,
   STATE_WORD,
   standingOf,
@@ -60,7 +63,7 @@ function CheckNow({ system }: { system: SystemOut }) {
   )
 }
 
-function Can({ title, items, name }: { title: string; items: readonly string[]; name: string }) {
+function Can({ title, items, name, none = NOTHING_YET }: { title: string; items: readonly string[]; name: string; none?: string }) {
   return (
     <div>
       <dt>{title}</dt>
@@ -72,15 +75,40 @@ function Can({ title, items, name }: { title: string; items: readonly string[]; 
             ))}
           </ul>
         ) : (
-          <span className={styles['small']}>{NOTHING_YET}</span>
+          <span className={styles['small']}>{none}</span>
         )}
       </dd>
     </div>
   )
 }
 
+/** Where our Make the approved changes block writes. The platform's settings hold it, so it has no state, no form and no buttons. */
+function ApprovedChangesCard({ approved }: { approved: ApprovedChangesOut }) {
+  const where = whereLine(approved)
+  return (
+    <article className={styles['connection']} data-system="approved_changes" aria-label={approved.name}>
+      <div className={styles['connectionTop']}>
+        <span className={styles['sys']} aria-hidden="true">
+          <SystemMark kind={iconOf(approved.system)} />
+        </span>
+        <div className={styles['connectionName']}>
+          <h3>{approved.name}</h3>
+          {where ? <p className={styles['when']}>{where}</p> : null}
+          <p className={styles['when']}>{SET_IN_SETTINGS_WORDS}</p>
+        </div>
+      </div>
+      <p className={styles['small']}>{APPROVED_CHANGES_WORDS}</p>
+      <dl className={styles['facts']} aria-label={`What approved changes can do with ${approved.name}`}>
+        <Can title="Changes" items={approved.changes} name={approved.name} />
+      </dl>
+    </article>
+  )
+}
+
 interface CardProps {
   readonly system: SystemOut
+  /** The approved changes account beside this system, whose card lists what is changed there. */
+  readonly approved?: ApprovedChangesOut | null
   readonly canChange: boolean
   readonly now: Date
   readonly open: boolean
@@ -89,7 +117,7 @@ interface CardProps {
   readonly onDone: (saved: SavedSystem) => void
 }
 
-function SystemCard({ system, canChange, now, open, onOpen, onClose, onDone }: CardProps) {
+export function SystemCard({ system, approved = null, canChange, now, open, onOpen, onClose, onDone }: CardProps) {
   const where = whereLine(system)
   const broken = system.state === 'not_working'
   return (
@@ -115,10 +143,10 @@ function SystemCard({ system, canChange, now, open, onOpen, onClose, onDone }: C
       ) : null}
       <dl className={styles['facts']} aria-label={`What workflows can do with ${system.name}`}>
         <Can title="Reads" items={system.reads} name={system.name} />
-        <Can title="Changes" items={system.changes} name={system.name} />
+        <Can title="Changes" items={system.changes} name={system.name} none={approved ? changesElsewhereWords(approved.name) : NOTHING_YET} />
       </dl>
       {system.note ? <p className={styles['small']}>{system.note}</p> : null}
-      {open ? <SystemForm system={system.system} onDone={onDone} onCancel={onClose} /> : null}
+      {open ? <SystemForm system={system.system} onDone={onDone} onCancel={onClose} withNote={false} /> : null}
       <div className={styles['buttons']}>
         {canChange ? <CheckNow system={system} /> : null}
         {canChange && !open ? (
@@ -218,7 +246,8 @@ export function SystemsTab({ now }: { now: Date }) {
       </section>
     )
   }
-  const { added, offered, you_can_change: canChange } = systems.data
+  const { added, offered, you_can_change: canChange, approved_changes: approved } = systems.data
+  const besideAdded = approved !== null && added.some((system) => system.system === approved.system)
   const showAdd = canChange && (adding ?? params.get('add') === '1')
   const finished = (before: SystemOut | undefined) => (saved: SavedSystem) => {
     setNotice(doneWords(saved.system.name, standingOf(before), saved.test))
@@ -253,21 +282,28 @@ export function SystemsTab({ now }: { now: Date }) {
       ) : null}
       {showAdd ? <AddSystem offered={offered} onDone={finished(undefined)} onCancel={() => setAdding(false)} /> : null}
       <div className={styles['connections']}>
-        {added.map((system) => (
-          <SystemCard
-            key={system.system}
-            system={system}
-            canChange={canChange}
-            now={now}
-            open={fixing === system.system}
-            onOpen={() => {
-              setNotice(null)
-              setFixing(system.system)
-            }}
-            onClose={() => setFixing(null)}
-            onDone={finished(system)}
-          />
-        ))}
+        {added.map((system) => {
+          const beside = approved?.system === system.system ? approved : null
+          return (
+            <Fragment key={system.system}>
+              <SystemCard
+                system={system}
+                approved={beside}
+                canChange={canChange}
+                now={now}
+                open={fixing === system.system}
+                onOpen={() => {
+                  setNotice(null)
+                  setFixing(system.system)
+                }}
+                onClose={() => setFixing(null)}
+                onDone={finished(system)}
+              />
+              {beside ? <ApprovedChangesCard approved={beside} /> : null}
+            </Fragment>
+          )
+        })}
+        {approved && !besideAdded ? <ApprovedChangesCard approved={approved} /> : null}
       </div>
     </section>
   )

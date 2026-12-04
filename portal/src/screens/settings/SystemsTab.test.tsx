@@ -4,10 +4,11 @@ import { MemoryRouter } from 'react-router'
 import { describe, expect, it } from 'vitest'
 import systemsAlice from '../../../../contracts/fixtures/settings/systems.alice.json'
 import systemsBob from '../../../../contracts/fixtures/settings/systems.bob.json'
+import zendeskForm from '../../../../contracts/fixtures/settings/system.form.zendesk.json'
 import { ApiProvider } from '../../api/context'
 import { createDevSession } from '../../api/session'
-import type { Me, SystemOut, SystemsView } from '../../api/types'
-import { SystemsTab } from './SystemsTab'
+import type { Me, SystemFormOut, SystemOut, SystemsView } from '../../api/types'
+import { SystemCard, SystemsTab } from './SystemsTab'
 
 const ALICE: Me = { id: 'alice', display: 'Alice', roles: ['operator', 'approver'], on_list: true }
 const BOB: Me = { id: 'bob', display: 'Bob', roles: ['approver'], on_list: true }
@@ -42,6 +43,20 @@ const text = (html: string) =>
     .trim()
 const buttonsIn = (html: string) => [...html.matchAll(/<button\b[^>]*>([\s\S]*?)<\/button>/g)].map((match) => text(match[1] ?? ''))
 
+function renderOpenCard(system: SystemOut, form: SystemFormOut): string {
+  const session = createDevSession({ getItem: () => 'alice', setItem: () => undefined })
+  const queryClient = new QueryClient({ defaultOptions: { queries: { retryOnMount: false } } })
+  queryClient.setQueryData(['system-form', session.cacheScope(), system.system], form)
+  const noop = () => undefined
+  return renderToStaticMarkup(
+    <QueryClientProvider client={queryClient}>
+      <ApiProvider session={session} platformFetch={fetch} origin="http://portal.test">
+        <SystemCard system={system} canChange now={new Date('2026-12-03T03:00:00Z')} open onOpen={noop} onClose={noop} onDone={noop} />
+      </ApiProvider>
+    </QueryClientProvider>,
+  )
+}
+
 const cardOf = (html: string, id: string) => new RegExp(`<article[^>]*data-system="${id}"[\\s\\S]*?</article>`).exec(html)?.[0] ?? ''
 describe('the Systems tab', () => {
   const html = render({ systems: ALICE_SYSTEMS })
@@ -70,10 +85,27 @@ describe('the Systems tab', () => {
   })
 
   it('lists what workflows can read and change, and says Nothing yet where there is nothing', () => {
-    const jira = text(cardOf(html, 'jira'))
+    const jira = text(cardOf(render({ systems: { ...ALICE_SYSTEMS, approved_changes: null } }), 'jira'))
     expect(jira).toContain('Reads Reads Jira issues')
     expect(jira).toContain('Changes Nothing yet')
     expect(text(cardOf(html, 'slack'))).toContain('Reads Nothing yet Changes Posts a message in Slack')
+  })
+
+  it('shows where approved changes are written, right after Jira, read only and with no state of its own', () => {
+    const card = cardOf(html, 'approved_changes')
+    expect(text(card)).toContain('Jira, for approved changes https://codesparks.atlassian.net · changes@codesparks.example Set in the platform’s settings, not here.')
+    expect(text(card)).toContain('The account our Make the approved changes block writes with.')
+    expect(text(card)).toContain('Changes Create a Jira ticket')
+    expect(buttonsIn(card)).toEqual([])
+    expect(card).not.toMatch(/data-tone=/)
+    expect(html.indexOf('data-system="approved_changes"')).toBeGreaterThan(html.indexOf('data-system="jira"'))
+    expect(html.indexOf('data-system="approved_changes"')).toBeLessThan(html.indexOf('data-system="slack"'))
+    expect(text(cardOf(render({ me: BOB, systems: BOB_SYSTEMS }), 'approved_changes'))).toContain('Changes Create a Jira ticket')
+  })
+
+  it('says on Jira’s card that its key changes nothing, and where approved changes go instead', () => {
+    expect(text(cardOf(html, 'jira'))).toContain('Changes None with this key. See Jira, for approved changes.')
+    expect(text(cardOf(html, 'zendesk'))).not.toContain('None with this key')
   })
 
   it('gives a system that does not work an amber callout with n8n’s words and a Fix button, never a plain card', () => {
@@ -91,6 +123,14 @@ describe('the Systems tab', () => {
     expect(text(card)).toContain(note)
     expect(buttonsIn(card)).toEqual(['Check now for Jira', 'Update Jira'])
     expect(text(cardOf(html, 'zendesk'))).not.toContain('Workflows read whatever')
+  })
+
+  it('says what to know about Jira’s key once while its Update form is open', () => {
+    const note = 'Workflows read whatever this key can read, for anyone who builds them. Use a key that sees only what the team should read.'
+    const jira = { ...(ALICE_SYSTEMS.added.find((s) => s.system === 'jira') as SystemOut), note }
+    const html = renderOpenCard(jira, { ...(zendeskForm as SystemFormOut), system: 'jira', name: 'Jira', note })
+    expect(text(html)).toContain('Fill in what Jira needs')
+    expect(text(html).split(note)).toHaveLength(2)
   })
 
   it('never says Working for a system n8n could not test', () => {
