@@ -70,9 +70,9 @@ describe('a workflow turned off because a system it uses moved', () => {
   const MOVED = needsOf({ ...ALICE, fixes: [{ use_case_id: 'uc_moved', use_case_name: 'Weekly closed tickets to Teams', why: 'system_moved' }] }).shown.find((need) => need.kind === 'fix') as Need
   const button = (again?: DeployAgainView) => controls(render(<NeedItem need={MOVED} card now={NOW} motion={STILL} />, again)).map((c) => c.name)
 
-  it('names a change through the sandbox on its button once the platform says that is the one way back (W9a’s M2 follow-up)', () => {
+  it('names a change through a sandbox copy on its button once the platform says that is the one way back (W9a’s M2 follow-up)', () => {
     const sandbox = { ...(againChangedInN8n as DeployAgainView), use_case_id: 'uc_moved' }
-    expect(button(sandbox)).toEqual(['Change it through the sandbox'])
+    expect(button(sandbox)).toEqual(['Change it through a sandbox copy'])
   })
 
   it('says Turn it back on while Deploy to live again may be pressed, and until the platform has answered', () => {

@@ -28,7 +28,7 @@ export function madeWords(version: Pick<VersionView, 'made' | 'changes' | 'rolle
     case 'moved_to_n8n':
       return 'Moved to its own n8n workflow'
     case 'changed':
-      return ['Changed through the sandbox.', ...(version.changes ?? [])].join(' ')
+      return ['Changed through a sandbox copy.', ...(version.changes ?? [])].join(' ')
     case 'fixed':
       return ['Fixed after a stopped run.', ...(version.changes ?? [])].join(' ')
     default:

@@ -28,8 +28,11 @@ RETIRED = (
     "Flags to accept",
     "can't write without approval",
     "Only our blocks",
+    "through the sandbox",
 )
-"""Matched in any case, so a sentence that says "a set-up approval" counts."""
+"""Matched in any case, so a sentence that says "a set-up approval" counts. The last one, from
+W10e, is the step that changes a live workflow: it is a sandbox copy, in every sentence and on
+every button (principle 7)."""
 LABELS = ("Ask for approval",)
 """Matched as written: the block's old name. A sentence may still ask for approval."""
 

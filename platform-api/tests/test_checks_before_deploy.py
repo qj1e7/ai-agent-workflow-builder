@@ -204,7 +204,7 @@ async def test_a_block_that_calls_a_practice_address_only_the_sandbox_reaches_st
     assert (line.state, line.setting) == ("not_found", None)
     assert line.words == (
         "“HTTP Request” calls mock-github, a practice address that live runs can’t reach. Change "
-        "it to the real address in the sandbox."
+        "it to the real address through a sandbox copy."
     )
     assert line.words.count("sandbox") == 1, "W9a's open point 6: it said sandbox twice"
     assert checks_wait(checks) == "Fix 1 check first"

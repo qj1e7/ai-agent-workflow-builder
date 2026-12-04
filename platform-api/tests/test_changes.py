@@ -969,7 +969,7 @@ async def test_a_candidate_that_isn_t_what_the_approver_saw_is_never_tried(c: Ch
 async def live_through(
     c: ChangeLab, how: Callable[[dict[str, Any]], None]
 ) -> tuple[str, str, dict[str, Any]]:
-    """Version 2 put live by a change through the sandbox, once Bob said yes and its test passed."""
+    """Version 2 put live by a change through a sandbox copy, once Bob said yes and it passed."""
     use_case_id, workflow_id, sent = await c.sent(how)
     assert (await c.decide(sent["approval_id"], "bob")).status_code == 201
     c.trials.answer = Passed()

@@ -28,7 +28,7 @@ class Paused:
 class ChangedOutside:
     """Changed in the platform's n8n outside the platform, so the versions sweep turned it off
     (ADR 0058, decision 5). Pause and Resume change nothing: Put back the approved version, or a
-    change through the sandbox and an Approver's yes, puts it back on."""
+    change through a sandbox copy and an Approver's yes, puts it back on."""
 
     at: datetime
     changes: tuple[str, ...]
@@ -106,7 +106,7 @@ def only_stops(before: Lifecycle, after: Lifecycle) -> bool:
 
 def resume(state: Lifecycle) -> Lifecycle | AlreadyDeleted:
     """A draft stays a draft: only turning it on publishes it. A workflow changed outside the
-    platform stays off until a change through the sandbox goes live."""
+    platform stays off until a change through a sandbox copy goes live."""
     match state:
         case On() | Paused():
             return On()
@@ -146,8 +146,8 @@ def changed_outside(
 
 
 def went_live(state: Lifecycle) -> Lifecycle:
-    """A new version went live on an Approver's yes, a fix's or a change's through the sandbox, or
-    an Operator put back the approved version. A workflow changed outside the platform is as it
+    """A new version went live on an Approver's yes, a fix's or a change's through a sandbox copy,
+    or an Operator put back the approved version. A workflow changed outside the platform is as it
     was before: paused if an Operator had paused it, else on."""
     match state:
         case ChangedOutside(paused=paused):

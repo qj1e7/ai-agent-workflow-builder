@@ -266,7 +266,7 @@ export function mayChangeSchedule(useCase: Pick<UseCaseView, 'template'> & Parti
   return viewer.operator && !isWatchlist(useCase) && !useCase.made_in_n8n_by
 }
 
-export const SAVED_WHILE_OFF = 'Saved. It runs on this schedule once a change through the sandbox goes live.'
+export const SAVED_WHILE_OFF = 'Saved. It runs on this schedule once a change through a sandbox copy goes live.'
 
 /** The toast after a save: when it runs next. The owner is named under When, so the toast does not repeat it. */
 export function scheduleSavedWords(useCase: Pick<UseCaseView, 'state' | 'next_run_at' | 'schedule'>, now: Date): string {
@@ -627,14 +627,14 @@ interface PutBackWords {
 const PUT_BACK_WORDS: Readonly<Record<PutBackOf, PutBackWords>> = {
   approved: {
     button: 'Put back the approved version',
-    orSandbox: 'Put back the approved version, or change it through the sandbox.',
+    orSandbox: 'Put back the approved version, or change it through a sandbox copy.',
     toUndo: 'Put back the approved version to undo the change.',
     operator: 'An Operator can put back the approved version.',
     back: (version) => `Version ${String(version)} is back as approved.`,
   },
   deployed: {
     button: 'Put back the deployed version',
-    orSandbox: 'Put back the deployed version, or change it through the sandbox.',
+    orSandbox: 'Put back the deployed version, or change it through a sandbox copy.',
     toUndo: 'Put back the deployed version to undo the change.',
     operator: 'An Operator can put back the deployed version.',
     back: (version) => `Version ${String(version)} is back as deployed.`,
@@ -662,7 +662,7 @@ type AgainFacts = Pick<DeployAgainView, 'can_deploy' | 'why_not_deploy' | 'deplo
 /**
  * The one next step for a workflow turned off because a system it uses moved, as the platform's Deploy to live again answer decides it:
  * Deploy to live again while it may be pressed or one is on its way, else the platform's reason it can't be, which names what works
- * instead, such as a change through the sandbox deployed to live. Null until the platform has answered. The page's banner, its side
+ * instead, such as a change through a sandbox copy deployed to live. Null until the platform has answered. The page's banner, its side
  * panel, Home's Needs you and the chat's answer all say this step, so none offers one the others refuse.
  */
 export function movedStep(again: AgainFacts | null | undefined): string | null {
@@ -672,14 +672,14 @@ export function movedStep(again: AgainFacts | null | undefined): string | null {
 }
 
 export const TURN_IT_BACK_ON = 'Turn it back on'
-export const CHANGE_IT_THROUGH_THE_SANDBOX = 'Change it through the sandbox'
+export const CHANGE_IT_THROUGH_A_SANDBOX_COPY = 'Change it through a sandbox copy'
 
 /**
- * The button that leads to `movedStep`'s step from a list, as Home's Needs you does: Change it through the sandbox once the platform
+ * The button that leads to `movedStep`'s step from a list, as Home's Needs you does: Change it through a sandbox copy once the platform
  * says that is the one way back, else Turn it back on. It opens the workflow's page, whose banner says the step in full.
  */
 export function movedPress(again: (AgainFacts & Pick<DeployAgainView, 'through_sandbox'>) | null | undefined): string {
-  return again != null && again.through_sandbox && movedStep(again) !== TURN_BACK_ON ? CHANGE_IT_THROUGH_THE_SANDBOX : TURN_IT_BACK_ON
+  return again != null && again.through_sandbox && movedStep(again) !== TURN_BACK_ON ? CHANGE_IT_THROUGH_A_SANDBOX_COPY : TURN_IT_BACK_ON
 }
 
 /** What moved, in the platform's words from when it turned the workflow off. They name no step, which `movedStep` gives. */

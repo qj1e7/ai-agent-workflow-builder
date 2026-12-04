@@ -8,7 +8,7 @@ recorded as it wrote the version in use. One that differs was changed outside th
 turned off, marked changed outside with what changed in plain words, and kept beside the pauses
 and resumes in the workflow's moves. The change made in n8n is never kept as a version. The ways
 back are Put back the approved version, which writes the version in use, the approved one, back
-as it was, and a change through the sandbox, which starts from it and goes live on an Approver's
+as it was, and a change through a sandbox copy, which starts from it and goes live on an Approver's
 yes. While the platform's own draft sits beside the live version, as a
 fix or a change is tried, the workflow's settings are that draft's, so the live version is
 compared with the settings the platform kept. A version written before the platform recorded its
@@ -231,7 +231,7 @@ def said_now(changes: Sequence[str]) -> list[str]:
     return [change.removesuffix(OLD_STEP) for change in changes]
 
 
-CHANGE_THROUGH_SANDBOX: Final = "Change it through the sandbox, then deploy the change to live."
+CHANGE_THROUGH_SANDBOX: Final = "Change it through a sandbox copy, then deploy the change to live."
 """The way back for a version that can't go live again as it is."""
 
 CHANGED_IN_N8N_TOO: Final = (
@@ -504,7 +504,7 @@ class VersionsSweep:
         running: Mapping[str, Any],
     ) -> Drifted | None:
         """Off in n8n first, so the mark never says off while n8n runs it. n8n's draft is the
-        one the platform has seen now, so the change through the sandbox can write over it. What
+        one the platform has seen now, so the change through a sandbox copy can write over it. What
         n8n holds is never kept as a version."""
         use_case_id = row["use_case_id"]
         changes = what_changed(row["document"], running)

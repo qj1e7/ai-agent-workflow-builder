@@ -537,7 +537,7 @@ class UseCasePaused:
 
 @dataclass(frozen=True)
 class TurnedOff:
-    """Changed outside the platform, so it is off until a change through the sandbox goes live
+    """Changed outside the platform, so it is off until a change through a sandbox copy goes live
     (ADR 0058, decision 5)."""
 
 
@@ -560,7 +560,7 @@ NO_START = (
 )
 NOT_DEPLOYED = (
     "Its version in use was never deployed to live, so every run is refused. An Operator can "
-    "change it through the sandbox and deploy the change to live."
+    "change it through a sandbox copy and deploy the change to live."
 )
 STOPPED_TEST = "The draft in n8n can’t run on this platform: {found} Fix it in n8n, then test it."
 UNREAD_TEST = "n8n did not show the draft, so no test run started. Try again in a minute."
@@ -658,11 +658,11 @@ NOT_SAFE_TO_TRY = "It no longer passes the safety check, so it was not tried."
 CHANGED_IN_N8N = "Changed again since, in n8n, so nothing changed."
 NOT_KEPT_BEFORE = "The version before isn’t kept in n8n’s form, so Undo can’t put it back."
 NOT_ONE_SCHEDULE = (
-    "This workflow doesn’t run on one schedule the Portal can change. Change it through the"
-    " sandbox."
+    "This workflow doesn’t run on one schedule the Portal can change. Change it through a"
+    " sandbox copy."
 )
 TURNED_OFF = (
-    "It was changed outside the platform, so it was turned off. Change it through the sandbox"
+    "It was changed outside the platform, so it was turned off. Change it through a sandbox copy"
     " to run it again."
 )
 DELETED_IN_N8N = (

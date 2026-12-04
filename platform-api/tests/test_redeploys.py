@@ -186,7 +186,7 @@ async def test_a_workflow_also_changed_in_n8n_has_one_way_back_through_the_sandb
 ):
     """The final review of the deploy gate, minor 3: off for a changed system, then changed in
     n8n too. Put back said Deploy to live again, and Deploy to live again said Put back, so it
-    stayed off. Both now say the one way back: a change through the sandbox."""
+    stayed off. Both now say the one way back: a change through a sandbox copy."""
     v, held = moving
     use_case_id, workflow_id = await off_for_jira(v, held)
     v.n8n.save_draft(workflow_id, without_yes)
@@ -197,7 +197,7 @@ async def test_a_workflow_also_changed_in_n8n_has_one_way_back_through_the_sandb
 
     assert (pressed.status_code, put.status_code) == (409, 409)
     for words in (shown["why_not_deploy"], pressed.json()["detail"], put.json()["detail"]):
-        assert "through the sandbox" in words, words
+        assert "through a sandbox copy" in words, words
         assert "Put back" not in words and "Deploy to live again" not in words, words
     assert put.json()["detail"].startswith("Jira’s address or account changed.")
     assert (shown["can_deploy"], shown["changed_in_n8n"], shown["through_sandbox"]) == (
@@ -230,13 +230,13 @@ async def test_a_check_that_refuses_the_version_as_it_is_names_the_way_back_that
     refused = refused_again([passed, practice])
     assert refused == (
         "It can’t go live again as it is. “Get practice releases” calls mock-github, a practice "
-        "address that live runs can’t reach. Change it to the real address in the sandbox. Then "
-        "deploy the change to live."
+        "address that live runs can’t reach. Change it to the real address through a sandbox copy. "
+        "Then deploy the change to live."
     )
     assert refused.count("sandbox") == 1
     assert refused_again([gone]) == (
         "It can’t go live again as it is. GitHub repository langchain-ai/langgraph not found. "
-        "Change it through the sandbox, then deploy the change to live."
+        "Change it through a sandbox copy, then deploy the change to live."
     )
     assert refused_again([broken]) == broken.words
     assert refused_again([passed]) is None
