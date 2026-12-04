@@ -74,6 +74,9 @@ export interface TryAgain {
   readonly press: (outcome: Outcome<unknown>) => void
 }
 
+/** For a page where nobody can start the try again, as a change's, which the platform tries once. */
+export const NO_TRY_AGAIN: TryAgain = { pending: false, press: () => undefined }
+
 function TryAgainButton({ tryAgain, label }: { tryAgain: TryAgain; label: string }) {
   const words = useErrorWords()
   const latch = useLatch()

@@ -13,8 +13,6 @@ from platform_api.builder.changes import (
     APPROVAL_LINE,
     APPROVAL_OFF,
     CHECK_WORDS,
-    CHECKED,
-    CHECKED_ONLY,
     DECLINED,
     DONE_FIRST,
     LIVE,
@@ -24,6 +22,8 @@ from platform_api.builder.changes import (
     ChangeView,
     WorkflowChangeOut,
     and_meanwhile,
+    checked_said,
+    flagged,
 )
 from platform_api.builder.checks_before_deploy import fix_first
 from platform_api.builder.deploys import again_of
@@ -57,7 +57,13 @@ from platform_api.contracts.drafted_stories import (
 from platform_api.contracts.drafted_stories import (
     SENT as SENT_AT,
 )
-from platform_api.orchestration import DECLINE_REASONS, NO_SANDBOX, deploy_link, workflow_digest
+from platform_api.orchestration import (
+    DECLINE_REASONS,
+    NO_SANDBOX,
+    deploy_link,
+    grade,
+    workflow_digest,
+)
 from platform_api.shared import ApprovalId
 from platform_api.wire import WireModel
 
@@ -75,6 +81,26 @@ CHANGE_ID = "chg_01JCHANGERELEASE"
 APPROVAL_ID = "apr_01JCHANGERELEASE"
 NAME = "Release check"
 OPENED = SENT_AT + timedelta(days=2)
+PASSED = SIMULATED.model_copy(
+    update={
+        "tried": SIMULATED.passed,
+        "cases": [c for c in SIMULATED.cases if c.verdict != "failed"],
+    }
+)
+"""Its scenarios, with none failed."""
+
+
+def _held_off(document: dict[str, Any]) -> dict[str, Any]:
+    """The copy with a block the platform holds off, which can't run here whatever anyone
+    approves."""
+    block: dict[str, Any] = {
+        "name": "Run another workflow",
+        "type": "n8n-nodes-base.executeWorkflow",
+        "typeVersion": 1.2,
+        "parameters": {},
+        "position": [0, 400],
+    }
+    return {**document, "nodes": [*document["nodes"], block]}
 
 
 def _documents() -> tuple[dict[str, Any], dict[str, Any]]:
@@ -150,12 +176,13 @@ def change_fixtures() -> dict[str, WireModel]:
     checked = read_back.model_copy(
         update={
             "state": "checked",
-            "said": CHECKED,
-            "simulation": SIMULATED,
+            "said": checked_said(PASSED, True),
+            "simulation": PASSED,
             "can_deploy": True,
             "why_not_deploy": None,
         }
     )
+    held = grade(_held_off(changed), ERROR_WORKFLOW, ZONE, KNOWN)
     waiting = checked.model_copy(
         update={
             "state": "sent",
@@ -228,9 +255,21 @@ def change_fixtures() -> dict[str, WireModel]:
         "builder/change.open.json": opened,
         "builder/change.read-back.json": read_back,
         "builder/change.checked.json": checked,
+        "builder/change.failed-practice.json": checked.model_copy(
+            update={"said": checked_said(SIMULATED, True), "simulation": SIMULATED}
+        ),
+        "builder/change.flagged.json": checked.model_copy(
+            update={
+                "said": checked_said(PASSED, False),
+                "grade": held.grade,
+                "findings": [f.text for f in held.findings],
+                "can_deploy": False,
+                "why_not_deploy": flagged([f.text for f in held.stops], yours=True),
+            }
+        ),
         "builder/change.checks.json": checked.model_copy(
             update={
-                "said": CHECKED_ONLY,
+                "said": checked_said(PASSED, False),
                 "can_deploy": False,
                 "why_not_deploy": fix_first(1),
                 "checks": [

@@ -138,7 +138,8 @@ OPEN: Final = "Open in your sandbox copy."
 READ_BACK: Final = "Read back from the sandbox. Trying it on practice systems."
 CHECKED_ONLY: Final = "Checked on practice systems."
 CHECKED: Final = f"{CHECKED_ONLY} Deploy it to live when it’s ready."
-"""Said only to someone who can press Deploy to live now. Else the reason beside it says why not."""
+"""Said only to someone who can press Deploy to live now, of a change no scenario failed. Else
+the reason beside it says why not (`checked_said`)."""
 SENT: Final = "Waiting for an Approver."
 APPROVED: Final = "Approved. Trying it with a test run, which writes nothing."
 APPROVAL_OFF: Final = (
@@ -172,10 +173,10 @@ WAITS_NOW: Final = "A change to it is being deployed to live."
 ANOTHER_GOING: Final = "Another version of it is being deployed to live now."
 DONE_FIRST: Final = "Press Done first, so the platform can check your copy."
 NOTHING_CHANGED: Final = "Nothing changed in the copy, so there’s nothing to deploy."
-FLAGGED: Final = (
-    "It can’t run on this platform under today’s rules, so it can’t be deployed. Change it "
-    "through a sandbox copy first."
-)
+FLAGGED: Final = "It can’t run on this platform under today’s rules, so it can’t be deployed."
+EDIT_TO_FIX: Final = "Edit in the sandbox to fix it."
+"""The next step for the person who made the copy, which stays open in the sandbox until the
+change is over. Nobody else can open it, so the words beside it name who has it."""
 FLAGGED_NOW: Final = (
     "It can’t run on this platform under today’s rules, so it can’t be approved now. Ask "
     "whoever deployed it to change it through a sandbox copy again."
@@ -205,6 +206,21 @@ FAILED_CHECK_WORDS: Final[Mapping[str, str]] = {
 def check_words(check: str, passed: bool) -> str:
     """The words for a check say what happened, so they never disagree with its badge."""
     return (CHECK_WORDS if passed else FAILED_CHECK_WORDS)[check]
+
+
+def checked_said(simulation: SimulationView | None, can_deploy: bool) -> str:
+    """A checked change's words. A scenario that failed on practice systems leads, in the words
+    the Approver's check has for it, and Deploy to live stays, since the Approver reads the
+    result too."""
+    if simulation is not None and any(c.verdict == "failed" for c in simulation.cases):
+        return check_words("every_scenario_passed", False)
+    return CHECKED if can_deploy else CHECKED_ONLY
+
+
+def flagged(stops: Sequence[str], yours: bool) -> str:
+    """Why a change can't be deployed, with the checker's words for each stop. Only the person
+    who made the copy can edit it, so only they read the next step."""
+    return " ".join([FLAGGED, *stops, *([EDIT_TO_FIX] if yours else [])])
 
 
 def changing(name: str, since: datetime, zone: str) -> str:
@@ -310,7 +326,6 @@ def change_state(row: ChangeRow, simulating: bool) -> ChangeState:
 STATE_WORDS: Final[Mapping[ChangeState, str]] = {
     "open": OPEN,
     "read_back": READ_BACK,
-    "checked": CHECKED,
     "sent": SENT,
     "approved": APPROVED,
     "tried": APPROVED,
@@ -824,7 +839,7 @@ class Changes:
             locked = await self._with_deploy(found)
             state = change_state(locked, await self._simulating(locked))
             checks = await self._checks(locked, state)
-            if (why := await self._why_not_deploy(locked, state, checks)) is not None:
+            if (why := await self._why_not_deploy(locked, state, checks, person)) is not None:
                 return Refused(why)
             assert locked.document is not None and locked.digest is not None
             if workflow_digest(locked.document) != locked.digest:
@@ -1089,10 +1104,11 @@ class Changes:
         return await version_checks(self._places, row.document, await self._report(row))
 
     async def _why_not_deploy(
-        self, row: ChangeRow, state: ChangeState, checks: Sequence[Check]
+        self, row: ChangeRow, state: ChangeState, checks: Sequence[Check], person: Principal
     ) -> str | None:
-        """Why Deploy to live can't be pressed now. While its deploy waits for an Approver, a
-        press goes at once only once approval is off, and one whose step gave up tries again."""
+        """Why Deploy to live can't be pressed now, as `person` reads it. While its deploy waits
+        for an Approver, a press goes at once only once approval is off, and one whose step gave
+        up tries again."""
         deploy = row.deploy
         going = await self._deploys.going(row.use_case_id)
         if going is not None and going.subject_id != row.change_id:
@@ -1103,7 +1119,7 @@ class Changes:
             case "read_back":
                 return SIMULATING
             case "checked" if row.grade != "can_run":
-                return FLAGGED
+                return await self._flagged(row, person)
             case "checked":
                 return checks_wait(checks)
             case "sent" if await self._deploys.approval_off() is not None:
@@ -1112,6 +1128,15 @@ class Changes:
                 return None
             case _:
                 return await self._said(row, state)
+
+    async def _flagged(self, row: ChangeRow, person: Principal) -> str:
+        """Why it can't be deployed: the checker's words for each stop, graded as Done grades it
+        under today's rules, never a risk note's. Then the next step, for the person who made the
+        copy."""
+        assert row.document is not None
+        team = await self._rules.todays_rules()
+        graded = grade(row.document, team.error_workflow, team.time_zone, team.known)
+        return flagged([f.text for f in graded.stops], person.user_id == row.opened_by)
 
     async def _held(self, row: ChangeRow, report: WorkflowReport) -> str | None:
         state = change_state(row, False)
@@ -1286,7 +1311,7 @@ class Changes:
             changes = changes_between(base, row.document)
         operator = Role.OPERATOR in viewer.roles
         checks = await self._checks(row, state)
-        why_not_deploy = await self._why_not_deploy(row, state, checks)
+        why_not_deploy = await self._why_not_deploy(row, state, checks, viewer)
         can_deploy = operator and why_not_deploy is None
         deploy = row.deploy
         return ChangeView(
@@ -1294,8 +1319,8 @@ class Changes:
             use_case_id=row.use_case_id,
             name=row.name,
             state=state,
-            said=CHECKED_ONLY
-            if state == "checked" and not can_deploy
+            said=checked_said(simulation, can_deploy)
+            if state == "checked"
             else await self._said(row, state),
             base_version=row.base_version,
             opened_by=row.opened_by,
