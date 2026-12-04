@@ -125,6 +125,8 @@ export type ChatItem = { readonly seq: number; readonly at: RunTime } & (
   | { readonly kind: 'drafted'; readonly count: number; readonly connector: string | null; readonly operation: string | null; readonly allTickets: boolean }
   /** What a Tell block did, in the platform's own words: sent, not confirmed, what a test run would have sent, nothing to report, or kept by the practice copy as the Tell flow isn't set up. */
   | { readonly kind: 'told'; readonly line: string; readonly bad: boolean; readonly block: string; readonly status: DataOf<'told'>['status'] }
+  /** What a Read block found, in the platform's own words. */
+  | { readonly kind: 'read'; readonly line: string; readonly block: string }
   /** A key the version uses was renewed after it was deployed, in the platform's own words. A renewal pauses nothing, so this only says it. */
   | { readonly kind: 'renewed'; readonly line: string }
   /** A step of a fix, in the sentence the platform wrote from its fields. The speaker is the agent, or nobody for who asked. */
@@ -537,6 +539,8 @@ function apply(model: RunModel, event: RunEvent): RunModel {
       return say(model, { kind: 'renewed', seq: event.seq, at: event.at, line: event.summary })
     case 'told':
       return say(model, { kind: 'told', seq: event.seq, at: event.at, line: event.data.line, bad: event.data.status === 'not_confirmed', block: event.data.block, status: event.data.status })
+    case 'read':
+      return say(model, { kind: 'read', seq: event.seq, at: event.at, line: event.data.line, block: event.data.block })
     case 'fix_started':
     case 'fix_handoff':
     case 'fix_round':
@@ -551,7 +555,6 @@ function apply(model: RunModel, event: RunEvent): RunModel {
       return advanceTo({ ...model, phase: { state: 'expired' } }, { at: 'done' }, event)
     case 'run_lost':
       return advanceTo({ ...model, phase: { state: 'lost' } }, { at: 'done' }, event)
-    case 'read':
     case 'leg_dispatched':
     case 'execution_linked':
     case 'execution_resumed':
