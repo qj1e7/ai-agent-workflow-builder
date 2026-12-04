@@ -832,7 +832,7 @@ def test_the_candidate_keeps_the_live_settings_and_pins_and_says_each_change():
     assert candidate["pinData"] == {"Notify": [{"json": {"ok": True}}]}
     assert changes_between(live, candidate) == [
         "Deleted “Gone”.",
-        "Changed “Notify”: a from 1 to 2.",
+        "Changed “Notify”: a changed.",
         "Added “Added”.",
         "Changed its settings: the time zone.",
     ]

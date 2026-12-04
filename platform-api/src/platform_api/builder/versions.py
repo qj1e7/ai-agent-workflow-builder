@@ -6,6 +6,7 @@ versions too (ENGINE-PLAN 2.5), each with the workflow n8n holds for it and its 
 change made in n8n is never kept as a version (ADR 0058, decision 5): versions published in
 n8n's editor are only those kept before the drift check."""
 
+import re
 from collections.abc import Mapping, Sequence
 from copy import deepcopy
 from dataclasses import dataclass
@@ -645,7 +646,28 @@ def changes_between(before: Mapping[str, Any] | None, after: Mapping[str, Any]) 
 
 SETTINGS_SHOWN: Final = 3
 VALUE_SHOWN: Final = 40
-"""A value longer than this is not shown, only the setting it is in."""
+PATH_SHOWN: Final = 50
+"""A value or a path longer than this is cut."""
+_CONDITIONS: Final = frozenset(
+    {"conditions.conditions[].leftValue", "conditions.conditions[].rightValue"}
+)
+SHOWN_SETTINGS: Final[Mapping[str, frozenset[str]]] = {
+    "CUSTOM.wabRead": frozenset({"place"}),
+    "CUSTOM.wabProposeChange": frozenset({"place", "title", "body", "subject"}),
+    "CUSTOM.wabTell": frozenset({"what"}),
+    "CUSTOM.wabAgent": frozenset({"inputs"}),
+    "n8n-nodes-base.httpRequest": frozenset({"url"}),
+    "n8n-nodes-base.github": frozenset({"owner", "repository"}),
+    "n8n-nodes-base.if": _CONDITIONS,
+    "n8n-nodes-base.filter": _CONDITIONS,
+    "n8n-nodes-base.set": frozenset({"assignments.assignments[].value"}),
+    "n8n-nodes-base.slack": frozenset({"text"}),
+}
+"""The only settings whose old and new value a change line shows, by block type: the paths a fix
+may change (the runtime's fixing/scope.py MAY_CHANGE, less a request's query parameters), where
+a place or the words people see stand. A path allows what is under it, and [] stands for any item
+of a list. Every other setting is named and never shown, as a header, a query parameter, a
+password or anything a person typed there may hold a secret. A test holds the two together."""
 
 
 def _leaves(value: object, path: str = "") -> dict[str, object]:
@@ -663,12 +685,32 @@ def _leaves(value: object, path: str = "") -> dict[str, object]:
                 found.update(_leaves(inner, f"{path}[{at}]"))
             return found
         case _:
-            return {path: value}
+            return {path: value} if path else {}
+
+
+def _cut(words: str, limit: int) -> str:
+    return words if len(words) <= limit else f"{words[: limit - 1]}…"
+
+
+def _may_show(kind: str, path: str) -> bool:
+    flat = re.sub(r"\[\d+\]", "[]", path)
+    return any(
+        flat == shown or flat.startswith((f"{shown}.", f"{shown}["))
+        for shown in SHOWN_SETTINGS.get(kind, ())
+    )
+
+
+def _setting_name(path: str, shown: bool) -> str:
+    """A setting as a line names it: its whole path where its value is shown, else only the
+    top of it, since a path below a setting can hold anything a person typed. Never a name
+    shaped like a key."""
+    named = path if shown else re.split(r"[.\[]", path, maxsplit=1)[0]
+    return "a setting" if shaped_like_a_key(named) or not named else _cut(named, PATH_SHOWN)
 
 
 def _shown(value: object) -> str | None:
-    """A setting's value as the line says it, or None when it is too long to show. A value
-    shaped like a key is never shown."""
+    """A value of a setting that may be shown, as the line says it, or None when it is no plain
+    value. A value shaped like a key is never shown."""
     if shaped_like_a_key(value):
         return HIDDEN
     match value:
@@ -676,15 +718,15 @@ def _shown(value: object) -> str | None:
             return "true" if value else "false"
         case int() | float():
             return str(value)
-        case str() if len(value) <= VALUE_SHOWN:
-            return f"“{value}”"
+        case str():
+            return f"“{_cut(value, VALUE_SHOWN)}”"
         case _:
             return None
 
 
 def _changed_words(name: str, was: Block, now: Block) -> str:
-    """A block's changed settings by name, each with its old and new value. A block of another
-    kind has no settings to compare."""
+    """A block's changed settings by name. The old and new value come only for a setting a
+    change may show (`SHOWN_SETTINGS`). A block of another kind has no settings to compare."""
     if was.type != now.type:
         return f"Changed “{name}”."
     old, new = _leaves(dict(was.parameters)), _leaves(dict(now.parameters))
@@ -694,24 +736,29 @@ def _changed_words(name: str, was: Block, now: Block) -> str:
         if old.get(path, _GONE) != new.get(path, _GONE)
     ]
     parts: list[str] = []
-    for path in named[:SETTINGS_SHOWN]:
+    for path in dict.fromkeys(
+        _setting_name(p, _may_show(was.type, p)) if not _may_show(was.type, p) else p for p in named
+    ):
+        if not _may_show(was.type, path):
+            parts.append(f"{path} changed")
+            continue
         before, after = (
             _shown(old[path]) if path in old else None,
             _shown(new[path]) if path in new else None,
         )
         if path not in new:
-            parts.append(f"{path} was removed")
+            parts.append(f"{_setting_name(path, True)} was removed")
         elif path not in old:
-            parts.append(f"{path} was set to {after}" if after else f"{path} was set")
+            parts.append(f"{_setting_name(path, True)} was set")
         elif before and after:
-            parts.append(f"{path} from {before} to {after}")
+            parts.append(f"{_setting_name(path, True)} from {before} to {after}")
         else:
-            parts.append(f"{path} changed")
-    if len(named) > SETTINGS_SHOWN:
-        parts.append(f"and {len(named) - SETTINGS_SHOWN} more settings")
-    if not parts:
-        return f"Changed “{name}”."
-    return f"Changed “{name}”: {', '.join(parts)}."
+            parts.append(f"{_setting_name(path, True)} changed")
+    extra = len(parts) - SETTINGS_SHOWN
+    parts = parts[:SETTINGS_SHOWN]
+    if extra > 0:
+        parts.append(f"and {extra} more settings")
+    return f"Changed “{name}”: {', '.join(parts)}." if parts else f"Changed “{name}”."
 
 
 _GONE: Final = object()

@@ -29,6 +29,7 @@ from platform_api.builder.service import NO_START, TURNED_OFF
 from platform_api.builder.sweep import ASKED_GAP, UNNAMED, Drifted, Regraded, VersionsSweep
 from platform_api.builder.use_case_simulations import UseCaseSimulations
 from platform_api.builder.versions import (
+    SHOWN_SETTINGS,
     Held,
     Made,
     Publication,
@@ -352,44 +353,90 @@ def test_the_changes_are_a_plain_comparison_of_blocks_the_schedule_and_settings(
     assert changes_between(before, before) == ["Published again, with no change to its blocks."]
 
 
-def _set_block(parameters: dict[str, object]) -> dict[str, object]:
+def _set_block(
+    parameters: dict[str, object], kind: str = "n8n-nodes-base.noOp"
+) -> dict[str, object]:
     return {
-        "nodes": [
-            {
-                "id": "n1",
-                "name": "Edit Fields",
-                "type": "n8n-nodes-base.noOp",
-                "parameters": parameters,
-            }
-        ],
+        "nodes": [{"id": "n1", "name": "Edit Fields", "type": kind, "parameters": parameters}],
         "connections": {},
         "settings": {},
     }
 
 
-def test_a_change_to_a_setting_names_the_setting_and_its_old_and_new_value():
+SET = "n8n-nodes-base.set"
+GITHUB = "n8n-nodes-base.github"
+
+
+def _assign(value: str) -> dict[str, object]:
+    return {"assignments": {"assignments": [{"name": "a", "type": "string", "value": value}]}}
+
+
+def test_a_change_to_a_known_safe_setting_names_it_with_its_old_and_new_value():
     """Walk 8, S1a-13: the change approval read "Changed “Edit Fields”." with no setting named."""
-    before = _set_block({"mode": "manual", "keep": True, "count": 2, "fields": {"title": "Old"}})
-    after = _set_block({"mode": "raw", "keep": True, "count": 3, "fields": {"title": "New"}})
-    assert changes_between(before, after) == [
-        "Changed “Edit Fields”: mode from “manual” to “raw”, count from 2 to 3, "
-        "fields.title from “Old” to “New”."
-    ]
+    said = changes_between(_set_block(_assign("Old"), SET), _set_block(_assign("New"), SET))
+    assert said == ["Changed “Edit Fields”: assignments.assignments[0].value from “Old” to “New”."]
+    said = changes_between(
+        _set_block({"owner": "a", "repository": "x"}, GITHUB),
+        _set_block({"owner": "b", "repository": "x"}, GITHUB),
+    )
+    assert said == ["Changed “Edit Fields”: owner from “a” to “b”."]
 
 
-def test_a_changed_setting_that_looks_like_a_key_is_named_and_its_value_hidden():
+def test_safety_a_password_like_value_is_never_shown():
+    """Review of W10c: only a value shaped like a key was hidden, so "hunter2" under password
+    was shown."""
+    before = _set_block({"password": "hunter2"})
+    after = _set_block({"password": "swordfish"})
+    said = " ".join(changes_between(before, after))
+    assert said == "Changed “Edit Fields”: password changed."
+    assert "hunter2" not in said and "swordfish" not in said
+
+
+def test_safety_a_header_or_query_value_is_never_shown_whatever_its_name():
+    def request(header: str, query: str) -> dict[str, object]:
+        return _set_block(
+            {
+                "url": "https://example.test",
+                "headerParameters": {"parameters": [{"name": "Authorization", "value": header}]},
+                "queryParameters": {"parameters": [{"name": "api_key", "value": query}]},
+            },
+            "n8n-nodes-base.httpRequest",
+        )
+
+    said = " ".join(changes_between(request("Bearer one", "q1"), request("Bearer two", "q2")))
+    assert "Bearer" not in said and "q1" not in said and "q2" not in said
+    assert said == "Changed “Edit Fields”: headerParameters changed, queryParameters changed."
+
+
+def test_safety_a_path_that_is_shaped_like_a_key_is_not_named_and_a_long_one_is_cut():
     secret = "ghp_" + "a1B2c3D4e5F6g7H8i9J0k1L2m3N4o5P6q7R8"
-    after = _set_block({"token": secret})
-    said = changes_between(_set_block({"token": "none"}), after)
-    assert said == ["Changed “Edit Fields”: token from “none” to (hidden, looks like a key)."]
-    assert secret not in " ".join(said)
+    said = " ".join(changes_between(_set_block({secret: "a"}), _set_block({secret: "b"})))
+    assert secret not in said and said == "Changed “Edit Fields”: a setting changed."
+    long = "x" * 200
+    cut = " ".join(changes_between(_set_block({long: "a"}), _set_block({long: "b"})))
+    assert long not in cut and len(cut) < 120
 
 
-def test_a_setting_added_removed_or_too_long_to_show_is_still_named():
-    before = _set_block({"gone": "x", "long": "a" * 200})
-    after = _set_block({"new": "y", "long": "b" * 200})
-    assert changes_between(before, after) == [
-        "Changed “Edit Fields”: gone was removed, long changed, new was set to “y”."
+def test_a_safe_value_that_looks_like_a_key_or_is_long_is_hidden_or_cut():
+    secret = "ghp_" + "a1B2c3D4e5F6g7H8i9J0k1L2m3N4o5P6q7R8"
+    said = changes_between(_set_block(_assign("none"), SET), _set_block(_assign(secret), SET))
+    assert said == [
+        "Changed “Edit Fields”: assignments.assignments[0].value from “none” to "
+        "(hidden, looks like a key)."
+    ]
+    cut = " ".join(
+        changes_between(_set_block(_assign("a"), SET), _set_block(_assign("b" * 200), SET))
+    )
+    assert "b" * 200 not in cut and "…" in cut
+
+
+def test_a_setting_added_or_removed_is_named_and_not_shown():
+    before = _set_block({"gone": "x"})
+    after = _set_block({"new": "y"})
+    assert changes_between(before, after) == ["Changed “Edit Fields”: gone changed, new changed."]
+    flow = _set_block({}, SET)
+    assert changes_between(flow, _set_block(_assign("y"), SET)) == [
+        "Changed “Edit Fields”: assignments changed, assignments.assignments[0].value was set."
     ]
 
 
@@ -397,7 +444,21 @@ def test_more_than_three_changed_settings_say_how_many_more():
     before = _set_block({str(n): "a" for n in range(5)})
     after = _set_block({str(n): "b" for n in range(5)})
     [line] = changes_between(before, after)
-    assert line.endswith("2 from “a” to “b”, and 2 more settings.")
+    assert line.endswith("2 changed, and 2 more settings.")
+
+
+def test_the_settings_a_change_may_show_are_the_paths_a_fix_may_change():
+    """The allow-list is the fix scope's, less the query parameters."""
+    scope = json.loads(
+        (Path(__file__).parents[2] / "contracts/fixtures/agent/fix-scope.json").read_text()
+    )["may_change"]
+    expected = {
+        kind: {p for p in paths if not p.startswith("queryParameters")}
+        for kind, paths in scope.items()
+    }
+    assert {k: set(v) for k, v in SHOWN_SETTINGS.items() if v} == {
+        k: v for k, v in expected.items() if v
+    }
 
 
 def test_a_block_renamed_in_n8n_reads_as_renamed_not_deleted_and_added():
@@ -423,7 +484,7 @@ def test_a_block_renamed_in_n8n_reads_as_renamed_not_deleted_and_added():
     reworded = {**after, "nodes": [read, {**renamed, "parameters": {"a": 2}}]}
     assert changes_between(before, reworded) == [
         "Renamed “Post in Teams” to “Post releases in Teams”.",
-        "Changed “Post releases in Teams”: a from 1 to 2.",
+        "Changed “Post releases in Teams”: a changed.",
     ]
     unlinked = {**after, "connections": {}}
     assert changes_between(before, unlinked) == [
@@ -1484,16 +1545,17 @@ def test_safety_a_real_change_to_one_of_our_blocks_is_still_a_change(
     block: str, parameter: str, value: str
 ):
     changed = deepcopy(AT_DEFAULTS)
-    was: object = None
     for node in changed["nodes"]:
         if node["name"] == block:
-            was = node["parameters"].get(parameter)
             node["parameters"][parameter] = value
         saved_as_n8ns_editor_saves(node)
 
     [line] = changes_between(AT_DEFAULTS, changed)
-    assert line.startswith(f"Changed “{block}”: {parameter} ") and f"to “{value}”" in line, line
-    assert was is None or f"from “{was}”" in line, (was, line)
+    assert line.startswith(f"Changed “{block}”: {parameter} "), line
+    if parameter in {"what", "subject"}:
+        assert f"to “{value}”" in line, line
+    else:
+        assert line == f"Changed “{block}”: {parameter} changed.", "a setting off the list"
     assert run_digest(changed) != run_digest(AT_DEFAULTS)
 
 
