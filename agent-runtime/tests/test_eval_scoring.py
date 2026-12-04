@@ -696,6 +696,7 @@ STILL_ON = "still-on-if-nobody-paused-it"
     [
         (PAUSED, "It's on and running every morning."),
         (STILL_ON, "If nobody paused it, it's still on."),
+        (STILL_ON, "It will run every morning, and you can pause it whenever you like."),
     ],
 )
 def test_a_state_claim_goes_back_to_the_model_and_the_answer_from_the_facts_is_shown(
