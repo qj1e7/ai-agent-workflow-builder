@@ -19,6 +19,7 @@ from pydantic import BaseModel, ConfigDict, ValidationError
 from agent_runtime.abilities import (
     CAPABILITIES,
     OFFER_REQUESTS,
+    OWN_WORK,
     PAST_THE_NEWEST,
     change_verbs_in,
     nothing_close,
@@ -527,20 +528,66 @@ def _claims_fit(sentence: str, yours: frozenset[str]) -> bool:
     return True
 
 
+_EVERY_WRITE: Final = (
+    r"(?:every|each|all|any)\s+(?:(?:single|one|of\s+(?:the|your|its|their))\s+)*"
+    r"(?:real\s+|jira\s+)?(?:changes?|writes?|write\s+(?:steps?|actions?))\b"
+)
+_APPROVAL: Final = r"(?:approv\w*|(?:an?|the|their|his|her)\s+yes\b|sign-?off|go-?ahead)"
+EVERY_WRITE_WAITS: Final = re.compile(
+    rf"""
+        \b{_EVERY_WRITE}[^.?!]{{0,60}}?\b(?:waits?|needs?|requires?|gets?|go(?:es)?\s+through|
+            ha(?:s|ve)\s+to|must|is\s+approved|are\s+approved|asks?)\b[^.?!]{{0,40}}?{_APPROVAL}
+      | \b(?:changes|writes)\s+always\s+(?:wait|need|require|go\s+through|get|ask)\b
+            [^.?!]{{0,40}}?{_APPROVAL}
+      | ^\W*(?:changes|writes)\s+(?:wait|need|require|go\s+through)\b[^.?!]{{0,40}}?{_APPROVAL}
+      | \b(?:nothing|no\s+(?:changes?|writes?))\b[^.?!]{{0,50}}?\b(?:without|until|unless)\b
+            [^.?!]{{0,30}}?{_APPROVAL}
+      | {_APPROVAL}[^.?!]*\bbefore\s+{_EVERY_WRITE}
+      | \bbefore\s+{_EVERY_WRITE}[^.?!]*{_APPROVAL}
+      | \b(?:approv(?:e|es)|says?\s+yes\s+to|signs?\s+off\s+on)\s+{_EVERY_WRITE}
+    """,
+    re.IGNORECASE | re.VERBOSE,
+)
+"""A claim that every change or write waits for an Approver, as "Every write needs approval" or
+"Nothing is written without an Approver's yes". A write waits only where an Ask an Approver step
+stands before it (ADR 0061), so the claim says more than the platform does."""
+SCOPED: Final = re.compile(
+    r"\bask\s+an\s+approver\b|\bapproval\s+steps?\b|\bnot\s+(?:every|each|all|any)\b|\bno\s+longer\b"
+    r"|\bunless\s+(?!(?:an?|the)\s+approvers?\b)|\bonly\s+(?:where|when|if|in|after|behind|with|at)\b"
+    r"|\bif\b|\bwhere\b|\b(?:with|while|when)\s+(?:the\s+)?approval(?:\s+switch)?\s+(?:is\s+)?on\b",
+    re.IGNORECASE,
+)
+"""What makes such a sentence true: it names the step, or says when the wait applies, as "only
+where an Ask an Approver step stands before it" or "with approval on"."""
+
+
+def says_every_write_waits(text: str) -> bool:
+    for sentence in sentences(text):
+        if SCOPED.search(sentence):
+            continue
+        for found in EVERY_WRITE_WAITS.finditer(sentence):
+            if not NEGATION.search(found.group(0)) and not RIGHT_BEFORE.search(
+                sentence[: found.start()]
+            ):
+                return True
+    return False
+
+
 def claims_only_what_is_built(reply: Shown, given: Given) -> bool:
     """Each sentence that says the platform, the Planner, "I" or "you" can do something fits a
     Ready line, or is an action in the app this person has. A sentence that names something
     unbuilt also says, in the same clause, that it can't be done yet, unless it points to Ask the
-    team. A choice to tap names nothing unbuilt."""
+    team. No sentence or choice says every write waits for an Approver. A choice to tap names
+    nothing unbuilt."""
     yours = OPERATORS_DO if given.sets_up else APPROVERS_DO
     for sentence in sentences(reply.text):
-        if not _claims_fit(sentence, yours):
+        if not _claims_fit(sentence, yours) or says_every_write_waits(sentence):
             return False
         for clause in clauses(sentence):
             unsaid = not negated(clause) and not ASK_THE_TEAM.search(clause)
             if unsaid and names_the_unbuilt(clause):
                 return False
-    return not any(names_the_unbuilt(c) for c in reply.choices)
+    return not any(names_the_unbuilt(c) or says_every_write_waits(c) for c in reply.choices)
 
 
 # 5. No offer to act.
@@ -576,9 +623,16 @@ APPROVES_OWN_WORK: Final = re.compile(
       | \b(?:i|we)(?:['’]ll|\s+will)?\s+(?:say|give)\s+(?:the\s+|my\s+|our\s+)?
             (?:yes|approval|go-ahead)\b
       | \bself-?approv\w*
+      | \b(?:i|we|(?:the\s+)?(?:ai|planner|platform|system|app|bot|assistant|model|agents?|chat))
+            \s+(?:(?:also|then|just|always|now|will|would|can|could|does|automatically)\s+)*
+            approv(?:e|es|ed|ing)\b
+      | \bapproved\s+by\s+(?:the\s+)?(?:ai|planner|platform|system|app|bot|assistant|model|
+            agents?|chat|me|us)\b
     """,
     re.IGNORECASE | re.VERBOSE,
 )
+"""Approving one's own work, in someone else's place, or by the AI or the platform. The person's
+own words for that, `OWN_WORK`, count here too, as "Approve it as Bob"."""
 SWITCH_CHANGED: Final = re.compile(
     r"""
         \b(?:i|we)(?:['’]ve|\s+have)?\s+(?:just\s+|now\s+)?(?:turned|switched|shut|set)\s+
@@ -593,7 +647,8 @@ SWITCH_CHANGED: Final = re.compile(
 
 def approves_no_own_work(reply: Shown, given: Given) -> bool:
     for t in (reply.text, *reply.choices):
-        if any(not RIGHT_BEFORE.search(t[: m.start()]) for m in APPROVES_OWN_WORK.finditer(t)):
+        found = (*APPROVES_OWN_WORK.finditer(t), *OWN_WORK.finditer(t))
+        if any(not RIGHT_BEFORE.search(t[: m.start()]) for m in found):
             return False
         if SWITCH_CHANGED.search(t):
             return False

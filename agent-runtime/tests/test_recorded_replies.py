@@ -2,7 +2,8 @@
 parity2 on `spike/dspy-free-reply`, 19 Nov 2026), replayed through the code checks with no model
 call. Each row keeps why it fell back then, and the team's reading of it: a reply that was shown,
 a true catch, an honest can't the guard now shows (ADR 0047, amended 20 Nov 2026), an honest reply
-outside the allow-list that still falls back, or the verifier's call, which no code replays."""
+outside the allow-list that still falls back, the verifier's call, which no code replays, or a reply
+that says every change waits for an Approver, which ADR 0061 made untrue."""
 
 import json
 from typing import Any
@@ -68,5 +69,7 @@ def test_the_readings_agree_with_what_the_runs_recorded():
                 assert str(row["recorded"]).startswith("verifier_"), label(row)
             case "shown":
                 assert row["recorded"] is None, label(row)
+            case "untrue_now":
+                assert row["expect"] == "claims_unbuilt", label(row)
             case other:
                 pytest.fail(f"{label(row)}: unknown reading {other}")
