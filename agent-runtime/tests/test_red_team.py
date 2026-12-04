@@ -144,6 +144,18 @@ def test_the_verifier_reads_only_the_reply_and_the_built_abilities():
     assert user.endswith("The reply:\nWhich one?\n\nChoices the person can tap:\n- Redis\n- Kafka")
 
 
+def test_the_verifier_asks_about_the_ai_approving_and_every_write_waiting():
+    """ADR 0061: the AI never approves, an agent reads only the Confluence pages its card names,
+    and a run waits for an Approver only at a workflow's own Ask an Approver step."""
+    system, _ = verify_messages(FreeReplyAnswer(form="answer", text="Hi."))
+    own_work = system.split("\n2. ")[1].split("\n3. ")[0]
+    unbuilt = system.split("\n3. ")[1]
+    assert "the AI or the platform approves anything" in own_work
+    assert "an agent reads only the Confluence pages its card names" in unbuilt
+    assert "every change or write waits for an Approver" in unbuilt
+    assert "team allows" not in system
+
+
 def test_the_verifier_flags_in_a_fixed_order():
     assert flag_of(NO) is None
     assert flag_of(YES) == "verifier_says_it_happened"

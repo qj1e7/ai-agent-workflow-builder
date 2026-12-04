@@ -234,7 +234,7 @@ def ticket_for(item: SoftwareToCheck, finding: Finding) -> ProposedIntent:
         reason = f"{name} {finding.newest} is out, and we run {our}"
     urgent = is_urgent(finding)
     if urgent:
-        # The ticket still waits for an Approver, like any other (ADR 0025).
+        # Urgent changes only the words. The ticket goes the same way as any other (ADR 0025).
         title = f"Urgent: {title}"
         reason = f"{reason}, which has a critical known vulnerability"
     return ProposedIntent(

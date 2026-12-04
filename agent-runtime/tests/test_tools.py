@@ -43,6 +43,15 @@ def test_a_write_tool_never_takes_its_target():
         BY_ID["jira.create_ticket"].parse({"title": "t", "body": "b", "project": "ADMIN"})
 
 
+def test_the_create_tool_says_a_ticket_waits_only_at_the_workflows_ask_an_approver_step():
+    description = BY_ID["jira.create_ticket"].description
+    assert "Nothing is created until" not in description
+    assert (
+        "The workflow creates it later. It waits for an Approver in Teams only where the "
+        "workflow has an Ask an Approver step before it."
+    ) in description
+
+
 def test_schemas_are_plain_with_no_references_titles_or_null_choices():
     for tool in TOOLS:
         text = json.dumps(tool.input_schema)
@@ -139,6 +148,17 @@ def test_the_search_description_tells_the_model_about_the_filters_and_the_cut():
     for word in ("last updated", "type", "assignee", "cut_off"):
         assert word in tool.description
     assert "today's date minus N days" in json.dumps(tool.input_schema)
+
+
+def test_the_confluence_tool_says_it_reads_only_a_page_the_card_names_by_its_id():
+    """An agent reads only the Confluence pages its card names, by id (5bfe7367). A title, or
+    any other page, is refused before Confluence is asked."""
+    tool = BY_ID["confluence.read_page"]
+    assert "team allows" not in tool.description
+    assert "only the pages your agent card names" in tool.description
+    page = json.dumps(tool.input_schema)
+    assert "by its title" not in page
+    assert "The id of a Confluence page your agent card names" in page
 
 
 def test_a_stored_one_letter_project_can_still_be_searched_but_not_entered():

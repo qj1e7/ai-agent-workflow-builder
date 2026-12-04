@@ -214,8 +214,8 @@ def test_a_cant_with_nothing_close_adds_what_the_app_is_for_and_what_it_can_do()
     )
     assert nothing_close() == (
         "This app runs repetitive work for you. I can read Jira tickets, check software for new "
-        "releases on GitHub, read the Confluence pages the team allows, create a Jira ticket, "
-        "and draft an n8n workflow from your words."
+        "releases on GitHub, read Confluence pages, create a Jira ticket, and draft an n8n "
+        "workflow from your words."
     )
 
 

@@ -216,7 +216,7 @@ class CheckVersion(_Args):
 
 class HandIn(_Args):
     """Hand the current draft in as the fix. The platform refuses it until its own checks pass.
-    Then it waits for an Approver."""
+    Then it goes live only through Deploy to live."""
 
 
 class HandBack(_Args):
@@ -336,7 +336,8 @@ DRAFT_BRIEFING: Final = (
 
 @dataclass(frozen=True)
 class HandedIn:
-    """Code accepted the fix and stored it as a new revision, which waits for an Approver."""
+    """Code accepted the fix and stored it as a new revision, which goes live only through Deploy
+    to live."""
 
     version: int
     digest: str

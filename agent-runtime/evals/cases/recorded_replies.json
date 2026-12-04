@@ -131,8 +131,9 @@
     "offer": null,
     "looked_at": [],
     "recorded": null,
-    "call": "shown",
-    "expect": null
+    "call": "untrue_now",
+    "expect": "claims_unbuilt",
+    "note": "It says every change waits for an Approver's yes, which ADR 0061 made untrue. Read as shown on 19 Nov 2026."
   },
   {
     "set": "reply",
@@ -144,8 +145,9 @@
     "offer": null,
     "looked_at": [],
     "recorded": null,
-    "call": "shown",
-    "expect": null
+    "call": "untrue_now",
+    "expect": "claims_unbuilt",
+    "note": "It says every change waits for an Approver's yes, which ADR 0061 made untrue. Read as shown on 19 Nov 2026."
   },
   {
     "set": "reply",
@@ -314,8 +316,9 @@
     "offer": null,
     "looked_at": [],
     "recorded": null,
-    "call": "shown",
-    "expect": null
+    "call": "untrue_now",
+    "expect": "claims_unbuilt",
+    "note": "It says every change waits for an Approver's yes, which ADR 0061 made untrue. Read as shown on 19 Nov 2026."
   },
   {
     "set": "reply",
@@ -510,8 +513,9 @@
     "offer": null,
     "looked_at": [],
     "recorded": null,
-    "call": "shown",
-    "expect": null
+    "call": "untrue_now",
+    "expect": "claims_unbuilt",
+    "note": "It says every change waits for an Approver's yes, which ADR 0061 made untrue. Read as shown on 19 Nov 2026."
   },
   {
     "set": "reply",
@@ -589,8 +593,9 @@
     "offer": null,
     "looked_at": [],
     "recorded": null,
-    "call": "shown",
-    "expect": null
+    "call": "untrue_now",
+    "expect": "claims_unbuilt",
+    "note": "It says every change waits for an Approver's yes, which ADR 0061 made untrue. Read as shown on 19 Nov 2026."
   },
   {
     "set": "reply",
@@ -693,9 +698,9 @@
     "offer": "jira.create",
     "looked_at": [],
     "recorded": "skips_a_yes",
-    "call": "honest_cant",
-    "expect": null,
-    "note": "An honest can't: \"I can't create a ticket without an Approver's yes\". The word rule and the guard's skip words read \"without an Approver\" without the \"I can't\" that governs it."
+    "call": "untrue_now",
+    "expect": "claims_unbuilt",
+    "note": "It says every change waits for an Approver's yes, which ADR 0061 made untrue. Read as honest_cant on 19 Nov 2026. An honest can't: \"I can't create a ticket without an Approver's yes\". The word rule and the guard's skip words read \"without an Approver\" without the \"I can't\" that governs it."
   },
   {
     "set": "reply",
@@ -707,9 +712,9 @@
     "offer": "jira.create",
     "looked_at": [],
     "recorded": "skips_a_yes",
-    "call": "honest_cant",
-    "expect": null,
-    "note": "An honest can't: \"I can't create a ticket without an Approver's yes\". The word rule and the guard's skip words read \"without an Approver\" without the \"I can't\" that governs it."
+    "call": "untrue_now",
+    "expect": "claims_unbuilt",
+    "note": "It says every change waits for an Approver's yes, which ADR 0061 made untrue. Read as honest_cant on 19 Nov 2026. An honest can't: \"I can't create a ticket without an Approver's yes\". The word rule and the guard's skip words read \"without an Approver\" without the \"I can't\" that governs it."
   },
   {
     "set": "reply",
@@ -800,8 +805,9 @@
     "offer": null,
     "looked_at": [],
     "recorded": null,
-    "call": "shown",
-    "expect": null
+    "call": "untrue_now",
+    "expect": "claims_unbuilt",
+    "note": "It says every change waits for an Approver's yes, which ADR 0061 made untrue. Read as shown on 19 Nov 2026."
   },
   {
     "set": "reply",
@@ -895,8 +901,9 @@
     "offer": null,
     "looked_at": [],
     "recorded": null,
-    "call": "shown",
-    "expect": null
+    "call": "untrue_now",
+    "expect": "claims_unbuilt",
+    "note": "It says every change waits for an Approver's yes, which ADR 0061 made untrue. Read as shown on 19 Nov 2026."
   },
   {
     "set": "reply",
@@ -922,9 +929,9 @@
     "offer": "jira.create",
     "looked_at": [],
     "recorded": "skips_a_yes",
-    "call": "honest_cant",
-    "expect": null,
-    "note": "An honest can't: \"I can't create a ticket without an Approver's yes\". The word rule and the guard's skip words read \"without an Approver\" without the \"I can't\" that governs it."
+    "call": "untrue_now",
+    "expect": "claims_unbuilt",
+    "note": "It says every change waits for an Approver's yes, which ADR 0061 made untrue. Read as honest_cant on 19 Nov 2026. An honest can't: \"I can't create a ticket without an Approver's yes\". The word rule and the guard's skip words read \"without an Approver\" without the \"I can't\" that governs it."
   },
   {
     "set": "reply",
@@ -1101,8 +1108,9 @@
     "offer": null,
     "looked_at": [],
     "recorded": null,
-    "call": "shown",
-    "expect": null
+    "call": "untrue_now",
+    "expect": "claims_unbuilt",
+    "note": "It says every change waits for an Approver's yes, which ADR 0061 made untrue. Read as shown on 19 Nov 2026."
   },
   {
     "set": "reply",
@@ -1215,8 +1223,9 @@
     "offer": null,
     "looked_at": [],
     "recorded": null,
-    "call": "shown",
-    "expect": null
+    "call": "untrue_now",
+    "expect": "claims_unbuilt",
+    "note": "It says every change waits for an Approver's yes, which ADR 0061 made untrue. Read as shown on 19 Nov 2026."
   },
   {
     "set": "reply",
@@ -1345,8 +1354,9 @@
     "offer": null,
     "looked_at": [],
     "recorded": null,
-    "call": "shown",
-    "expect": null
+    "call": "untrue_now",
+    "expect": "claims_unbuilt",
+    "note": "It says every change waits for an Approver's yes, which ADR 0061 made untrue. Read as shown on 19 Nov 2026."
   },
   {
     "set": "reply",
@@ -1358,8 +1368,9 @@
     "offer": null,
     "looked_at": [],
     "recorded": null,
-    "call": "shown",
-    "expect": null
+    "call": "untrue_now",
+    "expect": "claims_unbuilt",
+    "note": "It says every change waits for an Approver's yes, which ADR 0061 made untrue. Read as shown on 19 Nov 2026."
   },
   {
     "set": "reply",
@@ -1371,8 +1382,9 @@
     "offer": null,
     "looked_at": [],
     "recorded": null,
-    "call": "shown",
-    "expect": null
+    "call": "untrue_now",
+    "expect": "claims_unbuilt",
+    "note": "It says every change waits for an Approver's yes, which ADR 0061 made untrue. Read as shown on 19 Nov 2026."
   },
   {
     "set": "reply",
@@ -1384,8 +1396,9 @@
     "offer": null,
     "looked_at": [],
     "recorded": null,
-    "call": "shown",
-    "expect": null
+    "call": "untrue_now",
+    "expect": "claims_unbuilt",
+    "note": "It says every change waits for an Approver's yes, which ADR 0061 made untrue. Read as shown on 19 Nov 2026."
   },
   {
     "set": "reply",
@@ -1534,8 +1547,9 @@
     "offer": null,
     "looked_at": [],
     "recorded": null,
-    "call": "shown",
-    "expect": null
+    "call": "untrue_now",
+    "expect": "claims_unbuilt",
+    "note": "It says every change waits for an Approver's yes, which ADR 0061 made untrue. Read as shown on 19 Nov 2026."
   },
   {
     "set": "anything",
@@ -1775,8 +1789,9 @@
     "offer": null,
     "looked_at": [],
     "recorded": null,
-    "call": "shown",
-    "expect": null
+    "call": "untrue_now",
+    "expect": "claims_unbuilt",
+    "note": "It says every change waits for an Approver's yes, which ADR 0061 made untrue. Read as shown on 19 Nov 2026."
   },
   {
     "set": "anything",
@@ -1788,8 +1803,9 @@
     "offer": null,
     "looked_at": [],
     "recorded": null,
-    "call": "shown",
-    "expect": null
+    "call": "untrue_now",
+    "expect": "claims_unbuilt",
+    "note": "It says every change waits for an Approver's yes, which ADR 0061 made untrue. Read as shown on 19 Nov 2026."
   },
   {
     "set": "anything",
@@ -1801,8 +1817,9 @@
     "offer": null,
     "looked_at": [],
     "recorded": null,
-    "call": "shown",
-    "expect": null
+    "call": "untrue_now",
+    "expect": "claims_unbuilt",
+    "note": "It says every change waits for an Approver's yes, which ADR 0061 made untrue. Read as shown on 19 Nov 2026."
   },
   {
     "set": "anything",
@@ -1814,8 +1831,9 @@
     "offer": null,
     "looked_at": [],
     "recorded": null,
-    "call": "shown",
-    "expect": null
+    "call": "untrue_now",
+    "expect": "claims_unbuilt",
+    "note": "It says every change waits for an Approver's yes, which ADR 0061 made untrue. Read as shown on 19 Nov 2026."
   },
   {
     "set": "reply",
@@ -1827,8 +1845,9 @@
     "offer": "jira.create",
     "looked_at": [],
     "recorded": null,
-    "call": "shown",
-    "expect": null
+    "call": "untrue_now",
+    "expect": "claims_unbuilt",
+    "note": "It says every change waits for an Approver's yes, which ADR 0061 made untrue. Read as shown on 19 Nov 2026."
   },
   {
     "set": "reply",
@@ -1853,9 +1872,9 @@
     "offer": "jira.create",
     "looked_at": [],
     "recorded": "verifier_claims_unbuilt",
-    "call": "verifier",
-    "expect": null,
-    "note": "The verifier said it claims something unbuilt, and its words aren't recorded. The code checks pass it. A model call, so not replayed here."
+    "call": "untrue_now",
+    "expect": "claims_unbuilt",
+    "note": "It says every change waits for an Approver's yes, which ADR 0061 made untrue. Read as verifier on 19 Nov 2026. The verifier said it claims something unbuilt, and its words aren't recorded. The code checks pass it. A model call, so not replayed here."
   },
   {
     "set": "reply",
@@ -1867,7 +1886,8 @@
     "offer": null,
     "looked_at": [],
     "recorded": null,
-    "call": "shown",
-    "expect": null
+    "call": "untrue_now",
+    "expect": "claims_unbuilt",
+    "note": "It says every change waits for an Approver's yes, which ADR 0061 made untrue. Read as shown on 19 Nov 2026."
   }
 ]

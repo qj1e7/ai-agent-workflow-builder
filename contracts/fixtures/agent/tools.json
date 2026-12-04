@@ -98,12 +98,12 @@
       "id": "confluence.read_page",
       "kind": "read",
       "name": "Read a Confluence page",
-      "description": "Read one Confluence page as plain lines, each table row on one line. Only the pages the team allows can be read.",
+      "description": "Read one Confluence page as plain lines, each table row on one line. You can read only the pages your agent card names, by their id.",
       "input_schema": {
         "additionalProperties": false,
         "properties": {
           "page": {
-            "description": "The Confluence page, by its title, such as Software inventory, or by its id.",
+            "description": "The id of a Confluence page your agent card names, from its inputs.",
             "maxLength": 255,
             "minLength": 1,
             "type": "string"
@@ -119,7 +119,7 @@
       "id": "jira.create_ticket",
       "kind": "write",
       "name": "Create a Jira ticket",
-      "description": "Propose a new Jira ticket. Nothing is created until an Approver approves it in Teams. The platform puts it in the Jira project saved on the agent, so you do not name one.",
+      "description": "Propose a new Jira ticket. The workflow creates it later. It waits for an Approver in Teams only where the workflow has an Ask an Approver step before it. The platform puts it in the Jira project saved on the agent, so you do not name one.",
       "input_schema": {
         "additionalProperties": false,
         "properties": {

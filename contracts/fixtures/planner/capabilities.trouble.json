@@ -129,7 +129,7 @@
     },
     {
       "id": "confluence.read",
-      "plain": "Read the Confluence pages the team allows",
+      "plain": "Read Confluence pages",
       "kind": "read",
       "system": "Confluence",
       "state": "needs_setup",

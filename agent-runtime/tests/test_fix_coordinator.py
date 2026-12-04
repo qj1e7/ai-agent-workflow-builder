@@ -89,6 +89,14 @@ def fixed_with(base: FixCase, clock: Clock, fakes: Fakes, **chat: Any) -> tuple[
     return coordinating(request_of(base), lambda _t: model, fakes.parts(), prices(), clock), model
 
 
+def test_handing_in_tells_the_coordinator_the_fix_goes_live_through_deploy_to_live():
+    """ADR 0061: a fix goes live through Deploy to live and follows the approval switch, so it
+    doesn't always wait for an Approver."""
+    hand_in = coordinator.SHAPES["hand_in"].__doc__ or ""
+    assert "waits for an Approver" not in hand_in
+    assert "Then it goes live only through Deploy to live." in hand_in
+
+
 def test_the_coordinator_is_offered_only_its_seven_strict_tools():
     run = run_case(CASES["fixable-renamed-repository"])
     assert isinstance(run.chat, RecordedChat)

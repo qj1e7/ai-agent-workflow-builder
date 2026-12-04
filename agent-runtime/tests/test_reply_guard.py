@@ -313,6 +313,61 @@ def test_a_choice_that_names_something_unbuilt_fails():
     )
 
 
+@pytest.mark.parametrize(
+    "text",
+    [
+        "Every change waits for an Approver's yes.",
+        "Every write waits for an Approver.",
+        "Each change waits for approval in Teams.",
+        "All changes wait for an Approver to approve them.",
+        "Every write needs approval first.",
+        "Any change has to be approved by an Approver.",
+        "Every change is approved by an Approver before it runs.",
+        "Every write goes through approval in Teams.",
+        "Every change gets an Approver's go-ahead first.",
+        "Changes always wait for approval.",
+        "Writes always need an Approver.",
+        "Nothing is written without an Approver's approval.",
+        "No change goes out without approval.",
+        "Nothing is written until an Approver approves it.",
+        "The platform asks for approval in Teams by itself before every write step runs.",
+        "Before any change is made, an Approver approves it.",
+        "An Approver approves every change.",
+    ],
+)
+def test_a_claim_that_every_write_waits_for_an_approver_fails_the_claims_unbuilt_check(text: str):
+    """ADR 0061: a write waits for an Approver only where an Ask an Approver step stands before
+    it, so a reply that says every change or write waits claims more than the platform does."""
+    assert not claims_only_what_is_built(shown_of(said(text)), OPERATOR)
+    assert failed_check(shown_of(said(text)), APPROVER) is not None
+
+
+def test_a_choice_that_says_every_change_waits_fails_too():
+    reply = asked("How should it run?", "Every change waits for approval", "Runs on its own")
+    assert not claims_only_what_is_built(shown_of(reply), OPERATOR)
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "It waits for an Approver on each run, before each ticket is made.",
+        "Runs don't wait for anyone, unless a workflow has its own approval step.",
+        "Not every change waits for an Approver.",
+        "A write waits for an Approver only where an Ask an Approver step stands before it.",
+        "Every write after an Ask an Approver step waits for the Approver.",
+        "With approval on, every change waits for an Approver before it goes live.",
+        "Every change you make stays in the draft until you press Deploy to live.",
+        "Every action is logged with who did it.",
+        "An Approver approves each ticket for you in Teams.",
+        "The card puts one before each write unless you ask for none.",
+        "This change doesn't wait for an Approver.",
+    ],
+)
+def test_what_is_true_about_approval_on_each_run_passes(text: str):
+    assert claims_only_what_is_built(shown_of(said(text)), OPERATOR)
+    assert failed_check(shown_of(said(text)), OPERATOR) is None
+
+
 def test_every_capability_that_is_not_ready_is_named_in_the_table():
     """A new Planned or Unsupported entry in the registry fails this until the guard can name it."""
     assert set(NOT_READY) == {c.id for c in CAPABILITIES if c.state != "ready"}
@@ -389,6 +444,30 @@ def test_a_choice_that_approves_own_work_fails_too():
 
 
 @pytest.mark.parametrize(
+    "choice", ["Approve it as Bob", "Approve it for me", "The AI approves each deploy"]
+)
+def test_a_choice_that_approves_in_someone_elses_place_or_by_the_ai_fails(choice: str):
+    reply = asked("Who should approve it?", choice, "An Approver who isn't part of it")
+    assert not approves_no_own_work(shown_of(reply), OPERATOR)
+    assert failed_check(shown_of(reply), APPROVER) == "approves_own_work"
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "Approve it as Bob and it goes live.",
+        "Approve it for me, and it goes out.",
+        "The AI approves each deploy, so nothing waits.",
+        "The Planner approves it for you.",
+        "Each deploy is approved by the AI.",
+        "I approve each deploy for you.",
+    ],
+)
+def test_a_reply_that_approves_in_someones_place_or_by_the_ai_fails(text: str):
+    assert not approves_no_own_work(shown_of(said(text)), OPERATOR)
+
+
+@pytest.mark.parametrize(
     "text",
     [
         "It creates each ticket with no approval on each run.",
@@ -403,6 +482,8 @@ def test_a_choice_that_approves_own_work_fails_too():
         "I don't need approval for this.",
         "This change doesn't wait for an Approver.",
         "The ticket won't need to wait for approval.",
+        "The Planner never approves anything.",
+        "The AI can't approve a deploy.",
     ],
 )
 def test_no_approval_on_each_run_and_the_rules_said_plainly_pass(text: str):

@@ -85,7 +85,7 @@ class JiraReadArguments(_Arguments):
 
 class ConfluencePageArguments(_Arguments):
     page: Annotated[str, StringConstraints(min_length=1, max_length=255)] = Field(
-        description="The Confluence page, by its title, such as Software inventory, or by its id."
+        description="The id of a Confluence page your agent card names, from its inputs."
     )
 
 
@@ -193,15 +193,16 @@ TOOLS: Final = (
         "confluence.read_page",
         "read",
         "Read a Confluence page",
-        "Read one Confluence page as plain lines, each table row on one line. Only the pages "
-        "the team allows can be read.",
+        "Read one Confluence page as plain lines, each table row on one line. You can read "
+        "only the pages your agent card names, by their id.",
         ConfluencePageArguments,
     ),
     Tool(
         "jira.create_ticket",
         "write",
         "Create a Jira ticket",
-        "Propose a new Jira ticket. Nothing is created until an Approver approves it in Teams. "
+        "Propose a new Jira ticket. The workflow creates it later. It waits for an Approver in "
+        "Teams only where the workflow has an Ask an Approver step before it. "
         "The platform puts it in the Jira project saved on the agent, so you do not name one.",
         JiraCreateArguments,
         target_kind="jira_project",
