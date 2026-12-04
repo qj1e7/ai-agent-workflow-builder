@@ -14,7 +14,7 @@ import { DraftPill } from '../home/Building'
 import { NotFoundPage } from '../../shell/NotFoundPage'
 import { renewedWords } from '../settings/systems'
 import { StatusPills } from '../workflows/Status'
-import { APPROVE_AND_DEPLOY, deployFrom, deployLines, declinedWords, GONE_WORDS, NEEDS_YOUR_APPROVAL, riskNotes, riskyWords, type PillWords } from './drafted'
+import { AGAIN_TITLE, APPROVE_AND_DEPLOY, deployFrom, deployLines, declinedWords, GONE_WORDS, movedLine, NEEDS_YOUR_APPROVAL, riskNotes, riskyWords, SAME_WORKFLOW, STAYS_OFF, WHAT_CHANGED, type PillWords } from './drafted'
 import { deployOfAChange, ChangeEvidence } from './ChangeEvidence'
 import { FixEvidence } from './FixEvidence'
 import styles from './Drafted.module.css'
@@ -130,7 +130,7 @@ function AfterYes({ view, after }: { view: DeployApprovalView; after: AfterYesVi
 
 function Outcome({ view }: { view: DeployApprovalView }) {
   const { status } = view.approval
-  if (status === 'declined') return <p className={styles['said']}>{declinedWords(view.approval)}</p>
+  if (status === 'declined') return <p className={styles['said']}>{view.again ? declinedWords(view.approval, null, STAYS_OFF) : declinedWords(view.approval)}</p>
   if (status === 'expired' || status === 'replaced' || status === 'withdrawn') return <p className={styles['said']}>{GONE_WORDS[status]}</p>
   return (
     <>
@@ -240,7 +240,7 @@ const placeOf = (system: DeployApprovalView['systems'][number]): string => {
 }
 
 const kindOf = (view: DeployApprovalView): string =>
-  view.change ? deployOfAChange(view.change.made_by) : view.fix ? `Deploy to live, a fix from ${view.fix.asked_by}’s request` : deployFrom(view.approval.sent_by)
+  view.again ? AGAIN_TITLE : view.change ? deployOfAChange(view.change.made_by) : view.fix ? `Deploy to live, a fix from ${view.fix.asked_by}’s request` : deployFrom(view.approval.sent_by)
 
 /**
  * What an Approver decides on for a draft, all in view: In short, what it reads and changes, what looks risky, then Decline or
@@ -261,7 +261,18 @@ export function DeployApproval({ view, now = new Date() }: { view: DeployApprova
         </div>
         <DraftPill label={pill.label} tone={pill.tone} />
       </div>
-      {waiting && view.you_can_decide && !view.change && !view.fix ? <p className={styles['said']}>{NEEDS_YOUR_APPROVAL}</p> : null}
+      {view.again ? (
+        <section className={styles['more']} aria-label={WHAT_CHANGED}>
+          <h2 className={styles['kind']}>{WHAT_CHANGED}</h2>
+          <ul className={styles['rows']}>
+            {view.again.moved.map((moved) => (
+              <li key={moved.system}>{movedLine(moved)}</li>
+            ))}
+          </ul>
+          <p className={styles['said']}>{SAME_WORKFLOW}</p>
+        </section>
+      ) : null}
+      {waiting && view.you_can_decide && !view.change && !view.fix && !view.again ? <p className={styles['said']}>{NEEDS_YOUR_APPROVAL}</p> : null}
       {view.change ? <ChangeEvidence change={view.change} /> : null}
       <p className={styles['said']} data-in-short>
         <Words segments={report.in_short} />

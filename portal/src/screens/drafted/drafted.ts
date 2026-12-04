@@ -201,11 +201,13 @@ export const lowerFirst = (words: string): string => words.charAt(0).toLowerCase
 
 export const NOTHING_WENT_LIVE = 'Nothing went live.'
 
-export const declinedWords = (approval: Pick<DraftedApprovalView, 'decided_by' | 'reason'> | null, reason: string | null = null): string => {
+export const STAYS_OFF = 'It stays off.'
+
+export const declinedWords = (approval: Pick<DraftedApprovalView, 'decided_by' | 'reason'> | null, reason: string | null = null, after: string = NOTHING_WENT_LIVE): string => {
   const by = approval?.decided_by ?? null
   const why = approval?.reason ?? reason
   const head = by === null ? 'Declined' : `Declined by ${by}`
-  return `${head}${why === null ? '' : `: ${lowerFirst(why)}`}. ${NOTHING_WENT_LIVE}`
+  return `${head}${why === null ? '' : `: ${lowerFirst(why)}`}. ${after}`
 }
 
 /** An approval that ended with no yes and no no, in the words the card and the approval page both use. */

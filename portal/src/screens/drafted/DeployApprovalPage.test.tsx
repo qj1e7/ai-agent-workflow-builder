@@ -3,6 +3,7 @@ import { renderToStaticMarkup } from 'react-dom/server'
 import { MemoryRouter } from 'react-router'
 import { describe, expect, it } from 'vitest'
 import bobSetUp from '../../../../contracts/fixtures/builder/deploy-approval.bob.json'
+import bobAgain from '../../../../contracts/fixtures/builder/deploy-approval.again.bob.json'
 import bobChange from '../../../../contracts/fixtures/builder/deploy-approval.change.bob.json'
 import draftUseCase from '../../../../contracts/fixtures/builder/use-case.draft.json'
 import { ApiProvider } from '../../api/context'
@@ -163,5 +164,42 @@ describe('a change’s approval after the yes', () => {
 
   it('wears the approval’s own pill once its version is live, never a state the workflow may have left', () => {
     expect(deployApprovalPill(CHANGE_LIVE)).toEqual({ label: 'Approved', tone: 'ok' })
+  })
+})
+
+describe('the deploy approval page for Deploy to live again (DG15b)', () => {
+  const view = bobAgain as DeployApprovalView
+  const shown = text(draw(view, null))
+  const LINE = 'Jira: https://acme.atlassian.net as ops@acme.test, now https://acme-new.atlassian.net as ops@acme.test'
+
+  it('is titled for the system that changed, not for a draft', () => {
+    expect(shown).toContain('Deploy to live again, after a system changed')
+    expect(shown).not.toContain('from Carol’s draft')
+    expect(shown).not.toContain('This needs your approval to go live.')
+  })
+
+  it('leads with what changed, then says the workflow itself did not, then the usual sections and the decision', () => {
+    const at = (words: string) => shown.indexOf(words)
+    expect(shown).toContain(LINE)
+    expect(at('What changed')).toBeLessThan(at(LINE))
+    expect(at(LINE)).toBeLessThan(at('The workflow itself didn’t change.'))
+    expect(at('The workflow itself didn’t change.')).toBeLessThan(at('What it reads and changes'))
+    expect(at('What looks risky')).toBeLessThan(at('Approve and deploy'))
+    expect(at('Approve and deploy')).toBeLessThan(at('What the platform added and checked'))
+  })
+
+  it('offers Approve and deploy and Decline to the Approver who may decide', () => {
+    const html = draw(view, null)
+    expect(html).toContain('Approve and deploy')
+    expect(html).toContain('Decline')
+  })
+
+  it('draws no What changed for an ordinary draft', () => {
+    expect(text(draw(bobSetUp as DeployApprovalView, null))).not.toContain('What changed')
+  })
+
+  it('says the workflow stays off when it was declined', () => {
+    const declined: DeployApprovalView = { ...view, approval: { ...view.approval, status: 'declined', decided_by: 'Bob' }, you_can_decide: false }
+    expect(text(draw(declined, null))).toContain('Declined by Bob. It stays off.')
   })
 })
