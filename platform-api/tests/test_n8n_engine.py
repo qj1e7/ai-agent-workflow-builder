@@ -162,6 +162,8 @@ class Trigger:
     answer: int = 200
     posts: list[dict[str, Any]] = field(default_factory=list[dict[str, Any]])
     executions: list[str] = field(default_factory=list[str])
+    lose_answer: bool = False
+    """n8n takes each start, but its answer never reaches our API."""
 
     def handle(self, request: httpx.Request) -> httpx.Response:
         _, _, hook, path = request.url.path.split("/")
@@ -181,6 +183,8 @@ class Trigger:
         self.reads.executions[execution] = ExecutionFacts(
             self.hooks[hook], "webhook", None, body["nonce"], "v1"
         )
+        if self.lose_answer:
+            raise httpx.ReadTimeout("n8n's answer never came", request=request)
         return httpx.Response(200, json={"message": "Workflow was started"})
 
 
@@ -405,6 +409,33 @@ async def test_run_now_of_a_workflow_whose_start_leads_to_no_block_of_ours_ends_
 
     assert await e.state(run_id) == Succeeded(run_id, Outcome.NOTHING_TO_WRITE, ())
     await e.tick(timedelta(minutes=9))
+    assert await e.state(run_id) == Succeeded(run_id, Outcome.NOTHING_TO_WRITE, ())
+
+
+async def test_a_start_n8n_took_whose_answer_was_lost_is_not_sent_again(e: Engine):
+    """The Fable review of W9b, finding 3. n8n took the start but its answer was lost, so the
+    outbox tries again. A workflow whose start leads to no block of ours would run in full twice,
+    so before a start goes again n8n is asked whether it took the run's earlier one, as a retry
+    asks whether n8n retried. It did, so nothing is sent, and the sweep links that execution."""
+    e.trigger.lose_answer = True
+    run_id = await e.start()
+    await e.tick()
+    [execution] = e.trigger.executions
+    [post] = e.trigger.posts
+    started_at = e.h.clock["now"].isoformat()
+    e.records.execution(
+        execution, "running", workflow_id=WORKFLOW, nonce=post["nonce"], started_at=started_at
+    )
+
+    for delay in (2, 5, 15, 30):
+        await e.tick(timedelta(seconds=delay))
+
+    assert len(e.trigger.posts) == 1, "the start is never sent again"
+    assert isinstance(await e.state(run_id), Pending)
+    facts = e.n8n.executions.pop(execution)
+    e.failures.starts[post["nonce"]] = StartedExecution(N8nExecutionId(execution), facts)
+    e.failures.finished.add(execution)
+    await e.calls.sweep()
     assert await e.state(run_id) == Succeeded(run_id, Outcome.NOTHING_TO_WRITE, ())
 
 

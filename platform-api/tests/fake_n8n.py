@@ -106,6 +106,8 @@ class FakeN8n:
     """How many of the next transfers move the workflow but lose their answer."""
     unpublish_answers: list[int] = field(default_factory=list[int])
     """How n8n answers the next unpublishes, in turn. One it refuses leaves the workflow live."""
+    stop_answers: list[int] = field(default_factory=list[int])
+    """How n8n answers the next stops, in turn. One it refuses stops nothing."""
     list_page: int | None = None
     """How many workflows one page of a project's list holds. All of them unless a test says."""
     list_answers: list[int] = field(default_factory=list[int])
@@ -461,6 +463,8 @@ class FakeN8n:
                 if "execution:stop" not in self.scopes.get(key, {"execution:stop"}):
                     return httpx.Response(403, json={"message": "Forbidden"})
                 self.stops.append(execution_id)
+                if self.stop_answers and (answer := self.stop_answers.pop(0)) != 200:
+                    return httpx.Response(answer, json={"message": "Bad Gateway"})
                 found = self.executions.get(execution_id)
                 if found is None:
                     return httpx.Response(404, json={"message": "Failed to find execution to stop"})

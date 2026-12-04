@@ -345,14 +345,17 @@ class PlannerDeploys:
                 (held.id, layout.use_case_id),
             )
             # The grade made just now, so the turn on never reads one made under other rules,
-            # as builder 0042 leaves it (the Fable review of DG10, minor 4).
+            # as builder 0042 leaves it (the Fable review of DG10, minor 4). The document goes
+            # with its own run digest, the pressed one, as every writer stores them (the Fable
+            # review of W9b, finding 5).
             await uow.conn.execute(
                 "UPDATE builder.use_case_versions SET n8n_version_id = %s, document = %s,"
-                " grade = %s, findings = %s, graded_by = %s"
+                " digest = %s, grade = %s, findings = %s, graded_by = %s"
                 " WHERE use_case_id = %s AND version = %s",
                 (
                     held.version_id,
                     json(held.document),
+                    run_digest(held.document),
                     graded.grade,
                     json([f.text for f in graded.findings]),
                     grading_mark(rules.error_workflow, rules.time_zone),

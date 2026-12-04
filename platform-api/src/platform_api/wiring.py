@@ -634,8 +634,11 @@ class NoN8nReads:
 
     async def started_by(
         self, workflow_id: str, nonce: str, since: datetime
-    ) -> StartedExecution | None:
-        return None
+    ) -> StartedExecution | TryLater | None:
+        return TryLater("The platform cannot reach n8n.")
+
+    async def stop(self, execution_id: N8nExecutionId) -> bool | TryLater:
+        return TryLater("The platform cannot reach n8n.")
 
     async def failure(self, execution_id: N8nExecutionId) -> FailedExecution | None:
         return None

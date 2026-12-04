@@ -39,12 +39,23 @@ type Outcome = Literal["working", "answered", "refused"]
 @dataclass(frozen=True)
 class UnusedStart:
     """A start our API sent to a Start from the Portal trigger that no execution has used yet,
-    for a run that still waits to start."""
+    whose execution the sweep still looks for."""
 
     nonce: str
     run_id: RunId
     workflow_id: str
     issued_at: datetime
+    expires_at: datetime
+
+
+@dataclass(frozen=True)
+class OwedStop:
+    """An execution of one of our starts that the sweep refused as it linked it, which n8n is to
+    stop: no block of ours ends it."""
+
+    execution_id: N8nExecutionId
+    workflow_id: str
+    why: str
 
 
 actions_adapter: TypeAdapter[tuple[WriteAction, ...]] = TypeAdapter(tuple[WriteAction, ...])
@@ -495,26 +506,65 @@ class CallBook:
         )
         return start
 
-    async def unused_starts(self, uow: UnitOfWork) -> list[UnusedStart]:
-        """Each start sent to a trigger, still in its lifetime, that no execution used, for a run
-        that waits with no execution named. A test run's start is not one: n8n names its
-        execution at once."""
+    async def unused_starts(
+        self, uow: UnitOfWork, run_id: RunId | None = None
+    ) -> list[UnusedStart]:
+        """Each start sent to a trigger that no execution used and that has not lapsed, whatever
+        its run did since: n8n may have taken it while it could not be read. A test run's start
+        is not one: n8n names its execution at once. Only the run's, when it is named."""
         rows = await (
             await uow.conn.execute(
-                "SELECT s.nonce, s.run_id, s.n8n_workflow_id, s.issued_at"
-                " FROM orchestration.starts s JOIN orchestration.runs r ON r.run_id = s.run_id"
-                " WHERE s.used_at IS NULL AND s.kind <> 'test' AND s.expires_at >= %s"
-                " AND r.state = 'Pending' AND r.state_data ->> 'claimant' IS NULL"
-                " ORDER BY s.issued_at",
-                (uow.now,),
+                "SELECT nonce, run_id, n8n_workflow_id, issued_at, expires_at"
+                " FROM orchestration.starts"
+                " WHERE used_at IS NULL AND lapsed_at IS NULL AND kind <> 'test'"
+                " AND run_id = coalesce(%s, run_id) ORDER BY issued_at",
+                (run_id,),
             )
         ).fetchall()
         return [
             UnusedStart(
-                row["nonce"], RunId(row["run_id"]), row["n8n_workflow_id"], row["issued_at"]
+                row["nonce"],
+                RunId(row["run_id"]),
+                row["n8n_workflow_id"],
+                row["issued_at"],
+                row["expires_at"],
             )
             for row in rows
         ]
+
+    async def lapse(self, uow: UnitOfWork, nonce: str) -> None:
+        """n8n, read after it could no longer take the start, held no execution of it."""
+        await uow.conn.execute(
+            "UPDATE orchestration.starts SET lapsed_at = %s WHERE nonce = %s AND used_at IS NULL",
+            (uow.now, nonce),
+        )
+
+    async def owe_stop(
+        self, uow: UnitOfWork, execution: N8nExecutionId, workflow_id: str, why: str
+    ) -> None:
+        await uow.conn.execute(
+            "INSERT INTO orchestration.stops (execution_id, n8n_workflow_id, why, refused_at)"
+            " VALUES (%s, %s, %s, %s) ON CONFLICT (execution_id) DO NOTHING",
+            (execution, workflow_id, why, uow.now),
+        )
+
+    async def stops_owed(self, uow: UnitOfWork) -> list[OwedStop]:
+        rows = await (
+            await uow.conn.execute(
+                "SELECT execution_id, n8n_workflow_id, why FROM orchestration.stops"
+                " WHERE stopped_at IS NULL ORDER BY refused_at, execution_id"
+            )
+        ).fetchall()
+        return [
+            OwedStop(N8nExecutionId(row["execution_id"]), row["n8n_workflow_id"], row["why"])
+            for row in rows
+        ]
+
+    async def stopped(self, uow: UnitOfWork, execution: N8nExecutionId) -> None:
+        await uow.conn.execute(
+            "UPDATE orchestration.stops SET stopped_at = %s WHERE execution_id = %s",
+            (uow.now, execution),
+        )
 
     async def proposed(self, uow: UnitOfWork, run_id: RunId) -> tuple[WriteAction, ...]:
         """The run's proposal, which is what its blocks proposed, in the order they answered. A

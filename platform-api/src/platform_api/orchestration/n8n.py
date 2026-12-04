@@ -457,6 +457,7 @@ PLATFORM_API_SCOPES = (
     "execution:read",
     "execution:list",
     "execution:retry",
+    "execution:stop",
     "user:create",
     "user:read",
     "user:delete",
@@ -467,13 +468,12 @@ PLATFORM_API_SCOPES = (
 )
 """Only what the platform's calls need, as n8n 2.42.6's public controllers check them: read covers
 history and versions, activate covers publish, move covers transfer, list covers a project's
-workflows (E15), and the retry of an execution has a scope of its own. The user scopes make and
+workflows (E15), and the retry of an execution has a scope of its own, as its stop has. The
+platform stops only an execution it refused, which no block of ours would end, and the simulation
+gateway a run still going before its copy is deleted. The user scopes make and
 end people's accounts in the sandbox n8n (ADR 0058, point 7). The credential scopes make the
 platform's own keys, test them, and remove every key the platform did not make (ADR 0045). A key
 is never changed or moved: one that must change is deleted and made anew."""
-SIMULATION_API_SCOPES = (*PLATFORM_API_SCOPES, "execution:stop")
-"""The simulation gateway's key in the simulation n8n also stops a run that is still going before
-its copy is deleted. The platform's key never stops a run."""
 KEY_LIFETIME = timedelta(days=3)
 """A key that leaks stops working within days. When n8n refuses it, the platform makes another."""
 STALE_KEY_AGE = timedelta(days=1)
@@ -1087,6 +1087,11 @@ def _platform_key(key: _ListedKey, owner: str) -> bool:
     )
 
 
+STARTS_KEPT = 2000
+"""How many executions' start nonces the platform keeps, the oldest read going first: many more
+than the newest hundred n8n lists for each workflow with an unused start."""
+
+
 class N8nApi:
     """One per process. It signs in once and makes an API key of its own, and a new one when n8n
     refuses it or it is KEY_RENEW_AGE old. It deletes only the platform's keys older than
@@ -1109,6 +1114,9 @@ class N8nApi:
         self._clock = clock
         self._wall = wall
         self._signed_in = False
+        self._started: dict[tuple[str, str, datetime], str] = {}
+        """The nonce of each execution's start item read so far, which never changes, by its
+        workflow, id and start time, so an n8n started afresh never reuses one."""
         self._user: str | None = None
         self._key: _HeldKey | None = None
         self._keying = asyncio.Lock()
@@ -1435,10 +1443,11 @@ class N8nApi:
             return None
         return _record_of(_parse(_ExecutionOut, _expect(response)))
 
-    async def stop(self, execution_id: str) -> None:
+    async def stop(self, execution_id: str) -> bool:
         """Stops a run that is still going or waiting. n8n answers 409 for one that ended and 404
-        for one it no longer holds, and both are left as they are. Needs execution:stop."""
-        _expect(await self._public("POST", f"/executions/{execution_id}/stop"), 200, 404, 409)
+        for one it no longer holds, and both are left as they are: False. Needs execution:stop."""
+        response = await self._public("POST", f"/executions/{execution_id}/stop")
+        return _expect(response, 200, 404, 409).status_code == 200
 
     async def executions(
         self, workflow_id: str, status: str | None = None
@@ -1449,6 +1458,30 @@ class N8nApi:
             params["status"] = status
         response = _expect(await self._public("GET", "/executions", params=params))
         return [_record_of(item) for item in _parse(_Page[_ExecutionOut], response).data]
+
+    async def started_by(
+        self, workflow_id: str, nonce: str, since: datetime
+    ) -> ExecutionRecord | None:
+        """The execution of the workflow n8n started, at `since` or later by its own clock, from
+        the start with this nonce, read whole. Run now and a start again arrive as mode webhook
+        (P7 Q1), and n8n's answer to a start names no execution, so the start item of each one
+        since is read. One whose start item was read for another start is not read again (the
+        Fable review of W9b, finding 8). One n8n did not hold the start item of yet is."""
+        for each in await self.executions(workflow_id):
+            if each.mode != "webhook" or each.started_at is None or each.started_at < since:
+                continue
+            read = (workflow_id, each.id, each.started_at)
+            if self._started.get(read, nonce) != nonce:
+                continue
+            record = await self.execution(each.id)
+            if record is None or record.start_nonce is None:
+                continue
+            self._started[read] = record.start_nonce
+            if len(self._started) > STARTS_KEPT:
+                del self._started[next(iter(self._started))]
+            if record.start_nonce == nonce:
+                return record
+        return None
 
     async def publication_status(self, workflow_id: str) -> PublicationStatus:
         """/rest: whether n8n has moved every trigger over (P7 Q19)."""
@@ -1605,6 +1638,7 @@ def _facts(record: ExecutionRecord) -> ExecutionFacts:
         record.version_id,
         record.settings,
         record.running,
+        record.started_at,
     )
 
 
@@ -1975,20 +2009,21 @@ class N8nWorkflows:
 
     async def started_by(
         self, workflow_id: str, nonce: str, since: datetime
-    ) -> StartedExecution | None:
-        """Run now and a start again arrive as mode webhook (P7 Q1), and n8n's answer to the
-        start names no execution, so the start item of each one since is read."""
+    ) -> StartedExecution | TryLater | None:
         try:
-            listed = await self._api.executions(workflow_id)
-            for each in listed:
-                if each.mode != "webhook" or each.started_at is None or each.started_at < since:
-                    continue
-                record = await self._api.execution(each.id)
-                if record is not None and record.start_nonce == nonce:
-                    return StartedExecution(N8nExecutionId(record.id), _facts(record))
+            record = await self._api.started_by(workflow_id, nonce, since)
         except (N8nError, httpx.HTTPError) as error:
             log.warning("could not read the executions of n8n workflow %s: %s", workflow_id, error)
-        return None
+            return TryLater(f"n8n did not list them: {error}")
+        if record is None:
+            return None
+        return StartedExecution(N8nExecutionId(record.id), _facts(record))
+
+    async def stop(self, execution_id: N8nExecutionId) -> bool | TryLater:
+        try:
+            return await self._api.stop(execution_id)
+        except (N8nError, httpx.HTTPError) as error:
+            return TryLater(f"n8n did not stop it: {error}")
 
     async def ended(self, execution_id: N8nExecutionId) -> Ended | None:
         """Its status alone, and its data only once it ended: for a failure the block and the

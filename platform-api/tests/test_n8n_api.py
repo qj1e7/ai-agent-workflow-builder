@@ -13,7 +13,6 @@ from platform_api.bootstrap import LoadedWorkflow, record_status
 from platform_api.db import Database
 from platform_api.orchestration.n8n import (
     PLATFORM_API_SCOPES,
-    SIMULATION_API_SCOPES,
     ChangedInN8n,
     N8nApi,
     N8nError,
@@ -155,6 +154,7 @@ async def test_the_platform_s_key_has_only_the_scopes_it_uses_and_runs_out_in_da
         "execution:list",
         "execution:read",
         "execution:retry",
+        "execution:stop",
         "user:create",
         "user:delete",
         "user:read",
@@ -517,11 +517,58 @@ async def test_the_execution_of_a_start_is_found_by_the_nonce_in_its_start_item(
 
     found = await failures.started_by("wf1", "start_a", since)
 
-    assert found == StartedExecution(
-        N8nExecutionId("81"), ExecutionFacts("wf1", "webhook", None, "start_a", "v1")
-    )
+    started = datetime(2026, 12, 4, 12, 25, 16, 942000, tzinfo=UTC)
+    facts = ExecutionFacts("wf1", "webhook", None, "start_a", "v1", started_at=started)
+    assert found == StartedExecution(N8nExecutionId("81"), facts), "n8n's own start time"
     assert "82" not in n8n.data_reads, "one started before the start is never read whole"
     assert await failures.started_by("wf1", "start_c", since) is None
+
+
+async def test_the_lookup_reads_an_execution_whole_for_its_start_only_once() -> None:
+    """The Fable review of W9b, finding 8. Each sweep looks for each unused start among its
+    workflow's newest webhook runs. An execution's start item never changes, so one read for
+    another start is not read whole again, and only the one of the start looked for is, for its
+    state now. One whose start item n8n did not hold yet is read again."""
+    n8n = FakeN8n()
+    at = "2026-12-04T12:25:16.942Z"
+    n8n.execution("80", "success", nonce="start_b", started_at=at)
+    n8n.execution("81", "running", nonce="start_a", started_at=at)
+    n8n.execution("85", "running", started_at=at)
+    failures = failures_for(n8n)
+    since = datetime(2026, 12, 4, 12, 24, tzinfo=UTC)
+
+    assert await failures.started_by("wf1", "start_c", since) is None
+    assert sorted(n8n.data_reads) == ["80", "81", "85"]
+    n8n.data_reads.clear()
+    assert await failures.started_by("wf1", "start_c", since) is None
+    assert n8n.data_reads == ["85"], "only the one whose start item n8n did not hold"
+
+    n8n.data_reads.clear()
+    found = await failures.started_by("wf1", "start_a", since)
+    assert isinstance(found, StartedExecution) and found.execution_id == "81"
+    assert n8n.data_reads == ["81"]
+
+    n8n.execution("85", "running", nonce="start_d", started_at=at)
+    found = await failures.started_by("wf1", "start_d", since)
+    assert isinstance(found, StartedExecution) and found.execution_id == "85"
+
+
+@dataclass
+class UnlistedN8n(FakeN8n):
+    """n8n while it restarts, for the list of a workflow's executions."""
+
+    def handle(self, request: httpx.Request) -> httpx.Response:
+        if request.url.path == "/api/v1/executions":
+            raise httpx.ConnectError("n8n is restarting")
+        return super().handle(request)
+
+
+async def test_a_start_is_never_read_as_untaken_while_n8n_cannot_list_its_executions() -> None:
+    """The Fable review of W9b, finding 2: the sweep stops looking for a start's execution only
+    once n8n was read and held none, so n8n being down is never read as none."""
+    n8n = UnlistedN8n()
+    since = datetime(2026, 12, 4, 12, 24, tzinfo=UTC)
+    assert isinstance(await failures_for(n8n).started_by("wf1", "start_a", since), TryLater)
 
 
 async def test_a_failure_is_the_block_and_the_words_from_n8n_s_own_record() -> None:
@@ -848,28 +895,21 @@ async def test_n8n_s_retry_is_taken_when_it_stops_or_is_still_running_and_refuse
     assert n8n.retries == ["45", "46", "47"]
 
 
-async def test_the_simulations_key_stops_a_run_and_leaves_one_that_ended_or_is_gone() -> None:
-    """n8n 2.42.6's public stop (POST /executions/{id}/stop) needs execution:stop. The
-    simulation gateway's key has it, and the platform's has not."""
+async def test_the_key_stops_a_run_and_leaves_one_that_ended_or_is_gone() -> None:
+    """n8n 2.42.6's public stop (POST /executions/{id}/stop) needs execution:stop. The platform
+    stops an execution it refused (the Fable review of W9b, finding 1), and the simulation gateway
+    a run still going before its copy is deleted."""
     n8n = FakeN8n()
-    sleeps = Sleeps()
-    api = N8nApi(
-        "http://n8n",
-        N8nOwner(OWNER_EMAIL, OWNER_PASSWORD),
-        n8n.client(),
-        sleep=sleeps.sleep,
-        clock=sleeps.clock,
-        wall=sleeps.wall_clock,
-        scopes=SIMULATION_API_SCOPES,
-    )
+    api = api_for(n8n)
     n8n.execution("45", "running")
     n8n.execution("46", "success")
-    for execution in ("45", "46", "47"):
-        await api.stop(execution)
+    stopped = [await api.stop(execution) for execution in ("45", "46", "47")]
+    assert stopped == [True, False, False]
     assert n8n.stops == ["45", "46", "47"]
     assert [n8n.executions[e]["status"] for e in ("45", "46")] == ["canceled", "success"]
     [asked] = n8n.key_requests
-    assert set(asked["scopes"]) == {*PLATFORM_API_SCOPES, "execution:stop"}
+    assert "execution:stop" in asked["scopes"]
+    assert set(asked["scopes"]) == set(PLATFORM_API_SCOPES)
 
 
 async def test_unpublish_takes_the_workflow_off_and_is_nothing_when_it_is_off() -> None:

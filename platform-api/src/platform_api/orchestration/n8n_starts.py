@@ -6,9 +6,11 @@ the workflow's Start from the Portal trigger, which n8n runs as mode webhook. A 
 to n8n's run of the draft as the trigger's output, so the draft runs without being published. The
 first block's call links the execution to the run by that nonce (2.3), never by the start alone,
 or, when no block of ours calls, the sweep finds it by that nonce in n8n's own record. Before a
-start goes to the trigger, the version n8n runs live gets the check that first call makes.
+start goes to the trigger, the version n8n runs live gets the check that first call makes, and
+none goes again while n8n holds an execution of the run's earlier start.
 """
 
+import logging
 from collections.abc import Mapping
 from dataclasses import dataclass
 from typing import Any, Protocol
@@ -21,6 +23,7 @@ from platform_api.orchestration.dispatch import DispatchFailure, DispatchRefused
 from platform_api.orchestration.n8n import N8nApi, N8nError, RetryRefused, StillRetrying
 from platform_api.orchestration.n8n_call_book import CallBook
 from platform_api.orchestration.n8n_calls import (
+    N8N_BEHIND_AT_MOST,
     RanVersion,
     RanWith,
     SettingsCheck,
@@ -39,6 +42,8 @@ from platform_api.shared import (
     RunId,
     would_run_for_real,
 )
+
+log = logging.getLogger(__name__)
 
 
 @dataclass(frozen=True)
@@ -183,6 +188,8 @@ class N8nStarts:
             raise DispatchFailure("WAB_START_SECRET is not set, so no start can be signed")
         if target.webhook_id is None:
             raise DispatchRefused(NO_START.said)
+        if await self._taken_before(run_id):
+            return None
         await self._check_live(target.workflow_id)
         signed = await issue_start(
             self._db, self._secret, run_id, kind, target.workflow_id, target.webhook_id
@@ -197,6 +204,30 @@ class N8nStarts:
         if response.status_code != 200:
             raise DispatchFailure(f"n8n answered the start with {response.status_code}")
         return None
+
+    async def _taken_before(self, run_id: RunId) -> bool:
+        """Whether n8n holds an execution of a start sent for the run before, whose answer was
+        lost, as a retry looks for one n8n made before it asks again: a workflow whose start leads
+        to no block of ours would run in full twice. The sweep links one it holds. While n8n
+        cannot say, no start goes."""
+        async with self._db.transaction("orchestration") as uow:
+            earlier = await CallBook().unused_starts(uow, run_id)
+        for start in earlier:
+            since = start.issued_at - N8N_BEHIND_AT_MOST
+            try:
+                found = await self._api.started_by(start.workflow_id, start.nonce, since)
+            except (N8nError, httpx.HTTPError) as error:
+                raise DispatchFailure(
+                    f"n8n did not say whether it took the earlier start: {_words(error)}"
+                ) from None
+            if found is not None:
+                log.info(
+                    "n8n took the earlier start of run %s as execution %s, so none is sent again",
+                    run_id,
+                    found.id,
+                )
+                return True
+        return False
 
     async def _check_live(self, workflow_id: str) -> None:
         """The check a run's first call makes, on the version n8n runs live and the settings it

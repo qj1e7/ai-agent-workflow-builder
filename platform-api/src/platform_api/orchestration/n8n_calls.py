@@ -95,6 +95,14 @@ Neither makes a version deployed."""
 
 START_LIFETIME = timedelta(seconds=240)
 """The node allows 60 s of clock skew and at most 300 s, so a start our API signs lives 240 s."""
+CLOCKS_DIFFER = timedelta(seconds=60)
+"""How far our API's clock and n8n's may differ, as Start from the Portal allows
+(n8n-node-pack/src/nodes/StartFromPortal.node.ts)."""
+N8N_BEHIND_AT_MOST = timedelta(seconds=120)
+"""How far n8n's clock may run behind ours for Start from the Portal to take a start we send: it
+refuses one that lives longer than 300 s and CLOCKS_DIFFER, and ours live 240 s. So the sweep
+looks back that far for a start's execution, by n8n's clock, and looks for it until CLOCKS_DIFFER
+past its expiry by a clock that far behind."""
 GITHUB_RELEASES = "github_releases"
 JIRA_TICKETS = "jira_tickets"
 CONFLUENCE_PAGE = "confluence_page"
@@ -169,6 +177,9 @@ class ExecutionFacts:
     running: str | None = None
     """The block n8n runs now: the head of the execution stack n8n saved as the block before it
     ended, since every deployed version saves its progress (workflow_check, its settings). None
+    when n8n gave none."""
+    started_at: datetime | None = None
+    """When n8n started it, by n8n's own clock, which says whether its start came in time. None
     when n8n gave none."""
 
 
@@ -896,17 +907,19 @@ def start_signature(
 
 
 def check_start(
-    start: IssuedStart | None, workflow_id: str, now: datetime
+    start: IssuedStart | None, workflow_id: str, started_at: datetime
 ) -> IssuedStart | Refused:
     """A start item is only as good as our own record of it. The block's check is a first
-    filter that n8n forgets on a restart, and a test run's item never passes the block."""
+    filter that n8n forgets on a restart, and a test run's item never passes the block. It came
+    in time when n8n started its execution by the start's expiry, however late the platform
+    links it, as after an outage."""
     if start is None:
         return START_UNKNOWN
     if start.used_by is not None:
         return START_USED
     if start.workflow_id != workflow_id:
         return START_OTHER_WORKFLOW
-    if now > start.expires_at:
+    if started_at > start.expires_at:
         return START_EXPIRED
     return start
 
@@ -978,7 +991,7 @@ def decide_link(
     if facts.retry_of is not None and retried_run is not None:
         return problem or ByRetry(retried_run)
     if facts.start_nonce is not None:
-        match check_start(start, facts.workflow_id, now):
+        match check_start(start, facts.workflow_id, facts.started_at or now):
             case Refused() as refused:
                 return refused
             case IssuedStart() as checked:
@@ -1246,10 +1259,15 @@ class N8nFailures(Protocol):
 
     async def started_by(
         self, workflow_id: str, nonce: str, since: datetime
-    ) -> StartedExecution | None:
-        """The execution of the workflow that n8n started, at `since` or later, from the start
-        with this nonce, ended or not, from n8n's own record. None while n8n holds none, or
-        cannot be read."""
+    ) -> StartedExecution | TryLater | None:
+        """The execution of the workflow that n8n started, at `since` or later by its own clock,
+        from the start with this nonce, ended or not, from n8n's own record. None while n8n holds
+        none. TryLater when n8n cannot be read."""
+        ...
+
+    async def stop(self, execution_id: N8nExecutionId) -> bool | TryLater:
+        """Stops an execution n8n still runs or holds waiting: True. False for one that ended or
+        n8n no longer holds, which is left as it is. TryLater when n8n could not be asked."""
         ...
 
     async def failure(
