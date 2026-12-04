@@ -286,10 +286,10 @@ describe('the words on the line', () => {
     expect(line(noKey), 'and puts no empty chip under the write').not.toMatch(/_chip_/)
   })
 
-  it('settle a run with nothing to write as nothing new', () => {
+  it('settle a run with nothing to write as that, never as nothing new', () => {
     const done = { ...(success.at(-1) ?? {}), seq: 9, data: { outcome: 'nothing_to_write' } }
     const model = foldWire(replay(success, 8), [done], success[0]?.run_id ?? '')
-    expect(settledOf(model, nameOf, new Date('2026-11-03T09:00:00Z'), QUICK)).toEqual({ tone: 'ok', text: 'Done at 10:20 · Nothing new to write' })
+    expect(settledOf(model, nameOf, new Date('2026-11-03T09:00:00Z'), QUICK)).toEqual({ tone: 'ok', text: 'Done at 10:20 · Nothing to write' })
   })
 
   it('settle a declined run on who declined and why, keeping a reason the Approver typed as they typed it', () => {

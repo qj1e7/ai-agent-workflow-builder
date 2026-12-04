@@ -126,9 +126,9 @@ describe('the status words', () => {
     expect(stageWords(stageOfRun(run(failed)), nameOf)).toBe("GitHub didn’t answer")
   })
 
-  it('say what a finished run wrote and who said yes, and that nothing was new', () => {
+  it('say what a finished run wrote and who said yes, and that there was nothing to write', () => {
     expect(stageWords(stageOfRun(run(done)), nameOf)).toBe('1 ticket created, approved by Bob')
-    expect(stageWords(stageOfRun(run(done, { outcome: 'nothing_to_write', written: [] })), nameOf)).toBe('Nothing new to write')
+    expect(stageWords(stageOfRun(run(done, { outcome: 'nothing_to_write', written: [] })), nameOf)).toBe('Nothing to write')
   })
 
   it('say a declined run wrote nothing, with who declined', () => {
@@ -203,10 +203,10 @@ describe('a workflow row’s line', () => {
     expect(line({ declined_by: null })).toBe('Daily 8:00 · last run Mon 26 Oct, declined. Nothing was written.')
   })
 
-  it('counts what a finished run wrote, as tickets or changes, and says when nothing was new', () => {
+  it('counts what a finished run wrote, as tickets or changes, and says when there was nothing to write', () => {
     expect(line({ state: 'succeeded', declined_by: null, proposed: 3, written: 3, approved_by: ['bob'] })).toBe('Daily 8:00 · last run Mon 26 Oct, 3 tickets created, approved by Bob')
     expect(line({ state: 'succeeded', declined_by: null, proposed: 2, written: 2, tickets: false })).toBe('Daily 8:00 · last run Mon 26 Oct, 2 changes written')
-    expect(line({ state: 'succeeded', declined_by: null, proposed: 0, tickets: false })).toBe('Daily 8:00 · last run Mon 26 Oct, nothing new to write')
+    expect(line({ state: 'succeeded', declined_by: null, proposed: 0, tickets: false })).toBe('Daily 8:00 · last run Mon 26 Oct, nothing to write')
   })
 
   it('says what a run that is writing creates, and that one in progress is running', () => {
@@ -462,11 +462,11 @@ describe('where a row opens', () => {
 describe('a draft’s test run, in the same words everywhere', () => {
   const passed: LastRun = { ...LAST, state: 'succeeded', test: true, declined_by: null, proposed: 1, outcome: 'test_passed' }
 
-  it('says a test run that stopped at the yes passed and wrote nothing, on the row and in Recent runs, never Nothing new', () => {
+  it('says a test run that stopped at the yes passed and wrote nothing, on the row and in Recent runs, never Done', () => {
     expect(stageWords(stageOfLast(passed), (id) => id)).toBe('Test run passed. Nothing was written.')
     expect(runPill(stageOfLast(passed)).label).toBe('Test run passed')
     expect(testPassed(passed)).toBe(true)
-    expect(testPassed({ ...passed, test: false, outcome: 'nothing_to_write' }), 'a real run with nothing new is no test').toBe(false)
+    expect(testPassed({ ...passed, test: false, outcome: 'nothing_to_write' }), 'a real run with nothing to write is no test').toBe(false)
     expect(testPassed({ ...passed, state: 'failed', outcome: null })).toBe(false)
   })
 
