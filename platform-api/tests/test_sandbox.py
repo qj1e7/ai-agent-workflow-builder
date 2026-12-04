@@ -306,7 +306,7 @@ async def test_a_copy_n8n_did_not_keep_as_sent_is_removed_and_named() -> None:
     sb.n8n.keeps = changes_a_block
     refused = await sb.drafts.make(MINE, DIGEST, drafted())
     assert refused == DraftRefused(
-        (f'{NOT_KEPT[:-1]}: it changed the block "Is it new".',),
+        (f'{NOT_KEPT[:-1]}: it changed the block “Is it new”.',),
     )
     assert sb.n8n.workflows == {}
     assert await sb.drafts.read(MINE, DIGEST) is None

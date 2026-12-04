@@ -429,7 +429,7 @@ async def test_a_workflow_that_cannot_move_says_why_and_never_that_it_runs(
     assert view is not None and view.next_run_at is None and not view.moving_to_n8n
     assert view.move_refused == (
         "Not running. It could not move to its own n8n workflow:"
-        ' "Compare" writes to a place the platform does not allow.'
+        ' “Compare” writes to a place the platform does not allow.'
         " Fix that step, or ask for help."
     )
     refusals = [r for r in caplog.records if r.levelname == "ERROR" and "stays" in r.message]
