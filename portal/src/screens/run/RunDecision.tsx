@@ -71,7 +71,7 @@ export function RunDecision({ approval, found, tense, decision, facts, reasons, 
   return (
     <div className={styles['decision']}>
       {found ? <p className={styles['found']}>{found}</p> : null}
-      <p className={styles['wants']}>{wantsLine(approval.actions, tense)}</p>
+      <p className={styles['wants']}>{wantsLine(approval.actions, tense, { steps, canDecide, me })}</p>
       {approval.actions.map((action, index) => (
         <Ticket key={index} action={action} />
       ))}
