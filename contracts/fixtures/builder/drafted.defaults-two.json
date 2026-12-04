@@ -441,7 +441,7 @@
     {
       "write": "Make the ticket",
       "kept": true,
-      "words": "It waits for an Approver on each run, before each change is made.",
+      "words": "It waits for 2 Approvers, one after the other, on each run, before each change is made.",
       "from_words": false
     }
   ],

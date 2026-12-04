@@ -313,6 +313,7 @@ WAITS = {
     "the run or made the workflow can approve it.",
 }
 UNASKED_WRITE = "Makes its changes with no approval on each run."
+NOBODY_EACH_RUN = "Nobody. Nothing waits for an Approver on each run."
 SOME_PATHS = "Some paths skip the Ask an Approver step."
 WRITES_UNASKED = "Runs with no approval on each run."
 POSTS_UNASKED = "Posts with no approval on each run."
@@ -982,7 +983,15 @@ def _set_settings(
             case _:
                 pass
     if flow.of_kind("write"):
-        who = "Any Approver" if approvers == 1 else "Two Approvers, one after the other"
+        asks = each_run_approvers(document)
+        count = None if asks is None else max(asks, approvers)
+        who = (
+            NOBODY_EACH_RUN
+            if count is None
+            else "Any Approver"
+            if count == 1
+            else f"{count} Approvers, one after the other"
+        )
         settings.append(Setting(("Who approves on each run",), (who,), "set", said))
     return tuple(settings)
 
