@@ -23,8 +23,11 @@ export function statusPill(useCase: Statused): { readonly label: string; readonl
   return { label, tone: tone === 'wait' ? 'wait' : four === 'needs' || tone === 'bad' ? 'bad' : four === 'on' ? 'on' : 'off' }
 }
 
-/** One status, in the four words ADR 0053 allows: On, Paused, Draft or Needs you. A test run is marked beside it. */
-export function StatusPills({ useCase, test = false, large = false }: { useCase: Statused; test?: boolean; large?: boolean }) {
+/**
+ * One status, in the four words ADR 0053 allows: On, Paused, Draft or Needs you, and nothing beside it. A test run is said in the last
+ * run's words, as on the Workflows page, since a mark beside the status reads as a step to take.
+ */
+export function StatusPills({ useCase, large = false }: { useCase: Statused; large?: boolean }) {
   const { label, tone } = statusPill(useCase)
   const changes = useChanges(label)
   return (
@@ -32,7 +35,6 @@ export function StatusPills({ useCase, test = false, large = false }: { useCase:
       <Pill key={changes} large={large} tone={tone} className={changes > 0 ? styles['changed'] : undefined} data-life={useCase.state}>
         {label}
       </Pill>
-      {test ? <Pill>Test run</Pill> : null}
     </span>
   )
 }

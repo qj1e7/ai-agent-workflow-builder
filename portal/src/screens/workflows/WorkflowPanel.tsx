@@ -52,7 +52,6 @@ function stopOf(useCase: UseCaseView, banner: Banner): (LastRun & { readonly rea
 function Summary({ useCase, me, now }: { useCase: UseCaseView; me: Me; now: Date }) {
   const nameOf = useDisplayName()
   const modelOff = useModelOff()
-  const last = useCase.last_run
   const outside = useCase.state === 'changed_outside'
   // Only the drift mark's words depend on whether a sandbox n8n is linked.
   const sandbox = sandboxOf(useWorkflowChange(useCase.use_case_id, { enabled: outside }))
@@ -70,7 +69,7 @@ function Summary({ useCase, me, now }: { useCase: UseCaseView; me: Me; now: Date
   return (
     <>
       <div>
-        <StatusPills useCase={useCase} test={last?.test === true} />
+        <StatusPills useCase={useCase} />
       </div>
       <p>{sentenceOf(useCase)}</p>
       {leftOutWords(useCase.left_out) ? <p className="muted">{leftOutWords(useCase.left_out)}</p> : null}

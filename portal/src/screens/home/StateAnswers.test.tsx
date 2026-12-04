@@ -120,6 +120,15 @@ describe('Check my workflows about one the platform turned off because a system 
     expect(refused).toContain(`Jira’s address or account changed. ${REFUSED}`)
     expect(refused).not.toContain('Deploy to live again')
   })
+
+  it('draws its row with the one state mark the Workflows page gives it, never a Test run mark that reads as a step to take (walk 7, minor 4)', () => {
+    const html = draw(asked, { useCases: [MOVED], again: ready })
+    expect(MOVED.last_run?.test).toBe(true)
+    expect(html).not.toMatch(/>Test run</)
+    expect(html.match(/data-life=/g)).toHaveLength(1)
+    expect(html.match(/<button/g)).toHaveLength(1)
+    expect(html).toMatch(/<button[^>]*data-opens="workflow:uc_01JD0"/)
+  })
 })
 
 describe('the behind card (Which software is behind?)', () => {

@@ -42,7 +42,7 @@ export function WorkflowRows({ useCases, label, now }: { useCases: readonly UseC
           to={workflowPath(useCase)}
           name={useCase.name}
           line={rowLine(useCase, now, nameOf)}
-          state={<StatusPills useCase={useCase} test={useCase.last_run?.test === true} />}
+          state={<StatusPills useCase={useCase} />}
           data={{ 'data-workflow-id': useCase.use_case_id }}
         />
       ))}
