@@ -116,7 +116,7 @@ async def resolve(host: str) -> frozenset[IpAddress]:
 @dataclass(frozen=True)
 class PlatformAddresses:
     hosts: frozenset[str]
-    """The hosts platform-api's settings name. Each must resolve for a name to be judged."""
+    """The hosts platform-api's settings name."""
     services: frozenset[str] = frozenset()
     """PLATFORM_SERVICES. One whose profile is off resolves to nothing, which is fine."""
     resolve: Resolve = resolve
@@ -161,18 +161,16 @@ class PlatformAddresses:
         )
 
     async def vetted(self, host: str) -> frozenset[IpAddress]:
-        """The addresses `host` resolves to now, or none when it resolves to nothing, to any of
-        the platform's own, or when one of the platform's own hosts resolves to nothing, as no
-        judgement can be made then."""
+        """The addresses `host` resolves to now, or none when it names one of the platform's own
+        hosts, resolves to nothing, or resolves to any address a platform host resolves to now.
+        A platform host that resolves to nothing, such as the sandbox editor's name for people's
+        browsers, is refused by name and judges no other host (walk 4, major 2)."""
         if self.named(host):
             return frozenset()
         found = await self.resolve(host)
         if not found or any(_machine_or_cloud(ip) for ip in found):
             return frozenset()
-        hosts, services = sorted(self.hosts), sorted(self.services)
-        answers = await asyncio.gather(*(self.resolve(own) for own in (*hosts, *services)))
-        if not all(answers[: len(hosts)]):
-            return frozenset()
+        answers = await asyncio.gather(*(self.resolve(own) for own in self.hosts | self.services))
         own = {carried(ip) for answer in answers for ip in answer}
         if any(carried(ip) in own for ip in found):
             return frozenset()
