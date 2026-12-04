@@ -879,7 +879,9 @@ async def test_a_start_again_names_what_the_version_in_use_runs_again(
     said = (await troubleshoot(e, postgres, run_id))["answers"]
 
     assert said["safe_to_retry"] == safe
-    assert said["what_affected"] == "“Top stories” ran before the run stopped."
+    assert said["what_affected"] == (
+        "The run stopped at “Top stories”, which may have done part of its work first."
+    )
 
 
 async def started_again_and_stopped(e: Engine) -> tuple[RunId, str, str]:
