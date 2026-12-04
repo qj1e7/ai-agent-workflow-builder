@@ -114,6 +114,7 @@ async def test_deploy_to_live_again_waits_for_every_check_and_says_which_failed(
     pressed = await again(c.v, use_case_id, method="POST")
 
     assert (shown["can_deploy"], shown["why_not_deploy"]) == (False, AGAIN_GONE)
+    assert shown["through_sandbox"] is True, "Home's button names the way back (item 2)"
     assert (pressed.status_code, pressed.json()["detail"]) == (409, AGAIN_GONE)
 
 
@@ -128,6 +129,7 @@ async def test_deploy_to_live_again_never_asks_an_approver_for_a_version_calling
     pressed = await again(c.v, use_case_id, user="carol", method="POST")
 
     assert (shown["can_deploy"], shown["why_not_deploy"]) == (False, AGAIN_PRACTICE)
+    assert shown["through_sandbox"] is True, "Home's button names the way back (item 2)"
     assert (pressed.status_code, pressed.json()["detail"]) == (409, AGAIN_PRACTICE)
     assert AGAIN_PRACTICE.count("sandbox") == 1
     assert await c.v.own.planner.approvals.latest(again_of(use_case_id)) is None

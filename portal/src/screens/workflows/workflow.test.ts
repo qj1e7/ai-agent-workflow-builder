@@ -32,6 +32,7 @@ import {
   bannerOf,
   CHANGED_OUTSIDE,
   movedBanner,
+  movedPress,
   movedStep,
   turnedOffWhy,
   putBackWords,
@@ -118,6 +119,7 @@ const againRefused: DeployAgainView = {
   ...(againTestFailed as DeployAgainView),
   can_deploy: false,
   why_not_deploy: REFUSED,
+  through_sandbox: true,
   deploy: { ...(againTestFailed as DeployAgainView).deploy!, state: 'declined', words: 'Too risky as it is' },
 }
 
@@ -1194,6 +1196,21 @@ describe('a workflow the sweep turned off because a system it uses moved (DG15b)
 
   it('is on hold, with no button at all, until the platform has answered', () => {
     expect(movedBanner(base(OPERATOR), null, MOVED.changed_outside ?? [], OPERATOR).action).toBeNull()
+  })
+})
+
+describe('Home’s button for a workflow turned off because a system it uses moved', () => {
+  it('names a change through the sandbox once the platform says that is the one way back (W9a’s M2 follow-up)', () => {
+    expect(movedPress(againRefused)).toBe('Change it through the sandbox')
+    expect(movedPress(againChangedInN8n as DeployAgainView)).toBe('Change it through the sandbox')
+  })
+
+  it('is Turn it back on while Deploy to live again may be pressed or goes, for a reason a change doesn’t clear, and until the platform has answered', () => {
+    for (const view of [againReady, againTestFailed, againWaiting, againDeploying]) expect(movedPress(view as DeployAgainView)).toBe('Turn it back on')
+    const broken = { ...(againReady as DeployAgainView), can_deploy: false, why_not_deploy: 'Jira isn’t working, so the workflow can’t reach it.' }
+    expect(movedPress(broken)).toBe('Turn it back on')
+    expect(movedPress(null)).toBe('Turn it back on')
+    expect(movedPress(undefined)).toBe('Turn it back on')
   })
 })
 

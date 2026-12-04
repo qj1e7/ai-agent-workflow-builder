@@ -47,6 +47,7 @@ async def test_it_goes_live_again_as_the_same_version_with_todays_places(
     live_before = v.n8n.workflows[workflow_id]["versionId"]
     shown = (await again(v, use_case_id)).json()
     assert (shown["can_deploy"], shown["why_not_deploy"]) == (True, None)
+    assert shown["through_sandbox"] is False
     assert [(m["system"], m["address"]) for m in shown["moved"]] == [("Jira", ELSEWHERE)]
 
     await v.own.planner.approval_off()
@@ -199,7 +200,11 @@ async def test_a_workflow_also_changed_in_n8n_has_one_way_back_through_the_sandb
         assert "through the sandbox" in words, words
         assert "Put back" not in words and "Deploy to live again" not in words, words
     assert put.json()["detail"].startswith("Jira’s address or account changed.")
-    assert (shown["can_deploy"], shown["changed_in_n8n"]) == (False, True)
+    assert (shown["can_deploy"], shown["changed_in_n8n"], shown["through_sandbox"]) == (
+        False,
+        True,
+        True,
+    )
 
 
 async def test_a_check_that_refuses_the_version_as_it_is_names_the_way_back_that_works():
