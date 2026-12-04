@@ -128,7 +128,6 @@ from platform_api.builder.use_case_simulations import UseCaseSimulations
 from platform_api.builder.versions import Publication, authors_json, run_digest
 from platform_api.builder.workflow_report import (
     Drafted,
-    EachRun,
     Team,
     WorkflowReport,
     workflow_report,
@@ -523,7 +522,6 @@ class Checked:
 
     document: dict[str, Any]
     report: WorkflowReport
-    changes_access: bool
     settings: tuple[SettingNow, ...] = ()
     names: Mapping[UserId, str] = field(default_factory=dict[UserId, str])
 
@@ -547,7 +545,6 @@ class FixLaid:
     document: dict[str, Any]
     grade: str
     report: WorkflowReport
-    changes_access: bool
 
 
 @dataclass(frozen=True)
@@ -763,8 +760,8 @@ class DraftedWorkflows:
         if document is None:
             document = await self._check(kept.use_case_id, plan, error_workflow)
         graded = grade(dict(document), error_workflow, self._zone, await self._facts.known())
-        report, access, _, _ = await self._report(document, plan, sources, None)
-        return FixLaid(dict(document), graded.grade, report, access)
+        report, _, _ = await self._report(document, plan, sources, None)
+        return FixLaid(dict(document), graded.grade, report)
 
     async def start(
         self,
@@ -1821,10 +1818,8 @@ class DraftedWorkflows:
         the builder sees it and where each value came from, in words for this viewer."""
         plan, document = revision.plan, revision.document
         assert plan is not None and document is not None
-        report, access, settings, names = await self._report(
-            document, plan, revision.sources, viewer
-        )
-        return Checked(dict(document), report, access, settings, names)
+        report, settings, names = await self._report(document, plan, revision.sources, viewer)
+        return Checked(dict(document), report, settings, names)
 
     async def _report(
         self,
@@ -1832,9 +1827,8 @@ class DraftedWorkflows:
         plan: WorkflowPlan,
         sources: Sources,
         viewer: UserId | None,
-    ) -> tuple[WorkflowReport, bool, tuple[SettingNow, ...], Mapping[UserId, str]]:
-        """Code's report of a laid-out plan under today's rules, and whether it changes someone's
-        access: a write whose yes needs two Approvers on each run."""
+    ) -> tuple[WorkflowReport, tuple[SettingNow, ...], Mapping[UserId, str]]:
+        """Code's report of a laid-out plan under today's rules."""
         error_workflow = None if self._n8n is None else await self._n8n.error_workflow_id()
         known = await self._facts.known()
         cards = {c.card_id: c for c in await self._cards.list()}
@@ -1849,11 +1843,7 @@ class DraftedWorkflows:
             ),
             Team(error_workflow, self._zone, known, tell_flow=self._tell_flow),
         )
-        access = any(
-            isinstance(write.decides, EachRun) and write.decides.approvers >= 2
-            for write in report.approves
-        )
-        return report, access, settings, names
+        return report, settings, names
 
     async def _facts_for(self) -> DrafterFacts:
         options = await self._options()

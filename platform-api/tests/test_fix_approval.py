@@ -67,6 +67,7 @@ from platform_api.monitoring import (
 )
 from platform_api.orchestration import (
     GITHUB_RELEASES,
+    TYPE_OF,
     AgentRejected,
     AgentUnavailable,
     FixAccepted,
@@ -84,7 +85,16 @@ from tests.conftest import PostgresUrls
 from tests.support import LOCAL_ENV
 from tests.test_deploy_approvals import Channel
 from tests.test_drafted_layout import release_check
-from tests.test_drafted_workflows import Channels, Drafter, Facts, Lab, N8n, Trials, deploys_for
+from tests.test_drafted_workflows import (
+    Channels,
+    Drafter,
+    Facts,
+    Lab,
+    N8n,
+    Trials,
+    deploys_for,
+    drafted,
+)
 
 pytestmark = pytest.mark.anyio
 
@@ -681,6 +691,35 @@ async def test_a_proposal_that_isn_t_the_stored_revision_is_refused(fix_lab: Fix
     assert [e.kind for e in await fix_lab.fix_events()] == ["fix_started"]
     after = await fix_lab.view(view["fix_id"])
     assert (after["state"], after["can_deploy"]) == ("drafting", False)
+
+
+def asks_two(plan: WorkflowPlan) -> WorkflowPlan:
+    """The plan with its Ask an Approver step set to two Approvers, one after the other."""
+    blocks = [
+        b.model_copy(update={"parameters": {**b.parameters, "approvers": 2}})
+        if b.type == TYPE_OF["ask"]
+        else b
+        for b in plan.blocks
+    ]
+    return plan.model_copy(update={"blocks": blocks})
+
+
+async def test_a_fix_of_a_workflow_whose_write_waits_for_two_approvers_goes_live_with_one(
+    fix_lab: FixLab,
+):
+    """ADR 0061 amends ADR 0055: a fix goes live through Deploy to live with one Approver, and
+    two Approvers apply inside the Ask an Approver step, which the fix keeps."""
+    fix_lab.lab.drafter.answers = [drafted(asks_two(release_check()))]
+    await fix_lab.set_up_and_stop()
+    ready = await fix_lab.handed_in()
+    assert (ready["state"], ready["can_deploy"], ready["why_not_deploy"]) == ("ready", True, None)
+
+    pressed = await fix_lab.deploy(ready["fix_id"])
+    assert pressed.status_code == 202, pressed.text
+    page = await fix_lab.page(pressed.json()["approval_id"])
+    assert page["you_can_decide"] is True
+    assert "Waits for two Approvers in Teams on each run, one after the other." in str(page)
+    assert (await fix_lab.decide(pressed.json()["approval_id"], "bob")).status_code == 201
 
 
 async def test_the_person_who_asked_for_the_fix_can_never_approve_it(fix_lab: FixLab):

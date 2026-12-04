@@ -194,9 +194,6 @@ FLAGGED: Final = (
     "It can't run on this platform under today's rules, so it can't be approved now. Ask for a "
     "fix again."
 )
-ACCESS: Final = (
-    "It changes who can use a system, so a fix needs two Approvers. That comes in a later step."
-)
 ENDED: Final = "The fix ended, so nothing was stored."
 UNPROVEN: Final = "No simulation here passed every scenario on this version, so it wasn't stored."
 SETTING: Final = "A fix can't change a setting."
@@ -908,7 +905,7 @@ class Fixes:
         laid = await self._drafted.fix_laid(row.drafted_id, plan, set_up.sources)
         if laid is None:
             raise NotStored(NOT_READY, 503)
-        if laid.grade != "can_run" or laid.changes_access:
+        if laid.grade != "can_run":
             raise NotStored(UNSAFE)
         digest = workflow_digest(laid.document)
         async with self._db.transaction("builder") as uow:
@@ -1104,7 +1101,7 @@ class Fixes:
         laid = await self._drafted.fix_laid(row.drafted_id, plan, sources)
         if laid is None:
             return Refused(NOT_READY)
-        if laid.grade != "can_run" or laid.changes_access:
+        if laid.grade != "can_run":
             return Refused(UNSAFE)
         async with self._db.transaction("builder") as uow:
             locked = await _row(uow.conn, fix_id, lock=True)
@@ -1479,8 +1476,6 @@ class Fixes:
             return said(row, state)
         if laid.report.stops:
             return FLAGGED
-        if laid.changes_access:
-            return ACCESS
         return None
 
     async def _evidence(self, row: FixRow, set_up: SetUpPlan, laid: FixLaid) -> FixEvidenceView:
