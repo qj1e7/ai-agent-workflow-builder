@@ -1385,8 +1385,9 @@ class ReplyEnvelope(BaseModel):
 
 class ReplyOffer(WireModel):
     """The button on a free reply's can't. It sends the registry's example request for the
-    closest Ready capability as the person's next message, so the Planner reads it again and any
-    write it sets up still waits for approval (ADR 0047)."""
+    closest Ready capability as the person's next message, so the Planner reads it again and lays
+    out any write it sets up as for any request, with an Ask an Approver step before it (ADR 0047,
+    ADR 0061)."""
 
     capability: str = Field(description="The id of a Ready capability in the registry.")
     request: str = Field(

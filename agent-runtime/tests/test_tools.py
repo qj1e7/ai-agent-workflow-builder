@@ -43,6 +43,15 @@ def test_a_write_tool_never_takes_its_target():
         BY_ID["jira.create_ticket"].parse({"title": "t", "body": "b", "project": "ADMIN"})
 
 
+def test_the_create_tool_says_a_ticket_waits_only_at_the_workflows_ask_an_approver_step():
+    description = BY_ID["jira.create_ticket"].description
+    assert "Nothing is created until" not in description
+    assert (
+        "The workflow creates it later. It waits for an Approver in Teams only where the "
+        "workflow has an Ask an Approver step before it."
+    ) in description
+
+
 def test_schemas_are_plain_with_no_references_titles_or_null_choices():
     for tool in TOOLS:
         text = json.dumps(tool.input_schema)

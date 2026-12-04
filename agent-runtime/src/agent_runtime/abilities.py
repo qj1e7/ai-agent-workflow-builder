@@ -1424,7 +1424,8 @@ AFTER: Final = words("after once when")
 def _place_only(part: Clause) -> Clause:
     """A part of where it goes without what only describes the ticket or the platform's own
     step: a relative clause, as in "one new Jira ticket that lists them", and an "after an
-    Approver says yes" clause, which every write goes through anyway."""
+    Approver says yes" clause, which names the Ask an Approver step the card lays out before each
+    write anyway."""
     if part and part[0].low in AFTER and any(w.low in A_YES_WORDS for w in part):
         return ()
     end = next((i for i, w in enumerate(part) if i and w.low in RELATIVES), len(part))
