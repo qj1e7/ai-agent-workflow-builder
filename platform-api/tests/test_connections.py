@@ -1,18 +1,11 @@
 import asyncio
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime, timedelta
 
 import httpx
 import pytest
 
 from platform_api.db import Database
-from platform_api.orchestration.agents import (
-    AgentRejected,
-    AgentUnavailable,
-    GitHubCheckResult,
-    GitHubProblem,
-    GitHubWorking,
-)
 from platform_api.orchestration.connections import (
     RECHECK_AFTER,
     TEAMS_NOT_CHECKED,
@@ -26,13 +19,16 @@ from platform_api.orchestration.connections import (
     Shown,
     WatchedChannel,
     due,
-    github_probe,
     jira_probe,
     model_probe,
     practice_teams,
     settle,
+    system_github_probe,
+    system_identity,
+    system_jira_probe,
 )
 from platform_api.orchestration.dispatch import (
+    PRACTICE,
     ApprovalNotice,
     ApprovalOutcome,
     DispatchFailure,
@@ -41,7 +37,9 @@ from platform_api.orchestration.dispatch import (
     identity_of,
 )
 from platform_api.orchestration.jira_rest import JiraAuth, JiraReach, JiraRestAdapter
+from platform_api.orchestration.keys_in_use import KeyInUse, KeyUnusable
 from platform_api.orchestration.model_settings import SettingsState
+from platform_api.orchestration.system_github import GitHubNotRead, GitHubReached
 from platform_api.orchestration.teams import TeamsStub
 from platform_api.settings import settings_from_env
 from platform_api.shared import ApprovalId, RunId
@@ -322,35 +320,163 @@ async def test_jira_answers_map_to_states_in_plain_words():
     assert (down.state, down.problem) == ("not_answering", "Jira is not answering.")
 
 
-@dataclass
-class FakeRuntime:
-    answer: GitHubCheckResult | AgentUnavailable | AgentRejected
+READS_KEY = KeyInUse(
+    "jira",
+    "jiraSoftwareCloudApi",
+    {"email": "reader@example.test", "apiToken": "reads-token-r7"},
+    "https://jira.example.test",
+    "reader@example.test",
+    from_settings=False,
+)
+GITHUB_KEY = KeyInUse(
+    "github",
+    "githubApi",
+    {"accessToken": "github-token-g4"},
+    "https://api.github.com",
+    None,
+    from_settings=False,
+)
+PRACTICE_JIRA = "http://platform-api:8000/practice-jira"
 
-    async def check_github(self) -> GitHubCheckResult | AgentUnavailable | AgentRejected:
+
+@dataclass
+class FakeSystemJira:
+    """Jira's System key as an Operator may change it while the platform runs (DG13), and what
+    Jira answers the reads with it. With no key, SystemJira reads as the writer."""
+
+    key: KeyInUse | KeyUnusable | None = None
+    answer: JiraReach = "working"
+
+    async def key_now(self) -> KeyInUse | KeyUnusable | None:
+        return self.key
+
+    async def check(self) -> JiraReach:
+        assert self.key is not None, "with no key the reads are the writer's, checked as such"
         return self.answer
 
 
-async def test_the_runtimes_github_answer_becomes_a_state_without_its_own_words():
-    ends = datetime(2026, 11, 14, 9, 0, tzinfo=UTC)
-    working = await github_probe(FakeRuntime(GitHubWorking(using_token=True, expires_at=ends)))()
-    assert working == Reading("working", expires_at=ends)
+@dataclass
+class FakeSystemGitHub:
+    key: KeyInUse | KeyUnusable | None = None
+    answer: GitHubReached | GitHubNotRead = field(default_factory=lambda: GitHubReached(None))
 
-    refused = await github_probe(
-        FakeRuntime(GitHubProblem(reason="token_refused", message="ghp_leaked_by_mistake"))
+    async def key_now(self) -> KeyInUse | KeyUnusable | None:
+        return self.key
+
+    async def check(self) -> GitHubReached | GitHubNotRead:
+        return self.answer
+
+
+async def test_home_checks_jira_with_the_system_key_our_blocks_read_with():
+    reads = FakeSystemJira(READS_KEY)
+    probe = system_jira_probe(reads, FakeJira("working"), "w1", key_hint)
+
+    assert await probe() == Reading("working", key_ends_in="r7")
+    reads.answer = "token_refused"
+    refused = await probe()
+    assert (refused.state, refused.problem, refused.key_ends_in) == (
+        "needs_attention",
+        "Jira does not accept the key.",
+        "r7",
+    )
+
+
+async def test_home_s_jira_works_only_while_the_account_for_approved_changes_does_too():
+    """The write connector's own account makes approved changes (deploys.APPROVED_JIRA). It is
+    another account than the System key, and nothing else checks it."""
+    refused = await system_jira_probe(
+        FakeSystemJira(READS_KEY), FakeJira("token_refused"), "w1", key_hint
     )()
-    assert refused.state == "needs_attention"
-    assert refused.problem == "GitHub does not accept the key."
-
-    unreachable = await github_probe(
-        FakeRuntime(GitHubProblem(reason="unreachable", message="anything"))
+    down = await system_jira_probe(
+        FakeSystemJira(READS_KEY), FakeJira("not_answering"), "w1", key_hint
     )()
-    assert unreachable.state == "not_answering"
 
-    silent = await github_probe(FakeRuntime(AgentUnavailable("the runtime is down")))()
-    assert silent.state == "not_answering"
-    assert silent.problem == "The agent runtime did not answer, so GitHub was not checked."
-    rejected = await github_probe(FakeRuntime(AgentRejected("401")))()
-    assert rejected.state == "not_answering"
+    assert (refused.state, refused.problem, refused.key_ends_in) == (
+        "needs_attention",
+        "Jira, for approved changes, does not accept the key.",
+        "w1",
+    )
+    assert (down.state, down.problem) == (
+        "not_answering",
+        "Jira, for approved changes, is not answering.",
+    )
+
+
+async def test_with_no_system_key_jira_is_read_and_checked_as_the_writer_alone():
+    assert await system_jira_probe(FakeSystemJira(), FakeJira("working"), "w1", key_hint)() == (
+        Reading("working", key_ends_in="w1")
+    )
+
+
+@pytest.mark.parametrize(("system", "name"), [("jira", "Jira"), ("github", "GitHub")])
+async def test_a_system_key_the_platform_can_t_use_asks_for_it_again(system: str, name: str):
+    unusable = KeyUnusable(system)
+    probe = (
+        system_jira_probe(FakeSystemJira(unusable), FakeJira("working"), "w1", key_hint)
+        if system == "jira"
+        else system_github_probe(FakeSystemGitHub(unusable), key_hint)
+    )
+    found = await probe()
+    assert (found.state, found.problem) == (
+        "needs_attention",
+        f"{name}'s key on Settings, Systems can't be read with now. Add it again there.",
+    )
+
+
+async def test_home_checks_github_with_the_system_key_our_blocks_read_with():
+    ends = datetime(2026, 12, 20, 9, 0, tzinfo=UTC)
+    github = FakeSystemGitHub(GITHUB_KEY, GitHubReached(ends))
+    probe = system_github_probe(github, key_hint)
+
+    assert await probe() == Reading("working", expires_at=ends, key_ends_in="g4")
+    github.answer = GitHubNotRead(failure="refused", code=401)
+    refused = await probe()
+    assert refused == Reading("needs_attention", "GitHub does not accept the key.")
+    github.answer = GitHubNotRead(failure="unavailable", code=503)
+    down = await probe()
+    assert (down.state, down.problem) == ("not_answering", "GitHub is not answering.")
+
+
+async def test_with_no_system_key_github_s_public_api_is_checked_with_no_key():
+    github = FakeSystemGitHub(None, GitHubReached(None))
+    assert await system_github_probe(github, key_hint)() == Reading("working")
+    github.answer = GitHubNotRead(failure="refused", code=403)
+    odd = await system_github_probe(github, key_hint)()
+    assert (odd.state, odd.problem) == (
+        "not_answering",
+        "GitHub answered in a way the platform did not expect.",
+    )
+
+
+async def test_a_new_system_key_starts_with_no_history_and_an_old_one_finds_its_own(
+    db: Database,
+):
+    reads = FakeSystemJira(READS_KEY)
+    jira = Entry(
+        "jira",
+        "Jira",
+        system_identity("jira", reads, PRACTICE, PRACTICE_JIRA),
+        Checked(system_jira_probe(reads, FakeJira("working"), None, key_hint)),
+    )
+    connections = Connections(db, [jira])
+    assert [(c.state, c.key_ends_in) for c in await connections.view()] == [("working", "r7")]
+
+    reads.key = replace(READS_KEY, data={**READS_KEY.data, "apiToken": "other-token-z9"})
+    reads.answer = "token_refused"
+    assert [(c.state, c.key_ends_in) for c in await connections.view()] == [
+        ("needs_attention", "z9")
+    ]
+
+    reads.key = READS_KEY
+    assert [(c.state, c.key_ends_in) for c in await connections.view()] == [("working", "r7")]
+
+
+async def test_a_system_key_for_the_practice_jira_is_the_practice_copy():
+    practice = FakeSystemJira(replace(READS_KEY, address=PRACTICE_JIRA, from_settings=True))
+    elsewhere = FakeSystemJira(READS_KEY)
+    assert await system_identity("jira", practice, PRACTICE, PRACTICE_JIRA)() == PRACTICE
+    assert await system_identity("jira", FakeSystemJira(), PRACTICE, PRACTICE_JIRA)() == PRACTICE
+    assert await system_identity("jira", elsewhere, PRACTICE, PRACTICE_JIRA)() != PRACTICE
 
 
 @dataclass
@@ -500,9 +626,10 @@ async def test_the_wiring_watches_only_a_real_teams_channel(db: Database):
     _, used = connections_for(
         practice,
         db,
+        FakeSystemJira(),
         FakeJira("working"),
         channel,
-        FakeRuntime(GitHubWorking(using_token=False)),
+        FakeSystemGitHub(),
         FakeModels(SettingsState(True, ACTIVE, None, [])),
     )
     assert used is stub
@@ -512,9 +639,10 @@ async def test_the_wiring_watches_only_a_real_teams_channel(db: Database):
     connections, used = connections_for(
         real,
         db,
+        FakeSystemJira(),
         FakeJira("working"),
         channel,
-        FakeRuntime(GitHubWorking(using_token=False)),
+        FakeSystemGitHub(),
         FakeModels(SettingsState(True, ACTIVE, None, [])),
     )
     assert isinstance(used, WatchedChannel) and webhook is not None
@@ -636,9 +764,10 @@ async def test_the_identity_kept_is_a_fingerprint_never_the_address_or_the_key(d
     connections, watched = connections_for(
         settings,
         db,
+        FakeSystemJira(),
         FakeJira("token_refused"),
         channel,
-        FakeRuntime(GitHubWorking(using_token=False)),
+        FakeSystemGitHub(),
         FakeModels(SettingsState(True, ACTIVE, None, [])),
     )
     await connections.view()

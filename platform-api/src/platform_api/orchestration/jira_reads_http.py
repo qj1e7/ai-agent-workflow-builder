@@ -2,7 +2,9 @@
 
 The agents read through our platform, never from Jira itself, so they hold no Jira key. Only a
 running task may read: the callback token names one run and one task, and the agent runtime holds
-it for that task alone. The routes are under /internal/, so the Portal's proxy never serves them.
+it for that task alone. Each read names the card that reads, which the agent runtime's code gives,
+never the model, and only the projects that card names are read, as for Confluence. The routes
+are under /internal/, so the Portal's proxy never serves them.
 """
 
 import re
@@ -100,8 +102,9 @@ def current_jira(request: Request) -> JiraPort:
 router = APIRouter(prefix="/internal/v1/runs/{run_id}/jira", tags=["internal"])
 Jira = Annotated[JiraPort, Depends(current_jira)]
 CallbackToken = Annotated[str, Header(alias="X-Callback-Token")]
+ReadingCard = Annotated[str, Query(description="The id of the card that reads.")]
 UNAUTHORIZED = error_response("The callback token is not valid for this run and task")
-FORBIDDEN = error_response("The run does not read Jira, or the project is not one of its cards'")
+FORBIDDEN = error_response("The run does not read Jira, or the reading card names no such project")
 NO_RUN = error_response("No such run, or no such ticket")
 JIRA_DOWN = error_response("Jira could not answer")
 JIRA_REFUSED = error_response("Jira refused the request")
@@ -119,9 +122,11 @@ def _jira_failed(error: JiraError) -> HTTPException:
     return HTTPException(status_code=503, detail="Jira could not answer")
 
 
-async def _admit(request: Request, run_id: RunId, task: str, token: str) -> frozenset[str]:
-    """Checks the token, then answers the Jira projects this run may read. Only a run of agent
-    cards may read at all, and only the projects on its cards."""
+async def _admit(
+    request: Request, run_id: RunId, task: str, card: str, token: str
+) -> frozenset[str]:
+    """Checks the token, then answers the Jira projects the reading card may read. Only a run of
+    agent cards may read at all, and only the projects on that card."""
     settings: Settings = request.app.state.settings
     db: Database = request.app.state.db
     if not verify_callback(settings.callback_signing_key, run_id, TaskId(task), token, db.clock()):
@@ -134,7 +139,7 @@ async def _admit(request: Request, run_id: RunId, task: str, token: str) -> froz
     spec = record.spec
     if not isinstance(spec.task, CardsTask):
         raise HTTPException(status_code=403, detail="This run does not read Jira")
-    return read_projects(spec.task)
+    return read_projects(spec.task, card)
 
 
 @router.get(
@@ -144,6 +149,7 @@ async def _admit(request: Request, run_id: RunId, task: str, token: str) -> froz
 async def search_tickets(
     run_id: RunId,
     task: Annotated[str, Query()],
+    card: ReadingCard,
     token: CallbackToken,
     request: Request,
     jira: Jira,
@@ -164,7 +170,7 @@ async def search_tickets(
     before that day. `issue_type` is one type or a comma-separated list, such as `Bug,Task`.
     Words of `text` shorter than 3 characters are ignored, and text with no word left matches
     nothing."""
-    allowed = await _admit(request, run_id, task, token)
+    allowed = await _admit(request, run_id, task, card, token)
     if project and STORED_JIRA_PROJECT_PATTERN.match(project) is None:
         raise HTTPException(422, "project is not a Jira project key")
     wanted: dict[str, TicketStatus | None] = {"": None, "To Do": "To Do", "Done": "Done"}
@@ -176,8 +182,8 @@ async def search_tickets(
     created = _start("created_since", created_since, zone)
     updated = _start("updated_before", updated_before, zone, days_later=1)
     kinds = tuple(dict.fromkeys(name.strip() for name in issue_type.split(",") if name.strip()))
-    if project and project not in allowed:
-        raise HTTPException(403, "This run may not read that Jira project")
+    if not allowed or (project and project not in allowed):
+        raise HTTPException(403, "The reading card names no such Jira project")
     words = _words(text)
     if text.strip() and not words:
         return PracticeTickets(tickets=[])
@@ -208,11 +214,12 @@ async def read_ticket(
     run_id: RunId,
     key: str,
     task: Annotated[str, Query()],
+    card: ReadingCard,
     token: CallbackToken,
     request: Request,
     jira: Jira,
 ) -> PracticeTicket:
-    allowed = await _admit(request, run_id, task, token)
+    allowed = await _admit(request, run_id, task, card, token)
     if STORED_JIRA_KEY_PATTERN.match(key) is None or key.rsplit("-", 1)[0] not in allowed:
         raise HTTPException(status_code=404, detail="No such ticket")
     try:

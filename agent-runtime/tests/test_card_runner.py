@@ -68,16 +68,22 @@ class Room:
         self.chat = chat
         self.source = source or FakeSource(langgraph_tags()[:8])
         self.jira = jira
+        self.jira_asked: list[str] = []
+        """The card each Jira reader was made for, which the code names, never the model."""
         self.seconds = 0.0
         self.runner = CardRunner(
             github_from(self.source),
-            lambda _: self.jira,
+            self.jira_for,
             sleep=self.clock.sleep,
             now=lambda: self.seconds,
         )
         self.request = request or card_request("run_01JD1")
         self.delivered: list[Any] = []
         self.events = EventLog(self.clock, self.delivered.append)
+
+    def jira_for(self, request: TaskRequest, card: str) -> JiraReader | None:
+        self.jira_asked.append(card)
+        return self.jira
 
     def run(self) -> TaskResult:
         inputs = self.request.inputs
@@ -926,6 +932,35 @@ def test_a_read_that_failed_says_so_with_its_source_repository_and_problem():
     assert "tags" not in read
 
 
+def test_each_agent_reads_jira_as_its_own_card_which_the_code_names():
+    """The platform reads only the Jira projects the reading card names, so the code names the
+    card, never the model, and an agent can't reach the project of another card of its run."""
+    tools = ("jira.search", "jira.read_ticket")
+    first = request_with(*tools).inputs.agents[0]  # type: ignore[union-attr]
+    second = first.card.model_copy(update={"id": "crd_second", "name": "Second agent"})
+    inputs = CardsInputs(
+        agents=[first, CardToRun(card=second, values={**VALUES, "Jira project": "OTHER"})]
+    )
+    request = card_request("run_01JD1").model_copy(update={"inputs": inputs})
+    jira = FakeJira()
+    chat = ScriptedChat(
+        script=[
+            asks(call("jira_search", {"project": "OTHER"}, "t1")),
+            asks(call("jira_read_ticket", {"key": "MOCK-1"}, "t2")),
+            AIMessage("Read it."),
+            asks(call("jira_search", {"project": "OTHER"}, "t3")),
+            AIMessage("Read it too."),
+        ]
+    )
+    room = Room(chat, jira=jira, request=request)
+
+    room.run()
+
+    assert room.jira_asked == [first.card.id, first.card.id, "crd_second"]
+    assert [search[0] for search in jira.searches] == ["MOCK", "OTHER"]
+    assert jira.reads == ["MOCK-1"]
+
+
 def test_each_agent_reads_github_as_its_own_card_which_the_code_names():
     """The platform reads only the repositories the reading card names (DG13), so the code
     names the card, never the model."""
@@ -949,7 +984,7 @@ def test_each_agent_reads_github_as_its_own_card_which_the_code_names():
         ]
     )
     room = Room(chat, request=request)
-    room.runner = CardRunner(releases_for, lambda _: None, sleep=room.clock.sleep)
+    room.runner = CardRunner(releases_for, lambda _, card: None, sleep=room.clock.sleep)
 
     room.run()
 

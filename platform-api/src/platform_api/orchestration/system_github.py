@@ -8,13 +8,16 @@ names for GitHub then. A key the platform can't use reads nothing. An Operator's
 through the vetted transport (platform_addresses.VettedTransport), so a name that answers with
 one of the platform's own addresses reaches nothing.
 
-There are two reads: a repository, and its newest releases. GitHub answers a renamed repository
+There are two reads: a repository, and its newest releases. Home's GitHub check asks GitHub's
+rate limit the same way, with the same key and client. GitHub answers a renamed repository
 with a redirect. The platform team chose only the first address, so every hop after it goes
 through the vetted transport, whatever the key (the Fable review of DG13, minor 4), and httpx
 sends the key to no other origin. The answer says the read moved."""
 
 import re
 from collections.abc import Mapping, Sequence
+from dataclasses import dataclass
+from datetime import UTC, datetime
 from http import HTTPStatus
 from typing import Annotated, Final, Literal
 from urllib.parse import quote
@@ -32,6 +35,8 @@ NOTES_LENGTH: Final = 400
 RETRY_STATUSES: Final = frozenset({429})
 NO_KEY: Final = "GitHub has a key on Settings, Systems that the platform can't use now."
 LIMITED: Final = "GitHub is limiting how often we can ask it. Try again later."
+EXPIRY_HEADER: Final = "github-authentication-token-expiration"
+EXPIRY_FORMATS: Final = ("%Y-%m-%d %H:%M:%S %Z", "%Y-%m-%d %H:%M:%S %z")
 HEADERS: Final = {
     "Accept": "application/vnd.github+json",
     "X-GitHub-Api-Version": "2022-11-28",
@@ -71,6 +76,14 @@ class GitHubNotRead(WireModel):
     status: Literal["not_read"] = "not_read"
     failure: Failure
     code: int | None = Field(description="GitHub's HTTP status, or null when none came.")
+
+
+@dataclass(frozen=True)
+class GitHubReached:
+    """GitHub answered the check with the key in use."""
+
+    expires_at: datetime | None
+    """When the key runs out, as GitHub says, or None for no key or one that never does."""
 
 
 type ReleasesAnswer = Annotated[GitHubReleases | GitHubNotRead, Field(discriminator="status")]
@@ -139,6 +152,16 @@ class SystemGitHub:
             return GitHubNotRead(failure="unavailable", code=None)
         return GitHubRepository(full_name=found.full_name, moved=bool(answer.history))
 
+    async def check(self) -> GitHubReached | GitHubNotRead:
+        """Home's GitHub check: GitHub's rate limit, which counts against no limit."""
+        answer = await self._call("/rate_limit", {})
+        if isinstance(answer, GitHubNotRead):
+            return answer
+        return GitHubReached(_expiry(answer))
+
+    async def key_now(self) -> KeyInUse | KeyUnusable | None:
+        return await self._keys.key_now("github")
+
     async def close(self) -> None:
         await self._client.aclose()
         await self._vetted.aclose()
@@ -148,22 +171,23 @@ class SystemGitHub:
     ) -> httpx.Response | GitHubNotRead:
         if not is_repo(repo):
             return GitHubNotRead(failure="refused", code=400)
-        match await self._keys.key_now("github"):
+        owner, name = (quote(part, safe="") for part in repo.split("/"))
+        return await self._call(f"/repos/{owner}/{name}{tail}", params)
+
+    async def _call(self, path: str, params: Mapping[str, int]) -> httpx.Response | GitHubNotRead:
+        match await self.key_now():
             case KeyUnusable():
                 return GitHubNotRead(failure="no_key", code=None)
             case None:
                 address, token, client = GITHUB_API, None, self._client
             case KeyInUse() as key:
-                token = str(key.data.get("accessToken") or "") or None
+                token = token_of(key)
                 address = key.address
                 client = self._client if key.from_settings else self._vetted
-        owner, name = (quote(part, safe="") for part in repo.split("/"))
         headers = dict(HEADERS) | ({} if token is None else {"Authorization": f"Bearer {token}"})
         try:
             first = await client.get(
-                f"{address.rstrip('/')}/repos/{owner}/{name}{tail}",
-                params=dict(params),
-                headers=headers,
+                f"{address.rstrip('/')}{path}", params=dict(params), headers=headers
             )
             response = first
             if first.next_request is not None:
@@ -172,6 +196,21 @@ class SystemGitHub:
         except httpx.HTTPError:
             return GitHubNotRead(failure="unavailable", code=None)
         return _refused(response) or response
+
+
+def token_of(key: KeyInUse) -> str | None:
+    return str(key.data.get("accessToken") or "") or None
+
+
+def _expiry(response: httpx.Response) -> datetime | None:
+    text = response.headers.get(EXPIRY_HEADER, "").strip()
+    for shape in EXPIRY_FORMATS:
+        try:
+            parsed = datetime.strptime(text, shape)
+        except ValueError:
+            continue
+        return parsed.astimezone(UTC) if parsed.tzinfo else parsed.replace(tzinfo=UTC)
+    return None
 
 
 def is_repo(repo: str) -> bool:

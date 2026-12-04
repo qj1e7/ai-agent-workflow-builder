@@ -10,7 +10,7 @@ set -euo pipefail
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 root="$(cd "$here/../../.." && pwd)"
 image="${N8N_IMAGE:-n8nio/n8n:2.42.6}"
-n8n=(docker run --rm -i --entrypoint node -e NODE_PATH=/usr/local/lib/node_modules/n8n/node_modules
+n8n=(docker run --rm -i --network none --entrypoint node -e NODE_PATH=/usr/local/lib/node_modules/n8n/node_modules
   -v "$here/editor_save.js:/editor_save.js:ro" -v "$here/pack_saves.js:/pack_saves.js:ro"
   -v "$root/n8n-node-pack/src:/pack:ro" "$image")
 

@@ -35,6 +35,8 @@ pytestmark = pytest.mark.anyio
 CARD_RUN = RunId("run_card")
 OTHER_RUN = RunId("run_release")
 TASK = TaskId("run_card/work/1")
+CARD = "crd_a"
+OTHER_CARD = "crd_b"
 PRP = ProposalId("prp_1")
 KEY = LOCAL_ENV["CALLBACK_SIGNING_KEY"]
 SINGAPORE = ZoneInfo("Asia/Singapore")
@@ -49,16 +51,21 @@ def header(token: str | None = None) -> dict[str, str]:
     return {"X-Callback-Token": token or token_for()}
 
 
-def card_spec() -> RunSpec:
+def reader(card_id: str, project: str) -> CardRun:
     card = CardSpec(
-        id="crd_a",
+        id=card_id,
         version=1,
         name="Reader",
         purpose="Reads.",
         inputs=[CardInput(name="Project", kind="jira_project")],
         blocks=[CardBlock(say="Look.", tool="jira.search")],
     )
-    values = {"Project": "MOCK"}
+    values = {"Project": project}
+    return CardRun(card, values, card_bindings(card, values))
+
+
+def card_spec() -> RunSpec:
+    """Two cards: CARD reads MOCK, and another card of the same run reads SECRET."""
     return RunSpec(
         use_case_id=UseCaseId("uc_card"),
         use_case_version=1,
@@ -66,7 +73,7 @@ def card_spec() -> RunSpec:
         owner=UserId("alice"),
         workflow="run",
         instruction="Read.",
-        task=CardsTask((CardRun(card, values, card_bindings(card, values)),)),
+        task=CardsTask((reader(CARD, "MOCK"), reader(OTHER_CARD, "SECRET"))),
         bindings={},
         approval_policy=ApprovalPolicy((ApprovalStep("Team approver", AnyApprover()),)),
     )
@@ -129,19 +136,26 @@ def search(
     *,
     run: RunId = CARD_RUN,
     token: str | None = None,
+    card: str = CARD,
     **query: str,
 ):
     return client.get(
         f"/internal/v1/runs/{run}/jira/tickets",
-        params={"task": TASK, **query},
+        params={"task": TASK, "card": card, **query},
         headers=header(token),
     )
 
 
-def read(client: httpx.AsyncClient, key: str, run: RunId = CARD_RUN, token: str | None = None):
+def read(
+    client: httpx.AsyncClient,
+    key: str,
+    run: RunId = CARD_RUN,
+    token: str | None = None,
+    card: str = CARD,
+):
     return client.get(
         f"/internal/v1/runs/{run}/jira/tickets/{key}",
-        params={"task": TASK},
+        params={"task": TASK, "card": card},
         headers=header(token),
     )
 
@@ -241,7 +255,7 @@ async def test_a_day_filter_takes_the_whole_singapore_day_from_00_00_to_23_59(
     found: list[str],
 ):
     await bugs_made_at(db, practice, *moments, done=name == "done_since")
-    query = {"task": TASK, "issue_type": "Bug", name: "2026-10-18"}
+    query = {"task": TASK, "card": CARD, "issue_type": "Bug", name: "2026-10-18"}
     answer = await client.get(
         f"/internal/v1/runs/{CARD_RUN}/jira/tickets", params=query, headers=header()
     )
@@ -290,17 +304,42 @@ async def test_a_search_tells_the_agent_when_it_was_cut_off_at_the_limit(
     assert len(cut.json()["tickets"]) == 50 and cut.json()["cut_off"] is True
 
 
-async def test_a_search_for_a_project_not_on_the_runs_cards_is_forbidden(
-    client: httpx.AsyncClient,
+@pytest.mark.parametrize("project", ["SECRET", "OTHER"])
+async def test_a_search_for_a_project_not_on_the_reading_card_is_forbidden(
+    client: httpx.AsyncClient, project: str
 ):
-    r = await search(client, project="SECRET")
+    """SECRET is on another card of the same run, and OTHER on no card at all."""
+    r = await search(client, project=project)
     assert r.status_code == 403
     assert "Board salaries" not in r.text
 
 
-async def test_a_wide_search_never_returns_another_projects_tickets(client: httpx.AsyncClient):
+async def test_a_wide_search_never_returns_another_cards_tickets(client: httpx.AsyncClient):
     r = await search(client, text="board salaries private")
     assert r.status_code == 200 and r.json()["tickets"] == []
+
+
+async def test_each_card_reads_only_the_project_it_names(client: httpx.AsyncClient):
+    found = await search(client, card=OTHER_CARD)
+    assert [t["key"] for t in found.json()["tickets"]] == ["SECRET-3"]
+    assert (await read(client, "SECRET-3", card=OTHER_CARD)).json()["title"] == "Board salaries"
+    assert (await search(client, card=OTHER_CARD, project="MOCK")).status_code == 403
+    assert (await read(client, "MOCK-1", card=OTHER_CARD)).status_code == 404
+
+
+async def test_a_card_the_run_does_not_hold_reads_nothing(client: httpx.AsyncClient):
+    assert (await search(client, card="crd_gone")).status_code == 403
+    assert (await read(client, "MOCK-1", card="crd_gone")).status_code == 404
+
+
+async def test_a_read_that_names_no_card_is_refused_before_jira_is_asked(
+    client: httpx.AsyncClient,
+):
+    for path in ("tickets", "tickets/MOCK-1"):
+        r = await client.get(
+            f"/internal/v1/runs/{CARD_RUN}/jira/{path}", params={"task": TASK}, headers=header()
+        )
+        assert r.status_code == 422 and "Release notes" not in r.text
 
 
 async def test_reading_a_ticket_returns_its_body_for_an_allowed_project(

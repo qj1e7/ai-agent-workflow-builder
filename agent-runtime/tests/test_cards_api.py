@@ -47,7 +47,7 @@ def make_app(
         github_from(FakeSource(langgraph_tags())), TemplateSummarizer(), sleep=clock.sleep
     )
     runner = CardRunner(
-        github_from(FakeSource(langgraph_tags()[:8])), lambda _: FakeJira(), sleep=clock.sleep
+        github_from(FakeSource(langgraph_tags()[:8])), lambda _, card: FakeJira(), sleep=clock.sleep
     )
 
     def chat_source(access: ModelAccess | None) -> ChatFor | None:
@@ -207,7 +207,7 @@ def test_the_platform_jira_address_comes_from_the_environment():
     assert settings.platform_jira_url == ORIGIN
     runtime = build_runtime(settings)
     assert runtime.cards is not None
-    reader = PlatformJiraFor(ORIGIN)(card_request("run_01JD1"))
+    reader = PlatformJiraFor(ORIGIN)(card_request("run_01JD1"), "crd_version_checker")
     assert reader is not None
 
 
@@ -241,7 +241,7 @@ def test_the_old_practice_jira_setting_is_refused_by_name():
 def test_without_a_platform_jira_address_the_jira_tools_have_no_reader():
     runtime = build_runtime(SETTINGS)
     assert runtime.cards is not None
-    assert runtime.cards.jira_for(card_request("run_01JD1")) is None
+    assert runtime.cards.jira_for(card_request("run_01JD1"), "crd_version_checker") is None
 
 
 def test_the_runtime_has_no_model_of_its_own_unless_one_is_set():
