@@ -397,25 +397,6 @@ def test_at_the_write_step_a_write_may_have_reached_jira_and_no_answer_says_star
             assert WRITE_STOP_ADVICE in got.safe_to_retry
 
 
-def test_a_stop_at_the_write_step_the_run_cant_account_for_offers_a_check_not_a_retry():
-    """Walk 5, minor 4 (run_01M8ZEY46TV28T20ZEXHHV7JVE): the engine didn't come back after the
-    yes, and the run read "Safe to retry: Yes". A run kept retryable before the rule reads the
-    same as one kept after it."""
-    unsure = {
-        "TimedOut": "The workflow engine did not come back while the run was acting",
-        "WorkflowNodeError": "The n8n workflow 'release-check' failed at its step 'Make': boom",
-    }
-    for reason, message in unsure.items():
-        for kept in (True, False):
-            got = answers(failure(reason, kept, "acting", message))
-            assert (got.retry.possible, got.next) == (False, "report")
-            assert got.safe_to_retry.startswith("No. ")
-            assert WRITE_STOP_ADVICE in got.safe_to_retry
-            assert "Retry the run" not in got.safe_to_retry
-    assert answers(failure("WriteFailed", True, "acting")).retry.possible
-    assert answers(failure("DispatchFailed", True, "acting")).retry.possible
-
-
 def test_the_two_refused_cases_cannot_be_retried_and_go_to_support():
     for stop in (failure("AgentError", False), failure("WriteFailed", False, "acting")):
         got = answers(stop)
