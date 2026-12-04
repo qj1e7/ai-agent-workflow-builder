@@ -29,7 +29,7 @@ import { RunBody } from './RunBody'
 import { stopPointer } from './stage'
 import { TroubleCard } from './TroubleCard'
 import { RunPill } from './RunPill'
-import { RunPlaceContext, type RunPlace } from './place'
+import { RunPlaceContext, workflowPath, type RunPlace } from './place'
 import { isFinished } from './runModel'
 import { troubleFaceOf } from './troubleFace'
 import { IconChevronLeft } from '../../ui/icons'
@@ -127,10 +127,6 @@ function LiveRunPage({ run, fromApproval }: { run: RunView; fromApproval: boolea
   if (!ready) return <FeedNotReady connection={live.connection} onRetry={tryAgain} />
   if (useCase.isLoading) return <Loading />
   return <RunView run={latest} useCase={useCase.data} live={live} fromApproval={fromApproval} detail={{ choice: detail, choose: setDetail }} />
-}
-
-function backTo(useCase: UseCaseView | undefined): string {
-  return useCase?.template === 'software_watchlist' ? `/workflows/${useCase.use_case_id}` : '/workflows'
 }
 
 function useFollowUntilScrolled(newest: number, loadedUpTo: number, list: RefObject<HTMLOListElement | null>): void {
@@ -291,7 +287,7 @@ function RunView({ run, useCase, live, fromApproval, detail }: RunViewProps) {
   return (
     <div className={styles['page']}>
       {fromChat ? null : (
-        <Link to={backTo(useCase)} className={styles['back']}>
+        <Link to={workflowPath(run.use_case_id)} className={styles['back']}>
           <IconChevronLeft size={16} />
           {run.use_case_name}
         </Link>

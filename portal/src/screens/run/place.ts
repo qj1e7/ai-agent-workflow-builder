@@ -15,3 +15,6 @@ export const RunPlaceContext = createContext<RunPlace | null>(null)
 export function useRunPlace(): RunPlace | null {
   return useContext(RunPlaceContext)
 }
+
+/** Where the link named for the workflow goes from its run: that workflow's own page. */
+export const workflowPath = (useCaseId: string): string => `/workflows/${useCaseId}`
