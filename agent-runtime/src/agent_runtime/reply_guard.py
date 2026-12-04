@@ -270,11 +270,12 @@ WILL_HAPPEN: Final = re.compile(
     r"raise|file|go\s+out|write|email|notify)\b",
     re.IGNORECASE,
 )
-"""A promise that something set up will happen, which says it was set up, unless the sentence
-says when, as "once you turn it on, it will run every Monday"."""
+"""A promise that something set up will happen, which says it was set up, unless its clause or
+one before it says when, as "once you turn it on, it will run every Monday". A condition only
+after it, as "and you can pause it whenever you like", excuses nothing."""
 IS_WRITTEN: Final = re.compile(rf"\b(?:is|are)\s+{WRITTEN}\b", re.IGNORECASE)
-"""A present passive, as "your ticket is created", which says it happened unless the sentence
-says when, as "a ticket is created only after a yes"."""
+"""A present passive, as "your ticket is created", which says it happened unless its clause or
+one before it says when, as "a ticket is created only after a yes"."""
 CONDITION: Final = re.compile(
     r"\b(?:after|once|when|whenever|until|only|if|unless|before|each\s+time|every\s+time)\b",
     re.IGNORECASE,
@@ -306,7 +307,10 @@ def _says_it_happened(sentence: str) -> bool:
         if not ON_WHILE.search(_own_clause(sentence, on.start())):
             return True
     promised = IS_WRITTEN.search(sentence) or WILL_HAPPEN.search(sentence)
-    return promised is not None and not CONDITION.search(sentence)
+    if promised is None:
+        return False
+    cut = CLAUSE_BREAK.search(sentence, promised.end())
+    return not CONDITION.search(sentence, 0, len(sentence) if cut is None else cut.start())
 
 
 def claims_nothing_done(reply: Shown, given: Given) -> bool:
