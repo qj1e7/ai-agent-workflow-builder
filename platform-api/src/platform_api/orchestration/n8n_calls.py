@@ -883,7 +883,7 @@ def run_stopped(why: str) -> Refused:
 
 
 def unknown(what: str, value: str) -> Refused:
-    return Refused(422, f'Our platform does not know the {what} "{value}".')
+    return Refused(422, f'Our platform does not know the {what} “{value}”.')
 
 
 @dataclass(frozen=True)
@@ -1287,7 +1287,7 @@ def failure_words(failed: FailedExecution, read_anything: bool) -> str:
     if stop is not None:
         words = stop_words(stop)
     else:
-        node = f'"{failed.node}"' if failed.node else "A block"
+        node = f'“{failed.node}”' if failed.node else "A block"
         said = one_line(failed.message or "n8n gave no reason", MESSAGE_LIMIT)
         words = f"{node} failed in n8n: {sentence(said)}"
     return words if read_anything else f"{NOTHING_READ_YET} {words}"

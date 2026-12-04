@@ -27,6 +27,11 @@ INSIDE = re.compile(r"[A-Za-z0-9}]'[A-Za-z]")
 CLOSING = re.compile(r"[A-Za-z]s'(?!\w)")
 OPENING = re.compile(r"(?<![\w'])'(?=\S)")
 """A quote that opens a quoted word, as in 'Read releases', whose closing quote is not a word's."""
+QUOTED = re.compile(
+    r'(?<![\w"\\=])"(?=[^\s"])[^"\n]*[^\s"]"(?![\w"])|(?<![\w"\\=])"[^\s"]"(?![\w"])'
+)
+"""A straight double quote pair around a name, as in "Edit Fields" failed: “Edit Fields” is the
+platform's spelling. A pair stuck to a word, as in key="x", is code."""
 LOGGERS = frozenset({"log", "logger"})
 REGEX_CALLS = frozenset(
     {"compile", "match", "fullmatch", "search", "sub", "subn", "findall", "finditer", "split"}
@@ -45,7 +50,37 @@ OFFER = (
     " the eval cases that cover the offer."
 )
 
+QUOTES_TYPED = (
+    "Quotes a value or the words a person typed, which the reply repeats as they were typed."
+)
+CODE_TEXT = "A pattern or a JSON text, not the platform's words."
+SCENARIO_WORDS = (
+    "Scenario words for a model, which keep their straight quotes with the scenario unit (W10a)."
+)
+
 STAYS_STRAIGHT: dict[str, str] = {
+    "card_runner.py::_searching": QUOTES_TYPED,
+    "contracts.py::card_finished": QUOTES_TYPED,
+    "contracts.py::scenario_explain_request": SCENARIO_WORDS,
+    "drafting.py::library_text": PROMPT,
+    "monitoring/masking.py::KEY_SHAPE_SOURCES": CODE_TEXT,
+    "plan_settings.py::settle": TOOL,
+    "reading.py::FILLED_IN_FROM": QUOTES_TYPED,
+    "reading.py::READ_FROM": QUOTES_TYPED,
+    "reading.py::NO_TIME_BUT": QUOTES_TYPED,
+    "reading.py::NOT_A_RUN_TIME": QUOTES_TYPED,
+    "reading.py::NOT_EXACT": QUOTES_TYPED,
+    "reading.py::NOT_HELD": QUOTES_TYPED,
+    "reading.py::NO_DAYS": QUOTES_TYPED,
+    "reading.py::render_search": QUOTES_TYPED,
+    "reading.py::_clash_notes": QUOTES_TYPED,
+    "scenario_explaining.py::*": SCENARIO_WORDS,
+    "scenario_writing.py::*": SCENARIO_WORDS,
+    "workflow_plan.py::_KEY": CODE_TEXT,
+    "workflow_plan.py::_NAME": CODE_TEXT,
+    "workflow_plan.py::_locator": TOOL,
+    "workflow_plan.py::_locator_fits": TOOL,
+    "workflow_plan.py::_Walk.bad": TOOL,
     "abilities.py::RUN_PLACES": TYPED,
     "abilities.py::WHERE_WORDS": TYPED,
     "abilities.py::PERSONS": TYPED,
@@ -139,7 +174,10 @@ STAYS_STRAIGHT: dict[str, str] = {
 
 
 def straight(words: str) -> bool:
-    """Whether the words hold a straight apostrophe inside a word, or closing one."""
+    """Whether the words hold a straight apostrophe inside a word, or closing one, or a name
+    between straight double quotes."""
+    if QUOTED.search(words):
+        return True
     if INSIDE.search(words):
         return True
     return any(OPENING.search(words, 0, m.start()) is None for m in CLOSING.finditer(words))
@@ -254,7 +292,7 @@ def found_straight() -> list[tuple[str, int, str, str]]:
 
 def stays(module: str, owner: str, words: str) -> str | None:
     """The STAYS_STRAIGHT entry that lets the string stay straight, or None."""
-    for key in (f"{module}::{words}", f"{module}::{owner}"):
+    for key in (f"{module}::{words}", f"{module}::{owner}", f"{module}::*"):
         if key in STAYS_STRAIGHT:
             return key
     return None
@@ -281,6 +319,8 @@ def test_the_check_catches_the_shapes_it_names() -> None:
         "{name}'s key",
         "other runs' files",
         "Type 'yes', then the team's list",
+        '"Edit Fields" failed in n8n: x',
+        'the block "x"',
     ):
         assert straight(words), words
     for words in (
@@ -290,6 +330,8 @@ def test_the_check_catches_the_shapes_it_names() -> None:
         "'Read releases': GitHub answered 404",
         "SELECT to_regclass('orchestration.runs')",
         "this.restrictFileAccessTo = '~/.n8n-files';",
+        "“Edit Fields” failed in n8n: x",
+        'Bearer error="invalid_token"',
     ):
         assert not straight(words), words
 

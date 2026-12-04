@@ -433,7 +433,7 @@ async def test_a_change_that_takes_the_yes_away_runs_with_a_risk_note(c: ChangeL
     c.edit(change, without_yes)
     done = await c.done(change)
     assert done["grade"] == "can_run"
-    assert done["findings"] == ['"Create ticket" makes its changes with no approval on each run.']
+    assert done["findings"] == ['“Create ticket” makes its changes with no approval on each run.']
     assert "Deleted “Ask an Approver”." in done["changes"]
     assert (done["can_deploy"], done["why_not_deploy"]) == (True, None)
     pressed = await c.press(change)

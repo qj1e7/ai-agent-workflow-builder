@@ -289,7 +289,7 @@ def vary(
         path = allow.varies.get(variation)
         if path is None:
             what = _WHAT_VARIES[variation]
-            return f'{allow.said} has no {what} to vary with "{variation}".'
+            return f'{allow.said} has no {what} to vary with “{variation}”.'
         _, value = _at(first, path)
         match variation:
             case "suffix":

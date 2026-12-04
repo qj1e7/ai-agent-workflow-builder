@@ -169,7 +169,7 @@ def _ran_findings(fields: HandRun, env: HandRun, python: HandRun) -> list[str]:
         )
     elif env.status == "error" and ENV_REFUSED not in (env.error or ""):
         findings.append(
-            f'n8n’s $env check ended in an error other than "{ENV_REFUSED}", so bootstrap can’t '
+            f'n8n’s $env check ended in an error other than “{ENV_REFUSED}”, so bootstrap can’t '
             "tell that $env is closed"
         )
     elif env.status != "error":

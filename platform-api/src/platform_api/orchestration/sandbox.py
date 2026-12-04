@@ -560,7 +560,7 @@ def _not_kept(sent: Mapping[str, Any], held: Mapping[str, Any] | None) -> tuple[
     ours, theirs = sandbox_form(sent), sandbox_form(held)
     a, b = _blocks(ours), _blocks(theirs)
     names = sorted(name for name in a.keys() | b.keys() if a.get(name) != b.get(name))
-    changed = [f'the block "{name}"' for name in names] + [
+    changed = [f'the block “{name}”' for name in names] + [
         f"its {part}"
         for part in PARTS
         if workflow_digest({part: ours[part]}) != workflow_digest({part: theirs[part]})

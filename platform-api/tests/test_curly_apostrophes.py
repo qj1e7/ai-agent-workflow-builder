@@ -26,6 +26,11 @@ INSIDE = re.compile(r"[A-Za-z0-9}]'[A-Za-z]")
 CLOSING = re.compile(r"[A-Za-z]s'(?!\w)")
 OPENING = re.compile(r"(?<![\w'])'(?=\S)")
 """A quote that opens a quoted word, as in 'Read releases', whose closing quote is not a word's."""
+QUOTED = re.compile(
+    r'(?<![\w"\\=])"(?=[^\s"])[^"\n]*[^\s"]"(?![\w"])|(?<![\w"\\=])"[^\s"]"(?![\w"])'
+)
+"""A straight double quote pair around a name, as in "Edit Fields" failed: “Edit Fields” is the
+platform's spelling. A pair stuck to a word, as in key="x", is code."""
 LOGGERS = frozenset({"log", "logger"})
 REGEX_CALLS = frozenset(
     {"compile", "match", "fullmatch", "search", "sub", "subn", "findall", "finditer", "split"}
@@ -43,7 +48,40 @@ N8N_NAME = (
     " every workflow that uses it, as a block's name is."
 )
 
+SQL = "SQL: a quoted identifier."
+JSON_TEXT = "A JSON or JavaScript text, not the platform's words."
+REGEX = "A pattern, matched against code."
+TYPED_TITLE = (
+    "Quotes a ticket title or a typed value, which the platform repeats as it was typed and"
+    " compares with the write."
+)
+SCENARIO_WORDS = (
+    "Scenario words, in the files of the scenario unit (W10a), which still spell the quotes"
+    " straight."
+)
+
 STAYS_STRAIGHT: dict[str, str] = {
+    "builder/card_store.py::CardLibrary.agents_of": SQL,
+    "builder/n8n_facts.py::_PLACES": SQL,
+    "builder/service.py::Builder._insert_agent_use_case": SQL,
+    "builder/versions.py::add_version": SQL,
+    "builder/versions.py::publish": SQL,
+    "contracts/cards_stories.py::card_run_events": TYPED_TITLE,
+    "contracts/drafted_stories.py::N8N_SAYS": N8N_SAID,
+    "contracts/n8n_access_stories.py::SET_UP_BEFORE": JSON_TEXT,
+    "contracts/planner_stories.py::CLASH_ROWS": TYPED_TITLE,
+    "contracts/stories.py::APPROVAL_NOTICE": TYPED_TITLE,
+    "n8n_catalogue.py::dump": JSON_TEXT,
+    "orchestration/jira_tickets.py::scoped": "JQL, Jira's query language.",
+    "orchestration/key_shapes.py::RUNTIME_KEY_SHAPES": REGEX,
+    "orchestration/scenario_grades.py::*": SCENARIO_WORDS,
+    "orchestration/scenarios.py::*": SCENARIO_WORDS,
+    "orchestration/simulated_calls.py::*": SCENARIO_WORDS,
+    "orchestration/workflow_check.py::_KEY": REGEX,
+    "orchestration/workflow_check.py::_NAME": REGEX,
+    "orchestration/workflow_check.py::_STRING": REGEX,
+    "orchestration/write_actions.py::_ticket_phrase": TYPED_TITLE,
+    "orchestration/write_actions.py::intents": TYPED_TITLE,
     "builder/explain.py::_negated": MATCHED,
     "builder/sweep.py::the platform's own record of it": LOGGED,
     "contracts/planner_stories.py::I'll approve it myself": STANDS_FOR_TYPED,
@@ -56,7 +94,10 @@ STAYS_STRAIGHT: dict[str, str] = {
 
 
 def straight(words: str) -> bool:
-    """Whether the words hold a straight apostrophe inside a word, or closing one."""
+    """Whether the words hold a straight apostrophe inside a word, or closing one, or a name
+    between straight double quotes."""
+    if QUOTED.search(words):
+        return True
     if INSIDE.search(words):
         return True
     return any(OPENING.search(words, 0, m.start()) is None for m in CLOSING.finditer(words))
@@ -171,7 +212,7 @@ def found_straight() -> list[tuple[str, int, str, str]]:
 
 def stays(module: str, owner: str, words: str) -> str | None:
     """The STAYS_STRAIGHT entry that lets the string stay straight, or None."""
-    for key in (f"{module}::{words}", f"{module}::{owner}"):
+    for key in (f"{module}::{words}", f"{module}::{owner}", f"{module}::*"):
         if key in STAYS_STRAIGHT:
             return key
     return None
@@ -198,6 +239,9 @@ def test_the_check_catches_the_shapes_it_names() -> None:
         "{name}'s key",
         "other runs' files",
         "Type 'yes', then the team's list",
+        '"Edit Fields" failed in n8n: x',
+        'Needs a fix: "Code in JavaScript" uses a block.',
+        'the block "x"',
     ):
         assert straight(words), words
     for words in (
@@ -207,6 +251,8 @@ def test_the_check_catches_the_shapes_it_names() -> None:
         "'Read releases': GitHub answered 404",
         "SELECT to_regclass('orchestration.runs')",
         "this.restrictFileAccessTo = '~/.n8n-files';",
+        "“Edit Fields” failed in n8n: x",
+        'Bearer error="invalid_token"',
     ):
         assert not straight(words), words
 

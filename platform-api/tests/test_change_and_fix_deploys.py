@@ -29,7 +29,7 @@ STOP = {
     "stage": "working",
     "reason": "WorkflowNodeError",
     "retryable": True,
-    "message": '"Propose" failed in n8n: Referenced node doesn’t exist.',
+    "message": '“Propose” failed in n8n: Referenced node doesn’t exist.',
 }
 """A fix's stop as the platform keeps it, from a block that stopped on its own expression: every
 block failure can be retried (walk 7)."""

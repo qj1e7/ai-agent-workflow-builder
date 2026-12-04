@@ -61,12 +61,12 @@ WRITE_SECONDS: Final = 30.0
 EXPLAIN_SECONDS: Final = 15.0
 
 NOTE_SAID: Final[Mapping[NoteKind, str]] = {
-    "stopped": '"{block}" stopped the run with no reason people can act on',
-    "went_on": '"{block}" let the run go on',
-    "ended_early": '"{block}" ended the run before the approval step',
-    "changes": '"{block}" asked for other changes than expected',
-    "no_end": '"{block}" kept the run from ending',
-    "unknown": 'Something went wrong at "{block}"',
+    "stopped": '“{block}” stopped the run with no reason people can act on',
+    "went_on": '“{block}” let the run go on',
+    "ended_early": '“{block}” ended the run before the approval step',
+    "changes": '“{block}” asked for other changes than expected',
+    "no_end": '“{block}” kept the run from ending',
+    "unknown": 'Something went wrong at “{block}”',
 }
 SERVED_SAID: Final[Mapping[str, str]] = {
     "empty": "found nothing new",
@@ -140,9 +140,9 @@ def note_words(note: FailureNote, plays: Sequence[PlayOut]) -> str:
     said = NOTE_SAID[note.kind].format(block=note.block)
     play = next((p for p in plays if p.block == note.source), None)
     if play is not None and play.serve == "varied" and play.vary:
-        said += f' when "{play.block}" gave {_joined([VARIED_SAID[v] for v in play.vary])}'
+        said += f' when “{play.block}” gave {_joined([VARIED_SAID[v] for v in play.vary])}'
     elif play is not None and play.serve in SERVED_SAID:
-        said += f' when "{play.block}" {SERVED_SAID[play.serve]}'
+        said += f' when “{play.block}” {SERVED_SAID[play.serve]}'
     detail = "" if note.detail is None else DETAIL_SAID.format(detail=note.detail)
     return f"{said}.{detail}"
 

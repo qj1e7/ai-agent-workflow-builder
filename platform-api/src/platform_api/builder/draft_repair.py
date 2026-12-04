@@ -168,7 +168,7 @@ def one_project_only(keys: Sequence[str]) -> str:
 
 
 def one_project_input(names: Sequence[str]) -> str:
-    quoted = _and_list([f'"{name}"' for name in names])
+    quoted = _and_list([f'“{name}”' for name in names])
     return (
         f"An agent reads and writes in one Jira project, but this one was drafted with {quoted}. "
         "Say in your words which project it should use."
@@ -406,7 +406,7 @@ def _steps(blocks: Sequence[CardBlock]) -> tuple[list[CardBlock], list[str], set
         tool = TOOL_OF.get(_squashed(given)) if given else None
         if given and tool is None:
             unknown.add(_squashed(given))
-            left_out.append(say.rstrip(" .") or f'A step with no words, for "{given}"')
+            left_out.append(say.rstrip(" .") or f'A step with no words, for “{given}”')
         elif tool is not None:
             kept.append(CardBlock(say=say or f"{RULES[tool].name}.", tool=tool))
         elif say:

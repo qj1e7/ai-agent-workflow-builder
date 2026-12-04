@@ -364,7 +364,7 @@ async def test_no_test_run_starts_on_a_draft_n8n_would_run_unchecked(k: Keyed):
     with_a_member_s_key(k.n8n.workflows[workflow_id])
     answer = await runs(k, use_case_id)
     assert answer.status_code == 409
-    words = '"Tell Slack" uses a key the platform did not make.'
+    words = '“Tell Slack” uses a key the platform did not make.'
     assert answer.json()["detail"] == STOPPED_TEST.format(found=words)
     slack_in(k, workflow_id)["credentials"] = {"slackApi": {"id": SLACK, "name": "Slack"}}
     assert (await runs(k, use_case_id)).status_code == 201

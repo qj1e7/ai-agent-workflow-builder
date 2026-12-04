@@ -141,7 +141,7 @@ async def test_the_kept_run_can_be_retried_and_its_cause_is_inside_the_workflow(
         "stage": "working",
         "reason": "WorkflowNodeError",
         "retryable": True,
-        "message": f'"{CODE_BLOCK}" failed in n8n: Cannot read properties of undefined '
+        "message": f'“{CODE_BLOCK}” failed in n8n: Cannot read properties of undefined '
         "(reading 'map') [line 4].",
         "block": CODE_BLOCK,
     }

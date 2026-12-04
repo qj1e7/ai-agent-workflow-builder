@@ -554,7 +554,7 @@ async def test_safety_a_block_that_is_off_or_held_can_t_run(v: Versions, node_ty
     view = await v.view(use_case_id)
     assert view["grade"] == "cant_run"
     [finding] = view["findings"]
-    assert finding.startswith(f'"Added in n8n" uses {node_type}, {said}'), finding
+    assert finding.startswith(f'“Added in n8n” uses {node_type}, {said}'), finding
 
 
 @pytest.mark.parametrize(
@@ -571,7 +571,7 @@ async def test_a_block_the_checker_can_t_describe_is_a_risk_note(v: Versions, no
     view = await v.view(use_case_id)
     assert view["grade"] == "can_run"
     assert view["findings"] == [
-        f'"Added in n8n" uses {node_type}, which the checker can’t describe.'
+        f'“Added in n8n” uses {node_type}, which the checker can’t describe.'
     ]
 
 
@@ -1521,7 +1521,7 @@ async def test_safety_the_sweep_grades_every_workflow_again_under_new_rules_and_
     view = await v.view(use_case_id)
     assert (view["version"], view["grade"]) == (1, "cant_run")
     assert view["findings"] == [
-        '"Send it out" uses n8n-nodes-base.executeCommand, which our n8n doesn’t load.'
+        '“Send it out” uses n8n-nodes-base.executeCommand, which our n8n doesn’t load.'
     ]
     assert await version_row(v.own, use_case_id, 1) == before
     row = await v.own.row(
@@ -1650,7 +1650,7 @@ async def test_safety_while_bootstrap_is_not_ready_the_grade_uses_the_error_work
     monkeypatch.setattr(drafts, "recorded_error_workflow_id", recorded)
     assert await v.builder.sweep.sweep() == [Regraded(use_case_id, 1, "cant_run")]
     assert (await v.view(use_case_id))["findings"] == [
-        '"Send it out" uses n8n-nodes-base.executeCommand, which our n8n doesn’t load.'
+        '“Send it out” uses n8n-nodes-base.executeCommand, which our n8n doesn’t load.'
     ]
 
 
