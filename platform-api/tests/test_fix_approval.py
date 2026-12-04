@@ -704,6 +704,7 @@ async def test_a_proposal_makes_the_fix_ready_and_deploy_to_live_asks_for_its_ap
         "approvers_kept": True,
     }
     assert evidence["approvers"] == []
+    assert page["approvers"] == 1, "walk 9, m2: who approves each run shows on a fix's page too"
     assert page["report"]["reworded"] is None
 
 
@@ -807,8 +808,10 @@ async def test_a_fix_that_asks_more_approvers_shows_the_count_on_its_own_row(fix
 
     pressed = await fix_lab.deploy(view["fix_id"])
     assert pressed.status_code == 202, pressed.text
-    evidence = (await fix_lab.page(pressed.json()["approval_id"]))["fix"]
+    page = await fix_lab.page(pressed.json()["approval_id"])
+    evidence = page["fix"]
     assert evidence["approvers"] == [{"step": ASK, "before": 1, "after": 2}]
+    assert page["approvers"] == 2, "who approves each run, as the fixed version asks"
     assert evidence["changes"] == []
     assert {c["check"]: c["passed"] for c in evidence["checks"]}["approvers_kept"] is True
 

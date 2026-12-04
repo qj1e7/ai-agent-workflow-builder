@@ -5552,7 +5552,7 @@
                 "type": "null"
               }
             ],
-            "description": "For a drafted workflow's deploy: how many Approvers its Ask an Approver step asks on each run, one after the other, whether or not a write follows. Null when it has no such step.",
+            "description": "For a drafted workflow's deploy, a fix or a change: how many Approvers its Ask an Approver step asks on each run, one after the other, whether or not a write follows. Null when it has no such step.",
             "title": "Approvers"
           },
           "change": {

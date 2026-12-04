@@ -888,6 +888,7 @@ class Changes:
             held=STALE if row.digest != state.request.digest else await self._held(row, report),
             after_yes=after_yes(row, await self._life(row)),
             change=await self._evidence(row, report),
+            document=row.document,
         )
 
     async def held_now(self, state: SetUpState) -> str | None:

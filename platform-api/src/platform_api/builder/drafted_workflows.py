@@ -636,6 +636,9 @@ class SideApproval:
     fix: FixEvidenceView | None = None
     change: ChangeEvidenceView | None = None
     again: AgainEvidenceView | None = None
+    document: Mapping[str, Any] | None = None
+    """The new version as n8n runs it, which the page reads the Approvers each run asks from,
+    as it does a drafted workflow's. None for a side that makes no new version."""
 
 
 class ApprovalSide(Protocol):
@@ -1757,6 +1760,7 @@ class DraftedWorkflows:
             fix=shown.fix,
             change=shown.change,
             again=shown.again,
+            approvers=None if shown.document is None else asked_approvers(shown.document),
         )
 
     async def decide(
