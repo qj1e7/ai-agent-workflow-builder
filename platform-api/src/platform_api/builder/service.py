@@ -111,7 +111,14 @@ from platform_api.builder.planning import (
     plan,
 )
 from platform_api.builder.simulations import Claimed, Simulations
-from platform_api.builder.sweep import OpenRequests, VersionsSweep, moved_systems, systems_moved
+from platform_api.builder.sweep import (
+    CHANGED_IN_N8N_TOO,
+    OpenRequests,
+    VersionsSweep,
+    moved_systems,
+    systems_moved,
+    what_moved,
+)
 from platform_api.builder.templates import (
     AGENT_CARDS,
     SOFTWARE_WATCHLIST,
@@ -1309,6 +1316,8 @@ class Builder:
         ):
             # Put back writes the same version, whose record names the old address or account,
             # so its runs would stop at their first call. Only Deploy to live records the new.
+            if await self._held_otherwise(row["n8n_workflow_id"], kept.version_id):
+                return HeldBefore(f"{what_moved(moved)} {CHANGED_IN_N8N_TOO}")
             return HeldBefore(systems_moved(moved))
         after = went_live(state)
         live = is_on(after)
@@ -1343,6 +1352,16 @@ class Builder:
             await _mark_published(uow, use_case_id, current.number, by)
         await _record(uow, use_case_id, Recorded("put_back", by, via))
         return None
+
+    async def _held_otherwise(self, workflow_id: str, version_id: str) -> bool:
+        """n8n holds another version of the workflow than this one, as Deploy to live again's
+        move finds it. n8n not answering finds nothing."""
+        assert self._n8n is not None
+        try:
+            now = await self._n8n.look(workflow_id)
+        except N8nError, httpx.HTTPError:
+            return False
+        return now is not None and now.version_id != version_id
 
     async def _write_approved(
         self, workflow_id: str, kept: Held, live: bool

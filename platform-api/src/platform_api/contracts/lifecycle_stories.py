@@ -40,8 +40,8 @@ from platform_api.builder.n8n_draft import (
 )
 from platform_api.builder.planner_deploys import DEPLOYING, PlannerDeployView
 from platform_api.builder.planner_deploys import WAITING as WAITS_FOR_AN_APPROVER
+from platform_api.builder.redeploys import CHANGED_IN_N8N, NOTHING_MOVED, DeployAgainView
 from platform_api.builder.redeploys import DEPLOYING as DEPLOYING_AGAIN
-from platform_api.builder.redeploys import NOTHING_MOVED, DeployAgainView
 from platform_api.builder.redeploys import WAITING as WAITS_FOR_AN_APPROVER_AGAIN
 from platform_api.contracts.cards_stories import INSTRUCTION, USE_CASE_NAME, VALUES
 from platform_api.contracts.cards_stories import USE_CASE as AGENT_USE_CASE
@@ -367,6 +367,7 @@ READY_AGAIN = DeployAgainView(
     can_deploy=True,
     why_not_deploy=None,
     approval_off=False,
+    changed_in_n8n=False,
     moved=[JIRA_MOVED],
     deploy=None,
     approval_link=None,
@@ -397,6 +398,9 @@ DEPLOY_AGAIN: dict[str, DeployAgainView] = {
     ),
     "nothing-moved": READY_AGAIN.model_copy(
         update={"can_deploy": False, "why_not_deploy": NOTHING_MOVED, "moved": []}
+    ),
+    "changed-in-n8n": READY_AGAIN.model_copy(
+        update={"can_deploy": False, "why_not_deploy": CHANGED_IN_N8N, "changed_in_n8n": True}
     ),
 }
 DRAFT_USE_CASE = AGENT_USE_CASE.model_copy(

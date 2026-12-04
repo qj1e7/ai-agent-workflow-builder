@@ -41,7 +41,7 @@ from platform_api.builder.drafted_workflows import NotFound, Refused, SideApprov
 from platform_api.builder.explain import WorkflowExplained, view_of
 from platform_api.builder.held_before import held_before
 from platform_api.builder.lifecycle import ChangedOutside, Lifecycle, lifecycle_of
-from platform_api.builder.sweep import what_moved
+from platform_api.builder.sweep import CHANGED_IN_N8N_TOO, what_moved
 from platform_api.builder.versions import authors_from, run_digest
 from platform_api.builder.workflow_report import SetUp, workflow_report
 from platform_api.db import Connection, Database, hold_workflow
@@ -70,9 +70,7 @@ NOT_OFF: Final = "It isn't off for a changed system any more, so nothing went li
 CHANGED: Final = (
     "Its version in use changed since Deploy to live again was pressed, so it stays off."
 )
-CHANGED_IN_N8N: Final = (
-    "n8n holds another version of it now, so it stays off. Put back the approved version first."
-)
+CHANGED_IN_N8N: Final = CHANGED_IN_N8N_TOO
 NO_N8N: Final = "This platform isn't connected to n8n, so nothing can go live."
 MOVED_AGAIN: Final = (
     "A system it uses changed again since this was asked, so it can't be approved. An Operator "
@@ -93,6 +91,11 @@ class DeployAgainView(WireModel):
     )
     approval_off: bool = Field(
         description="The approval switch is off, so a press goes live with no Approver."
+    )
+    changed_in_n8n: bool = Field(
+        description="n8n holds another version of it than the one in use, so it can't go live "
+        "again as it was, and Put back can't either. The one way back is a change through the "
+        "sandbox, which why_not_deploy says."
     )
     moved: list[MovedSystemView] = Field(
         description="Each system the version's deploy record names whose address or account the "
@@ -232,18 +235,33 @@ class Redeploys:
         elif not moved:
             why_not = NOTHING_MOVED
         marked = isinstance(in_use.state, ChangedOutside)
+        changed_in_n8n = marked and why_not is None and await self._held_otherwise(in_use)
+        if changed_in_n8n:
+            why_not = CHANGED_IN_N8N
         waiting = going if going is not None and going.state == "waiting" else None
         return DeployAgainView(
             use_case_id=in_use.use_case_id,
             can_deploy=marked and why_not is None,
             why_not_deploy=why_not if marked else None,
             approval_off=off,
+            changed_in_n8n=changed_in_n8n,
             moved=moved,
             deploy=None if latest is None else await deploy_view(self._approvals, latest),
             approval_link=None
             if waiting is None or waiting.approval_id is None or waiting.subject_id != subject
             else deploy_link(waiting.approval_id),
         )
+
+    async def _held_otherwise(self, in_use: InUse) -> bool:
+        """n8n holds another version of the workflow than the one in use, as the move finds it.
+        n8n not answering finds nothing, and the move looks again."""
+        if self._n8n is None or in_use.n8n_workflow_id is None:
+            return False
+        try:
+            workflow = await self._n8n.look(in_use.n8n_workflow_id)
+        except N8nError, httpx.HTTPError:
+            return False
+        return workflow is not None and workflow.version_id != in_use.n8n_version_id
 
     async def _ask(self, in_use: InUse, by: UserId, moved: list[str]) -> DeployAsk:
         savers = await self._systems.key_savers()

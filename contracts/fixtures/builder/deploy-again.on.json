@@ -3,6 +3,7 @@
   "can_deploy": false,
   "why_not_deploy": null,
   "approval_off": false,
+  "changed_in_n8n": false,
   "moved": [],
   "deploy": {
     "deploy_id": "dep_01JPLANNERRELEASE",

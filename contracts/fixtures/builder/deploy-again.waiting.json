@@ -3,6 +3,7 @@
   "can_deploy": false,
   "why_not_deploy": "Waiting for an Approver. You can't approve your own deploy.",
   "approval_off": false,
+  "changed_in_n8n": false,
   "moved": [
     {
       "system": "Jira",

@@ -423,6 +423,7 @@ PARSERS: dict[str, TypeAdapter[Any]] = {
             "approval-off",
             "waiting",
             "deploying",
+            "changed-in-n8n",
             "on",
             "test-failed",
             "nothing-moved",

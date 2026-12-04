@@ -226,6 +226,15 @@ def systems_moved(names: Sequence[str]) -> str:
     return f"{what_moved(names)} Deploy to live again to turn it back on."
 
 
+CHANGED_IN_N8N_TOO: Final = (
+    "n8n holds another version of it now, so it can't go live again as it was. Change it through "
+    "the sandbox, then deploy the change to live."
+)
+"""The one way back for a workflow off for a changed system that was then changed in n8n too:
+Put back would write the version whose record names the old places, and Deploy to live again
+would put live a copy n8n no longer holds (the final review of the deploy gate, minor 3)."""
+
+
 def what_moved(names: Sequence[str]) -> str:
     if len(names) == 1 and " " not in names[0]:
         return f"{names[0]}'s address or account changed."

@@ -5342,6 +5342,11 @@
             "title": "Can Deploy",
             "type": "boolean"
           },
+          "changed_in_n8n": {
+            "description": "n8n holds another version of it than the one in use, so it can't go live again as it was, and Put back can't either. The one way back is a change through the sandbox, which why_not_deploy says.",
+            "title": "Changed In N8N",
+            "type": "boolean"
+          },
           "deploy": {
             "anyOf": [
               {
@@ -5383,6 +5388,7 @@
           "can_deploy",
           "why_not_deploy",
           "approval_off",
+          "changed_in_n8n",
           "moved",
           "deploy",
           "approval_link"

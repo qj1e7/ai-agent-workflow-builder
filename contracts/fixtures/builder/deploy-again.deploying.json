@@ -3,6 +3,7 @@
   "can_deploy": false,
   "why_not_deploy": "It's being deployed to live now.",
   "approval_off": false,
+  "changed_in_n8n": false,
   "moved": [
     {
       "system": "Jira",

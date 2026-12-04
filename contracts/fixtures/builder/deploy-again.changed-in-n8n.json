@@ -1,0 +1,18 @@
+{
+  "use_case_id": "uc_01JD0",
+  "can_deploy": false,
+  "why_not_deploy": "n8n holds another version of it now, so it can't go live again as it was. Change it through the sandbox, then deploy the change to live.",
+  "approval_off": false,
+  "changed_in_n8n": true,
+  "moved": [
+    {
+      "system": "Jira",
+      "was_address": "https://acme.atlassian.net",
+      "was_account": "ops@acme.test",
+      "address": "https://acme-new.atlassian.net",
+      "account": "ops@acme.test"
+    }
+  ],
+  "deploy": null,
+  "approval_link": null
+}
