@@ -47,6 +47,18 @@ describe('Start from the Portal', () => {
     expect(description.properties).toEqual([]);
   });
 
+  it("tells a person in n8n's editor that only the Portal starts it, so Execute workflow waits for nothing", () => {
+    const { description } = new StartFromPortal();
+    expect(description.eventTriggerDescription).toBe(
+      'Only the Portal starts this workflow, so this waits for nothing. Stop it and save. In a sandbox copy, press Done in the Portal to try it.',
+    );
+    expect(description.triggerPanel).toEqual({
+      header: 'Starts only from the Portal',
+      executionsHelp:
+        'Execute workflow here waits for a start that never comes. In a sandbox copy, save and press Done in the Portal to try it on practice systems. A live workflow starts with Run now or Test run in the Portal.',
+    });
+  });
+
   it.each(['run_now', 'test', 'retry'])('starts one execution for a signed %s start, passing on no signature', async (kind) => {
     const start = signedStart({ kind });
     const { out, status } = await deliver(start);

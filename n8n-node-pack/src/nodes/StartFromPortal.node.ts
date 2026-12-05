@@ -42,6 +42,13 @@ export class StartFromPortal implements INodeType {
     inputs: [],
     outputs: ['main'],
     webhooks: [{ name: 'default', httpMethod: 'POST', responseMode: 'onReceived', path: START_PATH, isFullPath: false }],
+    eventTriggerDescription:
+      'Only the Portal starts this workflow, so this waits for nothing. Stop it and save. In a sandbox copy, press Done in the Portal to try it.',
+    triggerPanel: {
+      header: 'Starts only from the Portal',
+      executionsHelp:
+        'Execute workflow here waits for a start that never comes. In a sandbox copy, save and press Done in the Portal to try it on practice systems. A live workflow starts with Run now or Test run in the Portal.',
+    },
     properties: [],
   };
 
