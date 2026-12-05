@@ -1,8 +1,9 @@
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { unwrap } from './client'
+import { queryOptions, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { unwrap, type ApiClient } from './client'
 import { useApiClient, useCacheScope } from './context'
 import { keys } from './queries'
 import type { ChangeView, WorkflowChangeOut } from './types'
+import { VERSIONS_REFRESH_MS } from './workflowQueries'
 
 export const CHANGE_POLL_MS = 3000
 
@@ -10,17 +11,24 @@ export const CHANGE_POLL_MS = 3000
 export const changeMoving = (change: Pick<ChangeView, 'state'> | null | undefined): boolean =>
   change !== null && change !== undefined && ['read_back', 'sent', 'approved', 'tried'].includes(change.state)
 
-/** Whether the person can make a sandbox copy of the workflow to change it, and its newest change. Read again while that change moves. */
-export function useWorkflowChange(useCaseId: string, { enabled = true }: { readonly enabled?: boolean } = {}) {
-  const client = useApiClient()
-  const user = useCacheScope()
-  return useQuery({
+/**
+ * Whether the person can make a sandbox copy of the workflow to change it, and its newest change. Read again every few seconds while
+ * that change moves, else as often as the versions list, so a change another person deploys, discards or opens shows without a reload.
+ */
+export function changeQuery(client: ApiClient, user: string, useCaseId: string, enabled: boolean) {
+  return queryOptions({
     enabled,
     queryKey: keys.useCaseChange(user, useCaseId),
     queryFn: async () => unwrap(await client.GET('/api/v1/use-cases/{use_case_id}/change', { params: { path: { use_case_id: useCaseId } } })),
-    refetchInterval: (query) => (changeMoving(query.state.data?.change) ? CHANGE_POLL_MS : false),
+    refetchInterval: (query) => (changeMoving(query.state.data?.change) ? CHANGE_POLL_MS : VERSIONS_REFRESH_MS),
     retry: false,
   })
+}
+
+export function useWorkflowChange(useCaseId: string, { enabled = true }: { readonly enabled?: boolean } = {}) {
+  const client = useApiClient()
+  const user = useCacheScope()
+  return useQuery(changeQuery(client, user, useCaseId, enabled))
 }
 
 /** What a change answered is the workflow's newest change now, so the page shows it before the next read. */

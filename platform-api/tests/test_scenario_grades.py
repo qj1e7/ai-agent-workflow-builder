@@ -15,7 +15,6 @@ from platform_api.orchestration.recorded_samples import RecordedSamples
 from platform_api.orchestration.scenario_grades import (
     AFTER_WRITE,
     EXPECTED,
-    NO_WRITE_EXPECTED,
     WAIT_LIMIT_SECONDS,
     coverage,
     grade,
@@ -352,6 +351,8 @@ EDIT = "Edit Fields"
 ASK_TWO = "Ask 2 Approvers"
 ASK_EXITS = ("No answer", "Done", "Declined", "Nothing to change")
 REFERENCED = "Referenced node doesn't exist"
+REACHES_THE_YES_OR_ENDS = "It reaches the approval step, runs to the end, or ends with nothing new."
+DECLINED_OR_ENDS = "It ends as Declined, runs to the end, or ends with nothing new."
 
 
 def set_then_ask(value: str) -> dict[str, Any]:
@@ -391,7 +392,7 @@ def test_a_version_with_no_write_passes_each_case_once_it_gets_past_the_stop() -
     yes = simulated(approver="yes", woke="delivered")
     after_yes = execution("success", (START, EDIT, ASK_TWO, "Done"))
     done = grade(plan, made["happy_path"], yes, after_yes)
-    assert (done.verdict, done.expected) == ("passed", NO_WRITE_EXPECTED["happy_path"])
+    assert (done.verdict, done.expected) == ("passed", REACHES_THE_YES_OR_ENDS)
     no = simulated(approver="no", woke="delivered")
     declined = execution("success", (START, EDIT, ASK_TWO, "Declined"))
     graded = grade(plan, made["approver_says_no"], no, declined)
@@ -511,11 +512,32 @@ def test_a_passed_case_of_a_version_with_no_write_expects_each_ending_code_passe
         "passed",
         "It reached the approval step with 0 changes proposed.",
     )
-    assert done.expected == (
-        "It reaches the approval step, runs to the end, or ends with nothing new."
+    assert done.expected == REACHES_THE_YES_OR_ENDS
+    plan = planned(release_check(write=False))
+    run = simulated(proposed=[change()], approver="no", woke="delivered")
+    ended = execution("success", (*UP_TO_ASK, "Declined"))
+    assert grade(plan, staged(plan)["approver_says_no"], run, ended).expected == DECLINED_OR_ENDS
+
+
+def test_a_version_with_no_approval_step_expects_only_the_endings_it_can_reach():
+    """Walk 12: NW13 has no approval step, yet its happy path expected "It reaches the approval
+    step, runs to the end, or ends with nothing new.\""""
+    field = {"id": "a1", "name": "x", "value": "={{ $json.x }}", "type": "string"}
+    nodes = [
+        ours(START, "StartFromPortal"),
+        block(EDIT, "n8n-nodes-base.set", 3.4, assignments={"assignments": [field]}, options={}),
+    ]
+    edges = {START: to(EDIT)}
+    plan = planned(
+        {"name": "New workflow 13", "nodes": nodes, "connections": edges, "settings": {}}
     )
-    assert NO_WRITE_EXPECTED["approver_says_no"] == (
-        "It ends as Declined, runs to the end, or ends with nothing new."
+    made = staged(plan)["happy_path"]
+
+    graded = grade(plan, made, simulated(), execution("success", (START, EDIT)))
+
+    assert (graded.verdict, graded.expected) == (
+        "passed",
+        "It runs to the end, or ends with nothing new.",
     )
 
 
@@ -528,7 +550,7 @@ def test_approver_says_no_takes_the_no_exit_only_of_a_step_the_run_reached_with_
     made = staged(plan)["approver_says_no"]
     by_the_proposal = (START, IS_IT_NEW, "Propose a change", "Ask an Approver", EXITS[3])
     graded = grade(plan, made, simulated(), execution("success", by_the_proposal))
-    assert (graded.verdict, graded.expected) == ("passed", NO_WRITE_EXPECTED["approver_says_no"])
+    assert (graded.verdict, graded.expected) == ("passed", DECLINED_OR_ENDS)
     left_alone = (START, IS_IT_NEW, ASK_ALONE, ALONE_EXITS[3])
     graded = grade(plan, made, simulated(), execution("success", left_alone))
     assert (graded.verdict, graded.expected) == ("failed", EXPECTED["approver_says_no"])

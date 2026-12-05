@@ -208,10 +208,14 @@ def check_words(check: str, passed: bool) -> str:
     return (CHECK_WORDS if passed else FAILED_CHECK_WORDS)[check]
 
 
-def checked_said(simulation: SimulationView | None, can_deploy: bool) -> str:
-    """A checked change's words. A scenario that failed on practice systems leads, in the words
-    the Approver's check has for it, and Deploy to live stays, since the Approver reads the
-    result too."""
+def checked_said(simulation: SimulationView | None, can_deploy: bool, cant_run: str | None) -> str:
+    """A checked change's words, led by the fact that decides what the person can do. Why it
+    can't run, `cant_run`, comes first, and its cases on practice systems show below it (walk
+    12, minor 4). Else a scenario that failed on practice systems leads, in the words the
+    Approver's check has for it, and Deploy to live stays, since the Approver reads the result
+    too."""
+    if cant_run is not None:
+        return cant_run
     if simulation is not None and any(c.verdict == "failed" for c in simulation.cases):
         return check_words("every_scenario_passed", False)
     return CHECKED if can_deploy else CHECKED_ONLY
@@ -368,13 +372,14 @@ def and_meanwhile(
 
 def in_short_of(changes: Sequence[str], life: Lifecycle | None, base: int) -> str:
     """The Teams card's In short: what changed, as the approval page leads with it, then what
-    runs meanwhile. Each line is whole, so only as many as fit the card are named, and the rest
-    are counted."""
+    runs meanwhile. It shows on the card once decided too, so it never says until when: the
+    card's own asking line does. Each line is whole, so only as many as fit the card are named,
+    and the rest are counted."""
 
     def told(shown: int) -> str:
         more = len(changes) - shown
         rest = [f"And {more} more. Open the request to see them all."] if more else []
-        return and_meanwhile(" ".join([*changes[:shown], *rest]), life, base, until_yes=True)
+        return and_meanwhile(" ".join([*changes[:shown], *rest]), life, base)
 
     shown = min(len(changes), CARD_CHANGES)
     while shown > 1 and len(told(shown)) > CARD_SUMMARY_LIMIT:
@@ -1131,6 +1136,12 @@ class Changes:
             case _:
                 return await self._said(row, state)
 
+    async def _cant_run(self, row: ChangeRow, state: ChangeState, person: Principal) -> str | None:
+        """Why a checked change can't run, as `person` reads it, or None when it can."""
+        if state != "checked" or row.grade == "can_run":
+            return None
+        return await self._flagged(row, person)
+
     async def _flagged(self, row: ChangeRow, person: Principal) -> str:
         """Why it can't be deployed: the checker's words for each stop, graded as Done grades it
         under today's rules, never a risk note's. Then the next step, for the person who made the
@@ -1324,7 +1335,7 @@ class Changes:
             use_case_id=row.use_case_id,
             name=row.name,
             state=state,
-            said=checked_said(simulation, can_deploy)
+            said=checked_said(simulation, can_deploy, await self._cant_run(row, state, viewer))
             if state == "checked"
             else await self._said(row, state),
             base_version=row.base_version,

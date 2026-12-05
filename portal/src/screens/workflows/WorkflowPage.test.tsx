@@ -928,6 +928,15 @@ describe('the workflow page with a sandbox n8n', () => {
     expect(buttons(html)).not.toContain('Deploy to live')
   })
 
+  it('leads a copy that can’t run with why, said once, before Discard and its cases on practice systems (walk 12, minor 4)', () => {
+    const shown = text(mainOf(render({ me: withN8n, change: asOffer(changeflagged) })))
+    const reason = changeflagged.why_not_deploy
+    expect(shown.split(reason)).toHaveLength(2)
+    const at = (s: string) => shown.indexOf(s)
+    expect(at(reason)).toBeLessThan(at('Discard'))
+    expect(at('Discard')).toBeLessThan(at('Tried 4 cases on practice systems'))
+  })
+
   it('says approval is off beside Deploy to live while the switch is off, and not while it is on', () => {
     const off = render({ me: withN8n, change: asOffer(changeapprovaloff) })
     expect(buttons(off)).toContain('Deploy to live')

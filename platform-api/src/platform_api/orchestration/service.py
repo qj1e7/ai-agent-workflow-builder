@@ -449,6 +449,12 @@ TEST_STARTS_AGAIN = (
 """n8n's own retry of a test run would run n8n's blocks in a run that isn't by hand, where their
 pinned output may not stand in for them (DG-PIN)."""
 NO_EXECUTION = "n8n holds no execution of this run to retry."
+TRIED_NOT_LIVE = (
+    "This test run tried a version that isn’t live yet, and a retry can’t put it live. Change it "
+    "through a sandbox copy, then deploy it to live again."
+)
+"""The test run of a new version beside the one in use: its deploy decides once whether that
+version goes live, and a retry would only run the same test again (walk 12, minor 3)."""
 NOT_CHECKED_IN_TIME = CannotRetry(
     "n8n didn’t answer in time. Open the run to see whether it can be retried."
 )
@@ -1372,6 +1378,17 @@ class Orchestrator:
         return (await self._store.executions_of(uow, [run_id])).get(run_id, ())
 
     async def _check(
+        self, record: RunRecord, state: Failed, executions: Sequence[N8nExecutionId]
+    ) -> RetryCheck:
+        """The one answer to whether the run can be retried now. The test run of a version
+        beside the one in use never is: its next step is a sandbox copy. What ran before it
+        stopped is still said, as the stop's own check finds it."""
+        check = await self._stop_check(record, state, executions)
+        if record.spec.beside:
+            return CannotRetry(TRIED_NOT_LIVE, "change", check.ran)
+        return check
+
+    async def _stop_check(
         self, record: RunRecord, state: Failed, executions: Sequence[N8nExecutionId]
     ) -> RetryCheck:
         """Every check a retry would meet, made before it is pressed: the stop's own kind, the

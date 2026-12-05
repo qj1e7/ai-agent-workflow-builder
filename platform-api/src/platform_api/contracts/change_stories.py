@@ -176,7 +176,7 @@ def change_fixtures() -> dict[str, WireModel]:
     checked = read_back.model_copy(
         update={
             "state": "checked",
-            "said": checked_said(PASSED, True),
+            "said": checked_said(PASSED, True, None),
             "simulation": PASSED,
             "can_deploy": True,
             "why_not_deploy": None,
@@ -256,11 +256,11 @@ def change_fixtures() -> dict[str, WireModel]:
         "builder/change.read-back.json": read_back,
         "builder/change.checked.json": checked,
         "builder/change.failed-practice.json": checked.model_copy(
-            update={"said": checked_said(SIMULATED, True), "simulation": SIMULATED}
+            update={"said": checked_said(SIMULATED, True, None), "simulation": SIMULATED}
         ),
         "builder/change.flagged.json": checked.model_copy(
             update={
-                "said": checked_said(PASSED, False),
+                "said": checked_said(PASSED, False, flagged([f.text for f in held.stops], None)),
                 "grade": held.grade,
                 "findings": [f.text for f in held.findings],
                 "can_deploy": False,
@@ -269,7 +269,7 @@ def change_fixtures() -> dict[str, WireModel]:
         ),
         "builder/change.checks.json": checked.model_copy(
             update={
-                "said": checked_said(PASSED, False),
+                "said": checked_said(PASSED, False, None),
                 "can_deploy": False,
                 "why_not_deploy": fix_first(1),
                 "checks": [

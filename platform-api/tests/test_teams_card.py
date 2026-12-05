@@ -8,6 +8,9 @@ import pytest
 from jsonschema import Draft6Validator
 
 from platform_api.app import create_app
+from platform_api.builder.changes import CHANGE_NAME, in_short_of
+from platform_api.builder.fixes import FIX_NAME, IN_SHORT
+from platform_api.builder.lifecycle import On
 from platform_api.db import Database
 from platform_api.orchestration.dispatch import (
     ApprovalNotice,
@@ -300,6 +303,7 @@ def test_an_outcome_goes_on_top_and_replaces_an_earlier_one():
 
 ASKING = (
     "until an Approver approves",
+    "until an Approver says yes",
     "Who can decide",
     "can’t decide",
     "who is not part of",
@@ -342,6 +346,21 @@ def test_a_decided_card_says_what_was_decided_and_drops_the_asking_lines():
         "Approved by Bob Deploy to live: Release check, from Carol. "
         "Every Monday at 17:00, it reads GitHub."
     )
+
+
+def test_a_decided_fix_or_change_card_drops_its_asking_sentence_too():
+    """Walk 12, minor 2: the 8:00 fix card read "Approved by Bob", then "A fix for a run that
+    stopped. Nothing changes until an Approver approves it." In short is shown whether or not
+    the card still asks, so it holds no asking sentence of its own."""
+    fix = replace(SET_UP, name=FIX_NAME.format(name="Release check"), in_short=IN_SHORT)
+    changed = in_short_of(["“Edit Fields” sets x."], On(), 2)
+    change = replace(SET_UP, name=CHANGE_NAME.format(name="Release check"), in_short=changed)
+    for notice in (fix, change):
+        waiting = deploy_card(notice)
+        assert any(words in said(waiting) for words in ASKING), "a waiting card asks"
+        for outcome in (APPROVED, DECLINED):
+            decided = said(with_outcome(waiting, outcome))
+            assert [w for w in ASKING if w in decided] == [], (notice.name, decided)
 
 
 def test_a_declined_card_gives_the_declined_record_under_who_decided():

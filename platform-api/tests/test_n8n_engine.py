@@ -1045,15 +1045,18 @@ async def test_safety_a_test_run_started_again_runs_the_checked_draft_by_hand_ag
     assert len(e.records.draft_runs) == 2, "the draft, run by hand again"
 
 
-async def failed_test_run(e: Engine, checked: str | None = None) -> tuple[RunId, str]:
+async def failed_test_run(
+    e: Engine, checked: str | None = None, beside: bool = False
+) -> tuple[RunId, str]:
     """A test run whose Read failed, as n8n ran the draft by hand. `checked` is the draft's
-    version id the platform checked before it, as a test run asked for in the Portal holds."""
+    version id the platform checked before it, as a test run asked for in the Portal holds.
+    `beside`: the test run of a new version beside the one in use, as Deploy to live starts for
+    a change or a fix."""
     e.pinned.on = False
     target = OWN.n8n
     assert target is not None
-    run_id = await e.start(
-        replace(OWN, stops_at_gate=True, n8n=replace(target, draft_version=checked))
-    )
+    draft = replace(target, draft_version=checked)
+    run_id = await e.start(replace(OWN, test=beside, stops_at_gate=True, beside=beside, n8n=draft))
     await e.tick()
     pending = await e.state(run_id)
     assert isinstance(pending, Pending) and pending.claimant is not None
@@ -1078,6 +1081,25 @@ async def test_safety_a_test_run_stopped_at_one_of_ours_starts_again_from_its_tr
 
     assert e.records.retries == [] and await e.outbox(RETRY) == [], "n8n's own retry is never asked"
     assert len(e.records.draft_runs) == 2, "the draft, run by hand again"
+
+
+async def test_the_test_run_of_a_version_that_isn_t_live_offers_the_sandbox_copy_not_retry(
+    e: Engine, postgres: PostgresUrls
+):
+    """Walk 12, minor 3, and walk 11, minor 6: a change's test run of a version that never went
+    live read "Yes. Nothing was written, so a retry is safe." and offered Retry beside the
+    sandbox step. Its deploy decided once that the version doesn't go live, so a retry would run
+    the same test again and put nothing live."""
+    run_id, _ = await failed_test_run(e, beside=True)
+
+    said = (await troubleshoot(e, postgres, run_id))["answers"]
+    refused = await e.orchestrator.retry(run_id, ALICE)
+    await e.tick(timedelta(seconds=3))
+
+    assert (said["retry"]["possible"], said["next"]) == (False, "change")
+    assert said["safe_to_retry"].startswith("No. This test run tried a version that isn’t live")
+    assert isinstance(refused, NotRetryable)
+    assert len(e.records.draft_runs) == 1, "the test isn't run again"
 
 
 @pytest.mark.parametrize(

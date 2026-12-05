@@ -81,6 +81,8 @@ NO_WRITE_ENDINGS: Final[Mapping[ScenarioKind, tuple[Ending, ...]]] = {
     "approver_says_no": ("declined", "finished", "nothing_new"),
 }
 """How a version with no write may end in the cases about the yes: as the version says."""
+ASKED_ENDINGS: Final[frozenset[Ending]] = frozenset({"reached_yes", "declined"})
+"""The endings only a version with an Ask an Approver step can reach."""
 ENDS_AS: Final[Mapping[Ending, str]] = {
     "reached_yes": "reaches the approval step",
     "finished": "runs to the end",
@@ -89,16 +91,20 @@ ENDS_AS: Final[Mapping[Ending, str]] = {
 }
 
 
+def _no_write_endings(plan: SimulationPlan, kind: ScenarioKind) -> tuple[Ending, ...]:
+    """The endings code passes a case about the yes at, for a version with no write: only those
+    the version can reach, so a version with no Ask an Approver step never ends at the yes."""
+    endings = NO_WRITE_ENDINGS[kind]
+    if plan.having("ask"):
+        return endings
+    return tuple(ending for ending in endings if ending not in ASKED_ENDINGS)
+
+
 def _ends_in(endings: Sequence[Ending]) -> str:
     *first, last = (ENDS_AS[ending] for ending in endings)
     return f"It {', '.join(first)}, or {last}."
 
 
-NO_WRITE_EXPECTED: Final[Mapping[ScenarioKind, str]] = {
-    kind: _ends_in(endings) for kind, endings in NO_WRITE_ENDINGS.items()
-}
-"""What a case about the yes expects of a version with no write, named from the endings code
-passes it at, so the words never promise less than the grade (walk 10, minor 3)."""
 WITH_A_REASON: Final[frozenset[Ending]] = frozenset(
     {"reached_yes", "finished", "nothing_new", "declined", "stopped"}
 )
@@ -288,7 +294,7 @@ def _problem(
     """None when the run is what the kind expects, else the words of what happened instead."""
     match staged.kind:
         case "happy_path" | "approver_says_no" if _as_the_version_says(plan, staged.kind, ran):
-            if seen.ending not in NO_WRITE_ENDINGS[staged.kind]:
+            if seen.ending not in _no_write_endings(plan, staged.kind):
                 return seen.happened
             return _wrong_change(plan, run) if seen.ending == "reached_yes" and run else None
         case "happy_path":
@@ -343,8 +349,10 @@ def grade(
     failed = seen.ending in ("failed", "wrong_write", "did_not_end")
     problem = seen.happened if failed else _problem(plan, staged, run, seen, ran)
     expected = EXPECTED[staged.kind]
-    if _as_the_version_says(plan, staged.kind, ran):
-        expected = NO_WRITE_EXPECTED.get(staged.kind, expected)
+    if _as_the_version_says(plan, staged.kind, ran) and staged.kind in NO_WRITE_ENDINGS:
+        # Named from the endings code passes the case at, so the words never promise other
+        # than the grade (walk 10, minor 3, and walk 12).
+        expected = _ends_in(_no_write_endings(plan, staged.kind))
     verdict: Verdict = "passed" if problem is None else "failed"
     happened = seen.happened if problem is None else problem
     stopped_at = seen.at if seen.ending in ("stopped", "failed") else None
