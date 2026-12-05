@@ -349,8 +349,8 @@ describe('the drafted card’s simulation (ADR 0054, PR 7)', () => {
 
   it('shows a case no block could play as Not tried, never as passed', () => {
     const words = text(card(simulated as DraftedWorkflowView))
-    expect(words).toContain('Not tried Timeout')
-    expect(words).not.toContain('Passed Timeout')
+    expect(words).toContain('Not tried Source too slow')
+    expect(words).not.toContain('Passed Source too slow')
     expect(words).toContain('Passed Normal run')
   })
 
