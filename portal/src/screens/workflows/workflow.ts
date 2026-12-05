@@ -116,8 +116,6 @@ export function stageOfLast(last: LastRun): StageFacts {
   }
 }
 
-/** A test run that ran to the yes, or to the end with nothing to write: the one a draft must pass before Turn it on. It wrote nothing either way. */
-export const testPassed = (last: LastRun | null): boolean => last !== null && last.test && last.state === 'succeeded' && (last.outcome === 'test_passed' || last.outcome === 'nothing_to_write')
 
 /** A full run, in the same facts, so Recent runs and the list say the same words. */
 export function stageOfRun(run: RunView): StageFacts {
@@ -261,12 +259,12 @@ export function workflowPath(useCase: Pick<UseCaseView, 'use_case_id'>): string 
   return `/workflows/${useCase.use_case_id}`
 }
 
-export type Control = 'run' | 'pause' | 'resume' | 'delete' | 'test' | 'turn_on'
+export type Control = 'run' | 'pause' | 'resume' | 'delete'
 
 /** Pause and Resume sit apart from the More actions menu, which holds Run now and Delete. */
 export type Place = 'switch' | 'more'
 export const PLACES_IN_PAGE_ORDER: readonly Place[] = ['switch', 'more']
-const PLACE_OF: Record<Control, Place> = { run: 'more', pause: 'switch', resume: 'switch', delete: 'more', test: 'switch', turn_on: 'switch' }
+const PLACE_OF: Record<Control, Place> = { run: 'more', pause: 'switch', resume: 'switch', delete: 'more' }
 export const placeOf = (control: Control): Place => PLACE_OF[control]
 
 /** Only an Operator changes a schedule. The Software watchlist's is changed on the Software page, and one made in n8n is changed in n8n (ENGINE-PLAN section 12). */
@@ -433,22 +431,20 @@ export function menuActionsOf(useCase: ActionFacts, viewer: Viewer): readonly Me
 }
 
 /**
- * What an Operator can do to a workflow. A draft never runs on its schedule or by Run now, so it has a test run instead, and Turn it on
- * once a test run passed (ADR 0044). Pausing a draft would change nothing, so it has no Pause.
+ * What an Operator can do to a workflow. A draft never runs on its schedule or by Run now, and only Deploy to live runs its test run
+ * (ADR 0061), so it has Delete alone here: its Deploy to live is its draft's own (`useDraft`). Pausing a draft would change nothing.
  */
-export function controlsOf(useCase: Pick<UseCaseView, 'template' | 'state'> & Partial<Pick<UseCaseView, 'last_run' | 'start_refused' | 'not_deployed'>>, viewer: Viewer): readonly Control[] {
+export function controlsOf(useCase: Pick<UseCaseView, 'template' | 'state'> & Partial<Pick<UseCaseView, 'start_refused' | 'not_deployed'>>, viewer: Viewer): readonly Control[] {
   if (!viewer.operator) return []
   const offered: readonly Control[] =
     useCase.state === 'draft'
-      ? testPassed(useCase.last_run ?? null)
-        ? ['test', 'turn_on', 'delete']
-        : ['test', 'delete']
+      ? ['delete']
       : useCase.state === 'paused'
         ? ['resume', 'delete']
         : useCase.state === 'changed_outside'
           ? ['delete']
           : ['run', 'pause', 'delete']
-  const allowed = useCase.start_refused || useCase.not_deployed ? offered.filter((control) => control !== 'run' && control !== 'test') : offered
+  const allowed = useCase.start_refused || useCase.not_deployed ? offered.filter((control) => control !== 'run') : offered
   // Deleting the workflow would delete the list it checks, so the watchlist keeps no Delete.
   return isWatchlist(useCase) ? allowed.filter((control) => control !== 'delete') : allowed
 }

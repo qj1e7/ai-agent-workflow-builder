@@ -85,7 +85,6 @@ import {
   type RunNowOutcome,
   type Viewer,
   stageOfLast,
-  testPassed,
 } from './workflow'
 import { needsFix } from './n8nChange'
 import { sandboxOf } from './sandboxChange'
@@ -482,22 +481,18 @@ describe('a draft’s test run, in the same words everywhere', () => {
   it('says a test run that stopped at the yes passed and wrote nothing, on the row and in Recent runs, never Done', () => {
     expect(stageWords(stageOfLast(passed), (id) => id)).toBe('Test run passed. Nothing was written.')
     expect(runPill(stageOfLast(passed)).label).toBe('Test run passed')
-    expect(testPassed(passed)).toBe(true)
-    expect(testPassed({ ...passed, test: false, outcome: 'nothing_to_write' }), 'a real run with nothing to write is no test').toBe(false)
-    expect(testPassed({ ...passed, state: 'failed', outcome: null })).toBe(false)
   })
 
-  it('gives a draft no Run now and no Pause, only a test run, Turn it on once a test run passed, and Delete', () => {
-    const draft = { ...AGENTS, state: 'draft' as const, last_run: null }
-    expect(controlsOf(draft, ALICE)).toEqual(['test', 'delete'])
-    expect(controlsOf({ ...draft, last_run: passed }, ALICE)).toEqual(['test', 'turn_on', 'delete'])
-    expect(controlsOf({ ...draft, last_run: passed }, BOB)).toEqual([])
+  it('gives a draft only Delete: no Run now, no Pause, and no Test run, since only Deploy to live tests a draft (W16c)', () => {
+    const draft = { ...AGENTS, state: 'draft' as const }
+    expect(controlsOf(draft, ALICE)).toEqual(['delete'])
+    expect(controlsOf(draft, BOB)).toEqual([])
   })
 
   it('offers no Run now and no test run while nothing in n8n can start it, and says why under When', () => {
     const noStart = { ...AGENTS, start_refused: NO_START }
     expect(controlsOf(noStart, ALICE)).toEqual(['pause', 'delete'])
-    expect(controlsOf({ ...noStart, state: 'draft' as const, last_run: null }, ALICE)).toEqual(['delete'])
+    expect(controlsOf({ ...noStart, state: 'draft' as const }, ALICE)).toEqual(['delete'])
     expect(menuActionsOf(noStart, ALICE)).not.toContain('run')
     expect(whenWords(noStart)).toEqual({ words: 'No schedule', small: NO_START })
     const daily = { day: 'every_day', at: '03:00', time_zone: 'Asia/Singapore', owner_name: null } as const
