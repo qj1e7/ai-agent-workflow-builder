@@ -31,7 +31,7 @@
       {
         "kind": "nothing_new",
         "verdict": "passed",
-        "expected": "It ends as Nothing new and proposes nothing.",
+        "expected": "It ends with nothing new to report, and proposes nothing.",
         "happened": "It ended with nothing new and proposed nothing.",
         "note": null
       },

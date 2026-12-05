@@ -5765,6 +5765,12 @@
             "description": "Where the platform's key for it points. Null if unset.",
             "title": "Address"
           },
+          "practice": {
+            "default": false,
+            "description": "True when the address is the platform's own practice copy of the system, so a page says so in words and shows no address.",
+            "title": "Practice",
+            "type": "boolean"
+          },
           "renewed_at": {
             "anyOf": [
               {

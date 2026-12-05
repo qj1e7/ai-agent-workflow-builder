@@ -363,14 +363,16 @@
       "address": "https://api.github.com",
       "account": null,
       "renewed_by": null,
-      "renewed_at": null
+      "renewed_at": null,
+      "practice": false
     },
     {
       "system": "Jira",
       "address": "https://jira.example.test",
       "account": "bot@example.test",
       "renewed_by": null,
-      "renewed_at": null
+      "renewed_at": null,
+      "practice": false
     }
   ],
   "writes": [

@@ -212,6 +212,7 @@ async def test_each_record_names_its_systems_address_and_account_and_its_asked_w
         "account": "bot@example.test",
         "renewed_by": None,
         "renewed_at": None,
+        "practice": False,
     }
     assert jira in page.json()["systems"]
     assert page.json()["writes"] == [
