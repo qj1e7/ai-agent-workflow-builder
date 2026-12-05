@@ -2,7 +2,8 @@
 
 Fields: project, key (or issuekey), labels, text, statusCategory, issuetype, assignee, created,
 updated and resolutiondate (or resolved). Operators: =, !=, in, not in, ~, >=, >, <=, <. A date
-is written out, or is startOfDay() or startOfWeek(), read in the account's time zone, with the
+is written out, counted back or on from now (-3d, "-1w", 4h, 30m), now(), or startOfDay() or
+startOfWeek() with an optional offset (startOfDay(-3d)), read in the account's time zone, with the
 week starting on Sunday as Jira's does by default. Clauses join with AND, and OR inside brackets.
 One ORDER BY on created, updated, resolved or key, where a ticket with no such date comes last.
 Anything else is refused the way Jira refuses it, with a message naming it.
@@ -44,6 +45,8 @@ _CATEGORIES = {
 }
 _DAY = re.compile(r"^(\d{4})[-/](\d{1,2})[-/](\d{1,2})(?: (\d{1,2}):(\d{2}))?$")
 _SAME_FIELD = {"resolved": "resolutiondate"}
+_OFFSET = re.compile(r"^([+-]?)(\d+)([wdhm])$")
+_UNITS = {"w": "weeks", "d": "days", "h": "hours", "m": "minutes"}
 _ORDERS = {"key", "created", "updated", "resolutiondate"}
 
 
@@ -79,10 +82,22 @@ def _when(text: str, zone: ZoneInfo, field: str) -> datetime:
     return datetime.combine(date(int(year), int(month), int(day)), at, zone)
 
 
+def _offset(text: str) -> timedelta | None:
+    """A span counted from now as Jira writes it, -3d or 2w, where m is minutes."""
+    match = _OFFSET.match(text)
+    if match is None:
+        return None
+    sign, amount, unit = match.groups()
+    span = timedelta(**{_UNITS[unit]: int(amount)})
+    return -span if sign == "-" else span
+
+
 def _start_of(function: str, now: datetime) -> datetime | None:
-    """The moment a date function names, in now's zone: today's start, or Sunday's."""
+    """The moment a date function names, in now's zone: now, today's start, or Sunday's."""
     day = datetime.combine(now.date(), time(), now.tzinfo)
     match function.lower():
+        case "now":
+            return now
         case "startofday":
             return day
         case "startofweek":
@@ -163,13 +178,21 @@ class _Parser:
         return values
 
     def _moment(self, value: str, field: str) -> datetime:
-        """A written date, or a date function with no argument, as startOfWeek()."""
+        """A written date, a span from now as -3d, or a date function, as startOfDay(-3d)."""
         if self._peek() != "(":
-            return _when(value, self._zone, field)
+            offset = _offset(value)
+            return self._now + offset if offset is not None else _when(value, self._zone, field)
         self._next()
+        shift = timedelta()
+        if self._peek() != ")":
+            argument = _value(self._next())
+            offset = _offset(argument)
+            if offset is None or value.lower() == "now":
+                raise JqlError(f"Unable to use '{argument}' as an argument to '{value}()'.")
+            shift = offset
         if self._next() != ")":
-            raise JqlError(f"The practice Jira takes '{value}()' without an argument.")
-        moment = _start_of(value, self._now)
+            raise JqlError("Error in the JQL Query: Expecting ')'.")
+        moment = _start_of(value, self._now + shift)
         if moment is None:
             raise JqlError(f"Unable to find JQL function '{value}()'.")
         return moment

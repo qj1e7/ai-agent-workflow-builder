@@ -313,3 +313,26 @@ async def test_today_and_the_last_update_read_as_jira_reads_them(friday: Clocked
     assert await friday.keys("resolutiondate >= startOfDay() ORDER BY resolved ASC") == [morning]
     assert (await friday.keys("ORDER BY resolved DESC"))[-1] == open_one.key, "no date comes last"
     assert await friday.keys("ORDER BY updated ASC") == [last_night, morning, open_one.key]
+
+
+async def test_a_date_counted_back_from_now_reads_as_jira_reads_it(friday: Clocked):
+    """Real Jira takes -3d, -1w, now() and startOfDay(-3d). The drafter writes them."""
+
+    async def open_since(title: str, at: datetime) -> str:
+        return (await friday.kit.store.create("MOCK", title, "", [], "Task", created_at=at)).key
+
+    four_days = await open_since("Four days", FRIDAY_5PM - timedelta(days=4))
+    two_days = await open_since("Two days", FRIDAY_5PM - timedelta(days=2))
+    eight_days = await open_since("Eight days", FRIDAY_5PM - timedelta(days=8))
+    await friday.done("MOCK", "Closed long ago", FRIDAY_5PM - timedelta(days=9))
+
+    stale = "statusCategory != Done AND updated <= -3d ORDER BY updated ASC"
+    assert await friday.keys(stale) == [eight_days, four_days]
+    assert await friday.keys('statusCategory != Done AND updated <= "-1w"') == [eight_days]
+    assert await friday.keys("statusCategory != Done AND updated >= -72h") == [two_days]
+    assert await friday.keys(
+        "statusCategory != Done AND updated <= now() ORDER BY key ASC"
+    ) == sorted([four_days, two_days, eight_days])
+    assert await friday.keys(
+        "statusCategory != Done AND updated < startOfDay(-3d) ORDER BY updated ASC"
+    ) == [eight_days, four_days]
