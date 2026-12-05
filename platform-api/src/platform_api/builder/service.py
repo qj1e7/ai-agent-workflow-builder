@@ -702,6 +702,7 @@ class Builder:
         keys: MadeKeys | None = None,
         simulations: UseCaseSimulations | None = None,
         tell_flow: bool = False,
+        tell_in_practice: bool = False,
         reads: Mapping[str, SourceReads] | None = None,
         systems: Systems | None = None,
         addresses: PlatformAddresses | None = None,
@@ -713,6 +714,7 @@ class Builder:
         self._tell_flow = tell_flow
         """Whether the team's Tell flow is set. Until it is, no report says a Tell tells the
         team."""
+        self._tell_in_practice = tell_in_practice
         self.simulations = simulations or UseCaseSimulations(db, Simulations(db, None))
         """Each version the safety checker grades is tried on practice systems (ADR 0054)."""
         self._zone = time_zone.key
@@ -1106,7 +1108,13 @@ class Builder:
 
     async def todays_rules(self) -> Team:
         error_workflow = None if self._n8n is None else await self._n8n.error_workflow_id()
-        return Team(error_workflow, self._zone, await self.facts.known(), tell_flow=self._tell_flow)
+        return Team(
+            error_workflow,
+            self._zone,
+            await self.facts.known(),
+            tell_flow=self._tell_flow,
+            tell_in_practice=self._tell_in_practice,
+        )
 
     async def why_not_live(self, document: Mapping[str, Any]) -> str | None:
         """Why a version can't go live as it is: the checks Deploy to live runs, for each other

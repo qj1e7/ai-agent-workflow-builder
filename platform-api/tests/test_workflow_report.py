@@ -1288,6 +1288,34 @@ def test_with_no_tell_flow_a_tell_never_claims_it_tells_the_team_and_says_what_i
     ]
 
 
+PRACTICE_TEAMS = Team(ERROR_WORKFLOW, TEAM_ZONE, KNOWN, tell_flow=False, tell_in_practice=True)
+
+
+def test_with_the_practice_teams_copy_a_channel_tell_posts_there_and_is_not_a_gap() -> None:
+    """Before, the Approver read "Teams isn’t connected yet, so nothing goes out" while the run
+    posted the notice in the practice Teams copy, which the Teams panel shows."""
+    report = report_of(top_five_from_the_front_page(), team=PRACTICE_TEAMS)
+
+    assert text(report.in_short) == (
+        "Every Monday at 9:00, it reads up to 5 results from Hacker News “Front Page”. "
+        "It tells the team in its Teams channel, in the practice Teams copy. It changes nothing."
+    )
+    assert [(t.system, t.not_connected) for t in report.touches if t.action == "posts"] == [
+        ("Teams", False)
+    ]
+
+
+def test_with_the_practice_teams_copy_an_email_tell_is_still_not_connected() -> None:
+    """The practice copy shows Teams posts only, so an email reaches no one."""
+    document = top_five_from_the_front_page()
+    node(document, "Tell the team")["parameters"]["where"] = "email"
+    report = report_of(document, team=PRACTICE_TEAMS)
+
+    assert [(t.system, t.not_connected) for t in report.touches if t.action == "posts"] == [
+        ("email", True)
+    ]
+
+
 def test_with_a_tell_flow_a_tell_is_connected() -> None:
     report = report_of(top_five_from_the_front_page())
 

@@ -712,6 +712,7 @@ class DraftedWorkflows:
         simulations: Simulations | None = None,
         sandbox: Copying | None = None,
         tell_flow: bool = False,
+        tell_in_practice: bool = False,
         places: Places | None = None,
         defaults: TeamDefaults | None = None,
         practice_jira_address: str | None = None,
@@ -727,6 +728,7 @@ class DraftedWorkflows:
         self._tell_flow = tell_flow
         """Whether the team's Tell flow is set. Until it is, no report says a Tell tells the
         team."""
+        self._tell_in_practice = tell_in_practice
         self._drafting = drafting
         self._approvals = approvals
         self._facts = facts
@@ -2151,7 +2153,14 @@ class DraftedWorkflows:
                 cards,
                 report_settings(settings, viewer, names),
             ),
-            Team(error_workflow, self._zone, known, tell_flow=self._tell_flow, kept_zone=kept_zone),
+            Team(
+                error_workflow,
+                self._zone,
+                known,
+                tell_flow=self._tell_flow,
+                tell_in_practice=self._tell_in_practice,
+                kept_zone=kept_zone,
+            ),
         )
         return report, settings, names
 

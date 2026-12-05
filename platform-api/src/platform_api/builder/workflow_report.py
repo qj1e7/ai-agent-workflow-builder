@@ -83,6 +83,9 @@ class Team:
     tell_flow: bool = field(kw_only=True)
     """Whether the team's Tell flow is set, as Settings shows it. Without it a Tell sends
     nothing, so the report never says it tells the team."""
+    tell_in_practice: bool = field(default=False, kw_only=True)
+    """Whether, with no Tell flow, a Teams post goes to the practice Teams copy, which the Teams
+    panel shows. An email still reaches no one."""
     kept_zone: str | None = field(default=None, kw_only=True)
     """For a fix, the time zone the version it fixes runs on, which the fix keeps (`grade`)."""
 
@@ -449,6 +452,7 @@ def _report(
         team.tell_flow,
         loose,
         _asked_by(document),
+        tell_in_practice=team.tell_in_practice,
     )
     used = [cards[a] for a in _agents(flow) if a in cards]
     approvers = approvers_needed(
@@ -520,6 +524,8 @@ class _Version:
     asked_by: Mapping[str, int] = field(default_factory=dict[str, int])
     """Each write, ours or n8n's own, that every path reaches after an Ask an Approver step,
     with the fewest Approvers a step that guards it asks (DG-ASK)."""
+    tell_in_practice: bool = False
+    """A Teams post goes to the practice Teams copy (`Team.tell_in_practice`)."""
 
 
 def quoted(text: str) -> Quoted:
@@ -744,6 +750,9 @@ def _touches(version: _Version, name: str) -> list[Touch]:
             system, whom = TELL_PLACES.get(where, ("Teams", "a place that isn’t fixed"))
             if version.tell_flow:
                 return [Touch("posts", system, None, quoted, (f"tells {whom}",))]
+            if version.tell_in_practice and where == "channel":
+                said = f"tells {whom}, in the practice Teams copy"
+                return [Touch("posts", system, None, quoted, (said,))]
             gap = NOT_CONNECTED_YET[system]
             said = f"would tell {whom}, but {gap}, so nothing goes out"
             return [Touch("posts", system, None, quoted, (said,), not_connected=True)]

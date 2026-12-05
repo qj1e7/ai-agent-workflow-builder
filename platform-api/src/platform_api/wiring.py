@@ -725,13 +725,19 @@ def approval_channel(
     return webhook, webhook
 
 
+def tell_in_practice(settings: Settings) -> bool:
+    """Whether a Tell's Teams post goes to the practice Teams copy, which the Teams panel shows:
+    no Tell flow, and Teams is the practice copy (as `tell_outlet` and the Teams stub decide)."""
+    return settings.teams_tell_webhook_url is None and settings.teams_webhook_url is None
+
+
 def tell_outlet(settings: Settings, db: Database) -> tuple[TellOutlet, TellFlow | None]:
     """Where a Tell goes: the practice copy, or the team's Tell flow when TEAMS_TELL_WEBHOOK_URL
     is set. Returns the outlet, and the flow to close on shutdown."""
     setup = TellSetup(settings.teams_channel, settings.tell_email_to, settings.public_base_url)
     if settings.teams_tell_webhook_url is None:
         # The practice Teams copy shows a notice only while it is the approval outlet too.
-        return TellPractice(db, setup, in_teams_panel=settings.teams_webhook_url is None), None
+        return TellPractice(db, setup, in_teams_panel=tell_in_practice(settings)), None
     flow = TellFlow(settings.teams_tell_webhook_url, setup)
     return flow, flow
 
@@ -974,6 +980,7 @@ async def build(settings: Settings) -> Services:
         keys=keys,
         simulations=use_case_simulations,
         tell_flow=settings.teams_tell_webhook_url is not None,
+        tell_in_practice=tell_in_practice(settings),
         reads=read_sources(jira_reads, confluence),
         systems=systems,
         addresses=platform_addresses(settings),
@@ -1052,6 +1059,7 @@ async def build(settings: Settings) -> Services:
         simulations=simulations,
         sandbox=simulation_client,
         tell_flow=settings.teams_tell_webhook_url is not None,
+        tell_in_practice=tell_in_practice(settings),
         places=places,
         defaults=team_defaults,
         practice_jira_address=(
