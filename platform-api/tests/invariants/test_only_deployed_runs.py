@@ -8,8 +8,9 @@ one. The first call (DG7, builder/n8n_facts.py version) finds the record through
 the platform stored for the n8n version the execution names, and compares the settings the
 execution runs with, which n8n changes under the same version id, with the record's. A version
 with no record stops at its first call, Record the run, before any block reads or writes, and a
-recorded one goes on. The drift check also turns off a workflow whose live version differs from
-the recorded one."""
+recorded one goes on, and the stop says the version isn't deployed to live, never that it failed
+the safety check (W16c). The drift check also turns off a workflow whose live version differs
+from the recorded one."""
 
 import ast
 import importlib
@@ -46,8 +47,8 @@ from platform_api.orchestration.n8n import N8nWorkflows
 from platform_api.orchestration.n8n_call_book import CallBook
 from platform_api.orchestration.n8n_call_service import NodeCalls
 from platform_api.orchestration.n8n_calls import (
+    NOT_DEPLOYED_VERSION,
     NOT_ON,
-    VERSION_FAILED,
     ExecutionFacts,
     NodeCatalog,
     RanWith,
@@ -56,7 +57,7 @@ from platform_api.orchestration.n8n_calls import (
 )
 from platform_api.orchestration.n8n_starts import N8nStarts
 from platform_api.orchestration.spec import N8nTarget
-from platform_api.shared import VERSION_FAILED_CHECK, N8nExecutionId, RunId
+from platform_api.shared import VERSION_NOT_DEPLOYED, N8nExecutionId, RunId
 from tests.conftest import PostgresUrls
 from tests.fake_n8n import FakeN8n
 from tests.test_drafted_workflows import HELD
@@ -178,7 +179,7 @@ async def test_a_schedule_run_of_a_version_with_no_record_stops_at_its_first_cal
 
     answer, sources = await first_call(v, workflow_id, "trigger", live)
 
-    assert refused(answer, VERSION_FAILED), answer.text
+    assert refused(answer, NOT_DEPLOYED_VERSION), answer.text
     assert await v.own.lab.runs() == [], "no run was made"
     assert sources.reads == [], "nothing was read"
     assert await nothing_written(v)
@@ -196,7 +197,7 @@ async def test_run_now_of_a_version_with_no_record_fails_at_its_first_call(v: Ve
 
     answer, sources = await first_call(v, workflow_id, "webhook", live, start.nonce)
 
-    assert refused(answer, VERSION_FAILED), answer.text
+    assert refused(answer, NOT_DEPLOYED_VERSION), answer.text
     [run] = await v.own.lab.runs()
     assert (run["run_id"], run["state"]) == (run_id, "failed")
     assert sources.reads == []
@@ -308,7 +309,7 @@ async def test_run_now_of_a_version_with_no_record_and_no_block_of_ours_is_never
     trigger, refused = await run_now_sent(v, use_case_id)
 
     assert trigger.posts == [], "n8n is never asked to run it"
-    assert refused is not None and str(refused) == VERSION_FAILED_CHECK
+    assert refused is not None and str(refused) == VERSION_NOT_DEPLOYED
     assert await nothing_written(v)
 
 
@@ -407,7 +408,7 @@ async def test_a_run_whose_settings_differ_stops_at_its_first_call_before_any_sw
 
     answer, sources = await first_call(v, workflow_id, "trigger", stored)
 
-    assert refused(answer, VERSION_FAILED), answer.text
+    assert refused(answer, NOT_DEPLOYED_VERSION), answer.text
     assert sources.reads == []
 
 
@@ -436,7 +437,7 @@ async def test_a_stored_version_with_no_record_stops_at_its_first_call(v: Versio
 
     answer, sources = await first_call(v, workflow_id, "trigger", stored)
 
-    assert refused(answer, VERSION_FAILED), answer.text
+    assert refused(answer, NOT_DEPLOYED_VERSION), answer.text
     assert await v.own.lab.runs() == []
     assert sources.reads == []
     assert await nothing_written(v)
@@ -456,7 +457,7 @@ async def test_a_run_stops_once_a_system_its_record_names_points_elsewhere(v: Ve
 
     answer, sources = await first_call(v, workflow_id, "trigger", live, facts=elsewhere)
 
-    assert refused(answer, VERSION_FAILED), answer.text
+    assert refused(answer, NOT_DEPLOYED_VERSION), answer.text
     assert sources.reads == []
 
 
@@ -472,7 +473,7 @@ async def test_an_execution_n8n_gives_no_settings_for_stops_at_its_first_call(v:
 
     answer, sources = await first_call(v, workflow_id, "trigger", stored, ran_with=None)
 
-    assert refused(answer, VERSION_FAILED), answer.text
+    assert refused(answer, NOT_DEPLOYED_VERSION), answer.text
     assert await v.own.lab.runs() == []
     assert sources.reads == []
 

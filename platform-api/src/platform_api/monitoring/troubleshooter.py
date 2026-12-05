@@ -18,6 +18,7 @@ from platform_api.shared import (
     NO_START_BLOCK,
     UNKNOWN_PUBLISHER_WORDS,
     VERSION_FAILED_CHECK,
+    VERSION_NOT_DEPLOYED,
     WOULD_RUN_FOR_REAL,
     WRITE_STOP_ADVICE,
     RunId,
@@ -204,6 +205,15 @@ SAFETY_STOPS: Mapping[str, Advice] = {
         suggested_action="ask_maintainer",
         suggestion=f"{NOTHING_READ_OR_WRITTEN} Change this version through a sandbox copy, then "
         "start a new run once it passes the check. If that can’t be done, report it to support.",
+    ),
+    VERSION_NOT_DEPLOYED: Advice(
+        explanation="The run stopped because this version of the workflow isn’t deployed to live.",
+        likely_cause="Only a version Deploy to live put live runs, and a draft runs only as its "
+        "deploy’s test run. A version changed in n8n, or one whose system moved since it went "
+        "live, isn’t deployed either.",
+        suggested_action="ask_maintainer",
+        suggestion="Deploy it to live again, or change it through a sandbox copy and deploy the "
+        "change. If neither can be done, report it to support.",
     ),
     UNKNOWN_PUBLISHER_WORDS: Advice(
         explanation="The run stopped as it started, because the platform can’t tell who "

@@ -24,9 +24,9 @@ from platform_api.orchestration.n8n_calls import (
     ANOTHER_EXECUTION,
     DENIED,
     NO_YES,
+    NOT_DEPLOYED_VERSION,
     NOT_THE_RUNNING_BLOCK,
     TEST_RUN_WRITES_NOTHING,
-    VERSION_FAILED,
     AskCall,
     Deployed,
     ExecutionFacts,
@@ -868,7 +868,7 @@ async def test_safety_a_retry_runs_under_its_run_s_record_or_not_at_all(
     running(w, "201", MAKE)
     again = await w.write("201")
 
-    assert again == VERSION_FAILED
+    assert again == NOT_DEPLOYED_VERSION
     assert await w.tickets() == []
 
 

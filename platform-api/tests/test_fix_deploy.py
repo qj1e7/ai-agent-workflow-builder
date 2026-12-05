@@ -25,7 +25,7 @@ from platform_api.orchestration.jira import PRACTICE_SITE
 from platform_api.orchestration.n8n_call_book import CallBook
 from platform_api.orchestration.n8n_call_service import NodeCalls
 from platform_api.orchestration.n8n_calls import (
-    VERSION_FAILED,
+    NOT_DEPLOYED_VERSION,
     ExecutionFacts,
     NodeCall,
     NodeCatalog,
@@ -250,7 +250,7 @@ async def test_safety_an_approved_draft_runs_only_as_its_test_run(v: Versions):
 
     answer = await record_the_run(v, workflow_id, run_id, trying.draft, kind="run_now")
 
-    assert answer == VERSION_FAILED
+    assert answer == NOT_DEPLOYED_VERSION
     run = await v.own.lab.h.orchestrator.get_run(RunId(run_id))
     assert run is not None and isinstance(run.record.state, Failed)
 
@@ -289,7 +289,7 @@ async def test_safety_a_version_nobody_approved_is_still_refused_at_its_first_bl
 
     answer = await record_the_run(v, workflow_id, trying.run_id, unapproved)
 
-    assert answer == VERSION_FAILED
+    assert answer == NOT_DEPLOYED_VERSION
     run = await v.own.lab.h.orchestrator.get_run(RunId(trying.run_id))
     assert run is not None and isinstance(run.record.state, Failed)
     assert await as_linked(v.own.lab.h.db, v.builder.facts, workflow_id, unapproved) is None
