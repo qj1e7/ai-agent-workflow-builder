@@ -14,7 +14,7 @@ import re
 import unicodedata
 from dataclasses import dataclass
 from datetime import datetime
-from typing import Annotated, Any, Final, Literal
+from typing import Annotated, Any, Final, Literal, cast
 
 import httpx
 from pydantic import Field, SerializerFunctionWrapHandler, model_serializer
@@ -483,6 +483,9 @@ def practice_text(notice: ApprovalNotice) -> str:
     )
 
 
+TELL_TEXT = "A run posted a notice. Open the run to see more."
+
+
 @dataclass(frozen=True)
 class TeamsMessage:
     id: str
@@ -492,7 +495,8 @@ class TeamsMessage:
     link: str
     run_id: RunId | None
     """None for a set-up approval, which has no run."""
-    approval_id: ApprovalId
+    approval_id: ApprovalId | None
+    """None for a Tell notice, which asks for nothing."""
     card: AdaptiveCard | None
     """None only for a message posted before cards (migration 0009)."""
 
@@ -501,9 +505,12 @@ class TeamsStub:
     """The practice copy of Teams. It keeps the card a real channel gets, and edits it to show
     the outcome, as a bot will."""
 
-    def __init__(self, db: Database, channel: str) -> None:
+    def __init__(self, db: Database, channel: str, *, shows_notices: bool = False) -> None:
         self._db = db
         self._channel = channel
+        self._shows_notices = shows_notices
+        """Whether the Tell notices the practice Tell copy kept show here, as they do while this
+        copy is where approval cards go too."""
 
     @property
     def name(self) -> str:
@@ -591,14 +598,24 @@ class TeamsStub:
             )
 
     async def messages(self) -> list[TeamsMessage]:
+        """The approval cards and the Tell notices the practice copy kept, in time order."""
         async with self._db.transaction("orchestration") as uow:
             rows = await (
                 await uow.conn.execute(
                     "SELECT id, ts, channel, text, link, run_id, approval_id, card "
-                    "FROM orchestration.teams_stub_messages ORDER BY ts, id"
+                    "FROM orchestration.teams_stub_messages"
                 )
             ).fetchall()
-        return [
+            told = (
+                await (
+                    await uow.conn.execute(
+                        "SELECT id, ts, run_id, body FROM orchestration.tell_practice_messages"
+                    )
+                ).fetchall()
+                if self._shows_notices
+                else []
+            )
+        messages = [
             TeamsMessage(
                 id=row["id"],
                 ts=row["ts"],
@@ -611,6 +628,23 @@ class TeamsStub:
             )
             for row in rows
         ]
+        for row in told:
+            attachments = cast("list[dict[str, Any]]", row["body"].get("attachments") or [])
+            if not attachments:  # An email-only notice has no card to show.
+                continue
+            messages.append(
+                TeamsMessage(
+                    id=row["id"],
+                    ts=row["ts"],
+                    channel=self._channel,
+                    text=TELL_TEXT,
+                    link=f"/runs/{row['run_id']}",
+                    run_id=RunId(row["run_id"]),
+                    approval_id=None,
+                    card=AdaptiveCard.model_validate(attachments[0]["content"]),
+                )
+            )
+        return sorted(messages, key=lambda m: (m.ts, m.id))
 
 
 class TeamsWorkflowsWebhook:

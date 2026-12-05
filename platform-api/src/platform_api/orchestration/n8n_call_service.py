@@ -215,6 +215,7 @@ from platform_api.orchestration.tell import (
     compose,
     ending_of,
     not_confirmed_line,
+    posted_in_practice_line,
     sent_line,
     something_to_report,
     told_event,
@@ -1473,11 +1474,12 @@ class NodeCalls:
         try:
             await outlet.send(admitted.run_id, call.node_name, message)
             channel = outlet.setup.channel
-            told = (
-                Told("not_set_up", would_have_line(reach, channel, NO_FLOW_YET))
-                if outlet.practice
-                else Told("sent", sent_line(reach, channel))
-            )
+            if not outlet.practice:
+                told = Told("sent", sent_line(reach, channel))
+            elif outlet.in_teams_panel and reach.card:
+                told = Told("posted_in_practice", posted_in_practice_line(reach, channel))
+            else:
+                told = Told("not_set_up", would_have_line(reach, channel, NO_FLOW_YET))
         except NotConfirmed as why:
             told = Told("not_confirmed", not_confirmed_line(str(why)))
         async with self._db.transaction("orchestration") as uow:

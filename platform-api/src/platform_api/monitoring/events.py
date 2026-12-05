@@ -51,7 +51,12 @@ type DeniedReason = Literal[
 ]
 type WireVerdict = Literal["approve", "decline"]
 type ToldStatus = Literal[
-    "sent", "not_confirmed", "would_have_sent", "nothing_to_report", "not_set_up"
+    "sent",
+    "not_confirmed",
+    "would_have_sent",
+    "nothing_to_report",
+    "not_set_up",
+    "posted_in_practice",
 ]
 
 
@@ -245,7 +250,8 @@ class ToldData(WireModel):
     status: ToldStatus = Field(
         description="sent, or not_confirmed when the Tell flow's answer didn't say. Nothing was "
         "sent otherwise: would_have_sent in a test run, nothing_to_report, or not_set_up when the "
-        "Tell flow isn't set up, so the practice copy kept the notice."
+        "Tell flow isn't set up, so the practice copy kept the notice. posted_in_practice when the "
+        "practice Teams copy shows the card, and nothing reached the real Teams."
     )
     line: str = Field(description="What the block did, in plain words.")
 

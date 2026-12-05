@@ -407,7 +407,9 @@ class TeamsStubMessage(WireModel):
     text: str
     link: str
     run_id: RunId | None = Field(description="Null for a deploy approval, which has no run.")
-    approval_id: ApprovalId
+    approval_id: ApprovalId | None = Field(
+        description="Null for a Tell notice, which asks for nothing and has no approval."
+    )
     card: AdaptiveCard | None = Field(
         description="The Adaptive Card a real Teams channel gets, with its outcome on top once "
         "decided. Null only for a message posted before cards."

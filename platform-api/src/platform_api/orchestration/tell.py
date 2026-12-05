@@ -290,6 +290,13 @@ def would_have_line(
     return f"Would have {' and '.join(s for s in said if s)}. {why}"
 
 
+def posted_in_practice_line(reach: Reach, channel: str) -> str:
+    """A notice the practice Teams copy shows, so the run can say where it went."""
+    emailed = f", and would have emailed {THE_LIST}" if reach.email else ""
+    nothing = "the real Teams or the list" if reach.email else "the real Teams"
+    return f"Posted in {channel}, in the practice Teams copy{emailed}. Nothing reaches {nothing}."
+
+
 NO_FLOW_YET = "Nothing was sent: the Tell flow isn’t set up yet."
 """Why a Tell the practice copy kept sent nothing, as the card says it: nothing goes out until the
 Tell flow is set up."""
@@ -335,15 +342,25 @@ class TellOutlet(Protocol):
         """It only keeps each notice, so nothing reaches Teams or email."""
         ...
 
+    @property
+    def in_teams_panel(self) -> bool:
+        """The practice Teams copy shows each card notice kept, so the run can say where it went."""
+        ...
+
     async def send(self, run_id: RunId, block: str, message: TellMessage) -> None: ...
 
 
 class TellPractice:
     """The practice copy of the Tell flow. It keeps each notice as the flow would get it."""
 
-    def __init__(self, db: Database, setup: TellSetup) -> None:
+    def __init__(self, db: Database, setup: TellSetup, *, in_teams_panel: bool) -> None:
         self._db = db
         self._setup = setup
+        self._in_teams_panel = in_teams_panel
+
+    @property
+    def in_teams_panel(self) -> bool:
+        return self._in_teams_panel
 
     @property
     def setup(self) -> TellSetup:
@@ -390,6 +407,10 @@ class TellFlow:
 
     @property
     def practice(self) -> bool:
+        return False
+
+    @property
+    def in_teams_panel(self) -> bool:
         return False
 
     async def send(self, run_id: RunId, block: str, message: TellMessage) -> None:

@@ -46,6 +46,7 @@ from platform_api.orchestration.runs import (
     WriteDone,
 )
 from platform_api.orchestration.store import RunRecord, Store
+from platform_api.orchestration.teams import TeamsStub
 from platform_api.orchestration.tell import MADE as TOLD_MADE
 from platform_api.orchestration.tell import (
     REACH,
@@ -382,7 +383,7 @@ async def test_only_when_something_to_report_sends_the_agents_findings(t: Tells)
 
 
 async def test_the_practice_copy_keeps_the_notice_once_as_the_flow_would_get_it(t: Tells):
-    practice = TellPractice(t.h.db, SETUP)
+    practice = TellPractice(t.h.db, SETUP, in_teams_panel=False)
     t.calls = NodeCalls(
         t.h.db,
         t.h.log,
@@ -416,7 +417,7 @@ async def test_the_practice_copy_keeps_the_card_the_email_and_the_list_with_a_li
 ):
     """The body the Tell flow takes: the card, the email's subject and HTML, and the fixed list.
     Both lead back to the run, and nothing else in them is a link."""
-    practice = TellPractice(t.h.db, SETUP)
+    practice = TellPractice(t.h.db, SETUP, in_teams_panel=False)
     t.calls = NodeCalls(
         t.h.db,
         t.h.log,
@@ -445,6 +446,76 @@ async def test_the_practice_copy_keeps_the_card_the_email_and_the_list_with_a_li
     assert "1.2.16 is out." in body["emailHtml"] and f'href="{link}"' in body["emailHtml"]
     assert body["emailHtml"].count("href=") == 1
     assert body["emailTo"] == "ops-lead@codesparks.example; support@codesparks.example"
+
+
+def practice_calls(t: Tells, practice: TellPractice) -> None:
+    t.calls = NodeCalls(
+        t.h.db,
+        t.h.log,
+        t.h.agent,
+        mint,
+        NodeCatalog(t.workflows, FakeSources(), [JIRA]),
+        t.workflows,
+        t.n8n,
+        FakeSources(),
+        {},
+        tells=practice,
+    )
+
+
+async def test_a_tell_the_practice_teams_copy_kept_shows_there_as_a_message_with_no_approval(
+    t: Tells,
+):
+    """The walk 15 gap: a Done run posted nowhere a person could see."""
+    practice_calls(t, TellPractice(t.h.db, SETUP, in_teams_panel=True))
+    t.started("101")
+    await t.read_and_compare("101", "LangGraph is behind: 1.2.16 is out.")
+    told = await t.tell(tell=TellCall("channel", "result"))
+    line = "Posted in CODESparks Ops, in the practice Teams copy. Nothing reaches the real Teams."
+    assert told == Told("posted_in_practice", line)
+    assert [status for _, status, _ in await t.told()] == ["posted_in_practice"]
+    run_id = await t.run_id()
+    [message] = await TeamsStub(t.h.db, CHANNEL, shows_notices=True).messages()
+    assert (message.approval_id, message.run_id, message.channel) == (None, run_id, CHANNEL)
+    assert message.link == f"/runs/{run_id}"
+    assert message.card is not None and "1.2.16 is out." in json.dumps(message.card.as_json())
+    assert message.text and "Approve" not in message.text
+
+
+async def test_a_tell_to_both_says_the_email_was_not_sent_and_an_email_only_tell_shows_no_message(
+    t: Tells,
+):
+    practice_calls(t, TellPractice(t.h.db, SETUP, in_teams_panel=True))
+    t.started("101")
+    await t.read_and_compare("101")
+    assert await t.tell(tell=BOTH) == Told(
+        "posted_in_practice",
+        "Posted in CODESparks Ops, in the practice Teams copy, and would have emailed the "
+        "team’s list. Nothing reaches the real Teams or the list.",
+    )
+    assert len(await TeamsStub(t.h.db, CHANNEL, shows_notices=True).messages()) == 1
+
+
+async def test_an_email_only_tell_has_no_card_so_the_practice_copy_still_says_not_set_up(
+    t: Tells,
+):
+    practice_calls(t, TellPractice(t.h.db, SETUP, in_teams_panel=True))
+    t.started("101")
+    await t.read_and_compare("101")
+    told = await t.tell(tell=TellCall("email", "result"))
+    assert isinstance(told, Told) and told.status == "not_set_up"
+    assert await TeamsStub(t.h.db, CHANNEL, shows_notices=True).messages() == []
+
+
+async def test_with_real_teams_for_approvals_and_no_tell_flow_the_old_words_stay(t: Tells):
+    practice_calls(t, TellPractice(t.h.db, SETUP, in_teams_panel=False))
+    t.started("101")
+    await t.read_and_compare("101")
+    assert await t.tell(tell=TellCall("channel", "result")) == Told(
+        "not_set_up",
+        "Would have posted to CODESparks Ops. Nothing was sent: the Tell flow isn’t set up yet.",
+    )
+    assert await TeamsStub(t.h.db, CHANNEL).messages() == []
 
 
 def test_text_the_run_read_never_becomes_a_link_in_the_card_or_the_email():

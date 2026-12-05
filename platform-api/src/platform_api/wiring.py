@@ -730,7 +730,8 @@ def tell_outlet(settings: Settings, db: Database) -> tuple[TellOutlet, TellFlow 
     is set. Returns the outlet, and the flow to close on shutdown."""
     setup = TellSetup(settings.teams_channel, settings.tell_email_to, settings.public_base_url)
     if settings.teams_tell_webhook_url is None:
-        return TellPractice(db, setup), None
+        # The practice Teams copy shows a notice only while it is the approval outlet too.
+        return TellPractice(db, setup, in_teams_panel=settings.teams_webhook_url is None), None
     flow = TellFlow(settings.teams_tell_webhook_url, setup)
     return flow, flow
 
@@ -840,7 +841,7 @@ async def build(settings: Settings) -> Services:
     jira_client = httpx.AsyncClient(timeout=JIRA_TIMEOUT_SECONDS, follow_redirects=False)
     jira, practice_jira = jira_for(settings, db, jira_client)
     site = jira_site(settings.jira.base_url)
-    teams = TeamsStub(db, settings.teams_channel)
+    teams = TeamsStub(db, settings.teams_channel, shows_notices=settings.teams_webhook_url is None)
     channel, webhook = approval_channel(settings, teams)
 
     def mint(run_id: RunId, task_id: TaskId, expires_at: datetime) -> tuple[str, str]:
