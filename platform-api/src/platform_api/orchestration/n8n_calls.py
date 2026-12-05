@@ -5,8 +5,8 @@ The node pack's blocks call our API, and our API alone reads, runs agents and pr
 execution joins a run on its first call, in the order 2.3 states: a retry joins its original's
 run, then a start our API issued links the run it was issued for, then a run started by hand in
 n8n is refused, as is a webhook with no start, and only the Schedule Trigger's is a new run of
-the version's publisher. The version the execution ran must have passed the safety check
-first.
+the version's publisher. The version the execution ran must be deployed, or tested by its
+own deploy, and must have passed the safety check first.
 
 Pure, apart from the ports. The service that runs the calls is in n8n_call_service.py.
 """
@@ -19,7 +19,7 @@ from dataclasses import asdict, dataclass, replace
 from datetime import datetime, timedelta
 from typing import Any, Final, Literal, Protocol
 
-from platform_api.monitoring import NOTHING_READ_YET, not_found_words, stop_words
+from platform_api.monitoring import NOTHING_READ_YET, not_found_words, our_block_words, stop_words
 from platform_api.orchestration.agents import CardInput, CardSpec, InputKind
 from platform_api.orchestration.approvals import (
     ApprovalRequest,
@@ -27,7 +27,7 @@ from platform_api.orchestration.approvals import (
     Decision,
     approval_status,
 )
-from platform_api.orchestration.block_sources import source_stop
+from platform_api.orchestration.block_sources import OURS, source_stop
 from platform_api.orchestration.cards import TOOL_RULES
 from platform_api.orchestration.key_shapes import KEY_SHAPE, shaped_like_a_key
 from platform_api.orchestration.runs import (
@@ -77,6 +77,7 @@ from platform_api.shared import (
     JIRA_SITE_CHANGED,
     UNKNOWN_PUBLISHER_WORDS,
     VERSION_FAILED_CHECK,
+    VERSION_NOT_DEPLOYED,
     WRITE_STOP_ADVICE,
     ApprovalId,
     Digest,
@@ -814,6 +815,9 @@ SELF_TEST_FAILS = Refused(
 )
 BY_HAND = Refused(403, "Nobody runs a workflow by hand in the platform’s n8n.")
 VERSION_FAILED = Refused(403, VERSION_FAILED_CHECK)
+NOT_DEPLOYED_VERSION = Refused(403, VERSION_NOT_DEPLOYED)
+"""A version no deploy record counts for, that no deploy is testing either: changed in n8n,
+whose system moved since, or a draft whose deploy's test is over. Its grade may be can_run."""
 UNKNOWN_PUBLISHER = Refused(403, UNKNOWN_PUBLISHER_WORDS)
 DELETED_BEFORE = Refused(403, DELETED_BEFORE_WORDS)
 """A run of a deleted workflow never asks and never writes, whatever n8n still does (D7)."""
@@ -939,10 +943,13 @@ def counted_for(version: RanVersion | None, test: bool) -> RanVersion | None:
 
 
 def version_problem(version: RanVersion | None) -> Refused | None:
-    """A version the sweep has not graded yet, or graded with a stop, counts as failed: only a
-    version that can run runs (ADR 0061, section 5). A risk note never stops it. A version
-    published by someone we can't match stops every run of it, however it started (D5)."""
-    if version is None or version.grade != "can_run":
+    """A version that isn't ours to run, as `counted_for` reads it, isn't deployed. One the sweep
+    has not graded yet, or graded with a stop, counts as failed: only a version that can run runs
+    (ADR 0061, section 5). A risk note never stops it. A version published by someone we can't
+    match stops every run of it, however it started (D5)."""
+    if version is None:
+        return NOT_DEPLOYED_VERSION
+    if version.grade != "can_run":
         return VERSION_FAILED
     if version.unknown:
         return UNKNOWN_PUBLISHER
@@ -1074,6 +1081,7 @@ RETRY_UNKNOWN_PUBLISHER = (
     "Someone we don’t know published this version, so the run can’t be retried."
 )
 RETRY_VERSION_FAILED = "This version failed the check, so the run can’t be retried."
+RETRY_NOT_DEPLOYED = "This version isn’t deployed to live, so the run can’t be retried."
 RETRY_UNREAD = "n8n can’t be read just now, so the run can’t be retried yet. Try again in a minute."
 RETRY_NOTHING_TO_CARRY_ON = (
     "n8n has no failed step in this run to carry on from, so the run can’t be retried. "
@@ -1125,6 +1133,8 @@ def retry_refusal(
             return None
         case problem if problem == UNKNOWN_PUBLISHER:
             return RETRY_UNKNOWN_PUBLISHER
+        case problem if problem == NOT_DEPLOYED_VERSION:
+            return RETRY_NOT_DEPLOYED
         case _:
             return RETRY_VERSION_FAILED
 
@@ -1290,15 +1300,27 @@ class N8nFailures(Protocol):
 
 def failure_words(failed: FailedExecution, read_anything: bool) -> str:
     """A source that gave no usable answer is named with the block and the likely cause (ADR
-    0056). Any other failure is the block and n8n's own words."""
+    0056). One of our blocks that stopped on its own error stops in our platform's words, which
+    it shows in n8n (W16c). Any other failure is the block and n8n's own words."""
     stop = source_stop(failed.node, failed.block, failed.message)
     if stop is not None:
         words = stop_words(stop)
+    elif failed.node and failed.message and speaks_for_us(failed):
+        words = our_block_words(failed.node, one_line(failed.message, MESSAGE_LIMIT))
     else:
         node = f"“{failed.node}”" if failed.node else "A block"
         said = one_line(failed.message or "n8n gave no reason", MESSAGE_LIMIT)
         words = f"{node} failed in n8n: {sentence(said)}"
     return words if read_anything else f"{NOTHING_READ_YET} {words}"
+
+
+def speaks_for_us(failed: FailedExecution) -> bool:
+    """Whether the block's error is in our platform's words: one of our blocks, which throw only
+    our API's answer or the node pack's own words, ending the execution on an error of its own
+    that n8n found in none of its settings."""
+    block = failed.block
+    ours = block is not None and str(block.get("type")).startswith(OURS)
+    return ours and failed.end == "error" and failed.own_error is None
 
 
 def block_failure(failed: FailedExecution, read_anything: bool) -> Failure:

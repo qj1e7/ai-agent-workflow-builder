@@ -7,6 +7,7 @@ from typing import Final, Literal, Protocol
 from pydantic import Field
 
 from platform_api.monitoring.events import RunFailedData
+from platform_api.monitoring.our_block_stops import OurBlockStop, read_our_block_stop
 from platform_api.monitoring.source_stops import CAUSES, Delay, SourceStop, headline, read_stop
 from platform_api.shared import (
     CANNOT_SEAL,
@@ -18,6 +19,7 @@ from platform_api.shared import (
     NO_START_BLOCK,
     UNKNOWN_PUBLISHER_WORDS,
     VERSION_FAILED_CHECK,
+    VERSION_NOT_DEPLOYED,
     WOULD_RUN_FOR_REAL,
     WRITE_STOP_ADVICE,
     RunId,
@@ -204,6 +206,15 @@ SAFETY_STOPS: Mapping[str, Advice] = {
         suggested_action="ask_maintainer",
         suggestion=f"{NOTHING_READ_OR_WRITTEN} Change this version through a sandbox copy, then "
         "start a new run once it passes the check. If that can’t be done, report it to support.",
+    ),
+    VERSION_NOT_DEPLOYED: Advice(
+        explanation="The run stopped because this version of the workflow isn’t deployed to live.",
+        likely_cause="Only a version Deploy to live put live runs, and a draft runs only as its "
+        "deploy’s test run. A version changed in n8n, or one whose system moved since it went "
+        "live, isn’t deployed either.",
+        suggested_action="ask_maintainer",
+        suggestion="Deploy it to live again, or change it through a sandbox copy and deploy the "
+        "change. If neither can be done, report it to support.",
     ),
     UNKNOWN_PUBLISHER_WORDS: Advice(
         explanation="The run stopped as it started, because the platform can’t tell who "
@@ -446,6 +457,9 @@ def _advice_for(failure: RunFailedData) -> Advice:
         for words, advice in TEST_RUN_STOPS.items():
             if words in said:
                 return advice
+    ours = _our_block_stop(failure)
+    if ours is not None:
+        return _ours_stopped(ours)
     if failure.reason == "WorkflowNodeError" and failure.block is not None:
         return _block_stopped(failure.block, failure.own_error)
     return ADVICE[failure.reason]
@@ -455,6 +469,25 @@ OWN_ERRORS: Final[Mapping[OwnError, str]] = {
     "code": "the block’s own code",
     "setting": "one of the block’s settings",
 }
+
+
+def _our_block_stop(failure: RunFailedData) -> OurBlockStop | None:
+    if failure.reason != "WorkflowNodeError":
+        return None
+    return read_our_block_stop(failure.message, failure.block)
+
+
+def _ours_stopped(stop: OurBlockStop) -> Advice:
+    """One of our blocks stopped in our platform's words, which name the cause and often what to
+    do, ahead of the usual advice for a block's stop."""
+    usual = ADVICE["WorkflowNodeError"]
+    return usual.model_copy(
+        update={
+            "explanation": stop.headline,
+            "likely_cause": "The headline is the platform’s own account of why the block stopped.",
+            "suggestion": f"{stop.rest} {usual.suggestion}".lstrip(),
+        }
+    )
 
 
 def _block_stopped(block: str, own: OwnError | None) -> Advice:

@@ -58,7 +58,14 @@ from platform_api.orchestration.self_test import SelfTests, SelfTestsSeen
 from platform_api.orchestration.service import Retried
 from platform_api.orchestration.spec import N8nTarget
 from platform_api.orchestration.store import RunRecord, Store
-from platform_api.shared import VERSION_FAILED_CHECK, ApprovalId, N8nExecutionId, ProposalId, RunId
+from platform_api.shared import (
+    VERSION_FAILED_CHECK,
+    VERSION_NOT_DEPLOYED,
+    ApprovalId,
+    N8nExecutionId,
+    ProposalId,
+    RunId,
+)
 from tests.conftest import PostgresUrls
 from tests.declared import NODE_KEY, NODE_KEY_ENV, FakeNodeCalls, app_with, declared_status
 from tests.fake_n8n import FakeN8n as N8nServer
@@ -814,7 +821,7 @@ async def test_safety_a_run_now_of_a_version_with_no_record_no_block_called_neve
     assert isinstance(state, Failed)
     assert (state.failure.reason, state.failure.message, state.failure.retryable) == (
         FailureReason.SAFETY_DENIED,
-        VERSION_FAILED_CHECK,
+        VERSION_NOT_DEPLOYED,
         False,
     )
     assert await r.calls.sweep() == []
@@ -854,7 +861,7 @@ async def test_safety_the_sweep_stops_in_n8n_an_execution_it_refused_until_n8n_s
     ("version", "ends"),
     [
         pytest.param("v1", "succeeded", id="the deployed version"),
-        pytest.param("v-edited-in-n8n", "stopped by the check", id="a version no record names"),
+        pytest.param("v-edited-in-n8n", "stopped, not deployed", id="a version no record names"),
     ],
 )
 async def test_a_start_n8n_took_in_time_is_linked_after_an_outage_past_its_expiry(
@@ -881,7 +888,7 @@ async def test_a_start_n8n_took_in_time_is_linked_after_an_outage_past_its_expir
         assert isinstance(state, Failed)
         assert (state.failure.reason, state.failure.message) == (
             FailureReason.SAFETY_DENIED,
-            VERSION_FAILED_CHECK,
+            VERSION_NOT_DEPLOYED,
         )
 
 

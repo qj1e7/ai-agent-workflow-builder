@@ -711,12 +711,12 @@ describe('a draft tried on practice systems (ADR 0054)', () => {
   const DONE = (simulated as DraftedWorkflowView).simulation as SimulationView
   const DRAFT: UseCaseView = { ...AGENTS, state: 'draft' }
 
-  it('shows its Check’s result on its page, beside Test run, for whoever reads it', () => {
+  it('shows its Check’s result on its page, for whoever reads it', () => {
     for (const me of [ALICE, BOB]) {
       const words = text(mainOf(render({ me, useCase: DRAFT, simulation: DONE })))
       expect(words).toContain('Tried 5 cases on practice systems: 4 passed.')
       if (me === ALICE) expect(words, 'one line says a test run comes first, the draft’s own').not.toContain('Turn on still runs the real test')
-      if (me === ALICE) expect(words).toContain('A draft. It runs only as a test, which writes nothing')
+      if (me === ALICE) expect(words).toContain('A draft. Deploy to live runs a test run first, which writes nothing.')
     }
   })
 
@@ -776,17 +776,12 @@ describe('the page as the sketch lays it out', () => {
     expect(text(html)).not.toMatch(/Done Open/)
   })
 
-  it('puts a draft’s Test run first in the title row, before Open the run', () => {
-    const html = mainOf(render({ useCase: DRAFT, last: { test: true } }))
-    expect(at(html, '>Test run<')).toBeLessThan(at(html, '>Open the run<'))
-  })
-
-  it('puts a draft’s Test run in the title row as its one primary button, with Change and More actions beside it', () => {
-    const html = mainOf(render({ useCase: DRAFT }))
-    expect(mainOf(html).match(/_primary_/g)).toHaveLength(1)
-    expect(html).toMatch(/_primary_[^>]*>Test run<\/button>/)
-    for (const needle of ['>Test run<', 'href="/?change=', 'More actions']) expect(at(html, needle), needle).toBeLessThan(at(html, 'sentence'))
-    expect(html).not.toMatch(/class="[^"]*_actions_/)
+  it('gives a draft no Test run, since only Deploy to live tests a draft, and keeps Change and More actions in the title row (W16c)', () => {
+    for (const last of [undefined, { test: true }]) {
+      const html = mainOf(render({ useCase: DRAFT, ...(last ? { last } : {}) }))
+      expect(text(html)).not.toMatch(/\bTest run\b(?! stopped| passed)/)
+      for (const needle of ['href="/?change=', 'More actions']) expect(at(html, needle), needle).toBeLessThan(at(html, 'sentence'))
+    }
   })
 
   it('offers the drafted workflow’s Deploy to live on a draft whose deploy’s test run failed, with why it stayed off', () => {
@@ -794,7 +789,8 @@ describe('the page as the sketch lays it out', () => {
     const html = mainOf(render({ useCase: { ...DRAFT, drafted_id: card.drafted_id }, card }))
     expect(html).toMatch(/_primary_[^>]*>Deploy to live<\/button>/)
     expect(text(html)).toMatch(/The test run didn.t pass, so it never went live\./)
-    expect(text(html)).not.toContain('A draft. It runs only as a test')
+    expect(text(html)).not.toContain('A draft. Deploy to live runs a test run first')
+    expect(text(html)).not.toMatch(/\bTest run\b(?! stopped| passed)/)
   })
 
   it('shows a draft whose test run stopped as Draft alone, with no Test run mark and no Stopped banner', () => {

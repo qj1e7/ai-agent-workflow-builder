@@ -20,6 +20,7 @@ from platform_api.builder.checks_before_deploy import Places
 from platform_api.builder.deploys import (
     POLL,
     PRESSED_BEFORE_ITS_STEPS,
+    TEST_FAILED,
     Deploy,
     Deploys,
     HeldNow,
@@ -113,6 +114,9 @@ class FakedTestRuns:
 
     on: BuilderTrials
     passes: bool = True
+    fails: bool = False
+    """The test run stopped, so the deploy ends test_failed and the workflow stays a draft in the
+    platform's n8n."""
 
     marked: list[bool] = field(default_factory=list[bool])
     """Whether each test run started on a workflow marked changed outside."""
@@ -121,7 +125,9 @@ class FakedTestRuns:
         self.marked.append(marked)
         return f"run_{key}"
 
-    async def outcome(self, run_id: str) -> Passed | None:
+    async def outcome(self, run_id: str) -> Passed | Stop | None:
+        if self.fails:
+            return Stop(TEST_FAILED)
         return Passed() if self.passes else None
 
     async def turn_on(self, deploy: Deploy, by: Principal) -> Live | Stop | TryAgain:

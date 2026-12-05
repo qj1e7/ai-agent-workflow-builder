@@ -1,0 +1,91 @@
+"""A stop at one of our own blocks is told in our platform's words (W16c, 5 Dec). Our blocks call
+only our platform, which refuses in plain words, and the block shows them in n8n. The run's stop
+said "A step in the workflow engine failed." on Recent runs and in the troubleshooter, with our
+words only in the failure text behind n8n's name for the stop. Now the first sentence of our words,
+with the block, is the headline, and the rest is what to do."""
+
+from typing import Any
+
+from platform_api.monitoring.events import RunFailedData
+from platform_api.monitoring.troubleshooter import (
+    ADVICE,
+    asks_the_model,
+    explain_failure,
+    what_happened,
+)
+from platform_api.orchestration.jira_tickets import QUERY_REFUSED
+from platform_api.orchestration.n8n_calls import ExecutionFacts, FailedExecution, failure_words
+from platform_api.shared import N8nExecutionId
+from platform_api.wire import OwnError
+
+FACTS = ExecutionFacts("wf1", "trigger", None, None, "v1")
+BLOCK = "Read stale open tickets"
+OUR_READ: dict[str, Any] = {
+    "name": BLOCK,
+    "type": "CUSTOM.wabRead",
+    "typeVersion": 1,
+    "parameters": {"source": "jira_tickets", "place": "OPS"},
+}
+N8N_JIRA: dict[str, Any] = {**OUR_READ, "type": "n8n-nodes-base.jira"}
+JIRA_REFUSED = QUERY_REFUSED.format(project="OPS", status=" (400)")
+HEADLINE = f"In “{BLOCK}”, Jira refused to read OPS (400)."
+WHAT_TO_DO = (
+    "Check that Jira’s key on Settings, Systems can see the project, and the fields and values in "
+    "the query."
+)
+
+
+def stopped(
+    message: str,
+    block: dict[str, Any] = OUR_READ,
+    read_anything: bool = True,
+    own: OwnError | None = None,
+) -> str:
+    failed = FailedExecution(N8nExecutionId("45"), FACTS, BLOCK, message, block, own_error=own)
+    return failure_words(failed, read_anything)
+
+
+def run_failed(message: str, block: str = BLOCK) -> RunFailedData:
+    return RunFailedData(
+        stage="working",
+        reason="WorkflowNodeError",
+        retryable=True,
+        message=message,
+        block=block,
+    )
+
+
+def test_our_block_s_stop_leads_with_our_words_and_the_block():
+    assert stopped(JIRA_REFUSED) == f"{HEADLINE} {WHAT_TO_DO}"
+    assert stopped(JIRA_REFUSED, read_anything=False) == (
+        f"Stopped before it read anything. {HEADLINE} {WHAT_TO_DO}"
+    )
+
+
+def test_a_first_word_that_is_no_name_goes_on_in_lower_case():
+    said = "Our platform did not answer. n8n tries again if this block has retries on."
+    assert stopped(said) == (
+        f"In “{BLOCK}”, our platform did not answer. n8n tries again if this block has retries on."
+    )
+    assert stopped("Acme can’t find it") == f"In “{BLOCK}”, Acme can’t find it."
+
+
+def test_n8n_s_own_words_stay_n8n_s():
+    """n8n's own block, and an expression n8n couldn't read in one of ours, speak in n8n's words."""
+    assert stopped(JIRA_REFUSED, N8N_JIRA) == f"“{BLOCK}” failed in n8n: {JIRA_REFUSED}"
+    assert stopped("invalid syntax", own="setting") == f"“{BLOCK}” failed in n8n: invalid syntax."
+
+
+def test_the_troubleshooter_heads_our_block_s_stop_with_our_first_sentence():
+    for message in (stopped(JIRA_REFUSED), stopped(JIRA_REFUSED, read_anything=False)):
+        failure = run_failed(message)
+        assert what_happened(failure) == HEADLINE
+        advice = explain_failure(failure)
+        assert advice.explanation == HEADLINE
+        assert advice.suggestion.startswith(WHAT_TO_DO)
+        assert not asks_the_model(failure), "our platform's words name the cause"
+
+
+def test_words_that_name_another_block_are_not_read_as_ours():
+    failure = run_failed(stopped(JIRA_REFUSED), block="Another block")
+    assert what_happened(failure) == ADVICE["WorkflowNodeError"].explanation

@@ -68,6 +68,7 @@ from platform_api.orchestration.n8n_calls import (
     NO_TELL_FLOW,
     NO_YES,
     NOT_A_WATCHLIST_RUN,
+    NOT_DEPLOYED_VERSION,
     NOT_FAILED,
     NOT_OUR_ERROR_WORKFLOW,
     NOT_OURS,
@@ -944,7 +945,9 @@ class NodeCalls:
         if ran.version_id is not None:
             version = await self._workflows.version(ran.workflow_id, ran.version_id, ran.record)
         version = counted_for(version, test)
-        if version is None or version.grade != "can_run":
+        if version is None:
+            return NOT_DEPLOYED_VERSION
+        if version.grade != "can_run":
             return VERSION_FAILED
         return version
 

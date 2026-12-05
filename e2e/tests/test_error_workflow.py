@@ -85,7 +85,7 @@ def test_failure_reported(api: Api, mock_model: None, github: MockGithub, n8n_pu
     stopped = api.wait_for_state("carol", run_id, {"failed", "awaiting_approval"})
     assert stopped["state"] == "failed", "a check that read nothing never asks for a yes"
     assert (stopped["reason"], stopped["retryable"]) == ("WorkflowNodeError", True)
-    assert '"Read release" failed in n8n' in stopped["message"]
+    assert "In “Read release”, " in stopped["message"]
     [execution] = [
         e["data"]["execution_id"]
         for e in api.events_after("carol", run_id)

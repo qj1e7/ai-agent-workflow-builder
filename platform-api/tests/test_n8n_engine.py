@@ -88,7 +88,7 @@ from platform_api.settings import N8nOwner
 from platform_api.shared import (
     NO_START_BLOCK,
     TEAM_TIME_ZONE,
-    VERSION_FAILED_CHECK,
+    VERSION_NOT_DEPLOYED,
     WRITE_STOP_ADVICE,
     N8nExecutionId,
     Principal,
@@ -453,7 +453,7 @@ async def test_safety_run_now_of_a_version_no_record_names_is_never_sent_to_n8n(
     assert isinstance(failed, Failed)
     assert (failed.failure.reason, failed.failure.message, failed.failure.retryable) == (
         FailureReason.SAFETY_DENIED,
-        VERSION_FAILED_CHECK,
+        VERSION_NOT_DEPLOYED,
         False,
     )
 
@@ -1432,7 +1432,7 @@ def deleted(e: Engine) -> None:
             by_someone_unknown,
             "Someone we don’t know published this version, so the run can’t be retried.",
         ),
-        (tried_beside, "This version failed the check, so the run can’t be retried."),
+        (tried_beside, "This version isn’t deployed to live, so the run can’t be retried."),
         (paused, "This workflow is not on, so the run can’t be retried."),
         (deleted, "This workflow was deleted, so the run can’t be retried."),
     ],

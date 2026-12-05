@@ -11,7 +11,18 @@ import pytest
 from platform_api.builder.home import fix_items
 from platform_api.builder.http import UseCaseView
 from platform_api.builder.service import NOT_DEPLOYED
-from tests.test_n8n_lifecycle import made, move
+from platform_api.monitoring.events import RunFailedData
+from platform_api.monitoring.troubleshooter import answers, what_happened
+from platform_api.orchestration.n8n_calls import (
+    VERSION_FAILED,
+    ExecutionFacts,
+    Refused,
+    decide_link,
+)
+from platform_api.shared import VERSION_NOT_DEPLOYED
+from tests.support import NOW
+from tests.test_n8n_builder import as_linked
+from tests.test_n8n_lifecycle import made, move, version_row
 from tests.test_n8n_versions import Versions, lab, v
 
 pytestmark = pytest.mark.anyio
@@ -74,3 +85,43 @@ async def test_a_live_version_the_checker_grades_cant_run_reads_needs_you_too(v:
     view = await v.view(use_case_id)
 
     assert (view["state"], view["grade"], view["needs_you"]) == ("on", "cant_run", "fix")
+
+
+async def first_call(v: Versions, use_case_id: str, workflow_id: str) -> object:
+    version_id = (await version_row(v.own, use_case_id, 1))["n8n_version_id"]
+    ran = await as_linked(v.own.lab.h.db, v.builder.facts, workflow_id, version_id)
+    return decide_link(
+        ExecutionFacts(workflow_id, "trigger", None, None, version_id), None, None, ran, NOW
+    )
+
+
+async def test_a_run_of_a_version_no_record_counts_for_stops_saying_it_isn_t_deployed(
+    v: Versions,
+):
+    """W16c, 5 Dec: such a run said the version "hasn’t passed the safety check", which it had."""
+    use_case_id, workflow_id = await made(v.own, on=True)
+    await no_record(v, use_case_id)
+
+    refused = await first_call(v, use_case_id, workflow_id)
+
+    assert refused == Refused(403, VERSION_NOT_DEPLOYED)
+    stop = RunFailedData(
+        stage="pending", reason="SafetyDenied", retryable=False, message=VERSION_NOT_DEPLOYED
+    )
+    assert what_happened(stop) == (
+        "The run stopped because this version of the workflow isn’t deployed to live."
+    )
+    assert "safety check" not in answers(stop).safe_to_retry
+
+
+async def test_a_run_of_a_version_the_checker_grades_cant_run_still_says_it_failed_the_check(
+    v: Versions,
+):
+    use_case_id, workflow_id = await made(v.own, on=True)
+    async with v.own.lab.h.db.transaction("builder") as uow:
+        await uow.conn.execute(
+            "UPDATE builder.use_case_versions SET grade = 'cant_run' WHERE use_case_id = %s",
+            (use_case_id,),
+        )
+
+    assert await first_call(v, use_case_id, workflow_id) == VERSION_FAILED

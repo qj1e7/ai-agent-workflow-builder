@@ -192,9 +192,9 @@ def test_a_github_outage_stops_the_version_checker_before_its_model_can_ask_for_
     stopped = api.wait_for_state("alice", run_id, {"failed", "awaiting_approval"})
     assert stopped["state"] == "failed", "a check that read nothing must not ask for approval"
     assert (stopped["reason"], stopped["retryable"]) == ("WorkflowNodeError", True)
-    assert stopped["message"].startswith(
-        'Stopped before it read anything. "Read release" failed in n8n'
-    ), "the release check reads GitHub in its own block, before the Version checker runs"
+    assert stopped["message"].startswith("Stopped before it read anything. In “Read release”, "), (
+        "the release check reads GitHub in its own block, before the Version checker runs"
+    )
     events = api.events_after("alice", run_id)
     kinds = [e["kind"] for e in events]
     assert "write_action_proposed" not in kinds and "approval_requested" not in kinds

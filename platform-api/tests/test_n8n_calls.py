@@ -24,6 +24,7 @@ from platform_api.orchestration.n8n_calls import (
     ANOTHER_EXECUTION,
     ASKED_BYTES_LIMIT,
     BY_HAND,
+    NOT_DEPLOYED_VERSION,
     NOT_OURS,
     START_EXPIRED,
     START_LIFETIME,
@@ -433,21 +434,23 @@ async def test_a_version_published_by_someone_we_dont_know_stops_before_anything
 
 
 @pytest.mark.parametrize(
-    "version",
+    ("version", "refused"),
     [
         pytest.param(
-            RanVersion("cant_run", Publisher(ALICE), deployed=DEPLOYED), id="failed-the-check"
+            RanVersion("cant_run", Publisher(ALICE), deployed=DEPLOYED),
+            VERSION_FAILED,
+            id="failed-the-check",
         ),
-        pytest.param(None, id="not-checked-yet"),
+        pytest.param(None, NOT_DEPLOYED_VERSION, id="not-deployed"),
     ],
 )
-async def test_a_version_that_did_not_pass_the_check_stops_before_reading(
-    t: Calls, version: RanVersion | None
+async def test_a_version_that_may_not_run_stops_before_reading_and_says_why(
+    t: Calls, version: RanVersion | None, refused: Refused
 ):
     if version is not None:
         t.workflows.versions["v2"] = version
     t.started("101", version="v2")
-    assert await t.call("101") == VERSION_FAILED
+    assert await t.call("101") == refused
     assert await t.runs() == []
     assert t.sources.reads == []
 
@@ -597,7 +600,7 @@ async def test_a_read_after_a_system_the_record_names_moved_stops_the_run_and_re
     assert await t.call("101") == Answer((RELEASE,))
     del t.workflows.versions["v1"]  # Jira's key was renewed at another Jira: no longer deployed.
 
-    assert await t.call("101", work, node="Read again") == run_stopped(VERSION_FAILED.detail)
+    assert await t.call("101", work, node="Read again") == run_stopped(NOT_DEPLOYED_VERSION.detail)
 
     assert t.sources.reads == [("github_releases", REPO, None)], "only the first read"
     assert isinstance((await t.only_run()).state, Failed)
@@ -617,7 +620,7 @@ async def test_an_agent_reads_through_our_api_only_while_its_record_is_in_place(
 
     found = await t.calls.still_deployed(run.run_id)
 
-    assert found == (VERSION_FAILED if state == "moved" else None)
+    assert found == (NOT_DEPLOYED_VERSION if state == "moved" else None)
 
 
 async def test_a_retry_of_a_version_since_graded_failed_is_refused(t: Calls):

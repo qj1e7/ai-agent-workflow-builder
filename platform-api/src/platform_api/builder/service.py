@@ -20,6 +20,7 @@ from platform_api.builder.cards import (
 )
 from platform_api.builder.checks_before_deploy import Places, why_not_live
 from platform_api.builder.deploys import (
+    AFTER_THE_MOVE,
     Carrying,
     Deploy,
     HowLive,
@@ -458,6 +459,10 @@ class LaidOut:
 
 
 NOT_DEPLOYED_YET = "It isn’t in n8n yet. Deploy to live runs its test run, which writes nothing."
+DEPLOY_TESTS_A_DRAFT = (
+    "Only Deploy to live tests a draft. Deploy it to live again to run a new test run, which "
+    "writes nothing."
+)
 
 
 @dataclass(frozen=True)
@@ -1742,6 +1747,19 @@ class Builder:
         chosen = [(agent.card, agent.values) for agent in pinned]
         return await self._laid_out(use_case_id, row["name"], schedule, chosen)
 
+    async def _tested_by_its_deploy(self, use_case_id: str) -> bool:
+        """Whether a deploy moved the draft into the platform's n8n and is testing it now: the
+        only test run of a draft (ADR 0061). The version check stops any other at its first
+        call."""
+        async with self._db.connection("builder") as conn:
+            row = await (
+                await conn.execute(
+                    "SELECT 1 FROM builder.deploys WHERE use_case_id = %s AND state = ANY(%s)",
+                    (use_case_id, sorted(AFTER_THE_MOVE)),
+                )
+            ).fetchone()
+        return row is not None
+
     async def _not_moved(self, use_case_id: str) -> bool:
         """A layout n8n would carry that Deploy to live hasn't moved into n8n yet."""
         async with self._db.connection("builder") as conn:
@@ -2111,11 +2129,13 @@ class Builder:
         | NoStart
     ):
         """A test run of a draft stops at the approval gate (ADR 0044). Whether it is a draft
-        is read under the lock, so a draft turned on since runs as any test run does. A test run
-        runs the n8n draft, so it starts only when it has no stop n8n would run past our first
-        call (`platform_stops`). `marked`, for Deploy to live again's test run only, lets a test
-        run start on a workflow the sweep marked changed outside, since its version is the one
-        n8n holds and only the places its record names moved."""
+        is read under the lock, so a draft turned on since runs as any test run does. A draft in
+        the platform's n8n has one test run, its deploy's (ADR 0061), so a test run of it starts
+        only while a deploy tests it. A test run runs the n8n draft, so it starts only when it
+        has no stop n8n would run past our first call (`platform_stops`). `marked`, for Deploy
+        to live again's test run only, lets a test run start on a workflow the sweep marked
+        changed outside, since its version is the one n8n holds and only the places its record
+        names moved."""
         view = await self.get_use_case(use_case_id)
         # Its first run after a run that held it back runs on its own n8n workflow. Read it again
         # whatever the move answers, since a move may also have landed meanwhile.
@@ -2146,6 +2166,13 @@ class Builder:
             return NotMovedYet(view.move_refused or NOT_MOVED_YET)
         if view.start_refused is not None:
             return NoStart()
+        if (
+            test
+            and view.state == "draft"
+            and spec.n8n is not None
+            and not await self._tested_by_its_deploy(use_case_id)
+        ):
+            return NoTestRun(DEPLOY_TESTS_A_DRAFT)
         spec = replace(spec, test=test)
         if test and spec.n8n is not None:
             checked = await self._checked_draft(use_case_id, spec.n8n)

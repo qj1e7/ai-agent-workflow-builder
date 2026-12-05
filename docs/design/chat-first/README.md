@@ -387,3 +387,11 @@ A run page tells the truth about what the run did, so nobody has to trust a gree
 - **Teams isn't connected:** "Teams isn’t connected, so nothing was posted." The step says "Teams isn’t connected". The words "Tell flow" are never shown.
 - **Refused at the start** (the safety checker said no): "Stopped before anything ran. This version failed the check." The stop sits on the first step, and every later step is Not reached, never Done or Stopped. The line under it reads "Nothing was read or changed."
 - **The Planner stays on every run page**, as in the sketch, but its face shows a state only when the Planner took part in the run. A run started with Run now with no agents shows it calm, with no tick or cross.
+
+## A deploy whose test run didn't pass, 6 Dec 2026 (W16c)
+
+Only Deploy to live tests a draft (ADR 0061), so a draft's page has no Test run. When the deploy's test run didn't pass, the draft's page says "The test run didn’t pass, so it never went live. The workflow stays as it was. Open the run to see why it stopped. Deploy to live runs a new test run, which writes nothing." Its buttons are Open the run and Deploy to live. Recent runs names the stopped test run. When it stopped at one of our blocks, the line is our platform's words with the block, as "Test run stopped: in “Read the leavers page”, only a listed Confluence page can be named by its title". A stop at one of n8n's own blocks keeps the usual line.
+
+Where to click: set "Deploy’s test run" to Fails, then play "Bob approves a draft". Switch "View as" to Alice and open the workflow to see the buttons.
+
+New words for the team lead to confirm: "Deploy’s test run", "Open the run to see why it stopped. Deploy to live runs a new test run, which writes nothing.", "Test run didn’t pass · never went live".

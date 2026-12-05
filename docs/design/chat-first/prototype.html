@@ -995,6 +995,7 @@ button.dneeds .dcount { background: #ffd7d2; color: #7d1209; }
     <div class="ctl"><span class="lbl" id="drift-l">Changed outside</span><div class="seg" id="driftSeg" role="group" aria-labelledby="drift-l"><button type="button" data-drift="off">No</button><button type="button" data-drift="on">Yes</button></div></div>
     <div class="ctl"><span class="lbl" id="apv-l">Approval switch</span><div class="seg" id="apvSeg" role="group" aria-labelledby="apv-l"><button type="button" data-apv="on">On</button><button type="button" data-apv="off">Off</button></div></div>
     <div class="ctl"><span class="lbl" id="test-l">Test connection</span><div class="seg" id="testSeg" role="group" aria-labelledby="test-l"><button type="button" data-test="pass">Passes</button><button type="button" data-test="fail">Fails</button></div></div>
+    <div class="ctl"><span class="lbl" id="dtest-l">Deploy’s test run</span><div class="seg" id="dtestSeg" role="group" aria-labelledby="dtest-l"><button type="button" data-dtest="pass">Passes</button><button type="button" data-dtest="fail">Fails</button></div></div>
     <div class="ctl"><span class="lbl" id="nw-l">New words</span><div class="seg" id="nwSeg" role="group" aria-labelledby="nw-l"><button type="button" data-nwv="on">Show</button><button type="button" data-nwv="off">Hide</button></div><span class="nw-count" id="nwCount" aria-live="polite"></span></div>
   </div>
   <div class="demo">
@@ -3654,10 +3655,18 @@ function dPill(d) {
   if (d.status === 'discarded') return [nw('Discarded'), 'idle'];
   return ['Draft', 'idle'];
 }
-const dwListed = () => Object.keys(W.dw).filter((k) => ['sent', 'live'].includes(W.dw[k].status));
+const dwListed = () => Object.keys(W.dw).filter((k) => ['sent', 'live', 'test_failed'].includes(W.dw[k].status));
 /* A drafted workflow is a Draft until it goes live, and Needs you for an Approver who may decide its deploy (ADR 0053, item 2). Its line says where it stands. */
 const dwState = (k) => (canDecide(W.dw[k]) ? [NEEDS, 'wait', NEEDS] : W.dw[k].status === 'live' ? ['On', 'on', 'On'] : ['Draft', 'idle', 'Draft']);
-const dwSub = (k) => (W.dw[k].status === 'live' ? `${dLiveLine(W.dw[k])} · test run passed` : `Sent for approval at ${W.dw[k].sentAt}`);
+const dwSub = (k) => (W.dw[k].status === 'live' ? `${dLiveLine(W.dw[k])} · test run passed` : W.dw[k].status === 'test_failed' ? nw('Test run didn’t pass · never went live') : `Sent for approval at ${W.dw[k].sentAt}`);
+/* A deploy whose test run didn't pass leaves a draft (W16c, 6 Dec 2026). Only Deploy to live tests a draft, so the page has no Test run: it says how to see why, and Deploy to live runs a new test run. */
+const D_TEST_FAILED = 'The test run didn’t pass, so it never went live. The workflow stays as it was.';
+const D_AFTER_FAILED = 'Open the run to see why it stopped. Deploy to live runs a new test run, which writes nothing.';
+const dTestStop = (d) => {
+  const ours = dBlocks(d).find((b) => b.kind === 'read' && b.ours);
+  return ours ? `in “${ours.short}”, only a listed Confluence page can be named by its title` : 'a step in the workflow engine failed';
+};
+const dWent = (d, appr, at) => Object.assign(d, { status: DTEST === 'fail' ? 'test_failed' : 'live', appr, at, cancelled: false });
 const setupNeeds = () => Object.keys(W.dw).filter((k) => canDecide(W.dw[k])).map((k) => {
   const n = dT(W.dw[k]).name;
   return { g: 'now', t: `<b>${n}</b> needs your approval to go live`, s: `<b>${n}</b> needs your approval`, go: 'Review and decide', open: `setup:${k}`, tone: 'wait' };
@@ -3871,9 +3880,9 @@ function dTyped(form) {
 }
 function dSend(k) {
   const d = W.dw[k];
-  if (!d || d.status !== 'draft' || dNeeded(d).length || chkFails(d)) return;
-  if (APPR.on) Object.assign(d, { status: 'sent', sentAt: '9:05', cancelled: false });
-  else Object.assign(d, { status: 'live', appr: null, at: '9:05', cancelled: false });
+  if (!d || !['draft', 'test_failed'].includes(d.status) || dNeeded(d).length || chkFails(d)) return;
+  if (APPR.on) Object.assign(d, { status: 'sent', sentAt: '9:05', appr: null, cancelled: false });
+  else dWent(d, null, '9:05');
   refresh();
 }
 async function dDone(k) {
@@ -3894,6 +3903,7 @@ function setupFoot(d) {
   }
   if (d.status === 'live') return `<span class="c-left okline done-line">${ICON.check}${nw(`${dLiveLine(d)}. The test run passed, so it’s on.`)}<span class="stamp" aria-hidden="true">${d.appr ? 'Approved' : 'Live'}</span></span><span class="c-act"><button class="btn ghost" type="button" data-open="dw:${k}">Open the workflow</button></span>`;
   if (d.status === 'declined') return `<span class="c-left">Declined by Bob: ${lower(d.declWhy)}. ${nw('Nothing went live.')}</span>`;
+  if (d.status === 'test_failed') return `<span class="c-left">${d.appr ? `Approved by ${d.appr}. ` : ''}${nw(D_TEST_FAILED)}</span><span class="c-act"><button class="btn ghost" type="button" data-open="dw:${k}">Open the workflow</button></span>`;
   if (d.status === 'discarded') return `<span class="c-left">${nw('Withdrawn, because the draft was discarded. Nothing went live.')}</span>`;
   return '';
 }
@@ -3944,7 +3954,7 @@ function patchSetup(el) {
 function sApprove(k) {
   const d = W.dw[k];
   if (!canDecide(d)) return;
-  Object.assign(d, { status: 'live', appr: 'Bob', at: '9:20' });
+  dWent(d, 'Bob', '9:20');
   refresh();
 }
 function sDecline(k) { const d = W.dw[k]; if (!canDecide(d) || !d.declWhy) return; Object.assign(d, { status: 'declined', declUI: false }); refresh(); }
@@ -3955,8 +3965,10 @@ function dwView(k, full) {
   const F = dFacts(d);
   const [t, s] = dwState(k);
   const live = d.status === 'live';
+  const failed = d.status === 'test_failed';
   const T = dT(d);
-  const line = live ? `<p><button class="linkbtn okl" type="button" data-open="slog:${k}">${ICON.check}${dLiveLine(d)}</button></p>` : `<p class="muted">${dwSub(k)}.</p>`;
+  const line = live ? `<p><button class="linkbtn okl" type="button" data-open="slog:${k}">${ICON.check}${dLiveLine(d)}</button></p>` : failed ? `<p class="muted">${D_TEST_FAILED} ${nw(D_AFTER_FAILED)}</p>` : `<p class="muted">${dwSub(k)}.</p>`;
+  const acts = failed && W.user !== 'bob' ? `<div class="pv-actions"><button class="btn ghost" type="button" data-toast="Opens the stopped test run.">Open the run</button><button class="btn" type="button" data-dsend="${k}">Deploy to live</button></div>` : '';
   if (!full) {
     return `<div class="pv"><div class="pv-head"><div><p class="pv-kind">Workflow</p><h3>${F.name}</h3></div><span class="pill lg" data-s="${s}">${t}</span></div>
     <p class="pv-sent">${F.short}</p>
@@ -3964,8 +3976,10 @@ function dwView(k, full) {
   </div>`;
   }
   const vers = `<li><span><b>Revision ${d.rev}${live ? ', in use' : ''}</b><span class="s">${live ? `${dLiveLine(d)}, ${d.at}` : 'Drafted by the Workflow drafter for Alice'}.</span></span><span></span><span></span></li>`;
-  const runs = live ? `<li><span><b>${nw(`Test run, ${d.at}`)}</b><span class="s">${nw('Passed. It changed nothing and sent nothing.')}</span></span><span></span><span></span></li>` : `<li><span><b>No runs yet</b><span class="s">${nw('It runs only after it goes live.')}</span></span><span></span><span></span></li>`;
-  return `<div class="pv"><div class="pg-head"><div><p class="pv-kind">Workflow</p><div class="title-row"><h3 class="page-title">${F.name}</h3><span class="pill lg" data-s="${s}">${t}</span></div></div></div>
+  const runs = live ? `<li><span><b>${nw(`Test run, ${d.at}`)}</b><span class="s">${nw('Passed. It changed nothing and sent nothing.')}</span></span><span></span><span></span></li>`
+    : failed ? `<li><span><b>${nw(`Test run, ${d.at}`)}</b><span class="s">${nw(`Test run stopped: ${dTestStop(d)}`)}</span></span><span></span><span></span></li>`
+    : `<li><span><b>No runs yet</b><span class="s">${nw('It runs only after it goes live.')}</span></span><span></span><span></span></li>`;
+  return `<div class="pv"><div class="pg-head"><div><p class="pv-kind">Workflow</p><div class="title-row"><h3 class="page-title">${F.name}</h3><span class="pill lg" data-s="${s}">${t}</span></div></div>${acts}</div>
     <p class="pv-sent">${F.short}</p>
     ${line}
     <dl class="meta-strip"><div><dt>When</dt><dd>${T.whenLong(dVal(d, T.settings[0]).value)}</dd></div></dl>
@@ -4017,6 +4031,7 @@ function fbSend(form) { const v = $('input', form).value.trim(); form.outerHTML 
 /* ---------- Systems, team defaults, pick instead of type, checks before sending (designed, not built) ----------
    One way to add a system. n8n says which fields each system needs, so one form is drawn from that, never designed per system. It starts in the chat when a draft needs a system that isn't added, and Settings, Systems has the full list with "Add a system". */
 let TESTRES = 'pass';
+let DTEST = 'pass';
 const ME = 'Alice';
 const TX = (l, p) => [l, 'text', p];
 const KEY = (l) => [l, 'secret', 'Paste it here'];
@@ -4521,6 +4536,7 @@ Object.assign(TASKS, {
       await tap(vis('[data-open="dw:stale"]'));
       await showPage('dw:stale', false, 'chat');
       await wait(1100);
+      if (W.dw.stale.status !== 'live') return;
       await tap(vis('[data-open="slog:stale"]'));
       await showPage('slog:stale', true);
     },
@@ -4854,6 +4870,8 @@ $('#apvSeg').addEventListener('click', (e) => { const b = e.target.closest('butt
 press($('#apvSeg'), 'data-apv', 'on');
 $('#testSeg').addEventListener('click', (e) => { const b = e.target.closest('button'); if (!b) return; TESTRES = b.dataset.test; press($('#testSeg'), 'data-test', TESTRES); });
 press($('#testSeg'), 'data-test', TESTRES);
+$('#dtestSeg').addEventListener('click', (e) => { const b = e.target.closest('button'); if (!b) return; DTEST = b.dataset.dtest; press($('#dtestSeg'), 'data-dtest', DTEST); });
+press($('#dtestSeg'), 'data-dtest', DTEST);
 press($('#sbxSeg'), 'data-sbx', SBX);
 press($('#driftSeg'), 'data-drift', DRIFT ? 'on' : 'off');
 setSpeed(K);

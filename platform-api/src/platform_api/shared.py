@@ -97,9 +97,11 @@ JIRA_SITE_CHANGED = (
 """Why the safety checker stopped a write approved for another Jira site (ADR 0041). The run's
 failure, the retry refusal and the AI troubleshooter give it, then WRITE_STOP_ADVICE."""
 VERSION_FAILED_CHECK = "This version failed the check."
+VERSION_NOT_DEPLOYED = "This version isn’t deployed to live."
 UNKNOWN_PUBLISHER_WORDS = "Published by someone we don’t know."
 """Why a version may not run (D5), refused at the first call of its run's execution, which
-stops the run as it starts. Neither is about a write."""
+stops the run as it starts. None is about a write. A version no deploy record counts for, and
+no deploy is testing, isn't deployed, which says nothing about the checker's grade."""
 DELETED_BEFORE_WORDS = "This workflow was deleted. Nothing was written."
 CANNOT_SEAL = (
     "This platform cannot keep n8n’s resume address safe, because SETTINGS_ENCRYPTION_KEY is not "
