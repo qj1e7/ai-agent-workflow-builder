@@ -116,7 +116,6 @@ export function stageOfLast(last: LastRun): StageFacts {
   }
 }
 
-
 /** A full run, in the same facts, so Recent runs and the list say the same words. */
 export function stageOfRun(run: RunView): StageFacts {
   const none = { count: 0, tickets: true, approvedBy: [], declinedBy: null, whyStopped: null, test: run.test } as const

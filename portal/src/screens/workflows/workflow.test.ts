@@ -483,6 +483,11 @@ describe('a draft’s test run, in the same words everywhere', () => {
     expect(runPill(stageOfLast(passed)).label).toBe('Test run passed')
   })
 
+  it('says a test run that stopped at one of our blocks in our platform’s words, with the block, keeping its capitals (W16c)', () => {
+    const stopped: LastRun = { ...passed, state: 'failed', outcome: null, stop: { at: '2026-12-05T09:20:00Z', what_happened: 'In “Read stale open tickets”, Jira refused to read OPS (400).' } }
+    expect(stageWords(stageOfLast(stopped), (id) => id)).toBe('Test run stopped: in “Read stale open tickets”, Jira refused to read OPS (400)')
+  })
+
   it('gives a draft only Delete: no Run now, no Pause, and no Test run, since only Deploy to live tests a draft (W16c)', () => {
     const draft = { ...AGENTS, state: 'draft' as const }
     expect(controlsOf(draft, ALICE)).toEqual(['delete'])
