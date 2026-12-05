@@ -45,7 +45,7 @@ export interface BadgeAsks {
 
 /** The platform says whether this person can decide each waiting run. Only it knows who owns or retried a run. */
 export function badgeAsks(runs: readonly RunView[], messages: readonly TeamsStubMessage[]): BadgeAsks {
-  const posted = new Set(messages.map((message) => message.approval_id))
+  const posted = new Set(messages.flatMap((message) => (message.approval_id === null ? [] : [message.approval_id])))
   const ids = runs
     .filter((run) => run.state === 'awaiting_approval')
     .filter((run) => run.you_can_decide)
@@ -56,7 +56,8 @@ export function badgeAsks(runs: readonly RunView[], messages: readonly TeamsStub
 }
 
 function linkOf(message: TeamsStubMessage): string {
-  return message.link.startsWith('/') ? message.link : `/approvals/${message.approval_id}`
+  if (message.link.startsWith('/')) return message.link
+  return message.approval_id === null ? `/runs/${message.run_id}` : `/approvals/${message.approval_id}`
 }
 
 /**
@@ -120,7 +121,7 @@ function DecideHere({ approvalId, me }: { approvalId: string; me: Me }) {
 
 export function Message({ message, me, onOpen }: { message: TeamsStubMessage; me: Me; onOpen: () => void }) {
   return (
-    <li className={styles['message']} data-approval-id={message.approval_id}>
+    <li className={styles['message']} data-approval-id={message.approval_id ?? undefined}>
       <span className={styles['app']}>
         <Mark height={14} />
       </span>
@@ -129,8 +130,8 @@ export function Message({ message, me, onOpen }: { message: TeamsStubMessage; me
           <b>{PRODUCT}</b> · {shortTime(message.ts)}
         </p>
         <MessageBody message={message} onOpen={onOpen} />
-        {/* The Approvals API serves run approvals only. A deploy approval is decided on its own page. */}
-        {message.run_id === null ? null : <DecideHere approvalId={message.approval_id} me={me} />}
+        {/* The Approvals API serves run approvals only. A deploy approval is decided on its own page, and a Tell notice asks for nothing. */}
+        {message.run_id === null || message.approval_id === null ? null : <DecideHere approvalId={message.approval_id} me={me} />}
       </div>
     </li>
   )

@@ -54,6 +54,38 @@ describe('a Teams message', () => {
   })
 })
 
+describe('a Tell notice in the practice copy', () => {
+  const NOTICE: TeamsStubMessage = {
+    ...(teams.messages[0] as TeamsStubMessage),
+    id: 'tell_01',
+    approval_id: null,
+    run_id: 'run_01M92',
+    link: '/runs/run_01M92',
+    text: 'A run posted a notice. Open the run to see more.',
+  }
+  const me: Me = { id: 'bob', display: 'Bob', roles: ['approver'], on_list: true }
+
+  it('shows its card with no Approve or Decline and a link to the run, and asks for no approval', () => {
+    const html = renderToStaticMarkup(
+      <MemoryRouter>
+        <Message message={NOTICE} me={me} onOpen={() => undefined} />
+      </MemoryRouter>,
+    )
+    expect(html).not.toContain('<button')
+    expect(html).not.toContain('data-approval-id')
+    expect(text(html)).not.toMatch(/\b(Approve|Decline)\b/)
+  })
+
+  it('links a card-less notice to its run, never to an approval page', () => {
+    const html = draw({ ...NOTICE, card: null })
+    expect(links(html)).toEqual([['/runs/run_01M92', 'Open in AI Workflow Builder']])
+  })
+
+  it('is not counted as a posted approval', () => {
+    expect(badgeAsks([waiting as RunView], [NOTICE]).ids).toEqual([])
+  })
+})
+
 describe('the Teams button', () => {
   it('says how many approvals wait for the signed-in person', () => {
     expect(teamsLabel({ count: 0, atLeast: false })).toBe(TEAMS_TITLE)

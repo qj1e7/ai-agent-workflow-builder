@@ -327,6 +327,12 @@ describe('a Tell block that sent nothing', () => {
     expect(shape(line(ran('nothing_to_report', 'Nothing to report, so nothing was sent.'), READ_AND_TELL)).at(-1)).toBe('tell:skip:idle')
   })
 
+  it('is drawn Done, with a note, once the practice Teams copy shows its card', () => {
+    const stations = line(ran('posted_in_practice', 'Posted in CODESparks Ops, in the practice Teams copy. Nothing reaches the real Teams.'), READ_AND_TELL)
+    expect(shape(stations).at(-1)).toBe('tell:done:idle')
+    expect(stations.at(-1)?.under).toEqual({ kind: 'note', text: 'Posted in the practice Teams copy' })
+  })
+
   it('is drawn Done once it sent', () => {
     expect(shape(line(ran('sent', 'Posted to CODESparks Ops.'), READ_AND_TELL)).at(-1)).toBe('tell:done:idle')
   })

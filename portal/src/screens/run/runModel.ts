@@ -839,6 +839,7 @@ function underOf(model: RunModel, stations: readonly Skeleton[], index: number, 
   const tested = testPassed(model)
   if (at === 'gate' && state === 'skip' && tested) return { kind: 'note', text: TEST_STOPS_HERE }
   if (at === 'write' && state === 'skip' && (model.phase.state === 'rejected' || tested)) return { kind: 'note', text: 'Nothing written' }
+  if (state === 'done' && toldStatus(model, stations[index]) === 'posted_in_practice') return { kind: 'note', text: 'Posted in the practice Teams copy' }
   const unsent = state === 'skip' ? sentNothing(model, stations[index]) : null
   if (unsent) return { kind: 'note', text: unsent === 'not_set_up' ? 'Tell flow isn’t set up' : 'Nothing sent' }
   return null
@@ -847,11 +848,17 @@ function underOf(model: RunModel, stations: readonly Skeleton[], index: number, 
 /** The Tell statuses that sent nothing: a test run's, one with nothing to report, and one the practice copy kept as the Tell flow isn't set up. */
 const SENT_NOTHING: ReadonlySet<string> = new Set(['would_have_sent', 'nothing_to_report', 'not_set_up'])
 
-/** Why a step drawn from a Tell block sent nothing, by its last word, or null when it sent or never said. Such a step is never drawn Done. */
-function sentNothing(model: RunModel, station: Skeleton | undefined): DataOf<'told'>['status'] | null {
+/** What a step drawn from a Tell block last said it did, or null when it never said. */
+function toldStatus(model: RunModel, station: Skeleton | undefined): DataOf<'told'>['status'] | null {
   if (station?.spot.at !== 'step') return null
   const told = model.chat.findLast((item) => item.kind === 'told' && item.block === station.label)
-  return told?.kind === 'told' && SENT_NOTHING.has(told.status) ? told.status : null
+  return told?.kind === 'told' ? told.status : null
+}
+
+/** Why a step drawn from a Tell block sent nothing, by its last word, or null when it sent or never said. Such a step is never drawn Done. */
+function sentNothing(model: RunModel, station: Skeleton | undefined): DataOf<'told'>['status'] | null {
+  const status = toldStatus(model, station)
+  return status !== null && SENT_NOTHING.has(status) ? status : null
 }
 
 /**
