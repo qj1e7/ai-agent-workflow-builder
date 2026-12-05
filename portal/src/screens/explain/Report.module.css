@@ -6,6 +6,11 @@
   overflow-wrap: anywhere;
 }
 
+.quotedText {
+  font-weight: var(--fw-semi);
+  overflow-wrap: anywhere;
+}
+
 .s {
   display: block;
   color: var(--muted);

@@ -1278,10 +1278,22 @@ def test_with_no_tell_flow_a_tell_never_claims_it_tells_the_team_and_says_what_i
 
     assert text(report.in_short) == (
         "Every Monday at 9:00, it reads up to 5 results from Hacker News “Front Page”. "
-        "It would tell the team in its Teams channel, but the Tell flow is not set up yet, so "
-        "nothing goes out until whoever set up the platform sets it up. It changes nothing."
+        "It would tell the team in its Teams channel, but Teams isn’t connected yet, so "
+        "nothing goes out. It changes nothing."
     )
     assert "tells the team" not in text(report.in_short)
+    assert "Tell flow" not in text(report.in_short)
+    assert [(t.system, t.not_connected) for t in report.touches if t.action == "posts"] == [
+        ("Teams", True)
+    ]
+
+
+def test_with_a_tell_flow_a_tell_is_connected() -> None:
+    report = report_of(top_five_from_the_front_page())
+
+    assert [(t.system, t.not_connected) for t in report.touches if t.action == "posts"] == [
+        ("Teams", False)
+    ]
 
 
 def ask_without_a_write(approvers: int | None) -> Doc:

@@ -164,6 +164,8 @@ class Touch:
     secret."""
     count: int | None = None
     """The most results one of n8n's reads returns, when it is set to a number."""
+    not_connected: bool = False
+    """The system it posts to or changes isn't connected, so nothing reaches it yet."""
 
 
 @dataclass(frozen=True)
@@ -278,11 +280,13 @@ TELL_PLACES: Mapping[str, tuple[str, str]] = {
     "email": ("email", "the team by email"),
     "both": ("Teams and email", "the team in its Teams channel and by email"),
 }
-NO_TELL_FLOW = (
-    ", but the Tell flow is not set up yet, so nothing goes out until whoever set up the platform "
-    "sets it up"
-)
-"""As Settings says it: the Tell flow is not set up yet, and whoever set up the platform sets it."""
+NOT_CONNECTED_YET: Mapping[str, str] = {
+    "Teams": "Teams isn’t connected yet",
+    "email": "email isn’t connected yet",
+    "Teams and email": "Teams and email aren’t connected yet",
+}
+"""What a Tell says while the platform has no Tell flow to post through. The words never name the
+flow: a person reads which system isn't connected."""
 STARTS = "Starts it"
 WRITE_TAG_ASKED = "Writes after approval"
 WRITE_TAG_UNASKED = "Writes with no approval on each run"
@@ -738,8 +742,11 @@ def _touches(version: _Version, name: str) -> list[Touch]:
         case "tell":
             where = str(block.parameters.get("where"))
             system, whom = TELL_PLACES.get(where, ("Teams", "a place that isn’t fixed"))
-            said = f"tells {whom}" if version.tell_flow else f"would tell {whom}{NO_TELL_FLOW}"
-            return [Touch("posts", system, None, quoted, (said,))]
+            if version.tell_flow:
+                return [Touch("posts", system, None, quoted, (f"tells {whom}",))]
+            gap = NOT_CONNECTED_YET[system]
+            said = f"would tell {whom}, but {gap}, so nothing goes out"
+            return [Touch("posts", system, None, quoted, (said,), not_connected=True)]
         case "system":
             told = name in version.told
             return _n8n_touches(flow, name, told, name in version.held)

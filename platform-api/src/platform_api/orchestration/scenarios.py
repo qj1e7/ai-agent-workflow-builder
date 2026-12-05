@@ -76,12 +76,12 @@ KINDS: Final[tuple[ScenarioKind, ...]] = (
     "odd_data",
 )
 KIND_SAID: Final[Mapping[ScenarioKind, str]] = {
-    "happy_path": "Happy path",
-    "nothing_new": "Nothing new",
-    "source_not_found": "Source not found",
-    "timeout": "Timeout",
-    "approver_says_no": "Approver says no",
-    "odd_data": "Odd data",
+    "happy_path": "Normal run",
+    "nothing_new": "Nothing new to report",
+    "source_not_found": "Source can’t be found",
+    "timeout": "Source too slow",
+    "approver_says_no": "An Approver says no",
+    "odd_data": "Unusual data",
 }
 SERVES: Final[tuple[Serve, ...]] = ("recorded", "varied", "empty", "not_found", "too_slow")
 HOW: Final[Mapping[Serve, str]] = {
@@ -469,7 +469,7 @@ def check(spec: ScenarioSpec, plan: SimulationPlan, samples: RecordedSamples) ->
     agents = {b.name for b in plan.agents}
     problems += [f"The version has no Agent block “{n}”." for n in spec.agents if n not in agents]
     if spec.kind != "timeout" and any(r.serve == "too_slow" for r in spec.agents.values()):
-        problems.append("Only “Timeout” plays an agent as too slow.")
+        problems.append("Only “Source too slow” plays an agent as too slow.")
     filled = _filled(spec, plan, samples)
     serves: list[Serve] = [filled.reads[b.name].serve for b in plan.reads]
     problem = _kind_problem(spec.kind, serves)

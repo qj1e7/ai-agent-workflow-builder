@@ -332,8 +332,8 @@ describe('the drafted card’s simulation (ADR 0054, PR 7)', () => {
     expect(words).toContain(lead)
     const failed = view.simulation!.cases.find((c) => c.verdict === 'failed')!
     const at = (s: string) => words.indexOf(s)
-    expect(at(lead)).toBeLessThan(at('Failed Source not found'))
-    expect(at('Failed Source not found')).toBeLessThan(at(`Expected: ${failed.expected}`))
+    expect(at(lead)).toBeLessThan(at('Failed Source can’t be found'))
+    expect(at('Failed Source can’t be found')).toBeLessThan(at(`Expected: ${failed.expected}`))
     expect(at(`Expected: ${failed.expected}`)).toBeLessThan(at(`What happened: ${failed.happened}`))
     expect(at(`What happened: ${failed.happened}`)).toBeLessThan(at(`The AI’s note: ${failed.note!}`))
     expect(words).toContain('A failed case doesn’t stop Deploy to live. You decide.')
@@ -349,9 +349,9 @@ describe('the drafted card’s simulation (ADR 0054, PR 7)', () => {
 
   it('shows a case no block could play as Not tried, never as passed', () => {
     const words = text(card(simulated as DraftedWorkflowView))
-    expect(words).toContain('Not tried Timeout')
-    expect(words).not.toContain('Passed Timeout')
-    expect(words).toContain('Passed Happy path')
+    expect(words).toContain('Not tried Source too slow')
+    expect(words).not.toContain('Passed Source too slow')
+    expect(words).toContain('Passed Normal run')
   })
 
   it('names only the block no mock stands in for as not tried, never HTTP Request or Code', () => {
@@ -550,19 +550,19 @@ describe('the deploy approval page', () => {
     expect(buttons(html)).toEqual(expect.arrayContaining(['Approve and deploy', 'Decline']))
   })
 
-  it('shows what the workflow reads and changes and what looks risky, in view, and no Explain or More details', () => {
+  it('shows what looks risky in view, and what it reads and changes folded under Details, with no address', () => {
     const view = bobSetUp as DeployApprovalView
     const html = render(<DeployApproval view={view} />)
     const shown = text(html)
     expect(shown).toContain('What it reads and changes')
-    for (const system of view.systems) expect(shown).toContain(system.address)
+    for (const system of view.systems) expect(shown).not.toContain(system.address ?? '\u0000')
     for (const write of view.writes) expect(shown).toContain(`${write.block} ${write.words}`)
     expect(shown).toContain('What looks risky')
-    expect(html, 'all in view, never behind a disclosure').not.toMatch(/<details/)
+    expect(html, 'the decision is in view, the rest is one fold').toMatch(/<details[\s\S]*Details[\s\S]*What it reads and changes/)
     expect(shown).not.toMatch(/More details|\bExplain\b|Step by step/)
   })
 
-  it('shows each setting with where it came from, the key for each write block, a guess marked as guessed, and code’s checks, in view', () => {
+  it('shows each setting with where it came from, the key for each write block, a guess marked as guessed, and code’s checks, under Details', () => {
     const base = bobSetUp as DeployApprovalView
     const key: ExplainSetting = { label: [{ text: 'Write key for ', quoted: false }, { text: 'Close it', quoted: true }], value: [{ text: 'GitLab ops', quoted: true }], mark: 'filled', said: 'Chosen by Alice' }
     const guess: ExplainSetting = { label: [{ text: 'The Jira project', quoted: true }], value: [{ text: 'MOCK', quoted: true }], mark: 'guessed', said: 'Guessed, and can be changed' }
@@ -578,8 +578,8 @@ describe('the deploy approval page', () => {
     for (const fixed of base.report.fixed) expect(shown).toContain(fixed.words)
     expect(shown).toContain('Passed')
     for (const passed of base.report.passed) expect(shown).toContain(passed.words)
-    expect(html, 'all in view, never behind a disclosure').not.toMatch(/<details/)
-    expect(shown.indexOf('What looks risky')).toBeLessThan(shown.indexOf('Settings'))
+    expect(shown.indexOf('Details')).toBeLessThan(shown.indexOf('Settings'))
+    expect(shown.indexOf('What looks risky')).toBeLessThan(shown.indexOf('Details'))
     expect(shown.indexOf('Settings')).toBeLessThan(shown.indexOf('What the platform added and checked'))
   })
 

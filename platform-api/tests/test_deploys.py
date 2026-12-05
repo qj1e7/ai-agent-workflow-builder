@@ -212,6 +212,7 @@ async def test_each_record_names_its_systems_address_and_account_and_its_asked_w
         "account": "bot@example.test",
         "renewed_by": None,
         "renewed_at": None,
+        "practice": False,
     }
     assert jira in page.json()["systems"]
     assert page.json()["writes"] == [
@@ -1561,3 +1562,22 @@ async def test_a_deploy_approval_finds_its_press_never_a_record_carried_from_it(
     found = await lab.deploys.of_approval(ApprovalId("apr_a"))
 
     assert found is not None and found.deploy_id == source_id
+
+
+def test_only_the_configured_practice_address_is_the_practice_copy() -> None:
+    from platform_api.builder.drafted_workflows import _systems_view  # pyright: ignore[reportPrivateUsage]
+
+    practice = "http://platform-api:8000/practice-jira"
+    described = Described(
+        (
+            SystemPlace("Jira", practice, "ops3@example.test"),
+            SystemPlace("Confluence", "https://jira.company.com/practice-jira", None),
+        ),
+        (),
+    )
+
+    assert [(s.system, s.practice, s.address) for s in _systems_view(described, {}, practice)] == [
+        ("Jira", True, practice),
+        ("Confluence", False, "https://jira.company.com/practice-jira"),
+    ]
+    assert not any(s.practice for s in _systems_view(described, {}, None)), "a real Jira"

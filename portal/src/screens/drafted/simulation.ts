@@ -3,12 +3,12 @@ import { orList } from '../home/card'
 
 /** The six kinds of scenario, in the glossary's words (ADR 0054). */
 export const KIND_WORDS: Readonly<Record<SimulatedCaseView['kind'], string>> = {
-  happy_path: 'Happy path',
-  nothing_new: 'Nothing new',
-  source_not_found: 'Source not found',
-  timeout: 'Timeout',
-  approver_says_no: 'Approver says no',
-  odd_data: 'Odd data',
+  happy_path: 'Normal run',
+  nothing_new: 'Nothing new to report',
+  source_not_found: 'Source can’t be found',
+  timeout: 'Source too slow',
+  approver_says_no: 'An Approver says no',
+  odd_data: 'Unusual data',
 }
 
 /** Code's grade, the verdict. A case no block could play is Not tried, never passed. */
@@ -58,4 +58,17 @@ const ORDER: Readonly<Record<SimulatedCaseView['verdict'], number>> = { failed: 
 /** What failed first, then what was not tried, then what passed, each in the platform's order. */
 export function casesInOrder(cases: readonly SimulatedCaseView[]): SimulatedCaseView[] {
   return [...cases].sort((a, b) => ORDER[a.verdict] - ORDER[b.verdict])
+}
+
+/**
+ * The one line the Approver's page leads the practice run with: all of it passed, or how many cases failed. A case no block could play
+ * is not a pass, so it never counts toward "all". Null until there is a result.
+ */
+export function practiceLine(simulation: SimulationView): string | null {
+  if (simulation.state !== 'done') return null
+  if (simulation.tried === 0) return 'Practice run: no case could be tried.'
+  const failed = simulation.cases.filter((c) => c.verdict === 'failed').length
+  if (failed > 0) return `Practice run: ${String(failed)} of ${plural(simulation.tried, 'case')} failed`
+  if (simulation.passed === simulation.tried) return simulation.tried === 1 ? 'Practice run: the case passed' : `Practice run: all ${String(simulation.tried)} cases passed`
+  return `Practice run: ${String(simulation.passed)} of ${plural(simulation.tried, 'case')} passed`
 }

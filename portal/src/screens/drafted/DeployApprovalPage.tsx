@@ -4,23 +4,21 @@ import { useErrorWords } from '../../api/context'
 import { useDecideDeploy, useDeployApproval } from '../../api/draftedQueries'
 import { useUseCase } from '../../api/queries'
 import { pressOnce, useLatch } from '../../api/latch'
-import { useNow } from '../../api/ticking'
 import type { AfterYesView, DeployApprovalView, DeployDeclineReason, DeployDecisionIn } from '../../api/types'
 import { ApiError } from '../../api/client'
 import { Button, ButtonLink } from '../../ui/Button'
-import { Checks, Flag, Settings, Touches, Words } from '../explain/Report'
+import { CardFold } from '../../ui/Card'
+import { IconAlert } from '../../ui/icons'
+import { Checks, Flag, NamesAsText, Settings, Touches, Words } from '../explain/Report'
 import { approvalPill, YOUR_YES } from '../run/approvalWords'
 import { DraftPill } from '../home/Building'
 import { NotFoundPage } from '../../shell/NotFoundPage'
-import { renewedWords } from '../settings/systems'
 import { StatusPills } from '../workflows/Status'
-import { AGAIN_TITLE, APPROVE_AND_DEPLOY, askWho, NOTHING_PROPOSED_ISNT_ASKED, ON_PRACTICE_SYSTEMS, WHO_APPROVES_A_PROPOSAL, WHO_APPROVES_EACH_RUN, deployFrom, deployLines, declinedWords, GONE_WORDS, movedLine, NEEDS_YOUR_APPROVAL, riskNotes, riskyWords, SAME_WORKFLOW, STAYS_OFF, WHAT_CHANGED, type PillWords } from './drafted'
+import { AGAIN_TITLE, APPROVE_AND_DEPLOY, askWho, NOTHING_PROPOSED_ISNT_ASKED, WHO_APPROVES_A_PROPOSAL, WHO_APPROVES_EACH_RUN, deployFrom, deployLines, declinedWords, GONE_WORDS, movedLine, NEEDS_YOUR_APPROVAL, NOT_CONNECTED_RISK, notConnectedWords, riskNotes, riskyWords, SAME_WORKFLOW, STAYS_OFF, WHAT_CHANGED, type PillWords } from './drafted'
 import { deployOfAChange, ChangeEvidence } from './ChangeEvidence'
 import { FixEvidence } from './FixEvidence'
-import { SimulationResult } from './SimulationResult'
+import { NO_TRY_AGAIN as NO_TRY, SimulationResult } from './SimulationResult'
 import styles from './Drafted.module.css'
-
-const NO_TRY_AGAIN = { pending: false, press: () => undefined }
 
 const notFound = (error: unknown): boolean => error instanceof ApiError && error.status === 404
 
@@ -208,136 +206,151 @@ function Decide({ view }: { view: DeployApprovalView }) {
   )
 }
 
-/** Under the report's own words, each system the deploy record names with its address and account, and each write with whether it waits for an Approver on each run. */
-function ReadsAndChanges({ view, now }: { view: DeployApprovalView; now: Date }) {
+/**
+ * In Details, each system the deploy record names, in words and never as an address or an account. The platform's own practice copy
+ * says so, and one that isn't connected says that. A system that is just in place needs no line of its own.
+ */
+function Systems({ view, gone }: { view: DeployApprovalView; gone: ReadonlySet<string> }) {
+  const rows = view.systems.flatMap((system) => {
+    const words = system.practice ? `A practice copy, not your real ${system.system}.` : system.address === null || gone.has(system.system) ? 'Not connected yet.' : null
+    return words === null ? [] : [{ system: system.system, words }]
+  })
+  if (rows.length === 0) return null
   return (
-    <>
-      {view.systems.length > 0 ? (
-        <ul className={styles['rows']} aria-label="Systems">
-          {view.systems.map((system) => (
-            <li key={system.system}>
-              <b>{system.system}</b> <span>{placeOf(system)}</span>
-              {system.renewed_by && system.renewed_at ? <p className={styles['note']}>{renewedWords(system.renewed_by, system.renewed_at, now)}</p> : null}
-            </li>
-          ))}
-        </ul>
-      ) : null}
-      {view.writes.length > 0 ? (
-        <ul className={styles['rows']} aria-label="Writes">
-          {view.writes.map((write) => (
-            <li key={write.block}>
-              <b>{write.block}</b> <span>{write.words}</span>
-            </li>
-          ))}
-        </ul>
-      ) : null}
-    </>
+    <ul className={styles['rows']} aria-label="Systems">
+      {rows.map((row) => (
+        <li key={row.system}>
+          <b>{row.system}</b> <span>{row.words}</span>
+        </li>
+      ))}
+    </ul>
   )
 }
 
-export const NO_ADDRESS = 'No address set'
-
-const placeOf = (system: DeployApprovalView['systems'][number]): string => {
-  const address = system.address ?? NO_ADDRESS
-  return system.account === null ? address : `${address}, as ${system.account}`
+/** Each write, and whether it waits for an Approver on each run: the one line an Approver reads beside what looks risky. */
+function WritesPerRun({ view }: { view: DeployApprovalView }) {
+  if (view.writes.length === 0) return null
+  return (
+    <ul className={styles['rows']} aria-label="Writes">
+      {view.writes.map((write) => (
+        <li key={write.block}>
+          <b>{write.block}</b> <span>{write.words}</span>
+        </li>
+      ))}
+    </ul>
+  )
 }
 
 const kindOf = (view: DeployApprovalView): string =>
   view.again ? AGAIN_TITLE : view.change ? deployOfAChange(view.change.made_by) : view.fix ? `Deploy to live, a fix from ${view.fix.asked_by}’s request` : deployFrom(view.approval.sent_by)
 
 /**
- * What an Approver decides on for a draft, all in view: In short, what it reads and changes, what looks risky, then Decline or
- * Approve and deploy, with the settings and the platform's checks under that (ADR 0061). The buttons show only to someone who may
+ * What an Approver decides on for a draft, in the order they read it: the title and pill, a warning when a system it posts to isn't
+ * connected, In short, the practice run in one line, what looks risky, then Decline or Approve and deploy. The settings, the
+ * systems and the platform's checks are folded under that, in Details (ADR 0061, redrawn 6 Dec 2026). The buttons show only to someone who may
  * decide. Everyone else reads why not, in its place (principle 9).
  */
-export function DeployApproval({ view, now = new Date() }: { view: DeployApprovalView; now?: Date }) {
+export function DeployApproval({ view }: { view: DeployApprovalView }) {
   const { report } = view
   const notes = riskNotes(report.flags)
   const pill = deployApprovalPill(view)
   const waiting = view.approval.status === 'waiting'
+  const warning = notConnectedWords(report.touches)
+  const risky = notes.length + (warning === null ? 0 : 1)
+  const gone = new Set(report.touches.filter((touch) => touch.not_connected && touch.system !== null).map((touch) => touch.system ?? ''))
   return (
-    <div className={styles['page']}>
-      <div className={styles['pageHead']}>
-        <div>
-          <p className={styles['kind']}>{kindOf(view)}</p>
-          <h1 tabIndex={-1}>{view.name}</h1>
+    <NamesAsText.Provider value>
+      <div className={styles['page']}>
+        <div className={styles['pageHead']}>
+          <div>
+            <p className={styles['kind']}>{kindOf(view)}</p>
+            <h1 tabIndex={-1}>{view.name}</h1>
+          </div>
+          <DraftPill label={pill.label} tone={pill.tone} />
         </div>
-        <DraftPill label={pill.label} tone={pill.tone} />
-      </div>
-      {view.again ? (
-        <section className={styles['more']} aria-label={WHAT_CHANGED}>
-          <h2 className={styles['kind']}>{WHAT_CHANGED}</h2>
-          <ul className={styles['rows']}>
-            {view.again.moved.map((moved) => (
-              <li key={moved.system}>{movedLine(moved)}</li>
-            ))}
-          </ul>
-          <p className={styles['said']}>{SAME_WORKFLOW}</p>
-        </section>
-      ) : null}
-      {waiting && view.you_can_decide && !view.change && !view.fix && !view.again ? <p className={styles['said']}>{NEEDS_YOUR_APPROVAL}</p> : null}
-      {view.change ? <ChangeEvidence change={view.change} waiting={waiting} /> : null}
-      <p className={styles['said']} data-in-short>
-        <Words segments={report.in_short} />
-      </p>
-      {view.fix ? <FixEvidence fix={view.fix} /> : null}
-      {view.approvers ? (
-        <section className={styles['more']} aria-label={view.asks_on_each_run ? WHO_APPROVES_EACH_RUN : WHO_APPROVES_A_PROPOSAL}>
-          <h2 className={styles['kind']}>{view.asks_on_each_run ? WHO_APPROVES_EACH_RUN : WHO_APPROVES_A_PROPOSAL}</h2>
-          <p>{askWho(view.approvers, view.approval.sent_by)}{view.asks_on_each_run ? '' : ` ${NOTHING_PROPOSED_ISNT_ASKED}`}</p>
-        </section>
-      ) : null}
-      {view.simulation ? (
-        <section className={styles['more']} aria-label={ON_PRACTICE_SYSTEMS}>
-          <h2 className={styles['kind']}>{ON_PRACTICE_SYSTEMS}</h2>
-          <SimulationResult simulation={{ ...view.simulation, can_try_again: false }} tryAgain={NO_TRY_AGAIN} closing="deploy" />
-        </section>
-      ) : null}
-      <section className={styles['more']} aria-label="What it reads and changes">
-        <h2 className={styles['kind']}>What it reads and changes</h2>
-        <Touches touches={report.touches} />
-        {view.change || view.fix ? null : <ReadsAndChanges view={view} now={now} />}
-      </section>
-      <section className={styles['more']} aria-label="What looks risky">
-        <h2 className={styles['kind']}>What looks risky</h2>
-        <p>{riskyWords(notes.length)}</p>
-        {notes.length > 0 ? (
-          <ul className={styles['rows']}>
-            {notes.map((flag, index) => (
-              <Flag key={index} flag={flag} />
-            ))}
-          </ul>
+        {warning !== null ? (
+          <p className={styles['warn']} role="note">
+            <IconAlert aria-hidden="true" />
+            <span>{warning}</span>
+          </p>
         ) : null}
-      </section>
-      {waiting ? (
-        view.you_can_decide ? (
-          <Decide view={view} />
+        {view.again ? (
+          <section className={styles['more']} aria-label={WHAT_CHANGED}>
+            <h2 className={styles['section']}>{WHAT_CHANGED}</h2>
+            <ul className={styles['rows']}>
+              {view.again.moved.map((moved) => (
+                <li key={moved.system}>{movedLine(moved)}</li>
+              ))}
+            </ul>
+            <p className={styles['said']}>{SAME_WORKFLOW}</p>
+          </section>
+        ) : null}
+        {waiting && view.you_can_decide && !view.change && !view.fix && !view.again ? <p className={styles['said']}>{NEEDS_YOUR_APPROVAL}</p> : null}
+        {view.change ? <ChangeEvidence change={view.change} waiting={waiting} /> : null}
+        <p className={styles['lead']} data-in-short>
+          <Words segments={report.in_short} />
+        </p>
+        {view.fix ? <FixEvidence fix={view.fix} /> : null}
+        {view.simulation ? <SimulationResult simulation={{ ...view.simulation, can_try_again: false }} tryAgain={NO_TRY} closing="deploy" line /> : null}
+        <section className={styles['more']} aria-label="What looks risky">
+          <h2 className={styles['section']}>What looks risky</h2>
+          <p>{riskyWords(risky)}</p>
+          {risky > 0 ? (
+            <ul className={styles['rows']}>
+              {warning !== null ? (
+                <li>
+                  <b>{NOT_CONNECTED_RISK}</b> <span className={styles['note']}>{warning}</span>
+                </li>
+              ) : null}
+              {notes.map((flag, index) => (
+                <Flag key={index} flag={flag} />
+              ))}
+            </ul>
+          ) : null}
+          {view.change || view.fix ? null : <WritesPerRun view={view} />}
+          {view.approvers ? (
+            <p className={styles['note']}>
+              <b>{view.asks_on_each_run ? WHO_APPROVES_EACH_RUN : WHO_APPROVES_A_PROPOSAL}</b> {askWho(view.approvers, view.approval.sent_by)}
+              {view.asks_on_each_run ? '' : ` ${NOTHING_PROPOSED_ISNT_ASKED}`}
+            </p>
+          ) : null}
+        </section>
+        {waiting ? (
+          view.you_can_decide ? (
+            <Decide view={view} />
+          ) : (
+            <p className={styles['stand']}>{view.why_not}</p>
+          )
         ) : (
-          <p className={styles['stand']}>{view.why_not}</p>
-        )
-      ) : (
-        <Outcome view={view} />
-      )}
-      {report.settings.length > 0 ? (
-        <section className={styles['more']} aria-label="Settings">
-          <h2 className={styles['kind']}>Settings</h2>
-          <Settings settings={report.settings} />
-        </section>
-      ) : null}
-      {report.fixed.length + report.passed.length > 0 ? (
-        <section className={styles['more']} aria-label="What the platform added and checked">
-          <h2 className={styles['kind']}>What the platform added and checked</h2>
-          <Checks report={report} />
-        </section>
-      ) : null}
-    </div>
+          <Outcome view={view} />
+        )}
+        <CardFold summary="Details">
+          <section className={styles['more']} aria-label="What it reads and changes">
+            <h2 className={styles['section']}>What it reads and changes</h2>
+            <Touches touches={report.touches} />
+            {view.change || view.fix ? null : <Systems view={view} gone={gone} />}
+          </section>
+          {report.settings.length > 0 ? (
+            <section className={styles['more']} aria-label="Settings">
+              <h2 className={styles['section']}>Settings</h2>
+              <Settings settings={report.settings} />
+            </section>
+          ) : null}
+          {report.fixed.length + report.passed.length > 0 ? (
+            <section className={styles['more']} aria-label="What the platform added and checked">
+              <h2 className={styles['section']}>What the platform added and checked</h2>
+              <Checks report={report} />
+            </section>
+          ) : null}
+        </CardFold>
+      </div>
+    </NamesAsText.Provider>
   )
 }
 
 export function DeployApprovalRoute() {
   const { approvalId = '' } = useParams()
   const query = useDeployApproval(approvalId)
-  const now = useNow(() => new Date())
   if (query.isPending) {
     return (
       <p className="muted" role="status">
@@ -354,5 +367,5 @@ export function DeployApprovalRoute() {
       </p>
     )
   }
-  return <DeployApproval key={query.data.approval_id} view={query.data} now={now} />
+  return <DeployApproval key={query.data.approval_id} view={query.data} />
 }

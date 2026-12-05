@@ -375,6 +375,11 @@ button.dneeds .dcount { background: #ffd7d2; color: #7d1209; }
 .page .pv-head h3 { font-size: var(--fs-title); letter-spacing: -0.015em; line-height: 1.2; }
 .title-row { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 12px; }
 .pv-kind { font-size: var(--fs-small); font-weight: 600; color: var(--text-2); }
+.pv-warn { display: flex; gap: 10px; align-items: flex-start; padding: 10px 14px; border: 1px solid var(--wait-line); border-radius: 10px; background: var(--wait-bg); color: var(--wait-text); font-weight: 600; }
+.pv-warn .ic { display: inline-grid; place-items: center; flex: none; width: 20px; height: 20px; border-radius: 50%; background: var(--wait-line); color: #fff; font-size: 13px; font-weight: 700; }
+.pv-cases > summary { cursor: pointer; }
+.pv-cases > summary .muted { font-weight: 400; margin-left: 6px; text-decoration: underline; }
+.pv-cases .sim-cases { margin-top: 8px; }
 .pv-sent { line-height: 1.6; max-width: 70ch; color: var(--text-2); }
 .panel .pv-sent { color: var(--ink); }
 .banner { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; padding: 12px 16px; border-radius: var(--r-md); background: var(--subtle); font-weight: 600; box-shadow: var(--shadow-1); }
@@ -994,7 +999,7 @@ button.dneeds .dcount { background: #ffd7d2; color: #7d1209; }
   </div>
   <div class="demo">
     <div class="ctl"><span class="lbl" id="tasks-l">Play</span><div class="seg" id="tasks" role="group" aria-labelledby="tasks-l">
-      <button type="button" data-t="morning">Morning check</button><button type="button" data-t="words">Ask in my words</button><button type="button" data-t="edit">Change by talking</button><button type="button" data-t="cant">Something it can’t do</button><button type="button" data-t="decline">Bob declines</button><button type="button" data-t="browse">Browse</button><button type="button" data-t="n8n">Change in the sandbox</button><button type="button" data-t="draft">Draft a workflow</button><button type="button" data-t="setupyes">Bob approves a draft</button><button type="button" data-t="psetup">Bob approves a set-up</button><button type="button" data-t="chgyes">Bob approves a change</button><button type="button" data-t="access">Access review</button><button type="button" data-t="apoff">Bob turns approval off</button><button type="button" data-t="explain">Explain</button><button type="button" data-t="arun">Bob reviews an access review</button><button type="button" data-t="syschg">A system’s address changed</button>
+      <button type="button" data-t="morning">Morning check</button><button type="button" data-t="words">Ask in my words</button><button type="button" data-t="edit">Change by talking</button><button type="button" data-t="cant">Something it can’t do</button><button type="button" data-t="decline">Bob declines</button><button type="button" data-t="browse">Browse</button><button type="button" data-t="n8n">Change in the sandbox</button><button type="button" data-t="draft">Draft a workflow</button><button type="button" data-t="setupyes">Bob approves a draft</button><button type="button" data-t="setupoff">Bob opens a draft, Slack not added</button><button type="button" data-t="psetup">Bob approves a set-up</button><button type="button" data-t="chgyes">Bob approves a change</button><button type="button" data-t="access">Access review</button><button type="button" data-t="apoff">Bob turns approval off</button><button type="button" data-t="explain">Explain</button><button type="button" data-t="arun">Bob reviews an access review</button><button type="button" data-t="syschg">A system’s address changed</button>
     </div></div>
     <div class="ctl"><span class="lbl" id="finder-l">Repository finder</span><div class="seg" id="finderSeg" role="group" aria-labelledby="finder-l"><button type="button" data-finder="one">One match</button><button type="button" data-finder="several">Several</button><button type="button" data-finder="none">None</button><button type="button" data-finder="looking">Looking</button><button type="button" data-finder="slow">Slow</button><button type="button" data-finder="reach">Can’t reach GitHub</button><button type="button" data-finder="unchecked">Not checked</button><button type="button" data-finder="operator">Not an Operator</button></div></div>
     <div class="ctl"><span class="lbl" id="cause-l">Why it stopped</span><div class="seg" id="causeSeg" role="group" aria-labelledby="cause-l"><button type="button" data-cause="quiet">No answer</button><button type="button" data-cause="moved">A field moved</button></div></div>
@@ -3608,7 +3613,7 @@ const DT = {
 };
 const REQ_DRAFT = DT.stale.ask;
 /* Practice systems (ADR 0054), in the app's words: the result first, then each case. A pass never stands in for the real test run. */
-const SIM_KINDS = ['Happy path', 'Nothing new', 'Source not found', 'Timeout', 'Approver says no', 'Odd data'];
+const SIM_KINDS = ['Normal run', 'Nothing new to report', 'Source can’t be found', 'Source too slow', 'An Approver says no', 'Unusual data'];
 const SIM_RUNNING = 'Trying it on practice systems. Each case can take up to 2 minutes.';
 const SIM_WAITING = 'It will be tried on practice systems once every setting is filled.';
 const SIM_CHECKS = 'It will be tried on practice systems once every check passes.';
@@ -3660,11 +3665,12 @@ const setupNeeds = () => Object.keys(W.dw).filter((k) => canDecide(W.dw[k])).map
 const wfName = (id) => (W.wf[id] ? W.wf[id].name : dT(W.dw[id]).name);
 
 /* ---------- The report: code's own words, built from the facts ---------- */
-function dFacts(d) {
+function dFacts(d, flat = false) {
   const T = dT(d);
   const v = (id, low) => {
     const s = T.settings.find((x) => x.id === id);
     const x = dVal(d, s);
+    if (flat) return x.mark === 'needed' ? s.nw : esc(low ? lower(x.value) : x.value);
     return x.mark === 'needed' ? `<span class="chip ask">${s.nw}</span>` : `<span class="chip">${esc(low ? lower(x.value) : x.value)}</span>`;
   };
   const h = (id) => has(d, id);
@@ -3891,18 +3897,30 @@ function setupFoot(d) {
   if (d.status === 'discarded') return `<span class="c-left">${nw('Withdrawn, because the draft was discarded. Nothing went live.')}</span>`;
   return '';
 }
+/* The Approver's page (5 Dec 2026): the decision first. A system it posts to that isn't connected leads, as a warning, and counts as a risk. One line for the practice run, its cases on request. One style for names, plain text. Settings, systems and the platform's checks sit folded under the buttons. */
+const slackOff = (d) => has(d, 'post') && sysDown('slack');
 function setupView(k) {
   const d = W.dw[k];
   const T = dT(d);
-  const F = dFacts(d);
+  const F = dFacts(d, true);
+  const off = slackOff(d);
+  const risks = dRisks(d);
+  const n = risks.length + (off ? 1 : 0);
+  const warn = off ? `<p class="pv-warn" role="note"><span class="ic" aria-hidden="true">!</span><span>${nw('Slack isn’t connected, so it won’t post anything yet.')}</span></p>` : '';
+  const items = [...(off ? [['Posts nothing yet', 'Slack isn’t connected, so the list stays here until someone connects it.']] : []), ...risks.map((f) => [f.what, `In ${T.blocks.find((b) => b.id === f.block).short}. ${f.why}`])];
+  const risk = n ? `<div class="pv-sec"><h4>${nw('What looks risky')}</h4><p>${n === 1 ? '1 thing looks' : `${n} things look`} risky.</p><ul class="parts">${items.map(([what, why]) => `<li class="pt wide" data-s="note"><span class="ic" aria-hidden="true">!</span><span class="v"><span><b>${what}</b></span><span class="s">${why}</span></span></li>`).join('')}</ul><p class="small muted">${T.perRun((id) => has(d, id))}</p></div>` : `<div class="pv-sec"><h4>${nw('What looks risky')}</h4><p>${nw('Nothing looks risky.')}</p><p class="small muted">${T.perRun((id) => has(d, id))}</p></div>`;
   return `<div class="pv" data-live="setup" data-k="${k}">
     <div class="pv-head"><div><p class="pv-kind">${nw('Deploy to live, from Alice’s draft')}</p><h3>${T.name}</h3></div><span class="pill lg" data-live="d-pill" data-k="${k}"></span></div>
+    ${warn}
     <p class="pv-sent">${F.short}</p>
-    <div class="pv-sec"><h4>${nw('What it reads and changes')}</h4>${rwpHTML(F)}</div>
-    <div class="pv-sec"><h4>${nw('What looks risky')}</h4>${riskHTML(d)}<p class="small muted">${T.perRun((id) => has(d, id))}</p></div>
+    <div class="pv-sec"><details class="pv-cases"><summary><b>${nw('Practice run: all 6 cases passed')}</b> <span class="muted">See cases</span></summary><ul class="sim-cases">${SIM_KINDS.map((c) => `<li>${ICON.check}<b>Passed</b> ${c}</li>`).join('')}</ul></details><p class="small muted">${nw('Deploy to live still runs the real test, which writes nothing.')}</p></div>
+    ${risk}
     <div class="pv-foot" data-live="s-foot"></div>
-    <div class="pv-sec"><h4>Settings</h4>${setHTML(F)}</div>
-    <div class="pv-sec"><h4>${nw('What the platform added and checked')}</h4><p class="rp-sub">Fixed for you</p><ul class="caps rp-ok">${F.fixed.map((x) => `<li>${x}</li>`).join('')}</ul><p class="rp-sub">Passed</p><ul class="caps rp-ok">${F.passed.map((x) => `<li>${x}</li>`).join('')}</ul></div>
+    <details class="d-fold"><summary>${nw('Details')}</summary><div class="pv">
+      <div class="pv-sec"><h4>${nw('What it reads and changes')}</h4>${rwpHTML(F)}</div>
+      <div class="pv-sec"><h4>Settings</h4>${setHTML(F)}</div>
+      <div class="pv-sec"><h4>${nw('What the platform added and checked')}</h4><p class="rp-sub">Fixed for you</p><ul class="caps rp-ok">${F.fixed.map((x) => `<li>${x}</li>`).join('')}</ul><p class="rp-sub">Passed</p><ul class="caps rp-ok">${F.passed.map((x) => `<li>${x}</li>`).join('')}</ul></div>
+    </div></details>
   </div>`;
 }
 const setupCard = (k) => `<div class="card" data-live="scard" data-k="${k}" data-spec="setup:${k}"><div class="c-head"><b>${nw(`Deploy ${qn(dT(W.dw[k]).name)} to live`)}</b><span class="pill" data-live="d-pill" data-k="${k}"></span></div><p>${dFacts(W.dw[k]).short}</p><div class="c-foot"><span class="c-left"></span><span class="c-act"></span></div></div>`;
@@ -3915,7 +3933,7 @@ function patchSetup(el) {
   if (!d) return;
   if (el.dataset.live === 'scard') {
     const left = $('.c-left', el);
-    const n = dRisks(d).length;
+    const n = dRisks(d).length + (slackOff(d) ? 1 : 0);
     left.className = d.status === 'live' ? 'c-left okline' : 'c-left';
     left.innerHTML = d.status === 'live' ? `${ICON.check}${dLiveLine(d)}` : d.status === 'declined' ? nw('Declined. Nothing went live.') : d.status === 'discarded' ? nw('Withdrawn. Nothing went live.') : nw(`${n} ${n === 1 ? 'thing looks' : 'things look'} risky`);
     $('.c-act', el).innerHTML = `<button class="btn ${canDecide(d) ? '' : 'ghost '}sm" type="button" data-open="setup:${d.key}">${canDecide(d) ? 'Review and decide' : 'Open'}</button>`;
@@ -4492,7 +4510,7 @@ Object.assign(TASKS, {
     },
   },
   setupyes: {
-    start: () => scene({ user: 'bob', dw: { stale: seeded('stale', 'sent') } }, true),
+    start: () => { resetConn(); CONN.slack = { st: 'ok', by: 'Carol', when: 'today 10:02' }; scene({ user: 'bob', dw: { stale: seeded('stale', 'sent') } }, true); },
     async run() {
       await wait(700);
       await openSetup('stale');
@@ -4505,6 +4523,14 @@ Object.assign(TASKS, {
       await wait(1100);
       await tap(vis('[data-open="slog:stale"]'));
       await showPage('slog:stale', true);
+    },
+  },
+  /* The same draft with Slack not added: the page leads with a warning, and it counts as a risk. */
+  setupoff: {
+    start: () => { resetConn(); scene({ user: 'bob', dw: { stale: seeded('stale', 'sent') } }, true); },
+    async run() {
+      await wait(700);
+      await openSetup('stale');
     },
   },
   psetup: {

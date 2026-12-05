@@ -1,4 +1,4 @@
-import type { DeployAgainView, DraftedApprovalView, DraftedItemView, DeployView, ExplainFlag, DraftedWorkflowView, DraftSettingView, N8nBlockView, UseCaseState } from '../../api/types'
+import type { ExplainTouch, DeployAgainView, DraftedApprovalView, DraftedItemView, DeployView, ExplainFlag, DraftedWorkflowView, DraftSettingView, N8nBlockView, UseCaseState } from '../../api/types'
 import { runWhen } from '../workflows/times'
 import { BLOCK_ICON, type Station } from '../run/runModel'
 import type { StageTone } from '../run/words'
@@ -225,6 +225,24 @@ export const riskyWords = (risky: number): string => (risky === 0 ? 'Nothing loo
 
 /** The report's risk notes: what looks risky, where and why. Every other kind of finding is a stop, a fix made for the person or a question, said elsewhere. */
 export const riskNotes = (flags: readonly ExplainFlag[]): ExplainFlag[] => flags.filter((flag) => flag.clears === 'note')
+
+/** Said once above the Approver's decision when a system the workflow posts to or changes isn't connected, so the page never reads as if it all works. */
+export const NOT_CONNECTED_RISK = 'Posts nothing yet'
+
+/**
+ * What a system that isn't connected means for this workflow: "Teams isn’t connected, so it won’t post anything yet." Null when every system
+ * it posts to or changes is connected. Built from the report's own facts, so no page decides it by itself.
+ */
+export function notConnectedWords(touches: readonly ExplainTouch[]): string | null {
+  const gone = touches.filter((touch) => touch.not_connected && touch.system !== null)
+  if (gone.length === 0) return null
+  const names = [...new Set(gone.map((touch) => touch.system ?? ''))]
+  const first = names[0] ?? ''
+  const many = names.length > 1 || first.includes(' and ')
+  const said = names.map((name, index) => (index === 0 ? name.charAt(0).toUpperCase() + name.slice(1) : name)).join(' and ')
+  const verb = gone.every((touch) => touch.action === 'posts') ? 'post' : 'change'
+  return `${said} ${many ? 'aren’t' : 'isn’t'} connected, so it won’t ${verb} anything yet.`
+}
 
 export const CANCELLED_WAITING_WORDS = 'This revision cancelled the waiting approval.'
 

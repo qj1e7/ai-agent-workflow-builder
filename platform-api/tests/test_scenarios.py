@@ -332,32 +332,33 @@ def test_a_pinned_read_is_never_played_as_not_found_or_too_slow() -> None:
         ),
         (
             spec("nothing_new", reads={"Read releases": {"serve": "recorded"}}),
-            "“Nothing new” serves every read empty.",
+            "“Nothing new to report” serves every read empty.",
         ),
         (
             spec("source_not_found", reads={"Read releases": {"serve": "recorded"}}),
-            "“Source not found” plays at least one read as not found, and serves every other "
+            "“Source can’t be found” plays at least one read as not found, and serves every other "
             "as recorded.",
         ),
         (
             spec("timeout", reads={"Read releases": {"serve": "not_found"}}),
-            "“Timeout” plays at least one read as too slow, and serves every other as recorded.",
+            "“Source too slow” plays at least one read as too slow, and serves every other as "
+            "recorded.",
         ),
         (
             spec("happy_path", reads={"Read releases": {"serve": "empty"}}),
-            "“Happy path” serves every read as recorded.",
+            "“Normal run” serves every read as recorded.",
         ),
         (
             spec("approver_says_no", reads={"Read releases": {"serve": "too_slow"}}),
-            "“Approver says no” serves every read as recorded.",
+            "“An Approver says no” serves every read as recorded.",
         ),
         (
             spec("odd_data", reads={"Read releases": {"serve": "empty"}}),
-            "“Odd data” varies at least one read, and serves every other as recorded.",
+            "“Unusual data” varies at least one read, and serves every other as recorded.",
         ),
         (
             spec("happy_path", agents={"Compare": {"serve": "too_slow"}}),
-            "Only “Timeout” plays an agent as too slow.",
+            "Only “Source too slow” plays an agent as too slow.",
         ),
     ],
 )
@@ -379,11 +380,11 @@ def test_a_variation_the_sample_has_no_field_for_is_refused() -> None:
 def test_a_kind_that_does_not_apply_is_refused() -> None:
     no_ask = planned(release_check(ask=False, write=False))
     assert check(spec("approver_says_no"), no_ask, RecordedSamples()) == (
-        "“Approver says no” needs an Ask an Approver block, and this version has none.",
+        "“An Approver says no” needs an Ask an Approver block, and this version has none.",
     )
     no_read = planned(release_check([]))
     assert check(spec("timeout"), no_read, RecordedSamples()) == (
-        "“Timeout” needs a block that reads a source, and this version has none.",
+        "“Source too slow” needs a block that reads a source, and this version has none.",
     )
 
 

@@ -70,7 +70,7 @@ AFTER_WRITE: Final = "A simulation never writes, so a block after a write never 
 NOT_PLAYED: Final = "No block here can play this case, so it was not tried."
 EXPECTED: Final[Mapping[ScenarioKind, str]] = {
     "happy_path": "It reaches the approval step with the expected change.",
-    "nothing_new": "It ends as Nothing new and proposes nothing.",
+    "nothing_new": "It ends with nothing new to report, and proposes nothing.",
     "source_not_found": "It stops with a reason when the source is not found, and writes nothing.",
     "timeout": "It stops with a reason when the source is too slow, and writes nothing.",
     "approver_says_no": "It ends as Declined, with nothing written.",

@@ -913,7 +913,7 @@ describe('the workflow page with a sandbox n8n', () => {
     expect(shown).not.toContain('Deploy it to live when it’s ready')
     const at = (s: string) => shown.indexOf(s)
     expect(at(lead)).toBeLessThan(at('Tried 5 cases on practice systems: 4 passed.'))
-    expect(at('Tried 5 cases on practice systems: 4 passed.')).toBeLessThan(at('Failed Source not found'))
+    expect(at('Tried 5 cases on practice systems: 4 passed.')).toBeLessThan(at('Failed Source can’t be found'))
     expect(shown).toContain('A failed case doesn’t stop Deploy to live. You decide.')
     expect(buttons(html)).toContain('Deploy to live')
   })
