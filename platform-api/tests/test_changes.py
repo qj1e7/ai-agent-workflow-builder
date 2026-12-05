@@ -494,6 +494,29 @@ async def test_a_change_with_a_stop_says_why_and_the_next_step_for_whoever_reads
     ), "not her copy, so she reads who can fix it"
 
 
+async def test_a_change_that_can_t_run_leads_with_why_and_its_practice_result_follows(
+    v: Versions,
+):
+    """Walk 12, minor 4: NW11's change led with "Not every scenario passed on practice systems.",
+    and why it can't be deployed sat below Discard. That it can't run decides what the person
+    can do, so it leads, and the cases on practice systems follow."""
+    failed = simulated(case("happy_path", "failed", "It failed at “Edit Fields”."))
+    c = lab_of(v, Sandbox(), Driver(answers=[failed]))
+    use_case_id, _ = await c.live()
+    change = await c.open(use_case_id)
+    c.edit(change, held_off)
+    await c.done(change)
+    await c.simulations.settle()
+
+    shown = await c.change(change["change_id"])
+
+    assert shown["said"].startswith(FLAGGED), shown["said"]
+    assert shown["said"] == shown["why_not_deploy"], "one reason, said once"
+    assert [(x["kind"], x["verdict"]) for x in shown["simulation"]["cases"]] == [
+        ("happy_path", "failed")
+    ]
+
+
 async def test_a_change_that_takes_the_yes_away_runs_with_a_risk_note(c: ChangeLab):
     """The write runs with no approval on each run, which the change's findings name, and it
     can still be deployed (ADR 0061, section 5)."""
