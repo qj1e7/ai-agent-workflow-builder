@@ -2071,6 +2071,14 @@
           "title": "Found",
           "type": "integer"
         },
+        "items": {
+          "description": "The first items it passed on, by key and title, so the run page can list what was found. Never more than the cap, and empty on a run from before this field.",
+          "items": {
+            "$ref": "#/$defs/ReadItem"
+          },
+          "title": "Items",
+          "type": "array"
+        },
         "line": {
           "description": "What it found, in plain words.",
           "title": "Line",
@@ -2083,6 +2091,27 @@
         "line"
       ],
       "title": "ReadData",
+      "type": "object"
+    },
+    "ReadItem": {
+      "additionalProperties": false,
+      "properties": {
+        "key": {
+          "description": "The item's own id, such as a ticket key.",
+          "title": "Key",
+          "type": "string"
+        },
+        "title": {
+          "default": "",
+          "description": "Its title, when it has one.",
+          "title": "Title",
+          "type": "string"
+        }
+      },
+      "required": [
+        "key"
+      ],
+      "title": "ReadItem",
       "type": "object"
     },
     "RoomAddressee": {

@@ -297,9 +297,9 @@ def posted_in_practice_line(reach: Reach, channel: str) -> str:
     return f"Posted in {channel}, in the practice Teams copy{emailed}. Nothing reaches {nothing}."
 
 
-NO_FLOW_YET = "Nothing was sent: the Tell flow isn’t set up yet."
-"""Why a Tell the practice copy kept sent nothing, as the card says it: nothing goes out until the
-Tell flow is set up."""
+NO_FLOW_YET = "Nothing was sent: Teams isn’t connected."
+"""Why a Tell the practice copy kept sent nothing, as the card says it: nothing goes out until
+Teams is connected."""
 
 
 SENDING_LINE = "Sending, not confirmed. It is not sent again."

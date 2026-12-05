@@ -104,7 +104,8 @@ describe('the flow of a workflow n8n carries with no agent', () => {
     const flow = flowOf(N8N, stoppedAt('Tell Teams channel'), NOW)
     expect(statesOf(flow)).toEqual(['done', 'done', 'err'])
     expect(flow.note?.key).toBe(flow.steps[2]?.key)
-    expect(statesOf(flowOf(N8N, stoppedAt('Read langgraph releases', 'pending'), NOW))).toEqual(['done', 'err', 'todo'])
+    // A refusal at the start ran nothing, so the stop stays on the start step whichever block it names (W16b).
+    expect(statesOf(flowOf(N8N, stoppedAt('Read langgraph releases', 'pending'), NOW))).toEqual(['err', 'todo', 'todo'])
   })
 
   it('draws a stop at Record the run on the start, and never counts Record the run as a step', () => {

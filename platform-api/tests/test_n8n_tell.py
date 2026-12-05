@@ -400,7 +400,7 @@ async def test_the_practice_copy_keeps_the_notice_once_as_the_flow_would_get_it(
     await t.read_and_compare("101")
     assert await t.tell(tell=TellCall("email", "result")) == Told(
         "not_set_up",
-        "Would have emailed the team’s list. Nothing was sent: the Tell flow isn’t set up yet.",
+        "Would have emailed the team’s list. Nothing was sent: Teams isn’t connected.",
     ), 'walk 5, minor 5 (H-03): a practice Tell read "Posted to CODESparks Ops."'
     assert [status for _, status, _ in await t.told()] == ["not_set_up"], (
         "walk 6, S2-07: a run's Tell that the practice copy kept says why it sent nothing, as a "
@@ -513,7 +513,7 @@ async def test_with_real_teams_for_approvals_and_no_tell_flow_the_old_words_stay
     await t.read_and_compare("101")
     assert await t.tell(tell=TellCall("channel", "result")) == Told(
         "not_set_up",
-        "Would have posted to CODESparks Ops. Nothing was sent: the Tell flow isn’t set up yet.",
+        "Would have posted to CODESparks Ops. Nothing was sent: Teams isn’t connected.",
     )
     assert await TeamsStub(t.h.db, CHANNEL).messages() == []
 

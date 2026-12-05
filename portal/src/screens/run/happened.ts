@@ -2,7 +2,7 @@ import { connectorLabel } from '../../api/labels'
 import type { ApprovalActionView, ApprovalStepView, Refusal, WriteActionView } from '../../api/types'
 import { releasedOn, sinceWhen } from '../workflows/times'
 import { approvalTitle, orList } from './approvalWords'
-import type { Release } from './runModel'
+import type { ReadItem, Release, RunModel, Station } from './runModel'
 import { andList, count, lockWords, runPill, type NameOf, type Party, type RunState, type StageFacts, type StageTone } from './words'
 
 /**
@@ -154,4 +154,39 @@ export function statusOf(facts: StageFacts, nameOf: NameOf): { readonly label: s
 /** What a run that has no approval says while it goes: the agents are working, or the run is trying again. */
 export function workingLine(facts: { readonly retried?: boolean }): string {
   return facts.retried ? 'Retrying. This page updates as the agents go.' : 'The agents are working. This page updates as they go.'
+}
+
+/** Whether the Planner took part in the run: it brought agents in or spoke. A run started with Run now on a workflow of n8n blocks has no agents, so the Planner had no part. */
+export function plannerTookPart(model: Pick<RunModel, 'agents' | 'chat'>): boolean {
+  return model.agents.length > 0 || model.chat.some((item) => item.kind === 'joined' || (item.kind === 'said' && item.speaker.id === 'planner'))
+}
+
+/** What a finished run that read says it did, from its own events, so nobody has to trust a green Done. */
+export interface RanWords {
+  /** What the Read found, or what followed from finding nothing. Null when the run read nothing. */
+  readonly lead: string | null
+  readonly items: readonly ReadItem[]
+  /** Where the notice went, in plain words. Null when no Tell step spoke. */
+  readonly where: string | null
+  /** That nothing was changed, in plain words. Null when the run's own words say it better. */
+  readonly changed: string | null
+}
+
+const NOT_CONNECTED = 'Teams isn’t connected, so nothing was posted.'
+export const CHANGED_NOTHING = 'Changed nothing.'
+
+/**
+ * The run page's lead for a run that read: the Read's own line, the tickets it found, and where the notice went. A Read that found
+ * nothing says that nothing was posted when the workflow has a Tell step, which then says why it did not run. "Changed nothing." comes
+ * last, in place of "Nothing to write", which hid the result.
+ */
+export function ranWords(model: Pick<RunModel, 'chat' | 'phase'>, stations: readonly Pick<Station, 'tell'>[]): RanWords {
+  const read = model.chat.findLast((item) => item.kind === 'read')
+  const told = model.chat.findLast((item) => item.kind === 'told')
+  const changed = model.phase.state === 'succeeded' && model.phase.outcome === 'nothing_to_write' ? CHANGED_NOTHING : null
+  if (read?.kind !== 'read') return { lead: null, items: [], where: null, changed }
+  const hasTell = stations.some((station) => station.tell === true)
+  const lead = read.found === 0 && told === undefined && hasTell ? `${read.line.replace(/\.$/, '')}, so nothing was posted.` : read.line
+  const where = told?.kind !== 'told' ? null : told.status === 'not_set_up' ? NOT_CONNECTED : told.line
+  return { lead, items: read.items, where, changed }
 }

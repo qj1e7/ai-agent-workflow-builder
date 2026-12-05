@@ -193,3 +193,21 @@
 .panelFoot:empty {
   display: none;
 }
+
+/* What a run that read found: the items by key and title, then that nothing was changed, in a quieter voice. */
+.foundList {
+  display: grid;
+  gap: 4px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.foundList b {
+  margin-inline-end: 6px;
+  font-weight: var(--fw-semi);
+}
+
+.changed {
+  color: var(--muted);
+}

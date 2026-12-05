@@ -15,7 +15,8 @@ import { motionAllowed } from '../../ui/motion'
 import { nextRunOf, workflowPath } from '../workflows/workflow'
 import { DECISION_ID, DecisionArea } from './Chat'
 import { FixSection, useFixLeads } from './FixPanel'
-import { foundLine, runByWords, statusOf, tenseOf, workingLine } from './happened'
+import { foundLine, plannerTookPart, ranWords, runByWords, statusOf, tenseOf, workingLine } from './happened'
+import { Ran } from './Ran'
 import { History } from './History'
 import { RunInN8n } from './InN8n'
 import { partyOf, useDecision } from './decision'
@@ -280,7 +281,7 @@ function RunView({ run, useCase, live, fromApproval, detail }: RunViewProps) {
   ) : (
     <DecisionArea label="Run">
       {found ? <p className={styles['found']}>{found}</p> : null}
-      <p>{modelFinished ? stageWords(facts, nameOf) : workingLine(facts)}</p>
+      {modelFinished && shown.phase.state === 'succeeded' ? <Ran words={ranWords(shown, stations)} ending={stageWords(facts, nameOf)} /> : <p>{modelFinished ? stageWords(facts, nameOf) : workingLine(facts)}</p>}
     </DecisionArea>
   )
 
@@ -310,7 +311,7 @@ function RunView({ run, useCase, live, fromApproval, detail }: RunViewProps) {
       ) : null}
       <RunBody
         view={shownView}
-        stage={<RunStage stations={stations} arrivedLive={arrivedLive} phase={shown.phase.state} />}
+        stage={<RunStage stations={stations} arrivedLive={arrivedLive} phase={shown.phase.state} plannerTookPart={plannerTookPart(shown)} />}
         below={stoppedBelow ? main : null}
         side={
           <>
