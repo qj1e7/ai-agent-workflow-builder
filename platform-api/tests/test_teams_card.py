@@ -10,7 +10,6 @@ from jsonschema import Draft6Validator
 from platform_api.app import create_app
 from platform_api.builder.changes import CHANGE_NAME, in_short_of
 from platform_api.builder.fixes import FIX_NAME, IN_SHORT
-from platform_api.builder.lifecycle import On
 from platform_api.db import Database
 from platform_api.orchestration.dispatch import (
     ApprovalNotice,
@@ -353,7 +352,7 @@ def test_a_decided_fix_or_change_card_drops_its_asking_sentence_too():
     stopped. Nothing changes until an Approver approves it." In short is shown whether or not
     the card still asks, so it holds no asking sentence of its own."""
     fix = replace(SET_UP, name=FIX_NAME.format(name="Release check"), in_short=IN_SHORT)
-    changed = in_short_of(["“Edit Fields” sets x."], On(), 2)
+    changed = in_short_of(["“Edit Fields” sets x."])
     change = replace(SET_UP, name=CHANGE_NAME.format(name="Release check"), in_short=changed)
     for notice in (fix, change):
         waiting = deploy_card(notice)
@@ -361,6 +360,7 @@ def test_a_decided_fix_or_change_card_drops_its_asking_sentence_too():
         for outcome in (APPROVED, DECLINED):
             decided = said(with_outcome(waiting, outcome))
             assert [w for w in ASKING if w in decided] == [], (notice.name, decided)
+            assert "keeps running" not in decided, "walk 13: true only while it waits"
 
 
 def test_a_declined_card_gives_the_declined_record_under_who_decided():
