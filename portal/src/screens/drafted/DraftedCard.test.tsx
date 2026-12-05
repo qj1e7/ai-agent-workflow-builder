@@ -332,8 +332,8 @@ describe('the drafted card’s simulation (ADR 0054, PR 7)', () => {
     expect(words).toContain(lead)
     const failed = view.simulation!.cases.find((c) => c.verdict === 'failed')!
     const at = (s: string) => words.indexOf(s)
-    expect(at(lead)).toBeLessThan(at('Failed Source not found'))
-    expect(at('Failed Source not found')).toBeLessThan(at(`Expected: ${failed.expected}`))
+    expect(at(lead)).toBeLessThan(at('Failed Source can’t be found'))
+    expect(at('Failed Source can’t be found')).toBeLessThan(at(`Expected: ${failed.expected}`))
     expect(at(`Expected: ${failed.expected}`)).toBeLessThan(at(`What happened: ${failed.happened}`))
     expect(at(`What happened: ${failed.happened}`)).toBeLessThan(at(`The AI’s note: ${failed.note!}`))
     expect(words).toContain('A failed case doesn’t stop Deploy to live. You decide.')
@@ -351,7 +351,7 @@ describe('the drafted card’s simulation (ADR 0054, PR 7)', () => {
     const words = text(card(simulated as DraftedWorkflowView))
     expect(words).toContain('Not tried Timeout')
     expect(words).not.toContain('Passed Timeout')
-    expect(words).toContain('Passed Happy path')
+    expect(words).toContain('Passed Normal run')
   })
 
   it('names only the block no mock stands in for as not tried, never HTTP Request or Code', () => {

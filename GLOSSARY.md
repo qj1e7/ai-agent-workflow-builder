@@ -312,7 +312,7 @@ The copy of one workflow version in the sandbox n8n that code builds for a simul
 _Avoid_: Test copy, sandbox workflow
 
 **Scenario**:
-One situation a workflow version is tried in during a simulation, as data in a schema code owns: how each block that reads a source is served (recorded, varied, empty, not found or too slow) and what each Agent block answers. There are six kinds: Happy path, Nothing new, Source not found, Timeout, Approver says no, and Odd data. Code picks the kinds that apply, builds one from a template for each, and grades each from the records. The model never grades (ADR 0054).
+One situation a workflow version is tried in during a simulation, as data in a schema code owns: how each block that reads a source is served (recorded, varied, empty, not found or too slow) and what each Agent block answers. There are six kinds, named in plain words on every page: Normal run, Nothing new to report, Source can’t be found, Source too slow, An Approver says no, and Unusual data. Code picks the kinds that apply, builds one from a template for each, and grades each from the records. The model never grades (ADR 0054).
 _Avoid_: Test case, test
 
 **Scenario writer**:

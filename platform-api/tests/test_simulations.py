@@ -622,7 +622,7 @@ def test_a_simulation_the_scenarios_do_not_fit_is_refused_in_words(gw: GatewayWi
     assert answer.json() == {
         "detail": "The scenarios don’t fit this version, so nothing ran.",
         "problems": [
-            "timeout: “Timeout” plays at least one read as too slow, and serves every other "
+            "timeout: “Source too slow” plays at least one read as too slow, and serves every other "
             "as recorded."
         ],
     }

@@ -3,12 +3,12 @@ import { orList } from '../home/card'
 
 /** The six kinds of scenario, in the glossary's words (ADR 0054). */
 export const KIND_WORDS: Readonly<Record<SimulatedCaseView['kind'], string>> = {
-  happy_path: 'Happy path',
-  nothing_new: 'Nothing new',
-  source_not_found: 'Source not found',
-  timeout: 'Timeout',
-  approver_says_no: 'Approver says no',
-  odd_data: 'Odd data',
+  happy_path: 'Normal run',
+  nothing_new: 'Nothing new to report',
+  source_not_found: 'Source can’t be found',
+  timeout: 'Source too slow',
+  approver_says_no: 'An Approver says no',
+  odd_data: 'Unusual data',
 }
 
 /** Code's grade, the verdict. A case no block could play is Not tried, never passed. */

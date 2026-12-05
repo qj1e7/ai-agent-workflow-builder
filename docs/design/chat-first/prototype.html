@@ -3588,7 +3588,7 @@ const DT = {
 };
 const REQ_DRAFT = DT.stale.ask;
 /* Practice systems (ADR 0054), in the app's words: the result first, then each case. A pass never stands in for the real test run. */
-const SIM_KINDS = ['Happy path', 'Nothing new', 'Source not found', 'Timeout', 'Approver says no', 'Odd data'];
+const SIM_KINDS = ['Normal run', 'Nothing new to report', 'Source can’t be found', 'Source too slow', 'An Approver says no', 'Unusual data'];
 const SIM_RUNNING = 'Trying it on practice systems. Each case can take up to 2 minutes.';
 const SIM_WAITING = 'It will be tried on practice systems once every setting is filled.';
 const SIM_CHECKS = 'It will be tried on practice systems once every check passes.';

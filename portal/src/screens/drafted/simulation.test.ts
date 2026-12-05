@@ -39,7 +39,7 @@ describe('simulation words (ADR 0054, PR 7)', () => {
   })
 
   it('names each kind and verdict in the glossary’s words', () => {
-    expect(Object.values(KIND_WORDS)).toEqual(['Happy path', 'Nothing new', 'Source not found', 'Timeout', 'Approver says no', 'Odd data'])
+    expect(Object.values(KIND_WORDS)).toEqual(['Normal run', 'Nothing new to report', 'Source can’t be found', 'Source too slow', 'An Approver says no', 'Unusual data'])
     expect(VERDICT_WORDS).toEqual({ passed: 'Passed', failed: 'Failed', not_tried: 'Not tried' })
   })
 

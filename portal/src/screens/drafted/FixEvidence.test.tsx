@@ -88,7 +88,7 @@ describe('the approval page for a fix', () => {
       { name: 'A newer release', kind: 'happy_path', verdict: 'passed', step: null, why: null },
     ] as const
     const words = text(draw(view({ fix: { ...EVIDENCE, scenarios: [...scenarios] } })))
-    expect(words).toContain('Happy path Passed Approver says no Passed Replay the stop Passed A newer release Passed')
+    expect(words).toContain('Normal run Passed An Approver says no Passed Replay the stop Passed A newer release Passed')
     expect(words).not.toMatch(/happy_path|approver_says_no|replay_the_stop/)
   })
 

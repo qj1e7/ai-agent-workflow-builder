@@ -143,7 +143,7 @@ describe('the deploy approval page an Approver reads', () => {
     }
     const said = text(draw(withCases, null))
     expect(said).toContain('Tried 1 case on practice systems: 0 passed.')
-    expect(said).toContain('Failed Happy path')
+    expect(said).toContain('Failed Normal run')
     expect(said).toContain('A failed case doesn’t stop Deploy to live. You decide.')
     expect(said).toContain('Who approves each run')
     expect(said).toContain('2 Approvers but Carol, one after the other, in the Portal.')

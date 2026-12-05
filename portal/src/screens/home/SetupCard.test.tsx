@@ -799,7 +799,7 @@ describe('the set-up card tried on practice systems (ADR 0054)', () => {
   it('leads with the result as the drafted card does, code’s grade first, and never stands in for the test run', () => {
     const words = text(building({ simulation: tried(DONE) }))
     expect(words).toContain('Tried 5 cases on practice systems: 4 passed.')
-    expect(words.indexOf('Failed Source not found')).toBeLessThan(words.indexOf('Passed Happy path'))
+    expect(words.indexOf('Failed Source can’t be found')).toBeLessThan(words.indexOf('Passed Normal run'))
     expect(words).toContain('A failed case doesn’t stop Deploy to live. You decide.')
     expect(words).toContain(STILL_TESTS)
   })
