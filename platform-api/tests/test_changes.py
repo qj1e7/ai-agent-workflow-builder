@@ -540,13 +540,11 @@ async def test_the_teams_card_leads_with_what_changed_as_the_approval_page_does(
     await c.approvals.work_once()
 
     assert page["change"]["changes"] == ["Now runs every day at 7:30."]
-    assert c.channel.posted[-1].in_short == (
-        "Now runs every day at 7:30. Version 1 keeps running until an Approver says yes."
-    )
+    assert c.channel.posted[-1].in_short == "Now runs every day at 7:30. Version 1 keeps running."
 
 
 def test_the_card_names_what_changed_as_far_as_it_fits_and_says_how_many_more():
-    tail = "Version 1 keeps running until an Approver says yes."
+    tail = "Version 1 keeps running."
     short = [f"Added “Step {n}”." for n in range(5)]
     assert changes_module.in_short_of(short, On(), 1) == (
         f"{' '.join(short[:3])} And 2 more. Open the request to see them all. {tail}"

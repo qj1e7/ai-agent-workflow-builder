@@ -368,13 +368,14 @@ def and_meanwhile(
 
 def in_short_of(changes: Sequence[str], life: Lifecycle | None, base: int) -> str:
     """The Teams card's In short: what changed, as the approval page leads with it, then what
-    runs meanwhile. Each line is whole, so only as many as fit the card are named, and the rest
-    are counted."""
+    runs meanwhile. It shows on the card once decided too, so it never says until when: the
+    card's own asking line does. Each line is whole, so only as many as fit the card are named,
+    and the rest are counted."""
 
     def told(shown: int) -> str:
         more = len(changes) - shown
         rest = [f"And {more} more. Open the request to see them all."] if more else []
-        return and_meanwhile(" ".join([*changes[:shown], *rest]), life, base, until_yes=True)
+        return and_meanwhile(" ".join([*changes[:shown], *rest]), life, base)
 
     shown = min(len(changes), CARD_CHANGES)
     while shown > 1 and len(told(shown)) > CARD_SUMMARY_LIMIT:

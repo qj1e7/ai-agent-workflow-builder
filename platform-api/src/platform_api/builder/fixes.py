@@ -267,7 +267,9 @@ UNSAFE: Final = "It doesn’t pass the safety check, so it wasn’t stored."
 NOT_READY: Final = "n8n isn’t ready, so nothing was stored. Try again."
 NOT_THE_STORED: Final = "The proposal isn’t the version stored for this fix."
 NO_QUESTION: Final = "There’s no question to answer for this fix."
-IN_SHORT: Final = "A fix for a run that stopped. Nothing changes until an Approver approves it."
+IN_SHORT: Final = "A fix for a run that stopped."
+"""The Teams card's In short, shown whether or not the card still asks, so it asks nothing. The
+card's own asking line says nothing goes live until an Approver approves it."""
 FIX_NAME: Final = "a fix for {name}"
 """How the Teams card names it: "Alice asks to set up a fix for Release check."."""
 CHECK_WORDS: Final[Mapping[str, str]] = {
