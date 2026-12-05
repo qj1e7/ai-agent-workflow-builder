@@ -2580,6 +2580,10 @@ async def deploy_view(approvals: DeployApprovals, deploy: Deploy) -> DeployView:
     )
 
 
+PRACTICE_COPY = "/practice-jira"
+"""The path of the platform's own practice Jira, which an address ends with (practice_jira)."""
+
+
 def _systems_view(
     described: Described | None, renewals: Mapping[str, Renewal]
 ) -> list[DeploySystemView]:
@@ -2592,6 +2596,7 @@ def _systems_view(
             account=p.account,
             renewed_by=None if (r := renewals.get(p.system)) is None else r.by,
             renewed_at=None if r is None else r.at,
+            practice=p.address is not None and p.address.endswith(PRACTICE_COPY),
         )
         for p in described.systems
     ]

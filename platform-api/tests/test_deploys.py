@@ -1561,3 +1561,20 @@ async def test_a_deploy_approval_finds_its_press_never_a_record_carried_from_it(
     found = await lab.deploys.of_approval(ApprovalId("apr_a"))
 
     assert found is not None and found.deploy_id == source_id
+
+
+def test_a_system_at_the_practice_copy_says_so_so_the_page_never_shows_its_address() -> None:
+    from platform_api.builder.drafted_workflows import _systems_view  # pyright: ignore[reportPrivateUsage]
+
+    described = Described(
+        (
+            SystemPlace("Jira", "http://platform-api:8000/practice-jira", "ops3@example.test"),
+            SystemPlace("GitHub", "https://api.github.com", None),
+        ),
+        (),
+    )
+
+    assert [(s.system, s.practice) for s in _systems_view(described, {})] == [
+        ("Jira", True),
+        ("GitHub", False),
+    ]

@@ -108,6 +108,11 @@ class DeploySystemView(WireModel):
         "the Approver reads it here. Null when nobody has renewed it.",
     )
     renewed_at: datetime | None = Field(default=None, description="When that renewal was saved.")
+    practice: bool = Field(
+        default=False,
+        description="True when the address is the platform's own practice copy of the system, "
+        "so a page says so in words and shows no address.",
+    )
 
 
 class DeployWriteView(WireModel):
