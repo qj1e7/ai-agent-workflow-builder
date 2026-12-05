@@ -185,7 +185,8 @@
             "quoted": true
           }
         ],
-        "key": null
+        "key": null,
+        "not_connected": false
       },
       {
         "action": "writes",
@@ -210,7 +211,8 @@
             "quoted": false
           }
         ],
-        "key": null
+        "key": null,
+        "not_connected": false
       }
     ],
     "flags": [],

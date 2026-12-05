@@ -8003,6 +8003,11 @@
             "description": "Which of the platform's keys one of n8n's blocks uses, never its secret.",
             "title": "Key"
           },
+          "not_connected": {
+            "description": "True when the system it posts to or changes isn't connected, so nothing reaches it yet. The page says so first.",
+            "title": "Not Connected",
+            "type": "boolean"
+          },
           "phrase": {
             "description": "What it does, as In short says it after \"It\".",
             "items": {
@@ -8042,7 +8047,8 @@
           "place",
           "block",
           "phrase",
-          "key"
+          "key",
+          "not_connected"
         ],
         "title": "ExplainTouch",
         "type": "object"

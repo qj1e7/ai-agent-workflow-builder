@@ -63,6 +63,10 @@ class ExplainTouch(WireModel):
     key: str | None = Field(
         description="Which of the platform's keys one of n8n's blocks uses, never its secret."
     )
+    not_connected: bool = Field(
+        description="True when the system it posts to or changes isn't connected, so nothing "
+        "reaches it yet. The page says so first."
+    )
 
 
 type ClearedBy = Literal["fixed_for_you", "needs_an_answer", "needs_a_setting", "cant_run", "note"]
@@ -201,6 +205,7 @@ def _touch(touch: Touch) -> ExplainTouch:
         block=touch.block.text,
         phrase=segments(touch.phrase),
         key=touch.key,
+        not_connected=touch.not_connected,
     )
 
 
