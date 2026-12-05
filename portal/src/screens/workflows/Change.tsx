@@ -7,7 +7,7 @@ import { Button, ButtonLink } from '../../ui/Button'
 import { CheckLines } from '../drafted/ChecksBeforeDeploy'
 import { NO_TRY_AGAIN, SimulationResult } from '../drafted/SimulationResult'
 import { IconAlert, IconExternal, IconLock, IconPencil } from '../../ui/icons'
-import { KEEP_THE_CHANGE, YES_DISCARD } from '../drafted/drafted'
+import { curly, KEEP_THE_CHANGE, YES_DISCARD } from '../drafted/drafted'
 import { APPROVAL_OFF_WORDS, changeLink, changeWords, DEPLOY_TO_LIVE, DISCARD, DONE_IN_SANDBOX, KEEPS_RUNNING, leadingPress, openWords, SEE_WHAT_CHANGED, SURE_DISCARD } from './sandboxChange'
 import { openEditorTab, type EditorTab } from './editorTab'
 import { WithN8nLogin } from './N8nLoginHint'
@@ -93,6 +93,8 @@ export function ChangeBanner({ useCaseId, offer, primary }: { readonly useCaseId
   if (!change || !said) return null
   const Mark = MARK[said.tone]
   const lead = primary ? leadingPress(change) : null
+  // A change that can't run leads with that reason, so it isn't said again below the buttons.
+  const whyNot = !change.can_deploy && change.why_not_deploy && (change.state === 'read_back' || change.state === 'checked') && curly(change.why_not_deploy) !== said.text ? change.why_not_deploy : null
   return (
     <div className={styles['banner']} data-tone={said.tone} data-change={change.state}>
       <span className={styles['bannerMark']}>
@@ -102,7 +104,7 @@ export function ChangeBanner({ useCaseId, offer, primary }: { readonly useCaseId
       <div className={styles['bannerButtons']}>
         <ChangeButtons useCaseId={useCaseId} change={change} lead={lead} />
       </div>
-      {!change.can_deploy && change.why_not_deploy && (change.state === 'read_back' || change.state === 'checked') ? <p className={styles['small']}>{change.why_not_deploy}</p> : null}
+      {whyNot ? <p className={styles['small']}>{whyNot}</p> : null}
       {change.state === 'checked' && change.simulation?.state === 'done' ? (
         <div className={styles['bannerMore']}>
           <SimulationResult simulation={{ ...change.simulation, can_try_again: false }} tryAgain={NO_TRY_AGAIN} onWorkflowPage closing={change.can_deploy ? 'deploy' : 'none'} />
