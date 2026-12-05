@@ -256,10 +256,20 @@ class ToldData(WireModel):
     line: str = Field(description="What the block did, in plain words.")
 
 
+class ReadItem(WireModel):
+    key: str = Field(description="The item's own id, such as a ticket key.")
+    title: str = Field(default="", description="Its title, when it has one.")
+
+
 class ReadData(WireModel):
     block: str = Field(description="The Read block, by its name in the workflow.")
     found: int = Field(description="How many items it passed on.")
     line: str = Field(description="What it found, in plain words.")
+    items: list[ReadItem] = Field(
+        default_factory=list[ReadItem],
+        description="The first items it passed on, by key and title, so the run page can list "
+        "what was found. Never more than the cap, and empty on a run from before this field.",
+    )
 
 
 class _Envelope(WireModel):

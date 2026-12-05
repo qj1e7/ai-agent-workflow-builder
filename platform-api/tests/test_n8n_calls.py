@@ -676,6 +676,22 @@ async def test_what_a_read_found_is_a_line_of_the_run_s_history_once(
     assert said == [("Read release", line)]
 
 
+async def test_a_read_event_names_the_tickets_it_found(t: Calls):
+    """W16b: the run page leads with what the run found, so the read event carries each item's key
+    and title, in the order the Read passed them on, and none for a read that found nothing."""
+    ticket = {"kind": "ticket", "id": "OPS-7", "title": "Renew the cert", "url": "https://x"}
+    work = ReadCall("jira_tickets", "OPS", "statusCategory = Done")
+    t.sources.items = [ticket, {**ticket, "id": "OPS-8", "title": "Patch the host"}]
+    t.started("101")
+    await t.call("101", work)
+    run = await t.only_run()
+    read = next(e for e in await t.h.log.read_after(run.run_id, 0) if e.kind == "read")
+    assert [(i.key, i.title) for i in read.data.items] == [
+        ("OPS-7", "Renew the cert"),
+        ("OPS-8", "Patch the host"),
+    ]
+
+
 async def test_each_call_moves_the_working_deadline_on(t: Calls):
     t.started("101")
     await t.call("101")

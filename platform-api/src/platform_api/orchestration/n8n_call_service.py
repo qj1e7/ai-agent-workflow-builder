@@ -24,6 +24,7 @@ from platform_api.monitoring import (
     CannotRetry,
     PendingEvent,
     ReadData,
+    ReadItem,
     user_actor,
 )
 from platform_api.orchestration.agents import (
@@ -1899,6 +1900,26 @@ READ_FROM: Mapping[str, tuple[str, str, str]] = {
 """Each Read source's system, and what one and many of its items are called."""
 
 
+READ_ITEMS_KEPT: Final = 50
+"""How many of a Read's items its event names. The run page lists a few and offers the rest."""
+READ_TITLE_LIMIT: Final = 200
+
+
+def _read_items(answer: Answer) -> list[ReadItem]:
+    kept: list[ReadItem] = []
+    for item in answer.items[:READ_ITEMS_KEPT]:
+        key = item.get("id")
+        if not isinstance(key, str) or not key:
+            continue
+        title = item.get("title")
+        kept.append(
+            ReadItem(
+                key=key, title=one_line(title, READ_TITLE_LIMIT) if isinstance(title, str) else ""
+            )
+        )
+    return kept
+
+
 def _read(call: NodeCall, answer: Answer) -> PendingEvent | None:
     """What a Read block found, for the run's history. The software watchlist's own Read lists
     the software it checks, which the checker's lines say."""
@@ -1912,7 +1933,10 @@ def _read(call: NodeCall, answer: Answer) -> PendingEvent | None:
     most = ", the most a Read passes on" if answer.cut_off else ""
     line = f"Found {found} in {system}{most}."
     return PendingEvent(
-        PLATFORM, "read", line, ReadData(block=call.node_name, found=count, line=line)
+        PLATFORM,
+        "read",
+        line,
+        ReadData(block=call.node_name, found=count, line=line, items=_read_items(answer)),
     )
 
 
