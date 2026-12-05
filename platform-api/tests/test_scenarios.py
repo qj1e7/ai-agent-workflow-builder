@@ -341,7 +341,8 @@ def test_a_pinned_read_is_never_played_as_not_found_or_too_slow() -> None:
         ),
         (
             spec("timeout", reads={"Read releases": {"serve": "not_found"}}),
-            "“Source too slow” plays at least one read as too slow, and serves every other as recorded.",
+            "“Source too slow” plays at least one read as too slow, and serves every other as "
+            "recorded.",
         ),
         (
             spec("happy_path", reads={"Read releases": {"serve": "empty"}}),
