@@ -56,16 +56,16 @@ describe('the stage from the run line', () => {
   })
 })
 
-describe('the Planner face follows the run, not the steps', () => {
+describe('the Planner face follows the run, not the steps, once the Planner took part', () => {
   it('works while the run goes, waits at the gate, smiles only when it succeeded, and frowns on a stop', () => {
-    for (const state of ['pending', 'working', 'proposed', 'acting'] as const) expect(plannerFaceOf(state)).toBe('thinking')
-    expect(plannerFaceOf('awaiting_approval')).toBe('waiting')
-    expect(plannerFaceOf('succeeded')).toBe('success')
-    expect(plannerFaceOf('failed')).toBe('error')
+    for (const state of ['pending', 'working', 'proposed', 'acting'] as const) expect(plannerFaceOf(state, true)).toBe('thinking')
+    expect(plannerFaceOf('awaiting_approval', true)).toBe('waiting')
+    expect(plannerFaceOf('succeeded', true)).toBe('success')
+    expect(plannerFaceOf('failed', true)).toBe('error')
   })
 
   it('does not smile or frown on a run that was declined, expired, lost or skipped', () => {
-    for (const state of ['rejected', 'expired', 'lost', 'skipped'] as const) expect(plannerFaceOf(state)).toBe('idle')
+    for (const state of ['rejected', 'expired', 'lost', 'skipped'] as const) expect(plannerFaceOf(state, true)).toBe('idle')
   })
 })
 

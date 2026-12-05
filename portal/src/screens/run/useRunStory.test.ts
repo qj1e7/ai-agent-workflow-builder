@@ -141,7 +141,7 @@ describe('the story of a run of an older version', () => {
 
 describe('the story of a run whose Tell the practice copy kept', () => {
   it('says under the step why nothing was sent, as its history does (walk 6, S2-07)', () => {
-    const line = 'Would have posted to CODESparks Ops. Nothing was sent: the Tell flow isn’t set up yet.'
+    const line = 'Would have posted to CODESparks Ops. Nothing was sent: Teams isn’t connected.'
     const model = foldWire(
       emptyModel,
       [
@@ -172,7 +172,7 @@ describe('the story of a run whose Tell the practice copy kept', () => {
       now: new Date('2026-12-03T02:40:00Z'),
     })
     const tell = story.stations.at(-1)
-    expect([tell?.label, tell?.state, tell?.under]).toEqual(['Post releases in Teams', 'skip', { kind: 'note', text: 'Tell flow isn’t set up' }])
+    expect([tell?.label, tell?.state, tell?.under]).toEqual(['Post releases in Teams', 'skip', { kind: 'note', text: 'Teams isn’t connected' }])
     expect(logRowsOf(model.chat, (id) => id, []).map((row) => row.text)).toEqual([line])
   })
 })

@@ -51,7 +51,7 @@ const READ_AND_TELL = [
     actor: PLATFORM,
     summary: '',
     kind: 'told',
-    data: { line: 'Would have posted to CODESparks Ops. Nothing was sent: the Tell flow isn’t set up yet.', block: 'Tell Teams channel', status: 'not_set_up' },
+    data: { line: 'Would have posted to CODESparks Ops. Nothing was sent: Teams isn’t connected.', block: 'Tell Teams channel', status: 'not_set_up' },
   },
   { run_id: 'run_rt', seq: 5, ts: '2026-12-04T12:08:55.164Z', actor: PLATFORM, summary: '', kind: 'run_succeeded', data: { outcome: 'nothing_to_write' } },
 ]
@@ -196,7 +196,7 @@ describe('one run state, the same words on the card, the panel, the chat’s dec
   })
 
   it('never says nothing new about a run whose history says what it found (walk 7, S3-09 and S3-10)', () => {
-    expect(logRowsOf(readAndTell.chat, nameOf, []).map((row) => row.text)).toEqual(['Found 9 releases in GitHub.', 'Would have posted to CODESparks Ops. Nothing was sent: the Tell flow isn’t set up yet.'])
+    expect(logRowsOf(readAndTell.chat, nameOf, []).map((row) => row.text)).toEqual(['Found 9 releases in GitHub.', 'Would have posted to CODESparks Ops. Nothing was sent: Teams isn’t connected.'])
     const places = {
       card: text(card(readAndTell)),
       page: stageWords(stageFactsOf(readAndTell), nameOf),

@@ -58,7 +58,9 @@ export interface StageModel {
  * The Planner's face follows the run's own state, the one its pill says: at work while the run goes, up with a clock while the gate
  * waits, smiling only when the run succeeded, and frowning when it stopped. A run that was declined, expired, lost or skipped is neither.
  */
-export function plannerFaceOf(phase: Phase['state']): FaceState {
+export function plannerFaceOf(phase: Phase['state'], tookPart: boolean): FaceState {
+  // A run the Planner had no part in, such as Run now on a workflow of n8n blocks, gives its face nothing to show: a tick or a cross there would be a claim about steps it never took.
+  if (!tookPart) return 'idle'
   switch (phase) {
     case 'pending':
     case 'working':

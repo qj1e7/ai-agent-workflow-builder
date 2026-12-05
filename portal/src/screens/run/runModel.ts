@@ -147,12 +147,18 @@ export type ChatItem = { readonly seq: number; readonly at: RunTime } & (
   /** What a Tell block did, in the platform's own words: sent, not confirmed, what a test run would have sent, nothing to report, or kept by the practice copy as the Tell flow isn't set up. */
   | { readonly kind: 'told'; readonly line: string; readonly bad: boolean; readonly block: string; readonly status: DataOf<'told'>['status'] }
   /** What a Read block found, in the platform's own words. */
-  | { readonly kind: 'read'; readonly line: string; readonly block: string }
+  | { readonly kind: 'read'; readonly line: string; readonly block: string; readonly found: number; readonly items: readonly ReadItem[] }
   /** A key the version uses was renewed after it was deployed, in the platform's own words. A renewal pauses nothing, so this only says it. */
   | { readonly kind: 'renewed'; readonly line: string }
   /** A step of a fix, in the sentence the platform wrote from its fields. The speaker is the agent, or nobody for who asked. */
   | { readonly kind: 'fix'; readonly speaker: AgentRef | null; readonly text: string; readonly tone: 'plain' | 'bad' | 'wait' }
 )
+
+/** One thing a Read passed on, by its own key and title. */
+export interface ReadItem {
+  readonly key: string
+  readonly title?: string
+}
 
 /** A spot the run reached, and when. */
 export interface Reached {
@@ -564,7 +570,7 @@ function apply(model: RunModel, event: RunEvent): RunModel {
     case 'told':
       return say(model, { kind: 'told', seq: event.seq, at: event.at, line: event.data.line, bad: event.data.status === 'not_confirmed', block: event.data.block, status: event.data.status })
     case 'read':
-      return say(model, { kind: 'read', seq: event.seq, at: event.at, line: event.data.line, block: event.data.block })
+      return say(model, { kind: 'read', seq: event.seq, at: event.at, line: event.data.line, block: event.data.block, found: event.data.found, items: event.data.items ?? [] })
     case 'fix_started':
     case 'fix_handoff':
     case 'fix_round':
@@ -618,6 +624,8 @@ export interface PlanBlock {
   readonly kind: BlockKind
   /** A step's picture, from what its n8n block is. */
   readonly icon?: StepIcon
+  /** Whether the block posts a notice to Teams, which a run may leave unrun when nothing was found. */
+  readonly tell?: boolean
 }
 
 /** Each n8n block's picture on a step line. */
@@ -647,7 +655,7 @@ export function planOf(useCase: Pick<UseCaseView, 'plan' | 'blocks'> | undefined
   const kinds = new Map((useCase.blocks ?? []).map((block) => [block.name, block.kind]))
   return useCase.plan.map((block) => {
     const kind = block.kind === 'step' ? kinds.get(block.name) : undefined
-    return { key: block.key, name: block.name, kind: block.kind, ...(kind ? { icon: BLOCK_ICON[kind] } : {}) }
+    return { key: block.key, name: block.name, kind: block.kind, ...(kind ? { icon: BLOCK_ICON[kind] } : {}), ...(kind === 'tell' ? { tell: true } : {}) }
   })
 }
 
@@ -671,12 +679,14 @@ export interface Station {
   readonly icon: StepIcon
   /** The agent above an agent's step, once it joined. */
   readonly agent: AgentRef | null
+  /** A step drawn from a Tell block. */
+  readonly tell?: boolean
   readonly state: StepState
   readonly face: FaceState
   readonly under: Under | null
 }
 
-type Skeleton = Pick<Station, 'key' | 'spot' | 'label' | 'icon' | 'agent'>
+type Skeleton = Pick<Station, 'key' | 'spot' | 'label' | 'icon' | 'agent' | 'tell'>
 
 /** A plan with no agent was drawn from the workflow's n8n blocks: each block a run meets, by its own name. */
 const fromBlocks = (plan: readonly PlanBlock[] | null): boolean => plan !== null && plan.length > 0 && !plan.some((block) => block.kind === 'agent')
@@ -684,7 +694,7 @@ const fromBlocks = (plan: readonly PlanBlock[] | null): boolean => plan !== null
 function blockStep(block: PlanBlock): Skeleton {
   if (block.kind === 'approval') return { key: block.key, spot: { at: 'gate' }, label: block.name, icon: 'gate', agent: null }
   if (block.kind === 'write_action') return { key: block.key, spot: { at: 'write' }, label: block.name, icon: 'write', agent: null }
-  return { key: block.key, spot: { at: 'step' }, label: block.name, icon: block.icon ?? 'read', agent: null }
+  return { key: block.key, spot: { at: 'step' }, label: block.name, icon: block.icon ?? 'read', agent: null, ...(block.tell ? { tell: true } : {}) }
 }
 
 function skeleton(model: RunModel, plan: readonly PlanBlock[] | null, trigger: string): Skeleton[] {
@@ -730,7 +740,8 @@ const stopStationOf = (stations: readonly Skeleton[], spot: Spot | null): number
  */
 function stoppedStationOf(stations: readonly Skeleton[], plan: readonly PlanBlock[] | null, model: RunModel): number {
   const block = model.stoppedBlock
-  if (block === null || !fromBlocks(plan)) return stopStationOf(stations, model.failedAt)
+  // A run refused at its start ran nothing, so the stop stays on the start step whichever block the refusal names.
+  if (model.failedAt?.at === 'started' || block === null || !fromBlocks(plan)) return stopStationOf(stations, model.failedAt)
   return Math.max(0, stations.findIndex((station) => station.key !== 'trigger' && station.label === block))
 }
 
@@ -841,9 +852,13 @@ function underOf(model: RunModel, stations: readonly Skeleton[], index: number, 
   if (at === 'write' && state === 'skip' && (model.phase.state === 'rejected' || tested)) return { kind: 'note', text: 'Nothing written' }
   if (state === 'done' && toldStatus(model, stations[index]) === 'posted_in_practice') return { kind: 'note', text: 'Posted in the practice Teams copy' }
   const unsent = state === 'skip' ? sentNothing(model, stations[index]) : null
-  if (unsent) return { kind: 'note', text: unsent === 'not_set_up' ? 'Tell flow isn’t set up' : 'Nothing sent' }
+  if (unsent) return { kind: 'note', text: unsent === 'not_set_up' ? 'Teams isn’t connected' : 'Nothing sent' }
+  if (stations[index]?.tell === true && (state === 'todo' || state === 'notrun') && model.phase.state === 'succeeded' && foundNothing(model)) return { kind: 'note', text: 'Nothing was found to post' }
   return null
 }
+
+/** Whether the run's last Read passed on nothing, which is why a Tell after it had nothing to post. */
+const foundNothing = (model: RunModel): boolean => model.chat.findLast((item) => item.kind === 'read')?.found === 0
 
 /** The Tell statuses that sent nothing: a test run's, one with nothing to report, and one the practice copy kept as the Tell flow isn't set up. */
 const SENT_NOTHING: ReadonlySet<string> = new Set(['would_have_sent', 'nothing_to_report', 'not_set_up'])

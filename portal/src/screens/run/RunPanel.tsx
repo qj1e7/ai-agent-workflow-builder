@@ -10,7 +10,8 @@ import { useChat } from '../home/ChatProvider'
 import { partyOf, useDecision } from './decision'
 import { useLiveRun, type LiveRun } from './liveRun'
 import { FixSection, useFixLeads } from './FixPanel'
-import { foundLine, runByWords, tenseOf, workingLine } from './happened'
+import { foundLine, ranWords, runByWords, tenseOf, workingLine } from './happened'
+import { Ran } from './Ran'
 import { History } from './History'
 import { DeclinedNext, StopAnswers, StopNext } from './Outcome'
 import { useQuestions } from './questions'
@@ -175,7 +176,7 @@ function RunSummary({ run, live }: { run: RunView; live: LiveRun }) {
   ) : (
     <>
       {found ? <p>{found}</p> : null}
-      <p>{finished ? stageWords(story.facts, nameOf) : workingLine(story.facts)}</p>
+      {finished && shown.phase.state === 'succeeded' ? <Ran words={ranWords(shown, stations)} ending={stageWords(story.facts, nameOf)} /> : <p>{finished ? stageWords(story.facts, nameOf) : workingLine(story.facts)}</p>}
     </>
   )
   return (
