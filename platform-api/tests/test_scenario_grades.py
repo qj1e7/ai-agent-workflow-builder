@@ -519,6 +519,28 @@ def test_a_passed_case_of_a_version_with_no_write_expects_each_ending_code_passe
     )
 
 
+def test_a_version_with_no_approval_step_expects_only_the_endings_it_can_reach():
+    """Walk 12: NW13 has no approval step, yet its happy path expected "It reaches the approval
+    step, runs to the end, or ends with nothing new.\""""
+    field = {"id": "a1", "name": "x", "value": "={{ $json.x }}", "type": "string"}
+    nodes = [
+        ours(START, "StartFromPortal"),
+        block(EDIT, "n8n-nodes-base.set", 3.4, assignments={"assignments": [field]}, options={}),
+    ]
+    edges = {START: to(EDIT)}
+    plan = planned(
+        {"name": "New workflow 13", "nodes": nodes, "connections": edges, "settings": {}}
+    )
+    made = staged(plan)["happy_path"]
+
+    graded = grade(plan, made, simulated(), execution("success", (START, EDIT)))
+
+    assert (graded.verdict, graded.expected) == (
+        "passed",
+        "It runs to the end, or ends with nothing new.",
+    )
+
+
 def test_approver_says_no_takes_the_no_exit_only_of_a_step_the_run_reached_with_nothing_proposed():
     """The Fable review of W11b, minor 6. The case was held to the No exit whenever the version
     had any step that asks with nothing proposed, so a run that rightly took the other branch
