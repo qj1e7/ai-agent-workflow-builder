@@ -369,3 +369,11 @@ Where to click: play "Bob reviews an access review" (it opens Bob's page), press
 Open points: Erin, the second Approver, has no view in the sketch, so step 2 stays waiting. The Portal's page for this does not exist in the base, so the section names ("The next steps it guards", "What reached this step") are mine.
 
 New words for the team lead to confirm: "Its next steps wait for your approval.", "Step 1 of 2. It needs two Approvers, one after the other.", "Step 2 of 2. Bob approved first.", "The next steps it guards", "“Remove from group”", "Could change data in Microsoft Entra", "What reached this step", "3 accounts, each in full.", "Item 1" to "Item 3", the kinds "number" and "true or false", "Declined by Bob. Nothing was removed.", "Waiting for another Approver. You approved the step before, and no one approves twice.", "Waiting for another Approver.", the Teams card ("Access review: its next steps wait for approval.", "“Remove from group” Could change data in Microsoft Entra.", "ana.lim@acme.test, 112 days", "and 1 more", "See all on the approval page, in full, before you decide."), and the Play button "Bob reviews an access review" (sketch only).
+
+## A deploy whose test run didn't pass, 6 Dec 2026 (W16c)
+
+Only Deploy to live tests a draft (ADR 0061), so a draft's page has no Test run. When the deploy's test run didn't pass, the draft's page says "The test run didn’t pass, so it never went live. The workflow stays as it was. Open the run to see why it stopped. Deploy to live runs a new test run, which writes nothing." Its buttons are Open the run and Deploy to live. Recent runs names the stopped test run. When it stopped at one of our blocks, the line is our platform's words with the block, as "Test run stopped: in “Read the leavers page”, only a listed Confluence page can be named by its title". A stop at one of n8n's own blocks keeps the usual line.
+
+Where to click: set "Deploy’s test run" to Fails, then play "Bob approves a draft". Switch "View as" to Alice and open the workflow to see the buttons.
+
+New words for the team lead to confirm: "Deploy’s test run", "Open the run to see why it stopped. Deploy to live runs a new test run, which writes nothing.", "Test run didn’t pass · never went live".
