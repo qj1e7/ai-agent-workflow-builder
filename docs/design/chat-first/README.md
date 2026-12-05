@@ -369,3 +369,13 @@ Where to click: play "Bob reviews an access review" (it opens Bob's page), press
 Open points: Erin, the second Approver, has no view in the sketch, so step 2 stays waiting. The Portal's page for this does not exist in the base, so the section names ("The next steps it guards", "What reached this step") are mine.
 
 New words for the team lead to confirm: "Its next steps wait for your approval.", "Step 1 of 2. It needs two Approvers, one after the other.", "Step 2 of 2. Bob approved first.", "The next steps it guards", "“Remove from group”", "Could change data in Microsoft Entra", "What reached this step", "3 accounts, each in full.", "Item 1" to "Item 3", the kinds "number" and "true or false", "Declined by Bob. Nothing was removed.", "Waiting for another Approver. You approved the step before, and no one approves twice.", "Waiting for another Approver.", the Teams card ("Access review: its next steps wait for approval.", "“Remove from group” Could change data in Microsoft Entra.", "ana.lim@acme.test, 112 days", "and 1 more", "See all on the approval page, in full, before you decide."), and the Play button "Bob reviews an access review" (sketch only).
+
+## Runs that read and tell, 6 Dec 2026 (W16b)
+
+A run page tells the truth about what the run did, so nobody has to trust a green Done (principles 7 and 8). Open the three examples in the sketch with `prototype.html#run=staleThree`, `#run=staleNone` and `#run=staleDenied`.
+
+- **It leads with what the run found**, in the Read's own words, then the tickets by key and title (five, then "Show all 7"), then where the notice went, then "Changed nothing." in plain grey. The old headline "Nothing to write" is gone from the run page and the side panel.
+- **Found nothing:** "Found no tickets in Jira, so nothing was posted." The Tell step says why it did not run: "Nothing was found to post".
+- **Teams isn't connected:** "Teams isn’t connected, so nothing was posted." The step says "Teams isn’t connected". The words "Tell flow" are never shown.
+- **Refused at the start** (the safety checker said no): "Stopped before anything ran. This version failed the check." The stop sits on the first step, and every later step is Not reached, never Done or Stopped. The line under it reads "Nothing was read or changed."
+- **The Planner stays on every run page**, as in the sketch, but its face shows a state only when the Planner took part in the run. A run started with Run now with no agents shows it calm, with no tick or cross.

@@ -501,6 +501,10 @@ button.dneeds .dcount { background: #ffd7d2; color: #7d1209; }
 .fn-note::before { content: ""; position: absolute; top: -6px; left: 40px; width: 12px; height: 12px; rotate: 45deg; background: inherit; }
 .fn-note.err { background: var(--stop-bg); color: var(--stop-text); }
 .fn-note.wait { background: var(--wait-bg); color: var(--wait-text); }
+.fn-note.quiet { background: var(--bg-soft, #eef1f6); color: #44506a; }
+.found-list { list-style: none; margin: 8px 0 0; padding: 0; display: grid; gap: 4px; }
+.found-list b { font-weight: 600; margin-inline-end: 8px; }
+.d-changed { color: #44506a; margin: 8px 0 0; }
 .fn-note svg { width: 14px; height: 14px; flex: none; margin-top: 2px; }
 
 /* The run line inside chat cards and the side panel */
@@ -1345,13 +1349,24 @@ const d9 = { day: null, time: '9:00' };
 const wl9 = { day: 'mon', time: '9:00' };
 /* The Software watchlist's last check, which a package's "Open the last check" opens. */
 const SWL_MON = { wf: 'swl', kind: 'Monday’s run, 9:00', state: 'done', log: [['9:00:00', 'Started on schedule.'], ['9:00:01', 'Version checker asked GitHub, Maven Central and npm for the newest version of 6 software.'], ['9:00:03', 'Couldn’t read LangServe on GitHub: GitHub answered 404 Not Found.', 'bad'], ['9:00:04', 'Log4j core: OSV lists no known vulnerabilities in 2.24.1.'], ['9:00:05', 'Found nothing new, so nothing was written.']] };
+/* Runs that read and tell (6 Dec 2026, W16b). The page leads with what the run found, then says where the notice went and that nothing was changed.
+   A step that never ran is drawn Not reached, never Done or Stopped. Open them with #run=staleThree, #run=staleNone or #run=staleDenied. */
+const STALE_STEPS = [{ id: 'when', short: 'Run now', kind: 'none', icon: 'when' }, { id: 'read', short: 'Read stale open tickets', kind: 'read', icon: 'read' }, { id: 'tell', short: 'Post in Teams', kind: 'tell', icon: 'bell' }];
+const STALE_ITEMS = [['OPS-212', 'Renew the VPN certificate'], ['OPS-198', 'Patch the build host'], ['OPS-171', 'Review access for contractors'], ['OPS-160', 'Retire the old VPN'], ['OPS-151', 'Rotate the backup key'], ['OPS-140', 'Archive last year’s tickets'], ['OPS-133', 'Update the on-call sheet']];
+const STALE = { wf: 'stale', kind: 'Today’s run, just now', steps: STALE_STEPS, pill: ['Done', 'ok'], changed: 'Changed nothing.' };
+const STALE_RUNS = {
+  staleThree: { ...STALE, state: 'done', states: { when: 'done', read: 'done', tell: 'done' }, lead: 'Found 7 tickets in Jira.', items: STALE_ITEMS, where: 'Teams isn’t connected, so nothing was posted.', notes: { tell: { tone: 'quiet', text: 'Teams isn’t connected' } }, log: [['Now', 'Started by Carol with Run now.'], ['Now', 'Found 7 tickets in Jira.'], ['Now', 'Would have posted to CODESparks Ops. Nothing was sent: Teams isn’t connected.']] },
+  staleNone: { ...STALE, state: 'done', states: { when: 'done', read: 'done', tell: '' }, lead: 'Found no tickets in Jira, so nothing was posted.', items: [], where: '', notes: { tell: { tone: 'quiet', text: 'Nothing was found to post' } }, log: [['Now', 'Started by Carol with Run now.'], ['Now', 'Found no tickets in Jira.']] },
+  staleDenied: { ...STALE, state: 'stopped', pill: ['Stopped', 'err'], states: { when: 'err', read: '', tell: '' }, lead: 'Stopped before anything ran. This version failed the check.', items: [], where: '', changed: 'Nothing was read or changed.', notes: { when: { tone: 'err', text: 'Refused at the start' } }, log: [['Now', 'Started by Carol with Run now.'], ['Now', 'Stopped before anything ran. This version failed the check.', 'bad']] },
+};
 const WORLD = {
   user: 'alice', maint: false, stage: 'stopped', run: { when: 'done', read: 'err', compare: '', yes: '', write: '' },
-  appr: 'none', apprUI: null, fix: 'none', cause: 'quiet', reason: '', asked: '', paused: {}, focus: null, key: true, gone: {}, histOpen: {}, runs: { swlMon: SWL_MON }, schedEdit: null, sd: null, pendingEdit: '',
+  appr: 'none', apprUI: null, fix: 'none', cause: 'quiet', reason: '', asked: '', paused: {}, focus: null, key: true, gone: {}, histOpen: {}, runs: { swlMon: SWL_MON, ...STALE_RUNS }, schedEdit: null, sd: null, pendingEdit: '',
   wf: {
     fastapi: { name: 'FastAPI release check', soft: 'fastapi', sched: d8, then: 'jira', ver: 3, yes: true, by: 'Alice', on: '2 Nov' },
     react: { name: 'React release check', soft: 'react', sched: d8, then: 'jira', ver: 2, yes: true, by: 'Alice', on: '30 Oct' },
     /* The Software watchlist is a workflow like the rest (ADR 0053, item 4, and #361): one list, checked on one schedule. It has no rail tab. */
+    stale: { name: 'Post stale open Jira tickets', sched: d8, then: 'tell', ver: 1, yes: false, by: 'Carol', on: '5 Dec' },
     swl: { name: 'Software watchlist', list: true, sched: wl9, then: 'jira', ver: 1, yes: true, by: 'Alice', on: '20 Oct' },
   },
   hist: {
@@ -1491,9 +1506,10 @@ const CANT = [
 const FN = { done: 'done', now: 'now', wait: 'wait', err: 'err', no: 'no' };
 const FN_SAY = { done: 'Done', now: 'At work', wait: 'Waits for a person', err: 'Stopped here', no: 'Declined', '': 'Not reached' };
 function flowHTML(steps, st = {}, o = {}) {
-  return `<div class="flow-scroll"><ol class="flow${o.note ? ' has-note' : ''}" aria-label="Steps">${steps.map((s) => {
+  return `<div class="flow-scroll"><ol class="flow${o.note || o.notes ? ' has-note' : ''}" aria-label="Steps">${steps.map((s) => {
     const c = FN[st[s.id]] || '';
-    const note = o.note && o.note.id === s.id ? `<p class="fn-note ${o.note.tone}">${o.note.tone === 'err' ? ICON.x : ICON.gate}<span>${o.note.text}</span></p>` : '';
+    const n = o.notes ? o.notes[s.id] : o.note && o.note.id === s.id ? o.note : null;
+    const note = n ? `<p class="fn-note ${n.tone}">${n.tone === 'err' ? ICON.x : n.tone === 'quiet' ? '' : ICON.gate}<span>${n.text}</span></p>` : '';
     return `<li class="fn k-${s.kind}${c ? ` ${c}` : ''}${s.added ? ' added' : ''}" data-id="${s.id}"><span class="fn-top"><span class="fn-ico${s.agent ? ' agent' : ''}">${s.agent ? fw(s.agent, 28) : ICON[s.icon]}</span><span class="fn-name">${s.id === 'when' && o.first ? o.first : s.short}</span></span><span class="fn-kind">${s.tag || KIND[s.kind]}</span><span class="fn-badge" aria-hidden="true">${c === 'err' ? ICON.x : c === 'wait' ? ICON.gate : ICON.check}</span>${o.run ? `<span class="vh">${FN_SAY[c]}.</span>` : ''}${note}</li>`;
   }).join('')}</ol></div>`;
 }
@@ -2035,15 +2051,19 @@ const rnLast = (id) => Object.values(W.runs).filter((r) => r.rn && r.wf === id).
 const rnRows = (id) => Object.entries(W.runs).filter(([, r]) => r.rn && r.wf === id).reverse().map(([k, r]) => { const [t, s] = RUN_PILL[r.state]; return `<li><span><b>Today, just now</b><span class="s">${runFound(r)}</span></span><span class="pill" data-s="${s}">${t}</span><button class="btn ghost sm" type="button" data-open="lrun:${k}">Open</button></li>`; }).join('');
 const lrunView = (k) => `<div class="pv" data-live="lrun" data-k="${k}"><div class="pg-head"><div><p class="pv-kind">${W.runs[k].kind}</p><div class="title-row"><h3 class="page-title">${wfName(W.runs[k].wf)}</h3><span class="pill lg" data-live="lrun-pill"></span></div></div></div>
     <p class="d-found" data-live="lrun-found"></p>
+    <div data-live="lrun-more"></div>
     <section class="pcard flow-card"><div data-live="lrun-flow"></div></section>
     <details class="d-fold"><summary data-live="lrun-sum"></summary><ol class="log" aria-label="Run history" data-live="lrun-log"></ol></details></div>`;
 function patchLrun(el) {
   const r = W.runs[el.dataset.k];
-  const [t, s] = RUN_PILL[r.state];
+  const [t, s] = r.pill || RUN_PILL[r.state];
   const p = $('[data-live="lrun-pill"]', el);
   p.textContent = t;
   p.dataset.s = s;
-  $('[data-live="lrun-found"]', el).textContent = runFound(r);
+  $('[data-live="lrun-found"]', el).textContent = r.lead || runFound(r);
+  const shown = (r.items || []).slice(0, 5), rest = (r.items || []).length - shown.length;
+  $('[data-live="lrun-more"]', el).innerHTML = `${shown.length ? `<ul class="found-list" aria-label="What was found">${shown.map(([k, t]) => `<li><b>${k}</b>${t}</li>`).join('')}</ul>${rest > 0 ? `<p><button class="linkbtn" type="button" data-toast="The rest would open here.">Show all ${r.items.length}</button></p>` : ''}` : ''}${r.where ? `<p>${r.where}</p>` : ''}${r.changed ? `<p class="d-changed">${r.changed}</p>` : ''}`;
+  if (r.steps) { $('[data-live="lrun-flow"]', el).innerHTML = flowHTML(r.steps, r.states, { first: 'Run now', run: true, notes: r.notes }); } else
   $('[data-live="lrun-flow"]', el).innerHTML = flowHTML(stepsOf(r.wf), runStates(r), { first: short(W.wf[r.wf].sched), run: true, note: r.state === 'stopped' ? { id: 'read', tone: 'err', text: `Stopped. ${stopWhy()}` } : null });
   $('[data-live="lrun-sum"]', el).textContent = `Run history (${r.log.length} steps)`;
   $('[data-live="lrun-log"]', el).innerHTML = r.log.map(([x, y, c]) => `<li${c ? ` class="${c}"` : ''}><span class="t">${x}</span><span>${y}</span></li>`).join('');
@@ -4814,6 +4834,7 @@ setSpeed(K);
 setTrace(true);
 setNewWords(false);
 scene({}, true);
+if (/^#run=stale(Three|None|Denied)$/.test(location.hash)) showPage(`lrun:${location.hash.slice(5)}`, true);
 </script>
 
 
