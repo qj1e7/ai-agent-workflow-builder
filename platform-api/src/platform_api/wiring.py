@@ -1054,6 +1054,9 @@ async def build(settings: Settings) -> Services:
         tell_flow=settings.teams_tell_webhook_url is not None,
         places=places,
         defaults=team_defaults,
+        practice_jira_address=(
+            jira_address(settings) if settings.practice_systems and settings.jira.practice else None
+        ),
     )
     deploy_approvals.serve(drafted)
     approval_switch = ApprovalSwitch(db, people)

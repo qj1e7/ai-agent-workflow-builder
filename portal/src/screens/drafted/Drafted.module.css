@@ -258,3 +258,35 @@
 .check {
   grid-template-columns: var(--space-5) 1fr;
 }
+
+/* The Approver's deploy page: a warning first, one lead paragraph, and a heading that reads as a heading. */
+.warn {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-2);
+  margin: 0;
+  padding: var(--space-3) var(--space-4);
+  border-radius: var(--r-md);
+  background: var(--wait-bg);
+  color: var(--wait-text);
+  font-weight: var(--fw-bold);
+}
+
+.warn svg {
+  flex: none;
+  margin-top: var(--space-1);
+}
+
+.lead {
+  margin: 0;
+  max-width: 62ch;
+  font-size: var(--fs-body);
+  line-height: 1.6;
+}
+
+.section {
+  margin: 0;
+  color: var(--ink);
+  font-size: var(--fs-body);
+  font-weight: var(--fw-bold);
+}

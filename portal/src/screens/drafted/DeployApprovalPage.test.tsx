@@ -9,8 +9,8 @@ import draftUseCase from '../../../../contracts/fixtures/builder/use-case.draft.
 import { ApiProvider } from '../../api/context'
 import { keys } from '../../api/queries'
 import { createDevSession } from '../../api/session'
-import type { DeployApprovalView, UseCaseView } from '../../api/types'
-import { DeployApproval, deployApprovalPill, NO_ADDRESS } from './DeployApprovalPage'
+import type { DeployApprovalView, ExplainTouch, UseCaseView } from '../../api/types'
+import { DeployApproval, deployApprovalPill } from './DeployApprovalPage'
 
 /**
  * Walkthrough 2, E-13 and G-04: after the yes, Bob's set-up approval said "Set up as a draft." once the workflow was on, and his
@@ -21,14 +21,14 @@ const scope = createDevSession(null).cacheScope()
 const WORKFLOW = 'uc_01JDRAFTRELEASE'
 const workflow = (state: UseCaseView['state']): UseCaseView => ({ ...(draftUseCase as UseCaseView), use_case_id: WORKFLOW, name: 'Release check', state, needs_you: null })
 
-function draw(view: DeployApprovalView, now: UseCaseView | null, at = new Date('2026-12-04T15:00:00+08:00')): string {
+function draw(view: DeployApprovalView, now: UseCaseView | null): string {
   const queryClient = new QueryClient()
   if (now) queryClient.setQueryData(keys.useCase(scope, now.use_case_id), now)
   return renderToStaticMarkup(
     <QueryClientProvider client={queryClient}>
       <ApiProvider session={createDevSession(null)} platformFetch={fetch} origin="http://portal.test">
         <MemoryRouter>
-          <DeployApproval view={view} now={at} />
+          <DeployApproval view={view} />
         </MemoryRouter>
       </ApiProvider>
     </QueryClientProvider>,
@@ -87,24 +87,65 @@ describe('the deploy approval page an Approver reads', () => {
     expect(shown).toContain('This needs your approval to go live.')
   })
 
-  it('leads with In short, then what it reads and changes with each system’s address and account, and each write’s words', () => {
-    expect(shown.indexOf('What it reads and changes')).toBeGreaterThan(shown.indexOf('This needs your approval'))
-    expect(shown).toContain('GitHub https://api.github.com')
-    expect(shown).toContain('Jira https://jira.example.test, as bot@example.test')
+  it('leads with In short, then what looks risky, then the decision, with what it reads and changes folded under it', () => {
+    expect(shown.indexOf('What looks risky')).toBeGreaterThan(shown.indexOf('This needs your approval'))
+    expect(shown.indexOf('Approve and deploy')).toBeGreaterThan(shown.indexOf('What looks risky'))
+    expect(shown.indexOf('Details')).toBeGreaterThan(shown.indexOf('Approve and deploy'))
+    expect(shown.indexOf('What it reads and changes')).toBeGreaterThan(shown.indexOf('Details'))
+    expect(shown.indexOf('Settings')).toBeGreaterThan(shown.indexOf('Details'))
+    expect(shown.indexOf('What the platform added and checked')).toBeGreaterThan(shown.indexOf('Details'))
     expect(shown).toContain('Make the ticket Waits for an Approver')
-    expect(shown.indexOf('What looks risky')).toBeGreaterThan(shown.indexOf('What it reads and changes'))
   })
 
-  it('says a system has no address set, never an empty one', () => {
-    const unset: DeployApprovalView = { ...view, systems: [{ system: 'Slack', address: null, account: 'bot' }] }
-    expect(text(draw(unset, null))).toContain(`Slack ${NO_ADDRESS}, as bot`)
+  it('never shows a service address, an account or a key renewal, whatever the record holds', () => {
+    const practice: DeployApprovalView = {
+      ...view,
+      systems: [
+        { system: 'Jira', address: 'http://platform-api:8000/practice-jira', account: 'ops3@example.test', renewed_by: 'Alice', renewed_at: '2026-12-04T09:24:00Z', practice: true },
+        { system: 'GitHub', address: 'https://api.github.com', account: null, practice: false },
+      ],
+    }
+    const said = text(draw(practice, null))
+    for (const never of ['http', 'platform-api', 'example.test', 'Key renewed', 'renewed by']) expect(said).not.toContain(never)
+    expect(said).toContain('Jira A practice copy, not your real Jira.')
   })
 
-  it('says under a system who renewed its key last and when, and nothing under one nobody renewed', () => {
-    const jira = { system: 'Jira', address: 'https://jira.example.test', account: 'bot@example.test' }
-    const renewed: DeployApprovalView = { ...view, systems: [{ ...jira, renewed_by: 'Carol', renewed_at: '2026-12-04T02:02:00Z' }] }
-    expect(text(draw(renewed, null))).toContain('Jira https://jira.example.test, as bot@example.test Key renewed by Carol, today 10:02.')
-    expect(shown).not.toContain('Key renewed')
+  it('says a system with no address is not connected, never an empty address', () => {
+    const unset: DeployApprovalView = { ...view, systems: [{ system: 'Slack', address: null, account: 'bot', practice: false }] }
+    expect(text(draw(unset, null))).toContain('Slack Not connected yet.')
+  })
+
+  describe('a system it posts to that is not connected', () => {
+    const base = bobSetUp as DeployApprovalView
+    const posts: ExplainTouch = { action: 'posts', system: 'Teams', place: null, block: 'Tell Teams channel', phrase: [{ text: 'would tell the team', quoted: false }], key: null, not_connected: true }
+    const teamsOff: DeployApprovalView = { ...base, report: { ...base.report, touches: [...base.report.touches, posts] } }
+    const said = text(draw(teamsOff, null))
+
+    it('leads the page as a warning, before In short', () => {
+      expect(said).toContain('Teams isn’t connected, so it won’t post anything yet.')
+      expect(said.indexOf('Teams isn’t connected')).toBeLessThan(said.indexOf('Every Monday'))
+      expect(draw(teamsOff, null)).toContain('role="note"')
+    })
+
+    it('counts as a risk, and so never reads Nothing looks risky', () => {
+      expect(said).toContain('What looks risky 1 thing looks risky. Posts nothing yet')
+      expect(said).not.toContain('Nothing looks risky.')
+    })
+
+    it('adds to the notes the report already lists', () => {
+      const flagged: DeployApprovalView = { ...teamsOff, report: { ...teamsOff.report, flags: [{ rule: 'operation_off', block: 'Block', what: 'Does something', why: 'Because.', clears: 'note', takes: '' }] } }
+      expect(text(draw(flagged, null))).toContain('2 things look risky.')
+    })
+
+    it('says nothing of it when every system is connected', () => {
+      expect(text(draw(base, null))).not.toContain('isn’t connected')
+    })
+  })
+
+  it('says the names of blocks as quoted bold text, with no grey chip', () => {
+    const html = draw(view, null)
+    expect(html).toContain('“')
+    expect(html).not.toMatch(/class="[^"]*quoted_/)
   })
 
   describe('What looks risky', () => {
@@ -113,7 +154,7 @@ describe('the deploy approval page an Approver reads', () => {
       const base = bobSetUp as DeployApprovalView
       return { ...base, report: { ...base.report, flags: Array.from({ length: count }, (_, at) => note(`Block ${String(at)}`, `Does something ${String(at)}`)) } }
     }
-    const risky = (view: DeployApprovalView) => text(/<section[^>]*aria-label="What looks risky"[\s\S]*?<\/section>/.exec(draw(view, null))?.[0] ?? '')
+    const risky = (view: DeployApprovalView) => text(/<section[^>]*aria-label="What looks risky"[\s\S]*?<\/section>/.exec(draw(view, null))?.[0] ?? '').replace(' Make the ticket Waits for an Approver', '')
 
     it.each([
       [0, 'What looks risky Nothing looks risky.'],
@@ -142,12 +183,12 @@ describe('the deploy approval page an Approver reads', () => {
       simulation: { state: 'done', started_at: null, case_seconds: 60, tried: 1, passed: 0, cases: [failedCase], not_tried: [], said: null, can_try_again: false },
     }
     const said = text(draw(withCases, null))
-    expect(said).toContain('Tried 1 case on practice systems: 0 passed.')
+    expect(said).toContain('Practice run: 1 of 1 case failed')
     expect(said).toContain('Failed Normal run')
     expect(said).toContain('A failed case doesn’t stop Deploy to live. You decide.')
     expect(said).toContain('Who approves each run')
     expect(said).toContain('2 Approvers but Carol, one after the other, in the Portal.')
-    expect(said.indexOf('Tried 1 case')).toBeLessThan(said.indexOf('What it reads and changes'))
+    expect(said.indexOf('Practice run')).toBeLessThan(said.indexOf('What it reads and changes'))
   })
 
   it('W12a: says a step after a proposal asks only when a run proposes a change, as the workflow page does', () => {
@@ -159,7 +200,7 @@ describe('the deploy approval page an Approver reads', () => {
 
   it('walk 8: says nothing of cases or an Ask step when the platform sent none', () => {
     const said = text(draw({ ...view, simulation: null, approvers: null }, null))
-    expect(said).not.toContain('practice systems')
+    expect(said).not.toContain('Practice run')
     expect(said).not.toContain('Who approves each run')
   })
 

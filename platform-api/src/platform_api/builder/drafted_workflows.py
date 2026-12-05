@@ -714,8 +714,12 @@ class DraftedWorkflows:
         tell_flow: bool = False,
         places: Places | None = None,
         defaults: TeamDefaults | None = None,
+        practice_jira_address: str | None = None,
     ) -> None:
         self._db = db
+        self._practice_jira = practice_jira_address
+        """The address of the platform's own practice Jira while it is the Jira in use, else None.
+        A system at exactly this address is the practice copy, whatever its path says."""
         self._places = places
         """What the team's keys reach: the questions' lists, a pasted link and the checks before
         deploy (DG14). None where nothing is reachable, as in a test, which checks nothing."""
@@ -1741,7 +1745,7 @@ class DraftedWorkflows:
             why_not=why_not,
             decline_reasons=list(DECLINE_REASONS),
             deploy=None if deploy is None else await self._deploy_view(deploy),
-            systems=_systems_view(described, renewals),
+            systems=_systems_view(described, renewals, self._practice_jira),
             writes=_writes_view(described),
             after_yes=None,
             simulation=None
@@ -1778,7 +1782,7 @@ class DraftedWorkflows:
             why_not=why_not,
             decline_reasons=list(DECLINE_REASONS),
             deploy=None if deploy is None else await self._deploy_view(deploy),
-            systems=_systems_view(described, renewals),
+            systems=_systems_view(described, renewals, self._practice_jira),
             writes=_writes_view(described),
             after_yes=shown.after_yes if isinstance(state.status, Approved) else None,
             fix=shown.fix,
@@ -2580,12 +2584,10 @@ async def deploy_view(approvals: DeployApprovals, deploy: Deploy) -> DeployView:
     )
 
 
-PRACTICE_COPY = "/practice-jira"
-"""The path of the platform's own practice Jira, which an address ends with (practice_jira)."""
-
-
 def _systems_view(
-    described: Described | None, renewals: Mapping[str, Renewal]
+    described: Described | None,
+    renewals: Mapping[str, Renewal],
+    practice_address: str | None = None,
 ) -> list[DeploySystemView]:
     if described is None:
         return []
@@ -2596,7 +2598,7 @@ def _systems_view(
             account=p.account,
             renewed_by=None if (r := renewals.get(p.system)) is None else r.by,
             renewed_at=None if r is None else r.at,
-            practice=p.address is not None and p.address.endswith(PRACTICE_COPY),
+            practice=practice_address is not None and p.address == practice_address,
         )
         for p in described.systems
     ]

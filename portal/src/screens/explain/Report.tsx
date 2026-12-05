@@ -1,12 +1,19 @@
-import type { ReactNode } from 'react'
+import { createContext, useContext, type ReactNode } from 'react'
 import type { ExplainCleared, ExplainFlag, ExplainSetting, ExplainTouch, ExplainWrite, Segment, WorkflowExplained } from '../../api/types'
 import styles from './Report.module.css'
 
+/**
+ * A page that reads as one calm column sets this, so a name shows in quotes and bold, with no grey chip behind it: one style, not two
+ * (the Approver's deploy page). Everywhere else a name keeps its chip.
+ */
+export const NamesAsText = createContext(false)
+
 /** A string from the plan or the document shows in curly quotes, apart from code's own words, so a block named “Security approved” can't read as a verdict. */
 export function Words({ segments }: { segments: readonly Segment[] }): ReactNode {
+  const asText = useContext(NamesAsText)
   return segments.map((segment, index) =>
     segment.quoted ? (
-      <span key={index} className={styles['quoted']}>
+      <span key={index} className={asText ? styles['quotedText'] : styles['quoted']}>
         “{segment.text}”
       </span>
     ) : (

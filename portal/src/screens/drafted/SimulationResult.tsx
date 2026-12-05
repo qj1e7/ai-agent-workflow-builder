@@ -5,7 +5,7 @@ import type { SimulatedCaseView, SimulationView } from '../../api/types'
 import { Button } from '../../ui/Button'
 import { CardFold } from '../../ui/Card'
 import { IconCheck, IconX } from '../../ui/icons'
-import { AI_NOTE, caseLimitWords, casesInOrder, EXPECTED, HAPPENED, KIND_WORDS, NOT_AVAILABLE, NOT_FINISHED, NOT_STARTED, NOT_TRIED_ANYWHERE, SIMULATING, simulationLead, STILL_TESTS, STILL_TESTS_DEPLOY, VERDICT_WORDS, WAITING, YOU_DECIDE, YOU_DECIDE_DEPLOY } from './simulation'
+import { AI_NOTE, caseLimitWords, casesInOrder, EXPECTED, HAPPENED, KIND_WORDS, NOT_AVAILABLE, NOT_FINISHED, NOT_STARTED, NOT_TRIED_ANYWHERE, practiceLine, SIMULATING, simulationLead, STILL_TESTS, STILL_TESTS_DEPLOY, VERDICT_WORDS, WAITING, YOU_DECIDE, YOU_DECIDE_DEPLOY } from './simulation'
 import styles from './Drafted.module.css'
 
 function Mark({ verdict }: { verdict: SimulatedCaseView['verdict'] }) {
@@ -101,9 +101,10 @@ function TryAgainButton({ tryAgain, label }: { tryAgain: TryAgain; label: string
  * A version tried on practice systems (ADR 0054): a drafted revision, or a workflow the Planner built from our blocks. The result
  * leads, then what failed and why. A failed case never blocks Turn on, and a pass never stands in for the real test run Turn on
  * starts. `closing: 'none'` leaves that last line out, for a page where Turn on is not the next step, and `closing: 'deploy'` says it for Deploy to live, a drafted workflow's one button. It never claims a result it doesn't have. On a workflow's page, and on the draft's card in the chat, the cases that passed fold under the result, a failed one
- * stays in view, and the draft's own line already says a test run still comes first, so this one does not say it again.
+ * stays in view, and the draft's own line already says a test run still comes first, so this one does not say it again. `line` is the
+ * Approver's page: one line, "Practice run: all 4 cases passed", with the cases on request, and a failed case shows the line plainly with the whole list open.
  */
-export function SimulationResult({ simulation, tryAgain, onWorkflowPage = false, fold = onWorkflowPage, testLineShown = false, closing }: { simulation: SimulationView; tryAgain: TryAgain; onWorkflowPage?: boolean; fold?: boolean; testLineShown?: boolean; closing?: 'none' | 'deploy' }) {
+export function SimulationResult({ simulation, tryAgain, onWorkflowPage = false, fold = onWorkflowPage, testLineShown = false, closing, line = false }: { simulation: SimulationView; tryAgain: TryAgain; onWorkflowPage?: boolean; fold?: boolean; testLineShown?: boolean; closing?: 'none' | 'deploy'; line?: boolean }) {
   const again = (label: string) => (simulation.can_try_again ? <TryAgainButton tryAgain={tryAgain} label={label} /> : null)
   switch (simulation.state) {
     case 'unavailable':
@@ -141,12 +142,28 @@ export function SimulationResult({ simulation, tryAgain, onWorkflowPage = false,
       )
     case 'done': {
       const failed = simulation.cases.some((c) => c.verdict === 'failed')
+      const cases = casesInOrder(simulation.cases)
+      const onRequest = line && !failed && simulation.cases.length > 0
       return (
         <section className={styles['simulation']} aria-label="Practice systems" data-simulation>
-          <p className={styles['said']}>
-            <b>{simulationLead(simulation)}</b>
-          </p>
-          {simulation.cases.length > 0 ? <Cases cases={casesInOrder(simulation.cases)} fold={fold} /> : null}
+          {onRequest ? (
+            <CardFold
+              summary={
+                <>
+                  {practiceLine(simulation)} <span className={styles['note']}>See cases</span>
+                </>
+              }
+            >
+              <Cases cases={cases} fold={false} />
+            </CardFold>
+          ) : (
+            <>
+              <p className={styles['said']}>
+                <b>{line ? practiceLine(simulation) : simulationLead(simulation)}</b>
+              </p>
+              {simulation.cases.length > 0 ? <Cases cases={cases} fold={line ? false : fold} /> : null}
+            </>
+          )}
           {simulation.not_tried.map((block) => (
             <p key={block.block} className={styles['note']}>
               {`${NOT_TRIED_ANYWHERE} “${block.block}”. ${block.why}`}

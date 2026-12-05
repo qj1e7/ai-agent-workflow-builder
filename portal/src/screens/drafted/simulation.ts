@@ -59,3 +59,16 @@ const ORDER: Readonly<Record<SimulatedCaseView['verdict'], number>> = { failed: 
 export function casesInOrder(cases: readonly SimulatedCaseView[]): SimulatedCaseView[] {
   return [...cases].sort((a, b) => ORDER[a.verdict] - ORDER[b.verdict])
 }
+
+/**
+ * The one line the Approver's page leads the practice run with: all of it passed, or how many cases failed. A case no block could play
+ * is not a pass, so it never counts toward "all". Null until there is a result.
+ */
+export function practiceLine(simulation: SimulationView): string | null {
+  if (simulation.state !== 'done') return null
+  if (simulation.tried === 0) return 'Practice run: no case could be tried.'
+  const failed = simulation.cases.filter((c) => c.verdict === 'failed').length
+  if (failed > 0) return `Practice run: ${String(failed)} of ${plural(simulation.tried, 'case')} failed`
+  if (simulation.passed === simulation.tried) return simulation.tried === 1 ? 'Practice run: the case passed' : `Practice run: all ${String(simulation.tried)} cases passed`
+  return `Practice run: ${String(simulation.passed)} of ${plural(simulation.tried, 'case')} passed`
+}
