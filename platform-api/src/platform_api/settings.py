@@ -3,7 +3,7 @@ import re
 from collections.abc import Mapping
 from dataclasses import dataclass, field
 from datetime import timedelta
-from typing import Literal
+from typing import Final, Literal
 from urllib.parse import urlsplit
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
@@ -200,6 +200,13 @@ class Settings:
     Unset keeps the practice copy."""
     tell_email_to: tuple[str, ...] = ()
     """TELL_EMAIL_TO, the team's fixed email list that every Tell emails."""
+    teams_flow_hosts: frozenset[str] = frozenset()
+    """TEAMS_FLOW_HOSTS, the whole host names of the team's own Power Automate environment, which
+    an address saved on Settings must be on (ADR 0063, section 3). No default: while it is empty,
+    no address can be saved there, and the addresses above keep working."""
+    tell_email_domains: frozenset[str] = frozenset()
+    """TELL_EMAIL_DOMAINS, the domains the email list saved on Settings may hold. Empty, they are
+    the domains of people who signed in through the organisation's sign-in (ADR 0063)."""
     settings_encryption_key: str | None = field(default=None, repr=False)
     first_people: FirstPeople | None = None
     activity_reader: ActivityReader = "postgres"
@@ -330,6 +337,43 @@ def tell_email_from_env(env: Mapping[str, str], flow_set: bool) -> tuple[str, ..
     if flow_set and not emails:
         raise ConfigError("TEAMS_TELL_WEBHOOK_URL needs TELL_EMAIL_TO, the team’s email list.")
     return emails
+
+
+_HOST_LABEL = re.compile(r"[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?")
+
+
+def _whole_host(name: str) -> bool:
+    """A host name of at least two labels, with no ending, port, path or wildcard."""
+    labels = name.split(".")
+    return len(labels) >= 2 and all(_HOST_LABEL.fullmatch(label) for label in labels)
+
+
+def teams_flow_hosts_from_env(env: Mapping[str, str]) -> frozenset[str]:
+    """Whole host names, matched exactly, never an ending that every tenant shares (ADR 0063,
+    section 3, step 2). A name every Power Automate customer shares is refused too."""
+    hosts = [h.strip().lower() for h in env.get("TEAMS_FLOW_HOSTS", "").split(",") if h.strip()]
+    for host in hosts:
+        if not _whole_host(host) or host in SHARED_FLOW_HOSTS:
+            raise ConfigError(
+                f"{host!r} in TEAMS_FLOW_HOSTS is not one whole host. Name the host of the team’s "
+                "own Power Automate environment, such as "
+                "<environment id>.<nn>.environment.api.powerplatform.com."
+            )
+    return frozenset(hosts)
+
+
+SHARED_FLOW_HOSTS: Final = frozenset(
+    {"environment.api.powerplatform.com", "api.powerplatform.com", "logic.azure.com", "azure.com"}
+)
+"""Endings every Power Automate and Logic Apps customer shares, so never a team's own host."""
+
+
+def tell_email_domains_from_env(env: Mapping[str, str]) -> frozenset[str]:
+    domains = [d.strip().lower() for d in env.get("TELL_EMAIL_DOMAINS", "").split(",") if d.strip()]
+    for domain in domains:
+        if not _whole_host(domain):
+            raise ConfigError(f"{domain!r} in TELL_EMAIL_DOMAINS is not a domain.")
+    return frozenset(domains)
 
 
 def max_body_bytes_from_env(env: Mapping[str, str]) -> int:
@@ -611,6 +655,8 @@ def settings_from_env(env: Mapping[str, str]) -> Settings:
         teams_requests_webhook_url=teams_webhook_from_env(env, "TEAMS_REQUESTS_WEBHOOK_URL"),
         teams_tell_webhook_url=tell_flow,
         tell_email_to=tell_email_from_env(env, tell_flow is not None),
+        teams_flow_hosts=teams_flow_hosts_from_env(env),
+        tell_email_domains=tell_email_domains_from_env(env),
         settings_encryption_key=env.get("SETTINGS_ENCRYPTION_KEY") or None,
         activity_reader=activity_reader_from_env(env, cosmos),
         cosmos=cosmos,

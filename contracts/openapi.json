@@ -4872,7 +4872,7 @@
           },
           "tell": {
             "$ref": "#/components/schemas/TellSetupOut",
-            "description": "Where every Tell goes. Fixed in the platform's settings, so read only here."
+            "description": "Where every Tell goes, as Settings, Teams posts holds it now (ADR 0063)."
           },
           "you_can_check": {
             "description": "True for an Operator.",
@@ -5807,6 +5807,18 @@
             ],
             "description": "Who renewed the system's key last, by name. A renewal pauses nothing, so the Approver reads it here. Null when nobody has renewed it.",
             "title": "Renewed By"
+          },
+          "said": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "For a Tell's place, where its posts go in the page's words, such as \"Teams, through flow \u2026a1b2\" (ADR 0063, section 4). Its address and account are then null. Null for any other system.",
+            "title": "Said"
           },
           "system": {
             "title": "System",
@@ -14096,6 +14108,23 @@
         "title": "Play",
         "type": "object"
       },
+      "PostState": {
+        "enum": [
+          "connected",
+          "not_connected",
+          "cant_open",
+          "host_not_listed"
+        ],
+        "type": "string"
+      },
+      "PostsKind": {
+        "enum": [
+          "approvals",
+          "tell",
+          "requests"
+        ],
+        "type": "string"
+      },
       "PracticeTicket": {
         "additionalProperties": false,
         "properties": {
@@ -19052,6 +19081,247 @@
           "failed"
         ],
         "type": "string"
+      },
+      "TeamsPostIn": {
+        "additionalProperties": false,
+        "properties": {
+          "address": {
+            "anyOf": [
+              {
+                "format": "password",
+                "maxLength": 2000,
+                "type": "string",
+                "writeOnly": true
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The flow's address. Write only: it is never sent back. Empty keeps the saved one.",
+            "title": "Address"
+          },
+          "channel": {
+            "anyOf": [
+              {
+                "maxLength": 200,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Channel"
+          },
+          "confirm": {
+            "default": false,
+            "description": "The person read what the save does first, and goes on.",
+            "title": "Confirm",
+            "type": "boolean"
+          },
+          "email_to": {
+            "anyOf": [
+              {
+                "items": {
+                  "maxLength": 320,
+                  "type": "string"
+                },
+                "maxItems": 200,
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Email To"
+          }
+        },
+        "title": "TeamsPostIn",
+        "type": "object"
+      },
+      "TeamsPostOut": {
+        "additionalProperties": false,
+        "properties": {
+          "channel": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The channel's name. A label for people only.",
+            "title": "Channel"
+          },
+          "connected_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Connected At"
+          },
+          "connected_by": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Connected By"
+          },
+          "email_to": {
+            "description": "Tell posts' email list, shown in full.",
+            "items": {
+              "type": "string"
+            },
+            "title": "Email To",
+            "type": "array"
+          },
+          "falls_back": {
+            "description": "Team requests with no address of their own go to the approval requests channel.",
+            "title": "Falls Back",
+            "type": "boolean"
+          },
+          "flow": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The last 4 characters of the flow's id, so two flows can be told apart. Never the address.",
+            "title": "Flow"
+          },
+          "from_settings": {
+            "description": "The address is the deploy's own, set in the platform's settings.",
+            "title": "From Settings",
+            "type": "boolean"
+          },
+          "kind": {
+            "$ref": "#/components/schemas/PostsKind"
+          },
+          "renewed_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Renewed At"
+          },
+          "renewed_by": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Renewed By"
+          },
+          "state": {
+            "$ref": "#/components/schemas/PostState",
+            "description": "cant_open: a saved address the platform can't open, so paste it again. host_not_listed: a saved address on a host the platform no longer lists."
+          }
+        },
+        "required": [
+          "kind",
+          "state",
+          "from_settings",
+          "flow",
+          "channel",
+          "email_to",
+          "connected_by",
+          "connected_at",
+          "renewed_by",
+          "renewed_at",
+          "falls_back"
+        ],
+        "title": "TeamsPostOut",
+        "type": "object"
+      },
+      "TeamsPostsView": {
+        "additionalProperties": false,
+        "properties": {
+          "can_change": {
+            "description": "The person is an Operator now.",
+            "title": "Can Change",
+            "type": "boolean"
+          },
+          "can_keep": {
+            "description": "SETTINGS_ENCRYPTION_KEY is set, so a save can be kept.",
+            "title": "Can Keep",
+            "type": "boolean"
+          },
+          "hosts_named": {
+            "description": "TEAMS_FLOW_HOSTS names the team's environment.",
+            "title": "Hosts Named",
+            "type": "boolean"
+          },
+          "rows": {
+            "items": {
+              "$ref": "#/components/schemas/TeamsPostOut"
+            },
+            "title": "Rows",
+            "type": "array"
+          }
+        },
+        "required": [
+          "can_change",
+          "hosts_named",
+          "can_keep",
+          "rows"
+        ],
+        "title": "TeamsPostsView",
+        "type": "object"
+      },
+      "TeamsSaveOut": {
+        "additionalProperties": false,
+        "properties": {
+          "ask_first": {
+            "description": "Nothing was posted. Send again with confirm to go on.",
+            "title": "Ask First",
+            "type": "boolean"
+          },
+          "paused": {
+            "title": "Paused",
+            "type": "integer"
+          },
+          "said": {
+            "description": "What the save did, or what it would do, in the app's words.",
+            "title": "Said",
+            "type": "string"
+          },
+          "saved": {
+            "title": "Saved",
+            "type": "boolean"
+          },
+          "view": {
+            "$ref": "#/components/schemas/TeamsPostsView"
+          }
+        },
+        "required": [
+          "saved",
+          "said",
+          "ask_first",
+          "paused",
+          "view"
+        ],
+        "title": "TeamsSaveOut",
+        "type": "object"
       },
       "TeamsStubMessage": {
         "additionalProperties": false,
@@ -29871,6 +30141,266 @@
         "summary": "Change Team Default",
         "tags": [
           "builder"
+        ]
+      }
+    },
+    "/api/v1/settings/teams": {
+      "get": {
+        "description": "Where approval requests, Tell posts and team requests go. Everyone signed in may see it.\nNo address is ever in it.",
+        "operationId": "get_teams_posts_api_v1_settings_teams_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TeamsPostsView"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Not signed in: no valid access token, or in local mode no known X-Dev-User"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Signed in, but not on the People list. Ask an Operator to add you"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Teams posts can\u2019t be read now."
+          }
+        },
+        "security": [
+          {
+            "DevUser": []
+          },
+          {
+            "OidcBearer": []
+          }
+        ],
+        "summary": "Get Teams Posts",
+        "tags": [
+          "settings"
+        ]
+      }
+    },
+    "/api/v1/settings/teams/{kind}": {
+      "delete": {
+        "description": "Disconnect. It pauses nothing, and the deploy's own address doesn't come back.",
+        "operationId": "disconnect_teams_post_api_v1_settings_teams__kind__delete",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "kind",
+            "required": true,
+            "schema": {
+              "enum": [
+                "approvals",
+                "tell",
+                "requests"
+              ],
+              "title": "Kind",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TeamsPostsView"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Not signed in: no valid access token, or in local mode no known X-Dev-User"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Only an Operator can do this, or the person is not on the People list"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Teams posts can\u2019t be read now."
+          }
+        },
+        "security": [
+          {
+            "DevUser": []
+          },
+          {
+            "OidcBearer": []
+          }
+        ],
+        "summary": "Disconnect Teams Post",
+        "tags": [
+          "settings"
+        ]
+      },
+      "put": {
+        "description": "Saves the address once the flow takes a test post, or says first what the save would\npause or leave waiting. The route lets only an Operator in, and the save reads the person's\nroles again while it saves (ADR 0029). The setup is looked up after the body is read, so a\nbad body answers 422 whether or not Teams posts can be kept.",
+        "operationId": "put_teams_post_api_v1_settings_teams__kind__put",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "kind",
+            "required": true,
+            "schema": {
+              "enum": [
+                "approvals",
+                "tell",
+                "requests"
+              ],
+              "title": "Kind",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TeamsPostIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TeamsSaveOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Not signed in: no valid access token, or in local mode no known X-Dev-User"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Only an Operator can do this, or the person is not on the People list"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "No host is listed for the team's environment yet"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "The address, the list or the test post was refused"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "One test post a minute"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "The address can't be kept"
+          }
+        },
+        "security": [
+          {
+            "DevUser": []
+          },
+          {
+            "OidcBearer": []
+          }
+        ],
+        "summary": "Put Teams Post",
+        "tags": [
+          "settings"
         ]
       }
     },

@@ -4,7 +4,6 @@ from collections.abc import Awaitable, Callable, Mapping
 from dataclasses import dataclass, replace
 from datetime import datetime
 from typing import Any, Final, Literal
-from urllib.parse import urlsplit
 
 import httpx
 from fastapi import FastAPI
@@ -28,7 +27,9 @@ from platform_api.builder.deploys import (
     Renewal,
     Stop,
     SystemPlace,
+    Systems,
 )
+from platform_api.builder.deploys import TELL_NONE as TELL_NOT_SET_UP
 from platform_api.builder.draft_tests import DraftTests
 from platform_api.builder.drafted_workflows import DraftedWorkflows
 from platform_api.builder.fix_parts import FixLayouts, FixParts
@@ -52,8 +53,10 @@ from platform_api.builder.service import (
 )
 from platform_api.builder.simulations import Simulations
 from platform_api.builder.team_defaults import TeamDefaults
+from platform_api.builder.tell_records import DeployTellRecords
 from platform_api.builder.use_case_simulations import UseCaseSimulations
 from platform_api.builder.watchlist import OnN8n
+from platform_api.builder.workflow_report import TellReach
 from platform_api.db import Database
 from platform_api.key_places import KeyPlaces
 from platform_api.legacy_n8n_drain import LegacyN8nDrain
@@ -167,9 +170,16 @@ from platform_api.orchestration.slack_channels import WAITS as SLACK_WAITS
 from platform_api.orchestration.slack_channels import SlackChannels
 from platform_api.orchestration.system_jira import SettingsJira, SystemJira
 from platform_api.orchestration.system_keys import ApprovedChanges, SystemKeys
-from platform_api.orchestration.team_request_card import TeamsRequestChannel
-from platform_api.orchestration.teams import TeamsStub, TeamsWorkflowsWebhook
-from platform_api.orchestration.tell import TellFlow, TellOutlet, TellPractice, TellSetup
+from platform_api.orchestration.teams import TeamsStub
+from platform_api.orchestration.teams_posts import (
+    PracticeShows,
+    TeamsApprovals,
+    TeamsRequests,
+    TellOutlets,
+    tell_in_practice,
+)
+from platform_api.orchestration.teams_posts import upgrade as upgrade_teams
+from platform_api.orchestration.teams_setup import Connected, DeployTeams, FlowPoster, TeamsSetup
 from platform_api.orchestration.watch_store import WatchFacts
 from platform_api.orchestration.workflows import load_all
 from platform_api.orchestration.write_actions import WriteGateway
@@ -203,7 +213,8 @@ class Services:
     home: Home
     watchlist: Watchlist
     team_requests: TeamRequests
-    request_channel: TeamsRequestChannel
+    request_channel: TeamsRequests
+    teams_setup: TeamsSetup
     teams_stub: TeamsStub
     jira: JiraRestAdapter
     """The write connector's: the JIRA_ writer account, which nothing outside platform-api holds."""
@@ -223,12 +234,10 @@ class Services:
     redeploys: Redeploys
     copier: Copier | None = None
     cosmos: CosmosEvents | None = None
-    teams_webhook: TeamsWorkflowsWebhook | None = None
     waker: N8nWaker | None = None
     practice_jira: PracticeJira | None = None
     n8n: N8nApi | None = None
     starts: N8nStarts | None = None
-    tell_flow: TellFlow | None = None
     in_n8n: InN8nViews | None = None
     keys: PlatformKeys | None = None
     system_keys: SystemKeys | None = None
@@ -375,7 +384,7 @@ def install(app: FastAPI, services: Services) -> None:
     app.state.watchlist = services.watchlist
     app.state.team_requests = services.team_requests
     app.state.teams_stub = services.teams_stub
-    app.state.teams_webhook = services.teams_webhook
+    app.state.teams_setup = services.teams_setup
     app.state.jira = services.jira_reads
     app.state.practice_jira = services.practice_jira
     app.state.model_settings = services.model_settings
@@ -560,12 +569,7 @@ def deploy_systems(settings: Settings, keys: Mapping[KeySystem, N8nKey]) -> dict
     # (system_github), so the record names it there. A record naming a system with no address
     # never runs (deploys.still_in_place), and the release check reads GitHub.
     held.setdefault("GitHub", SystemPlace("GitHub", GITHUB_API, None))
-    # A Tell posts to Teams and emails through the team's Tell flow, whose host is where those
-    # go. With none set up it sends nothing, and setting one up later is a change of address.
-    flow = settings.teams_tell_webhook_url
-    where = TELL_NOT_SET_UP if flow is None else urlsplit(flow).hostname or TELL_NOT_SET_UP
-    for said in TELL_SYSTEMS:
-        held.setdefault(said, SystemPlace(said, where, None))
+    # A Tell's places are Settings, Teams posts' (`WithTell`), read when asked (ADR 0063).
     return held
 
 
@@ -619,7 +623,48 @@ class SystemsHeld:
 
 TELL_SYSTEMS: Final = ("Teams", "email", "Teams and email")
 """The systems the workflow report names for a Tell (builder/workflow_report.py, TELL_PLACES)."""
-TELL_NOT_SET_UP: Final = "not set up"
+
+
+@dataclass(frozen=True)
+class WithTell:
+    """The Systems port with a Tell's three places as Settings, Teams posts holds them now, read
+    when asked (ADR 0063, section 5): the Tell flow's one-way mark, never its address, or no flow.
+    Whoever connected the flow is its saver, so a party of each deploy it causes (DG15), and its
+    renewal pauses nothing but is said on the deploy card and the workflow."""
+
+    systems: Systems
+    setup: TeamsSetup
+
+    async def _tell(self) -> Connected | None:
+        tell = (await self.setup.now()).tell
+        return tell if isinstance(tell, Connected) else None
+
+    async def held(self) -> Mapping[str, SystemPlace]:
+        held = dict(await self.systems.held())
+        tell = await self._tell()
+        for said in TELL_SYSTEMS:
+            held[said] = (
+                SystemPlace(said, TELL_NOT_SET_UP, None)
+                if tell is None
+                else SystemPlace(said, tell.flow.mark, None, end=tell.flow.end)
+            )
+        return held
+
+    async def renewals(self) -> Mapping[str, Renewal]:
+        renewals = dict(await self.systems.renewals())
+        tell = await self._tell()
+        if tell is not None and tell.renewed_at is not None:
+            for said in TELL_SYSTEMS:
+                renewals[said] = Renewal(tell.renewed_by_name or "Someone", tell.renewed_at)
+        return renewals
+
+    async def key_savers(self) -> Mapping[str, UserId]:
+        savers = dict(await self.systems.key_savers())
+        tell = await self._tell()
+        if tell is not None and tell.connected_by is not None:
+            for said in TELL_SYSTEMS:
+                savers[said] = tell.connected_by
+        return savers
 
 
 class NoN8nReads:
@@ -715,38 +760,61 @@ def read_sources(jira: JqlSearch, confluence: ConfluencePages) -> dict[str, Sour
     return {CONFLUENCE_PAGE: confluence, JIRA_TICKETS: JiraTickets(jira)}
 
 
-def request_channel_for(settings: Settings) -> TeamsRequestChannel:
-    """Where new team requests are announced (ADR 0038): TEAMS_REQUESTS_WEBHOOK_URL, else the
-    approvals channel's webhook, else nowhere. The request is kept either way."""
-    return TeamsRequestChannel(settings.teams_requests_webhook_url or settings.teams_webhook_url)
+def deploy_teams(settings: Settings) -> DeployTeams:
+    """The deploy's own Teams values, a starting value only: a save on Settings wins (ADR 0063,
+    section 7)."""
+    return DeployTeams(
+        settings.teams_webhook_url,
+        settings.teams_requests_webhook_url,
+        settings.teams_tell_webhook_url,
+        settings.teams_channel,
+        settings.tell_email_to,
+    )
 
 
-def approval_channel(
-    settings: Settings, practice: TeamsStub, client: httpx.AsyncClient | None = None
-) -> tuple[ApprovalChannel, TeamsWorkflowsWebhook | None]:
-    """Where approval cards go (ADR 0036): the practice copy, or real Teams when
-    TEAMS_WEBHOOK_URL is set. Returns the channel, and the webhook adapter to close on shutdown."""
-    if settings.teams_webhook_url is None:
-        return practice, None
-    webhook = TeamsWorkflowsWebhook(settings.teams_webhook_url, settings.teams_channel, client)
-    return webhook, webhook
+def teams_setup_for(
+    settings: Settings,
+    db: Database,
+    people: People,
+    vault: KeyBox | None,
+    transport: httpx.AsyncBaseTransport | None = None,
+) -> TeamsSetup:
+    """Settings, Teams posts (ADR 0063): every sender reads it when it posts. Each post goes
+    through DG-NET's vetted transport, which looks the name up as it connects."""
+    addresses = platform_addresses(settings)
+    return TeamsSetup(
+        db,
+        vault,
+        addresses,
+        people,
+        deploy_teams(settings),
+        settings.teams_flow_hosts,
+        settings.tell_email_domains,
+        FlowPoster(transport or VettedTransport(addresses)),
+    )
 
 
-def tell_in_practice(settings: Settings) -> bool:
-    """Whether a Tell's Teams post goes to the practice Teams copy, which the Teams panel shows:
-    no Tell flow, and Teams is the practice copy (as `tell_outlet` and the Teams stub decide)."""
-    return settings.teams_tell_webhook_url is None and settings.teams_webhook_url is None
+def approval_channel(setup: TeamsSetup, practice: TeamsStub) -> TeamsApprovals:
+    """Where approval cards go (ADR 0036, ADR 0063): the flow Settings names, else the practice
+    copy."""
+    return TeamsApprovals(setup, practice)
 
 
-def tell_outlet(settings: Settings, db: Database) -> tuple[TellOutlet, TellFlow | None]:
-    """Where a Tell goes: the practice copy, or the team's Tell flow when TEAMS_TELL_WEBHOOK_URL
-    is set. Returns the outlet, and the flow to close on shutdown."""
-    setup = TellSetup(settings.teams_channel, settings.tell_email_to, settings.public_base_url)
-    if settings.teams_tell_webhook_url is None:
-        # The practice Teams copy shows a notice only while it is the approval outlet too.
-        return TellPractice(db, setup, in_teams_panel=tell_in_practice(settings)), None
-    flow = TellFlow(settings.teams_tell_webhook_url, setup)
-    return flow, flow
+def tell_outlets(settings: Settings, db: Database, setup: TeamsSetup) -> TellOutlets:
+    """Where a Tell goes, read when it sends: the Tell flow Settings names, else the practice
+    copy."""
+    return TellOutlets(db, setup, settings.public_base_url, settings.teams_channel)
+
+
+@dataclass(frozen=True)
+class TellReachOf:
+    """Whether a Tell has a flow now, for the workflow report, read when it is drawn."""
+
+    setup: TeamsSetup
+
+    async def now(self) -> TellReach:
+        now = await self.setup.now()
+        return TellReach(isinstance(now.tell, Connected), tell_in_practice(now))
 
 
 def trace_scores_for(settings: Settings) -> TraceScores:
@@ -803,10 +871,12 @@ def connections_for(
         )
     )
     practice_jira = jira_address(settings) if jira_settings.practice else None
-    teams = (
-        Entry("teams", "Teams", PRACTICE, Checked(practice_teams))
-        if settings.teams_webhook_url is None
-        else Entry("teams", "Teams", channel.identity, Observed(TEAMS_NOT_CHECKED))
+    teams = Entry(
+        "teams",
+        "Teams",
+        channel.identity_now,
+        Observed(TEAMS_NOT_CHECKED),
+        practice=Checked(practice_teams),
     )
     connections = Connections(
         db,
@@ -828,8 +898,6 @@ def connections_for(
             Entry("model", "AI model", Identity("model"), ReadFresh(model_probe(models))),
         ],
     )
-    if teams.identity == PRACTICE:
-        return connections, channel
     return connections, WatchedChannel(channel, connections)
 
 
@@ -854,8 +922,6 @@ async def build(settings: Settings) -> Services:
     jira_client = httpx.AsyncClient(timeout=JIRA_TIMEOUT_SECONDS, follow_redirects=False)
     jira, practice_jira = jira_for(settings, db, jira_client)
     site = jira_site(settings.jira.base_url)
-    teams = TeamsStub(db, settings.teams_channel, shows_notices=settings.teams_webhook_url is None)
-    channel, webhook = approval_channel(settings, teams)
 
     def mint(run_id: RunId, task_id: TaskId, expires_at: datetime) -> tuple[str, str]:
         callback = callback_for(
@@ -876,6 +942,9 @@ async def build(settings: Settings) -> Services:
     secret = settings.settings_encryption_key
     box = KeyBox(secret) if secret else None
     model_settings = ModelSettings(db, agents, box, people=people)
+    teams_setup = teams_setup_for(settings, db, people, box)
+    teams = TeamsStub(db, settings.teams_channel, shows_notices=PracticeShows(teams_setup))
+    channel = teams_channel = approval_channel(teams_setup, teams)
     n8n_api = n8n_api_of(settings)
     keys = None if n8n_api is None else PlatformKeys(db, n8n_api, n8n_keys(settings), box)
     jira_reads = system_jira(settings, keys, jira, platform_addresses(settings))
@@ -940,11 +1009,16 @@ async def build(settings: Settings) -> Services:
     people.changed = sandbox_staff.nudge
     use_case_simulations = UseCaseSimulations(db, simulations)
     system_keys = await system_keys_of(settings, db, keys, n8n_api, n8n.drafts, people)
-    systems = (
-        HeldNow(deploy_systems(settings, n8n_keys(settings)))
-        if system_keys is None
-        else SystemsHeld(system_keys, deploy_systems(settings, n8n_keys(settings)))
+    systems = WithTell(
+        (
+            HeldNow(deploy_systems(settings, n8n_keys(settings)))
+            if system_keys is None
+            else SystemsHeld(system_keys, deploy_systems(settings, n8n_keys(settings)))
+        ),
+        teams_setup,
     )
+    teams_setup.serve(DeployTellRecords(db))
+    await upgrade_teams(teams_setup)
     # DG14: what the team's keys reach, for the defaults a new draft copies in and the checks
     # before any version goes live (walk 6, M1).
     slack_keys = keys or SettingsKeys(
@@ -986,8 +1060,7 @@ async def build(settings: Settings) -> Services:
         time_zone=settings.team_time_zone,
         keys=keys,
         simulations=use_case_simulations,
-        tell_flow=settings.teams_tell_webhook_url is not None,
-        tell_in_practice=tell_in_practice(settings),
+        tell=TellReachOf(teams_setup),
         reads=read_sources(jira_reads, confluence),
         systems=systems,
         addresses=platform_addresses(settings),
@@ -1002,6 +1075,7 @@ async def build(settings: Settings) -> Services:
         log.info("restored to n8n: %s", await builder.moves.restore_if_asked())
         log.info("moved to n8n: %s", await builder.moves.move_all())
     if builder.sweep is not None:
+        builder.sweep.settles_with(teams_setup.settle)
         # This release's rules, such as a block the class file now turns off, grade every
         # workflow before any of its runs starts (ENGINE-PLAN E11). A look that fails here is
         # made again by the sweep every minute, until every version carries this release's mark.
@@ -1014,7 +1088,7 @@ async def build(settings: Settings) -> Services:
     if starts is not None:
         starts.check_versions_with(facts)
     sources = facts.sources
-    tells, tell_flow = tell_outlet(settings, db)
+    tells = tell_outlets(settings, db, teams_setup)
     catalog = NodeCatalog(facts, sources, node_writes(settings))
     node_calls = NodeCalls(
         db,
@@ -1037,13 +1111,14 @@ async def build(settings: Settings) -> Services:
     )
     orchestrator.serve_retries(node_calls)
     sandbox_lists = sandbox_lists_for(catalog, simulation_client, editing)
-    request_channel = request_channel_for(settings)
+    request_channel = TeamsRequests(teams_setup)
     team_requests = TeamRequests(
         db, request_channel, orchestrator, activity, settings.public_base_url
     )
     deploy_approvals = DeployApprovals(
-        db, webhook or teams, people, settings.public_base_url, settings.team_time_zone
+        db, teams_channel, people, settings.public_base_url, settings.team_time_zone
     )
+    teams_setup.counts_deploys(deploy_approvals.waiting)
     home = Home(
         builder, orchestrator, people, team_requests, connections, watchlist, deploy_approvals
     )
@@ -1066,8 +1141,7 @@ async def build(settings: Settings) -> Services:
         sandbox_staff,
         simulations=simulations,
         sandbox=simulation_client,
-        tell_flow=settings.teams_tell_webhook_url is not None,
-        tell_in_practice=tell_in_practice(settings),
+        tell=TellReachOf(teams_setup),
         places=places,
         defaults=team_defaults,
         practice_jira_address=(
@@ -1205,6 +1279,7 @@ async def build(settings: Settings) -> Services:
         watchlist=watchlist,
         team_requests=team_requests,
         request_channel=request_channel,
+        teams_setup=teams_setup,
         teams_stub=teams,
         jira=jira,
         jira_client=jira_client,
@@ -1224,11 +1299,9 @@ async def build(settings: Settings) -> Services:
         redeploys=redeploys,
         copier=copier,
         cosmos=cosmos,
-        teams_webhook=webhook,
         waker=waker,
         n8n=n8n.api,
         starts=starts,
-        tell_flow=tell_flow,
         in_n8n=(None if n8n.drafts is None else InN8nViews(db, people, RunsInN8n(db, n8n.landing))),
         keys=keys,
         system_keys=system_keys,
@@ -1317,10 +1390,7 @@ class Runner:
         await self._services.drafted.settle()
         for task in self._tasks:
             await task
-        if self._services.tell_flow is not None:
-            await self._services.tell_flow.close()
-        if self._services.teams_webhook is not None:
-            await self._services.teams_webhook.close()
+        await self._services.teams_setup.poster.close()
         if self._services.waker is not None:
             await self._services.waker.close()
         if self._services.starts is not None:
@@ -1331,7 +1401,6 @@ class Runner:
             await self._services.n8n.close()
         if self._services.simulation_client is not None:
             await self._services.simulation_client.close()
-        await self._services.request_channel.close()
         await self._services.trace_scores.close()
         if self._services.copier is not None:
             await self._services.copier.stop()

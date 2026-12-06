@@ -12,11 +12,11 @@ TextBlock. The card holds only what the notice holds, so no token or key can rea
 
 import re
 import unicodedata
+from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 from datetime import datetime
 from typing import Annotated, Any, Final, Literal, cast
 
-import httpx
 from pydantic import Field, SerializerFunctionWrapHandler, model_serializer
 
 from platform_api.db import Database, json
@@ -29,7 +29,6 @@ from platform_api.orchestration.dispatch import (
     Identity,
     MessageRef,
     SetUpNotice,
-    identity_of,
 )
 from platform_api.orchestration.runs import sentence
 from platform_api.orchestration.write_actions import listed, one_line
@@ -503,12 +502,19 @@ class TeamsStub:
     """The practice copy of Teams. It keeps the card a real channel gets, and edits it to show
     the outcome, as a bot will."""
 
-    def __init__(self, db: Database, channel: str, *, shows_notices: bool = False) -> None:
+    def __init__(
+        self,
+        db: Database,
+        channel: str,
+        *,
+        shows_notices: bool | Callable[[], Awaitable[bool]] = False,
+    ) -> None:
         self._db = db
         self._channel = channel
         self._shows_notices = shows_notices
         """Whether the Tell notices the practice Tell copy kept show here, as they do while this
-        copy is where approval cards go too."""
+        copy is where approval cards go too. Read when the messages are, since Settings decides
+        it (ADR 0063)."""
 
     @property
     def name(self) -> str:
@@ -516,6 +522,12 @@ class TeamsStub:
 
     @property
     def identity(self) -> Identity:
+        return PRACTICE
+
+    async def name_now(self) -> str:
+        return self._channel
+
+    async def identity_now(self) -> Identity:
         return PRACTICE
 
     async def announce(self, notice: ApprovalNotice) -> MessageRef:
@@ -610,7 +622,11 @@ class TeamsStub:
                         "SELECT id, ts, run_id, body FROM orchestration.tell_practice_messages"
                     )
                 ).fetchall()
-                if self._shows_notices
+                if (
+                    self._shows_notices
+                    if isinstance(self._shows_notices, bool)
+                    else await self._shows_notices()
+                )
                 else []
             )
         messages = [
@@ -643,55 +659,3 @@ class TeamsStub:
                 )
             )
         return sorted(messages, key=lambda m: (m.ts, m.id))
-
-
-class TeamsWorkflowsWebhook:
-    """A real Teams channel, through a Workflows (Power Automate) webhook (ADR 0036).
-
-    The webhook's address carries its own signature, so it is a secret: it is read from Key
-    Vault, and no error message, log line or card ever holds it. A Workflows webhook cannot edit
-    a card it posted, so the outcome goes to the channel as a second, short card.
-    """
-
-    def __init__(self, url: str, channel: str, client: httpx.AsyncClient | None = None) -> None:
-        # httpx logs each request's full address at INFO, and this address is a secret. The
-        # wiring quiets httpx when it builds this adapter (approval_channel in wiring.py).
-        self._url = url
-        self._channel = channel
-        self._identity = identity_of("teams_workflows", url)
-        self._client = client or httpx.AsyncClient(timeout=10.0)
-
-    @property
-    def name(self) -> str:
-        return self._channel
-
-    @property
-    def identity(self) -> Identity:
-        return self._identity
-
-    @property
-    def closed(self) -> bool:
-        return self._client.is_closed
-
-    async def announce(self, notice: ApprovalNotice) -> MessageRef:
-        await self._post(approval_card(notice))
-        return MessageRef(channel=self._channel, id=notice.approval_id, identity=self._identity)
-
-    async def announce_set_up(self, notice: SetUpNotice) -> MessageRef:
-        await self._post(deploy_card(notice))
-        return MessageRef(channel=self._channel, id=notice.approval_id, identity=self._identity)
-
-    async def update(self, ref: MessageRef, outcome: ApprovalOutcome) -> None:
-        await self._post(outcome_card(outcome))
-
-    async def _post(self, card: AdaptiveCard) -> None:
-        try:
-            response = await self._client.post(self._url, json=webhook_message(card))
-        except (httpx.HTTPError, httpx.InvalidURL) as error:
-            # Both name the address in their message, so neither goes any further.
-            raise DispatchFailure(f"Teams did not answer ({type(error).__name__})") from None
-        if not response.is_success:
-            raise DispatchFailure(f"Teams answered {response.status_code}")
-
-    async def close(self) -> None:
-        await self._client.aclose()

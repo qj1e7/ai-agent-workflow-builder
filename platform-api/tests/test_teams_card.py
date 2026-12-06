@@ -1,32 +1,23 @@
 import json
-import logging
 from dataclasses import fields, replace
 from typing import Any
 
-import httpx
 import pytest
 from jsonschema import Draft6Validator
 
-from platform_api.app import create_app
 from platform_api.builder.changes import CHANGE_NAME, in_short_of
 from platform_api.builder.fixes import FIX_NAME, IN_SHORT
-from platform_api.db import Database
 from platform_api.orchestration.dispatch import (
     ApprovalNotice,
     ApprovalOutcome,
     AskedStep,
-    DispatchFailure,
-    MessageRef,
     SetUpNotice,
-    identity_of,
 )
 from platform_api.orchestration.teams import (
     CARD_VERSION,
     OPEN_IN,
     TEAMS_MESSAGE_LIMIT,
     AdaptiveCard,
-    TeamsStub,
-    TeamsWorkflowsWebhook,
     approval_card,
     check_card,
     deploy_card,
@@ -35,10 +26,8 @@ from platform_api.orchestration.teams import (
     webhook_message,
     with_outcome,
 )
-from platform_api.settings import settings_from_env
 from platform_api.shared import ApprovalId, RunId
-from platform_api.wiring import approval_channel
-from tests.support import FIXTURES, LOCAL_ENV
+from tests.support import FIXTURES
 
 pytestmark = pytest.mark.anyio
 
@@ -426,73 +415,6 @@ def test_no_field_of_the_notice_can_carry_a_secret_into_a_card():
     assert not any(word in text for word in ("token", "secret", "sig=", "password", "key="))
 
 
-WEBHOOK = "https://prod.example.logic.azure.com/workflows/abc/triggers/manual/run?sig=s3cr3t"
-
-
-def recording(status: int, seen: list[httpx.Request]) -> httpx.AsyncClient:
-    def answer(request: httpx.Request) -> httpx.Response:
-        seen.append(request)
-        return httpx.Response(status)
-
-    return httpx.AsyncClient(transport=httpx.MockTransport(answer))
-
-
-async def test_the_webhook_posts_the_card_as_one_adaptive_card_attachment():
-    seen: list[httpx.Request] = []
-    teams = TeamsWorkflowsWebhook(WEBHOOK, "CODESparks Ops", recording(202, seen))
-    ref = await teams.announce(NOTICE)
-    await teams.update(ref, APPROVED)
-    assert ref == MessageRef("CODESparks Ops", "apr_1", identity_of("teams_workflows", WEBHOOK))
-    assert teams.name == "CODESparks Ops"
-    posted = [json.loads(r.content) for r in seen]
-    assert [str(r.url) for r in seen] == [WEBHOOK, WEBHOOK]
-    assert posted[0] == {
-        "type": "message",
-        "attachments": [
-            {
-                "contentType": "application/vnd.microsoft.card.adaptive",
-                "contentUrl": None,
-                "content": wire(approval_card(NOTICE)),
-            }
-        ],
-    }
-    assert posted[1]["attachments"][0]["content"] == wire(outcome_card(APPROVED))
-    assert "s3cr3t" not in json.dumps(posted)
-
-
-async def test_each_webhook_address_is_its_own_channel_and_its_identity_never_shows_it():
-    one = TeamsWorkflowsWebhook(WEBHOOK, "CODESparks Ops", recording(202, []))
-    renamed = TeamsWorkflowsWebhook(WEBHOOK, "Support desk", recording(202, []))
-    elsewhere = TeamsWorkflowsWebhook(WEBHOOK.replace("abc", "xyz"), "CODESparks Ops")
-    assert one.identity == renamed.identity != elsewhere.identity
-    assert (await one.announce(NOTICE)).identity == one.identity
-    for part in ("s3cr3t", "logic.azure.com", "triggers"):
-        assert part not in one.identity
-    await elsewhere.close()
-
-
-@pytest.mark.parametrize("status", [400, 429, 500])
-async def test_a_refused_webhook_post_is_a_dispatch_failure_that_never_shows_the_address(
-    status: int,
-):
-    teams = TeamsWorkflowsWebhook(WEBHOOK, "CODESparks Ops", recording(status, []))
-    with pytest.raises(DispatchFailure) as raised:
-        await teams.announce(NOTICE)
-    assert str(raised.value) == f"Teams answered {status}"
-
-
-async def test_an_unreachable_webhook_is_a_dispatch_failure_that_never_shows_the_address():
-    def refuse(request: httpx.Request) -> httpx.Response:
-        raise httpx.ConnectError(f"cannot reach {request.url}", request=request)
-
-    client = httpx.AsyncClient(transport=httpx.MockTransport(refuse))
-    teams = TeamsWorkflowsWebhook(WEBHOOK, "CODESparks Ops", client)
-    with pytest.raises(DispatchFailure) as raised:
-        await teams.announce(NOTICE)
-    assert str(raised.value) == "Teams did not answer (ConnectError)"
-    assert raised.value.__cause__ is None and raised.value.__suppress_context__
-
-
 @pytest.mark.skipif(not SCHEMA_FILE.exists(), reason="contracts/ is not in the test image")
 @pytest.mark.parametrize("name", ["teams-messages.json", "teams-messages.decided.json"])
 def test_every_card_in_the_contract_fixtures_matches_the_adaptive_card_schema(name: str):
@@ -502,35 +424,6 @@ def test_every_card_in_the_contract_fixtures_matches_the_adaptive_card_schema(na
     for message in messages:
         assert [e.message for e in validator.iter_errors(message["card"])] == []
         assert message["card"] == AdaptiveCard.model_validate(message["card"]).as_json()
-
-
-def test_building_the_webhook_adapter_leaves_the_process_logging_alone():
-    for name in ("httpx", "httpcore"):
-        logging.getLogger(name).setLevel(logging.NOTSET)
-    TeamsWorkflowsWebhook(WEBHOOK, "CODESparks Ops", recording(202, []))
-    assert [logging.getLogger(n).level for n in ("httpx", "httpcore")] == [0, 0]
-
-
-@pytest.mark.parametrize("status", [202, 500])
-async def test_the_webhook_address_never_reaches_a_log_line(
-    status: int, caplog: pytest.LogCaptureFixture
-):
-    for name in ("httpx", "httpcore"):
-        logging.getLogger(name).setLevel(logging.NOTSET)
-    create_app(LOCAL_ENV)
-    caplog.set_level(logging.DEBUG)
-    settings = settings_from_env({**LOCAL_ENV, "TEAMS_WEBHOOK_URL": WEBHOOK})
-    practice = TeamsStub(Database(settings.database), settings.teams_channel)
-    channel, webhook = approval_channel(settings, practice, recording(status, []))
-    assert channel is webhook and webhook is not None
-    teams = webhook
-    try:
-        ref = await teams.announce(NOTICE)
-        await teams.update(ref, APPROVED)
-    except DispatchFailure:
-        pass
-    assert "s3cr3t" not in caplog.text
-    assert all("logic.azure.com" not in record.getMessage() for record in caplog.records)
 
 
 def test_the_one_time_check_card_carries_every_kind_of_markup_made_harmless():
@@ -588,12 +481,6 @@ def test_the_one_time_check_card_carries_every_kind_of_markup_made_harmless():
 def test_an_address_is_broken_wherever_it_starts_even_inside_a_word(raw: str, shown: str):
     # A word character before the scheme must not hide it: Teams may still link from "https" on.
     assert inert(raw) == shown
-
-
-def test_without_a_webhook_the_channel_is_the_practice_copy():
-    settings = settings_from_env(LOCAL_ENV)
-    practice = TeamsStub(Database(settings.database), settings.teams_channel)
-    assert approval_channel(settings, practice) == (practice, None)
 
 
 def test_a_deploy_card_says_what_goes_live_and_that_any_approver_not_a_party_decides() -> None:

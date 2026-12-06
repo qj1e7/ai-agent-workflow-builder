@@ -113,6 +113,12 @@ class DeploySystemView(WireModel):
         description="True when the address is the platform's own practice copy of the system, "
         "so a page says so in words and shows no address.",
     )
+    said: str | None = Field(
+        default=None,
+        description="For a Tell's place, where its posts go in the page's words, such as "
+        '"Teams, through flow …a1b2" (ADR 0063, section 4). Its address and account are '
+        "then null. Null for any other system.",
+    )
 
 
 class DeployWriteView(WireModel):

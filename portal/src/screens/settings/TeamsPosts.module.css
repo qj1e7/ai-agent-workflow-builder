@@ -1,0 +1,60 @@
+/* Teams posts, as the sketch draws it: one wide card under the systems, three rows, each with its form under it (ADR 0063). */
+.card {
+  margin-top: var(--space-4);
+}
+
+.rows {
+  display: grid;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 10px 14px;
+  padding: 12px 0;
+  border-top: 1px solid var(--line);
+}
+
+.words {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+}
+
+.line {
+  color: var(--muted);
+  font-size: var(--fs-small);
+  overflow-wrap: anywhere;
+}
+
+.said {
+  color: var(--ok-text);
+  font-size: var(--fs-small);
+  font-weight: var(--fw-semi);
+}
+
+.acts {
+  display: inline-flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: var(--space-2);
+}
+
+.wide {
+  grid-column: 1 / -1;
+}
+
+.form {
+  display: grid;
+  gap: var(--space-3);
+  max-width: 480px;
+}
+
+.emails {
+  min-height: 72px;
+  resize: vertical;
+}

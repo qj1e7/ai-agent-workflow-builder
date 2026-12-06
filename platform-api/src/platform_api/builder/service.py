@@ -170,8 +170,10 @@ from platform_api.builder.versions import (
 from platform_api.builder.views import template_view
 from platform_api.builder.watchlist import Watchlist
 from platform_api.builder.workflow_report import (
+    NO_TELL_FLOW,
     SetUp,
     Team,
+    TellReachNow,
     block_steps,
     each_run_approvers,
     workflow_report,
@@ -731,8 +733,7 @@ class Builder:
         time_zone: ZoneInfo = TEAM_TIME_ZONE,
         keys: MadeKeys | None = None,
         simulations: UseCaseSimulations | None = None,
-        tell_flow: bool = False,
-        tell_in_practice: bool = False,
+        tell: TellReachNow = NO_TELL_FLOW,
         reads: Mapping[str, SourceReads] | None = None,
         systems: Systems | None = None,
         addresses: PlatformAddresses | None = None,
@@ -741,10 +742,9 @@ class Builder:
         self._db = db
         self._places = places
         """What the team's keys reach, for the checks before a version goes live. None runs none."""
-        self._tell_flow = tell_flow
-        """Whether the team's Tell flow is set. Until it is, no report says a Tell tells the
-        team."""
-        self._tell_in_practice = tell_in_practice
+        self._tell = tell
+        """Whether the team's Tell flow is set, read when a report is drawn. Until it is, no
+        report says a Tell tells the team."""
         self.simulations = simulations or UseCaseSimulations(db, Simulations(db, None))
         """Each version the safety checker grades is tried on practice systems (ADR 0054)."""
         self._zone = time_zone.key
@@ -1152,12 +1152,13 @@ class Builder:
 
     async def todays_rules(self) -> Team:
         error_workflow = None if self._n8n is None else await self._n8n.error_workflow_id()
+        tell = await self._tell.now()
         return Team(
             error_workflow,
             self._zone,
             await self.facts.known(),
-            tell_flow=self._tell_flow,
-            tell_in_practice=self._tell_in_practice,
+            tell_flow=tell.flow,
+            tell_in_practice=tell.in_practice,
         )
 
     async def why_not_live(self, document: Mapping[str, Any]) -> str | None:

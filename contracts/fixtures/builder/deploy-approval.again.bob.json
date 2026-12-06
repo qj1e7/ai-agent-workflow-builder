@@ -392,7 +392,8 @@
       "account": "ops@acme.test",
       "renewed_by": null,
       "renewed_at": null,
-      "practice": false
+      "practice": false,
+      "said": null
     }
   ],
   "writes": [],

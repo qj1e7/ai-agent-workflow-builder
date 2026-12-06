@@ -130,10 +130,16 @@ class Entry:
     name: str
     identity: Identity | IdentityNow
     known: Known
+    practice: Known | None = None
+    """How the practice copy is known, for a connection Settings may turn from the practice copy
+    into a real one while the platform runs, as Teams (ADR 0063)."""
 
     async def identity_now(self) -> Identity:
         identity = self.identity
         return await identity() if callable(identity) else identity
+
+    def known_for(self, identity: Identity) -> Known:
+        return self.practice if identity == PRACTICE and self.practice is not None else self.known
 
 
 @dataclass(frozen=True)
@@ -210,7 +216,10 @@ def fix_for(entry: Entry, state: ConnectionState, *, expiring: bool) -> str | No
         case "model", _:
             return "Add an AI model under Settings, AI model."
         case "teams", "not_answering":
-            return "Ask whoever set up the Teams address to check that it still works."
+            return (
+                "An Operator can check the flow, or paste its address again under Settings, "
+                "Systems."
+            )
         case _, "needs_attention":
             return f"Ask whoever set up {entry.name} for a new key."
         case _, "not_answering":
@@ -303,7 +312,7 @@ class Connections:
         identities, kept = await self._kept()
         shown: dict[ConnectionId, Shown | None] = {}
         for id, entry in self._entries.items():
-            match entry.known:
+            match entry.known_for(identities[id]):
                 case ReadFresh(probe):
                     shown[id] = await self._read_fresh(entry, probe)
                 case Checked(probe) if id not in kept:
@@ -323,7 +332,7 @@ class Connections:
         if entry is None:
             return None
         identity = await entry.identity_now()
-        match entry.known:
+        match entry.known_for(identity):
             case Checked(probe):
                 shown = await self._check(entry, identity, probe, at_once=True)
             case ReadFresh(probe):
@@ -349,9 +358,10 @@ class Connections:
         identities, kept = await self._kept()
         now = self._db.clock()
         waiting = [
-            (entry, entry.known.probe)
+            (entry, known.probe)
             for entry in self._entries.values()
-            if isinstance(entry.known, Checked) and due(kept.get(entry.id), now)
+            if isinstance(known := entry.known_for(identities[entry.id]), Checked)
+            and due(kept.get(entry.id), now)
         ]
         await asyncio.gather(
             *(self._check(e, identities[e.id], probe, at_once=False) for e, probe in waiting)
@@ -439,7 +449,8 @@ class Connections:
         self, entry: Entry, identity: Identity, shown: Shown | None, now: datetime
     ) -> ConnectionCheck:
         practice = identity == PRACTICE
-        if isinstance(entry.known, Unset):
+        known = entry.known_for(identity)
+        if isinstance(known, Unset):
             return ConnectionCheck(
                 id=entry.id,
                 name=entry.name,
@@ -447,7 +458,7 @@ class Connections:
                 state="not_set_up",
                 checked_at=None,
                 last_ok_at=None,
-                problem=entry.known.problem,
+                problem=known.problem,
                 key_ends_in=None,
                 expires_at=None,
                 fix=fix_for(entry, "not_set_up", expiring=False),
@@ -460,12 +471,12 @@ class Connections:
                 state="not_checked",
                 checked_at=None,
                 last_ok_at=None,
-                problem=entry.known.waiting if isinstance(entry.known, Observed) else None,
+                problem=known.waiting if isinstance(known, Observed) else None,
                 key_ends_in=None,
                 expires_at=None,
                 fix=None,
             )
-        fresh = isinstance(entry.known, ReadFresh)
+        fresh = isinstance(known, ReadFresh)
         check = ConnectionCheck(
             id=entry.id,
             name=entry.name,
@@ -631,13 +642,11 @@ class WatchedChannel:
         self._channel = channel
         self._connections = connections
 
-    @property
-    def name(self) -> str:
-        return self._channel.name
+    async def name_now(self) -> str:
+        return await self._channel.name_now()
 
-    @property
-    def identity(self) -> Identity:
-        return self._channel.identity
+    async def identity_now(self) -> Identity:
+        return await self._channel.identity_now()
 
     async def announce(self, notice: ApprovalNotice) -> MessageRef:
         return await self._watched(self._channel.announce(notice))
@@ -646,17 +655,21 @@ class WatchedChannel:
         await self._watched(self._channel.update(ref, outcome))
 
     async def _watched[T](self, post: Awaitable[T]) -> T:
+        identity = await self._channel.identity_now()
+        if identity == PRACTICE:
+            # The practice copy is checked, never known from use.
+            return await post
         try:
             result = await post
         except Exception:
-            await self._keep(Reading("not_answering", TEAMS_REFUSED))
+            await self._keep(identity, Reading("not_answering", TEAMS_REFUSED))
             raise
-        await self._keep(Reading("working"))
+        await self._keep(identity, Reading("working"))
         return result
 
-    async def _keep(self, reading: Reading) -> None:
+    async def _keep(self, identity: Identity, reading: Reading) -> None:
         try:
-            await self._connections.observe("teams", self._channel.identity, reading)
+            await self._connections.observe("teams", identity, reading)
         except Exception as error:
             # The post's own result stands either way: a post that went out and then failed its
             # outbox row would be posted again.

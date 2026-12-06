@@ -34,15 +34,18 @@ from platform_api.orchestration.n8n_calls import (
     Refused,
     read_answer,
 )
+from platform_api.orchestration.people_store import People
 from platform_api.orchestration.teams import TeamsStub
 from platform_api.settings import ConfluencePage, ConfluenceSettings, settings_from_env
-from platform_api.wiring import approval_channel, connections_for
+from platform_api.wiring import approval_channel, connections_for, teams_setup_for
 from tests.practice import no_wait
 from tests.support import LOCAL_ENV
 from tests.test_connections import FakeJira, FakeModels, FakeSystemGitHub, FakeSystemJira
 from tests.test_settings_http import ACTIVE
 
 pytestmark = pytest.mark.anyio
+
+TAKES_ANY_POST = httpx.MockTransport(lambda _: httpx.Response(202))
 
 WIKI = "https://ncs-test.atlassian.net/wiki"
 INVENTORY = ConfluencePage("123456", "Software inventory")
@@ -366,7 +369,8 @@ async def test_a_read_block_gets_the_page_as_one_item_with_its_text(wiki: FakeWi
 
 async def connections(db: Database, env: dict[str, str], confluence: ConfluencePages | None):
     settings = settings_from_env(env)
-    channel, _ = approval_channel(settings, TeamsStub(db, "Ops"))
+    setup = teams_setup_for(settings, db, People(db), None, TAKES_ANY_POST)
+    channel = approval_channel(setup, TeamsStub(db, "Ops"))
     made, _ = connections_for(
         settings,
         db,

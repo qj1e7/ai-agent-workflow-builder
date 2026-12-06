@@ -48,6 +48,7 @@ from platform_api.builder.deploys import (
     Renewal,
     Stop,
     never_live,
+    tell_said,
     write_words,
 )
 from platform_api.builder.drafted_in_n8n import NotReadBack, read_back, read_back_any
@@ -140,9 +141,11 @@ from platform_api.builder.versions import (
     versions_of,
 )
 from platform_api.builder.workflow_report import (
+    NO_TELL_FLOW,
     Drafted,
     Flag,
     Team,
+    TellReachNow,
     WorkflowReport,
     asked_approvers,
     asks_on_each_run,
@@ -720,8 +723,7 @@ class DraftedWorkflows:
         *,
         simulations: Simulations | None = None,
         sandbox: Copying | None = None,
-        tell_flow: bool = False,
-        tell_in_practice: bool = False,
+        tell: TellReachNow = NO_TELL_FLOW,
         places: Places | None = None,
         defaults: TeamDefaults | None = None,
         practice_jira_address: str | None = None,
@@ -734,10 +736,9 @@ class DraftedWorkflows:
         """What the team's keys reach: the questions' lists, a pasted link and the checks before
         deploy (DG14). None where nothing is reachable, as in a test, which checks nothing."""
         self._defaults = defaults
-        self._tell_flow = tell_flow
-        """Whether the team's Tell flow is set. Until it is, no report says a Tell tells the
-        team."""
-        self._tell_in_practice = tell_in_practice
+        self._tell = tell
+        """Whether the team's Tell flow is set, read when a report is drawn. Until it is, no
+        report says a Tell tells the team."""
         self._drafting = drafting
         self._approvals = approvals
         self._facts = facts
@@ -1786,7 +1787,13 @@ class DraftedWorkflows:
         assert revision.document is not None and revision.plan is not None
         checked = await self._checked(kept, revision, viewer.user_id)
         refusal = await self._approvals.why_not(state, viewer)
-        why_not = WHY_NOT[refusal] if refusal is not None else _held_by_today(checked)
+        why_not = (
+            WHY_NOT[refusal]
+            if refusal is not None
+            else CONNECTED_IT
+            if await self._connected_it(state.request.id, viewer)
+            else _held_by_today(checked)
+        )
         deploys = self._deploys
         deploy = None if deploys is None else await deploys.of_approval(state.request.id)
         described = None if deploy is None else deploy.described
@@ -1803,7 +1810,7 @@ class DraftedWorkflows:
             why_not=why_not,
             decline_reasons=list(DECLINE_REASONS),
             deploy=None if deploy is None else await self._deploy_view(deploy),
-            systems=_systems_view(described, renewals, self._practice_jira),
+            systems=_systems_view(described, renewals, self._practice_jira, ZoneInfo(self._zone)),
             writes=_writes_view(described),
             after_yes=None,
             simulation=None
@@ -1823,7 +1830,13 @@ class DraftedWorkflows:
         if shown is None:
             return None
         refusal = await self._approvals.why_not(state, viewer)
-        why_not = WHY_NOT[refusal] if refusal is not None else shown.held
+        why_not = (
+            WHY_NOT[refusal]
+            if refusal is not None
+            else CONNECTED_IT
+            if await self._connected_it(state.request.id, viewer)
+            else shown.held
+        )
         deploys = self._deploys
         deploy = None if deploys is None else await deploys.of_approval(state.request.id)
         described = None if deploy is None else deploy.described
@@ -1840,7 +1853,7 @@ class DraftedWorkflows:
             why_not=why_not,
             decline_reasons=list(DECLINE_REASONS),
             deploy=None if deploy is None else await self._deploy_view(deploy),
-            systems=_systems_view(described, renewals, self._practice_jira),
+            systems=_systems_view(described, renewals, self._practice_jira, ZoneInfo(self._zone)),
             writes=_writes_view(described),
             after_yes=shown.after_yes if isinstance(state.status, Approved) else None,
             fix=shown.fix,
@@ -1855,6 +1868,8 @@ class DraftedWorkflows:
     ) -> tuple[DeployApprovalView, bool] | Forbidden | NotFound:
         """The gate decides. True with a decision recorded now, False with one recorded before."""
         verdict = Verdict.APPROVE if decision.verdict == "approve" else Verdict.DECLINE
+        if await self._connected_it(ApprovalId(approval_id), viewer):
+            return Forbidden(CONNECTED_IT)
         if verdict is Verdict.APPROVE:
             held = await self._held_now(approval_id)
             if isinstance(held, NotFound):
@@ -2311,6 +2326,7 @@ class DraftedWorkflows:
         settings = settings_of(plan, sources)
         givers = [s.source.by for s in settings if s.source is not None and s.source.by]
         names = await self._approvals.names(givers) if givers else {}
+        tell = await self._tell.now()
         report = workflow_report(
             Drafted(
                 dict(document),
@@ -2321,8 +2337,8 @@ class DraftedWorkflows:
                 error_workflow,
                 self._zone,
                 known,
-                tell_flow=self._tell_flow,
-                tell_in_practice=self._tell_in_practice,
+                tell_flow=tell.flow,
+                tell_in_practice=tell.in_practice,
                 kept_zone=kept_zone,
             ),
         )
@@ -2333,6 +2349,17 @@ class DraftedWorkflows:
         cards = await self._cards.list()
         return options.model_copy(
             update={"agent_cards": [library_card(card) for card in cards[:50]]}
+        )
+
+    async def _connected_it(self, approval_id: ApprovalId, viewer: Principal) -> bool:
+        """The viewer connected the Tell flow a deploy whose record named none goes by, after the
+        press, so is a party to it (Fable m2)."""
+        deploys = self._deploys
+        deploy = None if deploys is None else await deploys.of_approval(approval_id)
+        return (
+            deploys is not None
+            and deploy is not None
+            and viewer.user_id in await deploys.tell_connectors(deploy)
         )
 
     async def _held_now(self, approval_id: str) -> str | None | NotFound:
@@ -2642,6 +2669,10 @@ class DraftedWorkflows:
         ), when
 
 
+CONNECTED_IT: Final = "You can’t decide it. You connected its Teams flow after it was asked."
+"""Whoever connected the Tell flow a deploy whose Tell named no flow goes by is a party to it
+(Fable m2): only they saw the flow come in."""
+
 WHY_NOT: Final[Mapping[Refusal, str]] = {
     Refusal.OWN_WORK: (
         "You can’t approve it. You asked for it, changed it, answered its questions or sent it."
@@ -2771,17 +2802,21 @@ def _systems_view(
     described: Described | None,
     renewals: Mapping[str, Renewal],
     practice_address: str | None = None,
+    zone: ZoneInfo | None = None,
 ) -> list[DeploySystemView]:
+    zone = zone or ZoneInfo("UTC")
     if described is None:
         return []
     return [
         DeploySystemView(
             system=p.system,
-            address=p.address,
-            account=p.account,
+            # A Tell's place is a flow's one-way mark, never shown: its words say it.
+            address=None if (said := tell_said(p, zone)) is not None else p.address,
+            account=None if said is not None else p.account,
             renewed_by=None if (r := renewals.get(p.system)) is None else r.by,
             renewed_at=None if r is None else r.at,
             practice=practice_address is not None and p.address == practice_address,
+            said=said,
         )
         for p in described.systems
     ]

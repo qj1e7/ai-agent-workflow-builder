@@ -90,6 +90,10 @@ locals {
   # the practice copy. The team's email list must be set with it.
   teams_tell_webhook_set = nonsensitive(var.teams_tell_webhook_url != "")
   tell_email_to          = trimspace(var.tell_email_to)
+  # Settings, Teams posts (ADR 0063): the hosts an Operator's address may be on, and the domains
+  # the Tell list may hold. Plain settings, not secrets.
+  teams_flow_hosts   = trimspace(var.teams_flow_hosts)
+  tell_email_domains = trimspace(var.tell_email_domains)
 
   # The first people's addresses are not secret, and the app table's for_each needs plain values.
   first_people = trimspace(nonsensitive(var.first_operator)) == "" ? {} : {
@@ -478,6 +482,8 @@ locals {
         var.oidc_jwks_url == "" ? {} : { OIDC_JWKS_URL = var.oidc_jwks_url },
         var.teams_channel == "" ? {} : { TEAMS_CHANNEL = var.teams_channel },
         local.tell_email_to == "" ? {} : { TELL_EMAIL_TO = local.tell_email_to },
+        local.teams_flow_hosts == "" ? {} : { TEAMS_FLOW_HOSTS = local.teams_flow_hosts },
+        local.tell_email_domains == "" ? {} : { TELL_EMAIL_DOMAINS = local.tell_email_domains },
         local.first_people,
         local.jira_settings,
         local.confluence_settings,

@@ -517,3 +517,50 @@ def test_the_platform_keeps_an_ended_test_run_s_record_as_long_as_n8n_keeps_its_
     for wrong in ("0", "-1", "30d"):
         with pytest.raises(ConfigError):
             settings_from_env({**LOCAL_ENV, "EXECUTIONS_DATA_MAX_AGE": wrong})
+
+
+ENV_HOST = "0123abcd.01.environment.api.powerplatform.example"
+
+
+def test_teams_flow_hosts_are_whole_host_names_with_no_default():
+    """ADR 0063, section 3, step 2: hosts are matched exactly, so the list names whole hosts,
+    and it has no default."""
+    assert settings_from_env(LOCAL_ENV).teams_flow_hosts == frozenset()
+    settings = settings_from_env(
+        {**LOCAL_ENV, "TEAMS_FLOW_HOSTS": f" {ENV_HOST.upper()} , prod-01.example.logic.azure.com"}
+    )
+    assert settings.teams_flow_hosts == frozenset({ENV_HOST, "prod-01.example.logic.azure.com"})
+
+
+@pytest.mark.parametrize(
+    "bad",
+    [
+        "environment.api.powerplatform.com",
+        ".logic.azure.com",
+        "*.logic.azure.com",
+        f"{ENV_HOST}.",
+        f"https://{ENV_HOST}",
+        f"{ENV_HOST}:443",
+        f"{ENV_HOST}/x",
+        "localhost",
+    ],
+)
+def test_a_teams_flow_host_that_is_an_ending_or_not_a_host_refuses_to_start(bad: str):
+    with pytest.raises(ConfigError, match="TEAMS_FLOW_HOSTS"):
+        settings_from_env({**LOCAL_ENV, "TEAMS_FLOW_HOSTS": bad})
+
+
+def test_tell_email_domains_are_lower_case_domains_with_none_by_default():
+    assert settings_from_env(LOCAL_ENV).tell_email_domains == frozenset()
+    settings = settings_from_env(
+        {**LOCAL_ENV, "TELL_EMAIL_DOMAINS": "NCS.example, ops.ncs.example"}
+    )
+    assert settings.tell_email_domains == frozenset({"ncs.example", "ops.ncs.example"})
+
+
+@pytest.mark.parametrize(
+    "bad", ["@ncs.example", "a@ncs.example", "ncs", "ncs.example.", "n cs.example"]
+)
+def test_a_tell_email_domain_that_is_not_a_domain_refuses_to_start(bad: str):
+    with pytest.raises(ConfigError, match="TELL_EMAIL_DOMAINS"):
+        settings_from_env({**LOCAL_ENV, "TELL_EMAIL_DOMAINS": bad})

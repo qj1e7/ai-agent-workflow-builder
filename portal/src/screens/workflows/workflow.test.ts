@@ -85,6 +85,7 @@ import {
   type RunNowOutcome,
   type Viewer,
   stageOfLast,
+  keysRenewed,
 } from './workflow'
 import { needsFix } from './n8nChange'
 import { sandboxOf } from './sandboxChange'
@@ -1242,5 +1243,22 @@ describe('the one next step for a workflow turned off because a system it uses m
     expect(turnedOffWhy(moved, true, REFUSED)).toBe(`Jira’s address or account changed. ${REFUSED}`)
     expect(turnedOffWhy(moved, true, movedStep(againReady as DeployAgainView))).toBe('Jira’s address or account changed. Deploy to live again to turn it back on.')
     expect(turnedOffWhy(moved, true, null)).toBe('Jira’s address or account changed.')
+  })
+})
+
+describe('keys renewed after the version in use was deployed', () => {
+  it('says a Tell’s renewal once, as the Teams address’s (ADR 0063, section 5)', () => {
+    const at = '2026-12-06T02:02:00Z'
+    const lines = keysRenewed(
+      {
+        keys_renewed: [
+          { system: 'Teams', by: 'Carol', at },
+          { system: 'Teams and email', by: 'Carol', at },
+          { system: 'Jira', by: 'Alice', at },
+        ],
+      },
+      new Date('2026-12-06T03:00:00Z'),
+    )
+    expect(lines.map((line) => line.words)).toEqual(['Teams address renewed by Carol, today 10:02.', 'Key renewed by Alice, today 10:02.'])
   })
 })

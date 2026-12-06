@@ -22,8 +22,6 @@ from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any, Literal, Protocol, cast
 
-import httpx
-
 from platform_api.db import Database, json
 from platform_api.monitoring import PLATFORM, PendingEvent, ToldData, ToldStatus
 from platform_api.orchestration.runs import (
@@ -350,6 +348,28 @@ class TellOutlet(Protocol):
     async def send(self, run_id: RunId, block: str, message: TellMessage) -> None: ...
 
 
+class TellsNow(Protocol):
+    """Where a Tell goes now, read when it sends, since an Operator sets the Tell flow on
+    Settings while the platform runs (ADR 0063, section 5)."""
+
+    async def now(self) -> TellOutlet: ...
+
+
+@dataclass(frozen=True)
+class FixedTells:
+    """One outlet, for a platform whose Tell setup never changes."""
+
+    outlet: TellOutlet
+
+    async def now(self) -> TellOutlet:
+        return self.outlet
+
+
+EMAIL_NOT_CONNECTED = "Email isn’t connected, so nothing was sent."
+NOT_EMAILED = "Email isn’t connected, so nothing was emailed."
+"""A Tell that emails while Settings, Teams posts has no one on the email list (ADR 0063)."""
+
+
 class TellPractice:
     """The practice copy of the Tell flow. It keeps each notice as the flow would get it."""
 
@@ -387,39 +407,3 @@ class TellPractice:
                 )
             ).fetchall()
         return [dict(row) for row in rows]
-
-
-class TellFlow:
-    """The team's Tell flow in Power Automate, which posts the card and sends the email (D1).
-
-    Its address carries its own signature, so it comes from Key Vault, and no error or log line
-    holds it.
-    """
-
-    def __init__(self, url: str, setup: TellSetup, client: httpx.AsyncClient | None = None) -> None:
-        self._url = url
-        self._setup = setup
-        self._client = client or httpx.AsyncClient(timeout=10.0, follow_redirects=False)
-
-    @property
-    def setup(self) -> TellSetup:
-        return self._setup
-
-    @property
-    def practice(self) -> bool:
-        return False
-
-    @property
-    def in_teams_panel(self) -> bool:
-        return False
-
-    async def send(self, run_id: RunId, block: str, message: TellMessage) -> None:
-        try:
-            response = await self._client.post(self._url, json=message.body())
-        except (httpx.HTTPError, httpx.InvalidURL) as error:
-            raise NotConfirmed(f"Teams didn’t answer ({type(error).__name__})") from None
-        if not response.is_success:
-            raise NotConfirmed(f"Teams answered {response.status_code}")
-
-    async def close(self) -> None:
-        await self._client.aclose()

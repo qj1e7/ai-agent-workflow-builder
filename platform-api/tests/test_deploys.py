@@ -18,6 +18,7 @@ from platform_api.builder.deploys import (
     APPROVED_JIRA,
     LEASE,
     NO_LONGER_AN_OPERATOR,
+    TELL_NONE,
     TEST_FAILED,
     AskedWrite,
     Carrying,
@@ -39,6 +40,7 @@ from platform_api.builder.deploys import (
     never_live,
     still_in_place,
 )
+from platform_api.builder.drafted_workflows import CONNECTED_IT
 from platform_api.builder.layout import CREATE_TICKET, NEWER, lay_out
 from platform_api.builder.n8n_facts import BuilderWorkflowFacts
 from platform_api.builder.versions import SCHEDULE_TYPE, run_digest, with_schedule
@@ -59,7 +61,7 @@ from platform_api.orchestration.deploy_approvals import STEPS as ONE_STEP
 from platform_api.orchestration.people_store import People
 from platform_api.settings import GITHUB_API, settings_from_env
 from platform_api.shared import ApprovalId, UserId
-from platform_api.wiring import TELL_NOT_SET_UP, TELL_SYSTEMS, deploy_systems
+from platform_api.wiring import TELL_SYSTEMS, deploy_systems
 from tests.conftest import PostgresUrls
 from tests.support import BOB, LOCAL_ENV, NOW, TEAM_ZONE
 from tests.test_access_review import access_review
@@ -214,6 +216,7 @@ async def test_each_record_names_its_systems_address_and_account_and_its_asked_w
         "renewed_by": None,
         "renewed_at": None,
         "practice": False,
+        "said": None,
     }
     assert jira in page.json()["systems"]
     assert page.json()["writes"] == [
@@ -357,6 +360,42 @@ async def test_a_party_is_refused_on_the_deploy_page_and_its_decision(lab: Lab):
         assert page["you_can_decide"] is False
         assert (await lab.approve(approval_id, user=party)).status_code == 403
 
+    assert (await lab.read(view["drafted_id"]))["deploy"]["state"] == "waiting"
+
+
+async def test_whoever_connected_the_first_tell_flow_after_the_press_can_t_decide_it(
+    lab: Lab, postgres: PostgresUrls
+):
+    """Fable m2: Carol presses while Teams isn't connected, so the record names no flow. Bob
+    connects one before anyone decides. He is a party: the one who saw the flow come in never
+    approves it alone."""
+    view = await lab.start(user="alice")
+    pressed = (await lab.deploy(view["drafted_id"], view["revision"], user="carol")).json()
+    approval_id = pressed["approval"]["approval_id"]
+    first = {"mark": "flow:aaaaaaaaaaaaaaaa", "end": "a1b2", "by": "bob", "by_name": "Bob"}
+    with psycopg.connect(postgres.owner, autocommit=True) as conn:
+        conn.execute(
+            "UPDATE builder.deploys SET systems = %s, writes = coalesce(writes, '[]')"
+            " WHERE deploy_id = %s",
+            (
+                json(
+                    [
+                        {
+                            "system": "Teams",
+                            "address": TELL_NONE,
+                            "account": None,
+                            "first": first | {"at": (NOW + timedelta(hours=1)).isoformat()},
+                        }
+                    ]
+                ),
+                pressed["deploy"]["deploy_id"],
+            ),
+        )
+
+    page = (await lab.call("bob", "GET", f"/api/v1/deploy-approvals/{approval_id}")).json()
+    assert (page["you_can_decide"], page["why_not"]) == (False, CONNECTED_IT)
+    refused = await lab.approve(approval_id)
+    assert (refused.status_code, refused.json()["detail"]) == (403, CONNECTED_IT)
     assert (await lab.read(view["drafted_id"]))["deploy"]["state"] == "waiting"
 
 
@@ -1442,18 +1481,16 @@ def test_builder_0048_names_the_practice_account_on_each_record_of_approved_chan
 
 def test_the_platform_holds_an_address_for_each_system_it_reaches_through_its_own_services():
     """DG7: a record that names a system with no address never runs, so the systems our own
-    blocks reach through the platform, GitHub's releases and the Tell flow, have one. A Tell
-    flow set up later is a change of address, which stops the versions that tell until they
-    are deployed again."""
+    blocks reach through the platform, GitHub's releases and the Tell flow, have one. A Tell's
+    places come from Settings, Teams posts, read when asked (ADR 0063, `WithTell`), never from
+    the deploy's settings, so its flow's address is never in a record."""
     held = deploy_systems(settings_from_env(LOCAL_ENV), {})
     assert held["GitHub"] == SystemPlace("GitHub", GITHUB_API, None)
-    assert {held[said].address for said in TELL_SYSTEMS} == {TELL_NOT_SET_UP}
-
     flow = "https://prod-01.example.logic.azure.com/workflows/abc?sig=secret"
     env = {**LOCAL_ENV, "TEAMS_TELL_WEBHOOK_URL": flow, "TELL_EMAIL_TO": "team@example.test"}
     told = deploy_systems(settings_from_env(env), {})
-    assert {told[said].address for said in TELL_SYSTEMS} == {"prod-01.example.logic.azure.com"}
-    assert "secret" not in repr(told), "only the host, never the flow's signature"
+    assert not set(TELL_SYSTEMS) & set(told)
+    assert "secret" not in repr(told) and "logic.azure.com" not in repr(told)
 
 
 async def test_a_write_with_no_ask_may_make_only_what_feeds_no_asked_write(

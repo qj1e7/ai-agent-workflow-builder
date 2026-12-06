@@ -18,7 +18,6 @@ from platform_api.orchestration import (
     RequestNotice,
     ScheduleBook,
     TeamsPost,
-    TeamsRequestChannel,
 )
 from platform_api.orchestration.team_request_card import request_card
 from platform_api.shared import ExternalIdentity, Principal, Role, RunId, UserId
@@ -583,51 +582,7 @@ async def test_the_list_is_the_newest_first(lab: Lab):
     assert [r["request_id"] for r in listed] == [second["request_id"], first["request_id"]]
 
 
-def teams_channel(
-    answer: httpx.Response | Exception,
-) -> tuple[TeamsRequestChannel, list[httpx.Request]]:
-    seen: list[httpx.Request] = []
-
-    def handle(request: httpx.Request) -> httpx.Response:
-        seen.append(request)
-        if isinstance(answer, Exception):
-            raise answer
-        return answer
-
-    client = httpx.AsyncClient(transport=httpx.MockTransport(handle))
-    return TeamsRequestChannel("https://teams.example.test/hook?sig=secret", client), seen
-
-
 NOTICE = RequestNotice("support", "Alice **bold**", "http://localhost:8080/workflows?request=trq_1")
-
-
-async def test_the_channel_posts_one_card_with_one_button_and_no_note():
-    channel, seen = teams_channel(httpx.Response(202))
-
-    assert await channel.post(NOTICE) == "posted"
-
-    [request] = seen
-    card = json.loads(request.content)["attachments"][0]["content"]
-    assert [a["title"] for a in card["actions"]] == ["Open in AI Workflow Builder"]
-    assert card["actions"][0]["url"] == NOTICE.open_url
-    assert "Platform problem reported" in json.dumps(card)
-
-
-@pytest.mark.parametrize(
-    "answer",
-    [httpx.Response(500), httpx.ConnectError("https://teams.example.test/hook?sig=secret")],
-)
-async def test_a_channel_that_fails_says_failed_and_never_logs_its_address(
-    answer: httpx.Response | Exception, caplog: pytest.LogCaptureFixture
-):
-    channel, _ = teams_channel(answer)
-
-    assert await channel.post(NOTICE) == "failed"
-    assert "secret" not in caplog.text
-
-
-async def test_a_channel_with_no_address_posts_nothing_and_says_so():
-    assert await TeamsRequestChannel(None).post(NOTICE) == "no_channel"
 
 
 async def test_the_card_never_makes_a_link_of_a_name():

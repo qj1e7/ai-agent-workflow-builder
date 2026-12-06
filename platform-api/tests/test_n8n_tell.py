@@ -46,11 +46,13 @@ from platform_api.orchestration.runs import (
 )
 from platform_api.orchestration.store import RunRecord, Store
 from platform_api.orchestration.teams import TeamsStub
+from platform_api.orchestration.teams_posts import TellFlowPost
+from platform_api.orchestration.teams_setup import FlowPoster
 from platform_api.orchestration.tell import MADE as TOLD_MADE
 from platform_api.orchestration.tell import (
     REACH,
     BlockResult,
-    TellFlow,
+    FixedTells,
     TellMessage,
     TellPractice,
     TellSetup,
@@ -94,9 +96,13 @@ ENDINGS: dict[str, Callable[[RunId], RunState]] = {
 }
 
 
+class Stopped(BaseException):
+    """platform-api stopping mid-post: not an error the poster answers, so it goes through."""
+
+
 @dataclass
 class Flow:
-    """The Tell flow behind a real TellFlow: each post it got, and how it answers."""
+    """The Tell flow behind a real TellFlowPost: each post it got, and how it answers."""
 
     status: int = 202
     broken: bool = False
@@ -106,7 +112,7 @@ class Flow:
         assert str(request.url) == FLOW_URL
         self.posts.append(json.loads(request.content))
         if self.broken:
-            raise RuntimeError("platform-api stopped mid-post")
+            raise Stopped("platform-api stopped mid-post")
         return httpx.Response(self.status)
 
 
@@ -174,7 +180,7 @@ class Tells:
 def tell_platform(
     h: Harness, flow: Flow, n8n: FakeN8n, workflows: FakeWorkflows, sources: FakeSources
 ) -> NodeCalls:
-    client = httpx.AsyncClient(transport=httpx.MockTransport(flow.handle))
+    transport = httpx.MockTransport(flow.handle)
     return NodeCalls(
         h.db,
         h.log,
@@ -185,7 +191,7 @@ def tell_platform(
         n8n,
         sources,
         {},
-        tells=TellFlow(FLOW_URL, SETUP, client),
+        tells=FixedTells(TellFlowPost(FLOW_URL, SETUP, FlowPoster(transport))),
     )
 
 
@@ -359,7 +365,7 @@ async def test_a_tell_cut_off_mid_post_is_kept_as_sending_and_never_posted_again
     t.flow.broken = True
     t.started("101")
     await t.read_and_compare("101")
-    with pytest.raises(RuntimeError):
+    with pytest.raises(Stopped):
         await t.tell()
     t.h.advance(CLAIM_LEASE * 2)
     assert await t.tell() == Told("sending", "Sending, not confirmed. It is not sent again.")
@@ -408,7 +414,7 @@ async def test_the_practice_copy_keeps_the_notice_once_as_the_flow_would_get_it(
         t.n8n,
         FakeSources(),
         {},
-        tells=practice,
+        tells=FixedTells(practice),
     )
     t.started("101")
     await t.read_and_compare("101")
@@ -442,7 +448,7 @@ async def test_the_practice_copy_keeps_the_card_the_email_and_the_list_with_a_li
         t.n8n,
         FakeSources(),
         {},
-        tells=practice,
+        tells=FixedTells(practice),
     )
     t.started("101")
     await t.read_and_compare("101", "LangGraph is behind: 1.2.16 is out.")
@@ -473,7 +479,7 @@ def practice_calls(t: Tells, practice: TellPractice) -> None:
         t.n8n,
         FakeSources(),
         {},
-        tells=practice,
+        tells=FixedTells(practice),
     )
 
 

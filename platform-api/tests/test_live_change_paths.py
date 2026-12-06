@@ -205,17 +205,15 @@ BUILDS_N8N_CLIENTS: Final = frozenset(
 HTTP_CLIENTS: Final[dict[str, str]] = {
     "oidc.py": "the identity provider",
     "orchestration/n8n.py": "n8n, inside the n8n clients, which only BUILDS_N8N_CLIENTS build",
-    "orchestration/team_request_card.py": "the Teams Workflows webhook",
     "orchestration/confluence_rest.py": "Confluence",
     "orchestration/simulated_calls.py": "mock GitHub, in the sandbox stack",
-    "orchestration/teams.py": "Teams",
     "orchestration/agents.py": "the agent runtime",
-    "orchestration/tell.py": "the Tell flow in Power Automate",
     "orchestration/simulation_driver.py": "the simulation gateway",
     "monitoring/traces.py": "LangSmith",
 }
 """Each module outside BUILDS_N8N_CLIENTS that builds a raw HTTP client, and what it reaches. None
-reaches n8n: N8nStarts, N8nWebhooks and N8nWaker take theirs from wiring.py."""
+reaches n8n: N8nStarts, N8nWebhooks and N8nWaker take theirs from wiring.py. Teams posts build no
+client: FlowPoster sends through the vetted transport wiring.py gives it (ADR 0063)."""
 
 
 def _modules() -> Iterator[tuple[str, ast.AST]]:

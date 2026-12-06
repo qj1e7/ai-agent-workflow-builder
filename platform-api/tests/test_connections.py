@@ -39,16 +39,25 @@ from platform_api.orchestration.dispatch import (
 from platform_api.orchestration.jira_rest import JiraAuth, JiraReach, JiraRestAdapter
 from platform_api.orchestration.keys_in_use import KeyInUse, KeyUnusable
 from platform_api.orchestration.model_settings import SettingsState
+from platform_api.orchestration.people_store import People
 from platform_api.orchestration.system_github import GitHubNotRead, GitHubReached
 from platform_api.orchestration.teams import TeamsStub
 from platform_api.settings import settings_from_env
 from platform_api.shared import ApprovalId, RunId
-from platform_api.wiring import KEY_HINT_MIN_LENGTH, approval_channel, connections_for, key_hint
+from platform_api.wiring import (
+    KEY_HINT_MIN_LENGTH,
+    approval_channel,
+    connections_for,
+    key_hint,
+    teams_setup_for,
+)
 from tests.practice import BASE, PracticeKit, no_wait
 from tests.support import LOCAL_ENV
 from tests.test_settings_http import ACTIVE
 
 pytestmark = pytest.mark.anyio
+
+TAKES_ANY_POST = httpx.MockTransport(lambda _: httpx.Response(202))
 
 T0 = datetime(2026, 11, 9, 1, 0, tzinfo=UTC)
 RUN = RunId("run_t1")
@@ -521,6 +530,12 @@ class Channel:
     name: str = "Ops"
     identity: Identity = REAL_TEAMS
 
+    async def name_now(self) -> str:
+        return self.name
+
+    async def identity_now(self) -> Identity:
+        return self.identity
+
     async def announce(self, notice: ApprovalNotice) -> MessageRef:
         await self._post()
         return MessageRef(self.name, notice.approval_id, self.identity)
@@ -578,7 +593,9 @@ async def test_a_first_post_teams_refuses_shows_not_answering_without_its_error(
         "Teams did not take the last message.",
         None,
     )
-    assert teams.fix == "Ask whoever set up the Teams address to check that it still works."
+    assert teams.fix == (
+        "An Operator can check the flow, or paste its address again under Settings, Systems."
+    )
     assert "secret" not in repr(teams)
     assert "500" not in f"{teams.problem} {teams.fix}"
     assert [c.id for c in await connections.needing_attention()] == ["teams"]
@@ -620,33 +637,35 @@ async def test_a_result_that_cannot_be_kept_never_fails_the_post(db: Database):
 
 
 async def test_the_wiring_watches_only_a_real_teams_channel(db: Database):
-    practice = settings_from_env(LOCAL_ENV)
+    """Settings decides the channel while the platform runs (ADR 0063), so the Teams row reads
+    which one is in use when it is drawn: the practice copy is checked, real Teams known by use."""
     stub = TeamsStub(db, "Ops")
-    channel, _ = approval_channel(practice, stub)
-    _, used = connections_for(
+    practice = settings_from_env(LOCAL_ENV)
+    setup = teams_setup_for(practice, db, People(db), None, TAKES_ANY_POST)
+    connections, _ = connections_for(
         practice,
         db,
         FakeSystemJira(),
         FakeJira("working"),
-        channel,
+        approval_channel(setup, stub),
         FakeSystemGitHub(),
         FakeModels(SettingsState(True, ACTIVE, None, [])),
     )
-    assert used is stub
+    (teams,) = [c for c in await connections.view() if c.id == "teams"]
+    assert (teams.state, teams.practice) == ("working", True)
 
     real = settings_from_env({**LOCAL_ENV, "TEAMS_WEBHOOK_URL": "https://example.invalid/hook"})
-    channel, webhook = approval_channel(real, stub)
+    setup = teams_setup_for(real, db, People(db), None, TAKES_ANY_POST)
     connections, used = connections_for(
         real,
         db,
         FakeSystemJira(),
         FakeJira("working"),
-        channel,
+        approval_channel(setup, stub),
         FakeSystemGitHub(),
         FakeModels(SettingsState(True, ACTIVE, None, [])),
     )
-    assert isinstance(used, WatchedChannel) and webhook is not None
-    await webhook.close()
+    assert isinstance(used, WatchedChannel)
     (teams,) = [c for c in await connections.view() if c.id == "teams"]
     assert (teams.state, teams.practice) == ("not_checked", False)
 
@@ -759,8 +778,9 @@ async def test_the_identity_kept_is_a_fingerprint_never_the_address_or_the_key(d
         "JIRA_API_TOKEN": "jira-token-secret-q4",
     }
     settings = settings_from_env(env)
-    teams = httpx.AsyncClient(transport=httpx.MockTransport(lambda _: httpx.Response(202)))
-    channel, _ = approval_channel(settings, TeamsStub(db, "Ops"), teams)
+    teams = TAKES_ANY_POST
+    setup = teams_setup_for(settings, db, People(db), None, teams)
+    channel = approval_channel(setup, TeamsStub(db, "Ops"))
     connections, watched = connections_for(
         settings,
         db,

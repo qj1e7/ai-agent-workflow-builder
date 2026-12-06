@@ -12,7 +12,7 @@ Pure. It needs no running n8n, and it grades the version itself under today's ru
 import re
 from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
-from typing import Any, Final, Literal
+from typing import Any, Final, Literal, Protocol
 
 from pydantic import JsonValue
 
@@ -71,6 +71,27 @@ class Quoted:
 
 
 type Words = tuple[str | Quoted, ...]
+
+
+@dataclass(frozen=True)
+class TellReach:
+    """Whether a Tell has a flow, and whether, with none, its Teams post goes to the practice
+    Teams copy the Teams panel shows. Settings, Teams posts decides both while the platform runs,
+    so a report reads them when it is drawn (ADR 0063)."""
+
+    flow: bool = False
+    in_practice: bool = False
+
+    async def now(self) -> TellReach:
+        return self
+
+
+class TellReachNow(Protocol):
+    async def now(self) -> TellReach: ...
+
+
+NO_TELL_FLOW: Final = TellReach()
+"""No Tell flow and no practice copy: no report says a Tell tells the team."""
 
 
 @dataclass(frozen=True)

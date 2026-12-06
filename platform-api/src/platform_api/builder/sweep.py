@@ -37,7 +37,7 @@ workflow needs a fix, and none of its runs starts.
 import asyncio
 import contextlib
 import logging
-from collections.abc import Mapping, Sequence
+from collections.abc import Awaitable, Callable, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 from typing import Any, Final, Protocol
@@ -45,6 +45,7 @@ from typing import Any, Final, Protocol
 import httpx
 
 from platform_api.builder.deploys import (
+    TELL_SYSTEMS,
     Described,
     SystemPlace,
     Systems,
@@ -243,7 +244,18 @@ Put back would write the version whose record names the old places, and Deploy t
 would put live a copy n8n no longer holds (the final review of the deploy gate, minor 3)."""
 
 
+TELL_MOVED: Final = "Teams posts go through another flow now."
+"""A Tell's place moved: a different Tell flow is connected (ADR 0063, section 5)."""
+
+
 def what_moved(names: Sequence[str]) -> str:
+    others = [name for name in names if name not in TELL_SYSTEMS]
+    if len(others) < len(names):
+        return f"{_what_moved(others)} {TELL_MOVED}" if others else TELL_MOVED
+    return _what_moved(names)
+
+
+def _what_moved(names: Sequence[str]) -> str:
     if len(names) == 1 and " " not in names[0]:
         return f"{names[0]}’s address or account changed."
     if len(names) == 1:
@@ -294,6 +306,12 @@ class VersionsSweep:
         self._lock = asyncio.Lock()
         self._last: dict[str | None, datetime] = {}
         """When each workflow, or all of them as None, was last looked at."""
+        self._settle: Callable[[], Awaitable[None]] | None = None
+
+    def settles_with(self, settle: Callable[[], Awaitable[None]]) -> None:
+        """What each look does first: the Tell setup keeps the first flow beside each record
+        that named none, so the look compares by the flow each record goes by (ADR 0063)."""
+        self._settle = settle
 
     async def sweep(self, use_case_id: str | None = None) -> list[Seen]:
         """One look at every workflow n8n carries, or at one."""
@@ -321,6 +339,8 @@ class VersionsSweep:
                 await asyncio.wait_for(stop.wait(), every.total_seconds())
 
     async def _sweep(self, use_case_id: str | None) -> list[Seen]:
+        if self._settle is not None:
+            await self._settle()
         found = await self._each(use_case_id)
         if use_case_id is None:
             await self._strangers_off()

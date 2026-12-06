@@ -567,6 +567,12 @@ async def test_the_announcement_gives_up_without_failing_the_run(h: Harness):
         name = "CODESparks Ops"
         identity = Identity("flaky")
 
+        async def name_now(self) -> str:
+            return self.name
+
+        async def identity_now(self) -> Identity:
+            return self.identity
+
         async def announce(self, notice: ApprovalNotice) -> MessageRef:
             raise DispatchFailure("Teams is down")
 

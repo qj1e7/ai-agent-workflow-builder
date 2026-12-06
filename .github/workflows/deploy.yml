@@ -83,6 +83,12 @@ jobs:
       # list, a plain variable that the Portal shows. Unset keeps the practice copy.
       TF_VAR_teams_tell_webhook_url: ${{ secrets.TEAMS_TELL_WEBHOOK_URL }}
       TF_VAR_tell_email_to: ${{ vars.TELL_EMAIL_TO }}
+      # ADR 0063. Operators paste the Teams addresses on Settings, Teams posts, and the values above
+      # are a starting value only. TEAMS_FLOW_HOSTS names the team's own Power Automate
+      # environment's host, whole, with no default: while it is empty, nothing can be saved there.
+      # TELL_EMAIL_DOMAINS names the domains the Tell list may hold.
+      TF_VAR_teams_flow_hosts: ${{ vars.TEAMS_FLOW_HOSTS }}
+      TF_VAR_tell_email_domains: ${{ vars.TELL_EMAIL_DOMAINS }}
       # Optional (ADR 0045, ENGINE-PLAN E16). The keys the platform makes in n8n for n8n's own Jira,
       # GitHub and Slack blocks, each kept in Key Vault. Unset makes none.
       TF_VAR_n8n_key_jira_token: ${{ secrets.N8N_KEY_JIRA_TOKEN }}
