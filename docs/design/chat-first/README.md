@@ -437,3 +437,5 @@ A version whose only step after the Ask an Approver step is an HTTP Request, a C
 Where to click: type "Draft a workflow that every Monday reads the leavers page and, once an Approver approves, sends the names to the HR API", or pick "Send leavers to the HR API". Open See them on the card, then send it to see the Approver's page. Remove the step and the note goes, since no Ask guards the step.
 
 New words: "Practice doesn’t check that “A” waits for approval." (“A” and “B” wait, for two or more), and its line "A practice case passes even when the run never reaches the approval step."
+
+6 Dec 2026 (W16h, part B): words from walk 18. A new workflow's failed deploy says "The test run stopped, so it never went live." with no "stays as it was" (a fix or change keeps it). A stop names the block ("“Edit Fields” failed.") and says what n8n said. Deploy to live is the only button a result points at. Who approves says who and how many once, and the own-work rule sits in the section with no heading. Teams panel times are 24-hour with two digits for the hour ("09:05").

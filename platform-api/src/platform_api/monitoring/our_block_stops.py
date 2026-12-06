@@ -60,7 +60,9 @@ def _place(place: str) -> str:
 def _headline(block: str, first: str) -> str:
     refused = _REFUSED_READ.fullmatch(first)
     if refused is not None:
-        return f"{refused.group('who')} refused to read {_place(refused.group('place'))} in “{block}”."
+        return (
+            f"{refused.group('who')} refused to read {_place(refused.group('place'))} in “{block}”."
+        )
     return f"In “{block}”, {_goes_on(first)}"
 
 

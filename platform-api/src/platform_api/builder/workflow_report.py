@@ -767,18 +767,18 @@ def _touches(version: _Version, name: str) -> list[Touch]:
             return _writes(version, name)
         case "tell":
             where = str(block.parameters.get("where"))
-            system, does = TELL_PLACES.get(where, ("Teams", "post in a place that isn’t fixed"))
+            system, tells = TELL_PLACES.get(where, ("Teams", "post in a place that isn’t fixed"))
             if version.tell_flow:
-                return [Touch("posts", system, None, quoted, (_says(does),), tell=where)]
+                return [Touch("posts", system, None, quoted, (_says(tells),), tell=where)]
             if version.tell_in_practice and where == "channel":
-                said = f"{_says(does)}, in the practice Teams copy"
+                said = f"{_says(tells)}, in the practice Teams copy"
                 return [Touch("posts", system, None, quoted, (said,), tell=where)]
             if version.tell_in_practice and where == "both":
                 said = f"{_says(TELL_PLACES['channel'][1])}, in the practice Teams copy"
                 return [
                     Touch("posts", "email", None, quoted, (said,), not_connected=True, tell=where)
                 ]
-            said = f"would {does}"
+            said = f"would {tells}"
             return [Touch("posts", system, None, quoted, (said,), not_connected=True, tell=where)]
         case "system":
             told = name in version.told
@@ -1218,7 +1218,10 @@ def _summary(touches: Sequence[Touch]) -> Words:
     if reads:
         said += ["Reads ", *_joined(reads)]
     for post in posts:
-        said += [", and " if said else "", *(post if said else (post[0][:1].upper() + post[0][1:], *post[1:]))]
+        said += [
+            ", and " if said else "",
+            *(post if said else (post[0][:1].upper() + post[0][1:], *post[1:])),
+        ]
     if said:
         said.append(".")
     for touch in tells:

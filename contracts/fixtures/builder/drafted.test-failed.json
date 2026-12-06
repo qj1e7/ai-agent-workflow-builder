@@ -609,7 +609,7 @@
     "approved_by": null,
     "approval_off_by": null,
     "use_case_id": "uc_01JDRAFTRELEASE",
-    "words": "The test run stopped, so it never went live. The workflow stays as it was.",
+    "words": "The test run stopped, so it never went live.",
     "stuck": false
   },
   "approval_off": false,

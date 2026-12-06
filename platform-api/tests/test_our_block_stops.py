@@ -138,5 +138,7 @@ def test_an_old_stored_refused_read_shows_no_trailing_http_code():
     stored = f"Jira refused to read OPS (400) in “{BLOCK}”. {WHAT_TO_DO}"
     new = read_our_block_stop(stored, BLOCK)
     assert new is not None and new.headline == HEADLINE
-    older = read_our_block_stop(f"In “{BLOCK}”, Jira refused to read OPS (400). {WHAT_TO_DO}", BLOCK)
+    older = read_our_block_stop(
+        f"In “{BLOCK}”, Jira refused to read OPS (400). {WHAT_TO_DO}", BLOCK
+    )
     assert older is not None and older.headline == HEADLINE

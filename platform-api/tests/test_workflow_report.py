@@ -1117,8 +1117,7 @@ def test_a_workflow_started_only_from_the_portal_that_reads_nothing_says_so() ->
         "settings": {},
     }
     assert text(report_of(document).in_short) == (
-        "When someone starts it, it runs. It posts in the team’s Teams channel. "
-        "It changes nothing."
+        "When someone starts it, it runs. It posts in the team’s Teams channel. It changes nothing."
     )
 
 

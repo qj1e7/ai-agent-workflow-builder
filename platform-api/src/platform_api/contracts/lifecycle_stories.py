@@ -5,7 +5,7 @@ from datetime import UTC, datetime, timedelta
 
 from platform_api.builder.cards import VERSION_CHECKER_ID
 from platform_api.builder.checks_before_deploy import fix_first
-from platform_api.builder.deploys import TEST_FAILED
+from platform_api.builder.deploys import TEST_FAILED, never_live
 from platform_api.builder.drafted_views import CheckView, DeployView, MovedSystemView
 from platform_api.builder.layout import LayoutPlan, PlannedAgent, lay_out
 from platform_api.builder.lifecycle import RESTORE_WINDOW
@@ -329,7 +329,7 @@ PLANNER_DEPLOYS: dict[str, PlannerDeployView] = {
         update={"can_deploy": False, "approval_off": True, "deploy": _deploy("on", "off")}
     ),
     "test-failed": READY_TO_DEPLOY.model_copy(
-        update={"deploy": _deploy("test_failed", words=TEST_FAILED)}
+        update={"deploy": _deploy("test_failed", words=never_live(TEST_FAILED))}
     ),
     "declined": READY_TO_DEPLOY.model_copy(
         update={"deploy": _deploy("declined", words="Too risky as it is")}
