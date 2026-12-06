@@ -33,6 +33,7 @@ from platform_api.orchestration.teams_flows import FlowMark, mark_of
 from platform_api.orchestration.teams_setup import (
     Connected,
     FlowDidNotAnswer,
+    FlowPoster,
     NotConnected,
     Posting,
     TeamsNow,
@@ -164,10 +165,10 @@ class TellFlowPost:
     """The team's Tell flow, which posts the card and sends the email (D1), at the address
     Settings names for Tell posts."""
 
-    def __init__(self, url: str, setup: TellSetup, posts: TeamsSetup) -> None:
+    def __init__(self, url: str, setup: TellSetup, poster: FlowPoster) -> None:
         self._url = url
         self._setup = setup
-        self._posts = posts
+        self._poster = poster
 
     @property
     def setup(self) -> TellSetup:
@@ -183,7 +184,7 @@ class TellFlowPost:
 
     async def send(self, run_id: RunId, block: str, message: TellMessage) -> None:
         try:
-            answer = await self._posts.poster.post(self._url, message.body())
+            answer = await self._poster.post(self._url, message.body())
         except FlowDidNotAnswer as error:
             raise NotConfirmed(f"Teams didn’t answer ({error})") from None
         if not 200 <= answer < 300:
@@ -207,7 +208,7 @@ class TellOutlets:
         tell = now.tell
         told = TellSetup(tell.channel or self.channel, tell.email_to, self.portal)
         if isinstance(tell, Connected):
-            return TellFlowPost(tell.url, told, self.setup)
+            return TellFlowPost(tell.url, told, self.setup.poster)
         return TellPractice(self.db, told, in_teams_panel=tell_in_practice(now))
 
 

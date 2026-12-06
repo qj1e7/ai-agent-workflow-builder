@@ -19,14 +19,28 @@ from platform_api.builder.tell_records import DeployTellRecords
 from platform_api.db import Database
 from platform_api.orchestration.approvals import Verdict
 from platform_api.orchestration.deploy_approvals import DeployApprovals
-from platform_api.orchestration.dispatch import PRACTICE, DispatchFailure, RetryPolicy
+from platform_api.orchestration.dispatch import (
+    PRACTICE,
+    ApprovalNotice,
+    ApprovalOutcome,
+    DispatchFailure,
+    Identity,
+    MessageRef,
+    RetryPolicy,
+    identity_of,
+)
 from platform_api.orchestration.model_settings import SettingsState
 from platform_api.orchestration.n8n_call_service import NodeCalls
 from platform_api.orchestration.n8n_calls import NodeCatalog, TellCall
 from platform_api.orchestration.people_store import People
 from platform_api.orchestration.runs import teams_address_renewed
 from platform_api.orchestration.service import Orchestrator
-from platform_api.orchestration.teams import TeamsStub, TeamsWorkflowsWebhook
+from platform_api.orchestration.teams import (
+    TeamsStub,
+    approval_card,
+    outcome_card,
+    webhook_message,
+)
 from platform_api.orchestration.teams_flows import mark_of
 from platform_api.orchestration.teams_posts import (
     CANT_POST,
@@ -34,6 +48,7 @@ from platform_api.orchestration.teams_posts import (
     TeamsApprovals,
     TeamsRequests,
     TellOutlets,
+    flow_identity,
     upgrade,
 )
 from platform_api.orchestration.teams_setup import (
@@ -82,6 +97,7 @@ pytestmark = pytest.mark.anyio
 ASKED = f"{SPEC.use_case_name} wants to make 1 change."
 APPROVED = f"{SPEC.use_case_name}: approved by Bob."
 TEST_POST = "A test post from AI Workflow Builder."
+DECIDED = ApprovalOutcome("approved", ("Bob",), "Software watchlist", "https://wab.example/a")
 
 
 def first_line(body: dict[str, Any]) -> str:
@@ -465,12 +481,33 @@ async def test_the_systems_port_reads_the_tell_flow_now_and_its_connector_is_a_p
 # Test 10: the upgrade.
 
 
+@dataclass
+class BeforeTheUpgrade:
+    """The sender before ADR 0063, which knew a channel by its whole address."""
+
+    url: str
+    client: httpx.AsyncClient
+
+    async def name_now(self) -> str:
+        return "CODESparks Ops"
+
+    async def identity_now(self) -> Identity:
+        return identity_of("teams_workflows", self.url)
+
+    async def announce(self, notice: ApprovalNotice) -> MessageRef:
+        await self.client.post(self.url, json=webhook_message(approval_card(notice)))
+        return MessageRef("CODESparks Ops", notice.approval_id, await self.identity_now())
+
+    async def update(self, ref: MessageRef, outcome: ApprovalOutcome) -> None:
+        await self.client.post(self.url, json=webhook_message(outcome_card(outcome)))
+
+
 async def test_a_card_posted_before_the_upgrade_still_gets_its_outcome(r: Running):
     """Before ADR 0063 a channel was known by its whole address. The first start knows it by its
     flow's mark, and carries the cards already posted over, so their outcomes still go."""
     deploy = DeployTeams(flow(A), None, None, "CODESparks Ops", ())
     before = httpx.AsyncClient(transport=httpx.MockTransport(r.p.flow.handle))
-    old = TeamsWorkflowsWebhook(flow(A), "CODESparks Ops", before)
+    old = BeforeTheUpgrade(flow(A), before)
     r.h.orchestrator = Orchestrator(
         r.h.db,
         r.h.log,
@@ -514,3 +551,42 @@ async def test_the_upgrade_puts_the_flow_in_use_beside_each_record_once_and_paus
     [kept] = row["systems"]
     assert (kept["address"], kept["first"]["mark"]) == (HOST, mark_of(flow(A)).mark)
     assert await DeployTellRecords(db).would_pause(mark_of(flow(A))) == 0
+
+
+# Moved from the senders ADR 0063 retired: the card's shape, and team request cards.
+
+
+async def test_an_approval_card_posts_as_one_adaptive_card_and_its_channel_is_known_by_its_flow(
+    p: Posts,
+):
+    await p.connect("approvals", flow(A), channel="CODESparks Ops")
+    ref = await p.approvals.announce(NOTICE_CARD)
+    await p.approvals.update(ref, DECIDED)
+
+    posted = [
+        body for url, body in p.flow.posts if url == flow(A) and first_line(body) != TEST_POST
+    ]
+    assert posted == [
+        webhook_message(approval_card(NOTICE_CARD)),
+        webhook_message(outcome_card(DECIDED)),
+    ]
+    assert posted[0]["attachments"][0]["contentType"] == "application/vnd.microsoft.card.adaptive"
+    assert ref == MessageRef(
+        "CODESparks Ops", NOTICE_CARD.approval_id, flow_identity(mark_of(flow(A)))
+    )
+    assert not any(part in ref.identity for part in (*SECRETS, HOST))
+
+
+async def test_a_team_request_card_has_one_button_and_a_failed_post_never_logs_its_address(
+    p: Posts, caplog: pytest.LogCaptureFixture
+):
+    await p.connect("requests", flow(B))
+    assert await TeamsRequests(p.setup).post(REQUEST) == "posted"
+    [body] = [b for url, b in p.flow.posts if url == flow(B) and first_line(b) != TEST_POST]
+    card = body["attachments"][0]["content"]
+    assert [a["title"] for a in card["actions"]] == ["Open in AI Workflow Builder"]
+    assert card["actions"][0]["url"] == REQUEST.open_url
+
+    p.flow.status = 500
+    assert await TeamsRequests(p.setup).post(REQUEST) == "failed"
+    assert not any(part in caplog.text for part in (*SECRETS, HOST))

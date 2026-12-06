@@ -19,7 +19,8 @@ from platform_api.orchestration.dispatch import PRACTICE, MessageRef
 from platform_api.orchestration.questions import insert_question, load_questions_for
 from platform_api.orchestration.runs import Pending
 from platform_api.orchestration.store import RunRecord, Store
-from platform_api.orchestration.teams import TeamsWorkflowsWebhook
+from platform_api.orchestration.teams_flows import mark_of
+from platform_api.orchestration.teams_posts import flow_identity
 from platform_api.orchestration.write_actions import Proposal, WriteAction, digest
 from platform_api.practice_jira import PracticeJira
 from platform_api.shared import ApprovalId, ProposalId, RunId, UserId
@@ -766,16 +767,15 @@ async def test_migration_0014_keeps_each_posts_channel_and_a_webhook_post_from_b
                 (approval_id, f"m-{approval_id}", adapter, NOW),
             )
     upgrade("orchestration", postgres.owner)
-    webhook = TeamsWorkflowsWebhook("https://teams.example/hook?sig=s", "CODESparks Ops")
+    identity = flow_identity(mark_of("https://teams.example/hook?sig=s"))
     async with db.transaction("orchestration") as uow:
         practice = await store.message_ref(uow, ApprovalId("apr_practice"))
         posted = await store.message_ref(uow, ApprovalId("apr_webhook"))
         await store.save_message_ref(
-            uow, ApprovalId("apr_webhook"), MessageRef("CODESparks Ops", "m-new", webhook.identity)
+            uow, ApprovalId("apr_webhook"), MessageRef("CODESparks Ops", "m-new", identity)
         )
-    await webhook.close()
     assert practice is not None and practice.identity == PRACTICE
-    assert posted is not None and posted.identity not in (PRACTICE, webhook.identity)
+    assert posted is not None and posted.identity not in (PRACTICE, identity)
 
     downgrade("orchestration", postgres.owner, "0013")
     try:

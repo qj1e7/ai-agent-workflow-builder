@@ -22,8 +22,6 @@ from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any, Literal, Protocol, cast
 
-import httpx
-
 from platform_api.db import Database, json
 from platform_api.monitoring import PLATFORM, PendingEvent, ToldData, ToldStatus
 from platform_api.orchestration.runs import (
@@ -409,39 +407,3 @@ class TellPractice:
                 )
             ).fetchall()
         return [dict(row) for row in rows]
-
-
-class TellFlow:
-    """The team's Tell flow in Power Automate, which posts the card and sends the email (D1).
-
-    Its address carries its own signature, so it comes from Key Vault, and no error or log line
-    holds it.
-    """
-
-    def __init__(self, url: str, setup: TellSetup, client: httpx.AsyncClient | None = None) -> None:
-        self._url = url
-        self._setup = setup
-        self._client = client or httpx.AsyncClient(timeout=10.0, follow_redirects=False)
-
-    @property
-    def setup(self) -> TellSetup:
-        return self._setup
-
-    @property
-    def practice(self) -> bool:
-        return False
-
-    @property
-    def in_teams_panel(self) -> bool:
-        return False
-
-    async def send(self, run_id: RunId, block: str, message: TellMessage) -> None:
-        try:
-            response = await self._client.post(self._url, json=message.body())
-        except (httpx.HTTPError, httpx.InvalidURL) as error:
-            raise NotConfirmed(f"Teams didn’t answer ({type(error).__name__})") from None
-        if not response.is_success:
-            raise NotConfirmed(f"Teams answered {response.status_code}")
-
-    async def close(self) -> None:
-        await self._client.aclose()

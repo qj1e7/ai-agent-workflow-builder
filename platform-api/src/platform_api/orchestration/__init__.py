@@ -340,7 +340,6 @@ from platform_api.orchestration.team_request_card import (
     RequestKind,
     RequestNotice,
     TeamsPost,
-    TeamsRequestChannel,
 )
 from platform_api.orchestration.teams import SUMMARY_LIMIT as CARD_SUMMARY_LIMIT
 from platform_api.orchestration.teams_flows import FlowMark
@@ -817,7 +816,6 @@ __all__ = [
     "Status",
     "Task",
     "TeamsPost",
-    "TeamsRequestChannel",
     "OpenRuns",
     "WatchFacts",
     "WatchedSoftware",

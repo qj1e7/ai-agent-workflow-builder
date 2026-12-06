@@ -10,8 +10,6 @@ import logging
 from dataclasses import dataclass
 from typing import Literal
 
-import httpx
-
 from platform_api.orchestration.teams import (
     OPEN_IN,
     AdaptiveCard,
@@ -20,7 +18,6 @@ from platform_api.orchestration.teams import (
     TextRun,
     _plain,  # pyright: ignore[reportPrivateUsage]
     _runs,  # pyright: ignore[reportPrivateUsage]
-    webhook_message,
 )
 
 logger = logging.getLogger(__name__)
@@ -57,34 +54,4 @@ def request_card(notice: RequestNotice) -> AdaptiveCard:
     )
 
 
-class TeamsRequestChannel:
-    """Posts new-request cards to a Teams Workflows webhook. With no address it posts nothing and
-    says so. The address carries its own signature, so no log line or error holds it."""
-
-    def __init__(self, url: str | None, client: httpx.AsyncClient | None = None) -> None:
-        self._url = url
-        self._client = client or (httpx.AsyncClient(timeout=10.0) if url else None)
-
-    async def post(self, notice: RequestNotice) -> TeamsPost:
-        if self._url is None or self._client is None:
-            return "no_channel"
-        try:
-            response = await self._client.post(
-                self._url, json=webhook_message(request_card(notice))
-            )
-        except (httpx.HTTPError, httpx.InvalidURL) as error:
-            logger.warning("A team request card was not posted (%s)", type(error).__name__)
-            return "failed"
-        if not response.is_success:
-            logger.warning(
-                "A team request card was not posted (Teams answered %s)", response.status_code
-            )
-            return "failed"
-        return "posted"
-
-    async def close(self) -> None:
-        if self._client is not None:
-            await self._client.aclose()
-
-
-__all__ = ["RequestKind", "RequestNotice", "TeamsPost", "TeamsRequestChannel", "request_card"]
+__all__ = ["RequestKind", "RequestNotice", "TeamsPost", "request_card"]

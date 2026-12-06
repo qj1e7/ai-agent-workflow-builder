@@ -83,7 +83,9 @@ from platform_api.orchestration.service import (
 )
 from platform_api.orchestration.spec import CardRun, CardsTask, N8nTarget, RunSpec
 from platform_api.orchestration.store import RETRY, START, RunRecord, Store
-from platform_api.orchestration.tell import FixedTells, TellFlow, Told
+from platform_api.orchestration.teams_posts import TellFlowPost
+from platform_api.orchestration.teams_setup import FlowPoster
+from platform_api.orchestration.tell import FixedTells, Told
 from platform_api.orchestration.write_actions import WriteGateway
 from platform_api.settings import N8nOwner
 from platform_api.shared import (
@@ -314,10 +316,10 @@ async def e(postgres: PostgresUrls) -> AsyncIterator[Engine]:
             failures=(failures := FakeFailures()),
             switch=(switch := Switch()),
             tells=FixedTells(
-                TellFlow(
+                TellFlowPost(
                     FLOW_URL,
                     SETUP,
-                    httpx.AsyncClient(transport=httpx.MockTransport((flow := Flow()).handle)),
+                    FlowPoster(httpx.MockTransport((flow := Flow()).handle)),
                 )
             ),
         )
