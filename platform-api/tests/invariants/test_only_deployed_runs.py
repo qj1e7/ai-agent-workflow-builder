@@ -57,7 +57,7 @@ from platform_api.builder.draft_tests import (
 from platform_api.builder.layout import RECORD
 from platform_api.builder.n8n_facts import BuilderWorkflowFacts
 from platform_api.builder.redeploys import TURN_BACK_ON
-from platform_api.builder.service import NOT_DEPLOYED_YET
+from platform_api.builder.service import NOT_DEPLOYED_YET, PUT_BACK_TRIES
 from platform_api.builder.sweep import Drifted, what_moved
 from platform_api.db import json
 from platform_api.migrations import downgrade, upgrade
@@ -1332,6 +1332,34 @@ async def failed_without_its_put_back(
     assert deploy.state == "test_failed"
     assert c.v.n8n.workflows[workflow_id]["versionId"] == deploy.n8n_version_id
     return use_case_id, workflow_id, deploy
+
+
+async def test_a_put_back_that_can_t_happen_is_given_up_after_a_few_rounds(
+    c: ChangeLab, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+):
+    """The Fable review of D5, m7. Someone saved n8n's draft in its editor after the failed
+    deploy, so the put back would write over their work and n8n's compare refuses it. The round
+    tries it a few times, then gives up and says so once, and asks n8n nothing more for it."""
+    use_case_id, workflow_id, failed = await failed_without_its_put_back(c, monkeypatch)
+    c.v.n8n.edit(workflow_id)
+    edited = c.v.n8n.workflows[workflow_id]["versionId"]
+
+    with caplog.at_level("WARNING"):
+        for _ in range(PUT_BACK_TRIES):
+            await c.deploys.work_once()
+    reads = len(c.v.n8n.calls)
+    with caplog.at_level("WARNING"):
+        await c.deploys.work_once()
+
+    assert len(c.v.n8n.calls) == reads, "nothing more asked of n8n"
+    assert c.v.n8n.workflows[workflow_id]["versionId"] == edited, "their draft stays"
+    assert caplog.text.count("gave up putting the version in use") == 1
+    row = await c.v.own.row(
+        "SELECT tries, left_at IS NOT NULL AS left FROM builder.put_back_tries"
+        " WHERE deploy_id = %s",
+        failed.deploy_id,
+    )
+    assert row == {"tries": PUT_BACK_TRIES, "left": True}
 
 
 async def test_no_put_back_while_another_deploy_of_the_workflow_is_on_its_way(

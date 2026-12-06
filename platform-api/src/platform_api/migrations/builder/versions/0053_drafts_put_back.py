@@ -24,8 +24,19 @@ def upgrade() -> None:
         );
         CREATE INDEX drafts_put_back_by_use_case ON builder.drafts_put_back (use_case_id, digest);
         GRANT SELECT, INSERT ON builder.drafts_put_back TO wab_builder;
+
+        -- A put back that can't happen, as the workflow is no longer on or paused or n8n's draft
+        -- changed since, is tried a few rounds, then left for good (the Fable review of D5, m7).
+        CREATE TABLE builder.put_back_tries (
+            deploy_id text PRIMARY KEY REFERENCES builder.deploys (deploy_id),
+            tries integer NOT NULL CHECK (tries > 0),
+            last_why text NOT NULL,
+            left_at timestamptz
+        );
+        GRANT SELECT, INSERT, UPDATE ON builder.put_back_tries TO wab_builder;
     """)
 
 
 def downgrade() -> None:
+    op.execute("DROP TABLE builder.put_back_tries")
     op.execute("DROP TABLE builder.drafts_put_back")

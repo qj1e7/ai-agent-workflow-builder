@@ -1068,7 +1068,7 @@ async def ended_beside(conn: Connection) -> list[Deploy]:
     2026, m6). A new workflow's draft deploy is one too, and its target leaves it alone. None
     while another deploy of the workflow is on its way: n8n keeps a draft's id when a save
     changes no block, so that deploy may be testing the same draft (the Fable review of D5,
-    m6)."""
+    m6). None the platform gave up putting back (`builder.put_back_tries`, m7)."""
     rows = await (
         await conn.execute(
             "SELECT d.* FROM builder.deploys d JOIN builder.use_cases u"
@@ -1077,6 +1077,8 @@ async def ended_beside(conn: Connection) -> list[Deploy]:
             " AND d.n8n_version_id IS NOT NULL AND u.n8n_draft_id = d.n8n_version_id"
             " AND u.deleted_at IS NULL AND NOT EXISTS (SELECT 1 FROM builder.deploys g"
             "   WHERE g.use_case_id = d.use_case_id AND g.state = ANY(%s))"
+            " AND NOT EXISTS (SELECT 1 FROM builder.put_back_tries t"
+            "   WHERE t.deploy_id = d.deploy_id AND t.left_at IS NOT NULL)"
             " ORDER BY d.pressed_at, d.deploy_id",
             (sorted(NEVER_LIVE), sorted(GOING)),
         )

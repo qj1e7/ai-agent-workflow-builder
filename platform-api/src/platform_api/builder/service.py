@@ -3,7 +3,7 @@ from collections.abc import Awaitable, Callable, Mapping, Sequence
 from copy import deepcopy
 from dataclasses import dataclass, replace
 from datetime import datetime
-from typing import Any, Literal, Protocol, cast
+from typing import Any, Final, Literal, Protocol, cast
 from zoneinfo import ZoneInfo
 
 import httpx
@@ -461,6 +461,9 @@ class LaidOut:
     log: tuple[BuildLineView, ...]
 
 
+PUT_BACK_TRIES: Final = 3
+"""Rounds a put back that can't happen is tried before the platform gives it up: the workflow
+is no longer on or paused, or n8n's draft changed since (the Fable review of D5, m7)."""
 NOT_DEPLOYED_YET = "It isn’t in n8n yet. Deploy to live runs its test run, which writes nothing."
 
 
@@ -680,6 +683,34 @@ class InUse:
     held: Held
     draft: str
     """n8n's draft after it."""
+
+
+async def _put_back_failed(uow: UnitOfWork, use_case_id: str, deploy_id: str, why: str) -> None:
+    """One more round in which the version in use couldn't go back over n8n's draft. After
+    `PUT_BACK_TRIES` the deploy is left for good, said once in the log (the Fable review of D5,
+    m7)."""
+    row = await (
+        await uow.conn.execute(
+            "INSERT INTO builder.put_back_tries (deploy_id, tries, last_why)"
+            " VALUES (%(deploy)s, 1, %(why)s) ON CONFLICT (deploy_id) DO UPDATE SET"
+            " tries = builder.put_back_tries.tries + 1, last_why = EXCLUDED.last_why"
+            " RETURNING tries",
+            {"deploy": deploy_id, "why": why},
+        )
+    ).fetchone()
+    if row is not None and row["tries"] >= PUT_BACK_TRIES:
+        await uow.conn.execute(
+            "UPDATE builder.put_back_tries SET left_at = %s WHERE deploy_id = %s",
+            (uow.now, deploy_id),
+        )
+        log.warning(
+            "gave up putting the version in use of %s back as n8n's draft after deploy %s,"
+            " tried %s times: %s",
+            use_case_id,
+            deploy_id,
+            row["tries"],
+            why,
+        )
 
 
 class Builder:
@@ -2377,7 +2408,9 @@ class Builder:
         gives the draft an id of its own, which is kept with the version in use's run digest,
         so the version check counts it as the version in use (`deploys.counted_for`) and Test
         run on the live workflow runs the version in use again. n8n not answering leaves the
-        draft for the next round."""
+        draft for the next round. A put back that can't happen, as the workflow isn't on or
+        paused or n8n's draft changed since, is given up after `PUT_BACK_TRIES` rounds (the
+        Fable review of D5, m7)."""
         if self._n8n is None:
             return
         async with self._db.transaction("builder") as uow:
@@ -2385,7 +2418,10 @@ class Builder:
             row = await (
                 await uow.conn.execute(_USE_CASE_ROW + " FOR UPDATE", (use_case_id,))
             ).fetchone()
-            if row is None or not _own(row) or row["n8n_draft_id"] != tried:
+            if row is None or row["n8n_draft_id"] != tried:
+                return
+            if not _own(row):
+                await _put_back_failed(uow, use_case_id, deploy_id, "not in the platform's n8n")
                 return
             going = await (
                 await uow.conn.execute(
@@ -2406,6 +2442,7 @@ class Builder:
                 return
             lifecycle = lifecycle_of(row)
             if not isinstance(lifecycle, On | Paused):
+                await _put_back_failed(uow, use_case_id, deploy_id, "neither on nor paused")
                 return
             current = (await versions_of(uow.conn, use_case_id))[0]
             stored = await (
@@ -2416,6 +2453,7 @@ class Builder:
                 )
             ).fetchone()
             if current.held is None or stored is None or stored["digest"] is None:
+                await _put_back_failed(uow, use_case_id, deploy_id, "no version in use kept")
                 return
             live = current.held.version_id if is_on(lifecycle) else None
             try:
@@ -2431,6 +2469,7 @@ class Builder:
                 return
             if isinstance(put, ChangedInN8n):
                 log.warning("n8n's draft of %s changed since, so it was left", use_case_id)
+                await _put_back_failed(uow, use_case_id, deploy_id, "n8n's draft changed since")
                 return
             await uow.conn.execute(
                 "INSERT INTO builder.drafts_put_back"
