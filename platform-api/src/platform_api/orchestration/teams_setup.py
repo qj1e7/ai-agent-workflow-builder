@@ -262,11 +262,12 @@ def pauses_words(count: int) -> str:
 
 
 def waiting_words(count: int) -> str:
-    approvals = "1 approval is" if count == 1 else f"{count} approvals are"
-    return (
-        f"{approvals} waiting. Their cards stay in the old channel, and nobody is nudged in the "
-        "new one."
+    cards = (
+        "1 approval is waiting. Its card stays"
+        if count == 1
+        else f"{count} approvals are waiting. Their cards stay"
     )
+    return f"{cards} in the old channel, and nobody is nudged in the new one."
 
 
 def _paused_words(count: int) -> str:

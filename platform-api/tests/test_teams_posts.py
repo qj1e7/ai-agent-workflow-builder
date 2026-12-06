@@ -356,7 +356,7 @@ async def test_the_approval_rows_warning_counts_the_approvals_waiting_and_posts_
 
     asked = await p.setup.save("approvals", TeamsGiven(flow(B), None, None, False), ALICE)
     assert asked == AskFirst(
-        "1 approval is waiting. Their cards stay in the old channel, and nobody is nudged in "
+        "1 approval is waiting. Its card stays in the old channel, and nobody is nudged in "
         "the new one."
     )
     assert [url for url, _ in p.flow.posts if url == flow(B)] == []

@@ -932,6 +932,15 @@ button.dneeds .dcount { background: #ffd7d2; color: #7d1209; }
 .cs-foot { border-top: 0; padding-top: 0; }
 .cs-f { display: grid; gap: 4px; width: 100%; max-width: 440px; font-weight: 600; }
 .cs-f input { font-weight: 400; }
+/* Teams posts (ADR 0063): one card, three rows, each with its own form under it. */
+.tp { margin-top: 16px; }
+.tp .rows li { grid-template-columns: minmax(0, 1fr) auto; }
+.tp-acts { display: inline-flex; flex-wrap: wrap; gap: 8px; justify-content: flex-end; }
+.tp-form { grid-column: 1 / -1; display: grid; gap: 10px; justify-items: start; padding: 4px 0 6px; }
+.tp-form textarea { width: 100%; max-width: 440px; min-height: 64px; border: 1.5px solid var(--line-strong); border-radius: var(--r-sm); padding: 7px 12px; background: var(--surface); font: inherit; font-weight: 400; }
+.tp-form textarea:focus { outline: none; border-color: var(--ink); box-shadow: 0 0 0 3px rgb(15 26 43 / .14); }
+.tp-msg[data-tone="bad"] { color: var(--stop-text); font-weight: 600; }
+.tp-msg[data-tone="ok"] { color: var(--ok-text); font-weight: 600; }
 .cs-body input[type="search"] { max-width: 440px; }
 [data-cslist] { width: 100%; }
 .cs-list { list-style: none; margin: 4px 0 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: 8px; width: 100%; }
@@ -995,6 +1004,7 @@ button.dneeds .dcount { background: #ffd7d2; color: #7d1209; }
     <div class="ctl"><span class="lbl" id="drift-l">Changed outside</span><div class="seg" id="driftSeg" role="group" aria-labelledby="drift-l"><button type="button" data-drift="off">No</button><button type="button" data-drift="on">Yes</button></div></div>
     <div class="ctl"><span class="lbl" id="apv-l">Approval switch</span><div class="seg" id="apvSeg" role="group" aria-labelledby="apv-l"><button type="button" data-apv="on">On</button><button type="button" data-apv="off">Off</button></div></div>
     <div class="ctl"><span class="lbl" id="test-l">Test connection</span><div class="seg" id="testSeg" role="group" aria-labelledby="test-l"><button type="button" data-test="pass">Passes</button><button type="button" data-test="fail">Fails</button></div></div>
+    <div class="ctl"><span class="lbl" id="tph-l">Teams environment</span><div class="seg" id="tphSeg" role="group" aria-labelledby="tph-l"><button type="button" data-tph="on">Named</button><button type="button" data-tph="off">Not named</button></div></div>
     <div class="ctl"><span class="lbl" id="dtest-l">Deploy’s test run</span><div class="seg" id="dtestSeg" role="group" aria-labelledby="dtest-l"><button type="button" data-dtest="pass">Passes</button><button type="button" data-dtest="fail">Fails</button></div></div>
     <div class="ctl"><span class="lbl" id="dagain-l">Test run again</span><div class="seg" id="dagainSeg" role="group" aria-labelledby="dagain-l"><button type="button" data-dagain="yes">Can start</button><button type="button" data-dagain="passed">Passed</button><button type="button" data-dagain="old">Over 7 days</button></div></div>
     <div class="ctl"><span class="lbl" id="nw-l">New words</span><div class="seg" id="nwSeg" role="group" aria-labelledby="nw-l"><button type="button" data-nwv="on">Show</button><button type="button" data-nwv="off">Hide</button></div><span class="nw-count" id="nwCount" aria-live="polite"></span></div>
@@ -4138,7 +4148,7 @@ let CSET = null;
 const DEF0 = { jira: 'OPS', teams: 'Approvals', tz: 'Singapore time', appr: 'Any Approver on the team' };
 let DEF = clone(DEF0);
 let DEFED = null;
-function resetConn() { CONN = clone(CONN0); CSET = null; DEF = clone(DEF0); DEFED = null; }
+function resetConn() { CONN = clone(CONN0); CSET = null; DEF = clone(DEF0); DEFED = null; TP = { ...TP_START(), hosts: TP.hosts }; }
 
 /* Places a question can be about, with the names the real system holds. A name that isn't here is "not found". */
 const PLACE = {
@@ -4308,6 +4318,88 @@ const JIRA_READS = 'Workflows read whatever this key can read, for anyone who bu
 const jiraWriteCard = () => `<article class="conn" aria-label="Jira, for approved changes"><div class="conn-top"><span class="sys" aria-hidden="true">${ICON.write}</span><div><h4 class="conn-name">${nw('Jira, for approved changes')}</h4><p class="conn-when">${nw('https://codesparks.atlassian.net · changes@codesparks.example')}</p><p class="conn-when">${nw('Set in the platform’s settings, not here.')}</p></div></div>
     <p class="s">${nw('The account our Make the approved changes block writes with.')}</p>
     <dl class="uses can" aria-label="What approved changes can do in Jira"><div><dt>${nw('Changes')}</dt><dd><ul>${CAT.jira.c.map((u) => `<li>${nw(u)}</li>`).join('')}</ul></dd></div></dl></article>`;
+/* Teams posts, on Settings, Systems (ADR 0063). Where the platform's own cards go: approval requests, Tells and team requests. Any Operator connects each, and every save sends a test post first. The address is write-only: the form never fills it back, and no page shows it. A flow's last 4 characters tell flows apart. Only a different Tell flow pauses workflows; nothing else does. */
+const TP_ROWS = [['approvals', 'Approval requests'], ['tell', 'Tell posts'], ['requests', 'Team requests']];
+const TP_START = () => ({ hosts: true, rows: { approvals: { st: 'on', by: 'Carol', at: 'yesterday 16:40', flow: 'a1b2', ch: 'CODESparks Ops' }, tell: { st: 'settings', flow: '9f3c', ch: 'CODESparks Ops', mail: ['support@codesparks.example'] }, requests: { st: 'off' } }, open: '', off: '', msg: null, ask: '', tested: 0 });
+let TP = TP_START();
+const TP_FLOW = /^https:\/\/[a-z0-9.-]+\.environment\.api\.powerplatform\.com(:443)?\/(powerautomate\/automations\/direct\/)?workflows\/([0-9a-f-]+)\/triggers\/manual\/paths\/invoke\?[^#%\\]*\bsig=[^&#]+/i;
+const tpName = () => (W.user === 'bob' ? 'Bob' : 'Alice');
+const tpWaiting = () => Object.values(W.dw || {}).filter((d) => d.status === 'sent').length + (W.stage === 'waiting' ? 1 : 0);
+function tpLine(k, r) {
+  const where = r.ch && k !== 'requests' ? `, posting in ${r.ch}` : '';
+  if (r.st === 'on') return `Connected by ${r.by}, ${r.at}. Flow …${r.flow}${where}.${r.ren ? ` Renewed by ${r.ren}.` : ''}`;
+  if (r.st === 'settings') return `Set in the platform’s settings. Flow …${r.flow}${where}.`;
+  if (k === 'requests') return TP.rows.approvals.st === 'off' ? 'Not connected.' : 'Not connected. Team requests go to the approval requests channel.';
+  return k === 'approvals' ? 'Not connected. Cards go to the practice Teams copy.' : 'Not connected.';
+}
+const TP_THEN = { approvals: 'Cards then go to the practice Teams copy.', tell: 'Tells then post nothing.', requests: 'Team requests then go to the approval requests channel.' };
+function tpForm(k, r) {
+  const on = r.st === 'on';
+  const ask = TP.ask ? `<div class="ap-ask" role="group" aria-labelledby="tpAskH"><p><b id="tpAskH">${nw(TP.ask)}</b></p><div class="c-act"><button class="btn ghost sm" type="button" data-tpcancel>${nw(k === 'tell' ? 'Keep the old flow' : 'Cancel')}</button><button class="btn${k === 'tell' ? ' danger' : ''} sm" type="button" data-tpgo>${nw(k === 'tell' ? 'Save and pause them' : 'Save anyway')}</button></div></div>` : '';
+  return `<form class="tp-form" data-tpf="${k}" aria-label="${TP_ROWS.find((x) => x[0] === k)[1]}">
+    <label class="cs-f" for="tpAddr">${nw('Flow address')}<input id="tpAddr" type="password" autocomplete="new-password" spellcheck="false" placeholder="${on ? 'Leave empty to keep the saved one' : 'https://…/triggers/manual/paths/invoke?…'}"></label>
+    <span class="s">${nw(k === 'requests' && !on ? 'Paste the address from your flow’s first step. Leave empty to use the approval requests channel.' : 'Paste the address from your flow’s first step.')}</span>
+    ${k === 'requests' ? '' : `<label class="cs-f" for="tpCh">${nw('Channel name')}<input id="tpCh" type="text" autocomplete="off" value="${esc(r.ch || 'CODESparks Ops')}"></label>`}
+    ${k === 'tell' ? `<label class="cs-f" for="tpMail">${nw('Emails, one a line')}<textarea id="tpMail" spellcheck="false">${esc((r.mail || []).join('\n'))}</textarea></label>` : ''}
+    <p class="tp-msg small" role="status"${TP.msg ? ` data-tone="${TP.msg.tone}"` : ''}>${TP.msg ? nw(TP.msg.text) : ''}</p>
+    ${ask || `<div class="c-act"><button class="btn ghost sm" type="button" data-tpcancel>Cancel</button><button class="btn sm" type="submit">${nw('Test and save')}</button></div>`}
+  </form>`;
+}
+function tpRow(k, label) {
+  const r = TP.rows[k];
+  const can = canEdit();
+  const open = TP.open === k;
+  const offAsk = TP.off === k;
+  const btns = !can || open || offAsk ? '' : `${TP.hosts ? `<button class="btn${r.st === 'off' ? '' : ' ghost'} sm" type="button" data-tpsopen="${k}">${nw(r.st === 'off' ? 'Connect' : 'Change')}</button>` : ''}${r.st === 'off' ? '' : `<button class="btn ghost sm" type="button" data-tpoff="${k}">${nw('Disconnect')}</button>`}`;
+  const mail = k === 'tell' && r.st !== 'off' ? `<span class="s">${nw(r.mail && r.mail.length ? `Emails ${r.mail.join(', ')}.` : 'Emails nobody.')}</span>` : '';
+  const done = !open && TP.msg && TP.msg.k === k ? `<span class="s tp-msg" role="status" data-tone="ok">${nw(TP.msg.text)}</span>` : '';
+  const off = offAsk ? `<div class="ap-ask tp-form" role="group" aria-labelledby="tpOffH"><p><b id="tpOffH">${nw(`Disconnect ${label.toLowerCase()}?`)}</b> ${nw(`Nothing pauses. ${TP_THEN[k]}`)}</p><div class="c-act"><button class="btn ghost sm" type="button" data-tpkeep>${nw('Keep it')}</button><button class="btn danger sm" type="button" data-tpoffyes="${k}">${nw('Disconnect')}</button></div></div>` : '';
+  return `<li><span><b>${nw(label)}</b><span class="s">${nw(tpLine(k, r))}</span>${mail}${done}</span><span class="tp-acts">${btns}</span>${open ? tpForm(k, r) : off}</li>`;
+}
+function tpCard() {
+  const can = canEdit();
+  const note = !TP.hosts ? `<p class="callout">${ICON.alert}<span>${nw('Ask whoever runs the platform to name your Power Automate environment first.')}</span></p>` : '';
+  return `<article class="conn tp" aria-label="Teams posts"><div class="conn-top"><span class="sys" aria-hidden="true">${ICON.msg}</span><div><h4 class="conn-name">${nw('Teams posts')}</h4><p class="conn-when">${nw('The platform’s own cards in Teams. Workflows’ own Teams steps use Microsoft Teams above.')}</p></div></div>
+    ${note}<ul class="rows">${TP_ROWS.map(([k, label]) => tpRow(k, label)).join('')}</ul>
+    <p class="small muted">${nw(can ? 'Any Operator can connect these. Each save sends a test post first. Nobody sees an address after it is saved.' : 'Operators connect these.')}</p></article>`;
+}
+function tpSave(form, sure = false) {
+  const k = form.dataset.tpf;
+  const r = TP.rows[k];
+  const typed = sure && TP.keep ? TP.keep : { addr: $('#tpAddr', form).value.trim(), ch: $('#tpCh', form)?.value.trim(), mail: $('#tpMail', form)?.value || '' };
+  const addr = typed.addr;
+  const ch = k === 'requests' ? null : (typed.ch || r.ch);
+  const mail = k === 'tell' ? typed.mail.split('\n').map((x) => x.trim()).filter(Boolean) : [];
+  /* A refusal says why in place, so what the person typed stays in the form for them to fix. */
+  const say = (text) => {
+    TP.msg = { tone: 'bad', text, k };
+    if (TP.ask) { TP.ask = ''; TP.keep = null; refresh(); } else { const m = $('.tp-msg', form); m.dataset.tone = 'bad'; m.innerHTML = nw(text); }
+    vis('#tpAddr')?.focus();
+  };
+  if (!TP.hosts) return say('Ask whoever runs the platform to name your Power Automate environment first.');
+  const m = addr ? TP_FLOW.exec(addr) : null;
+  if (addr && !m) return say('That isn’t your team’s Power Automate flow address.');
+  if (!addr && r.st !== 'on') return say('Paste the address from your flow’s first step.');
+  const bad = mail.find((x) => !/^[^@\s,;<>]+@codesparks\.example$/i.test(x));
+  if (bad) return say(/^[^@\s,;<>]+@[^@\s,;<>]+\.[^@\s,;<>]+$/.test(bad) ? `${bad} isn’t at a domain the team may email.` : `“${bad}” isn’t one email.`);
+  const flow = m ? m[3].slice(-4) : r.flow;
+  const other = (r.st === 'on' || r.st === 'settings') && flow !== r.flow;
+  if (!sure) {
+    if (k === 'tell' && other) { TP.ask = 'This pauses 2 live workflows until each is deployed again.'; TP.msg = null; TP.keep = typed; refresh(); vis('[data-tpgo]')?.focus(); return; }
+    const n = tpWaiting();
+    if (k === 'approvals' && other && n) { TP.ask = n === 1 ? '1 approval is waiting. Its card stays in the old channel, and nobody is nudged in the new one.' : `${n} approvals are waiting. Their cards stay in the old channel, and nobody is nudged in the new one.`; TP.msg = null; TP.keep = typed; refresh(); vis('[data-tpgo]')?.focus(); return; }
+  }
+  if (Date.now() - TP.tested < 60000) return say('Wait a minute before the next test post.');
+  TP.tested = Date.now();
+  if (TESTRES === 'fail') return say('The flow didn’t take the test post (404). Nothing changed.');
+  const renewal = r.st === 'on' && flow === r.flow;
+  TP.rows[k] = renewal ? { ...r, ch, mail, ren: `${tpName()}, today 10:20` } : { st: 'on', by: tpName(), at: 'today 10:20', flow, ch, mail };
+  const where = ch || 'the channel your flow posts in';
+  TP.msg = { tone: 'ok', k, text: `Sent a test post. Check ${where}${k === 'tell' && mail.length ? ' and your inbox' : ''}.${k === 'tell' && other ? ' 2 workflows paused.' : ''}` };
+  TP.open = ''; TP.ask = ''; TP.keep = null;
+  refresh();
+  vis(`[data-tpsopen="${k}"]`)?.focus();
+}
 function connCard(id) {
   const S = CAT[id];
   const c = CONN[id];
@@ -4336,7 +4428,8 @@ function connHTML() {
   return `<p class="health"><span class="hdots" aria-hidden="true">${ids.map((i) => `<i class="${CONN[i].st === 'bad' ? 'bad' : ''}"></i>`).join('')}</span><span><b>${nw(`${ok} of ${ids.length} working.`)}</b> ${nw('A check only reads, so it never changes anything.')}</span>${can && !adding ? `<button class="btn sm" type="button" data-csopen="|settings" style="margin-inline-start:auto">${nw('Add a system')}</button>` : ''}</p>
   <p class="small muted">${nw(can ? 'Any Operator can add, update or fix a system. Nobody sees a key after it is saved.' : 'Everyone can see if a system works. Operators add, update and fix them.')}</p>
   ${adding ? '<div data-live="cset" data-id="" data-where="settings"></div>' : ''}
-  <div class="conn-grid">${ids.map((i) => connCard(i) + (i === 'jira' ? jiraWriteCard() : '')).join('')}</div>`;
+  <div class="conn-grid">${ids.map((i) => connCard(i) + (i === 'jira' ? jiraWriteCard() : '')).join('')}</div>
+  ${tpCard()}`;
 }
 const DEFROWS = [
   { id: 'jira', label: 'Jira project', place: 'jira' },
@@ -4725,7 +4818,7 @@ $('#composer').addEventListener('submit', (e) => {
 });
 app.addEventListener('submit', (e) => {
   const f = e.target;
-  const act = f.matches('[data-ptf]') ? typedPart : f.matches('[data-askf]') ? askSend : f.matches('[data-dtf]') ? dTyped : f.matches('[data-dlf]') ? dLinked : f.matches('[data-fbf]') ? fbSend : f.matches('[data-addf]') ? addSoft : null;
+  const act = f.matches('[data-ptf]') ? typedPart : f.matches('[data-askf]') ? askSend : f.matches('[data-dtf]') ? dTyped : f.matches('[data-dlf]') ? dLinked : f.matches('[data-fbf]') ? fbSend : f.matches('[data-addf]') ? addSoft : f.matches('[data-tpf]') ? tpSave : null;
   if (!act) return;
   e.preventDefault();
   if (!playing) act(f);
@@ -4791,6 +4884,12 @@ app.addEventListener('click', (e) => {
   if (pick('[data-csdone]')) { csDone(); return; }
   if (pick('[data-cscancel]')) { CSET = null; refresh(); return; }
   if (pick('[data-apsw]')) { if (W.user !== 'bob') return; if (APPR.on) { APPR.ask = true; refresh(); vis('[data-apkeep]')?.focus(); } else { setAppr(true); toast('Approval is on. Each deploy to live waits for an Approver.'); vis('[data-apsw]')?.focus(); } return; }
+  if (pick('[data-tpsopen]')) { if (!canEdit()) return; TP.open = pick('[data-tpsopen]').dataset.tpsopen; TP.off = ''; TP.msg = null; TP.ask = ''; refresh(); vis('#tpAddr')?.focus(); return; }
+  if (pick('[data-tpcancel]')) { const k = TP.open; TP.open = ''; TP.ask = ''; TP.keep = null; TP.msg = null; refresh(); vis(`[data-tpsopen="${k}"]`)?.focus(); return; }
+  if (pick('[data-tpgo]')) { const f = vis('[data-tpf]'); if (f && canEdit()) tpSave(f, true); return; }
+  if (pick('[data-tpoff]')) { if (!canEdit()) return; TP.off = pick('[data-tpoff]').dataset.tpoff; TP.open = ''; TP.msg = null; refresh(); vis('[data-tpkeep]')?.focus(); return; }
+  if (pick('[data-tpkeep]')) { const k = TP.off; TP.off = ''; refresh(); vis(`[data-tpoff="${k}"]`)?.focus(); return; }
+  if (pick('[data-tpoffyes]')) { if (!canEdit()) return; const k = pick('[data-tpoffyes]').dataset.tpoffyes; TP.rows[k] = { st: 'off', ch: TP.rows[k].ch }; TP.off = ''; TP.msg = { tone: 'ok', k, text: 'Disconnected. Nothing paused.' }; refresh(); vis(`[data-tpsopen="${k}"]`)?.focus(); toast('Disconnected. Nothing paused.'); return; }
   if (pick('[data-apkeep]')) { APPR.ask = false; refresh(); vis('[data-apsw]')?.focus(); return; }
   if (pick('[data-apoffyes]')) { if (W.user !== 'bob') return; setAppr(false); toast('Approval is off. Workflows now go live without an Approver.'); vis('[data-apsw]')?.focus(); return; }
   if (pick('[data-apgo]')) { W.stab = STABS().indexOf('Approval'); quiet(railGo('settings')); return; }
@@ -4935,6 +5034,8 @@ $('#apvSeg').addEventListener('click', (e) => { const b = e.target.closest('butt
 press($('#apvSeg'), 'data-apv', 'on');
 $('#testSeg').addEventListener('click', (e) => { const b = e.target.closest('button'); if (!b) return; TESTRES = b.dataset.test; press($('#testSeg'), 'data-test', TESTRES); });
 press($('#testSeg'), 'data-test', TESTRES);
+$('#tphSeg').addEventListener('click', (e) => { const b = e.target.closest('button'); if (!b) return; TP.hosts = b.dataset.tph === 'on'; TP.open = ''; TP.ask = ''; TP.msg = null; press($('#tphSeg'), 'data-tph', b.dataset.tph); refresh(); });
+press($('#tphSeg'), 'data-tph', 'on');
 $('#dtestSeg').addEventListener('click', (e) => { const b = e.target.closest('button'); if (!b) return; DTEST = b.dataset.dtest; press($('#dtestSeg'), 'data-dtest', DTEST); });
 press($('#dtestSeg'), 'data-dtest', DTEST);
 $('#dagainSeg').addEventListener('click', (e) => { const b = e.target.closest('button'); if (!b) return; DAGAIN = b.dataset.dagain; press($('#dagainSeg'), 'data-dagain', DAGAIN); refresh(); });
