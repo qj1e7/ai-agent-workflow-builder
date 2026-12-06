@@ -1787,7 +1787,13 @@ class DraftedWorkflows:
         assert revision.document is not None and revision.plan is not None
         checked = await self._checked(kept, revision, viewer.user_id)
         refusal = await self._approvals.why_not(state, viewer)
-        why_not = WHY_NOT[refusal] if refusal is not None else _held_by_today(checked)
+        why_not = (
+            WHY_NOT[refusal]
+            if refusal is not None
+            else CONNECTED_IT
+            if await self._connected_it(state.request.id, viewer)
+            else _held_by_today(checked)
+        )
         deploys = self._deploys
         deploy = None if deploys is None else await deploys.of_approval(state.request.id)
         described = None if deploy is None else deploy.described
@@ -1824,7 +1830,13 @@ class DraftedWorkflows:
         if shown is None:
             return None
         refusal = await self._approvals.why_not(state, viewer)
-        why_not = WHY_NOT[refusal] if refusal is not None else shown.held
+        why_not = (
+            WHY_NOT[refusal]
+            if refusal is not None
+            else CONNECTED_IT
+            if await self._connected_it(state.request.id, viewer)
+            else shown.held
+        )
         deploys = self._deploys
         deploy = None if deploys is None else await deploys.of_approval(state.request.id)
         described = None if deploy is None else deploy.described
@@ -1856,6 +1868,8 @@ class DraftedWorkflows:
     ) -> tuple[DeployApprovalView, bool] | Forbidden | NotFound:
         """The gate decides. True with a decision recorded now, False with one recorded before."""
         verdict = Verdict.APPROVE if decision.verdict == "approve" else Verdict.DECLINE
+        if await self._connected_it(ApprovalId(approval_id), viewer):
+            return Forbidden(CONNECTED_IT)
         if verdict is Verdict.APPROVE:
             held = await self._held_now(approval_id)
             if isinstance(held, NotFound):
@@ -2337,6 +2351,17 @@ class DraftedWorkflows:
             update={"agent_cards": [library_card(card) for card in cards[:50]]}
         )
 
+    async def _connected_it(self, approval_id: ApprovalId, viewer: Principal) -> bool:
+        """The viewer connected the Tell flow a deploy whose record named none goes by, after the
+        press, so is a party to it (Fable m2)."""
+        deploys = self._deploys
+        deploy = None if deploys is None else await deploys.of_approval(approval_id)
+        return (
+            deploys is not None
+            and deploy is not None
+            and viewer.user_id in await deploys.tell_connectors(deploy)
+        )
+
     async def _held_now(self, approval_id: str) -> str | None | NotFound:
         """Why a yes would be taken on a revision today's rules wouldn't deploy."""
         state = await self._approvals.get(ApprovalId(approval_id))
@@ -2643,6 +2668,10 @@ class DraftedWorkflows:
             names={n.value: n.name for n in seen} | {page.id: page.name for page in pages},
         ), when
 
+
+CONNECTED_IT: Final = "You can’t decide it. You connected its Teams flow after it was asked."
+"""Whoever connected the Tell flow a deploy whose Tell named no flow goes by is a party to it
+(Fable m2): only they saw the flow come in."""
 
 WHY_NOT: Final[Mapping[Refusal, str]] = {
     Refusal.OWN_WORK: (

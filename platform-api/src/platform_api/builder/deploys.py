@@ -567,6 +567,10 @@ class Deploys:
         """Each system whose key was renewed, with the last renewal, as the Systems port says."""
         return await self._systems.renewals()
 
+    async def tell_connectors(self, deploy: Deploy) -> frozenset[UserId]:
+        """Who connected a Tell flow the deploy's record named none for (`tell_connectors`)."""
+        return tell_connectors(deploy.described, await self._systems.key_savers())
+
     async def latest(self, use_case_id: str) -> Deploy | None:
         """The newest deploy of the workflow, a record from before Deploy to live included. A
         carried record is no press, so it is never one."""
@@ -1549,6 +1553,17 @@ def tell_moved(place: SystemPlace, now: SystemPlace | None) -> bool:
     if place.first is not None:
         return place.first.mark != connected
     return place.address != TELL_NONE
+
+
+def tell_connectors(described: Described | None, savers: Mapping[str, UserId]) -> frozenset[UserId]:
+    """Who connected the Tell flow a record whose Tell named no flow goes by: its first flow's
+    connector, and whoever connected the flow in use now. Each came after the press, so each is
+    a party to it (Fable m2)."""
+    if described is None:
+        return frozenset()
+    nones = [p for p in described.systems if p.system in TELL_SYSTEMS and p.address == TELL_NONE]
+    found = {p.first.by for p in nones if p.first is not None and p.first.by is not None}
+    return frozenset(found | {savers[p.system] for p in nones if p.system in savers})
 
 
 def tell_words(place: SystemPlace) -> str:

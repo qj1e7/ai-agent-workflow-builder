@@ -16,6 +16,7 @@ from platform_api.builder.deploys import (
     SystemPlace,
     moved_places,
     still_in_place,
+    tell_connectors,
     tell_said,
     tell_words,
 )
@@ -260,6 +261,18 @@ async def test_a_different_flow_would_pause_each_live_workflow_that_goes_by_anot
 
     assert await records.would_pause(A) == 0, "the same flow again pauses nothing"
     assert await records.would_pause(B) == 2, "uc_a and uc_none go by flow A, uc_later by the next"
+
+
+def test_whoever_connected_the_flow_a_record_that_named_none_goes_by_is_a_party():
+    """Fable m2: the first flow's connector, and whoever connected the flow in use now."""
+    dana = {"Teams": UserId("dana"), "Jira": UserId("dana")}
+    assert tell_connectors(record(tell(TELL_NONE, first=A)), {}) == {"carol"}
+    assert tell_connectors(record(tell(TELL_NONE, first=A)), dana) == {"carol", "dana"}
+    assert tell_connectors(record(tell(TELL_NONE)), dana) == {"dana"}
+    assert tell_connectors(record(tell(A.mark)), dana) == frozenset(), "it named its flow"
+    jira = SystemPlace("Jira", "https://jira.example.test", None)
+    assert tell_connectors(record(jira), dana) == frozenset()
+    assert tell_connectors(None, dana) == frozenset()
 
 
 def test_a_moved_tell_place_is_said_by_its_flow_and_never_by_its_mark():

@@ -18,6 +18,7 @@ from platform_api.builder.deploys import (
     APPROVED_JIRA,
     LEASE,
     NO_LONGER_AN_OPERATOR,
+    TELL_NONE,
     TEST_FAILED,
     AskedWrite,
     Carrying,
@@ -39,6 +40,7 @@ from platform_api.builder.deploys import (
     never_live,
     still_in_place,
 )
+from platform_api.builder.drafted_workflows import CONNECTED_IT
 from platform_api.builder.layout import CREATE_TICKET, NEWER, lay_out
 from platform_api.builder.n8n_facts import BuilderWorkflowFacts
 from platform_api.builder.versions import SCHEDULE_TYPE, run_digest, with_schedule
@@ -358,6 +360,42 @@ async def test_a_party_is_refused_on_the_deploy_page_and_its_decision(lab: Lab):
         assert page["you_can_decide"] is False
         assert (await lab.approve(approval_id, user=party)).status_code == 403
 
+    assert (await lab.read(view["drafted_id"]))["deploy"]["state"] == "waiting"
+
+
+async def test_whoever_connected_the_first_tell_flow_after_the_press_can_t_decide_it(
+    lab: Lab, postgres: PostgresUrls
+):
+    """Fable m2: Carol presses while Teams isn't connected, so the record names no flow. Bob
+    connects one before anyone decides. He is a party: the one who saw the flow come in never
+    approves it alone."""
+    view = await lab.start(user="alice")
+    pressed = (await lab.deploy(view["drafted_id"], view["revision"], user="carol")).json()
+    approval_id = pressed["approval"]["approval_id"]
+    first = {"mark": "flow:aaaaaaaaaaaaaaaa", "end": "a1b2", "by": "bob", "by_name": "Bob"}
+    with psycopg.connect(postgres.owner, autocommit=True) as conn:
+        conn.execute(
+            "UPDATE builder.deploys SET systems = %s, writes = coalesce(writes, '[]')"
+            " WHERE deploy_id = %s",
+            (
+                json(
+                    [
+                        {
+                            "system": "Teams",
+                            "address": TELL_NONE,
+                            "account": None,
+                            "first": first | {"at": (NOW + timedelta(hours=1)).isoformat()},
+                        }
+                    ]
+                ),
+                pressed["deploy"]["deploy_id"],
+            ),
+        )
+
+    page = (await lab.call("bob", "GET", f"/api/v1/deploy-approvals/{approval_id}")).json()
+    assert (page["you_can_decide"], page["why_not"]) == (False, CONNECTED_IT)
+    refused = await lab.approve(approval_id)
+    assert (refused.status_code, refused.json()["detail"]) == (403, CONNECTED_IT)
     assert (await lab.read(view["drafted_id"]))["deploy"]["state"] == "waiting"
 
 
