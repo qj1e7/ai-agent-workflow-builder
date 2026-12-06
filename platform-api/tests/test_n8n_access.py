@@ -141,9 +141,7 @@ async def test_a_draft_names_who_made_it_since_nobody_published_it_yet(s: InN8n)
     s.n8n.workflows[workflow_id]["shared"] = [
         {"projectId": PLATFORM_PROJECT, "role": "workflow:owner"}
     ]
-    row = await s.own.row(
-        "SELECT owner FROM builder.use_cases WHERE use_case_id = %s", use_case_id
-    )
+    row = await s.own.row("SELECT owner FROM builder.use_cases WHERE use_case_id = %s", use_case_id)
     assert row is not None
     view = (await s.call("carol", "GET", f"/api/v1/use-cases/{use_case_id}/n8n")).json()
     assert (view["published_by"], view["published_by_name"]) == (row["owner"], "Alice")
