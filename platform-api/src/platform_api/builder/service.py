@@ -21,6 +21,7 @@ from platform_api.builder.cards import (
 from platform_api.builder.checks_before_deploy import Places, why_not_live
 from platform_api.builder.deploys import (
     AFTER_THE_MOVE,
+    GOING,
     Carrying,
     Deploy,
     HowLive,
@@ -2385,6 +2386,23 @@ class Builder:
                 await uow.conn.execute(_USE_CASE_ROW + " FOR UPDATE", (use_case_id,))
             ).fetchone()
             if row is None or not _own(row) or row["n8n_draft_id"] != tried:
+                return
+            going = await (
+                await uow.conn.execute(
+                    "SELECT deploy_id FROM builder.deploys WHERE use_case_id = %s"
+                    " AND state = ANY(%s)",
+                    (use_case_id, sorted(GOING)),
+                )
+            ).fetchone()
+            if going is not None:
+                # n8n keeps a draft's id when a save changes no block, so that deploy may be
+                # testing this draft (the Fable review of D5, m6).
+                log.info(
+                    "left n8n's draft of %s as it is after deploy %s: deploy %s is on its way",
+                    use_case_id,
+                    deploy_id,
+                    going["deploy_id"],
+                )
                 return
             lifecycle = lifecycle_of(row)
             if not isinstance(lifecycle, On | Paused):

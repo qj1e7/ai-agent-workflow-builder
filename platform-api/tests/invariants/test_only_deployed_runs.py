@@ -1312,6 +1312,59 @@ async def test_a_change_s_deploy_that_ends_without_going_live_puts_the_version_i
     assert v.n8n.workflows[workflow_id]["versionId"] == draft, "put back once"
 
 
+async def failed_without_its_put_back(
+    c: ChangeLab, monkeypatch: pytest.MonkeyPatch
+) -> tuple[str, str, Any]:
+    """A change's deploy whose test run failed, whose put back the round hasn't made yet, as
+    when n8n didn't answer it."""
+    use_case_id, workflow_id, sent = await c.sent()
+    assert (await c.decide(sent["approval_id"], "bob")).status_code == 201
+    await c.work()
+    c.trials.answer = Stop(TEST_FAILED)
+
+    async def not_yet(use_case_id: str, tried: str, deploy_id: str) -> None:
+        return None
+
+    with monkeypatch.context() as m:
+        m.setattr(c.v.builder, "put_in_use_back", not_yet)
+        await c.work()
+    deploy = await c.deploy_of(sent["change_id"])
+    assert deploy.state == "test_failed"
+    assert c.v.n8n.workflows[workflow_id]["versionId"] == deploy.n8n_version_id
+    return use_case_id, workflow_id, deploy
+
+
+async def test_no_put_back_while_another_deploy_of_the_workflow_is_on_its_way(
+    c: ChangeLab, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+):
+    """The Fable review of D5, m6. The same change pressed again keeps n8n's draft id when it
+    changes no block, so its deploy tests the draft the failed one left. The put back waits
+    while another deploy of the workflow is on its way, and says so in the log, so it never
+    writes over the draft that deploy tests."""
+    use_case_id, workflow_id, failed = await failed_without_its_put_back(c, monkeypatch)
+    tried = failed.n8n_version_id
+    async with c.v.own.lab.h.db.transaction("builder") as uow:
+        # Another deploy of the workflow, on its way and testing the same draft.
+        await uow.conn.execute(
+            "INSERT INTO builder.deploys SELECT (jsonb_populate_record(NULL::builder.deploys,"
+            " to_jsonb(d) || jsonb_build_object('deploy_id', 'dep_again', 'state', 'moved',"
+            " 'next_at', %s::timestamptz, 'test_run_id', NULL, 'approval_id', NULL))).*"
+            " FROM builder.deploys d WHERE deploy_id = %s",
+            (uow.now + timedelta(days=1), failed.deploy_id),
+        )
+
+    await c.deploys.work_once()
+    with caplog.at_level("INFO"):
+        await c.v.builder.put_in_use_back(use_case_id, tried, failed.deploy_id)
+
+    assert c.v.n8n.workflows[workflow_id]["versionId"] == tried, "the draft it tests stays"
+    assert "dep_again is on its way" in caplog.text
+    row = await c.v.own.row(
+        "SELECT count(*) AS put FROM builder.drafts_put_back WHERE use_case_id = %s", use_case_id
+    )
+    assert row == {"put": 0}
+
+
 # ADR 0061, amended 6 Dec 2026: an Operator's test run of a new workflow's draft after its
 # deploy's test run failed. Each press keeps one record, and the draft's version counts for that
 # record's run alone, while the draft may still be test-run.
