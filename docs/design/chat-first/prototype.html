@@ -1005,7 +1005,7 @@ button.dneeds .dcount { background: #ffd7d2; color: #7d1209; }
     </div></div>
     <div class="ctl"><span class="lbl" id="finder-l">Repository finder</span><div class="seg" id="finderSeg" role="group" aria-labelledby="finder-l"><button type="button" data-finder="one">One match</button><button type="button" data-finder="several">Several</button><button type="button" data-finder="none">None</button><button type="button" data-finder="looking">Looking</button><button type="button" data-finder="slow">Slow</button><button type="button" data-finder="reach">Can’t reach GitHub</button><button type="button" data-finder="unchecked">Not checked</button><button type="button" data-finder="operator">Not an Operator</button></div></div>
     <div class="ctl"><span class="lbl" id="cause-l">Why it stopped</span><div class="seg" id="causeSeg" role="group" aria-labelledby="cause-l"><button type="button" data-cause="quiet">No answer</button><button type="button" data-cause="moved">A field moved</button><button type="button" data-cause="refused">Refused the read</button></div></div>
-    <div class="ctl"><span class="lbl" id="fixp-l">Fix it for me</span><div class="seg" id="fixSeg" role="group" aria-labelledby="fixp-l"><button type="button" data-fixplan="ready">Ready</button><button type="button" data-fixplan="fails">Test fails</button><button type="button" data-fixplan="back">Handed back</button></div></div>
+    <div class="ctl"><span class="lbl" id="fixp-l">Fix it for me</span><div class="seg" id="fixSeg" role="group" aria-labelledby="fixp-l"><button type="button" data-fixplan="ready">Ready</button><button type="button" data-fixplan="fails">Test fails</button><button type="button" data-fixplan="back">Handed back</button><button type="button" data-fixplan="change">Of a change</button></div></div>
     <button class="btn ghost sm" id="reset" type="button">Start over</button>
   </div>
 
@@ -1398,6 +1398,9 @@ const moved = () => W.cause === 'moved';
 const refused = () => W.cause === 'refused';
 const stopWhy = () => (moved() ? 'GitHub answered without the “tag” field' : refused() ? 'GitHub refused the read' : 'GitHub didn’t answer');
 let FIXPLAN = 'ready';
+/* 'change': the run that stopped was the test run of Carol's change, so the fix starts from her version and its page leads with
+   everything that differs from the version in use, her change and the fix's part (ADR 0055, amended 6 Dec 2026). */
+const ofAChange = () => FIXPLAN === 'change';
 /* A workflow shows one of four states (ADR 0053, item 2): Needs you, On, Paused or Draft, as [words, tone, state]. Needs you is only for
    the person who has something to do, the same rule as their Needs you list. Anyone else reads On, with what it waits on. */
 const NEEDS = 'Needs you';
@@ -1629,11 +1632,22 @@ function fixApprView() {
   } else if (decided) {
     foot = `<span class="c-left ${W.fix === 'declined' ? '' : 'okline'}">${W.fix === 'declined' ? 'Declined by Bob: not what I wanted. The fix stays off.' : `${ICON.check}Approved by Bob.`}</span>`;
   }
+  const fixPart = '<p class="ba"><b>Read release</b><span class="muted">Field it reads</span><span class="was">tag</span><span class="arr" aria-hidden="true">→</span><b>tag_name</b></p>';
+  if (ofAChange()) return `<div class="pv" data-live="fixappr">
+    <div class="pv-head"><div><p class="pv-kind">Set-up approval, from Alice’s request for a fix</p><h3>FastAPI release check</h3></div><span class="pill lg" data-live="fix-pill"></span></div>
+    <p class="pv-sent">A fix for a change that didn’t pass its test run. Nothing changes until an Approver approves it.</p>
+    <div class="pv-sec"><h4>What differs from the version in use</h4><p>Fixes a change that didn’t pass its test run.</p><p>Once it is deployed to live, “fastapi/fastapi” joins the team’s list of repositories any workflow may read.</p><p class="muted">From Carol’s change</p><ul class="fx-sc"><li><span>Changed “Read release”: place from “tiangolo/fastapi” to “fastapi/fastapi”.</span></li><li><span>Changed “Ask for a yes”: approvers changed.</span></li></ul><p class="muted">The fix’s part</p>${fixPart}</div>
+    <div class="pv-sec"><h4>The cause</h4><p>GitHub answered, but the “Read release” block couldn’t find the field “tag”.</p></div>
+    <div class="pv-sec"><h4>Scenarios, on practice systems</h4><ul class="fx-sc"><li><span>Replay the stop</span><span class="v ok">Passed</span></li><li><span>A newer release</span><span class="v ok">Passed</span></li><li><span>No newer release</span><span class="v ok">Passed</span></li></ul></div>
+    <div class="pv-sec"><h4>What the platform checked</h4><ul class="fx-sc"><li><span class="v ok">Passed</span><span>The fix stays inside the blocks where the change’s test run stopped.</span></li><li><span class="v ok">Passed</span><span>All practice cases passed.</span></li><li><span class="v ok">Passed</span><span>It passes the safety check.</span></li><li><span class="v ok">Passed</span><span>No setting a person filled changed.</span></li><li><span class="v no">Did not pass</span><span>An Ask an Approver step was removed or asks fewer Approvers.</span></li></ul></div>
+    <p class="fx-note">These come from the platform’s own checks, never from the AI’s summary.</p>
+    <div class="pv-foot">${foot}</div>
+  </div>`;
   return `<div class="pv" data-live="fixappr">
     <div class="pv-head"><div><p class="pv-kind">Set-up approval, from Alice’s request for a fix</p><h3>FastAPI release check</h3></div><span class="pill lg" data-live="fix-pill"></span></div>
     <p class="pv-sent">A fix for a run that stopped. Nothing changes until an Approver approves it.</p>
     <div class="pv-sec"><h4>The cause</h4><p>GitHub answered, but the “Read release” block couldn’t find the field “tag”.</p></div>
-    <div class="pv-sec"><h4>What it changes</h4>${W.fixAns ? `<p class="ba"><b>Read release</b><span class="muted">Repository</span><span class="was">tiangolo/fastapi-old</span><span class="arr" aria-hidden="true">→</span><b>${W.fixAns}</b></p><p>Alice answered the question, and the platform made the change from the answer.</p><p>Once it is turned back on, ${W.fixAns} joins the team’s list of repositories any workflow may read.</p>` : '<p class="ba"><b>Read release</b><span class="muted">Field it reads</span><span class="was">tag</span><span class="arr" aria-hidden="true">→</span><b>tag_name</b></p>'}</div>
+    <div class="pv-sec"><h4>What it changes</h4>${W.fixAns ? `<p class="ba"><b>Read release</b><span class="muted">Repository</span><span class="was">tiangolo/fastapi-old</span><span class="arr" aria-hidden="true">→</span><b>${W.fixAns}</b></p><p>Alice answered the question, and the platform made the change from the answer.</p><p>Once it is turned back on, ${W.fixAns} joins the team’s list of repositories any workflow may read.</p>` : fixPart}</div>
     <div class="pv-sec"><h4>Scenarios, on practice systems</h4><ul class="fx-sc"><li><span>Replay the stop</span><span class="v ok">Passed</span></li><li><span>A newer release</span><span class="v ok">Passed</span></li><li><span>No newer release</span><span class="v ok">Passed</span></li></ul></div>
     <div class="pv-sec"><h4>What the platform checked</h4><ul class="fx-sc"><li><span class="v ok">Passed</span><span>The change stays inside the blocks where the run stopped.</span></li><li><span class="v ok">Passed</span><span>All practice cases passed.</span></li><li><span class="v ok">Passed</span><span>It passes the safety check.</span></li><li><span class="v ok">Passed</span><span>No setting a person filled changed.</span></li></ul></div>
     <p class="fx-note">These come from the platform’s own checks, never from the AI’s summary.</p>

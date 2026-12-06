@@ -42,8 +42,9 @@ from typing import Any, Final, Literal, LiteralString, Protocol, cast
 from pydantic import Field, JsonValue, ValidationError
 
 from platform_api.builder.beside_deploys import NEWER_CAME_FIRST, NOT_TRIED, Beside, WentLive
+from platform_api.builder.changes import CHANGE_PREFIX, in_short_of
 from platform_api.builder.checks_before_deploy import Check, checks_wait
-from platform_api.builder.deploys import NEXT, Deploy, Deploys, Pressing, Stop
+from platform_api.builder.deploys import AFTER_THE_MOVE, NEXT, Deploy, Deploys, Pressing, Stop
 from platform_api.builder.drafted_settings import (
     PLACEHOLDER,
     SettingNow,
@@ -63,6 +64,7 @@ from platform_api.builder.drafted_views import (
     FixApproversView,
     FixCheckView,
     FixEvidenceView,
+    FixOfAChangeView,
     FixScenarioView,
     check_views,
 )
@@ -81,6 +83,7 @@ from platform_api.builder.fix_parts import MOST_CALLS, FixRevisionOut, ModelCall
 from platform_api.builder.kept_keys import keys_kept_out
 from platform_api.builder.lifecycle import is_paused, lifecycle_of
 from platform_api.builder.versions import authors_from, changed_words
+from platform_api.builder.versions import changes_between as differs_by
 from platform_api.builder.workflow_report import WorkflowReport
 from platform_api.db import Connection, Database, hold_workflow, json
 from platform_api.monitoring import (
@@ -135,7 +138,9 @@ from platform_api.orchestration import (
     workflow_digest,
 )
 from platform_api.shared import (
+    OLD_VERSION_NOT_DEPLOYED,
     VERSION_FAILED_CHECK,
+    VERSION_NOT_DEPLOYED,
     ApprovalId,
     Digest,
     Principal,
@@ -177,12 +182,32 @@ NOT_ITS_KIND: Final = (
 NOT_LIVE_YET: Final = (
     "This version isn’t live yet, so a fix can’t help. Change it through a sandbox copy."
 )
+NOT_DEPLOYED: Final = f"{VERSION_NOT_DEPLOYED.removesuffix('.')}, so a fix can’t help."
+"""A run stopped at its first call because the version that ran isn't live (W16d, follow-up 8),
+in the run page's words for that stop. The run's own next step says what to do."""
+NOT_DEPLOYED_STOPS: Final = frozenset({VERSION_NOT_DEPLOYED, OLD_VERSION_NOT_DEPLOYED})
+DRAFT_NOT_LIVE: Final = "This draft isn’t live yet, so a fix can’t help. Edit it, then deploy it."
+"""A run of a new workflow's draft, which never went live: its own Edit changes it, and a fix goes
+live beside a version in use, which a draft doesn't have (ADR 0055, amended 6 Dec 2026)."""
+DRAFT_RAN_LIVE_NOW: Final = (
+    "This test ran a draft. The workflow is live now, so change it through a sandbox copy."
+)
+"""A draft's test run, after the workflow went live (the Fable review of D4, m2). It stays
+refused, since it ran no version that was ever in use, and the live workflow changes through a
+sandbox copy."""
 VERSION_UNKNOWN: Final = (
     "The platform can’t tell which version this run used, so a fix can’t start. Change it through "
     "a sandbox copy instead."
 )
 CHANGE_INSTEAD: Final = frozenset(
-    {CODE_IS_ITS_OWN, NOT_ITS_KIND, FAILED_THE_CHECK, NOT_LIVE_YET, VERSION_UNKNOWN}
+    {
+        CODE_IS_ITS_OWN,
+        NOT_ITS_KIND,
+        FAILED_THE_CHECK,
+        NOT_LIVE_YET,
+        VERSION_UNKNOWN,
+        DRAFT_RAN_LIVE_NOW,
+    }
 )
 """The refusals whose cause a person can change through a sandbox copy, though a fix can't."""
 FIXABLE_KINDS: Final = frozenset(
@@ -203,6 +228,9 @@ FIXABLE_KINDS: Final = frozenset(
 fixing/scope.py MAY_CHANGE, through contracts/fixtures/agent/fix-scope.json). A test holds the
 two together. A fix never changes code, a query or a command."""
 CANT_TELL_OFFER: Final = "The platform couldn’t tell whether a fix can start. Try again soon."
+STILL_ENDING: Final = "Its test run is still ending. Try again in a moment."
+"""A change's test run failed, but its deploy hasn't settled it as "The test run didn't pass"
+yet (the Fable review of D4, m4). It asks to wait, never to change it through a sandbox copy."""
 MODEL_CHECK_FOR: Final = timedelta(seconds=30)
 """A read of the run asks whether a model is set at most this often, and never opens its key."""
 NOT_HELD: Final = (
@@ -269,6 +297,10 @@ NO_QUESTION: Final = "There’s no question to answer for this fix."
 IN_SHORT: Final = "A fix for a run that stopped."
 """The Teams card's In short, shown whether or not the card still asks, so it asks nothing. The
 card's own asking line says nothing goes live until an Approver approves it."""
+IN_SHORT_OF_A_CHANGE: Final = "A fix for a change that didn’t pass its test run."
+"""The In short of a fix of a change, which the change's own In short follows."""
+OF_A_CHANGE: Final = "Fixes a change that didn’t pass its test run."
+"""What the approval page says of a fix of a change, which leads with the change's edits."""
 FIX_NAME: Final = "a fix for {name}"
 """How the Teams card names it: "Alice asks to set up a fix for Release check."."""
 CHECK_WORDS: Final[Mapping[str, str]] = {
@@ -287,8 +319,18 @@ FAILED_CHECK_WORDS: Final[Mapping[str, str]] = {
 }
 
 
-def fix_check_words(check: str, passed: bool) -> str:
+OF_A_CHANGE_CHECK_WORDS: Final[Mapping[bool, str]] = {
+    True: "The fix stays inside the blocks where the change’s test run stopped.",
+    False: "The fix reaches past the blocks where the change’s test run stopped.",
+}
+"""The scope line of a fix of a change, which is about the fix against the change: the other lines
+are measured against the version in use, the change's edits included."""
+
+
+def fix_check_words(check: str, passed: bool, of_a_change: bool = False) -> str:
     """The words for a fix's check say what happened, so they never disagree with its badge."""
+    if of_a_change and check == "inside_the_failed_part":
+        return OF_A_CHANGE_CHECK_WORDS[passed]
     return (CHECK_WORDS if passed else FAILED_CHECK_WORDS)[check]
 
 
@@ -446,6 +488,25 @@ class FixRuntime(Protocol):
 
 
 @dataclass(frozen=True)
+class _TriedChange:
+    """The change whose Deploy to live tried, as its own test run, the version a stopped run ran
+    (ADR 0055, amended 6 Dec 2026)."""
+
+    change_id: str
+    base_version: int
+    """The version in use it was made from, which a fix of it goes live beside."""
+    base_digest: str
+    digest: str
+    """The digest of the change's version, which its deploy named and its test run ran."""
+
+
+@dataclass(frozen=True)
+class _ChangeDocument:
+    by: UserId
+    document: dict[str, Any]
+
+
+@dataclass(frozen=True)
 class _Ready:
     """What a start has read and checked before it writes anything."""
 
@@ -455,6 +516,7 @@ class _Ready:
     model: ModelAccess | None
     ran: VersionPlan
     stopped_at: list[str]
+    change: _TriedChange | None = None
 
 
 @dataclass(frozen=True)
@@ -498,6 +560,10 @@ class FixRow:
     test_failed_at: datetime | None
     turn_on_problem: str | None
     stays_paused: bool
+    change_id: str | None = None
+    """The change whose deploy's test run it fixes (ADR 0055, amended 6 Dec 2026). Its stopped
+    version is then the version in use the change was made from, and it starts from the
+    change's version. None for a fix of a version that ran live."""
     deploy: Deploy | None = None
     """Its newest deploy, which holds where it stands from Deploy to live on."""
 
@@ -786,7 +852,7 @@ class Fixes:
             block=failure.data.block,
             own_error=failure.data.own_error,
         )
-        begun = await self._begin(run_id, created, ran, stopped_at, stop, asker)
+        begun = await self._begin(run_id, created, ran, stopped_at, stop, asker, ready.change)
         if not isinstance(begun, FixRow):
             return begun
         # The log took the start, so the token may be minted, for the same deadline.
@@ -832,7 +898,9 @@ class Fixes:
             instead = "change" if ready.words in CHANGE_INSTEAD else None
             return FixOffer(can=False, why_not=ready.words, instead=instead)
         async with self._db.connection("builder") as conn:
-            refused = await self._workflow_refusal(conn, ready.created, ready.ran, self._db.clock())
+            refused = await self._workflow_refusal(
+                conn, ready.created, ready.ran, self._db.clock(), ready.change
+            )
         if refused is None:
             return FixOffer(can=True, why_not=None)
         return FixOffer(
@@ -862,8 +930,14 @@ class Fixes:
         failure = current_failure(events)
         if failure is None:
             return Refused(NOT_STOPPED)
+        if (draft := await self._a_draft_s_run(run_id, created)) is not None:
+            return Refused(draft)
         if failure.data.reason == "SafetyDenied" and failure.data.message == VERSION_FAILED_CHECK:
             return Refused(FAILED_THE_CHECK)
+        if failure.data.reason == "SafetyDenied" and (
+            as_said_now(failure.data.message) in NOT_DEPLOYED_STOPS
+        ):
+            return Refused(NOT_DEPLOYED)
         if not inside_the_workflow(failure.data):
             return Refused(NOT_IN_THE_WORKFLOW)
         if failure.data.own_error == "code":
@@ -874,10 +948,17 @@ class Fixes:
         named = await self._n8n_version_of(created)
         if record is None or record.version_id is None or named is None:
             return Refused(VERSION_UNKNOWN)
-        if record.version_id != named:
-            return Refused(NOT_LIVE_YET)
-        ran = await self._drafted.version_plan(created.use_case_id, created.use_case_version)
-        if ran is None:
+        change: _TriedChange | None = None
+        if record.version_id == named:
+            ran = await self._drafted.version_plan(created.use_case_id, created.use_case_version)
+        else:
+            # A version beside the one in use: only a change's, as its deploy's own test run.
+            tried = await self._change_tried(run_id, created, record.version_id)
+            if isinstance(tried, Refused):
+                return tried
+            change = tried
+            ran = await self._drafted.change_plan(change.change_id)
+        if ran is None or (change is not None and ran.digest != change.digest):
             return Refused(NOT_HELD)
         stopped_at = [name for name, state in record.nodes.items() if state == "failed"]
         kinds = {b.name: b.type for b in ran.plan.blocks}
@@ -895,7 +976,81 @@ class Fixes:
             model = await self._models.access()
             if model is None:
                 return Refused(NO_MODEL)
-        return _Ready(events, created, failure, model, ran, stopped_at)
+        return _Ready(events, created, failure, model, ran, stopped_at, change)
+
+    async def _a_draft_s_run(self, run_id: RunId, created: RunCreatedData) -> str | None:
+        """The refusal of a run that ran a new workflow's draft: the workflow never went live, or
+        the run is a draft test run (ADR 0061, amended 6 Dec 2026). Its words say whether the
+        workflow is still a draft or went live since."""
+        async with self._db.connection("builder") as conn:
+            row = await (
+                await conn.execute(
+                    "SELECT u.draft, EXISTS (SELECT 1 FROM builder.draft_tests t"
+                    " WHERE t.run_id = %s) AS tested FROM builder.use_cases u"
+                    " WHERE u.use_case_id = %s",
+                    (run_id, created.use_case_id),
+                )
+            ).fetchone()
+        if row is not None and row["draft"]:
+            return DRAFT_NOT_LIVE
+        if row is not None and row["tested"]:
+            return DRAFT_RAN_LIVE_NOW
+        return None
+
+    async def _change_tried(
+        self, run_id: RunId, created: RunCreatedData, ran: str
+    ) -> _TriedChange | Refused:
+        """The change whose Deploy to live this run is the test run of, by the run's id, when its
+        execution ran the version that deploy wrote beside the version in use, with the digest
+        the change holds and its deploy named, the test run didn't pass, and the version in use
+        is still the one the change was made from (ADR 0055, amended 6 Dec 2026). Anything else
+        that ran a version not live stays refused: a plain test run of a version left as n8n's
+        draft (W13d), a fix's test run, a change that ended any other way, and one whose test run
+        never started."""
+        async with self._db.connection("builder") as conn:
+            rows = await (
+                await conn.execute(
+                    "SELECT d.subject_id, d.state, d.n8n_version_id, d.digest,"
+                    " t.digest AS tried, c.change_id, c.base_version, c.base_digest,"
+                    " c.digest AS holds, c.live_at, c.ended_at, c.problem, u.current_version"
+                    " FROM builder.deploys d"
+                    " JOIN builder.use_cases u ON u.use_case_id = d.use_case_id"
+                    " LEFT JOIN builder.changes c"
+                    " ON c.change_id = d.subject_id AND c.use_case_id = d.use_case_id"
+                    " LEFT JOIN builder.tried_versions t"
+                    " ON t.n8n_version_id = d.n8n_version_id AND t.use_case_id = d.use_case_id"
+                    " WHERE d.test_run_id = %s AND d.use_case_id = %s",
+                    (run_id, created.use_case_id),
+                )
+            ).fetchall()
+        if len(rows) != 1 or rows[0]["change_id"] is None:
+            return Refused(NOT_LIVE_YET)
+        [row] = rows
+        if not str(row["subject_id"]).startswith(CHANGE_PREFIX):
+            return Refused(NOT_LIVE_YET)
+        if row["current_version"] != row["base_version"]:
+            return Refused(NEWER)
+        if (
+            row["live_at"] is not None
+            or row["ended_at"] is not None
+            or row["problem"] is not None
+            or created.use_case_version != row["base_version"]
+            or row["n8n_version_id"] != ran
+        ):
+            return Refused(NOT_LIVE_YET)
+        if row["state"] in AFTER_THE_MOVE:
+            # Its deploy hasn't settled the test run yet, so the answer is to wait a moment.
+            return Refused(STILL_ENDING)
+        if row["state"] != "test_failed":
+            return Refused(NOT_LIVE_YET)
+        if row["holds"] is None or not row["holds"] == row["digest"] == row["tried"]:
+            return Refused(NOT_HELD)
+        return _TriedChange(
+            str(row["change_id"]),
+            int(row["base_version"]),
+            str(row["base_digest"]),
+            str(row["holds"]),
+        )
 
     async def _n8n_version_of(self, created: RunCreatedData) -> str | None:
         """The n8n version that holds the version the run names, or None when none does."""
@@ -910,10 +1065,17 @@ class Fixes:
         return None if row is None else row["n8n_version_id"]
 
     async def _workflow_refusal(
-        self, conn: Any, created: RunCreatedData, ran: VersionPlan, now: datetime
+        self,
+        conn: Any,
+        created: RunCreatedData,
+        ran: VersionPlan,
+        now: datetime,
+        change: _TriedChange | None = None,
     ) -> Refused | NotFound | None:
         """Why the workflow itself can't take a fix now: gone, changed since the run, not the
-        version whose plan the fix starts from, or already has one under way."""
+        version whose plan the fix starts from, or already has one under way. For a fix of a
+        change, the version in use must still be the one the change was made from, and the
+        change must still hold the version the fix starts from, as it ended."""
         use_case_id = created.use_case_id
         workflow = await (
             await conn.execute(
@@ -936,8 +1098,12 @@ class Fixes:
             return Refused(NOT_HELD)
         # The plan was read before this, and a version's document is rewritten in place when n8n
         # takes a deleted workflow back (moves._keep_restored, service._bring_back).
-        if workflow_digest(held["document"]) != ran.digest:
+        if change is None and workflow_digest(held["document"]) != ran.digest:
             return Refused(NOT_HELD)
+        if change is not None:
+            refused = await _change_refusal(conn, change, held["document"], ran)
+            if refused is not None:
+                return refused
         for row in await _rows_of(conn, use_case_id):
             if fix_state(row, now) in BUSY_STATES:
                 return Refused(BUSY)
@@ -951,13 +1117,16 @@ class Fixes:
         stopped_at: Sequence[str],
         stop: StoppedRun,
         asker: Principal,
+        change: _TriedChange | None,
     ) -> FixRow | Refused | NotFound:
         """Writes the fix's start in the log and keeps the fix, one workflow at a time: under
         the workflow's fix lock, so two asks can't both start one. A start the platform then
         couldn't keep is ended in the log at once, so it never holds the run for 20 minutes."""
         started: list[str] = []
         try:
-            return await self._begin_once(run_id, created, ran, stopped_at, stop, asker, started)
+            return await self._begin_once(
+                run_id, created, ran, stopped_at, stop, asker, change, started
+            )
         except Exception:
             for fix_id in started:
                 log.warning("fix %s: kept no row for its start, so it ends now", fix_id)
@@ -972,12 +1141,14 @@ class Fixes:
         stopped_at: Sequence[str],
         stop: StoppedRun,
         asker: Principal,
+        change: _TriedChange | None,
         started: list[str],
     ) -> FixRow | Refused | NotFound:
         use_case_id = created.use_case_id
+        change_id = None if change is None else change.change_id
         async with self._db.transaction("builder") as uow:
             await hold_workflow(uow.conn, f"fix:{use_case_id}", alone=True)
-            refused_now = await self._workflow_refusal(uow.conn, created, ran, uow.now)
+            refused_now = await self._workflow_refusal(uow.conn, created, ran, uow.now, change)
             if refused_now is not None:
                 return refused_now
             fix_id = new_id("fix")
@@ -986,7 +1157,11 @@ class Fixes:
             refused = await self._log.note_fix(
                 run_id,
                 FixStartedData(
-                    fix_id=fix_id, asked_by=asker.user_id, asked_by_name=name, ends_by=ends_by
+                    fix_id=fix_id,
+                    asked_by=asker.user_id,
+                    asked_by_name=name,
+                    ends_by=ends_by,
+                    change_id=change_id,
                 ),
             )
             if refused is not None:
@@ -994,8 +1169,8 @@ class Fixes:
             started.append(fix_id)
             await uow.conn.execute(
                 "INSERT INTO builder.fixes (fix_id, run_id, use_case_id, drafted_id, name,"
-                " stopped_version, stopped_at, stop, asked_by, asked_by_name, started_at, ends_by)"
-                " VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)",
+                " stopped_version, stopped_at, stop, asked_by, asked_by_name, started_at, ends_by,"
+                " change_id) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)",
                 (
                     fix_id,
                     run_id,
@@ -1009,6 +1184,7 @@ class Fixes:
                     name,
                     uow.now,
                     ends_by,
+                    change_id,
                 ),
             )
             row = await _row(uow.conn, fix_id)
@@ -1093,7 +1269,7 @@ class Fixes:
         row = await self._row(fix_id)
         if row is None or row.run_id != run_id:
             raise NotStored(ENDED, 409)
-        ran = await self._drafted.version_plan(row.use_case_id, row.stopped_version)
+        ran = await self._ran(row)
         if ran is None:
             raise NotStored(ENDED, 409)
         if not settings_kept(ran.plan, plan) or not approvers_kept(ran.plan, plan, ran.sources):
@@ -1261,7 +1437,7 @@ class Fixes:
         fixed version's settings name and each system n8n's own blocks call."""
         if fix_state(row, self._db.clock()) not in ("ready", "approved"):
             return ()
-        ran = await self._drafted.version_plan(row.use_case_id, row.stopped_version)
+        ran = await self._ran(row)
         if ran is None or row.plan is None or row.document is None:
             return ()
         sources = self._sources(row, ran)
@@ -1287,12 +1463,18 @@ class Fixes:
 
     async def _ask(self, row: FixRow, by: UserId) -> DeployAsk:
         assert row.version is not None and row.digest is not None
+        in_short = IN_SHORT
+        if row.change_id is not None:
+            # The change's own In short, as its approval had it, after what the fix is for.
+            change, in_use = await self._change_documents(row)
+            lines = [] if change is None else differs_by(in_use, change.document)
+            in_short = in_short_of(lines, IN_SHORT_OF_A_CHANGE)
         return DeployAsk(
             drafted_id=row.fix_id,
             revision=row.version,
             digest=Digest(row.digest),
             name=FIX_NAME.format(name=row.name),
-            in_short=IN_SHORT,
+            in_short=in_short,
             parties=await self._parties(row) | {by},
             sent_by=by,
         )
@@ -1308,7 +1490,7 @@ class Fixes:
             return NotFound()
         if (answer.choice is None) == (answer.typed is None):
             return Refused(NO_QUESTION)
-        ran = await self._drafted.version_plan(row.use_case_id, row.stopped_version)
+        ran = await self._ran(row)
         asked = None if ran is None else await self._question(row, ran)
         if ran is None or asked is None or asked.id != answer.setting:
             return Refused(NO_QUESTION)
@@ -1683,7 +1865,10 @@ class Fixes:
         """The person who asked, the person who answered, the workflow's owner, and every
         author and the publisher of the stopped version: none of them may approve the fix. A
         Planner layout's version names no author, so its owner, who described it, is a party
-        only as the owner (the Fable review of W10b, minor 4)."""
+        only as the owner (the Fable review of W10b, minor 4). For a fix of a change, the
+        stopped version is the one the change was made from, and the change's maker and each
+        person who pressed its Deploy to live or sent it for approval are parties too (ADR 0055,
+        amended 6 Dec 2026)."""
         async with self._db.connection("builder") as conn:
             version = await (
                 await conn.execute(
@@ -1693,6 +1878,21 @@ class Fixes:
                     (row.use_case_id, row.stopped_version),
                 )
             ).fetchone()
+            change = (
+                []
+                if row.change_id is None
+                else await (
+                    await conn.execute(
+                        "SELECT opened_by AS by FROM builder.changes WHERE change_id = %(id)s"
+                        " UNION SELECT sent_by FROM builder.changes WHERE change_id = %(id)s"
+                        " UNION SELECT pressed_by FROM builder.deploys WHERE subject_id = %(id)s"
+                        " UNION SELECT s.by FROM builder.deploy_steps s"
+                        " JOIN builder.deploys d ON d.deploy_id = s.deploy_id"
+                        " WHERE d.subject_id = %(id)s AND s.state = 'pressed'",
+                        {"id": row.change_id},
+                    )
+                ).fetchall()
+            )
         authors: set[UserId] = {row.asked_by}
         if row.answered_by is not None:
             authors.add(row.answered_by)
@@ -1701,10 +1901,23 @@ class Fixes:
             authors |= {a.by for a in authors_from(version["also"]) if a.by is not None}
             if version["published_by"] is not None:
                 authors.add(UserId(version["published_by"]))
+        # A fix of a change: who made the change, and who pressed its Deploy to live.
+        authors |= {UserId(c["by"]) for c in change if c["by"] is not None}
         return frozenset(authors)
 
     async def _ran(self, row: FixRow) -> VersionPlan | None:
-        """The plan of the version the fix's run ran, which the fix starts from."""
+        """The plan of the version the fix's run ran, which the fix starts from: the change's
+        version for a fix of a change, else the stopped version."""
+        if row.change_id is not None:
+            return await self._drafted.change_plan(row.change_id)
+        return await self._drafted.version_plan(row.use_case_id, row.stopped_version)
+
+    async def _in_use(self, row: FixRow, ran: VersionPlan) -> VersionPlan | None:
+        """The plan of the version in use the fix goes live beside, which the page's lines about
+        settings and Ask an Approver steps measure against: the stopped version, or for a fix of
+        a change the version the change was made from."""
+        if row.change_id is None:
+            return ran
         return await self._drafted.version_plan(row.use_case_id, row.stopped_version)
 
     async def _laid(self, row: FixRow, ran: VersionPlan) -> FixLaid | None:
@@ -1726,20 +1939,33 @@ class Fixes:
         return None
 
     async def _evidence(self, row: FixRow, ran: VersionPlan, laid: FixLaid) -> FixEvidenceView:
+        """The scope line measures the fix against the version it started from. The lines about
+        settings and Ask an Approver steps, and the read list, measure it against the version in
+        use, so for a fix of a change they count the change's edits too (ADR 0055, amended 6 Dec
+        2026). An in-use plan that can't be read fails the lines and shows no read list, never
+        one measured against the change's own version, which would hide the change's reads."""
         assert row.plan is not None
         drafter = row.made_by == "fix_drafter"
         cause = row.cause
         part = list(cause.failed_part) if cause is not None else list(row.stopped_at)
         changed = changed_blocks(ran.plan, row.plan)
         results = row.simulated.get(plan_key(row.plan), {}) if drafter else {}
+        in_use = await self._in_use(row, ran)
         checks = [("inside_the_failed_part", changed <= set(part))]
         if drafter:
             checks.append(("every_scenario_passed", proven(results)))
         checks.append(("safety_check", laid.grade == "can_run"))
         if drafter:
-            checks.append(("settings_unchanged", settings_kept(ran.plan, row.plan)))
+            kept = in_use is not None and settings_kept(in_use.plan, row.plan)
+            checks.append(("settings_unchanged", kept))
         sources = self._sources(row, ran)
-        checks.append(("approvers_kept", approvers_kept(ran.plan, row.plan, ran.sources, sources)))
+        checks.append(
+            (
+                "approvers_kept",
+                in_use is not None
+                and approvers_kept(in_use.plan, row.plan, in_use.sources, sources),
+            )
+        )
         names = await self._approvals.names(
             [row.asked_by, *([row.answered_by] if row.answered_by else [])]
         )
@@ -1755,7 +1981,7 @@ class Fixes:
             failed_part=part,
             changes=changes_between(ran.plan, row.plan),
             approvers=approvers_between(ran.plan, row.plan, ran.sources, sources),
-            read_list=_read_list(ran.plan, row.plan),
+            read_list=None if in_use is None else _read_list(in_use.plan, row.plan),
             scenarios=[
                 FixScenarioView(
                     name=name,
@@ -1768,10 +1994,57 @@ class Fixes:
             ],
             checks=[
                 FixCheckView.model_validate(
-                    {"check": check, "passed": passed, "words": fix_check_words(check, passed)}
+                    {
+                        "check": check,
+                        "passed": passed,
+                        "words": fix_check_words(check, passed, row.change_id is not None),
+                    }
                 )
                 for check, passed in checks
             ],
+            of_a_change=await self._of_a_change(row),
+        )
+
+    async def _of_a_change(self, row: FixRow) -> FixOfAChangeView | None:
+        """The change a fix of a change starts from, with what it changed from the version in
+        use in its own approval's words."""
+        if row.change_id is None:
+            return None
+        change, in_use = await self._change_documents(row)
+        if change is None:
+            return None
+        names = await self._approvals.names([change.by])
+        return FixOfAChangeView(
+            change_id=row.change_id,
+            words=OF_A_CHANGE,
+            made_by=names.get(change.by, change.by),
+            changes=differs_by(in_use, change.document),
+        )
+
+    async def _change_documents(
+        self, row: FixRow
+    ) -> tuple[_ChangeDocument | None, dict[str, Any] | None]:
+        """The change's version, who made it, and the version in use's document it was made
+        from."""
+        async with self._db.connection("builder") as conn:
+            change = await (
+                await conn.execute(
+                    "SELECT opened_by, document FROM builder.changes WHERE change_id = %s",
+                    (row.change_id,),
+                )
+            ).fetchone()
+            in_use = await (
+                await conn.execute(
+                    "SELECT document FROM builder.use_case_versions"
+                    " WHERE use_case_id = %s AND version = %s",
+                    (row.use_case_id, row.stopped_version),
+                )
+            ).fetchone()
+        if change is None or change["document"] is None:
+            return None, None
+        return (
+            _ChangeDocument(UserId(change["opened_by"]), change["document"]),
+            None if in_use is None else in_use["document"],
         )
 
     def _cause_words(self, row: FixRow) -> str | None:
@@ -1891,7 +2164,7 @@ _COLUMNS: Final = (
     " made_by, answered_by, stored_at, proposed_at, approval_id, handed_back_at, handed_back_why,"
     " refused_by, approved_at,"
     " dropped_at, dropped_why, simulated, test_run_id, test_draft, testing_by, testing_at,"
-    " turned_on_at, test_failed_at, turn_on_problem, stays_paused"
+    " turned_on_at, test_failed_at, turn_on_problem, stays_paused, change_id"
 )
 
 
@@ -1900,6 +2173,27 @@ async def _row(conn: Connection, fix_id: str, lock: bool = False) -> FixRow | No
     query += " FOR UPDATE" if lock else ""
     found = await (await conn.execute(query, (fix_id,))).fetchone()
     return None if found is None else _from(found)
+
+
+async def _change_refusal(
+    conn: Connection, change: _TriedChange, in_use: Mapping[str, Any], ran: VersionPlan
+) -> Refused | None:
+    """A fix of a change starts only while the version in use is the one the change was made
+    from, by its digest, and the change still holds the version the fix starts from, by the
+    change's digest, as it ended: its test run didn't pass, and nothing ended it since."""
+    if workflow_digest(in_use) != change.base_digest:
+        return Refused(NOT_HELD)
+    row = await (
+        await conn.execute(
+            "SELECT digest, live_at, ended_at, problem FROM builder.changes WHERE change_id = %s",
+            (change.change_id,),
+        )
+    ).fetchone()
+    if row is None or not row["digest"] == change.digest == ran.digest:
+        return Refused(NOT_HELD)
+    if row["live_at"] is not None or row["ended_at"] is not None or row["problem"] is not None:
+        return Refused(NOT_LIVE_YET)
+    return None
 
 
 async def _rows_of(conn: Connection, use_case_id: str) -> list[FixRow]:
@@ -1950,4 +2244,5 @@ def _from(r: Mapping[str, Any]) -> FixRow:
         test_failed_at=r["test_failed_at"],
         turn_on_problem=r["turn_on_problem"],
         stays_paused=bool(r["stays_paused"]),
+        change_id=r["change_id"],
     )

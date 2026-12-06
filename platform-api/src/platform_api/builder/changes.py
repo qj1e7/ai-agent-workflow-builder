@@ -926,7 +926,7 @@ class Changes:
             use_case_id=row.use_case_id,
             report=view_of(report, row.use_case_id, row.name),
             held=STALE if row.digest != state.request.digest else await self._held(row, report),
-            after_yes=after_yes(row, await self._life(row)),
+            after_yes=after_yes(row, await self._life_now(row, change_state(row, False))),
             change=await self._evidence(row, report),
             document=row.document,
         )
@@ -1163,7 +1163,16 @@ class Changes:
         return None
 
     async def _said(self, row: ChangeRow, state: ChangeState) -> str:
-        return said(row, state, await self._life(row))
+        return said(row, state, await self._life_now(row, state))
+
+    async def _life_now(self, row: ChangeRow, state: ChangeState) -> Lifecycle | None:
+        """What runs meanwhile, for the change's own view and its approval page alike. A change
+        that ended says it only while the version it was made from is still in use. Once a newer
+        one went live, as a fix of the change can (ADR 0055, amended 6 Dec 2026), that version
+        no longer runs."""
+        if state in OVER and await self._stale(row):
+            return None
+        return await self._life(row)
 
     async def _life(self, row: ChangeRow) -> Lifecycle | None:
         async with self._db.connection("builder") as conn:

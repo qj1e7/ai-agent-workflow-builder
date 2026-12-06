@@ -21,7 +21,7 @@ as the deploy record of the version that runs names its count, for the block n8n
 says runs. Two means two different Approvers, and no party to the run is either of them. From
 W11b that holds too for a step with nothing before it that proposes, which asks on each run."""
 
-from collections.abc import AsyncIterator, Awaitable, Callable
+from collections.abc import AsyncIterator, Awaitable, Callable, Mapping
 from dataclasses import replace
 from typing import Any
 
@@ -32,6 +32,7 @@ from platform_api.app import create_app
 from platform_api.auth import DEV_PEOPLE
 from platform_api.builder.drafted_settings import ANY_APPROVER, APPROVERS
 from platform_api.builder.drafted_workflows import WHY_NOT
+from platform_api.builder.place_links import Named
 from platform_api.orchestration.approvals import Refusal
 from platform_api.orchestration.http import REFUSAL_MESSAGES
 from platform_api.orchestration.n8n_calls import (
@@ -50,6 +51,9 @@ from platform_api.shared import N8nExecutionId
 from tests.conftest import PostgresUrls
 from tests.support import ALICE, BOB, CAROL, LOCAL_ENV
 from tests.test_drafted_workflows import WORDS, Lab, lab
+from tests.test_fix_approval import READ as FIX_READ
+from tests.test_fix_approval import FixLab, fix_lab
+from tests.test_fix_of_a_change import CHANGE_DRAFT, change_failed_its_test_run
 from tests.test_n8n_calls import SAFE_BY_ALICE
 from tests.test_n8n_wait import ERIN, resume_url
 from tests.test_n8n_write import (
@@ -67,11 +71,12 @@ from tests.test_orchestrator import Harness, open_harness, work_leg_to_approval
 
 pytestmark = pytest.mark.anyio
 
-__all__ = ["lab", "w"]
+__all__ = ["fix_lab", "lab", "w"]
 
 DECIDES = {
     "/api/v1/deploy-approvals/{approval_id}/decisions": "a deploy to live, a change or a fix: "
-    "test_a_party_to_a_deploy_never_approves_it",
+    "test_a_party_to_a_deploy_never_approves_it, and a fix of a change: "
+    "test_a_party_to_a_fix_of_a_change_never_approves_it",
     "/api/v1/approvals/{approval_id}/decisions": "a run waiting for approval: "
     "test_a_party_to_a_run_never_approves_it",
     "/api/v1/approvals/{approval_id}/questions": "asks about a run's approval, decides nothing",
@@ -170,6 +175,116 @@ async def test_a_party_to_a_deploy_never_approves_it(
             )
         ).fetchall()
     assert [row["by"] for row in rows] == ["bob"], "only Bob's decision is recorded"
+
+
+async def made_the_change(fix_lab: FixLab, use_case_id: str) -> Mapping[str, str]:
+    return {"opened_by": "dave"}
+
+
+async def pressed_the_change(fix_lab: FixLab, use_case_id: str) -> Mapping[str, str]:
+    return {"pressed_by": "dave"}
+
+
+async def asked_for_the_fix(fix_lab: FixLab, use_case_id: str) -> Mapping[str, str]:
+    return {"asker": "dave"}
+
+
+async def answered_its_question(fix_lab: FixLab, use_case_id: str) -> Mapping[str, str]:
+    return {"answerer": "dave"}
+
+
+async def pressed_the_fix(fix_lab: FixLab, use_case_id: str) -> Mapping[str, str]:
+    return {"presser": "dave"}
+
+
+async def owns_the_workflow(fix_lab: FixLab, use_case_id: str) -> Mapping[str, str]:
+    async with fix_lab.db.transaction("builder") as uow:
+        await uow.conn.execute(
+            "UPDATE builder.use_cases SET owner = 'dave' WHERE use_case_id = %s", (use_case_id,)
+        )
+    return {}
+
+
+async def wrote_the_version_in_use(fix_lab: FixLab, use_case_id: str) -> Mapping[str, str]:
+    async with fix_lab.db.transaction("builder") as uow:
+        await uow.conn.execute(
+            "UPDATE builder.use_case_versions"
+            ' SET also = coalesce(also, \'[]\') || \'[{"by": "dave", "in": "portal"}]\''
+            " WHERE use_case_id = %s AND version = 1",
+            (use_case_id,),
+        )
+    return {}
+
+
+async def published_the_version_in_use(fix_lab: FixLab, use_case_id: str) -> Mapping[str, str]:
+    async with fix_lab.db.transaction("builder") as uow:
+        await uow.conn.execute(
+            "UPDATE builder.use_case_versions SET published_by = 'dave'"
+            " WHERE use_case_id = %s AND version = 1",
+            (use_case_id,),
+        )
+    return {}
+
+
+FIX_OF_A_CHANGE_PARTIES: list[Any] = [
+    pytest.param(made_the_change, id="Dave made the change"),
+    pytest.param(pressed_the_change, id="Dave pressed the change's Deploy to live"),
+    pytest.param(asked_for_the_fix, id="Dave asked for the fix"),
+    pytest.param(answered_its_question, id="Dave answered the fix's question"),
+    pytest.param(pressed_the_fix, id="Dave pressed the fix's Deploy to live"),
+    pytest.param(owns_the_workflow, id="Dave owns the workflow"),
+    pytest.param(wrote_the_version_in_use, id="Dave is an author of the version in use"),
+    pytest.param(published_the_version_in_use, id="Dave published the version in use"),
+]
+"""Each way Dave, an Operator and an Approver, is a party to a fix of a change whose test run
+failed, counted on the version in use the change was made from (ADR 0055, amended 6 Dec 2026).
+Carol, who is no Approver, plays every other part, and Bob none."""
+
+
+@pytest.mark.parametrize("dave", FIX_OF_A_CHANGE_PARTIES)
+async def test_a_party_to_a_fix_of_a_change_never_approves_it(
+    fix_lab: FixLab, dave: Callable[[FixLab, str], Awaitable[Mapping[str, str]]]
+):
+    """Test 4 of ADR 0055's 6 Dec amendment."""
+    use_case_id = await fix_lab.set_up()
+    part = await dave(fix_lab, use_case_id)
+    await change_failed_its_test_run(
+        fix_lab,
+        use_case_id,
+        opened_by=part.get("opened_by", "carol"),
+        pressed_by=part.get("pressed_by", "carol"),
+    )
+    answerer = part.get("answerer")
+    if answerer is not None:
+        fix_lab.records.stopped_at = FIX_READ
+    await fix_lab.stop(use_case_id, ran=CHANGE_DRAFT)
+    fix_id = (await fix_lab.ask(user=part.get("asker", "carol")))["fix_id"]
+    if answerer is None:
+        await fix_lab.proven()
+        stored = await fix_lab.store()
+        assert stored.status_code == 200, stored.text
+        assert (await fix_lab.propose(**stored.json())).json() == {"refused": None}
+    else:
+        back = {"kind": "fix_handed_back", "data": {"fix_id": fix_id, "why": "widened"}}
+        assert (await fix_lab.internal("/events", back)).json() == {"refused": None}
+        typed = "langchain-ai/langgraph-py"
+        fix_lab.places.places[("repository", typed)] = Named(typed, typed)
+        path = f"/api/v1/fixes/{fix_id}/answers"
+        body = {"setting": "repository", "typed": typed}
+        answered = await fix_lab.call(answerer, "POST", path, body)
+        assert answered.status_code == 200, answered.text
+    pressed = await fix_lab.deploy(fix_id, user=part.get("presser", "carol"))
+    assert pressed.status_code == 202, pressed.text
+    approval_id = pressed.json()["approval_id"]
+
+    page = await fix_lab.page(approval_id, user="dave")
+    assert (page["you_can_decide"], page["why_not"]) == (False, WHY_NOT[Refusal.OWN_WORK])
+    refused = await fix_lab.decide(approval_id, "dave")
+    assert (refused.status_code, refused.json()) == (403, {"detail": WHY_NOT[Refusal.OWN_WORK]})
+
+    decided = await fix_lab.decide(approval_id, "bob")
+
+    assert decided.status_code == 201, decided.text
 
 
 async def test_with_the_switch_off_no_request_is_made_and_the_record_says_approval_was_off(
