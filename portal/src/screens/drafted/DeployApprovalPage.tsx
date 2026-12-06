@@ -15,7 +15,7 @@ import { DraftPill } from '../home/Building'
 import { NotFoundPage } from '../../shell/NotFoundPage'
 import { StatusPills } from '../workflows/Status'
 import { AGAIN_TITLE, APPROVE_AND_DEPLOY, askWho, proposalRule, WHO_APPROVES_A_PROPOSAL, WHO_APPROVES_EACH_RUN, deployFrom, deployLines, declinedWords, GONE_WORDS, movedLine, NEEDS_YOUR_APPROVAL, NOT_CONNECTED_RISK, notConnectedWords, riskNotes, riskyWords, SAME_WORKFLOW, STAYS_OFF, WHAT_CHANGED, type PillWords } from './drafted'
-import { deployOfAChange, ChangeEvidence } from './ChangeEvidence'
+import { deployOfAChange, ChangeChecks, ChangeWhat } from './ChangeEvidence'
 import { FixEvidence } from './FixEvidence'
 import { NO_TRY_AGAIN as NO_TRY, SimulationResult } from './SimulationResult'
 import styles from './Drafted.module.css'
@@ -286,7 +286,7 @@ export function DeployApproval({ view }: { view: DeployApprovalView }) {
           </section>
         ) : null}
         {waiting && view.you_can_decide && !view.change && !view.fix && !view.again ? <p className={styles['said']}>{NEEDS_YOUR_APPROVAL}</p> : null}
-        {view.change ? <ChangeEvidence change={view.change} waiting={waiting} /> : null}
+        {view.change ? <ChangeWhat change={view.change} waiting={waiting} /> : null}
         <p className={styles['lead']} data-in-short>
           <Words segments={report.summary} />
         </p>
@@ -324,6 +324,7 @@ export function DeployApproval({ view }: { view: DeployApprovalView }) {
         ) : (
           <Outcome view={view} />
         )}
+        {view.change ? <ChangeChecks change={view.change} /> : null}
         <CardFold summary="Details">
           <section className={styles['more']} aria-label="What it reads and changes">
             <h2 className={styles['section']}>What it reads and changes</h2>

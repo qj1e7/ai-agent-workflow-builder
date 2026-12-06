@@ -95,7 +95,7 @@ describe('the approval page for a fix', () => {
   it('shows each of the platform’s checks in its words, passed or not', () => {
     const words = text(draw(view()))
     expect(words).toContain('Passed The change stays inside the blocks where the run stopped.')
-    expect(words).toContain('Did not pass All practice cases passed.')
+    expect(words, 'each scenario already says its verdict, so the all-passed check is not said again').not.toContain('All practice cases passed.')
   })
 
   it('says which repository joins the read list, and nothing when none does', () => {

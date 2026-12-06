@@ -234,7 +234,7 @@ export function lineOf(item: ChatItem, nameOf: NameOf, declinedNext: string | nu
     case 'retried':
       return { speaker: app, text: item.by ? `${nameOf(item.by)} retried the run.` : 'The run was retried.', tone: 'plain' }
     case 'finished':
-      if (WROTE_NOTHING.has(item.outcome)) return { speaker: app, text: 'Done. Nothing was written.', tone: 'ok' }
+      if (WROTE_NOTHING.has(item.outcome)) return { speaker: app, text: `Done. ${CHANGED_NOTHING}`, tone: 'ok' }
       if (item.outcome === 'may_have_changed') return { speaker: app, text: `Done. ${mayHaveChangedWords(item.blocks)}`, tone: 'ok' }
       return {
         speaker: app,
@@ -735,7 +735,7 @@ export function stageWords(run: StageFacts, nameOf: NameOf): string {
       if (run.writes === false) return 'Running'
       return run.tickets ? `Creating the ${run.count > 1 ? 'tickets' : 'ticket'}` : 'Writing the changes'
     case 'succeeded': {
-      if (testPassed(run)) return 'Test run passed. Nothing was written.'
+      if (testPassed(run)) return 'Test run passed. Changed nothing.'
       if (run.outcome === 'may_have_changed') return MAY_HAVE_CHANGED
       // Writing nothing is no sign the run found nothing new: a workflow that reads and tells has no step that writes.
       if (run.count === 0) return CHANGED_NOTHING.replace(/\.$/, '')

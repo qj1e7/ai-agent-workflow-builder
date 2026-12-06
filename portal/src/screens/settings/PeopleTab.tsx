@@ -15,7 +15,6 @@ import {
   canChangeSettings,
   canChangeN8nAccess,
   decidedApproverWords,
-  N8N_NOT_FOR_APPROVERS,
   n8nAccessWords,
   ONLY_OPERATORS_WORDS,
   operatorChangeWords,
@@ -365,7 +364,7 @@ export function PersonRow({ person, me, operator, confirmation, askedByName, bus
               n8n access<span className="visually-hidden"> for {person.display}</span>
             </label>
           ) : (
-            <span className={`${styles['roleSlot']} ${styles['slotNote']}`}>{N8N_NOT_FOR_APPROVERS}</span>
+            <span className={styles['roleSlot']} aria-hidden="true" />
           )}
         </div>
       ) : (

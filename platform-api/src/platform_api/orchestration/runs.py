@@ -92,9 +92,9 @@ class Outcome(Enum):
     nobody can tell which ran. The platform made no write of its own, and saw none."""
 
 
-TEST_PASSED = "Test run passed up to the approval step. Nothing was written."
+TEST_PASSED = "Test run passed up to the approval step. Changed nothing."
 """A test run that stopped at its approval step, which asks nobody."""
-TESTED = "Test run passed. Nothing was written."
+TESTED = "Test run passed. Changed nothing."
 """A test run that reached no approval step."""
 NO_APPROVAL_ON_THIS_RUN = "It writes with no approval on this run, as {who} deployed it to live."
 SKIPPED = "An earlier run is still waiting for approval."

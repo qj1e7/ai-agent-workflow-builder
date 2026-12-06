@@ -72,8 +72,8 @@ export async function expectReadOnly(page: Page, what: string): Promise<void> {
   await expect(main.locator(':is(button, input, select, textarea):disabled, [aria-disabled="true"]')).toHaveCount(0)
 }
 
-/** "Run history (3 steps)", the run's history, folded once the run needs the person or is over. */
-const HISTORY = /Run history \(\d+ steps?\)/
+/** "Run history (3 updates)", the run's history, folded once the run needs the person or is over. */
+const HISTORY = /Run history \(\d+ updates?\)/
 
 /** Opens Run history when it is folded, so its steps, its run line and its agent messages can be read. Shut or open, it leaves it open. */
 export async function showHistory(scope: Page | Locator): Promise<void> {

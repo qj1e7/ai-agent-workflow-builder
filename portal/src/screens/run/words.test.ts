@@ -62,8 +62,8 @@ describe('the end of a run that wrote nothing, in the run\'s chat', () => {
   const finished = (outcome: RunOutcome, blocks: readonly string[] | null = null): ChatItem => ({ kind: 'finished', seq: 2, at: 0 as ChatItem['at'], outcome, count: 0, operation: null, blocks })
 
   it('says nothing was written, which a Tell line before it never contradicts', () => {
-    expect(lineOf(finished('nothing_to_write'), (id) => id, null).text).toBe('Done. Nothing was written.')
-    expect(lineOf(finished('test_passed'), (id) => id, null).text).toBe('Done. Nothing was written.')
+    expect(lineOf(finished('nothing_to_write'), (id) => id, null).text).toBe('Done. Changed nothing.')
+    expect(lineOf(finished('test_passed'), (id) => id, null).text).toBe('Done. Changed nothing.')
   })
 
   it('names n8n’s own blocks that ran and may have changed data, and never says nothing was written (walk 7, W9a open point 5)', () => {
@@ -338,8 +338,8 @@ describe('the stage words, one function for the row, the banner, the strip and R
   })
 
   it('says a test run passed and wrote nothing, never that it is done or found nothing new', () => {
-    expect(stage({ outcome: 'test_passed' }), 'a test run of a workflow with no Ask an Approver step reaches none (walk 4, major 1)').toBe('Test run passed. Nothing was written.')
-    expect(stage({ outcome: 'nothing_to_write', test: true })).toBe('Test run passed. Nothing was written.')
+    expect(stage({ outcome: 'test_passed' }), 'a test run of a workflow with no Ask an Approver step reaches none (walk 4, major 1)').toBe('Test run passed. Changed nothing.')
+    expect(stage({ outcome: 'nothing_to_write', test: true })).toBe('Test run passed. Changed nothing.')
     expect(runPill({ ...base, outcome: 'test_passed' })).toEqual({ label: 'Test run passed', tone: 'ok' })
     expect(runPill({ ...base, outcome: 'nothing_to_write', test: true })).toEqual({ label: 'Test run passed', tone: 'ok' })
   })
@@ -347,7 +347,7 @@ describe('the stage words, one function for the row, the banner, the strip and R
   it('reads a test run’s outcome from its own events', () => {
     const end = { run_id: 'run_01JB8', seq: 9, ts: '2026-11-03T02:14:06Z', actor: { kind: 'platform', id: 'platform', display: 'Platform' }, summary: '', kind: 'run_succeeded', data: { outcome: 'test_passed' } }
     const passed = foldWire(emptyModel, [...success.slice(0, 8), end], 'run_01JB8')
-    expect(stageWords(stageFactsOf(passed), (id) => id)).toBe('Test run passed. Nothing was written.')
+    expect(stageWords(stageFactsOf(passed), (id) => id)).toBe('Test run passed. Changed nothing.')
   })
 
   it('has one pill for each run state, in the sketch’s words', () => {

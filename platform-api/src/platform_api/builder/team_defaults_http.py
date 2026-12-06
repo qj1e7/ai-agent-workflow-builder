@@ -22,9 +22,7 @@ router = APIRouter(prefix="/api/v1", tags=["builder"])
 CHANGE_DEFAULTS: Final = "Only an Operator can change the team’s defaults."
 FILLED_IN: Final = "Filled in on every new draft. Each one shows there as a guess you can change."
 ASKED: Final = "The Planner asks each time."
-TEAMS_CHANNEL: Final = (
-    "Tell posts to the one Teams channel its flow names, so there is nothing to pick yet."
-)
+TEAMS_CHANNEL: Final = "Teams has one channel connected, so there is nothing to pick yet."
 TIME_ZONE: Final = "The platform’s settings set it, and every workflow runs on it."
 
 Changer = Annotated[Principal, Depends(operators_only(CHANGE_DEFAULTS))]

@@ -241,7 +241,7 @@ async def test_a_query_jira_refuses_is_refused_in_our_words_and_jira_is_asked_on
     kit = PracticeKit(db)
     with caplog.at_level(logging.WARNING):
         read = await JiraTickets(kit.jira).read(JIRA_TICKETS, "MOCK", "nosuchfield = 1")
-    assert read == ReadRefused(QUERY_REFUSED.format(project="MOCK", status=" (400)"))
+    assert read == ReadRefused(QUERY_REFUSED.format(project="MOCK"))
     assert "'nosuchfield'" in caplog.text
     assert isinstance(read_answer(read), Refused)
     assert searches(kit) == 1

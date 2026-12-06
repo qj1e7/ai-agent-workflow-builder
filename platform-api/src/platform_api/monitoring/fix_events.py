@@ -408,7 +408,7 @@ type FixOutcomeData = FixDecidedData | FixTriedData
 TRIED: Final[Mapping[FixTriedResult, str]] = {
     "turned_on": "The fix passed its test run, so the workflow is back on with it.",
     "kept_paused": "The fix passed its test run and is saved. The workflow stays paused.",
-    "test_failed": "The fix’s test run didn’t pass, so the workflow stays as it was.",
+    "test_failed": "The fix’s test run stopped, so the workflow stays as it was.",
     "not_put_live": (
         "The fix passed its test run, but the platform couldn’t put it live. The workflow stays "
         "as it was."

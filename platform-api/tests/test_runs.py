@@ -437,4 +437,4 @@ def test_a_test_run_n8n_ran_to_its_end_never_says_it_reached_an_approval_step():
     moved = PENDING.passed_test()
 
     assert moved.state == Succeeded(RUN, Outcome.TEST_PASSED, ())
-    assert [e.summary for e in moved.events] == ["Test run passed. Nothing was written."]
+    assert [e.summary for e in moved.events] == ["Test run passed. Changed nothing."]

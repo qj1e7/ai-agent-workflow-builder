@@ -11,7 +11,7 @@ STAYS = "The workflow stays as it was."
 WORDS = {
     "deploys.TEST_FAILED": (
         deploys.TEST_FAILED,
-        f"The test run didn’t pass, so it never went live. {STAYS}",
+        f"The test run stopped, so it never went live. {STAYS}",
     ),
     "deploys.TEST_DIDNT_START": (
         deploys.TEST_DIDNT_START,

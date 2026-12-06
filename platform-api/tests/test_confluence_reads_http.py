@@ -138,7 +138,7 @@ async def test_a_page_the_key_can_t_read_is_424_with_confluence_s_answer(
     r = await read(client, "555")
     assert (r.status_code, r.json()["detail"]) == (
         424,
-        "Confluence refused to read the page (403).",
+        "Confluence refused to read the page.",
     )
 
 

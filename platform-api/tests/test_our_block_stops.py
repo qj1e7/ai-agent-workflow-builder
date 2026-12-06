@@ -7,6 +7,7 @@ with the block, is the headline, and the rest is what to do."""
 from typing import Any
 
 from platform_api.monitoring.events import RunFailedData
+from platform_api.monitoring.our_block_stops import read_our_block_stop
 from platform_api.monitoring.troubleshooter import (
     ADVICE,
     answers,
@@ -28,8 +29,8 @@ OUR_READ: dict[str, Any] = {
     "parameters": {"source": "jira_tickets", "place": "OPS"},
 }
 N8N_JIRA: dict[str, Any] = {**OUR_READ, "type": "n8n-nodes-base.jira"}
-JIRA_REFUSED = QUERY_REFUSED.format(project="OPS", status=" (400)")
-HEADLINE = f"In “{BLOCK}”, Jira refused to read OPS (400)."
+JIRA_REFUSED = QUERY_REFUSED.format(project="OPS")
+HEADLINE = f"Jira refused to read OPS in “{BLOCK}”."
 WHAT_TO_DO = (
     "Check that Jira’s key on Settings, Systems can see the project, and the fields and values in "
     "the query."
@@ -108,3 +109,15 @@ def test_a_read_our_platform_refused_says_a_retry_won_t_help_and_to_change_it():
         assert advice.suggested_action == "change_it"
         assert "Retry" not in advice.suggestion
         assert not asks_the_model(failure)
+
+
+def test_a_refused_read_names_who_refused_and_what_before_the_block_and_no_code():
+    """Walk 17: "In “Read stale open tickets”, Jira refused to read MOCK (400)." is now
+    "Jira refused to read MOCK in “Read stale open tickets”." A run stopped before keeps the old
+    words and is still read."""
+    assert f"Jira refused to read OPS in “{BLOCK}”." == HEADLINE
+    assert "(400)" not in stopped(JIRA_REFUSED)
+    old = f"In “{BLOCK}”, Jira refused to read OPS (400). {WHAT_TO_DO}"
+    assert read_our_block_stop(old, BLOCK) is not None
+    new = read_our_block_stop(f"{HEADLINE} {WHAT_TO_DO}", BLOCK)
+    assert new is not None and (new.headline, new.rest) == (HEADLINE, WHAT_TO_DO)

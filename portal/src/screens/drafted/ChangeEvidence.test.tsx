@@ -37,7 +37,7 @@ describe('the approval page for a change to a live workflow', () => {
 
   it('says each check as the platform does, and a check that did not pass is not hidden', () => {
     const words = text(draw(CHANGE))
-    expect(words).toContain('Did not pass All practice cases passed.')
+    expect(words, 'the practice run’s count says it once').not.toContain('All practice cases passed.')
     expect(words).toContain('Passed It passes the safety check.')
     expect(words).toContain('Tried 5 cases on practice systems: 4 passed.')
     expect(words, 'Turn on is not the next step here').not.toContain('Turn on')
@@ -58,8 +58,8 @@ describe('the approval page for a change to a live workflow', () => {
 
   it('says where the change stands after the yes in the words its workflow’s page shows, and never that it is being set up (E-11)', () => {
     const approved = { ...CHANGE, approval: { ...CHANGE.approval, status: 'approved' as const, decided_by: 'Bob' }, you_can_decide: false, set_up: null }
-    const failed = draw({ ...approved, after_yes: { state: 'test_failed', words: 'The test run didn’t pass, so the change didn’t go live. Version 1 keeps running.' } })
-    expect(text(failed)).toContain('Approved by Bob. The test run didn’t pass, so the change didn’t go live. Version 1 keeps running.')
+    const failed = draw({ ...approved, after_yes: { state: 'test_failed', words: 'The test run stopped, so the change didn’t go live. Version 1 keeps running.' } })
+    expect(text(failed)).toContain('Approved by Bob. The test run stopped, so the change didn’t go live. Version 1 keeps running.')
     expect(text(failed)).not.toContain('Setting it up')
     expect(links(failed), 'the next step is on the workflow’s page').toEqual([['Open the workflow', `/workflows/${CHANGE.change!.use_case_id}`]])
     const live = draw({ ...approved, after_yes: { state: 'live', words: 'Version 2 is live.' } })

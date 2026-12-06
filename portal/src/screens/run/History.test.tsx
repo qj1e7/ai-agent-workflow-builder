@@ -18,7 +18,7 @@ function draw(open: boolean, messages: readonly LogRow[] = []): string {
 describe('the folded history', () => {
   it('is named Run history, so a stopped page has one What happened, the troubleshooter’s', () => {
     const words = text(draw(false))
-    expect(words).toContain('Run history (2 steps)')
+    expect(words).toContain('Run history (2 updates)')
     expect(words).not.toContain('What happened')
   })
 

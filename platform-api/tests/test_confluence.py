@@ -235,11 +235,11 @@ async def test_a_page_the_key_can_t_read_fails_with_confluence_s_answer(wiki: Fa
     with pytest.raises(ConfluenceRefused) as refused:
         await wiki.pages_allowed().read_page("555")
     assert (str(refused.value), refused.value.status) == (
-        "Confluence refused to read the page (403).",
+        "Confluence refused to read the page.",
         403,
     )
     read = await wiki.pages_allowed().read(CONFLUENCE_PAGE, "555", None)
-    assert read == ReadRefused("Confluence refused to read the page (403).")
+    assert read == ReadRefused("Confluence refused to read the page.")
 
 
 async def test_a_page_confluence_no_longer_has_reads_as_none(wiki: FakeWiki):

@@ -1542,7 +1542,7 @@ const FIX = {
   approved: 'An Approver approved it. Turn it back on to try the fix with a test run, which writes nothing.',
   testing: 'Trying the fix with a test run, which writes nothing.',
   on: 'The fix passed its test run, so the workflow is back on with it.',
-  failed: 'The test run didn’t pass, so the fix wasn’t turned on. The workflow stays as it was.',
+  failed: 'The test run stopped, so the fix wasn’t turned on. The workflow stays as it was.',
   back: 'I couldn’t fix this. Here’s the cause and what I tried.',
   declined: 'An Approver said no, so the fix stays off. The workflow stays as it was.',
 };
@@ -1592,7 +1592,7 @@ function fixLogRows() {
   if (f === 'declined') l.push(['8:09:00', 'Bob said no to the fix: not what I wanted. The workflow stays as it was.', 'bad']);
   if (['approved', 'testing', 'on', 'failed'].includes(f)) l.push(['8:09:00', 'Bob approved the fix.']);
   if (f === 'on') l.push(['8:10:30', 'The fix passed its test run, so the workflow is back on with it. Bob approved it.']);
-  if (f === 'failed') l.push(['8:10:30', 'The fix’s test run didn’t pass, so the workflow stays as it was. Bob approved it.', 'bad']);
+  if (f === 'failed') l.push(['8:10:30', 'The fix’s test run stopped, so the workflow stays as it was. Bob approved it.', 'bad']);
   if (W.fix === 'discarded') l.push(['8:06:00', nw('Alice discarded the fix. Nothing changed.'), 'bad']);
   return l;
 }
@@ -1723,7 +1723,7 @@ const foldHTML = (withLine) => `<details class="d-fold" data-live="run-fold"><su
   <ol class="log" aria-label="Run history" data-live="run-log"></ol>
   <p><button class="linkbtn" type="button" data-agent-msgs aria-expanded="false">Show agent messages</button></p>
   <ol class="log agent" aria-label="Agent messages" data-live="run-agent" hidden></ol></details>`;
-const foldCount = () => `Run history (${stepRows().length} steps)`;
+const foldCount = () => `Run history (${stepRows().length} updates)`;
 const ticketHTML = () => `<details class="d-ticket"><summary><span class="d-t"><b>${RUN_TICKET.title}</b><span class="d-g">${RUN_TICKET.gist}</span></span><span class="d-more">${nw('Show full text')}</span></summary>
     <dl class="chg"><div><dt>Where</dt><dd>Jira project MOCK</dd></div><div><dt>Summary</dt><dd>${RUN_TICKET.title}</dd></div><div><dt>Details</dt><dd class="body">${RUN_TICKET.body}</dd></div><div><dt>Fields</dt><dd class="fields">Task · Medium · upgrade, fastapi</dd></div></dl></details>`;
 /* The same shape in every state: what was found, what the run wants to do or did, who decides, then the folded history. */
@@ -2074,7 +2074,7 @@ function patchLrun(el) {
   $('[data-live="lrun-more"]', el).innerHTML = `${shown.length ? `<ul class="found-list" aria-label="What was found">${shown.map(([k, t]) => `<li><b>${k}</b>${t}</li>`).join('')}</ul>${rest > 0 ? `<p><button class="linkbtn" type="button" data-toast="The rest would open here.">Show all ${r.items.length}</button></p>` : ''}` : ''}${r.where ? `<p>${r.where}</p>` : ''}${r.changed ? `<p class="d-changed">${r.changed}</p>` : ''}`;
   if (r.steps) { $('[data-live="lrun-flow"]', el).innerHTML = flowHTML(r.steps, r.states, { first: 'Run now', run: true, notes: r.notes }); } else
   $('[data-live="lrun-flow"]', el).innerHTML = flowHTML(stepsOf(r.wf), runStates(r), { first: short(W.wf[r.wf].sched), run: true, note: r.state === 'stopped' ? { id: 'read', tone: 'err', text: `Stopped. ${stopWhy()}` } : null });
-  $('[data-live="lrun-sum"]', el).textContent = `Run history (${r.log.length} steps)`;
+  $('[data-live="lrun-sum"]', el).textContent = `Run history (${r.log.length} updates)`;
   $('[data-live="lrun-log"]', el).innerHTML = r.log.map(([x, y, c]) => `<li${c ? ` class="${c}"` : ''}><span class="t">${x}</span><span>${y}</span></li>`).join('');
 }
 let RN = 0;
@@ -3168,7 +3168,7 @@ async function setupDraft(c) {
   d.status = 'built';
   pill.textContent = 'Draft';
   pill.dataset.s = 'idle';
-  $('[data-p-sim]', c).innerHTML = simDone(nw('Deploy to live still runs the real test, which writes nothing.'));
+  $('[data-p-sim]', c).innerHTML = simDone(nw('Deploy to live tests it once more first. That test changes nothing.'));
   bstat('Ready to deploy to live.');
   patchParts(c);
   paintDeployFoot(c);
@@ -3623,7 +3623,7 @@ const SIM_KINDS = ['Normal run', 'Nothing new to report', 'Source can’t be fou
 const SIM_RUNNING = 'Trying it on practice systems. Each case can take up to 2 minutes.';
 const SIM_WAITING = 'It will be tried on practice systems once every setting is filled.';
 const SIM_CHECKS = 'It will be tried on practice systems once every check passes.';
-const simDone = (then = 'Deploy to live still runs the real test, which writes nothing.') => `<section class="sim" aria-label="Practice systems"><p><b>Tried 6 cases on practice systems: 6 passed.</b></p><ul class="sim-cases">${SIM_KINDS.map((k) => `<li>${ICON.check}<b>Passed</b> ${k}</li>`).join('')}</ul>${then ? `<p class="small muted">${then}</p>` : ''}</section>`;
+const simDone = (then = 'Deploy to live tests it once more first. That test changes nothing.') => `<section class="sim" aria-label="Practice systems"><p><b>Tried 6 cases on practice systems: 6 passed.</b></p><ul class="sim-cases">${SIM_KINDS.map((k) => `<li>${ICON.check}<b>Passed</b> ${k}</li>`).join('')}</ul>${then ? `<p class="small muted">${then}</p>` : ''}</section>`;
 const DSTEPS = ['Reading what you asked', 'Choosing n8n blocks', 'Checking each block is in our n8n', 'Laying it out', 'Safety checker is checking it', 'Writing the report'];
 const RESTEPS = ['Checking each block is in our n8n', 'Laying it out', 'Safety checker is checking it', 'Writing the report'];
 const SREASONS = ['Too risky as it is', 'Wrong project or channel', 'Not needed'];
@@ -3665,7 +3665,7 @@ const dwListed = () => Object.keys(W.dw).filter((k) => ['sent', 'live', 'test_fa
 const dwState = (k) => (canDecide(W.dw[k]) ? [NEEDS, 'wait', NEEDS] : W.dw[k].status === 'live' ? ['On', 'on', 'On'] : ['Draft', 'idle', 'Draft']);
 const dwSub = (k) => (W.dw[k].status === 'live' ? `${dLiveLine(W.dw[k])} · test run passed` : W.dw[k].status === 'test_failed' ? nw('Test run didn’t pass · never went live') : `Sent for approval at ${W.dw[k].sentAt}`);
 /* A deploy whose test run didn't pass leaves a draft (W16c, 6 Dec 2026). Only Deploy to live tests a draft, so the page has no Test run: it says how to see why, and Deploy to live tests it again. */
-const D_TEST_FAILED = 'The test run didn’t pass, so it never went live. The workflow stays as it was.';
+const D_TEST_FAILED = 'The test run stopped, so it never went live. The workflow stays as it was.';
 const D_AFTER_FAILED = 'Open the run to see why. Deploy to live tests it again.';
 const dTestStop = (d) => {
   const ours = dBlocks(d).find((b) => b.kind === 'read' && b.ours);
@@ -3774,7 +3774,7 @@ function dCardInner(d) {
   return `<div class="c-head"><b>${T.name}</b><span class="c-hr"><span class="small muted">Revision ${d.rev}</span><span class="pill" data-s="${ps}">${pt}</span></span></div>
   <div class="dl-scroll">${dLine(d)}</div>
   <p class="c-sent">${dFacts(d).short}</p>
-  ${d.status === 'drafting' ? '' : dNeeded(d).length ? `<p class="small muted">${SIM_WAITING}</p>` : editing && chkFails(d) ? `<p class="small muted">${nw(SIM_CHECKS)}</p>` : simDone(d.status === 'live' ? '' : nw('Deploy to live still runs the real test, which writes nothing.'))}
+  ${d.status === 'drafting' ? '' : dNeeded(d).length ? `<p class="small muted">${SIM_WAITING}</p>` : editing && chkFails(d) ? `<p class="small muted">${nw(SIM_CHECKS)}</p>` : simDone(d.status === 'live' ? '' : nw('Deploy to live tests it once more first. That test changes nothing.'))}
   ${sb}
   ${editing ? `<p class="c-note">${fw('safety', 20, 'success')}<span>${dNote(d)}</span></p>` : ''}
   ${rows ? `<ul class="parts">${rows}</ul>` : ''}
@@ -3929,7 +3929,7 @@ function setupView(k) {
     <div class="pv-head"><div><p class="pv-kind">${nw('Deploy to live, from Alice’s draft')}</p><h3>${T.name}</h3></div><span class="pill lg" data-live="d-pill" data-k="${k}"></span></div>
     ${warn}
     <p class="pv-sent">${F.sum}</p>
-    <div class="pv-sec"><details class="pv-cases"><summary><b>${nw('Practice run: all 6 cases passed')}</b> <span class="muted">See cases</span></summary><ul class="sim-cases">${SIM_KINDS.map((c) => `<li>${ICON.check}<b>Passed</b> ${c}</li>`).join('')}</ul></details><p class="small muted">${nw('Deploy to live still runs the real test, which writes nothing.')}</p></div>
+    <div class="pv-sec"><details class="pv-cases"><summary><b>${nw('Practice run: all 6 cases passed')}</b> <span class="muted">See cases</span></summary><ul class="sim-cases">${SIM_KINDS.map((c) => `<li>${ICON.check}<b>Passed</b> ${c}</li>`).join('')}</ul></details><p class="small muted">${nw('Deploy to live tests it once more first. That test changes nothing.')}</p></div>
     ${risk}
     <div class="pv-foot" data-live="s-foot"></div>
     <details class="d-fold"><summary>${nw('Details')}</summary><div class="pv">
@@ -4567,7 +4567,7 @@ Object.assign(TASKS, {
       const c = $('[data-parts]', m);
       patchParts(c);
       $('[data-p-line]', c).innerHTML = line({ steps: pSteps(d), first: short(d.sched) });
-      $('[data-p-sim]', c).innerHTML = simDone(nw('Deploy to live still runs the real test, which writes nothing.'));
+      $('[data-p-sim]', c).innerHTML = simDone(nw('Deploy to live tests it once more first. That test changes nothing.'));
       const pill = $('[data-p-pill]', c);
       pill.textContent = 'Waiting';
       pill.dataset.s = 'wait';

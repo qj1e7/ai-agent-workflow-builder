@@ -44,7 +44,7 @@
       "key": "teams_channel",
       "label": "Teams channel",
       "value": null,
-      "words": "Tell posts to the one Teams channel its flow names, so there is nothing to pick yet.",
+      "words": "Teams has one channel connected, so there is nothing to pick yet.",
       "choices": [],
       "can_change": false,
       "why_short": null

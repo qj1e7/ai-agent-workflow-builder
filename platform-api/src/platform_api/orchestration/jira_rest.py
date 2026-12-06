@@ -236,13 +236,13 @@ class JiraRestAdapter:
         detail = f" Jira said: {said}" if said else ""
         if status == 401:
             return JiraUnavailable(
-                f"Jira refused the token while it {doing} (401). Replace the Jira token "
+                f"Jira refused the token while it {doing}. Replace the Jira token "
                 "(JIRA_API_TOKEN), then retry.",
                 status,
             )
         if status in {400, 403, 404, 405, 409, 410, 422}:
-            return JiraRefused(f"Jira refused to {doing} ({status}).{detail}", status)
-        return JiraUnavailable(f"Jira could not {doing} ({status}).{detail}", status)
+            return JiraRefused(f"Jira refused to {doing}.{detail}", status)
+        return JiraUnavailable(f"Jira could not {doing}.{detail}", status)
 
     def _account(self, raw: object) -> str | None:
         """A user's id: Cloud's accountId, or Data Center's user name (its key as a fallback)."""

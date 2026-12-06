@@ -740,7 +740,7 @@ describe('the set-up card after Set up', () => {
   it('stays a Draft when the test run didn’t pass, says nothing went live, and offers Deploy to live again', () => {
     const html = building({ planner: view(testFailed) })
     expect(pill(html)).toBe('Draft')
-    expect(text(html)).toContain('The test run didn’t pass, so it never went live. The workflow stays as it was.')
+    expect(text(html)).toContain('The test run stopped, so it never went live. The workflow stays as it was.')
     expect(buttons(html)).toEqual(['Deploy to live'])
   })
 
@@ -794,7 +794,7 @@ describe('the set-up card after Set up', () => {
 describe('the set-up card tried on practice systems (ADR 0054)', () => {
   const DONE = (simulated as DraftedWorkflowView).simulation as SimulationView
   const tried = (simulation: SimulationView | null): UseCaseSimulationView => ({ use_case_id: CREATED.use_case_id, version: 1, simulation })
-  const STILL_TESTS = 'Deploy to live still runs the real test, which writes nothing.'
+  const STILL_TESTS = 'Deploy to live tests it once more first. That test changes nothing.'
 
   it('leads with the result as the drafted card does, code’s grade first, and never stands in for the test run', () => {
     const words = text(building({ simulation: tried(DONE) }))

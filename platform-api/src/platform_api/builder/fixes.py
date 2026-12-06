@@ -237,7 +237,7 @@ REPLAY_THE_STOP: Final = "replay_the_stop"
 """The coordinator's own replay of the stop (agent_runtime.fixing.replay.REPLAY)."""
 READ_BLOCK: Final = TYPE_OF["read"]
 TEST_FAILED: Final = (
-    "The test run didn’t pass, so the fix wasn’t turned on. The workflow stays as it was."
+    "The test run stopped, so the fix wasn’t turned on. The workflow stays as it was."
 )
 HANDED_BACK: Final = "I couldn’t fix this. Here’s the cause and what I tried."
 """The team lead's own words (ADR 0055, section 5)."""

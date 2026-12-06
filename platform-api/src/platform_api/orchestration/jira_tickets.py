@@ -37,7 +37,7 @@ LOOSE_ESCAPE: Final = ReadRefused(
     "The Jira query has a backslash outside quotes, so it was not run."
 )
 QUERY_REFUSED: Final = (
-    "Jira refused to read {project}{status}. Check that Jira’s key on Settings, Systems can see "
+    "Jira refused to read {project}. Check that Jira’s key on Settings, Systems can see "
     "the project, and the fields and values in the query."
 )
 """Our words for a read Jira refuses. Jira answers the same for a project its key can't see as
@@ -136,7 +136,7 @@ class JiraTickets:
             if not refuses(error.status):
                 return ReadFailed(str(error))
             log.warning("Jira refused a Read block's query in %s: %s", place, error)
-            return ReadRefused(QUERY_REFUSED.format(project=place, status=f" ({error.status})"))
+            return ReadRefused(QUERY_REFUSED.format(project=place))
         items = [self._item(issue) for issue in page.issues if issue.project == place]
         return CutOff(items) if page.cut_off else items
 

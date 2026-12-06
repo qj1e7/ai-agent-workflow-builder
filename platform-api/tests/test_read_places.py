@@ -77,7 +77,7 @@ async def test_a_jira_project_the_key_reaches_is_read_and_one_it_can_t_fails_in_
     with caplog.at_level(logging.WARNING):
         refused = read_answer(await unreached.read(JIRA_TICKETS, "HR", None))
     assert isinstance(refused, Refused)
-    assert refused.detail.startswith("Jira refused to read HR (400).")
+    assert refused.detail.startswith("Jira refused to read HR.")
 
 
 async def test_a_confluence_page_the_key_reaches_is_read_by_its_id_and_one_it_can_t_fails(
@@ -91,7 +91,7 @@ async def test_a_confluence_page_the_key_reaches_is_read_by_its_id_and_one_it_ca
     assert isinstance(answer, Answer)
     assert [item["title"] for item in answer.items] == ["Board salaries"]
     assert read_answer(await pages.read(CONFLUENCE_PAGE, "555", None)) == Refused(
-        422, "Confluence refused to read the page (403)."
+        422, "Confluence refused to read the page."
     )
 
 
