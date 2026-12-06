@@ -33,9 +33,11 @@ from platform_api.orchestration.teams_setup import (
     DeployTeams,
     FlowPoster,
     NotConnected,
+    Refused,
+    TeamsGiven,
     TeamsSetup,
 )
-from tests.support import LOCAL_ENV
+from tests.support import BOB, LOCAL_ENV
 
 pytestmark = pytest.mark.anyio
 
@@ -554,9 +556,14 @@ async def test_a_refused_save_logs_only_who_which_row_and_a_fixed_reason(
     ts.flow.status = flow_answer
     user = "bob" if why == "not_operator" else "alice"
 
-    refused = await ts.save("tell", user=user, **body)
-
-    assert refused.status_code in (403, 422), refused.text
+    if why == "not_operator":
+        # The route lets only an Operator in, so the save's own check is called here.
+        given = TeamsGiven(body["address"], None, tuple(body["email_to"]), False)
+        assert isinstance(await ts.setup.save("tell", given, BOB), Refused)
+        assert (await ts.save("tell", user=user, **body)).status_code == 403
+    else:
+        refused = await ts.save("tell", user=user, **body)
+        assert refused.status_code == 422, refused.text
     lines = [r.getMessage() for r in caplog.records]
     assert any(f"why={why}" in line and user in line for line in lines), lines
     for line in lines:
@@ -569,6 +576,7 @@ async def test_a_refused_disconnect_logs_only_who_which_row_and_a_fixed_reason(
 ):
     caplog.set_level(logging.DEBUG)
     assert (await ts.call("bob", "DELETE", "/api/v1/settings/teams/tell")).status_code == 403
+    assert isinstance(await ts.setup.disconnect("tell", BOB), Refused)
     assert [r.getMessage() for r in caplog.records if "teams_setup" in r.name] == [
         "bob's Disconnect of Tell posts was refused: why=not_operator"
     ]

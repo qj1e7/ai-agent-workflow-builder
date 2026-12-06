@@ -9,6 +9,7 @@ from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import Field, SecretStr
 
 from platform_api.auth import OPERATORS_ONLY, SIGNED_IN, CurrentPrincipal
+from platform_api.orchestration.http import Operator
 from platform_api.orchestration.teams_setup import (
     KINDS,
     AskFirst,
@@ -173,10 +174,13 @@ async def get_teams_posts(principal: CurrentPrincipal, setup: CurrentTeamsSetup)
     },
 )
 async def put_teams_post(
-    kind: PostsKind, body: TeamsPostIn, principal: CurrentPrincipal, setup: CurrentTeamsSetup
+    kind: PostsKind, body: TeamsPostIn, principal: Operator, request: Request
 ) -> TeamsSaveOut:
     """Saves the address once the flow takes a test post, or says first what the save would
-    pause or leave waiting."""
+    pause or leave waiting. The route lets only an Operator in, and the save reads the person's
+    roles again while it saves (ADR 0029). The setup is looked up after the body is read, so a
+    bad body answers 422 whether or not Teams posts can be kept."""
+    setup = current_teams_setup(request)
     given = TeamsGiven(
         None if body.address is None else body.address.get_secret_value(),
         body.channel,
@@ -200,9 +204,10 @@ async def put_teams_post(
     responses={**OPERATORS_ONLY, 503: error_response(NOT_CONNECTED)},
 )
 async def disconnect_teams_post(
-    kind: PostsKind, principal: CurrentPrincipal, setup: CurrentTeamsSetup
+    kind: PostsKind, principal: Operator, request: Request
 ) -> TeamsPostsView:
     """Disconnect. It pauses nothing, and the deploy's own address doesn't come back."""
+    setup = current_teams_setup(request)
     match await setup.disconnect(kind, principal):
         case Refused(words=words, why=why):
             raise HTTPException(status_code=STATUS[why], detail=words)

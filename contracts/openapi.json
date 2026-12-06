@@ -30290,7 +30290,7 @@
         ]
       },
       "put": {
-        "description": "Saves the address once the flow takes a test post, or says first what the save would\npause or leave waiting.",
+        "description": "Saves the address once the flow takes a test post, or says first what the save would\npause or leave waiting. The route lets only an Operator in, and the save reads the person's\nroles again while it saves (ADR 0029). The setup is looked up after the body is read, so a\nbad body answers 422 whether or not Teams posts can be kept.",
         "operationId": "put_teams_post_api_v1_settings_teams__kind__put",
         "parameters": [
           {
