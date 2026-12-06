@@ -70,7 +70,9 @@ EXIT_OF = {"no_answer": 0, "yes": 1, "no": 2}
 PLANNERS_RELEASE_CHECK = Path(__file__).parent / "golden" / "n8n" / "release_check.json"
 """The release check the Planner lays out, with the yes the safety checker added (test_layout)."""
 IS_TRUE = re.compile(r"^=\{\{ \$json\.(\w+) \}\}$")
-CONSTANT_EXITS = {"={{ true }}": 0, "={{ false }}": 1}
+CONSTANT_EXITS = {"={{ true }}": 0, "={{ false }}": 1, "true": 0, "false": 1}
+"""A condition n8n reads as one value every run. Written out, as true or false, the loose type
+check reads it as that boolean."""
 READS_A_BLOCK = re.compile(r"\$(?:items)?\(\s*'([^']+)'")
 REFERENCED = "Referenced node doesn't exist"
 """n8n 2.42.6's ExpressionError for $('X') or $items('X') when no block is named X (walk 8)."""

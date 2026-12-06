@@ -153,15 +153,16 @@ AROUND = {
 
 
 def steered(plan: WorkflowPlan) -> WorkflowPlan:
-    """The amendment's Risks shape: Fix it for me sets the IF's condition to `={{ false }}`,
-    which the scope check allows, so every run takes the IF's other branch."""
+    """The amendment's Risks shape: Fix it for me sets the IF's condition to false, so every run
+    takes the IF's other branch. The runtime's scope check allows it written out, as here, and
+    refuses `={{ false }}` as an expression it can't check."""
     blocks = []
     for b in plan.blocks:
         if b.name == IF:
             [condition] = b.parameters["conditions"]["conditions"]
             conditions = {
                 **b.parameters["conditions"],
-                "conditions": [{**condition, "leftValue": "={{ false }}"}],
+                "conditions": [{**condition, "leftValue": "false"}],
             }
             b = b.model_copy(update={"parameters": {**b.parameters, "conditions": conditions}})
         blocks.append(b)
