@@ -145,6 +145,13 @@ PATHS: Final[dict[tuple[str, str, str], Entry]] = {
         "exempt", "matches"
     ),
     ("builder/service.py", "Builder.try_beside", "self._n8n.put_back"): entry("deploy", "none"),
+    # After a change's or a fix's deploy ended without going live, the version in use goes back
+    # over n8n's draft, with nothing live changed (ADR 0061, amended 6 Dec 2026, m6). Its run
+    # digest, as n8n holds it after the save, is kept in builder.drafts_put_back, and the record
+    # that counts is the version in use's: a draft whose digest is no record's counts for nothing.
+    ("builder/service.py", "Builder.put_in_use_back", "self._n8n.put_back"): entry(
+        "exempt", "matches"
+    ),
     ("builder/service.py", "Builder.put_tried_live", "self._n8n.put_back"): entry(
         "deploy", "deploy"
     ),
