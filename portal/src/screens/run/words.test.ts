@@ -397,8 +397,8 @@ describe('a read in the plain steps', () => {
   })
 
   it('never says a release that isn’t newer than our version as if it were found new (walk 10, minor 10)', () => {
-    expect(texts([read(1, { software: 'LangGraph', newest: '1.2.25', state: 'up_to_date' })])).toEqual(['Checked GitHub: nothing newer than 1.2.25'])
-    expect(texts([read(1, { software: 'LangGraph', newest: '1.2.25', state: 'starting_point' })])).toEqual(['Checked GitHub: the newest release is 1.2.25. It’s the first check, so later checks look for newer ones'])
+    expect(texts([read(1, { software: 'LangGraph', newest: '1.2.25', state: 'up_to_date' })])).toEqual(['Checked GitHub: newest is 1.2.25, not newer than ours'])
+    expect(texts([read(1, { software: 'LangGraph', newest: '1.2.25', state: 'starting_point' })])).toEqual(['First check: newest on GitHub is 1.2.25. Later checks look for newer ones.'])
     expect(texts([read(1, { software: 'LangGraph', newest: '1.2.26', state: 'behind' })])).toEqual(['Checked GitHub: found 1.2.26'])
   })
 })

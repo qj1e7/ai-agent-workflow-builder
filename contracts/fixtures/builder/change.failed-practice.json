@@ -3,7 +3,7 @@
   "use_case_id": "uc_01JDRAFTRELEASE",
   "name": "Release check",
   "state": "checked",
-  "said": "Not every scenario passed on practice systems.",
+  "said": "Some practice cases failed.",
   "base_version": 1,
   "opened_by": "carol",
   "opened_by_name": "Carol",

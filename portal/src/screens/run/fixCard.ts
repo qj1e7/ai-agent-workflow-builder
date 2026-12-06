@@ -26,7 +26,7 @@ export const HAND_BACK_WORDS: Readonly<Record<FixHandBack, string>> = {
   no_cause: 'The cause couldn’t be confirmed.',
   no_progress: 'A round made no progress.',
   no_answer: 'The Fix drafter didn’t answer.',
-  widened: 'The Fix drafter’s change did more than a fix may do, so the platform refused it.',
+  widened: 'The fix did more than a fix may do, so the platform refused it.',
   round_limit: 'I reached the limit of 3 rounds.',
   handoff_limit: 'I reached the limit of 12 hand-offs.',
   cost_limit: 'I reached the cost limit for one fix.',

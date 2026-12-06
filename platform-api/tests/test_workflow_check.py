@@ -1721,10 +1721,9 @@ def test_a_step_after_an_agent_that_never_proposes_is_a_risk_note() -> None:
             (
                 "agent_never_proposes",
                 "Ask an Approver",
-                "“Ask an Approver” asks only when a run proposes a change. The agents before it "
-                "never propose one, so runs that come that way aren’t asked and the steps after "
-                "Yes don’t run. Use an agent that proposes changes, or move the Agent block "
-                "after the step.",
+                "“Ask an Approver” asks only when a run proposes a change, but the agents before "
+                "it never do. So nobody is asked and the steps after Yes never run. Use an agent "
+                "that proposes changes, or move the Agent block after this step.",
             )
         ],
     )

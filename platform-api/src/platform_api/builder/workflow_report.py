@@ -327,16 +327,15 @@ NOTHING_STARTS = "Nothing starts it. When it runs"
 CHANGES_NOTHING_ELSE = " It changes nothing else."
 CHANGES_NOTHING = " It changes nothing."
 ASK_HOLDS = {
-    1: " An Ask an Approver step holds each run until an Approver says yes.",
-    2: " An Ask an Approver step holds each run until 2 Approvers say yes, one after the other.",
+    1: " It asks an Approver on each run, and waits for approval.",
+    2: " It asks 2 Approvers on each run, and waits for both to approve, one after the other.",
 }
 """Said of a version with an Ask an Approver step and no write: its steps after the yes change
 nothing, yet the run still waits for the Approvers."""
 ASK_HOLDS_A_PROPOSAL = {
-    1: " An Ask an Approver step asks only when a run proposes a change, and holds that run until "
-    "an Approver says yes.",
-    2: " An Ask an Approver step asks only when a run proposes a change, and holds that run until "
-    "2 Approvers say yes, one after the other.",
+    1: " It asks an Approver only when a run proposes a change, and waits for approval.",
+    2: " It asks 2 Approvers only when a run proposes a change, and waits for both to approve, "
+    "one after the other.",
 }
 """Said in its place when a step is after a proposal: a run that proposes nothing leaves it by
 Nothing to change, asking nobody (the Fable review of W11b, minor 5)."""
@@ -1153,7 +1152,7 @@ def _wont_post(system: str | None) -> str:
     return f"{said[:1].upper()}{said[1:]} isn’t connected, so it won’t post anything yet."
 
 
-NO_EMAIL = "Email isn’t connected, so it won’t post anything yet."
+NO_EMAIL = "Email isn’t connected, so it won’t send anything yet."
 TEAMS_CHANNEL = "the team’s Teams channel"
 PRACTICE_COPY = ", in the practice Teams copy"
 

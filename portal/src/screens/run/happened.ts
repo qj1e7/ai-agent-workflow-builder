@@ -70,8 +70,8 @@ function nextStepsWait({ steps, canDecide, me }: Reader): string {
   const open = stepAt(steps)
   const before = new Set(steps.flatMap((step) => (open && step.index < open.index && step.decided_by ? [step.decided_by] : [])))
   const names = open?.post === 'sent' ? (open.sent_to ?? []).filter((person) => person.id !== me && !before.has(person.id)).map((person) => person.display) : []
-  const whose = names.length === 1 ? `${names.join('')}’s approval` : names.length > 1 ? `approval from ${orList(names)}` : 'an Approver'
-  return me !== undefined && before.has(me) ? `You approved. Its next steps now wait for ${whose}.` : `Its next steps wait for ${whose}.`
+  const whom = names.length > 0 ? orList(names) : 'an Approver'
+  return me !== undefined && before.has(me) ? `You approved. Now waiting for ${whom}.` : names.length > 0 ? `Waiting for ${whom} to approve.` : 'Waiting for an Approver.'
 }
 
 /** "This run wants to create 1 Jira ticket in MOCK:", the line over the ticket preview. */

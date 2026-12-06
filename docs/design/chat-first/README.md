@@ -407,3 +407,7 @@ When a system refuses the read itself, as Jira refusing a query (400), a retry a
 Where to click: set "Why it stopped" to Refused the read, then open the stopped FastAPI run.
 
 New words: "Refused the read" (sketch only), "GitHub refused the read".
+
+## Shorter words, 6 Dec 2026 (W16e)
+
+The team lead's list of 42 sentences went into the app so each fact reads one way everywhere: a run waiting for Approvers ("Waiting for Bob or Erin to approve."), a version that isn't live ("This version isn't live."), a failed deploy test ("Open the run to see why. Deploy to live tests it again." in the sketch), Fix it for me hand-backs ("The fix changed what a block does, so the platform refused it. Nothing changed."), troubleshooter advice, "Built by hand in the sandbox.", "Who approves changes", "n8n said: ...", the never-went-live notes, and the checker notes. Words stored on old runs, notes and deploy rows stay as they were.

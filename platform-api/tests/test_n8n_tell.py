@@ -400,7 +400,7 @@ async def test_the_practice_copy_keeps_the_notice_once_as_the_flow_would_get_it(
     await t.read_and_compare("101")
     assert await t.tell(tell=TellCall("email", "result")) == Told(
         "not_set_up",
-        "Would have emailed the team’s list. Nothing was sent: Teams isn’t connected.",
+        "Would have emailed the team’s list. Teams isn’t connected, so nothing was sent.",
     ), 'walk 5, minor 5 (H-03): a practice Tell read "Posted to CODESparks Ops."'
     assert [status for _, status, _ in await t.told()] == ["not_set_up"], (
         "walk 6, S2-07: a run's Tell that the practice copy kept says why it sent nothing, as a "

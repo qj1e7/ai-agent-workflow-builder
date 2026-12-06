@@ -1088,7 +1088,7 @@ RETRY_UNKNOWN_PUBLISHER = (
     "Someone we don’t know published this version, so the run can’t be retried."
 )
 RETRY_VERSION_FAILED = "This version failed the check, so the run can’t be retried."
-RETRY_NOT_DEPLOYED = "This version isn’t deployed to live, so the run can’t be retried."
+RETRY_NOT_DEPLOYED = "This version isn’t live, so the run can’t be retried."
 RETRY_UNREAD = "n8n can’t be read just now, so the run can’t be retried yet. Try again in a minute."
 RETRY_NOTHING_TO_CARRY_ON = (
     "n8n has no failed step in this run to carry on from, so the run can’t be retried. "

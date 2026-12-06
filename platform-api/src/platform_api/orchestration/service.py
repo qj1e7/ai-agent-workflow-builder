@@ -450,8 +450,7 @@ TEST_STARTS_AGAIN = (
 pinned output may not stand in for them (DG-PIN)."""
 NO_EXECUTION = "n8n holds no execution of this run to retry."
 TRIED_NOT_LIVE = (
-    "This test run tried a version that isn’t live yet, and a retry can’t put it live. Change it "
-    "through a sandbox copy, then deploy it to live again."
+    "A retry can’t put this version live. Change it through a sandbox copy, then deploy it again."
 )
 """The test run of a new version beside the one in use: its deploy decides once whether that
 version goes live, and a retry would only run the same test again (walk 12, minor 3)."""

@@ -237,7 +237,7 @@ describe('a workflow page', () => {
   it('says a step after a proposal asks only when a run proposes a change (the Fable review of W11b, minor 5)', () => {
     const proposed: UseCaseView = { ...AGENTS, plan: AGENTS.plan.filter((block) => block.kind !== 'write_action').map((block) => (block.kind === 'approval' ? { ...block, approvers: 2, only_when_proposed: true } : block)) }
     const said = sectionText(render({ useCase: proposed }), 'Who approves')
-    expect(said).toMatch(/^2 Approvers but you, one after the other, in the Portal\. Each run that proposes a change waits at the Ask an Approver step for 2 Approvers, one after the other\. A run that proposes nothing isn’t asked, and the steps after Yes don’t run\. Approvers get a notice in Teams\./)
+    expect(said).toMatch(/^2 Approvers but you, one after the other, in the Portal\. A run that proposes a change waits for 2 Approvers, who get a notice in Teams\. A run that proposes nothing isn’t asked and skips the steps after Yes\./)
     expect(said).not.toContain('Each run waits')
   })
 
@@ -904,7 +904,7 @@ describe('the workflow page with a sandbox n8n', () => {
   it('leads a copy whose case failed on practice systems with what failed, shows its cases, and keeps Deploy to live (walk 11, major 3)', () => {
     const html = render({ me: withN8n, change: asOffer(changefailedpractice) })
     const shown = text(mainOf(html))
-    const lead = 'Not every scenario passed on practice systems.'
+    const lead = 'Some practice cases failed.'
     expect(shown).toContain(lead)
     expect(shown).not.toContain('Deploy it to live when it’s ready')
     const at = (s: string) => shown.indexOf(s)

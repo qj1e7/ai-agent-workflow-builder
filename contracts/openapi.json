@@ -23356,7 +23356,7 @@
                 }
               }
             },
-            "description": "Changing a workflow through a sandbox copy isn\u2019t set up here."
+            "description": "Sandbox copies aren\u2019t set up here."
           }
         },
         "security": [
@@ -30851,7 +30851,7 @@
                 }
               }
             },
-            "description": "Changing a workflow through a sandbox copy isn\u2019t set up here."
+            "description": "Sandbox copies aren\u2019t set up here."
           }
         },
         "security": [

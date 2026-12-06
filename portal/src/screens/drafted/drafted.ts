@@ -273,8 +273,10 @@ export const GONE_WORDS = {
 export const DEPLOY_TO_LIVE = 'Deploy to live'
 export const APPROVE_AND_DEPLOY = 'Approve and deploy'
 export const WHO_APPROVES_EACH_RUN = 'Who approves each run'
-export const WHO_APPROVES_A_PROPOSAL = 'Who approves a run that proposes a change'
-export const NOTHING_PROPOSED_ISNT_ASKED = 'A run that proposes nothing isn’t asked.'
+export const WHO_APPROVES_A_PROPOSAL = 'Who approves changes'
+/** What an Ask an Approver step after a proposal does, said once for the workflow page and the Approver's page (principle 7). */
+export const proposalRule = (approvers: number): string =>
+  `A run that proposes a change waits for ${approvers === 1 ? 'an Approver' : `${approvers} Approvers`}, who ${approvers === 1 ? 'gets' : 'get'} a notice in Teams. A run that proposes nothing isn’t asked and skips the steps after Yes.`
 export const ON_PRACTICE_SYSTEMS = 'On practice systems'
 
 /** Who says yes on each run at the workflow's Ask an Approver step, as the workflow page says it, for the person who sent the draft. */

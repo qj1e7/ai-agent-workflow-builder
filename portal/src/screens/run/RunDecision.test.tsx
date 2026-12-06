@@ -296,17 +296,17 @@ describe('the line over a request that proposes nothing, for each reader (walk 1
   const lead = (approval: ApprovalView, me: string) => text(draw(approval, { found: null, me })).split(' Next steps ')[0]
 
   it('tells Alice, who pressed Run now, and Carol, the owner, whose approval it waits for, never that it waits for theirs', () => {
-    expect(lead(asked(firstStep, false, 'own_work'), 'alice')).toBe('Its next steps wait for approval from Bob or Erin.')
-    expect(lead(asked(firstStep, false, 'own_work'), 'carol')).toBe('Its next steps wait for approval from Bob or Erin.')
+    expect(lead(asked(firstStep, false, 'own_work'), 'alice')).toBe('Waiting for Bob or Erin to approve.')
+    expect(lead(asked(firstStep, false, 'own_work'), 'carol')).toBe('Waiting for Bob or Erin to approve.')
   })
 
   it('tells Bob, after he approved the first step, that it now waits for Erin', () => {
-    expect(lead(asked(secondStep, false, 'decided_earlier_step'), 'bob')).toBe('You approved. Its next steps now wait for Erin’s approval.')
+    expect(lead(asked(secondStep, false, 'decided_earlier_step'), 'bob')).toBe('You approved. Now waiting for Erin.')
   })
 
   it('tells someone who can decide that it waits for theirs, and anyone else, before it is in Teams, that it waits for an Approver', () => {
     expect(lead(asked(secondStep, true, null), 'erin')).toBe('Its next steps wait for your approval.')
     const unsent = asked([step(0, { status: 'open', post: 'waiting' }), step(1, { post: 'waiting' })], false, 'own_work')
-    expect(lead(unsent, 'alice')).toBe('Its next steps wait for an Approver.')
+    expect(lead(unsent, 'alice')).toBe('Waiting for an Approver.')
   })
 })

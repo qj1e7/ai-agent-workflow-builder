@@ -1797,10 +1797,9 @@ def _never_proposed(flow: Flow, known: KnownOptions) -> Iterable[Finding]:
             yield _found(
                 "agent_never_proposes",
                 ask,
-                f"“{ask}” asks only when a run proposes a change. The agents before it never "
-                "propose one, so runs that come that way aren’t asked and the steps after Yes "
-                "don’t run. Use an agent that proposes changes, or move the Agent block after "
-                "the step.",
+                f"“{ask}” asks only when a run proposes a change, but the agents before it never "
+                "do. So nobody is asked and the steps after Yes never run. Use an agent that "
+                "proposes changes, or move the Agent block after this step.",
             )
 
 
@@ -2155,9 +2154,8 @@ FLAG_RULES: Mapping[RuleId, FlagRow] = {
     ),
     "agent_never_proposes": FlagRow(
         "An approval step after an agent that never proposes",
-        "A step after an Agent block asks only when the run proposes a change. An agent that "
-        "never proposes one leaves the step nothing to ask, so nobody approves and the steps "
-        "after Yes never run.",
+        "This step asks only when a run proposes a change. The agent before it never does, so "
+        "nobody approves and the steps after Yes never run.",
         "Every agent before an approval step can propose a change.",
         Note(),
     ),

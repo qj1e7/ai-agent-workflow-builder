@@ -423,7 +423,7 @@ async def test_the_words_follow_what_its_scenarios_found_on_practice_systems(v: 
     await c.simulations.settle()
     shown = await c.change(change["change_id"])
 
-    assert shown["said"] == "Not every scenario passed on practice systems."
+    assert shown["said"] == "Some practice cases failed."
     assert [(x["kind"], x["verdict"]) for x in shown["simulation"]["cases"]] == [
         ("happy_path", "failed")
     ]
@@ -496,7 +496,7 @@ async def test_a_change_with_a_stop_says_why_and_the_next_step_for_whoever_reads
 async def test_a_change_that_can_t_run_leads_with_why_and_its_practice_result_follows(
     v: Versions,
 ):
-    """Walk 12, minor 4: NW11's change led with "Not every scenario passed on practice systems.",
+    """Walk 12, minor 4: NW11's change led with "Some practice cases failed.",
     and why it can't be deployed sat below Discard. That it can't run decides what the person
     can do, so it leads, and the cases on practice systems follow."""
     failed = simulated(case("happy_path", "failed", "It failed at “Edit Fields”."))
@@ -952,9 +952,7 @@ def test_a_change_s_note_says_who_made_the_workflow_and_who_changed_it():
     candidate = candidate_of(copy, live, {}, "uc1", NoteLine("person", "Carol Lim"))
 
     lines = _note_of(candidate).split("\n")
-    assert lines[1] == (
-        "Built in the sandbox editor by a person. Changed through a sandbox copy by Carol Lim."
-    )
+    assert lines[1] == ("Built by hand in the sandbox. Changed by Carol Lim in a sandbox copy.")
     assert lines[-1] == "Walk 10 note edit.", "the person's own words stay"
     assert changes_between(live, candidate) == ["Changed the note."]
 
@@ -967,7 +965,7 @@ def test_a_change_s_note_keeps_who_made_it_as_it_says_when_the_platform_doesn_t_
     candidate = candidate_of(copy, live, {}, "uc1", NoteLine(None, "Carol Lim"))
 
     assert _note_of(candidate) == (
-        "## Digest\nLaid out by the Planner. Changed through a sandbox copy by Carol Lim.\n\nOurs."
+        "## Digest\nLaid out by the Planner. Changed by Carol Lim in a sandbox copy.\n\nOurs."
     )
     assert "Changed the note." not in changes_between(live, candidate)
 

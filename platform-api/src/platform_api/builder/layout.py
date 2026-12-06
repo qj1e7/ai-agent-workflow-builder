@@ -507,14 +507,16 @@ editor, or the Planner, whose layout a fix lays out again from its plan (ADR 005
 BUILT_IN_SANDBOX: Final = "Built in the sandbox."
 """The words the first revision of a workflow built from nothing in the sandbox n8n keeps, and
 so its use case's instruction."""
-BUILT_BY_HAND: Final = "Built in the sandbox editor by a person."
+BUILT_BY_HAND: Final = "Built by hand in the sandbox."
+OLD_BUILT_BY_HAND: Final = "Built in the sandbox editor by a person."
+"""What a note says on a workflow laid out before 6 Dec 2026: still read as the same maker."""
 MADE_BY: Final[Mapping[Maker, str]] = {
     "drafter": "Drafted by the Workflow drafter.",
     "person": BUILT_BY_HAND,
     "planner": "Laid out by the Planner.",
 }
 """Who made a workflow, as the line under its note's heading says it and its Portal page too."""
-CHANGED_BY: Final = "Changed through a sandbox copy by {who}."
+CHANGED_BY: Final = "Changed by {who} in a sandbox copy."
 
 
 def made_words(instruction: str) -> str | None:
@@ -546,6 +548,8 @@ def with_note_line(document: Document, line: NoteLine) -> Document:
         heading, _, rest = content.partition("\n")
         said, newline, after = rest.partition("\n")
         named = next((words for words in MADE_BY.values() if said.startswith(words)), None)
+        if named is None and said.startswith(OLD_BUILT_BY_HAND):
+            named = BUILT_BY_HAND
         if named is None:
             continue
         made = named if line.made is None else MADE_BY[line.made]
@@ -562,7 +566,7 @@ def without_note_line(parameters: Mapping[str, Any]) -> dict[str, Any]:
         return dict(parameters)
     heading, _, rest = content.partition("\n")
     said, _, after = rest.partition("\n")
-    if not any(said.startswith(words) for words in MADE_BY.values()):
+    if not any(said.startswith(words) for words in (*MADE_BY.values(), OLD_BUILT_BY_HAND)):
         return dict(parameters)
     return {**parameters, "content": f"{heading}\n{after}"}
 

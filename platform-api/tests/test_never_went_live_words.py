@@ -23,7 +23,7 @@ WORDS = {
     ),
     "deploys.NOT_THE_MOVED_VERSION": (
         deploys.NOT_THE_MOVED_VERSION,
-        f"Another version was saved after it moved into n8n, so it never went live. {STAYS} "
+        f"A newer version was saved meanwhile, so it never went live. {STAYS} "
         "Press Deploy to live again.",
     ),
     "deploys.NO_LONGER_AN_OPERATOR": (
@@ -33,13 +33,12 @@ WORDS = {
     ),
     "deploys.PRESSED_BEFORE_THE_UPGRADE": (
         deploys.PRESSED_BEFORE_THE_UPGRADE,
-        "It was pressed before an upgrade changed how Jira is recorded, so it never went live. "
+        "It was pressed before an upgrade, so it never went live. "
         f"{STAYS} Press Deploy to live again.",
     ),
     "redeploys.CHANGED": (
         redeploys.CHANGED,
-        "Its version in use changed since Deploy to live again was pressed, so this deploy never "
-        f"went live. {STAYS}",
+        f"The live version changed after the press, so this deploy never went live. {STAYS}",
     ),
     "planner_deploys.CHANGED": (
         planner_deploys.CHANGED,
