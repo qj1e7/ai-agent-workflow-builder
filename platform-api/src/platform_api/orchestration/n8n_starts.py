@@ -20,7 +20,13 @@ import httpx
 from platform_api.db import Database
 from platform_api.monitoring import CannotRetry
 from platform_api.orchestration.dispatch import DispatchFailure, DispatchRefused
-from platform_api.orchestration.n8n import N8nApi, N8nError, RetryRefused, StillRetrying
+from platform_api.orchestration.n8n import (
+    DRAFT_RUN,
+    N8nApi,
+    N8nError,
+    RetryRefused,
+    StillRetrying,
+)
 from platform_api.orchestration.n8n_call_book import CallBook
 from platform_api.orchestration.n8n_calls import (
     N8N_BEHIND_AT_MOST,
@@ -252,7 +258,11 @@ class N8nStarts:
 
     async def _run_draft(self, run_id: RunId, target: N8nTarget) -> N8nExecutionId:
         """The draft runs by hand, with the start item as the trigger's output (P7 Q3). It needs
-        no signature: n8n never runs the trigger's own check, and our API checks the nonce."""
+        no signature: n8n never runs the trigger's own check, and our API checks the nonce.
+        Once per test run: an execution n8n ran from an earlier start of the run, whose answer
+        was lost, is the run's, and nothing is sent again."""
+        if (earlier := await self._ran_before(run_id)) is not None:
+            return earlier
         async with self._db.transaction("orchestration") as uow:
             start = await CallBook().issue_start(uow, run_id, "test", target.workflow_id)
         item = {"nonce": start.nonce, "kind": "test", "workflow_id": target.workflow_id}
@@ -263,6 +273,31 @@ class N8nStarts:
             return N8nExecutionId(await self._api.run_draft(target.workflow_id, item))
         except (N8nError, httpx.HTTPError) as error:
             raise DispatchFailure(f"n8n did not run the draft: {_words(error)}") from None
+
+    async def _ran_before(self, run_id: RunId) -> N8nExecutionId | None:
+        """The execution n8n ran by hand from an earlier start of the run's draft run, whose
+        answer was lost, so the run claims it and the draft never runs twice. It is named as
+        the run's, so the ended test runs' sweep deletes it (the Fable re-check of D5, N1).
+        While n8n cannot say, no start goes."""
+        async with self._db.transaction("orchestration") as uow:
+            earlier = await CallBook().unused_test_starts(uow, run_id)
+        for start in earlier:
+            since = start.issued_at - N8N_BEHIND_AT_MOST
+            try:
+                found = await self._api.started_by(start.workflow_id, start.nonce, since, DRAFT_RUN)
+            except (N8nError, httpx.HTTPError) as error:
+                raise DispatchFailure(
+                    f"n8n did not say whether it ran the draft before: {_words(error)}"
+                ) from None
+            if found is not None:
+                log.info(
+                    "n8n ran the draft of run %s as execution %s from an earlier start,"
+                    " so it doesn't run again",
+                    run_id,
+                    found.id,
+                )
+                return N8nExecutionId(found.id)
+        return None
 
     async def refusal(self, target: N8nTarget, kind: StartKind) -> StartRefusal | None:
         if kind != "test":

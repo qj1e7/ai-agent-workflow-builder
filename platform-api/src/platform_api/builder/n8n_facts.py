@@ -273,13 +273,15 @@ class BuilderWorkflowFacts:
         if not rows and deployed is not None:
             # The version in use, written back over n8n's draft after a change's or a fix's
             # deploy ended without going live (m6). It is the version in use, so it runs with
-            # that version's grade, publisher and authors (the Fable review of D5, M1).
+            # that version's grade, publisher and authors (the Fable review of D5, M1), and only
+            # when the row's digest is that version's own (the Fable re-check, N2).
             async with self._db.connection("builder") as conn:
                 rows = await (
                     await conn.execute(
                         "SELECT v.grade, v.published_by, v.published_in, v.also"
                         " FROM builder.drafts_put_back p JOIN builder.use_case_versions v"
                         " ON v.use_case_id = p.use_case_id AND v.version = p.version"
+                        " AND v.digest = p.digest"
                         " JOIN builder.use_cases u ON u.use_case_id = p.use_case_id"
                         " WHERE u.n8n_workflow_id = %s AND p.n8n_version_id = %s",
                         (n8n_workflow_id, version_id),

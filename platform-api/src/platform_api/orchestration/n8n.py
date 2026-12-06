@@ -14,7 +14,7 @@ from collections.abc import Awaitable, Callable, Collection, Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
 from enum import Enum
-from typing import Any, Literal, Protocol, cast
+from typing import Any, Final, Literal, Protocol, cast
 
 import httpx
 from pydantic import BaseModel, ConfigDict, Field, JsonValue, TypeAdapter, ValidationError
@@ -1199,6 +1199,10 @@ def _platform_key(key: _ListedKey, owner: str) -> bool:
     )
 
 
+BY_WEBHOOK: Final = frozenset({"webhook"})
+"""The mode of a run n8n started from a start sent to Start from the Portal's webhook."""
+DRAFT_RUN: Final = frozenset({"manual"})
+"""The mode of a test run's draft run, which n8n runs by hand (P7 Q3)."""
 STARTS_KEPT = 2000
 """How many executions' start nonces the platform keeps, the oldest read going first: many more
 than the newest hundred n8n lists for each workflow with an unused start."""
@@ -1601,15 +1605,41 @@ class N8nApi:
         return [_record_of(item) for item in _parse(_Page[_ExecutionOut], response).data]
 
     async def started_by(
-        self, workflow_id: str, nonce: str, since: datetime
+        self,
+        workflow_id: str,
+        nonce: str,
+        since: datetime,
+        modes: frozenset[str] = BY_WEBHOOK,
     ) -> ExecutionRecord | None:
         """The execution of the workflow n8n started, at `since` or later by its own clock, from
         the start with this nonce, read whole. Run now and a start again arrive as mode webhook
         (P7 Q1), and n8n's answer to a start names no execution, so the start item of each one
         since is read. One whose start item was read for another start is not read again (the
-        Fable review of W9b, finding 8). One n8n did not hold the start item of yet is."""
+        Fable review of W9b, finding 8). One n8n did not hold the start item of yet is. A test
+        run's draft runs by hand, so its start is looked for as mode manual (the Fable re-check
+        of D5, N1)."""
+        found = await self._carrying(workflow_id, nonce, since, modes, every=False)
+        return found[0] if found else None
+
+    async def carrying(
+        self, workflow_id: str, nonce: str, since: datetime, modes: frozenset[str]
+    ) -> list[ExecutionRecord]:
+        """Every execution of the workflow in `modes` that n8n started at `since` or later and
+        that carries the start item with this nonce, read whole: a test run's draft run and
+        n8n's own Retry of it (the Fable re-check of D5, N1)."""
+        return await self._carrying(workflow_id, nonce, since, modes, every=True)
+
+    async def _carrying(
+        self,
+        workflow_id: str,
+        nonce: str,
+        since: datetime,
+        modes: frozenset[str],
+        every: bool,
+    ) -> list[ExecutionRecord]:
+        found: list[ExecutionRecord] = []
         for each in await self.executions(workflow_id):
-            if each.mode != "webhook" or each.started_at is None or each.started_at < since:
+            if each.mode not in modes or each.started_at is None or each.started_at < since:
                 continue
             read = (workflow_id, each.id, each.started_at)
             if self._started.get(read, nonce) != nonce:
@@ -1621,8 +1651,10 @@ class N8nApi:
             if len(self._started) > STARTS_KEPT:
                 del self._started[next(iter(self._started))]
             if record.start_nonce == nonce:
-                return record
-        return None
+                found.append(record)
+                if not every:
+                    break
+        return found
 
     async def publication_status(self, workflow_id: str) -> PublicationStatus:
         """/rest: whether n8n has moved every trigger over (P7 Q19)."""

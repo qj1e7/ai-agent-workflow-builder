@@ -1411,6 +1411,44 @@ async def test_a_put_back_keeps_the_digest_of_what_n8n_holds_after_it(
 KEPT_ID = "kept-by-n8n"
 
 
+async def test_a_put_back_row_naming_another_version_than_its_digest_counts_for_nothing(
+    v: Versions,
+):
+    """The Fable re-check of D5, N2. A put-back id is found by its digest, and runs with the
+    grade, publisher and authors of the version it names, so the two must be the same version.
+    A row whose digest is the version in use's, naming a version with another digest, counts
+    for nothing."""
+    use_case_id, workflow_id = await made(v.own, on=True)
+    in_use = await v.own.row(
+        "SELECT u.current_version AS version, v.digest, d.deploy_id FROM builder.use_cases u"
+        " JOIN builder.use_case_versions v ON v.use_case_id = u.use_case_id"
+        " AND v.version = u.current_version JOIN builder.deploys d"
+        " ON d.use_case_id = u.use_case_id AND d.state = 'on' WHERE u.use_case_id = %s",
+        use_case_id,
+    )
+    assert in_use is not None
+    other = in_use["version"] + 1
+    async with v.own.lab.h.db.transaction("builder") as uow:
+        await uow.conn.execute(
+            "INSERT INTO builder.use_case_versions SELECT (jsonb_populate_record("
+            " NULL::builder.use_case_versions, to_jsonb(x)"
+            " || jsonb_build_object('version', %s, 'digest', 'another digest'))).*"
+            " FROM builder.use_case_versions x WHERE x.use_case_id = %s AND x.version = %s",
+            (other, use_case_id, in_use["version"]),
+        )
+        await uow.conn.execute(
+            "INSERT INTO builder.drafts_put_back"
+            " (n8n_version_id, use_case_id, version, digest, deploy_id, put_at)"
+            " VALUES ('put-under-another-version', %s, %s, %s, %s, %s)",
+            (use_case_id, other, in_use["digest"], in_use["deploy_id"], uow.now),
+        )
+    settings = v.n8n.workflows[workflow_id]["settings"]
+
+    ran = await v.builder.facts.version(workflow_id, "put-under-another-version", RanWith(settings))
+
+    assert ran is None
+
+
 async def test_no_put_back_while_another_deploy_of_the_workflow_is_on_its_way(
     c: ChangeLab, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
 ):
