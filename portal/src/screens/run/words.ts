@@ -246,7 +246,7 @@ export function lineOf(item: ChatItem, nameOf: NameOf, declinedNext: string | nu
     case 'stopped':
       return {
         speaker: platform,
-        text: item.stage === 'acting' ? 'The run stopped while writing.' : 'The run stopped. Nothing was written.',
+        text: item.stage === 'acting' ? 'The run stopped while writing.' : 'The run stopped.',
         tone: item.stage === 'acting' ? 'bad' : 'plain',
       }
     case 'reported':
@@ -775,3 +775,6 @@ export function runPill(run: StageFacts): { readonly label: string; readonly ton
       return { label: 'Lost', tone: 'bad' }
   }
 }
+
+/** The run page's back link. The title below it names the workflow, so the link doesn’t. */
+export const BACK_TO_WORKFLOW = 'Back to the workflow'
