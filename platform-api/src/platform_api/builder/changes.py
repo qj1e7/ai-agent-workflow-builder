@@ -198,8 +198,8 @@ CHECK_WORDS: Final[Mapping[str, str]] = {
     "safety_check": "It passes the safety check.",
 }
 FAILED_CHECK_WORDS: Final[Mapping[str, str]] = {
-    "every_scenario_passed": "Not every scenario passed on practice systems.",
-    "safety_check": "It does not pass the safety check.",
+    "every_scenario_passed": "Some practice cases failed.",
+    "safety_check": "It fails the safety check.",
 }
 
 

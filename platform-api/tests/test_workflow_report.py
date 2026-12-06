@@ -1354,9 +1354,9 @@ def ask_without_a_write(approvers: int | None) -> Doc:
 @pytest.mark.parametrize(
     ("approvers", "who"),
     [
-        (None, "an Approver says yes"),
-        (1, "an Approver says yes"),
-        (2, "2 Approvers say yes, one after the other"),
+        (None, "an Approver on each run, and waits for approval"),
+        (1, "an Approver on each run, and waits for approval"),
+        (2, "2 Approvers on each run, and waits for both to approve, one after the other"),
     ],
 )
 def test_walk8_an_ask_step_with_no_write_after_it_is_in_the_short_words(
@@ -1364,7 +1364,7 @@ def test_walk8_an_ask_step_with_no_write_after_it_is_in_the_short_words(
 ) -> None:
     said = text(report_of(ask_without_a_write(approvers)).in_short)
     assert "It changes nothing." in said
-    assert f"An Ask an Approver step holds each run until {who}." in said
+    assert f"It asks {who}." in said
 
 
 def ask_after_a_proposal(approvers: int | None) -> Doc:
@@ -1389,7 +1389,14 @@ def ask_after_a_proposal(approvers: int | None) -> Doc:
 
 @pytest.mark.parametrize(
     ("approvers", "who"),
-    [(1, "an Approver says yes"), (2, "2 Approvers say yes, one after the other")],
+    [
+        (1, "an Approver only when a run proposes a change, and waits for approval"),
+        (
+            2,
+            "2 Approvers only when a run proposes a change, and waits for both to approve, "
+            "one after the other",
+        ),
+    ],
 )
 def test_an_ask_step_after_a_proposal_says_it_asks_only_when_a_run_proposes_a_change(
     approvers: int, who: str
@@ -1397,11 +1404,8 @@ def test_an_ask_step_after_a_proposal_says_it_asks_only_when_a_run_proposes_a_ch
     """The Fable review of W11b, minor 5, and W11b's open point 1: a run that proposes nothing
     leaves the step by Nothing to change, so the words never say each run waits."""
     said = text(report_of(ask_after_a_proposal(approvers)).in_short)
-    assert (
-        f"An Ask an Approver step asks only when a run proposes a change, and holds that run "
-        f"until {who}."
-    ) in said
-    assert "holds each run" not in said
+    assert f"It asks {who}." in said
+    assert "on each run" not in said
 
 
 def test_the_run_line_says_whether_its_ask_step_asks_on_each_run_or_only_on_a_proposal() -> None:
@@ -1477,7 +1481,7 @@ def test_a_tell_to_both_on_the_practice_copy_posts_there_and_says_email_is_not_c
     assert "isn’t connected yet" not in text(post.phrase)
     assert text(report.summary).endswith(
         "posts it in the team’s Teams channel, in the practice Teams copy. "
-        "Email isn’t connected, so it won’t post anything yet. It changes nothing."
+        "Email isn’t connected, so it won’t send anything yet. It changes nothing."
     )
 
 

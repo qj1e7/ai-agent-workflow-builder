@@ -1054,7 +1054,7 @@ async def test_a_workflow_built_in_the_sandbox_says_so_on_its_note_and_takes_a_f
         held = lab.sandbox.held[view["sandbox"]["workflow_id"]]
         [note] = [n for n in held["nodes"] if n["type"] == "n8n-nodes-base.stickyNote"]
         content = note["parameters"]["content"]
-        assert "Built in the sandbox editor by a person." in content
+        assert "Built by hand in the sandbox." in content
         assert "Workflow drafter" not in content
 
 
@@ -1133,7 +1133,7 @@ async def test_done_keeps_a_wire_drawn_from_start_from_the_portal_and_the_note_s
     }
     assert "Edit Fields" in led | onward, kept["connections"]
     [note] = [n for n in kept["nodes"] if n["type"] == "n8n-nodes-base.stickyNote"]
-    assert "Built in the sandbox editor by a person." in note["parameters"]["content"]
+    assert "Built by hand in the sandbox." in note["parameters"]["content"]
     assert "Workflow drafter" not in note["parameters"]["content"]
     copy = lab.sandbox.held[after["sandbox"]["workflow_id"]]
     [note] = [n for n in copy["nodes"] if n["type"] == "n8n-nodes-base.stickyNote"]

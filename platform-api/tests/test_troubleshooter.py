@@ -575,20 +575,19 @@ def test_no_stop_sends_anyone_to_someone_with_n8n_access():
 def test_a_stop_the_workflow_cannot_explain_names_the_step_that_works():
     where = {
         UNKNOWN_PUBLISHER_WORDS: (
-            "Nothing was read or written. Put back the approved version if the workflow offers "
-            "it, or change this version through a sandbox copy, then start a new run. If neither "
-            "can be done, report it to support."
+            "Nothing was read or written. Put back the approved version, or change it through a "
+            "sandbox copy, then run it again. If neither works, report it to support."
         ),
         GONE_FROM_N8N: (
-            "Nothing was read or written. A workflow n8n no longer has can’t run again, and its "
-            "runs and versions are kept. If it was deleted by mistake, report it to support."
+            "Nothing was read or written. This workflow is gone from n8n, so it can’t run. Its "
+            "runs and versions are kept. If that was a mistake, report it to support."
         ),
     }
     assert SAFETY_STOPS[UNKNOWN_PUBLISHER_WORDS].suggestion == where[UNKNOWN_PUBLISHER_WORDS]
     assert TEST_RUN_STOPS[GONE_FROM_N8N].suggestion == where[GONE_FROM_N8N]
     assert MISSING_START.suggestion == (
-        "Change it through a sandbox copy to add Start from the Portal to it, then start a new "
-        "run. If that can’t be done, report it to support."
+        "Add Start from the Portal through a sandbox copy, then run it again. If you can’t, "
+        "report it to support."
     )
 
 

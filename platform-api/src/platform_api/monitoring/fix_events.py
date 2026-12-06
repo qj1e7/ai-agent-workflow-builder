@@ -244,24 +244,24 @@ def fix_dedupe_key(data: FixData) -> str:
 
 
 WIDENED: Final[Mapping[FixWidening, str]] = {
-    "outside_failed_part": "changes a block outside the failed part",
-    "adds_a_block": "adds a block",
-    "adds_a_write": "makes a block do something else",
-    "adds_a_system": "adds a system",
-    "adds_a_key": "touches a key",
-    "reads_a_key": "reads where a key can be",
-    "removes_a_yes": "removes an approval step",
-    "moves_a_yes": "moves an approval step",
-    "goes_past_a_failure": "lets a block go past a failure",
-    "changes_a_persons_setting": "changes a setting a person filled in",
-    "cant_check": "is one the platform can’t check",
+    "outside_failed_part": "changed a block outside the failed part",
+    "adds_a_block": "added a block",
+    "adds_a_write": "changed what a block does",
+    "adds_a_system": "added a system",
+    "adds_a_key": "touched a key",
+    "reads_a_key": "read where a key can be",
+    "removes_a_yes": "removed an approval step",
+    "moves_a_yes": "moved an approval step",
+    "goes_past_a_failure": "let a block go past a failure",
+    "changes_a_persons_setting": "changed a setting a person filled in",
+    "cant_check": "couldn’t be checked",
 }
 
 HANDED_BACK: Final[Mapping[FixHandBack, str]] = {
     "no_cause": "The cause couldn’t be confirmed.",
     "no_progress": "A round made no progress.",
     "no_answer": "The Fix drafter didn’t answer.",
-    "widened": "The Fix drafter’s change did more than a fix may do, so the platform refused it.",
+    "widened": "The fix did more than a fix may do, so the platform refused it.",
     "round_limit": f"I reached the limit of {MOST_ROUNDS} rounds.",
     "handoff_limit": f"I reached the limit of {MOST_HANDOFFS} hand-offs.",
     "cost_limit": "I reached the cost limit for one fix.",
@@ -273,14 +273,14 @@ HANDED_BACK: Final[Mapping[FixHandBack, str]] = {
 
 def refused_words(by: FixWidening) -> str:
     """How code refused a widened change, as the hand-off and the hand-back both say it."""
-    return f"change {WIDENED[by]}, so the platform refused it"
+    return f"The fix {WIDENED[by]}, so the platform refused it"
 
 
 def handed_back_words(why: FixHandBack, widened_by: FixWidening | None = None) -> str:
     """Why a fix was handed back, the same in the run's history and on the fix: for a widened
     change, how it widened, when that was kept."""
     if why == "widened" and widened_by is not None:
-        return f"The Fix drafter’s {refused_words(widened_by)}."
+        return f"{refused_words(widened_by)}."
     return HANDED_BACK[why]
 
 
@@ -318,7 +318,7 @@ def _handoff_words(data: FixHandoffData) -> str:
             if found == "inside":
                 return f"{asked}. The platform checked the change stays inside the failed part."
             if found == "widened" and data.widened_by is not None:
-                return f"{asked}, but its {refused_words(data.widened_by)}."
+                return f"{refused_words(data.widened_by)}."
             if found == "not_in_catalogue":
                 return f"{asked}, but its change uses a block the platform can’t run."
             return f"{asked}, but it didn’t answer."
@@ -363,7 +363,7 @@ def fix_summary(data: FixData) -> str:
             )
         case FixHandedBackData():
             return (
-                f"I couldn’t fix this. {handed_back_words(data.why, data.widened_by)} Nothing was "
+                f"I couldn’t fix this. {handed_back_words(data.why, data.widened_by)} Nothing "
                 "changed."
             )
 

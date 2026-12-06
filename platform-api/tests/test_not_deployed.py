@@ -108,9 +108,7 @@ async def test_a_run_of_a_version_no_record_counts_for_stops_saying_it_isn_t_dep
     stop = RunFailedData(
         stage="pending", reason="SafetyDenied", retryable=False, message=VERSION_NOT_DEPLOYED
     )
-    assert what_happened(stop) == (
-        "The run stopped because this version of the workflow isn’t deployed to live."
-    )
+    assert what_happened(stop) == ("This version isn’t live, so the run stopped.")
     assert "safety check" not in answers(stop).safe_to_retry
 
 

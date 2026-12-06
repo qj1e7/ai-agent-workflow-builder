@@ -1097,7 +1097,7 @@ async def test_the_test_run_of_a_version_that_isn_t_live_offers_the_sandbox_copy
     await e.tick(timedelta(seconds=3))
 
     assert (said["retry"]["possible"], said["next"]) == (False, "change")
-    assert said["safe_to_retry"].startswith("No. This test run tried a version that isn’t live")
+    assert said["safe_to_retry"].startswith("No. A retry can’t put this version live.")
     assert isinstance(refused, NotRetryable)
     assert len(e.records.draft_runs) == 1, "the test isn't run again"
 
@@ -1432,7 +1432,7 @@ def deleted(e: Engine) -> None:
             by_someone_unknown,
             "Someone we don’t know published this version, so the run can’t be retried.",
         ),
-        (tried_beside, "This version isn’t deployed to live, so the run can’t be retried."),
+        (tried_beside, "This version isn’t live, so the run can’t be retried."),
         (paused, "This workflow is not on, so the run can’t be retried."),
         (deleted, "This workflow was deleted, so the run can’t be retried."),
     ],

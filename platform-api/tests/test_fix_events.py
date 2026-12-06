@@ -304,23 +304,19 @@ async def test_a_fix_never_changes_the_run_it_is_on(postgres: PostgresUrls):
         ),
         (
             handoff(found="widened", widened_by="removes_a_yes"),
-            "I asked the Fix drafter to change only the “Read releases” block, but its change "
-            "removes an approval step, so the platform refused it.",
+            "The fix removed an approval step, so the platform refused it.",
         ),
         (
             handoff(found="widened", widened_by="adds_a_key"),
-            "I asked the Fix drafter to change only the “Read releases” block, but its change "
-            "touches a key, so the platform refused it.",
+            "The fix touched a key, so the platform refused it.",
         ),
         (
             handoff(found="widened", widened_by="reads_a_key"),
-            "I asked the Fix drafter to change only the “Read releases” block, but its change "
-            "reads where a key can be, so the platform refused it.",
+            "The fix read where a key can be, so the platform refused it.",
         ),
         (
             handoff(found="widened", widened_by="cant_check"),
-            "I asked the Fix drafter to change only the “Read releases” block, but its change "
-            "is one the platform can’t check, so the platform refused it.",
+            "The fix couldn’t be checked, so the platform refused it.",
         ),
         (
             handoff(found="not_in_catalogue"),
@@ -360,26 +356,25 @@ async def test_a_fix_never_changes_the_run_it_is_on(postgres: PostgresUrls):
         ),
         (
             FixHandedBackData(fix_id=FIX, why="no_answer"),
-            "I couldn’t fix this. The Fix drafter didn’t answer. Nothing was changed.",
+            "I couldn’t fix this. The Fix drafter didn’t answer. Nothing changed.",
         ),
         (
             FixHandedBackData(fix_id=FIX, why="widened"),
-            "I couldn’t fix this. The Fix drafter’s change did more than a fix may do, so the "
-            "platform refused it. Nothing was changed.",
+            "I couldn’t fix this. The fix did more than a fix may do, so the platform refused it. "
+            "Nothing changed.",
         ),
         (
             FixHandedBackData(fix_id=FIX, why="widened", widened_by="adds_a_write"),
-            "I couldn’t fix this. The Fix drafter’s change makes a block do something else, so the "
-            "platform refused it. Nothing was changed.",
+            "I couldn’t fix this. The fix changed what a block does, so the platform refused it. "
+            "Nothing changed.",
         ),
         (
             handoff(found="widened", widened_by="adds_a_write"),
-            "I asked the Fix drafter to change only the “Read releases” block, but its change "
-            "makes a block do something else, so the platform refused it.",
+            "The fix changed what a block does, so the platform refused it.",
         ),
         (
             FixHandedBackData(fix_id=FIX, why="round_limit"),
-            "I couldn’t fix this. I reached the limit of 3 rounds. Nothing was changed.",
+            "I couldn’t fix this. I reached the limit of 3 rounds. Nothing changed.",
         ),
     ],
 )
@@ -563,13 +558,13 @@ def test_a_widened_fix_gives_one_reason_in_the_same_words_in_its_hand_off_and_ha
     """Walk 11, major 1: the hand-off said "adds a write" and the hand-back "went further than
     the failed part". Both say the reason code found, from one table."""
     refused = refused_words(by)
-    assert refused in fix_summary(handoff(found="widened", widened_by=by))
+    assert f"{refused}." == fix_summary(handoff(found="widened", widened_by=by))
     back = FixHandedBackData(fix_id=FIX, why="widened", widened_by=by)
     assert (
         fix_summary(back)
-        == f"I couldn’t fix this. {handed_back_words('widened', by)} Nothing was changed."
+        == f"I couldn’t fix this. {handed_back_words('widened', by)} Nothing changed."
     )
-    assert handed_back_words("widened", by) == f"The Fix drafter’s {refused}."
+    assert handed_back_words("widened", by) == f"{refused}."
 
 
 def test_a_hand_back_names_how_a_change_widened_only_when_it_did():

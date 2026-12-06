@@ -17,6 +17,7 @@ from platform_api.shared import (
     GONE_FROM_N8N,
     JIRA_SITE_CHANGED,
     NO_START_BLOCK,
+    OLD_VERSION_NOT_DEPLOYED,
     UNKNOWN_PUBLISHER_WORDS,
     VERSION_FAILED_CHECK,
     VERSION_NOT_DEPLOYED,
@@ -197,6 +198,15 @@ SITE_CHANGED = Advice(
 NOTHING_READ_OR_WRITTEN = "Nothing was read or written."
 NOTHING_WRITTEN = "Nothing was written."
 
+_NOT_LIVE = Advice(
+    explanation="This version isn’t live, so the run stopped.",
+    likely_cause="Only a version put live by Deploy to live can run. A version changed in n8n, "
+    "or whose system moved, isn’t live either.",
+    suggested_action="ask_maintainer",
+    suggestion="Deploy it again, or change it through a sandbox copy. If neither works, report "
+    "it to support.",
+)
+
 SAFETY_STOPS: Mapping[str, Advice] = {
     VERSION_FAILED_CHECK: Advice(
         explanation="The run stopped as it started, because this version of the workflow hasn’t "
@@ -207,24 +217,16 @@ SAFETY_STOPS: Mapping[str, Advice] = {
         suggestion=f"{NOTHING_READ_OR_WRITTEN} Change this version through a sandbox copy, then "
         "start a new run once it passes the check. If that can’t be done, report it to support.",
     ),
-    VERSION_NOT_DEPLOYED: Advice(
-        explanation="The run stopped because this version of the workflow isn’t deployed to live.",
-        likely_cause="Only a version Deploy to live put live runs, and a draft runs only as its "
-        "deploy’s test run. A version changed in n8n, or one whose system moved since it went "
-        "live, isn’t deployed either.",
-        suggested_action="ask_maintainer",
-        suggestion="Deploy it to live again, or change it through a sandbox copy and deploy the "
-        "change. If neither can be done, report it to support.",
-    ),
+    VERSION_NOT_DEPLOYED: _NOT_LIVE,
+    OLD_VERSION_NOT_DEPLOYED: _NOT_LIVE,
     UNKNOWN_PUBLISHER_WORDS: Advice(
         explanation="The run stopped as it started, because the platform can’t tell who "
         "published this version of the workflow.",
         likely_cause="It was published in n8n by an account the platform can’t match to anyone "
         "on the People list. No run of it goes on.",
         suggested_action="ask_maintainer",
-        suggestion=f"{NOTHING_READ_OR_WRITTEN} Put back the approved version if the workflow "
-        "offers it, or change this version through a sandbox copy, then start a new run. If "
-        "neither can be done, report it to support.",
+        suggestion=f"{NOTHING_READ_OR_WRITTEN} Put back the approved version, or change it "
+        "through a sandbox copy, then run it again. If neither works, report it to support.",
     ),
     DELETED_BEFORE_WORDS: Advice(
         explanation="The run stopped before it asked for approval, because the workflow was "
@@ -259,8 +261,8 @@ MISSING_START = Advice(
     explanation="The workflow has no Start from the Portal block, so the Portal couldn’t start it.",
     likely_cause="It was made or changed in n8n without that block.",
     suggested_action="ask_maintainer",
-    suggestion="Change it through a sandbox copy to add Start from the Portal to it, then start a "
-    "new run. If that can’t be done, report it to support.",
+    suggestion="Add Start from the Portal through a sandbox copy, then run it again. If you "
+    "can’t, report it to support.",
 )
 
 
@@ -286,8 +288,8 @@ TEST_RUN_STOPS: Final[Mapping[str, Advice]] = {
         explanation="The test run didn’t start, because n8n no longer has the workflow.",
         likely_cause="It was deleted in n8n.",
         suggested_action="ask_maintainer",
-        suggestion=f"{NOTHING_READ_OR_WRITTEN} A workflow n8n no longer has can’t run again, and "
-        "its runs and versions are kept. If it was deleted by mistake, report it to support.",
+        suggestion=f"{NOTHING_READ_OR_WRITTEN} This workflow is gone from n8n, so it can’t run. "
+        "Its runs and versions are kept. If that was a mistake, report it to support.",
     ),
 }
 """Why a test run's start was refused, by the words it was refused with. Each would be refused
@@ -484,7 +486,7 @@ def _ours_stopped(stop: OurBlockStop) -> Advice:
     return usual.model_copy(
         update={
             "explanation": stop.headline,
-            "likely_cause": "The headline is the platform’s own account of why the block stopped.",
+            "likely_cause": "The platform reported this itself.",
             "suggestion": f"{stop.rest} {usual.suggestion}".lstrip(),
         }
     )
@@ -495,7 +497,7 @@ def _read_refused(stop: OurBlockStop) -> Advice:
     (`block_failure`). A retry asks the same and is refused again, so the read must change."""
     return Advice(
         explanation=stop.headline,
-        likely_cause="The read was refused, so a retry asks the same and is refused again.",
+        likely_cause="A retry would be refused the same way.",
         suggested_action="change_it",
         suggestion="Change the query or setting through a sandbox copy.",
     )

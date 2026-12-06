@@ -1459,7 +1459,7 @@ async def test_a_refused_fix_keeps_the_draft_its_cause_and_why_and_says_one_reas
     [back] = [e for e in await fix_lab.fix_events() if e.kind == "fix_handed_back"]
     assert shown["state"] == "handed_back"
     assert shown["why_handed_back"] == handed_back_words("widened", "adds_a_write")
-    assert back.summary == f"I couldn’t fix this. {shown['why_handed_back']} Nothing was changed."
+    assert back.summary == f"I couldn’t fix this. {shown['why_handed_back']} Nothing changed."
 
 
 async def test_an_answered_hand_back_shows_the_platform_s_own_cause_not_the_refused_one(

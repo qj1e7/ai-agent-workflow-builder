@@ -143,21 +143,20 @@ GONE: Final = "The workflow was deleted since."
 NOT_AS_DRAWN: Final = "It changed after you looked at it. Look again before you deploy it."
 """A press from a page that drew another version than the one it would put live."""
 NOT_THE_MOVED_VERSION: Final = (
-    "Another version was saved after it moved into n8n, so it never went live. The workflow "
-    "stays as it was. Press Deploy to live again."
+    "A newer version was saved meanwhile, so it never went live. The workflow stays as it "
+    "was. Press Deploy to live again."
 )
 NO_LONGER_AN_OPERATOR: Final = (
     "The person who pressed Deploy to live is no longer an Operator, so it never went live. The "
     "workflow stays as it was. An Operator can press Deploy to live again."
 )
 PRESSED_BEFORE_THE_UPGRADE: Final = (
-    "It was pressed before an upgrade changed how Jira is recorded, so it never went live. The "
-    "workflow stays as it was. Press Deploy to live again."
+    "It was pressed before an upgrade, so it never went live. The workflow stays as it was. "
+    "Press Deploy to live again."
 )
 PRESSED_BEFORE_ITS_STEPS: Final = (
-    "It was pressed before an upgrade changed how approval steps are recorded, and the version "
-    "it moved has changed since, so it never went live. The workflow stays as it was. Press "
-    "Deploy to live again."
+    "It was pressed before an upgrade, and the version changed since, so it never went live. "
+    "The workflow stays as it was. Press Deploy to live again."
 )
 
 

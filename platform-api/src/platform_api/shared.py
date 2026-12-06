@@ -97,7 +97,9 @@ JIRA_SITE_CHANGED = (
 """Why the safety checker stopped a write approved for another Jira site (ADR 0041). The run's
 failure, the retry refusal and the AI troubleshooter give it, then WRITE_STOP_ADVICE."""
 VERSION_FAILED_CHECK = "This version failed the check."
-VERSION_NOT_DEPLOYED = "This version isn’t deployed to live."
+VERSION_NOT_DEPLOYED = "This version isn’t live."
+OLD_VERSION_NOT_DEPLOYED = "This version isn’t deployed to live."
+"""The words runs were refused with before 6 Dec 2026, which the AI troubleshooter still reads."""
 UNKNOWN_PUBLISHER_WORDS = "Published by someone we don’t know."
 """Why a version may not run (D5), refused at the first call of its run's execution, which
 stops the run as it starts. None is about a write. A version no deploy record counts for, and
