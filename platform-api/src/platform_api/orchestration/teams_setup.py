@@ -483,7 +483,7 @@ class TeamsSetup:
                 return NotConnected(channel, email_to)
             return Connected(url, mark_of(url), channel, email_to, from_settings=True)
         channel = None if kind == "requests" else row["channel"]
-        email_to = tuple(row["email_to"]) if kind == "tell" else ()
+        email_to = self._still_allowed(tuple(row["email_to"])) if kind == "tell" else ()
         if row["sealed"] is None:
             return NotConnected(channel, email_to)
         url = None if self._vault is None else self._vault.open(row["sealed"])
@@ -502,6 +502,13 @@ class TeamsSetup:
             renewed_by_name=row["renewed_by_name"],
             renewed_at=row["renewed_at"],
         )
+
+    def _still_allowed(self, email_to: tuple[str, ...]) -> tuple[str, ...]:
+        """A saved list, less anyone at a domain TELL_EMAIL_DOMAINS no longer names, so a
+        narrower setting applies at once, as a host no longer listed does (Fable m3)."""
+        if not self._domains:
+            return email_to
+        return tuple(e for e in email_to if e.rpartition("@")[2].lower() in self._domains)
 
     async def save(self, kind: PostsKind, given: TeamsGiven, person: Principal) -> Saving:
         """The address, its channel's name and, for Tell posts, the email list, once the flow

@@ -34,10 +34,11 @@ from platform_api.orchestration.teams_setup import (
     FlowPoster,
     NotConnected,
     Refused,
+    Saved,
     TeamsGiven,
     TeamsSetup,
 )
-from tests.support import BOB, LOCAL_ENV
+from tests.support import ALICE, BOB, LOCAL_ENV
 
 pytestmark = pytest.mark.anyio
 
@@ -480,6 +481,26 @@ async def test_without_listed_domains_only_signed_in_peoples_domains_pass(db: Da
     assert not_open.status_code == 422, "adding a person at a new domain doesn't open it"
     assert nobody.status_code == 422, "nobody has signed in through the organisation yet"
     assert signed_in.status_code == 200, signed_in.text
+
+
+async def test_a_narrower_domain_list_applies_to_a_saved_list_at_once(db: Database):
+    """Fable m3: the deploy drops a domain, and the next Tell emails nobody at it, though nobody
+    saved the list again. The list on Settings shows only who is emailed."""
+    people = People(db)
+    assert await people.seed_dev(DEV_PEOPLE)
+    found = Flow()
+    poster = FlowPoster(httpx.MockTransport(found.handle))
+    wide = teams_setup(db, people, poster, domains=frozenset({"example.test", "partner.example"}))
+    saved = await wide.save(
+        "tell", TeamsGiven(flow(B), None, ("ana@example.test", "bo@partner.example")), ALICE
+    )
+    assert isinstance(saved, Saved), saved
+
+    narrow = teams_setup(db, people, poster, domains=frozenset({"example.test"}))
+
+    tell = (await narrow.now()).tell
+    assert isinstance(tell, Connected) and tell.email_to == ("ana@example.test",)
+    assert (await wide.now()).tell.email_to == ("ana@example.test", "bo@partner.example")
 
 
 async def test_the_deploys_value_is_used_until_a_save_and_disconnect_wins_after_a_restart(
