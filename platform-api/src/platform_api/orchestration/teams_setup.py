@@ -383,9 +383,31 @@ class TeamsSetup:
 
     async def settle(self) -> None:
         """Beside each deploy record that named no flow, the first flow connected after it. The
-        save does it, and the sweep again before each look, for a record written meanwhile."""
-        if self._records is not None:
-            await self._records.note_first(await self.tell_flows())
+        flow in use counts as connected now, so a record goes by it before a different one is
+        compared: the deploy's own flow, or a saved one back from "can't open". One no row keeps
+        yet is kept. The save does it before it asks and again under the lock, and the sweep
+        before each look, for a record written meanwhile."""
+        if self._records is None:
+            return
+        flows = await self.tell_flows()
+        in_use = (await self.now()).tell
+        if isinstance(in_use, Connected):
+            flows = [*flows, await self._in_use(in_use, flows)]
+        await self._records.note_first(flows)
+
+    async def _in_use(
+        self, in_use: Connected, flows: Sequence[TellFlowConnected]
+    ) -> TellFlowConnected:
+        async with self._db.transaction("orchestration") as uow:
+            if not flows or flows[-1].flow.mark != in_use.flow.mark:
+                await uow.conn.execute(
+                    "INSERT INTO orchestration.tell_flows (mark, flow_end, connected_at)"
+                    " VALUES (%s, %s, %s)",
+                    (in_use.flow.mark, in_use.flow.end, uow.now),
+                )
+            return TellFlowConnected(
+                in_use.flow, in_use.connected_by, in_use.connected_by_name, uow.now
+            )
 
     def counts_deploys(self, waiting: Callable[[], Awaitable[int]]) -> None:
         """The deploy approvals still waiting, bound once they are built."""
@@ -488,6 +510,8 @@ class TeamsSetup:
             return Refused(CANT_KEEP, "cant_keep", "cant_keep")
         if not self._hosts:
             return Refused(NoHostsListed().words, "no_hosts", "no_hosts")
+        if kind == "tell":
+            await self.settle()
         now = (await self.now()).of(kind)
         address = self._address(given.address, now)
         if isinstance(address, Refused):
@@ -630,6 +654,7 @@ class TeamsSetup:
             same = isinstance(was, Connected) and was.flow == flow
             paused = 0
             if kind == "tell" and not same:
+                await self.settle()
                 paused = await self._would_pause(flow)
             waiting = 0 if same or kind != "approvals" else await self.approvals_waiting()
             kept = same and row is not None

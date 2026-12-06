@@ -5,7 +5,7 @@ here is an example host."""
 
 import logging
 from collections.abc import AsyncIterator
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
@@ -14,7 +14,7 @@ import psycopg
 import pytest
 
 from platform_api.auth import DEV_PEOPLE
-from platform_api.builder.deploys import HeldNow
+from platform_api.builder.deploys import TELL_NONE, HeldNow
 from platform_api.builder.tell_records import DeployTellRecords
 from platform_api.db import Database
 from platform_api.orchestration.approvals import Verdict
@@ -90,7 +90,7 @@ from tests.test_orchestrator import (
 from tests.test_settings_http import ACTIVE
 from tests.test_team_requests import NOTICE as REQUEST
 from tests.test_teams_setup import HOST, SECRET, SECRETS, A, B, C, Flow, flow, teams_setup
-from tests.test_tell_places import AT, _tell_deployed
+from tests.test_tell_places import AT, _places, _tell_deployed
 
 pytestmark = pytest.mark.anyio
 
@@ -551,6 +551,64 @@ async def test_the_upgrade_puts_the_flow_in_use_beside_each_record_once_and_paus
     [kept] = row["systems"]
     assert (kept["address"], kept["first"]["mark"]) == (HOST, mark_of(flow(A)).mark)
     assert await DeployTellRecords(db).would_pause(mark_of(flow(A))) == 0
+
+
+async def _w_names_no_flow(postgres: PostgresUrls, pressed: datetime) -> None:
+    with psycopg.connect(postgres.owner, autocommit=True) as conn:
+        _tell_deployed(
+            conn, "uc_w", [{"system": "Teams", "address": TELL_NONE, "account": None}], pressed
+        )
+
+
+async def _save_z_pauses_w_by(p: Posts, db: Database, before: str) -> None:
+    """Flow Z saved on Settings asks first, pauses W, and W goes by the flow in use before."""
+    z = TeamsGiven(flow(C))
+    async with db.transaction("orchestration") as uow:
+        await uow.conn.execute(
+            "UPDATE orchestration.teams_test_posts SET at = at - interval '61 seconds'"
+        )
+    asked = await p.setup.save("tell", z, ALICE)
+    assert asked == AskFirst("This pauses 1 live workflow until each is deployed again.")
+    saved = await p.setup.save("tell", replace(z, confirm=True), ALICE)
+    assert isinstance(saved, Saved) and saved.paused == 1
+    [w] = await _places(db, "uc_w")
+    assert (w["address"], w["first"]["mark"]) == (TELL_NONE, mark_of(flow(before)).mark)
+    assert await DeployTellRecords(db).would_pause(mark_of(flow(C))) == 1, "the sweep pauses W"
+
+
+async def test_a_flow_the_deploy_set_after_the_upgrade_is_kept_so_a_saved_one_pauses(
+    db: Database, postgres: PostgresUrls
+):
+    """Fable M1: W named no flow, a later deploy set flow A, and W told through A. A flow saved
+    on Settings then moves W's findings, so it pauses W."""
+    await _w_names_no_flow(postgres, AT)
+    fresh = await posts_on(db)
+    fresh.setup.serve(DeployTellRecords(db))
+    await upgrade(fresh.setup)
+    p = await posts_on(db, DeployTeams(None, None, flow(A), "CODESparks Ops", ()))
+    p.setup.serve(DeployTellRecords(db))
+    await upgrade(p.setup)
+
+    await _save_z_pauses_w_by(p, db, before=A)
+    [kept, saved] = await p.setup.tell_flows()
+    assert (kept.flow, kept.by, saved.flow) == (mark_of(flow(A)), None, mark_of(flow(C)))
+
+
+async def test_a_flow_back_in_use_after_a_cant_open_window_is_kept_so_a_saved_one_pauses(
+    db: Database, postgres: PostgresUrls
+):
+    """Fable M1: W was deployed while the saved flow A couldn't be opened, so it named no flow.
+    Once A is in use again, a flow saved on Settings moves W's findings, so it pauses W."""
+    p = await posts_on(db)
+    p.setup.serve(DeployTellRecords(db))
+    await p.connect("tell", flow(A))
+    with psycopg.connect(postgres.owner, autocommit=True) as conn:
+        conn.execute("UPDATE orchestration.tell_flows SET connected_at = now() - interval '1 hour'")
+    shut = await posts_on(db, key="another-key-than-the-one-it-was-sealed-with")
+    assert not isinstance((await shut.setup.now()).tell, Connected)
+    await _w_names_no_flow(postgres, datetime.now(UTC) - timedelta(minutes=30))
+
+    await _save_z_pauses_w_by(p, db, before=A)
 
 
 # Moved from the senders ADR 0063 retired: the card's shape, and team request cards.
