@@ -50,8 +50,8 @@ class TeamsPostOut(WireModel):
         description="The address is the deploy's own, set in the platform's settings."
     )
     flow: str | None = Field(
-        description="The last 4 characters of the flow's id, so two flows can be told apart. Never the "
-        "address."
+        description="The last 4 characters of the flow's id, so two flows can be told apart. "
+        "Never the address."
     )
     channel: str | None = Field(description="The channel's name. A label for people only.")
     email_to: list[str] = Field(description="Tell posts' email list, shown in full.")
