@@ -66,7 +66,8 @@ k6_args=(run --quiet --no-color)
 if [ "$mode" = load ]; then k6_args+=(--summary-export /out/summary.json); fi
 
 set +e
-docker run --rm --name "$k6_name" --network "$network" \
+# Git Bash on Windows rewrites Linux paths such as /work before docker sees them. MSYS_NO_PATHCONV stops that, and does nothing elsewhere.
+MSYS_NO_PATHCONV=1 docker run --rm --name "$k6_name" --network "$network" \
   --volume "$root/load:/load:ro" \
   --volume "$root/$stack_out:/out:rw" \
   "${k6_env[@]}" "$K6_IMAGE" "${k6_args[@]}" "/load/$script" 2>&1 | tee "$stack_out/k6.log"
