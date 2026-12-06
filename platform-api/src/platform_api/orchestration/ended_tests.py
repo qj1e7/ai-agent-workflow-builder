@@ -40,7 +40,9 @@ ENDED_IN_N8N = frozenset({"success", "error", "crashed", "canceled"})
 """n8n's statuses for an execution that ended. One still new, running or waiting stays, and so
 does one whose status n8n says is unknown: it is read again soon, never deleted on a guess."""
 RETRY_AFTER = timedelta(seconds=30)
-"""How long a delete that failed first waits before it is tried again."""
+"""How long a delete that failed first waits before it is tried again. Each try after waits
+twice as long as the one before, up to 64 times this."""
+LONGEST_WAIT = 64
 STILL_RUNNING_AGAIN = timedelta(seconds=15)
 """How long the sweep waits to read again an execution n8n hadn't ended, one cheap read: a run
 can end at the platform a moment before n8n ends its execution, as at a deadline, and a failed
@@ -112,19 +114,24 @@ WHERE r.state = ANY(%s)
   AND (k.execution_id IS NULL
        OR (k.deleted_at IS NULL AND k.left_at IS NULL
            AND (k.next_try_at IS NULL OR k.next_try_at <= %s)))
-ORDER BY x.since, x.execution_id
+ORDER BY COALESCE(k.next_try_at, x.since), x.execution_id
 LIMIT %s
 """
 """Each execution of an ended test run that n8n named at its start or that a block's first call
-linked, not yet deleted in n8n, and due."""
+linked, not yet deleted in n8n, and due, the longest due first, so deletes that keep failing
+never fill every sweep (the Fable review of D5, m3)."""
 
 
 class EndedTestRuns:
-    def __init__(self, db: Database, n8n: HeldExecutions, keep_for: timedelta) -> None:
-        """`keep_for`: how long n8n keeps an execution, EXECUTIONS_DATA_MAX_AGE."""
+    def __init__(
+        self, db: Database, n8n: HeldExecutions, keep_for: timedelta, at_most: int = AT_MOST
+    ) -> None:
+        """`keep_for`: how long n8n keeps an execution, EXECUTIONS_DATA_MAX_AGE. `at_most`: the
+        executions one sweep takes."""
         self._db = db
         self._n8n = n8n
         self._keep_for = keep_for
+        self._at_most = at_most
 
     async def sweep(self) -> list[str]:
         """Deletes in n8n each execution of a test run that ended, once its record is kept, and
@@ -132,7 +139,7 @@ class EndedTestRuns:
         await self._prune()
         async with self._db.connection("orchestration") as conn:
             rows = await (
-                await conn.execute(_DUE, (sorted(ENDED), self._db.clock(), AT_MOST))
+                await conn.execute(_DUE, (sorted(ENDED), self._db.clock(), self._at_most))
             ).fetchall()
         deleted: list[str] = []
         for row in rows:
@@ -143,10 +150,9 @@ class EndedTestRuns:
             except Exception as error:
                 await self._failed(execution_id, run_id, str(error) or type(error).__name__)
                 log.warning(
-                    "could not delete execution %s of test run %s in n8n, tried again in %s: %s",
+                    "could not delete execution %s of test run %s in n8n, tried again later: %s",
                     execution_id,
                     run_id,
-                    RETRY_AFTER,
                     error,
                 )
         return deleted
@@ -248,11 +254,20 @@ class EndedTestRuns:
             await uow.conn.execute(
                 "INSERT INTO orchestration.ended_test_executions"
                 " (execution_id, run_id, tries, last_error, next_try_at)"
-                " VALUES (%s, %s, 1, %s, %s)"
+                " VALUES (%(id)s, %(run)s, 1, %(why)s, %(now)s + %(wait)s)"
                 " ON CONFLICT (execution_id) DO UPDATE SET"
                 " tries = orchestration.ended_test_executions.tries + 1,"
-                " last_error = EXCLUDED.last_error, next_try_at = EXCLUDED.next_try_at",
-                (execution_id, run_id, why[:500], uow.now + RETRY_AFTER),
+                " last_error = EXCLUDED.last_error,"
+                " next_try_at = %(now)s + %(wait)s"
+                "   * least(power(2, orchestration.ended_test_executions.tries), %(longest)s)",
+                {
+                    "id": execution_id,
+                    "run": run_id,
+                    "why": why[:500],
+                    "now": uow.now,
+                    "wait": RETRY_AFTER,
+                    "longest": LONGEST_WAIT,
+                },
             )
 
     async def sweep_forever(self, stop: asyncio.Event, every: timedelta = SWEEP_EVERY) -> None:

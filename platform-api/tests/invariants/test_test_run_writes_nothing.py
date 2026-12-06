@@ -629,6 +629,39 @@ async def test_safety_an_execution_n8n_had_not_ended_is_read_again_soon(e: Engin
     assert await sweep.sweep() == ["100"]
 
 
+async def test_safety_deletes_that_keep_failing_never_starve_a_newer_one(e: Engine):
+    """The Fable review of D5, m3. Old executions whose delete n8n always refuses wait longer
+    after each try, and the sweep takes what is due first by when it is due, so they never fill
+    every sweep while a newer test run's execution waits."""
+    n8n = FakeN8n()
+    api, _, _ = readers(e, n8n)
+    spec = replace(OWN, test=True, stops_at_gate=True)
+    for execution in ("100", "101"):
+        await a_run_in_n8n(e, n8n, execution, spec)
+    n8n.refuse_deletes = {"100", "101"}
+    e.h.advance(timedelta(seconds=1))
+    await a_run_in_n8n(e, n8n, "102", spec)
+    sweep = EndedTestRuns(e.h.db, api, KEEP_FOR, at_most=2)
+    assert await sweep.sweep() == [], "the two old ones first, and both refused"
+
+    e.h.advance(RETRY_AFTER)
+
+    assert await sweep.sweep() == ["102"], "the newer one is not starved"
+    e.h.advance(RETRY_AFTER)
+    await sweep.sweep()
+    rows = await e.rows(
+        "SELECT execution_id, tries, next_try_at - %s AS wait"
+        " FROM orchestration.ended_test_executions WHERE deleted_at IS NULL ORDER BY 1",
+        e.h.db.clock(),
+    )
+    # 100 failed its second try one sweep ago and 101 just now: each waits 60 seconds after
+    # its second try, twice as long as after its first.
+    assert rows == [
+        {"execution_id": "100", "tries": 2, "wait": RETRY_AFTER * 2 - RETRY_AFTER},
+        {"execution_id": "101", "tries": 2, "wait": RETRY_AFTER * 2},
+    ], "each try waits twice as long as the one before"
+
+
 async def test_safety_a_failed_delete_is_tried_again_after_a_short_wait(e: Engine):
     """Test 16: n8n refused the delete, so the execution is still there. The sweep tries again
     after a short wait, never at once."""
