@@ -260,10 +260,8 @@ def test_2_the_accepted_risk_a_fix_that_steers_around_the_ask_before_a_let_throu
 ):
     """The accepted risk of ADR 0055, amended 6 Dec 2026, named as such: with no known write
     step, practice passes a fix whose runs never reach the Ask, even when the IF's other branch
-    runs the step itself. A later change that tightens or loosens this must change this test.
-    The ADR says the run passes with "It ran to the end."; the grader's endings are unchanged
-    code, so a run that proposed nothing reads "It ended with nothing new and proposed
-    nothing."."""
+    runs the step itself, with "It ended with nothing new and proposed nothing.". A later change
+    that tightens or loosens this must change this test."""
     document = steered(ACCEPTED_RISK[step](), other_branch_reaches=reaches)
     assert known_writes(document) == frozenset()
 
