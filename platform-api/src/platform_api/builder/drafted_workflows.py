@@ -821,6 +821,35 @@ class DraftedWorkflows:
         async with self._db.connection("builder") as conn:
             return await self._version_plan(conn, use_case_id, version)
 
+    async def change_plan(self, change_id: str) -> VersionPlan | None:
+        """The plan of a change's version, which its deploy tried beside the version in use: its
+        copy read back against the plan of the version it was made from, as Done read it (ADR
+        0055, amended 6 Dec 2026). It is numbered as the version it would become. None for a
+        change that holds no version, or one whose document isn't the one its digest names, and
+        under the 5 Dec rules for a read-back: a key in it, or what a plan can't hold."""
+        async with self._db.connection("builder") as conn:
+            return await self._change_plan(conn, change_id)
+
+    async def _change_plan(self, conn: Connection, change_id: str) -> VersionPlan | None:
+        row = await (
+            await conn.execute(
+                "SELECT use_case_id, base_version, opened_by, document, digest"
+                " FROM builder.changes WHERE change_id = %s",
+                (change_id,),
+            )
+        ).fetchone()
+        if row is None or row["document"] is None or row["digest"] is None:
+            return None
+        document = cast(dict[str, Any], row["document"])
+        if workflow_digest(document) != row["digest"]:
+            return None
+        number = int(row["base_version"])
+        base = await self._version_plan(conn, str(row["use_case_id"]), number)
+        if base is None:
+            return None
+        by = UserId(row["opened_by"])
+        return await self._read_against(conn, base, number + 1, document, by)
+
     async def _version_plan(
         self, conn: Connection, use_case_id: str, number: int
     ) -> VersionPlan | None:
@@ -864,7 +893,7 @@ class DraftedWorkflows:
                     )
         fixed = await (
             await conn.execute(
-                "SELECT plan, stopped_version, made_by, answered_by FROM builder.fixes"
+                "SELECT plan, stopped_version, made_by, answered_by, change_id FROM builder.fixes"
                 " WHERE use_case_id = %s AND digest = %s AND plan IS NOT NULL"
                 " AND turned_on_at IS NOT NULL AND stopped_version < %s"
                 " ORDER BY stored_at DESC LIMIT 1",
@@ -872,7 +901,12 @@ class DraftedWorkflows:
             )
         ).fetchone()
         if fixed is not None:
-            base = await self._version_plan(conn, use_case_id, int(fixed["stopped_version"]))
+            # A fix of a change started from the change's version, whose sources it carries.
+            base = (
+                await self._version_plan(conn, use_case_id, int(fixed["stopped_version"]))
+                if fixed["change_id"] is None
+                else await self._change_plan(conn, str(fixed["change_id"]))
+            )
             if base is None:
                 return None
             plan = WorkflowPlan.model_validate(fixed["plan"])
