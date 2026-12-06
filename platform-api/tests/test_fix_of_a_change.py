@@ -10,6 +10,7 @@ from typing import Any, cast
 
 import pytest
 
+from platform_api.builder import fixes as fixes_module
 from platform_api.builder.changes import STALE as CHANGE_STALE
 from platform_api.builder.changes import TEST_FAILED as CHANGE_TEST_FAILED
 from platform_api.builder.changes import Changes, ChangeView, Rules, candidate_of
@@ -27,6 +28,7 @@ from platform_api.builder.fixes import (
     STALE,
     STILL_ENDING,
 )
+from platform_api.builder.place_links import Named
 from platform_api.builder.simulations import Simulations
 from platform_api.builder.versions import Made
 from platform_api.db import json
@@ -359,6 +361,65 @@ async def test_the_page_leads_with_the_change_and_marks_the_fix_s_part(fix_lab: 
     assert state.request.in_short == (
         f"A fix for a change that didn’t pass its test run. {of_change['changes'][0]}"
     )
+
+
+def reads_another_repository(copy: dict[str, Any]) -> None:
+    """Carol's change also reads another repository."""
+    carols_subject(copy)
+    [read] = [n for n in copy["nodes"] if n["name"] == READ]
+    read["parameters"]["place"] = "acme/new-repo"
+
+
+async def test_the_read_list_counts_the_change_s_reads_against_the_version_in_use(
+    fix_lab: FixLab,
+):
+    """The Fable review of D4, m3. The fix doesn't add the repository, but the version it puts
+    live does, so the read list names it. The page shows it with what differs from the version
+    in use, not as the fix's part."""
+    fix_lab.lab.drafter.answers = [drafted(asking(release_check()))]
+    await stopped_in_the_change(fix_lab, reads_another_repository)
+    fix_lab.places.places[("repository", "acme/new-repo")] = Named("acme/new-repo", "acme/new-repo")
+    pressed = await fix_lab.pressed()
+
+    evidence = (await fix_lab.page(pressed["approval_id"]))["fix"]
+
+    assert evidence["read_list"] == (
+        "Once it is deployed to live, “acme/new-repo” joins the team’s list of repositories any "
+        "workflow may read."
+    )
+    assert not any("acme/new-repo" in line for line in evidence["changes"]), "not the fix's part"
+    assert any(READ in line for line in evidence["of_a_change"]["changes"])
+
+
+async def test_an_in_use_plan_that_can_t_be_read_shows_no_read_list_and_fails_its_lines(
+    fix_lab: FixLab, monkeypatch: pytest.MonkeyPatch
+):
+    """The Fable review of D4, m3. The read list of a fix of a change is measured against the
+    version in use. When that plan can't be read, the page never measures it against the
+    change's own version instead, which would hide the change's reads: it shows no read list,
+    and the Approver line fails."""
+    fix_lab.lab.drafter.answers = [drafted(asking(release_check()))]
+    await stopped_in_the_change(fix_lab)
+    pressed = await fix_lab.pressed()
+    measured: list[WorkflowPlan] = []
+    read_list = fixes_module._read_list
+
+    def spied(stopped: WorkflowPlan, fixed: WorkflowPlan) -> str | None:
+        measured.append(stopped)
+        return read_list(stopped, fixed)
+
+    async def unreadable(row: object, ran: object) -> None:
+        return None
+
+    monkeypatch.setattr(fixes_module, "_read_list", spied)
+    monkeypatch.setattr(fix_lab.fixes, "_in_use", unreadable)
+
+    evidence = (await fix_lab.page(pressed["approval_id"]))["fix"]
+
+    assert measured == [], "never measured against the change's own version"
+    assert evidence["read_list"] is None
+    passed = {c["check"]: c["passed"] for c in evidence["checks"]}
+    assert (passed["approvers_kept"], passed["settings_unchanged"]) == (False, False)
 
 
 async def test_a_fix_of_a_live_version_keeps_its_page_as_it_was(fix_lab: FixLab):

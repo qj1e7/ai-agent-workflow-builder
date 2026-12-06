@@ -124,10 +124,12 @@ describe('the approval page for a fix', () => {
 
   it('leads a fix of a change with what differs from the version in use: the change’s lines, then the fix’s part', () => {
     const of_a_change = { change_id: 'chg_01CAROL', words: 'Fixes a change that didn’t pass its test run.', made_by: 'Carol', changes: ['Changed “Ask for a yes”: approvers changed.'] }
-    const words = text(draw(view({ fix: { ...EVIDENCE, of_a_change } })))
+    const read_list = 'Once it is deployed to live, “acme/new-repo” joins the team’s list of repositories any workflow may read.'
+    const words = text(draw(view({ fix: { ...EVIDENCE, of_a_change, read_list } })))
     expect(words).toContain(
-      'What differs from the version in use Fixes a change that didn’t pass its test run. From Carol’s change Changed “Ask for a yes”: approvers changed. The fix’s part Changed “Read release”: the field “tag”.',
+      `What differs from the version in use Fixes a change that didn’t pass its test run. ${read_list} From Carol’s change Changed “Ask for a yes”: approvers changed. The fix’s part Changed “Read release”: the field “tag”. The cause`,
     )
+    expect(words.split(read_list), 'the read list counts the change’s reads too, so it is never filed under the fix’s part').toHaveLength(2)
     expect(words.indexOf('What differs from the version in use'), 'it leads, before the cause').toBeLessThan(words.indexOf('The cause'))
     expect(words, 'the fix’s part is said once, under the change').not.toContain('What it changes')
   })

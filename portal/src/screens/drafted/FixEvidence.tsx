@@ -27,8 +27,11 @@ function ListHead({ children }: { children: string }) {
   return <h2 className={styles['kind']}>{children}</h2>
 }
 
-/** What the fix itself changes, in the words a change approval uses. */
-function FixPart({ fix }: { fix: Fix }) {
+/**
+ * What the fix itself changes, in the words a change approval uses. The read list counts what the version adds against the version in
+ * use, so for a fix of a change it counts the change's reads too and is shown with the section, not here.
+ */
+function FixPart({ fix, readList = true }: { fix: Fix; readList?: boolean }) {
   return (
     <>
       {fix.changes.length > 0 || fix.approvers.length > 0 ? (
@@ -46,7 +49,7 @@ function FixPart({ fix }: { fix: Fix }) {
         <p>No value changed.</p>
       )}
       {fix.made_by === 'person' ? <p>{fix.answered_by ?? 'A person'} answered the question, and the platform made the change from the answer.</p> : null}
-      {fix.read_list ? <p>{fix.read_list}</p> : null}
+      {readList && fix.read_list ? <p>{fix.read_list}</p> : null}
     </>
   )
 }
@@ -67,6 +70,7 @@ export function FixEvidence({ fix }: { fix: Fix }) {
         <section className={styles['more']} aria-label={WHAT_DIFFERS}>
           <ListHead>{WHAT_DIFFERS}</ListHead>
           <p>{change.words}</p>
+          {fix.read_list ? <p>{fix.read_list}</p> : null}
           <p className="muted">From {change.made_by}’s change</p>
           <ul className={styles['rows']}>
             {change.changes.map((line) => (
@@ -74,7 +78,7 @@ export function FixEvidence({ fix }: { fix: Fix }) {
             ))}
           </ul>
           <p className="muted">{THE_FIX_S_PART}</p>
-          <FixPart fix={fix} />
+          <FixPart fix={fix} readList={false} />
         </section>
       ) : null}
       <section className={styles['more']} aria-label="The cause">

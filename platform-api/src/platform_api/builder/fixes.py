@@ -1942,7 +1942,8 @@ class Fixes:
         """The scope line measures the fix against the version it started from. The lines about
         settings and Ask an Approver steps, and the read list, measure it against the version in
         use, so for a fix of a change they count the change's edits too (ADR 0055, amended 6 Dec
-        2026). An in-use plan that can't be read fails them."""
+        2026). An in-use plan that can't be read fails the lines and shows no read list, never
+        one measured against the change's own version, which would hide the change's reads."""
         assert row.plan is not None
         drafter = row.made_by == "fix_drafter"
         cause = row.cause
@@ -1980,7 +1981,7 @@ class Fixes:
             failed_part=part,
             changes=changes_between(ran.plan, row.plan),
             approvers=approvers_between(ran.plan, row.plan, ran.sources, sources),
-            read_list=_read_list((in_use or ran).plan, row.plan),
+            read_list=None if in_use is None else _read_list(in_use.plan, row.plan),
             scenarios=[
                 FixScenarioView(
                     name=name,
