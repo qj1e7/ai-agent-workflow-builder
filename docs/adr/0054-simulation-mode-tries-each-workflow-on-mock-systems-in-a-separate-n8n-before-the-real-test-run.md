@@ -4,6 +4,8 @@ status: accepted
 
 # Simulation mode tries each workflow on mock systems in a separate n8n, before the real test run
 
+> Amended by ADR 0062 (6 Dec 2026, proposed): practice runs read the real systems with read-only keys, through platform-api, for Normal run and An Approver says no. Every write and every failure case stays simulated, and the sandbox n8n stays cut off.
+
 > Amended by ADR 0055 (5 Dec 2026): in a version with no write, the happy path and Approver says no pass when the run ends as the version says, with nothing to approve. A version with a write keeps section 5's rule.
 
 On 23 and 24 Nov 2026 the team lead asked for Simulation mode as an upgrade to the Check step (ADR 0053), with 2 to 4 options and this ADR before any code. The proposal: before a workflow version is turned on, it runs through a few short scenarios against mock systems, in a separate n8n that holds no real key. The AI writes the scenarios and explains the results. Code builds the mock setup, runs the scenarios and decides pass or fail. One real test run, which writes nothing, stays the final check.
