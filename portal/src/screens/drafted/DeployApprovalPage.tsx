@@ -208,19 +208,28 @@ function Decide({ view }: { view: DeployApprovalView }) {
 
 /**
  * In Details, each system the deploy record names, in words and never as an address or an account. The platform's own practice copy
- * says so, and one that isn't connected says that. A system that is just in place needs no line of its own.
+ * says so, and one that isn't connected says that. A system that is just in place needs no line of its own. A Tell's place says where
+ * it posts in the platform's own words (ADR 0063, section 4), once for all its places.
  */
 function Systems({ view, gone }: { view: DeployApprovalView; gone: ReadonlySet<string> }) {
-  const rows = view.systems.flatMap((system) => {
+  const rows = view.systems.flatMap((system): { system: string | null; words: string }[] => {
+    if (system.said) return [{ system: null, words: system.said }]
     const words = system.practice ? `A practice copy, not your real ${system.system}.` : system.address === null || gone.has(system.system) ? 'Not connected yet.' : null
     return words === null ? [] : [{ system: system.system, words }]
   })
-  if (rows.length === 0) return null
+  const shown = rows.filter((row, index) => rows.findIndex((other) => other.system === row.system && other.words === row.words) === index)
+  if (shown.length === 0) return null
   return (
     <ul className={styles['rows']} aria-label="Systems">
-      {rows.map((row) => (
-        <li key={row.system}>
-          <b>{row.system}</b> <span>{row.words}</span>
+      {shown.map((row) => (
+        <li key={`${row.system ?? ''}${row.words}`}>
+          {row.system === null ? (
+            <span>{row.words}</span>
+          ) : (
+            <>
+              <b>{row.system}</b> <span>{row.words}</span>
+            </>
+          )}
         </li>
       ))}
     </ul>

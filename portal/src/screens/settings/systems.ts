@@ -9,7 +9,7 @@ export type Health = 'ok' | 'warn' | 'off'
 const when = (iso: string, now: Date) => runWhen(iso, now).replace(/^Today/, 'today')
 
 /** The sketch writes a time as "today 10:02", with no comma. */
-const sketchWhen = (iso: string, now: Date) => when(iso, now).replace(', ', ' ')
+export const sketchWhen = (iso: string, now: Date) => when(iso, now).replace(', ', ' ')
 
 const dot = (words: string) => (/[.!?]$/.test(words) ? words : `${words}.`)
 
@@ -103,8 +103,15 @@ export function addedLine(system: SystemOut, now: Date): string {
   return `${added}${updated}${checked}`
 }
 
-/** "Key renewed by Carol, today 10:02." A renewal pauses nothing (ADR 0061), so the deploy card and each workflow that uses the system say it. */
-export const renewedWords = (by: string, at: string, now: Date): string => `Key renewed by ${by}, ${sketchWhen(at, now)}.`
+/** The systems a deploy record names for a Tell's place. Each goes by the Teams flow Settings, Teams posts names (ADR 0063). */
+export const TELL_SYSTEMS: ReadonlySet<string> = new Set(['Teams', 'email', 'Teams and email'])
+
+/**
+ * "Key renewed by Carol, today 10:02." A renewal pauses nothing (ADR 0061), so the deploy card and each workflow that uses the system say it.
+ * A Tell's place has no key: its Teams address was renewed (ADR 0063, section 5).
+ */
+export const renewedWords = (by: string, at: string, now: Date, system = ''): string =>
+  `${TELL_SYSTEMS.has(system) ? 'Teams address' : 'Key'} renewed by ${by}, ${sketchWhen(at, now)}.`
 
 /** Where a system's key points, then who it signs in as. */
 export function whereLine(system: Pick<SystemOut, 'address' | 'account'>): string | null {

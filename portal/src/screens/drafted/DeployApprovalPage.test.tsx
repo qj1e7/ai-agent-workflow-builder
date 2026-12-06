@@ -110,6 +110,16 @@ describe('the deploy approval page an Approver reads', () => {
     expect(said).toContain('Jira A practice copy, not your real Jira.')
   })
 
+  it('says where a Tell posts in the words of ADR 0063 section 4, once for its three places', () => {
+    const tell = (system: string, said: string) => ({ system, address: 'flow:aaaaaaaaaaaaaaaa', account: null, practice: false, said })
+    const through: DeployApprovalView = { ...view, systems: [tell('Teams', 'Teams, through flow …a1b2'), tell('Teams and email', 'Teams, through flow …a1b2')] }
+    const said = text(draw(through, null))
+    expect(said.split('Teams, through flow …a1b2').length - 1).toBe(1)
+    expect(said).not.toContain('flow:aaaa')
+    const none: DeployApprovalView = { ...view, systems: [tell('email', 'Teams isn’t connected. Once it is, posts go out with no new approval.')] }
+    expect(text(draw(none, null))).toContain('Teams isn’t connected. Once it is, posts go out with no new approval.')
+  })
+
   it('says a system with no address is not connected, never an empty address', () => {
     const unset: DeployApprovalView = { ...view, systems: [{ system: 'Slack', address: null, account: 'bot', practice: false }] }
     expect(text(draw(unset, null))).toContain('Slack Not connected yet.')

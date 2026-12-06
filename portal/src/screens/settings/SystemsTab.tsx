@@ -32,6 +32,7 @@ import {
   type Health,
 } from './systems'
 import { type SavedSystem, SystemForm } from './SystemForm'
+import { TeamsPosts } from './TeamsPosts'
 import styles from './Settings.module.css'
 import own from './SystemForm.module.css'
 
@@ -305,6 +306,7 @@ export function SystemsTab({ now }: { now: Date }) {
         })}
         {approved && !besideAdded ? <ApprovedChangesCard approved={approved} /> : null}
       </div>
+      <TeamsPosts now={now} />
     </section>
   )
 }

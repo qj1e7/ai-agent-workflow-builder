@@ -14,9 +14,13 @@ import { lineWhen, nextRunAt, runWhen, scheduleZoneName, teamZone, zoneWords } f
 
 export type Tone = 'ok' | 'wait' | 'bad' | 'new'
 
-/** Each key renewed after the version in use was deployed, in the deploy card's words. It is said quietly, never as a warning: a renewal pauses nothing. */
+/**
+ * Each key renewed after the version in use was deployed, in the deploy card's words. It is said quietly, never as a warning: a renewal
+ * pauses nothing. A Tell's places share one Teams address, so its renewal is said once.
+ */
 export function keysRenewed(useCase: Pick<UseCaseView, 'keys_renewed'>, now: Date): readonly { readonly system: string; readonly words: string }[] {
-  return (useCase.keys_renewed ?? []).map((key) => ({ system: key.system, words: renewedWords(key.by, key.at, now) }))
+  const lines = (useCase.keys_renewed ?? []).map((key) => ({ system: key.system, words: renewedWords(key.by, key.at, now, key.system) }))
+  return lines.filter((line, index) => lines.findIndex((other) => other.words === line.words) === index)
 }
 
 /** What a workflow was set up without, in their words (plan 4.6). Text for people to read: nothing runs from it. Null when nothing was left out. */
