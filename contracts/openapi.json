@@ -7043,6 +7043,18 @@
             "title": "Made By",
             "type": "string"
           },
+          "moved_revision": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "While a deploy left its workflow a draft in the platform's n8n, the revision that workflow holds, which the workflow's page draws. A newer revision goes into the same workflow at Deploy to live (W16h A1). Null otherwise.",
+            "title": "Moved Revision"
+          },
           "name": {
             "anyOf": [
               {

@@ -417,6 +417,12 @@ class DraftedWorkflowView(WireModel):
         description="The newest revision's copy in the sandbox n8n (ADR 0058). Null while "
         "drafting or when not drafted.",
     )
+    moved_revision: int | None = Field(
+        default=None,
+        description="While a deploy left its workflow a draft in the platform's n8n, the revision "
+        "that workflow holds, which the workflow's page draws. A newer revision goes into the same "
+        "workflow at Deploy to live (W16h A1). Null otherwise.",
+    )
 
 
 class DraftedItemView(WireModel):

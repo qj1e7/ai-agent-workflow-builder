@@ -88,6 +88,9 @@ export function draftedRowWords(item: DraftedItemView, now: Date): { readonly na
 export const settledWords = (revision: number, newest: number): string => `${revisionWords(revision)}. ${revisionWords(newest)} is below.`
 
 export const IN_N8N_WORDS = 'Open in the sandbox editor, with practice keys only.'
+/** The page draws the revision its deploy moved. A newer one waits on its card, whose Deploy to live puts it into the same workflow (W16h A1). */
+export const newerRevisionWords = (revision: number): string => `Revision ${String(revision)} is newer than this page. Deploy it from its card.`
+export const OPEN_THE_DRAFT = 'Open the draft'
 export const inN8nByWords = (name: string): string => `${name} has it open in the sandbox.`
 
 export const EDIT_IN_SANDBOX = 'Edit in the sandbox'

@@ -246,7 +246,8 @@ describe('the drafted workflow card', () => {
   it('after a test run that did not pass, it says why and that nothing went live, and offers Deploy to live again', () => {
     const html = card(testFailed as DraftedWorkflowView)
     expect(text(html)).toContain('The test run stopped, so it never went live. The workflow stays as it was.')
-    expect(buttons(html)).toEqual(['Ask for a change', 'Deploy to live', 'Discard'])
+    expect(buttons(html), 'no Discard once a deploy moved it: Delete on its page removes it (W16h A1)').toEqual(['Ask for a change', 'Deploy to live'])
+    expect(buttons(card({ ...(testFailed as DraftedWorkflowView), can_edit_in_n8n: true }))).toEqual(['Ask for a change', 'Edit in the sandbox', 'Deploy to live'])
   })
 
   it('after n8n did not take it, it says so and the same button tries it again', () => {

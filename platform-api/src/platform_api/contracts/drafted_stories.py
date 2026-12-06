@@ -658,8 +658,10 @@ def drafted_fixtures() -> dict[str, WireModel]:
         "builder/drafted.test-failed.json": ready.model_copy(
             update={
                 "can_edit_in_n8n": False,
+                "can_discard": False,
                 "approval": _approval("approved"),
                 "deploy": _deploy("test_failed", words=TEST_FAILED),
+                "moved_revision": ready.revision,
             }
         ),
         # W16h A2: a declined draft stays a draft, with every way forward.

@@ -585,7 +585,7 @@
   "in_n8n": null,
   "can_edit_in_n8n": false,
   "can_deploy": true,
-  "can_discard": true,
+  "can_discard": false,
   "why_not_deploy": null,
   "checks": [],
   "replaced_waiting": false,
@@ -630,5 +630,6 @@
     "workflow_id": "wfSandboxCopy01",
     "findings": [],
     "sent_back": false
-  }
+  },
+  "moved_revision": 2
 }

@@ -453,3 +453,9 @@ Once an Approver declines a draft's deploy, the draft stays a Draft. It stays on
 Where to click: send "Send leavers to the HR API", switch to Bob, Decline with "Not needed", then switch back to Alice.
 
 New words: "Bob declined it: Not needed." on the list, and "Bob declined it: Not needed. Nothing went live." on the card and the Approver's page. The old "Declined by Bob: not needed." and the Declined pill on a draft are gone.
+
+## Change a draft whose test run stopped, 6 Dec 2026 (W16h A1)
+
+A new workflow's draft whose deploy's test run stopped had no way to be changed by hand. Its page now offers Edit in the sandbox, for an Operator with n8n access, beside Test run and Deploy to live. While it is open, the page shows "Open in the sandbox editor, with practice keys only." with Stop editing and Done in the sandbox. Done makes the draft's next revision, on its card in the chat. The page still draws the revision the deploy moved, so it then says "Revision 3 is newer than this page. Deploy it from its card." with Open the draft. Deploy to live on the card puts the new revision into the same n8n workflow as its next version, after an Approver's yes, and runs its own test run. The card offers no Discard once a deploy moved the draft: Delete on its page removes it.
+
+Where to click: make a draft whose test run stops, open its page as Alice with n8n access, and press Edit in the sandbox.

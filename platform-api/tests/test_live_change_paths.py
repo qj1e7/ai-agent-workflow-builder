@@ -116,6 +116,11 @@ PATHS: Final[dict[tuple[str, str, str], Entry]] = {
     ("builder/drafted_workflows.py", "DraftedWorkflows.move", "n8n.save_draft"): entry(
         "deploy", "deploy"
     ),
+    # W16h A1: a newer revision of a draft whose earlier deploy left it a draft in n8n, written
+    # over that workflow's draft. Only DraftedWorkflows.move calls it, as the deploy's move step.
+    ("builder/drafted_workflows.py", "DraftedWorkflows._move_again", "n8n.change"): entry(
+        "deploy", "deploy"
+    ),
     ("builder/planner_deploys.py", "PlannerDeploys.move", "n8n.save_draft"): entry(
         "deploy", "deploy"
     ),
@@ -290,6 +295,7 @@ def test_only_deploy_to_live_s_steps_put_a_new_version_in_n8n():
     assert {key for key, row in PATHS.items() if row.why == "deploy"} == {
         ("builder/deploys.py", "Deploys._move", "self._target(deploy).move"),
         ("builder/drafted_workflows.py", "DraftedWorkflows.move", "n8n.save_draft"),
+        ("builder/drafted_workflows.py", "DraftedWorkflows._move_again", "n8n.change"),
         ("builder/planner_deploys.py", "PlannerDeploys.move", "n8n.save_draft"),
         ("builder/service.py", "Builder.try_beside", "self._n8n.put_back"),
         ("builder/service.py", "Builder.put_tried_live", "self._n8n.put_back"),
@@ -297,6 +303,9 @@ def test_only_deploy_to_live_s_steps_put_a_new_version_in_n8n():
     assert not [key for key in PATHS if key[1].startswith("Builder.create_agent_use_case")]
     assert {use for use in _uses({"_move"}) if use[0] == "builder/deploys.py"} == {
         ("builder/deploys.py", "Deploys._step", "self._move"),
+    }
+    assert _uses({"_move_again"}) == {
+        ("builder/drafted_workflows.py", "DraftedWorkflows.move", "self._move_again"),
     }
 
 

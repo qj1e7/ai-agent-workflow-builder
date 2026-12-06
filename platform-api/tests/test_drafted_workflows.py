@@ -39,6 +39,7 @@ from platform_api.builder.workflow_report import Team
 from platform_api.db import Database
 from platform_api.orchestration import (
     CanEdit,
+    ChangedInN8n,
     DraftCopyOut,
     DrafterFacts,
     HeldCopyOut,
@@ -61,6 +62,7 @@ from platform_api.orchestration import (
     WorkflowDraftResult,
     WorkflowNotDrafted,
     WorkflowPlan,
+    Written,
     workflow_digest,
 )
 from platform_api.orchestration.approval_switch import ApprovalSwitch
@@ -166,6 +168,23 @@ class N8n:
 
     async def look(self, workflow_id: str) -> N8nWorkflow | None:
         return self.held.get(workflow_id)
+
+    async def change(
+        self, workflow_id: str, expected_version_id: str, document: Mapping[str, Any], live: bool
+    ) -> Written | ChangedInN8n:
+        """Saves over the draft under the version compare, as n8n's PUT with publish off does."""
+        held = self.held.get(workflow_id)
+        if held is None or held.version_id != expected_version_id or live:
+            return ChangedInN8n()
+        kept = deepcopy(dict(document))
+        pins = kept.pop("pinData", None) or held.pins
+        for number, node in enumerate(kept["nodes"]):
+            node.setdefault("id", f"n8n-{number}")
+        version = f"v{int(held.version_id.removeprefix('v')) + 1}"
+        self.held[workflow_id] = N8nWorkflow(
+            workflow_id, version, held.active_version_id, kept, pins
+        )
+        return Written(version, kept)
 
     async def remove(self, workflow_id: str) -> None:
         self.removed.append(workflow_id)

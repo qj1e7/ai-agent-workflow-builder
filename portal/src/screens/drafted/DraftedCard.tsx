@@ -104,7 +104,8 @@ function DeployLines({ view }: { view: DraftedWorkflowView }) {
 const liveAs = (view: DraftedWorkflowView): string | null => (view.state === 'deployed' && view.deploy?.state === 'on' ? view.deploy.use_case_id : null)
 
 /** The buttons while the draft is open in the sandbox: for the person who opened it, a link to its editor, Done in the sandbox and, last, Stop editing, the way out when Done can't read it back. Anyone else has the words in the status. */
-function InN8nActions({ view, onProblem }: { view: DraftedWorkflowView; onProblem: (words: string | null) => void }) {
+/** Edit in the sandbox, Done in the sandbox and Stop editing, on the card and on the page of a draft whose test run stopped (W16h A1). */
+export function InN8nActions({ view, onProblem }: { view: DraftedWorkflowView; onProblem: (words: string | null) => void }) {
   const main = useMainButton()
   const words = useErrorWords()
   const done = useDoneInN8n(view.drafted_id)
@@ -194,7 +195,8 @@ function DiscardDrafted({ view, onProblem }: { view: DraftedWorkflowView; onProb
   )
 }
 
-function EditInN8n({ view, onProblem }: { view: DraftedWorkflowView; onProblem: (words: string | null) => void }) {
+/** Opens the newest revision's copy in the sandbox n8n, in a new tab: on the card, and on the page of a draft whose test run stopped (W16h A1). */
+export function EditInN8n({ view, onProblem }: { view: DraftedWorkflowView; onProblem: (words: string | null) => void }) {
   const words = useErrorWords()
   const edit = useEditInN8n(view.drafted_id)
   const latch = useLatch()
