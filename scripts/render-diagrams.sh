@@ -16,6 +16,15 @@ doc="docs/design/diagrams.md"
 out="docs/evidence/diagrams"
 work="$(mktemp -d)"
 trap 'rm -rf "$work"' EXIT
+# The container runs as you, so the PNGs are yours. In Git Bash, mktemp gives a /tmp path that Docker Desktop
+# cannot see, so docker gets its Windows form, and id gives a Windows id the image has no home for, which stops
+# its browser. Docker Desktop ignores owners on a Windows folder, so there it runs as the image's own user.
+work_mount="$work"
+as_you=(-u "$(id -u):$(id -g)")
+if command -v cygpath >/dev/null 2>&1; then
+  work_mount="$(cygpath -m "$work")"
+  as_you=()
+fi
 
 check_only=false
 [ "${1:-}" = "--check-only" ] && check_only=true
@@ -44,7 +53,7 @@ for source in "$work"/*.mmd; do
   name="$(basename "$source" .mmd)"
   # The browser profile lives in memory, so a nearly full Docker disk cannot stop the render.
   # Git Bash on Windows rewrites Linux paths such as /work before docker sees them. MSYS_NO_PATHCONV stops that, and does nothing elsewhere.
-  if MSYS_NO_PATHCONV=1 docker run --rm --tmpfs /tmp:size=512m -u "$(id -u):$(id -g)" -v "$work:/data" "$MERMAID_IMAGE" \
+  if MSYS_NO_PATHCONV=1 docker run --rm --tmpfs /tmp:size=512m ${as_you[@]+"${as_you[@]}"} -v "$work_mount:/data" "$MERMAID_IMAGE" \
     -i "/data/$name.mmd" -o "/data/$name.png" -c /data/config.json -b white -s 2 >"$work/$name.log" 2>&1; then
     cp "$work/$name.png" "$out/$name.png"
     echo "rendered $out/$name.png"
@@ -55,7 +64,7 @@ for source in "$work"/*.mmd; do
   fi
 done
 
-python3 -I - "$doc" <<'PY' || status=1
+python3 -I -X utf8 - "$doc" <<'PY' || status=1
 import json, pathlib, re, sys
 
 doc = pathlib.Path(sys.argv[1]).read_text()
