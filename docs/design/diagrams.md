@@ -1465,6 +1465,11 @@ flowchart TB
         gate["<b>job gate</b><br/>1. check the Anthropic key is set<br/>2. score the gate cases and the red-team set<br/>on the real model<br/>3. hold the run to ADR 0047's bars, report only for now<br/>4. comment the numbers on the pull request<br/>5. keep the results"]
     end
 
+    subgraph draftgatewf["drafter-gate.yml, by hand"]
+        direction LR
+        draftgate["<b>job drafter-gate</b><br/>1. check the Anthropic key is set<br/>2. score the drafter's 40 cases on the real model<br/>3. hold the run to the drafter's bars, report only for now<br/>4. keep the results"]
+    end
+
     azure[("Azure: rg-wab-dev")]
     artifacts[("Run artifacts: Semgrep report, e2e and simulation logs,<br/>browser screenshots for each part, ZAP reports,<br/>k6 summary, infra checks, eval and gate results")]
 
@@ -1474,17 +1479,19 @@ flowchart TB
     hand --> deploy
     hand --> evals
     hand --> gate
+    hand --> draftgate
     daily --> pstack
     deploy --> azure
     ci -.-> artifacts
     infra -.-> artifacts
     evals -.-> artifacts
     gate -.-> artifacts
+    draftgate -.-> artifacts
 
     classDef job fill:#ffffff,stroke:#111827,color:#111
     classDef trigger fill:#e8f0fe,stroke:#1a56db,color:#111
     classDef ext fill:#f3f4f6,stroke:#6b7280,color:#111
-    class checks,portaljob,n8npack,simulation,simlink,scans,e2e,e2ebrowser,dast,deploy,evals,infra,pstack,gate job
+    class checks,portaljob,n8npack,simulation,simlink,scans,e2e,e2ebrowser,dast,deploy,evals,infra,pstack,gate,draftgate job
     class pr,hand,daily trigger
     class azure,artifacts ext
 ```

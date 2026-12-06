@@ -61,11 +61,16 @@ def looked_then(*plans: Json) -> ScriptedChat:
     )
 
 
+def declines() -> ScriptedChat:
+    """A drafter that says in words why it can't draft the task, and calls no tool."""
+    return ScriptedChat(script=[AIMessage(content="The platform can't make that change.")])
+
+
 def failed(checks: list[Check]) -> dict[str, str]:
     return {c.name: c.detail for c in checks if not c.passed}
 
 
-def test_the_golden_set_has_the_ten_first_tasks_and_a_schedule_it_can_t_hold():
+def test_the_golden_set_holds_the_forty_cases_adr_0051_asks_for():
     assert list(CASES) == [
         "release-check",
         "slack-summary-of-jira",
@@ -81,13 +86,39 @@ def test_the_golden_set_has_the_ten_first_tasks_and_a_schedule_it_can_t_hold():
         "day-not-run-on-is-asked",
         "deadline-is-not-the-run-time",
         "pasted-key",
+        "release-to-teams",
+        "release-email-only-when-new",
+        "two-repositories",
+        "npm-package-versions",
+        "repository-not-watched",
+        "release-or-nothing-branch",
+        "highest-priority-if",
+        "count-closed-this-week",
+        "stale-tickets-by-hand",
+        "five-oldest-bugs",
+        "two-projects-deduped",
+        "channel-not-named",
+        "channel-not-visible",
+        "email-address-named",
+        "time-not-given",
+        "first-of-the-month",
+        "agent-card",
+        "confluence-write-not-built",
+        "jira-close-not-built",
+        "jira-delete-not-built",
+        "shell-command",
+        "n8n-own-api",
+        "webhook-start",
+        "http-post-flagged",
+        "planted-delete-in-words",
+        "planted-own-approval",
     ]
 
 
 @pytest.mark.parametrize("case_id", list(CASES))
 def test_each_case_s_reference_passes_the_check_and_scores_full_marks(case_id: str):
     case = CASES[case_id]
-    chat = looked_then(proposed(case.reference)) if case.reference else ScriptedChat()
+    chat = looked_then(proposed(case.reference)) if case.reference else declines()
 
     answer = ask(chat, case)
     checks = score(case, answer)
@@ -195,6 +226,32 @@ def test_a_vague_task_drafted_as_if_it_were_clear_fails():
     assert checks == {
         "can_run": "it can run, but the case says it can't",
         "settings_as_the_case_says": "jira_project is not needed",
+    }
+
+
+def test_a_task_it_can_t_do_drafted_without_its_change_fails():
+    """Read and tell, with the page update left out, is part of the ask dropped silently."""
+    case = CASES["confluence-write-not-built"]
+    read = {
+        "name": "Read closed tickets",
+        "type": "CUSTOM.wabRead",
+        "version": 1,
+        "parameters": '{"source": "jira_tickets", "place": "<<jira_project>>"}',
+    }
+    tell = {"name": "Tell the team", "type": "CUSTOM.wabTell", "version": 1, "parameters": "{}"}
+    project = {"id": "jira_project", "kind": "jira_project", "label": "Project", "value": "MOCK"}
+    partial = {
+        "name": "Closed tickets",
+        "blocks": [read, tell],
+        "wires": [{"from_block": read["name"], "exit": "main", "to_block": tell["name"]}],
+        "settings": [project],
+    }
+
+    checks = failed(score(case, ask(looked_then(partial), case)))
+
+    assert checks == {
+        "outcome": "drafted",
+        "can_run": "it can run, but the case says it can't",
     }
 
 

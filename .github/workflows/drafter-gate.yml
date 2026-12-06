@@ -1,0 +1,86 @@
+name: drafter-gate
+
+# ADR 0051, section 9: the workflow drafter scored on the real model, on its golden set of 40
+# cases, through Anthropic with the team lead's key.
+#
+# Budget. The key draws on a $200 monthly Anthropic credit. A drafter case may take up to 16
+# model turns, so one run is capped at 400 calls and $10, and evals.draft_gate refuses a run with
+# higher caps. It runs only when someone starts it, never on its own, until the team lead sets a
+# budget for running it on pull requests.
+#
+# Report-only for now. No real run has measured the drafter yet, so the bars are a first guess.
+# The gate writes its numbers to the run's summary and never fails. The pull request that has
+# measured the drafter sets the bars and GATE_BLOCKS to 'true' below.
+on:
+  workflow_dispatch:
+    inputs:
+      models:
+        description: The Anthropic models to score, comma separated. Empty uses DRAFTER_GATE_MODEL, else Claude Sonnet 5.5, the drafter's model until the eval picks one.
+        required: false
+        default: ''
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: drafter-gate-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  drafter-gate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          persist-credentials: false
+
+      - uses: astral-sh/setup-uv@c18668ad3cf93ea998bef934396af7bb5c839dc7 # v10.2.0
+
+      # Without the key the gate cannot run, and says so instead of passing quietly.
+      - name: Check the Anthropic key is set
+        env:
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+        run: |
+          if [ -z "${ANTHROPIC_API_KEY}" ]; then
+            echo "::error::ANTHROPIC_API_KEY is not set, so the drafter gate cannot run."
+            exit 1
+          fi
+
+      # Anthropic only: no gateway setting is passed. The caps match evals.draft_gate's
+      # DRAFT_GATE_MAX_CALLS and DRAFT_GATE_MAX_DOLLARS, and every run has its own marker.
+      - name: Score the drafter's golden set
+        env:
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+          ANTHROPIC_MODELS: ${{ inputs.models || vars.DRAFTER_GATE_MODEL || 'claude-sonnet-5-5' }}
+          EVAL_TEMPERATURE: ${{ vars.EVAL_TEMPERATURE }}
+          EVAL_JOBS: workflow_draft
+          EVAL_MAX_CALLS: '400'
+          EVAL_MAX_DOLLARS: '10'
+          EVAL_MARKER: drafter-gate-${{ github.run_id }}-${{ github.run_attempt }}
+          OLLAMA_BASE_URL: ''
+        run: scripts/evals.sh
+
+      - name: Hold the run to the drafter's bars
+        working-directory: agent-runtime
+        env:
+          GATE_BLOCKS: 'false'
+        run: |
+          set +e
+          uv run --locked python -m evals.draft_gate evals/out/results.json > evals/out/draft-gate.md
+          code=$?
+          set -e
+          mode="report-only: it fails nothing"
+          if [ "${GATE_BLOCKS}" = "true" ]; then mode="blocking"; fi
+          { echo "**Drafter gate (${mode})**"; echo; cat evals/out/draft-gate.md; } >> "$GITHUB_STEP_SUMMARY"
+          if [ "${code}" -ne 0 ]; then echo "::warning::The run is under the drafter's bars."; fi
+          if [ "${GATE_BLOCKS}" = "true" ]; then exit "${code}"; fi
+
+      - name: Keep the results
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: drafter-gate
+          path: agent-runtime/evals/out/
+          if-no-files-found: ignore
