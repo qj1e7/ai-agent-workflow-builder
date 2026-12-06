@@ -15,7 +15,7 @@ running for good."""
 
 import asyncio
 import logging
-from collections.abc import Mapping
+from collections.abc import Awaitable, Callable, Mapping
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 from typing import Any, Final, Protocol, cast
@@ -30,9 +30,11 @@ from platform_api.orchestration import (
     DIDNT_ANSWER,
     SIMULATION_SECONDS,
     WAIT_LIMIT_SECONDS,
+    KnownOptions,
     NotSimulated,
     Simulated,
     SimulationOut,
+    never_proposes,
     workflow_digest,
 )
 
@@ -54,7 +56,13 @@ class Claimed:
 
 
 class Simulating(Protocol):
-    async def run(self, version: Mapping[str, Any]) -> Simulated | NotSimulated: ...
+    async def run(
+        self, version: Mapping[str, Any], never_propose: frozenset[str] = frozenset()
+    ) -> Simulated | NotSimulated: ...
+
+
+type KnownNow = Callable[[], Awaitable[KnownOptions]]
+"""The safety checker's known options as they are now, as the draft's card reads its notes."""
 
 
 def _short(digest: str) -> str:
@@ -75,6 +83,16 @@ class Simulations:
         self._limit = limit
         self._closed = False
         self._running: dict[str, tuple[asyncio.Task[None], datetime]] = {}
+        self._known: KnownNow | None = None
+
+    def knows_agents_from(self, known: KnownNow) -> None:
+        """Where each try reads the agents the platform knows never propose, once the builder's
+        facts exist, so its grader counts the same Agents as known write steps as the card's risk
+        note does (ADR 0055, amended 6 Dec 2026). Until then every Agent counts."""
+        self._known = known
+
+    async def _never_propose(self) -> frozenset[str]:
+        return frozenset() if self._known is None else never_proposes(await self._known())
 
     @property
     def available(self) -> bool:
@@ -164,7 +182,8 @@ class Simulations:
         self, driver: Simulating, digest: str, version: dict[str, Any], started_at: datetime
     ) -> None:
         try:
-            done = await asyncio.wait_for(driver.run(version), self._limit.total_seconds())
+            never = await self._never_propose()
+            done = await asyncio.wait_for(driver.run(version, never), self._limit.total_seconds())
         except TimeoutError:
             # Kept as it is: past its limit the card shows it as not finished.
             log.warning("the simulation of %s ran past its limit", _short(digest))

@@ -403,6 +403,14 @@ class SimulationIn(WireIn):
         description="When a scenario doesn't fit, run code's templates in place of the scenarios "
         "and say why, rather than refuse. The scenario writer's scenarios are sent so.",
     )
+    never_propose: list[str] = Field(
+        default_factory=list[str],
+        max_length=500,
+        description="The agents the platform knows never propose a change, from the safety "
+        "checker's known options. Every other Agent block is a known write step, so a version "
+        "with one and an Ask an Approver step is graded strictly (ADR 0055, amended 6 Dec 2026). "
+        "Empty counts every Agent.",
+    )
 
 
 class PlanIn(WireIn):
@@ -665,7 +673,11 @@ async def simulate(
     version = given.version.model_dump(by_alias=True, exclude_none=True)
     try:
         done = await simulations.simulate(
-            version, given.scenarios, samples, fall_back=given.fall_back
+            version,
+            given.scenarios,
+            samples,
+            fall_back=given.fall_back,
+            never_propose=frozenset(given.never_propose),
         )
     except N8nError, httpx.HTTPError:
         log.warning("a simulation stopped: the simulation n8n or a mock did not answer")

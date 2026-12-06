@@ -1003,6 +1003,7 @@ async def build(settings: Settings) -> Services:
         except Exception:
             log.exception("could not sweep the workflows before any run")
     facts = builder.facts
+    simulations.knows_agents_from(facts.known)
     if starts is not None:
         starts.check_versions_with(facts)
     sources = facts.sources

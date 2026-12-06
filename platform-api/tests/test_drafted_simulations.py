@@ -36,6 +36,7 @@ from platform_api.orchestration.simulation_gateway import (
     ResultOut,
     SimulationOut,
 )
+from platform_api.orchestration.workflow_check import KnownOptions
 from platform_api.shared import TEAM_TIME_ZONE
 from tests.conftest import PostgresUrls
 from tests.support import LOCAL_ENV
@@ -107,12 +108,16 @@ class Driver:
         default_factory=lambda: [SIX_FIVE]  # pyright: ignore[reportUnknownLambdaType]
     )
     versions: list[Mapping[str, Any]] = field(default_factory=list[Mapping[str, Any]])
+    never_propose: list[frozenset[str]] = field(default_factory=list[frozenset[str]])
     hold: asyncio.Event | None = None
     stubborn: bool = False
     """Ignores being stopped at its limit, as a call stuck past its timeout would."""
 
-    async def run(self, version: Mapping[str, Any]) -> Simulated | NotSimulated:
+    async def run(
+        self, version: Mapping[str, Any], never_propose: frozenset[str] = frozenset()
+    ) -> Simulated | NotSimulated:
         self.versions.append(version)
+        self.never_propose.append(never_propose)
         while self.hold is not None and not self.hold.is_set():
             try:
                 await self.hold.wait()
@@ -224,6 +229,26 @@ async def test_once_a_graded_revision_needs_nothing_it_is_simulated_in_the_backg
     assert sim["case_seconds"] == WAIT_LIMIT_SECONDS
     assert [c["kind"] for c in sim["cases"]][:2] == ["happy_path", "nothing_new"]
     assert sim["said"] is None
+
+
+async def test_each_practice_run_takes_the_agents_the_checker_knows_never_propose(bench: Bench):
+    """As the draft's card reads its risk note, so the grader and the note never disagree (ADR
+    0055, amended 6 Dec 2026). Until the facts are wired, every Agent counts."""
+    known = KnownOptions(
+        frozenset({"crd_release_reader", "crd_version_checker"}),
+        {},
+        {},
+        proposes=frozenset({"crd_version_checker"}),
+    )
+
+    async def known_now() -> KnownOptions:
+        return known
+
+    bench.simulations.knows_agents_from(known_now)
+    await bench.start()
+    await bench.drafted.settle()
+
+    assert bench.driver.never_propose == [frozenset({"crd_release_reader"})]
 
 
 WAITING = {
