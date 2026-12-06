@@ -25,6 +25,7 @@ from platform_api.builder.fixes import (
     NOT_LIVE_YET,
     OUTSIDE,
     STALE,
+    STILL_ENDING,
 )
 from platform_api.builder.simulations import Simulations
 from platform_api.builder.versions import Made
@@ -632,11 +633,6 @@ async def not_put_live(fix_lab: FixLab, use_case_id: str) -> None:
     await deploy_ended(fix_lab, "failed", "n8n didn’t take the new version.")
 
 
-async def still_testing(fix_lab: FixLab, use_case_id: str) -> None:
-    """Its deploy hasn't looked at its test run yet."""
-    await deploy_ended(fix_lab, "moved")
-
-
 async def went_live_since(fix_lab: FixLab, use_case_id: str) -> None:
     async with fix_lab.db.transaction("builder") as uow:
         await uow.conn.execute(
@@ -654,10 +650,9 @@ async def went_live_since(fix_lab: FixLab, use_case_id: str) -> None:
         (dropped, NOT_LIVE_YET),
         (discarded, NOT_LIVE_YET),
         (not_put_live, NOT_LIVE_YET),
-        (still_testing, NOT_LIVE_YET),
         (went_live_since, NEWER),
     ],
-    ids=["declined", "dropped", "discarded", "never tested", "still testing", "went live"],
+    ids=["declined", "dropped", "discarded", "never tested", "went live"],
 )
 async def test_a_change_that_ended_any_other_way_is_offered_no_fix(
     fix_lab: FixLab, end: Callable[[FixLab, str], Awaitable[None]], words: str
@@ -671,6 +666,35 @@ async def test_a_change_that_ended_any_other_way_is_offered_no_fix(
     assert (offer.can, offer.why_not) == (False, words)
     assert (await fix_lab.ask(status=409))["detail"] == words
     assert fix_lab.runtime.started == []
+
+
+@pytest.mark.parametrize("state", ["moved", "tested"])
+async def test_a_change_whose_deploy_is_still_on_its_way_is_asked_to_wait(
+    fix_lab: FixLab, state: str
+):
+    """The Fable review of D4, m4. The test run failed, but the change's deploy hasn't settled
+    it as "The test run didn't pass" yet. For those seconds the run page says to wait, never to
+    change it through a sandbox copy, which it would take back a moment later."""
+    await stopped_in_the_change(fix_lab)
+    await deploy_ended(fix_lab, state)
+
+    offer = await fix_lab.fixes.offer(RUN)
+
+    assert (offer.can, offer.why_not, offer.instead) == (False, STILL_ENDING, None)
+    assert STILL_ENDING == "Its test run is still ending. Try again in a moment."
+    assert (await fix_lab.ask(status=409))["detail"] == STILL_ENDING
+    assert fix_lab.runtime.started == []
+
+    async with fix_lab.db.transaction("builder") as uow:
+        await uow.conn.execute(
+            "UPDATE builder.deploys SET state = 'test_failed' WHERE deploy_id = %s",
+            (CHANGE_DEPLOY,),
+        )
+        await uow.conn.execute(
+            "UPDATE builder.changes SET test_failed_at = %s WHERE change_id = %s",
+            (uow.now, CHANGE),
+        )
+    assert (await fix_lab.fixes.offer(RUN)).can, "once it settled, the fix is offered"
 
 
 async def test_a_run_that_ran_another_version_than_the_change_s_deploy_wrote_is_refused(

@@ -44,7 +44,7 @@ from pydantic import Field, JsonValue, ValidationError
 from platform_api.builder.beside_deploys import NEWER_CAME_FIRST, NOT_TRIED, Beside, WentLive
 from platform_api.builder.changes import CHANGE_PREFIX, in_short_of
 from platform_api.builder.checks_before_deploy import Check, checks_wait
-from platform_api.builder.deploys import NEXT, Deploy, Deploys, Pressing, Stop
+from platform_api.builder.deploys import AFTER_THE_MOVE, NEXT, Deploy, Deploys, Pressing, Stop
 from platform_api.builder.drafted_settings import (
     PLACEHOLDER,
     SettingNow,
@@ -228,6 +228,9 @@ FIXABLE_KINDS: Final = frozenset(
 fixing/scope.py MAY_CHANGE, through contracts/fixtures/agent/fix-scope.json). A test holds the
 two together. A fix never changes code, a query or a command."""
 CANT_TELL_OFFER: Final = "The platform couldn’t tell whether a fix can start. Try again soon."
+STILL_ENDING: Final = "Its test run is still ending. Try again in a moment."
+"""A change's test run failed, but its deploy hasn't settled it as "The test run didn't pass"
+yet (the Fable review of D4, m4). It asks to wait, never to change it through a sandbox copy."""
 MODEL_CHECK_FOR: Final = timedelta(seconds=30)
 """A read of the run asks whether a model is set at most this often, and never opens its key."""
 NOT_HELD: Final = (
@@ -1028,13 +1031,17 @@ class Fixes:
         if row["current_version"] != row["base_version"]:
             return Refused(NEWER)
         if (
-            row["state"] != "test_failed"
-            or row["live_at"] is not None
+            row["live_at"] is not None
             or row["ended_at"] is not None
             or row["problem"] is not None
             or created.use_case_version != row["base_version"]
             or row["n8n_version_id"] != ran
         ):
+            return Refused(NOT_LIVE_YET)
+        if row["state"] in AFTER_THE_MOVE:
+            # Its deploy hasn't settled the test run yet, so the answer is to wait a moment.
+            return Refused(STILL_ENDING)
+        if row["state"] != "test_failed":
             return Refused(NOT_LIVE_YET)
         if row["holds"] is None or not row["holds"] == row["digest"] == row["tried"]:
             return Refused(NOT_HELD)
