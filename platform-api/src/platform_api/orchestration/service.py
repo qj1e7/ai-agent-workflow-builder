@@ -89,6 +89,7 @@ from platform_api.orchestration.dispatch import (
     WorkflowEngine,
     without_addresses,
 )
+from platform_api.orchestration.ended_tests import named
 from platform_api.orchestration.n8n_calls import (
     RETRY_UNREAD,
     Asked,
@@ -1685,6 +1686,9 @@ class Orchestrator:
             record = await self._store.load_run(uow, row.run_id, lock=True)
             if execution is None or record is None:
                 return
+            if record.spec.test or record.spec.stops_at_gate:
+                # Kept for the ended test runs' sweep whatever the run does next (B1).
+                await named(uow.conn, str(execution), row.run_id, uow.now)
             match record.state:
                 case Pending(claimant=None) as pending if pending.attempt == attempt:
                     await self._store.save_run(uow, record, pending.claim(execution))

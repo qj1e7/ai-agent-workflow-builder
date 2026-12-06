@@ -14,12 +14,12 @@ import asyncio
 import contextlib
 import logging
 from collections.abc import Mapping
-from datetime import timedelta
+from datetime import datetime, timedelta
 from typing import Any, Literal, LiteralString, Protocol
 
 from psycopg.types.json import Jsonb
 
-from platform_api.db import Database
+from platform_api.db import Connection, Database
 from platform_api.orchestration.n8n import kept_form
 from platform_api.orchestration.n8n_run_view import ENDED
 from platform_api.shared import RunId
@@ -71,18 +71,41 @@ class KeptExecutions:
         return None if row is None else row["record"]
 
 
+async def named(conn: Connection, execution_id: str, run_id: RunId, at: datetime) -> None:
+    """n8n named a test run's execution as it started it, before any block called, so the sweep
+    finds it even when the run ends before one of ours calls: a workflow of n8n's own blocks
+    only, an early failure, or the run's deadline (the Fable review of D5, B1). It never links
+    the execution for the first call's version check."""
+    await conn.execute(
+        "INSERT INTO orchestration.ended_test_executions (execution_id, run_id, named_at)"
+        " VALUES (%s, %s, %s) ON CONFLICT (execution_id) DO NOTHING",
+        (execution_id, run_id, at),
+    )
+
+
 _DUE: LiteralString = """
-SELECT e.execution_id, e.run_id FROM orchestration.executions e
-JOIN orchestration.runs r ON r.run_id = e.run_id
-LEFT JOIN orchestration.ended_test_executions k ON k.execution_id = e.execution_id
+WITH known AS (
+    SELECT execution_id, run_id, linked_at AS since FROM orchestration.executions
+    UNION ALL
+    SELECT execution_id, run_id, named_at FROM orchestration.ended_test_executions
+    WHERE named_at IS NOT NULL
+), each_once AS (
+    SELECT execution_id, min(run_id) AS run_id, min(since) AS since FROM known
+    GROUP BY execution_id HAVING count(DISTINCT run_id) = 1
+)
+SELECT x.execution_id, x.run_id FROM each_once x
+JOIN orchestration.runs r ON r.run_id = x.run_id
+LEFT JOIN orchestration.ended_test_executions k ON k.execution_id = x.execution_id
 WHERE r.state = ANY(%s)
   AND (r.spec ->> 'test' = 'true' OR r.spec ->> 'stops_at_gate' = 'true')
   AND jsonb_typeof(r.spec -> 'n8n') = 'object'
   AND (k.execution_id IS NULL
        OR (k.deleted_at IS NULL AND (k.next_try_at IS NULL OR k.next_try_at <= %s)))
-ORDER BY e.linked_at, e.execution_id
+ORDER BY x.since, x.execution_id
 LIMIT %s
 """
+"""Each execution of an ended test run that n8n named at its start or that a block's first call
+linked, not yet deleted in n8n, and due."""
 
 
 class EndedTestRuns:

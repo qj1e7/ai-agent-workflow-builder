@@ -8,7 +8,9 @@ def upgrade() -> None:
     # Each execution of a test run that ended, which the platform deletes in its n8n once it has
     # read and kept n8n's record of it, so n8n has no Retry to press (ADR 0061, amended 6 Dec
     # 2026, B1). The row is the delete's log: when the record was kept, when n8n deleted it, and
-    # each try that failed, with when the next one is due.
+    # each try that failed, with when the next one is due. A test run's row is made when n8n
+    # names its execution, before any block calls, so a test that ends before one of our blocks
+    # called is deleted too (the Fable review of D5, B1).
     #
     # The kept record sits in its own table, as `orchestration.n8n.kept_form` cuts it down: no
     # item a block put out, no pin and no static data, only what the run page, the failure
@@ -18,6 +20,7 @@ def upgrade() -> None:
         CREATE TABLE orchestration.ended_test_executions (
             execution_id text PRIMARY KEY,
             run_id text NOT NULL REFERENCES orchestration.runs (run_id),
+            named_at timestamptz,
             kept_at timestamptz,
             deleted_at timestamptz,
             tries integer NOT NULL DEFAULT 0 CHECK (tries >= 0),

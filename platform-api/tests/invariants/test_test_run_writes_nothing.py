@@ -531,6 +531,55 @@ async def test_safety_an_ended_test_run_s_execution_is_kept_then_gone_from_n8n(e
     assert await EndedTestRuns(e.h.db, api, KEEP_FOR).sweep() == [], "each is deleted once"
 
 
+async def a_test_run_n8n_named(e: Engine) -> tuple[RunId, str]:
+    """A draft's test run that n8n started by hand and named at once, whose start item n8n
+    holds, before any of our blocks called."""
+    run_id = await e.start(replace(OWN, test=True, stops_at_gate=True))
+    await e.tick()
+    pending = await e.state(run_id)
+    assert isinstance(pending, Pending) and pending.claimant is not None
+    execution = str(pending.claimant)
+    [start] = await e.rows("SELECT nonce FROM orchestration.starts WHERE run_id = %s", run_id)
+    e.records.execution(
+        execution,
+        "error",
+        workflow_id=WORKFLOW,
+        mode="manual",
+        nonce=start["nonce"],
+        failed=("Top stories", "It did not answer."),
+    )
+    return run_id, execution
+
+
+async def test_safety_a_test_run_that_ended_before_any_call_is_gone_from_n8n(e: Engine):
+    """Test 16, the Fable review of D5, B1. A workflow of n8n's own blocks only behind Start from
+    the Portal: no block of ours ever calls, so the run was never linked at a call. Its test
+    execution failed at one of n8n's own blocks, and the platform read it so. It is still gone
+    from the platform's n8n after the sweep, so n8n has no Retry to press."""
+    run_id, execution = await a_test_run_n8n_named(e)
+    e.stopped_at(execution, TOP_STORIES)
+    await e.calls.sweep()
+    assert isinstance(await e.state(run_id), Failed)
+    assert await e.rows("SELECT 1 FROM orchestration.executions") == [], "never linked at a call"
+
+    deleted = await EndedTestRuns(e.h.db, e.api, KEEP_FOR).sweep()
+
+    assert deleted == [execution]
+    assert execution not in e.records.executions
+
+
+async def test_safety_a_test_run_failed_by_its_deadline_is_gone_from_n8n(e: Engine):
+    """Test 16, the Fable review of D5, B1: the platform failed the test run by its deadline,
+    with no call, while n8n had named its execution."""
+    run_id, execution = await a_test_run_n8n_named(e)
+    await e.failed_by_its_deadline(run_id)
+
+    deleted = await EndedTestRuns(e.h.db, e.api, KEEP_FOR).sweep()
+
+    assert deleted == [execution]
+    assert execution not in e.records.executions
+
+
 async def test_safety_a_failed_delete_is_tried_again_after_a_short_wait(e: Engine):
     """Test 16: n8n refused the delete, so the execution is still there. The sweep tries again
     after a short wait, never at once."""
