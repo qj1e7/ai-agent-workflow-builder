@@ -2421,7 +2421,7 @@ class Builder:
             if row is None or row["n8n_draft_id"] != tried:
                 return
             if not _own(row):
-                await _put_back_failed(uow, use_case_id, deploy_id, "not in the platform's n8n")
+                await _put_back_failed(uow, use_case_id, deploy_id, "not in the platform’s n8n")
                 return
             going = await (
                 await uow.conn.execute(
@@ -2469,7 +2469,7 @@ class Builder:
                 return
             if isinstance(put, ChangedInN8n):
                 log.warning("n8n's draft of %s changed since, so it was left", use_case_id)
-                await _put_back_failed(uow, use_case_id, deploy_id, "n8n's draft changed since")
+                await _put_back_failed(uow, use_case_id, deploy_id, "n8n’s draft changed since")
                 return
             # The run digest of what n8n holds after it, as read back after the save, never the
             # one hoped for. A draft id n8n kept from before is updated, so it never stays under

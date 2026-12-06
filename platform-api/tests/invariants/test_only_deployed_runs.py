@@ -1372,6 +1372,7 @@ async def test_a_put_back_keeps_the_digest_of_what_n8n_holds_after_it(
     the version in use's counts for nothing."""
     use_case_id, _, failed = await failed_without_its_put_back(c, monkeypatch)
     in_n8n = c.v.builder._n8n
+    assert in_n8n is not None
     real = in_n8n.put_back
     held: list[dict[str, Any]] = []
 
@@ -1403,7 +1404,7 @@ async def test_a_put_back_keeps_the_digest_of_what_n8n_holds_after_it(
     row = await c.v.own.row(
         "SELECT digest FROM builder.drafts_put_back WHERE n8n_version_id = %s", KEPT_ID
     )
-    assert row == {"digest": run_digest(held[0])}
+    assert row is not None and row == {"digest": run_digest(held[0])}
     assert row["digest"] != in_use["digest"], "so it counts for nothing"
 
 
