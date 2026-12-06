@@ -16,7 +16,8 @@ def upgrade() -> None:
     # The kept record sits in its own table, as `orchestration.n8n.kept_form` cuts it down: no
     # item a block put out, no pin and no static data, only what the run page, the failure
     # reader and the troubleshooter read. Its row goes once it is as old as n8n keeps an
-    # execution (EXECUTIONS_DATA_MAX_AGE), and the log stays (the security review of B1).
+    # execution (EXECUTIONS_DATA_MAX_AGE), counted as n8n counts it, from when the execution
+    # stopped, and the log stays (the security review of B1, the Fable review of D5, m4).
     op.execute("""
         CREATE TABLE orchestration.ended_test_executions (
             execution_id text PRIMARY KEY,
@@ -38,9 +39,10 @@ def upgrade() -> None:
             execution_id text PRIMARY KEY
                 REFERENCES orchestration.ended_test_executions (execution_id),
             record jsonb NOT NULL,
-            kept_at timestamptz NOT NULL
+            kept_at timestamptz NOT NULL,
+            stopped_at timestamptz NOT NULL
         );
-        CREATE INDEX kept_executions_by_age ON orchestration.kept_executions (kept_at);
+        CREATE INDEX kept_executions_by_age ON orchestration.kept_executions (stopped_at);
         GRANT SELECT, INSERT, UPDATE, DELETE ON orchestration.kept_executions
             TO wab_orchestration;
     """)

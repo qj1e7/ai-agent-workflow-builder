@@ -714,6 +714,28 @@ async def test_safety_the_platform_keeps_no_data_a_test_run_read(e: Engine):
     ]
 
 
+async def test_a_kept_copy_s_age_counts_from_when_n8n_ended_the_execution(e: Engine):
+    """The Fable review of D5, m4. n8n counts an execution's age from when it stopped, so the
+    kept copy does too, and a delete n8n refused and the sweep tried again never makes it
+    younger. A copy as old as n8n would keep is never kept again."""
+    n8n = FakeN8n()
+    api, _, _ = readers(e, n8n)
+    await a_run_in_n8n(e, n8n, "100", replace(OWN, test=True, stops_at_gate=True))
+    stopped = e.h.db.clock() - KEEP_FOR + timedelta(hours=1)
+    n8n.executions["100"]["stoppedAt"] = stopped.isoformat().replace("+00:00", "Z")
+    n8n.refuse_deletes = {"100"}
+    sweep = EndedTestRuns(e.h.db, api, KEEP_FOR)
+    assert await sweep.sweep() == []
+    [kept] = await e.rows("SELECT stopped_at FROM orchestration.kept_executions")
+    assert kept == {"stopped_at": stopped}
+
+    e.h.advance(timedelta(hours=2))
+    await sweep.sweep()
+
+    assert await e.rows("SELECT 1 FROM orchestration.kept_executions") == []
+    assert n8n.deletes == ["100", "100"], "the delete is still tried"
+
+
 async def test_a_kept_copy_goes_once_it_is_as_old_as_n8n_would_keep_its_execution(e: Engine):
     """n8n prunes an execution after EXECUTIONS_DATA_MAX_AGE hours, 336 unless set. The kept copy
     goes then too, and the delete's log stays, so the sweep never reads the execution again."""

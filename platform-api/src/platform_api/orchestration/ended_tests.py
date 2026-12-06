@@ -122,6 +122,18 @@ linked, not yet deleted in n8n, and due, the longest due first, so deletes that 
 never fill every sweep (the Fable review of D5, m3)."""
 
 
+def _stopped_at(held: Mapping[str, Any]) -> datetime | None:
+    """When n8n says the execution stopped, or None when it says nothing readable."""
+    said = held.get("stoppedAt")
+    if not isinstance(said, str):
+        return None
+    try:
+        stopped = datetime.fromisoformat(said)
+    except ValueError:
+        return None
+    return stopped if stopped.tzinfo is not None else None
+
+
 class EndedTestRuns:
     def __init__(
         self, db: Database, n8n: HeldExecutions, keep_for: timedelta, at_most: int = AT_MOST
@@ -183,18 +195,25 @@ class EndedTestRuns:
         return True
 
     async def _keep(self, execution_id: str, run_id: RunId, held: Mapping[str, Any]) -> None:
+        """Keeps the copy, aged from when n8n says the execution stopped, as n8n ages it. A try
+        again after a refused delete never makes it younger, and a copy as old as n8n keeps an
+        execution is not kept (the Fable review of D5, m4)."""
         async with self._db.transaction("orchestration") as uow:
+            stopped = min(_stopped_at(held) or uow.now, uow.now)
             await uow.conn.execute(
                 "INSERT INTO orchestration.ended_test_executions"
                 " (execution_id, run_id, kept_at) VALUES (%s, %s, %s)"
-                " ON CONFLICT (execution_id) DO UPDATE SET kept_at = EXCLUDED.kept_at",
+                " ON CONFLICT (execution_id) DO UPDATE SET kept_at ="
+                " COALESCE(orchestration.ended_test_executions.kept_at, EXCLUDED.kept_at)",
                 (execution_id, run_id, uow.now),
             )
+            if stopped <= uow.now - self._keep_for:
+                return
             await uow.conn.execute(
-                "INSERT INTO orchestration.kept_executions (execution_id, record, kept_at)"
-                " VALUES (%s, %s, %s) ON CONFLICT (execution_id) DO UPDATE SET"
-                " record = EXCLUDED.record, kept_at = EXCLUDED.kept_at",
-                (execution_id, Jsonb(kept_form(held)), uow.now),
+                "INSERT INTO orchestration.kept_executions"
+                " (execution_id, record, kept_at, stopped_at) VALUES (%s, %s, %s, %s)"
+                " ON CONFLICT (execution_id) DO UPDATE SET record = EXCLUDED.record",
+                (execution_id, Jsonb(kept_form(held)), uow.now, stopped),
             )
 
     async def _its_own(self, run_id: RunId, held: Mapping[str, Any]) -> bool:
@@ -226,7 +245,7 @@ class EndedTestRuns:
     async def _prune(self) -> None:
         async with self._db.transaction("orchestration") as uow:
             await uow.conn.execute(
-                "DELETE FROM orchestration.kept_executions WHERE kept_at <= %s",
+                "DELETE FROM orchestration.kept_executions WHERE stopped_at <= %s",
                 (uow.now - self._keep_for,),
             )
 
