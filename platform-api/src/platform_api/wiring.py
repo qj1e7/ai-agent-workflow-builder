@@ -463,7 +463,7 @@ class BuilderTrials:
         self, use_case_id: str, by: Principal, key: str, marked: bool = False
     ) -> str | Stop:
         started = await self._builder.start_run(
-            UseCaseId(use_case_id), by, key, test=True, marked=marked
+            UseCaseId(use_case_id), by, key, test=True, marked=marked, by_deploy=True
         )
         match started:
             case RunStarted(run_id=run_id):

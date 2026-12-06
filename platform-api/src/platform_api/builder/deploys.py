@@ -1200,19 +1200,35 @@ async def keys_renewed(
     return renewed
 
 
-async def moved_for_its_test(
-    conn: Connection, n8n_workflow_id: str, n8n_version_id: str
+async def tested_by(
+    conn: Connection, n8n_workflow_id: str, n8n_version_id: str, test_run: str
 ) -> Deploy | None:
-    """The deploy on its way whose test run runs this n8n version: one Deploy to live moved into
-    the platform's n8n and is testing, or just tested."""
+    """The deploy on its way whose own test run this is, by the run's id, running this n8n
+    version: one Deploy to live moved into the platform's n8n and is testing, or just tested. A
+    version no record makes deployed counts for that one run alone, whether a new workflow's
+    draft, a change's or a fix's (ADR 0061, amended 6 Dec 2026)."""
     row = await (
         await conn.execute(
             "SELECT * FROM builder.deploys WHERE n8n_workflow_id = %s AND n8n_version_id = %s"
-            " AND state IN ('moved', 'tested')",
-            (n8n_workflow_id, n8n_version_id),
+            " AND state IN ('moved', 'tested') AND test_run_id = %s",
+            (n8n_workflow_id, n8n_version_id, test_run),
         )
     ).fetchone()
     return None if row is None else _deploy(row)
+
+
+async def test_starting(conn: Connection, n8n_workflow_id: str) -> bool:
+    """A deploy of the workflow starts its test run and hasn't kept its id yet: a new
+    workflow's draft once moved, and a change's or a fix's as its move starts the run."""
+    row = await (
+        await conn.execute(
+            "SELECT 1 FROM builder.deploys d JOIN builder.use_cases u"
+            " ON u.use_case_id = d.use_case_id WHERE u.n8n_workflow_id = %s"
+            " AND d.state IN ('approved', 'approval_off', 'moved') AND d.test_run_id IS NULL",
+            (n8n_workflow_id,),
+        )
+    ).fetchone()
+    return row is not None
 
 
 @dataclass(frozen=True)

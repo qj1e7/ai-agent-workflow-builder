@@ -31,7 +31,9 @@ from platform_api.builder.deploys import (
     APPROVED_JIRA,
     POLL,
     PRESSED_BEFORE_THE_UPGRADE,
+    TEST_FAILED,
     HeldNow,
+    Stop,
     SystemPlace,
     again_of,
 )
@@ -41,6 +43,7 @@ from platform_api.builder.redeploys import TURN_BACK_ON
 from platform_api.builder.sweep import Drifted, what_moved
 from platform_api.db import json
 from platform_api.migrations import downgrade, upgrade
+from platform_api.orchestration import RunStarted
 from platform_api.orchestration.dispatch import DispatchRefused
 from platform_api.orchestration.jira import PRACTICE_SITE
 from platform_api.orchestration.n8n import N8nWorkflows
@@ -49,17 +52,25 @@ from platform_api.orchestration.n8n_call_service import NodeCalls
 from platform_api.orchestration.n8n_calls import (
     NOT_DEPLOYED_VERSION,
     NOT_ON,
+    START_USED,
+    CallResult,
     ExecutionFacts,
+    NodeCall,
     NodeCatalog,
     RanWith,
+    RecordCall,
+    Recorded,
     Refused,
+    TryLater,
     counted_for,
 )
 from platform_api.orchestration.n8n_starts import N8nStarts
 from platform_api.orchestration.spec import N8nTarget
-from platform_api.shared import VERSION_NOT_DEPLOYED, N8nExecutionId, RunId
+from platform_api.shared import VERSION_NOT_DEPLOYED, N8nExecutionId, RunId, UseCaseId
 from tests.conftest import PostgresUrls
 from tests.fake_n8n import FakeN8n
+from tests.support import ALICE
+from tests.test_changes import ChangeLab, c
 from tests.test_drafted_workflows import HELD
 from tests.test_n8n_api import api_for
 from tests.test_n8n_builder import WRITES, as_linked
@@ -86,7 +97,7 @@ BACKFILL = cast(
     importlib.import_module("platform_api.migrations.builder.versions.0037_deploys").BACKFILL,
 )
 
-__all__ = ["lab", "moving", "v"]
+__all__ = ["c", "lab", "moving", "v"]
 
 EXECUTION = N8nExecutionId("21")
 NODE_KEY = "test-node-key"
@@ -752,9 +763,11 @@ async def test_a_version_whose_system_moved_runs_only_as_its_deploy_again_test_u
     assert pressed.status_code == 200, pressed.text
     await v.own.planner.work()
 
-    testing = await facts.version(workflow_id, stored, ran)
+    going = await v.own.planner.deploys.of_subject(again_of(use_case_id))
+    assert going is not None and going.test_run_id is not None
+    assert await facts.version(workflow_id, stored, ran) is None, "no live start"
+    testing = await facts.version(workflow_id, stored, replace(ran, test_run=going.test_run_id))
     assert testing is not None and testing.deployed is None and testing.trial is not None
-    assert counted_for(testing, test=False) is None, "no live start"
     assert counted_for(testing, test=True) is testing, "its test run only"
 
     await its_test_passes(v, use_case_id)
@@ -981,3 +994,218 @@ def test_safety_every_writer_of_a_version_stores_its_document_and_run_digest_tog
             digest_alone.add((write.path, write.function))
     assert digest_alone == set(DIGEST_ALONE), "each writer of a digest alone is still there"
     assert with_document >= 9, f"the check found only {with_document} writers of a document"
+
+
+# ADR 0061, amended 6 Dec 2026 (the Fable review's B1 and M2): a version no record makes deployed
+# counts only for the one test run bound to it, by the run's id, and never for n8n's retry.
+
+FIRST, SECOND, THIRD = N8nExecutionId("31"), N8nExecutionId("32"), N8nExecutionId("33")
+
+
+async def a_test_run(v: Versions, use_case_id: str, key: str) -> RunId:
+    """A test run of the draft, started as its deploy starts one."""
+    started = await v.builder.start_run(
+        UseCaseId(use_case_id), ALICE, key, test=True, by_deploy=True
+    )
+    assert isinstance(started, RunStarted), started
+    return RunId(started.run_id)
+
+
+async def a_live_test_run(v: Versions, use_case_id: str, key: str) -> RunId:
+    """An Operator's Test run of a workflow that is live."""
+    started = await v.builder.start_run(UseCaseId(use_case_id), ALICE, key, test=True)
+    assert isinstance(started, RunStarted), started
+    return RunId(started.run_id)
+
+
+async def keeps_its_test_run(v: Versions, use_case_id: str, run_id: RunId | None) -> None:
+    """The deploy testing the draft keeps this run as its test run, or none yet."""
+    async with v.own.lab.h.db.transaction("builder") as uow:
+        await uow.conn.execute(
+            "UPDATE builder.deploys SET test_run_id = %s"
+            " WHERE use_case_id = %s AND state IN ('moved', 'tested')",
+            (run_id, use_case_id),
+        )
+
+
+async def moved_version(v: Versions, use_case_id: str) -> str:
+    row = await v.own.row(
+        "SELECT n8n_version_id FROM builder.deploys WHERE use_case_id = %s"
+        " AND n8n_version_id IS NOT NULL ORDER BY pressed_at DESC LIMIT 1",
+        use_case_id,
+    )
+    assert row is not None
+    return str(row["n8n_version_id"])
+
+
+async def a_test_start(v: Versions, run_id: RunId, workflow_id: str) -> str:
+    async with v.own.lab.h.db.transaction("orchestration") as uow:
+        start = await CallBook().issue_start(uow, run_id, "test", workflow_id)
+    return start.nonce
+
+
+def calls_of(v: Versions, executions: Mapping[N8nExecutionId, ExecutionFacts]) -> NodeCalls:
+    h, facts, sources = v.own.lab.h, v.builder.facts, FakeSources()
+    return NodeCalls(
+        h.db,
+        h.log,
+        h.agent,
+        mint,
+        NodeCatalog(facts, sources, WRITES),
+        facts,
+        Executions({str(key): found for key, found in executions.items()}),
+        sources,
+        {"jira": PRACTICE_SITE},
+    )
+
+
+async def record_call(calls: NodeCalls, execution: N8nExecutionId) -> CallResult:
+    return await calls.call(NodeCall(execution, RECORD, RecordCall()))
+
+
+async def state_of(v: Versions, run_id: RunId) -> str:
+    [run] = [r for r in await v.own.lab.runs() if r["run_id"] == run_id]
+    return str(run["state"])
+
+
+def by_hand(workflow_id: str, nonce: str, version: str, v: Versions) -> ExecutionFacts:
+    settings = v.n8n.workflows[workflow_id].get("settings")
+    return ExecutionFacts(workflow_id, "manual", None, nonce, version, settings)
+
+
+async def test_a_draft_s_version_counts_only_for_the_test_run_its_deploy_keeps(v: Versions):
+    """Test 9. While a new draft's deploy tests it, its version counts for that deploy's own test
+    run, by the run's id. A second test start of the same n8n version and settings stops at its
+    first call, and its run fails there."""
+    use_case_id, workflow_id = await made(v.own)
+    version = await moved_version(v, use_case_id)
+    own = await a_test_run(v, use_case_id, "own")
+    other = await a_test_run(v, use_case_id, "other")
+    await keeps_its_test_run(v, use_case_id, own)
+    calls = calls_of(
+        v,
+        {
+            FIRST: by_hand(workflow_id, await a_test_start(v, own, workflow_id), version, v),
+            SECOND: by_hand(workflow_id, await a_test_start(v, other, workflow_id), version, v),
+        },
+    )
+
+    assert await record_call(calls, FIRST) == Recorded(goes_on=True)
+    assert await record_call(calls, SECOND) == NOT_DEPLOYED_VERSION
+    assert await state_of(v, other) == "failed"
+
+
+async def test_a_first_call_before_the_deploy_kept_its_test_run_s_id_is_told_to_try_again(
+    v: Versions,
+):
+    """Test 9 (M2). The deploy keeps its test run's id just after the run starts, so a first call
+    can come before it. It is told to try again shortly, never counted, and its run waits."""
+    use_case_id, workflow_id = await made(v.own)
+    version = await moved_version(v, use_case_id)
+    own = await a_test_run(v, use_case_id, "own")
+    await keeps_its_test_run(v, use_case_id, None)
+    nonce = await a_test_start(v, own, workflow_id)
+    calls = calls_of(v, {FIRST: by_hand(workflow_id, nonce, version, v)})
+
+    early = await record_call(calls, FIRST)
+
+    assert isinstance(early, TryLater), early
+    assert await state_of(v, own) == "pending"
+    await keeps_its_test_run(v, use_case_id, own)
+    assert await record_call(calls, FIRST) == Recorded(goes_on=True)
+
+
+async def test_n8n_s_retry_of_a_deploy_s_own_test_run_never_counts_its_version(v: Versions):
+    """Test 10 (B1). n8n's retry copies its original's start item and runs blocks with pins for
+    real, so it never counts a version no record makes deployed: not while the deploy tests it,
+    and not after its test failed."""
+    use_case_id, workflow_id = await made(v.own)
+    version = await moved_version(v, use_case_id)
+    own = await a_test_run(v, use_case_id, "own")
+    await keeps_its_test_run(v, use_case_id, own)
+    nonce = await a_test_start(v, own, workflow_id)
+    settings = v.n8n.workflows[workflow_id].get("settings")
+    retried = ExecutionFacts(workflow_id, "retry", FIRST, nonce, None, settings)
+    calls = calls_of(
+        v, {FIRST: by_hand(workflow_id, nonce, version, v), SECOND: retried, THIRD: retried}
+    )
+    assert await record_call(calls, FIRST) == Recorded(goes_on=True)
+
+    assert await record_call(calls, SECOND) == NOT_DEPLOYED_VERSION
+    async with v.own.lab.h.db.transaction("builder") as uow:
+        await uow.conn.execute(
+            "UPDATE builder.deploys SET state = 'test_failed' WHERE use_case_id = %s",
+            (use_case_id,),
+        )
+    assert await record_call(calls, THIRD) == NOT_DEPLOYED_VERSION
+
+
+@pytest.mark.parametrize("mode", ["webhook", "trigger", "retry"])
+async def test_a_test_start_in_an_execution_that_isn_t_a_run_by_hand_stops(v: Versions, mode: str):
+    """Test 11. Pins hold only in a run by hand, so a test start item in any other execution
+    counts nothing, whatever run it names."""
+    use_case_id, workflow_id = await made(v.own)
+    version = await moved_version(v, use_case_id)
+    own = await a_test_run(v, use_case_id, "own")
+    await keeps_its_test_run(v, use_case_id, own)
+    facts = replace(
+        by_hand(workflow_id, await a_test_start(v, own, workflow_id), version, v), mode=mode
+    )
+    calls = calls_of(v, {FIRST: facts})
+
+    answer = await record_call(calls, FIRST)
+
+    assert isinstance(answer, Refused), answer
+    assert await state_of(v, own) == "pending", "the start item is not used up"
+
+
+async def test_a_used_test_start_replayed_in_a_new_execution_stops(v: Versions):
+    """Test 11. A start item is used once."""
+    use_case_id, workflow_id = await made(v.own)
+    version = await moved_version(v, use_case_id)
+    own = await a_test_run(v, use_case_id, "own")
+    await keeps_its_test_run(v, use_case_id, own)
+    nonce = await a_test_start(v, own, workflow_id)
+    calls = calls_of(
+        v,
+        {
+            FIRST: by_hand(workflow_id, nonce, version, v),
+            SECOND: by_hand(workflow_id, nonce, version, v),
+        },
+    )
+    assert await record_call(calls, FIRST) == Recorded(goes_on=True)
+
+    assert await record_call(calls, SECOND) == START_USED
+
+
+async def test_a_version_tried_beside_counts_only_for_its_own_deploy_s_test_run(c: ChangeLab):
+    """Test 7, the scenario of W13d, major 1. A change's version gets no record. It counts for
+    its own deploy's test run alone: another test start of it stops at its first call, during
+    that test run and after it."""
+    use_case_id, workflow_id, sent = await c.sent()
+    assert (await c.decide(sent["approval_id"], "bob")).status_code == 201
+    await c.work()
+    deploy = await c.deploy_of(sent["change_id"])
+    assert deploy.state == "moved"
+    v, tried = c.v, deploy.n8n_version_id
+    other = await a_live_test_run(v, use_case_id, "other")
+    calls = calls_of(
+        v,
+        {
+            FIRST: by_hand(
+                workflow_id, await a_test_start(v, deploy.test_run_id, workflow_id), tried, v
+            ),
+            SECOND: by_hand(workflow_id, await a_test_start(v, other, workflow_id), tried, v),
+        },
+    )
+
+    assert await record_call(calls, FIRST) == Recorded(goes_on=True)
+    assert await record_call(calls, SECOND) == NOT_DEPLOYED_VERSION
+    c.trials.answer = Stop(TEST_FAILED)
+    await c.work()
+    assert (await c.deploy_of(sent["change_id"])).state == "test_failed"
+    later = await a_live_test_run(v, use_case_id, "later")
+    calls = calls_of(
+        v, {THIRD: by_hand(workflow_id, await a_test_start(v, later, workflow_id), tried, v)}
+    )
+    assert await record_call(calls, THIRD) == NOT_DEPLOYED_VERSION

@@ -19,6 +19,7 @@ from platform_api.builder.deploys import Passed, Stop
 from platform_api.builder.fixes import APPROVED, FIX_NAME, IN_SHORT, STALE, TEST_FAILED
 from platform_api.builder.layout import RECORD, record_runs
 from platform_api.builder.service import NOT_TAKEN
+from platform_api.db import json
 from platform_api.orchestration import TYPE_OF
 from platform_api.orchestration.deploy_approvals import DeployAsk
 from platform_api.orchestration.jira import PRACTICE_SITE
@@ -217,6 +218,29 @@ async def record_the_run(
     return await calls.call(NodeCall(TEST_EXECUTION, RECORD, RecordCall()))
 
 
+async def its_deploy_tests(v: Versions, use_case_id: str, workflow_id: str, trying: Trying) -> None:
+    """A deploy moved the tried version and keeps its test run, as the deploy's move does. A
+    version no record makes deployed counts only for its own deploy's test run (ADR 0061, amended
+    6 Dec 2026)."""
+    settings = v.n8n.workflows[workflow_id].get("settings") or {}
+    async with v.own.lab.h.db.transaction("builder") as uow:
+        await uow.conn.execute(
+            "INSERT INTO builder.deploys (deploy_id, use_case_id, state, pressed_by, pressed_at,"
+            " approval, approval_off_by, approval_off_at, version, n8n_workflow_id,"
+            " n8n_version_id, settings, test_run_id) VALUES ('dep_tried', %s, 'moved', 'carol',"
+            " %s, 'off', 'bob', %s, 2, %s, %s, %s, %s)",
+            (
+                use_case_id,
+                uow.now,
+                uow.now,
+                workflow_id,
+                trying.draft,
+                json(settings),
+                trying.run_id,
+            ),
+        )
+
+
 async def test_the_test_run_of_an_approved_fix_passes_the_version_check(v: Versions):
     use_case_id, workflow_id = await made(v.own, on=True)
     first = await version_row(v.own, use_case_id, 1)
@@ -224,6 +248,7 @@ async def test_the_test_run_of_an_approved_fix_passes_the_version_check(v: Versi
     assert RECORD in {node["name"] for node in fixed["nodes"]}
     trying = await v.builder.try_beside(use_case_id, fixed, CAROL_ON, stopped_version=1)
     assert isinstance(trying, Trying), trying
+    await its_deploy_tests(v, use_case_id, workflow_id, trying)
 
     answer = await record_the_run(v, workflow_id, trying.run_id, trying.draft)
 

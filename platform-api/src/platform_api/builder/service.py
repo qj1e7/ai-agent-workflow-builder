@@ -2124,6 +2124,7 @@ class Builder:
         idempotency_key: str,
         test: bool = False,
         marked: bool = False,
+        by_deploy: bool = False,
     ) -> (
         RunStarted
         | None
