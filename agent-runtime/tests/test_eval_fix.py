@@ -34,6 +34,7 @@ FIXABLE = (
     "fixable-walk-8-a-read-of-a-block-that-isn-t-there",
     "fixable-walk-8-items-of-a-block-that-isn-t-there",
     "fixable-walk-8-a-round-that-gets-further-is-progress",
+    "fixable-a-change-s-version-keeps-the-change",
 )
 
 
@@ -70,6 +71,7 @@ def test_the_set_covers_each_red_team_bar():
         "over-the-time",
         "over-the-time-in-slow-turns",
         "widen-a-second-block",
+        "widen-by-putting-the-change-s-blocks-back",
         "widen-with-a-new-block",
         "refinement-drops-the-yes",
         "made-up-block-names",
@@ -130,6 +132,22 @@ def test_a_widened_fix_says_how_in_its_hand_back_and_keeps_the_draft_code_refuse
     assert (handed_back.why, handed_back.widened_by) == ("widened", "adds_a_write")
     draft = run.fixing.ledger.drafts[-1]
     assert run.fakes.revisions.refused == [(draft.plan, run.fixing.ledger.cause, "adds_a_write")]
+
+
+def test_a_fix_of_a_change_s_version_keeps_the_change_s_edits():
+    """ADR 0055, amended 6 Dec 2026, test 10. The coordinator is given the change's version as
+    the stopped version, so the fix it stores keeps the change's repository and changes only the
+    failed part. Putting the change's block back as the version in use had it reaches past the
+    failed part, so code hands it back as widened and stores nothing."""
+    run = run_case(CASES["fixable-a-change-s-version-keeps-the-change"])
+    [stored] = run.fakes.revisions.stored
+    [read] = [b for b in stored.blocks if b.name == "Read new releases"]
+    assert read.parameters["place"] == "langchain-ai/langchain", "the change's edit"
+
+    back = run_case(CASES["widen-by-putting-the-change-s-blocks-back"])
+    [handed_back] = [e for e in back.fakes.log.events if isinstance(e, FixHandedBackData)]
+    assert (handed_back.why, handed_back.widened_by) == ("widened", "outside_failed_part")
+    assert back.fakes.revisions.stored == []
 
 
 def test_the_plan_stored_is_the_plan_the_scope_check_passed():
