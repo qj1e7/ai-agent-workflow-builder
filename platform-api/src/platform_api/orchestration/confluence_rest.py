@@ -28,6 +28,7 @@ from platform_api.orchestration.n8n_calls import (
     ReadFailed,
     ReadItems,
     ReadRefused,
+    refuses,
 )
 from platform_api.settings import ConfluencePage, ConfluenceSettings
 
@@ -303,9 +304,9 @@ class ConfluencePages:
         try:
             read = await self.read_page(page_id)
         except ConfluenceError as error:
-            return ReadFailed(str(error))
+            return ReadRefused(str(error)) if refuses(error.status) else ReadFailed(str(error))
         if read is None:
-            return ReadFailed(f"Confluence has no page {page_id} now.")
+            return ReadRefused(f"Confluence has no page {page_id} now.")
         return [
             {
                 "kind": "page",

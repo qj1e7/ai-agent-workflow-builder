@@ -925,7 +925,9 @@ def missing_repo_troubleshooting(tl: Timeline) -> TroubleshootingOut:
     facts = ExecutionFacts("wf_release_check", "trigger", None, None, "v1")
     said = not_found_words("GitHub", MISSING_REPO)
     stopped = FailedExecution(N8nExecutionId("41"), facts, "Read release", said, read)
-    failure = failed_data(Stage.WORKING, block_failure(stopped, read_anything=False))
+    failure = failed_data(
+        Stage.WORKING, block_failure(stopped, read_anything=False, refused_read=True)
+    )
     return TroubleshootingOut(
         run_id=FAILURE.run_id,
         failure=failure,

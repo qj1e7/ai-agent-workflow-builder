@@ -144,7 +144,7 @@ export type ChatItem = { readonly seq: number; readonly at: RunTime } & (
     }
   /** The agents drafted these writes for approval. */
   | { readonly kind: 'drafted'; readonly count: number; readonly connector: string | null; readonly operation: string | null; readonly allTickets: boolean }
-  /** What a Tell block did, in the platform's own words: sent, not confirmed, what a test run would have sent, nothing to report, or kept by the practice copy as the Tell flow isn't set up. */
+  /** What a Tell block did, in the platform's own words: sent, not confirmed, what a test run would have sent, nothing to report, or kept by the practice copy as Teams isn't connected. */
   | { readonly kind: 'told'; readonly line: string; readonly bad: boolean; readonly block: string; readonly status: DataOf<'told'>['status'] }
   /** What a Read block found, in the platform's own words. */
   | { readonly kind: 'read'; readonly line: string; readonly block: string; readonly found: number; readonly items: readonly ReadItem[] }
@@ -860,7 +860,7 @@ function underOf(model: RunModel, stations: readonly Skeleton[], index: number, 
 /** Whether the run's last Read passed on nothing, which is why a Tell after it had nothing to post. */
 const foundNothing = (model: RunModel): boolean => model.chat.findLast((item) => item.kind === 'read')?.found === 0
 
-/** The Tell statuses that sent nothing: a test run's, one with nothing to report, and one the practice copy kept as the Tell flow isn't set up. */
+/** The Tell statuses that sent nothing: a test run's, one with nothing to report, and one the practice copy kept as Teams isn't connected. */
 const SENT_NOTHING: ReadonlySet<string> = new Set(['would_have_sent', 'nothing_to_report', 'not_set_up'])
 
 /** What a step drawn from a Tell block last said it did, or null when it never said. */

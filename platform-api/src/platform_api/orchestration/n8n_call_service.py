@@ -65,7 +65,7 @@ from platform_api.orchestration.n8n_calls import (
     N8N_BEHIND_AT_MOST,
     NAMED_BY_N8N,
     NO_EXECUTION,
-    NO_TELL_FLOW,
+    NO_TEAMS,
     NO_YES,
     NOT_A_WATCHLIST_RUN,
     NOT_DEPLOYED_VERSION,
@@ -205,11 +205,11 @@ from platform_api.orchestration.spec import CardsTask, Task, WatchlistTask
 from platform_api.orchestration.store import RunRecord, Store
 from platform_api.orchestration.system_keys import renewals_in
 from platform_api.orchestration.tell import (
-    NO_FLOW_YET,
     NOT_POSTED,
     NOTHING_TO_REPORT,
     REACH,
     SENDING_LINE,
+    TEAMS_NOT_CONNECTED,
     NotConfirmed,
     Reach,
     TellMessage,
@@ -500,7 +500,8 @@ class NodeCalls:
                 state
             ) not in (None, failed.execution_id):
                 return LeftAsIs(f"The run is {state_name(state)}, so it stays as it is.")
-            failure = block_failure(failed, read_anything=True)
+            refused = await self._book.refused_read(uow, failed.execution_id, failed.node)
+            failure = block_failure(failed, read_anything=True, refused_read=refused)
             await self._commit(uow, record, state.fail(failure))
             await self._store.cancel_outbox(uow, run_id)
         return FailedRun(run_id)
@@ -527,7 +528,8 @@ class NodeCalls:
             record = await self._store.load_run(uow, run_id, lock=True)
             assert record is not None
             read = await self._book.results_in_run(uow, run_id)
-            failure = block_failure(failed, read_anything=bool(read))
+            refused = await self._book.refused_read(uow, execution, failed.node)
+            failure = block_failure(failed, read_anything=bool(read), refused_read=refused)
             writing = await self._book.writing(uow, execution)
             moved = fail_by_report(record.state, execution, failure, writing)
             if moved is None and writing and isinstance(record.state, Acting):
@@ -1428,7 +1430,7 @@ class NodeCalls:
         if not results:
             return await self._keep_tell(admitted, call, NOTHING_READ)
         if self._tells is None:
-            return await self._keep_tell(admitted, call, NO_TELL_FLOW)
+            return await self._keep_tell(admitted, call, NO_TEAMS)
         reach = REACH[tell.where]
         if tell.what == "only_when_something_to_report" and not something_to_report(
             results, ending.made
@@ -1484,7 +1486,11 @@ class NodeCalls:
             elif outlet.in_teams_panel and reach.card:
                 told = Told("posted_in_practice", posted_in_practice_line(reach, channel))
             else:
-                said = NOT_POSTED if reach.card else would_have_line(reach, channel, NO_FLOW_YET)
+                said = (
+                    NOT_POSTED
+                    if reach.card
+                    else would_have_line(reach, channel, TEAMS_NOT_CONNECTED)
+                )
                 told = Told("not_set_up", said)
         except NotConfirmed as why:
             told = Told("not_confirmed", not_confirmed_line(str(why)))

@@ -399,3 +399,11 @@ New words for the team lead to confirm: "Deploy’s test run", "Open the run to 
 ## One set of words for the same facts, 6 Dec 2026 (W16d-a)
 
 Principle 7: the same words mean the same state everywhere. The Approver's page and the Teams approval card now lead with a short summary built from the version's own blocks (never a model's guess), for example "Reads open tickets in Jira project “MOCK” that haven’t changed for 3 days, and posts them in the team’s Teams channel. It changes nothing." The draft card keeps its In short. A search the platform can't read says "tickets its own search picks". A run that wrote nothing reads "Changed nothing" on Home, Recent runs and the run line, as on the run page. The not-connected risk counts the same on the card and the page, in the words "Teams isn’t connected, so it won’t post anything yet." A Tell to Teams and email on the practice copy reads "Posted in CODESparks Ops in the practice Teams copy, not the real Teams. No email was sent." The Tell step's note when nothing was found is "Nothing to post". In the sketch, open any draft's approval page to see the summary.
+
+## A read its source refused, 6 Dec 2026 (W16d)
+
+When a system refuses the read itself, as Jira refusing a query (400), a retry asks the same and is refused again. So the run can't be retried. Safe to retry says "No. This kind of stop can’t be retried. Change the query or setting through a sandbox copy." The one next step is Change it, never Retry. A timeout, a 5xx, a 408 or a 429 can still be retried.
+
+Where to click: set "Why it stopped" to Refused the read, then open the stopped FastAPI run.
+
+New words: "Refused the read" (sketch only), "GitHub refused the read".

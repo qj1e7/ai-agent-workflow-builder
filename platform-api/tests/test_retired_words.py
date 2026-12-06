@@ -35,6 +35,9 @@ W10e, is the step that changes a live workflow: it is a sandbox copy, in every s
 every button (principle 7)."""
 LABELS = ("Ask for approval",)
 """Matched as written: the block's old name. A sentence may still ask for approval."""
+PLUMBING = ("Tell flow",)
+"""Internal names a person never meets (W16d). Matched in any case. A Tell's run line says
+"Teams isn’t connected" instead."""
 
 STILL_HERE: dict[str, set[str]] = {}
 
@@ -45,7 +48,8 @@ def plain(words: str) -> str:
 
 def retired_in(words: str) -> set[str]:
     said = plain(words)
-    return {p for p in RETIRED if p.lower() in said.lower()} | {p for p in LABELS if p in said}
+    retired = {p for p in (*RETIRED, *PLUMBING) if p.lower() in said.lower()}
+    return retired | {p for p in LABELS if p in said}
 
 
 def _docstrings(tree: ast.AST) -> set[int]:
@@ -103,7 +107,7 @@ def what_the_package_says() -> dict[str, set[str]]:
 def test_no_module_says_a_retired_phrase_that_still_here_does_not_list() -> None:
     said = what_the_package_says()
     unlisted = [
-        f"{path} says {phrase!r}, which ADR 0061 retired. Use today's words."
+        f"{path} says {phrase!r}, a retired phrase. Use today's words."
         for path, phrases in said.items()
         for phrase in sorted(phrases - STILL_HERE.get(path, set()))
     ]
@@ -132,6 +136,7 @@ def test_the_check_catches_the_shapes_it_names() -> None:
         ("This workflow can’t write without approval.", "can't write without approval"),
         ("Only our blocks may write.", "Only our blocks"),
         ("Send for\n    approval", "Send for approval"),
+        ("the Tell flow answered 502", "Tell flow"),
     ):
         assert retired_in(words) == {found}, words
     for words in (

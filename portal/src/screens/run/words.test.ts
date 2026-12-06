@@ -54,7 +54,7 @@ describe('a Tell in the run\'s chat', () => {
   it('is the platform saying what it sent, or why nothing was, in its own words', () => {
     const would = 'Would have posted to CODESparks Ops and emailed the team’s list. Nothing was sent in a test run.'
     expect(lineOf(told(would, false), nameOf, null)).toEqual({ speaker: { kind: 'platform' }, text: would, tone: 'plain' })
-    expect(lineOf(told('Not confirmed: the Tell flow answered 502. It is not sent again.', true), nameOf, null).tone).toBe('bad')
+    expect(lineOf(told('Not confirmed: Teams answered 502. It is not sent again.', true), nameOf, null).tone).toBe('bad')
   })
 })
 

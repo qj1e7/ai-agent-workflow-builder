@@ -459,7 +459,7 @@ def _advice_for(failure: RunFailedData) -> Advice:
                 return advice
     ours = _our_block_stop(failure)
     if ours is not None:
-        return _ours_stopped(ours)
+        return _ours_stopped(ours) if failure.retryable else _read_refused(ours)
     if failure.reason == "WorkflowNodeError" and failure.block is not None:
         return _block_stopped(failure.block, failure.own_error)
     return ADVICE[failure.reason]
@@ -487,6 +487,17 @@ def _ours_stopped(stop: OurBlockStop) -> Advice:
             "likely_cause": "The headline is the platform’s own account of why the block stopped.",
             "suggestion": f"{stop.rest} {usual.suggestion}".lstrip(),
         }
+    )
+
+
+def _read_refused(stop: OurBlockStop) -> Advice:
+    """One of our blocks whose read our platform refused, as when its source refused the query
+    (`block_failure`). A retry asks the same and is refused again, so the read must change."""
+    return Advice(
+        explanation=stop.headline,
+        likely_cause="The read was refused, so a retry asks the same and is refused again.",
+        suggested_action="change_it",
+        suggestion="Change the query or setting through a sandbox copy.",
     )
 
 

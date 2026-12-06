@@ -440,7 +440,7 @@ def not_found(retryable: bool = False) -> RunFailedData:
     failed = FailedExecution(
         N8nExecutionId("45"), FACTS, "Read release", f"GitHub can’t find {GONE}.", OUR_READ
     )
-    failure = block_failure(failed, read_anything=True)
+    failure = block_failure(failed, read_anything=True, refused_read=True)
     return RunFailedData(
         stage="working",
         reason="WorkflowNodeError",

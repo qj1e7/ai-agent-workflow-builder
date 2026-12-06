@@ -416,6 +416,20 @@ class CallBook:
             (execution, why, uow.now),
         )
 
+    async def refused_read(
+        self, uow: UnitOfWork, execution: N8nExecutionId, node: str | None
+    ) -> bool:
+        """Whether our platform refused this block's read in this execution, as when its source
+        refused the query: n8n's tries and a retry ask the same and are refused the same way."""
+        row = await (
+            await uow.conn.execute(
+                "SELECT 1 FROM orchestration.node_calls WHERE execution_id = %s "
+                "AND node_name = %s AND kind = 'read' AND outcome = 'refused'",
+                (execution, node),
+            )
+        ).fetchone()
+        return row is not None
+
     async def linked_run(self, uow: UnitOfWork, execution: N8nExecutionId) -> RunId | None:
         row = await (
             await uow.conn.execute(

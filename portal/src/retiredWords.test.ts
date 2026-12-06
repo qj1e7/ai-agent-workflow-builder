@@ -28,6 +28,8 @@ const RETIRED = [
   'skip approval',
   // W10e: the step that changes a live workflow is a sandbox copy, in every sentence and on every button.
   'through the sandbox',
+  // W16d: an internal name a person never meets. A Tell's run line says "Teams isn’t connected".
+  'Tell flow',
 ]
 // Matched as written: the block's old name. A sentence may still ask for approval.
 const LABELS = ['Ask for approval']
