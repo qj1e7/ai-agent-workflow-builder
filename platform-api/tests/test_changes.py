@@ -103,7 +103,9 @@ class Gated:
 
     let_go: asyncio.Event = field(default_factory=asyncio.Event)
 
-    async def run(self, version: Mapping[str, Any]) -> NotSimulated:
+    async def run(
+        self, version: Mapping[str, Any], never_propose: frozenset[str] = frozenset()
+    ) -> NotSimulated:
         await self.let_go.wait()
         return NotSimulated("Nothing to try here.", again=False)
 

@@ -50,6 +50,7 @@ from platform_api.orchestration import (
     WorkflowPlan,
     attach_keys,
     grade,
+    never_proposes,
     version_of,
 )
 from platform_api.shared import RunId
@@ -209,6 +210,7 @@ class Gateway(Protocol):
         scenarios: Sequence[ScenarioSpec] | None = None,
         *,
         fall_back: bool = False,
+        never_propose: frozenset[str] = frozenset(),
     ) -> SimulationOut | NotSimulated: ...
 
 
@@ -342,7 +344,11 @@ class FixParts:
         asks = False
         try:
             async with asyncio.timeout(asked.within_seconds):
-                done = await gateway.simulate(version_of(laid.document), asked.scenarios)
+                done = await gateway.simulate(
+                    version_of(laid.document),
+                    asked.scenarios,
+                    never_propose=never_proposes(laid.known),
+                )
                 if isinstance(done, NotSimulated):
                     return done
                 failed = any(r.verdict == "failed" for r in done.results)

@@ -54,6 +54,7 @@ from platform_api.orchestration.platform_addresses import PlatformAddresses, hos
 from platform_api.orchestration.platform_keys import KEY_FOR_TYPE, NO_KEY, MadeKey
 from platform_api.orchestration.system_catalogue import CATALOGUE, Form
 from platform_api.orchestration.version_digest import STICKY_NOTE
+from platform_api.shared import named as quoted_names
 
 type Document = dict[str, Any]
 
@@ -153,6 +154,7 @@ type RuleId = Literal[
     "proposed_after_the_step",
     "reads_before_the_step",
     "agent_never_proposes",
+    "not_checked_in_practice",
 ]
 """Each rule the checker grades a workflow by (ADR 0051). FLAG_RULES has a row for each."""
 type PlatformRule = Literal["platform_shape", "platform_setting", "not_platform_workflow"]
@@ -445,6 +447,7 @@ def grade(
         *_proposed_after_the_step(flow),
         *_reads_before_the_step(flow),
         *(() if known is None or known.proposes is None else _never_proposed(flow, known)),
+        *_not_checked_in_practice(flow, never_proposes(known)),
     ]
     return Graded(tuple(findings))
 
@@ -1747,6 +1750,161 @@ def asked_before_writes(document: Mapping[str, Any]) -> tuple[WriteAsked, ...]:
     )
 
 
+KNOWN_WRITES_RULE: Final = "0055-2026-12-06"
+"""The rule `known_writes` follows, which a practice result keeps with the facts it was graded on.
+Change it whenever that rule changes, so each result an older rule graded is tried again."""
+LET_THROUGH_TYPES: Final = frozenset({"n8n-nodes-base.httpRequest", "n8n-nodes-base.code"})
+"""n8n's HTTP Request and Code, by their exact types in any version. HTTP Request Tool and Code
+Tool are other types."""
+
+
+def known_writes(
+    document: Mapping[str, Any], never_propose: frozenset[str] = frozenset()
+) -> frozenset[str]:
+    """The version's known write steps (ADR 0055, amended 6 Dec 2026): our Make the approved
+    changes, our Propose a change, each Agent block unless its agent is one of `never_propose`,
+    and every other block the deploy record names as a change (`asked_before_writes`) but those
+    the amendment lets through (`_let_through`). A version with an Ask an Approver step and one
+    of these is graded strictly. Where the agents that never propose aren't to hand, every Agent
+    counts. Raises Unreadable for a document that is not an n8n workflow's shape."""
+    return _known_writes(read_flow(document), never_propose)
+
+
+def _known_writes(flow: Flow, never_propose: frozenset[str]) -> frozenset[str]:
+    changes = _ours_writes(flow) | _n8ns_changes(flow)
+    proposers = frozenset(name for name in flow.blocks if _proposes(flow, name, never_propose))
+    return (changes - _let_through(flow, changes)) | proposers
+
+
+def _not_checked_in_practice(flow: Flow, never_propose: frozenset[str]) -> Iterable[Finding]:
+    """In a version graded as no write, a practice case passes a run that never reaches an Ask an
+    Approver step, so one risk note names each block the amendment of 6 Dec 2026 lets through
+    that a step guards. With no known write step, every change the deploy record names is let
+    through. It reads the grader's own function, so the two never disagree."""
+    if _known_writes(flow, never_propose):
+        return
+    guarded = {name for ask in flow.blocks if asks(flow, ask) for name in after_yes(flow, ask)}
+    changes = _n8ns_changes(flow)
+    names = [name for name in flow.blocks if name in changes and name in guarded]
+    if names:
+        wait = "waits" if len(names) == 1 else "wait"
+        said = f"Practice doesn’t check that {quoted_names(names)} {wait} for approval."
+        yield _found("not_checked_in_practice", None, said)
+
+
+def _let_through(flow: Flow, changes: frozenset[str]) -> frozenset[str]:
+    """Those of n8n's changes that are no known write step: HTTP Request, Code, a post with its
+    place and words written out, and a trigger the record names only because it registers as the
+    workflow goes on. A block turned off counts as the record counts it, whatever its type, so it
+    is never let through. A type the image doesn't serve reads as a trigger only so the record
+    fails closed, so it is never let through either."""
+    started = set(_starts(flow))
+    return frozenset(
+        block.name
+        for block in flow.blocks.values()
+        if block.name in changes
+        and not _ours(block.type)
+        and not block.disabled
+        and (block.type in LET_THROUGH_TYPES or _written_post(block) or _registers(block, started))
+    )
+
+
+def _registers(block: Block, started: set[str]) -> bool:
+    """A trigger n8n serves, which the deploy record names only because it registers in its
+    system as the workflow goes on, such as a Jira Trigger."""
+    return (
+        block.name in started
+        and block.type in n8n_blocks.STARTS
+        and n8n_blocks.registers_in(block.type) is not None
+    )
+
+
+CARRIES_FILES: Final = ("options.attachmentsUi", "additionalFields.attachments")
+"""Where Gmail's and Outlook's sends take the run's files to attach."""
+SELECTS: Final = frozenset({"select"})
+"""A place parameter that only picks which other one names the place, as Slack's select picks
+channelId or user."""
+
+
+def _written_post(block: Block) -> bool:
+    """One of n8n's own blocks set to an operation the class file classes as a post, with where
+    it posts and what it says written out in the block, as the checker's notes on a post read
+    them (`notice_place_expression`, `notice_words_expression`, `notice_words_unreadable`). A row
+    that names no place or no words is one the checker can't read. Stricter than those notes (the
+    Fable review of D3, minors 1 and 2): no parameter in the block holds an expression, it attaches
+    none of the run's files, and it names a place and has words."""
+    verdict = NODE_CLASSES.verdict(block.type, block.version, block.parameters)
+    if not isinstance(verdict, Runs) or verdict.on != "notice" or verdict.use is None:
+        return False
+    use = verdict.use
+    parameters = block.parameters
+    if not use.target or not use.text or not _literal(dict(parameters)):
+        return False
+    if any(_at_path(parameters, path) is not None for path in CARRIES_FILES):
+        return False
+    if not any(_filled(_at_path(parameters, p)) for p in use.target if p not in SELECTS):
+        return False
+    if not any(_filled(_words_at(parameters, path, use)) for path in use.text):
+        return False
+    return _said(parameters, use) not in (
+        "notice_words_expression",
+        "notice_words_unreadable",
+    )
+
+
+def _words_at(parameters: Mapping[str, JsonValue], path: str, use: Use) -> JsonValue:
+    """What a post's words parameter says, decoded where it holds JSON in a string. Words that
+    don't decode read as none."""
+    value = _at_path(parameters, path)
+    if path in use.encoded and isinstance(value, str):
+        try:
+            return cast(JsonValue, json.loads(value))
+        except ValueError:
+            return None
+    return value
+
+
+def _filled(value: JsonValue) -> bool:
+    """Whether a parameter holds something: text that isn't blank, a number, or a resource
+    locator, a list or an object with one of those in it."""
+    match value:
+        case bool() | None:
+            return False
+        case str():
+            return bool(value.strip())
+        case {"__rl": True, **rest}:
+            return _filled(rest.get("value"))
+        case dict():
+            return any(_filled(v) for v in value.values())
+        case list():
+            return any(_filled(v) for v in value)
+        case _:
+            return True
+
+
+def agents_named(document: Mapping[str, Any]) -> frozenset[str]:
+    """The agents the version's Agent blocks name in plain strings: the only ones whose cards can
+    change its grade, since every other Agent counts as one that may propose. None for a document
+    that is not an n8n workflow's shape, which practice never grades."""
+    try:
+        flow = read_flow(document)
+    except Unreadable:
+        return frozenset()
+    return frozenset(
+        agent
+        for name, block in flow.blocks.items()
+        if _kind(flow, name) == "agent" and isinstance(agent := block.parameters.get("agent"), str)
+    )
+
+
+def never_proposes(known: KnownOptions | None) -> frozenset[str]:
+    """The agents the platform knows and that never propose a change, from the checker's known
+    options. Empty where that isn't known, so every Agent counts as one that may."""
+    if known is None or known.proposes is None:
+        return frozenset()
+    return known.agents - known.proposes
+
+
 PROPOSES: Final[frozenset[BlockKind]] = frozenset({"propose", "agent"})
 """Our blocks whose answers add changes to a run's proposal."""
 
@@ -1777,9 +1935,12 @@ def after_a_proposal(flow: Flow, never: frozenset[str] = frozenset()) -> frozens
 
 
 def _proposes(flow: Flow, name: str, never: frozenset[str]) -> bool:
+    """An agent that isn't named by a plain string, such as a list or an object, counts as one
+    that may propose (the Fable review of D3, minor 3)."""
     kind = _kind(flow, name)
+    agent = flow.blocks[name].parameters.get("agent")
     return kind in PROPOSES and (
-        kind != "agent" or flow.blocks[name].parameters.get("agent") not in never
+        kind != "agent" or not isinstance(agent, str) or agent not in never
     )
 
 
@@ -1790,8 +1951,7 @@ def _never_proposed(flow: Flow, known: KnownOptions) -> Iterable[Finding]:
     asks on each run, so it is not one. It fails closed: a risk note (the Fable review of W11b,
     minor 5)."""
     changes = _n8ns_changes(flow)
-    readers = known.agents - (known.proposes or frozenset())
-    unasked = after_a_proposal(flow) - after_a_proposal(flow, readers)
+    unasked = after_a_proposal(flow) - after_a_proposal(flow, never_proposes(known))
     for ask in (name for name in flow.blocks if name in unasked):
         if not after_yes(flow, ask) & changes:
             yield _found(
@@ -2157,6 +2317,12 @@ FLAG_RULES: Mapping[RuleId, FlagRow] = {
         "This step asks only when a run proposes a change. The agent before it never does, so "
         "nobody approves and the steps after Yes never run.",
         "Every agent before an approval step can propose a change.",
+        Note(),
+    ),
+    "not_checked_in_practice": FlagRow(
+        "Practice doesn’t check that a step waits for approval",
+        "A practice case passes even when the run never reaches the approval step.",
+        "Practice checks that each step waits for approval.",
         Note(),
     ),
 }

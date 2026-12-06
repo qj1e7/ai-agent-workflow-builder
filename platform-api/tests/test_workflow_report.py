@@ -92,9 +92,12 @@ ABOUT_A_PART = frozenset(
         "notice_words_expression",
         "notice_words_unreadable",
         "calls_everyone",
+        "not_checked_in_practice",
     }
 )
-"""The rules about a part a workflow may not have, which show only when it has one."""
+"""The rules about a part a workflow may not have, which show only when it has one. Practice not
+checking a step shows only as a note: a version without it may still skip the approval step in
+practice, so no Passed line claims otherwise."""
 NO_TELL_FLOW = Team(ERROR_WORKFLOW, TEAM_ZONE, KNOWN, tell_flow=False)
 CARDS = {VERSION_CHECKER_ID: VERSION_CHECKER}
 FAKE_KEY = "_".join(("ghp", "Fak3" * 9))

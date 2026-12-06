@@ -78,7 +78,7 @@ from platform_api.orchestration.simulation_gateway import (
     gateway_settings_from_env,
     scrubbed_samples,
 )
-from platform_api.orchestration.simulations import Simulations
+from platform_api.orchestration.simulations import SimulationRefused, Simulations
 from platform_api.orchestration.version_digest import workflow_digest
 from platform_api.settings import N8nOwner
 from platform_api.shared import ApprovalId, N8nExecutionId
@@ -1665,3 +1665,35 @@ def real_refusal(refused: Any) -> httpx.Response:
     app.include_router(n8n_calls_http.router)
     with TestClient(app) as client:
         return client.post("/internal/v1/n8n/calls/write", json=WRITE, headers=KEY)
+
+
+class NeverProposeSeen:
+    """A simulation that keeps the agents it was told never propose, and runs nothing."""
+
+    def __init__(self) -> None:
+        self.seen: list[frozenset[str]] = []
+
+    async def simulate(
+        self,
+        version: Any,
+        scenarios: Any,
+        samples: Any,
+        *,
+        fall_back: bool = False,
+        never_propose: frozenset[str] = frozenset(),
+    ) -> SimulationRefused:
+        self.seen.append(never_propose)
+        return SimulationRefused(("Nothing was run.",))
+
+
+def test_the_agents_that_never_propose_reach_the_simulation_s_plan(gw: Gateway) -> None:
+    """So the grader counts the same Agents as known write steps as the checker's note does (ADR
+    0055, amended 6 Dec 2026). A body that names none leaves every Agent counted."""
+    seen = NeverProposeSeen()
+    gw.app.state.simulations = seen
+    path = "/simulation/v1/simulations"
+    for given in ({"never_propose": ["crd_reader", "crd_other"]}, {}):
+        body = json.dumps({"version": version(), **given}).encode()
+        answer = gw.client.post(path, content=body, headers=signed("POST", path, body))
+        assert answer.status_code == 422, answer.text
+    assert seen.seen == [frozenset({"crd_reader", "crd_other"}), frozenset()]

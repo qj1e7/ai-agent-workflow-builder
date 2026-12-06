@@ -53,7 +53,7 @@ from platform_api.orchestration.simulated_calls import (
     GitHubPlay,
     Scenario,
 )
-from platform_api.orchestration.workflow_check import Unreadable, asked_before_writes
+from platform_api.orchestration.workflow_check import Unreadable, known_writes
 from platform_api.orchestration.write_actions import Json
 from platform_api.wire import WireIn
 
@@ -198,11 +198,13 @@ class SimulationPlan:
     """Blocks after Make the approved changes. The gateway refuses every write, and the refusal
     ends the run, so they never run in a simulation (ADR 0054, PR 3). A write set to go on after a
     failure is the exception (`_after_writes`)."""
-    could_change: frozenset[str]
-    """Blocks that could change something outside n8n: our Make the approved changes, and each of
-    n8n's own blocks not known to only read, as the deploy record names them
-    (`asked_before_writes`). Deny by default: a Jira create, a post or an HTTP POST is one, and
-    so is a block the class file doesn't know."""
+    known_writes: frozenset[str]
+    """The version's known write steps, as the safety checker gives them (`known_writes`, ADR
+    0055, amended 6 Dec 2026): our Make the approved changes and Propose a change, an Agent that
+    can propose, and every other block the deploy record names as a change but HTTP Request, Code,
+    a post with its place and words written out, and a trigger named only because it registers.
+    Deny by default: a Jira create, a post an expression aims or words, and a block the class
+    file doesn't know are each one."""
     asks_with_nothing_proposed: frozenset[str]
     """The Ask an Approver steps that ask even when the run proposed nothing, as platform-api's
     ask does: one with nothing before it that proposes, or one before n8n's own change (walk 9,
@@ -243,9 +245,14 @@ def _role(node: Mapping[str, Any]) -> Role:
     return cast(Role, entry.block) if entry.block in OWN_ROLES else "other"
 
 
-def plan_of(version: Mapping[str, Any], modes: Sequence[BlockMode]) -> SimulationPlan | str:
+def plan_of(
+    version: Mapping[str, Any],
+    modes: Sequence[BlockMode],
+    never_propose: frozenset[str] = frozenset(),
+) -> SimulationPlan | str:
     """The plan of a version the mock setup took, with the modes it gave. Words when a simulation
-    can't start it."""
+    can't start it. `never_propose` is the agents the platform knows never propose a change, the
+    safety checker's own list. Where it isn't to hand, every Agent counts as one that may."""
     nodes = {str(n.get("name")): n for n in cast(list[Mapping[str, Any]], version["nodes"])}
     blocks: list[PlanBlock] = []
     for mode in modes:
@@ -262,16 +269,16 @@ def plan_of(version: Mapping[str, Any], modes: Sequence[BlockMode]) -> Simulatio
     if not any(b.node_type == START_TYPE and b.name == START_NAME for b in blocks):
         return NO_START
     try:
-        could_change = frozenset(write.block for write in asked_before_writes(version))
+        writes = known_writes(version, never_propose)
         guarded = guarded_by_asks(version)
     except Unreadable as unreadable:
         return str(unreadable)
-    writes = [nodes[b.name] for b in blocks if b.role == "write"]
+    ours = [nodes[b.name] for b in blocks if b.role == "write"]
     connections = cast(Mapping[str, Any], version.get("connections") or {})
     return SimulationPlan(
         tuple(blocks),
-        _after_writes(writes, connections),
-        could_change,
+        _after_writes(ours, connections),
+        writes,
         frozenset(g.ask for g in guarded if g.asks_with_nothing_proposed),
     )
 

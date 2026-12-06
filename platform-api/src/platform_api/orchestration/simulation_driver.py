@@ -108,6 +108,7 @@ class Gateway(Protocol):
         scenarios: Sequence[ScenarioSpec] | None = None,
         *,
         fall_back: bool = False,
+        never_propose: frozenset[str] = frozenset(),
     ) -> SimulationOut | NotSimulated: ...
 
 
@@ -186,13 +187,17 @@ class SimulationClient:
         scenarios: Sequence[ScenarioSpec] | None = None,
         *,
         fall_back: bool = False,
+        never_propose: frozenset[str] = frozenset(),
     ) -> SimulationOut | NotSimulated:
+        """`never_propose` names the agents the platform knows never propose, so the gateway's
+        grader counts the same Agents as known write steps as the safety checker does."""
         body = {
             "version": version_of(version),
             "scenarios": None
             if scenarios is None
             else [s.model_dump(mode="json") for s in scenarios],
             "fall_back": fall_back,
+            "never_propose": sorted(never_propose),
         }
         answer = await self._post("/simulation/v1/simulations", body)
         if isinstance(answer, NotSimulated):
@@ -422,13 +427,17 @@ class SimulationDriver:
         self._gateway = gateway
         self._model = model
 
-    async def run(self, version: Mapping[str, Any]) -> Simulated | NotSimulated:
+    async def run(
+        self, version: Mapping[str, Any], never_propose: frozenset[str] = frozenset()
+    ) -> Simulated | NotSimulated:
         scenarios: list[ScenarioSpec] | None = None
         if self._model is not None:
             plan = await self._gateway.plan(version)
             if isinstance(plan, PlanOut):
                 scenarios = await self._model.write(plan)
-        done = await self._gateway.simulate(version, scenarios, fall_back=scenarios is not None)
+        done = await self._gateway.simulate(
+            version, scenarios, fall_back=scenarios is not None, never_propose=never_propose
+        )
         if isinstance(done, NotSimulated):
             return done
         if self._model is None:

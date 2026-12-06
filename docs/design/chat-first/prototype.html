@@ -3582,6 +3582,7 @@ const DT = {
     ask: 'Draft a workflow that, each quarter, removes people on the leavers page from GitLab once 2 Approvers approve, and posts who was removed in Slack #access-review',
     whenShort: (t) => `Quarterly ${t || '…'}`,
     whenLong: (t) => `On the 1st of each quarter at ${t}`,
+    step: 'It waits for 2 Approvers on each run, one after the other, before “Remove from GitLab”.',
     blocks: [
       { id: 'when', short: 'Each quarter', icon: 'when', kind: 'none', tag: 'Starts it', n8n: 'Schedule' }, ...ADDED,
       { id: 'page', short: 'Read the leavers page', icon: 'read', kind: 'read', tag: 'Reads Confluence', ours: true },
@@ -3616,6 +3617,40 @@ const DT = {
     ],
     fixed: (has) => [...FIXED, `Pinned test output on “Remove from GitLab”${has('post') ? ' and “Post who was removed”' : ''}, so a test run changes and sends nothing.`],
   },
+  /* 6 Dec 2026 (ADR 0055, amended): the only step after the Ask is an HTTP Request, so the version counts as no write. Practice
+     passes a case that never reaches the Ask, and a risk note names the step practice doesn't check. */
+  hrapi: {
+    name: 'Send leavers to the HR API',
+    step: 'It waits for an Approver on each run before “Send to the HR API”.',
+    ask: 'Draft a workflow that every Monday reads the leavers page and, once an Approver approves, sends the names to the HR API',
+    whenShort: (t) => `Mon ${t || '…'}`,
+    whenLong: (t) => `Every Monday at ${t}`,
+    blocks: [
+      { id: 'when', short: 'Every Monday', icon: 'when', kind: 'none', tag: 'Starts it', n8n: 'Schedule' }, ...ADDED,
+      { id: 'page', short: 'Read the leavers page', icon: 'read', kind: 'read', tag: 'Reads Confluence', ours: true },
+      { id: 'yes', short: 'Ask an Approver', icon: 'gate', kind: 'gate', tag: 'Waits for an Approver', ours: true, said: true },
+      { id: 'send', short: 'Send to the HR API', icon: 'write', kind: 'write', tag: 'Could change or send data', n8n: 'HTTP Request' },
+    ],
+    settings: [
+      { id: 'time', k: 'When', label: 'Run time', q: 'Mondays, at what time?', opts: ['8:00', '9:00', '13:00', '17:00'], typed: true, ans: '9:00', nw: 'time needed' },
+      { id: 'tz', k: 'Zone', label: 'Time zone', short: 'Time zone', q: 'Which time zone?', opts: ['Singapore time', 'UTC', 'London time'], def: 'tz', ans: 'Singapore time', nw: 'time zone needed' },
+      { id: 'page', k: 'Page', label: 'Confluence page', place: 'confluence', q: 'Which Confluence page lists the leavers?', opts: ['Team leavers', 'HR exits'], ans: 'Team leavers', nw: 'page needed' },
+      { id: 'teams', k: 'Teams', label: 'Teams channel for approvals', short: 'Teams channel', place: 'teams', def: 'teams', block: 'yes', q: 'Which Teams channel gets the approval request?', opts: ['Approvals', 'Releases', 'General'], ans: 'Approvals', nw: 'channel needed' },
+    ],
+    summary: (v, has) => `Reads the leavers on the Confluence page ${v('page')} and sends their names to the HR API${has('yes') ? ', after an Approver says yes' : ''}.`,
+    inShort: (v, has) => `Every Monday at ${v('time')} ${v('tz')}, it reads the leavers on the Confluence page ${v('page')}${has('yes') ? `. Once an Approver approves in the Teams channel ${v('teams')}, it sends their names to the HR API.` : ' and sends their names to the HR API.'}`,
+    rwp: (v, has) => [
+      ['Reads', `Confluence, page ${v('page')}`, 'The names of people who left, with the platform’s Confluence key.'],
+      ['Changes', 'hr.example.com', `Sends the names in a POST${has('yes') ? ', once an Approver approves on the run' : ''}. The checker can’t tell what it changes.`],
+    ],
+    who: (v, has) => (has('yes') ? [['Send to the HR API', `Waits on each run for an Approver in the Teams channel ${v('teams')}.`]] : []),
+    perRun: (has) => (has('yes') ? '“Send to the HR API” waits for an Approver on each run, because Alice asked for that step.' : 'Nothing in it waits for an Approver on each run. This approval is the only look before it sends anything.'),
+    risks: [
+      { id: 'cant_describe', block: 'send', what: 'Does something the checker can’t describe', why: 'It could change data, and n8n runs it as it is on every run. HTTP Request, Code and every block the checker doesn’t know meet this.' },
+      { id: 'not_checked', block: null, with: 'yes', what: 'Practice doesn’t check that “Send to the HR API” waits for approval.', why: 'A practice case passes even when the run never reaches the approval step.' },
+    ],
+    fixed: () => [...FIXED, 'Pinned test output on “Send to the HR API”, so a test run changes and sends nothing.'],
+  },
 };
 const REQ_DRAFT = DT.stale.ask;
 /* Practice systems (ADR 0054), in the app's words: the result first, then each case. A pass never stands in for the real test run. */
@@ -3633,7 +3668,9 @@ const has = (d, id) => !d.drop.includes(id);
 const dBlocks = (d) => dT(d).blocks.filter((b) => has(d, b.id));
 const dSets = (d) => dT(d).settings.filter((s) => !s.block || has(d, s.block));
 /* The checker's notes on what looks risky. A note never blocks building, deploying or running (ADR 0061). */
-const dRisks = (d) => dT(d).risks.filter((f) => has(d, f.block) && !(f.unless && has(d, f.unless)));
+const dRisks = (d) => dT(d).risks.filter((f) => (f.block === null || has(d, f.block)) && !(f.unless && has(d, f.unless)) && !(f.with && !has(d, f.with)));
+/* Where a note is, when it is about one block. A note about the whole workflow names its blocks in its own words. */
+const dWhere = (d, f, quote = qn) => (f.block === null ? '' : `In ${quote(dT(d).blocks.find((b) => b.id === f.block).short)}. `);
 function dVal(d, s) {
   const a = d.vals[s.id];
   if (a) return { value: a.value, mark: 'filled', src: a.src };
@@ -3705,7 +3742,7 @@ const qn = (s) => `“${s}”`;
 const pickFor = (d, s, extra = '') => `<span class="pick" role="group" aria-label="${s.label}">${s.opts.map((o) => `<button type="button" data-dq="${d.key}|${s.id}|${o}" aria-pressed="${dVal(d, s).value === o}">${o}${subOf(s, o) ? `, ${subOf(s, o)}` : ''}</button>`).join('')}${extra}</span>`;
 const rwpHTML = (F) => `<dl class="dl2 rp-rwp">${F.rwp.map(([k, p, x]) => `<div><dt>${k}</dt><dd>${p}<span class="s">${x}</span></dd></div>`).join('')}</dl>`;
 const setHTML = (F) => `<ul class="rows rp-set">${F.sets.map((x) => `<li><span><b>${x.label}</b><span class="s">${x.mark === 'needed' ? 'Not given yet' : esc(x.value)}</span></span><span class="mk" data-m="${x.mark}">${MK[x.mark]}${srcFor(x.src)}</span></li>`).join('')}</ul>`;
-const riskHTML = (d) => (dRisks(d).length ? `<ul class="parts">${dRisks(d).map((f) => `<li class="pt wide" data-s="note"><span class="ic" aria-hidden="true">!</span><span class="v"><span><b>${f.what}</b></span><span class="s">In ${qn(dT(d).blocks.find((b) => b.id === f.block).short)}. ${f.why}</span></span></li>`).join('')}</ul>` : `<p>${nw('Nothing looks risky.')}</p>`);
+const riskHTML = (d) => (dRisks(d).length ? `<ul class="parts">${dRisks(d).map((f) => `<li class="pt wide" data-s="note"><span class="ic" aria-hidden="true">!</span><span class="v"><span><b>${f.what}</b></span><span class="s">${dWhere(d, f)}${f.why}</span></span></li>`).join('')}</ul>` : `<p>${nw('Nothing looks risky.')}</p>`);
 
 /* ---------- The draft card: the steps as they go, then the line, In short, one question at a time ---------- */
 const dCardShell = (d) => `<div class="card" data-live="dcard" data-k="${d.key}" data-rev="${d.rev}"><div class="c-head"><b>${dT(d).name}</b><span class="c-hr"><span class="small muted">Revision ${d.rev}</span><span class="pill" data-s="run">Drafting</span></span></div><ul class="dprog" data-dprog></ul><div class="dl-scroll" data-dline hidden></div><p class="c-note" data-dnote hidden></p></div>`;
@@ -3750,11 +3787,11 @@ function dFootAll(d) {
   return [left, dCanDiscard(d) ? `${act}<button class="btn ghost sm" type="button" data-ddiscard="${k}">${nw('Discard')}</button>` : act];
 }
 /* What looks risky, under See them. Each note says what, where and why, and blocks nothing. */
-const dRiskList = (d) => `<details class="dflags"><summary>See them</summary><ul class="caps">${dRisks(d).map((f) => `<li><b>${f.what}</b><span class="s">In ${qn(dT(d).blocks.find((b) => b.id === f.block).short)}. ${f.why}</span></li>`).join('')}</ul></details>`;
+const dRiskList = (d) => `<details class="dflags"><summary>See them</summary><ul class="caps">${dRisks(d).map((f) => `<li><b>${f.what}</b><span class="s">${dWhere(d, f)}${f.why}</span></li>`).join('')}</ul></details>`;
 /* An approval step the person's words asked for. It is theirs: Remove the step takes it out, and Put it back undoes that. */
 function dStepRow(d) {
   const b = dT(d).blocks.find((x) => x.said);
-  if (has(d, b.id)) return `<li class="pt" data-s="yes"><span class="ic" aria-hidden="true">${ICON.gate}</span><span class="k">${nw('Approval step')}</span><span class="v"><span><span class="chip">${qn(b.short)}</span> <span class="s">${nw('From your words. It waits for 2 Approvers on each run, one after the other, before “Remove from GitLab”.')}</span> <button class="linkbtn" type="button" data-dstep="${d.key}|drop">${nw('Remove the step')}</button></span></span></li>`;
+  if (has(d, b.id)) return `<li class="pt" data-s="yes"><span class="ic" aria-hidden="true">${ICON.gate}</span><span class="k">${nw('Approval step')}</span><span class="v"><span><span class="chip">${qn(b.short)}</span> <span class="s">${nw(`From your words. ${dT(d).step}`)}</span> <button class="linkbtn" type="button" data-dstep="${d.key}|drop">${nw('Remove the step')}</button></span></span></li>`;
   return `<li class="pt" data-s="guess"><span class="ic" aria-hidden="true">${ICON.gate}</span><span class="k">${nw('Approval step')}</span><span class="v"><span>${nw('None. You removed it, so nothing waits for an Approver on each run.')} <button class="linkbtn" type="button" data-dstep="${d.key}|back">${nw('Put it back')}</button></span></span></li>`;
 }
 function dCardInner(d) {
@@ -3825,8 +3862,8 @@ async function draftSteps(c, d, steps) {
 async function draftAsk(t) {
   if (!canEdit()) return pushText('Operators draft workflows. Ask Alice, or another Operator.');
   const s = t.toLowerCase();
-  const tid = /(leaver|remov|offboard|access)/.test(s) ? 'leavers' : /(gitlab|stale|issue)/.test(s) ? 'stale' : '';
-  if (!tid) return pushCard(`<div class="card"><div class="c-head"><b>Try a sample draft</b></div><p class="muted">This sketch has two sample drafts. In the app, the drafter drafts what you describe.</p><div class="pick">${Object.keys(DT).map((k) => `<button type="button" data-say="${DT[k].ask}">${DT[k].name}</button>`).join('')}</div></div>`);
+  const tid = /(hr api)/.test(s) ? 'hrapi' : /(leaver|remov|offboard|access)/.test(s) ? 'leavers' : /(gitlab|stale|issue)/.test(s) ? 'stale' : '';
+  if (!tid) return pushCard(`<div class="card"><div class="c-head"><b>Try a sample draft</b></div><p class="muted">This sketch has three sample drafts. In the app, the drafter drafts what you describe.</p><div class="pick">${Object.keys(DT).map((k) => `<button type="button" data-say="${DT[k].ask}">${DT[k].name}</button>`).join('')}</div></div>`);
   const d = dNew(tid, W.dw[tid] ? `${tid}${Object.keys(W.dw).length + 1}` : tid);
   W.dw[d.key] = d;
   W.dwFocus = d.key;
@@ -3914,7 +3951,7 @@ function setupFoot(d) {
   return '';
 }
 /* The Approver's page (5 Dec 2026): the decision first. A system it posts to that isn't connected leads, as a warning, and counts as a risk. One line for the practice run, its cases on request. One style for names, plain text. Settings, systems and the platform's checks sit folded under the buttons. */
-const slackOff = (d) => has(d, 'post') && sysDown('slack');
+const slackOff = (d) => dT(d).blocks.some((b) => b.id === 'post') && has(d, 'post') && sysDown('slack');
 function setupView(k) {
   const d = W.dw[k];
   const T = dT(d);
@@ -3923,7 +3960,7 @@ function setupView(k) {
   const risks = dRisks(d);
   const n = risks.length + (off ? 1 : 0);
   const warn = off ? `<p class="pv-warn" role="note"><span class="ic" aria-hidden="true">!</span><span>${nw('Slack isn’t connected, so it won’t post anything yet.')}</span></p>` : '';
-  const items = [...(off ? [['Posts nothing yet', 'Slack isn’t connected, so the list stays here until someone connects it.']] : []), ...risks.map((f) => [f.what, `In ${T.blocks.find((b) => b.id === f.block).short}. ${f.why}`])];
+  const items = [...(off ? [['Posts nothing yet', 'Slack isn’t connected, so the list stays here until someone connects it.']] : []), ...risks.map((f) => [f.what, `${dWhere(d, f, (x) => x)}${f.why}`])];
   const risk = n ? `<div class="pv-sec"><h4>${nw('What looks risky')}</h4><p>${n === 1 ? '1 thing looks' : `${n} things look`} risky.</p><ul class="parts">${items.map(([what, why]) => `<li class="pt wide" data-s="note"><span class="ic" aria-hidden="true">!</span><span class="v"><span><b>${what}</b></span><span class="s">${why}</span></span></li>`).join('')}</ul><p class="small muted">${T.perRun((id) => has(d, id))}</p></div>` : `<div class="pv-sec"><h4>${nw('What looks risky')}</h4><p>${nw('Nothing looks risky.')}</p><p class="small muted">${T.perRun((id) => has(d, id))}</p></div>`;
   return `<div class="pv" data-live="setup" data-k="${k}">
     <div class="pv-head"><div><p class="pv-kind">${nw('Deploy to live, from Alice’s draft')}</p><h3>${T.name}</h3></div><span class="pill lg" data-live="d-pill" data-k="${k}"></span></div>

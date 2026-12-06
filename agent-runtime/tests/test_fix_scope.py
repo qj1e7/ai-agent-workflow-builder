@@ -610,3 +610,71 @@ def test_a_parameter_with_no_default_code_knows_is_handed_in_as_written():
     stopped = _walk_11(duplicateItem="={{ $json.twice }}")
     fixed = _walk_11("x", duplicateItem="={{ $json.twice }}", duplicateCount=0, mode="raw")
     assert written_as_stopped(stopped, fixed, CATALOGUE) == fixed
+
+
+SEND = "Send to API"
+IS_IT_NEW = "Is it new"
+IS_NEW = {
+    "options": {"caseSensitive": True, "typeValidation": "loose", "version": 2},
+    "conditions": [
+        {
+            "id": "c1",
+            "leftValue": "={{ $json.new }}",
+            "rightValue": "",
+            "operator": {"type": "boolean", "operation": "true", "singleValue": True},
+        }
+    ],
+    "combinator": "and",
+}
+
+
+def an_http_request_after_the_ask(
+    left: str = "={{ $json.new }}", method: str = "POST", *more: PlanWire
+) -> WorkflowPlan:
+    """ADR 0055's amendment of 6 Dec 2026, its Risks shape: an IF named "Is it new", an Ask an
+    Approver step and, after its Yes exit, an HTTP Request that sends a POST."""
+    condition = {**IS_NEW, "conditions": [{**IS_NEW["conditions"][0], "leftValue": left}]}
+    return WorkflowPlan(
+        name="Remove leavers",
+        blocks=[
+            _block("Every Monday", "n8n-nodes-base.scheduleTrigger", rule="monday 09:00"),
+            _block(READ, "CUSTOM.wabRead", source="github_releases", place="langchain-ai/x"),
+            _block(IS_IT_NEW, "n8n-nodes-base.if", conditions=condition, options={}),
+            _block(YES, "CUSTOM.wabAskForYes"),
+            _block(SEND, "n8n-nodes-base.httpRequest", method=method, url="https://hr.example.com"),
+        ],
+        wires=[
+            _wire("Every Monday", READ),
+            _wire(READ, IS_IT_NEW),
+            _wire(IS_IT_NEW, YES),
+            _wire(YES, SEND, 1),
+            *more,
+        ],
+        settings=[],
+    )
+
+
+def test_9_the_scope_check_still_refuses_a_changed_method_and_a_path_around_the_ask():
+    """Test 9 of ADR 0055's amendment of 6 Dec 2026. Practice no longer proves a run reaches the
+    Ask before an HTTP Request, so the scope check must still refuse every change but a value."""
+    stopped = an_http_request_after_the_ask()
+    straight = stopped.model_copy(update={"wires": [*stopped.wires[:2], _wire(IS_IT_NEW, SEND)]})
+    other_branch = an_http_request_after_the_ask(
+        "={{ $json.new }}", "POST", _wire(IS_IT_NEW, SEND, 1)
+    )
+    assert scope_of(
+        stopped, an_http_request_after_the_ask(method="DELETE"), (SEND,), CATALOGUE
+    ) == (Widened("adds_a_write"))
+    assert scope_of(stopped, straight, (IS_IT_NEW,), CATALOGUE) == Widened("moves_a_yes")
+    assert isinstance(scope_of(stopped, other_branch, (IS_IT_NEW, SEND), CATALOGUE), Widened)
+
+
+def test_9_only_a_value_written_out_steers_runs_around_the_ask():
+    """The amendment's Risks shape steers every run around the Ask by the IF's condition alone.
+    The check lets through a condition written out, as false. It refuses `={{ false }}` as an
+    expression it can't read, which is stricter than the ADR's example."""
+    stopped = an_http_request_after_the_ask()
+    found = scope_of(stopped, an_http_request_after_the_ask("false"), (IS_IT_NEW,), CATALOGUE)
+    assert isinstance(found, Inside) and found.changed == (IS_IT_NEW,)
+    expression = an_http_request_after_the_ask("={{ false }}")
+    assert scope_of(stopped, expression, (IS_IT_NEW,), CATALOGUE) == Widened("cant_check")

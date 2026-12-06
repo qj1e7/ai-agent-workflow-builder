@@ -10,6 +10,7 @@ the fix can still pay for it. Otherwise code's templates run, and nothing is exp
 
 import secrets
 from collections.abc import Mapping, Sequence
+from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from types import SimpleNamespace
 from typing import Any
@@ -100,6 +101,7 @@ class FakeGateway:
     def __init__(self) -> None:
         self.planned: list[Mapping[str, Any]] = []
         self.simulated: list[tuple[Mapping[str, Any], list[ScenarioSpec] | None, bool]] = []
+        self.never_propose: list[frozenset[str]] = []
         self.answer: SimulationOut | NotSimulated = simulation_out(result("happy_path"))
         self.plan_answer: PlanOut | NotSimulated = plan_out()
 
@@ -113,8 +115,10 @@ class FakeGateway:
         scenarios: Sequence[ScenarioSpec] | None = None,
         *,
         fall_back: bool = False,
+        never_propose: frozenset[str] = frozenset(),
     ) -> SimulationOut | NotSimulated:
         self.simulated.append((version, None if scenarios is None else list(scenarios), fall_back))
+        self.never_propose.append(never_propose)
         return self.answer
 
 
@@ -156,8 +160,11 @@ class FakeLog:
 
 
 class FakeFacts:
+    def __init__(self, known: KnownOptions = KNOWN) -> None:
+        self._known = known
+
     async def known(self) -> KnownOptions:
-        return KNOWN
+        return self._known
 
 
 class FakeN8n:
@@ -190,12 +197,12 @@ class FakeRecords:
 
 
 class Parts:
-    def __init__(self, model: bool = False) -> None:
+    def __init__(self, model: bool = False, known: KnownOptions = KNOWN) -> None:
         self.gateway = FakeGateway()
         self.model = FakeModel() if model else None
         self.log = FakeLog()
         self.records = FakeRecords()
-        layouts = FixLayouts(FakeFacts(), FakeN8n(), "https://portal.example", ZONE)
+        layouts = FixLayouts(FakeFacts(known), FakeN8n(), "https://portal.example", ZONE)
         self.parts = FixParts(layouts, self.gateway, self.model, self.log, self.records)
 
 
@@ -301,6 +308,20 @@ async def test_a_gateway_that_does_not_answer_gives_no_scenarios() -> None:
 
 
 # A simulation
+
+
+@pytest.mark.anyio
+async def test_a_simulation_sends_the_agents_the_checker_knows_never_propose() -> None:
+    """The grader counts the same Agents as known write steps as the checker's note does (ADR
+    0055, amended 6 Dec 2026), so a fix passes practice only as its approval page says."""
+    readers = replace(
+        KNOWN,
+        agents=frozenset({"crd_release_reader", "crd_version_checker"}),
+        proposes=frozenset({"crd_version_checker"}),
+    )
+    parts = Parts(known=readers)
+    await parts.parts.simulate(FIX, asked_simulation())
+    assert parts.gateway.never_propose == [frozenset({"crd_release_reader"})]
 
 
 @pytest.mark.anyio

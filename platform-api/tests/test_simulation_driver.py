@@ -164,6 +164,17 @@ async def test_without_the_model_setting_code_s_templates_run_and_no_model_is_as
     assert body["version"] == version_of(VERSION)
 
 
+async def test_the_agents_the_platform_knows_never_propose_go_with_each_simulation():
+    """So the gateway's plan counts the same Agents as known write steps as the safety checker's
+    note does (ADR 0055, amended 6 Dec 2026). Sent none, every Agent counts."""
+    gateway = Gateway()
+
+    await SimulationDriver(client_of(gateway)).run(VERSION, frozenset({"crd_b", "crd_a"}))
+    await SimulationDriver(client_of(gateway)).run(VERSION)
+
+    assert [body["never_propose"] for _, body in gateway.seen] == [["crd_a", "crd_b"], []]
+
+
 async def test_with_the_model_on_written_scenarios_go_with_fall_back_and_failures_are_explained():
     gateway = Gateway()
     model = Model([ScenarioSpec(kind="happy_path")])

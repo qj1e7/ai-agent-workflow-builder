@@ -419,3 +419,11 @@ Walk 17's wording flags, in the app and the sketch. A run that wrote nothing say
 ## No HTTP codes in GitHub's words, 6 Dec 2026 (W16g)
 
 A GitHub read that fails says what to do, never a code. A repository GitHub can't find reads "GitHub couldn’t find that repository, or its key can’t see it." A refused read reads "GitHub refused the read. Check GitHub’s key on Settings, Systems." Any other problem reads "GitHub had a problem.", and a read tried again says "GitHub had a problem three times in a row." "GitHub could not be reached." and the rate limit words stay. The sketch's run log and Quick answer use the same words. npm and Maven Central keep their own words for now.
+
+## A step practice no longer checks, 6 Dec 2026 (ADR 0055, amended)
+
+A version whose only step after the Ask an Approver step is an HTTP Request, a Code step or a post written out in full now counts as no write, so a practice case passes even when the run never reaches the Ask. The safety checker says so in one risk note, under What looks risky on the draft's card and on the deploy, fix and change approval pages: "Practice doesn’t check that “Send to the HR API” waits for approval." It never stops anything, and the practice line keeps its count.
+
+Where to click: type "Draft a workflow that every Monday reads the leavers page and, once an Approver approves, sends the names to the HR API", or pick "Send leavers to the HR API". Open See them on the card, then send it to see the Approver's page. Remove the step and the note goes, since no Ask guards the step.
+
+New words: "Practice doesn’t check that “A” waits for approval." (“A” and “B” wait, for two or more), and its line "A practice case passes even when the run never reaches the approval step."

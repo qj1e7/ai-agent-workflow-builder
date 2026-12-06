@@ -20,8 +20,9 @@ from platform_api.auth import DEV_PEOPLE
 from platform_api.builder.deploys import Deploys
 from platform_api.builder.drafted_settings import ANY_APPROVER, APPROVERS
 from platform_api.builder.drafted_workflows import DraftedWorkflows
-from platform_api.builder.simulations import SIMULATING, Simulations
-from platform_api.db import Database
+from platform_api.builder.simulations import SIMULATING, Gaps, Simulations
+from platform_api.db import Database, json
+from platform_api.orchestration import workflow_digest
 from platform_api.orchestration.deploy_approvals import DeployApprovals
 from platform_api.orchestration.people_store import People
 from platform_api.orchestration.scenario_grades import WAIT_LIMIT_SECONDS
@@ -36,6 +37,7 @@ from platform_api.orchestration.simulation_gateway import (
     ResultOut,
     SimulationOut,
 )
+from platform_api.orchestration.workflow_check import KnownOptions
 from platform_api.shared import TEAM_TIME_ZONE
 from tests.conftest import PostgresUrls
 from tests.support import LOCAL_ENV
@@ -107,12 +109,16 @@ class Driver:
         default_factory=lambda: [SIX_FIVE]  # pyright: ignore[reportUnknownLambdaType]
     )
     versions: list[Mapping[str, Any]] = field(default_factory=list[Mapping[str, Any]])
+    never_propose: list[frozenset[str]] = field(default_factory=list[frozenset[str]])
     hold: asyncio.Event | None = None
     stubborn: bool = False
     """Ignores being stopped at its limit, as a call stuck past its timeout would."""
 
-    async def run(self, version: Mapping[str, Any]) -> Simulated | NotSimulated:
+    async def run(
+        self, version: Mapping[str, Any], never_propose: frozenset[str] = frozenset()
+    ) -> Simulated | NotSimulated:
         self.versions.append(version)
+        self.never_propose.append(never_propose)
         while self.hold is not None and not self.hold.is_set():
             try:
                 await self.hold.wait()
@@ -224,6 +230,138 @@ async def test_once_a_graded_revision_needs_nothing_it_is_simulated_in_the_backg
     assert sim["case_seconds"] == WAIT_LIMIT_SECONDS
     assert [c["kind"] for c in sim["cases"]][:2] == ["happy_path", "nothing_new"]
     assert sim["said"] is None
+
+
+async def test_each_practice_run_takes_the_agents_the_checker_knows_never_propose(bench: Bench):
+    """As the draft's card reads its risk note, so the grader and the note never disagree (ADR
+    0055, amended 6 Dec 2026). Until the facts are wired, every Agent counts."""
+    known = KnownOptions(
+        frozenset({"crd_release_reader", "crd_version_checker"}),
+        {},
+        {},
+        proposes=frozenset({"crd_version_checker"}),
+    )
+
+    async def known_now() -> KnownOptions:
+        return known
+
+    bench.simulations.knows_agents_from(known_now)
+    await bench.start()
+    await bench.drafted.settle()
+
+    assert bench.driver.never_propose == [frozenset({"crd_release_reader"})]
+
+
+READER_CARD = "crd_release_reader"
+
+
+def version_with(*nodes: dict[str, Any]) -> dict[str, Any]:
+    start = {
+        "id": "s",
+        "name": "Start from the Portal",
+        "type": "CUSTOM.wabStartFromPortal",
+        "typeVersion": 1,
+        "position": [0, 0],
+        "parameters": {},
+    }
+    return {"name": "Read and send", "nodes": [start, *nodes], "connections": {}, "settings": {}}
+
+
+AGENT = {
+    "id": "a",
+    "name": "Read the notes",
+    "type": "CUSTOM.wabAgent",
+    "typeVersion": 1,
+    "position": [200, 0],
+    "parameters": {"agent": READER_CARD},
+}
+WITH_AN_AGENT = version_with(AGENT)
+WITH_NO_AGENT = version_with({**AGENT, "type": "n8n-nodes-base.noOp", "parameters": {}})
+
+
+@dataclass
+class Cards:
+    """The card library as the safety checker knows it now: which known cards can propose."""
+
+    proposes: frozenset[str] = frozenset()
+    fails: bool = False
+
+    async def known(self) -> KnownOptions:
+        if self.fails:
+            raise RuntimeError("the facts can't be read")
+        return KnownOptions(frozenset({READER_CARD}), {}, {}, proposes=self.proposes)
+
+
+async def practised(
+    db: Database, driver: Driver, cards: Cards, version: dict[str, Any]
+) -> tuple[Simulations, str]:
+    simulations = Simulations(db, driver)
+    simulations.knows_agents_from(cards.known)
+    async with db.transaction("builder") as uow:
+        claimed = await simulations.claim(uow.conn, version, uow.now)
+    await simulations.start(claimed)
+    await simulations.settle()
+    return simulations, workflow_digest(version)
+
+
+async def test_a_result_graded_before_an_agent_s_card_changed_counts_as_never_tried(
+    postgres: PostgresUrls, db: Database
+):
+    """The Fable review of D3, major 1. Practice graded the version with its agent as one that
+    never proposes, so a run that skipped the Ask passed. Once the card can propose, that grade
+    no longer holds: the result counts as never tried, and a new try is graded strictly."""
+    cards, driver = Cards(), Driver()
+    simulations, digest = await practised(db, driver, cards, WITH_AN_AGENT)
+    assert (await simulations.view(digest, True)).state == "done"
+
+    cards.proposes = frozenset({READER_CARD})
+
+    seen = await simulations.view(digest, True)
+    assert (seen.state, seen.tried, seen.cases, seen.can_try_again) == ("not_started", 0, [], True)
+    assert (await simulations.view(digest, False)).can_try_again is False
+    assert await simulations.gaps(digest) == Gaps((), ())
+    assert await simulations.again(digest, WITH_AN_AGENT)
+    await simulations.settle()
+    assert driver.never_propose == [frozenset({READER_CARD}), frozenset()]
+    assert (await simulations.view(digest, True)).state == "done"
+    assert not await simulations.again(digest, WITH_AN_AGENT), "a current result isn't redone"
+
+
+async def test_a_result_kept_before_the_practice_mark_counts_as_never_tried(
+    postgres: PostgresUrls, db: Database
+):
+    """A result kept before this build was graded by the older rule, so it is tried again."""
+    cards, driver = Cards(), Driver()
+    simulations = Simulations(db, driver)
+    simulations.knows_agents_from(cards.known)
+    digest = workflow_digest(WITH_NO_AGENT)
+    kept = {"tried": 1, "passed": 1, "cases": [], "not_tried": [], "not_reached": [], "failed": []}
+    async with db.transaction("builder") as uow:
+        await uow.conn.execute(
+            "INSERT INTO builder.simulations (digest, state, started_at, finished_at, result)"
+            " VALUES (%s, 'done', %s, %s, %s)",
+            (digest, uow.now, uow.now, json(kept)),
+        )
+
+    assert (await simulations.view(digest, True)).state == "not_started"
+    assert await simulations.again(digest, WITH_NO_AGENT)
+    await simulations.settle()
+    assert (await simulations.view(digest, True)).state == "done"
+
+
+async def test_a_result_is_current_until_the_facts_it_was_graded_on_change(
+    postgres: PostgresUrls, db: Database
+):
+    """A version with no Agent was graded with every Agent counted, so the cards never matter to
+    it. A version with one whose facts can't be read now counts as never tried, the strict side."""
+    cards = Cards()
+    plain, plain_digest = await practised(db, Driver(), cards, WITH_NO_AGENT)
+    with_agent, agent_digest = await practised(db, Driver(), cards, WITH_AN_AGENT)
+
+    cards.fails = True
+
+    assert (await plain.view(plain_digest, True)).state == "done"
+    assert (await with_agent.view(agent_digest, True)).state == "not_started"
 
 
 WAITING = {

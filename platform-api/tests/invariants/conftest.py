@@ -7,6 +7,9 @@
 - P4. An Approver never approves their own deploy while the switch is on (test_no_self_approval.py).
 - P5. A test run writes nothing and posts nothing (test_test_run_writes_nothing.py).
 
+ADR 0055's amendment of 6 Dec 2026, what counts as no write, has its own invariant tests:
+test_known_writes.py for the rule and test_known_writes_live.py end to end.
+
 Each test states today's form of its rule. A unit that changes the form changes the test in the
 same pull request, and no unit ends with this suite red. A part of a rule that holds only once a
 later unit lands is written as that unit will make it hold and marked with `until`, which expects

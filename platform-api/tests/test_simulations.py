@@ -32,7 +32,7 @@ from platform_api.orchestration.n8n_calls import (
 )
 from platform_api.orchestration.recorded_samples import RecordedSamples
 from platform_api.orchestration.scenario_grades import ENDED
-from platform_api.orchestration.scenarios import KINDS, GitHubPlay, ScenarioSpec
+from platform_api.orchestration.scenarios import KINDS, GitHubPlay, ScenarioSpec, SimulationPlan
 from platform_api.orchestration.simulated_calls import SimulatedCalls
 from platform_api.orchestration.simulation_gateway import gateway_app
 from platform_api.orchestration.simulations import Simulation, SimulationRefused, Simulations
@@ -70,7 +70,9 @@ EXIT_OF = {"no_answer": 0, "yes": 1, "no": 2}
 PLANNERS_RELEASE_CHECK = Path(__file__).parent / "golden" / "n8n" / "release_check.json"
 """The release check the Planner lays out, with the yes the safety checker added (test_layout)."""
 IS_TRUE = re.compile(r"^=\{\{ \$json\.(\w+) \}\}$")
-CONSTANT_EXITS = {"={{ true }}": 0, "={{ false }}": 1}
+CONSTANT_EXITS = {"={{ true }}": 0, "={{ false }}": 1, "true": 0, "false": 1}
+"""A condition n8n reads as one value every run. Written out, as true or false, the loose type
+check reads it as that boolean."""
 READS_A_BLOCK = re.compile(r"\$(?:items)?\(\s*'([^']+)'")
 REFERENCED = "Referenced node doesn't exist"
 """n8n 2.42.6's ExpressionError for $('X') or $items('X') when no block is named X (walk 8)."""
@@ -852,3 +854,16 @@ def test_a_plan_is_refused_without_the_start_secret_or_for_a_version_it_cannot_r
     refused = post_plan(gw, {"version": version})
     assert refused.status_code == 422
     assert [b["block"] for b in refused.json()["blocks"]] == [twin["name"]]
+
+
+def test_the_plan_counts_an_agent_as_a_known_write_unless_it_never_proposes() -> None:
+    """The agents the platform knows never propose come with the simulation (ADR 0055, amended 6
+    Dec 2026). Without them every Agent counts."""
+    version = release_check(propose=False, write=False)
+    simulations = Stack().simulations
+
+    counted = simulations.plan(version)
+    reading = simulations.plan(version, frozenset({"release_checker"}))
+
+    assert isinstance(counted, SimulationPlan) and isinstance(reading, SimulationPlan)
+    assert (counted.known_writes, reading.known_writes) == ({"Compare"}, frozenset())
