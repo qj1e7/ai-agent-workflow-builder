@@ -1402,7 +1402,7 @@ async def test_a_run_stopped_by_the_safety_check_of_its_version_names_the_step_t
         ("SafetyDenied", "Denied.", False),
         ("WriteFailed", "Jira said no.", False),
         ("TimedOut", "Waited too long.", True),
-        ("WorkflowNodeError", "GitHub returned 503 three times.", True),
+        ("WorkflowNodeError", "GitHub had a problem three times in a row.", True),
         ("WorkflowNodeError", "“Propose a ticket” failed in n8n: m.", False),
     ],
 )

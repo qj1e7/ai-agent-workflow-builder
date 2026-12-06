@@ -560,8 +560,8 @@ describe('a place the key can reach is picked from a list, never typed alone', (
   })
 
   it('says why the key could not list them, and with no picks opens the box', () => {
-    const html = github({ kind: 'github_repo', choices: [], why_short: 'GitHub returned 503 Service Unavailable.' })
-    expect(text(html)).toContain('GitHub returned 503 Service Unavailable.')
+    const html = github({ kind: 'github_repo', choices: [], why_short: 'GitHub had a problem.' })
+    expect(text(html)).toContain('GitHub had a problem.')
     expect(buttons(html)).not.toContain('Another repository')
     expect(html).toMatch(/<input[^>]*type="text"/)
   })

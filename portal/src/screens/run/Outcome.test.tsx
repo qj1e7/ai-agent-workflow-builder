@@ -23,7 +23,7 @@ const failed = (over: Partial<Failed> = {}): Failed => ({
   stage: 'working',
   reason: 'AgentError',
   retryable: true,
-  message: 'UpstreamUnavailable: GitHub returned 503 three times. Then start a new run.',
+  message: 'UpstreamUnavailable: GitHub had a problem three times in a row. Then start a new run.',
   ...over,
 })
 
@@ -60,11 +60,11 @@ describe('the three answers', () => {
   })
 
   it('keeps the failure text behind Details, in plain words without the error type, and every sentence the platform wrote', () => {
-    const html = draw(failed({ message: 'UpstreamUnavailable: GitHub returned 503 three times. Start a new run.' }), ADVICE)
+    const html = draw(failed({ message: 'UpstreamUnavailable: GitHub had a problem three times in a row. Start a new run.' }), ADVICE)
     const details = /<details[^>]*>([\s\S]*?)<\/details>/.exec(html)?.[1] ?? ''
     expect(text(details)).toContain('Details')
-    expect(text(details)).toContain('GitHub returned 503 three times. Start a new run.')
-    expect(html.replace(details, '')).not.toContain('GitHub returned 503')
+    expect(text(details)).toContain('GitHub had a problem three times in a row. Start a new run.')
+    expect(html.replace(details, '')).not.toContain('GitHub had a problem')
     expect(html).not.toContain('UpstreamUnavailable')
   })
 
