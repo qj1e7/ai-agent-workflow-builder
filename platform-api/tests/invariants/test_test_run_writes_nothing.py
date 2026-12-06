@@ -13,6 +13,7 @@ from typing import Any, Literal, get_args
 
 import pytest
 
+from platform_api.monitoring.troubleshooter import CannotRetry
 from platform_api.orchestration import WorkflowPlan, pin_for_tests, unpinned_for_tests
 from platform_api.orchestration.n8n_call_book import CallBook
 from platform_api.orchestration.n8n_calls import (
@@ -21,9 +22,13 @@ from platform_api.orchestration.n8n_calls import (
     AskCall,
     AskStep,
     Deployed,
+    NodeCall,
+    NothingToChange,
     RecordCall,
     WouldMake,
+    WriteCall,
 )
+from platform_api.orchestration.n8n_starts import DRAFT_MOVED, draft_refusal
 from platform_api.orchestration.node_classes import (
     NODE_CLASSES,
     BlockKind,
@@ -39,11 +44,23 @@ from platform_api.orchestration.tell import Told
 from platform_api.orchestration.workflow_check import KEEPS_WHAT_IT_SAW, public_address
 from platform_api.shared import RunId
 from tests.invariants.test_no_self_approval import ASKS_WITH_NOTHING_PROPOSED
+from tests.invariants.test_only_deployed_runs import (
+    FIRST,
+    SECOND,
+    a_draft_test,
+    a_failed_draft,
+    bound,
+    moved_version,
+    state_of,
+    the_run_stops,
+)
 from tests.support import ALICE, NOW, SPEC
 from tests.test_drafted_layout import block, laid, release_check, wire
+from tests.test_n8n_builder import lab
 from tests.test_n8n_calls import SAFE_BY_ALICE, WORKFLOW
 from tests.test_n8n_engine import OWN, Engine, e, nodes_of
 from tests.test_n8n_tell import Tells, t
+from tests.test_n8n_versions import Versions, v
 from tests.test_n8n_wait import resume_url
 from tests.test_n8n_write import MAKE, Writes, read_and_propose, w
 from tests.test_workflow_check import RUN_FOR_REAL, with_block
@@ -51,7 +68,7 @@ from tests.test_workflow_check import release_check as golden
 
 pytestmark = pytest.mark.anyio
 
-__all__ = ["e", "t", "w"]
+__all__ = ["e", "lab", "t", "v", "w"]
 
 SLACK_POST = block(
     "Post in Slack",
@@ -320,3 +337,65 @@ def test_each_of_n8n_s_own_blocks_that_could_change_or_send_runs_on_pinned_outpu
     document = laid(WorkflowPlan.model_validate(plan))
 
     assert added["name"] in document.get("pinData", {})
+
+
+async def test_a_bound_draft_test_run_asks_nobody_and_writes_nothing(v: Versions):
+    """Test 13. An Operator's test run of a draft after its deploy's test run failed (ADR 0061,
+    amended 6 Dec 2026) ends at its Ask an Approver step and asks nobody: the step comes after a
+    proposal, and nothing was proposed. Another one, which reaches its write first, makes
+    nothing. Both are started as test runs, whose Tell sends nothing (above)."""
+    asked = await bound(v)
+    asked.executions.calling[FIRST] = "Ask an Approver"
+
+    answer = await asked.calls.call(NodeCall(FIRST, "Ask an Approver", AskCall(resume_url("31"))))
+
+    assert answer == NothingToChange()
+    assert await state_of(v, asked.run_id) == "succeeded"
+    await v.own.planner.work()
+    written = await bound(v, (asked.use_case_id, asked.workflow_id), SECOND)
+    assert await written.calls.call(NodeCall(SECOND, "Create ticket", WriteCall())) == WouldMake(0)
+    for run_id in (asked.run_id, written.run_id):
+        run = await v.own.lab.h.orchestrator.get_run(run_id)
+        assert run is not None and run.record.spec.test and run.record.spec.stops_at_gate
+        assert isinstance(run.record.state, Succeeded)
+        assert run.record.state.outcome in (Outcome.TEST_PASSED, Outcome.NOTHING_TO_WRITE)
+    assert await v.own.lab.h.teams.messages() == [], "nobody was asked"
+    assert await v.own.lab.h.jira.tickets() == []
+
+
+@pytest.mark.parametrize("n8n_now", ["pins changed since the press", "a block with no pin"])
+async def test_safety_a_draft_test_run_never_starts_on_pins_other_than_the_press_checked(
+    v: Versions, n8n_now: str
+):
+    """Test 14. The press keeps the draft's n8n version and the pins it checked in the run, and
+    the start checks n8n's draft against them, and for a block that would run for real with no
+    pin, before n8n runs anything."""
+    use_case_id, workflow_id = await a_failed_draft(v)
+    run_id = await a_draft_test(v, use_case_id)
+    run = await v.own.lab.h.orchestrator.get_run(run_id)
+    assert run is not None and run.record.spec.n8n is not None
+    target = run.record.spec.n8n
+    draft = dict(v.n8n.workflows[workflow_id])
+    assert target.draft_version == await moved_version(v, use_case_id)
+    assert draft_refusal(draft, target) is None, "as the press checked it, it starts"
+    if n8n_now == "pins changed since the press":
+        draft["pinData"] = {**(draft.get("pinData") or {}), "Read release": [{"json": {}}]}
+        assert draft_refusal(draft, target) == DRAFT_MOVED
+    else:
+        draft["nodes"] = [*draft["nodes"], SLACK_POST]
+        refused = draft_refusal(draft, target)
+        assert refused is not None and refused.retry.next == "change"
+
+
+async def test_a_stopped_draft_test_run_offers_a_new_test_run_never_retry(v: Versions):
+    """Test 15. n8n's own retry would run blocks with pins for real, and the record ended with
+    the run, so a stopped draft test run's next step is Do a test run again, which starts."""
+    b = await bound(v)
+    v.own.lab.h.orchestrator.serve_retries(b.calls)
+    await the_run_stops(v, b.run_id)
+
+    check = await v.own.lab.h.orchestrator.check_retry(b.run_id)
+
+    assert isinstance(check, CannotRetry) and check.next == "test_again", check
+    again = await a_draft_test(v, b.use_case_id)
+    assert again != b.run_id

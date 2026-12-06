@@ -30,6 +30,7 @@ from platform_api.builder.deploys import (
     Systems,
     counted_for,
 )
+from platform_api.builder.draft_tests import DraftTests
 from platform_api.builder.drafted_workflows import DraftedWorkflows
 from platform_api.builder.models import CardBlock, CardDefinition
 from platform_api.builder.n8n_draft import ADDING, CHECKING, FIT, READY
@@ -225,6 +226,9 @@ def planner_for(
     runs = FakedTestRuns(BuilderTrials(builder, lab.h.orchestrator))
     deploys = Deploys(db, approvals, switch, people, runs, builder, systems)
     drafted.serve_deploys(deploys)
+    draft_tests = DraftTests(db, deploys, switch, systems, runs.on)
+    deploys.also_each_round(draft_tests.work_once)
+    builder.serve_draft_tests(draft_tests)
     planner_deploys = PlannerDeploys(
         db, approvals, deploys, builder, Drafts(n8n, db), places=places
     )

@@ -355,6 +355,10 @@ class Redeploys:
             ).fetchone()
         return None if row is None else row["document"]
 
+    async def newest(self, deploy: Deploy) -> bool | None:
+        """Deploy to live again is for a live workflow, never a new workflow's draft."""
+        return None
+
     async def move(self, deploy: Deploy, by: Principal) -> Moved | Stop | TryAgain:
         """Nothing moves. n8n's copy of the version in use, read by its version id with the
         workflow's settings, must have the record's run digest, and must be the draft a test run

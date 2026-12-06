@@ -22,6 +22,7 @@ from platform_api.app import create_app
 from platform_api.auth import DEV_PEOPLE
 from platform_api.builder import Builder
 from platform_api.builder.deploys import DeployState, Passed
+from platform_api.builder.draft_tests import DEPLOY_TESTING, DraftTestStep
 from platform_api.builder.team_defaults import DefaultKey, TeamDefaults
 from platform_api.builder.team_requests import TeamRequests
 from platform_api.builder.watchlist import Watchlist
@@ -57,6 +58,7 @@ from tests.test_orchestrator import (
 from tests.test_people_http import model_settings_for
 from tests.test_system_keys import system_keys_lab
 from tests.test_team_requests import SUPPORT, RecordingChannel, SomeRuns
+from tests.test_test_run_after_a_failed_deploy import deploy_whose_test_fails
 
 pytestmark = pytest.mark.anyio
 
@@ -239,6 +241,15 @@ async def schedule_saved_by_carol(v: Versions) -> str:
     return "carol"
 
 
+async def draft_test_pressed_by_carol(v: Versions) -> str:
+    """ADR 0061, amended 6 Dec 2026: Test run on a draft whose deploy's test run failed keeps a
+    record in the name of who pressed."""
+    use_case_id = await deploy_whose_test_fails(v.own)
+    started = await v.call("carol", "POST", f"/api/v1/use-cases/{use_case_id}/runs", {"test": True})
+    assert started.status_code == 201, started.text
+    return "carol"
+
+
 async def pressed(lab: DraftedLab, user: str = "carol") -> dict[str, Any]:
     view = await lab.start(user="alice")
     answer = await lab.deploy(view["drafted_id"], view["revision"], user=user)
@@ -312,6 +323,10 @@ ACTIONS: dict[str, ByPerson | ByThePlatform] = {
     "deploy.on": ByPerson("lab", deployed_by_alice_with_approval_off, by),
     "deploy.withdrawn": ByPerson("lab", deploy_withdrawn_by_carol_s_second_press, by),
     "deploy.carried": ByPerson("versions", schedule_saved_by_carol, by),
+    "draft_test.pressed": ByPerson("versions", draft_test_pressed_by_carol, by),
+    "draft_test.ended": ByThePlatform(
+        "the run's end, or what ended the time the draft may be test-run, kept with why"
+    ),
     "deploy.waiting": ByThePlatform("the platform sent the request, after the press it names"),
     "deploy.moved": ByThePlatform(DEPLOY_STEP),
     "deploy.tested": ByThePlatform(DEPLOY_STEP),
@@ -358,7 +373,8 @@ def kinds_logged() -> set[str]:
     areas = {f"settings.{area}" for area in typing.get_args(Area.__value__)}
     deploys = {f"deploy.{state}" for state in typing.get_args(DeployState.__value__)}
     defaults = {f"defaults.{key}" for key in typing.get_args(DefaultKey.__value__)}
-    return events | areas | deploys | defaults
+    draft_tests = {f"draft_test.{step}" for step in typing.get_args(DraftTestStep.__value__)}
+    return events | areas | deploys | defaults | draft_tests
 
 
 def test_every_kind_of_action_has_a_row():
@@ -380,6 +396,10 @@ async def rows_of(db: Database, kind: str) -> list[dict[str, Any]]:
     if kind.startswith("deploy."):
         query: LiteralString = "SELECT by FROM builder.deploy_steps WHERE state = %s"
         context, key = "builder", kind.removeprefix("deploy.")
+    elif kind == "draft_test.pressed":
+        query, context, key = _PRESSED_DRAFT_TESTS, "builder", None
+    elif kind == "draft_test.ended":
+        query, context, key = _ENDED_DRAFT_TESTS, "builder", None
     elif kind.startswith("defaults."):
         query = "SELECT changed_by FROM builder.team_default_changes WHERE key = %s"
         context, key = "builder", kind.removeprefix("defaults.")
@@ -390,7 +410,32 @@ async def rows_of(db: Database, kind: str) -> list[dict[str, Any]]:
         query = "SELECT actor, data FROM monitoring.run_events WHERE kind = %s"
         context, key = "monitoring", kind
     async with db.connection(context) as conn:
-        return [dict(row) for row in await (await conn.execute(query, (key,))).fetchall()]
+        args = () if key is None else (key,)
+        return [dict(row) for row in await (await conn.execute(query, args)).fetchall()]
+
+
+_PRESSED_DRAFT_TESTS: LiteralString = "SELECT pressed_by AS by FROM builder.draft_tests"
+_ENDED_DRAFT_TESTS: LiteralString = (
+    "SELECT ended_why FROM builder.draft_tests WHERE ended_at IS NOT NULL"
+)
+
+
+async def test_a_draft_test_s_end_is_kept_with_why(versions: Versions):
+    """Test 17. A record ends once, with why, whatever ends it: its run's end here, then a press
+    of Deploy to live on a draft still being test-run."""
+    v = versions
+    await draft_test_pressed_by_carol(v)
+    [use_case] = await rows_of(v.own.lab.h.db, "draft_test.pressed")
+    assert use_case == {"by": "carol"}
+    async with v.own.lab.h.db.connection("builder") as conn:
+        row = await (await conn.execute("SELECT use_case_id FROM builder.draft_tests")).fetchone()
+    assert row is not None
+    pressed = await v.own.planner.press(row["use_case_id"])
+    assert pressed.status_code == 200, pressed.text
+
+    await v.own.planner.work()
+
+    assert await rows_of(v.own.lab.h.db, "draft_test.ended") == [{"ended_why": DEPLOY_TESTING}]
 
 
 async def assert_names_who_did_it(lab: Any, db: Database, kind: str) -> None:

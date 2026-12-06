@@ -22,6 +22,7 @@ from platform_api.builder.deploys import (
     test_starting,
     tested_by,
 )
+from platform_api.builder.draft_tests import DraftTests
 from platform_api.builder.lifecycle import is_on, lifecycle_of
 from platform_api.builder.templates import SOFTWARE_WATCHLIST, TAG_PATTERN
 from platform_api.builder.versions import authors_from
@@ -178,6 +179,9 @@ class BuilderWorkflowFacts:
         self._writes = writes
         self._keys = keys
         self._cards = CardLibrary(db)
+        self.draft_tests: DraftTests | None = None
+        """A new workflow's draft test-run again by an Operator (ADR 0061, amended 6 Dec 2026),
+        served by the builder once Deploy to live is made. With none, no such run counts."""
         self.sources = ReadSources(reads or {}, self)
         """Where a Read block reads: GitHub's releases here, and each other source with its own
         reader. A run's reads, the editor's options and the draft card's lists all ask these."""
@@ -218,7 +222,8 @@ class BuilderWorkflowFacts:
         """The version, as "Hold one meaning of deployed version" (DEPLOY-GATE-PLAN) lets it
         run: deployed by the record that counts for it (`deploys.record_of`), with each system
         that record names still in place, or, for the one test run bound to it, its deploy's own
-        test run (ADR 0061, amended 6 Dec 2026). A run's first call passes RanWith, what n8n runs
+        test run or an Operator's draft test run whose record binds it (ADR 0061, amended 6 Dec
+        2026). A run's first call passes RanWith, what n8n runs
         with: those settings must be the ones that record or deploy names, and none from n8n
         never are. Its later checks pass Linked, the record that first call found, and only that
         record counts then. Any other n8n version is none of ours, a version the platform stored
@@ -256,6 +261,10 @@ class BuilderWorkflowFacts:
                 async with self._db.connection("builder") as conn:
                     testing = await tested_by(conn, n8n_workflow_id, version_id, test_run)
         deployed = None if record is None or pressed is None else _deployed(record, pressed)
+        if deployed is None and testing is None and self.draft_tests is not None:
+            # An Operator's test run of a draft after its deploy's test run failed, bound to its
+            # record by the run's id, and read as that deploy's test run read it.
+            testing = await self.draft_tests.counts(n8n_workflow_id, version_id, settings)
         if deployed is None and testing is None:
             return None
         if deployed is None and testing is not None and not runs_with(settings, testing.settings):
@@ -274,7 +283,9 @@ class BuilderWorkflowFacts:
 
     async def test_starting(self, n8n_workflow_id: str) -> bool:
         async with self._db.connection("builder") as conn:
-            return await test_starting(conn, n8n_workflow_id)
+            if await test_starting(conn, n8n_workflow_id):
+                return True
+        return self.draft_tests is not None and await self.draft_tests.starting(n8n_workflow_id)
 
     async def agents(self) -> Sequence[NodeOption]:
         return [NodeOption(card.card_id, card.name) for card in await self._cards.list()]

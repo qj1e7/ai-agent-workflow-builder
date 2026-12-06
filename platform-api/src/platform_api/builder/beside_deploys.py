@@ -121,6 +121,11 @@ class BesideDeploys:
         beside = await self._subject.beside(deploy)
         return None if beside is None else beside.document
 
+    async def newest(self, deploy: Deploy) -> bool | None:
+        """A change's or a fix's version is no new workflow's draft, so it is never test-run
+        again: its next step is Fix it for me or a sandbox copy."""
+        return None
+
     async def move(self, deploy: Deploy, by: Principal) -> Moved | Stop | TryAgain:
         """Into n8n's draft beside the version in use, with its test run started, keyed by the
         deploy so a retry finds the same run."""

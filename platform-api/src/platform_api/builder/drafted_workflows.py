@@ -1857,6 +1857,15 @@ class DraftedWorkflows:
             return None
         return kept.revision(deploy.revision).document
 
+    async def newest(self, deploy: Deploy) -> bool | None:
+        assert deploy.subject_id is not None
+        async with self._db.connection("builder") as conn:
+            kept = await _kept(conn, deploy.subject_id)
+        if kept is None or kept.discarded_at is not None:
+            return False
+        newest = kept.newest
+        return (newest.number, newest.digest) == (deploy.revision, deploy.digest)
+
     async def move(self, deploy: Deploy, by: Principal) -> Moved | Stop | TryAgain:
         """The pressed revision as a Draft in the platform's n8n project (ADR 0058, decision 4):
         created through n8n's API, read back, and kept only when its digest equals the pressed

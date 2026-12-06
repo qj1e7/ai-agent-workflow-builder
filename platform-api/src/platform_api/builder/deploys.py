@@ -319,6 +319,13 @@ class Target(Protocol):
         compared, or one an earlier try left there adopted. `by` pressed Deploy to live."""
         ...
 
+    async def newest(self, deploy: Deploy) -> bool | None:
+        """Whether a new workflow's draft is still the revision the deploy pressed, and not
+        discarded, so an Operator may test-run it again after its test run failed (ADR 0061,
+        amended 6 Dec 2026). None for a version that is no new workflow's draft: a change's, a
+        fix's and Deploy to live again's are never test-run again."""
+        ...
+
 
 class TurnsOn(Protocol):
     async def turn_on(self, deploy: Deploy, by: Principal) -> Live | Stop | TryAgain:
@@ -433,6 +440,7 @@ class Deploys:
         self._cards = CardLibrary(db)
         self._targets: list[_Served] = []
         self._wake = asyncio.Event()
+        self._also: list[Callable[[], Awaitable[None]]] = []
 
     def serve(
         self, target: Target, turns_on: TurnsOn | None = None, *, tests_marked: bool = False
@@ -444,6 +452,17 @@ class Deploys:
 
     def nudge(self) -> None:
         self._wake.set()
+
+    def also_each_round(self, work: Callable[[], Awaitable[None]]) -> None:
+        """Work the worker does at the end of each round, as ending the draft test records whose
+        run ended (ADR 0061, amended 6 Dec 2026)."""
+        self._also.append(work)
+
+    async def still_newest(self, deploy: Deploy) -> bool | None:
+        """Whether the deploy's new workflow's draft is still the revision it pressed (`newest`).
+        None for any other kind of version, and for one no target serves."""
+        served = next((s for s in self._targets if s.target.owns(deploy)), None)
+        return None if served is None else await served.target.newest(deploy)
 
     async def press(self, pressing: Pressing, person: Principal) -> Deploy:
         """Deploy to live. With the switch on it asks an Approver; off, it goes at once. The
@@ -606,6 +625,11 @@ class Deploys:
         await self._each(
             "state IN ('test_failed', 'failed') AND next_at IS NOT NULL", self._tell_the_card
         )
+        for work in self._also:
+            try:
+                await work()
+            except Exception:
+                log.exception("the deploys' worker could not finish its round")
 
     async def _tell_the_card(self, deploy: Deploy) -> None:
         """An approved deploy that ended in NOT_LIVE_AFTER_A_YES is due until its Teams card is
@@ -1510,6 +1534,31 @@ async def deploying_again(conn: Connection, use_case_id: str) -> bool:
         )
     ).fetchone()
     return row is not None
+
+
+async def newest_and_going(conn: Connection, use_case_id: str) -> tuple[Deploy | None, bool]:
+    """The workflow's newest deploy, whatever its state, and whether a deploy of it is on its
+    way, as a draft test run's press and each of its calls read them (ADR 0061, amended 6 Dec
+    2026)."""
+    row = await (
+        await conn.execute(
+            "SELECT * FROM builder.deploys WHERE use_case_id = %s"
+            " ORDER BY pressed_at DESC, deploy_id DESC LIMIT 1",
+            (use_case_id,),
+        )
+    ).fetchone()
+    return (None if row is None else _deploy(row)), await _going(conn, use_case_id) is not None
+
+
+async def reached_at(conn: Connection, deploy_id: str, state: DeployState) -> datetime | None:
+    """When the deploy reached the state, from its log."""
+    row = await (
+        await conn.execute(
+            "SELECT min(at) AS at FROM builder.deploy_steps WHERE deploy_id = %s AND state = %s",
+            (deploy_id, state),
+        )
+    ).fetchone()
+    return None if row is None else row["at"]
 
 
 async def _going(conn: Connection, use_case_id: str) -> Deploy | None:

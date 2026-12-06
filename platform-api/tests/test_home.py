@@ -2,7 +2,8 @@ import uuid
 from collections.abc import AsyncIterator
 from dataclasses import dataclass, replace
 from datetime import timedelta
-from typing import Any
+from types import SimpleNamespace
+from typing import Any, cast
 
 import httpx
 import pytest
@@ -12,6 +13,8 @@ from platform_api.app import create_app
 from platform_api.auth import DEV_PEOPLE
 from platform_api.builder import Builder, Home, TeamRequests, Watchlist
 from platform_api.builder.cards import VERSION_CHECKER_ID
+from platform_api.builder.draft_tests import TESTS_IT_FIRST
+from platform_api.builder.home import DeclinedItem, NeedsPage
 from platform_api.builder.models import WatchedSoftwareView
 from platform_api.monitoring import CannotRetry
 from platform_api.orchestration import (
@@ -1106,3 +1109,52 @@ def test_a_declined_test_run_with_no_recorded_decline_is_left_out_rather_than_fa
         RunId("run_1"), replace(SPEC, test=True), UserId("alice"), NOW, NOW, 1, rejected, (), None
     )
     assert runs_of([RunDetail(record, 0, None, None, ())], ALICE_NOW, {}).declined == ()
+
+
+async def test_a_declined_test_run_of_a_draft_says_why_do_a_test_run_again_would_make_no_run():
+    """W16d item 1, ADR 0061 amended 6 Dec 2026: Home offers Do a test run again on a draft only
+    when the press would start one, so each declined test run of a draft carries the press's
+    answer. A workflow that isn't a draft carries none and is never asked."""
+    asked: list[str] = []
+
+    class Refusing:
+        async def test_run_refused(self, use_case_id: str) -> str | None:
+            asked.append(use_case_id)
+            return TESTS_IT_FIRST
+
+    def declined(use_case_id: str) -> DeclinedItem:
+        return DeclinedItem(
+            run_id=RunId(f"run-{use_case_id}"),
+            use_case_id=use_case_id,
+            use_case_name=use_case_id,
+            started_at=NOW,
+            declined_at=NOW,
+            declined_by=UserId("bob"),
+            declined_by_name="Bob",
+            decline_reason=None,
+        )
+
+    page = NeedsPage(
+        approvals=[],
+        approvals_total=0,
+        stopped=[],
+        stopped_total=0,
+        declined=[declined("draft"), declined("live")],
+        declined_total=2,
+        questions_for_me=[],
+        questions_for_me_total=0,
+        next=None,
+    )
+    home = Home(cast(Any, Refusing()), *cast(Any, [None] * 5))
+    use_cases = [
+        SimpleNamespace(use_case_id="draft", state="draft"),
+        SimpleNamespace(use_case_id="live", state="on"),
+    ]
+
+    tested = await home._tested_again(page, cast(Any, use_cases))  # pyright: ignore[reportPrivateUsage]
+
+    assert [(d.use_case_id, d.test_refused) for d in tested.declined] == [
+        ("draft", TESTS_IT_FIRST),
+        ("live", None),
+    ]
+    assert asked == ["draft"]

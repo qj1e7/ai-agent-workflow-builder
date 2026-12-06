@@ -29,6 +29,7 @@ from platform_api.builder.deploys import (
     Stop,
     SystemPlace,
 )
+from platform_api.builder.draft_tests import DraftTests
 from platform_api.builder.drafted_workflows import DraftedWorkflows
 from platform_api.builder.fix_parts import FixLayouts, FixParts
 from platform_api.builder.fixes import STALE, Fixes, FixSettings
@@ -1078,6 +1079,11 @@ async def build(settings: Settings) -> Services:
         systems,
     )
     drafted.serve_deploys(deploys)
+    draft_tests = DraftTests(
+        db, deploys, approval_switch, systems, BuilderTrials(builder, orchestrator)
+    )
+    deploys.also_each_round(draft_tests.work_once)
+    builder.serve_draft_tests(draft_tests)
     planner_deploys = PlannerDeploys(
         db, deploy_approvals, deploys, builder, n8n.drafts, places=places
     )
