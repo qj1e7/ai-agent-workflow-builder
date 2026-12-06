@@ -770,6 +770,34 @@ async def test_the_approval_page_says_where_the_change_stands_after_the_yes_as_i
     assert await stands() == ({"state": settled, "words": words}, words)
 
 
+async def test_a_failed_change_s_page_stops_saying_the_old_version_runs_once_a_newer_one_is_live(
+    c: ChangeLab,
+):
+    """The Fable review of D4, m1. A change whose test run failed said "Version 1 keeps
+    running." on its approval page after a newer version, such as its fix, went live. The page
+    says what the change's own view says (one wording per fact)."""
+    use_case_id, _, sent = await c.sent()
+    await c.decide(sent["approval_id"], "bob")
+    await c.work()
+    c.trials.answer = Stop(DEPLOY_TEST_FAILED)
+    await c.work()
+    page = await c.page(sent["approval_id"], "bob")
+    assert page["after_yes"]["words"] == f"{TEST_FAILED} Version 1 keeps running."
+
+    second = await c.open(use_case_id)
+    c.edit(second, at_seven_thirty)
+    await c.done(second)
+    deployed = await c.deploy(second)
+    c.trials.answer = Passed()
+    await c.decide(deployed["approval_id"], "bob")
+    await c.work()
+    assert (await c.v.view(use_case_id))["version"] == 2
+
+    page = await c.page(sent["approval_id"], "bob")
+    assert page["after_yes"] == {"state": "test_failed", "words": TEST_FAILED}
+    assert (await c.change(sent["change_id"]))["said"] == TEST_FAILED
+
+
 async def test_its_words_say_the_live_version_keeps_running_only_while_the_workflow_is_on(
     c: ChangeLab,
 ):
