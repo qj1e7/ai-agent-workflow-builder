@@ -75,7 +75,7 @@ from platform_api.builder.drafted_workflows import (
     holds_a_key,
     made_of,
 )
-from platform_api.builder.explain import view_of
+from platform_api.builder.explain import view_of, wording_of
 from platform_api.builder.layout import NoteLine, record_runs, with_note_line
 from platform_api.builder.lifecycle import (
     ChangedOutside,
@@ -135,7 +135,7 @@ CHANGE_PREFIX: Final = "chg_"
 
 # The words people see. Each is listed under "Words to confirm" in the pull request.
 OPEN: Final = "Open in your sandbox copy."
-READ_BACK: Final = "Read back from the sandbox. Trying it on practice systems."
+READ_BACK: Final = "Read back from the sandbox."
 CHECKED_ONLY: Final = "Checked on practice systems."
 CHECKED: Final = f"{CHECKED_ONLY} Deploy it to live when it’s ready."
 """Said only to someone who can press Deploy to live now, of a change no scenario failed. Else
@@ -149,7 +149,7 @@ LIVE: Final = "Version {live} is live."
 LIVE_PAUSED: Final = (
     "Version {live} is saved. The workflow stays paused, so it runs once someone resumes it."
 )
-TEST_FAILED: Final = "The test run didn’t pass, so the change didn’t go live."
+TEST_FAILED: Final = "The test run stopped, so the change didn’t go live."
 DECLINED: Final = "Declined."
 EXPIRED: Final = "Nobody approved it in time, so it was dropped."
 STALE: Final = (
@@ -370,11 +370,12 @@ def and_meanwhile(
     return f"{words} {then}"
 
 
-def in_short_of(changes: Sequence[str]) -> str:
-    """The Teams card's In short: what changed, as the approval page leads with it. It shows on
-    the card once decided too, so it says nothing that stops being true then, such as what runs
-    meanwhile: the card's own asking line says that. Each line is whole, so only as many as fit
-    the card are named, and the rest are counted."""
+def in_short_of(changes: Sequence[str], summary: str = "") -> str:
+    """The Teams card's In short: the workflow's own summary when there is one, then what changed,
+    as the approval page has them. It shows on the card once decided too, so it says nothing that
+    stops being true then, such as what runs meanwhile: the card's own asking line says that.
+    Each line is whole, so only as many as fit the card are named, and the rest are counted."""
+    lead = f"{summary} " if summary else ""
 
     def told(shown: int) -> str:
         more = len(changes) - shown
@@ -382,9 +383,9 @@ def in_short_of(changes: Sequence[str]) -> str:
         return " ".join([*changes[:shown], *rest])
 
     shown = min(len(changes), CARD_CHANGES)
-    while shown > 1 and len(told(shown)) > CARD_SUMMARY_LIMIT:
+    while shown > 1 and len(lead) + len(told(shown)) > CARD_SUMMARY_LIMIT:
         shown -= 1
-    return told(shown)
+    return f"{lead}{told(shown)}"
 
 
 def said(row: ChangeRow, state: ChangeState, life: Lifecycle | None) -> str:
@@ -870,12 +871,13 @@ class Changes:
         assert row.document is not None and row.digest is not None
         async with self._db.connection("builder") as conn:
             base = await _version_document(conn, row.use_case_id, row.base_version)
+        summary = wording_of((await self._report(row)).summary)
         return DeployAsk(
             drafted_id=row.change_id,
             revision=row.base_version + 1,
             digest=Digest(row.digest),
             name=CHANGE_NAME.format(name=row.name),
-            in_short=in_short_of(changes_between(base, row.document)),
+            in_short=in_short_of(changes_between(base, row.document), summary),
             parties=frozenset({row.opened_by, by}),
             sent_by=by,
         )

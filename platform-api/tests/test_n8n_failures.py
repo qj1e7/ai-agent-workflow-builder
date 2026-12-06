@@ -322,7 +322,7 @@ async def test_a_place_the_source_does_not_have_fails_the_run_with_no_retry(r: R
 
 
 JIRA_READ = ReadCall("jira_tickets", "MOCK", "nosuchfield = 1")
-JIRA_REFUSED = QUERY_REFUSED.format(project="MOCK", status=" (400)")
+JIRA_REFUSED = QUERY_REFUSED.format(project="MOCK")
 OUR_JIRA_READ = {
     "name": "Read stale open tickets",
     "type": "CUSTOM.wabRead",
@@ -347,8 +347,8 @@ async def test_a_read_its_source_refused_fails_the_run_with_no_retry(postgres: P
         failure = (await r.runs())[0].state
         assert isinstance(failure, Failed)
         assert failure.failure.message.startswith(
-            "Stopped before it read anything. In “Read stale open tickets”, Jira refused to read "
-            "MOCK (400)."
+            "Stopped before it read anything. "
+            "Jira refused to read MOCK in “Read stale open tickets”."
         )
         assert not failure.failure.retryable
         check = await h.orchestrator.check_retry(failure.run_id)

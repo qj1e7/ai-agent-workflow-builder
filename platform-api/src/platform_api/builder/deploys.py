@@ -130,9 +130,7 @@ ASKED_WORDS: Final = "Waits for an Approver"
 TWO_ASKED_WORDS: Final = "Waits for 2 Approvers, one after the other"
 SKIPPED_WORDS: Final = "Some paths skip the Ask an Approver step"
 NO_STEP_WORDS: Final = "Nothing waits for an Approver on each run"
-TEST_FAILED: Final = (
-    "The test run didn’t pass, so it never went live. The workflow stays as it was."
-)
+TEST_FAILED: Final = "The test run stopped, so it never went live. The workflow stays as it was."
 TEST_DIDNT_START: Final = (
     "The test run didn’t start, so it never went live. The workflow stays as it was."
 )

@@ -1450,8 +1450,8 @@ def tell_touch(where: str, **kw: Any) -> Touch:
             "open tickets in Jira project “MOCK” that haven’t changed for 1 week",
         ),
         ("", "tickets in Jira project “MOCK”"),
-        ("labels = urgent", "tickets its own search picks in Jira project “MOCK”"),
-        ("={{ $json.q }}", "tickets its own search picks in Jira project “MOCK”"),
+        ("labels = urgent", "tickets that match its own search in Jira project “MOCK”"),
+        ("={{ $json.q }}", "tickets that match its own search in Jira project “MOCK”"),
     ],
 )
 def test_the_summary_says_which_tickets_from_the_blocks_own_search(query: str, said: str) -> None:

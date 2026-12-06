@@ -56,7 +56,7 @@ type TellWhat = Literal["result", "only_when_something_to_report"]
 type TellStatus = ToldStatus | Literal["sending"]
 
 FALLBACK = "A notice from AI Workflow Builder."
-SIGN_OFF = "A notice from AI Workflow Builder. It asks for nothing."
+SIGN_OFF = "From AI Workflow Builder. No action needed."
 SUBJECT_LIMIT = 200
 LABEL_LIMIT = 200
 THE_LIST = "the team’s list"

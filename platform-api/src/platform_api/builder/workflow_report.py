@@ -797,13 +797,13 @@ _OPEN = re.compile(
     re.IGNORECASE,
 )
 _QUIET = re.compile(r'updated\s*<=?\s*"?-(\d+)([dw])"?', re.IGNORECASE)
-SEARCH_PICKS = "tickets its own search picks"
+SEARCH_PICKS = "tickets that match its own search"
 
 
 def _tickets(parameters: Mapping[str, JsonValue]) -> tuple[str, str]:
     """Which Jira tickets a Read block reads, said from its own search, never guessed. Only the
     clauses listed here are understood (open, and not updated for N days or weeks). A search with
-    any other clause reads "tickets its own search picks"."""
+    any other clause reads "tickets that match its own search"."""
     query = parameters.get("query")
     if not isinstance(query, str) or not query.strip():
         return ("tickets", "")

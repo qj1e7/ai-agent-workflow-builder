@@ -562,8 +562,13 @@ async def test_the_teams_card_leads_with_what_changed_as_the_approval_page_does(
     await c.approvals.work_once()
 
     assert page["change"]["changes"] == ["Now runs every day at 7:30."]
-    assert c.channel.posted[-1].in_short == "Now runs every day at 7:30.", (
-        "never what runs meanwhile, which stops being true once the change goes live (walk 13)"
+    summary = (
+        "Reads releases of GitHub repo “langchain-ai/langgraph” and Jira “MOCK”. It can create "
+        "Jira tickets in “MOCK”, each after approval. It changes nothing else."
+    )
+    assert c.channel.posted[-1].in_short == f"{summary} Now runs every day at 7:30.", (
+        "the workflow's summary, then what changed (walk 17), never what runs meanwhile, which "
+        "stops being true once the change goes live (walk 13)"
     )
 
 
@@ -779,7 +784,7 @@ async def test_its_words_say_the_live_version_keeps_running_only_while_the_workf
     await c.work()
     c.trials.answer = Stop(DEPLOY_TEST_FAILED)
     await c.work()
-    failed = "The test run didn’t pass, so the change didn’t go live."
+    failed = "The test run stopped, so the change didn’t go live."
     assert (await c.change(sent["change_id"]))["said"] == f"{failed} The workflow stays paused."
 
     assert (await c.v.own.lab.move("alice", "resume", use_case_id)).status_code == 200

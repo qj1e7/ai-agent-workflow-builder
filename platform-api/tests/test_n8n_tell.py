@@ -224,7 +224,7 @@ async def test_a_tell_claims_no_change_and_names_no_proposal(t: Tells):
     [post] = t.flow.posts
     assert "Upgrade LangGraph" not in json.dumps(post)
     assert "Propose a change" not in json.dumps(post)
-    assert "It asks for nothing." in post["emailHtml"]
+    assert "No action needed." in post["emailHtml"]
 
 
 async def test_a_tell_after_the_write_also_reports_what_the_gateway_made(t: Tells):

@@ -3,7 +3,7 @@
   "use_case_id": "uc_01JDRAFTRELEASE",
   "name": "Release check",
   "state": "read_back",
-  "said": "Read back from the sandbox. Trying it on practice systems.",
+  "said": "Read back from the sandbox.",
   "base_version": 1,
   "opened_by": "carol",
   "opened_by_name": "Carol",

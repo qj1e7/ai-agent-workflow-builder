@@ -44,8 +44,7 @@ TEXT_LIMIT: Final = 8 * 1024
 """A page's text as a Read block gives it, at most the size of one agent input."""
 _RETRY_STATUSES: Final = frozenset({429, 500, 502, 503, 504})
 TOKEN_REFUSED: Final = (
-    "Confluence refused the token ({status}). Replace the Confluence token "
-    "(CONFLUENCE_API_TOKEN), then retry."
+    "Confluence refused the token. Replace the Confluence token (CONFLUENCE_API_TOKEN), then retry."
 )
 NOT_CONNECTED: Final = "Confluence is not connected. Ask whoever set up the platform to connect it."
 NAME_IT_BY_ID: Final = (
@@ -130,10 +129,10 @@ def confluence_identity(settings: ConfluenceSettings) -> Identity:
 def _status_failure(status: int, doing: str) -> ConfluenceError:
     """A 403 on a page is the page, which the key may not read, not the key itself."""
     if status == 401:
-        return ConfluenceRefused(TOKEN_REFUSED.format(status=status), status)
+        return ConfluenceRefused(TOKEN_REFUSED, status)
     if 400 <= status < 500 and status != 429:
-        return ConfluenceRefused(f"Confluence refused to {doing} ({status}).", status)
-    return ConfluenceUnavailable(f"Confluence could not {doing} ({status}).", status)
+        return ConfluenceRefused(f"Confluence refused to {doing}.", status)
+    return ConfluenceUnavailable(f"Confluence could not {doing}.", status)
 
 
 class ConfluenceRest:
