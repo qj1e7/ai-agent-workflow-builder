@@ -35,6 +35,30 @@ status: accepted
 - A test run still stops at the step and asks nobody. The approval switch covers only Deploy to live, so the step asks whether it is on or off.
 - The practice case "Approver says no" passes for such a step only when the run leaves it by No.
 
+**Amended on 6 Dec 2026, after W16c, decided by the team lead,** so an Operator can test-run a draft again after its deploy's test run failed. Until now a draft's version counted in the version check only while a deploy tested it. So a Test run pressed after that stopped at its first call, and W16c took the button away. Now a draft's version also counts for one test run an Operator starts, bound to that run. It is still a test run: it writes nothing, posts nothing and asks nobody, and it never makes the version deployed.
+
+- **Which drafts.** A new workflow's draft, whether drafted, built in the sandbox or laid out by the Planner, whose newest deploy moved it into the platform's n8n and ended because its test run didn't pass. It counts only while the draft is still the version that deploy moved: the same run digest, and n8n still holds that n8n version with the settings the deploy recorded and the pins the platform put on. A change's version and a fix's version are not covered. Their test run tried a version beside the one in use, and their next step stays Fix it for me (ADR 0055, amended 6 Dec 2026) or a sandbox copy.
+- **Who presses.** Any Operator, with Test run on the draft's page or Do a test run again on a stopped test run of the draft. An Approver starts no runs, as before.
+- **One at a time.** A press is refused while a test run of the workflow is waiting or working, its deploy's own included, and while a deploy of it is on its way.
+- **How long a draft may be test-run.** Until the first of these happens: someone presses Deploy to live on it, the draft gets a new revision, it is deleted, a system the failed deploy's record names changes its address or account, approval was off at that deploy's press and an Approver has turned it on since, or 7 days pass after its test run failed. After that, only Deploy to live tests it, and its page says so.
+- **How each test run is bound.** Each press makes one record under its own id. The record names the draft, the failed deploy, the n8n workflow and version that deploy moved, its run digest and settings, the pins the platform checked at the press, who pressed, and the run's id. The run's start item is ours, issued for that run. The first call counts the draft's version only when all of these hold: the start is a test start whose start item names the record's run, its execution runs the record's n8n version with the record's settings, and the run digest the platform stored for that n8n version is the record's. n8n's execution id is linked to the run only after the start item checks out, as today, so it never finds a record. Each later call reads the same record through the run, so a run whose record ended stops at its next call. The record ends when its run ends, however it ends, and never counts again. Do a test run again makes a new record for a new run.
+- **Versions tried beside the version in use get the same binding.** A change's or a fix's version counts only for its own deploy's test run, bound to that run's id. Today it counts for any test start, at any time.
+- **What the run reads.** Its Ask an Approver steps and its writes are read from the failed deploy's record, as its deploy's test run read them. So it stops at a step as passed and asks nobody.
+- **It still writes and posts nothing.** Everything section 4's "Test runs" says still holds. The platform pins every block that isn't ours and isn't known to only read. The start refuses a draft with a block that has no pin, or whose pins changed since the press. The write gateway refuses its writes, a Tell sends nothing, and it starts again only from its first step. Its reads are real, with the keys on Settings, Systems, as its deploy's test run's were. Those are the places the deploy approval page showed.
+- **A pass puts nothing live.** The draft stays a draft: "Test run passed. Deploy to live puts it live." Deploy to live works as before. With the switch on it asks an Approver, and it runs its own test run.
+- **What still refuses.**
+  - Run now and every schedule run of a draft, as before.
+  - A test run of a draft no deploy has moved, or whose deploy ended before its test run: "Deploy to live tests this draft first."
+  - A press once the draft may no longer be test-run. The reason comes first, then "Deploy to live tests it again.":
+    - "It changed since its last test."
+    - "A system it uses changed since."
+    - "Approval is on now."
+    - "Its last test was over 7 days ago."
+  - A press while another test run or a deploy is going: "A test run is already going." or "Deploy to live is testing it now."
+  - Any test start with no record of its own stops at its first call: "This version isn’t live." So does a live start of the draft, with or without a record.
+  - "Only Deploy to live tests a draft…" goes.
+- **The next step on a stopped test run of a draft** (W16d, follow-up 1). This covers the deploy's own test run and an Operator's. While the draft may be test-run, the one next step is Do a test run again. Otherwise it is Deploy to live on the workflow's page, with "Open the run to see why. Deploy to live tests it again." Retry is never offered there: a test run starts again only from its first step, and a draft's starts as a new run. Home's card and the run page take the step from the platform's check, the same check the press makes, never from the run's own fields. So the button is never shown dead (principle 9). The draft's page shows Test run only in the same case, as its one primary action, with "Open the run to see why. Test run tries it again."
+
 **Upgrade note for DG13 (builder 0044).** A record from before named one Jira, so the upgrade describes only Jira again, with the places the platform holds at the first start, and keeps every other system as recorded. A workflow that is off for a change keeps its record, and a deploy still waiting for an Approver, or approved and not yet moved, goes no further until someone presses Deploy to live again. So:
 
 - Don't change Jira's settings or any key's settings (`JIRA_`, `N8N_KEY_`) in the same restart as this upgrade. Upgrade first, check that workflows run, then change them, so the change pauses the workflows that use it as usual.
@@ -174,6 +198,17 @@ Since 3 Dec 2026:
 - **A block a pin can't stop can't be tried.** If the plan's spike finds a kind of block that a pin doesn't stop in a test run, such as an AI Agent's tool, a version with one doesn't pass its test run, so it can't go live.
 - **The sponsor's rules become options.** "No write action runs without approval in Teams" and the access review's two Approvers came from the sponsor. A team keeps them by leaving the switch on and adding Ask an Approver, but nothing in the platform makes it do so.
 
+- **A draft that isn't live can read real systems again and again.** Before, a draft read them once, in its deploy's test run, right after an Approver looked. Now any Operator can test-run it for 7 days after that test failed. For example, Bob presses Do a test run again on Carol's draft five times in a day. Each run reads Jira project OPS with the team's key and shows the tickets on its run page, though Bob can't see OPS in Jira. These guards still hold:
+  - The draft is exactly the version the Approver approved, or approval was off and still is.
+  - One test run goes at a time.
+  - Nothing is written or posted.
+  - Each press is logged with who pressed.
+
+  The key on Settings, Systems already lets any Operator read what that key reads (DG13).
+- **A second way past the first call.** The version check now lets a version that no record makes deployed pass the first call in a second case: a bound draft test run, beside its deploy's test run. A bug in the binding could let another run, or a live run, run the draft. Two examples: matching the record by the n8n version alone, or forgetting that the record counts only for a test start. These guards still hold: a live start never counts a version that no record makes deployed (`counted_for`), a test run writes nothing, and the invariant tests below cover it.
+- **The Approver's look gets older.** A draft test run may run up to 7 days after the Approver saw the version. It reads the same places, but the data in them may have changed. It writes nothing, so the risk is in what a run page shows, not in what changes.
+- **A pass may be read as approval.** The draft stays a draft. The words say Deploy to live puts it live, and with the switch on that press still asks an Approver.
+
 ## Considered options
 
 - **Keep an approval on each run for writes (the old rule).** The safest for data: an Approver sees each change before it happens. But every write waits for a person, people must answer Teams all day, and a workflow is never fully automatic, which is the opposite of the team lead's request.
@@ -188,6 +223,33 @@ Since 3 Dec 2026:
 - **Evals change.** The drafter's golden cases that expect two Approvers at set-up, or a native Jira write sent back, expect the new behaviour. So do the Planner's cases that expect a refusal to skip a yes.
 - **The glossary changed on 3 Dec 2026.** Deploy to live, Approval switch, Deploy approval, Deployed version, Risk note, Ask an Approver and System key are current. Safety checker, Approval gate, Moving a version, n8n block and Write action changed to match. Set-up approval, Platform key and Connection are retired.
 - **The chat-first sketch shows it,** and its README marks it accepted. The sketch still draws the block as Ask for approval and the Planner's set-up card with Turn on. Both are redrawn before the pull requests that build them.
+
+**Tests for the draft test run (amended 6 Dec 2026).**
+
+P1, `platform-api/tests/invariants/test_only_deployed_runs.py`:
+
+1. A draft whose deploy's test failed, with a record in place: Run now and a schedule run of its version stop at their first call with "This version isn’t live."
+2. The bound test run's first call goes on. A test start for another run of the same n8n version and settings, with no record of its own, stops at its first call.
+3. A start item for the record's run fails its first call when its execution runs another n8n version, or other settings, or a version whose stored run digest isn't the record's.
+4. Each end gets its own case: Deploy to live pressed, a new revision, the draft deleted, a system moved, approval turned on after an off press, 7 days, and the run ended. In each case the press answers 409 with its words and makes no run, and a run whose record ended meanwhile stops at its next call.
+5. A draft never moved, or whose deploy ended before its test run: the press makes no run.
+6. A second press while a test run of the workflow waits or works, or while a deploy is on its way, makes no run.
+7. A change's or a fix's version gets no record. A test start of a version tried beside the version in use stops at its first call once its own deploy's test run ended. This is the scenario of W13d, major 1.
+8. An execution with no start item, which n8n's execution id alone would link, never finds a record.
+
+P5, `platform-api/tests/invariants/test_test_run_writes_nothing.py`:
+
+9. A bound draft test run asks nobody. The gateway refuses its writes, and its Tell sends nothing.
+10. A draft test run never starts while a block it would run for real has no pin, or while its pins changed since the press.
+11. A stopped draft test run offers Do a test run again, never Retry and never n8n's own retry.
+
+Other tests:
+
+12. P3, `test_actions_logged.py`: the press and who pressed are logged, and the record's end is logged with why.
+13. P1 or deploys: a passing draft test run writes no deploy record that counts, and the workflow stays a draft.
+14. Portal, vitest: Home's Do a test run again, the run page's step and the draft page's Test run show only when the platform's check says the start would go. Otherwise Deploy to live is the step.
+
+The sketch (`docs/design/chat-first/prototype.html`) shows it first, as AGENTS.md asks. `GLOSSARY.md`'s Draft and Test run entries gain "and an Operator may test-run it again for 7 days after its deploy's test run failed".
 
 ## The team lead's answers, 3 Dec 2026
 

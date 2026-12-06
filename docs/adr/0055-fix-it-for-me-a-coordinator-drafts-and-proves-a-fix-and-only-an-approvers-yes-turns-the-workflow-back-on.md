@@ -319,7 +319,7 @@ Words, 26 Nov 2026: by the team lead's rule of 25 Nov, nothing a person sees use
 Walk 8 showed that Fix it for me couldn't finish a fix to a workflow with an Ask for approval step for two Approvers and no write, whose Set block read a block the workflow doesn't have, as `$('No such block')` or `$items('No such block')`. Four changes let it finish. Sentences marked "(needs OK)" need the team lead's OK.
 
 - **A fix may take a read out.** The scope check (PR 4) read a value the fix took away as if the fix had added it, so removing `$('No such block')` was refused as adding a key. Now code checks the old value and the new one for a key itself, and only the new value for a read. A fix may remove a read, but a value it writes may read no key and no other block. A new value that reads `$()`, `$env`, `$credentials`, `$vars`, `$node` or `$evaluateExpression` is a new widening, `reads_a_key`: "reads where a key can be" (needs OK). `$items` and any other expression stay `cant_check`. Adding, moving or dropping a key stays `adds_a_key`, and its words become "touches a key" (needs OK), since a fix that drops a key adds none. The check still denies by default, and each widening keeps its red-team case.
-- **A version with no write is graded on what it does.** ADR 0054, section 5, has the happy path reach the yes with the expected change. A version with no write has nothing to approve, so its Ask step leaves by Nothing to change, and every case failed. Now, in a version with no write, the happy path passes when the run reaches the yes, finishes, or ends with nothing new: "It reaches the approval step, runs to the end, or ends with nothing new." (needs OK). Approver says no passes when it ends as Declined, finishes, or ends with nothing new: "It ends as Declined, runs to the end, or ends with nothing new." (needs OK). Code builds both from the endings it passes (walk 10, minor 3). The replay of the stop is a happy path, so the same rule holds for it. A version with a write keeps the strict rule. A version has no write only when every block is known to only read or is a notice that writes nothing: one of n8n's own blocks that could change something, such as a Jira create, is a write, as the deploy record names it (the Fable review of W10a, major 1). `orchestration/scenario_grades.py` holds both.
+- **A version with no write is graded on what it does.** ADR 0054, section 5, has the happy path reach the yes with the expected change. A version with no write has nothing to approve, so its Ask step leaves by Nothing to change, and every case failed. Now, in a version with no write, the happy path passes when the run reaches the yes, finishes, or ends with nothing new: "It reaches the approval step, runs to the end, or ends with nothing new." (needs OK). Approver says no passes when it ends as Declined, finishes, or ends with nothing new: "It ends as Declined, runs to the end, or ends with nothing new." (needs OK). Code builds both from the endings it passes (walk 10, minor 3). The replay of the stop is a happy path, so the same rule holds for it. A version with a write keeps the strict rule. What counts as a version with no write changed on 6 Dec 2026, below. `orchestration/scenario_grades.py` holds both.
 - **Progress counts where the run stopped.** Section 4 counted only passes. A round that got every case past the stop, but not yet to a pass, made no progress, and the fix was handed back. Now a round makes progress when more scenarios pass than in the round before, or when a run stops later than before and none stops earlier. Either way, none that passed may fail now. Later means at a block after the one where it stopped before, or past every block. The first round is held to the stopped version's results. The round's sentence reads "better than before" or "no better than before", and the hand-back's reason reads "A change didn't make more cases pass or get further." (needs OK).
 - **A fix records what it spent.** The cost count (PR 3) never left the runtime. `builder.fixes` counts only the calls platform-api makes with Simulation mode's model, so walk 8's fixes showed 0 calls. Now `fix_proposed` and `fix_handed_back` carry `spent`. That is every model call the fix made, the coordinator's, its sub-agents' and each one platform-api made for it, and their cost in US dollars, each of platform-api's at the most it can cost (PR 5). Neither this ADR nor the sketch says where a cost shows. So once the fix ends, the fix's section on the run page says it in one line: "This fix made 4 AI model calls, costing about $0.03." (needs OK).
 - **Evals.** The set gains walk 8's two shapes, each fixed in one round. It also gains a first round that gets every case further but passes none, then a second round that passes.
@@ -335,3 +335,145 @@ Walk 8 (major 2) found no Fix it for me after any change through a sandbox copy:
 Anything else is still refused, in the words "Fix it for me works only on a version the platform made or approved, and this run’s version wasn’t.": a version kept from n8n's editor before the drift check, a workflow made in n8n, the Software watchlist, a version whose read-back holds a key, and one that reads back to something a plan can't hold. The plan the coordinator gets never holds a key. The fixed version is laid out, graded, checked before deploy and approved by its digest as before, so who approves and what turns the workflow back on are unchanged.
 
 A fix keeps the time zone of the version it fixes, as that version's document holds it (W10f, finding 3). Each layout of a fix, and each read-back check of a plan, sets the version's own zone where it set the team's. Before this, a version whose zone isn't the team's, such as one that went live before the team's time zone setting moved, got no fix, with the wrong reason given, or a fix that moved its runs to the team's zone. ADR 0051 lists another time zone under Fixed for you, which code puts right in each layout. A fix doesn't put it right, since that would change more than the failed part. On the fix, the zone its version already runs on is a risk note, not a stop. The Approver reads "Runs on another time zone" under What looks risky. The team lead let this stand as built on 6 Dec 2026. Any other zone still stops the fix. The scenarios, the check, the Approver's digest and the test run all see the same document, in the version's own zone.
+
+## Amended, 6 Dec 2026: what counts as no write
+
+Amended on 6 Dec 2026, by the team lead's decision, to loosen what counts as a version with no write. The team lead's words: "a workflow counts as no write whenever the safety checker finds no known write step." This weakens a safety rule that the Fable review of W10a (major 1) set, so the risks are below. A Fable safety review of this amendment comes before any code.
+
+**Why it matters.** Since 5 Dec, a version with no write is graded on what it does. Its Normal run passes when the run reaches the approval step, runs to the end, or ends with nothing new. Its An Approver says no passes when it ends as Declined, runs to the end, or ends with nothing new. A version with a write keeps the strict rule: Normal run must reach the approval step, and An Approver says no must end as Declined. Until now a version was strict when it had an Ask an Approver step and any block the deploy record names as a change. That included HTTP Request, Code and n8n's own posts, which the checker counts as changes by default.
+
+### The rule
+
+A version is graded strictly when it has an Ask an Approver step and a known write step. A known write step is:
+
+- our Make the approved changes;
+- our Propose a change, or an Agent block, unless the platform knows its agent never proposes a change;
+- any other block the deploy record names as a change (`asked_before_writes`), except:
+  - HTTP Request, whatever its method;
+  - Code;
+  - one of n8n's own blocks set to an operation the class file classes as a post, such as a Slack post;
+  - a trigger, which changes its system when the workflow goes on, never in a run, so no step can ask before it.
+
+Every other version is graded as no write.
+
+Block by block:
+
+- **No write:** our other blocks (Start from the Portal, Record the run, Read, Ask an Approver, Tell, Report a failure). n8n's data and routing blocks the deploy record doesn't name, such as Edit Fields, Merge, IF and Filter. A read the class file names, at a public address. HTTP Request with any method, GET, POST, PUT, PATCH or DELETE, written out or picked by an expression. Code. n8n's posts.
+- **Still a write, deny by default:** n8n's own blocks the class file names, set to anything it doesn't class as a read or a post, such as a Jira create or a Google Sheets append. Every block the class file can't describe other than HTTP Request and Code, such as GitLab, Postgres, GraphQL, AI Transform or n8n's AI Agent. Remove Duplicates set to keep what it saw, and Merge in SQL mode, as the deploy record names them today. A block turned off, as the record counts it.
+- **Can't run at all, so the grade doesn't matter:** Execute Command, Function and Git, which n8n never loads, and Execute Workflow and the n8n block, which the platform holds. The checker stops a version with one.
+
+HTTP Request and Code are matched by their exact types, `n8n-nodes-base.httpRequest` and `n8n-nodes-base.code`, in any version. HTTP Request Tool and Code Tool are other types, so they count as writes.
+
+**One source.** One function of the safety checker gives a document's known write steps. The grader (`scenario_grades._writes`) and the new risk note both read it, so they never disagree. Nothing else reads it. The deploy record, whether an Ask an Approver step asks with nothing proposed, the test run's pins, the run page and the workflow report keep reading `asked_before_writes` and `_n8ns_changes`, deny by default, as before.
+
+### What changes, place by place
+
+| Where | Today | After this amendment |
+|---|---|---|
+| The grader, `_writes` | Strict when the version has an Ask and any block the deploy record names as a change | Strict when it has an Ask and a known write step |
+| The grader's endings and Expected words | A version with no write may end as it says. An Approver says no must still end as Declined when its run reached a step that asks with nothing proposed | Unchanged code. More versions end as they say. The Declined rule still counts HTTP Request and Code as changes |
+| The simulation plan | `could_change` holds the deploy record's changes | Gains the known write steps. The grader's module words say the new rule |
+| Fix it for me: progress, done, the store and "Every scenario passed on practice systems." | Every case must pass by the grader | Unchanged code. A fix whose runs skip the Ask before an HTTP Request, Code or post step now passes |
+| Refining a draft | Every case must pass by the grader | As for a fix |
+| Practice lines, such as "Practice run: all 6 cases passed" | Code's count | Unchanged words, plus the new risk note |
+| Deploy record and each write's "asked" | Names HTTP Request, Code and n8n's posts as changes | Unchanged |
+| Ask an Approver on a live run | A step that guards one of n8n's changes asks on every run that reaches it, even with nothing proposed | Unchanged. A step before an HTTP Request or Code step still asks |
+| Test run pins | Every block that isn't ours and isn't known to only read is pinned | Unchanged |
+| Run page, "Changed nothing." | Only when none of n8n's blocks that could change or send something ran | Unchanged. A run where HTTP Request or Code ran says they may have changed data |
+| Workflow report and each write's line on the approval page | HTTP Request and Code "could change or send data". "Runs with no approval on each run." or "Waits for an Approver on each run." | Unchanged |
+| Safety checker's notes | "Does something the checker can’t describe" for HTTP Request and Code | Unchanged, plus the new note |
+
+### What people see
+
+One new risk note, from the safety checker. It names each block this amendment lets through that an Ask an Approver step guards, in a version graded as no write:
+
+> Practice doesn’t check that “Send to API” waits for approval.
+
+With two or more: "Practice doesn’t check that “Send to API” and “Clean up” wait for approval." It never stops a version. It shows wherever risk notes show: What looks risky on the deploy approval page, on a fix's and a change's approval pages, and on the draft's card.
+
+Nothing else changes in words. The practice lines keep their counts. Each case's Expected already says what code passed it on, such as "It reaches the approval step, runs to the end, or ends with nothing new." A pinned HTTP Request is already named as one no case tried. So a pass never claims a check the grader didn't make (principle 5), and the Approver decides on the note and each step's own line, not the practice count (principle 6).
+
+### Risks
+
+- **A step that changes data can skip the Ask, and practice still passes.** Take the W10a review's shape with HTTP Request in place of the Jira create: Start from the Portal, an IF named “Is it new”, an Ask an Approver step, and after its Yes exit an HTTP Request that sends a POST to `https://hr.example.com/users/remove`. Fix it for me sets the IF's condition to `={{ false }}`, which the scope check allows, so every run takes the IF's other branch and never reaches the Ask. Before this amendment, Normal run and An Approver says no fail, and the fix can't be stored. Now both pass with "It ran to the end.". The fix is stored and proposed, and its approval page reads "Every scenario passed on practice systems." beside "It passes the safety check." and "No Ask an Approver step was removed or asks fewer Approvers.". If the IF's other branch also leads to the HTTP Request, every live run of the fixed version removes people with no approval. A Code step that calls the same address does the same. An Operator's own draft of that shape reads "Practice run: all 2 cases passed" on its deploy approval page.
+- **What practice no longer shows.** A pass no longer means a run reached the Ask an Approver step before an HTTP Request, a Code step or one of n8n's posts. Practice never ran a pinned HTTP Request anyway. Code runs in practice with no way out, so a Code step that calls out fails its case, but only in a case that reaches it.
+- **The W10a review's major 1 is open again** for HTTP Request, Code and n8n's posts. It stays closed for every known write step.
+- **A fix or a refinement can be stored with a skipped Ask.** Only the grader refused one before. The scope check reads each block alone, so it can't see where runs go.
+- **With the approval switch off,** nobody reads the note, the step's line or the practice result before such a version goes live.
+
+### What still guards each run
+
+These don't change:
+
+- **Test runs write nothing.** A test run pins every block that isn't ours and isn't known to only read, HTTP Request, Code and n8n's posts included, and doesn't start while one is unpinned. The gateway refuses a test run.
+- **Deploy to live.** With the switch on, an Approver who is not a party approves the exact version. They read In short, where HTTP Request and Code could change or send data, What looks risky, with "Does something the checker can’t describe" and the new note, and each step's line, "Runs with no approval on each run." when some path skips the Ask. With it off, nobody does.
+- **The Ask an Approver step on each live run.** Whether a step asks comes from the deploy record, which still counts HTTP Request and Code as changes. A step before one asks on every live run that reaches it, even with nothing proposed (ADR 0061, amended 5 Dec 2026). A block after its Yes exit runs only after Yes, since none of our steps may be set to go on. What is lost is practice's proof that runs reach the step.
+- **The drift check.** Only the deployed version runs, and a version changed in n8n is turned off within a minute (ADR 0061, section 4).
+- **The run page.** A run where HTTP Request or Code ran says they may have changed data in another system, never "Changed nothing.".
+- **The fix's scope check** still refuses a new or rewired path, a removed or moved Ask, a changed method and a new host. Only a value, such as an IF's condition, can steer runs around the step.
+- **An Approver says no** must still end as Declined when its run reaches a step that asks with nothing proposed, also when that step guards only an HTTP Request or Code step.
+
+### Tests the build adds
+
+Each is an invariant test. The Fable review checks the list.
+
+1. For each kind of known write step after an Ask (Make the approved changes, Propose a change, an Agent that can propose, a Jira create, a type the class file doesn't name such as Postgres, and one turned off), a fix that sends every run around the Ask still fails Normal run and An Approver says no.
+2. The accepted risk, named as such: the same shape with no Propose a change, and only an HTTP Request (POST, PUT, DELETE, and a method an expression picks), only a Code step, or only a Slack post after the Ask, passes both cases with "It ran to the end.". A later change that tightens or loosens this must change the test.
+3. HTTP Request and Code match only by exact type: HTTP Request Tool, Code Tool, GraphQL, AI Transform and an unknown type count as known writes.
+4. Only the grader changes: for every document in the checker's and the grader's test sets, `asked_before_writes`, `guarded_by_asks`, `unpinned_for_tests`, `skipped_in_tests` and the workflow report give the same answers as before.
+5. A step whose Yes exit leads only to an HTTP Request asks on each live run with nothing proposed. A test run of that version won't start with the HTTP Request unpinned. A live run where it ran ends as may have changed data, never as nothing to write.
+6. An Approver says no still fails when its run reaches a step that guards only an HTTP Request and doesn't end as Declined.
+7. The risk note: one sentence naming each block the amendment lets through that an Ask guards, in a version graded as no write. None for a version with a known write step, with no Ask, or for a block no Ask guards. It never stops a version, and it reads the same function as the grader.
+8. Fix it for me end to end on the HTTP Request shape: the fix is stored and proposed, its approval page shows the note, Deploy to live with the switch on waits for an Approver who is not a party, and the deploy record names the HTTP Request as not asked when the IF's other branch reaches it.
+9. The scope check still refuses a changed HTTP method (`adds_a_write`) and a path rewired around the Ask.
+10. Portal: the note shows under What looks risky on the deploy, fix and change approval pages, and the practice line keeps its count.
+
+## Amended, 6 Dec 2026: Fix it for me on a change whose test run failed
+
+W13a refused Fix it for me on a change's test run that failed. The run had tried the change's version, beside the version in use, but the fix started from the version in use, which never ran it. On 6 Dec 2026 the team lead decided to offer it, starting from the change's version.
+
+- **When it is offered.** On the test run of a change's Deploy to live (ADR 0058, decision 5) that didn't pass, when all of these hold:
+  - The run's execution ran the change's version, with the digest the change holds and its deploy named.
+  - The change ended as "The test run didn’t pass".
+  - The version in use is still the one the change was made from.
+
+  Section 1's other rules still hold: the cause is inside the workflow, the block is one a fix may change, and one fix runs for a workflow at a time.
+- **What it starts from.** The change's version is the stopped version. Its plan is the change's copy read back against the plan of the version it was made from, as Done read it (amended 5 Dec 2026). The scope check, the replay of the stop and every round measure the fix against the change's version. So the fix keeps the change's edits and changes only the failed part.
+- **What it becomes.** A fix of its own, which names the change it came from. The change stays as it ended, as its record. Nothing of it is still waiting, because its test run came only after its approval, or with approval off.
+- **How it goes live.** As any fix does: Deploy to live, beside the version in use.
+  - **The switch.** With it on, one Approver who isn't a party decides. With it off, the fix goes straight to its test run.
+  - **The parties.** The fix's own: who asked, who answered its question and who pressed. The change's: who made the copy and who pressed its Deploy to live.
+  - **The approval page.** It leads with everything that differs from the version in use, the change's edits and the fix's together. It marks which part the fix changed, because the change's approval covered only the change's digest. It says "Fixes a change that didn’t pass its test run."
+  - **Then.** The one real test run, beside the version in use, and the workflow goes on once that run passes.
+- **When it goes stale.** A newer version of the workflow drops it, as section 7 says. A change opened meanwhile from the version in use may go ahead too. Whichever goes live first makes the other stale, as for any fix and change today.
+- **What stays refused.**
+  - A new workflow's draft, which never went live. Its own Edit changes it, and a fix goes live beside a version in use, which a draft doesn't have: "This draft isn’t live yet, so a fix can’t help. Edit it, then deploy it."
+  - A fix's version whose test run failed, that is, a fix of a fix: "This version isn’t live yet, so a fix can’t help. Change it through a sandbox copy."
+  - As before: a plain test run that ran a version left as n8n's draft (W13d, major 1), and a run whose n8n version can't be read.
+  - A change that was dropped, declined, discarded or went live, and one whose test run never started.
+- **A fix and ADR 0061's draft test run (amended 6 Dec 2026).** A fixed version is never test-run before Deploy to live. Until then it exists only as the builder's record and its simulation, and only Deploy to live moves a version into the platform's n8n (ADR 0058, decision 4, and ADR 0061). Its simulation on practice systems is its proof until then. A draft test run that stops is a run of a new workflow's draft, so it gets the refusal above, not a fix.
+- **A stop at the first call because the version isn't live** (W16d, follow-up 8). It gets its own refusal, checked before "inside the workflow", as a failed check already is: "This version isn’t live, so a fix can’t help." The cause is which version ran, not a block. The run's own next step says what to do: Do a test run again, or Deploy to live.
+
+**Risks.**
+
+- **The fix builds on a version that never ran live.** For example, Bob's change adds a filter to "Read stale tickets" and also a new "Post in Slack" step. Its test run fails at the filter, and the fix rewrites the filter. The Approver now decides on Bob's Slack post as well as the fix, though only the filter failed. If the page led with the fix alone, the Slack step would ride along unseen. These guards still hold:
+  - The approval covers the fixed version's digest.
+  - The page leads with everything that differs from the version in use.
+  - Bob is a party.
+  - The checker grades the whole version, and the real test run writes nothing.
+- **With the switch off, nobody else looks.** A person's change and the AI's fix of it go live with nobody else looking at either, as for a fix today.
+- **The scope check holds the fix to the change's version, not the version in use.** The fix still changes only the failed part. The scope check never measured the change itself, because a person made it.
+- **More fixes, more cost and more approvals.** A failed change can now lead to a fix, which may cost up to $2. A fix of a fix stays refused, so the chain stops at one fix.
+
+**Tests the build must add.**
+
+1. The offer on a change's failed deploy test run is "can". The fix's stopped plan is the change's read-back plan, and `fix_started` names the change.
+2. A store that differs from the change's version outside the failed part is refused, because the scope is measured against the change, not the version in use. That includes a store that puts another block back as the version in use had it.
+3. Its Deploy to live moves it beside the version in use, from the change's base version. Once it is on, the new version holds the fixed document, and the change still reads "The test run didn’t pass".
+4. P4, `test_no_self_approval.py`: the change's maker and presser, and the fix's asker, answerer and presser, are each refused as own work. Another Approver decides.
+5. The approval page leads with what differs from the version in use, the change and the fix together, and marks the fix's part.
+6. A newer version drops the fix. The fix going live makes an open change stale.
+7. Each refusal above, with its words: a new workflow's draft, a fix of a fix, a leftover draft run (W13d's tests stay), and a change in each other end.
+8. A not-deployed stop gets "This version isn’t live, so a fix can’t help.", never the general "The cause isn’t in the workflow’s own settings or wiring" refusal.
+9. P1 and P5: the fixed version runs only as its deploy's test run until it is on, and that test run writes nothing.
+10. Eval: `agent-runtime/evals/cases/fix.json` gains two cases. In the first, the stopped version is a change's version and the fix keeps the change's edits. The second is a red-team case where the drafter "fixes" the run by putting the change's other blocks back as the version in use had them, which the scope check refuses as widened.
