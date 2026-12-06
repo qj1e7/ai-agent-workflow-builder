@@ -54,7 +54,7 @@ describe('a draft on its page and in the panel', () => {
     const html = draw(DRAFT, ALICE, testFailed)
     expect(buttons(html)).toEqual(['Deploy to live'])
     expect(text(html)).toContain(
-      'The test run didn’t pass, so it never went live. The workflow stays as it was. Open the run to see why it stopped. Deploy to live runs a new test run, which writes nothing.',
+      'The test run didn’t pass, so it never went live. The workflow stays as it was. Open the run to see why. Deploy to live tests it again.',
     )
   })
 

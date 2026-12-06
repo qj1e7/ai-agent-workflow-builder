@@ -8,7 +8,7 @@ import { andList, declinedOfSteps, declinedRecord, runPill, scheduleShort, stage
 import { faceId } from '../agents/agents'
 import { renewedWords } from '../settings/systems'
 import { heldWords, repeatWords, upgradeTicketWords } from '../software/software'
-import { againLines, curly, movedLine, type DeployLine } from '../drafted/drafted'
+import { againLines, curly, movedLine, proposalRule, type DeployLine } from '../drafted/drafted'
 import { DELETED_IN_N8N, madeWords, needsFix, needsFixBanner, UNKNOWN_PUBLISHER } from './n8nChange'
 import { lineWhen, nextRunAt, runWhen, scheduleZoneName, teamZone, zoneWords } from './times'
 
@@ -63,7 +63,7 @@ export const askStepOf = (useCase: Pick<UseCaseView, 'plan'>): { readonly approv
  */
 export function approvalRule(approvers: number, writes = true, onlyWhenProposed = false): string {
   const who = approvers === 1 ? 'an Approver' : `${approvers} Approvers, one after the other`
-  if (!writes && onlyWhenProposed) return `Each run that proposes a change waits at the Ask an Approver step for ${who}. A run that proposes nothing isn’t asked, and the steps after Yes don’t run. Approvers get a notice in Teams.`
+  if (!writes && onlyWhenProposed) return proposalRule(approvers)
   if (!writes) return `Each run waits at the Ask an Approver step for ${who}. Approvers get a notice in Teams.`
   return `The writes after the Ask an Approver step wait for ${approvers === 1 ? 'an Approver' : `${approvers} Approvers`} on each run. Approvers get a notice in Teams.`
 }

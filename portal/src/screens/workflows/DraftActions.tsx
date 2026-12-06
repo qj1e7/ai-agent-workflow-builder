@@ -10,7 +10,7 @@ import styles from './Workflows.module.css'
 
 const DRAFT_WORDS = 'A draft. Deploy to live runs a test run first, which writes nothing.'
 /** Only Deploy to live tests a draft (ADR 0061), so once its deploy's test run didn't pass the page says how to see why and test again (W16c). */
-const AFTER_A_FAILED_TEST = 'Open the run to see why it stopped. Deploy to live runs a new test run, which writes nothing.'
+const AFTER_A_FAILED_TEST = 'Open the run to see why. Deploy to live tests it again.'
 
 interface Draft {
   /** The one sentence on where the draft stands: what Deploy to live does, or where its deploy stands. */

@@ -68,8 +68,8 @@ describe('the approval page for a fix', () => {
 
   it('shows n8n’s words for the stop under the cause, as the run’s Details show them', () => {
     const words = text(draw(view()))
-    expect(words).toContain('The cause GitHub answered, but the “Read release” block couldn’t find the field “tag”. The failure text: Stopped before it read anything. “Read release” failed in n8n: Referenced node doesn\'t exist.')
-    expect(text(draw(view({ fix: { ...EVIDENCE, failure_text: '' } })))).not.toContain('The failure text')
+    expect(words).toContain('The cause GitHub answered, but the “Read release” block couldn’t find the field “tag”. n8n said: Stopped before it read anything. “Read release” failed in n8n: Referenced node doesn\'t exist.')
+    expect(text(draw(view({ fix: { ...EVIDENCE, failure_text: '' } })))).not.toContain('n8n said')
   })
 
   it('shows each scenario with the platform’s verdict, and why one failed', () => {

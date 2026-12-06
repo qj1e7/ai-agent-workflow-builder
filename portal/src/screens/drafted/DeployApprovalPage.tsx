@@ -14,7 +14,7 @@ import { approvalPill, YOUR_YES } from '../run/approvalWords'
 import { DraftPill } from '../home/Building'
 import { NotFoundPage } from '../../shell/NotFoundPage'
 import { StatusPills } from '../workflows/Status'
-import { AGAIN_TITLE, APPROVE_AND_DEPLOY, askWho, NOTHING_PROPOSED_ISNT_ASKED, WHO_APPROVES_A_PROPOSAL, WHO_APPROVES_EACH_RUN, deployFrom, deployLines, declinedWords, GONE_WORDS, movedLine, NEEDS_YOUR_APPROVAL, NOT_CONNECTED_RISK, notConnectedWords, riskNotes, riskyWords, SAME_WORKFLOW, STAYS_OFF, WHAT_CHANGED, type PillWords } from './drafted'
+import { AGAIN_TITLE, APPROVE_AND_DEPLOY, askWho, proposalRule, WHO_APPROVES_A_PROPOSAL, WHO_APPROVES_EACH_RUN, deployFrom, deployLines, declinedWords, GONE_WORDS, movedLine, NEEDS_YOUR_APPROVAL, NOT_CONNECTED_RISK, notConnectedWords, riskNotes, riskyWords, SAME_WORKFLOW, STAYS_OFF, WHAT_CHANGED, type PillWords } from './drafted'
 import { deployOfAChange, ChangeEvidence } from './ChangeEvidence'
 import { FixEvidence } from './FixEvidence'
 import { NO_TRY_AGAIN as NO_TRY, SimulationResult } from './SimulationResult'
@@ -311,7 +311,7 @@ export function DeployApproval({ view }: { view: DeployApprovalView }) {
           {view.approvers ? (
             <p className={styles['note']}>
               <b>{view.asks_on_each_run ? WHO_APPROVES_EACH_RUN : WHO_APPROVES_A_PROPOSAL}</b> {askWho(view.approvers, view.approval.sent_by)}
-              {view.asks_on_each_run ? '' : ` ${NOTHING_PROPOSED_ISNT_ASKED}`}
+              {view.asks_on_each_run ? '' : ` ${proposalRule(view.approvers)}`}
             </p>
           ) : null}
         </section>
