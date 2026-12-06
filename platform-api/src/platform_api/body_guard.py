@@ -9,7 +9,7 @@ written back out as UTF-8, such as a lone surrogate escape.
 import json
 import re
 from collections.abc import Mapping, Sequence
-from typing import Any
+from typing import Any, Final
 
 from fastapi import Request
 from fastapi.encoders import jsonable_encoder
@@ -168,9 +168,25 @@ def _safe_problem(error: Mapping[str, Any]) -> Any:
     return problem
 
 
+SECRET_BODIES: Final = ("/api/v1/settings/teams/",)
+"""Bodies that carry a secret, such as a Teams flow's address. A 422 for one names each problem's
+field and kind, and never sends back what was sent, wherever it sat (ADR 0063, section 8)."""
+
+
+def _without_input(problem: Mapping[str, Any]) -> dict[str, Any]:
+    return {
+        "type": _printable(problem.get("type", "value_error")),
+        "loc": [_printable(part) for part in problem.get("loc", ())],
+        "msg": "This field isn’t one the platform takes in this form.",
+    }
+
+
 async def refuse_invalid_request(request: Request, exc: Exception) -> JSONResponse:
-    """FastAPI's own 422, except that a problem whose input can't be sent leaves the input out."""
+    """FastAPI's own 422, except that a problem whose input can't be sent leaves the input out,
+    and a body that carries a secret never has its input sent back."""
     assert isinstance(exc, RequestValidationError)
-    return JSONResponse(
-        status_code=422, content={"detail": [_safe_problem(e) for e in exc.errors()]}
-    )
+    if request.url.path.startswith(SECRET_BODIES):
+        detail = [_without_input(e) for e in exc.errors()]
+    else:
+        detail = [_safe_problem(e) for e in exc.errors()]
+    return JSONResponse(status_code=422, content={"detail": detail})

@@ -1,0 +1,691 @@
+"""Teams posts on Settings, Systems (ADR 0063): the approval requests, the Tell posts and the team
+requests, each an address of a Power Automate flow, with the two channel names and the Tell's
+email list. They are one setup, kept by orchestration in a table of its own.
+
+Each address is a bearer secret, so it is sealed by the vault port, as a System key and a model
+key are, and never shown, logged or echoed, not even to the person who saved it. It is never a
+System key row, so it never reaches n8n: only platform-api's senders open it.
+
+Any Operator saves an address, with no approval. It is read as the client reads it
+(`teams_flows.read_flow`), judged by DG-NET, and saved only once the flow takes a test post in our
+own fixed words. A value saved here wins over the deploy's settings, Disconnect included, and a
+sealed value that can't be opened counts as not connected and never falls back to the deploy's.
+
+Only a different Tell flow pauses the workflows that tell (section 5). The builder counts and
+pauses them (`TellRecords`), since the deploy records are its own. A change of the approval or the
+request address pauses nothing (section 6).
+"""
+
+import logging
+from collections.abc import Awaitable, Callable, Mapping, Sequence
+from dataclasses import dataclass, field
+from datetime import datetime, timedelta
+from typing import Any, Final, Literal, Protocol
+
+import httpx
+
+from platform_api.db import Database
+from platform_api.orchestration.confirmations import ConfirmationStore
+from platform_api.orchestration.n8n_credentials import Vault
+from platform_api.orchestration.platform_addresses import PlatformAddresses
+from platform_api.orchestration.service import RolesNow
+from platform_api.orchestration.teams import AdaptiveCard, TextBlock, webhook_message
+from platform_api.orchestration.teams_flows import (
+    FlowAddress,
+    FlowMark,
+    NoHostsListed,
+    NotAFlow,
+    mark_of,
+    read_flow,
+)
+from platform_api.shared import Principal, Role, UserId
+
+log = logging.getLogger(__name__)
+
+type PostsKind = Literal["approvals", "tell", "requests"]
+KINDS: Final[tuple[PostsKind, ...]] = ("approvals", "tell", "requests")
+"""The card's rows, in the order it shows them."""
+LABELS: Final[Mapping[PostsKind, str]] = {
+    "approvals": "approval requests",
+    "tell": "Tell posts",
+    "requests": "team requests",
+}
+
+ONLY_OPERATORS: Final = "Only an Operator can change Teams posts."
+CANT_KEEP: Final = (
+    "Teams posts can’t be saved until SETTINGS_ENCRYPTION_KEY is set for platform-api."
+)
+PASTE_IT: Final = "Paste the address from your flow’s first step."
+NOT_REACHED: Final = (
+    "That address leads to one of the platform’s own, or the platform can’t find it. Nothing "
+    "changed."
+)
+TOO_SOON: Final = "Wait a minute before the next test post."
+NOT_TAKEN: Final = "The flow didn’t take the test post ({answer}). Nothing changed."
+NO_ANSWER: Final = "no answer"
+NOT_ONE_EMAIL: Final = "“{email}” isn’t one email."
+NOT_A_DOMAIN: Final = "{email} isn’t at a domain the team may email."
+CHANNEL_NAME: Final = "A channel name is 1 to 80 characters."
+TEST_POST: Final = "A test post from AI Workflow Builder."
+TEST_POST_SAYS: Final = "Teams posts are connected here. No action needed."
+TEST_SUBJECT: Final = "A test from AI Workflow Builder"
+TEST_EMAIL: Final = (
+    "<p>A test from AI Workflow Builder. Tell posts are connected. No action needed.</p>"
+)
+TEST_EVERY: Final = timedelta(minutes=1)
+FLOW_SECONDS: Final = 10.0
+CHANNEL_CHARS: Final = 80
+LIST_MOST: Final = 50
+
+_history = ConfirmationStore()
+
+
+class FlowDidNotAnswer(Exception):
+    """The post may or may not have gone. Its message names no address, only why."""
+
+
+class FlowPoster:
+    """Every post to a Teams flow: the test post, approval cards, team request cards and Tells.
+
+    It sends through the transport alone, so httpx's client never logs the address, and no
+    redirect is ever followed. In wiring the transport is DG-NET's vetted one, which looks the name
+    up as it connects (ADR 0063, section 3, step 3). The flow's answer is never read: only its
+    status leaves here."""
+
+    def __init__(self, transport: httpx.AsyncBaseTransport) -> None:
+        self._transport = transport
+
+    async def post(self, url: str, body: Mapping[str, Any]) -> int:
+        try:
+            request = httpx.Request(
+                "POST",
+                url,
+                json=dict(body),
+                extensions={"timeout": httpx.Timeout(FLOW_SECONDS).as_dict()},
+            )
+            response = await self._transport.handle_async_request(request)
+            await response.aclose()
+        except Exception as error:
+            raise FlowDidNotAnswer(type(error).__name__) from None
+        return response.status_code
+
+    async def close(self) -> None:
+        await self._transport.aclose()
+
+
+@dataclass(frozen=True)
+class DeployTeams:
+    """The deploy's own values, from the platform's settings: a starting value only (section 7)."""
+
+    approvals: str | None = field(repr=False)
+    requests: str | None = field(repr=False)
+    tell: str | None = field(repr=False)
+    channel: str
+    email_to: tuple[str, ...]
+
+    def address(self, kind: PostsKind) -> str | None:
+        return {"approvals": self.approvals, "tell": self.tell, "requests": self.requests}[kind]
+
+
+@dataclass(frozen=True)
+class Connected:
+    url: str = field(repr=False)
+    flow: FlowMark
+    channel: str | None
+    email_to: tuple[str, ...] = ()
+    from_settings: bool = False
+    """The deploy's value: nobody saved one on Settings."""
+    connected_by: UserId | None = None
+    connected_by_name: str | None = None
+    connected_at: datetime | None = None
+    renewed_by_name: str | None = None
+    renewed_at: datetime | None = None
+
+
+type NotConnectedWhy = Literal["none", "cant_open", "host_not_listed"]
+
+
+@dataclass(frozen=True)
+class NotConnected:
+    channel: str | None
+    email_to: tuple[str, ...] = ()
+    why: NotConnectedWhy = "none"
+
+    @property
+    def cant_open(self) -> bool:
+        return self.why == "cant_open"
+
+
+type Posting = Connected | NotConnected
+
+
+@dataclass(frozen=True)
+class TeamsNow:
+    approvals: Posting
+    tell: Posting
+    requests: Posting
+
+    def of(self, kind: PostsKind) -> Posting:
+        return {"approvals": self.approvals, "tell": self.tell, "requests": self.requests}[kind]
+
+    def requests_go_to(self) -> Posting:
+        """Team requests post at their own address, else at the approval requests one (ADR 0038)."""
+        return self.requests if isinstance(self.requests, Connected) else self.approvals
+
+
+@dataclass(frozen=True)
+class TellFlowConnected:
+    """A time the Tell flow became a flow it wasn't. A deploy record that named no flow goes by
+    the first one connected after it (section 5)."""
+
+    flow: FlowMark
+    by: UserId | None
+    by_name: str | None
+    at: datetime
+    at_upgrade: bool = False
+
+
+class TellRecords(Protocol):
+    """The builder's deploy records, as a Tell save needs them."""
+
+    async def would_pause(self, flow: FlowMark) -> int:
+        """How many live workflows that tell go by a flow other than `flow`."""
+        ...
+
+    async def note_first(self, flows: Sequence[TellFlowConnected]) -> None:
+        """Beside each record that named no flow, the first flow connected after it."""
+        ...
+
+
+@dataclass(frozen=True)
+class TeamsGiven:
+    address: str | None = field(default=None, repr=False)
+    channel: str | None = None
+    email_to: tuple[str, ...] | None = None
+    confirm: bool = False
+
+
+type RefusedWhy = Literal["not_operator", "cant_keep", "no_hosts", "refused", "too_soon"]
+
+
+@dataclass(frozen=True)
+class Refused:
+    words: str
+    why: RefusedWhy = "refused"
+
+
+@dataclass(frozen=True)
+class AskFirst:
+    """What the save would do that the person should know first. Nothing was posted."""
+
+    words: str
+
+
+@dataclass(frozen=True)
+class Saved:
+    said: str
+    paused: int = 0
+
+
+type Saving = Saved | AskFirst | Refused
+
+
+@dataclass(frozen=True)
+class Disconnected:
+    pass
+
+
+def pauses_words(count: int) -> str:
+    workflows = "1 live workflow" if count == 1 else f"{count} live workflows"
+    return f"This pauses {workflows} until each is deployed again."
+
+
+def waiting_words(count: int) -> str:
+    approvals = "1 approval is" if count == 1 else f"{count} approvals are"
+    return (
+        f"{approvals} waiting. Their cards stay in the old channel, and nobody is nudged in the "
+        "new one."
+    )
+
+
+def _paused_words(count: int) -> str:
+    match count:
+        case 0:
+            return "Nothing paused."
+        case 1:
+            return "1 workflow paused."
+        case _:
+            return f"{count} workflows paused."
+
+
+def _were_waiting(count: int) -> str:
+    return "1 approval was waiting." if count == 1 else f"{count} approvals were waiting."
+
+
+def _flow_words(flow: FlowMark) -> str:
+    return f"flow …{flow.end}" if flow.end else "the flow in the platform’s settings"
+
+
+def _email_problem(email: str, domains: frozenset[str]) -> str | None:
+    """Why `email` can't be on the list: not one email in its shape as TELL_EMAIL_TO's, or at a
+    domain the team may not email (section 3, step 4)."""
+    local, at, domain = email.partition("@")
+    if (
+        not (at and local and "." in domain)
+        or any(c.isspace() or c in ";,<>\"'()[]\\" for c in email)
+        or "@" in domain
+    ):
+        return NOT_ONE_EMAIL.format(email=email)
+    if domain.lower() not in domains:
+        return NOT_A_DOMAIN.format(email=email)
+    return None
+
+
+def _test_body(kind: PostsKind, email_to: tuple[str, ...]) -> dict[str, Any]:
+    """Our own fixed words, with no run's data. Tell posts email the list too, when it has
+    anyone on it."""
+    card = AdaptiveCard(
+        fallbackText=TEST_POST,
+        body=[TextBlock(text=TEST_POST, weight="bolder"), TextBlock(text=TEST_POST_SAYS)],
+        actions=[],
+    )
+    body = webhook_message(card)
+    if kind == "tell" and email_to:
+        body |= {
+            "emailSubject": TEST_SUBJECT,
+            "emailHtml": TEST_EMAIL,
+            "emailTo": "; ".join(email_to),
+        }
+    return body
+
+
+def _sent_words(kind: PostsKind, channel: str | None, emailed: bool) -> str:
+    where = channel or "the channel your flow posts in"
+    return f"Sent a test post. Check {where}{' and your inbox' if emailed else ''}."
+
+
+_ROW = """
+    SELECT t.kind, t.sealed, t.mark, t.flow_end, t.channel, t.email_to, t.connected_by,
+        c.display AS connected_by_name, t.connected_at, t.renewed_by,
+        r.display AS renewed_by_name, t.renewed_at
+    FROM orchestration.teams_posts t
+    LEFT JOIN orchestration.people c ON c.id = t.connected_by
+    LEFT JOIN orchestration.people r ON r.id = t.renewed_by
+"""
+
+
+class TeamsSetup:
+    def __init__(
+        self,
+        db: Database,
+        vault: Vault | None,
+        addresses: PlatformAddresses,
+        people: RolesNow,
+        deploy: DeployTeams,
+        hosts: frozenset[str],
+        email_domains: frozenset[str],
+        poster: FlowPoster,
+        deploys_waiting: Callable[[], Awaitable[int]] | None = None,
+    ) -> None:
+        self._db = db
+        self._vault = vault
+        self._addresses = addresses
+        self._people = people
+        self._deploy = deploy
+        self._hosts = hosts
+        self._domains = email_domains
+        self._poster = poster
+        self._deploys_waiting = deploys_waiting
+        self._records: TellRecords | None = None
+
+    def serve(self, records: TellRecords) -> None:
+        """The builder's side, bound once both are built."""
+        self._records = records
+
+    @property
+    def hosts_named(self) -> bool:
+        return bool(self._hosts)
+
+    @property
+    def keeps(self) -> bool:
+        return self._vault is not None
+
+    @property
+    def poster(self) -> FlowPoster:
+        return self._poster
+
+    async def now(self) -> TeamsNow:
+        """Where each kind of post goes now, read when it is asked, so nothing needs a restart."""
+        async with self._db.connection("orchestration") as conn:
+            rows = {row["kind"]: row for row in await (await conn.execute(_ROW)).fetchall()}
+        return TeamsNow(*(self._posting(kind, rows.get(kind)) for kind in KINDS))
+
+    async def tell_flows(self) -> list[TellFlowConnected]:
+        async with self._db.connection("orchestration") as conn:
+            rows = await (
+                await conn.execute(
+                    "SELECT mark, flow_end, connected_by, connected_by_name, connected_at,"
+                    " at_upgrade FROM orchestration.tell_flows ORDER BY connected_at, id"
+                )
+            ).fetchall()
+        return [
+            TellFlowConnected(
+                FlowMark(row["mark"], row["flow_end"]),
+                None if row["connected_by"] is None else UserId(row["connected_by"]),
+                row["connected_by_name"],
+                row["connected_at"],
+                row["at_upgrade"],
+            )
+            for row in rows
+        ]
+
+    async def is_operator(self, person: Principal) -> bool:
+        async with self._db.transaction("orchestration") as uow:
+            roles = await self._people.roles_now(uow, person.user_id)
+        return roles is not None and Role.OPERATOR in roles
+
+    def _posting(self, kind: PostsKind, row: Mapping[str, Any] | None) -> Posting:
+        if row is None:
+            channel = None if kind == "requests" else self._deploy.channel
+            email_to = self._deploy.email_to if kind == "tell" else ()
+            url = self._deploy.address(kind)
+            if url is None:
+                return NotConnected(channel, email_to)
+            return Connected(url, mark_of(url), channel, email_to, from_settings=True)
+        channel = None if kind == "requests" else row["channel"]
+        email_to = tuple(row["email_to"]) if kind == "tell" else ()
+        if row["sealed"] is None:
+            return NotConnected(channel, email_to)
+        url = None if self._vault is None else self._vault.open(row["sealed"])
+        if url is None:
+            return NotConnected(channel, email_to, "cant_open")
+        if not isinstance(read_flow(url, self._hosts), FlowAddress):
+            return NotConnected(channel, email_to, "host_not_listed")
+        return Connected(
+            url,
+            FlowMark(row["mark"], row["flow_end"]),
+            channel,
+            email_to,
+            connected_by=None if row["connected_by"] is None else UserId(row["connected_by"]),
+            connected_by_name=row["connected_by_name"],
+            connected_at=row["connected_at"],
+            renewed_by_name=row["renewed_by_name"],
+            renewed_at=row["renewed_at"],
+        )
+
+    async def save(self, kind: PostsKind, given: TeamsGiven, person: Principal) -> Saving:
+        """The address, its channel's name and, for Tell posts, the email list, once the flow
+        takes a test post. A try that changes nothing is logged with who and why, never the
+        address (section 8)."""
+        saving = await self._save(kind, given, person)
+        if isinstance(saving, Refused):
+            log.warning(
+                "%s's save of %s was refused: %s", person.user_id, LABELS[kind], saving.words
+            )
+        return saving
+
+    async def _save(self, kind: PostsKind, given: TeamsGiven, person: Principal) -> Saving:
+        if not await self.is_operator(person):
+            return Refused(ONLY_OPERATORS, "not_operator")
+        if self._vault is None:
+            return Refused(CANT_KEEP, "cant_keep")
+        if not self._hosts:
+            return Refused(NoHostsListed().words, "no_hosts")
+        now = (await self.now()).of(kind)
+        address = self._address(given.address, now)
+        if isinstance(address, Refused):
+            return address
+        channel = self._channel(kind, given.channel, now)
+        if isinstance(channel, Refused):
+            return channel
+        email_to = await self._email_to(kind, given.email_to, now)
+        if isinstance(email_to, Refused):
+            return email_to
+        moved = not (isinstance(now, Connected) and now.flow == address.mark)
+        if moved and not given.confirm:
+            ask = await self._ask_first(kind, address.mark)
+            if ask is not None:
+                return ask
+        if self._addresses.named(address.host) or not await self._addresses.vetted(address.host):
+            return Refused(NOT_REACHED)
+        if not await self._may_test(person):
+            return Refused(TOO_SOON, "too_soon")
+        try:
+            answer = await self._poster.post(address.url, _test_body(kind, email_to))
+        except FlowDidNotAnswer:
+            return Refused(NOT_TAKEN.format(answer=NO_ANSWER))
+        if not 200 <= answer < 300:
+            return Refused(NOT_TAKEN.format(answer=answer))
+        return await self._keep(kind, address, channel, email_to, person)
+
+    def _address(self, given: str | None, now: Posting) -> FlowAddress | Refused:
+        """The pasted address, or with none, the saved one, judged again by today's hosts."""
+        if given is not None and given.strip():
+            text = given
+        elif isinstance(now, Connected) and not now.from_settings:
+            text = now.url
+        else:
+            return Refused(PASTE_IT)
+        match read_flow(text, self._hosts):
+            case FlowAddress() as address:
+                return address
+            case NoHostsListed() as none:
+                return Refused(none.words, "no_hosts")
+            case NotAFlow() as not_a_flow:
+                return Refused(not_a_flow.words)
+
+    def _channel(self, kind: PostsKind, given: str | None, now: Posting) -> str | None | Refused:
+        if kind == "requests":
+            return None
+        if given is None:
+            return now.channel or self._deploy.channel
+        name = given.strip()
+        if not 1 <= len(name) <= CHANNEL_CHARS or not name.isprintable():
+            return Refused(CHANNEL_NAME)
+        return name
+
+    async def _email_to(
+        self, kind: PostsKind, given: tuple[str, ...] | None, now: Posting
+    ) -> tuple[str, ...] | Refused:
+        if kind != "tell":
+            return ()
+        if given is None:
+            given = now.email_to
+        listed = tuple(dict.fromkeys(e.strip() for e in given if e.strip()))
+        if len(listed) > LIST_MOST:
+            return Refused(f"The list holds at most {LIST_MOST} emails.")
+        domains = self._domains or await self._signed_in_domains()
+        for email in listed:
+            if (problem := _email_problem(email, domains)) is not None:
+                return Refused(problem)
+        return listed
+
+    async def _signed_in_domains(self) -> frozenset[str]:
+        """The domains of people who signed in through the organisation's sign-in, never of a
+        person only added to the People list (the Fable review, M6)."""
+        async with self._db.connection("orchestration") as conn:
+            rows = await (
+                await conn.execute(
+                    "SELECT DISTINCT lower(split_part(email, '@', 2)) AS domain"
+                    " FROM orchestration.people"
+                    " WHERE entra_oid IS NOT NULL AND bound_at IS NOT NULL"
+                    " AND removed_at IS NULL"
+                )
+            ).fetchall()
+        return frozenset(row["domain"] for row in rows if row["domain"])
+
+    async def _ask_first(self, kind: PostsKind, flow: FlowMark) -> AskFirst | None:
+        if kind == "tell" and (count := await self._would_pause(flow)):
+            return AskFirst(pauses_words(count))
+        if kind == "approvals" and (count := await self.approvals_waiting()):
+            return AskFirst(waiting_words(count))
+        return None
+
+    async def _would_pause(self, flow: FlowMark) -> int:
+        return 0 if self._records is None else await self._records.would_pause(flow)
+
+    async def approvals_waiting(self) -> int:
+        """Run approvals and deploy approvals still waiting for a decision."""
+        async with self._db.connection("orchestration") as conn:
+            row = await (
+                await conn.execute(
+                    "SELECT count(*) AS n FROM orchestration.runs WHERE state = 'awaiting_approval'"
+                )
+            ).fetchone()
+        runs = 0 if row is None else int(row["n"])
+        deploys = 0 if self._deploys_waiting is None else await self._deploys_waiting()
+        return runs + deploys
+
+    async def _may_test(self, person: Principal) -> bool:
+        """One test post a person a minute. The try is kept before the post, so two at once
+        can't both post."""
+        async with self._db.transaction("orchestration") as uow:
+            row = await (
+                await uow.conn.execute(
+                    "INSERT INTO orchestration.teams_test_posts (user_id, at) VALUES (%s, %s)"
+                    " ON CONFLICT (user_id) DO UPDATE SET at = EXCLUDED.at"
+                    " WHERE orchestration.teams_test_posts.at <= %s"
+                    " RETURNING user_id",
+                    (person.user_id, uow.now, uow.now - TEST_EVERY),
+                )
+            ).fetchone()
+        return row is not None
+
+    async def _keep(
+        self,
+        kind: PostsKind,
+        address: FlowAddress,
+        channel: str | None,
+        email_to: tuple[str, ...],
+        person: Principal,
+    ) -> Saving:
+        assert self._vault is not None
+        flow = address.mark
+        async with self._db.transaction("orchestration") as uow:
+            await uow.conn.execute(
+                "LOCK TABLE orchestration.teams_posts IN SHARE ROW EXCLUSIVE MODE"
+            )
+            roles = await self._people.roles_now(uow, person.user_id)
+            if roles is None or Role.OPERATOR not in roles:
+                return Refused(ONLY_OPERATORS, "not_operator")
+            row = await (await uow.conn.execute(_ROW + " WHERE t.kind = %s", (kind,))).fetchone()
+            was = self._posting(kind, row)
+            same = isinstance(was, Connected) and was.flow == flow
+            paused = 0
+            if kind == "tell" and not same:
+                paused = await self._would_pause(flow)
+            waiting = 0 if same or kind != "approvals" else await self.approvals_waiting()
+            kept = same and row is not None
+            renewed = same and isinstance(was, Connected) and was.url != address.url
+            connected = (row["connected_by"], row["connected_at"]) if kept and row else None
+            renewal = (
+                (person.user_id, uow.now)
+                if renewed
+                else (row["renewed_by"], row["renewed_at"])
+                if kept and row
+                else (None, None)
+            )
+            await uow.conn.execute(
+                "INSERT INTO orchestration.teams_posts (kind, sealed, mark, flow_end, channel,"
+                " email_to, connected_by, connected_at, renewed_by, renewed_at, changed_by,"
+                " changed_at) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)"
+                " ON CONFLICT (kind) DO UPDATE SET sealed = EXCLUDED.sealed, mark = EXCLUDED.mark,"
+                " flow_end = EXCLUDED.flow_end, channel = EXCLUDED.channel,"
+                " email_to = EXCLUDED.email_to, connected_by = EXCLUDED.connected_by,"
+                " connected_at = EXCLUDED.connected_at, renewed_by = EXCLUDED.renewed_by,"
+                " renewed_at = EXCLUDED.renewed_at, changed_by = EXCLUDED.changed_by,"
+                " changed_at = EXCLUDED.changed_at",
+                (
+                    kind,
+                    self._vault.seal(address.url),
+                    flow.mark,
+                    flow.end,
+                    channel,
+                    list(email_to),
+                    person.user_id if connected is None else connected[0],
+                    uow.now if connected is None else connected[1],
+                    *renewal,
+                    person.user_id,
+                    uow.now,
+                ),
+            )
+            if kind == "tell" and not same:
+                await uow.conn.execute(
+                    "INSERT INTO orchestration.tell_flows (mark, flow_end, connected_by,"
+                    " connected_by_name, connected_at) VALUES (%s, %s, %s, %s, %s)",
+                    (flow.mark, flow.end, person.user_id, person.display, uow.now),
+                )
+            for line in _history_lines(
+                kind, person.display, was, flow, channel, email_to, renewed, paused, waiting
+            ):
+                await _history.record_change(uow, "systems", person.user_id, line)
+        if kind == "tell" and not same and self._records is not None:
+            await self._records.note_first(await self.tell_flows())
+        return Saved(_sent_words(kind, channel, kind == "tell" and bool(email_to)), paused)
+
+    async def disconnect(self, kind: PostsKind, person: Principal) -> Disconnected | Refused:
+        """An empty value that wins over the deploy's, so a removed address never comes back at
+        the next restart. It pauses nothing (section 5), and records stay as they are."""
+        async with self._db.transaction("orchestration") as uow:
+            await uow.conn.execute(
+                "LOCK TABLE orchestration.teams_posts IN SHARE ROW EXCLUSIVE MODE"
+            )
+            roles = await self._people.roles_now(uow, person.user_id)
+            if roles is None or Role.OPERATOR not in roles:
+                log.warning("%s's Disconnect of %s was refused", person.user_id, LABELS[kind])
+                return Refused(ONLY_OPERATORS, "not_operator")
+            row = await (await uow.conn.execute(_ROW + " WHERE t.kind = %s", (kind,))).fetchone()
+            was = self._posting(kind, row)
+            await uow.conn.execute(
+                "INSERT INTO orchestration.teams_posts (kind, sealed, mark, flow_end, channel,"
+                " email_to, changed_by, changed_at) VALUES (%s, NULL, NULL, NULL, %s, %s, %s, %s)"
+                " ON CONFLICT (kind) DO UPDATE SET sealed = NULL, mark = NULL, flow_end = NULL,"
+                " connected_by = NULL, connected_at = NULL, renewed_by = NULL, renewed_at = NULL,"
+                " changed_by = EXCLUDED.changed_by, changed_at = EXCLUDED.changed_at",
+                (kind, was.channel, list(was.email_to), person.user_id, uow.now),
+            )
+            await _history.record_change(
+                uow, "systems", person.user_id, f"{person.display} disconnected {LABELS[kind]}."
+            )
+        return Disconnected()
+
+
+def _history_lines(
+    kind: PostsKind,
+    who: str,
+    was: Posting,
+    flow: FlowMark,
+    channel: str | None,
+    email_to: tuple[str, ...],
+    renewed: bool,
+    paused: int,
+    waiting: int,
+) -> list[str]:
+    """The settings history's lines for a save, with who, and never an address (section 8)."""
+    label = LABELS[kind]
+    lines: list[str] = []
+    same = isinstance(was, Connected) and was.flow == flow
+    if isinstance(was, Connected) and not same:
+        line = f"{who} changed {label} from {_flow_words(was.flow)} to …{flow.end}."
+        if kind == "tell":
+            line += f" {_paused_words(paused)}"
+        elif kind == "approvals" and waiting:
+            line += f" {_were_waiting(waiting)}"
+        lines.append(line)
+    elif not same:
+        where = f", in {channel}" if channel else ""
+        lines.append(f"{who} connected {label} through flow …{flow.end}{where}.")
+    elif renewed:
+        lines.append(f"{who} renewed the address of flow …{flow.end}.")
+    if isinstance(was, Connected) and channel and channel != was.channel:
+        lines.append(f"{who} changed the channel name of {label} to {channel}.")
+    if kind == "tell":
+        added = [e for e in email_to if e not in was.email_to]
+        removed = [e for e in was.email_to if e not in email_to]
+        if added or removed:
+            parts = [
+                f"Added: {', '.join(added)}." if added else "",
+                f"Removed: {', '.join(removed)}." if removed else "",
+            ]
+            lines.append(f"{who} changed the email list. {' '.join(p for p in parts if p)}")
+    return lines
