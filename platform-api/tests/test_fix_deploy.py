@@ -38,7 +38,7 @@ from platform_api.orchestration.runs import Failed, Working
 from platform_api.shared import Digest, N8nExecutionId, RunId, UserId
 from tests import support
 from tests.conftest import PostgresUrls
-from tests.test_fix_approval import FixLab, approved, fix_lab
+from tests.test_fix_approval import TRIED_DRAFT, FixLab, approved, fix_lab
 from tests.test_n8n_builder import WRITES, as_linked
 from tests.test_n8n_calls import FakeN8n as Executions
 from tests.test_n8n_calls import FakeSources
@@ -402,6 +402,23 @@ async def test_a_test_run_that_fails_leaves_the_version_in_use_and_says_why(fix_
         "test_failed",
         DEPLOY_TEST_FAILED,
     )
+
+
+async def test_a_fix_s_deploy_whose_test_run_failed_puts_the_version_in_use_back(
+    fix_lab: FixLab,
+):
+    """Test 19 (ADR 0061, amended 6 Dec 2026, m6), a fix's: once its deploy's test run failed,
+    the version in use goes back over n8n's draft, once."""
+    await fix_lab.set_up_and_stop()
+    view = await approved(fix_lab)
+    fix_lab.trials.answer = Stop(DEPLOY_TEST_FAILED)
+
+    await fix_lab.work()
+    await fix_lab.work()
+
+    deploy = await fix_lab.deploys.of_subject(view["fix_id"])
+    assert deploy is not None and deploy.state == "test_failed"
+    assert fix_lab.tries.put_back == [(deploy.use_case_id, TRIED_DRAFT, deploy.deploy_id)]
 
 
 async def test_a_fixed_version_that_changed_after_the_press_is_never_tried(fix_lab: FixLab):

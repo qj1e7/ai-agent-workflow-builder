@@ -14,7 +14,7 @@ from collections.abc import Mapping
 from dataclasses import dataclass
 from typing import Any, Final, Literal, Protocol, cast
 
-from platform_api.builder.deploys import Deploy, Deploys, Live, Moved, Stop
+from platform_api.builder.deploys import Deploy, Deploys, Live, Moved, Stop, ended_beside
 from platform_api.builder.lifecycle import is_paused, lifecycle_of
 from platform_api.builder.versions import run_digest
 from platform_api.db import Database
@@ -101,6 +101,12 @@ class Tries(Protocol):
         made: Literal["fixed", "changed"] = "fixed",
     ) -> WentLive | Stop | TryAgain: ...
 
+    async def put_back_in_use(self, use_case_id: str, tried: str, deploy_id: str) -> None:
+        """Writes the version in use back over n8n's draft, while the draft is still `tried`,
+        the version a deploy moved there and that never went live. Nothing when it isn't, or
+        when n8n doesn't answer, so the next round tries again."""
+        ...
+
 
 class BesideDeploys:
     """Deploys' target, and its turn on, for one subject's new versions."""
@@ -110,6 +116,7 @@ class BesideDeploys:
         self._subject = subject
         self._tries = tries
         deploys.serve(self, self)
+        deploys.also_each_round(self.put_back_ended)
 
     def owns(self, deploy: Deploy) -> bool:
         return deploy.subject_id is not None and self._subject.owns(deploy.subject_id)
@@ -125,6 +132,19 @@ class BesideDeploys:
         """A change's or a fix's version is no new workflow's draft, so it is never test-run
         again: its next step is Fix it for me or a sandbox copy."""
         return None
+
+    async def put_back_ended(self) -> None:
+        """A change's or a fix's version doesn't stay in n8n's draft (ADR 0061, amended 6 Dec
+        2026, m6). Once its deploy ended without going live, the version in use is put back as
+        n8n's draft, so Test run on the live workflow runs the version in use again, never a
+        version that isn't live."""
+        async with self._db.connection("builder") as conn:
+            ended = [deploy for deploy in await ended_beside(conn) if self.owns(deploy)]
+        for deploy in ended:
+            assert deploy.n8n_version_id is not None
+            await self._tries.put_back_in_use(
+                deploy.use_case_id, deploy.n8n_version_id, deploy.deploy_id
+            )
 
     async def move(self, deploy: Deploy, by: Principal) -> Moved | Stop | TryAgain:
         """Into n8n's draft beside the version in use, with its test run started, keyed by the

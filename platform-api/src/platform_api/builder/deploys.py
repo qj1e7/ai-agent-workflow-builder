@@ -115,6 +115,10 @@ NEXT: Final[Mapping[DeployState, frozenset[DeployState]]] = {
 }
 """Every step a deploy may take. Nothing leaves an ended state. A press withdraws a deploy that
 gave up at any step before on (`ends_at_a_press`)."""
+NEVER_LIVE: Final[frozenset[DeployState]] = frozenset(
+    {"test_failed", "failed", "declined", "withdrawn", "expired"}
+)
+"""The ends of a deploy that put nothing live."""
 NOT_LIVE_AFTER_A_YES: Final[frozenset[DeployState]] = frozenset({"test_failed", "failed"})
 """The ends of an approved deploy that leave it off, which its Teams card then says."""
 BY_THE_PRESSER: Final[frozenset[DeployState]] = frozenset({"pressed", "approval_off", "on"})
@@ -1029,7 +1033,11 @@ NOT_DEPLOYED_IN_USE: Final = (
 
 _COUNTED: Final = """
     SELECT d.* FROM builder.deploys d
-    JOIN builder.use_case_versions v
+    JOIN (
+        SELECT use_case_id, digest, n8n_version_id FROM builder.use_case_versions
+        UNION ALL
+        SELECT use_case_id, digest, n8n_version_id FROM builder.drafts_put_back
+    ) v
       ON v.use_case_id = d.use_case_id AND v.digest = d.run_digest
     JOIN builder.use_cases u ON u.use_case_id = v.use_case_id
     WHERE u.n8n_workflow_id = %s AND v.n8n_version_id = %s AND d.state IN ('on', 'carried')
@@ -1047,8 +1055,27 @@ async def counted_for(conn: Connection, n8n_workflow_id: str, n8n_version_id: st
     that the platform never stored is no version of ours. One that the platform stored again, as
     a roll back, an Undo or Put back do, is deployed when the version it is a copy of is. n8n
     keeps a version's id when only its settings change, so a time zone saved and then undone
-    leaves two records for one n8n version, and only one of them has the settings that run."""
+    leaves two records for one n8n version, and only one of them has the settings that run.
+    The version in use, written back over n8n's draft after a change's or a fix's deploy ended
+    without going live, is deployed as the version in use is (`builder.drafts_put_back`)."""
     rows = await (await conn.execute(_COUNTED, (n8n_workflow_id, n8n_version_id))).fetchall()
+    return [_deploy(row) for row in rows]
+
+
+async def ended_beside(conn: Connection) -> list[Deploy]:
+    """Deploys that moved a new version into n8n's draft and ended without going live, while
+    n8n's draft is still that version, as the platform last wrote it (ADR 0061, amended 6 Dec
+    2026, m6). A new workflow's draft deploy is one too, and its target leaves it alone."""
+    rows = await (
+        await conn.execute(
+            "SELECT d.* FROM builder.deploys d JOIN builder.use_cases u"
+            " ON u.use_case_id = d.use_case_id"
+            " WHERE d.state = ANY(%s) AND d.subject_id IS NOT NULL"
+            " AND d.n8n_version_id IS NOT NULL AND u.n8n_draft_id = d.n8n_version_id"
+            " AND u.deleted_at IS NULL ORDER BY d.pressed_at, d.deploy_id",
+            (sorted(NEVER_LIVE),),
+        )
+    ).fetchall()
     return [_deploy(row) for row in rows]
 
 

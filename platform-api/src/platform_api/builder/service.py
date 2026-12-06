@@ -2365,6 +2365,76 @@ class Builder:
         started = await self._runs.start_run(trial, by, key or f"fix-test:{tried}")
         return Trying(started.run_id, tried)
 
+    async def put_in_use_back(self, use_case_id: str, tried: str, deploy_id: str) -> None:
+        """A change's or a fix's version doesn't stay in n8n's draft (ADR 0061, amended 6 Dec
+        2026, m6). Once the deploy that moved `tried` there ended without going live, the
+        version in use is written back over n8n's draft under the version compare, while the
+        draft is still `tried` and the workflow on or paused, under the workflow's lock. n8n
+        gives the draft an id of its own, which is kept with the version in use's run digest,
+        so the version check counts it as the version in use (`deploys.counted_for`) and Test
+        run on the live workflow runs the version in use again. n8n not answering leaves the
+        draft for the next round."""
+        if self._n8n is None:
+            return
+        async with self._db.transaction("builder") as uow:
+            await hold_workflow(uow.conn, use_case_id, alone=True)
+            row = await (
+                await uow.conn.execute(_USE_CASE_ROW + " FOR UPDATE", (use_case_id,))
+            ).fetchone()
+            if row is None or not _own(row) or row["n8n_draft_id"] != tried:
+                return
+            lifecycle = lifecycle_of(row)
+            if not isinstance(lifecycle, On | Paused):
+                return
+            current = (await versions_of(uow.conn, use_case_id))[0]
+            stored = await (
+                await uow.conn.execute(
+                    "SELECT digest FROM builder.use_case_versions"
+                    " WHERE use_case_id = %s AND version = %s",
+                    (use_case_id, row["current_version"]),
+                )
+            ).fetchone()
+            if current.held is None or stored is None or stored["digest"] is None:
+                return
+            live = current.held.version_id if is_on(lifecycle) else None
+            try:
+                put = await self._n8n.put_back(
+                    row["n8n_workflow_id"], Expected(tried, live), current.held.document, False
+                )
+            except (N8nError, httpx.HTTPError) as error:
+                log.warning(
+                    "n8n did not take the version in use of %s back as its draft: %s",
+                    use_case_id,
+                    type(error).__name__,
+                )
+                return
+            if isinstance(put, ChangedInN8n):
+                log.warning("n8n's draft of %s changed since, so it was left", use_case_id)
+                return
+            await uow.conn.execute(
+                "INSERT INTO builder.drafts_put_back"
+                " (n8n_version_id, use_case_id, version, digest, deploy_id, put_at)"
+                " VALUES (%s, %s, %s, %s, %s, %s) ON CONFLICT (n8n_version_id) DO NOTHING",
+                (
+                    put.draft,
+                    use_case_id,
+                    row["current_version"],
+                    stored["digest"],
+                    deploy_id,
+                    uow.now,
+                ),
+            )
+            await uow.conn.execute(
+                "UPDATE builder.use_cases SET n8n_draft_id = %s WHERE use_case_id = %s",
+                (put.draft, use_case_id),
+            )
+            log.info(
+                "put the version in use of %s back as n8n's draft %s after deploy %s",
+                use_case_id,
+                put.draft,
+                deploy_id,
+            )
+
     async def put_tried_live(
         self,
         use_case_id: str,

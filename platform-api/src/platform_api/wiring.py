@@ -444,6 +444,9 @@ class BuilderTries:
             )
         )
 
+    async def put_back_in_use(self, use_case_id: str, tried: str, deploy_id: str) -> None:
+        await self._builder.put_in_use_back(use_case_id, tried, deploy_id)
+
 
 def _as_step[T](answer: T | str) -> T | Stop | TryAgain:
     if not isinstance(answer, str):

@@ -64,7 +64,7 @@ from platform_api.migrations import downgrade, upgrade
 from platform_api.orchestration import RunSpec, RunStarted
 from platform_api.orchestration.dispatch import DispatchRefused
 from platform_api.orchestration.jira import PRACTICE_SITE
-from platform_api.orchestration.n8n import N8nWorkflows
+from platform_api.orchestration.n8n import N8nWorkflows, same_as_sent
 from platform_api.orchestration.n8n_call_book import CallBook
 from platform_api.orchestration.n8n_call_service import NodeCalls
 from platform_api.orchestration.n8n_calls import (
@@ -1241,6 +1241,55 @@ async def test_a_version_tried_beside_counts_only_for_its_own_deploy_s_test_run(
         v, {THIRD: by_hand(workflow_id, await a_test_start(v, later, workflow_id), tried, v)}
     )
     assert await record_call(calls, THIRD) == NOT_DEPLOYED_VERSION
+
+
+async def test_a_change_s_deploy_that_ends_without_going_live_puts_the_version_in_use_back(
+    c: ChangeLab,
+):
+    """Test 19 (ADR 0061, amended 6 Dec 2026, m6). A change's version doesn't stay in n8n's
+    draft: once its deploy's test run failed, the version in use is n8n's draft again, under a
+    version id of its own, as n8n gives every save that changes a block. So Test run on the live
+    workflow runs the version in use and goes on, and the tried version still stops."""
+    use_case_id, workflow_id, sent = await c.sent()
+    v = c.v
+    in_use = await v.own.row(
+        "SELECT v.n8n_version_id, v.document FROM builder.use_cases u JOIN"
+        " builder.use_case_versions v ON v.use_case_id = u.use_case_id"
+        " AND v.version = u.current_version WHERE u.use_case_id = %s",
+        use_case_id,
+    )
+    assert in_use is not None
+    assert (await c.decide(sent["approval_id"], "bob")).status_code == 201
+    await c.work()
+    tried = (await c.deploy_of(sent["change_id"])).n8n_version_id
+    assert v.n8n.workflows[workflow_id]["versionId"] == tried
+    c.trials.answer = Stop(TEST_FAILED)
+
+    await c.work()
+
+    assert (await c.deploy_of(sent["change_id"])).state == "test_failed"
+    held = v.n8n.workflows[workflow_id]
+    draft = held["versionId"]
+    assert draft not in (tried, in_use["n8n_version_id"])
+    assert held["activeVersionId"] == in_use["n8n_version_id"], "the version in use stays live"
+    assert same_as_sent(in_use["document"], held)
+    row = await v.own.row(
+        "SELECT n8n_draft_id FROM builder.use_cases WHERE use_case_id = %s", use_case_id
+    )
+    assert row == {"n8n_draft_id": draft}
+    live = await a_live_test_run(v, use_case_id, "live")
+    late = await a_live_test_run(v, use_case_id, "late")
+    calls = calls_of(
+        v,
+        {
+            FIRST: by_hand(workflow_id, await a_test_start(v, live, workflow_id), draft, v),
+            SECOND: by_hand(workflow_id, await a_test_start(v, late, workflow_id), tried, v),
+        },
+    )
+    assert await record_call(calls, FIRST) == Recorded(goes_on=True)
+    assert await record_call(calls, SECOND) == NOT_DEPLOYED_VERSION
+    await c.work()
+    assert v.n8n.workflows[workflow_id]["versionId"] == draft, "put back once"
 
 
 # ADR 0061, amended 6 Dec 2026: an Operator's test run of a new workflow's draft after its

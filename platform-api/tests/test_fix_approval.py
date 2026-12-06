@@ -233,6 +233,9 @@ class Tries:
     """The builder fails as it tries the fix, as when n8n's call raises."""
     paused: bool = False
     """The workflow was paused, so the fix is saved for when someone resumes it."""
+    put_back: list[tuple[str, str, str]] = field(default_factory=list[tuple[str, str, str]])
+    """Each time the version in use went back over n8n's draft: the workflow, the version the
+    deploy had moved there, and the deploy."""
 
     async def try_beside(
         self,
@@ -249,6 +252,13 @@ class Tries:
         self.done.append("test run")
         self.tried.append(document)
         self.keys.append(key)
+        assert self.db is not None
+        async with self.db.transaction("builder") as uow:
+            # n8n's draft is the tried version now, as the builder writes it.
+            await uow.conn.execute(
+                "UPDATE builder.use_cases SET n8n_draft_id = %s WHERE use_case_id = %s",
+                (TRIED_DRAFT, use_case_id),
+            )
         return Trying(run_id="run_01TEST", draft=TRIED_DRAFT)
 
     async def put_live(
@@ -266,6 +276,17 @@ class Tries:
         self.done.append("turned on")
         self.put_by.append((by, authors))
         return WentLive(paused=self.paused, version=stopped_version + 1, n8n_version_id="v2")
+
+    async def put_back_in_use(self, use_case_id: str, tried: str, deploy_id: str) -> None:
+        """As the builder does: n8n's draft is the version in use again, under an id of its
+        own."""
+        assert self.db is not None
+        self.put_back.append((use_case_id, tried, deploy_id))
+        async with self.db.transaction("builder") as uow:
+            await uow.conn.execute(
+                "UPDATE builder.use_cases SET n8n_draft_id = 'put-back' WHERE use_case_id = %s",
+                (use_case_id,),
+            )
 
     async def _newer(self, use_case_id: str, stopped_version: int) -> bool:
         assert self.db is not None
