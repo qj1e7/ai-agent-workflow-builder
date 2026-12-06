@@ -19792,7 +19792,7 @@
                 "type": "null"
               }
             ],
-            "description": "Who published the version in use. Null for one nobody could be matched to.",
+            "description": "Who published the version in use, or for a draft nobody published yet, who made it. Null for one nobody could be matched to.",
             "title": "Published By"
           },
           "published_by_name": {
