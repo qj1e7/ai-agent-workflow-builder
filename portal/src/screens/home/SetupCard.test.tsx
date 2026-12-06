@@ -740,7 +740,7 @@ describe('the set-up card after Set up', () => {
   it('stays a Draft when the test run didn’t pass, says nothing went live, and offers Deploy to live again', () => {
     const html = building({ planner: view(testFailed) })
     expect(pill(html)).toBe('Draft')
-    expect(text(html)).toContain('The test run stopped, so it never went live. The workflow stays as it was.')
+    expect(text(html)).toContain('The test run stopped, so it never went live.')
     expect(buttons(html)).toEqual(['Deploy to live'])
   })
 

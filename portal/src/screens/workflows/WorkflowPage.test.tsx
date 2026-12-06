@@ -1094,7 +1094,7 @@ describe('a workflow turned off because a system it uses moved (DG15b)', () => {
 
   it('offers the button again after a test run that failed, and says why it never went live', () => {
     const html = render({ me: ALICE, useCase: MOVED, again: againTestFailed as DeployAgainView })
-    expect(text(mainOf(html))).toContain('The test run stopped, so it never went live. The workflow stays as it was.')
+    expect(text(mainOf(html))).toContain('The test run stopped, so it never went live.')
     expect(named(html)).toContain('Deploy to live again')
   })
 

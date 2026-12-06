@@ -1177,7 +1177,7 @@ describe('a workflow the sweep turned off because a system it uses moved (DG15b)
   it('says why a test run that failed left it off, and offers the button again', () => {
     const banner = of(againTestFailed, OPERATOR)
     expect(banner.action).toEqual({ kind: 'deployagain' })
-    expect(banner.notes).toEqual([{ tone: 'said', words: 'The test run stopped, so it never went live. The workflow stays as it was.' }])
+    expect(banner.notes).toEqual([{ tone: 'said', words: 'The test run stopped, so it never went live.' }])
   })
 
   it('says the press goes live with no Approver while approval is off, to an Operator only', () => {

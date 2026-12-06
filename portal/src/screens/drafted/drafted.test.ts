@@ -190,8 +190,8 @@ describe('the deploy line, a function of the deploy, the switch and the card', (
     expect(words(deployedOff)).toEqual(['Deployed to live with approval off. The test run passed, so it’s on.'])
   })
 
-  it('says why a deploy that did not go live never went live, and that the workflow stays as it was', () => {
-    expect(words(testFailed)).toEqual(['The test run stopped, so it never went live. The workflow stays as it was.'])
+  it('says why a deploy that did not go live never went live, and that a new workflow has nothing to stay as', () => {
+    expect(words(testFailed)).toEqual(['The test run stopped, so it never went live.'])
   })
 
   it('says a decline with who and why, as the card and the approval page both do', () => {
