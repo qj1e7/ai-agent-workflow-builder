@@ -1,6 +1,6 @@
-"""The deploy page says a write "skips the Ask an Approver step on some paths" only of a write some path
-reaches after a step. A write no step guards waits for nobody, so it says that (walk 4 of 4 Dec
-2026, minor 7)."""
+"""The deploy page says a write "skips the Ask an Approver step on some paths" only of a write
+some path reaches after a step. A write no step guards waits for nobody, so it says that (walk 4
+of 4 Dec 2026, minor 7)."""
 
 from platform_api.builder.asked_steps import ask_steps
 from platform_api.builder.deploys import AskedWrite, write_words
