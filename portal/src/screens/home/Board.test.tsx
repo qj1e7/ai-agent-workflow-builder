@@ -70,6 +70,11 @@ describe('Home’s board', () => {
     expect(html).toContain('Needs you')
     expect(html).not.toContain('GitHub did not answer')
   })
+
+  it('says how a run that did not stop went, beside the step line, so a run that changed nothing is not just a time (walk 17)', () => {
+    const html = draw([made('a', { last_run: lastRun('succeeded', { outcome: 'nothing_to_write' }) })], new Map([['a', STEPS]]))
+    expect(html).toMatch(/Last run<\/b><span>[^<]*: Changed nothing/)
+  })
 })
 
 describe('the line that says nothing needs the person', () => {

@@ -365,11 +365,12 @@ describe('n8n access on People and permissions', () => {
     expect(checkboxes(html).filter((box) => box.includes('-n8n') && box.includes('disabled'))).toEqual([])
   })
 
-  it('says on the row why an Approver has no box', () => {
+  it('says the rule once for the list, not on each Approver’s row', () => {
     const html = render({ tab: 'people' })
-    for (const name of ['Alice', 'Bob', 'Dave']) expect(text(rowOf(html, name)), name).toContain('Approvers can’t have n8n access.')
-    expect(text(rowOf(html, 'Carol'))).not.toContain('Approvers can’t')
-    expect(text(rowOf(render({ me: BOB, tab: 'people' }), 'Alice'))).not.toContain('Approvers can’t')
+    for (const name of ['Alice', 'Bob', 'Dave', 'Carol']) expect(text(rowOf(html, name)), name).not.toContain('can’t have n8n access')
+    expect(text(html).split('Only Operators can have n8n access.').length - 1).toBe(1)
+    const hidden = [...html.matchAll(/<span class="visually-hidden">([^<]*)<\/span>/g)].map((m) => m[1])
+    expect(hidden, 'the role labels for a screen reader stay out of sight').toContain(' for Carol')
   })
 
   it('always lets an Operator end it, whatever else the person is waiting for', () => {

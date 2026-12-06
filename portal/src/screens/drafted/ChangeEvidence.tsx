@@ -9,34 +9,39 @@ export const deployOfAChange = (madeBy: string): string => `Deploy to live, a ch
 
 /**
  * What an Approver reads first on a change to a live workflow (ADR 0058, decision 5): what differs from the live version in plain
- * words, then what the platform checked and the scenarios it ran on practice systems. All of it is the platform's own words. The live
+ * words. The checks and the practice run follow the decision, in the sketch's order. All of it is the platform's own words. The live
  * version keeps running only while the yes is awaited: after it, the page says where the change stands.
  */
-export function ChangeEvidence({ change, waiting }: { change: ChangeEvidenceView; waiting: boolean }) {
+export function ChangeWhat({ change, waiting }: { change: ChangeEvidenceView; waiting: boolean }) {
   return (
-    <>
-      <section className={styles['more']} aria-label={WHAT_CHANGED} data-change-evidence>
-        <h2 className={styles['kind']}>{WHAT_CHANGED}</h2>
-        {change.changes.length > 0 ? (
-          <ul className={styles['rows']}>
-            {change.changes.map((line) => (
-              <li key={line}>{line}</li>
-            ))}
-          </ul>
-        ) : null}
-        {waiting ? <p className={styles['note']}>{keepsRunning(change.base_version)}</p> : null}
-      </section>
-      <section className={styles['more']} aria-label={WHAT_THE_PLATFORM_CHECKED}>
-        <h2 className={styles['kind']}>{WHAT_THE_PLATFORM_CHECKED}</h2>
+    <section className={styles['more']} aria-label={WHAT_CHANGED} data-change-evidence>
+      <h2 className={styles['kind']}>{WHAT_CHANGED}</h2>
+      {change.changes.length > 0 ? (
         <ul className={styles['rows']}>
-          {change.checks.map((check) => (
-            <li key={check.check}>
-              <b>{check.passed ? 'Passed' : check.check === 'safety_check' ? 'Flagged' : 'Did not pass'}</b> <span>{check.words}</span>
-            </li>
+          {change.changes.map((line) => (
+            <li key={line}>{line}</li>
           ))}
         </ul>
-        <SimulationResult simulation={{ ...change.simulation, can_try_again: false }} tryAgain={NO_TRY_AGAIN} onWorkflowPage closing="none" />
-      </section>
-    </>
+      ) : null}
+      {waiting ? <p className={styles['note']}>{keepsRunning(change.base_version)}</p> : null}
+    </section>
+  )
+}
+
+/** What the platform checked and the practice run. The run's own count says whether the cases passed, so that check is not said twice. */
+export function ChangeChecks({ change }: { change: ChangeEvidenceView }) {
+  const shown = change.checks.filter((check) => !(check.check === 'every_scenario_passed' && change.simulation.state === 'done'))
+  return (
+    <section className={styles['more']} aria-label={WHAT_THE_PLATFORM_CHECKED}>
+      <h2 className={styles['kind']}>{WHAT_THE_PLATFORM_CHECKED}</h2>
+      <ul className={styles['rows']}>
+        {shown.map((check) => (
+          <li key={check.check}>
+            <b>{check.passed ? 'Passed' : check.check === 'safety_check' ? 'Flagged' : 'Did not pass'}</b> <span>{check.words}</span>
+          </li>
+        ))}
+      </ul>
+      <SimulationResult simulation={{ ...change.simulation, can_try_again: false }} tryAgain={NO_TRY_AGAIN} onWorkflowPage closing="none" />
+    </section>
   )
 }

@@ -61,7 +61,7 @@ describe('a test run’s story', () => {
       now: new Date('2026-12-03T02:40:00Z'),
     })
     expect(runPill(story.facts).label).toBe('Test run passed')
-    expect(stageWords(story.facts, (id) => id)).toBe('Test run passed. Nothing was written.')
+    expect(stageWords(story.facts, (id) => id)).toBe('Test run passed. Changed nothing.')
   })
 
   it('tells one story when it would have posted: both facts stay, and nothing says there was nothing to write (walkthrough 3, E-08)', () => {
@@ -90,8 +90,8 @@ describe('a test run’s story', () => {
     const rows = logRowsOf(model.chat, (id) => id, []).map((row) => row.text)
     const last = announcementOf(model.chat.at(-1), (id) => id, null)
     expect(rows).toEqual([would])
-    expect(last).toMatch(/Done\. Nothing was written\.$/)
-    expect(stageWords(story.facts, (id) => id)).toBe('Test run passed. Nothing was written.')
+    expect(last).toMatch(/Done\. Changed nothing\.$/)
+    expect(stageWords(story.facts, (id) => id)).toBe('Test run passed. Changed nothing.')
     expect([...rows, last, stageWords(story.facts, (id) => id)].join(' ')).not.toMatch(/nothing (new )?to write/i)
   })
 })

@@ -134,9 +134,6 @@ export function rolesWords(person: Pick<PersonOut, 'operator' | 'approver' | 'n8
   return person.n8n_access ? `${roles}, n8n access` : roles
 }
 
-/** Where the n8n box would be, for someone who can't be given it: an Approver, or someone waiting to become one. */
-export const N8N_NOT_FOR_APPROVERS = 'Approvers can’t have n8n access.'
-
 export type Removal = 'approver' | 'n8n'
 
 /** The question before a role or n8n access ends. Ending n8n access ends the person's sandbox account, if they have one. */

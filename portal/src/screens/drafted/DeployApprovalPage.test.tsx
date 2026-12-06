@@ -68,8 +68,8 @@ describe('a deploy approval after the yes', () => {
   })
 
   it('says why a test run that failed left it off, and that nothing went live', () => {
-    const words = text(draw(deployAt('test_failed', { words: 'The test run didn’t pass, so it never went live. The workflow stays as it was.', use_case_id: null }), null))
-    expect(words).toContain('The test run didn’t pass, so it never went live. The workflow stays as it was.')
+    const words = text(draw(deployAt('test_failed', { words: 'The test run stopped, so it never went live. The workflow stays as it was.', use_case_id: null }), null))
+    expect(words).toContain('The test run stopped, so it never went live. The workflow stays as it was.')
   })
 
   it('says when it went live with approval off', () => {

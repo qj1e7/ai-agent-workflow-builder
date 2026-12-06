@@ -21,8 +21,8 @@ interface TileProps {
 
 /**
  * One workflow as the sketch draws it: its name and its one pill, its last run as the small step line, then when it runs next and
- * when it last ran. The whole tile is one link. Why a workflow needs the person is said once, in Needs you, so a tile has only its pill.
- * With no step line, because the run could not be read, the tile says how the run went in words and draws no dots.
+ * how it last went, as the sketch says it ("Today 8:00: changed nothing"). The whole tile is one link. Why a workflow needs the person is said once, in Needs you, so a stopped run's tile has only its pill and the time.
+ * With no step line, because the run could not be read, the tile draws no dots.
  */
 function WorkflowTile({ tile, steps, now, nameOf }: TileProps) {
   const { useCase, next } = tile
@@ -46,7 +46,7 @@ function WorkflowTile({ tile, steps, now, nameOf }: TileProps) {
             </>
           ) : null}
           <b>Last run</b>
-          <span>{last ? (steps ? last.when : `${last.when}: ${last.what}`) : NO_RUNS}</span>
+          <span>{last ? (last.stopped && steps ? last.when : `${last.when}: ${last.what}`) : NO_RUNS}</span>
         </span>
       </OpenLink>
     </li>

@@ -43,7 +43,7 @@ describe('the cache after Pause, Resume or Put back', () => {
     const queryClient = new QueryClient()
     const paused = { ...NEWER, state: 'paused' as const }
     queryClient.setQueryData(keys.useCase('me', NEWER.use_case_id), paused)
-    queryClient.setQueryData(keys.useCaseChange('me', NEWER.use_case_id), { change: { said: 'The test run didn’t pass, so the change didn’t go live. The workflow stays paused.' } })
+    queryClient.setQueryData(keys.useCaseChange('me', NEWER.use_case_id), { change: { said: 'The test run stopped, so the change didn’t go live. The workflow stays paused.' } })
     const resumed = { ...NEWER, state: 'on' as const }
 
     applyMovedView(queryClient, 'me', resumed)

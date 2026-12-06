@@ -194,7 +194,7 @@ describe('progress under the stop', () => {
     const states: [FixView['state'], string][] = [
       ['testing', 'Trying the fix with a test run, which writes nothing.'],
       ['on', 'The fix passed its test run, so the workflow is back on with it.'],
-      ['test_failed', 'The test run didn’t pass, so the fix wasn’t turned on. The workflow stays as it was.'],
+      ['test_failed', 'The test run stopped, so the fix wasn’t turned on. The workflow stays as it was.'],
       ['declined', 'An Approver said no, so the fix never went live. The workflow stays as it was.'],
     ]
     for (const [state, said] of states) {
@@ -205,7 +205,7 @@ describe('progress under the stop', () => {
   })
 
   it('says what to do after a failed test run, with the way to the workflow, and no button for anything unbuilt', () => {
-    const failed = draw({ fix: fix({ ended: 'proposed' }), view: view({ state: 'test_failed', said: 'The test run didn’t pass, so the fix wasn’t turned on. The workflow stays as it was.' }) })
+    const failed = draw({ fix: fix({ ended: 'proposed' }), view: view({ state: 'test_failed', said: 'The test run stopped, so the fix wasn’t turned on. The workflow stays as it was.' }) })
     expect(text(failed)).toContain('Open the workflow and change it yourself, or report this to support.')
     expect(links(failed)).toEqual([['/workflows/uc_01JB9', 'Open the workflow']])
     expect(buttons(failed)).toEqual([])

@@ -204,7 +204,7 @@ describe('what a hand-back and the later steps keep', () => {
       wire('fix_tried', summary, { fix_id: FIX, approval_id: 'apr_01A', approved_by: 'bob', approved_by_name: 'Bob', pressed_by: 'alice', result, test_run_id: null }, ALICE)
     const on = withFix(started(), tried('turned_on', 'The fix passed its test run, so the workflow is back on with it. Bob said yes to it.'))
     expect(logRowsOf(on.chat, nameOf, []).at(-1)?.tone).toBe('plain')
-    const failed = withFix(started(), tried('test_failed', 'The fix’s test run didn’t pass, so the workflow stays as it was. Bob said yes to it.'))
+    const failed = withFix(started(), tried('test_failed', 'The fix’s test run stopped, so the workflow stays as it was. Bob said yes to it.'))
     expect(logRowsOf(failed.chat, nameOf, []).at(-1)?.tone).toBe('bad')
     expect(failed.phase).toEqual(stopped().phase)
   })

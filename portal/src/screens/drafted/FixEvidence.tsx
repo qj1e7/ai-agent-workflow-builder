@@ -29,6 +29,8 @@ function ListHead({ children }: { children: string }) {
  */
 export function FixEvidence({ fix }: { fix: Fix }) {
   const failed = failureLine(fix.failure_text)
+  // Each scenario shows its own verdict above, so the check that all of them passed is not said a second time.
+  const checks = fix.checks.filter((check) => !(check.check === 'every_scenario_passed' && fix.scenarios.length > 0))
   return (
     <>
       <section className={styles['more']} aria-label="The cause">
@@ -68,9 +70,9 @@ export function FixEvidence({ fix }: { fix: Fix }) {
       </section>
       <section className={styles['more']} aria-label="What the platform checked">
         <ListHead>What the platform checked</ListHead>
-        {fix.checks.length > 0 ? (
+        {checks.length > 0 ? (
           <ul className={styles['rows']}>
-            {fix.checks.map((check) => (
+            {checks.map((check) => (
               <li key={check.check}>
                 <b>{check.passed ? 'Passed' : 'Did not pass'}</b> <span>{check.words}</span>
               </li>

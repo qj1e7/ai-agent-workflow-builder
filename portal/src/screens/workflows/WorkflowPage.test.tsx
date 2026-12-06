@@ -788,7 +788,7 @@ describe('the page as the sketch lays it out', () => {
     const card = draftedTestFailed as DraftedWorkflowView
     const html = mainOf(render({ useCase: { ...DRAFT, drafted_id: card.drafted_id }, card }))
     expect(html).toMatch(/_primary_[^>]*>Deploy to live<\/button>/)
-    expect(text(html)).toMatch(/The test run didn.t pass, so it never went live\./)
+    expect(text(html)).toMatch(/The test run stopped, so it never went live\./)
     expect(text(html)).not.toContain('A draft. Deploy to live runs a test run first')
     expect(text(html)).not.toMatch(/\bTest run\b(?! stopped| passed)/)
   })
@@ -827,7 +827,7 @@ describe('the Change buttons and the Check on a draft', () => {
 describe('what a reader without a test to press sees of a draft’s Check', () => {
   it('keeps the line that a test run still comes first, since the draft’s own line is not shown to them', () => {
     const words = text(mainOf(render({ me: BOB, useCase: { ...AGENTS, state: 'draft' }, simulation: (simulated as DraftedWorkflowView).simulation as SimulationView })))
-    expect(words).toContain('Turn on still runs the real test, which writes nothing.')
+    expect(words).toContain('Turn on tests it once more first. That test changes nothing.')
   })
 })
 
@@ -880,7 +880,7 @@ describe('the workflow page with a sandbox n8n', () => {
 
   it('shows a copy being tried with Discard only, and says why it can’t be sent yet', () => {
     const html = render({ me: withN8n, change: asOffer(changereadback) })
-    expect(text(mainOf(html))).toContain('Read back from the sandbox. Trying it on practice systems.')
+    expect(text(mainOf(html))).toContain('Read back from the sandbox.')
     expect(text(mainOf(html))).toContain('Trying it on practice systems.')
     const names = buttons(html)
     expect(names).toContain('Discard')
@@ -898,7 +898,7 @@ describe('the workflow page with a sandbox n8n', () => {
   it('shows a checked copy’s cases with their marks, every one passed', () => {
     const shown = text(mainOf(render({ me: withN8n, change: asOffer(changechecked) })))
     expect(shown).toContain('Tried 4 cases on practice systems: 4 passed.')
-    expect(shown).toContain('Deploy to live still runs the real test, which writes nothing.')
+    expect(shown).toContain('Deploy to live tests it once more first. That test changes nothing.')
   })
 
   it('leads a copy whose case failed on practice systems with what failed, shows its cases, and keeps Deploy to live (walk 11, major 3)', () => {
@@ -1089,7 +1089,7 @@ describe('a workflow turned off because a system it uses moved (DG15b)', () => {
 
   it('offers the button again after a test run that failed, and says why it never went live', () => {
     const html = render({ me: ALICE, useCase: MOVED, again: againTestFailed as DeployAgainView })
-    expect(text(mainOf(html))).toContain('The test run didn’t pass, so it never went live. The workflow stays as it was.')
+    expect(text(mainOf(html))).toContain('The test run stopped, so it never went live. The workflow stays as it was.')
     expect(named(html)).toContain('Deploy to live again')
   })
 

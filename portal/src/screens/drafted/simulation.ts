@@ -22,10 +22,10 @@ export const WAITING = 'It will be tried on practice systems once every setting 
 export const SIMULATING = 'Trying it on practice systems.'
 export const NOT_FINISHED = 'It didn’t finish on practice systems in time, so there is no result.'
 /** A pass never stands in for the real test run, so every result says what Turn on still does. */
-export const STILL_TESTS = 'Turn on still runs the real test, which writes nothing.'
+export const STILL_TESTS = 'Turn on tests it once more first. That test changes nothing.'
 export const YOU_DECIDE = 'A failed case doesn’t stop Turn on. You decide.'
 /** On a drafted workflow's card the button is Deploy to live, which runs the same real test run before it turns anything on (ADR 0061). */
-export const STILL_TESTS_DEPLOY = 'Deploy to live still runs the real test, which writes nothing.'
+export const STILL_TESTS_DEPLOY = 'Deploy to live tests it once more first. That test changes nothing.'
 export const YOU_DECIDE_DEPLOY = 'A failed case doesn’t stop Deploy to live. You decide.'
 export const EXPECTED = 'Expected:'
 export const HAPPENED = 'What happened:'

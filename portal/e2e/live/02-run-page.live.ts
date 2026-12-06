@@ -191,7 +191,7 @@ for (const phone of [false, true]) {
     await expect(page.getByRole('button', { name: /^(Approve|Decline)$/ })).toHaveCount(2)
     await expect(page.getByRole('button', { name: 'Ask Alice', exact: true })).toBeVisible()
 
-    await expect(page.locator('summary', { hasText: /^Run history \(\d+ steps?\)$/ }), 'the history is folded while a request waits').toBeVisible()
+    await expect(page.locator('summary', { hasText: /^Run history \(\d+ updates?\)$/ }), 'the history is folded while a request waits').toBeVisible()
     await showHistory(page)
     await expect(sentLine(page)).toHaveText(SENT_TO_BOB)
     await expect(stepLog(page)).toContainText('Asked an Approver, with a notice in Teams')

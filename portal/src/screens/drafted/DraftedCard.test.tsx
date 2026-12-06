@@ -245,7 +245,7 @@ describe('the drafted workflow card', () => {
 
   it('after a test run that did not pass, it says why and that nothing went live, and offers Deploy to live again', () => {
     const html = card(testFailed as DraftedWorkflowView)
-    expect(text(html)).toContain('The test run didn’t pass, so it never went live. The workflow stays as it was.')
+    expect(text(html)).toContain('The test run stopped, so it never went live. The workflow stays as it was.')
     expect(buttons(html)).toEqual(['Ask for a change', 'Deploy to live', 'Discard'])
   })
 
@@ -323,7 +323,7 @@ describe('a flag for a key the platform does not hold', () => {
 })
 
 describe('the drafted card’s simulation (ADR 0054, PR 7)', () => {
-  const STILL_TESTS = 'Deploy to live still runs the real test, which writes nothing.'
+  const STILL_TESTS = 'Deploy to live tests it once more first. That test changes nothing.'
 
   it('leads with the result, then what failed: code’s grade first and the AI’s note after it, as help', () => {
     const view = simulated as DraftedWorkflowView
