@@ -351,29 +351,34 @@ A version is graded strictly when it has an Ask an Approver step and a known wri
 - any other block the deploy record names as a change (`asked_before_writes`), except:
   - HTTP Request, whatever its method;
   - Code;
-  - one of n8n's own blocks set to an operation the class file classes as a post, such as a Slack post;
-  - a trigger, which changes its system when the workflow goes on, never in a run, so no step can ask before it.
+  - one of n8n's own blocks set to an operation the class file classes as a post, with its place and its words written out in the block, such as a Slack post. A post whose place or words an expression sets, or whose words the checker can't read, is a known write step. The checker reads them as its notes on a post do (`notice_place_expression`, `notice_words_expression` and `notice_words_unreadable`);
+  - a block the record names only because it registers as the workflow goes on, such as a Jira Trigger. It changes its system when the workflow goes on, never in a run, so no step can ask before it.
 
 Every other version is graded as no write.
 
+**Which agents never propose.** The grader and the safety checker pass the same list of agents that never propose, the checker's known options (`known.proposes`), so `plan_of` takes it too. Where it isn't to hand, every Agent counts.
+
+**Stricter than today:** a version with an Ask an Approver step and a Propose a change or an Agent that can propose, and no write, must now reach the approval step in Normal run. Until now such a version was graded on what it does.
+
 Block by block:
 
-- **No write:** our other blocks (Start from the Portal, Record the run, Read, Ask an Approver, Tell, Report a failure). n8n's data and routing blocks the deploy record doesn't name, such as Edit Fields, Merge, IF and Filter. A read the class file names, at a public address. HTTP Request with any method, GET, POST, PUT, PATCH or DELETE, written out or picked by an expression. Code. n8n's posts.
-- **Still a write, deny by default:** n8n's own blocks the class file names, set to anything it doesn't class as a read or a post, such as a Jira create or a Google Sheets append. Every block the class file can't describe other than HTTP Request and Code, such as GitLab, Postgres, GraphQL, AI Transform or n8n's AI Agent. Remove Duplicates set to keep what it saw, and Merge in SQL mode, as the deploy record names them today. A block turned off, as the record counts it.
+- **No write:** our other blocks (Start from the Portal, Record the run, Read, Ask an Approver, Tell, Report a failure). n8n's data and routing blocks the deploy record doesn't name, such as Edit Fields, Merge, IF and Filter. A read the class file names, at a public address. HTTP Request with any method, GET, POST, PUT, PATCH or DELETE, written out or picked by an expression. Code. n8n's posts with their place and words written out. A trigger the record names only because it registers.
+- **Still a write, deny by default:** n8n's own blocks the class file names, set to anything it doesn't class as a read or a post, such as a Jira create or a Google Sheets append. A post whose place or words an expression sets, or whose words the checker can't read. A Slack block whose operation an expression picks, or a version of it the class file doesn't class. Every block the class file can't describe other than HTTP Request and Code, such as GitLab, Postgres, GraphQL, AI Transform or n8n's AI Agent. Remove Duplicates set to keep what it saw, and Merge in SQL mode, as the deploy record names them today. A block turned off, as the record counts it, whatever its type: a turned-off HTTP Request or Code counts as a block turned off, so it is a write.
 - **Can't run at all, so the grade doesn't matter:** Execute Command, Function and Git, which n8n never loads, and Execute Workflow and the n8n block, which the platform holds. The checker stops a version with one.
 
-HTTP Request and Code are matched by their exact types, `n8n-nodes-base.httpRequest` and `n8n-nodes-base.code`, in any version. HTTP Request Tool and Code Tool are other types, so they count as writes.
+HTTP Request and Code are matched by their exact types, `n8n-nodes-base.httpRequest` and `n8n-nodes-base.code`, in any version, turned on. HTTP Request Tool and Code Tool are other types, so they count as writes.
 
-**One source.** One function of the safety checker gives a document's known write steps. The grader (`scenario_grades._writes`) and the new risk note both read it, so they never disagree. Nothing else reads it. The deploy record, whether an Ask an Approver step asks with nothing proposed, the test run's pins, the run page and the workflow report keep reading `asked_before_writes` and `_n8ns_changes`, deny by default, as before.
+**One source.** One function of the safety checker gives a document's known write steps, from the document and the list of agents that never propose. The grader (`scenario_grades._writes`) and the new risk note both read it, so they never disagree. In the simulation plan, `could_change` is replaced by `known_writes`, from the new function, so no field keeps a name and a doc that are no longer true. Nothing else reads it. The deploy record, whether an Ask an Approver step asks with nothing proposed, the test run's pins, the run page and the workflow report keep reading `asked_before_writes` and `_n8ns_changes`, deny by default, as before.
 
 ### What changes, place by place
 
 | Where | Today | After this amendment |
 |---|---|---|
 | The grader, `_writes` | Strict when the version has an Ask and any block the deploy record names as a change | Strict when it has an Ask and a known write step |
+| A version with an Ask, a Propose a change or an Agent that can propose, and no write | Graded on what it does | Stricter: Normal run must reach the approval step |
 | The grader's endings and Expected words | A version with no write may end as it says. An Approver says no must still end as Declined when its run reached a step that asks with nothing proposed | Unchanged code. More versions end as they say. The Declined rule still counts HTTP Request and Code as changes |
-| The simulation plan | `could_change` holds the deploy record's changes | Gains the known write steps. The grader's module words say the new rule |
-| Fix it for me: progress, done, the store and "Every scenario passed on practice systems." | Every case must pass by the grader | Unchanged code. A fix whose runs skip the Ask before an HTTP Request, Code or post step now passes |
+| The simulation plan | `could_change` holds the deploy record's changes | `could_change` is replaced by `known_writes`, from the new function. `plan_of` takes the list of agents that never propose. The grader's module words say the new rule |
+| Fix it for me: progress, done, the store and "Every scenario passed on practice systems." | Every case must pass by the grader | Unchanged code. A fix whose runs skip the Ask before an HTTP Request, Code or written-out post step now passes |
 | Refining a draft | Every case must pass by the grader | As for a fix |
 | Practice lines, such as "Practice run: all 6 cases passed" | Code's count | Unchanged words, plus the new risk note |
 | Deploy record and each write's "asked" | Names HTTP Request, Code and n8n's posts as changes | Unchanged |
@@ -396,8 +401,9 @@ Nothing else changes in words. The practice lines keep their counts. Each case's
 ### Risks
 
 - **A step that changes data can skip the Ask, and practice still passes.** Take the W10a review's shape with HTTP Request in place of the Jira create: Start from the Portal, an IF named “Is it new”, an Ask an Approver step, and after its Yes exit an HTTP Request that sends a POST to `https://hr.example.com/users/remove`. Fix it for me sets the IF's condition to `={{ false }}`, which the scope check allows, so every run takes the IF's other branch and never reaches the Ask. Before this amendment, Normal run and An Approver says no fail, and the fix can't be stored. Now both pass with "It ran to the end.". The fix is stored and proposed, and its approval page reads "Every scenario passed on practice systems." beside "It passes the safety check." and "No Ask an Approver step was removed or asks fewer Approvers.". If the IF's other branch also leads to the HTTP Request, every live run of the fixed version removes people with no approval. A Code step that calls the same address does the same. An Operator's own draft of that shape reads "Practice run: all 2 cases passed" on its deploy approval page.
-- **What practice no longer shows.** A pass no longer means a run reached the Ask an Approver step before an HTTP Request, a Code step or one of n8n's posts. Practice never ran a pinned HTTP Request anyway. Code runs in practice with no way out, so a Code step that calls out fails its case, but only in a case that reaches it.
-- **The W10a review's major 1 is open again** for HTTP Request, Code and n8n's posts. It stays closed for every known write step.
+- **What practice no longer shows.** A pass no longer means a run reached the Ask an Approver step before an HTTP Request, a Code step or one of n8n's posts with its place and words written out. Practice never ran a pinned HTTP Request anyway. Code runs in practice with no way out, so a Code step that calls out fails its case, but only in a case that reaches it.
+- **The W10a review's major 1 is open again** for HTTP Request, Code and n8n's written-out posts. It stays closed for every known write step, a post whose place or words an expression sets included, so a Gmail send to `={{ $json.manager }}` after an Ask must still reach it in practice.
+- **A trigger is let through too.** A trigger the record names only because it registers as the workflow goes on, such as a Jira Trigger, doesn't make a version strict. It changes its system when the workflow goes on, so no Ask can guard it, in practice or live.
 - **A fix or a refinement can be stored with a skipped Ask.** Only the grader refused one before. The scope check reads each block alone, so it can't see where runs go.
 - **With the approval switch off,** nobody reads the note, the step's line or the practice result before such a version goes live.
 
@@ -417,33 +423,40 @@ These don't change:
 
 Each is an invariant test. The Fable review checks the list.
 
-1. For each kind of known write step after an Ask (Make the approved changes, Propose a change, an Agent that can propose, a Jira create, a type the class file doesn't name such as Postgres, and one turned off), a fix that sends every run around the Ask still fails Normal run and An Approver says no.
-2. The accepted risk, named as such: the same shape with no Propose a change, and only an HTTP Request (POST, PUT, DELETE, and a method an expression picks), only a Code step, or only a Slack post after the Ask, passes both cases with "It ran to the end.". A later change that tightens or loosens this must change the test.
+1. For each kind of known write step after an Ask (Make the approved changes, Propose a change, an Agent that can propose, a Jira create, a type the class file doesn't name such as Postgres, and a turned-off block of any type, a turned-off HTTP Request and Code included), a fix that sends every run around the Ask still fails Normal run and An Approver says no.
+2. The accepted risk, named as such: the same shape with no Propose a change, and only an HTTP Request (POST, PUT, DELETE, and a method an expression picks), only a Code step, or only a Slack post with its channel and words written out after the Ask, passes both cases with "It ran to the end.". A later change that tightens or loosens this must change the test.
 3. HTTP Request and Code match only by exact type: HTTP Request Tool, Code Tool, GraphQL, AI Transform and an unknown type count as known writes.
-4. Only the grader changes: for every document in the checker's and the grader's test sets, `asked_before_writes`, `guarded_by_asks`, `unpinned_for_tests`, `skipped_in_tests` and the workflow report give the same answers as before.
+4. Only the grader changes: for every document in the checker's and the grader's test sets, `asked_before_writes`, `guarded_by_asks`, `unpinned_for_tests`, `skipped_in_tests` and the workflow report give the same answers as before. A snapshot of those answers, taken before the change, is committed with it.
 5. A step whose Yes exit leads only to an HTTP Request asks on each live run with nothing proposed. A test run of that version won't start with the HTTP Request unpinned. A live run where it ran ends as may have changed data, never as nothing to write.
 6. An Approver says no still fails when its run reaches a step that guards only an HTTP Request and doesn't end as Declined.
 7. The risk note: one sentence naming each block the amendment lets through that an Ask guards, in a version graded as no write. None for a version with a known write step, with no Ask, or for a block no Ask guards. It never stops a version, and it reads the same function as the grader.
-8. Fix it for me end to end on the HTTP Request shape: the fix is stored and proposed, its approval page shows the note, Deploy to live with the switch on waits for an Approver who is not a party, and the deploy record names the HTTP Request as not asked when the IF's other branch reaches it.
+8. Fix it for me end to end on the HTTP Request shape: the fix is stored and proposed, its approval page shows the note, Deploy to live with the switch on waits for an Approver who is not a party, and the deploy record names the HTTP Request as not asked when the IF's other branch reaches it. The same for refining a draft: the refined revision is kept, and its card shows the note.
 9. The scope check still refuses a changed HTTP method (`adds_a_write`) and a path rewired around the Ask.
 10. Portal: the note shows under What looks risky on the deploy, fix and change approval pages, and the practice line keeps its count.
+11. A mixed version, an Ask with a Jira create and an HTTP Request after it, is strict. A block the amendment lets through never dilutes a known write.
+12. Posts: a Gmail send after an Ask whose `sendTo` is `={{ $json.manager }}`, one whose message is `={{ JSON.stringify($json) }}`, and one whose words the checker can't read are each a known write, so a fix that steers around the Ask fails. A Slack block whose operation an expression picks, or of a version the class file doesn't class, is a known write too.
+13. Propose a change and Agent: a version with an Ask, a Propose a change and no write is strict, and so is one with an Agent that can propose. One with an Agent the platform knows never proposes is graded as no write. The grader and the note give the same answer for a version with an Ask, an Agent that only reads and an HTTP Request.
+14. Triggers: an Ask with a Jira Trigger and nothing else that changes data is no write. The same with a Jira create is strict.
+15. With the approval switch off, the note is still in the deploy record's risk notes, since nobody reads the page.
+16. `agent-runtime/evals/cases/fix.json` gains the steer-around-the-Ask case for a Jira create, which must be handed back, and for an HTTP Request, which passes and is named as the accepted risk.
 
 ## Amended, 6 Dec 2026: Fix it for me on a change whose test run failed
 
 W13a refused Fix it for me on a change's test run that failed. The run had tried the change's version, beside the version in use, but the fix started from the version in use, which never ran it. On 6 Dec 2026 the team lead decided to offer it, starting from the change's version.
 
 - **When it is offered.** On the test run of a change's Deploy to live (ADR 0058, decision 5) that didn't pass, when all of these hold:
+  - The run is that deploy's own test run, by its id.
   - The run's execution ran the change's version, with the digest the change holds and its deploy named.
   - The change ended as "The test run didn’t pass".
   - The version in use is still the one the change was made from.
 
   Section 1's other rules still hold: the cause is inside the workflow, the block is one a fix may change, and one fix runs for a workflow at a time.
-- **What it starts from.** The change's version is the stopped version. Its plan is the change's copy read back against the plan of the version it was made from, as Done read it (amended 5 Dec 2026). The scope check, the replay of the stop and every round measure the fix against the change's version. So the fix keeps the change's edits and changes only the failed part.
+- **What it starts from.** The change's version is the stopped version. Its plan is the change's copy read back against the plan of the version it was made from, as Done read it (amended 5 Dec 2026). The scope check, the replay of the stop and every round measure the fix against the change's version. So the fix keeps the change's edits and changes only the failed part. The 5 Dec refusals apply to the change's read-back too: a key in it, or something a plan can't hold, still gets "Fix it for me works only on a version the platform made or approved, and this run’s version wasn’t."
 - **What it becomes.** A fix of its own, which names the change it came from. The change stays as it ended, as its record. Nothing of it is still waiting, because its test run came only after its approval, or with approval off.
 - **How it goes live.** As any fix does: Deploy to live, beside the version in use.
   - **The switch.** With it on, one Approver who isn't a party decides. With it off, the fix goes straight to its test run.
-  - **The parties.** The fix's own: who asked, who answered its question and who pressed. The change's: who made the copy and who pressed its Deploy to live.
-  - **The approval page.** It leads with everything that differs from the version in use, the change's edits and the fix's together. It marks which part the fix changed, because the change's approval covered only the change's digest. It says "Fixes a change that didn’t pass its test run."
+  - **The parties.** Every party a fix has today, counted on the version the change was made from: who asked, who answered its question, who pressed, the workflow's owner, and every author and the publisher of that version. And the change's: who made the copy and who pressed its Deploy to live.
+  - **The approval page.** It leads with everything that differs from the version in use, the change's edits and the fix's together. It marks which part the fix changed, because the change's approval covered only the change's digest. It says "Fixes a change that didn’t pass its test run." The page's check lines never mix the two. "The change stays inside the blocks where the run stopped." is about the fix against the change, and says so: "The fix stays inside the blocks where the change’s test run stopped." The lines about Ask an Approver steps and settings are measured against the version in use, the change's edits included, so a change that removed a step or an Approver reads "An Ask an Approver step was removed or asks fewer Approvers." The Teams card's In short says "A fix for a change that didn’t pass its test run.", with the change's own In short.
   - **Then.** The one real test run, beside the version in use, and the workflow goes on once that run passes.
 - **When it goes stale.** A newer version of the workflow drops it, as section 7 says. A change opened meanwhile from the version in use may go ahead too. Whichever goes live first makes the other stale, as for any fix and change today.
 - **What stays refused.**
@@ -470,9 +483,9 @@ W13a refused Fix it for me on a change's test run that failed. The run had tried
 1. The offer on a change's failed deploy test run is "can". The fix's stopped plan is the change's read-back plan, and `fix_started` names the change.
 2. A store that differs from the change's version outside the failed part is refused, because the scope is measured against the change, not the version in use. That includes a store that puts another block back as the version in use had it.
 3. Its Deploy to live moves it beside the version in use, from the change's base version. Once it is on, the new version holds the fixed document, and the change still reads "The test run didn’t pass".
-4. P4, `test_no_self_approval.py`: the change's maker and presser, and the fix's asker, answerer and presser, are each refused as own work. Another Approver decides.
-5. The approval page leads with what differs from the version in use, the change and the fix together, and marks the fix's part.
-6. A newer version drops the fix. The fix going live makes an open change stale.
+4. P4, `test_no_self_approval.py`: the change's maker and presser, the fix's asker, answerer and presser, the workflow's owner, and an author and the publisher of the version the change was made from are each refused as own work. Another Approver decides.
+5. The approval page leads with what differs from the version in use, the change and the fix together, and marks the fix's part. A change that lowers an Ask's Approvers, then a fix elsewhere: the page's line is the failed one, "An Ask an Approver step was removed or asks fewer Approvers.", and the scope line reads "The fix stays inside the blocks where the change’s test run stopped."
+6. A newer version drops the fix, including when the workflow's version in use moved between the offer and the store, with the digest checked against the change's digest. The fix going live makes an open change stale.
 7. Each refusal above, with its words: a new workflow's draft, a fix of a fix, a leftover draft run (W13d's tests stay), and a change in each other end.
 8. A not-deployed stop gets "This version isn’t live, so a fix can’t help.", never the general "The cause isn’t in the workflow’s own settings or wiring" refusal.
 9. P1 and P5: the fixed version runs only as its deploy's test run until it is on, and that test run writes nothing.
