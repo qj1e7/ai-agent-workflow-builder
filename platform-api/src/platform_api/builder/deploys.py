@@ -1264,12 +1264,21 @@ async def tested_by(
     """The deploy on its way whose own test run this is, by the run's id, running this n8n
     version: one Deploy to live moved into the platform's n8n and is testing, or just tested. A
     version no record makes deployed counts for that one run alone, whether a new workflow's
-    draft, a change's or a fix's (ADR 0061, amended 6 Dec 2026)."""
+    draft, a change's or a fix's (ADR 0061, amended 6 Dec 2026). Deploy to live again tests
+    the version in use, so its test run runs n8n's draft, which after a put back is the version
+    in use under the id n8n gave it, kept with the version's own digest (m6, the Fable review of
+    D5, m7)."""
     row = await (
         await conn.execute(
-            "SELECT * FROM builder.deploys WHERE n8n_workflow_id = %s AND n8n_version_id = %s"
-            " AND state IN ('moved', 'tested') AND test_run_id = %s",
-            (n8n_workflow_id, n8n_version_id, test_run),
+            "SELECT d.* FROM builder.deploys d WHERE d.n8n_workflow_id = %(workflow)s"
+            " AND d.state IN ('moved', 'tested') AND d.test_run_id = %(run)s"
+            " AND (d.n8n_version_id = %(version)s OR EXISTS (SELECT 1"
+            "   FROM builder.drafts_put_back p JOIN builder.use_case_versions v"
+            "   ON v.use_case_id = p.use_case_id AND v.version = p.version"
+            "   WHERE p.n8n_version_id = %(version)s AND p.use_case_id = d.use_case_id"
+            "   AND p.version = d.revision AND v.n8n_version_id = d.n8n_version_id"
+            "   AND p.digest = v.digest))",
+            {"workflow": n8n_workflow_id, "run": test_run, "version": n8n_version_id},
         )
     ).fetchone()
     return None if row is None else _deploy(row)

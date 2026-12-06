@@ -166,6 +166,23 @@ class InUse:
     """Its publisher and every earlier author: none of them may approve it again."""
 
 
+async def _the_version_in_use(conn: Connection, in_use: InUse, draft_id: str) -> bool:
+    """n8n's draft is the version in use: its own id, or the id n8n gave the version in use when
+    the platform put it back over the draft after a change's or a fix's deploy ended without
+    going live, kept with the same run digest (ADR 0061, amended 6 Dec 2026, m6; the Fable
+    review of D5, m7)."""
+    if draft_id == in_use.n8n_version_id:
+        return True
+    row = await (
+        await conn.execute(
+            "SELECT 1 FROM builder.drafts_put_back WHERE use_case_id = %s"
+            " AND n8n_version_id = %s AND version = %s AND digest = %s",
+            (in_use.use_case_id, draft_id, in_use.version, in_use.digest),
+        )
+    ).fetchone()
+    return row is not None
+
+
 class Redeploys:
     def __init__(
         self,
@@ -313,7 +330,10 @@ class Redeploys:
             workflow = await self._n8n.look(in_use.n8n_workflow_id)
         except N8nError, httpx.HTTPError:
             return False
-        return workflow is not None and workflow.version_id != in_use.n8n_version_id
+        if workflow is None:
+            return False
+        async with self._db.connection("builder") as conn:
+            return not await _the_version_in_use(conn, in_use, workflow.version_id)
 
     async def _ask(self, in_use: InUse, by: UserId, moved: list[str]) -> DeployAsk:
         savers = await self._systems.key_savers()
@@ -378,7 +398,9 @@ class Redeploys:
             workflow = await n8n.look(in_use.n8n_workflow_id)
             if workflow is None:
                 return Stop(GONE)
-            if workflow.version_id != in_use.n8n_version_id:
+            async with self._db.connection("builder") as conn:
+                in_n8n = await _the_version_in_use(conn, in_use, workflow.version_id)
+            if not in_n8n:
                 return Stop(CHANGED_IN_N8N)
             held = await n8n.as_run(workflow, in_use.n8n_version_id)
         except (N8nError, httpx.HTTPError) as error:

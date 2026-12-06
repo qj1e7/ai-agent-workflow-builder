@@ -7,12 +7,13 @@ from typing import Any, cast
 import pytest
 
 from platform_api.builder.checks_before_deploy import Check, practice_checks
-from platform_api.builder.deploys import HeldNow, SystemPlace, again_of
+from platform_api.builder.deploys import POLL, HeldNow, SystemPlace, again_of
 from platform_api.builder.redeploys import CHANGED_IN_N8N, NOTHING_MOVED, WAITING, refused_again
 from platform_api.builder.service import DeployedVersion, TurnedOff
 from platform_api.builder.sweep import CHANGE_THROUGH_SANDBOX, Drifted, what_moved
 from platform_api.orchestration import ApprovalOff
-from platform_api.shared import ApprovalId, Principal, Role, UseCaseId, UserId
+from platform_api.orchestration.n8n_calls import RanWith
+from platform_api.shared import ApprovalId, Principal, Role, RunId, UseCaseId, UserId
 from tests.support import BOB
 from tests.test_n8n_lifecycle import made
 from tests.test_n8n_versions import Versions, lab, without_yes
@@ -65,6 +66,64 @@ async def test_it_goes_live_again_as_the_same_version_with_todays_places(
     assert (view["state"], view["changed_outside"]) == ("on", [])
     assert await sweep_of(v.builder.sweep).sweep() == []
     assert v.n8n.workflows[workflow_id]["activeVersionId"] == live_before
+
+
+async def test_after_a_put_back_it_goes_live_again_and_never_reads_as_changed_in_n8n(
+    moving: tuple[Versions, dict[str, SystemPlace]],
+):
+    """The Fable review of D5, m7. A change's deploy failed its test run and the platform put
+    the version in use back as n8n's draft, under an id n8n gave it. Deploy to live again reads
+    that draft as the version in use, as the version check does, never as changed in n8n."""
+    v, held = moving
+    use_case_id, workflow_id = await made(v.own, on=True)
+    live = v.n8n.workflows[workflow_id]["versionId"]
+    v.n8n.save_draft(workflow_id, lambda workflow: None)
+    put = v.n8n.workflows[workflow_id]["versionId"]
+    assert put != live
+    in_use = await v.own.row(
+        "SELECT v.version, v.digest, d.deploy_id FROM builder.use_cases u"
+        " JOIN builder.use_case_versions v ON v.use_case_id = u.use_case_id"
+        " AND v.version = u.current_version JOIN builder.deploys d"
+        " ON d.use_case_id = u.use_case_id AND d.state = 'on' WHERE u.use_case_id = %s",
+        use_case_id,
+    )
+    assert in_use is not None
+    async with v.own.lab.h.db.transaction("builder") as uow:
+        await uow.conn.execute(
+            "INSERT INTO builder.drafts_put_back"
+            " (n8n_version_id, use_case_id, version, digest, deploy_id, put_at)"
+            " VALUES (%s, %s, %s, %s, %s, %s)",
+            (put, use_case_id, in_use["version"], in_use["digest"], in_use["deploy_id"], uow.now),
+        )
+        await uow.conn.execute(
+            "UPDATE builder.use_cases SET n8n_draft_id = %s WHERE use_case_id = %s",
+            (put, use_case_id),
+        )
+    held["Jira"] = SystemPlace("Jira", ELSEWHERE, held["Jira"].account)
+    assert await sweep_of(v.builder.sweep).sweep() == [Drifted(use_case_id, (JIRA_MOVED,))]
+
+    await v.own.planner.approval_off()
+    pressed = await again(v, use_case_id, method="POST")
+    assert pressed.status_code == 200, pressed.text
+    v.own.planner.runs.passes = False
+    await v.own.planner.work()
+    testing = await v.own.planner.deploys.of_subject(again_of(use_case_id))
+    assert testing is not None and testing.state == "moved" and testing.test_run_id is not None
+    # Its test run runs n8n's draft, the put-back id, which counts for that run as the version
+    # in use does, and for no other run.
+    settings = v.n8n.workflows[workflow_id]["settings"]
+    tried = await v.builder.facts.version(
+        workflow_id, put, RanWith(settings, test_run=RunId(testing.test_run_id))
+    )
+    assert tried is not None and tried.trial is not None
+    assert await v.builder.facts.version(workflow_id, put, RanWith(settings)) is None
+    v.own.planner.runs.passes = True
+    v.own.lab.h.advance(POLL)
+    await v.own.planner.work()
+
+    record = await v.own.planner.deploys.of_subject(again_of(use_case_id))
+    assert record is not None and (record.state, record.words) == ("on", None)
+    assert v.n8n.workflows[workflow_id]["activeVersionId"] == live
 
 
 async def test_with_approval_on_an_author_of_the_version_never_approves_it(
