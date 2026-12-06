@@ -458,6 +458,7 @@ PLATFORM_API_SCOPES = (
     "execution:list",
     "execution:retry",
     "execution:stop",
+    "execution:delete",
     "user:create",
     "user:read",
     "user:delete",
@@ -470,7 +471,9 @@ PLATFORM_API_SCOPES = (
 history and versions, activate covers publish, move covers transfer, list covers a project's
 workflows (E15), and the retry of an execution has a scope of its own, as its stop has. The
 platform stops only an execution it refused, which no block of ours would end, and the simulation
-gateway a run still going before its copy is deleted. The user scopes make and
+gateway a run still going before its copy is deleted. It deletes only an ended test run's
+execution, once it kept n8n's record of it, so n8n has no Retry to press (ADR 0061, amended 6 Dec
+2026, B1). The user scopes make and
 end people's accounts in the sandbox n8n (ADR 0058, point 7). The credential scopes make the
 platform's own keys, test them, and remove every key the platform did not make (ADR 0045). A key
 is never changed or moved: one that must change is deleted and made anew."""
@@ -1012,6 +1015,20 @@ def _at(value: object, *path: str | int) -> object:
     return value
 
 
+class KeptRecords(Protocol):
+    async def kept(self, execution_id: str) -> Mapping[str, Any] | None:
+        """n8n's record of an execution the platform deleted, as n8n sent it, or None."""
+        ...
+
+
+def held_record(held: Mapping[str, Any]) -> ExecutionRecord:
+    """An execution as n8n sent it, read as any execution n8n holds is."""
+    try:
+        return _record_of(TypeAdapter(_ExecutionOut).validate_python(held))
+    except ValidationError:
+        raise N8nError("a kept execution is in a shape the platform does not know") from None
+
+
 def _record_of(execution: _ExecutionOut) -> ExecutionRecord:
     result = ("resultData",)
     node = _at(execution.data, *result, "error", "node", "name") or _at(
@@ -1118,6 +1135,7 @@ class N8nApi:
         """The nonce of each execution's start item read so far, which never changes, by its
         workflow, id and start time, so an n8n started afresh never reuses one."""
         self._user: str | None = None
+        self._kept: KeptRecords | None = None
         self._key: _HeldKey | None = None
         self._keying = asyncio.Lock()
         """One key at a time, so calls that need one at once wait for the same key."""
@@ -1436,12 +1454,40 @@ class N8nApi:
 
     async def execution(self, execution_id: str, data: bool = True) -> ExecutionRecord | None:
         """With data, the start item and a failure's block and words too. Without, its status
-        and links only, which is all the sweep reads every few seconds."""
+        and links only, which is all the sweep reads every few seconds. An ended test run's
+        execution the platform deleted is read, with its data, from the copy it kept."""
         params = {"includeData": "true" if data else "false"}
         response = await self._public("GET", f"/executions/{execution_id}", params=params)
         if response.status_code == 404:
-            return None
+            kept = None if self._kept is None else await self._kept.kept(execution_id)
+            return None if kept is None else held_record(kept)
         return _record_of(_parse(_ExecutionOut, _expect(response)))
+
+    def read_kept_from(self, kept: KeptRecords) -> None:
+        """Where execution() finds n8n's record of an execution the platform deleted."""
+        self._kept = kept
+
+    async def execution_as_held(self, execution_id: str) -> Mapping[str, Any] | None:
+        """n8n's record of the execution with its data, as n8n sends it, for the platform to
+        keep before it deletes the execution. None when n8n no longer holds it."""
+        params = {"includeData": "true"}
+        response = await self._public("GET", f"/executions/{execution_id}", params=params)
+        if response.status_code == 404:
+            return None
+        held = _expect(response).json()
+        if not isinstance(held, dict):
+            raise N8nError(
+                f"GET /executions/{execution_id} answered in a shape the platform does not know"
+            )
+        return cast(dict[str, Any], held)
+
+    async def delete_execution(self, execution_id: str) -> bool:
+        """Deletes an ended test run's execution, so n8n has no Retry to press (ADR 0061,
+        amended 6 Dec 2026, B1). Only that sweep calls it. n8n 2.42.6 answers 200 with what it
+        deleted, 404 for one it no longer holds (False), and 400 for one still running, which
+        stays (N8nError). Needs execution:delete."""
+        response = await self._public("DELETE", f"/executions/{execution_id}")
+        return _expect(response, 200, 404).status_code == 200
 
     async def stop(self, execution_id: str) -> bool:
         """Stops a run that is still going or waiting. n8n answers 409 for one that ended and 404

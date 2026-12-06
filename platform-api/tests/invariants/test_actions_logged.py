@@ -31,6 +31,7 @@ from platform_api.monitoring import ActivityLog
 from platform_api.monitoring.events import ActivityEvent
 from platform_api.orchestration.approval_switch import ApprovalSwitch
 from platform_api.orchestration.confirmations import Area
+from platform_api.orchestration.ended_tests import TestExecutionStep
 from platform_api.orchestration.people_store import People
 from platform_api.orchestration.runs import Failed
 from platform_api.orchestration.schedule_store import ScheduleBook
@@ -327,6 +328,9 @@ ACTIONS: dict[str, ByPerson | ByThePlatform] = {
     "draft_test.ended": ByThePlatform(
         "the run's end, or what ended the time the draft may be test-run, kept with why"
     ),
+    "test_execution.deleted": ByThePlatform(
+        "the sweep of ended test runs, once n8n's record of the execution was kept (ADR 0061, B1)"
+    ),
     "deploy.waiting": ByThePlatform("the platform sent the request, after the press it names"),
     "deploy.moved": ByThePlatform(DEPLOY_STEP),
     "deploy.tested": ByThePlatform(DEPLOY_STEP),
@@ -374,7 +378,8 @@ def kinds_logged() -> set[str]:
     deploys = {f"deploy.{state}" for state in typing.get_args(DeployState.__value__)}
     defaults = {f"defaults.{key}" for key in typing.get_args(DefaultKey.__value__)}
     draft_tests = {f"draft_test.{step}" for step in typing.get_args(DraftTestStep.__value__)}
-    return events | areas | deploys | defaults | draft_tests
+    executions = {f"test_execution.{step}" for step in typing.get_args(TestExecutionStep.__value__)}
+    return events | areas | deploys | defaults | draft_tests | executions
 
 
 def test_every_kind_of_action_has_a_row():

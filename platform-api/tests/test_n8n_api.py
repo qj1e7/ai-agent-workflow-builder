@@ -4,6 +4,7 @@ that answers as spike P7 recorded n8n 2.42.6 answering."""
 import asyncio
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
+from pathlib import Path
 from typing import Any
 
 import httpx
@@ -151,6 +152,7 @@ async def test_the_platform_s_key_has_only_the_scopes_it_uses_and_runs_out_in_da
         "credential:delete",
         "credential:list",
         "credential:read",
+        "execution:delete",
         "execution:list",
         "execution:read",
         "execution:retry",
@@ -910,6 +912,39 @@ async def test_the_key_stops_a_run_and_leaves_one_that_ended_or_is_gone() -> Non
     [asked] = n8n.key_requests
     assert "execution:stop" in asked["scopes"]
     assert set(asked["scopes"]) == set(PLATFORM_API_SCOPES)
+
+
+async def test_the_key_deletes_an_ended_execution_and_leaves_a_running_one() -> None:
+    """Test 20 (ADR 0061, amended 6 Dec 2026, B1). n8n 2.42.6's public delete
+    (DELETE /executions/{id}) needs execution:delete. It answers 200 with the execution it
+    deleted, 404 for one it no longer holds, and 400 for one still running, which stays."""
+    n8n = FakeN8n()
+    api = api_for(n8n)
+    n8n.execution("45", "error")
+    n8n.execution("46", "running")
+
+    assert await api.delete_execution("45") is True
+    assert await api.delete_execution("45") is False, "n8n no longer holds it"
+    with pytest.raises(N8nError):
+        await api.delete_execution("46")
+
+    assert "45" not in n8n.executions and n8n.executions["46"]["status"] == "running"
+    assert n8n.deletes == ["45", "45", "46"]
+    [asked] = n8n.key_requests
+    assert "execution:delete" in asked["scopes"]
+    assert set(asked["scopes"]) == set(PLATFORM_API_SCOPES)
+
+
+def test_only_the_ended_test_run_sweep_deletes_an_execution() -> None:
+    """Test 20: the platform's key holds execution:delete for one use, the sweep that deletes an
+    ended test run's execution once its record is kept."""
+    src = Path(__file__).parents[1] / "src" / "platform_api"
+    callers = sorted(
+        str(path.relative_to(src))
+        for path in src.rglob("*.py")
+        if "delete_execution(" in path.read_text(encoding="utf-8")
+    )
+    assert callers == ["orchestration/ended_tests.py", "orchestration/n8n.py"]
 
 
 async def test_unpublish_takes_the_workflow_off_and_is_nothing_when_it_is_off() -> None:

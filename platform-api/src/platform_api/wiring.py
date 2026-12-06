@@ -104,6 +104,7 @@ from platform_api.orchestration.dispatch import (
     N8nWebhooks,
     identity_of,
 )
+from platform_api.orchestration.ended_tests import EndedTestRuns, KeptExecutions
 from platform_api.orchestration.jira import JiraWriteConnector, jira_site
 from platform_api.orchestration.jira_rest import JiraAuth, JiraRestAdapter
 from platform_api.orchestration.jira_tickets import JiraTickets, JqlSearch
@@ -232,6 +233,7 @@ class Services:
     keys: PlatformKeys | None = None
     system_keys: SystemKeys | None = None
     key_sweep: KeySweep | None = None
+    ended_tests: EndedTestRuns | None = None
     legacy_drain: LegacyN8nDrain | None = None
     simulation_client: SimulationClient | None = None
     fix_parts: FixParts | None = None
@@ -668,6 +670,7 @@ def n8n_api_of(settings: Settings) -> N8nApi | None:
 def n8n_parts(settings: Settings, db: Database, api: N8nApi | None) -> N8nParts:
     if api is None:
         return N8nParts(None, NoN8nReads(), None, None, NoN8nReads())
+    api.read_kept_from(KeptExecutions(db))
     executions = N8nExecutions(api)
     workflows = N8nWorkflows(api, db)
     return N8nParts(api, executions, workflows, executions, workflows)
@@ -1227,6 +1230,7 @@ async def build(settings: Settings) -> Services:
         system_keys=system_keys,
         team_defaults=team_defaults,
         key_sweep=key_sweep,
+        ended_tests=None if n8n.api is None else EndedTestRuns(db, n8n.api),
         legacy_drain=(
             None
             if n8n_api is None or n8n.drafts is None or keys is None
@@ -1274,6 +1278,8 @@ class Runner:
             self._tasks.append(asyncio.create_task(moves.move_forever(self._stop)))
         if (key_sweep := self._services.key_sweep) is not None:
             self._tasks.append(asyncio.create_task(key_sweep.sweep_forever(self._stop)))
+        if (ended_tests := self._services.ended_tests) is not None:
+            self._tasks.append(asyncio.create_task(ended_tests.sweep_forever(self._stop)))
         if (drain := self._services.legacy_drain) is not None:
             self._tasks.append(asyncio.create_task(drain.drain_forever(self._stop)))
         self._tasks.append(

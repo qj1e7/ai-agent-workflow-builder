@@ -9,12 +9,14 @@ what it would make (spike DG-S2)."""
 
 from collections.abc import Mapping
 from dataclasses import replace
-from typing import Any, Literal, get_args
+from typing import Any, Literal, cast, get_args
 
 import pytest
 
 from platform_api.monitoring.troubleshooter import CannotRetry
-from platform_api.orchestration import WorkflowPlan, pin_for_tests, unpinned_for_tests
+from platform_api.orchestration import RunSpec, WorkflowPlan, pin_for_tests, unpinned_for_tests
+from platform_api.orchestration.ended_tests import RETRY_AFTER, EndedTestRuns, KeptExecutions
+from platform_api.orchestration.n8n import N8nApi, N8nExecutions, N8nWorkflows
 from platform_api.orchestration.n8n_call_book import CallBook
 from platform_api.orchestration.n8n_calls import (
     TEST_RUN_STOPS,
@@ -28,6 +30,7 @@ from platform_api.orchestration.n8n_calls import (
     WouldMake,
     WriteCall,
 )
+from platform_api.orchestration.n8n_run_view import RunsInN8n
 from platform_api.orchestration.n8n_starts import DRAFT_MOVED, draft_refusal
 from platform_api.orchestration.node_classes import (
     NODE_CLASSES,
@@ -38,11 +41,19 @@ from platform_api.orchestration.node_classes import (
     Resources,
     Runs,
 )
-from platform_api.orchestration.runs import Failed, Outcome, Pending, Succeeded
+from platform_api.orchestration.runs import (
+    Failed,
+    Failure,
+    FailureReason,
+    Outcome,
+    Pending,
+    Succeeded,
+)
 from platform_api.orchestration.store import RunRecord, Store
 from platform_api.orchestration.tell import Told
 from platform_api.orchestration.workflow_check import KEEPS_WHAT_IT_SAW, public_address
-from platform_api.shared import RunId
+from platform_api.shared import N8nExecutionId, RunId
+from tests.fake_n8n import FakeN8n
 from tests.invariants.test_no_self_approval import ASKS_WITH_NOTHING_PROPOSED
 from tests.invariants.test_only_deployed_runs import (
     FIRST,
@@ -56,6 +67,7 @@ from tests.invariants.test_only_deployed_runs import (
 )
 from tests.support import ALICE, NOW, SPEC
 from tests.test_drafted_layout import block, laid, release_check, wire
+from tests.test_n8n_api import api_for
 from tests.test_n8n_builder import lab
 from tests.test_n8n_calls import SAFE_BY_ALICE, WORKFLOW
 from tests.test_n8n_engine import OWN, Engine, e, nodes_of
@@ -399,3 +411,113 @@ async def test_a_stopped_draft_test_run_offers_a_new_test_run_never_retry(v: Ver
     assert isinstance(check, CannotRetry) and check.next == "test_again", check
     again = await a_draft_test(v, b.use_case_id)
     assert again != b.run_id
+
+
+TEST_RUNS: dict[str, dict[str, bool]] = {
+    "a deploy's": {"stops_at_gate": True},
+    "a draft's": {"stops_at_gate": True},
+    "a change's": {"stops_at_gate": True, "beside": True},
+    "a fix's": {"stops_at_gate": True, "beside": True},
+    "a live workflow's": {},
+}
+"""Each kind of test run, as its run spec marks it: a deploy's and a draft's test run of a
+draft, a change's and a fix's of a version beside the one in use, and a live workflow's."""
+
+
+async def a_run_in_n8n(
+    e: Engine,
+    n8n: FakeN8n,
+    execution: str,
+    spec: RunSpec,
+    ended: bool = True,
+    status: str = "error",
+) -> RunId:
+    """A run of the workflow, linked to its execution in n8n, which ended with `status` there.
+    `ended`: the run ended too, as when n8n's record of its execution was read."""
+    run_id = await e.start(spec)
+    target = OWN.n8n
+    assert target is not None
+    async with e.h.db.transaction("orchestration") as uow:
+        await uow.conn.execute(
+            "INSERT INTO orchestration.executions"
+            " (execution_id, run_id, n8n_workflow_id, mode, version_id, linked_at)"
+            " VALUES (%s, %s, %s, 'manual', 'v1', %s)",
+            (execution, run_id, target.workflow_id, uow.now),
+        )
+    failed = ("Read release", "It did not answer.") if status == "error" else None
+    n8n.execution(execution, status, workflow_id=target.workflow_id, mode="manual", failed=failed)
+    ran = n8n.executions[execution]["data"]["resultData"]["runData"]
+    ran["Read release"] = [{"executionStatus": status, "data": {"main": [[{"json": {"n": 1}}]]}}]
+    if ended:
+        stopped = Failure(FailureReason.TIMED_OUT, "n8n did not come back.", retryable=True)
+        async with e.h.db.transaction("orchestration") as uow:
+            record = await Store().load_run(uow, run_id, lock=True)
+            assert record is not None
+            moved = cast(Any, record.state).fail(stopped)
+            await Store().save_run(uow, record, moved.state)
+    return run_id
+
+
+def readers(e: Engine, n8n: FakeN8n) -> tuple[N8nApi, RunsInN8n, N8nWorkflows]:
+    """The platform's key on n8n, and what reads an ended run's record: the run page's blocks
+    and the stop's own words, each through the copy the platform keeps once n8n has none."""
+    api = api_for(n8n)
+    api.read_kept_from(KeptExecutions(e.h.db))
+    return api, RunsInN8n(e.h.db, N8nExecutions(api)), N8nWorkflows(api, e.h.db)
+
+
+async def test_safety_an_ended_test_run_s_execution_is_kept_then_gone_from_n8n(e: Engine):
+    """Test 16 (ADR 0061, amended 6 Dec 2026, B1). Once any test run ends and the platform has
+    read n8n's record of it, its execution is gone from the platform's n8n, so n8n has no Retry
+    to press. A live run's execution and a running one stay. Each delete is logged, and the run
+    page shows the same blocks and the stop the same words after it."""
+    n8n = FakeN8n()
+    api, view, failures = readers(e, n8n)
+    tests = {
+        kind: await a_run_in_n8n(e, n8n, str(100 + i), replace(OWN, test=True, **marks))
+        for i, (kind, marks) in enumerate(TEST_RUNS.items())
+    }
+    await a_run_in_n8n(e, n8n, "200", OWN)
+    await a_run_in_n8n(e, n8n, "201", replace(OWN, test=True), ended=False, status="running")
+    await a_run_in_n8n(e, n8n, "202", replace(OWN, test=True, stops_at_gate=True), status="running")
+    before = {kind: await view.read(run_id) for kind, run_id in tests.items()}
+    stops = [await failures.failure(N8nExecutionId(str(100 + i))) for i in range(5)]
+
+    deleted = await EndedTestRuns(e.h.db, api).sweep()
+
+    assert sorted(deleted) == ["100", "101", "102", "103", "104"]
+    assert sorted(n8n.executions) == ["200", "201", "202"], "a live run's and running ones stay"
+    after = {kind: await view.read(run_id) for kind, run_id in tests.items()}
+    assert after == before and all(r is not None and r.read_n8n for r in after.values())
+    fresh = N8nWorkflows(api, e.h.db)
+    assert [await fresh.failure(N8nExecutionId(str(100 + i))) for i in range(5)] == stops
+    logged = await e.rows(
+        "SELECT execution_id, run_id, record ->> 'status' AS status FROM"
+        " orchestration.ended_test_executions WHERE deleted_at IS NOT NULL ORDER BY 1"
+    )
+    assert logged == [
+        {"execution_id": str(100 + i), "run_id": run_id, "status": "error"}
+        for i, run_id in enumerate(tests.values())
+    ]
+    assert await EndedTestRuns(e.h.db, api).sweep() == [], "each is deleted once"
+
+
+async def test_safety_a_failed_delete_is_tried_again_after_a_short_wait(e: Engine):
+    """Test 16: n8n refused the delete, so the execution is still there. The sweep tries again
+    after a short wait, never at once."""
+    n8n = FakeN8n()
+    api, _, _ = readers(e, n8n)
+    await a_run_in_n8n(e, n8n, "100", replace(OWN, test=True, stops_at_gate=True))
+    n8n.delete_answers = [502]
+    sweep = EndedTestRuns(e.h.db, api)
+
+    assert await sweep.sweep() == []
+    assert await sweep.sweep() == [], "not again at once"
+    assert "100" in n8n.executions and n8n.deletes == ["100"]
+    [row] = await e.rows("SELECT tries, last_error FROM orchestration.ended_test_executions")
+    assert row["tries"] == 1 and "502" in row["last_error"]
+
+    e.h.advance(RETRY_AFTER)
+
+    assert await sweep.sweep() == ["100"]
+    assert "100" not in n8n.executions and n8n.deletes == ["100", "100"]
