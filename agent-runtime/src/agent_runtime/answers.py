@@ -450,10 +450,11 @@ def _name_of(said: str | None, request: str) -> str:
 
 WATCH_WORDS: Final = words(
     "add watch track monitor follow check tell me us let know notify alert ping when whenever "
-    "there is are has have new newer latest next out available comes come"
+    "there is are has have new newer latest next out available comes come i i'd"
 )
 """What a clause about the releases may say beside the release word and still be the watch's
-own, as "tell me about new releases"."""
+own, as "tell me about new releases" or "I'd like to keep track of the version". "I" asks for
+no more than "we" does."""
 
 
 def _about_releases_only(clause: str) -> bool:
