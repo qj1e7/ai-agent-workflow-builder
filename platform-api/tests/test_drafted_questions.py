@@ -132,7 +132,8 @@ async def test_a_read_asks_for_a_place_the_team_may_read_and_the_answer_is_not_f
     assert (view["question"], asked["waits"]) == (kind, None)
     assert [c["value"] for c in asked["choices"]] == [place]
     view = await lab.answer(view, kind, choice=place)
-    assert (view["needed"], view["risky"], view["report"]["flags"]) == (0, 0, [])
+    # The one thing that looks risky is that Teams isn't connected here, so the Tell posts nothing.
+    assert (view["needed"], view["risky"], view["report"]["flags"]) == (0, 1, [])
 
 
 async def test_a_flag_a_needed_place_causes_is_not_counted_while_it_is_asked(lab: Lab):
