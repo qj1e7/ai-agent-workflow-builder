@@ -5,7 +5,7 @@ from agent_runtime.api import DEFAULT_GITHUB_API_BASE
 from agent_runtime.contract import RELEASE_TAG_PATTERN
 from agent_runtime.find_software import KNOWN_PROJECTS, NOT_FOUND_STATUSES, check_project
 from agent_runtime.github import GitHubReleaseSource
-from agent_runtime.release_source import SourceRejected, SourceUnavailable, phrase
+from agent_runtime.release_source import SourceRejected, SourceUnavailable
 
 
 def main() -> int:
@@ -46,7 +46,7 @@ def _trouble(error: SourceRejected | SourceUnavailable) -> str:
         return "not checked: GitHub is limiting how often we can ask it"
     if error.status is None:
         return "not checked: GitHub could not be reached"
-    return f"not checked: GitHub answered {phrase(error.status)}"
+    return f"not checked: GitHub answered {error.status}"
 
 
 if __name__ == "__main__":
