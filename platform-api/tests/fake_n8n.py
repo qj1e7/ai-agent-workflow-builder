@@ -76,6 +76,10 @@ class FakeN8n:
     """Each execution n8n was asked to delete."""
     delete_answers: list[int] = field(default_factory=list[int])
     refuse_deletes: set[str] = field(default_factory=set[str])
+    lose_draft_answers: int = 0
+    """How many draft runs next n8n runs whose answer never reaches our API."""
+    execution_list_answers: list[int] = field(default_factory=list[int])
+    """How n8n answers the next lists of executions, in turn. One it refuses lists nothing."""
     """Executions whose delete n8n always refuses, with a 500."""
     """How n8n answers the next deletes, in turn. One it refuses deletes nothing."""
     retry_answer: str = "stops"
@@ -279,7 +283,11 @@ class FakeN8n:
                 return httpx.Response(401, json={"message": "Unauthorized"})
             if "n8n-auth=owner" not in request.headers.get("cookie", ""):
                 return httpx.Response(401, json={"message": "Unauthorized"})
-            return self._rest(request.method, path.removeprefix("/rest"), body)
+            answer = self._rest(request.method, path.removeprefix("/rest"), body)
+            if request.method == "POST" and path.endswith("/run") and self.lose_draft_answers:
+                self.lose_draft_answers -= 1
+                raise httpx.ReadTimeout("n8n's answer never came", request=request)
+            return answer
         if request.headers.get("X-N8N-API-KEY") not in self.keys:
             return httpx.Response(401, json={"message": "'X-N8N-API-KEY' header required"})
         return self._public(request, path.removeprefix("/api/v1"), body)
@@ -639,6 +647,10 @@ class FakeN8n:
                     self.data_reads.append(execution_id)
                 return httpx.Response(200, json=self.executions[execution_id])
             case "GET", ["executions"]:
+                if self.execution_list_answers and (
+                    (answer := self.execution_list_answers.pop(0)) != 200
+                ):
+                    return httpx.Response(answer, json={"message": "n8n could not list them"})
                 wanted = request.url.params.get("workflowId")
                 status = request.url.params.get("status")
                 found = [

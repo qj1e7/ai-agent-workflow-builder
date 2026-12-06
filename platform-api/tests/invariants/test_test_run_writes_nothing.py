@@ -18,7 +18,13 @@ import pytest
 from platform_api.monitoring.troubleshooter import CannotRetry
 from platform_api.orchestration import RunSpec, WorkflowPlan, pin_for_tests, unpinned_for_tests
 from platform_api.orchestration.ended_tests import RETRY_AFTER, EndedTestRuns, KeptExecutions
-from platform_api.orchestration.n8n import KEPT_EXECUTION_KEYS, N8nApi, N8nExecutions, N8nWorkflows
+from platform_api.orchestration.n8n import (
+    KEPT_EXECUTION_KEYS,
+    N8nApi,
+    N8nExecutions,
+    N8nWorkflows,
+    start_nonce_of,
+)
 from platform_api.orchestration.n8n_call_book import CallBook
 from platform_api.orchestration.n8n_calls import (
     TEST_RUN_STOPS,
@@ -600,6 +606,123 @@ async def test_safety_a_test_run_failed_by_its_deadline_is_gone_from_n8n(e: Engi
 
     assert deleted == [execution]
     assert execution not in e.records.executions
+
+
+def a_lost_draft_run(e: Engine, status: str) -> tuple[str, str]:
+    """n8n ran the draft from the last start the platform sent, and holds its execution with
+    the start item, though its answer never reached our API."""
+    workflow_id, body = e.records.draft_runs[-1]
+    nonce = body["triggerToStartFrom"]["data"]["data"]["main"][0][0]["json"]["nonce"]
+    lost = str(e.records.next_execution)
+    e.records.execution(
+        lost,
+        status,
+        workflow_id=workflow_id,
+        mode="manual",
+        nonce=nonce,
+        started_at=e.h.clock["now"].isoformat(),
+    )
+    return lost, nonce
+
+
+async def test_safety_a_draft_run_n8n_took_whose_answer_was_lost_is_claimed_not_run_again(
+    e: Engine,
+):
+    """The Fable re-check of D5, N1. n8n ran the draft, but its answer was lost, so the outbox
+    tries again. Before it runs the draft again, the platform looks in n8n for an execution that
+    carries the earlier start's item, and claims it: the draft runs once for the test run, and
+    the execution is named, so it is gone from n8n once the run ended."""
+    e.records.lose_draft_answers = 1
+    run_id = await e.start(replace(OWN, test=True, stops_at_gate=True))
+    await e.tick()
+    lost, nonce = a_lost_draft_run(e, "running")
+
+    for delay in (2, 5, 15, 30):
+        await e.tick(timedelta(seconds=delay))
+
+    assert len(e.records.draft_runs) == 1, "the draft never runs twice"
+    pending = await e.state(run_id)
+    assert isinstance(pending, Pending) and pending.claimant == lost
+    await e.failed_by_its_deadline(run_id)
+    e.records.execution(lost, "error", workflow_id=WORKFLOW, mode="manual", nonce=nonce)
+    assert await EndedTestRuns(e.h.db, e.api, KEEP_FOR).sweep() == [lost]
+    assert lost not in e.records.executions
+
+
+async def test_safety_a_draft_run_whose_answer_was_lost_is_gone_from_n8n_after_its_deadline(
+    e: Engine,
+):
+    """N1's backstop. n8n ran the draft, its answer was lost, and n8n listed no executions until
+    the run failed by its deadline, so no try claimed it, and none ran the draft again. The
+    ended test runs' sweep finds each execution by hand or retry in n8n that carries a start the
+    platform gave the run and never recorded, n8n's own Retry of it included, names it, and
+    deletes it."""
+    e.records.lose_draft_answers = 1
+    e.records.execution_list_answers = [503] * 100
+    run_id = await e.start(replace(OWN, test=True, stops_at_gate=True))
+    await e.tick()
+    lost, nonce = a_lost_draft_run(e, "error")
+    await e.failed_by_its_deadline(run_id)
+    assert len(e.records.draft_runs) == 1, "no start goes while n8n can't say"
+    retried = "350"
+    e.records.execution(
+        retried,
+        "error",
+        workflow_id=WORKFLOW,
+        mode="retry",
+        nonce=nonce,
+        retry_of=lost,
+        started_at=e.h.clock["now"].isoformat(),
+    )
+    e.records.execution_list_answers.clear()
+
+    deleted = await EndedTestRuns(e.h.db, e.api, KEEP_FOR).sweep()
+
+    assert deleted == [lost, retried]
+    assert lost not in e.records.executions and retried not in e.records.executions
+    [start] = await e.rows("SELECT used_by FROM orchestration.starts WHERE nonce = %s", nonce)
+    assert start["used_by"] == lost, "the sweep is done with the start"
+
+
+@pytest.mark.parametrize("linked", [False, True], ids=["named", "named and linked"])
+async def test_safety_an_execution_id_n8n_gives_again_is_swept_for_its_new_run(
+    e: Engine, linked: bool
+):
+    """The Fable re-check of D5, N3. n8n was made afresh while the platform kept its database,
+    and gave a new test run's execution an id an earlier test run's execution had, which the
+    platform already deleted. The new run takes the id over, the earlier run's kept copy goes,
+    and the new execution is still gone from the platform's n8n after the sweep."""
+    earlier, execution = await a_test_run_n8n_named(e)
+    if linked:
+        async with e.h.db.transaction("orchestration") as uow:
+            await uow.conn.execute(
+                "INSERT INTO orchestration.executions"
+                " (execution_id, run_id, n8n_workflow_id, mode, version_id, linked_at)"
+                " VALUES (%s, %s, %s, 'manual', 'v1', %s)",
+                (execution, earlier, WORKFLOW, uow.now),
+            )
+    e.stopped_at(execution, TOP_STORIES)
+    await e.calls.sweep()
+    sweep = EndedTestRuns(e.h.db, e.api, KEEP_FOR)
+    assert await sweep.sweep() == [execution]
+
+    e.records.next_execution = int(execution) - 1
+    run_id, again = await a_test_run_n8n_named(e)
+    assert again == execution, "n8n gave the id again"
+    # The earlier run's link holds the id, so the new run is never read through it and ends by
+    # its deadline.
+    await e.failed_by_its_deadline(run_id)
+    e.h.advance(timedelta(minutes=1))
+
+    assert await sweep.sweep() == [execution]
+    assert execution not in e.records.executions
+    rows = await e.rows(
+        "SELECT run_id, deleted_at IS NOT NULL AS deleted FROM orchestration.ended_test_executions"
+    )
+    assert rows == [{"run_id": run_id, "deleted": True}]
+    [start] = await e.rows("SELECT nonce FROM orchestration.starts WHERE run_id = %s", run_id)
+    kept = await KeptExecutions(e.h.db).kept(execution)
+    assert kept is not None and start_nonce_of(kept) == start["nonce"], "the new run's copy"
 
 
 async def test_safety_the_sweep_deletes_only_the_execution_its_run_started(e: Engine):

@@ -22,9 +22,11 @@ from typing import Any, Final, Literal, LiteralString, Protocol
 from psycopg.types.json import Jsonb
 
 from platform_api.db import Connection, Database
-from platform_api.orchestration.n8n import kept_form, start_nonce_of
+from platform_api.orchestration.n8n import ExecutionRecord, kept_form, start_nonce_of
+from platform_api.orchestration.n8n_call_book import CallBook
+from platform_api.orchestration.n8n_calls import CLOCKS_DIFFER, N8N_BEHIND_AT_MOST
 from platform_api.orchestration.n8n_run_view import ENDED
-from platform_api.shared import RunId
+from platform_api.shared import N8nExecutionId, RunId
 
 log = logging.getLogger(__name__)
 
@@ -64,6 +66,12 @@ class HeldExecutions(Protocol):
         """True once n8n deleted it, False when n8n no longer held it."""
         ...
 
+    async def carrying(
+        self, workflow_id: str, nonce: str, since: datetime, modes: frozenset[str]
+    ) -> list[ExecutionRecord]:
+        """Every execution of the workflow in `modes` since then that carries this start."""
+        ...
+
 
 class KeptExecutions:
     """The copy of n8n's record the platform kept of each ended test run's execution, read when
@@ -87,13 +95,36 @@ async def named(conn: Connection, execution_id: str, run_id: RunId, at: datetime
     """n8n named a test run's execution as it started it, before any block called, so the sweep
     finds it even when the run ends before one of ours calls: a workflow of n8n's own blocks
     only, an early failure, or the run's deadline (the Fable review of D5, B1). It never links
-    the execution for the first call's version check."""
+    the execution for the first call's version check.
+
+    n8n made afresh while the platform kept its database gives ids again. An id another run
+    held is this run's now: its row starts over, and the other run's kept copy goes, so the new
+    execution is swept (the Fable re-check of D5, N3)."""
+    await conn.execute(
+        "DELETE FROM orchestration.kept_executions k USING orchestration.ended_test_executions t"
+        " WHERE k.execution_id = t.execution_id AND t.execution_id = %s AND t.run_id <> %s",
+        (execution_id, run_id),
+    )
     await conn.execute(
         "INSERT INTO orchestration.ended_test_executions (execution_id, run_id, named_at)"
-        " VALUES (%s, %s, %s) ON CONFLICT (execution_id) DO NOTHING",
+        " VALUES (%s, %s, %s) ON CONFLICT (execution_id) DO UPDATE SET"
+        " run_id = EXCLUDED.run_id, named_at = EXCLUDED.named_at, kept_at = NULL,"
+        " deleted_at = NULL, tries = 0, last_error = NULL, next_try_at = NULL, left_at = NULL"
+        " WHERE orchestration.ended_test_executions.run_id <> EXCLUDED.run_id",
         (execution_id, run_id, at),
     )
 
+
+_UNNAMED: LiteralString = """
+SELECT s.nonce, s.run_id, s.n8n_workflow_id, s.issued_at, s.expires_at
+FROM orchestration.starts s JOIN orchestration.runs r ON r.run_id = s.run_id
+WHERE s.kind = 'test' AND s.used_at IS NULL AND s.lapsed_at IS NULL
+  AND r.state = ANY(%s) AND jsonb_typeof(r.spec -> 'n8n') = 'object'
+ORDER BY s.issued_at
+LIMIT %s
+"""
+"""Each start of an ended test run's draft run that no execution used and that hasn't lapsed:
+n8n may have run the draft from it while its answer was lost (the Fable re-check of D5, N1)."""
 
 _DUE: LiteralString = """
 WITH known AS (
@@ -102,8 +133,8 @@ WITH known AS (
     SELECT execution_id, run_id, named_at FROM orchestration.ended_test_executions
     WHERE named_at IS NOT NULL
 ), each_once AS (
-    SELECT execution_id, min(run_id) AS run_id, min(since) AS since FROM known
-    GROUP BY execution_id HAVING count(DISTINCT run_id) = 1
+    SELECT DISTINCT ON (execution_id) execution_id, run_id, since FROM known
+    ORDER BY execution_id, since DESC, run_id DESC
 )
 SELECT x.execution_id, x.run_id FROM each_once x
 JOIN orchestration.runs r ON r.run_id = x.run_id
@@ -119,7 +150,9 @@ LIMIT %s
 """
 """Each execution of an ended test run that n8n named at its start or that a block's first call
 linked, not yet deleted in n8n, and due, the longest due first, so deletes that keep failing
-never fill every sweep (the Fable review of D5, m3)."""
+never fill every sweep (the Fable review of D5, m3). An id two runs claim, as n8n made afresh
+gives ids again, is the newest claim's (N3). The delete still checks n8n's record carries
+that run's own start, so a wrong claim is left, never deleted."""
 
 
 def _stopped_at(held: Mapping[str, Any]) -> datetime | None:
@@ -149,6 +182,7 @@ class EndedTestRuns:
         """Deletes in n8n each execution of a test run that ended, once its record is kept, and
         each kept record as old as n8n keeps an execution. The executions it deleted in n8n."""
         await self._prune()
+        await self._name_unnamed()
         async with self._db.connection("orchestration") as conn:
             rows = await (
                 await conn.execute(_DUE, (sorted(ENDED), self._db.clock(), self._at_most))
@@ -168,6 +202,44 @@ class EndedTestRuns:
                     error,
                 )
         return deleted
+
+    async def _name_unnamed(self) -> None:
+        """Names each execution n8n ran by hand or retried from a start of an ended test run
+        that the platform never recorded, as when n8n ran the draft but its answer was lost and
+        the run ended before a try claimed it, so the sweep deletes it too. The start is then
+        done with, as the trigger's sweep is with one it linked, and one n8n holds nothing of
+        lapses once n8n could no longer take it (the Fable re-check of D5, N1)."""
+        async with self._db.connection("orchestration") as conn:
+            starts = await (await conn.execute(_UNNAMED, (sorted(ENDED), self._at_most))).fetchall()
+        for start in starts:
+            try:
+                await self._name_from(start)
+            except Exception as error:
+                log.warning(
+                    "could not look in n8n for the executions of start %s of test run %s,"
+                    " so the sweep looks again: %s",
+                    start["nonce"],
+                    start["run_id"],
+                    error,
+                )
+
+    async def _name_from(self, start: Mapping[str, Any]) -> None:
+        since = start["issued_at"] - N8N_BEHIND_AT_MOST
+        found = await self._n8n.carrying(start["n8n_workflow_id"], start["nonce"], since, BY_HAND)
+        book = CallBook()
+        async with self._db.transaction("orchestration") as uow:
+            for record in found:
+                await named(uow.conn, record.id, RunId(start["run_id"]), uow.now)
+                log.info(
+                    "named execution %s of test run %s, which n8n ran from its start %s",
+                    record.id,
+                    start["run_id"],
+                    start["nonce"],
+                )
+            if found:
+                await book.use_start(uow, start["nonce"], N8nExecutionId(found[0].id))
+            elif uow.now > start["expires_at"] + CLOCKS_DIFFER + N8N_BEHIND_AT_MOST:
+                await book.lapse(uow, start["nonce"])
 
     async def _one(self, execution_id: str, run_id: RunId) -> bool:
         held = await self._n8n.execution_as_held(execution_id)
