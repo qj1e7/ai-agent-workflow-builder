@@ -270,8 +270,24 @@ class BuilderWorkflowFacts:
         if deployed is None and testing is not None and not runs_with(settings, testing.settings):
             return None
         trial = None if testing is None else _deployed(testing, testing)
+        if not rows and deployed is not None:
+            # The version in use, written back over n8n's draft after a change's or a fix's
+            # deploy ended without going live (m6). It is the version in use, so it runs with
+            # that version's grade, publisher and authors (the Fable review of D5, M1).
+            async with self._db.connection("builder") as conn:
+                rows = await (
+                    await conn.execute(
+                        "SELECT v.grade, v.published_by, v.published_in, v.also"
+                        " FROM builder.drafts_put_back p JOIN builder.use_case_versions v"
+                        " ON v.use_case_id = p.use_case_id AND v.version = p.version"
+                        " JOIN builder.use_cases u ON u.use_case_id = p.use_case_id"
+                        " WHERE u.n8n_workflow_id = %s AND p.n8n_version_id = %s",
+                        (n8n_workflow_id, version_id),
+                    )
+                ).fetchall()
         if not rows:
-            return RanVersion("can_run", None, trial=trial)
+            # A version the builder tried beside the version in use, for its own test run.
+            return None if trial is None else RanVersion("can_run", None, trial=trial)
         newest, *before = rows
         authors = [
             *(_publisher(row["published_by"], row["published_in"]) for row in before),

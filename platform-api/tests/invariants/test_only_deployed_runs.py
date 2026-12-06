@@ -1279,15 +1279,35 @@ async def test_a_change_s_deploy_that_ends_without_going_live_puts_the_version_i
     assert row == {"n8n_draft_id": draft}
     live = await a_live_test_run(v, use_case_id, "live")
     late = await a_live_test_run(v, use_case_id, "late")
-    calls = calls_of(
-        v,
+    executions = Executions(
         {
-            FIRST: by_hand(workflow_id, await a_test_start(v, live, workflow_id), draft, v),
-            SECOND: by_hand(workflow_id, await a_test_start(v, late, workflow_id), tried, v),
-        },
+            str(FIRST): by_hand(workflow_id, await a_test_start(v, live, workflow_id), draft, v),
+            str(SECOND): by_hand(workflow_id, await a_test_start(v, late, workflow_id), tried, v),
+        }
     )
+    calls = calls_on(v, executions)
     assert await record_call(calls, FIRST) == Recorded(goes_on=True)
     assert await record_call(calls, SECOND) == NOT_DEPLOYED_VERSION
+    # The Fable review of D5, M1: its next calls go on too, as the version in use's would, and
+    # the execution is linked to the record of the version in use.
+    assert isinstance(await next_call(calls, FIRST), Answer), "it reads on"
+    executions.calling[str(FIRST)] = "Ask an Approver"
+    await calls.call(NodeCall(FIRST, "Ask an Approver", AskCall(resume_url("31"))))
+    assert await state_of(v, live) == "succeeded", "a test run's ask is its stop, as passed"
+    async with v.own.lab.h.db.connection("orchestration") as conn:
+        linked = await (
+            await conn.execute(
+                "SELECT deploy_record FROM orchestration.executions WHERE execution_id = %s",
+                (str(FIRST),),
+            )
+        ).fetchone()
+    in_use_record = await v.own.row(
+        "SELECT deploy_id FROM builder.deploys WHERE use_case_id = %s AND state = 'on'"
+        " ORDER BY pressed_at DESC LIMIT 1",
+        use_case_id,
+    )
+    assert linked is not None and in_use_record is not None
+    assert linked["deploy_record"] == in_use_record["deploy_id"]
     await c.work()
     assert v.n8n.workflows[workflow_id]["versionId"] == draft, "put back once"
 
