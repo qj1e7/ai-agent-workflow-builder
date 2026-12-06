@@ -206,11 +206,28 @@ class TeamsGiven:
 
 
 type RefusedWhy = Literal["not_operator", "cant_keep", "no_hosts", "refused", "too_soon"]
+type RefusedCode = Literal[
+    "not_operator",
+    "cant_keep",
+    "no_hosts",
+    "not_a_flow",
+    "paste_it",
+    "channel_name",
+    "list_too_long",
+    "not_one_email",
+    "not_a_domain",
+    "not_reached",
+    "too_soon",
+    "not_taken",
+]
+"""A fixed reason, the only part of a refusal the log keeps: the words can quote an email."""
 
 
 @dataclass(frozen=True)
 class Refused:
     words: str
+    """For the person who tried, and nobody else. Never logged."""
+    code: RefusedCode
     why: RefusedWhy = "refused"
 
 
@@ -266,7 +283,7 @@ def _flow_words(flow: FlowMark) -> str:
     return f"flow …{flow.end}" if flow.end else "the flow in the platform’s settings"
 
 
-def _email_problem(email: str, domains: frozenset[str]) -> str | None:
+def _email_problem(email: str, domains: frozenset[str]) -> Refused | None:
     """Why `email` can't be on the list: not one email in its shape as TELL_EMAIL_TO's, or at a
     domain the team may not email (section 3, step 4)."""
     local, at, domain = email.partition("@")
@@ -275,9 +292,9 @@ def _email_problem(email: str, domains: frozenset[str]) -> str | None:
         or any(c.isspace() or c in ";,<>\"'()[]\\" for c in email)
         or "@" in domain
     ):
-        return NOT_ONE_EMAIL.format(email=email)
+        return Refused(NOT_ONE_EMAIL.format(email=email), "not_one_email")
     if domain.lower() not in domains:
-        return NOT_A_DOMAIN.format(email=email)
+        return Refused(NOT_A_DOMAIN.format(email=email), "not_a_domain")
     return None
 
 
@@ -420,17 +437,17 @@ class TeamsSetup:
         saving = await self._save(kind, given, person)
         if isinstance(saving, Refused):
             log.warning(
-                "%s's save of %s was refused: %s", person.user_id, LABELS[kind], saving.words
+                "%s's save of %s was refused: why=%s", person.user_id, LABELS[kind], saving.code
             )
         return saving
 
     async def _save(self, kind: PostsKind, given: TeamsGiven, person: Principal) -> Saving:
         if not await self.is_operator(person):
-            return Refused(ONLY_OPERATORS, "not_operator")
+            return Refused(ONLY_OPERATORS, "not_operator", "not_operator")
         if self._vault is None:
-            return Refused(CANT_KEEP, "cant_keep")
+            return Refused(CANT_KEEP, "cant_keep", "cant_keep")
         if not self._hosts:
-            return Refused(NoHostsListed().words, "no_hosts")
+            return Refused(NoHostsListed().words, "no_hosts", "no_hosts")
         now = (await self.now()).of(kind)
         address = self._address(given.address, now)
         if isinstance(address, Refused):
@@ -447,15 +464,15 @@ class TeamsSetup:
             if ask is not None:
                 return ask
         if self._addresses.named(address.host) or not await self._addresses.vetted(address.host):
-            return Refused(NOT_REACHED)
+            return Refused(NOT_REACHED, "not_reached")
         if not await self._may_test(person):
-            return Refused(TOO_SOON, "too_soon")
+            return Refused(TOO_SOON, "too_soon", "too_soon")
         try:
             answer = await self._poster.post(address.url, _test_body(kind, email_to))
         except FlowDidNotAnswer:
-            return Refused(NOT_TAKEN.format(answer=NO_ANSWER))
+            return Refused(NOT_TAKEN.format(answer=NO_ANSWER), "not_taken")
         if not 200 <= answer < 300:
-            return Refused(NOT_TAKEN.format(answer=answer))
+            return Refused(NOT_TAKEN.format(answer=answer), "not_taken")
         return await self._keep(kind, address, channel, email_to, person)
 
     def _address(self, given: str | None, now: Posting) -> FlowAddress | Refused:
@@ -465,14 +482,14 @@ class TeamsSetup:
         elif isinstance(now, Connected) and not now.from_settings:
             text = now.url
         else:
-            return Refused(PASTE_IT)
+            return Refused(PASTE_IT, "paste_it")
         match read_flow(text, self._hosts):
             case FlowAddress() as address:
                 return address
             case NoHostsListed() as none:
-                return Refused(none.words, "no_hosts")
+                return Refused(none.words, "no_hosts", "no_hosts")
             case NotAFlow() as not_a_flow:
-                return Refused(not_a_flow.words)
+                return Refused(not_a_flow.words, "not_a_flow")
 
     def _channel(self, kind: PostsKind, given: str | None, now: Posting) -> str | None | Refused:
         if kind == "requests":
@@ -481,7 +498,7 @@ class TeamsSetup:
             return now.channel or self._deploy.channel
         name = given.strip()
         if not 1 <= len(name) <= CHANNEL_CHARS or not name.isprintable():
-            return Refused(CHANNEL_NAME)
+            return Refused(CHANNEL_NAME, "channel_name")
         return name
 
     async def _email_to(
@@ -493,11 +510,11 @@ class TeamsSetup:
             given = now.email_to
         listed = tuple(dict.fromkeys(e.strip() for e in given if e.strip()))
         if len(listed) > LIST_MOST:
-            return Refused(f"The list holds at most {LIST_MOST} emails.")
+            return Refused(f"The list holds at most {LIST_MOST} emails.", "list_too_long")
         domains = self._domains or await self._signed_in_domains()
         for email in listed:
             if (problem := _email_problem(email, domains)) is not None:
-                return Refused(problem)
+                return problem
         return listed
 
     async def _signed_in_domains(self) -> frozenset[str]:
@@ -567,7 +584,7 @@ class TeamsSetup:
             )
             roles = await self._people.roles_now(uow, person.user_id)
             if roles is None or Role.OPERATOR not in roles:
-                return Refused(ONLY_OPERATORS, "not_operator")
+                return Refused(ONLY_OPERATORS, "not_operator", "not_operator")
             row = await (await uow.conn.execute(_ROW + " WHERE t.kind = %s", (kind,))).fetchone()
             was = self._posting(kind, row)
             same = isinstance(was, Connected) and was.flow == flow
@@ -632,8 +649,12 @@ class TeamsSetup:
             )
             roles = await self._people.roles_now(uow, person.user_id)
             if roles is None or Role.OPERATOR not in roles:
-                log.warning("%s's Disconnect of %s was refused", person.user_id, LABELS[kind])
-                return Refused(ONLY_OPERATORS, "not_operator")
+                log.warning(
+                    "%s's Disconnect of %s was refused: why=not_operator",
+                    person.user_id,
+                    LABELS[kind],
+                )
+                return Refused(ONLY_OPERATORS, "not_operator", "not_operator")
             row = await (await uow.conn.execute(_ROW + " WHERE t.kind = %s", (kind,))).fetchone()
             was = self._posting(kind, row)
             await uow.conn.execute(

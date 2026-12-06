@@ -184,7 +184,7 @@ async def put_teams_post(
         body.confirm,
     )
     match await setup.save(kind, given, principal):
-        case Refused(words, why):
+        case Refused(words=words, why=why):
             raise HTTPException(status_code=STATUS[why], detail=words)
         case AskFirst(words):
             saved, said, ask, paused = False, words, True, 0
@@ -204,7 +204,7 @@ async def disconnect_teams_post(
 ) -> TeamsPostsView:
     """Disconnect. It pauses nothing, and the deploy's own address doesn't come back."""
     match await setup.disconnect(kind, principal):
-        case Refused(words, why):
+        case Refused(words=words, why=why):
             raise HTTPException(status_code=STATUS[why], detail=words)
         case _:
             return await teams_view(setup, principal)

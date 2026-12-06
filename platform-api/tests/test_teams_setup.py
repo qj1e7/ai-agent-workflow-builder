@@ -525,3 +525,47 @@ async def test_two_saves_at_once_leave_one_whole_setup_with_its_history(ts: Lab)
     changes = [line for line in history if " Tell posts " in line and "name" not in line]
     assert len(changes) == 2 and "connected Tell posts" in changes[0]
     assert changes[1].endswith(f"to …{row['flow']}. Nothing paused.")
+
+
+ELSEWHERE = "9999ffff.02.environment.api.powerplatform.example"
+
+
+@pytest.mark.parametrize(
+    ("why", "body", "flow_answer"),
+    [
+        ("not_a_flow", {"address": flow(A).replace(HOST, ELSEWHERE)}, 202),
+        ("paste_it", {"address": ""}, 202),
+        ("channel_name", {"address": flow(A), "channel": "x" * 81}, 202),
+        ("not_one_email", {"address": flow(A), "email_to": ["ana.secret@bo@example.test"]}, 202),
+        ("not_a_domain", {"address": flow(A), "email_to": ["ana.secret@elsewhere.example"]}, 202),
+        ("not_taken", {"address": flow(A), "email_to": ["ana.secret@example.test"]}, 404),
+        ("not_operator", {"address": flow(A), "email_to": ["ana.secret@example.test"]}, 202),
+    ],
+)
+async def test_a_refused_save_logs_only_who_which_row_and_a_fixed_reason(
+    ts: Lab, caplog: pytest.LogCaptureFixture, why: str, body: dict[str, Any], flow_answer: int
+):
+    """The security review of A63: refusal words can quote an email, so the log keeps only the
+    person, the row and a fixed reason code. The words go to the caller alone."""
+    caplog.set_level(logging.DEBUG)
+    ts.flow.status = flow_answer
+    user = "bob" if why == "not_operator" else "alice"
+
+    refused = await ts.save("tell", user=user, **body)
+
+    assert refused.status_code in (403, 422), refused.text
+    lines = [r.getMessage() for r in caplog.records]
+    assert any(f"why={why}" in line and user in line for line in lines), lines
+    for line in lines:
+        for part in ("ana.secret", "elsewhere.example", ELSEWHERE, HOST, *SECRETS):
+            assert part not in line, line
+
+
+async def test_a_refused_disconnect_logs_only_who_which_row_and_a_fixed_reason(
+    ts: Lab, caplog: pytest.LogCaptureFixture
+):
+    caplog.set_level(logging.DEBUG)
+    assert (await ts.call("bob", "DELETE", "/api/v1/settings/teams/tell")).status_code == 403
+    assert [r.getMessage() for r in caplog.records if "teams_setup" in r.name] == [
+        "bob's Disconnect of Tell posts was refused: why=not_operator"
+    ]
