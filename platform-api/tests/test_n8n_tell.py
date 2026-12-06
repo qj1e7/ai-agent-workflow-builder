@@ -530,6 +530,18 @@ def test_text_the_run_read_never_becomes_a_link_in_the_card_or_the_email():
     assert "<script>" not in message.email.html and "&lt;script&gt;" in message.email.html
 
 
+def test_a_notice_says_where_it_comes_from_in_one_wording_wherever_it_is_read():
+    """W16h A6: the card's last line, its fallback text and the email end alike."""
+    read = BlockResult("Read release", "read", ({"title": "LangGraph 1.2.16"},))
+    message = compose("Release check", [read], REACH["both"], SETUP, RunId("run_1"))
+    assert message.card is not None and message.email is not None
+    last = message.card.body[-1]
+    assert getattr(last, "text", None) == "From AI Workflow Builder. No action needed."
+    assert message.card.fallbackText == "From AI Workflow Builder. No action needed."
+    assert message.email.html.endswith("<p>From AI Workflow Builder. No action needed.</p>")
+    assert "asks for nothing" not in json.dumps(message.body())
+
+
 @pytest.mark.parametrize(
     ("where", "card", "email"),
     [("channel", True, False), ("email", False, True), ("both", True, True)],

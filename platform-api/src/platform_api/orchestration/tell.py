@@ -55,8 +55,8 @@ type TellWhere = Literal["channel", "email", "both"]
 type TellWhat = Literal["result", "only_when_something_to_report"]
 type TellStatus = ToldStatus | Literal["sending"]
 
-FALLBACK = "A notice from AI Workflow Builder."
 SIGN_OFF = "From AI Workflow Builder. No action needed."
+"""How every notice says where it comes from: its card's last line and fallback, and its email."""
 SUBJECT_LIMIT = 200
 LABEL_LIMIT = 200
 THE_LIST = "the team’s list"
@@ -223,7 +223,7 @@ def _card(
         body.append(TextBlock(text=said))
     body.append(TextBlock(text=SIGN_OFF))
     return AdaptiveCard(
-        fallbackText=FALLBACK, body=body, actions=[OpenUrl(title=OPEN_IN, url=link)]
+        fallbackText=SIGN_OFF, body=body, actions=[OpenUrl(title=OPEN_IN, url=link)]
     )
 
 
