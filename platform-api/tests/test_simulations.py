@@ -595,7 +595,7 @@ def test_the_gateway_runs_a_simulation_signed_with_the_start_secret(gw: GatewayW
     ]
     assert (body["scenarios_from"], body["refused"]) == ("templates", [])
     assert body["coverage"]["not_tried"] == [
-        {"block": "Tell", "why": "A simulation never writes, so a block after a write never runs."}
+        {"block": "Tell", "why": "Practice never writes, so a block after a write never runs."}
     ]
     assert {b["block"]: b["mode"] for b in body["blocks"]}[START] == "ours"
 

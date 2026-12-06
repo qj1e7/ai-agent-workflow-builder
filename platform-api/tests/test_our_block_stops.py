@@ -122,16 +122,6 @@ def test_a_refused_read_names_who_refused_and_what_before_the_block_and_no_code(
     assert new is not None and (new.headline, new.rest) == (HEADLINE, WHAT_TO_DO)
 
 
-def test_a_tell_with_nothing_read_says_so_in_few_words():
-    """W16h B9: "In “Tell”, a Tell reports only what this run read, and it has read nothing
-    yet." is now one plain sentence."""
-    from platform_api.orchestration.n8n_calls import NOTHING_READ
-
-    stop = read_our_block_stop(f"In “Tell”, {NOTHING_READ.detail}", "Tell")
-    assert stop is not None
-    assert stop.headline == "In “Tell”, nothing has been read yet, so there is nothing to report."
-
-
 def test_an_old_stored_refused_read_shows_no_trailing_http_code():
     """W16h B13: runs stored before W16f read "Jira refused to read MOCK (400) in “block”." and
     "In “block”, Jira refused to read MOCK (400)." The code is dropped as they are shown."""

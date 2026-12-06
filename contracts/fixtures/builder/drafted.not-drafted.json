@@ -36,5 +36,6 @@
   "approval_off": false,
   "simulation": null,
   "refinement": null,
-  "sandbox": null
+  "sandbox": null,
+  "moved_revision": null
 }

@@ -227,18 +227,13 @@ function Systems({ view, gone }: { view: DeployApprovalView; gone: ReadonlySet<s
   )
 }
 
-/** Each write, and whether it waits for an Approver on each run: the one line an Approver reads beside what looks risky. */
+/**
+ * Each write, and whether it waits for an Approver on each run, in one plain sentence after what looks risky, as the sketch's per-run
+ * line. A write a step guards is no risk, so it never sits in the risks' list (W16h A3).
+ */
 function WritesPerRun({ view }: { view: DeployApprovalView }) {
   if (view.writes.length === 0) return null
-  return (
-    <ul className={styles['rows']} aria-label="Writes">
-      {view.writes.map((write) => (
-        <li key={write.block}>
-          <b>{write.block}</b> <span>{write.words}</span>
-        </li>
-      ))}
-    </ul>
-  )
+  return <p className={styles['note']}>{view.writes.map((write) => `“${write.block}” ${write.words}.`).join(' ')}</p>
 }
 
 const kindOf = (view: DeployApprovalView): string =>

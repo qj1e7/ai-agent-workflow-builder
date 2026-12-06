@@ -797,6 +797,30 @@ describe('the page as the sketch lays it out', () => {
     expect(text(old)).toContain(refused)
   })
 
+  it('lets an Operator with n8n access change a draft whose test run stopped in the sandbox, from its page (W16h A1)', () => {
+    const card = { ...(draftedTestFailed as DraftedWorkflowView), can_edit_in_n8n: true }
+    const page = { ...DRAFT, drafted_id: card.drafted_id, test_run_refused: null }
+    const html = mainOf(render({ useCase: page, card }))
+    expect(buttons(html)).toEqual(expect.arrayContaining(['Test run', 'Edit in the sandbox', 'Deploy to live']))
+    expect(buttons(html).indexOf('Edit in the sandbox')).toBeLessThan(buttons(html).indexOf('Deploy to live'))
+    expect(text(html), 'a never-live draft has nothing to stay as (W16h B5)').not.toContain('stays as it was')
+    expect(buttons(mainOf(render({ useCase: page, card: { ...card, can_edit_in_n8n: false } })))).not.toContain('Edit in the sandbox')
+
+    const open = { ...card, can_edit_in_n8n: false, can_deploy: false, in_n8n: { by: 'alice', by_name: 'Alice', since: '2026-11-17T01:03:00Z', revision: card.revision, editor_url: 'http://sandbox.localhost:5690/workflow/wfSandboxCopy01' } }
+    const editing = mainOf(render({ useCase: page, card: open }))
+    expect(text(editing)).toContain('Open in the sandbox editor, with practice keys only.')
+    expect(buttons(editing)).toEqual(expect.arrayContaining(['Done in the sandbox', 'Stop editing']))
+    expect(buttons(editing)).not.toContain('Deploy to live')
+    expect(buttons(editing)).not.toContain('Test run')
+
+    const newer = { ...card, revision: card.revision + 1, moved_revision: card.revision, deploy: null, approval: null }
+    const after = mainOf(render({ useCase: page, card: newer }))
+    expect(text(after)).toContain(`Revision ${String(card.revision + 1)} is newer than this page. Deploy it from its card.`)
+    expect(after).toMatch(new RegExp(`<a[^>]*href="/\\?drafted=${card.drafted_id}"[^>]*>Open the draft</a>`))
+    expect(buttons(after)).not.toContain('Deploy to live')
+    for (const shown of [editing, after]) expect(text(shown)).not.toContain('stays as it was')
+  })
+
   it('shows a draft whose test run stopped as Draft alone, with no Test run mark and no Stopped banner', () => {
     const html = mainOf(render({ useCase: DRAFT, last: { test: true } }))
     expect(html).not.toMatch(/class="[^"]*_banner_/)

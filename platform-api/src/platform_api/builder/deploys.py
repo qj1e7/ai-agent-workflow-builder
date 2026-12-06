@@ -130,10 +130,11 @@ POLL: Final = timedelta(seconds=2)
 """How soon to look at a test run again."""
 WORK_EVERY: Final = timedelta(seconds=5)
 
-ASKED_WORDS: Final = "Waits for an Approver"
-TWO_ASKED_WORDS: Final = "Waits for 2 Approvers, one after the other"
-SKIPPED_WORDS: Final = "Some paths skip the Ask an Approver step"
-NO_STEP_WORDS: Final = "Nothing waits for an Approver on each run"
+ASKED_WORDS: Final = "waits for an Approver on each run"
+TWO_ASKED_WORDS: Final = "waits for 2 Approvers on each run, one after the other"
+SKIPPED_WORDS: Final = "skips the Ask an Approver step on some paths"
+NO_STEP_WORDS: Final = "runs with no approval on each run"
+"""Each reads after the write's quoted name, as one sentence on the approval page (W16h A3)."""
 TEST_FAILED: Final = "The test run stopped, so it never went live. The workflow stays as it was."
 TEST_DIDNT_START: Final = (
     "The test run didn’t start, so it never went live. The workflow stays as it was."
@@ -1557,7 +1558,7 @@ def write_words(write: AskedWrite, asks: Mapping[str, AskStep]) -> str:
     only says some paths skip it. A trigger that registers itself says so instead, since nothing
     asks before a run starts."""
     if write.registers_in is not None:
-        return f"Starts runs from {write.registers_in} and registers itself there"
+        return f"starts runs from {write.registers_in} and registers itself there"
     if not write.asked:
         guarded = any(step.block == write.block for ask in asks.values() for step in ask.guards)
         return SKIPPED_WORDS if guarded else NO_STEP_WORDS

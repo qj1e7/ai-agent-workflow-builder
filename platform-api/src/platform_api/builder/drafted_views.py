@@ -119,9 +119,9 @@ class DeployWriteView(WireModel):
     block: str
     asked: bool = Field(description="Every path to it passes an Ask an Approver step.")
     words: str = Field(
-        description="Waits for an Approver, or Some paths skip the Ask an Approver step. For a "
-        "trigger that registers itself in its system, Starts runs from <system> and registers "
-        "itself there."
+        description="What follows the write's quoted name in one sentence: waits for an Approver "
+        "on each run, or skips the Ask an Approver step on some paths. For a trigger that "
+        "registers itself in its system, starts runs from <system> and registers itself there."
     )
 
 
@@ -417,6 +417,12 @@ class DraftedWorkflowView(WireModel):
         description="The newest revision's copy in the sandbox n8n (ADR 0058). Null while "
         "drafting or when not drafted.",
     )
+    moved_revision: int | None = Field(
+        default=None,
+        description="While a deploy left its workflow a draft in the platform's n8n, the revision "
+        "that workflow holds, which the workflow's page draws. A newer revision goes into the same "
+        "workflow at Deploy to live (W16h A1). Null otherwise.",
+    )
 
 
 class DraftedItemView(WireModel):
@@ -438,6 +444,12 @@ class DraftedItemView(WireModel):
     sent_at: datetime | None = Field(
         description="When Deploy to live was pressed, while it waits for an Approver."
     )
+    declined_by: str | None = Field(
+        default=None,
+        description="The Approver who declined its deploy, by name, while its state is declined. "
+        "A declined draft is still a draft, which its maker may change, deploy again or discard.",
+    )
+    reason: str | None = Field(default=None, description="The reason they gave.")
 
 
 class DraftedListView(WireModel):

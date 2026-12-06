@@ -58,7 +58,8 @@ class UseCaseN8nView(WireModel):
     version: int = Field(description="The version in use.")
     n8n_version_id: str | None
     published_by: UserId | None = Field(
-        description="Who published the version in use. Null for one nobody could be matched to."
+        description="Who published the version in use, or for a draft nobody published yet, who "
+        "made it. Null for one nobody could be matched to."
     )
     published_by_name: str | None
     published_in: Literal["portal", "n8n"] | None
@@ -181,7 +182,9 @@ def with_quiet_blocks(
 
 _IN_USE = """
     SELECT u.n8n_workflow_id, u.current_version, v.version, v.template, v.document,
-           v.n8n_version_id, v.published_by, v.published_in, v.created_at
+           v.n8n_version_id, v.published_in, v.created_at,
+           CASE WHEN u.draft AND v.published_in IS NULL THEN u.owner ELSE v.published_by END
+             AS published_by
     FROM builder.use_cases u
     JOIN builder.use_case_versions v
       ON v.use_case_id = u.use_case_id AND v.version = u.current_version

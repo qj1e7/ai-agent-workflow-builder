@@ -47,7 +47,7 @@ from platform_api.orchestration import (
 
 log = logging.getLogger(__name__)
 
-NO_SIMULATION: Final = "Simulation on practice systems isn’t available here."
+NO_SIMULATION: Final = "Practice systems aren’t available here."
 SIMULATING: Final = "Trying it on practice systems."
 """The running state's one wording, which the card shows too."""
 NOTHING_TO_TRY: Final = "There’s nothing to try again on practice systems."

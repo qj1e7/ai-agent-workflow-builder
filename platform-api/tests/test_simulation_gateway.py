@@ -723,7 +723,7 @@ def test_every_write_is_refused_as_the_real_gateway_refuses_and_kept(gw: Gateway
     for answer in (refused, again):
         assert answer.status_code == real.status_code == 403
         assert set(answer.json()) == set(real.json()) == {"detail"}
-        assert answer.json()["detail"] == "A simulation never writes."
+        assert answer.json()["detail"] == "Practice never writes."
     record = gw.record(nonce)
     assert record["approver"] == "yes"
     assert record["would_have_written"] == 1

@@ -438,6 +438,28 @@ Where to click: type "Draft a workflow that every Monday reads the leavers page 
 
 New words: "Practice doesn’t check that “A” waits for approval." (“A” and “B” wait, for two or more), and its line "A practice case passes even when the run never reaches the approval step."
 
+## A step practice didn't run, 6 Dec 2026 (W16h A4)
+
+A step that calls a real address, or one no practice system stands in for, never runs in practice. Practice puts a stand-in answer in its place, even after an Ask an Approver step lets the run go on. The card and the Approver's page say so in plain words, with no "simulation", "mock" or "pinned".
+
+Where to click: pick "Send leavers to the HR API". The practice result and the Approver's page both read the line under the cases.
+
+New words: "Tried 6 cases on practice systems: 6 passed, but practice didn’t run “Send to the HR API”." and "Practice didn’t run “Send to the HR API”. It calls a real address, so practice used a stand-in answer."
+
+## A declined draft stays a draft, 6 Dec 2026 (W16h A2)
+
+Once an Approver declines a draft's deploy, the draft stays a Draft. It stays on Home and Workflows with what happened, and its card keeps every way forward: Ask for a change, Edit in the sandbox (for an Operator with n8n access), Deploy to live, and Discard. Deploy to live asks an Approver again, under the same rules, and the person who pressed can't approve it.
+
+Where to click: send "Send leavers to the HR API", switch to Bob, Decline with "Not needed", then switch back to Alice.
+
+New words: "Bob declined it: Not needed." on the list, and "Bob declined it: Not needed. Nothing went live." on the card and the Approver's page. The old "Declined by Bob: not needed." and the Declined pill on a draft are gone.
+
+## Change a draft whose test run stopped, 6 Dec 2026 (W16h A1)
+
+A new workflow's draft whose deploy's test run stopped had no way to be changed by hand. Its page now offers Edit in the sandbox, for an Operator with n8n access, beside Test run and Deploy to live. While it is open, the page shows "Open in the sandbox editor, with practice keys only." with Stop editing and Done in the sandbox. Done makes the draft's next revision, on its card in the chat. The page still draws the revision the deploy moved, so it then says "Revision 3 is newer than this page. Deploy it from its card." with Open the draft. Deploy to live on the card puts the new revision into the same n8n workflow as its next version, after an Approver's yes, and runs its own test run. The card offers no Discard once a deploy moved the draft: Delete on its page removes it.
+
+Where to click: make a draft whose test run stops, open its page as Alice with n8n access, and press Edit in the sandbox.
+
 6 Dec 2026 (W16h, part B): words from walk 18. A new workflow's failed deploy says "The test run stopped, so it never went live." with no "stays as it was" (a fix or change keeps it). A stop names the block ("“Edit Fields” failed.") and says what n8n said. Deploy to live is the only button a result points at. Who approves says who and how many once, and the own-work rule sits in the section with no heading. Teams panel times are 24-hour with two digits for the hour ("09:05").
 
 ## Fix it for me on a change whose test run failed, 6 Dec 2026 (ADR 0055, amended)

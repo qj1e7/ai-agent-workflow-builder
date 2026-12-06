@@ -5944,7 +5944,7 @@
             "type": "string"
           },
           "words": {
-            "description": "Waits for an Approver, or Some paths skip the Ask an Approver step. For a trigger that registers itself in its system, Starts runs from <system> and registers itself there.",
+            "description": "What follows the write's quoted name in one sentence: waits for an Approver on each run, or skips the Ask an Approver step on some paths. For a trigger that registers itself in its system, starts runs from <system> and registers itself there.",
             "title": "Words",
             "type": "string"
           }
@@ -6771,6 +6771,18 @@
         "additionalProperties": false,
         "description": "A drafted workflow not in the platform's n8n yet, as Workflows lists it, so it can be found\nagain once the chat that made it is gone.",
         "properties": {
+          "declined_by": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The Approver who declined its deploy, by name, while its state is declined. A declined draft is still a draft, which its maker may change, deploy again or discard.",
+            "title": "Declined By"
+          },
           "drafted_id": {
             "title": "Drafted Id",
             "type": "string"
@@ -6791,6 +6803,18 @@
             ],
             "description": "The plan's name. Null until the first plan.",
             "title": "Name"
+          },
+          "reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The reason they gave.",
+            "title": "Reason"
           },
           "saved_at": {
             "description": "When its newest revision was asked for.",
@@ -7018,6 +7042,18 @@
             ],
             "title": "Made By",
             "type": "string"
+          },
+          "moved_revision": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "While a deploy left its workflow a draft in the platform's n8n, the revision that workflow holds, which the workflow's page draws. A newer revision goes into the same workflow at Deploy to live (W16h A1). Null otherwise.",
+            "title": "Moved Revision"
           },
           "name": {
             "anyOf": [
@@ -19852,7 +19888,7 @@
                 "type": "null"
               }
             ],
-            "description": "Who published the version in use. Null for one nobody could be matched to.",
+            "description": "Who published the version in use, or for a draft nobody published yet, who made it. Null for one nobody could be matched to.",
             "title": "Published By"
           },
           "published_by_name": {

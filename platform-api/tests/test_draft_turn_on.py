@@ -405,7 +405,7 @@ async def test_with_approval_on_bob_approves_and_it_moves_tests_and_goes_on(plan
         assert (await planner.approve(approval_id, user=party)).status_code == 403
     page = await planner.lab.call("bob", "GET", f"/api/v1/deploy-approvals/{approval_id}")
     assert page.json()["writes"] == [
-        {"block": "Create ticket", "asked": True, "words": "Waits for an Approver"}
+        {"block": "Create ticket", "asked": True, "words": "waits for an Approver on each run"}
     ]
     assert {"system": "Jira", "address": "https://jira.example.test"}.items() <= next(
         s for s in page.json()["systems"] if s["system"] == "Jira"

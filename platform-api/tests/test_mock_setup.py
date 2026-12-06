@@ -214,16 +214,15 @@ def test_every_system_block_says_how_a_simulation_stands_in_for_it() -> None:
 # Every block is copied: HTTP Request and Code run as they are, any other is pinned
 
 REAL_HEADER = {"httpHeaderAuth": {"id": "staff-header-key", "name": "Someone's header key"}}
-NO_MOCK = "No mock stands in for this block in a simulation, so its output is pinned."
-NOT_ANSWERED = "No mock answers what this block is set to do, so its output is pinned."
+NO_MOCK = "No practice system stands in for it, so practice used a stand-in answer."
+NOT_ANSWERED = (
+    "Its practice system can’t answer what it is set to do, so practice used a stand-in answer."
+)
 KEY_IN = "A value in “{block}” looks like a key. Put keys on Settings, Systems, not in a block."
 KEY_IN_THE_WORKFLOW = (
     "A value in this workflow looks like a key. Put keys on Settings, Systems, not in a block."
 )
-CALLS_OUT = (
-    "It calls an address that isn’t written out to one of the simulation’s mocks, so its output "
-    "is pinned."
-)
+CALLS_OUT = "It calls a real address, so practice used a stand-in answer."
 
 
 def http_request() -> dict[str, Any]:
@@ -501,10 +500,15 @@ def test_a_key_in_a_links_target_stops_the_copy() -> None:
 
 
 def test_a_version_with_no_key_typed_in_is_copied_as_written() -> None:
+    """Every block that runs or meets a mock. A pinned one is a stand-in (W16h A4)."""
     given = version(http_request(), code())
-    copy = nodes_of(planned(given))
+    setup = planned(given)
+    copy = nodes_of(setup)
+    pinned = {b.block for b in setup.blocks if b.mode == "pinned"}
+    assert pinned == {"Read issues", "Post in Teams"}
     for written in given["nodes"]:
-        assert copy[written["name"]]["parameters"] == written["parameters"], written["name"]
+        if written["name"] not in pinned:
+            assert copy[written["name"]]["parameters"] == written["parameters"], written["name"]
 
 
 @pytest.mark.parametrize(
@@ -528,7 +532,7 @@ def test_a_version_with_no_key_typed_in_is_copied_as_written() -> None:
         ),
         (
             node("Read a feed", "n8n-nodes-base.rssFeedRead", 1.2, {"url": "={{ $json.link }}"}),
-            "no mock feed stands in for it yet",
+            "no practice feed stands in for it yet",
         ),
         (node("Ours, but new", "CUSTOM.wabRead", 99), NO_MOCK),
     ],
@@ -646,6 +650,50 @@ def test_only_blocks_with_no_mock_are_pinned_and_never_with_the_versions_own_pin
     assert pins["Read issues"] == [{"json": {"pinned": setup.blocks[2].why}}]
     assert "skipped" not in json.dumps(setup.document)
     assert "someone@example.com" not in json.dumps(setup.document)
+
+
+def stand_in_answer(copied: dict[str, Any]) -> Any:
+    """What a stand-in's code returns, read back as JSON."""
+    code = copied["parameters"]["jsCode"]
+    assert code.startswith("return ") and code.endswith(";")
+    return json.loads(code.removeprefix("return ").removesuffix(";"))
+
+
+def test_w16h_a4_a_pinned_block_is_a_stand_in_that_answers_its_pin_and_calls_nothing() -> None:
+    """W16h A4: n8n keeps pins only until a run waits. Once the Ask an Approver step is answered
+    and the run goes on, n8n runs every block as it is (spiked on n8n 2.42.6), so "Walk18 http"
+    called example.com in practice. Each pinned block that isn't a start is a stand-in in the
+    copy, which answers its pin whether n8n keeps the pin or not."""
+    given = version(call("https://example.com/anything"))
+    setup = planned(given, pins={"Post in Teams": [{"id": "message-1"}], "Read issues": []})
+    copied = nodes_of(setup)
+    for name in ("Read issues", "Post in Teams", "Call anything"):
+        stand_in = copied[name]
+        assert (stand_in["type"], stand_in["typeVersion"]) == ("n8n-nodes-base.code", 2)
+        assert set(stand_in) <= {"id", "name", "type", "typeVersion", "position", "parameters"} | {
+            "disabled"
+        }
+        assert stand_in_answer(stand_in) == setup.document["pinData"][name]
+        assert (stand_in["id"], stand_in["name"]) == (f"id-{name}", name)
+    assert "example.com" not in json.dumps(copied["Call anything"])
+    assert "C1" not in json.dumps(copied["Post in Teams"])
+    assert {b.block: b.mode for b in setup.blocks}["Post in Teams"] == "pinned"
+    assert copied["Read releases"]["type"] == "n8n-nodes-base.github", "a mocked block runs"
+
+
+def test_w16h_a4_a_pinned_start_stays_itself_as_a_run_starts_before_any_wait() -> None:
+    started = version()
+    started["nodes"][0] = node(START, "n8n-nodes-base.jiraTrigger", 1, {"events": ["*"]})
+    setup = planned(started)
+    assert modes(setup)[START] == ("pinned", None)
+    assert nodes_of(setup)[START]["type"] == "n8n-nodes-base.jiraTrigger"
+    assert START in setup.document["pinData"]
+
+
+def test_w16h_a4_a_stand_in_says_what_it_answers_and_hides_any_key_in_it() -> None:
+    setup = planned(pins={"Post in Teams": [{"note": f"Bearer {GITHUB_SHAPED}"}]})
+    answer = json.dumps(stand_in_answer(nodes_of(setup)["Post in Teams"]))
+    assert GITHUB_SHAPED not in answer and GITHUB_SHAPED not in json.dumps(setup.document)
 
 
 def test_a_scenario_pins_a_block_with_no_mock() -> None:

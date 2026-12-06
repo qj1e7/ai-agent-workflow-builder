@@ -355,6 +355,8 @@ SOME_PATHS = "Some paths skip the Ask an Approver step."
 WRITES_UNASKED = "Runs with no approval on each run."
 POSTS_UNASKED = "Posts with no approval on each run."
 NO_YES_EACH_RUN = ", with no approval on each run"
+EACH_AFTER_YES = ", each after approval"
+"""Said of a write, ours or n8n's own, that every path reaches after an Ask an Approver step."""
 NO_WORDS_YET = "a message with no words written yet"
 """A post's words when its block writes none, so the summary never shows empty quotes."""
 RUNS_CODE = "runs the code written in "
@@ -782,12 +784,12 @@ def _touches(version: _Version, name: str) -> list[Touch]:
             return [Touch("posts", system, None, quoted, (said,), not_connected=True, tell=where)]
         case "system":
             told = name in version.told
-            return _n8n_touches(flow, name, told, name in version.held)
+            return _n8n_touches(flow, name, told, _then(version, name))
         case None if not seen.ours:
             spec = KEY_FOR_TYPE.get(block.type)
             system = None if spec is None else spec.said
             host = _called_host(block)
-            then = HELD if name in version.held else NO_YES_EACH_RUN
+            then = _then(version, name)
             if block.type == CODE:
                 return [Touch("writes", None, None, quoted, (RUNS_CODE, quoted, CODE_CAN, then))]
             if system is not None and name in version.changes:
@@ -901,7 +903,16 @@ def _writes(version: _Version, name: str) -> list[Touch]:
 
 def _write_phrase(verb: str, at: Quoted | None, unasked: bool) -> Words:
     where: Words = () if at is None else (" in ", at)
-    return (f"can {verb}", *where, NO_YES_EACH_RUN if unasked else ", each after approval")
+    return (f"can {verb}", *where, NO_YES_EACH_RUN if unasked else EACH_AFTER_YES)
+
+
+def _then(version: _Version, name: str) -> str:
+    """How one of n8n's blocks that changes or posts ends its line: it can't run while held, it
+    runs after a yes when every path reaches it after an Ask an Approver step, and else with no
+    approval (W16h A3)."""
+    if name in version.held:
+        return HELD
+    return EACH_AFTER_YES if name in version.asked_by else NO_YES_EACH_RUN
 
 
 def _verb(rule: ToolRule) -> str:
@@ -922,9 +933,9 @@ def _before(flow: Flow, name: str) -> set[str]:
     return seen
 
 
-def _n8n_touches(flow: Flow, name: str, told: bool, held: bool) -> list[Touch]:
-    """What one of n8n's blocks for a system reads or posts, as its class row says. A notice
-    posts with no approval on each run, or can't run at all while it is held."""
+def _n8n_touches(flow: Flow, name: str, told: bool, then: str) -> list[Touch]:
+    """What one of n8n's blocks for a system reads or posts, as its class row says, with `then`
+    for how a notice's line ends (`_then`)."""
     block = flow.blocks[name]
     row = _n8n_row(block)
     if row is None:
@@ -946,8 +957,7 @@ def _n8n_touches(flow: Flow, name: str, told: bool, held: bool) -> list[Touch]:
         else (f" in {system}, in a place the run’s data picks",)
     )
     said = _said(flow, name, [_at(block.parameters, path) for path in use.text])
-    then = HELD if held else NO_YES_EACH_RUN
-    does = "would post " if held else "posts "
+    does = "would post " if then == HELD else "posts "
     return [Touch("posts", system, at, quoted, (does, *said, *where, then), key)]
 
 
