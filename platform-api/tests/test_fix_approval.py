@@ -223,6 +223,8 @@ class Tries:
     tried: list[dict[str, Any]] = field(default_factory=list[dict[str, Any]])
     keys: list[str | None] = field(default_factory=list[str | None])
     """The key each test run was started with."""
+    beside: list[int] = field(default_factory=list[int])
+    """The version in use each was tried beside, which it was made from."""
     put_by: list[tuple[UserId, frozenset[UserId]]] = field(
         default_factory=list[tuple[UserId, frozenset[UserId]]]
     )
@@ -252,6 +254,7 @@ class Tries:
         self.done.append("test run")
         self.tried.append(document)
         self.keys.append(key)
+        self.beside.append(stopped_version)
         assert self.db is not None
         async with self.db.transaction("builder") as uow:
             # n8n's draft is the tried version now, as the builder writes it.

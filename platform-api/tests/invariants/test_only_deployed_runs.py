@@ -29,6 +29,7 @@ import pytest
 from psycopg import sql
 
 import platform_api
+from platform_api.builder.beside_deploys import Trying
 from platform_api.builder.deploys import (
     APPROVED_JIRA,
     POLL,
@@ -93,9 +94,10 @@ from platform_api.orchestration.write_actions import WriteGateway
 from platform_api.shared import VERSION_NOT_DEPLOYED, N8nExecutionId, RunId, UseCaseId
 from tests.conftest import PostgresUrls
 from tests.fake_n8n import FakeN8n
-from tests.support import ALICE, BOB
+from tests.support import ALICE, BOB, CAROL
 from tests.test_changes import ChangeLab, c
 from tests.test_drafted_workflows import HELD
+from tests.test_fix_deploy import with_a_new_note
 from tests.test_n8n_api import api_for
 from tests.test_n8n_builder import BODY, WRITES, as_linked
 from tests.test_n8n_calls import FakeN8n as Executions
@@ -1242,6 +1244,78 @@ async def test_a_version_tried_beside_counts_only_for_its_own_deploy_s_test_run(
         v, {THIRD: by_hand(workflow_id, await a_test_start(v, later, workflow_id), tried, v)}
     )
     assert await record_call(calls, THIRD) == NOT_DEPLOYED_VERSION
+
+
+async def test_a_fix_of_a_change_runs_only_as_its_deploy_s_test_run_until_it_is_on(c: ChangeLab):
+    """Test 9 of ADR 0055's 6 Dec 2026 amendment (P1 and P5). The change's test run failed, and
+    a fix of the change's version goes live as any fix does: its deploy writes it beside the
+    version in use, which stays live, and runs it once as a test run that stops at the yes and
+    writes nothing (P5's "a fix's" test run). Until it is on, its version counts for that test
+    run alone: another test start and a Run now of it stop at their first call."""
+    use_case_id, workflow_id, sent = await c.sent()
+    assert (await c.decide(sent["approval_id"], "bob")).status_code == 201
+    await c.work()
+    c.trials.answer = Stop(TEST_FAILED)
+    await c.work()
+    assert (await c.deploy_of(sent["change_id"])).state == "test_failed"
+    v = c.v
+    live = v.n8n.workflows[workflow_id]["activeVersionId"]
+    change = await v.own.row(
+        "SELECT document FROM builder.changes WHERE change_id = %s", sent["change_id"]
+    )
+    assert change is not None
+    fixed = with_a_new_note(change["document"])
+
+    trying = await v.builder.try_beside(
+        use_case_id, fixed, CAROL, stopped_version=1, key="deploy-test:dep_01FIX"
+    )
+
+    assert isinstance(trying, Trying), trying
+    assert v.n8n.workflows[workflow_id]["activeVersionId"] == live, "the version in use runs"
+    run = await v.own.lab.h.orchestrator.get_run(RunId(trying.run_id))
+    assert run is not None
+    spec = run.record.spec
+    assert (spec.test, spec.stops_at_gate, spec.beside) == (True, True, True)
+    assert spec.n8n is not None and spec.n8n.draft_version == trying.draft
+    settings = v.n8n.workflows[workflow_id].get("settings") or {}
+    async with v.own.lab.h.db.transaction("builder") as uow:
+        await uow.conn.execute(
+            "INSERT INTO builder.deploys (deploy_id, use_case_id, subject_id, state, pressed_by,"
+            " pressed_at, approval, approval_off_by, approval_off_at, version, n8n_workflow_id,"
+            " n8n_version_id, settings, test_run_id) VALUES ('dep_01FIX', %s, 'fix_01OFCHANGE',"
+            " 'moved', 'carol', %s, 'off', 'bob', %s, 2, %s, %s, %s, %s)",
+            (
+                use_case_id,
+                uow.now,
+                uow.now,
+                workflow_id,
+                trying.draft,
+                json(settings),
+                trying.run_id,
+            ),
+        )
+    other = await a_live_test_run(v, use_case_id, "other")
+    started = await v.call("alice", "POST", f"/api/v1/use-cases/{use_case_id}/runs")
+    assert started.status_code == 201, started.text
+    now = RunId(started.json()["run_id"])
+    async with v.own.lab.h.db.transaction("orchestration") as uow:
+        now_start = await CallBook().issue_start(uow, now, "run_now", workflow_id)
+    draft = trying.draft
+    calls = calls_of(
+        v,
+        {
+            FIRST: by_hand(
+                workflow_id, await a_test_start(v, RunId(trying.run_id), workflow_id), draft, v
+            ),
+            SECOND: by_hand(workflow_id, await a_test_start(v, other, workflow_id), draft, v),
+            THIRD: ExecutionFacts(workflow_id, "webhook", None, now_start.nonce, draft, settings),
+        },
+    )
+
+    assert await record_call(calls, FIRST) == Recorded(goes_on=True)
+    assert await record_call(calls, SECOND) == NOT_DEPLOYED_VERSION
+    assert await record_call(calls, THIRD) == NOT_DEPLOYED_VERSION
+    assert await state_of(v, now) == "failed"
 
 
 async def test_a_change_s_deploy_that_ends_without_going_live_puts_the_version_in_use_back(

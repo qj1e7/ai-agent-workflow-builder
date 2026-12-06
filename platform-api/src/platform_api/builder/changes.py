@@ -1163,7 +1163,13 @@ class Changes:
         return None
 
     async def _said(self, row: ChangeRow, state: ChangeState) -> str:
-        return said(row, state, await self._life(row))
+        """A change that ended says what runs meanwhile only while the version it was made from
+        is still in use. Once a newer one went live, as a fix of the change can (ADR 0055,
+        amended 6 Dec 2026), that version no longer runs."""
+        life = await self._life(row)
+        if state in OVER and await self._stale(row):
+            life = None
+        return said(row, state, life)
 
     async def _life(self, row: ChangeRow) -> Lifecycle | None:
         async with self._db.connection("builder") as conn:
