@@ -19,15 +19,19 @@ What code expects of each kind:
 
 A version with no write, or no Ask for a yes, proposes a change only when its data and its blocks
 lead it to one, so code doesn't hold it to the yes (walk 8, 4 Dec 2026). A version has no write
-only when every block is known to only read or is a notice that writes nothing: one of n8n's own
-blocks that could change something, such as a Jira create, is a write, though no run of it ever
-asks our gateway to write (the Fable review of W10a, major 1). Its happy path and its
-"Approver says no" pass when the run ends as the version says: at the yes, declined, run to the
-end or with nothing to approve, with each change it proposed the one its block names. A failure
-still fails, so a fix of a version with no write passes once the run gets past where it stopped.
-Its "Approver says no" must still end as Declined when one of its steps asks with nothing
-proposed, as one with nothing before it that proposes does, since every run is asked there (walk
-9, major M1).
+whenever the safety checker finds no known write step in it (`known_writes`, ADR 0055, amended
+6 Dec 2026): our Make the approved changes and Propose a change, an Agent that can propose, and
+every other block the deploy record names as a change, such as a Jira create, a post an
+expression aims or words, a block turned off or one the class file doesn't know, though no run of
+it ever asks our gateway to write (the Fable review of W10a, major 1). HTTP Request, Code, a post
+with its place and words written out, and a trigger named only because it registers are no known
+write step, so practice doesn't show that a run reaches the Ask before one of them. Its happy
+path and its "Approver says no" pass when the run ends as the version says: at the yes, declined,
+run to the end or with nothing to approve, with each change it proposed the one its block names.
+A failure still fails, so a fix of a version with no write passes once the run gets past where it
+stopped. Its "Approver says no" must still end as Declined when one of its steps asks with
+nothing proposed, as one with nothing before it that proposes does, or one before n8n's own
+change, HTTP Request and Code included, since every run is asked there (walk 9, major M1).
 
 Whatever the kind, a run that asks to write with no yes fails. A pinned block never counts as run,
 since n8n shows it as run although it never ran. It is listed as not tried, with why.
@@ -322,9 +326,9 @@ def _problem(
 
 
 def _writes(plan: SimulationPlan) -> bool:
-    """Whether the version asks for a yes and has a block that could change something, ours or
-    one of n8n's own, so its happy path must reach the yes."""
-    return bool(plan.having("ask")) and bool(plan.could_change)
+    """Whether the version asks for a yes and has a known write step, so its happy path must reach
+    the yes."""
+    return bool(plan.having("ask")) and bool(plan.known_writes)
 
 
 def _as_the_version_says(plan: SimulationPlan, kind: ScenarioKind, ran: tuple[str, ...]) -> bool:

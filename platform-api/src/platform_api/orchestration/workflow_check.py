@@ -1747,6 +1747,80 @@ def asked_before_writes(document: Mapping[str, Any]) -> tuple[WriteAsked, ...]:
     )
 
 
+LET_THROUGH_TYPES: Final = frozenset({"n8n-nodes-base.httpRequest", "n8n-nodes-base.code"})
+"""n8n's HTTP Request and Code, by their exact types in any version. HTTP Request Tool and Code
+Tool are other types."""
+
+
+def known_writes(
+    document: Mapping[str, Any], never_propose: frozenset[str] = frozenset()
+) -> frozenset[str]:
+    """The version's known write steps (ADR 0055, amended 6 Dec 2026): our Make the approved
+    changes, our Propose a change, each Agent block unless its agent is one of `never_propose`,
+    and every other block the deploy record names as a change (`asked_before_writes`) but those
+    the amendment lets through (`_let_through`). A version with an Ask an Approver step and one
+    of these is graded strictly. Where the agents that never propose aren't to hand, every Agent
+    counts. Raises Unreadable for a document that is not an n8n workflow's shape."""
+    flow = read_flow(document)
+    changes = _ours_writes(flow) | _n8ns_changes(flow)
+    proposers = frozenset(name for name in flow.blocks if _proposes(flow, name, never_propose))
+    return (changes - _let_through(flow, changes)) | proposers
+
+
+def _let_through(flow: Flow, changes: frozenset[str]) -> frozenset[str]:
+    """Those of n8n's changes that are no known write step: HTTP Request, Code, a post with its
+    place and words written out, and a trigger the record names only because it registers as the
+    workflow goes on. A block turned off counts as the record counts it, whatever its type, so it
+    is never let through. A type the image doesn't serve reads as a trigger only so the record
+    fails closed, so it is never let through either."""
+    started = set(_starts(flow))
+    return frozenset(
+        block.name
+        for block in flow.blocks.values()
+        if block.name in changes
+        and not _ours(block.type)
+        and not block.disabled
+        and (block.type in LET_THROUGH_TYPES or _written_post(block) or _registers(block, started))
+    )
+
+
+def _registers(block: Block, started: set[str]) -> bool:
+    """A trigger n8n serves, which the deploy record names only because it registers in its
+    system as the workflow goes on, such as a Jira Trigger."""
+    return (
+        block.name in started
+        and block.type in n8n_blocks.STARTS
+        and n8n_blocks.registers_in(block.type) is not None
+    )
+
+
+def _written_post(block: Block) -> bool:
+    """One of n8n's own blocks set to an operation the class file classes as a post, with where
+    it posts and what it says written out in the block, as the checker's notes on a post read
+    them (`notice_place_expression`, `notice_words_expression`, `notice_words_unreadable`). A row
+    that names no place or no words is one the checker can't read."""
+    verdict = NODE_CLASSES.verdict(block.type, block.version, block.parameters)
+    if not isinstance(verdict, Runs) or verdict.on != "notice" or verdict.use is None:
+        return False
+    use = verdict.use
+    if not use.target or not use.text:
+        return False
+    if not all(_literal(_at_path(block.parameters, path)) for path in use.target):
+        return False
+    return _said(block.parameters, use) not in (
+        "notice_words_expression",
+        "notice_words_unreadable",
+    )
+
+
+def never_proposes(known: KnownOptions | None) -> frozenset[str]:
+    """The agents the platform knows and that never propose a change, from the checker's known
+    options. Empty where that isn't known, so every Agent counts as one that may."""
+    if known is None or known.proposes is None:
+        return frozenset()
+    return known.agents - known.proposes
+
+
 PROPOSES: Final[frozenset[BlockKind]] = frozenset({"propose", "agent"})
 """Our blocks whose answers add changes to a run's proposal."""
 
@@ -1790,8 +1864,7 @@ def _never_proposed(flow: Flow, known: KnownOptions) -> Iterable[Finding]:
     asks on each run, so it is not one. It fails closed: a risk note (the Fable review of W11b,
     minor 5)."""
     changes = _n8ns_changes(flow)
-    readers = known.agents - (known.proposes or frozenset())
-    unasked = after_a_proposal(flow) - after_a_proposal(flow, readers)
+    unasked = after_a_proposal(flow) - after_a_proposal(flow, never_proposes(known))
     for ask in (name for name in flow.blocks if name in unasked):
         if not after_yes(flow, ask) & changes:
             yield _found(

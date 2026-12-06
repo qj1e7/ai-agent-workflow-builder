@@ -440,10 +440,22 @@ def test_a_version_with_no_write_still_fails_a_case_that_ends_in_a_failure() -> 
         assert grade(plan, made, simulated(), waiting).verdict == "failed", kind
 
 
+READS_ONLY = frozenset({"release_checker"})
+"""Compare's agent, as one the platform knows never proposes a change."""
+UP_TO_THE_STEP = (START, "Read releases", "Compare", "Ask an Approver")
+
+
+def reading_check() -> dict[str, Any]:
+    """The release check with no Propose a change and no write, whose agent only reads when its
+    plan is given READS_ONLY: a version with no known write step (ADR 0055, amended 6 Dec 2026).
+    With a Propose a change, or an Agent that may propose, it would be graded strictly."""
+    return release_check(propose=False, write=False)
+
+
 def test_a_version_with_no_write_passes_its_no_when_it_ends_as_declined() -> None:
-    plan = planned(release_check(write=False))
-    run = simulated(proposed=[change()], approver="no", woke="delivered")
-    ended = execution("success", (*UP_TO_ASK, "Declined"))
+    plan = planned(reading_check(), READS_ONLY)
+    run = simulated(approver="no", woke="delivered")
+    ended = execution("success", (*UP_TO_THE_STEP, "Declined"))
     assert grade(plan, staged(plan)["approver_says_no"], run, ended).verdict == "passed"
 
 
@@ -462,8 +474,10 @@ ALONE_EXITS = ("Alone no answer", "Alone done", "Alone declined", "Alone nothing
 
 
 def a_proposal_on_one_branch() -> dict[str, Any]:
-    """An IF whose true branch proposes a change and then asks an Approver, and whose false
-    branch asks with nothing before it that proposes. Neither branch writes."""
+    """An IF whose true branch runs an Agent and then asks an Approver, and whose false branch
+    asks with nothing before it that proposes. Neither branch writes. The deploy record counts
+    every Agent as one that proposes, so the true branch's step asks only after a proposal. Its
+    plan takes the agent as one that never proposes, so the version has no known write step."""
     condition = {
         "id": "c1",
         "leftValue": "={{ $json.new }}",
@@ -478,7 +492,7 @@ def a_proposal_on_one_branch() -> dict[str, Any]:
     nodes = [
         ours(START, "StartFromPortal"),
         block(IS_IT_NEW, "n8n-nodes-base.if", 2, conditions=conditions, options={}),
-        ours("Propose a change", "ProposeChange", **PROPOSE),
+        ours("Compare", "Agent", agent="release_checker", inputs={"input": []}),
         ours("Ask an Approver", "AskForYes"),
         ours(ASK_ALONE, "AskForYes"),
         *(block(e, "n8n-nodes-base.noOp") for e in (*EXITS, *ALONE_EXITS)),
@@ -487,11 +501,11 @@ def a_proposal_on_one_branch() -> dict[str, Any]:
         START: to(IS_IT_NEW),
         IS_IT_NEW: {
             "main": [
-                [{"node": "Propose a change", "type": "main", "index": 0}],
+                [{"node": "Compare", "type": "main", "index": 0}],
                 [{"node": ASK_ALONE, "type": "main", "index": 0}],
             ]
         },
-        "Propose a change": to("Ask an Approver"),
+        "Compare": to("Ask an Approver"),
         "Ask an Approver": {"main": [[{"node": e, "type": "main", "index": 0}] for e in EXITS]},
         ASK_ALONE: {"main": [[{"node": e, "type": "main", "index": 0}] for e in ALONE_EXITS]},
     }
@@ -513,9 +527,9 @@ def test_a_passed_case_of_a_version_with_no_write_expects_each_ending_code_passe
         "It reached the approval step with 0 changes proposed.",
     )
     assert done.expected == REACHES_THE_YES_OR_ENDS
-    plan = planned(release_check(write=False))
-    run = simulated(proposed=[change()], approver="no", woke="delivered")
-    ended = execution("success", (*UP_TO_ASK, "Declined"))
+    plan = planned(reading_check(), READS_ONLY)
+    run = simulated(approver="no", woke="delivered")
+    ended = execution("success", (*UP_TO_THE_STEP, "Declined"))
     assert grade(plan, staged(plan)["approver_says_no"], run, ended).expected == DECLINED_OR_ENDS
 
 
@@ -545,10 +559,10 @@ def test_approver_says_no_takes_the_no_exit_only_of_a_step_the_run_reached_with_
     """The Fable review of W11b, minor 6. The case was held to the No exit whenever the version
     had any step that asks with nothing proposed, so a run that rightly took the other branch
     and left by Nothing to change failed."""
-    plan = planned(a_proposal_on_one_branch())
+    plan = planned(a_proposal_on_one_branch(), READS_ONLY)
     assert plan.asks_with_nothing_proposed == {ASK_ALONE}
     made = staged(plan)["approver_says_no"]
-    by_the_proposal = (START, IS_IT_NEW, "Propose a change", "Ask an Approver", EXITS[3])
+    by_the_proposal = (START, IS_IT_NEW, "Compare", "Ask an Approver", EXITS[3])
     graded = grade(plan, made, simulated(), execution("success", by_the_proposal))
     assert (graded.verdict, graded.expected) == ("passed", DECLINED_OR_ENDS)
     left_alone = (START, IS_IT_NEW, ASK_ALONE, ALONE_EXITS[3])

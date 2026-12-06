@@ -124,10 +124,10 @@ def to(target: str) -> dict[str, Any]:
     return {"main": [[{"node": target, "type": "main", "index": 0}]]}
 
 
-def planned(version: dict[str, Any]) -> SimulationPlan:
+def planned(version: dict[str, Any], never_propose: frozenset[str] = frozenset()) -> SimulationPlan:
     setup = plan_copy(version, mock_keys(GITHUB_URL, None, SLACK_TOKEN), {})
     assert isinstance(setup, MockSetup), setup
-    plan = plan_of(version, setup.blocks)
+    plan = plan_of(version, setup.blocks, never_propose)
     assert isinstance(plan, SimulationPlan), plan
     return plan
 
