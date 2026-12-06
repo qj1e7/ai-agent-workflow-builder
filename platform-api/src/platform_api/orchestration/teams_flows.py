@@ -4,7 +4,9 @@ The address is read once, with httpx, and that reading is what is checked, seale
 must be one of Microsoft's two forms in full, on a host TEAMS_FLOW_HOSTS lists exactly, with a
 `sig` in the query. The text is refused whole when it holds anything the client rewrites or
 reads around: a `.` or `..` part, `//`, `%`, `\\`, `;`, `@`, a fragment or a space. So the flow
-the text names is always the flow the client posts to (the Fable review, B3).
+the text names is always the flow the client posts to (the Fable review, B3). The one `%` allowed
+is Microsoft's own query part, `sp=%2Ftriggers%2Fmanual%2Frun`, exactly and at most once: every
+real flow address carries it (ADR 0063, amended on 6 Dec 2026). The path stays fully strict.
 
 A flow's mark is a one-way mark of its host, form and id. The id isn't the secret, the `sig` is,
 so the mark tells flows apart and a new signature for the same flow is a renewal. A move between
@@ -37,6 +39,18 @@ _FORMS: Final[tuple[tuple[FlowForm, re.Pattern[str]], ...]] = (
     ),
 )
 _REFUSED_TEXT: Final = re.compile(r"[%\\;@#\s\x00-\x1f\x7f]")
+MICROSOFTS_SP: Final = "sp=%2Ftriggers%2Fmanual%2Frun"
+"""The only text with `%` an address may hold: a whole query part, written exactly so."""
+
+
+def _without_microsofts_sp(text: str) -> str | None:
+    """The text with Microsoft's own `sp` part taken out of its query, for the `%` check. None
+    when it is there more than once, so the check refuses it."""
+    head, mark, query = text.partition("?")
+    parts = query.split("&")
+    if parts.count(MICROSOFTS_SP) > 1:
+        return None
+    return head + mark + "&".join(p for p in parts if p != MICROSOFTS_SP)
 
 
 @dataclass(frozen=True)
@@ -89,7 +103,8 @@ def read_flow(given: str, hosts: frozenset[str]) -> FlowAddress | NoHostsListed 
     if not hosts:
         return NoHostsListed()
     text = given.strip()
-    if not text.lower().startswith("https://") or _REFUSED_TEXT.search(text):
+    checked = _without_microsofts_sp(text)
+    if not text.lower().startswith("https://") or checked is None or _REFUSED_TEXT.search(checked):
         return NotAFlow()
     rest = text[len("https://") :]
     authority, slash, after = rest.partition("/")

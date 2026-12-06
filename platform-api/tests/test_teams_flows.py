@@ -108,3 +108,51 @@ def test_the_deploys_own_address_gets_a_mark_even_in_a_shape_the_save_refuses():
     assert other.mark.startswith("address:") and other.end is None
     with_percent = OLD.replace("sv=1.0", "sp=%2Ftriggers%2Fmanual%2Frun&sv=1.0")
     assert mark_of(with_percent) == mark_of(OLD)
+
+
+SP = "sp=%2Ftriggers%2Fmanual%2Frun"
+"""Microsoft's own value in every real flow address (ADR 0063, amended on 6 Dec 2026)."""
+REAL = f"https://{HOST}/powerautomate/automations/direct/workflows/{ID}/triggers/manual/paths/invoke?api-version=1&{SP}&sv=1.0&sig=s3cr3t-sig"
+
+
+def test_microsofts_own_sp_value_passes_and_names_the_same_flow():
+    read = read_flow(REAL, HOSTS)
+    plain = read_flow(DIRECT, HOSTS)
+    assert isinstance(read, FlowAddress) and isinstance(plain, FlowAddress)
+    assert read.mark == plain.mark
+    assert SP in read.url
+    old = read_flow(OLD.replace("&sv=1.0", f"&{SP}&sv=1.0"), HOSTS)
+    assert isinstance(old, FlowAddress) and old.form == "workflows"
+
+
+@pytest.mark.parametrize(
+    "bad",
+    [
+        REAL.replace(SP, "sp=%2ftriggers%2fmanual%2frun"),
+        REAL.replace(SP, "sp=%2Ftriggers%2Fmanual%2Frun%2F.."),
+        REAL.replace(SP, "sp=%2E%2E"),
+        REAL.replace(SP, f"{SP}&{SP}"),
+        REAL.replace(SP, f"x{SP}"),
+        REAL.replace(SP, "sp=/triggers/manual/run&other=%2F"),
+        REAL.replace("sig=s3cr3t-sig", "sig=s3cr3t%2Dsig"),
+        REAL.replace("/triggers/manual/paths/invoke", "/triggers/manual/paths%2Finvoke"),
+        REAL.replace(f"/workflows/{ID}", f"/workflows/{ID}%2F"),
+        REAL.replace(HOST, f"{HOST}%2E"),
+        f"{REAL}#{SP}",
+    ],
+    ids=[
+        "lower-case escapes",
+        "more after the value",
+        "another sp value",
+        "the value twice",
+        "inside another name",
+        "a percent elsewhere in the query",
+        "a percent in the sig",
+        "a percent in the path",
+        "a percent after the id",
+        "a percent in the host",
+        "in a fragment",
+    ],
+)
+def test_any_other_percent_is_still_refused(bad: str):
+    assert read_flow(bad, HOSTS) == NotAFlow()

@@ -227,6 +227,8 @@ After the Fable safety review, the same day, the team lead took each of its fixe
 11. The Teams save has its own path and a secret field type, and a refused save never echoes the address.
 12. A sealed value that can't be opened never falls back to the deploy's value. A move between Microsoft's two forms is a different flow until a spike shows the id is the same. The row warns before the approval address moves while approvals wait. Test posts are limited to one per person a minute.
 
+Amended on 6 Dec 2026, decided by the team lead: every real flow address carries Microsoft's own query part `sp=%2Ftriggers%2Fmanual%2Frun`, so the query may hold exactly that part, once, and no other `%`. The path stays fully strict, with no `%` anywhere in it. This narrows section 3, step 1's "no `%` anywhere".
+
 ## Checked in code
 
 - The Tell sender posts one body with the list in `emailTo`, with its own client, no redirects, a 10 second timeout and no vetted transport: `platform-api/src/platform_api/orchestration/tell.py:196-207`, `392-422` (client at `402`).
