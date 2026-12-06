@@ -116,7 +116,7 @@ const CASES: readonly Case[] = [
     view: view(doneView, { outcome: 'nothing_to_write', written: [] }),
     decision: { run_state: 'succeeded', written: 0 },
     pill: 'Done',
-    words: /Nothing to write/,
+    words: /Changed nothing/,
   },
   {
     state: 'may have changed data',

@@ -127,6 +127,14 @@ class WorkflowExplained(WireModel):
         description="One or two sentences in code's own words: when it runs, what it reads, what "
         "it changes or posts, and what waits for approval."
     )
+    summary: list[Segment] = Field(
+        description="What it does in two or three plain sentences, built from its own blocks and "
+        "settings. The Approver's page leads with it."
+    )
+    risky: int = Field(
+        description="How many things look risky: the risk notes, and one more while a system it "
+        "posts to isn't connected. Every screen shows this count."
+    )
     reworded: str | None = Field(
         description="In short as the AI model smoothed it, when asked with reworded=true and it "
         "passed every check. Null otherwise."
@@ -157,6 +165,8 @@ def view_of(
         name=name,
         grade=report.grade,
         in_short=segments(report.in_short),
+        summary=segments(report.summary),
+        risky=report.risky,
         reworded=reworded,
         steps=[ExplainStep(name=s.name.text, ours=s.ours, tag=s.tag) for s in report.steps],
         touches=[_touch(t) for t in report.touches],

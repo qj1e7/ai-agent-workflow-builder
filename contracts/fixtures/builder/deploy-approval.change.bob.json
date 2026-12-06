@@ -74,6 +74,53 @@
         "quoted": false
       }
     ],
+    "summary": [
+      {
+        "text": "Reads ",
+        "quoted": false
+      },
+      {
+        "text": "releases of GitHub repo ",
+        "quoted": false
+      },
+      {
+        "text": "langchain-ai/langgraph",
+        "quoted": true
+      },
+      {
+        "text": ".",
+        "quoted": false
+      },
+      {
+        "text": " It ",
+        "quoted": false
+      },
+      {
+        "text": "can create Jira tickets",
+        "quoted": false
+      },
+      {
+        "text": " in ",
+        "quoted": false
+      },
+      {
+        "text": "MOCK",
+        "quoted": true
+      },
+      {
+        "text": ", each after approval",
+        "quoted": false
+      },
+      {
+        "text": ".",
+        "quoted": false
+      },
+      {
+        "text": " It changes nothing else.",
+        "quoted": false
+      }
+    ],
+    "risky": 0,
     "reworded": null,
     "steps": [
       {

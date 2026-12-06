@@ -1,5 +1,5 @@
 import { OPEN_RUN_AGAIN_WORDS } from '../../api/errors'
-import { connectorLabel, refusalLabel, starterName } from '../../api/labels'
+import { connectorLabel, lowerStart, refusalLabel, starterName } from '../../api/labels'
 import { inTeamZone, nextRunAt, teamZone } from '../workflows/times'
 import type { SessionKind } from '../../api/session'
 import type { ApprovalStepView, Day, Refusal, RunOutcome, RunView, UseCaseView, WriteActionView } from '../../api/types'
@@ -699,6 +699,9 @@ export function stageFactsOf(model: RunModel): StageFacts {
   }
 }
 
+/** What a run that wrote nothing says, on the run page and on every list. The run's own lines say what it found. */
+export const CHANGED_NOTHING = 'Changed nothing.'
+
 /** A test run passed when it ran to the yes, or to the end with nothing to write. Either way it wrote nothing. Its words name no approval step, which a workflow may not have. */
 const testPassed = (run: StageFacts): boolean => run.state === 'succeeded' && (run.outcome === 'test_passed' || (run.test === true && run.count === 0))
 
@@ -712,7 +715,7 @@ export function stageWords(run: StageFacts, nameOf: NameOf): string {
     case 'failed': {
       const why = run.whyStopped ? run.whyStopped.replace(/\.$/, '') : null
       // A test run says it is one, so a stop in a copy that never went live is never read as the live workflow's.
-      if (run.test === true) return why ? `Test run stopped: ${why.charAt(0).toLowerCase()}${why.slice(1)}` : 'Test run stopped'
+      if (run.test === true) return why ? `Test run stopped: ${lowerStart(why)}` : 'Test run stopped'
       return why ?? 'Stopped'
     }
     case 'awaiting_approval':
@@ -735,7 +738,7 @@ export function stageWords(run: StageFacts, nameOf: NameOf): string {
       if (testPassed(run)) return 'Test run passed. Nothing was written.'
       if (run.outcome === 'may_have_changed') return MAY_HAVE_CHANGED
       // Writing nothing is no sign the run found nothing new: a workflow that reads and tells has no step that writes.
-      if (run.count === 0) return 'Nothing to write'
+      if (run.count === 0) return CHANGED_NOTHING.replace(/\.$/, '')
       const refs = run.refs ?? []
       const approvers = run.approvedBy.map(nameOf)
       return `${refs.length > 0 ? andList(refs) : noun(run.count)} ${run.tickets ? 'created' : 'written'}${approvers.length > 0 ? `, approved by ${andList(approvers)}` : ''}`

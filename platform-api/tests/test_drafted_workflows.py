@@ -644,7 +644,7 @@ async def test_a_draft_that_reads_hacker_news_first_gets_record_the_run_and_can_
     lab.drafter.answers = [drafted(hacker_news())]
     view = await lab.start()
 
-    assert (view["needed"], view["risky"], view["can_deploy"]) == (0, 0, True)
+    assert (view["needed"], view["risky"], view["can_deploy"]) == (0, 1, True)
     assert [b["name"] for b in view["blocks"]][:4] == [
         "Every Monday",
         "Start from the Portal",

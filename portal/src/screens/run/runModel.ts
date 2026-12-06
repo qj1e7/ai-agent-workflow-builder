@@ -853,7 +853,7 @@ function underOf(model: RunModel, stations: readonly Skeleton[], index: number, 
   if (state === 'done' && toldStatus(model, stations[index]) === 'posted_in_practice') return { kind: 'note', text: 'Posted in the practice Teams copy' }
   const unsent = state === 'skip' ? sentNothing(model, stations[index]) : null
   if (unsent) return { kind: 'note', text: unsent === 'not_set_up' ? 'Teams isn’t connected' : 'Nothing sent' }
-  if (stations[index]?.tell === true && (state === 'todo' || state === 'notrun') && model.phase.state === 'succeeded' && foundNothing(model)) return { kind: 'note', text: 'Nothing was found to post' }
+  if (stations[index]?.tell === true && (state === 'todo' || state === 'notrun') && model.phase.state === 'succeeded' && foundNothing(model)) return { kind: 'note', text: 'Nothing to post' }
   return null
 }
 

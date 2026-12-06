@@ -279,7 +279,7 @@ class PlannerDeploys:
             revision=layout.version,
             digest=Digest(layout.digest),
             name=layout.name,
-            in_short="".join(s.text for s in report.in_short),
+            in_short="".join(s.text for s in report.summary),
             parties=frozenset({layout.owner, by}),
             sent_by=by,
         )

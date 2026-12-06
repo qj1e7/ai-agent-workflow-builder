@@ -1362,7 +1362,7 @@ const STALE_ITEMS = [['OPS-212', 'Renew the VPN certificate'], ['OPS-198', 'Patc
 const STALE = { wf: 'stale', kind: 'Today’s run, just now', steps: STALE_STEPS, pill: ['Done', 'ok'], changed: 'Changed nothing.' };
 const STALE_RUNS = {
   staleThree: { ...STALE, state: 'done', states: { when: 'done', read: 'done', tell: 'done' }, lead: 'Found 7 tickets in Jira.', items: STALE_ITEMS, where: 'Teams isn’t connected, so nothing was posted.', notes: { tell: { tone: 'quiet', text: 'Teams isn’t connected' } }, log: [['Now', 'Started by Carol with Run now.'], ['Now', 'Found 7 tickets in Jira.'], ['Now', 'Would have posted to CODESparks Ops. Nothing was sent: Teams isn’t connected.']] },
-  staleNone: { ...STALE, state: 'done', states: { when: 'done', read: 'done', tell: '' }, lead: 'Found no tickets in Jira, so nothing was posted.', items: [], where: '', notes: { tell: { tone: 'quiet', text: 'Nothing was found to post' } }, log: [['Now', 'Started by Carol with Run now.'], ['Now', 'Found no tickets in Jira.']] },
+  staleNone: { ...STALE, state: 'done', states: { when: 'done', read: 'done', tell: '' }, lead: 'Found no tickets in Jira, so nothing was posted.', items: [], where: '', notes: { tell: { tone: 'quiet', text: 'Nothing to post' } }, log: [['Now', 'Started by Carol with Run now.'], ['Now', 'Found no tickets in Jira.']] },
   staleDenied: { ...STALE, state: 'stopped', pill: ['Stopped', 'err'], states: { when: 'err', read: '', tell: '' }, lead: 'Stopped before anything ran. This version failed the check.', items: [], where: '', changed: 'Nothing was read or changed.', notes: { when: { tone: 'err', text: 'Refused at the start' } }, log: [['Now', 'Started by Carol with Run now.'], ['Now', 'Stopped before anything ran. This version failed the check.', 'bad']] },
 };
 const WORLD = {
@@ -3556,6 +3556,7 @@ const DT = {
       { id: 'jira', k: 'Jira', label: 'Jira project', short: 'Jira project', place: 'jira', def: 'jira', q: 'Which Jira project should the ticket go in?', opts: ['MOCK', 'SUP', 'OPS'], ans: 'OPS', nw: 'project needed' },
       { id: 'key', k: 'Key', label: 'Key for “Close issues”', q: 'Which key should “Close issues” use?', opts: ['GitLab ops'], sub: { 'GitLab ops': 'added by Carol' }, op: 'GitLab', ans: 'GitLab ops', nw: 'key needed' },
     ],
+    summary: (v, has) => `Reads GitLab issues in ${v('repo')} with no activity for ${v('days')}, closes them${has('post') ? `, and posts the list in Slack ${v('channel')}` : ''}. It creates 1 Jira ticket that lists them.`,
     inShort: (v, has) => `Every Monday at ${v('time')} ${v('tz')}, it finds GitLab issues in ${v('repo')} with no activity for ${v('days')} and closes them.${has('post') ? ` It posts the list in Slack ${v('channel')}.` : ''} It creates 1 ticket in Jira project ${v('jira')} that lists them. It changes nothing else.`,
     rwp: (v, has) => [
       ['Reads', `GitLab, project ${v('repo')}`, `Issues with no activity for ${v('days', true)}, with the platform’s GitLab key.`],
@@ -3595,6 +3596,7 @@ const DT = {
       { id: 'appr', k: 'Approval from', label: 'Who approves on each run', block: 'yes', said: '2 Approvers, one after the other' },
       { id: 'key', k: 'Key', label: 'Key for “Remove from GitLab”', q: 'Which key should “Remove from GitLab” use?', opts: ['GitLab admin'], sub: { 'GitLab admin': 'added by Carol' }, op: 'GitLab', ans: 'GitLab admin', nw: 'key needed' },
     ],
+    summary: (v, has) => `Reads the leavers on the Confluence page ${v('page')} and removes them from GitLab${has('yes') ? ', after 2 Approvers say yes' : ''}.`,
     inShort: (v, has) => `On the 1st of each quarter at ${v('time')} ${v('tz')}, it reads the leavers on the Confluence page ${v('page')}${has('yes') ? `. Once 2 Approvers approve in the Teams channel ${v('teams')}, one after the other, it removes them from GitLab.` : ' and removes them from GitLab.'}${has('post') ? ` It posts who was removed in Slack ${v('channel')}.` : ''} It changes nothing else.`,
     rwp: (v, has) => [
       ['Reads', `Confluence, page ${v('page')}`, 'The names of people who left, with the platform’s Confluence key.'],
@@ -3686,6 +3688,7 @@ function dFacts(d, flat = false) {
   return {
     name: T.name,
     short: T.inShort(v, h),
+    sum: T.summary(v, h),
     rwp: T.rwp(v, h),
     fixed: T.fixed(h), passed: PASSED,
     who: T.who(v, h),
@@ -3922,7 +3925,7 @@ function setupView(k) {
   return `<div class="pv" data-live="setup" data-k="${k}">
     <div class="pv-head"><div><p class="pv-kind">${nw('Deploy to live, from Alice’s draft')}</p><h3>${T.name}</h3></div><span class="pill lg" data-live="d-pill" data-k="${k}"></span></div>
     ${warn}
-    <p class="pv-sent">${F.short}</p>
+    <p class="pv-sent">${F.sum}</p>
     <div class="pv-sec"><details class="pv-cases"><summary><b>${nw('Practice run: all 6 cases passed')}</b> <span class="muted">See cases</span></summary><ul class="sim-cases">${SIM_KINDS.map((c) => `<li>${ICON.check}<b>Passed</b> ${c}</li>`).join('')}</ul></details><p class="small muted">${nw('Deploy to live still runs the real test, which writes nothing.')}</p></div>
     ${risk}
     <div class="pv-foot" data-live="s-foot"></div>

@@ -327,7 +327,7 @@ def _view(
         blocks=blocks_of(document),
         report=view_of(report, USE_CASE_ID, plan.name),
         needed=needed,
-        risky=len(report.notes),
+        risky=report.risky,
         approval_steps=[
             ApprovalStepView(write=step.write, kept=step.kept, words=step.words)
             for step in approval_steps(document)

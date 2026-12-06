@@ -169,6 +169,12 @@ class Touch:
     """The most results one of n8n's reads returns, when it is set to a number."""
     not_connected: bool = False
     """The system it posts to or changes isn't connected, so nothing reaches it yet."""
+    tickets: tuple[str, str] | None = None
+    """For a read of Jira tickets, which ones, read from the block's own search: the kind ("open
+    tickets") and what follows the project ("that haven’t changed for 3 days"). None for any other
+    read."""
+    tell: str | None = None
+    """For a Tell, where it goes: channel, email or both."""
 
 
 @dataclass(frozen=True)
@@ -245,11 +251,20 @@ class WorkflowReport:
     needs_an_answer: int
     """The questions left: a drafted workflow's settings still needed, or a set-up workflow's
     flags that need an answer."""
+    summary: Words = ()
+    """What it does in two or three plain sentences, from its own blocks (W16d). The Approver's
+    page and the Teams approval card lead with it."""
 
     @property
     def stops(self) -> tuple[Flag, ...]:
         """What it can't run with on this platform, fixed for you or not."""
         return tuple(f for f in self.flags if not isinstance(f.clears, Note))
+
+    @property
+    def risky(self) -> int:
+        """How many things look risky: the risk notes, and one more while a system it posts to
+        isn't connected. Every screen counts it from here (principle 7)."""
+        return len(self.notes) + any(t.not_connected for t in self.touches)
 
     @property
     def notes(self) -> tuple[Flag, ...]:
@@ -283,13 +298,6 @@ TELL_PLACES: Mapping[str, tuple[str, str]] = {
     "email": ("email", "the team by email"),
     "both": ("Teams and email", "the team in its Teams channel and by email"),
 }
-NOT_CONNECTED_YET: Mapping[str, str] = {
-    "Teams": "Teams isn’t connected yet",
-    "email": "email isn’t connected yet",
-    "Teams and email": "Teams and email aren’t connected yet",
-}
-"""What a Tell says while the platform has no Tell flow to post through. The words never name the
-flow: a person reads which system isn't connected."""
 STARTS = "Starts it"
 WRITE_TAG_ASKED = "Writes after approval"
 WRITE_TAG_UNASKED = "Writes with no approval on each run"
@@ -435,6 +443,7 @@ def _report(
             (),
             APPROVAL[laid_by],
             asked,
+            (UNREAD,),
         )
     fixed, passed = _cleared(graded.findings, flow, laid_by != "n8n")
     order = [view.name for view in blocks_of(document)]
@@ -483,6 +492,7 @@ def _report(
         settings,
         APPROVAL[laid_by],
         asked if drafted is None else sum(s.mark == "needed" for s in settings),
+        _summary(touches),
     )
 
 
@@ -728,7 +738,8 @@ def _touches(version: _Version, name: str) -> list[Touch]:
             system = _read_system(block.parameters)
             place = block.parameters.get("place")
             at = _given_place(place)
-            return [Touch("reads", system, at, quoted, _reads(system, at))]
+            tickets = _tickets(block.parameters) if system == "Jira" else None
+            return [Touch("reads", system, at, quoted, _reads(system, at), tickets=tickets)]
         case "agent":
             card = version.cards.get(str(block.parameters.get("agent")))
             if card is None:
@@ -749,13 +760,17 @@ def _touches(version: _Version, name: str) -> list[Touch]:
             where = str(block.parameters.get("where"))
             system, whom = TELL_PLACES.get(where, ("Teams", "a place that isn’t fixed"))
             if version.tell_flow:
-                return [Touch("posts", system, None, quoted, (f"tells {whom}",))]
+                return [Touch("posts", system, None, quoted, (f"tells {whom}",), tell=where)]
             if version.tell_in_practice and where == "channel":
                 said = f"tells {whom}, in the practice Teams copy"
-                return [Touch("posts", system, None, quoted, (said,))]
-            gap = NOT_CONNECTED_YET[system]
-            said = f"would tell {whom}, but {gap}, so nothing goes out"
-            return [Touch("posts", system, None, quoted, (said,), not_connected=True)]
+                return [Touch("posts", system, None, quoted, (said,), tell=where)]
+            if version.tell_in_practice and where == "both":
+                said = "tells the team in its Teams channel, in the practice Teams copy"
+                return [
+                    Touch("posts", "email", None, quoted, (said,), not_connected=True, tell=where)
+                ]
+            said = f"would tell {whom}"
+            return [Touch("posts", system, None, quoted, (said,), not_connected=True, tell=where)]
         case "system":
             told = name in version.told
             return _n8n_touches(flow, name, told, name in version.held)
@@ -775,6 +790,36 @@ def _touches(version: _Version, name: str) -> list[Touch]:
             return [Touch("writes", system, host, quoted, (*does, quoted, then))]
         case _:
             return []
+
+
+_ORDER_BY = re.compile(r"\s+ORDER\s+BY\s+[\w\s,]+$", re.IGNORECASE)
+_OPEN = re.compile(
+    r'(statusCategory\s*!=\s*"?Done"?|resolution\s*=\s*"?Unresolved"?|status\s*=\s*"?Open"?)',
+    re.IGNORECASE,
+)
+_QUIET = re.compile(r'updated\s*<=?\s*"?-(\d+)([dw])"?', re.IGNORECASE)
+SEARCH_PICKS = "tickets its own search picks"
+
+
+def _tickets(parameters: Mapping[str, JsonValue]) -> tuple[str, str]:
+    """Which Jira tickets a Read block reads, said from its own search, never guessed. Only the
+    clauses listed here are understood (open, and not updated for N days or weeks). A search with
+    any other clause reads "tickets its own search picks"."""
+    query = parameters.get("query")
+    if not isinstance(query, str) or not query.strip():
+        return ("tickets", "")
+    clauses = re.split(r"\s+AND\s+", _ORDER_BY.sub("", query.strip()), flags=re.IGNORECASE)
+    open_only, quiet = False, ""
+    for clause in (c.strip().strip("()").strip() for c in clauses):
+        if _OPEN.fullmatch(clause):
+            open_only = True
+        elif (m := _QUIET.fullmatch(clause)) is not None and not quiet:
+            n = int(m[1])
+            unit = ("day", "week")[m[2].lower() == "w"]
+            quiet = f"that haven’t changed for {n} {unit}{'' if n == 1 else 's'}"
+        else:
+            return (SEARCH_PICKS, "")
+    return ("open tickets" if open_only else "tickets", quiet)
 
 
 def _called_host(block: Block) -> Quoted | None:
@@ -1100,6 +1145,77 @@ def _in_short(when: Words, touches: Sequence[Touch], asks: int = 0, each_run: bo
     if asks and not writes:
         said.append((ASK_HOLDS if each_run else ASK_HOLDS_A_PROPOSAL)[asks])
     return tuple(said)
+
+
+def _wont_post(system: str | None) -> str:
+    """The one line for a system that isn't connected, on the card and on the Approver's page."""
+    said = system or "Teams"
+    return f"{said[:1].upper()}{said[1:]} isn’t connected, so it won’t post anything yet."
+
+
+NO_EMAIL = "Email isn’t connected, so it won’t post anything yet."
+TEAMS_CHANNEL = "the team’s Teams channel"
+PRACTICE_COPY = ", in the practice Teams copy"
+
+
+def _read_clause(touch: Touch) -> Words:
+    """What one read reads, as the Approver's summary says it after "Reads"."""
+    place = touch.place
+    if touch.tickets is not None:
+        noun, after = touch.tickets
+        where: Words = (" in Jira project ", place) if place else (" in Jira",)
+        return (noun, *where, *((" " + after,) if after else ()))
+    if touch.system == "GitHub":
+        return ("releases of GitHub repo ", place) if place else ("releases on GitHub",)
+    first = touch.phrase[0] if touch.phrase else ""
+    rest = first.removeprefix("reads ") if isinstance(first, str) else ""
+    return (rest, *touch.phrase[1:])
+
+
+def _post_clause(touch: Touch, what: str) -> tuple[str] | None:
+    """Where a Tell's notice goes, as the summary says it. None while nothing goes anywhere."""
+    practice = "practice Teams copy" in "".join(w for w in touch.phrase if isinstance(w, str))
+    teams = f"{TEAMS_CHANNEL}{PRACTICE_COPY if practice else ''}"
+    match touch.tell, touch.not_connected:
+        case "email", False:
+            return (f"emails {what} to the team",)
+        case "both", False:
+            return (f"posts {what} in {teams} and emails {what} to the team",)
+        case (("channel" | "both"), _) if practice:
+            return (f"posts {what} in {teams}",)
+        case "channel", False:
+            return (f"posts {what} in {teams}",)
+        case _:
+            return None
+
+
+def _summary(touches: Sequence[Touch]) -> Words:
+    """What the workflow does in two or three plain sentences: what it reads, where it posts,
+    what else it does and whether it changes anything. Every word comes from the version's own
+    blocks and settings, never from a model (principle 6)."""
+    reads = list(dict.fromkeys(_read_clause(t) for t in touches if t.action == "reads"))
+    tells = [t for t in touches if t.tell is not None]
+    others = [t for t in touches if t.action != "reads" and t.tell is None]
+    tickets = len(reads) == 1 and any(t.tickets for t in touches if t.action == "reads")
+    what = "them" if tickets else "it"
+    posts = [p for p in (_post_clause(t, what) for t in tells) if p is not None]
+    said: list[str | Quoted] = []
+    if reads:
+        said += ["Reads ", *_joined(reads)]
+    for post in posts:
+        said += [", and " if said else "", *(post if said else (post[0].capitalize(), *post[1:]))]
+    if said:
+        said.append(".")
+    for touch in tells:
+        if touch.not_connected and touch.tell == "both" and touch.system == "email":
+            said.append(f" {NO_EMAIL}")
+        elif touch.not_connected:
+            said.append(f" {_wont_post(touch.system)}")
+    for phrase in dict.fromkeys(t.phrase for t in others):
+        said += [" It ", *phrase, "."]
+    writes = any(t.action == "writes" for t in touches)
+    said.append(CHANGES_NOTHING_ELSE if writes else CHANGES_NOTHING)
+    return tuple(s.lstrip() if i == 0 and isinstance(s, str) else s for i, s in enumerate(said))
 
 
 def _set_settings(

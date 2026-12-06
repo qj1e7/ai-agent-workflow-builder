@@ -56,7 +56,7 @@ describe('a run whose Read found nothing', () => {
   it('leads with what happened and says why the Tell step did not run', () => {
     expect(ranWords(model, story.stations)).toEqual({ lead: 'Found no tickets in Jira, so nothing was posted.', items: [], where: null, changed: 'Changed nothing.' })
     const tell = story.stations.at(-1)
-    expect(tell?.under).toEqual({ kind: 'note', text: 'Nothing was found to post' })
+    expect(tell?.under).toEqual({ kind: 'note', text: 'Nothing to post' })
   })
 })
 

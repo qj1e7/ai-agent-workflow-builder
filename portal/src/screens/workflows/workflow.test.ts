@@ -142,7 +142,7 @@ describe('the status words', () => {
 
   it('say what a finished run wrote and who said yes, and that there was nothing to write', () => {
     expect(stageWords(stageOfRun(run(done)), nameOf)).toBe('1 ticket created, approved by Bob')
-    expect(stageWords(stageOfRun(run(done, { outcome: 'nothing_to_write', written: [] })), nameOf)).toBe('Nothing to write')
+    expect(stageWords(stageOfRun(run(done, { outcome: 'nothing_to_write', written: [] })), nameOf)).toBe('Changed nothing')
   })
 
   it('say a declined run wrote nothing, with who declined', () => {
@@ -220,7 +220,7 @@ describe('a workflow row’s line', () => {
   it('counts what a finished run wrote, as tickets or changes, and says when there was nothing to write', () => {
     expect(line({ state: 'succeeded', declined_by: null, proposed: 3, written: 3, approved_by: ['bob'] })).toBe('Daily 8:00 · last run Mon 26 Oct, 3 tickets created, approved by Bob')
     expect(line({ state: 'succeeded', declined_by: null, proposed: 2, written: 2, tickets: false })).toBe('Daily 8:00 · last run Mon 26 Oct, 2 changes written')
-    expect(line({ state: 'succeeded', declined_by: null, proposed: 0, tickets: false })).toBe('Daily 8:00 · last run Mon 26 Oct, nothing to write')
+    expect(line({ state: 'succeeded', declined_by: null, proposed: 0, tickets: false })).toBe('Daily 8:00 · last run Mon 26 Oct, changed nothing')
   })
 
   it('says what a run that is writing creates, and that one in progress is running', () => {

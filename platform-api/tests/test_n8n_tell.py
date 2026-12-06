@@ -471,7 +471,7 @@ async def test_a_tell_the_practice_teams_copy_kept_shows_there_as_a_message_with
     t.started("101")
     await t.read_and_compare("101", "LangGraph is behind: 1.2.16 is out.")
     told = await t.tell(tell=TellCall("channel", "result"))
-    line = "Posted in CODESparks Ops, in the practice Teams copy. Nothing reaches the real Teams."
+    line = "Posted in CODESparks Ops in the practice Teams copy, not the real Teams."
     assert told == Told("posted_in_practice", line)
     assert [status for _, status, _ in await t.told()] == ["posted_in_practice"]
     run_id = await t.run_id()
@@ -490,8 +490,8 @@ async def test_a_tell_to_both_says_the_email_was_not_sent_and_an_email_only_tell
     await t.read_and_compare("101")
     assert await t.tell(tell=BOTH) == Told(
         "posted_in_practice",
-        "Posted in CODESparks Ops, in the practice Teams copy, and would have emailed the "
-        "team’s list. Nothing reaches the real Teams or the list.",
+        "Posted in CODESparks Ops in the practice Teams copy, not the real Teams. "
+        "No email was sent.",
     )
     assert len(await TeamsStub(t.h.db, CHANNEL, shows_notices=True).messages()) == 1
 
@@ -512,8 +512,7 @@ async def test_with_real_teams_for_approvals_and_no_tell_flow_the_old_words_stay
     t.started("101")
     await t.read_and_compare("101")
     assert await t.tell(tell=TellCall("channel", "result")) == Told(
-        "not_set_up",
-        "Would have posted to CODESparks Ops. Nothing was sent: Teams isn’t connected.",
+        "not_set_up", "Teams isn’t connected, so nothing was posted."
     )
     assert await TeamsStub(t.h.db, CHANNEL).messages() == []
 
