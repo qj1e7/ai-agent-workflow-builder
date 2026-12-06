@@ -308,3 +308,57 @@ def test_a_ticket_in_words_that_name_no_jira_project_reads_no_project():
     card = answer.alternative if isinstance(answer, CantAnswer) else answer
     assert isinstance(card, SetupCardAnswer | PartAnswer), answer
     assert rows(card)["where"][1] == "missing"
+
+
+REACT_TICKET = TicketRead(creates=True, says="list", said="create a jira ticket")
+REACT_THEN = " and create a jira ticket in MOCK every day at 8am"
+
+
+def react(software: str) -> TaskRead:
+    """The model's read of the local stack's react request (6 Dec walk), as its card shows it."""
+    return read(
+        software=software,
+        watchlist_word="version",
+        schedule="every day at 8am",
+        ticket=REACT_TICKET,
+        place=PlaceRead(project="MOCK", said="in MOCK"),
+    )
+
+
+@pytest.mark.parametrize(
+    ("said", "software"),
+    [
+        ("i would like to keep track of the react js version", "react js"),
+        ("I'd like to keep track of the React version", "React"),
+        ("keep track of the React version", "React"),
+        ("track react js releases", "react js"),
+        ("monitor the version of react", "react"),
+    ],
+)
+def test_keeping_track_of_the_software_is_the_cards_own_watch(said: str, software: str):
+    """6 Dec walk: "i would like to keep track of the react js version" came back as a part the
+    Planner didn't follow, though it is the card's Watch line. "I" asks for nothing more than
+    "we" does."""
+    task = said + REACT_THEN
+    fields = react(software)
+    answer = answer_of(fields, task, facts())
+    assert isinstance(answer, SetupCardAnswer), answer
+    assert rows(answer)["look_for"][0] == f"New releases of {software}"
+    assert [p.text for p in parts_of(fields, task, answer) if p.mark == "cant"] == []
+
+
+@pytest.mark.parametrize(
+    "said",
+    [
+        "i would like to keep track of the react js version and its security advisories",
+        "i would like to keep track of the react js version for our mobile app",
+    ],
+)
+def test_keeping_track_with_more_than_the_card_holds_still_comes_back(said: str):
+    """The watch's own words are held, never a word that asks for more."""
+    task = said + REACT_THEN
+    fields = react("react js")
+    answer = answer_of(fields, task, facts())
+    cant = [p.text for p in parts_of(fields, task, answer) if p.mark == "cant"]
+    assert not isinstance(answer, SetupCardAnswer) or cant, answer
+    assert any("advisories" in c or "mobile app" in c for c in cant), cant

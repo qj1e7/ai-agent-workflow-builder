@@ -88,6 +88,7 @@ STAYS_STRAIGHT: dict[str, str] = {
     "abilities.py::_lead_in": TYPED,
     "abilities.py::WEEKLY_BUGS": OFFER,
     "answers.py::ANSWER_SYSTEM": PROMPT,
+    "answers.py::WATCH_WORDS": TYPED,
     "card_runner.py::_AgentRun.go": PROMPT,
     "card_runner.py::_refused_day": TOOL,
     "connections.py::RULES": TOOL,
