@@ -118,13 +118,18 @@ describe('the deploy approval page an Approver reads', () => {
   describe('a system it posts to that is not connected', () => {
     const base = bobSetUp as DeployApprovalView
     const posts: ExplainTouch = { action: 'posts', system: 'Teams', place: null, block: 'Tell Teams channel', phrase: [{ text: 'would tell the team', quoted: false }], key: null, not_connected: true }
-    const teamsOff: DeployApprovalView = { ...base, report: { ...base.report, touches: [...base.report.touches, posts] } }
+    const teamsOff: DeployApprovalView = { ...base, report: { ...base.report, risky: 1, touches: [...base.report.touches, posts] } }
     const said = text(draw(teamsOff, null))
 
     it('leads the page as a warning, before In short', () => {
       expect(said).toContain('Teams isn’t connected, so it won’t post anything yet.')
-      expect(said.indexOf('Teams isn’t connected')).toBeLessThan(said.indexOf('Every Monday'))
+      expect(said.indexOf('Teams isn’t connected')).toBeLessThan(said.indexOf('Reads releases'))
       expect(draw(teamsOff, null)).toContain('role="note"')
+    })
+
+    it('leads with the summary built from the blocks, not the long In short', () => {
+      expect(said).toContain('Reads releases of GitHub repo')
+      expect(said).not.toContain('Every Monday at 9:00, it')
     })
 
     it('counts as a risk, and so never reads Nothing looks risky', () => {
@@ -133,7 +138,7 @@ describe('the deploy approval page an Approver reads', () => {
     })
 
     it('adds to the notes the report already lists', () => {
-      const flagged: DeployApprovalView = { ...teamsOff, report: { ...teamsOff.report, flags: [{ rule: 'operation_off', block: 'Block', what: 'Does something', why: 'Because.', clears: 'note', takes: '' }] } }
+      const flagged: DeployApprovalView = { ...teamsOff, report: { ...teamsOff.report, risky: 2, flags: [{ rule: 'operation_off', block: 'Block', what: 'Does something', why: 'Because.', clears: 'note', takes: '' }] } }
       expect(text(draw(flagged, null))).toContain('2 things look risky.')
     })
 
@@ -152,7 +157,7 @@ describe('the deploy approval page an Approver reads', () => {
     const note = (block: string, what: string) => ({ rule: 'operation_off', block, what, why: 'n8n’s own blocks don’t ask for approval on each run.', clears: 'note', takes: '' }) as const
     const withNotes = (count: number): DeployApprovalView => {
       const base = bobSetUp as DeployApprovalView
-      return { ...base, report: { ...base.report, flags: Array.from({ length: count }, (_, at) => note(`Block ${String(at)}`, `Does something ${String(at)}`)) } }
+      return { ...base, report: { ...base.report, risky: count, flags: Array.from({ length: count }, (_, at) => note(`Block ${String(at)}`, `Does something ${String(at)}`)) } }
     }
     const risky = (view: DeployApprovalView) => text(/<section[^>]*aria-label="What looks risky"[\s\S]*?<\/section>/.exec(draw(view, null))?.[0] ?? '').replace(' Make the ticket Waits for an Approver', '')
 

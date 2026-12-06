@@ -2346,7 +2346,7 @@ class DraftedWorkflows:
                 "blocks": blocks_of(newest.document),
                 "report": view_of(report, kept.use_case_id, newest.plan.name),
                 "needed": needed,
-                "risky": len(report.notes),
+                "risky": report.risky,
                 "approval_steps": [
                     ApprovalStepView(
                         write=s.write, kept=s.kept, words=s.words, from_words=s.kept and wanted
@@ -2628,7 +2628,7 @@ def _ask(kept: Kept, name: str, report: WorkflowExplained, by: UserId) -> Deploy
         revision=kept.newest.number,
         digest=Digest(kept.newest.digest or ""),
         name=name,
-        in_short="".join(s.text for s in report.in_short),
+        in_short="".join(s.text for s in report.summary),
         parties=kept.parties | {by},
         sent_by=by,
     )

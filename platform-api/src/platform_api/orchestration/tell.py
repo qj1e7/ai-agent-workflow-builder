@@ -292,12 +292,12 @@ def would_have_line(
 
 def posted_in_practice_line(reach: Reach, channel: str) -> str:
     """A notice the practice Teams copy shows, so the run can say where it went."""
-    emailed = f", and would have emailed {THE_LIST}" if reach.email else ""
-    nothing = "the real Teams or the list" if reach.email else "the real Teams"
-    return f"Posted in {channel}, in the practice Teams copy{emailed}. Nothing reaches {nothing}."
+    said = f"Posted in {channel} in the practice Teams copy, not the real Teams."
+    return f"{said} No email was sent." if reach.email else said
 
 
 NO_FLOW_YET = "Nothing was sent: Teams isn’t connected."
+NOT_POSTED = "Teams isn’t connected, so nothing was posted."
 """Why a Tell the practice copy kept sent nothing, as the card says it: nothing goes out until
 Teams is connected."""
 

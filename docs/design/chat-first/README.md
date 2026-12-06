@@ -395,3 +395,7 @@ Only Deploy to live tests a draft (ADR 0061), so a draft's page has no Test run.
 Where to click: set "Deploy’s test run" to Fails, then play "Bob approves a draft". Switch "View as" to Alice and open the workflow to see the buttons.
 
 New words for the team lead to confirm: "Deploy’s test run", "Open the run to see why it stopped. Deploy to live runs a new test run, which writes nothing.", "Test run didn’t pass · never went live".
+
+## One set of words for the same facts, 6 Dec 2026 (W16d-a)
+
+Principle 7: the same words mean the same state everywhere. The Approver's page and the Teams approval card now lead with a short summary built from the version's own blocks (never a model's guess), for example "Reads open tickets in Jira project “MOCK” that haven’t changed for 3 days, and posts them in the team’s Teams channel. It changes nothing." The draft card keeps its In short. A search the platform can't read says "tickets its own search picks". A run that wrote nothing reads "Changed nothing" on Home, Recent runs and the run line, as on the run page. The not-connected risk counts the same on the card and the page, in the words "Teams isn’t connected, so it won’t post anything yet." A Tell to Teams and email on the practice copy reads "Posted in CODESparks Ops in the practice Teams copy, not the real Teams. No email was sent." The Tell step's note when nothing was found is "Nothing to post". In the sketch, open any draft's approval page to see the summary.

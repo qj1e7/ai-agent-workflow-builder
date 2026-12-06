@@ -37,6 +37,8 @@ import {
   EDIT_IN_SANDBOX,
   inN8nWords,
   KEEP_THE_DRAFT,
+  NOT_CONNECTED_RISK,
+  notConnectedWords,
   revisionWords,
   riskNotes,
   riskyWords,
@@ -429,11 +431,17 @@ function ApprovalSteps({ view, onProblem }: { view: DraftedWorkflowView; onProbl
 function RiskNotes({ view }: { view: DraftedWorkflowView }) {
   const report = view.report
   const notes = report ? riskNotes(report.flags) : []
+  const warning = report ? notConnectedWords(report.touches) : null
   if (view.risky === 0) return report ? <p className={styles['said']}>{riskyWords(0)}</p> : null
-  if (notes.length === 0) return <p className={styles['said']}>{riskyWords(view.risky)}</p>
+  if (notes.length === 0 && warning === null) return <p className={styles['said']}>{riskyWords(view.risky)}</p>
   return (
     <CardFold summary={`${riskyWords(view.risky)} ${view.risky === 1 ? 'See it' : 'See them'}`}>
       <ul className={styles['rows']}>
+        {warning !== null ? (
+          <li>
+            <b>{NOT_CONNECTED_RISK}</b> <span className={styles['note']}>{warning}</span>
+          </li>
+        ) : null}
         {notes.map((flag, index) => (
           <FlagRow key={index} flag={flag} />
         ))}

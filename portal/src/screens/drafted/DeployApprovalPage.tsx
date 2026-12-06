@@ -256,7 +256,7 @@ export function DeployApproval({ view }: { view: DeployApprovalView }) {
   const pill = deployApprovalPill(view)
   const waiting = view.approval.status === 'waiting'
   const warning = notConnectedWords(report.touches)
-  const risky = notes.length + (warning === null ? 0 : 1)
+  const risky = report.risky
   const gone = new Set(report.touches.filter((touch) => touch.not_connected && touch.system !== null).map((touch) => touch.system ?? ''))
   return (
     <NamesAsText.Provider value>
@@ -288,7 +288,7 @@ export function DeployApproval({ view }: { view: DeployApprovalView }) {
         {waiting && view.you_can_decide && !view.change && !view.fix && !view.again ? <p className={styles['said']}>{NEEDS_YOUR_APPROVAL}</p> : null}
         {view.change ? <ChangeEvidence change={view.change} waiting={waiting} /> : null}
         <p className={styles['lead']} data-in-short>
-          <Words segments={report.in_short} />
+          <Words segments={report.summary} />
         </p>
         {view.fix ? <FixEvidence fix={view.fix} /> : null}
         {view.simulation ? <SimulationResult simulation={{ ...view.simulation, can_try_again: false }} tryAgain={NO_TRY} closing="deploy" line /> : null}

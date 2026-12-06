@@ -32,9 +32,12 @@ from platform_api.builder.workflow_report import (
     Quoted,
     SetUp,
     Team,
+    Touch,
     Unasked,
     Words,
     WorkflowReport,
+    _summary,
+    _tickets,
     block_steps,
     workflow_report,
 )
@@ -1278,8 +1281,7 @@ def test_with_no_tell_flow_a_tell_never_claims_it_tells_the_team_and_says_what_i
 
     assert text(report.in_short) == (
         "Every Monday at 9:00, it reads up to 5 results from Hacker News “Front Page”. "
-        "It would tell the team in its Teams channel, but Teams isn’t connected yet, so "
-        "nothing goes out. It changes nothing."
+        "It would tell the team in its Teams channel. It changes nothing."
     )
     assert "tells the team" not in text(report.in_short)
     assert "Tell flow" not in text(report.in_short)
@@ -1413,3 +1415,74 @@ def test_the_run_line_says_whether_its_ask_step_asks_on_each_run_or_only_on_a_pr
 def test_a_workflow_with_no_ask_step_keeps_its_short_words() -> None:
     said = text(report_of(react()).in_short)
     assert "Ask an Approver" not in said
+
+
+def jira_read(query: object, place: str | None = "MOCK") -> Touch:
+    parameters = {"source": "jira_tickets", "query": query, "place": place}
+    tickets = _tickets(parameters)  # pyright: ignore[reportArgumentType]
+    return Touch(
+        "reads",
+        "Jira",
+        Quoted(place) if place else None,
+        Quoted("Read"),
+        ("reads Jira",),
+        tickets=tickets,
+    )
+
+
+def tell_touch(where: str, **kw: Any) -> Touch:
+    return Touch("posts", "Teams", None, Quoted("Tell"), ("tells the team",), tell=where, **kw)
+
+
+@pytest.mark.parametrize(
+    ("query", "said"),
+    [
+        (
+            "statusCategory != Done AND updated <= -3d ORDER BY updated ASC",
+            "open tickets in Jira project “MOCK” that haven’t changed for 3 days",
+        ),
+        (
+            'resolution = Unresolved AND updated <= "-1w"',
+            "open tickets in Jira project “MOCK” that haven’t changed for 1 week",
+        ),
+        ("", "tickets in Jira project “MOCK”"),
+        ("labels = urgent", "tickets its own search picks in Jira project “MOCK”"),
+        ("={{ $json.q }}", "tickets its own search picks in Jira project “MOCK”"),
+    ],
+)
+def test_the_summary_says_which_tickets_from_the_blocks_own_search(query: str, said: str) -> None:
+    assert text(_summary([jira_read(query)])) == f"Reads {said}. It changes nothing."
+
+
+def test_the_summary_reads_then_posts_in_two_short_sentences() -> None:
+    query = "statusCategory != Done AND updated <= -3d"
+    posted = text(_summary([jira_read(query), tell_touch("channel")]))
+    assert posted == (
+        "Reads open tickets in Jira project “MOCK” that haven’t changed for 3 days, "
+        "and posts them in the team’s Teams channel. It changes nothing."
+    )
+    gone = text(_summary([jira_read(query), tell_touch("channel", not_connected=True)]))
+    assert gone == (
+        "Reads open tickets in Jira project “MOCK” that haven’t changed for 3 days. "
+        "Teams isn’t connected, so it won’t post anything yet. It changes nothing."
+    )
+
+
+def test_a_tell_to_both_on_the_practice_copy_posts_there_and_says_email_is_not_connected() -> None:
+    document = top_five_from_the_front_page()
+    node(document, "Tell the team")["parameters"]["where"] = "both"
+    report = report_of(document, team=PRACTICE_TEAMS)
+    [post] = [t for t in report.touches if t.action == "posts"]
+    assert (post.system, post.not_connected) == ("email", True)
+    assert "isn’t connected yet" not in text(post.phrase)
+    assert text(report.summary).endswith(
+        "posts it in the team’s Teams channel, in the practice Teams copy. "
+        "Email isn’t connected, so it won’t post anything yet. It changes nothing."
+    )
+
+
+def test_one_count_of_risks_includes_a_system_that_is_not_connected() -> None:
+    gone = report_of(top_five_from_the_front_page(), team=NO_TELL_FLOW)
+    assert gone.risky == len(gone.notes) + 1
+    there = report_of(top_five_from_the_front_page())
+    assert there.risky == len(there.notes)

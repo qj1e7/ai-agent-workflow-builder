@@ -206,6 +206,7 @@ from platform_api.orchestration.store import RunRecord, Store
 from platform_api.orchestration.system_keys import renewals_in
 from platform_api.orchestration.tell import (
     NO_FLOW_YET,
+    NOT_POSTED,
     NOTHING_TO_REPORT,
     REACH,
     SENDING_LINE,
@@ -1483,7 +1484,8 @@ class NodeCalls:
             elif outlet.in_teams_panel and reach.card:
                 told = Told("posted_in_practice", posted_in_practice_line(reach, channel))
             else:
-                told = Told("not_set_up", would_have_line(reach, channel, NO_FLOW_YET))
+                said = NOT_POSTED if reach.card else would_have_line(reach, channel, NO_FLOW_YET)
+                told = Told("not_set_up", said)
         except NotConfirmed as why:
             told = Told("not_confirmed", not_confirmed_line(str(why)))
         async with self._db.transaction("orchestration") as uow:
