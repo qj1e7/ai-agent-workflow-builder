@@ -333,6 +333,10 @@ _Avoid_: worker, sandbox
 One of n8n's built-in blocks that n8n loads but that can't run on this platform, because it would reach past what an approval covers: the sub-workflow blocks and the n8n block. The checker flags each as Can't run on this platform, and the block catalogue marks it, so the workflow drafter never proposes it (`n8n_blocks.HELD`, ADR 0051). A block that would reach n8n's own secrets, disk or host isn't held but left out: n8n never loads it.
 _Avoid_: blocked node, disabled node
 
+**Examples file**:
+The real node configurations the workflow drafter reads as examples, beside the block catalogue (`contracts/n8n/examples.json`). Code generates it from the data bundled in the pinned n8n-mcp package, keeps only types the catalogue holds, and drops anything key-shaped; a missing file costs the drafter only its examples (ADR 0057, `scripts/n8n-enrich.sh`).
+_Avoid_: template, sample workflow
+
 **Platform key**:
 A key in n8n's credential store that the platform made, in its own n8n project, from Key Vault, only once the system showed it can do no more than read or post. It never leaves that project. The checker lets an n8n block name only a platform key. Jira, GitHub and Slack have one; Teams, Outlook and Gmail have none (ADR 0045, as amended).
 _Avoid_: credential, token

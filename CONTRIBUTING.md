@@ -60,6 +60,23 @@ Copilot cannot lock a plugin to a version, so you get the newest pstack. It can 
 
 Install pstack from Cursor's plugin marketplace ([source](https://github.com/cursor/plugins/tree/main/pstack)). This is Lauren Tan's original. Cursor sets its version, and it does not read `.agents/playbooks/`. Cursor reads `AGENTS.md`, so the team rules still apply. When you open a PR, follow the steps in `.agents/playbooks/` yourself.
 
+### n8n knowledge for your coding agent (optional)
+
+The repo locks [n8n-mcp](https://github.com/czlonkowski/n8n-mcp) in `.mcp.json`. It gives your coding agent n8n's node docs and a workflow validator, which helps when you write n8n workflow JSON by hand. Claude Code reads `.mcp.json` by itself and asks you to trust the server on first start.
+
+The set-up holds no n8n address and no key on purpose. Your agent then sees only the tools that read docs and validate a workflow you paste in. It cannot see or change any n8n instance, and no tool that writes can appear. Do not put `N8N_API_URL` or `N8N_API_KEY` in the file, even your own.
+
+Other tools read the same idea from their own file. For Codex, add this to `~/.codex/config.toml`:
+
+```toml
+[mcp_servers.n8n-mcp]
+command = "npx"
+args = ["-y", "n8n-mcp@2.104.2"]
+env = { MCP_MODE = "stdio", LOG_LEVEL = "error", DISABLE_CONSOLE_OUTPUT = "true" }
+```
+
+Copilot in VS Code and Cursor take the same values in `.vscode/mcp.json` and `.cursor/mcp.json`. The version lives in `.mcp.json`. Change it in one PR so the team stays on one version.
+
 ## Daily workflow
 
 1. Pick or create a GitHub issue.

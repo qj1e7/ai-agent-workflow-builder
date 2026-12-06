@@ -43,6 +43,10 @@ COPY --from=build /opt/venv /opt/venv
 # folder, so every build of this stage names it: --build-context contracts=contracts from the
 # repository root, or additional_contexts in deploy/compose.yaml.
 COPY --from=contracts n8n/catalogue.json /app/contracts/n8n/catalogue.json
+# Real configurations from n8n-mcp's template data, beside the catalogue (ADR 0057). The drafter
+# reads them as examples. A missing file costs only the examples, so the file is copied the same
+# way the catalogue is, from the contracts context the whole build already names.
+COPY --from=contracts n8n/examples.json /app/contracts/n8n/examples.json
 USER app
 EXPOSE 8100
 CMD ["uvicorn", "agent_runtime.api:create_app", "--factory", "--host", "0.0.0.0", "--port", "8100"]

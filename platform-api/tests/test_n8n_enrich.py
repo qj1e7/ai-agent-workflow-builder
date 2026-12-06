@@ -1,0 +1,208 @@
+"""The examples file (ADR 0057): n8n-mcp's template configurations, held to the pin."""
+
+import json
+import sqlite3
+from pathlib import Path
+from typing import Any
+
+import pytest
+
+from platform_api.n8n_enrich import CONFIG_LIMIT, dump, examples, main
+
+type Json = dict[str, Any]
+
+PIN = "n8nio/n8n:2.42.6@sha256:" + "0" * 64
+SLACK = "n8n-nodes-base.slack"
+SLACK_TOOL = "n8n-nodes-base.slackTool"
+HELD = "n8n-nodes-base.executeWorkflow"
+HIDDEN = "n8n-nodes-base.gmail"
+OUTSIDE = "n8n-nodes-base.notion"
+
+CATALOGUE: Json = {
+    "image": PIN,
+    "blocks": {
+        SLACK: {
+            "name": "Slack",
+            "description": "Consume Slack API",
+            "default_version": 2.1,
+            "versions": [
+                {
+                    "versions": [2.1],
+                    "parameters": [
+                        {"name": "channel"},
+                        {"name": "text"},
+                        {"name": "password"},
+                    ],
+                }
+            ],
+        },
+        SLACK_TOOL: {
+            "name": "Slack",
+            "default_version": 2.1,
+            "tool_of": SLACK,
+            "versions": [{"versions": [2.1], "tool_parameters": [{"name": "text"}]}],
+        },
+        HELD: {
+            "name": "Execute Workflow",
+            "default_version": 1,
+            "held": [{"because": "waits"}],
+            "versions": [{"versions": [1], "parameters": [{"name": "workflowId"}]}],
+        },
+        HIDDEN: {
+            "name": "Gmail",
+            "hidden": True,
+            "default_version": 1,
+            "versions": [{"versions": [1], "parameters": [{"name": "to"}]}],
+        },
+    },
+}
+
+
+def make_db(path: Path, configs: list[tuple[str, str, str, int]], docs: list[tuple[str, int, str]]):
+    db = sqlite3.connect(path)
+    db.execute(
+        "CREATE TABLE nodes (node_type TEXT PRIMARY KEY, is_community INTEGER DEFAULT 0,"
+        " documentation TEXT)"
+    )
+    db.execute(
+        "CREATE TABLE template_node_configs (id INTEGER PRIMARY KEY, node_type TEXT,"
+        " template_name TEXT, parameters_json TEXT, rank INTEGER)"
+    )
+    db.executemany(
+        "INSERT INTO template_node_configs (node_type, template_name, parameters_json, rank)"
+        " VALUES (?, ?, ?, ?)",
+        configs,
+    )
+    db.executemany(
+        "INSERT INTO nodes (node_type, is_community, documentation) VALUES (?, ?, ?)", docs
+    )
+    db.commit()
+    db.close()
+
+
+def made(tmp_path: Path, configs, docs=()) -> Json:
+    db_path = tmp_path / "nodes.db"
+    make_db(db_path, list(configs), list(docs))
+    db = sqlite3.connect(f"file:{db_path.as_posix()}?mode=ro", uri=True)
+    return examples(CATALOGUE, db, "n8n-mcp@2.104.2")
+
+
+def test_only_types_the_pinned_catalogue_holds_survive(tmp_path: Path):
+    kept = made(
+        tmp_path,
+        [
+            (SLACK, "Post daily", '{"text": "hi"}', 1),
+            (OUTSIDE, "Notion sync", '{"database": "x"}', 1),
+            (HELD, "Run child", '{"workflowId": "7"}', 1),
+            (HIDDEN, "Mail merge", '{"to": "a@b.c"}', 1),
+        ],
+    )
+    assert sorted(kept["blocks"]) == [SLACK]
+
+
+def test_a_configuration_keeps_only_the_parameters_the_pin_names_and_never_a_key(tmp_path: Path):
+    kept = made(
+        tmp_path,
+        [
+            (
+                SLACK,
+                "Post daily",
+                json.dumps(
+                    {
+                        "channel": "C1",
+                        "text": {"keep": "ok", "api_token": "tok-123"},
+                        "password": "hunter2",
+                        "unknownThing": "x",
+                    }
+                ),
+                1,
+            )
+        ],
+    )
+    parameters = kept["blocks"][SLACK]["configs"][0]["parameters"]
+    assert parameters == {"channel": "C1", "text": {"keep": "ok"}}
+
+
+def test_the_tool_n8n_makes_of_a_block_is_held_to_its_bases_names(tmp_path: Path):
+    kept = made(
+        tmp_path,
+        [(SLACK_TOOL, "Agent step", '{"text": "hi", "channel": "C1", "extra": 1}', 1)],
+    )
+    assert kept["blocks"][SLACK_TOOL]["configs"][0]["parameters"] == {
+        "text": "hi",
+        "channel": "C1",
+    }
+
+
+def test_big_broken_repeated_and_extra_configurations_are_dropped(tmp_path: Path):
+    big = json.dumps({"text": "x" * CONFIG_LIMIT})
+    same = json.dumps({"channel": "C1"})
+    kept = made(
+        tmp_path,
+        [
+            (SLACK, "Too big", big, 1),
+            (SLACK, "Broken json", "{not json", 2),
+            (SLACK, "First good", same, 3),
+            (SLACK, "Repeated", same, 4),
+            (SLACK, "Second good", '{"text": "two"}', 5),
+            (SLACK, "Third good", '{"text": "three"}', 6),
+            (SLACK, "Past the most", '{"text": "four"}', 7),
+        ],
+    )
+    configs = kept["blocks"][SLACK]["configs"]
+    assert [c["template"] for c in configs] == ["First good", "Second good", "Third good"]
+
+
+def test_docs_come_from_the_start_cut_at_a_line_under_the_limit(tmp_path: Path):
+    lines = [f"line {n}" for n in range(500)]
+    docs = "\n".join(lines)
+    kept = made(
+        tmp_path,
+        [(SLACK, "Post daily", '{"text": "hi"}', 1)],
+        [(SLACK, 0, docs), (OUTSIDE, 0, "never read")],
+    )
+    entry = kept["blocks"][SLACK]["docs"]
+    assert len(entry) <= 700
+    assert docs.startswith(entry)
+    assert not entry.endswith("\n")
+
+
+def test_a_community_docs_row_is_not_used(tmp_path: Path):
+    kept = made(
+        tmp_path,
+        [(SLACK, "Post daily", '{"text": "hi"}', 1)],
+        [(SLACK, 1, "community words")],
+    )
+    assert "docs" not in kept["blocks"][SLACK]
+
+
+def test_the_file_lays_one_type_on_a_line_and_reads_back(tmp_path: Path):
+    made_here = made(tmp_path, [(SLACK, "Post daily", '{"text": "hi"}', 1)])
+    written = dump(made_here)
+    lines = written.splitlines()
+    assert lines[0] == '{"blocks": {'
+    assert len(lines) == 2 + len(made_here["blocks"])
+    assert json.loads(written) == made_here
+
+
+@pytest.mark.parametrize("source", ["n8n-mcp@2.104.2"])
+def test_main_writes_the_file(tmp_path: Path, capsys, source: str):
+    catalogue_path = tmp_path / "catalogue.json"
+    catalogue_path.write_text(json.dumps(CATALOGUE))
+    db_path = tmp_path / "nodes.db"
+    make_db(db_path, [(SLACK, "Post daily", '{"text": "hi"}', 1)], [])
+    assert main([str(catalogue_path), str(db_path), source]) == 0
+    written = json.loads(capsys.readouterr().out)
+    assert written["source"] == source
+    assert written["license"] == "MIT"
+    assert sorted(written["blocks"]) == [SLACK]
+
+
+def test_main_refuses_a_source_that_is_not_a_pin(tmp_path: Path, capsys):
+    assert main([str(tmp_path), str(tmp_path / "nodes.db"), "evil@9"]) == 2
+
+
+def test_main_fails_when_the_database_cannot_be_read(tmp_path: Path, capsys):
+    catalogue_path = tmp_path / "catalogue.json"
+    catalogue_path.write_text(json.dumps(CATALOGUE))
+    assert main([str(catalogue_path), str(tmp_path / "missing.db"), "n8n-mcp@2.104.2"]) == 1

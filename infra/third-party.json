@@ -1,0 +1,8 @@
+{
+  "n8n-mcp": {
+    "package": "n8n-mcp",
+    "version": "2.104.2",
+    "license": "MIT",
+    "repo": "czlonkowski/n8n-mcp"
+  }
+}

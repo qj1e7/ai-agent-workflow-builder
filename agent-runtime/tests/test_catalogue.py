@@ -7,7 +7,7 @@ from typing import Any
 
 import pytest
 
-from agent_runtime.catalogue import Catalogue, NotInCatalogue
+from agent_runtime.catalogue import Catalogue, NotInCatalogue, load
 
 CATALOGUE = Path(__file__).resolve().parents[2] / "contracts" / "n8n" / "catalogue.json"
 JIRA = "n8n-nodes-base.jira"
@@ -362,3 +362,43 @@ def test_propose_a_change_lists_the_changes_the_platform_offers(catalogue: Catal
     action = next(p for p in described["parameters"] if p["name"] == "action")
 
     assert action["options"] == [{"name": "Create a Jira ticket", "value": "jira.create_ticket"}]
+
+
+def test_a_real_configuration_arrives_on_a_described_block(raw: Json):
+    """The examples file beside the catalogue (ADR 0057). describe_block cuts it tighter than
+    the file itself, because one tool result shares its size with every parameter."""
+    with_examples = Catalogue(
+        raw,
+        {
+            SLACK: {
+                "configs": [{"template": "Daily note", "parameters": {"channel": "C1"}}] * 3,
+                "docs": "x" * 900,
+            }
+        },
+    )
+    shown = with_examples.describe_block(SLACK, 2.6, "message", "search")["examples"]
+    assert len(shown["configs"]) == 2
+    assert shown["docs"] == "x" * 400
+
+
+def test_without_examples_a_block_is_described_exactly_as_before(raw: Json):
+    plain = Catalogue(raw).describe_block(SLACK, 2.6, "message", "search")
+    assert "examples" not in plain
+
+
+PIN = "n8nio/n8n:2.42.6@sha256:" + "0" * 64
+
+
+def test_the_file_next_door_is_read_with_the_catalogue(tmp_path: Path):
+    cat = tmp_path / "catalogue.json"
+    cat.write_text(json.dumps({"image": PIN, "blocks": {}}))
+    (tmp_path / "examples.json").write_text(json.dumps({"blocks": {SLACK: {"docs": "d"}}}))
+    assert load(cat)._examples == {SLACK: {"docs": "d"}}
+
+
+def test_a_missing_or_broken_examples_file_costs_only_the_examples(tmp_path: Path):
+    cat = tmp_path / "catalogue.json"
+    cat.write_text(json.dumps({"image": PIN, "blocks": {}}))
+    assert load(cat)._examples == {}
+    (tmp_path / "examples.json").write_text("{not json")
+    assert load(cat)._examples == {}

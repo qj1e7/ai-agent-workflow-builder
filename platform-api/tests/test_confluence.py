@@ -13,6 +13,8 @@ from platform_api.db import Database
 from platform_api.orchestration.agents import GitHubWorking
 from platform_api.orchestration.confluence_rest import (
     CONFLUENCE_PAGE,
+    MAX_WAIT_SECONDS,
+    WAIT_SECONDS,
     ConfluencePages,
     ConfluenceRefused,
     ConfluenceRest,
@@ -48,6 +50,12 @@ TABLE = (
     "<table><tbody><tr><th>Software</th><th>Ours</th><th>Checked</th></tr>"
     '<tr><td>LangGraph</td><td>1.2.14</td><td><time datetime="2026-11-04" /></td></tr>'
     "<tr><td>Redis &amp; Sentinel</td><td><p>8.0.2</p></td><td>never</td></tr></tbody></table>"
+)
+CODE = (
+    '<ac:structured-macro ac:name="code">'
+    '<ac:parameter ac:name="language">bash</ac:parameter>'
+    "<ac:plain-text-body><![CDATA[uv run pytest -q > out.txt & echo done]]></ac:plain-text-body>"
+    "</ac:structured-macro>"
 )
 CONFLUENCE_ENV = {
     "CONFLUENCE_BASE_URL": WIKI,
@@ -241,6 +249,43 @@ def test_a_page_reads_as_plain_lines_with_a_table_row_on_each():
         "LangGraph | 1.2.14 | 2026-11-04",
         "Redis & Sentinel | 8.0.2 | never",
     ]
+
+
+def test_a_code_macro_keeps_its_text_exactly_and_no_word_of_its_settings():
+    assert page_text(f"<p>Run this.</p>{CODE}") == (
+        "Run this.\nuv run pytest -q > out.txt & echo done"
+    )
+
+
+@pytest.mark.parametrize(
+    ("header", "wait"),
+    [
+        ("99", MAX_WAIT_SECONDS),
+        ("0", 0.0),
+        (None, WAIT_SECONDS),
+        ("soon", WAIT_SECONDS),
+    ],
+)
+async def test_a_busy_confluence_names_the_wait_and_the_adapter_caps_it(
+    header: str | None, wait: float
+):
+    sleeps: list[float] = []
+    asked: list[int] = []
+
+    async def record(seconds: float) -> None:
+        sleeps.append(seconds)
+
+    def answer(request: httpx.Request) -> httpx.Response:
+        asked.append(1)
+        if len(asked) < 3:
+            headers = {} if header is None else {"Retry-After": header}
+            return httpx.Response(429, headers=headers)
+        return httpx.Response(404, json={"message": "No content found"})
+
+    client = httpx.AsyncClient(transport=httpx.MockTransport(answer))
+    rest = ConfluenceRest(WIKI, "Bearer t", client, sleep=record)
+    assert await rest.read_page("123456") is None
+    assert sleeps == [wait, wait]
 
 
 class NoFacts:

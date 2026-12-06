@@ -6,7 +6,12 @@ code, with no model.
 scripts/n8n-catalogue.sh writes the catalogue, contracts/n8n/catalogue.json, from the pinned n8n
 image. Each version of a block holds n8n's own parameters, each with the `displayOptions` that say
 when n8n's editor shows it, what our class file says of each operation, and n8n's inputs and
-outputs, which `connections` reads as the block's exits and inputs.
+outputs, which `connections` reads as the block's exits and inputs. A second file the same folder
+holds, contracts/n8n/examples.json (ADR 0057, scripts/n8n-enrich.sh), adds real configurations
+from popular n8n.io templates; `describe_block` shows them as examples, and a file that is missing
+or unreadable costs the drafter its examples and nothing else.
+
+The agent-runtime image carries the file at `IN_THE_IMAGE`.
 
 The agent-runtime image carries the file at `IN_THE_IMAGE`.
 
@@ -33,6 +38,10 @@ PINNED: Final = re.compile(r"[^\s@:]+(?:/[^\s@:]+)*:[^\s@:]+@sha256:[0-9a-f]{64}
 """An image named by its tag and its digest, as the catalogue's stamp must be."""
 OURS: Final = "CUSTOM."
 """How n8n names the types of our node pack."""
+MOST_EXAMPLES: Final = 2
+"""How many of the file's real configurations `describe_block` shows. It keeps three at most."""
+DOCS_SHOWN: Final = 400
+"""The most of n8n's docs excerpt one answer may carry, in characters."""
 CUSTOM_API_CALL: Final = "__CUSTOM_API_CALL__"
 """The resource and operation n8n adds to a block with a key, which sends any request with it."""
 _CLASS_KEYS: Final = ("class", "tag", "says")
@@ -103,12 +112,36 @@ def load(path: Path) -> Catalogue:
         )
     if not isinstance(raw.get("blocks"), dict):
         raise CatalogueUnusable(f"The n8n block catalogue at {path} holds no blocks.")
-    return Catalogue(cast(Mapping[str, Any], raw))
+    return Catalogue(cast(Mapping[str, Any], raw), _next_to(path))
+
+
+def _next_to(path: Path) -> Mapping[str, Any]:
+    """The real configurations in the examples file beside the catalogue (ADR 0057). A file that
+    is missing or can't be read costs the drafter its examples and nothing else: the catalogue
+    alone still decides what the platform can do."""
+    try:
+        read: object = json.loads(path.with_name("examples.json").read_bytes())
+    except OSError, ValueError:
+        return {}
+    raw = cast("dict[str, object]", read) if isinstance(read, dict) else {}
+    blocks = raw.get("blocks")
+    return cast("Mapping[str, Any]", blocks) if isinstance(blocks, dict) else {}
 
 
 def is_expression(value: object) -> bool:
     """Whether n8n reads the value as an expression, as it reads any text that starts with =."""
     return isinstance(value, str) and value.startswith("=")
+
+
+def _shown_examples(entry: Mapping[str, Any]) -> Json:
+    """One type's examples, cut tighter than the file itself: what `describe_block` sends shares
+    the drafter's one tool result with the block's whole parameter list (ADR 0057)."""
+    shown: Json = {}
+    if configs := list(cast("list[object]", entry.get("configs") or []))[:MOST_EXAMPLES]:
+        shown["configs"] = configs
+    if docs := str(entry.get("docs") or "")[:DOCS_SHOWN]:
+        shown["docs"] = docs
+    return shown
 
 
 @dataclass(frozen=True)
@@ -122,15 +155,17 @@ class _Indexed:
 
 
 class Catalogue:
-    def __init__(self, raw: Mapping[str, Any]) -> None:
+    def __init__(self, raw: Mapping[str, Any], examples: Mapping[str, Any] | None = None) -> None:
         self.image = str(raw["image"])
         """The n8n image the catalogue was made from, with its digest."""
         self._blocks = cast(Mapping[str, Json], raw["blocks"])
+        self._examples = examples or {}
+        """Real configurations by type, from the file beside the catalogue (ADR 0057)."""
         self._index = [self._indexed(name) for name in sorted(self._blocks)]
 
     @classmethod
     def read(cls, path: Path) -> Catalogue:
-        return cls(cast(Mapping[str, Any], json.loads(path.read_bytes())))
+        return cls(cast(Mapping[str, Any], json.loads(path.read_bytes())), _next_to(path))
 
     def find_blocks(self, words: str, limit: int = 8) -> list[Json]:
         """The blocks whose name, description or operations match the words at least half as well
@@ -207,7 +242,10 @@ class Catalogue:
         if resource is not None:
             described["resource"] = resource
         parameters = cast(list[Json], group["parameters"])
-        return described | {"parameters": _shown(parameters, known, top=True, skip=known)}
+        answer = described | {"parameters": _shown(parameters, known, top=True, skip=known)}
+        if (entry := self._examples.get(node_type)) and (shown := _shown_examples(entry)):
+            answer["examples"] = shown
+        return answer
 
     def block(self, node_type: str) -> Json:
         """The block as the catalogue holds it: its name, its default version, and what the

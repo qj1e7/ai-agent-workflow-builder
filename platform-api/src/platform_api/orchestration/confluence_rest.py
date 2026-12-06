@@ -13,6 +13,8 @@ import html
 import re
 from collections.abc import Awaitable, Callable, Sequence
 from dataclasses import dataclass
+from datetime import UTC, datetime
+from email.utils import parsedate_to_datetime
 from typing import Final, Literal
 from urllib.parse import quote
 
@@ -31,6 +33,8 @@ CONFLUENCE_PAGE: Final = "confluence_page"
 TIMEOUT_SECONDS: Final = 10.0
 ATTEMPTS: Final = 3
 WAIT_SECONDS: Final = 1.0
+MAX_WAIT_SECONDS: Final = 5.0
+"""The longest the adapter waits between tries, whatever Retry-After asks (as in Jira)."""
 PAGE_LIMIT: Final = 1_000_000
 """The most of a page's storage format the platform reads, in characters."""
 TEXT_LIMIT: Final = 8 * 1024
@@ -79,6 +83,11 @@ _CELL: Final = re.compile(r"<t[hd][^>]*>([\s\S]*?)</t[hd]\s*>", re.IGNORECASE)
 _LINE_END: Final = re.compile(r"<br\s*/?>|</(?:p|h[1-6]|li|div)\s*>", re.IGNORECASE)
 _TAG: Final = re.compile(r"<[^>]+>")
 _SPACES: Final = re.compile(r"[^\S\n]+")
+_PARAMETER: Final = re.compile(r"<ac:parameter[^>]*>[\s\S]*?</ac:parameter>", re.IGNORECASE)
+_CODE: Final = re.compile(
+    r"<ac:plain-text-body>\s*<!\[CDATA\[([\s\S]*?)\]\]>\s*</ac:plain-text-body>", re.IGNORECASE
+)
+_KEPT_CODE: Final = re.compile("\x00([0-9]+)\x00")
 
 
 def _row_line(row: re.Match[str]) -> str:
@@ -88,12 +97,20 @@ def _row_line(row: re.Match[str]) -> str:
 
 
 def page_text(storage: str) -> str:
-    """A page as plain lines: a table row on one line with its cells split by |, and a date
-    macro as its date."""
-    rows = _ROW.sub(_row_line, _TIME.sub(r" \1 ", storage))
+    """A page as plain lines: a table row on one line with its cells split by |, a date
+    macro as its date, and a code macro's own text kept exactly as it was written."""
+    kept: list[str] = []
+
+    def hold(match: re.Match[str]) -> str:
+        kept.append(match.group(1))
+        return f"\n\x00{len(kept) - 1}\x00\n"
+
+    body = _CODE.sub(hold, _PARAMETER.sub(" ", storage))
+    rows = _ROW.sub(_row_line, _TIME.sub(r" \1 ", body))
     plain = html.unescape(_TAG.sub(" ", _LINE_END.sub("\n", rows)))
     lines = (_SPACES.sub(" ", line).strip() for line in plain.splitlines())
-    return "\n".join(line for line in lines if line)
+    text = "\n".join(line for line in lines if line)
+    return _KEPT_CODE.sub(lambda held: kept[int(held.group(1))], text)
 
 
 def auth_header(settings: ConfluenceSettings) -> str:
@@ -117,6 +134,24 @@ def _status_failure(status: int, doing: str) -> ConfluenceError:
     if 400 <= status < 500 and status != 429:
         return ConfluenceRefused(f"Confluence refused to {doing} ({status}).", status)
     return ConfluenceUnavailable(f"Confluence could not {doing} ({status}).", status)
+
+
+def _wait(response: httpx.Response | None) -> float:
+    """How long to wait before asking again: what Retry-After asks for, capped, and the short
+    standing wait when it says nothing usable."""
+    if response is None:
+        return WAIT_SECONDS
+    raw = response.headers.get("retry-after", "").strip()
+    if not raw:
+        return WAIT_SECONDS
+    try:
+        seconds = float(raw)
+    except ValueError:
+        try:
+            seconds = (parsedate_to_datetime(raw) - datetime.now(UTC)).total_seconds()
+        except TypeError, ValueError:
+            return WAIT_SECONDS
+    return min(max(seconds, 0.0), MAX_WAIT_SECONDS)
 
 
 class ConfluenceRest:
@@ -178,8 +213,10 @@ class ConfluenceRest:
         return PageRead(page_id, title, version, url, storage)
 
     async def _get(self, path: str, params: dict[str, str]) -> httpx.Response:
-        """A read, so a busy or failing Confluence is tried again, three times at most."""
+        """A read, so a busy or failing Confluence is tried again, three times at most, waiting
+        as long as Retry-After asks."""
         for attempt in range(1, ATTEMPTS + 1):
+            wait = WAIT_SECONDS
             try:
                 response = await self._client.get(
                     f"{self._base}{path}",
@@ -195,7 +232,8 @@ class ConfluenceRest:
             else:
                 if response.status_code not in _RETRY_STATUSES or attempt == ATTEMPTS:
                     return response
-            await self._sleep(WAIT_SECONDS)
+                wait = _wait(response)
+            await self._sleep(wait)
         raise AssertionError("the last attempt returns or raises")
 
 
