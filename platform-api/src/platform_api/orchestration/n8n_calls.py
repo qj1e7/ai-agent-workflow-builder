@@ -487,6 +487,10 @@ class Linked:
     live."""
 
     record: str | None
+    test_run: RunId | None = None
+    """The test run the execution is linked to, for a run by hand that is no retry. A version no
+    record makes deployed counts only for the one test run bound to it (ADR 0061, amended 6 Dec
+    2026)."""
 
 
 @dataclass(frozen=True)
@@ -499,6 +503,9 @@ class RanWith:
     linked: Linked | None = None
     """For a retry of a linked execution, the record its run is linked to: the retry runs under
     that record or none."""
+    test_run: RunId | None = None
+    """The test run the execution's start item binds it to (`bound_test`). None for any other
+    execution, n8n's retry of a test run included."""
 
 
 type SettingsCheck = RanWith | Linked
@@ -516,6 +523,12 @@ class WorkflowFacts(Protocol):
         names still in place, or one that runs only as its deploy's test run. With RanWith, the
         record is the newest one whose settings the execution runs with, as a run's first call
         finds it. With Linked, it is that record only. None for any other."""
+        ...
+
+    async def test_starting(self, n8n_workflow_id: str) -> bool:
+        """A deploy or an Operator's test run of the workflow has started a test run whose id
+        it hasn't kept yet, so a first call bound to a test run is told to try again shortly,
+        never counted (ADR 0061, amended 6 Dec 2026)."""
         ...
 
     async def agents(self) -> Sequence[NodeOption]: ...
@@ -831,6 +844,9 @@ DELETED_BEFORE = Refused(403, DELETED_BEFORE_WORDS)
 NOT_ON = Refused(409, "This workflow is not on, so its schedule does not run it.")
 START_UNKNOWN = Refused(403, "This start is not one our platform made.")
 START_USED = Refused(403, "This start was already used.")
+TEST_START_NOT_BY_HAND = Refused(403, "This test start isn’t from a test run.")
+"""A test start item in an execution that isn't a run by hand, where pins don't hold."""
+NOT_BOUND_YET = TryLater("Our platform is still starting this test run.")
 START_OTHER_WORKFLOW = Refused(403, "This start was made for another workflow.")
 START_EXPIRED = Refused(403, "This start has expired.")
 START_TOO_LATE = Refused(409, "The run this start was made for is no longer waiting to start.")
@@ -943,6 +959,20 @@ def check_start(
     return start
 
 
+def bound_test(facts: ExecutionFacts, start: IssuedStart | None, now: datetime) -> RunId | None:
+    """The test run a first call may count a version no record makes deployed for (ADR 0061,
+    amended 6 Dec 2026): only a run by hand that is no retry of another execution, whose start
+    item is a test start our API issued for this workflow and no execution used. n8n's retry
+    copies its original's start item and runs blocks with pinned output for real, so it never
+    counts one."""
+    if facts.retry_of is not None or facts.mode != "manual":
+        return None
+    if start is None or start.kind != "test":
+        return None
+    checked = check_start(start, facts.workflow_id, facts.started_at or now)
+    return checked.run_id if isinstance(checked, IssuedStart) else None
+
+
 def counted_for(version: RanVersion | None, test: bool) -> RanVersion | None:
     """The version as the version check counts it for a start. One that isn't deployed, which
     runs only as its deploy's test run, is none of ours for any start but a test run."""
@@ -1007,12 +1037,14 @@ def decide_link(
     never taken as a trigger's run. Run now and our Start from the Portal arrive as webhook, so
     a webhook with no start item is refused: only the Schedule Trigger, trigger, makes a run
     credited to the publisher."""
-    version = counted_for(version, start is not None and start.kind == "test")
+    version = counted_for(version, bound_test(facts, start, now) is not None)
     problem = version_problem(version)
     joined = () if version is None else version.parties
     if facts.retry_of is not None and retried_run is not None:
         return problem or ByRetry(retried_run)
     if facts.start_nonce is not None:
+        if start is not None and start.kind == "test" and facts.mode != "manual":
+            return TEST_START_NOT_BY_HAND
         match check_start(start, facts.workflow_id, facts.started_at or now):
             case Refused() as refused:
                 return refused

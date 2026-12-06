@@ -15,12 +15,14 @@ from platform_api.builder.deploys import (
     Deploy,
     HeldNow,
     Systems,
-    moved_for_its_test,
     pressed_for,
     record_of,
     runs_with,
     still_in_place,
+    test_starting,
+    tested_by,
 )
+from platform_api.builder.draft_tests import DraftTests
 from platform_api.builder.lifecycle import is_on, lifecycle_of
 from platform_api.builder.templates import SOFTWARE_WATCHLIST, TAG_PATTERN
 from platform_api.builder.versions import authors_from
@@ -177,6 +179,9 @@ class BuilderWorkflowFacts:
         self._writes = writes
         self._keys = keys
         self._cards = CardLibrary(db)
+        self.draft_tests: DraftTests | None = None
+        """A new workflow's draft test-run again by an Operator (ADR 0061, amended 6 Dec 2026),
+        served by the builder once Deploy to live is made. With none, no such run counts."""
         self.sources = ReadSources(reads or {}, self)
         """Where a Read block reads: GitHub's releases here, and each other source with its own
         reader. A run's reads, the editor's options and the draft card's lists all ask these."""
@@ -216,11 +221,14 @@ class BuilderWorkflowFacts:
     ) -> RanVersion | None:
         """The version, as "Hold one meaning of deployed version" (DEPLOY-GATE-PLAN) lets it
         run: deployed by the record that counts for it (`deploys.record_of`), with each system
-        that record names still in place, or one that runs only as its own deploy's test run.
-        A run's first call passes RanWith, what n8n runs with: those settings must be the ones
-        that record or deploy names, and none from n8n never are. Its later checks pass Linked,
-        the record that first call found, and only that record counts then. Any other n8n
-        version is none of ours, a version the platform stored with no record included.
+        that record names still in place, or, for the one test run bound to it, its deploy's own
+        test run or an Operator's draft test run whose record binds it (ADR 0061, amended 6 Dec
+        2026). A run's first call passes RanWith, what n8n runs
+        with: those settings must be the ones that record or deploy names, and none from n8n
+        never are. Its later checks pass Linked, the record that first call found, and only that
+        record counts then. Any other n8n version is none of ours, a version the platform stored
+        with no record included, and so is one no record makes deployed for any run but the
+        test run its deploy keeps, n8n's retry of it included.
 
         Its grade is the newest stored version's that holds this n8n version, with its
         publisher. A version nobody published has none, and one published in n8n by someone we
@@ -228,6 +236,7 @@ class BuilderWorkflowFacts:
         the same workflow, so all their publishers and earlier authors are its authors too, and
         a run of it is their work (ADR 0026). A version an Approver said yes to, which the
         builder put beside the version in use for its test run, is safe, with no publisher."""
+        test_run = settings.test_run
         async with self._db.connection("builder") as conn:
             rows = await (
                 await conn.execute(
@@ -241,36 +250,44 @@ class BuilderWorkflowFacts:
             ).fetchall()
             record = await record_of(conn, n8n_workflow_id, version_id, settings)
             pressed = None if record is None else await pressed_for(conn, record)
-            testing = (
-                await moved_for_its_test(conn, n8n_workflow_id, version_id)
-                if record is None
-                else None
-            )
-            tried = None
-            if not rows:
-                tried = await (
-                    await conn.execute(
-                        "SELECT 1 FROM builder.tried_versions t JOIN builder.use_cases u"
-                        " ON u.use_case_id = t.use_case_id"
-                        " WHERE u.n8n_workflow_id = %s AND t.n8n_version_id = %s",
-                        (n8n_workflow_id, version_id),
-                    )
-                ).fetchone()
+            testing = None
+            if record is None and test_run is not None:
+                testing = await tested_by(conn, n8n_workflow_id, version_id, test_run)
         if record is not None and not still_in_place(record.described, await self._systems.held()):
             # A place its record names moved, so it is deployed no longer. It runs only as
             # Deploy to live again's test run, whose deploy names today's places.
             record = None
-            async with self._db.connection("builder") as conn:
-                testing = await moved_for_its_test(conn, n8n_workflow_id, version_id)
+            if test_run is not None:
+                async with self._db.connection("builder") as conn:
+                    testing = await tested_by(conn, n8n_workflow_id, version_id, test_run)
         deployed = None if record is None or pressed is None else _deployed(record, pressed)
-        if deployed is None and testing is not None:
-            if not runs_with(settings, testing.settings):
-                return None
-        elif deployed is None and tried is None:
+        if deployed is None and testing is None and self.draft_tests is not None:
+            # An Operator's test run of a draft after its deploy's test run failed, bound to its
+            # record by the run's id, and read as that deploy's test run read it.
+            testing = await self.draft_tests.counts(n8n_workflow_id, version_id, settings)
+        if deployed is None and testing is None:
+            return None
+        if deployed is None and testing is not None and not runs_with(settings, testing.settings):
             return None
         trial = None if testing is None else _deployed(testing, testing)
+        if not rows and deployed is not None:
+            # The version in use, written back over n8n's draft after a change's or a fix's
+            # deploy ended without going live (m6). It is the version in use, so it runs with
+            # that version's grade, publisher and authors (the Fable review of D5, M1).
+            async with self._db.connection("builder") as conn:
+                rows = await (
+                    await conn.execute(
+                        "SELECT v.grade, v.published_by, v.published_in, v.also"
+                        " FROM builder.drafts_put_back p JOIN builder.use_case_versions v"
+                        " ON v.use_case_id = p.use_case_id AND v.version = p.version"
+                        " JOIN builder.use_cases u ON u.use_case_id = p.use_case_id"
+                        " WHERE u.n8n_workflow_id = %s AND p.n8n_version_id = %s",
+                        (n8n_workflow_id, version_id),
+                    )
+                ).fetchall()
         if not rows:
-            return RanVersion("can_run", None, trial=trial)
+            # A version the builder tried beside the version in use, for its own test run.
+            return None if trial is None else RanVersion("can_run", None, trial=trial)
         newest, *before = rows
         authors = [
             *(_publisher(row["published_by"], row["published_in"]) for row in before),
@@ -279,6 +296,12 @@ class BuilderWorkflowFacts:
         also = tuple(dict.fromkeys(a for a in authors if a is not None))
         publisher = _publisher(newest["published_by"], newest["published_in"])
         return RanVersion(newest["grade"], publisher, also, deployed, trial)
+
+    async def test_starting(self, n8n_workflow_id: str) -> bool:
+        async with self._db.connection("builder") as conn:
+            if await test_starting(conn, n8n_workflow_id):
+                return True
+        return self.draft_tests is not None and await self.draft_tests.starting(n8n_workflow_id)
 
     async def agents(self) -> Sequence[NodeOption]:
         return [NodeOption(card.card_id, card.name) for card in await self._cards.list()]

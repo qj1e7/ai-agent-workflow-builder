@@ -72,6 +72,12 @@ class FakeN8n:
     retries: list[str] = field(default_factory=list[str])
     stops: list[str] = field(default_factory=list[str])
     """Each execution n8n was asked to stop."""
+    deletes: list[str] = field(default_factory=list[str])
+    """Each execution n8n was asked to delete."""
+    delete_answers: list[int] = field(default_factory=list[int])
+    refuse_deletes: set[str] = field(default_factory=set[str])
+    """Executions whose delete n8n always refuses, with a 500."""
+    """How n8n answers the next deletes, in turn. One it refuses deletes nothing."""
     retry_answer: str = "stops"
     """How n8n answers a retry: "stops" once the retry stopped, "slow" never in time, "slow
     refusal" never in time and with no retry made, or with "succeeded" when the execution needs
@@ -473,6 +479,24 @@ class FakeN8n:
                     return httpx.Response(409, json={"message": message})
                 found["status"] = "canceled"
                 return httpx.Response(200, json={"mode": found.get("mode"), "status": "canceled"})
+            case "DELETE", ["executions", execution_id]:
+                key = request.headers.get("X-N8N-API-KEY", "")
+                if "execution:delete" not in self.scopes.get(key, {"execution:delete"}):
+                    return httpx.Response(403, json={"message": "Forbidden"})
+                self.deletes.append(execution_id)
+                if execution_id in self.refuse_deletes:
+                    return httpx.Response(500, json={"message": "Internal Server Error"})
+                if self.delete_answers and (answer := self.delete_answers.pop(0)) != 200:
+                    return httpx.Response(answer, json={"message": "Bad Gateway"})
+                found = self.executions.get(execution_id)
+                if found is None:
+                    return httpx.Response(404, json={"message": "Not Found"})
+                if found["status"] == "running":
+                    message = "Cannot delete a running execution"
+                    return httpx.Response(400, json={"message": message})
+                del self.executions[execution_id]
+                deleted = {k: v for k, v in found.items() if k != "data"}
+                return httpx.Response(200, json={**deleted, "id": int(execution_id)})
             case "POST", ["executions", execution_id, "retry"]:
                 key = request.headers.get("X-N8N-API-KEY", "")
                 if "execution:retry" not in self.scopes.get(key, {"execution:retry"}):

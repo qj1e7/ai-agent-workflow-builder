@@ -2,6 +2,7 @@ import ipaddress
 import re
 from collections.abc import Mapping
 from dataclasses import dataclass, field
+from datetime import timedelta
 from typing import Literal
 from urllib.parse import urlsplit
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
@@ -176,6 +177,10 @@ class LangfuseSettings:
     """LANGFUSE_TRACING_ENVIRONMENT, sent with each score. Unset, Langfuse uses its default."""
 
 
+N8N_EXECUTION_AGE = timedelta(hours=336)
+"""n8n 2.42.6's EXECUTIONS_DATA_MAX_AGE when unset."""
+
+
 @dataclass(frozen=True)
 class Settings:
     auth: AuthConfig
@@ -238,6 +243,10 @@ class Settings:
     """PRIVATE_SYSTEM_HOSTS, the host names of systems on a private network, such as DevNet, that
     workflows may reach. Settings, Systems lets a database there be added (the Fable review of
     DG9, M2), and the DevNet move gives n8n the same names in N8N_SSRF_ALLOWED_HOSTNAMES."""
+    n8n_execution_age: timedelta = N8N_EXECUTION_AGE
+    """EXECUTIONS_DATA_MAX_AGE, in hours, as n8n reads it: how long n8n keeps an execution, and
+    so how long the platform keeps its copy of an ended test run's execution it deleted in n8n
+    (ADR 0061, amended 6 Dec 2026, B1). n8n's own default, 336, when unset."""
     platform_services: tuple[str, ...] = ()
     """PLATFORM_SERVICES, the names of the stack's other services that no setting names, such
     as the Portal and Langfuse's stores, so the platform's own addresses hold them too (DG-NET).
@@ -623,7 +632,17 @@ def settings_from_env(env: Mapping[str, str]) -> Settings:
         blocks_api=blocks_api_from_env(env),
         platform_services=platform_services_from_env(env),
         private_system_hosts=private_system_hosts_from_env(env),
+        n8n_execution_age=n8n_execution_age_from_env(env),
     )
+
+
+def n8n_execution_age_from_env(env: Mapping[str, str]) -> timedelta:
+    raw = env.get("EXECUTIONS_DATA_MAX_AGE", "").strip()
+    if not raw:
+        return N8N_EXECUTION_AGE
+    if not raw.isdigit() or int(raw) < 1:
+        raise ConfigError(f"EXECUTIONS_DATA_MAX_AGE is a number of hours, not {raw!r}.")
+    return timedelta(hours=int(raw))
 
 
 _SERVICE_NAME = re.compile(r"[a-z0-9][a-z0-9_.-]*")

@@ -3,7 +3,7 @@ from collections.abc import Awaitable, Callable, Mapping, Sequence
 from copy import deepcopy
 from dataclasses import dataclass, replace
 from datetime import datetime
-from typing import Any, Literal, Protocol, cast
+from typing import Any, Final, Literal, Protocol, cast
 from zoneinfo import ZoneInfo
 
 import httpx
@@ -21,6 +21,7 @@ from platform_api.builder.cards import (
 from platform_api.builder.checks_before_deploy import Places, why_not_live
 from platform_api.builder.deploys import (
     AFTER_THE_MOVE,
+    GOING,
     Carrying,
     Deploy,
     HowLive,
@@ -33,6 +34,8 @@ from platform_api.builder.deploys import (
     keys_renewed,
     never_deployed,
 )
+from platform_api.builder.draft_tests import NOT_STARTED, TEST_GOING, TESTS_IT_FIRST, DraftTests
+from platform_api.builder.draft_tests import Refused as DraftTestRefused
 from platform_api.builder.drafts import Drafts, TooManyDrafts
 from platform_api.builder.fixes import STALE
 from platform_api.builder.held_before import HeldBefore, held_before
@@ -458,11 +461,10 @@ class LaidOut:
     log: tuple[BuildLineView, ...]
 
 
+PUT_BACK_TRIES: Final = 3
+"""Rounds a put back that can't happen is tried before the platform gives it up: the workflow
+is no longer on or paused, or n8n's draft changed since (the Fable review of D5, m7)."""
 NOT_DEPLOYED_YET = "It isn’t in n8n yet. Deploy to live runs its test run, which writes nothing."
-DEPLOY_TESTS_A_DRAFT = (
-    "Only Deploy to live tests a draft. Deploy it to live again to run a new test run, which "
-    "writes nothing."
-)
 
 
 @dataclass(frozen=True)
@@ -683,6 +685,34 @@ class InUse:
     """n8n's draft after it."""
 
 
+async def _put_back_failed(uow: UnitOfWork, use_case_id: str, deploy_id: str, why: str) -> None:
+    """One more round in which the version in use couldn't go back over n8n's draft. After
+    `PUT_BACK_TRIES` the deploy is left for good, said once in the log (the Fable review of D5,
+    m7)."""
+    row = await (
+        await uow.conn.execute(
+            "INSERT INTO builder.put_back_tries (deploy_id, tries, last_why)"
+            " VALUES (%(deploy)s, 1, %(why)s) ON CONFLICT (deploy_id) DO UPDATE SET"
+            " tries = builder.put_back_tries.tries + 1, last_why = EXCLUDED.last_why"
+            " RETURNING tries",
+            {"deploy": deploy_id, "why": why},
+        )
+    ).fetchone()
+    if row is not None and row["tries"] >= PUT_BACK_TRIES:
+        await uow.conn.execute(
+            "UPDATE builder.put_back_tries SET left_at = %s WHERE deploy_id = %s",
+            (uow.now, deploy_id),
+        )
+        log.warning(
+            "gave up putting the version in use of %s back as n8n's draft after deploy %s,"
+            " tried %s times: %s",
+            use_case_id,
+            deploy_id,
+            row["tries"],
+            why,
+        )
+
+
 class Builder:
     def __init__(
         self,
@@ -738,6 +768,7 @@ class Builder:
         self._requests = requests
         self._when_deleted: list[Callable[[str, UserId], Awaitable[None]]] = []
         self._way_back: WayBack | None = None
+        self._draft_tests: DraftTests | None = None
         self.sweep = (
             None
             if n8n is None
@@ -806,6 +837,12 @@ class Builder:
         saved = await self._schedules.get(UseCaseId(use_case_id))
         schedules = {} if saved is None else {saved.use_case_id: saved}
         view = (await self._views([row], schedules, viewer, runs=runs))[0]
+        if view.state == "draft" and runs:
+            refused = await self.test_run_refused(use_case_id)
+            passed = (
+                None if self._draft_tests is None else await self._draft_tests.passed(use_case_id)
+            )
+            return view.model_copy(update={"test_run_refused": refused, "test_run_passed": passed})
         if view.state != "changed_outside":
             return view
         off = await self._deployed_with_approval_off(use_case_id, view.version)
@@ -1052,6 +1089,13 @@ class Builder:
         """Called after each delete, with who deleted it, as Deploy to live withdraws a Planner
         layout's waiting request."""
         self._when_deleted.append(hook)
+
+    def serve_draft_tests(self, draft_tests: DraftTests) -> None:
+        """A new workflow's draft test-run again by an Operator after its deploy's test run
+        failed (ADR 0061, amended 6 Dec 2026), made after the builder with Deploy to live. With
+        none, an Operator's test run of a draft is refused."""
+        self._draft_tests = draft_tests
+        self.facts.draft_tests = draft_tests
 
     def serve_way_back(self, way_back: WayBack) -> None:
         """Deploy to live again, made after the builder, whose answer Put back's refusal names
@@ -1756,9 +1800,7 @@ class Builder:
         return await self._laid_out(use_case_id, row["name"], schedule, chosen)
 
     async def _tested_by_its_deploy(self, use_case_id: str) -> bool:
-        """Whether a deploy moved the draft into the platform's n8n and is testing it now: the
-        only test run of a draft (ADR 0061). The version check stops any other at its first
-        call."""
+        """Whether a deploy moved the draft into the platform's n8n and is testing it now."""
         async with self._db.connection("builder") as conn:
             row = await (
                 await conn.execute(
@@ -1767,6 +1809,66 @@ class Builder:
                 )
             ).fetchone()
         return row is not None
+
+    async def _draft_test_refused(self, use_case_id: str, by_deploy: bool) -> str | None:
+        """Why a test run of a draft in the platform's n8n would not start, in words to show. Its
+        deploy's own starts only while that deploy tests it. An Operator's starts only while the
+        draft may still be test-run (`DraftTests.refused`), and while no run of it is open."""
+        if by_deploy:
+            return None if await self._tested_by_its_deploy(use_case_id) else TESTS_IT_FIRST
+        if self._draft_tests is None:
+            return TESTS_IT_FIRST
+        refused = await self._draft_tests.refused(use_case_id)
+        if refused is not None or self._open_runs is None:
+            return refused
+        going = await self._open_runs.open_run(UseCaseId(use_case_id))
+        return None if going is None else TEST_GOING
+
+    async def test_run_refused(self, use_case_id: str) -> str | None:
+        """Why Test run on a draft would make no run, as the press would answer, or None when it
+        would start: a draft Deploy to live hasn't moved into n8n yet, or one in the platform's
+        n8n that may not be test-run now. The Portal shows Test run only when it would start,
+        and Deploy to live with these words otherwise (principle 9)."""
+        if await self._not_moved(use_case_id):
+            return NOT_DEPLOYED_YET
+        if await self._target(use_case_id) is None:
+            # Not in the platform's n8n: the press answers as it did before (ADR 0044).
+            return None
+        return await self._draft_test_refused(use_case_id, by_deploy=False)
+
+    async def _draft_test(
+        self, use_case_id: str, spec: RunSpec, principal: Principal, idempotency_key: str
+    ) -> RunStarted | NoTestRun | None:
+        """An Operator's test run of a draft after its deploy's test run failed: one record,
+        made under the workflow's deploy lock, then one run, bound to the record by its id. A
+        press that makes no run ends its record."""
+        assert self._draft_tests is not None and spec.n8n is not None
+        pressed = await self._draft_tests.press(
+            use_case_id, principal.user_id, spec.n8n.draft_version, spec.n8n.draft_pins
+        )
+        if isinstance(pressed, DraftTestRefused):
+            return NoTestRun(pressed.words)
+        started: RunStarted | None = None
+        try:
+            async with self._db.transaction("builder") as uow:
+                await hold_workflow(uow.conn, use_case_id, alone=False)
+                if (held := await held_before(uow.conn, use_case_id)) is not None:
+                    return NoTestRun(held.words)
+                match await _lifecycle_now(uow.conn, use_case_id):
+                    case None | Deleted():
+                        return None
+                    case Draft():
+                        pass
+                    case _:
+                        return NoTestRun(TESTS_IT_FIRST)
+                trial = replace(spec, stops_at_gate=True)
+                started = await self._runs.start_run(trial, principal, idempotency_key)
+        finally:
+            if started is not None and started.created:
+                await self._draft_tests.bind(pressed, started.run_id)
+            else:
+                await self._draft_tests.end(pressed.test_id, NOT_STARTED)
+        return started
 
     async def _not_moved(self, use_case_id: str) -> bool:
         """A layout n8n would carry that Deploy to live hasn't moved into n8n yet."""
@@ -2124,6 +2226,7 @@ class Builder:
         idempotency_key: str,
         test: bool = False,
         marked: bool = False,
+        by_deploy: bool = False,
     ) -> (
         RunStarted
         | None
@@ -2138,12 +2241,14 @@ class Builder:
     ):
         """A test run of a draft stops at the approval gate (ADR 0044). Whether it is a draft
         is read under the lock, so a draft turned on since runs as any test run does. A draft in
-        the platform's n8n has one test run, its deploy's (ADR 0061), so a test run of it starts
-        only while a deploy tests it. A test run runs the n8n draft, so it starts only when it
-        has no stop n8n would run past our first call (`platform_stops`). `marked`, for Deploy
-        to live again's test run only, lets a test run start on a workflow the sweep marked
-        changed outside, since its version is the one n8n holds and only the places its record
-        names moved."""
+        the platform's n8n is test-run by its deploy (`by_deploy`), while that deploy tests it,
+        or by an Operator after that deploy's test run failed, for as long as the draft may
+        still be test-run (ADR 0061, amended 6 Dec 2026): each such press keeps a record, bound
+        to the run it starts, and the version check counts the draft's version for that run
+        only. A test run runs the n8n draft, so it starts only when it has no stop n8n would
+        run past our first call (`platform_stops`). `marked`, for Deploy to live again's test
+        run only, lets a test run start on a workflow the sweep marked changed outside, since
+        its version is the one n8n holds and only the places its record names moved."""
         view = await self.get_use_case(use_case_id)
         # Its first run after a run that held it back runs on its own n8n workflow. Read it again
         # whatever the move answers, since a move may also have landed meanwhile.
@@ -2174,13 +2279,11 @@ class Builder:
             return NotMovedYet(view.move_refused or NOT_MOVED_YET)
         if view.start_refused is not None:
             return NoStart()
-        if (
-            test
-            and view.state == "draft"
-            and spec.n8n is not None
-            and not await self._tested_by_its_deploy(use_case_id)
-        ):
-            return NoTestRun(DEPLOY_TESTS_A_DRAFT)
+        by_hand = test and view.state == "draft" and spec.n8n is not None and not by_deploy
+        if test and view.state == "draft" and spec.n8n is not None:
+            refused = await self._draft_test_refused(use_case_id, by_deploy)
+            if refused is not None:
+                return NoTestRun(refused)
         spec = replace(spec, test=test)
         if test and spec.n8n is not None:
             checked = await self._checked_draft(use_case_id, spec.n8n)
@@ -2189,6 +2292,8 @@ class Builder:
             spec = replace(spec, n8n=checked)
         if isinstance(spec.task, CardsTask) and not await self._planner.has_model():
             return NoModelToRun()
+        if by_hand:
+            return await self._draft_test(use_case_id, spec, principal, idempotency_key)
         async with self._db.transaction("builder") as uow:
             # Read the state again under the lock, on this one connection, and hold the lock
             # until the run is inserted, so a pause or delete can't land in between (#56).
@@ -2294,6 +2399,108 @@ class Builder:
         trial = replace(spec, test=True, stops_at_gate=True, beside=True, n8n=held)
         started = await self._runs.start_run(trial, by, key or f"fix-test:{tried}")
         return Trying(started.run_id, tried)
+
+    async def put_in_use_back(self, use_case_id: str, tried: str, deploy_id: str) -> None:
+        """A change's or a fix's version doesn't stay in n8n's draft (ADR 0061, amended 6 Dec
+        2026, m6). Once the deploy that moved `tried` there ended without going live, the
+        version in use is written back over n8n's draft under the version compare, while the
+        draft is still `tried` and the workflow on or paused, under the workflow's lock. n8n
+        gives the draft an id of its own, which is kept with the version in use's run digest,
+        so the version check counts it as the version in use (`deploys.counted_for`) and Test
+        run on the live workflow runs the version in use again. n8n not answering leaves the
+        draft for the next round. A put back that can't happen, as the workflow isn't on or
+        paused or n8n's draft changed since, is given up after `PUT_BACK_TRIES` rounds (the
+        Fable review of D5, m7)."""
+        if self._n8n is None:
+            return
+        async with self._db.transaction("builder") as uow:
+            await hold_workflow(uow.conn, use_case_id, alone=True)
+            row = await (
+                await uow.conn.execute(_USE_CASE_ROW + " FOR UPDATE", (use_case_id,))
+            ).fetchone()
+            if row is None or row["n8n_draft_id"] != tried:
+                return
+            if not _own(row):
+                await _put_back_failed(uow, use_case_id, deploy_id, "not in the platform’s n8n")
+                return
+            going = await (
+                await uow.conn.execute(
+                    "SELECT deploy_id FROM builder.deploys WHERE use_case_id = %s"
+                    " AND state = ANY(%s)",
+                    (use_case_id, sorted(GOING)),
+                )
+            ).fetchone()
+            if going is not None:
+                # n8n keeps a draft's id when a save changes no block, so that deploy may be
+                # testing this draft (the Fable review of D5, m6).
+                log.info(
+                    "left n8n's draft of %s as it is after deploy %s: deploy %s is on its way",
+                    use_case_id,
+                    deploy_id,
+                    going["deploy_id"],
+                )
+                return
+            lifecycle = lifecycle_of(row)
+            if not isinstance(lifecycle, On | Paused):
+                await _put_back_failed(uow, use_case_id, deploy_id, "neither on nor paused")
+                return
+            current = (await versions_of(uow.conn, use_case_id))[0]
+            stored = await (
+                await uow.conn.execute(
+                    "SELECT digest FROM builder.use_case_versions"
+                    " WHERE use_case_id = %s AND version = %s",
+                    (use_case_id, row["current_version"]),
+                )
+            ).fetchone()
+            if current.held is None or stored is None or stored["digest"] is None:
+                await _put_back_failed(uow, use_case_id, deploy_id, "no version in use kept")
+                return
+            live = current.held.version_id if is_on(lifecycle) else None
+            try:
+                put = await self._n8n.put_back(
+                    row["n8n_workflow_id"], Expected(tried, live), current.held.document, False
+                )
+            except (N8nError, httpx.HTTPError) as error:
+                log.warning(
+                    "n8n did not take the version in use of %s back as its draft: %s",
+                    use_case_id,
+                    type(error).__name__,
+                )
+                return
+            if isinstance(put, ChangedInN8n):
+                log.warning("n8n's draft of %s changed since, so it was left", use_case_id)
+                await _put_back_failed(uow, use_case_id, deploy_id, "n8n’s draft changed since")
+                return
+            # The run digest of what n8n holds after it, as read back after the save, never the
+            # one hoped for. A draft id n8n kept from before is updated, so it never stays under
+            # an older digest (the Fable review of D5, m8).
+            in_n8n = run_digest(put.document)
+            if in_n8n != stored["digest"]:
+                log.warning(
+                    "n8n's draft %s of %s isn't the version in use as n8n holds it,"
+                    " so it counts for nothing",
+                    put.draft,
+                    use_case_id,
+                )
+            await uow.conn.execute(
+                "INSERT INTO builder.drafts_put_back"
+                " (n8n_version_id, use_case_id, version, digest, deploy_id, put_at)"
+                " VALUES (%s, %s, %s, %s, %s, %s) ON CONFLICT (n8n_version_id) DO UPDATE SET"
+                " use_case_id = EXCLUDED.use_case_id, version = EXCLUDED.version,"
+                " digest = EXCLUDED.digest, deploy_id = EXCLUDED.deploy_id,"
+                " put_at = EXCLUDED.put_at",
+                (put.draft, use_case_id, row["current_version"], in_n8n, deploy_id, uow.now),
+            )
+            await uow.conn.execute(
+                "UPDATE builder.use_cases SET n8n_draft_id = %s WHERE use_case_id = %s",
+                (put.draft, use_case_id),
+            )
+            log.info(
+                "put the version in use of %s back as n8n's draft %s after deploy %s",
+                use_case_id,
+                put.draft,
+                deploy_id,
+            )
 
     async def put_tried_live(
         self,

@@ -488,7 +488,7 @@ describe('a draft’s test run, in the same words everywhere', () => {
     expect(stageWords(stageOfLast(stopped), (id) => id)).toBe('Test run stopped: in “Read stale open tickets”, Jira refused to read OPS (400)')
   })
 
-  it('gives a draft only Delete: no Run now, no Pause, and no Test run, since only Deploy to live tests a draft (W16c)', () => {
+  it('gives a draft only Delete in its menu: no Run now, no Pause, and no Test run there, since its Test run sits beside Deploy to live', () => {
     const draft = { ...AGENTS, state: 'draft' as const }
     expect(controlsOf(draft, ALICE)).toEqual(['delete'])
     expect(controlsOf(draft, BOB)).toEqual([])

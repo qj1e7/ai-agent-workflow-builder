@@ -19,6 +19,7 @@ from platform_api.builder.deploys import Passed, Stop
 from platform_api.builder.fixes import APPROVED, FIX_NAME, IN_SHORT, STALE, TEST_FAILED
 from platform_api.builder.layout import RECORD, record_runs
 from platform_api.builder.service import NOT_TAKEN
+from platform_api.db import json
 from platform_api.orchestration import TYPE_OF
 from platform_api.orchestration.deploy_approvals import DeployAsk
 from platform_api.orchestration.jira import PRACTICE_SITE
@@ -37,7 +38,7 @@ from platform_api.orchestration.runs import Failed, Working
 from platform_api.shared import Digest, N8nExecutionId, RunId, UserId
 from tests import support
 from tests.conftest import PostgresUrls
-from tests.test_fix_approval import FixLab, approved, fix_lab
+from tests.test_fix_approval import TRIED_DRAFT, FixLab, approved, fix_lab
 from tests.test_n8n_builder import WRITES, as_linked
 from tests.test_n8n_calls import FakeN8n as Executions
 from tests.test_n8n_calls import FakeSources
@@ -217,6 +218,29 @@ async def record_the_run(
     return await calls.call(NodeCall(TEST_EXECUTION, RECORD, RecordCall()))
 
 
+async def its_deploy_tests(v: Versions, use_case_id: str, workflow_id: str, trying: Trying) -> None:
+    """A deploy moved the tried version and keeps its test run, as the deploy's move does. A
+    version no record makes deployed counts only for its own deploy's test run (ADR 0061, amended
+    6 Dec 2026)."""
+    settings = v.n8n.workflows[workflow_id].get("settings") or {}
+    async with v.own.lab.h.db.transaction("builder") as uow:
+        await uow.conn.execute(
+            "INSERT INTO builder.deploys (deploy_id, use_case_id, state, pressed_by, pressed_at,"
+            " approval, approval_off_by, approval_off_at, version, n8n_workflow_id,"
+            " n8n_version_id, settings, test_run_id) VALUES ('dep_tried', %s, 'moved', 'carol',"
+            " %s, 'off', 'bob', %s, 2, %s, %s, %s, %s)",
+            (
+                use_case_id,
+                uow.now,
+                uow.now,
+                workflow_id,
+                trying.draft,
+                json(settings),
+                trying.run_id,
+            ),
+        )
+
+
 async def test_the_test_run_of_an_approved_fix_passes_the_version_check(v: Versions):
     use_case_id, workflow_id = await made(v.own, on=True)
     first = await version_row(v.own, use_case_id, 1)
@@ -224,6 +248,7 @@ async def test_the_test_run_of_an_approved_fix_passes_the_version_check(v: Versi
     assert RECORD in {node["name"] for node in fixed["nodes"]}
     trying = await v.builder.try_beside(use_case_id, fixed, CAROL_ON, stopped_version=1)
     assert isinstance(trying, Trying), trying
+    await its_deploy_tests(v, use_case_id, workflow_id, trying)
 
     answer = await record_the_run(v, workflow_id, trying.run_id, trying.draft)
 
@@ -377,6 +402,23 @@ async def test_a_test_run_that_fails_leaves_the_version_in_use_and_says_why(fix_
         "test_failed",
         DEPLOY_TEST_FAILED,
     )
+
+
+async def test_a_fix_s_deploy_whose_test_run_failed_puts_the_version_in_use_back(
+    fix_lab: FixLab,
+):
+    """Test 19 (ADR 0061, amended 6 Dec 2026, m6), a fix's: once its deploy's test run failed,
+    the version in use goes back over n8n's draft, once."""
+    await fix_lab.set_up_and_stop()
+    view = await approved(fix_lab)
+    fix_lab.trials.answer = Stop(DEPLOY_TEST_FAILED)
+
+    await fix_lab.work()
+    await fix_lab.work()
+
+    deploy = await fix_lab.deploys.of_subject(view["fix_id"])
+    assert deploy is not None and deploy.state == "test_failed"
+    assert fix_lab.tries.put_back == [(deploy.use_case_id, TRIED_DRAFT, deploy.deploy_id)]
 
 
 async def test_a_fixed_version_that_changed_after_the_press_is_never_tried(fix_lab: FixLab):

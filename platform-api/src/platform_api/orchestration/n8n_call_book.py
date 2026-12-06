@@ -70,6 +70,8 @@ class Ran:
     workflow_id: str
     version_id: str | None
     record: Linked
+    retried: bool = False
+    """n8n's retry of another execution, which no test run is bound to."""
 
 
 @dataclass(frozen=True)
@@ -445,14 +447,19 @@ class CallBook:
         (P7)."""
         row = await (
             await uow.conn.execute(
-                "SELECT n8n_workflow_id, version_id, deploy_record FROM orchestration.executions"
-                " WHERE execution_id = %s",
+                "SELECT n8n_workflow_id, version_id, deploy_record, retry_of"
+                " FROM orchestration.executions WHERE execution_id = %s",
                 (execution,),
             )
         ).fetchone()
         if row is None:
             return None
-        return Ran(row["n8n_workflow_id"], row["version_id"], Linked(row["deploy_record"]))
+        return Ran(
+            row["n8n_workflow_id"],
+            row["version_id"],
+            Linked(row["deploy_record"]),
+            row["retry_of"] is not None,
+        )
 
     async def link(
         self,

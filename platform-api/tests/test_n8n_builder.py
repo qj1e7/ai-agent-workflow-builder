@@ -30,6 +30,7 @@ from platform_api.builder.deploys import (
     Systems,
     counted_for,
 )
+from platform_api.builder.draft_tests import DraftTests
 from platform_api.builder.drafted_workflows import DraftedWorkflows
 from platform_api.builder.models import CardBlock, CardDefinition
 from platform_api.builder.n8n_draft import ADDING, CHECKING, FIT, READY
@@ -62,7 +63,7 @@ from platform_api.orchestration.n8n import N8nApi, N8nWorkflows
 from platform_api.orchestration.n8n_calls import WATCHLIST_CHECKER, SourceReads
 from platform_api.orchestration.system_github import SystemGitHub
 from platform_api.settings import N8nOwner
-from platform_api.shared import TEAM_TIME_ZONE, Principal, UserId
+from platform_api.shared import TEAM_TIME_ZONE, Principal, RunId, UserId
 from platform_api.wiring import BuilderTrials, BuilderTurnsOnAgain
 from tests import test_builder_lifecycle
 from tests.fake_n8n import OWNER_EMAIL, OWNER_PASSWORD, FakeN8n
@@ -225,6 +226,9 @@ def planner_for(
     runs = FakedTestRuns(BuilderTrials(builder, lab.h.orchestrator))
     deploys = Deploys(db, approvals, switch, people, runs, builder, systems)
     drafted.serve_deploys(deploys)
+    draft_tests = DraftTests(db, deploys, switch, systems, runs.on)
+    deploys.also_each_round(draft_tests.work_once)
+    builder.serve_draft_tests(draft_tests)
     planner_deploys = PlannerDeploys(
         db, approvals, deploys, builder, Drafts(n8n, db), places=places
     )
@@ -299,14 +303,30 @@ class N8nLab:
 
 
 async def as_linked(
-    db: Database, facts: BuilderWorkflowFacts, workflow_id: str, version_id: str
+    db: Database,
+    facts: BuilderWorkflowFacts,
+    workflow_id: str,
+    version_id: str,
+    test_run: str | None = None,
 ) -> RanVersion | None:
     """The version as the ask and write checks of a run see it, linked by its first call to
-    the newest record that makes it deployed, or to none."""
+    the newest record that makes it deployed, or to none, and for a test run to that run."""
     async with db.connection("builder") as conn:
         newest = next(iter(await counted_for(conn, workflow_id, version_id)), None)
-    linked = Linked(None if newest is None else newest.deploy_id)
+    linked = Linked(
+        None if newest is None else newest.deploy_id, RunId(test_run) if test_run else None
+    )
     return await facts.version(workflow_id, version_id, linked)
+
+
+async def its_test_run(n8n_lab: N8nLab, use_case_id: str) -> str:
+    """The test run the deploy testing the draft keeps."""
+    row = await n8n_lab.row(
+        "SELECT test_run_id FROM builder.deploys WHERE use_case_id = %s AND state = 'moved'",
+        use_case_id,
+    )
+    assert row is not None and row["test_run_id"] is not None
+    return str(row["test_run_id"])
 
 
 WRITES = [
@@ -509,7 +529,9 @@ async def test_node_calls_find_the_use_case_and_its_draft_s_grade(n8n_lab: N8nLa
     assert own.spec.use_case_id == use_case_id
     assert await facts.workflow("wf-someone-else") is None
     draft = n8n_lab.n8n.workflows["wf1"]["versionId"]
-    ran = await as_linked(n8n_lab.lab.h.db, facts, "wf1", draft)
+    assert await as_linked(n8n_lab.lab.h.db, facts, "wf1", draft) is None, "no other run"
+    tested = await its_test_run(n8n_lab, use_case_id)
+    ran = await as_linked(n8n_lab.lab.h.db, facts, "wf1", draft, tested)
     assert ran is not None and (ran.grade, ran.publisher, ran.deployed) == (
         "can_run",
         None,
@@ -530,7 +552,8 @@ async def test_a_version_published_from_the_portal_runs_as_the_person_who_publis
             (use_case_id,),
         )
     draft = n8n_lab.n8n.workflows["wf1"]["versionId"]
-    ran = await as_linked(n8n_lab.lab.h.db, n8n_lab.facts(), "wf1", draft)
+    tested = await its_test_run(n8n_lab, use_case_id)
+    ran = await as_linked(n8n_lab.lab.h.db, n8n_lab.facts(), "wf1", draft, tested)
     assert ran is not None
     assert (ran.grade, ran.publisher, ran.deployed) == ("can_run", Publisher(UserId("bob")), None)
 

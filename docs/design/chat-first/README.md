@@ -396,6 +396,16 @@ Where to click: set "Deploy’s test run" to Fails, then play "Bob approves a dr
 
 New words for the team lead to confirm: "Deploy’s test run", "Open the run to see why it stopped. Deploy to live runs a new test run, which writes nothing.", "Test run didn’t pass · never went live".
 
+## Test a draft again after its deploy's test run failed, 6 Dec 2026 (W16d, item 1)
+
+ADR 0061, amended 6 Dec 2026, replaces W16c's refusal. When a deploy's test run didn't pass, the draft's page says "The test run didn’t pass, so it never went live. The workflow stays as it was. Open the run to see why. Test run tries it again and writes nothing." Its buttons are Open the run, Test run and Deploy to live, which stays the one main button. Test run writes nothing and asks nobody. It is there for 7 days after the failed test, until someone presses Deploy to live, the draft changes, a system it uses changes, or an Approver turns approval on after a press with it off. Then Test run goes and the page says why, as "Its last test was over 7 days ago. Deploy to live tests it again." Do a test run again on Home and on the stopped run shows only when Test run would start too. A draft's stopped test run never offers Retry.
+
+Once such a test run passes, the page says "Test run passed. Deploy to live puts it live." in place of the failed deploy's words. A pass puts nothing live, and the draft stays a draft.
+
+Where to click: set "Deploy’s test run" to Fails, play "Bob approves a draft", switch "View as" to Alice and open the workflow. Set "Test run again" to Passed to see the page after a pass, or to Over 7 days to see it once it may no longer be test-run.
+
+New words: "Test run again" and "Can start" and "Passed" and "Over 7 days" (sketch only), "Test run passed. Deploy to live puts it live." (the ADR's words), "Open the run to see why. Test run tries it again and writes nothing.", "Its last test was over 7 days ago. Deploy to live tests it again.", "Started a test run. It writes nothing and asks nobody."
+
 ## One set of words for the same facts, 6 Dec 2026 (W16d-a)
 
 Principle 7: the same words mean the same state everywhere. The Approver's page and the Teams approval card now lead with a short summary built from the version's own blocks (never a model's guess), for example "Reads open tickets in Jira project “MOCK” that haven’t changed for 3 days, and posts them in the team’s Teams channel. It changes nothing." The draft card keeps its In short. A search the platform can't read says "tickets its own search picks". A run that wrote nothing reads "Changed nothing" on Home, Recent runs and the run line, as on the run page. The not-connected risk counts the same on the card and the page, in the words "Teams isn’t connected, so it won’t post anything yet." A Tell to Teams and email on the practice copy reads "Posted in CODESparks Ops in the practice Teams copy, not the real Teams. No email was sent." The Tell step's note when nothing was found is "Nothing to post". In the sketch, open any draft's approval page to see the summary.

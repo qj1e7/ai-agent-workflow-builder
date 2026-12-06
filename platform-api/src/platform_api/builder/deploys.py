@@ -115,6 +115,10 @@ NEXT: Final[Mapping[DeployState, frozenset[DeployState]]] = {
 }
 """Every step a deploy may take. Nothing leaves an ended state. A press withdraws a deploy that
 gave up at any step before on (`ends_at_a_press`)."""
+NEVER_LIVE: Final[frozenset[DeployState]] = frozenset(
+    {"test_failed", "failed", "declined", "withdrawn", "expired"}
+)
+"""The ends of a deploy that put nothing live."""
 NOT_LIVE_AFTER_A_YES: Final[frozenset[DeployState]] = frozenset({"test_failed", "failed"})
 """The ends of an approved deploy that leave it off, which its Teams card then says."""
 BY_THE_PRESSER: Final[frozenset[DeployState]] = frozenset({"pressed", "approval_off", "on"})
@@ -317,6 +321,13 @@ class Target(Protocol):
         compared, or one an earlier try left there adopted. `by` pressed Deploy to live."""
         ...
 
+    async def newest(self, deploy: Deploy) -> bool | None:
+        """Whether a new workflow's draft is still the revision the deploy pressed, and not
+        discarded, so an Operator may test-run it again after its test run failed (ADR 0061,
+        amended 6 Dec 2026). None for a version that is no new workflow's draft: a change's, a
+        fix's and Deploy to live again's are never test-run again."""
+        ...
+
 
 class TurnsOn(Protocol):
     async def turn_on(self, deploy: Deploy, by: Principal) -> Live | Stop | TryAgain:
@@ -431,6 +442,7 @@ class Deploys:
         self._cards = CardLibrary(db)
         self._targets: list[_Served] = []
         self._wake = asyncio.Event()
+        self._also: list[Callable[[], Awaitable[None]]] = []
 
     def serve(
         self, target: Target, turns_on: TurnsOn | None = None, *, tests_marked: bool = False
@@ -442,6 +454,17 @@ class Deploys:
 
     def nudge(self) -> None:
         self._wake.set()
+
+    def also_each_round(self, work: Callable[[], Awaitable[None]]) -> None:
+        """Work the worker does at the end of each round, as ending the draft test records whose
+        run ended (ADR 0061, amended 6 Dec 2026)."""
+        self._also.append(work)
+
+    async def still_newest(self, deploy: Deploy) -> bool | None:
+        """Whether the deploy's new workflow's draft is still the revision it pressed (`newest`).
+        None for any other kind of version, and for one no target serves."""
+        served = next((s for s in self._targets if s.target.owns(deploy)), None)
+        return None if served is None else await served.target.newest(deploy)
 
     async def press(self, pressing: Pressing, person: Principal) -> Deploy:
         """Deploy to live. With the switch on it asks an Approver; off, it goes at once. The
@@ -604,6 +627,11 @@ class Deploys:
         await self._each(
             "state IN ('test_failed', 'failed') AND next_at IS NOT NULL", self._tell_the_card
         )
+        for work in self._also:
+            try:
+                await work()
+            except Exception:
+                log.exception("the deploys' worker could not finish its round")
 
     async def _tell_the_card(self, deploy: Deploy) -> None:
         """An approved deploy that ended in NOT_LIVE_AFTER_A_YES is due until its Teams card is
@@ -1003,7 +1031,11 @@ NOT_DEPLOYED_IN_USE: Final = (
 
 _COUNTED: Final = """
     SELECT d.* FROM builder.deploys d
-    JOIN builder.use_case_versions v
+    JOIN (
+        SELECT use_case_id, digest, n8n_version_id FROM builder.use_case_versions
+        UNION ALL
+        SELECT use_case_id, digest, n8n_version_id FROM builder.drafts_put_back
+    ) v
       ON v.use_case_id = d.use_case_id AND v.digest = d.run_digest
     JOIN builder.use_cases u ON u.use_case_id = v.use_case_id
     WHERE u.n8n_workflow_id = %s AND v.n8n_version_id = %s AND d.state IN ('on', 'carried')
@@ -1021,8 +1053,34 @@ async def counted_for(conn: Connection, n8n_workflow_id: str, n8n_version_id: st
     that the platform never stored is no version of ours. One that the platform stored again, as
     a roll back, an Undo or Put back do, is deployed when the version it is a copy of is. n8n
     keeps a version's id when only its settings change, so a time zone saved and then undone
-    leaves two records for one n8n version, and only one of them has the settings that run."""
+    leaves two records for one n8n version, and only one of them has the settings that run.
+    The version in use, written back over n8n's draft after a change's or a fix's deploy ended
+    without going live, is deployed as the version in use is (`builder.drafts_put_back`)."""
     rows = await (await conn.execute(_COUNTED, (n8n_workflow_id, n8n_version_id))).fetchall()
+    return [_deploy(row) for row in rows]
+
+
+async def ended_beside(conn: Connection) -> list[Deploy]:
+    """Deploys that moved a new version into n8n's draft and ended without going live, while
+    n8n's draft is still that version, as the platform last wrote it (ADR 0061, amended 6 Dec
+    2026, m6). A new workflow's draft deploy is one too, and its target leaves it alone. None
+    while another deploy of the workflow is on its way: n8n keeps a draft's id when a save
+    changes no block, so that deploy may be testing the same draft (the Fable review of D5,
+    m6). None the platform gave up putting back (`builder.put_back_tries`, m7)."""
+    rows = await (
+        await conn.execute(
+            "SELECT d.* FROM builder.deploys d JOIN builder.use_cases u"
+            " ON u.use_case_id = d.use_case_id"
+            " WHERE d.state = ANY(%s) AND d.subject_id IS NOT NULL"
+            " AND d.n8n_version_id IS NOT NULL AND u.n8n_draft_id = d.n8n_version_id"
+            " AND u.deleted_at IS NULL AND NOT EXISTS (SELECT 1 FROM builder.deploys g"
+            "   WHERE g.use_case_id = d.use_case_id AND g.state = ANY(%s))"
+            " AND NOT EXISTS (SELECT 1 FROM builder.put_back_tries t"
+            "   WHERE t.deploy_id = d.deploy_id AND t.left_at IS NOT NULL)"
+            " ORDER BY d.pressed_at, d.deploy_id",
+            (sorted(NEVER_LIVE), sorted(GOING)),
+        )
+    ).fetchall()
     return [_deploy(row) for row in rows]
 
 
@@ -1198,19 +1256,44 @@ async def keys_renewed(
     return renewed
 
 
-async def moved_for_its_test(
-    conn: Connection, n8n_workflow_id: str, n8n_version_id: str
+async def tested_by(
+    conn: Connection, n8n_workflow_id: str, n8n_version_id: str, test_run: str
 ) -> Deploy | None:
-    """The deploy on its way whose test run runs this n8n version: one Deploy to live moved into
-    the platform's n8n and is testing, or just tested."""
+    """The deploy on its way whose own test run this is, by the run's id, running this n8n
+    version: one Deploy to live moved into the platform's n8n and is testing, or just tested. A
+    version no record makes deployed counts for that one run alone, whether a new workflow's
+    draft, a change's or a fix's (ADR 0061, amended 6 Dec 2026). Deploy to live again tests
+    the version in use, so its test run runs n8n's draft, which after a put back is the version
+    in use under the id n8n gave it, kept with the version's own digest (m6, the Fable review of
+    D5, m7)."""
     row = await (
         await conn.execute(
-            "SELECT * FROM builder.deploys WHERE n8n_workflow_id = %s AND n8n_version_id = %s"
-            " AND state IN ('moved', 'tested')",
-            (n8n_workflow_id, n8n_version_id),
+            "SELECT d.* FROM builder.deploys d WHERE d.n8n_workflow_id = %(workflow)s"
+            " AND d.state IN ('moved', 'tested') AND d.test_run_id = %(run)s"
+            " AND (d.n8n_version_id = %(version)s OR EXISTS (SELECT 1"
+            "   FROM builder.drafts_put_back p JOIN builder.use_case_versions v"
+            "   ON v.use_case_id = p.use_case_id AND v.version = p.version"
+            "   WHERE p.n8n_version_id = %(version)s AND p.use_case_id = d.use_case_id"
+            "   AND p.version = d.revision AND v.n8n_version_id = d.n8n_version_id"
+            "   AND p.digest = v.digest))",
+            {"workflow": n8n_workflow_id, "run": test_run, "version": n8n_version_id},
         )
     ).fetchone()
     return None if row is None else _deploy(row)
+
+
+async def test_starting(conn: Connection, n8n_workflow_id: str) -> bool:
+    """A deploy of the workflow starts its test run and hasn't kept its id yet: a new
+    workflow's draft once moved, and a change's or a fix's as its move starts the run."""
+    row = await (
+        await conn.execute(
+            "SELECT 1 FROM builder.deploys d JOIN builder.use_cases u"
+            " ON u.use_case_id = d.use_case_id WHERE u.n8n_workflow_id = %s"
+            " AND d.state IN ('approved', 'approval_off', 'moved') AND d.test_run_id IS NULL",
+            (n8n_workflow_id,),
+        )
+    ).fetchone()
+    return row is not None
 
 
 @dataclass(frozen=True)
@@ -1492,6 +1575,31 @@ async def deploying_again(conn: Connection, use_case_id: str) -> bool:
         )
     ).fetchone()
     return row is not None
+
+
+async def newest_and_going(conn: Connection, use_case_id: str) -> tuple[Deploy | None, bool]:
+    """The workflow's newest deploy, whatever its state, and whether a deploy of it is on its
+    way, as a draft test run's press and each of its calls read them (ADR 0061, amended 6 Dec
+    2026)."""
+    row = await (
+        await conn.execute(
+            "SELECT * FROM builder.deploys WHERE use_case_id = %s"
+            " ORDER BY pressed_at DESC, deploy_id DESC LIMIT 1",
+            (use_case_id,),
+        )
+    ).fetchone()
+    return (None if row is None else _deploy(row)), await _going(conn, use_case_id) is not None
+
+
+async def reached_at(conn: Connection, deploy_id: str, state: DeployState) -> datetime | None:
+    """When the deploy reached the state, from its log."""
+    row = await (
+        await conn.execute(
+            "SELECT min(at) AS at FROM builder.deploy_steps WHERE deploy_id = %s AND state = %s",
+            (deploy_id, state),
+        )
+    ).fetchone()
+    return None if row is None else row["at"]
 
 
 async def _going(conn: Connection, use_case_id: str) -> Deploy | None:

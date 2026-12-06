@@ -996,6 +996,7 @@ button.dneeds .dcount { background: #ffd7d2; color: #7d1209; }
     <div class="ctl"><span class="lbl" id="apv-l">Approval switch</span><div class="seg" id="apvSeg" role="group" aria-labelledby="apv-l"><button type="button" data-apv="on">On</button><button type="button" data-apv="off">Off</button></div></div>
     <div class="ctl"><span class="lbl" id="test-l">Test connection</span><div class="seg" id="testSeg" role="group" aria-labelledby="test-l"><button type="button" data-test="pass">Passes</button><button type="button" data-test="fail">Fails</button></div></div>
     <div class="ctl"><span class="lbl" id="dtest-l">Deploy’s test run</span><div class="seg" id="dtestSeg" role="group" aria-labelledby="dtest-l"><button type="button" data-dtest="pass">Passes</button><button type="button" data-dtest="fail">Fails</button></div></div>
+    <div class="ctl"><span class="lbl" id="dagain-l">Test run again</span><div class="seg" id="dagainSeg" role="group" aria-labelledby="dagain-l"><button type="button" data-dagain="yes">Can start</button><button type="button" data-dagain="passed">Passed</button><button type="button" data-dagain="old">Over 7 days</button></div></div>
     <div class="ctl"><span class="lbl" id="nw-l">New words</span><div class="seg" id="nwSeg" role="group" aria-labelledby="nw-l"><button type="button" data-nwv="on">Show</button><button type="button" data-nwv="off">Hide</button></div><span class="nw-count" id="nwCount" aria-live="polite"></span></div>
   </div>
   <div class="demo">
@@ -3700,10 +3701,14 @@ function dPill(d) {
 const dwListed = () => Object.keys(W.dw).filter((k) => ['sent', 'live', 'test_failed'].includes(W.dw[k].status));
 /* A drafted workflow is a Draft until it goes live, and Needs you for an Approver who may decide its deploy (ADR 0053, item 2). Its line says where it stands. */
 const dwState = (k) => (canDecide(W.dw[k]) ? [NEEDS, 'wait', NEEDS] : W.dw[k].status === 'live' ? ['On', 'on', 'On'] : ['Draft', 'idle', 'Draft']);
-const dwSub = (k) => (W.dw[k].status === 'live' ? `${dLiveLine(W.dw[k])} · test run passed` : W.dw[k].status === 'test_failed' ? nw('Test run didn’t pass · never went live') : `Sent for approval at ${W.dw[k].sentAt}`);
-/* A deploy whose test run didn't pass leaves a draft (W16c, 6 Dec 2026). Only Deploy to live tests a draft, so the page has no Test run: it says how to see why, and Deploy to live tests it again. */
+const dwSub = (k) => (W.dw[k].status === 'live' ? `${dLiveLine(W.dw[k])} · test run passed` : W.dw[k].status === 'test_failed' ? nw('Test run stopped · never went live') : `Sent for approval at ${W.dw[k].sentAt}`);
+/* A deploy whose test run didn't pass leaves a draft (W16c, 6 Dec 2026). Since W16d (ADR 0061, amended 6 Dec 2026) an Operator may test-run it again with Test run, which writes nothing and asks nobody, for 7 days, until someone presses Deploy to live or the draft changes. Once it may no longer, Test run goes and the page says why: Deploy to live tests it again. Deploy to live stays the one main button. */
 const D_TEST_FAILED = 'The test run stopped, so it never went live. The workflow stays as it was.';
-const D_AFTER_FAILED = 'Open the run to see why. Deploy to live tests it again.';
+const D_AFTER_FAILED = 'Open the run to see why. Test run tries it again and writes nothing.';
+const D_TOO_OLD = 'Its last test was over 7 days ago. Deploy to live tests it again.';
+/* A pass puts nothing live, so the draft stays a draft and says so in place of the failed deploy's words. */
+const D_PASSED = 'Test run passed. Deploy to live puts it live.';
+const dAgain = () => DAGAIN !== 'old';
 const dTestStop = (d) => {
   const ours = dBlocks(d).find((b) => b.kind === 'read' && b.ours);
   return ours ? `in “${ours.short}”, only a listed Confluence page can be named by its title` : 'a step in the workflow engine failed';
@@ -4010,8 +4015,8 @@ function dwView(k, full) {
   const live = d.status === 'live';
   const failed = d.status === 'test_failed';
   const T = dT(d);
-  const line = live ? `<p><button class="linkbtn okl" type="button" data-open="slog:${k}">${ICON.check}${dLiveLine(d)}</button></p>` : failed ? `<p class="muted">${D_TEST_FAILED} ${nw(D_AFTER_FAILED)}</p>` : `<p class="muted">${dwSub(k)}.</p>`;
-  const acts = failed && W.user !== 'bob' ? `<div class="pv-actions"><button class="btn ghost" type="button" data-toast="Opens the stopped test run.">Open the run</button><button class="btn" type="button" data-dsend="${k}">Deploy to live</button></div>` : '';
+  const line = live ? `<p><button class="linkbtn okl" type="button" data-open="slog:${k}">${ICON.check}${dLiveLine(d)}</button></p>` : failed ? `<p class="muted">${DAGAIN === 'passed' ? nw(D_PASSED) : `${D_TEST_FAILED} ${nw(dAgain() ? D_AFTER_FAILED : D_TOO_OLD)}`}</p>` : `<p class="muted">${dwSub(k)}.</p>`;
+  const acts = failed && W.user !== 'bob' ? `<div class="pv-actions"><button class="btn ghost" type="button" data-toast="Opens the stopped test run.">Open the run</button>${dAgain() ? `<button class="btn ghost" type="button" data-toast="Started a test run. It writes nothing and asks nobody.">${nw('Test run')}</button>` : ''}<button class="btn" type="button" data-dsend="${k}">Deploy to live</button></div>` : '';
   if (!full) {
     return `<div class="pv"><div class="pv-head"><div><p class="pv-kind">Workflow</p><h3>${F.name}</h3></div><span class="pill lg" data-s="${s}">${t}</span></div>
     <p class="pv-sent">${F.short}</p>
@@ -4075,6 +4080,7 @@ function fbSend(form) { const v = $('input', form).value.trim(); form.outerHTML 
    One way to add a system. n8n says which fields each system needs, so one form is drawn from that, never designed per system. It starts in the chat when a draft needs a system that isn't added, and Settings, Systems has the full list with "Add a system". */
 let TESTRES = 'pass';
 let DTEST = 'pass';
+let DAGAIN = 'yes';
 const ME = 'Alice';
 const TX = (l, p) => [l, 'text', p];
 const KEY = (l) => [l, 'secret', 'Paste it here'];
@@ -4916,6 +4922,8 @@ $('#testSeg').addEventListener('click', (e) => { const b = e.target.closest('but
 press($('#testSeg'), 'data-test', TESTRES);
 $('#dtestSeg').addEventListener('click', (e) => { const b = e.target.closest('button'); if (!b) return; DTEST = b.dataset.dtest; press($('#dtestSeg'), 'data-dtest', DTEST); });
 press($('#dtestSeg'), 'data-dtest', DTEST);
+$('#dagainSeg').addEventListener('click', (e) => { const b = e.target.closest('button'); if (!b) return; DAGAIN = b.dataset.dagain; press($('#dagainSeg'), 'data-dagain', DAGAIN); refresh(); });
+press($('#dagainSeg'), 'data-dagain', DAGAIN);
 press($('#sbxSeg'), 'data-sbx', SBX);
 press($('#driftSeg'), 'data-drift', DRIFT ? 'on' : 'off');
 setSpeed(K);

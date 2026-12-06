@@ -416,6 +416,20 @@ class UseCaseView(WireModel):
         description="Why neither Run now nor a test run can start it, in words to show: the "
         "version in use has no Start from the Portal block. Null when they can.",
     )
+    test_run_refused: str | None = Field(
+        default=None,
+        description="For a draft, why Test run would make no run, in words to show, as the press "
+        "would answer: the reason first, then what to do. A draft is test-run by Deploy to live, "
+        "and again by an Operator for 7 days after that deploy's test run failed (ADR 0061, "
+        "amended 6 Dec 2026). Null when Test run would start, and for a workflow that isn't a "
+        "draft. The Portal offers Test run only when this is null, and Deploy to live otherwise.",
+    )
+    test_run_passed: str | None = Field(
+        default=None,
+        description="For a draft whose newest test run by an Operator passed, after its "
+        "deploy's test run failed, what to show in place of the failed deploy's words: a pass "
+        "puts nothing live (ADR 0061, amended 6 Dec 2026). Null otherwise.",
+    )
     made_in_n8n_by: UserId | None = Field(
         default=None,
         description="Who made it in n8n, for a workflow made in n8n and then set up from "

@@ -128,6 +128,12 @@ class DeclinedItem(WireModel):
     decline_reason: str | None = Field(
         description="Why the Approver declined, when they gave a reason."
     )
+    test_refused: str | None = Field(
+        default=None,
+        description="For a draft, why Do a test run again would make no run, in words to show, "
+        "as the press would answer (ADR 0061, amended 6 Dec 2026). Null when it would start, "
+        "and for a workflow that isn't a draft. The Portal offers it only when this is null.",
+    )
 
 
 class QuestionItem(WireModel):
@@ -620,7 +626,23 @@ class Home:
         use_cases = (await self._builder.list_use_cases()).use_cases
         live = {u.use_case_id for u in use_cases}
         runs = without_stops_of(await self._runs.runs_for(viewer), off_workflows(use_cases))
-        return _needs_page(runs, live, await self._names(), after)
+        return await self._tested_again(
+            _needs_page(runs, live, await self._names(), after), use_cases
+        )
+
+    async def _tested_again(self, page: NeedsPage, use_cases: Sequence[UseCaseView]) -> NeedsPage:
+        """Each declined test run of a draft says whether Do a test run again would start, as the
+        press would answer, so Home never offers a button the platform refuses (principle 9)."""
+        drafts = {u.use_case_id for u in use_cases if u.state == "draft"}
+        declined = [
+            item.model_copy(
+                update={"test_refused": await self._builder.test_run_refused(item.use_case_id)}
+            )
+            if item.use_case_id in drafts
+            else item
+            for item in page.declined
+        ]
+        return page.model_copy(update={"declined": declined})
 
     async def waiting_on_others(self, viewer: Principal, after: Cursor | None) -> WaitingPage:
         return _waiting_page(await self._runs.runs_for(viewer), after)
@@ -638,11 +660,14 @@ class Home:
             reverse=True,
         )
         use_cases = (await self._builder.list_use_cases()).use_cases
-        needs = _needs_page(
-            without_stops_of(runs, off_workflows(use_cases)),
-            {u.use_case_id for u in use_cases},
-            names,
-            None,
+        needs = await self._tested_again(
+            _needs_page(
+                without_stops_of(runs, off_workflows(use_cases)),
+                {u.use_case_id for u in use_cases},
+                names,
+                None,
+            ),
+            use_cases,
         )
         waiting = _waiting_page(runs, None)
         operator = Role.OPERATOR in viewer.roles

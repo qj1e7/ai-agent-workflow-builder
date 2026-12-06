@@ -289,15 +289,19 @@ function stoppedWords(item: StoppedItem, now: Date, modelOff: boolean): ItemWord
   }
 }
 
-/** The person's own test run an Approver declined, with the rest of the declined record under it (spec 10.5). */
+/**
+ * The person's own test run an Approver declined, with the rest of the declined record under it (spec 10.5). When the platform says a new
+ * test run of the draft would make no run (`test_refused`, ADR 0061, amended 6 Dec 2026), its words say why in place of the button.
+ */
 function declinedWords(item: DeclinedItem, now: Date, modelOff: boolean): ItemWords {
   const tail = declineTail({ reason: item.decline_reason })
+  const refused = item.test_refused ?? null
   return {
     tone: 'off',
     title: `${item.declined_by_name ?? 'An Approver'} declined your test run`,
     meta: `${item.use_case_name} · ${runWhen(item.declined_at, now)}`,
     lines: [],
-    note: modelOff ? `${tail} ${CAN_TEST_AGAIN}` : tail,
+    note: refused !== null ? `${tail} ${refused}` : modelOff ? `${tail} ${CAN_TEST_AGAIN}` : tail,
     why: null,
   }
 }
@@ -521,7 +525,7 @@ export const CAN_TEST_AGAIN = 'A test run can start again once an AI model is co
  */
 export function declinedActions(item: DeclinedItem, modelOff = false): readonly Action[] {
   const open: Action = { kind: 'open', label: 'See the run', to: `/runs/${item.run_id}`, item: runItem(item.run_id) }
-  return modelOff ? [open] : [open, { kind: 'test', label: TEST_AGAIN, useCaseId: item.use_case_id }]
+  return modelOff || (item.test_refused ?? null) !== null ? [open] : [open, { kind: 'test', label: TEST_AGAIN, useCaseId: item.use_case_id }]
 }
 
 /**

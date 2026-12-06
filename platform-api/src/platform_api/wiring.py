@@ -29,6 +29,7 @@ from platform_api.builder.deploys import (
     Stop,
     SystemPlace,
 )
+from platform_api.builder.draft_tests import DraftTests
 from platform_api.builder.drafted_workflows import DraftedWorkflows
 from platform_api.builder.fix_parts import FixLayouts, FixParts
 from platform_api.builder.fixes import STALE, Fixes, FixSettings
@@ -103,6 +104,7 @@ from platform_api.orchestration.dispatch import (
     N8nWebhooks,
     identity_of,
 )
+from platform_api.orchestration.ended_tests import EndedTestRuns, KeptExecutions
 from platform_api.orchestration.jira import JiraWriteConnector, jira_site
 from platform_api.orchestration.jira_rest import JiraAuth, JiraRestAdapter
 from platform_api.orchestration.jira_tickets import JiraTickets, JqlSearch
@@ -231,6 +233,7 @@ class Services:
     keys: PlatformKeys | None = None
     system_keys: SystemKeys | None = None
     key_sweep: KeySweep | None = None
+    ended_tests: EndedTestRuns | None = None
     legacy_drain: LegacyN8nDrain | None = None
     simulation_client: SimulationClient | None = None
     fix_parts: FixParts | None = None
@@ -441,6 +444,9 @@ class BuilderTries:
             )
         )
 
+    async def put_back_in_use(self, use_case_id: str, tried: str, deploy_id: str) -> None:
+        await self._builder.put_in_use_back(use_case_id, tried, deploy_id)
+
 
 def _as_step[T](answer: T | str) -> T | Stop | TryAgain:
     if not isinstance(answer, str):
@@ -463,7 +469,7 @@ class BuilderTrials:
         self, use_case_id: str, by: Principal, key: str, marked: bool = False
     ) -> str | Stop:
         started = await self._builder.start_run(
-            UseCaseId(use_case_id), by, key, test=True, marked=marked
+            UseCaseId(use_case_id), by, key, test=True, marked=marked, by_deploy=True
         )
         match started:
             case RunStarted(run_id=run_id):
@@ -667,6 +673,7 @@ def n8n_api_of(settings: Settings) -> N8nApi | None:
 def n8n_parts(settings: Settings, db: Database, api: N8nApi | None) -> N8nParts:
     if api is None:
         return N8nParts(None, NoN8nReads(), None, None, NoN8nReads())
+    api.read_kept_from(KeptExecutions(db))
     executions = N8nExecutions(api)
     workflows = N8nWorkflows(api, db)
     return N8nParts(api, executions, workflows, executions, workflows)
@@ -1079,6 +1086,11 @@ async def build(settings: Settings) -> Services:
         systems,
     )
     drafted.serve_deploys(deploys)
+    draft_tests = DraftTests(
+        db, deploys, approval_switch, systems, BuilderTrials(builder, orchestrator)
+    )
+    deploys.also_each_round(draft_tests.work_once)
+    builder.serve_draft_tests(draft_tests)
     planner_deploys = PlannerDeploys(
         db, deploy_approvals, deploys, builder, n8n.drafts, places=places
     )
@@ -1222,6 +1234,9 @@ async def build(settings: Settings) -> Services:
         system_keys=system_keys,
         team_defaults=team_defaults,
         key_sweep=key_sweep,
+        ended_tests=(
+            None if n8n.api is None else EndedTestRuns(db, n8n.api, settings.n8n_execution_age)
+        ),
         legacy_drain=(
             None
             if n8n_api is None or n8n.drafts is None or keys is None
@@ -1269,6 +1284,8 @@ class Runner:
             self._tasks.append(asyncio.create_task(moves.move_forever(self._stop)))
         if (key_sweep := self._services.key_sweep) is not None:
             self._tasks.append(asyncio.create_task(key_sweep.sweep_forever(self._stop)))
+        if (ended_tests := self._services.ended_tests) is not None:
+            self._tasks.append(asyncio.create_task(ended_tests.sweep_forever(self._stop)))
         if (drain := self._services.legacy_drain) is not None:
             self._tasks.append(asyncio.create_task(drain.drain_forever(self._stop)))
         self._tasks.append(

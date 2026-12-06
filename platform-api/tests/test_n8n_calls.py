@@ -164,6 +164,9 @@ class FakeWorkflows:
             return await self.recorded.version(n8n_workflow_id, version_id, settings)
         return self.versions.get(version_id)
 
+    async def test_starting(self, n8n_workflow_id: str) -> bool:
+        return False
+
     async def agents(self) -> Sequence[NodeOption]:
         return [NodeOption(CARD.id, CARD.name)]
 
@@ -550,7 +553,7 @@ async def test_a_start_stopped_at_record_the_run_names_that_block(t: Calls):
     t.workflows.versions["v2"] = RanVersion("cant_run", Publisher(ALICE), deployed=DEPLOYED)
     run_id = await t.pending_run()
     start = await issue_start(t.h.db, "test-start-secret", run_id, "test", WORKFLOW, "hook-1")
-    t.started("101", "webhook", nonce=str(start.body["nonce"]), version="v2")
+    t.started("101", "manual", nonce=str(start.body["nonce"]), version="v2")
     assert await t.call("101", RECORD, "Record the run") == VERSION_FAILED
     [stop] = [e for e in await t.h.log.read_after(run_id, 0) if e.kind == "run_failed"]
     assert stop.data.model_dump()["block"] == "Record the run"

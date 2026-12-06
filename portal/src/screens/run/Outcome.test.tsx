@@ -1,9 +1,14 @@
 import troubleshooting from '@contracts/fixtures/troubleshooting/failure.json'
 import missingRepo from '@contracts/fixtures/troubleshooting/missing-repo.json'
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { MemoryRouter } from 'react-router'
 import { describe, expect, it, vi } from 'vitest'
-import type { TroubleshootingOut } from '../../api/types'
+import draft from '../../../../contracts/fixtures/builder/use-case.draft.json'
+import { ApiProvider } from '../../api/context'
+import { keys } from '../../api/queries'
+import { createDevSession } from '../../api/session'
+import type { TroubleshootingOut, UseCaseView } from '../../api/types'
 import { CHANGE_IT, N8N_STILL_RUNS, NOT_YET_NO_MODEL, OPERATORS_CHANGE, OPERATORS_REPORT, OPERATORS_RETRY, OPERATORS_TEST_AGAIN, StopAnswers, Troubleshooting } from './Outcome'
 import type { Phase } from './runModel'
 
@@ -117,12 +122,23 @@ describe('the next step', () => {
   /** Walk 4, major 3: a test run whose start the platform refused would be refused again, so Retry looped on the same failure. */
   const refusedStart = failed({ stage: 'pending', reason: 'DispatchFailed', retryable: false, message: 'n8n did not take the start: it changed.' })
   const nextIs = (next: TroubleshootingOut['answers']['next']): TroubleshootingOut => ({ ...ADVICE, answers: { ...ADVICE.answers, retry: { possible: false, asks_again: false }, next } })
-  const drawFor = (next: TroubleshootingOut['answers']['next'], me = OPERATOR) =>
-    renderToStaticMarkup(
-      <MemoryRouter>
-        <Troubleshooting runId="run_1" useCaseId="uc_1" failure={refusedStart} advice={nextIs(next)} loading={false} me={me} reports={[]} nameOf={nameOf} />
-      </MemoryRouter>,
+  /** The run's workflow as the platform reads it, with whether a new test run would start (`test_run_refused`), or null while it loads. */
+  const drawFor = (next: TroubleshootingOut['answers']['next'], me = OPERATOR, testRunRefused: { readonly refused: string | null } | 'loading' = { refused: null }, failure = refusedStart) => {
+    const session = createDevSession(null)
+    const queryClient = new QueryClient()
+    if (testRunRefused !== 'loading') {
+      queryClient.setQueryData(keys.useCase(session.cacheScope(), 'uc_1'), { ...(draft as UseCaseView), use_case_id: 'uc_1', test_run_refused: testRunRefused.refused })
+    }
+    return renderToStaticMarkup(
+      <QueryClientProvider client={queryClient}>
+        <ApiProvider session={session} platformFetch={fetch} origin="http://portal.test">
+          <MemoryRouter>
+            <Troubleshooting runId="run_1" useCaseId="uc_1" failure={failure} advice={nextIs(next)} loading={false} me={me} reports={[]} nameOf={nameOf} />
+          </MemoryRouter>
+        </ApiProvider>
+      </QueryClientProvider>,
     )
+  }
 
   it('offers Do a test run again, and neither Retry nor Report to support, when the platform names a new test run', () => {
     const html = drawFor('test_again')
@@ -131,6 +147,21 @@ describe('the next step', () => {
     expect(html).not.toContain('>Retry<')
     expect(html).not.toContain('data-report')
     expect(text(drawFor('test_again', APPROVER))).toContain(OPERATORS_TEST_AGAIN)
+  })
+
+  /** Test 21 (ADR 0061, amended 6 Dec 2026): the step shows only when the platform's check says the start would go. */
+  it('says why in place of Do a test run again when the platform says a new test run would make no run, with Deploy to live as the step', () => {
+    const refused = 'Its last test was over 7 days ago. Deploy to live tests it again.'
+    for (const me of [OPERATOR, APPROVER]) {
+      const html = drawFor('test_again', me, { refused })
+      expect(html).not.toContain('data-test-again')
+      expect(text(html)).toContain(refused)
+      expect(text(html)).not.toContain(OPERATORS_TEST_AGAIN)
+      expect(html).not.toContain('data-report')
+    }
+    const loading = drawFor('test_again', OPERATOR, 'loading')
+    expect(loading, 'no button before the platform has answered').not.toContain('data-test-again')
+    expect(loading).not.toContain('data-report')
   })
 
   /** Walk 5 review, M1: n8n ends the execution a moment after the run stops, and a retry beside it would run twice. */
@@ -180,11 +211,7 @@ describe('the next step', () => {
   /** Walk 5, M3-14: the stop allowed a retry and the page offered one, while the press refused it, as the test run’s draft had moved. */
   it('takes Retry from the platform’s check, not the stop, so a retry the press would refuse is never offered', () => {
     const allowed = failed({ stage: 'pending', reason: 'DispatchFailed', retryable: true })
-    const html = renderToStaticMarkup(
-      <MemoryRouter>
-        <Troubleshooting runId="run_1" useCaseId="uc_1" failure={allowed} advice={nextIs('test_again')} loading={false} me={OPERATOR} reports={[]} nameOf={nameOf} />
-      </MemoryRouter>,
-    )
+    const html = drawFor('test_again', OPERATOR, { refused: null }, allowed)
     expect(html).not.toContain('>Retry<')
     expect(html).toContain('data-test-again="uc_1"')
   })

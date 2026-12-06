@@ -68,6 +68,7 @@ from platform_api.orchestration.n8n_calls import (
     NO_TEAMS,
     NO_YES,
     NOT_A_WATCHLIST_RUN,
+    NOT_BOUND_YET,
     NOT_DEPLOYED_VERSION,
     NOT_FAILED,
     NOT_OUR_ERROR_WORKFLOW,
@@ -147,6 +148,7 @@ from platform_api.orchestration.n8n_calls import (
     admit_write,
     after_write,
     block_failure,
+    bound_test,
     carries_on,
     counted_for,
     decide_link,
@@ -946,7 +948,11 @@ class NodeCalls:
             return DELETED_BEFORE
         version = None
         if ran.version_id is not None:
-            version = await self._workflows.version(ran.workflow_id, ran.version_id, ran.record)
+            bound = None
+            if test and not ran.retried:
+                bound = await self._book.linked_run(uow, execution)
+            check = replace(ran.record, test_run=bound)
+            version = await self._workflows.version(ran.workflow_id, ran.version_id, check)
         version = counted_for(version, test)
         if version is None:
             return NOT_DEPLOYED_VERSION
@@ -1039,20 +1045,24 @@ class NodeCalls:
             return await self._not_ours(uow, execution, facts.workflow_id)
         if isinstance(own, NothingToRun):
             return await self._end_quietly(uow, execution, own)
-        retried, version_id, bound = None, facts.version_id, None
+        retried, version_id, record = None, facts.version_id, None
         if facts.retry_of is not None:
             retried = await self._book.linked_run(uow, facts.retry_of)
             original = await self._book.ran(uow, facts.retry_of)
             if original is not None:
                 version_id = version_id or original.version_id
-                bound = original.record
+                record = original.record
         start = None
         if facts.start_nonce is not None:
             start = await self._book.start(uow, facts.start_nonce)
+        test_run = bound_test(facts, start, uow.now)
         version = None
         if version_id is not None:
-            ran_with = RanWith(facts.settings, bound)
+            ran_with = RanWith(facts.settings, record, test_run)
             version = await self._workflows.version(facts.workflow_id, version_id, ran_with)
+        starting = version is None and test_run is not None
+        if starting and await self._workflows.test_starting(facts.workflow_id):
+            return NOT_BOUND_YET
         link = decide_link(facts, retried, start, version, uow.now, own.on)
         found = Linked(
             None if version is None or version.deployed is None else version.deployed.record

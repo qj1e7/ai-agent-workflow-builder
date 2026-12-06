@@ -89,6 +89,7 @@ from platform_api.orchestration.dispatch import (
     WorkflowEngine,
     without_addresses,
 )
+from platform_api.orchestration.ended_tests import named
 from platform_api.orchestration.n8n_calls import (
     RETRY_UNREAD,
     Asked,
@@ -443,6 +444,9 @@ class RetryChecks(Protocol):
 
 
 NOT_CHECKED = "The platform can’t check this run just now, so it can’t be retried yet."
+DRAFT_TEST_NEW = "A draft’s test run never starts again. Do a test run again."
+"""A draft's test run counts its version only for the run its record binds (ADR 0061, amended
+6 Dec 2026), so once it stops the next step is a new test run, which checks the draft again."""
 TEST_STARTS_AGAIN = (
     "A test run can only start again from its first step, and this one can’t. Do a test run again."
 )
@@ -1380,11 +1384,17 @@ class Orchestrator:
         self, record: RunRecord, state: Failed, executions: Sequence[N8nExecutionId]
     ) -> RetryCheck:
         """The one answer to whether the run can be retried now. The test run of a version
-        beside the one in use never is: its next step is a sandbox copy. What ran before it
+        beside the one in use never is: its next step is a sandbox copy. Nor is a test run of a
+        draft in n8n, its deploy's or an Operator's: its version counts only for the run its
+        record binds, which ended, so its next step is a new test run, Do a test run again (ADR
+        0061, amended 6 Dec 2026), unless a block in it must change first. What ran before it
         stopped is still said, as the stop's own check finds it."""
         check = await self._stop_check(record, state, executions)
         if record.spec.beside:
             return CannotRetry(TRIED_NOT_LIVE, "change", check.ran)
+        draft = record.spec.n8n is not None and record.spec.stops_at_gate
+        if draft and not (isinstance(check, CannotRetry) and check.next == "change"):
+            return CannotRetry(DRAFT_TEST_NEW, "test_again", check.ran)
         return check
 
     async def _stop_check(
@@ -1676,6 +1686,9 @@ class Orchestrator:
             record = await self._store.load_run(uow, row.run_id, lock=True)
             if execution is None or record is None:
                 return
+            if record.spec.test or record.spec.stops_at_gate:
+                # Kept for the ended test runs' sweep whatever the run does next (B1).
+                await named(uow.conn, str(execution), row.run_id, uow.now)
             match record.state:
                 case Pending(claimant=None) as pending if pending.attempt == attempt:
                     await self._store.save_run(uow, record, pending.claim(execution))

@@ -167,7 +167,7 @@ A request someone saves for the team when the platform can't help: Ask the team,
 _Avoid_: Ticket (that is Jira), support email
 
 **Draft**:
-A workflow not deployed to live yet. It never runs on its schedule. Deploy to live tries it with a test run that writes nothing and turns it on if the test passes (ADR 0044, ADR 0061). Everyone sees it on Workflows. A set-up card that an Operator started and kept to come back to is a draft too, and only they see it. Always write "n8n draft" for an n8n workflow that is not published yet.
+A workflow not deployed to live yet. It never runs on its schedule. Deploy to live tries it with a test run that writes nothing and turns it on if the test passes, and an Operator may test-run it again for 7 days after its deploy's test run failed (ADR 0044, ADR 0061). Everyone sees it on Workflows. A set-up card that an Operator started and kept to come back to is a draft too, and only they see it. Always write "n8n draft" for an n8n workflow that is not published yet.
 _Avoid_: Proposal (that is a run's write actions)
 
 **Paused**:
@@ -269,7 +269,7 @@ One execution of a use case, from trigger to result.
 _Avoid_: Job, execution (n8n uses "execution" for its own internal runs)
 
 **Test run**:
-A run an Operator starts by hand to try a workflow, and the run Deploy to live makes before it turns a version on. It asks nobody, writes nothing and posts nothing (ADR 0044, ADR 0061).
+A run an Operator starts by hand to try a workflow, and the run Deploy to live makes before it turns a version on, and an Operator may test-run it again for 7 days after its deploy's test run failed. It asks nobody, writes nothing and posts nothing (ADR 0044, ADR 0061).
 _Avoid_: Dry run
 
 **May have changed data**:

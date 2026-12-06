@@ -1,4 +1,5 @@
 import re
+from datetime import timedelta
 from zoneinfo import ZoneInfo
 
 import pytest
@@ -505,3 +506,14 @@ def test_a_sandbox_editor_at_localhost_or_an_ip_address_is_refused(url: str):
 def test_a_sandbox_editor_that_cannot_work_refuses_to_start(env: dict[str, str], reason: str):
     with pytest.raises(ConfigError, match=reason):
         settings_from_env({**LOCAL_ENV, **SANDBOX_ENV, **env})
+
+
+def test_the_platform_keeps_an_ended_test_run_s_record_as_long_as_n8n_keeps_its_executions():
+    """EXECUTIONS_DATA_MAX_AGE, in hours as n8n reads it, and n8n 2.42.6's 336 when unset (ADR
+    0061, amended 6 Dec 2026, B1's security review)."""
+    assert settings_from_env(LOCAL_ENV).n8n_execution_age == timedelta(hours=336)
+    set_to = settings_from_env({**LOCAL_ENV, "EXECUTIONS_DATA_MAX_AGE": "720"})
+    assert set_to.n8n_execution_age == timedelta(days=30)
+    for wrong in ("0", "-1", "30d"):
+        with pytest.raises(ConfigError):
+            settings_from_env({**LOCAL_ENV, "EXECUTIONS_DATA_MAX_AGE": wrong})

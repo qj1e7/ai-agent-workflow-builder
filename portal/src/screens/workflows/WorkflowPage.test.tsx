@@ -776,7 +776,7 @@ describe('the page as the sketch lays it out', () => {
     expect(text(html)).not.toMatch(/Done Open/)
   })
 
-  it('gives a draft no Test run, since only Deploy to live tests a draft, and keeps Change and More actions in the title row (W16c)', () => {
+  it('gives a draft no Test run before its deploy tested it, since Deploy to live tests it first, and keeps Change and More actions in the title row', () => {
     for (const last of [undefined, { test: true }]) {
       const html = mainOf(render({ useCase: DRAFT, ...(last ? { last } : {}) }))
       expect(text(html)).not.toMatch(/\bTest run\b(?! stopped| passed)/)
@@ -786,11 +786,15 @@ describe('the page as the sketch lays it out', () => {
 
   it('offers the drafted workflow’s Deploy to live on a draft whose deploy’s test run failed, with why it stayed off', () => {
     const card = draftedTestFailed as DraftedWorkflowView
-    const html = mainOf(render({ useCase: { ...DRAFT, drafted_id: card.drafted_id }, card }))
+    const html = mainOf(render({ useCase: { ...DRAFT, drafted_id: card.drafted_id, test_run_refused: null }, card }))
     expect(html).toMatch(/_primary_[^>]*>Deploy to live<\/button>/)
     expect(text(html)).toMatch(/The test run stopped, so it never went live\./)
     expect(text(html)).not.toContain('A draft. Deploy to live runs a test run first')
-    expect(text(html)).not.toMatch(/\bTest run\b(?! stopped| passed)/)
+    expect(html, 'Test run beside it while it may start (ADR 0061, amended 6 Dec 2026)').toMatch(/_secondary_[^>]*>Test run<\/button>/)
+    const refused = 'Its last test was over 7 days ago. Deploy to live tests it again.'
+    const old = mainOf(render({ useCase: { ...DRAFT, drafted_id: card.drafted_id, test_run_refused: refused }, card }))
+    expect(old).not.toMatch(/>Test run<\/button>/)
+    expect(text(old)).toContain(refused)
   })
 
   it('shows a draft whose test run stopped as Draft alone, with no Test run mark and no Stopped banner', () => {

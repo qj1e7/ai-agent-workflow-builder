@@ -304,6 +304,14 @@ class PlannerDeploys:
             layout = await _layout(conn, deploy.use_case_id)
         return None if layout is None else layout.document
 
+    async def newest(self, deploy: Deploy) -> bool | None:
+        async with self._db.connection("builder") as conn:
+            layout = await _layout(conn, deploy.use_case_id)
+        return layout is not None and (layout.version, layout.digest) == (
+            deploy.revision,
+            deploy.digest,
+        )
+
     async def move(self, deploy: Deploy, by: Principal) -> Moved | Stop | TryAgain:
         """The pressed version as a Draft in the platform's n8n: created through n8n's API, read
         back, and kept only when its run digest equals the pressed one. A workflow n8n already

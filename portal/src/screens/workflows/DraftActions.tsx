@@ -1,26 +1,36 @@
-import { useState, type ReactNode } from 'react'
+import { useId, useState, type ReactNode } from 'react'
 import { useErrorWords } from '../../api/context'
 import { pressOnce, useLatch } from '../../api/latch'
 import { useDeployDrafted, useDeployPlanner, useDrafted, usePlannerDeploy } from '../../api/draftedQueries'
 import type { UseCaseView } from '../../api/types'
 import { Button } from '../../ui/Button'
 import { DEPLOY_TO_LIVE, deployWords } from '../drafted/drafted'
+import { TestAgainButton } from '../home/HomeItem'
 import type { Viewer } from './workflow'
 import styles from './Workflows.module.css'
 
 const DRAFT_WORDS = 'A draft. Deploy to live runs a test run first, which writes nothing.'
-/** Only Deploy to live tests a draft (ADR 0061), so once its deploy's test run didn't pass the page says how to see why and test again (W16c). */
-const AFTER_A_FAILED_TEST = 'Open the run to see why. Deploy to live tests it again.'
+/**
+ * Once its deploy's test run didn't pass, an Operator may test-run the draft again for a while (ADR 0061, amended 6 Dec 2026), and the
+ * page says so. When the platform says Test run would make no run, its words say why, and Deploy to live tests it again.
+ */
+export const AFTER_A_FAILED_TEST = 'Open the run to see why. Test run tries it again and writes nothing.'
+export const TEST_RUN = 'Test run'
 
 interface Draft {
   /** The one sentence on where the draft stands: what Deploy to live does, or where its deploy stands. */
   readonly words: string
+  /** The id the words' paragraph carries, so Test run is described by them. */
+  readonly wordsId: string
   readonly buttons: ReactNode
   readonly problem: ReactNode
 }
 
 /**
- * A draft's own control: Deploy to live, the one way a draft goes live, and the one test run a draft has (ADR 0061). A Planner
+ * A draft's own control: Deploy to live, the one way a draft goes live, and its test run, which Deploy to live runs first. Once that test
+ * run didn't pass, Test run beside it tries the draft again while the platform says the press would start a run (`test_run_refused`),
+ * and Deploy to live stays the main button. Once such a test run passed, the platform's words say a pass puts nothing live
+ * (`test_run_passed`) in place of the failed deploy's (ADR 0061, amended 6 Dec 2026). A Planner
  * layout's press and reason are its set-up card's, and a draft a drafted workflow set up, as one whose deploy's test run failed, has
  * its drafted workflow's, each from the same read as its card, so a draft that can't be deployed says why here in place of the button.
  * The workflow reads On only once the platform answers that it is on. A page puts the buttons in its title row and the words under the
@@ -35,6 +45,7 @@ export function useDraft(useCase: UseCaseView, viewer: Viewer): Draft | null {
   const latch = useLatch()
   const words = useErrorWords()
   const [problem, setProblem] = useState<string | null>(null)
+  const wordsId = useId()
   if (useCase.state !== 'draft' || !viewer.operator || useCase.start_refused) return null
   const way = useCase.drafted_id ? drafted : planner
   const deployable = way?.can_deploy === true
@@ -48,12 +59,19 @@ export function useDraft(useCase: UseCaseView, viewer: Viewer): Draft | null {
       ? pressOnce(latch, (outcome) => deployDrafted.mutate({ revision: drafted.revision, digest: useCase.digest ?? null }, outcome), answers)
       : pressOnce(latch, (outcome) => deployPlanner.mutate(useCase.digest ?? null, outcome), answers)
 
+  const refused = useCase.test_run_refused ?? null
+  const passed = failed ? (useCase.test_run_passed ?? null) : null
+  const testAgain = failed && refused === null
   return {
-    words: said === '' ? DRAFT_WORDS : failed ? `${said} ${AFTER_A_FAILED_TEST}` : said,
+    words: said === '' ? DRAFT_WORDS : passed !== null && refused === null ? passed : failed ? `${said} ${refused ?? AFTER_A_FAILED_TEST}` : said,
+    wordsId,
     buttons: deployable ? (
-      <Button variant="primary" loading={deploying} onClick={goLive}>
-        {DEPLOY_TO_LIVE}
-      </Button>
+      <>
+        {testAgain ? <TestAgainButton useCaseId={useCase.use_case_id} label={TEST_RUN} primary={false} describedBy={wordsId} /> : null}
+        <Button variant="primary" loading={deploying} onClick={goLive}>
+          {DEPLOY_TO_LIVE}
+        </Button>
+      </>
     ) : null,
     problem: problem ? (
       <p className={styles['problem']} role="alert">
@@ -69,7 +87,9 @@ export function DraftActions({ useCase, viewer }: { useCase: UseCaseView; viewer
   if (!draft) return null
   return (
     <div className={styles['draft']}>
-      <p className="muted">{draft.words}</p>
+      <p className="muted" id={draft.wordsId}>
+        {draft.words}
+      </p>
       <div className={styles['draftButtons']}>{draft.buttons}</div>
       {draft.problem}
     </div>

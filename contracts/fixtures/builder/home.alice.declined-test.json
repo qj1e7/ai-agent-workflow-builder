@@ -16,7 +16,8 @@
       "declined_at": "2026-11-10T01:10:00Z",
       "declined_by": "bob",
       "declined_by_name": "Bob",
-      "decline_reason": "Something in it is wrong"
+      "decline_reason": "Something in it is wrong",
+      "test_refused": null
     }
   ],
   "declined_total": 1,
