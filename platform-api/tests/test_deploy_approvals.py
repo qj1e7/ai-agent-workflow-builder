@@ -33,6 +33,7 @@ from platform_api.orchestration.dispatch import (
     PRACTICE,
     ApprovalOutcome,
     DispatchFailure,
+    Identity,
     MessageRef,
     RetryPolicy,
     SetUpNotice,
@@ -63,16 +64,17 @@ class Channel:
     fails: bool = False
     while_editing: Callable[[], Awaitable[None]] | None = None
     """What happens elsewhere while a card is edited."""
+    identity: Identity = PRACTICE
+    """The channel in use now, which Settings may change while the platform runs (ADR 0063)."""
 
-    @property
-    def name(self) -> str:
-        return "CODESparks Ops"
+    async def identity_now(self) -> Identity:
+        return self.identity
 
     async def announce_set_up(self, notice: SetUpNotice) -> MessageRef:
         if self.fails:
             raise DispatchFailure("Teams answered 502")
         self.posted.append(notice)
-        return MessageRef("CODESparks Ops", f"msg-{notice.approval_id}", PRACTICE)
+        return MessageRef("CODESparks Ops", f"msg-{notice.approval_id}", self.identity)
 
     async def update(self, ref: MessageRef, outcome: ApprovalOutcome) -> None:
         self.updated.append(outcome)
@@ -138,6 +140,23 @@ async def test_a_sent_revision_is_posted_in_teams_with_who_can_t_decide(lab: Lab
     state = await lab.approvals.latest("dw_1")
     assert state is not None and state.post == "sent"
     assert isinstance(state.status, Open)
+
+
+async def test_the_outcome_is_never_posted_to_a_channel_other_than_the_one_that_had_the_card(
+    lab: Lab,
+):
+    """ADR 0063, section 6: as for a run approval, the outcome goes only to the channel that
+    had the request. Once another is in use, it is posted nowhere, and not tried again."""
+    lab.channel.identity = Identity("teams_workflows:flow:first")
+    request = await lab.approvals.send(ASK)
+    await lab.approvals.work_once()
+    lab.channel.identity = Identity("teams_workflows:flow:another")
+    decided = await lab.approvals.decide(request.id, BOB, Verdict.APPROVE, DIGEST, None)
+    assert isinstance(decided, Decided)
+    await lab.approvals.work_once()
+    await lab.approvals.work_once()
+    assert lab.channel.updated == []
+    assert len(lab.setups.asked) == 1
 
 
 async def test_a_waiting_request_for_two_approvers_is_replaced_by_one_for_one(

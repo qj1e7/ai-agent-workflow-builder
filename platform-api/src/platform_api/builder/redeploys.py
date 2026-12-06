@@ -23,6 +23,7 @@ from platform_api.builder.deploys import (
     AGAIN,
     GONE,
     NOT_SAFE_NOW,
+    TELL_SYSTEMS,
     Deploy,
     Deploys,
     Moved,
@@ -36,6 +37,7 @@ from platform_api.builder.deploys import (
     counted,
     counted_before,
     moved_places,
+    tell_words,
 )
 from platform_api.builder.drafted_views import AgainEvidenceView, DeployView, MovedSystemView
 from platform_api.builder.drafted_workflows import NotFound, Refused, SideApproval, deploy_view
@@ -516,6 +518,15 @@ class AgainApprovals:
 
 
 def _moved(was: SystemPlace, now: SystemPlace) -> MovedSystemView:
+    if was.system in TELL_SYSTEMS:
+        # A Tell's place is its flow, said by the flow's end, never its mark (ADR 0063).
+        return MovedSystemView(
+            system=was.system,
+            was_address=tell_words(was),
+            was_account=None,
+            address=tell_words(now),
+            account=None,
+        )
     return MovedSystemView(
         system=was.system,
         was_address=was.address,

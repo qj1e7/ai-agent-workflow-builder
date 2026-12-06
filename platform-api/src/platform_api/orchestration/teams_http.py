@@ -107,7 +107,7 @@ CurrentTeamsSetup = Annotated[TeamsSetup, Depends(current_teams_setup)]
 
 
 def _row(kind: PostsKind, posting: Posting, now: TeamsNow) -> TeamsPostOut:
-    falls_back = kind == "requests" and not isinstance(posting, Connected)
+    falls_back = kind == "requests" and now.requests_go_to() is now.approvals
     match posting:
         case Connected() as on:
             return TeamsPostOut(

@@ -51,6 +51,7 @@ from platform_api.orchestration.tell import MADE as TOLD_MADE
 from platform_api.orchestration.tell import (
     REACH,
     BlockResult,
+    FixedTells,
     TellFlow,
     TellMessage,
     TellPractice,
@@ -186,7 +187,7 @@ def tell_platform(
         n8n,
         sources,
         {},
-        tells=TellFlow(FLOW_URL, SETUP, client),
+        tells=FixedTells(TellFlow(FLOW_URL, SETUP, client)),
     )
 
 
@@ -394,7 +395,7 @@ async def test_the_practice_copy_keeps_the_notice_once_as_the_flow_would_get_it(
         t.n8n,
         FakeSources(),
         {},
-        tells=practice,
+        tells=FixedTells(practice),
     )
     t.started("101")
     await t.read_and_compare("101")
@@ -428,7 +429,7 @@ async def test_the_practice_copy_keeps_the_card_the_email_and_the_list_with_a_li
         t.n8n,
         FakeSources(),
         {},
-        tells=practice,
+        tells=FixedTells(practice),
     )
     t.started("101")
     await t.read_and_compare("101", "LangGraph is behind: 1.2.16 is out.")
@@ -459,7 +460,7 @@ def practice_calls(t: Tells, practice: TellPractice) -> None:
         t.n8n,
         FakeSources(),
         {},
-        tells=practice,
+        tells=FixedTells(practice),
     )
 
 

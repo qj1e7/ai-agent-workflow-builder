@@ -1785,11 +1785,10 @@ class Orchestrator:
                     PendingEvent(
                         PLATFORM,
                         "approval_announced",
-                        f"The approval request was posted to the Teams channel "
-                        f"{self._channel.name}.",
+                        f"The approval request was posted to the Teams channel {ref.channel}.",
                         ApprovalAnnouncedData(
                             approval_id=notice.approval_id,
-                            channel=self._channel.name,
+                            channel=ref.channel,
                             link=notice.link,
                             sent_to=[step.sent_to for step in steps],
                             sent_at=sent.at,
@@ -1850,7 +1849,7 @@ class Orchestrator:
                 return
         if ref is None:
             raise DispatchFailure("the approval request is not in Teams yet")
-        if ref.identity != self._channel.identity:
+        if ref.identity != await self._channel.identity_now():
             async with self._db.transaction("orchestration") as uow:
                 await self._store.outbox_sent(uow, row.id)
                 await self._activity.append(
@@ -2016,7 +2015,7 @@ class Orchestrator:
                             "approval link by hand.",
                             ApprovalAnnounceFailedData(
                                 approval_id=ApprovalId(approval_id),
-                                channel=self._channel.name,
+                                channel=await self._channel.name_now(),
                                 message=error,
                             ),
                         )

@@ -48,6 +48,7 @@ from platform_api.builder.deploys import (
     Renewal,
     Stop,
     never_live,
+    tell_said,
     write_words,
 )
 from platform_api.builder.drafted_in_n8n import NotReadBack, read_back, read_back_any
@@ -140,9 +141,11 @@ from platform_api.builder.versions import (
     versions_of,
 )
 from platform_api.builder.workflow_report import (
+    NO_TELL_FLOW,
     Drafted,
     Flag,
     Team,
+    TellReachNow,
     WorkflowReport,
     asked_approvers,
     asks_on_each_run,
@@ -712,8 +715,7 @@ class DraftedWorkflows:
         *,
         simulations: Simulations | None = None,
         sandbox: Copying | None = None,
-        tell_flow: bool = False,
-        tell_in_practice: bool = False,
+        tell: TellReachNow = NO_TELL_FLOW,
         places: Places | None = None,
         defaults: TeamDefaults | None = None,
         practice_jira_address: str | None = None,
@@ -726,10 +728,9 @@ class DraftedWorkflows:
         """What the team's keys reach: the questions' lists, a pasted link and the checks before
         deploy (DG14). None where nothing is reachable, as in a test, which checks nothing."""
         self._defaults = defaults
-        self._tell_flow = tell_flow
-        """Whether the team's Tell flow is set. Until it is, no report says a Tell tells the
-        team."""
-        self._tell_in_practice = tell_in_practice
+        self._tell = tell
+        """Whether the team's Tell flow is set, read when a report is drawn. Until it is, no
+        report says a Tell tells the team."""
         self._drafting = drafting
         self._approvals = approvals
         self._facts = facts
@@ -1782,7 +1783,7 @@ class DraftedWorkflows:
             why_not=why_not,
             decline_reasons=list(DECLINE_REASONS),
             deploy=None if deploy is None else await self._deploy_view(deploy),
-            systems=_systems_view(described, renewals, self._practice_jira),
+            systems=_systems_view(described, renewals, self._practice_jira, ZoneInfo(self._zone)),
             writes=_writes_view(described),
             after_yes=None,
             simulation=None
@@ -1819,7 +1820,7 @@ class DraftedWorkflows:
             why_not=why_not,
             decline_reasons=list(DECLINE_REASONS),
             deploy=None if deploy is None else await self._deploy_view(deploy),
-            systems=_systems_view(described, renewals, self._practice_jira),
+            systems=_systems_view(described, renewals, self._practice_jira, ZoneInfo(self._zone)),
             writes=_writes_view(described),
             after_yes=shown.after_yes if isinstance(state.status, Approved) else None,
             fix=shown.fix,
@@ -2193,6 +2194,7 @@ class DraftedWorkflows:
         settings = settings_of(plan, sources)
         givers = [s.source.by for s in settings if s.source is not None and s.source.by]
         names = await self._approvals.names(givers) if givers else {}
+        tell = await self._tell.now()
         report = workflow_report(
             Drafted(
                 dict(document),
@@ -2203,8 +2205,8 @@ class DraftedWorkflows:
                 error_workflow,
                 self._zone,
                 known,
-                tell_flow=self._tell_flow,
-                tell_in_practice=self._tell_in_practice,
+                tell_flow=tell.flow,
+                tell_in_practice=tell.in_practice,
                 kept_zone=kept_zone,
             ),
         )
@@ -2650,17 +2652,21 @@ def _systems_view(
     described: Described | None,
     renewals: Mapping[str, Renewal],
     practice_address: str | None = None,
+    zone: ZoneInfo | None = None,
 ) -> list[DeploySystemView]:
+    zone = zone or ZoneInfo("UTC")
     if described is None:
         return []
     return [
         DeploySystemView(
             system=p.system,
-            address=p.address,
-            account=p.account,
+            # A Tell's place is a flow's one-way mark, never shown: its words say it.
+            address=None if (said := tell_said(p, zone)) is not None else p.address,
+            account=None if said is not None else p.account,
             renewed_by=None if (r := renewals.get(p.system)) is None else r.by,
             renewed_at=None if r is None else r.at,
             practice=practice_address is not None and p.address == practice_address,
+            said=said,
         )
         for p in described.systems
     ]

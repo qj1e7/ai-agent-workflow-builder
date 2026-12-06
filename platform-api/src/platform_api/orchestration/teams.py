@@ -12,6 +12,7 @@ TextBlock. The card holds only what the notice holds, so no token or key can rea
 
 import re
 import unicodedata
+from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 from datetime import datetime
 from typing import Annotated, Any, Final, Literal, cast
@@ -503,12 +504,19 @@ class TeamsStub:
     """The practice copy of Teams. It keeps the card a real channel gets, and edits it to show
     the outcome, as a bot will."""
 
-    def __init__(self, db: Database, channel: str, *, shows_notices: bool = False) -> None:
+    def __init__(
+        self,
+        db: Database,
+        channel: str,
+        *,
+        shows_notices: bool | Callable[[], Awaitable[bool]] = False,
+    ) -> None:
         self._db = db
         self._channel = channel
         self._shows_notices = shows_notices
         """Whether the Tell notices the practice Tell copy kept show here, as they do while this
-        copy is where approval cards go too."""
+        copy is where approval cards go too. Read when the messages are, since Settings decides
+        it (ADR 0063)."""
 
     @property
     def name(self) -> str:
@@ -516,6 +524,12 @@ class TeamsStub:
 
     @property
     def identity(self) -> Identity:
+        return PRACTICE
+
+    async def name_now(self) -> str:
+        return self._channel
+
+    async def identity_now(self) -> Identity:
         return PRACTICE
 
     async def announce(self, notice: ApprovalNotice) -> MessageRef:
@@ -610,7 +624,11 @@ class TeamsStub:
                         "SELECT id, ts, run_id, body FROM orchestration.tell_practice_messages"
                     )
                 ).fetchall()
-                if self._shows_notices
+                if (
+                    self._shows_notices
+                    if isinstance(self._shows_notices, bool)
+                    else await self._shows_notices()
+                )
                 else []
             )
         messages = [
@@ -667,6 +685,12 @@ class TeamsWorkflowsWebhook:
 
     @property
     def identity(self) -> Identity:
+        return self._identity
+
+    async def name_now(self) -> str:
+        return self._channel
+
+    async def identity_now(self) -> Identity:
         return self._identity
 
     @property

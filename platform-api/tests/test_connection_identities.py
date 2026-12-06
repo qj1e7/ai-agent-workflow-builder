@@ -23,6 +23,7 @@ from platform_api.orchestration.approvals import (
 )
 from platform_api.orchestration.connections import ConnectionCheck, Connections
 from platform_api.orchestration.model_settings import SettingsState
+from platform_api.orchestration.people_store import People
 from platform_api.orchestration.runs import Pending
 from platform_api.orchestration.service import Orchestrator
 from platform_api.orchestration.store import ANNOUNCE, RunRecord, Store
@@ -31,7 +32,13 @@ from platform_api.orchestration.write_actions import Proposal, WriteAction, Writ
 from platform_api.practice_jira import practice_token
 from platform_api.settings import settings_from_env
 from platform_api.shared import ApprovalId, ProposalId, RunId
-from platform_api.wiring import approval_channel, connections_for, jira_for, key_hint
+from platform_api.wiring import (
+    approval_channel,
+    connections_for,
+    jira_for,
+    key_hint,
+    teams_setup_for,
+)
 from tests.conftest import PostgresUrls, truncate_all
 from tests.practice import PracticeKit
 from tests.support import ALICE, LOCAL_ENV, SPEC, MovingClock
@@ -118,6 +125,7 @@ class Walk:
     db: Database
     world: World
     client: httpx.AsyncClient
+    transport: httpx.AsyncBaseTransport
     platform: Platform | None = None
     teams_copy: str | None = None
     jira_copy: tuple[str, str] | None = None
@@ -137,7 +145,8 @@ class Walk:
             env["JIRA_BASE_URL"], env["JIRA_API_TOKEN"] = self.jira_copy
         settings = settings_from_env(env)
         jira, _ = jira_for(settings, self.db, self.client)
-        channel, _ = approval_channel(settings, TeamsStub(self.db, "Ops"), self.client)
+        setup = teams_setup_for(settings, self.db, People(self.db), None, self.transport)
+        channel = approval_channel(setup, TeamsStub(self.db, "Ops"))
         connections, channel = connections_for(
             settings,
             self.db,
@@ -347,7 +356,7 @@ async def walk(postgres: PostgresUrls) -> AsyncIterator[Walk]:
             uow, RunRecord(RUN, SPEC, ALICE.user_id, START, START, 1, pending, (), None), "k"
         )
     try:
-        walk = Walk(db, world, client)
+        walk = Walk(db, world, client, httpx.MockTransport(world.handle))
         walk.build()
         yield walk
     finally:

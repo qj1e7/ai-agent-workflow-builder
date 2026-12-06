@@ -343,6 +343,8 @@ from platform_api.orchestration.team_request_card import (
     TeamsRequestChannel,
 )
 from platform_api.orchestration.teams import SUMMARY_LIMIT as CARD_SUMMARY_LIMIT
+from platform_api.orchestration.teams_flows import FlowMark
+from platform_api.orchestration.teams_setup import TellFlowConnected
 from platform_api.orchestration.version_digest import workflow_digest
 from platform_api.orchestration.watch import (
     ATTENTION_ORDER,
@@ -823,4 +825,6 @@ __all__ = [
     "WatchlistStanding",
     "WatchlistTask",
     "parse_at",
+    "FlowMark",
+    "TellFlowConnected",
 ]

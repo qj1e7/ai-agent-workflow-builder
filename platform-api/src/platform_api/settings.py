@@ -355,7 +355,7 @@ def teams_flow_hosts_from_env(env: Mapping[str, str]) -> frozenset[str]:
     for host in hosts:
         if not _whole_host(host) or host in SHARED_FLOW_HOSTS:
             raise ConfigError(
-                f"{host!r} in TEAMS_FLOW_HOSTS is not one whole host. Name the host of the team's "
+                f"{host!r} in TEAMS_FLOW_HOSTS is not one whole host. Name the host of the team’s "
                 "own Power Automate environment, such as "
                 "<environment id>.<nn>.environment.api.powerplatform.com."
             )

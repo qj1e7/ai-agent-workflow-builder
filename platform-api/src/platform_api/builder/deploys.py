@@ -24,6 +24,7 @@ from collections.abc import Awaitable, Callable, Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from datetime import datetime, timedelta
 from typing import Any, Final, Literal, LiteralString, Protocol, cast, get_args
+from zoneinfo import ZoneInfo
 
 from psycopg import sql
 from pydantic import TypeAdapter
@@ -181,12 +182,39 @@ JIRA_IDENTITIES: Final = frozenset({"Jira", APPROVED_JIRA})
 
 
 @dataclass(frozen=True)
+class FirstFlow:
+    """For a Tell's place whose record named no flow: the first flow connected after the deploy,
+    who connected it and when, kept beside what the record named (ADR 0063, section 5)."""
+
+    mark: str
+    end: str | None
+    by: UserId | None
+    by_name: str | None
+    at: datetime
+
+
+TELL_NONE: Final = "not set up"
+"""A Tell's place in a record written while no Tell flow was connected: no flow."""
+TELL_SYSTEMS: Final = frozenset({"Teams", "email", "Teams and email"})
+"""The systems a Tell's place names (workflow_report.TELL_PLACES)."""
+FLOW_MARKS: Final = ("flow:", "address:")
+"""How a flow's one-way mark starts (orchestration.teams_flows), never an address."""
+
+
+@dataclass(frozen=True)
 class SystemPlace:
-    """A system a version uses, with the address and account the platform holds for it."""
+    """A system a version uses, with the address and account the platform holds for it. For a
+    Tell's place, the address is the one-way mark of the flow it posts through, or TELL_NONE, and
+    never an address (ADR 0063)."""
 
     system: str
     address: str | None
     account: str | None
+    end: str | None = field(default=None, compare=False)
+    """For a Tell's place, the last 4 characters of the flow's id, which tell flows apart. Words
+    only."""
+    first: FirstFlow | None = field(default=None, compare=False)
+    """For a Tell's place that named no flow, the first flow connected after it."""
 
 
 @dataclass(frozen=True)
@@ -1500,28 +1528,85 @@ def _objects(value: object) -> list[dict[str, Any]]:
     return [found for item in items if (found := _object(item))]
 
 
+def flow_of(place: SystemPlace) -> str | None:
+    """The flow a Tell's place names, as its mark, or None."""
+    address = place.address
+    return address if address is not None and address.startswith(FLOW_MARKS) else None
+
+
+def tell_moved(place: SystemPlace, now: SystemPlace | None) -> bool:
+    """A Tell's place moved only when the record goes by a flow, a flow is connected now, and the
+    two differ (ADR 0063, section 5). A record goes by the flow it named, or, with none, by the
+    first flow connected after it. One that named none and has no first flow yet goes by the one
+    connected now. A host named before ADR 0063 with no flow beside it is no flow at all, so any
+    flow connected now differs from it."""
+    connected = None if now is None else flow_of(now)
+    if connected is None:
+        return False
+    if (named := flow_of(place)) is not None:
+        return named != connected
+    if place.first is not None:
+        return place.first.mark != connected
+    return place.address != TELL_NONE
+
+
+def tell_words(place: SystemPlace) -> str:
+    """A Tell's place in words, by the flow it goes by, never by its mark or an address."""
+    end = place.end if flow_of(place) is not None else None
+    if flow_of(place) is not None:
+        return "the flow set when the platform was deployed" if end is None else f"flow …{end}"
+    if place.first is not None:
+        return "a flow" if place.first.end is None else f"flow …{place.first.end}"
+    if place.address == TELL_NONE:
+        return "not connected"
+    return "a flow that isn’t connected now"
+
+
+def tell_said(place: SystemPlace, zone: ZoneInfo) -> str | None:
+    """The deploy approval page's words for a Tell's place (ADR 0063, section 4). None for any
+    other system."""
+    if place.system not in TELL_SYSTEMS:
+        return None
+    first = place.first
+    if place.address == TELL_NONE and first is None:
+        return "Teams isn’t connected. Once it is, posts go out with no new approval."
+    said = f"Teams, through {tell_words(place)}"
+    if place.address == TELL_NONE and first is not None:
+        at = first.at.astimezone(zone)
+        by = first.by_name or "someone"
+        return f"{said}, connected by {by} on {at.day} {at:%b}, after this deploy."
+    return said
+
+
+def _moved(place: SystemPlace, now: SystemPlace | None) -> bool:
+    if place.system in TELL_SYSTEMS:
+        return tell_moved(place, now)
+    return now != place
+
+
 def moved_places(
     described: Described | None, held: Mapping[str, SystemPlace]
 ) -> list[tuple[SystemPlace, SystemPlace]]:
     """Each system a record names whose address or account the platform holds otherwise now
-    (ADR 0061, section 4), as the record names it and as it is held now. A record not yet
-    described names none."""
+    (ADR 0061, section 4), or, for a Tell's place, whose flow differs (`tell_moved`), as the record
+    names it and as it is held now. A record not yet described names none."""
     if described is None:
         return []
     return [
         (place, held.get(place.system, SystemPlace(place.system, None, None)))
         for place in described.systems
-        if held.get(place.system) != place
+        if _moved(place, held.get(place.system))
     ]
 
 
 def still_in_place(described: Described | None, held: Mapping[str, SystemPlace]) -> bool:
     """Every system a record names still has the address and account it names, as "Hold one
-    meaning of deployed version" asks. A system recorded with no address is never in place,
-    since nothing says where it pointed, and nor is a record not yet described. DG7 asks this at
-    a run's first call."""
+    meaning of deployed version" asks, or, for a Tell's place, the same flow. A system recorded
+    with no address is never in place, since nothing says where it pointed, and nor is a record
+    not yet described. DG7 asks this at a run's first call."""
     return described is not None and all(
-        place.address is not None and held.get(place.system) == place for place in described.systems
+        place.address is not None and not _moved(place, held.get(place.system))
+        for place in described.systems
     )
 
 
@@ -1711,12 +1796,48 @@ _OLD_STEPS: Final = """
 """As builder 0050, for a record whose steps don't say whether a proposal comes before each."""
 
 
+def _first(found: object) -> FirstFlow | None:
+    first = _object(found)
+    if not first.get("mark") or not first.get("at"):
+        return None
+    by = first.get("by")
+    return FirstFlow(
+        str(first["mark"]),
+        first.get("end"),
+        None if by is None else UserId(str(by)),
+        first.get("by_name"),
+        datetime.fromisoformat(str(first["at"])),
+    )
+
+
 def _places(rows: Sequence[Mapping[str, Any]]) -> tuple[SystemPlace, ...]:
-    return tuple(SystemPlace(s["system"], s["address"], s["account"]) for s in rows)
+    return tuple(
+        SystemPlace(s["system"], s["address"], s["account"], s.get("end"), _first(s.get("first")))
+        for s in rows
+    )
+
+
+def place_json(place: SystemPlace) -> dict[str, Any]:
+    kept: dict[str, Any] = {
+        "system": place.system,
+        "address": place.address,
+        "account": place.account,
+    }
+    if place.end is not None:
+        kept["end"] = place.end
+    if (first := place.first) is not None:
+        kept["first"] = {
+            "mark": first.mark,
+            "end": first.end,
+            "by": first.by,
+            "by_name": first.by_name,
+            "at": first.at.isoformat(),
+        }
+    return kept
 
 
 def _systems_json(systems: Sequence[SystemPlace]) -> object:
-    return json([{"system": s.system, "address": s.address, "account": s.account} for s in systems])
+    return json([place_json(s) for s in systems])
 
 
 def _asked_writes(document: Mapping[str, Any]) -> tuple[AskedWrite, ...]:

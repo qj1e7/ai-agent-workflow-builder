@@ -316,6 +316,17 @@ class DeployApprovals:
         async with self._db.transaction("orchestration") as uow:
             return await _names(uow, ids)
 
+    async def waiting(self) -> int:
+        """How many deploy approvals still wait for a decision, whoever may decide them."""
+        async with self._db.transaction("orchestration") as uow:
+            rows = await (
+                await uow.conn.execute(
+                    f"SELECT {COLUMNS} FROM orchestration.setup_requests WHERE ended IS NULL"
+                )
+            ).fetchall()
+            states = [await self._state(uow, _row_request(row)) for row in rows]
+        return sum(not isinstance(s.status, Approved | Declined | Closed) for s in states)
+
     async def waiting_for(self, principal: Principal) -> list[SetUpState]:
         """Every deploy approval still waiting that this person may decide now, by the gate's own
         rule, the newest first."""
@@ -494,6 +505,15 @@ class DeployApprovals:
                 ref = await self._message(request.id)
                 if ref is None:
                     return "it was never posted in Teams"
+                if ref.identity != await self._channel.identity_now():
+                    # The outcome goes only to the channel that had the request, as a run
+                    # approval's does (ADR 0063, section 6). It is posted to no other.
+                    log.warning(
+                        "the outcome of %s was not posted: the Teams channel that had the request"
+                        " isn't the one in use",
+                        request.id,
+                    )
+                    return None
                 after = None
                 if isinstance(state.status, Approved) and self._setups is not None:
                     after = await self._setups.after_yes(request.id)

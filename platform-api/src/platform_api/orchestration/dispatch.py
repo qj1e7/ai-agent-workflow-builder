@@ -263,13 +263,13 @@ class ApprovalOutcome:
 
 
 class ApprovalChannel(Protocol):
-    """Teams, or its practice copy. An adapter raises DispatchFailure when the post fails."""
+    """Teams, or its practice copy. An adapter raises DispatchFailure when the post fails. Its
+    name and identity are read when asked, since an Operator may change the channel on Settings
+    while the platform runs (ADR 0063)."""
 
-    @property
-    def name(self) -> str: ...
+    async def name_now(self) -> str: ...
 
-    @property
-    def identity(self) -> Identity: ...
+    async def identity_now(self) -> Identity: ...
 
     async def announce(self, notice: ApprovalNotice) -> MessageRef: ...
 
@@ -280,8 +280,7 @@ class SetUpChannel(Protocol):
     """Where set-up approvals are posted: the same Teams channel as a run's, or its practice
     copy. An adapter raises DispatchFailure when the post fails."""
 
-    @property
-    def name(self) -> str: ...
+    async def identity_now(self) -> Identity: ...
 
     async def announce_set_up(self, notice: SetUpNotice) -> MessageRef: ...
 

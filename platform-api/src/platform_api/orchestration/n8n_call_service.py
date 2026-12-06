@@ -187,6 +187,7 @@ from platform_api.orchestration.runs import (
     skipped_events,
     state_name,
     step_finished,
+    teams_address_renewed,
     working_on,
     write_done,
 )
@@ -206,7 +207,10 @@ from platform_api.orchestration.service import (
 from platform_api.orchestration.spec import CardsTask, Task, WatchlistTask
 from platform_api.orchestration.store import RunRecord, Store
 from platform_api.orchestration.system_keys import renewals_in
+from platform_api.orchestration.teams_setup import TELL_SYSTEMS, tell_renewed
 from platform_api.orchestration.tell import (
+    EMAIL_NOT_CONNECTED,
+    NOT_EMAILED,
     NOT_POSTED,
     NOTHING_TO_REPORT,
     REACH,
@@ -216,6 +220,7 @@ from platform_api.orchestration.tell import (
     Reach,
     TellMessage,
     TellOutlet,
+    TellsNow,
     Told,
     compose,
     ending_of,
@@ -417,7 +422,7 @@ class NodeCalls:
         box: Sealer | None = None,
         time_zone: ZoneInfo = TEAM_TIME_ZONE,
         gateway: WriteGateway | None = None,
-        tells: TellOutlet | None = None,
+        tells: TellsNow | None = None,
         failures: N8nFailures | None = None,
         switch: N8nSwitch | None = None,
         nudge: Callable[[], None] | None = None,
@@ -1149,11 +1154,19 @@ class NodeCalls:
         if deployed.pressed_at is None:
             return []
         renewals = await renewals_in(uow.conn)
-        return [
+        notes = [
             key_renewed(system, *renewals[system], self._time_zone)
             for system in deployed.systems
             if system in renewals and renewals[system][1] > deployed.pressed_at
         ]
+        tell = await tell_renewed(uow.conn)
+        if (
+            tell is not None
+            and tell[1] > deployed.pressed_at
+            and any(system in TELL_SYSTEMS for system in deployed.systems)
+        ):
+            notes.append(teams_address_renewed(*tell, self._time_zone))
+        return notes
 
     async def _end_quietly(
         self, uow: UnitOfWork, execution: N8nExecutionId, nothing: NothingToRun
@@ -1448,12 +1461,20 @@ class NodeCalls:
             return await self._keep_tell(
                 admitted, call, Told("nothing_to_report", NOTHING_TO_REPORT)
             )
-        setup = self._tells.setup
+        outlet = await self._tells.now()
+        setup = outlet.setup
+        left_out = None
+        if reach.email and not setup.email_to and not outlet.practice:
+            if not reach.card:
+                return await self._keep_tell(
+                    admitted, call, Told("not_set_up", EMAIL_NOT_CONNECTED)
+                )
+            reach, left_out = REACH["channel"], NOT_EMAILED
         if test:
             line = would_have_line(reach, setup.channel)
             return await self._keep_tell(admitted, call, Told("would_have_sent", line))
         message = compose(record.spec.use_case_name, results, reach, setup, record.run_id, ending)
-        return await self._send(admitted, call, self._tells, message, reach)
+        return await self._send(admitted, call, outlet, message, reach, left_out)
 
     async def _keep_tell(
         self, admitted: Admitted, call: NodeCall, answer: Told | Refused
@@ -1478,6 +1499,7 @@ class NodeCalls:
         outlet: TellOutlet,
         message: TellMessage,
         reach: Reach,
+        left_out: str | None = None,
     ) -> Kept | TryLater:
         """Keeps the Tell as sending before the post, so a flow that posted and then answered 5xx,
         or a stop mid-post, is never posted again: a repeat gets "sending, not confirmed"."""
@@ -1492,7 +1514,8 @@ class NodeCalls:
             await outlet.send(admitted.run_id, call.node_name, message)
             channel = outlet.setup.channel
             if not outlet.practice:
-                told = Told("sent", sent_line(reach, channel))
+                sent = sent_line(reach, channel)
+                told = Told("sent", sent if left_out is None else f"{sent} {left_out}")
             elif outlet.in_teams_panel and reach.card:
                 told = Told("posted_in_practice", posted_in_practice_line(reach, channel))
             else:

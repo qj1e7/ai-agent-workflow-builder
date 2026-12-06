@@ -267,4 +267,9 @@ def test_the_words_for_a_moved_system_read_well_for_a_name_of_several_words():
     assert what_moved([APPROVED_JIRA]) == (
         "The address or account of Jira, for approved changes, changed."
     )
-    assert what_moved(["Teams and email"]) == "The address or account of Teams and email changed."
+    assert what_moved(["GitHub Enterprise"]) == (
+        "The address or account of GitHub Enterprise changed."
+    )
+    assert what_moved(["Teams and email"]) == "Teams posts go through another flow now.", (
+        "a Tell goes by its flow, so its words say the flow (ADR 0063, section 5)"
+    )

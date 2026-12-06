@@ -350,6 +350,28 @@ class TellOutlet(Protocol):
     async def send(self, run_id: RunId, block: str, message: TellMessage) -> None: ...
 
 
+class TellsNow(Protocol):
+    """Where a Tell goes now, read when it sends, since an Operator sets the Tell flow on
+    Settings while the platform runs (ADR 0063, section 5)."""
+
+    async def now(self) -> TellOutlet: ...
+
+
+@dataclass(frozen=True)
+class FixedTells:
+    """One outlet, for a platform whose Tell setup never changes."""
+
+    outlet: TellOutlet
+
+    async def now(self) -> TellOutlet:
+        return self.outlet
+
+
+EMAIL_NOT_CONNECTED = "Email isn’t connected, so nothing was sent."
+NOT_EMAILED = "Email isn’t connected, so nothing was emailed."
+"""A Tell that emails while Settings, Teams posts has no one on the email list (ADR 0063)."""
+
+
 class TellPractice:
     """The practice copy of the Tell flow. It keeps each notice as the flow would get it."""
 

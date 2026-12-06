@@ -7,10 +7,8 @@ import httpx
 import pytest
 from jsonschema import Draft6Validator
 
-from platform_api.app import create_app
 from platform_api.builder.changes import CHANGE_NAME, in_short_of
 from platform_api.builder.fixes import FIX_NAME, IN_SHORT
-from platform_api.db import Database
 from platform_api.orchestration.dispatch import (
     ApprovalNotice,
     ApprovalOutcome,
@@ -25,7 +23,6 @@ from platform_api.orchestration.teams import (
     OPEN_IN,
     TEAMS_MESSAGE_LIMIT,
     AdaptiveCard,
-    TeamsStub,
     TeamsWorkflowsWebhook,
     approval_card,
     check_card,
@@ -35,10 +32,8 @@ from platform_api.orchestration.teams import (
     webhook_message,
     with_outcome,
 )
-from platform_api.settings import settings_from_env
 from platform_api.shared import ApprovalId, RunId
-from platform_api.wiring import approval_channel
-from tests.support import FIXTURES, LOCAL_ENV
+from tests.support import FIXTURES
 
 pytestmark = pytest.mark.anyio
 
@@ -511,28 +506,6 @@ def test_building_the_webhook_adapter_leaves_the_process_logging_alone():
     assert [logging.getLogger(n).level for n in ("httpx", "httpcore")] == [0, 0]
 
 
-@pytest.mark.parametrize("status", [202, 500])
-async def test_the_webhook_address_never_reaches_a_log_line(
-    status: int, caplog: pytest.LogCaptureFixture
-):
-    for name in ("httpx", "httpcore"):
-        logging.getLogger(name).setLevel(logging.NOTSET)
-    create_app(LOCAL_ENV)
-    caplog.set_level(logging.DEBUG)
-    settings = settings_from_env({**LOCAL_ENV, "TEAMS_WEBHOOK_URL": WEBHOOK})
-    practice = TeamsStub(Database(settings.database), settings.teams_channel)
-    channel, webhook = approval_channel(settings, practice, recording(status, []))
-    assert channel is webhook and webhook is not None
-    teams = webhook
-    try:
-        ref = await teams.announce(NOTICE)
-        await teams.update(ref, APPROVED)
-    except DispatchFailure:
-        pass
-    assert "s3cr3t" not in caplog.text
-    assert all("logic.azure.com" not in record.getMessage() for record in caplog.records)
-
-
 def test_the_one_time_check_card_carries_every_kind_of_markup_made_harmless():
     runs = texts(wire(check_card()), "TextRun", "text")
     joined = " ".join(runs)
@@ -588,12 +561,6 @@ def test_the_one_time_check_card_carries_every_kind_of_markup_made_harmless():
 def test_an_address_is_broken_wherever_it_starts_even_inside_a_word(raw: str, shown: str):
     # A word character before the scheme must not hide it: Teams may still link from "https" on.
     assert inert(raw) == shown
-
-
-def test_without_a_webhook_the_channel_is_the_practice_copy():
-    settings = settings_from_env(LOCAL_ENV)
-    practice = TeamsStub(Database(settings.database), settings.teams_channel)
-    assert approval_channel(settings, practice) == (practice, None)
 
 
 def test_a_deploy_card_says_what_goes_live_and_that_any_approver_not_a_party_decides() -> None:

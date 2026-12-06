@@ -10,13 +10,14 @@ import pytest
 from platform_api.monitoring import ActivityEvent
 from platform_api.orchestration.approvals import Verdict
 from platform_api.orchestration.model_settings import SettingsState
+from platform_api.orchestration.people_store import People
 from platform_api.orchestration.service import Orchestrator
 from platform_api.orchestration.store import SHOW_OUTCOME, Store
 from platform_api.orchestration.teams import TeamsStub
 from platform_api.orchestration.write_actions import WriteGateway
 from platform_api.settings import settings_from_env
 from platform_api.shared import ApprovalId, Digest, RunId
-from platform_api.wiring import approval_channel, connections_for, jira_for
+from platform_api.wiring import approval_channel, connections_for, jira_for, teams_setup_for
 from tests.conftest import PostgresUrls
 from tests.support import BOB, LOCAL_ENV, SPEC
 from tests.test_connections import FakeModels, FakeSystemGitHub, FakeSystemJira
@@ -66,7 +67,10 @@ class Switches:
         settings = settings_from_env(env)
         jira, _ = jira_for(settings, self.h.db, self.client)
         practice = TeamsStub(self.h.db, settings.teams_channel)
-        channel, _ = approval_channel(settings, practice, self.client)
+        setup = teams_setup_for(
+            settings, self.h.db, People(self.h.db), None, httpx.MockTransport(self.channels.handle)
+        )
+        channel = approval_channel(setup, practice)
         _, channel = connections_for(
             settings,
             self.h.db,

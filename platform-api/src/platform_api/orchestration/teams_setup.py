@@ -24,7 +24,7 @@ from typing import Any, Final, Literal, Protocol
 
 import httpx
 
-from platform_api.db import Database
+from platform_api.db import Connection, Database
 from platform_api.orchestration.confirmations import ConfirmationStore
 from platform_api.orchestration.n8n_credentials import Vault
 from platform_api.orchestration.platform_addresses import PlatformAddresses
@@ -94,6 +94,7 @@ class FlowPoster:
 
     def __init__(self, transport: httpx.AsyncBaseTransport) -> None:
         self._transport = transport
+        self.closed = False
 
     async def post(self, url: str, body: Mapping[str, Any]) -> int:
         try:
@@ -111,6 +112,7 @@ class FlowPoster:
 
     async def close(self) -> None:
         await self._transport.aclose()
+        self.closed = True
 
 
 @dataclass(frozen=True)
@@ -169,8 +171,10 @@ class TeamsNow:
         return {"approvals": self.approvals, "tell": self.tell, "requests": self.requests}[kind]
 
     def requests_go_to(self) -> Posting:
-        """Team requests post at their own address, else at the approval requests one (ADR 0038)."""
-        return self.requests if isinstance(self.requests, Connected) else self.approvals
+        """Team requests post at their own address, else, with none saved or set, at the approval
+        requests one (ADR 0038). One saved that can't be used sends nowhere else."""
+        none = isinstance(self.requests, NotConnected) and self.requests.why == "none"
+        return self.approvals if none else self.requests
 
 
 @dataclass(frozen=True)
@@ -321,6 +325,23 @@ def _sent_words(kind: PostsKind, channel: str | None, emailed: bool) -> str:
     return f"Sent a test post. Check {where}{' and your inbox' if emailed else ''}."
 
 
+TELL_SYSTEMS: Final = ("Teams", "email", "Teams and email")
+"""The systems a deploy record names for a Tell's place (builder/workflow_report.py)."""
+
+
+async def tell_renewed(conn: Connection) -> tuple[str, datetime] | None:
+    """Who renewed the Tell flow's address last, by name, and when: a renewal pauses nothing, so
+    the run log says it (ADR 0063, section 5)."""
+    row = await (
+        await conn.execute(
+            "SELECT r.display, t.renewed_at FROM orchestration.teams_posts t"
+            " LEFT JOIN orchestration.people r ON r.id = t.renewed_by"
+            " WHERE t.kind = 'tell' AND t.sealed IS NOT NULL AND t.renewed_at IS NOT NULL"
+        )
+    ).fetchone()
+    return None if row is None else (row["display"] or "Someone", row["renewed_at"])
+
+
 _ROW = """
     SELECT t.kind, t.sealed, t.mark, t.flow_end, t.channel, t.email_to, t.connected_by,
         c.display AS connected_by_name, t.connected_at, t.renewed_by,
@@ -359,6 +380,16 @@ class TeamsSetup:
         """The builder's side, bound once both are built."""
         self._records = records
 
+    async def settle(self) -> None:
+        """Beside each deploy record that named no flow, the first flow connected after it. The
+        save does it, and the sweep again before each look, for a record written meanwhile."""
+        if self._records is not None:
+            await self._records.note_first(await self.tell_flows())
+
+    def counts_deploys(self, waiting: Callable[[], Awaitable[int]]) -> None:
+        """The deploy approvals still waiting, bound once they are built."""
+        self._deploys_waiting = waiting
+
     @property
     def hosts_named(self) -> bool:
         return bool(self._hosts)
@@ -370,6 +401,14 @@ class TeamsSetup:
     @property
     def poster(self) -> FlowPoster:
         return self._poster
+
+    @property
+    def deploy(self) -> DeployTeams:
+        return self._deploy
+
+    @property
+    def db(self) -> Database:
+        return self._db
 
     async def now(self) -> TeamsNow:
         """Where each kind of post goes now, read when it is asked, so nothing needs a restart."""
@@ -546,7 +585,7 @@ class TeamsSetup:
         async with self._db.connection("orchestration") as conn:
             row = await (
                 await conn.execute(
-                    "SELECT count(*) AS n FROM orchestration.runs WHERE state = 'awaiting_approval'"
+                    "SELECT count(*) AS n FROM orchestration.runs WHERE state = 'AwaitingApproval'"
                 )
             ).fetchone()
         runs = 0 if row is None else int(row["n"])

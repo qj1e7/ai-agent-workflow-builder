@@ -1066,6 +1066,19 @@ def key_renewed(system: str, by: str, at: datetime, zone: ZoneInfo) -> PendingEv
     )
 
 
+def teams_address_renewed(by: str, at: datetime, zone: ZoneInfo) -> PendingEvent:
+    """The Tell flow's address was renewed after the run's version was deployed, which pauses
+    nothing (ADR 0063, section 5)."""
+    shown = at.astimezone(zone)
+    return PendingEvent(
+        PLATFORM,
+        "key_renewed",
+        f"The Teams address was renewed by {by} on {shown.day} {shown:%b}, {shown:%H:%M}, after "
+        "this version was deployed.",
+        KeyRenewedData(system="Teams", by=by, at=at),
+    )
+
+
 def _approval_requested(
     approval_id: ApprovalId, steps: list[ApprovalStepView], link: str
 ) -> PendingEvent:
