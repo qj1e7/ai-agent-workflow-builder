@@ -22,7 +22,8 @@ log=$(mktemp)
 trap 'rm -f "$log"' EXIT
 
 status=0
-docker run --rm --volume "$PWD:/repo:ro" \
+# Git Bash on Windows rewrites Linux paths such as /work before docker sees them. MSYS_NO_PATHCONV stops that, and does nothing elsewhere.
+MSYS_NO_PATHCONV=1 docker run --rm --volume "$PWD:/repo:ro" \
   --env GIT_CONFIG_COUNT=1 --env GIT_CONFIG_KEY_0=safe.directory --env GIT_CONFIG_VALUE_0=/repo \
   "$GITLEAKS_IMAGE" detect --source /repo --log-opts="$range" --redact --verbose \
   2>&1 | tee "$log" || status=$?

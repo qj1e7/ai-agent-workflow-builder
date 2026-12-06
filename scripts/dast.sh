@@ -59,7 +59,8 @@ run_zap() {
   shift 2
   for try in 1 2; do
     # ZAP unpacks its add-ons into its home and temp folders. In memory, they leave nothing behind and need no free disk.
-    docker run --rm --name "$zap_name" --network "$network" \
+    # Git Bash on Windows rewrites Linux paths such as /work before docker sees them. MSYS_NO_PATHCONV stops that, and does nothing elsewhere.
+    MSYS_NO_PATHCONV=1 docker run --rm --name "$zap_name" --network "$network" \
       --tmpfs /home/zap/.ZAP:rw,exec,uid=1000,gid=1000,size=1g --tmpfs /tmp:rw,exec,size=512m \
       --volume "$root/$stack_out:/zap/wrk:rw" \
       "$ZAP_IMAGE" "$@" -P "$zap_port" -c "$rules" -z "$zap_options" \

@@ -43,7 +43,8 @@ for source in "$work"/*.mmd; do
   "$check_only" && break
   name="$(basename "$source" .mmd)"
   # The browser profile lives in memory, so a nearly full Docker disk cannot stop the render.
-  if docker run --rm --tmpfs /tmp:size=512m -u "$(id -u):$(id -g)" -v "$work:/data" "$MERMAID_IMAGE" \
+  # Git Bash on Windows rewrites Linux paths such as /work before docker sees them. MSYS_NO_PATHCONV stops that, and does nothing elsewhere.
+  if MSYS_NO_PATHCONV=1 docker run --rm --tmpfs /tmp:size=512m -u "$(id -u):$(id -g)" -v "$work:/data" "$MERMAID_IMAGE" \
     -i "/data/$name.mmd" -o "/data/$name.png" -c /data/config.json -b white -s 2 >"$work/$name.log" 2>&1; then
     cp "$work/$name.png" "$out/$name.png"
     echo "rendered $out/$name.png"
