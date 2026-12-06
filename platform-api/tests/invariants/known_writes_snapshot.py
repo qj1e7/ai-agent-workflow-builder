@@ -45,7 +45,7 @@ TEAM: Final = Team(
     KnownOptions(frozenset(), {}, {}),
     tell_flow=True,
 )
-NEW_NOTES: Final = frozenset({"practice_skips_the_ask"})
+NEW_NOTES: Final = frozenset({"not_checked_in_practice"})
 """The risk note the amendment adds. The report may gain it, and nothing else."""
 
 type Answers = dict[str, Any]

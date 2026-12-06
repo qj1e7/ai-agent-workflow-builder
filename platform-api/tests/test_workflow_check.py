@@ -1759,6 +1759,18 @@ def feed(document: Doc, url: str) -> Doc:
     )
 
 
+def a_post_an_ask_guards() -> Doc:
+    """The release notice with no Agent and an Ask an Approver before its Slack post, written
+    out: a version with no known write step (ADR 0055, amended 6 Dec 2026)."""
+    document = link(without(release_notice(), "Compare"), "Read release", "Newer?")
+    ask = node(release_check(), "Ask an Approver")
+    document["nodes"].append(ask)
+    document["connections"]["Newer?"]["main"][0] = []
+    link(document, "Newer?", "Ask an Approver")
+    link(document, "Ask an Approver", "Tell Slack", 1)
+    return link(document, "Ask an Approver", "Nothing to change", 3)
+
+
 BREAKS: dict[str, Callable[[], Doc]] = {
     "unreadable": lambda: {"nodes": "none"},
     "block_off": lambda: with_block(release_check(), "n8n-nodes-base.executeCommand", "Run it"),
@@ -1847,6 +1859,7 @@ BREAKS: dict[str, Callable[[], Doc]] = {
     "block_not_connected": block_not_connected,
     "proposed_after_the_step": proposed_after_the_step,
     "agent_never_proposes": changed(release_check, "Compare", "parameters", "agent", value=READER),
+    "not_checked_in_practice": a_post_an_ask_guards,
     "reads_before_the_step": changed(
         release_check,
         "Create ticket",
@@ -1941,6 +1954,7 @@ FATES: dict[str, str] = {
     "block_not_connected": "stop",
     "proposed_after_the_step": "note",
     "agent_never_proposes": "note",
+    "not_checked_in_practice": "note",
     "reads_before_the_step": "stop",
 }
 """DG10's table (DEPLOY-GATE-PLAN, "Turn blocking findings into risk notes"): what each rule does

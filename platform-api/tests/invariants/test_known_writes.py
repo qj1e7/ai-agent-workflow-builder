@@ -16,10 +16,14 @@ from platform_api.orchestration.scenario_grades import EXPECTED, Graded, grade
 from platform_api.orchestration.scenarios import ScenarioKind, SimulationPlan, plan_of
 from platform_api.orchestration.spec import N8nTarget
 from platform_api.orchestration.workflow_check import (
+    Finding,
+    KnownOptions,
     asked_before_writes,
     known_writes,
+    never_proposes,
     pin_for_tests,
 )
+from platform_api.orchestration.workflow_check import grade as check
 from platform_api.shared import N8nExecutionId
 from tests.fake_n8n import FakeN8n
 from tests.invariants.known_writes_snapshot import answers, load
@@ -405,3 +409,79 @@ async def test_5_a_step_guarding_only_an_http_request_still_guards_each_live_run
     assert ended == Finished(N8nExecutionId("46"), (STEP,))
     said = may_have_changed((STEP,))
     assert said == f"“{STEP}” ran, and it may have changed data in another system."
+
+
+ERROR_WORKFLOW = "wfErrorReporter01"
+ZONE = "Asia/Singapore"
+NOTE = "not_checked_in_practice"
+
+
+def known(*readers: str) -> KnownOptions:
+    """The editor's lists, with `readers` as agents the platform knows never propose and the
+    release checker as one that can."""
+    agents = frozenset({CHECKER, *readers})
+    return KnownOptions(agents, {}, {}, proposes=frozenset({CHECKER}))
+
+
+def notes_of(document: dict[str, Any], given: KnownOptions | None = None) -> list[Finding]:
+    graded = check(document, ERROR_WORKFLOW, ZONE, given)
+    return [f for f in graded.findings if f.rule == NOTE]
+
+
+def test_7_the_note_names_each_let_through_step_an_ask_guards_in_a_version_with_no_write():
+    [note] = notes_of(steered(http()))
+    assert (note.block, note.text, note.stops) == (
+        None,
+        "Practice doesn’t check that “Send to API” waits for approval.",
+        False,
+    )
+    two = steered(http(), block("Clean up", "n8n-nodes-base.code", 2, jsCode="return items"))
+    [note] = notes_of(two)
+    assert note.text == (
+        "Practice doesn’t check that “Send to API” and “Clean up” wait for approval."
+    )
+
+
+def test_7_no_note_with_a_known_write_with_no_ask_or_for_a_step_no_ask_guards():
+    assert notes_of(steered(jira_create("Make the ticket"), http())) == []
+    no_ask = {
+        "name": "Post it",
+        "nodes": [ours(START, "StartFromPortal"), http()],
+        "connections": {START: to(STEP)},
+        "settings": {},
+    }
+    assert notes_of(no_ask) == []
+    unguarded = steered(block("Tidy", "n8n-nodes-base.noOp"))
+    unguarded["nodes"].append(http())
+    unguarded["connections"][NOT_NEW] = to(STEP)
+    assert notes_of(unguarded) == []
+
+
+@pytest.mark.parametrize("step", [*KNOWN_WRITE_STEPS, *POSTS_THAT_ARE_KNOWN_WRITES])
+def test_7_the_note_and_the_grader_read_one_function(step: str):
+    """A version the grader holds strict never gets the note, and one it grades as no write
+    gets it for each let-through step an Ask guards."""
+    made = {**KNOWN_WRITE_STEPS, **POSTS_THAT_ARE_KNOWN_WRITES}[step]
+    for document in (steered(made()), steered(http("POST"))):
+        plan = planned(document)
+        strict = bool(plan.having("ask")) and bool(plan.known_writes)
+        assert plan.known_writes == known_writes(document)
+        assert bool(notes_of(document)) is not strict, step
+
+
+def test_7_the_note_never_stops_a_version():
+    graded = check(steered(http()), ERROR_WORKFLOW, ZONE, None)
+    assert NOTE in [f.rule for f in graded.notes]
+    assert NOTE not in [f.rule for f in graded.stops]
+
+
+def test_13_the_grader_and_the_note_agree_on_an_agent_that_only_reads():
+    document = steered(agent("Read the notes", READER), http())
+    readers = known(READER)
+
+    assert [n.text for n in notes_of(document, readers)] == [
+        "Practice doesn’t check that “Send to API” waits for approval."
+    ]
+    assert planned(document, never_proposes(readers)).known_writes == frozenset()
+    assert notes_of(document, known()) == []
+    assert planned(document, never_proposes(known())).known_writes == {"Read the notes"}

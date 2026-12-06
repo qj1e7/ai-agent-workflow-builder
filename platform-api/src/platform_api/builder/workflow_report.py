@@ -12,7 +12,7 @@ Pure. It needs no running n8n, and it grades the version itself under today's ru
 import re
 from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
-from typing import Any, Literal
+from typing import Any, Final, Literal
 
 from pydantic import JsonValue
 
@@ -545,6 +545,11 @@ def quoted(text: str) -> Quoted:
 _quote = quoted
 
 
+NAMES_ITS_BLOCKS: Final = frozenset({"not_checked_in_practice"})
+"""The rules whose finding names several blocks, so the flag reads the finding's own words. Its
+note has no Passed line: a version with none may still skip the approval step in practice."""
+
+
 def _flags(findings: Sequence[Finding]) -> tuple[Flag, ...]:
     """Each finding in FLAG_RULES order, the stops and the risk notes."""
     flags: list[Flag] = []
@@ -554,7 +559,8 @@ def _flags(findings: Sequence[Finding]) -> tuple[Flag, ...]:
                 continue
             clears = f.clears or row.clears
             block = None if f.block is None else _quote(f.block)
-            flags.append(Flag(rule, block, row.what, row.why, clears, _takes(clears)))
+            what = KEY_SHAPE.sub(HIDDEN, f.text) if rule in NAMES_ITS_BLOCKS else row.what
+            flags.append(Flag(rule, block, what, row.why, clears, _takes(clears)))
     return tuple(flags)
 
 
@@ -617,6 +623,8 @@ def _applies(rule: RuleId, flow: Flow) -> bool:
             return bool(flow.of_kind("tell"))
         case "no_run_time" | "run_time_unshowable":
             return bool(flow.of_kind("schedule"))
+        case "not_checked_in_practice":
+            return False
         case _:
             return True
 

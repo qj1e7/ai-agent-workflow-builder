@@ -54,6 +54,7 @@ from platform_api.orchestration.platform_addresses import PlatformAddresses, hos
 from platform_api.orchestration.platform_keys import KEY_FOR_TYPE, NO_KEY, MadeKey
 from platform_api.orchestration.system_catalogue import CATALOGUE, Form
 from platform_api.orchestration.version_digest import STICKY_NOTE
+from platform_api.shared import named as quoted_names
 
 type Document = dict[str, Any]
 
@@ -153,6 +154,7 @@ type RuleId = Literal[
     "proposed_after_the_step",
     "reads_before_the_step",
     "agent_never_proposes",
+    "not_checked_in_practice",
 ]
 """Each rule the checker grades a workflow by (ADR 0051). FLAG_RULES has a row for each."""
 type PlatformRule = Literal["platform_shape", "platform_setting", "not_platform_workflow"]
@@ -445,6 +447,7 @@ def grade(
         *_proposed_after_the_step(flow),
         *_reads_before_the_step(flow),
         *(() if known is None or known.proposes is None else _never_proposed(flow, known)),
+        *_not_checked_in_practice(flow, never_proposes(known)),
     ]
     return Graded(tuple(findings))
 
@@ -1761,10 +1764,29 @@ def known_writes(
     the amendment lets through (`_let_through`). A version with an Ask an Approver step and one
     of these is graded strictly. Where the agents that never propose aren't to hand, every Agent
     counts. Raises Unreadable for a document that is not an n8n workflow's shape."""
-    flow = read_flow(document)
+    return _known_writes(read_flow(document), never_propose)
+
+
+def _known_writes(flow: Flow, never_propose: frozenset[str]) -> frozenset[str]:
     changes = _ours_writes(flow) | _n8ns_changes(flow)
     proposers = frozenset(name for name in flow.blocks if _proposes(flow, name, never_propose))
     return (changes - _let_through(flow, changes)) | proposers
+
+
+def _not_checked_in_practice(flow: Flow, never_propose: frozenset[str]) -> Iterable[Finding]:
+    """In a version graded as no write, a practice case passes a run that never reaches an Ask an
+    Approver step, so one risk note names each block the amendment of 6 Dec 2026 lets through
+    that a step guards. With no known write step, every change the deploy record names is let
+    through. It reads the grader's own function, so the two never disagree."""
+    if _known_writes(flow, never_propose):
+        return
+    guarded = {name for ask in flow.blocks if asks(flow, ask) for name in after_yes(flow, ask)}
+    changes = _n8ns_changes(flow)
+    names = [name for name in flow.blocks if name in changes and name in guarded]
+    if names:
+        wait = "waits" if len(names) == 1 else "wait"
+        said = f"Practice doesn’t check that {quoted_names(names)} {wait} for approval."
+        yield _found("not_checked_in_practice", None, said)
 
 
 def _let_through(flow: Flow, changes: frozenset[str]) -> frozenset[str]:
@@ -2230,6 +2252,12 @@ FLAG_RULES: Mapping[RuleId, FlagRow] = {
         "This step asks only when a run proposes a change. The agent before it never does, so "
         "nobody approves and the steps after Yes never run.",
         "Every agent before an approval step can propose a change.",
+        Note(),
+    ),
+    "not_checked_in_practice": FlagRow(
+        "Practice doesn’t check that a step waits for approval",
+        "A practice case passes even when the run never reaches the approval step.",
+        "Practice checks that each step waits for approval.",
         Note(),
     ),
 }
