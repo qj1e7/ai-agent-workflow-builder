@@ -27,12 +27,19 @@ CI fails when the committed file differs from what the pin gives.
 ## Rules
 
 - Our pin holds the door. A type is written only when the committed catalogue holds it, unhidden
-  and unheld. Community types can never appear, because our catalogue never carries one.
+  and unheld, and a tool n8n makes of a held or hidden block stays out with it. Community types
+  can never appear, because our catalogue never carries one.
+- `describe_block` shows only the configurations for the resource and operation it describes,
+  taking n8n's defaults where a configuration names none, and shows none when the class file
+  turns that operation or the whole block off.
 - A configuration keeps only the top-level parameters the pinned image names for that block. What
   sits inside a kept parameter comes from the template as written, so it is shown as an example,
   never used as a rule. The plan check and the safety checker decide what runs, as before.
-- Credentials are never read from the source, and any parameter or key named for a password,
-  token, secret, key or authorization is dropped at generation.
+- Credentials are never read from the source. At generation, these are dropped: any parameter or
+  field named for a password, token, secret, API key or authorization (by whole words of the
+  name, so `maxTokens` stays); a name and value pair whose name is one, as n8n stores headers;
+  and any value shaped like a key, such as a Bearer header, a known key prefix, a long run of
+  letters and digits, or a link that carries one (another person's file or a signed link).
 - The file stamps its source (`n8n-mcp@<version>`) and its MIT license inside itself.
 - A missing or unreadable examples file costs the drafter its examples and nothing else. Drafting
   runs without it, exactly as it did until now.

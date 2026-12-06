@@ -13,8 +13,6 @@ or unreadable costs the drafter its examples and nothing else.
 
 The agent-runtime image carries the file at `IN_THE_IMAGE`.
 
-The agent-runtime image carries the file at `IN_THE_IMAGE`.
-
     python -m agent_runtime.catalogue [path]
 
 prints the image the catalogue was made from, or why it can't be used.
@@ -23,7 +21,7 @@ prints the image the catalogue was made from, or why it can't be used.
 import json
 import re
 import sys
-from collections.abc import Collection, Mapping, Sequence
+from collections.abc import Callable, Collection, Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Final, cast
@@ -133,14 +131,30 @@ def is_expression(value: object) -> bool:
     return isinstance(value, str) and value.startswith("=")
 
 
-def _shown_examples(entry: Mapping[str, Any]) -> Json:
-    """One type's examples, cut tighter than the file itself: what `describe_block` sends shares
-    the drafter's one tool result with the block's whole parameter list (ADR 0057)."""
+def _shown_examples(entry: object, fits: Callable[[Mapping[str, object]], bool]) -> Json:
+    """One type's examples that fit what was asked, cut tighter than the file itself: what
+    `describe_block` sends shares the drafter's one tool result with the block's whole parameter
+    list (ADR 0057). An entry or a configuration of the wrong shape is passed over, never raised,
+    because the examples file costs the drafter at most its examples."""
+    if not isinstance(entry, Mapping):
+        return {}
+    body = cast("Mapping[str, object]", entry)
     shown: Json = {}
-    if configs := list(cast("list[object]", entry.get("configs") or []))[:MOST_EXAMPLES]:
-        shown["configs"] = configs
-    if docs := str(entry.get("docs") or "")[:DOCS_SHOWN]:
-        shown["docs"] = docs
+    configs = body.get("configs")
+    if isinstance(configs, list):
+        kept: list[object] = []
+        for config in cast("list[object]", configs):
+            if not isinstance(config, Mapping):
+                continue
+            one = cast("Mapping[str, object]", config)
+            parameters = one.get("parameters")
+            if isinstance(parameters, Mapping) and fits(cast("Mapping[str, object]", parameters)):
+                kept.append(one)
+        if kept:
+            shown["configs"] = kept[:MOST_EXAMPLES]
+    docs = body.get("docs")
+    if isinstance(docs, str) and docs:
+        shown["docs"] = docs[:DOCS_SHOWN]
     return shown
 
 
@@ -243,9 +257,45 @@ class Catalogue:
             described["resource"] = resource
         parameters = cast(list[Json], group["parameters"])
         answer = described | {"parameters": _shown(parameters, known, top=True, skip=known)}
-        if (entry := self._examples.get(node_type)) and (shown := _shown_examples(entry)):
+        if shown := self._examples_for(node_type, group, chosen, picked):
             answer["examples"] = shown
         return answer
+
+    def _examples_for(
+        self, node_type: str, group: Json, version: float, picked: Json | None
+    ) -> Json:
+        """The examples file's configurations for the resource and operation described, and none
+        when the class file turns that operation or the whole block off: an example never shows
+        the drafter a shape the platform won't run (ADR 0057). A configuration that names no
+        resource or operation has n8n's defaults for them, as n8n's editor would."""
+        if group.get("class") == "off" or (picked or {}).get("class") == "off":
+            return {}
+        parameters = cast(list[Json], group.get("parameters") or [])
+        asked = (picked.get("resource"), picked.get("value")) if picked is not None else None
+
+        def default(name: str, known: Mapping[str, object]) -> object:
+            return next(
+                (
+                    p.get("default")
+                    for p in parameters
+                    if p.get("name") == name
+                    and _left(cast(Mapping[str, Any], p.get("displayOptions") or {}), known, True)
+                    is not None
+                ),
+                None,
+            )
+
+        def fits(config: Mapping[str, object]) -> bool:
+            if asked is None:
+                return True
+            known: dict[str, object] = {"@version": version}
+            resource = config.get("resource", default("resource", known))
+            if resource is not None:
+                known["resource"] = resource
+            operation = config.get("operation", default("operation", known))
+            return (resource, operation) == asked
+
+        return _shown_examples(self._examples.get(node_type), fits)
 
     def block(self, node_type: str) -> Json:
         """The block as the catalogue holds it: its name, its default version, and what the

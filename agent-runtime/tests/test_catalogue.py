@@ -376,13 +376,48 @@ def test_a_real_configuration_arrives_on_a_described_block(raw: Json):
             }
         },
     )
-    shown = with_examples.describe_block(SLACK, 2.6, "message", "search")["examples"]
+    shown = with_examples.describe_block(SLACK, 2.6, "message", "post")["examples"]
     assert len(shown["configs"]) == 2
     assert shown["docs"] == "x" * 400
 
 
+def test_only_examples_of_the_described_operation_arrive(raw: Json):
+    """A configuration that names no resource or operation has n8n's defaults: for Slack,
+    message and post. Examples of another operation never reach the drafter (ADR 0057)."""
+    post = {"template": "Daily note", "parameters": {"channel": "C1"}}
+    create = {"template": "New room", "parameters": {"resource": "channel", "operation": "create"}}
+    with_examples = Catalogue(raw, {SLACK: {"configs": [create, post]}})
+    shown = with_examples.describe_block(SLACK, 2.6, "message", "post")["examples"]
+    assert shown["configs"] == [post]
+    # The class file turns channel create off, so its own example is not shown either.
+    assert "examples" not in with_examples.describe_block(SLACK, 2.6, "channel", "create")
+
+
+def test_an_operation_the_class_file_turns_off_gets_no_examples(raw: Json):
+    searched = {"template": "Find", "parameters": {"operation": "search"}}
+    with_examples = Catalogue(raw, {SLACK: {"configs": [searched], "docs": "d"}})
+    assert "examples" not in with_examples.describe_block(SLACK, 2.6, "message", "search")
+
+
+@pytest.mark.parametrize(
+    "entry",
+    [
+        "oops",
+        {"configs": "abc"},
+        {"configs": ["text", 3, {"parameters": "x"}], "docs": 7},
+    ],
+)
+def test_an_examples_entry_of_the_wrong_shape_costs_only_the_examples(raw: Json, entry: object):
+    described = Catalogue(raw, {SLACK: entry}).describe_block(SLACK, 2.6, "message", "post")
+    assert "examples" not in described
+    assert (
+        described["parameters"]
+        == Catalogue(raw).describe_block(SLACK, 2.6, "message", "post")["parameters"]
+    )
+
+
 def test_without_examples_a_block_is_described_exactly_as_before(raw: Json):
-    plain = Catalogue(raw).describe_block(SLACK, 2.6, "message", "search")
+    plain = Catalogue(raw).describe_block(SLACK, 2.6, "message", "post")
     assert "examples" not in plain
 
 
