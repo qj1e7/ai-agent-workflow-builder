@@ -326,6 +326,14 @@ async def test_every_refusal_names_no_address(ts: Lab, caplog: pytest.LogCapture
             "That isn’t your team’s Power Automate flow address.",
         )
         shows_nothing(refused.text)
+    for pasted, words in [
+        ([flow(A)], "One line isn’t an email."),
+        ([f"{flow(A)}@elsewhere.example"], "One line isn’t at a domain the team may email."),
+        (["s3cr3t-sig" * 9], "One line isn’t an email."),
+    ]:
+        refused = await ts.save("tell", address=flow(B), email_to=pasted)
+        assert (refused.status_code, refused.json()["detail"]) == (422, words)
+        shows_nothing(refused.text)
     assert ts.flow.posts == []
     shows_nothing(*(r.getMessage() for r in caplog.records))
     assert any("refused" in r.getMessage() for r in caplog.records), "a refusal is logged with who"

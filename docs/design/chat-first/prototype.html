@@ -4397,7 +4397,9 @@ function tpSave(form, sure = false) {
   if (addr && !m) return say('That isn’t your team’s Power Automate flow address.');
   if (!addr && r.st !== 'on') return say('Paste the address from your flow’s first step.');
   const bad = mail.find((x) => !/^[^@\s,;<>]+@codesparks\.example$/i.test(x));
-  if (bad) return say(/^[^@\s,;<>]+@[^@\s,;<>]+\.[^@\s,;<>]+$/.test(bad) ? `${bad} isn’t at a domain the team may email.` : `“${bad}” isn’t one email.`);
+  // An entry that may be an address pasted in the wrong box is never said back.
+  const sayable = bad && bad.length <= 80 && !/[/?=]/.test(bad);
+  if (bad) return say(/^[^@\s,;<>]+@[^@\s,;<>]+\.[^@\s,;<>]+$/.test(bad) ? (sayable ? `${bad} isn’t at a domain the team may email.` : 'One line isn’t at a domain the team may email.') : (sayable ? `“${bad}” isn’t one email.` : 'One line isn’t an email.'));
   const flow = m ? m[3].slice(-4) : r.flow;
   const other = (r.st === 'on' || r.st === 'settings') && flow !== r.flow;
   if (!sure) {

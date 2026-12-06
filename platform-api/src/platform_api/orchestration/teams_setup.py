@@ -65,6 +65,11 @@ NOT_TAKEN: Final = "The flow didn’t take the test post ({answer}). Nothing cha
 NO_ANSWER: Final = "no answer"
 NOT_ONE_EMAIL: Final = "“{email}” isn’t one email."
 NOT_A_DOMAIN: Final = "{email} isn’t at a domain the team may email."
+LINE_NOT_ONE_EMAIL: Final = "One line isn’t an email."
+LINE_NOT_A_DOMAIN: Final = "One line isn’t at a domain the team may email."
+QUOTED_UP_TO: Final = 80
+"""An entry longer, or with a /, ? or =, may be an address pasted in the wrong box, so the
+refusal never says it back (Fable m1)."""
 CHANNEL_NAME: Final = "A channel name is 1 to 80 characters."
 TEST_POST: Final = "A test post from AI Workflow Builder."
 TEST_POST_SAYS: Final = "Teams posts are connected here. No action needed."
@@ -297,10 +302,16 @@ def _email_problem(email: str, domains: frozenset[str]) -> Refused | None:
         or any(c.isspace() or c in ";,<>\"'()[]\\" for c in email)
         or "@" in domain
     ):
-        return Refused(NOT_ONE_EMAIL.format(email=email), "not_one_email")
+        words = NOT_ONE_EMAIL.format(email=email) if _sayable(email) else LINE_NOT_ONE_EMAIL
+        return Refused(words, "not_one_email")
     if domain.lower() not in domains:
-        return Refused(NOT_A_DOMAIN.format(email=email), "not_a_domain")
+        words = NOT_A_DOMAIN.format(email=email) if _sayable(email) else LINE_NOT_A_DOMAIN
+        return Refused(words, "not_a_domain")
     return None
+
+
+def _sayable(email: str) -> bool:
+    return len(email) <= QUOTED_UP_TO and not any(c in email for c in "/?=")
 
 
 def _test_body(kind: PostsKind, email_to: tuple[str, ...]) -> dict[str, Any]:
