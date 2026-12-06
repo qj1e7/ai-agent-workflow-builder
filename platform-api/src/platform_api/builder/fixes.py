@@ -189,12 +189,25 @@ NOT_DEPLOYED_STOPS: Final = frozenset({VERSION_NOT_DEPLOYED, OLD_VERSION_NOT_DEP
 DRAFT_NOT_LIVE: Final = "This draft isn’t live yet, so a fix can’t help. Edit it, then deploy it."
 """A run of a new workflow's draft, which never went live: its own Edit changes it, and a fix goes
 live beside a version in use, which a draft doesn't have (ADR 0055, amended 6 Dec 2026)."""
+DRAFT_RAN_LIVE_NOW: Final = (
+    "This test ran a draft. The workflow is live now, so change it through a sandbox copy."
+)
+"""A draft's test run, after the workflow went live (the Fable review of D4, m2). It stays
+refused, since it ran no version that was ever in use, and the live workflow changes through a
+sandbox copy."""
 VERSION_UNKNOWN: Final = (
     "The platform can’t tell which version this run used, so a fix can’t start. Change it through "
     "a sandbox copy instead."
 )
 CHANGE_INSTEAD: Final = frozenset(
-    {CODE_IS_ITS_OWN, NOT_ITS_KIND, FAILED_THE_CHECK, NOT_LIVE_YET, VERSION_UNKNOWN}
+    {
+        CODE_IS_ITS_OWN,
+        NOT_ITS_KIND,
+        FAILED_THE_CHECK,
+        NOT_LIVE_YET,
+        VERSION_UNKNOWN,
+        DRAFT_RAN_LIVE_NOW,
+    }
 )
 """The refusals whose cause a person can change through a sandbox copy, though a fix can't."""
 FIXABLE_KINDS: Final = frozenset(
@@ -914,8 +927,8 @@ class Fixes:
         failure = current_failure(events)
         if failure is None:
             return Refused(NOT_STOPPED)
-        if await self._a_draft_s_run(run_id, created):
-            return Refused(DRAFT_NOT_LIVE)
+        if (draft := await self._a_draft_s_run(run_id, created)) is not None:
+            return Refused(draft)
         if failure.data.reason == "SafetyDenied" and failure.data.message == VERSION_FAILED_CHECK:
             return Refused(FAILED_THE_CHECK)
         if failure.data.reason == "SafetyDenied" and (
@@ -962,19 +975,24 @@ class Fixes:
                 return Refused(NO_MODEL)
         return _Ready(events, created, failure, model, ran, stopped_at, change)
 
-    async def _a_draft_s_run(self, run_id: RunId, created: RunCreatedData) -> bool:
-        """Whether the run ran a new workflow's draft: the workflow never went live, or the run
-        is a draft test run (ADR 0061, amended 6 Dec 2026)."""
+    async def _a_draft_s_run(self, run_id: RunId, created: RunCreatedData) -> str | None:
+        """The refusal of a run that ran a new workflow's draft: the workflow never went live, or
+        the run is a draft test run (ADR 0061, amended 6 Dec 2026). Its words say whether the
+        workflow is still a draft or went live since."""
         async with self._db.connection("builder") as conn:
             row = await (
                 await conn.execute(
-                    "SELECT u.draft OR EXISTS (SELECT 1 FROM builder.draft_tests t"
-                    " WHERE t.run_id = %s) AS draft FROM builder.use_cases u"
+                    "SELECT u.draft, EXISTS (SELECT 1 FROM builder.draft_tests t"
+                    " WHERE t.run_id = %s) AS tested FROM builder.use_cases u"
                     " WHERE u.use_case_id = %s",
                     (run_id, created.use_case_id),
                 )
             ).fetchone()
-        return row is not None and bool(row["draft"])
+        if row is not None and row["draft"]:
+            return DRAFT_NOT_LIVE
+        if row is not None and row["tested"]:
+            return DRAFT_RAN_LIVE_NOW
+        return None
 
     async def _change_tried(
         self, run_id: RunId, created: RunCreatedData, ran: str

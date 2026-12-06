@@ -17,6 +17,7 @@ from platform_api.builder.deploys import TEST_FAILED as DEPLOY_TEST_FAILED
 from platform_api.builder.deploys import Passed, Stop
 from platform_api.builder.fixes import (
     DRAFT_NOT_LIVE,
+    DRAFT_RAN_LIVE_NOW,
     NEWER,
     NOT_DEPLOYED,
     NOT_HELD,
@@ -521,7 +522,12 @@ async def a_draft_test_run(fix_lab: FixLab, use_case_id: str) -> None:
         )
 
 
-@pytest.mark.parametrize("draft", [never_went_live, a_draft_test_run])
+async def a_draft_test_run_of_a_draft(fix_lab: FixLab, use_case_id: str) -> None:
+    await a_draft_test_run(fix_lab, use_case_id)
+    await never_went_live(fix_lab, use_case_id)
+
+
+@pytest.mark.parametrize("draft", [never_went_live, a_draft_test_run_of_a_draft])
 async def test_a_run_of_a_new_workflow_s_draft_is_refused_in_its_own_words(
     fix_lab: FixLab, draft: Callable[[FixLab, str], Awaitable[None]]
 ):
@@ -538,6 +544,25 @@ async def test_a_run_of_a_new_workflow_s_draft_is_refused_in_its_own_words(
         "This draft isn’t live yet, so a fix can’t help. Edit it, then deploy it."
     )
     assert (await fix_lab.ask(status=409))["detail"] == DRAFT_NOT_LIVE
+
+
+async def test_a_draft_s_test_run_after_the_workflow_went_live_is_refused_in_words_still_true(
+    fix_lab: FixLab,
+):
+    """The Fable review of D4, m2. A draft's test run stays refused once the workflow went
+    live, but "This draft isn’t live yet" is no longer true then, and its Edit is gone. The run
+    page says what is true now and offers the sandbox copy."""
+    use_case_id = await fix_lab.set_up()
+    await a_draft_test_run(fix_lab, use_case_id)
+    await fix_lab.stop(use_case_id)
+
+    offer = await fix_lab.fixes.offer(RUN)
+
+    assert (offer.can, offer.why_not, offer.instead) == (False, DRAFT_RAN_LIVE_NOW, "change")
+    assert DRAFT_RAN_LIVE_NOW == (
+        "This test ran a draft. The workflow is live now, so change it through a sandbox copy."
+    )
+    assert (await fix_lab.ask(status=409))["detail"] == DRAFT_RAN_LIVE_NOW
 
 
 async def test_a_fix_of_a_fix_stays_refused(fix_lab: FixLab):
