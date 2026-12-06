@@ -270,3 +270,11 @@ async def stored(lab: Lab, view: dict[str, Any]) -> dict[str, Any]:
         ).fetchone()
     assert row is not None
     return row["document"]
+
+
+def test_the_filled_in_line_does_not_repeat_the_tab_s_lead():
+    """W16h B10: the tab's intro says each default shows on the draft as a guess you can change,
+    so a default's own line doesn't say it again."""
+    from platform_api.builder.team_defaults_http import FILLED_IN
+
+    assert FILLED_IN == "Filled in on every new draft."
