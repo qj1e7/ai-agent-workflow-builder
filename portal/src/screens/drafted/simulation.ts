@@ -21,10 +21,7 @@ export const WAITING = 'It will be tried on practice systems once every setting 
 /** The running state's one wording, as platform-api's refusal says it too. */
 export const SIMULATING = 'Trying it on practice systems.'
 export const NOT_FINISHED = 'It didn’t finish on practice systems in time, so there is no result.'
-/** A pass never stands in for the real test run, so every result says what Turn on still does. */
-export const STILL_TESTS = 'Turn on tests it once more first. That test changes nothing.'
-export const YOU_DECIDE = 'A failed case doesn’t stop Turn on. You decide.'
-/** On a drafted workflow's card the button is Deploy to live, which runs the same real test run before it turns anything on (ADR 0061). */
+/** A pass never stands in for the real test run, so every result says what Deploy to live still does (ADR 0061). */
 export const STILL_TESTS_DEPLOY = 'Deploy to live tests it once more first. That test changes nothing.'
 export const YOU_DECIDE_DEPLOY = 'A failed case doesn’t stop Deploy to live. You decide.'
 export const EXPECTED = 'Expected:'

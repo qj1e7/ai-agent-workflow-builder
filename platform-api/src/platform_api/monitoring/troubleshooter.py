@@ -503,6 +503,11 @@ def _read_refused(stop: OurBlockStop) -> Advice:
     )
 
 
+def _block_failed(block: str | None) -> str:
+    """The headline of a stop at a block n8n names (W16h B2)."""
+    return f"“{block}” failed."
+
+
 def _block_stopped(block: str, own: OwnError | None) -> Advice:
     """A block's stop, with the block n8n stopped at and, when n8n says it stopped on its own
     error, where that error is. Any other stop's words are n8n's, in the failure text."""
@@ -512,7 +517,9 @@ def _block_stopped(block: str, own: OwnError | None) -> Advice:
         if own is None
         else f"{where}, on an error in {OWN_ERRORS[own]}."
     )
-    return ADVICE["WorkflowNodeError"].model_copy(update={"likely_cause": cause})
+    return ADVICE["WorkflowNodeError"].model_copy(
+        update={"explanation": _block_failed(block), "likely_cause": cause}
+    )
 
 
 type CauseSystem = Literal[
@@ -672,9 +679,9 @@ def asks_the_model(failure: RunFailedData) -> bool:
     stop of a kind the table doesn't know, or a block that failed in n8n. Every other stop keeps
     the cause the table knows."""
     advice = explain_failure(failure)
-    block_stop = (
-        failure.reason == "WorkflowNodeError"
-        and advice.explanation == ADVICE["WorkflowNodeError"].explanation
+    block_stop = failure.reason == "WorkflowNodeError" and advice.explanation in (
+        ADVICE["WorkflowNodeError"].explanation,
+        _block_failed(failure.block),
     )
     return advice is AGENTS_STOPPED or block_stop
 

@@ -36,6 +36,7 @@ from platform_api.builder.deploys import (
     counted,
     how_live,
     may_carry,
+    never_live,
     still_in_place,
 )
 from platform_api.builder.layout import CREATE_TICKET, NEWER, lay_out
@@ -395,7 +396,7 @@ async def test_a_failed_test_leaves_it_off_with_the_reason(lab: Lab):
     assert (after["state"], after["deploy"]["state"], after["deploy"]["words"]) == (
         "draft",
         "test_failed",
-        TEST_FAILED,
+        never_live(TEST_FAILED),
     )
     assert lab.trials.on == [], "never turned on"
     assert lab.deploys is not None
@@ -413,7 +414,7 @@ async def test_a_failed_test_after_a_yes_says_on_the_teams_card_that_nothing_wen
 
     last = lab.channel.updated[-1]
     assert (last.verdict, last.by) == ("approved", ("Bob",))
-    assert last.after == TEST_FAILED
+    assert last.after == never_live(TEST_FAILED)
 
 
 async def test_a_card_a_restart_left_untold_says_after_it_that_nothing_went_live(
@@ -438,7 +439,7 @@ async def test_a_card_a_restart_left_untold_says_after_it_that_nothing_went_live
 
     last = lab.channel.updated[-1]
     assert (last.verdict, last.by) == ("approved", ("Bob",))
-    assert last.after == TEST_FAILED
+    assert last.after == never_live(TEST_FAILED)
 
 
 async def test_pressing_again_after_a_failed_test_takes_the_same_workflow_and_tries_again(lab: Lab):

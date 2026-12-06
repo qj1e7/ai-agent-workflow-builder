@@ -748,6 +748,8 @@ def test_a_block_stop_s_details_name_the_block_and_where_n8n_says_the_error_is()
     assert explain_failure(other).likely_cause == (
         "n8n stopped the run at “HTTP Request”. The failure text says what n8n reported."
     )
+    # W16h B2: the headline names the block, not the engine.
+    assert explain_failure(other).explanation == "“HTTP Request” failed."
     unnamed = block_stop(None)
     assert explain_failure(unnamed) == explain("WorkflowNodeError")
     assert all(asks_the_model(stop) for stop in (setting, other, unnamed))

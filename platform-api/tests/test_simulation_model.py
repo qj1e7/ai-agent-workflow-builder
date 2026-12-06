@@ -181,7 +181,7 @@ ODD = ResultOut(
     kind="odd_data",
     verdict="failed",
     expected="It ends in one of the cases above, never in a failure with no reason.",
-    happened="It failed at “Compare”, which is not a stop with a reason: Cannot read "
+    happened="It failed at “Compare”. n8n said: Cannot read "
     "properties of undefined (reading 'tag_name')",
     ran=[START, READ, "Compare"],
     not_tried=[],

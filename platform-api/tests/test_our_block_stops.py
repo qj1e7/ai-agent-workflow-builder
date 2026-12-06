@@ -9,7 +9,6 @@ from typing import Any
 from platform_api.monitoring.events import RunFailedData
 from platform_api.monitoring.our_block_stops import read_our_block_stop
 from platform_api.monitoring.troubleshooter import (
-    ADVICE,
     answers,
     asks_the_model,
     explain_failure,
@@ -90,7 +89,7 @@ def test_the_troubleshooter_heads_our_block_s_stop_with_our_first_sentence():
 
 def test_words_that_name_another_block_are_not_read_as_ours():
     failure = run_failed(stopped(JIRA_REFUSED), block="Another block")
-    assert what_happened(failure) == ADVICE["WorkflowNodeError"].explanation
+    assert what_happened(failure) == "“Another block” failed."
 
 
 def test_a_read_our_platform_refused_says_a_retry_won_t_help_and_to_change_it():

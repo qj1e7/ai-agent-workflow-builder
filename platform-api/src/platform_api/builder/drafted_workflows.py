@@ -47,6 +47,7 @@ from platform_api.builder.deploys import (
     Pressing,
     Renewal,
     Stop,
+    never_live,
     write_words,
 )
 from platform_api.builder.drafted_in_n8n import NotReadBack, read_back, read_back_any
@@ -1973,7 +1974,9 @@ class DraftedWorkflows:
         deploy = None if self._deploys is None else await self._deploys.of_approval(approval_id)
         if deploy is None or deploy.state not in ("test_failed", "failed"):
             return None
-        return ended_words(deploy.words)
+        if deploy.words is None or self._was_live(deploy):
+            return ended_words(deploy.words)
+        return ended_words(never_live(deploy.words))
 
     async def settle(self) -> None:
         """Waits for every draft and every ask about a sandbox copy this process started, as a
@@ -2222,7 +2225,14 @@ class DraftedWorkflows:
         return held is not None and workflow_digest(held) == kept.newest.digest
 
     async def _deploy_view(self, deploy: Deploy) -> DeployView:
-        return await deploy_view(self._approvals, deploy)
+        view = await deploy_view(self._approvals, deploy)
+        if view.words is None or self._was_live(deploy):
+            return view
+        return view.model_copy(update={"words": never_live(view.words)})
+
+    def _was_live(self, deploy: Deploy) -> bool:
+        """A fix's or a change's deploy is of a workflow that was live, which stays as it was."""
+        return deploy.subject_id is not None and self._side(deploy.subject_id) is not None
 
     async def _viewed(
         self, drafted_id: str, viewer: Principal | None = None

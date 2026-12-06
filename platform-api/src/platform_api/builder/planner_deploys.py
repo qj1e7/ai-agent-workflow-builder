@@ -81,13 +81,10 @@ layout's."""
 WAITING: Final = "Waiting for an Approver. You can’t approve your own draft."
 DEPLOYING: Final = "It’s being deployed to live now."
 NO_N8N: Final = "This platform isn’t connected to n8n, so nothing can go live."
-CHANGED: Final = (
-    "It changed since Deploy to live was pressed, so it never went live. The workflow stays as "
-    "it was."
-)
+CHANGED: Final = "It changed since Deploy to live was pressed, so it never went live."
 CHANGED_IN_N8N: Final = (
-    "It was changed in n8n since it was laid out, so it never went live. The workflow stays as it "
-    "was. Delete it and set it up again."
+    "It was changed in n8n since it was laid out, so it never went live. Delete it and set it "
+    "up again."
 )
 
 

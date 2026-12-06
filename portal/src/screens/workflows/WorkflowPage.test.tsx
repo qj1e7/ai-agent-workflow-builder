@@ -831,7 +831,8 @@ describe('the Change buttons and the Check on a draft', () => {
 describe('what a reader without a test to press sees of a draft’s Check', () => {
   it('keeps the line that a test run still comes first, since the draft’s own line is not shown to them', () => {
     const words = text(mainOf(render({ me: BOB, useCase: { ...AGENTS, state: 'draft' }, simulation: (simulated as DraftedWorkflowView).simulation as SimulationView })))
-    expect(words).toContain('Turn on tests it once more first. That test changes nothing.')
+    expect(words).toContain('Deploy to live tests it once more first. That test changes nothing.')
+    expect(words).not.toContain('Turn on')
   })
 })
 
