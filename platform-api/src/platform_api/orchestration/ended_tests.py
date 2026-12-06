@@ -37,11 +37,14 @@ or start item than the run's, as after n8n was made afresh while the platform ke
 BY_HAND: Final = frozenset({"manual", "retry"})
 """The modes of a test run's execution: n8n runs a test by hand, and n8n's own Retry of one."""
 ENDED_IN_N8N = frozenset({"success", "error", "crashed", "canceled"})
-"""n8n's statuses for an execution that ended. One still new, running or waiting stays."""
+"""n8n's statuses for an execution that ended. One still new, running or waiting stays, and so
+does one whose status n8n says is unknown: it is read again soon, never deleted on a guess."""
 RETRY_AFTER = timedelta(seconds=30)
-"""How long a delete that failed waits before it is tried again."""
-STILL_RUNNING_AGAIN = timedelta(minutes=5)
-"""How long the sweep waits to read again an execution n8n still runs or waits in."""
+"""How long a delete that failed first waits before it is tried again."""
+STILL_RUNNING_AGAIN = timedelta(seconds=15)
+"""How long the sweep waits to read again an execution n8n hadn't ended, one cheap read: a run
+can end at the platform a moment before n8n ends its execution, as at a deadline, and a failed
+one has Retry in n8n until it is gone (the Fable review of D5, m2)."""
 SWEEP_EVERY = timedelta(seconds=15)
 AT_MOST = 50
 """Executions one sweep takes, the longest ended first."""

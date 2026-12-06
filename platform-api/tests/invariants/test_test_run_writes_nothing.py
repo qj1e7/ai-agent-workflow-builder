@@ -611,6 +611,24 @@ async def test_safety_the_sweep_deletes_only_the_execution_its_run_started(e: En
     assert await sweep.sweep() == [] and n8n.deletes == [], "never read again"
 
 
+@pytest.mark.parametrize("status", ["running", "waiting", "new", "unknown"])
+async def test_safety_an_execution_n8n_had_not_ended_is_read_again_soon(e: Engine, status: str):
+    """The Fable review of D5, m2. The run ended at the platform a moment before n8n ended its
+    execution, as at a deadline, or n8n says it doesn't know. The sweep leaves it, never deletes
+    it, and reads it again within about 15 seconds, so a failed one doesn't sit in n8n with
+    Retry for minutes."""
+    n8n = FakeN8n()
+    api, _, _ = readers(e, n8n)
+    await a_run_in_n8n(e, n8n, "100", replace(OWN, test=True, stops_at_gate=True), status=status)
+    sweep = EndedTestRuns(e.h.db, api, KEEP_FOR)
+    assert await sweep.sweep() == [] and "100" in n8n.executions
+    n8n.executions["100"]["status"] = "error"
+
+    e.h.advance(timedelta(seconds=15))
+
+    assert await sweep.sweep() == ["100"]
+
+
 async def test_safety_a_failed_delete_is_tried_again_after_a_short_wait(e: Engine):
     """Test 16: n8n refused the delete, so the execution is still there. The sweep tries again
     after a short wait, never at once."""
