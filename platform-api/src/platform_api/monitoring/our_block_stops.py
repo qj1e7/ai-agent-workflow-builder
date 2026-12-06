@@ -49,10 +49,18 @@ def _split(said: str) -> tuple[str, str]:
     return found.group("first"), found.group("rest") or ""
 
 
+_CODE: Final = re.compile(r"\s*\(\d{3}\)$")
+"""An HTTP code that older stored words end a place with: "MOCK (400)". No code reaches a page."""
+
+
+def _place(place: str) -> str:
+    return _CODE.sub("", place)
+
+
 def _headline(block: str, first: str) -> str:
     refused = _REFUSED_READ.fullmatch(first)
     if refused is not None:
-        return f"{refused.group('who')} refused to read {refused.group('place')} in “{block}”."
+        return f"{refused.group('who')} refused to read {_place(refused.group('place'))} in “{block}”."
     return f"In “{block}”, {_goes_on(first)}"
 
 
@@ -72,7 +80,7 @@ def read_our_block_stop(message: str, block: str | None) -> OurBlockStop | None:
     """The headline and the rest, when the stop's words are ours for this block."""
     refused = _REFUSED_HEADLINE.fullmatch(message)
     if refused is not None and block is not None and refused.group("block") == block:
-        who, place = refused.group("who"), refused.group("place")
+        who, place = refused.group("who"), _place(refused.group("place"))
         headline = f"{who} refused to read {place} in “{block}”."
         return OurBlockStop(headline, refused.group("rest") or "")
     found = _OURS.fullmatch(message)

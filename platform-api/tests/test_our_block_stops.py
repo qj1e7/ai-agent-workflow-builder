@@ -130,3 +130,13 @@ def test_a_tell_with_nothing_read_says_so_in_few_words():
     stop = read_our_block_stop(f"In “Tell”, {NOTHING_READ.detail}", "Tell")
     assert stop is not None
     assert stop.headline == "In “Tell”, nothing has been read yet, so there is nothing to report."
+
+
+def test_an_old_stored_refused_read_shows_no_trailing_http_code():
+    """W16h B13: runs stored before W16f read "Jira refused to read MOCK (400) in “block”." and
+    "In “block”, Jira refused to read MOCK (400)." The code is dropped as they are shown."""
+    stored = f"Jira refused to read OPS (400) in “{BLOCK}”. {WHAT_TO_DO}"
+    new = read_our_block_stop(stored, BLOCK)
+    assert new is not None and new.headline == HEADLINE
+    older = read_our_block_stop(f"In “{BLOCK}”, Jira refused to read OPS (400). {WHAT_TO_DO}", BLOCK)
+    assert older is not None and older.headline == HEADLINE
