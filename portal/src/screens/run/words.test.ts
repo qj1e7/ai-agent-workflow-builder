@@ -294,6 +294,8 @@ describe('the stage words, one function for the row, the banner, the strip and R
 
   it('says a stopped test run is a test run, in the words and the pill', () => {
     expect(stage({ state: 'failed', test: true, whyStopped: 'A step in the workflow engine failed.' })).toBe('Test run stopped: a step in the workflow engine failed')
+    expect(stage({ state: 'failed', test: true, whyStopped: 'GitHub didn’t answer.' })).toBe('Test run stopped: GitHub didn’t answer')
+    expect(stage({ state: 'failed', test: true, whyStopped: 'GitHub didn’t answer.' })).toBe('Test run stopped: GitHub didn’t answer')
     expect(stage({ state: 'failed', test: true })).toBe('Test run stopped')
     expect(runPill(factsOf('failed', { test: true })).label).toBe('Test run stopped')
     expect(runPill(factsOf('failed')).label).toBe('Stopped')
@@ -323,7 +325,7 @@ describe('the stage words, one function for the row, the banner, the strip and R
     expect(stage({ count: 1, approvedBy: ['bob'] })).toBe('1 ticket created, approved by Bob')
     expect(stage({ count: 2, approvedBy: ['bob', 'alice'] })).toBe('2 tickets created, approved by Bob and Alice')
     expect(stage({ count: 1, tickets: false })).toBe('1 change written')
-    expect(stage({ count: 0 }), 'a run that wrote nothing may still have found something (walk 7, S3-09)').toBe('Nothing to write')
+    expect(stage({ count: 0 }), 'a run that wrote nothing may still have found something (walk 7, S3-09)').toBe('Changed nothing')
   })
 
   it('says a run whose own n8n blocks ran may have changed data, never that there was nothing to write', () => {

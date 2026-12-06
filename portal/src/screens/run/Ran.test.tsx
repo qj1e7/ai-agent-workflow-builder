@@ -7,7 +7,7 @@ const count = (html: string, tag: string): number => html.split(`<${tag}`).lengt
 
 describe('what a run that read says it did', () => {
   it('leads with what it found, lists five tickets by key and title with the rest on request, then says nothing was changed', () => {
-    const html = renderToStaticMarkup(<Ran words={{ lead: 'Found 7 tickets in Jira.', items, where: 'Teams isn’t connected, so nothing was posted.', changed: 'Changed nothing.' }} ending="Nothing to write" />)
+    const html = renderToStaticMarkup(<Ran words={{ lead: 'Found 7 tickets in Jira.', items, where: 'Teams isn’t connected, so nothing was posted.', changed: 'Changed nothing.' }} ending="Changed nothing" />)
     expect(count(html, 'li')).toBe(5)
     expect(html).toContain('<b>OPS-1</b> Ticket 1')
     expect(html).toContain('Show all 7')

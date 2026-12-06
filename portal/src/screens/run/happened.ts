@@ -3,7 +3,7 @@ import type { ApprovalActionView, ApprovalStepView, Refusal, WriteActionView } f
 import { releasedOn, sinceWhen } from '../workflows/times'
 import { approvalTitle, orList } from './approvalWords'
 import type { ReadItem, Release, RunModel, Station } from './runModel'
-import { andList, count, lockWords, runPill, type NameOf, type Party, type RunState, type StageFacts, type StageTone } from './words'
+import { andList, CHANGED_NOTHING, count, lockWords, runPill, type NameOf, type Party, type RunState, type StageFacts, type StageTone } from './words'
 
 /**
  * What the run page says first, each line built by code from the run's own facts. Nothing here is the agents' words: those wait
@@ -173,7 +173,6 @@ export interface RanWords {
 }
 
 const NOT_CONNECTED = 'Teams isn’t connected, so nothing was posted.'
-export const CHANGED_NOTHING = 'Changed nothing.'
 
 /**
  * The run page's lead for a run that read: the Read's own line, the tickets it found, and where the notice went. A Read that found
