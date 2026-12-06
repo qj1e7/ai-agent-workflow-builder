@@ -74,7 +74,6 @@ from platform_api.orchestration.n8n_calls import (
     NOT_OUR_ERROR_WORKFLOW,
     NOT_OURS,
     NOT_THE_RUNNING_BLOCK,
-    NOTHING_READ,
     RETRY_DELETED,
     RETRY_NOTHING_TO_CARRY_ON,
     RETRY_PAST_A_WAIT,
@@ -1437,8 +1436,12 @@ class NodeCalls:
         async with self._db.transaction("orchestration") as uow:
             results = await self._book.results_in_run(uow, record.run_id)
             test = record.spec.stops_at_gate or await self._book.started_as_test(uow, record.run_id)
-        if not results:
-            return await self._keep_tell(admitted, call, NOTHING_READ)
+        if not results and not ending.made:
+            # Nothing read and nothing made: no notice may carry anything, and that is no fault
+            # of the run (W16h A7).
+            return await self._keep_tell(
+                admitted, call, Told("nothing_to_report", NOTHING_TO_REPORT)
+            )
         if self._tells is None:
             return await self._keep_tell(admitted, call, NO_TEAMS)
         reach = REACH[tell.where]
