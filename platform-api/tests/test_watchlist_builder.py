@@ -402,7 +402,9 @@ async def test_the_view_shows_each_fact_the_platform_learned(
         ),
         by_name["Gamma"]: SoftwareFacts(
             Given("1.0.0", NOW),
-            CouldNotCheck(RUN, LATER, "GitHub answered 404 Not Found."),
+            CouldNotCheck(
+                RUN, LATER, "GitHub couldn’t find that repository, or its key can’t see it."
+            ),
             None,
             OpenTicket("MOCK-9", "1.1.0"),
         ),
@@ -437,7 +439,7 @@ async def test_the_view_shows_each_fact_the_platform_learned(
     assert (beta.our_version, beta.compared_from) == (None, "1.5.0")
     assert (gamma.status, gamma.problem, gamma.newest_version, gamma.checked_at) == (
         "cant_check",
-        "GitHub answered 404 Not Found.",
+        "GitHub couldn’t find that repository, or its key can’t see it.",
         None,
         LATER,
     )
@@ -451,7 +453,7 @@ async def test_a_row_that_cannot_be_checked_shows_the_newest_version_it_last_kne
     facts.known = {
         by_name["Alpha"]: SoftwareFacts(
             Given("1.0.0", NOW),
-            CouldNotCheck(RUN, LATER, "GitHub answered 503.", KnownNewest("1.2.0", NOW)),
+            CouldNotCheck(RUN, LATER, "GitHub had a problem.", KnownNewest("1.2.0", NOW)),
             None,
             None,
         ),
@@ -465,7 +467,7 @@ async def test_a_row_that_cannot_be_checked_shows_the_newest_version_it_last_kne
     alpha, beta = rows["Alpha"], rows["Beta"]
     assert (alpha.status, alpha.problem, alpha.checked_at) == (
         "cant_check",
-        "GitHub answered 503.",
+        "GitHub had a problem.",
         LATER,
     )
     assert (alpha.newest_version, alpha.newest_read_at) == ("1.2.0", NOW)
@@ -645,7 +647,14 @@ async def test_a_repository_github_cannot_find_is_flagged_and_offers_no_new_addr
     fastapi = ids(await added(watchlist, OLD_FASTAPI))["FastAPI"]
     facts.known[fastapi] = SoftwareFacts(
         Given("0.114.0", NOW),
-        CouldNotCheck(RUN, LATER, "GitHub answered 404 Not Found.", None, None, True),
+        CouldNotCheck(
+            RUN,
+            LATER,
+            "GitHub couldn’t find that repository, or its key can’t see it.",
+            None,
+            None,
+            True,
+        ),
         None,
         None,
     )

@@ -75,6 +75,7 @@ from platform_api.orchestration.http import (
     WriteActionView,
 )
 from platform_api.orchestration.jira import PRACTICE_SITE
+from platform_api.orchestration.system_github import NOT_FOUND
 from platform_api.orchestration.watch import newer
 from platform_api.orchestration.write_actions import WriteAction, describe, digest
 from platform_api.shared import RunId, SoftwareId, UserId
@@ -192,7 +193,7 @@ WATCHED = (
         "0.115.0",
         given(),
         None,
-        "GitHub answered 404 Not Found.",
+        NOT_FOUND,
         "cant_check",
         None,
         (),
@@ -334,7 +335,7 @@ def _read_sources(tl: Timeline, base: float) -> float:
                     "newest": w.newest,
                     "software": w.name,
                     "source": "GitHub",
-                    **({"problem": "GitHub answered 404 Not Found."} if unreadable else {}),
+                    **({"problem": NOT_FOUND} if unreadable else {}),
                 },
             ),
         )

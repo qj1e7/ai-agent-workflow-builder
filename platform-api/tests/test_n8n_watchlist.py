@@ -151,7 +151,7 @@ async def test_a_check_github_would_not_answer_keeps_why_and_stops_safe_to_retry
     [langgraph] = (await page(wl)).software.values()
     assert langgraph.status == "cant_check"
     assert getattr(langgraph.facts.latest_check, "problem", None) == (
-        "GitHub returned 503 Service Unavailable three times."
+        "GitHub had a problem three times in a row."
     )
 
 
@@ -176,7 +176,7 @@ async def test_the_approver_is_told_which_software_the_check_could_not_read(wl: 
             "state": "cant_check",
             "newest": None,
             "new_versions": [],
-            "detail": "GitHub returned 404 Not Found.",
+            "detail": "GitHub couldn’t find that repository, or its key can’t see it.",
             "full_name": None,
             "not_found": True,
         }

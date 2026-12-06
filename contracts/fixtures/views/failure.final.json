@@ -14,7 +14,7 @@
   "stage": "working",
   "reason": "AgentError",
   "retryable": true,
-  "message": "UpstreamUnavailable: Could not check LangGraph: GitHub returned 503 Service Unavailable three times",
+  "message": "UpstreamUnavailable: Could not check LangGraph: GitHub had a problem three times in a row",
   "what_happened": "GitHub didn\u2019t answer.",
   "fix_offer": null
 }

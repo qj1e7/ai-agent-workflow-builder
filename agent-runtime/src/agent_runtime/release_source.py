@@ -22,6 +22,34 @@ SOURCE_NAME = "GitHub"
 LIMITED = f"{SOURCE_NAME} is limiting how often we can ask it. Try again later"
 
 
+GITHUB_NOT_FOUND = "GitHub couldn’t find that repository, or its key can’t see it"
+GITHUB_REFUSED = "GitHub refused the read"
+GITHUB_CHECK_KEY = "Check GitHub’s key on Settings, Systems."
+GITHUB_PROBLEM = "GitHub had a problem"
+NOT_FOUND = frozenset({404, 410})
+"""W16g: GitHub's failed reads, said once for the Version checker, the Planner's answers and the
+cards. The HTTP code stays on SourceRejected.status and SourceUnavailable.status, for logs and
+for the code that decides what to do, and is never said to a person. npm and Maven Central keep
+their own words."""
+
+
+def github_words(status: int | None) -> tuple[str, str]:
+    """What GitHub's refusal or outage says, and what to do next ("" for nothing)."""
+    if status in NOT_FOUND:
+        return GITHUB_NOT_FOUND, ""
+    if status in (401, 403):
+        return GITHUB_REFUSED, GITHUB_CHECK_KEY
+    return GITHUB_PROBLEM, ""
+
+
+def refused_message(source_name: str, status: int) -> str:
+    """The words for a source that refused the read, with no final full stop."""
+    if source_name != SOURCE_NAME:
+        return f"{source_name} answered {phrase(status)}"
+    what, then = github_words(status)
+    return f"{what}. {then}".rstrip(".") if then else what
+
+
 def limited_message(source_name: str) -> str:
     return f"{source_name} is limiting how often we can ask it. Try again later"
 
@@ -143,7 +171,7 @@ def read_releases(
                 )
             return TaskError(
                 type="UpstreamRejected",
-                message=f"{source_name} answered {phrase(refused.status)}",
+                message=refused_message(source_name, refused.status),
                 retryable=False,
             )
         except SourceUnavailable as unavailable:
@@ -155,8 +183,7 @@ def read_releases(
             if gave_up:
                 return TaskError(
                     type="UpstreamUnavailable",
-                    message=f"{gave_up_message(unavailable, source_name)} "
-                    f"{word(attempt)} {'time' if attempt == 1 else 'times'}",
+                    message=tried_words(unavailable, source_name, attempt),
                     retryable=True,
                 )
             sleep(retry.wait_seconds)
@@ -190,8 +217,19 @@ def could_not_check(name: str, detail: str) -> str:
 
 def gave_up_message(error: SourceUnavailable, source_name: str = SOURCE_NAME) -> str:
     if error.status:
+        if source_name == SOURCE_NAME:
+            return GITHUB_PROBLEM
         return f"{source_name} returned {phrase(error.status)}"
     return f"{source_name} could not be reached"
+
+
+def tried_words(error: SourceUnavailable, source_name: str, attempt: int) -> str:
+    """Why the source was given up on, after `attempt` tries. GitHub with a code says it had a
+    problem, and how many times in a row when it was tried more than once."""
+    said = gave_up_message(error, source_name)
+    if said == GITHUB_PROBLEM:
+        return said if attempt == 1 else f"{said} {word(attempt)} times in a row"
+    return f"{said} {word(attempt)} {'time' if attempt == 1 else 'times'}"
 
 
 def started(step: str, what: str) -> Draft:
@@ -225,6 +263,8 @@ def try_failed(
 ) -> Draft:
     short = f"answered {error.status}" if error.status else "could not be reached"
     long = f"answered {phrase(error.status)}" if error.status else "could not be reached"
+    if error.status and source_name == SOURCE_NAME:
+        short = long = "had a problem"
     return to_room(
         f"reported that {source_name} {short} (try {attempt} of {tries}).",
         f"{source_name} {long} (try {attempt} of {tries}). {ending}",

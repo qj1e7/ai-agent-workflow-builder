@@ -822,7 +822,7 @@ RUNTIME_SOURCES: Final = ("GitHub", "Jira", "Confluence")
 (agent_runtime's github.py, jira.py, confluence.py and release_source.py)."""
 DIDNT_ANSWER: Final = re.compile(
     rf"(?:^|: |\. )(?P<source>{'|'.join(RUNTIME_SOURCES)}) "
-    r"(?:returned 5\d\d|could not be reached)\b"
+    r"(?:returned 5\d\d|had a problem|could not be reached)\b"
 )
 """The runtime's sentence when one of those sources gave no usable answer, every try, at the
 start of the message or of one of its sentences."""

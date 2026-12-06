@@ -3,7 +3,7 @@
   "status": "failed",
   "error": {
     "type": "UpstreamUnavailable",
-    "message": "Could not check LangGraph: GitHub returned 503 Service Unavailable three times",
+    "message": "Could not check LangGraph: GitHub had a problem three times in a row",
     "retryable": true
   },
   "events": [
@@ -66,7 +66,7 @@
         "id": "version_checker",
         "display": "Version checker"
       },
-      "summary": "Version checker reported that GitHub answered 503 (try 1 of 3).",
+      "summary": "Version checker reported that GitHub had a problem (try 1 of 3).",
       "kind": "agent_message",
       "data": {
         "speaker": {
@@ -76,7 +76,7 @@
         "addressee": {
           "kind": "room"
         },
-        "text": "GitHub answered 503 Service Unavailable (try 1 of 3). Waiting 2 s before trying again."
+        "text": "GitHub had a problem (try 1 of 3). Waiting 2 s before trying again."
       }
     },
     {
@@ -86,7 +86,7 @@
         "id": "version_checker",
         "display": "Version checker"
       },
-      "summary": "Version checker reported that GitHub answered 503 (try 2 of 3).",
+      "summary": "Version checker reported that GitHub had a problem (try 2 of 3).",
       "kind": "agent_message",
       "data": {
         "speaker": {
@@ -96,7 +96,7 @@
         "addressee": {
           "kind": "room"
         },
-        "text": "GitHub answered 503 Service Unavailable (try 2 of 3). Waiting 2 s before trying again."
+        "text": "GitHub had a problem (try 2 of 3). Waiting 2 s before trying again."
       }
     },
     {
@@ -106,7 +106,7 @@
         "id": "version_checker",
         "display": "Version checker"
       },
-      "summary": "Version checker reported that GitHub answered 503 (try 3 of 3).",
+      "summary": "Version checker reported that GitHub had a problem (try 3 of 3).",
       "kind": "agent_message",
       "data": {
         "speaker": {
@@ -116,7 +116,7 @@
         "addressee": {
           "kind": "room"
         },
-        "text": "GitHub answered 503 Service Unavailable (try 3 of 3). I am giving up."
+        "text": "GitHub had a problem (try 3 of 3). I am giving up."
       }
     },
     {
@@ -136,7 +136,7 @@
           "newest": null,
           "software": "LangGraph",
           "source": "GitHub",
-          "problem": "GitHub returned 503 Service Unavailable three times."
+          "problem": "GitHub had a problem three times in a row."
         }
       }
     },
@@ -157,7 +157,7 @@
         "addressee": {
           "kind": "room"
         },
-        "text": "I could not read LangGraph\u2019s releases: GitHub returned 503 Service Unavailable three times."
+        "text": "I could not read LangGraph\u2019s releases: GitHub had a problem three times in a row."
       }
     },
     {
@@ -172,7 +172,7 @@
       "data": {
         "step": null,
         "error_type": "UpstreamUnavailable",
-        "message": "Could not check LangGraph: GitHub returned 503 Service Unavailable three times",
+        "message": "Could not check LangGraph: GitHub had a problem three times in a row",
         "retryable": true
       }
     }
@@ -183,7 +183,7 @@
       "state": "cant_check",
       "newest": null,
       "new_versions": [],
-      "detail": "GitHub returned 503 Service Unavailable three times.",
+      "detail": "GitHub had a problem three times in a row.",
       "full_name": null,
       "not_found": false,
       "vulnerability_check": "not_checked",

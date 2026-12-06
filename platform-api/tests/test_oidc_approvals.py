@@ -155,9 +155,14 @@ async def test_the_approval_names_the_software_the_check_could_not_read_while_it
     harness.agent.output = ONE_BEHIND.model_copy(
         update={
             "findings": [
-                finding(POSTGRES, "cant_check", None, "GitHub answered 503."),
+                finding(POSTGRES, "cant_check", None, "GitHub had a problem."),
                 finding(LANGGRAPH, "behind", "1.2.16"),
-                finding(FASTAPI, "cant_check", None, "GitHub answered 404 Not Found."),
+                finding(
+                    FASTAPI,
+                    "cant_check",
+                    None,
+                    "GitHub couldn’t find that repository, or its key can’t see it.",
+                ),
                 finding(REDIS, "starting_point", "8.2.1"),
             ]
         }

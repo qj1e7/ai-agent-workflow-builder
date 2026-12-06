@@ -51,7 +51,7 @@
         "state": "cant_check",
         "newest": null,
         "new_versions": [],
-        "detail": "GitHub answered 404 Not Found.",
+        "detail": "GitHub couldn\u2019t find that repository, or its key can\u2019t see it.",
         "full_name": null,
         "not_found": true,
         "vulnerability_check": "not_checked",
@@ -197,7 +197,7 @@
           "newest": null,
           "software": "FastAPI",
           "source": "GitHub",
-          "problem": "GitHub answered 404 Not Found."
+          "problem": "GitHub couldn\u2019t find that repository, or its key can\u2019t see it."
         }
       }
     },
@@ -218,7 +218,7 @@
         "addressee": {
           "kind": "room"
         },
-        "text": "I could not read FastAPI\u2019s releases: GitHub answered 404 Not Found."
+        "text": "I could not read FastAPI\u2019s releases: GitHub couldn\u2019t find that repository, or its key can\u2019t see it."
       }
     },
     {

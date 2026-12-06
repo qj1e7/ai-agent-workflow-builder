@@ -241,7 +241,7 @@ def test_the_check_catches_the_shapes_it_names() -> None:
         "I can’t do this yet.",
         "the blocks’ names",
         "Type 'yes' to go on",
-        "'Read releases': GitHub answered 404",
+        "'Read releases': GitHub couldn’t find that repository, or its key can’t see it",
         "SELECT to_regclass('orchestration.runs')",
         "this.restrictFileAccessTo = '~/.n8n-files';",
         "“Edit Fields” failed in n8n: x",

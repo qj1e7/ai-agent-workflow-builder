@@ -54,6 +54,7 @@ from tests.fakes import (
 
 TODAY = date(2026, 10, 25)
 REPO = "langchain-ai/langgraph"
+NOT_FOUND = "GitHub couldn’t find that repository, or its key can’t see it"
 KEY = "sk-example-key-not-real-x7"
 
 
@@ -424,7 +425,7 @@ def test_releases_github_cannot_serve_stop_the_agent_before_it_can_propose():
     )
     result = Room(chat, source=source, jira=FakeJira()).run()
     assert isinstance(result, TaskFailed)
-    gave_up = "GitHub returned 503 Service Unavailable three times"
+    gave_up = "GitHub had a problem three times in a row"
     assert result.error == TaskError(
         type="UpstreamUnavailable", message=f"Could not check {REPO}: {gave_up}", retryable=True
     )
@@ -445,7 +446,7 @@ def test_releases_github_refuses_stop_the_agent_and_the_stop_cannot_be_retried()
     assert isinstance(result, TaskFailed)
     assert result.error == TaskError(
         type="UpstreamRejected",
-        message=f"Could not check {REPO}: GitHub answered 404 Not Found",
+        message=f"Could not check {REPO}: {NOT_FOUND}",
         retryable=False,
     )
     assert source.calls == [REPO]

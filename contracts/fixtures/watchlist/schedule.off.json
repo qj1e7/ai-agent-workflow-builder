@@ -23,7 +23,7 @@
       "newest_read_at": "2026-11-09T01:00:00Z",
       "checked_at": "2026-11-16T01:00:12Z",
       "status": "cant_check",
-      "problem": "GitHub answered 404 Not Found.",
+      "problem": "GitHub couldn\u2019t find that repository, or its key can\u2019t see it.",
       "open_ticket": null,
       "approval_id": null,
       "moved_to": null,

@@ -81,14 +81,15 @@ SHOWN_BY: Final[Mapping[FailureKind, re.Pattern[str]]] = {
         re.IGNORECASE,
     ),
     "permission": re.compile(
-        r"\b40[13]\b|unauthori[sz]ed|forbidden|permission|access denied|not allowed",
+        r"\b40[13]\b|unauthori[sz]ed|forbidden|permission|access denied|not allowed"
+        r"|refused the read",
         re.IGNORECASE,
     ),
     "limit": re.compile(r"\b429\b|rate.?limit|too many requests", re.IGNORECASE),
-    "refused": re.compile(r"\b(?:refus|reject)|ECONNREFUSED", re.IGNORECASE),
+    "refused": re.compile(r"\b(?:refus(?!ed the read)|reject)|ECONNREFUSED", re.IGNORECASE),
     "no_answer": re.compile(
         r"time[ds]?\s?out|timeout|did(?:n['’]t| not) answer|no answer|no response|\b50[234]\b"
-        r"|unavailable|unreachable|could not be reached|closed the connection",
+        r"|had a problem|unavailable|unreachable|could not be reached|closed the connection",
         re.IGNORECASE,
     ),
     "changed_field": re.compile(

@@ -28,9 +28,9 @@ def test_the_team_s_own_come_first_named_as_the_system_names_them():
         None,
     )
     assert ours_first([OURS], NotAdded()) == ((OURS,), None)
-    assert ours_first([OURS], Unreached("GitHub returned 503 Service Unavailable.")) == (
+    assert ours_first([OURS], Unreached("GitHub had a problem.")) == (
         (OURS,),
-        "GitHub returned 503 Service Unavailable.",
+        "GitHub had a problem.",
     )
 
 
