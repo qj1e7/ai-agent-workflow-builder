@@ -257,11 +257,38 @@ def test_a_code_macro_keeps_its_text_exactly_and_no_word_of_its_settings():
     )
 
 
+def test_other_macros_keep_their_values_such_as_a_status_or_a_jira_key():
+    status = (
+        '<ac:structured-macro ac:name="status">'
+        '<ac:parameter ac:name="title">Released</ac:parameter></ac:structured-macro>'
+    )
+    jira = (
+        '<ac:structured-macro ac:name="jira">'
+        '<ac:parameter ac:name="key">ABC-123</ac:parameter></ac:structured-macro>'
+    )
+    cells = f"<td>LangGraph</td><td>1.2.14</td><td>{status}</td><td>{jira}</td>"
+    row = f"<table><tr>{cells}</tr></table>"
+    assert page_text(row) == "LangGraph | 1.2.14 | Released | ABC-123"
+
+
+def test_code_in_a_table_cell_keeps_the_row_on_one_line():
+    code = (
+        '<ac:structured-macro ac:name="code">'
+        '<ac:parameter ac:name="language">bash</ac:parameter>'
+        "<ac:plain-text-body><![CDATA[pip install x\n  && echo &amp;]]></ac:plain-text-body>"
+        "</ac:structured-macro>"
+    )
+    row = f"<table><tr><td>LangGraph</td><td>{code}</td><td>done</td></tr></table>"
+    assert page_text(row) == "LangGraph | pip install x && echo &amp; | done"
+
+
 @pytest.mark.parametrize(
     ("header", "wait"),
     [
         ("99", MAX_WAIT_SECONDS),
-        ("0", 0.0),
+        ("0", WAIT_SECONDS),
+        ("Wed, 21 Oct 2015 07:28:00 GMT", WAIT_SECONDS),
+        ("nan", WAIT_SECONDS),
         (None, WAIT_SECONDS),
         ("soon", WAIT_SECONDS),
     ],

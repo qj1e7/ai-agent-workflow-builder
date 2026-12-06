@@ -10,6 +10,7 @@ under the wiki's own address.
 import asyncio
 import base64
 import html
+import math
 import re
 from collections.abc import Awaitable, Callable, Sequence
 from dataclasses import dataclass
@@ -83,34 +84,49 @@ _CELL: Final = re.compile(r"<t[hd][^>]*>([\s\S]*?)</t[hd]\s*>", re.IGNORECASE)
 _LINE_END: Final = re.compile(r"<br\s*/?>|</(?:p|h[1-6]|li|div)\s*>", re.IGNORECASE)
 _TAG: Final = re.compile(r"<[^>]+>")
 _SPACES: Final = re.compile(r"[^\S\n]+")
-_PARAMETER: Final = re.compile(r"<ac:parameter[^>]*>[\s\S]*?</ac:parameter>", re.IGNORECASE)
+_CODE_MACRO: Final = re.compile(
+    r'<ac:structured-macro\b[^>]*\bac:name="(?:code|noformat)"[^>]*>([\s\S]*?)'
+    r"</ac:structured-macro\s*>",
+    re.IGNORECASE,
+)
+"""A code macro. Its settings, such as its language, are not page text; its body is."""
 _CODE: Final = re.compile(
     r"<ac:plain-text-body>\s*<!\[CDATA\[([\s\S]*?)\]\]>\s*</ac:plain-text-body>", re.IGNORECASE
 )
 _KEPT_CODE: Final = re.compile("\x00([0-9]+)\x00")
+"""Where a code macro's text goes back in exactly as it was written."""
+_FLAT_CODE: Final = re.compile("\x01([0-9]+)\x01")
+"""Where a code macro's text goes back on one line, because it sits in a table cell."""
 
 
 def _row_line(row: re.Match[str]) -> str:
-    """A table row on a line of its own, with its cells split by |, whatever a cell holds."""
-    cells = (_SPACES.sub(" ", _TAG.sub(" ", cell[1])).strip() for cell in _CELL.finditer(row[1]))
+    """A table row on a line of its own, with its cells split by |, whatever a cell holds. Code
+    in a cell is marked to come back on one line, so the row stays one line."""
+    cells = (
+        " ".join(_KEPT_CODE.sub("\x01\\1\x01", _TAG.sub(" ", cell[1])).split())
+        for cell in _CELL.finditer(row[1])
+    )
     return "\n" + " | ".join(cells) + "\n"
 
 
 def page_text(storage: str) -> str:
     """A page as plain lines: a table row on one line with its cells split by |, a date
-    macro as its date, and a code macro's own text kept exactly as it was written."""
+    macro as its date, and a code macro's own text kept exactly as it was written, without its
+    settings. Every other macro keeps its values, such as a status or a Jira key."""
     kept: list[str] = []
 
-    def hold(match: re.Match[str]) -> str:
-        kept.append(match.group(1))
+    def hold(macro: re.Match[str]) -> str:
+        code = _CODE.search(macro[1])
+        kept.append(code[1] if code else "")
         return f"\n\x00{len(kept) - 1}\x00\n"
 
-    body = _CODE.sub(hold, _PARAMETER.sub(" ", storage))
+    body = _CODE_MACRO.sub(hold, storage)
     rows = _ROW.sub(_row_line, _TIME.sub(r" \1 ", body))
     plain = html.unescape(_TAG.sub(" ", _LINE_END.sub("\n", rows)))
     lines = (_SPACES.sub(" ", line).strip() for line in plain.splitlines())
     text = "\n".join(line for line in lines if line)
-    return _KEPT_CODE.sub(lambda held: kept[int(held.group(1))], text)
+    text = _FLAT_CODE.sub(lambda held: " ".join(kept[int(held[1])].split()), text)
+    return _KEPT_CODE.sub(lambda held: kept[int(held[1])], text)
 
 
 def auth_header(settings: ConfluenceSettings) -> str:
@@ -137,8 +153,8 @@ def _status_failure(status: int, doing: str) -> ConfluenceError:
 
 
 def _wait(response: httpx.Response | None) -> float:
-    """How long to wait before asking again: what Retry-After asks for, capped, and the short
-    standing wait when it says nothing usable."""
+    """How long to wait before asking again: what Retry-After asks for, capped, and never less
+    than the short standing wait, so a retry always waits a little (AGENTS.md)."""
     if response is None:
         return WAIT_SECONDS
     raw = response.headers.get("retry-after", "").strip()
@@ -151,7 +167,9 @@ def _wait(response: httpx.Response | None) -> float:
             seconds = (parsedate_to_datetime(raw) - datetime.now(UTC)).total_seconds()
         except TypeError, ValueError:
             return WAIT_SECONDS
-    return min(max(seconds, 0.0), MAX_WAIT_SECONDS)
+    if not math.isfinite(seconds):
+        return WAIT_SECONDS
+    return min(max(seconds, WAIT_SECONDS), MAX_WAIT_SECONDS)
 
 
 class ConfluenceRest:
