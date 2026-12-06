@@ -245,7 +245,8 @@ describe('the drafted workflow card', () => {
 
   it('after a test run that did not pass, it says why and that nothing went live, and offers Deploy to live again', () => {
     const html = card(testFailed as DraftedWorkflowView)
-    expect(text(html)).toContain('The test run stopped, so it never went live. The workflow stays as it was.')
+    expect(text(html)).toContain('The test run stopped, so it never went live.')
+    expect(text(html)).not.toContain('The workflow stays as it was.')
     expect(buttons(html), 'no Discard once a deploy moved it: Delete on its page removes it (W16h A1)').toEqual(['Ask for a change', 'Deploy to live'])
     expect(buttons(card({ ...(testFailed as DraftedWorkflowView), can_edit_in_n8n: true }))).toEqual(['Ask for a change', 'Edit in the sandbox', 'Deploy to live'])
   })
@@ -264,6 +265,7 @@ describe('the drafted workflow card', () => {
     const html = card({ ...base, approval: { ...base.approval!, status: 'declined', decided_by: 'Bob', reason: 'Wrong project or channel' } })
     expect(text(html)).toContain('Revision 2 Draft')
     expect(text(html)).toContain('Bob declined it: Wrong project or channel. Nothing went live.')
+    expect(text(html), 'a never-live draft has nothing to stay as (W16h B5)').not.toContain('stays as it was')
     expect(buttons(html)).toEqual(buttons(card(ready as DraftedWorkflowView)))
     expect(buttons(html)).toContain('Deploy to live')
   })

@@ -294,10 +294,12 @@ TOOL_PLACES: Mapping[ToolId, tuple[str, InputKind | None]] = {
 }
 """For each tool, the system it reaches and the kind of the card's input that names the place."""
 TELL_PLACES: Mapping[str, tuple[str, str]] = {
-    "channel": ("Teams", "the team in its Teams channel"),
-    "email": ("email", "the team by email"),
-    "both": ("Teams and email", "the team in its Teams channel and by email"),
+    "channel": ("Teams", "post in the team’s Teams channel"),
+    "email": ("email", "email the team"),
+    "both": ("Teams and email", "post in the team’s Teams channel and email the team"),
 }
+"""For each Tell's place, the system and what it does, in the base form: "posts" for Teams on every
+card and summary (W16h B7)."""
 STARTS = "Starts it"
 WRITE_TAG_ASKED = "Writes after approval"
 WRITE_TAG_UNASKED = "Writes with no approval on each run"
@@ -767,18 +769,18 @@ def _touches(version: _Version, name: str) -> list[Touch]:
             return _writes(version, name)
         case "tell":
             where = str(block.parameters.get("where"))
-            system, whom = TELL_PLACES.get(where, ("Teams", "a place that isn’t fixed"))
+            system, tells = TELL_PLACES.get(where, ("Teams", "post in a place that isn’t fixed"))
             if version.tell_flow:
-                return [Touch("posts", system, None, quoted, (f"tells {whom}",), tell=where)]
+                return [Touch("posts", system, None, quoted, (_says(tells),), tell=where)]
             if version.tell_in_practice and where == "channel":
-                said = f"tells {whom}, in the practice Teams copy"
+                said = f"{_says(tells)}, in the practice Teams copy"
                 return [Touch("posts", system, None, quoted, (said,), tell=where)]
             if version.tell_in_practice and where == "both":
-                said = "tells the team in its Teams channel, in the practice Teams copy"
+                said = f"{_says(TELL_PLACES['channel'][1])}, in the practice Teams copy"
                 return [
                     Touch("posts", "email", None, quoted, (said,), not_connected=True, tell=where)
                 ]
-            said = f"would tell {whom}"
+            said = f"would {tells}"
             return [Touch("posts", system, None, quoted, (said,), not_connected=True, tell=where)]
         case "system":
             told = name in version.told
@@ -1164,6 +1166,12 @@ def _in_short(when: Words, touches: Sequence[Touch], asks: int = 0, each_run: bo
     return tuple(said)
 
 
+def _says(does: str) -> str:
+    """A Tell's action in the third person: "post in …" becomes "posts in …"."""
+    verb, _, rest = does.partition(" ")
+    return f"{verb}s {rest}"
+
+
 def _wont_post(system: str | None) -> str:
     """The one line for a system that isn't connected, on the card and on the Approver's page."""
     said = system or "Teams"
@@ -1220,7 +1228,10 @@ def _summary(touches: Sequence[Touch]) -> Words:
     if reads:
         said += ["Reads ", *_joined(reads)]
     for post in posts:
-        said += [", and " if said else "", *(post if said else (post[0].capitalize(), *post[1:]))]
+        said += [
+            ", and " if said else "",
+            *(post if said else (post[0][:1].upper() + post[0][1:], *post[1:])),
+        ]
     if said:
         said.append(".")
     for touch in tells:

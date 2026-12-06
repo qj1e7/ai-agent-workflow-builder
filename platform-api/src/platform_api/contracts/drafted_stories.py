@@ -9,7 +9,7 @@ use."""
 from datetime import UTC, datetime, timedelta
 
 from platform_api.builder.checks_before_deploy import fix_first
-from platform_api.builder.deploys import ASKED_WORDS, TEST_FAILED
+from platform_api.builder.deploys import ASKED_WORDS, TEST_FAILED, never_live
 from platform_api.builder.drafted_sandbox import sent_back_words
 from platform_api.builder.drafted_settings import (
     ANY_APPROVER,
@@ -660,7 +660,7 @@ def drafted_fixtures() -> dict[str, WireModel]:
                 "can_edit_in_n8n": False,
                 "can_discard": False,
                 "approval": _approval("approved"),
-                "deploy": _deploy("test_failed", words=TEST_FAILED),
+                "deploy": _deploy("test_failed", words=never_live(TEST_FAILED)),
                 "moved_revision": ready.revision,
             }
         ),

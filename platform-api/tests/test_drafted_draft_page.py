@@ -7,7 +7,7 @@ from typing import Any, cast
 
 import pytest
 
-from platform_api.builder.deploys import TEST_FAILED, Passed, Stop, newest_and_going
+from platform_api.builder.deploys import TEST_FAILED, Passed, Stop, never_live, newest_and_going
 from platform_api.builder.service import Builder
 from platform_api.db import json
 from platform_api.orchestration.version_digest import workflow_digest
@@ -37,6 +37,22 @@ async def test_a_draft_whose_deploy_test_failed_names_the_drafted_workflow_that_
     assert (shown.state, shown.drafted_id) == ("draft", view["drafted_id"])
     [listed] = (await builder(lab).list_use_cases(CAROL)).use_cases
     assert listed.drafted_id == view["drafted_id"]
+
+
+async def test_a_draft_that_never_was_live_does_not_say_the_workflow_stays_as_it_was(lab: Lab):
+    """W16h B5: a new workflow has nothing to stay as. The sentence stays for a workflow that was
+    live (a fix, a change, a deploy again)."""
+    lab.trials.answer = Stop(TEST_FAILED)
+    view = await lab.start(user="alice")
+    set_up = await lab.deployed(view, user="carol")
+
+    mine = await lab.mine(set_up["drafted_id"])
+
+    assert mine["deploy"]["words"] == "The test run stopped, so it never went live."
+    assert never_live(TEST_FAILED) == "The test run stopped, so it never went live."
+    assert never_live("It never went live. The workflow stays as it was. Press again.") == (
+        "It never went live. Press again."
+    )
 
 
 CHANGED_SINCE_SET_UP = (

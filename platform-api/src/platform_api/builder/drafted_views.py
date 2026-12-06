@@ -490,6 +490,20 @@ class FixCheckView(WireModel):
     words: str = Field(description="What code checked, in code's own words.")
 
 
+class FixOfAChangeView(WireModel):
+    """The change a fix starts from, when its deploy's test run didn't pass (ADR 0055, amended 6
+    Dec 2026). The page leads with what differs from the version in use: the change's edits here,
+    then the fix's part, which the fix's own changes mark."""
+
+    change_id: str
+    words: str = Field(description="What the page says of it, in code's own words.")
+    made_by: str = Field(description="The name of the person who made the change.")
+    changes: list[str] = Field(
+        description="What the change changed from the version in use, in the words its own "
+        "approval used. Its approval covered only the change's version, not the fix's part."
+    )
+
+
 class FixEvidenceView(WireModel):
     """What the approval page shows of a fix (ADR 0055, section 7), all of it code's: the cause
     as code confirmed it, the change, each scenario's grade and code's checks. The report's
@@ -512,7 +526,8 @@ class FixEvidenceView(WireModel):
     failed_part: list[str]
     changes: list[str] = Field(
         description="What the fix changed, block by block, in the words a change approval uses. "
-        "A step's Approver count is in approvers instead."
+        "A step's Approver count is in approvers instead. For a fix of a change, the fix's part: "
+        "what it changed in the change's version."
     )
     approvers: list[FixApproversView] = Field(
         description="Each Ask an Approver step whose Approver count the fix changes, on a row of "
@@ -524,6 +539,11 @@ class FixEvidenceView(WireModel):
     )
     scenarios: list[FixScenarioView]
     checks: list[FixCheckView]
+    of_a_change: FixOfAChangeView | None = Field(
+        default=None,
+        description="The change the fix starts from, whose edits differ from the version in use "
+        "too. Null for a fix of a version that ran live.",
+    )
 
 
 class ChangeCheckView(WireModel):

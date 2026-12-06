@@ -1005,7 +1005,7 @@ button.dneeds .dcount { background: #ffd7d2; color: #7d1209; }
     </div></div>
     <div class="ctl"><span class="lbl" id="finder-l">Repository finder</span><div class="seg" id="finderSeg" role="group" aria-labelledby="finder-l"><button type="button" data-finder="one">One match</button><button type="button" data-finder="several">Several</button><button type="button" data-finder="none">None</button><button type="button" data-finder="looking">Looking</button><button type="button" data-finder="slow">Slow</button><button type="button" data-finder="reach">Can’t reach GitHub</button><button type="button" data-finder="unchecked">Not checked</button><button type="button" data-finder="operator">Not an Operator</button></div></div>
     <div class="ctl"><span class="lbl" id="cause-l">Why it stopped</span><div class="seg" id="causeSeg" role="group" aria-labelledby="cause-l"><button type="button" data-cause="quiet">No answer</button><button type="button" data-cause="moved">A field moved</button><button type="button" data-cause="refused">Refused the read</button></div></div>
-    <div class="ctl"><span class="lbl" id="fixp-l">Fix it for me</span><div class="seg" id="fixSeg" role="group" aria-labelledby="fixp-l"><button type="button" data-fixplan="ready">Ready</button><button type="button" data-fixplan="fails">Test fails</button><button type="button" data-fixplan="back">Handed back</button></div></div>
+    <div class="ctl"><span class="lbl" id="fixp-l">Fix it for me</span><div class="seg" id="fixSeg" role="group" aria-labelledby="fixp-l"><button type="button" data-fixplan="ready">Ready</button><button type="button" data-fixplan="fails">Test fails</button><button type="button" data-fixplan="back">Handed back</button><button type="button" data-fixplan="change">Of a change</button></div></div>
     <button class="btn ghost sm" id="reset" type="button">Start over</button>
   </div>
 
@@ -1398,6 +1398,9 @@ const moved = () => W.cause === 'moved';
 const refused = () => W.cause === 'refused';
 const stopWhy = () => (moved() ? 'GitHub answered without the “tag” field' : refused() ? 'GitHub refused the read' : 'GitHub didn’t answer');
 let FIXPLAN = 'ready';
+/* 'change': the run that stopped was the test run of Carol's change, so the fix starts from her version and its page leads with
+   everything that differs from the version in use, her change and the fix's part (ADR 0055, amended 6 Dec 2026). */
+const ofAChange = () => FIXPLAN === 'change';
 /* A workflow shows one of four states (ADR 0053, item 2): Needs you, On, Paused or Draft, as [words, tone, state]. Needs you is only for
    the person who has something to do, the same rule as their Needs you list. Anyone else reads On, with what it waits on. */
 const NEEDS = 'Needs you';
@@ -1629,11 +1632,22 @@ function fixApprView() {
   } else if (decided) {
     foot = `<span class="c-left ${W.fix === 'declined' ? '' : 'okline'}">${W.fix === 'declined' ? 'Declined by Bob: not what I wanted. The fix stays off.' : `${ICON.check}Approved by Bob.`}</span>`;
   }
+  const fixPart = '<p class="ba"><b>Read release</b><span class="muted">Field it reads</span><span class="was">tag</span><span class="arr" aria-hidden="true">→</span><b>tag_name</b></p>';
+  if (ofAChange()) return `<div class="pv" data-live="fixappr">
+    <div class="pv-head"><div><p class="pv-kind">Set-up approval, from Alice’s request for a fix</p><h3>FastAPI release check</h3></div><span class="pill lg" data-live="fix-pill"></span></div>
+    <p class="pv-sent">A fix for a change that didn’t pass its test run. Nothing changes until an Approver approves it.</p>
+    <div class="pv-sec"><h4>What differs from the version in use</h4><p>Fixes a change that didn’t pass its test run.</p><p>Once it is deployed to live, “fastapi/fastapi” joins the team’s list of repositories any workflow may read.</p><p class="muted">From Carol’s change</p><ul class="fx-sc"><li><span>Changed “Read release”: place from “tiangolo/fastapi” to “fastapi/fastapi”.</span></li><li><span>Changed “Ask for a yes”: approvers changed.</span></li></ul><p class="muted">The fix’s part</p>${fixPart}</div>
+    <div class="pv-sec"><h4>The cause</h4><p>GitHub answered, but the “Read release” block couldn’t find the field “tag”.</p></div>
+    <div class="pv-sec"><h4>Scenarios, on practice systems</h4><ul class="fx-sc"><li><span>Replay the stop</span><span class="v ok">Passed</span></li><li><span>A newer release</span><span class="v ok">Passed</span></li><li><span>No newer release</span><span class="v ok">Passed</span></li></ul></div>
+    <div class="pv-sec"><h4>What the platform checked</h4><ul class="fx-sc"><li><span class="v ok">Passed</span><span>The fix stays inside the blocks where the change’s test run stopped.</span></li><li><span class="v ok">Passed</span><span>All practice cases passed.</span></li><li><span class="v ok">Passed</span><span>It passes the safety check.</span></li><li><span class="v ok">Passed</span><span>No setting a person filled changed.</span></li><li><span class="v no">Did not pass</span><span>An Ask an Approver step was removed or asks fewer Approvers.</span></li></ul></div>
+    <p class="fx-note">These come from the platform’s own checks, never from the AI’s summary.</p>
+    <div class="pv-foot">${foot}</div>
+  </div>`;
   return `<div class="pv" data-live="fixappr">
     <div class="pv-head"><div><p class="pv-kind">Set-up approval, from Alice’s request for a fix</p><h3>FastAPI release check</h3></div><span class="pill lg" data-live="fix-pill"></span></div>
     <p class="pv-sent">A fix for a run that stopped. Nothing changes until an Approver approves it.</p>
     <div class="pv-sec"><h4>The cause</h4><p>GitHub answered, but the “Read release” block couldn’t find the field “tag”.</p></div>
-    <div class="pv-sec"><h4>What it changes</h4>${W.fixAns ? `<p class="ba"><b>Read release</b><span class="muted">Repository</span><span class="was">tiangolo/fastapi-old</span><span class="arr" aria-hidden="true">→</span><b>${W.fixAns}</b></p><p>Alice answered the question, and the platform made the change from the answer.</p><p>Once it is turned back on, ${W.fixAns} joins the team’s list of repositories any workflow may read.</p>` : '<p class="ba"><b>Read release</b><span class="muted">Field it reads</span><span class="was">tag</span><span class="arr" aria-hidden="true">→</span><b>tag_name</b></p>'}</div>
+    <div class="pv-sec"><h4>What it changes</h4>${W.fixAns ? `<p class="ba"><b>Read release</b><span class="muted">Repository</span><span class="was">tiangolo/fastapi-old</span><span class="arr" aria-hidden="true">→</span><b>${W.fixAns}</b></p><p>Alice answered the question, and the platform made the change from the answer.</p><p>Once it is turned back on, ${W.fixAns} joins the team’s list of repositories any workflow may read.</p>` : fixPart}</div>
     <div class="pv-sec"><h4>Scenarios, on practice systems</h4><ul class="fx-sc"><li><span>Replay the stop</span><span class="v ok">Passed</span></li><li><span>A newer release</span><span class="v ok">Passed</span></li><li><span>No newer release</span><span class="v ok">Passed</span></li></ul></div>
     <div class="pv-sec"><h4>What the platform checked</h4><ul class="fx-sc"><li><span class="v ok">Passed</span><span>The change stays inside the blocks where the run stopped.</span></li><li><span class="v ok">Passed</span><span>All practice cases passed.</span></li><li><span class="v ok">Passed</span><span>It passes the safety check.</span></li><li><span class="v ok">Passed</span><span>No setting a person filled changed.</span></li></ul></div>
     <p class="fx-note">These come from the platform’s own checks, never from the AI’s summary.</p>
@@ -2428,7 +2442,7 @@ function arDecide(ok) {
   if (paging) renderPage();
   refresh();
 }
-const arTeams = () => `<div class="tmsg"><p class="meta"><b>AI Workflow Builder</b> · 9:01</p><p><b>${nw('Access review: its next steps wait for approval.')}</b></p><p class="small">${nw('“Remove from group” Could change data in Microsoft Entra.')}</p><ul class="caps small">${AR_ITEMS.slice(0, 2).map((it) => `<li>${nw(`${it.userPrincipalName}, ${it.daysSinceSignIn} days`)}</li>`).join('')}<li>${nw('and 1 more')}</li></ul><p class="small">${nw('See all on the approval page, in full, before you decide.')}</p><div class="c-act"><button class="btn" type="button" data-tarun>Open in AI Workflow Builder</button></div></div>`;
+const arTeams = () => `<div class="tmsg"><p class="meta"><b>AI Workflow Builder</b> · 09:01</p><p><b>${nw('Access review: its next steps wait for approval.')}</b></p><p class="small">${nw('“Remove from group” Could change data in Microsoft Entra.')}</p><ul class="caps small">${AR_ITEMS.slice(0, 2).map((it) => `<li>${nw(`${it.userPrincipalName}, ${it.daysSinceSignIn} days`)}</li>`).join('')}<li>${nw('and 1 more')}</li></ul><p class="small">${nw('See all on the approval page, in full, before you decide.')}</p><div class="c-act"><button class="btn" type="button" data-tarun>Open in AI Workflow Builder</button></div></div>`;
 function rdBanner(id) {
   const op = canEdit();
   const say = nw('Jira’s address or account changed. Deploy to live again to turn it back on.');
@@ -3328,7 +3342,7 @@ function teamsHTML() {
   return `<div class="th"><div><h2 id="teamsH">Microsoft Teams</h2><small>Practice copy. Nothing reaches the real Teams.</small></div><button class="btn sm" type="button" data-tclose>Close</button></div>
   ${chat}
   <p class="tmsg meta" style="box-shadow:none;background:none;margin-bottom:0"># Release checks · signed in as ${W.user === 'bob' ? 'Bob' : 'Alice'}</p>
-  ${waiting ? `<div class="tmsg"><p class="meta"><b>AI Workflow Builder</b> · 9:01</p><p><b>Create 1 Jira ticket</b>, from Alice’s FastAPI release check.</p><p class="muted small">Upgrade FastAPI from 0.115.2 to 0.121.0</p><div class="c-act">${act}</div></div>` : ''}${W.ar ? arTeams() : ''}${deploys}${waiting || deploys || W.ar ? '' : '<p class="tmsg muted">No messages yet. When a run needs an approval, its message shows here.</p>'}`;
+  ${waiting ? `<div class="tmsg"><p class="meta"><b>AI Workflow Builder</b> · 09:01</p><p><b>Create 1 Jira ticket</b>, from Alice’s FastAPI release check.</p><p class="muted small">Upgrade FastAPI from 0.115.2 to 0.121.0</p><div class="c-act">${act}</div></div>` : ''}${W.ar ? arTeams() : ''}${deploys}${waiting || deploys || W.ar ? '' : '<p class="tmsg muted">No messages yet. When a run needs an approval, its message shows here.</p>'}`;
 }
 function openTeams() { const d = $('#teams'); d.innerHTML = teamsHTML(); if (!d.open) d.showModal(); $('[data-tclose]', d).focus(); }
 function closeTeams() { const d = $('#teams'); if (d.open) d.close(); $('[data-teams]').focus(); }
@@ -3708,7 +3722,8 @@ const dwListed = () => Object.keys(W.dw).filter((k) => ['sent', 'live', 'test_fa
 const dwState = (k) => (canDecide(W.dw[k]) ? [NEEDS, 'wait', NEEDS] : W.dw[k].status === 'live' ? ['On', 'on', 'On'] : ['Draft', 'idle', 'Draft']);
 const dwSub = (k) => (W.dw[k].status === 'live' ? `${dLiveLine(W.dw[k])} · test run passed` : W.dw[k].status === 'test_failed' || W.dw[k].movedRev ? nw('Test run stopped · never went live') : W.dw[k].status === 'declined' ? nw(dDeclined(W.dw[k])) : `Sent for approval at ${W.dw[k].sentAt}`);
 /* A deploy whose test run didn't pass leaves a draft (W16c, 6 Dec 2026). Since W16d (ADR 0061, amended 6 Dec 2026) an Operator may test-run it again with Test run, which writes nothing and asks nobody, for 7 days, until someone presses Deploy to live or the draft changes. Once it may no longer, Test run goes and the page says why: Deploy to live tests it again. Deploy to live stays the one main button. */
-const D_TEST_FAILED = 'The test run stopped, so it never went live. The workflow stays as it was.';
+/* A new workflow was never live, so it has nothing to stay as (W16h B5). A fix's or a change's words keep "The workflow stays as it was." */
+const D_TEST_FAILED = 'The test run stopped, so it never went live.';
 const D_AFTER_FAILED = 'Open the run to see why. Test run tries it again and writes nothing.';
 const D_TOO_OLD = 'Its last test was over 7 days ago. Deploy to live tests it again.';
 /* A pass puts nothing live, so the draft stays a draft and says so in place of the failed deploy's words. */
@@ -3718,7 +3733,7 @@ const dNewer = (d) => `Revision ${d.rev} is newer than this page. Deploy it from
 const dAgain = () => DAGAIN !== 'old';
 const dTestStop = (d) => {
   const ours = dBlocks(d).find((b) => b.kind === 'read' && b.ours);
-  return ours ? `in “${ours.short}”, only a listed Confluence page can be named by its title` : 'a step in the workflow engine failed';
+  return ours ? `in “${ours.short}”, only a listed Confluence page can be named by its title` : `“${(dBlocks(d).find((b) => b.kind !== 'read') || dBlocks(d)[0]).short}” failed`; /* W16h B2: the block, not the engine */
 };
 /* A deploy moves the revision into the platform's n8n. One whose test run stopped stays a draft there, holding that revision (movedRev), and a newer one goes into the same workflow at its next Deploy to live (W16h A1). */
 const dWent = (d, appr, at) => Object.assign(d, { status: DTEST === 'fail' ? 'test_failed' : 'live', appr, at, cancelled: false, movedRev: d.rev });
@@ -3937,7 +3952,7 @@ function dTyped(form) {
 function dSend(k) {
   const d = W.dw[k];
   if (!d || !['draft', 'test_failed', 'declined'].includes(d.status) || dNeeded(d).length || chkFails(d)) return;
-  if (APPR.on) Object.assign(d, { status: 'sent', sentAt: '9:05', appr: null, cancelled: false });
+  if (APPR.on) Object.assign(d, { status: 'sent', sentAt: '09:05', appr: null, cancelled: false });
   else dWent(d, null, '9:05');
   refresh();
 }
@@ -4431,7 +4446,7 @@ function refreshDrafts() {
 function seeded(t, status, over = {}) {
   const d = dNew(t, t);
   DT[t].settings.forEach((s) => { if (s.ans) d.vals[s.id] = { value: s.ans, src: 'You chose' }; });
-  return Object.assign(d, { status, sentAt: '9:05' }, over);
+  return Object.assign(d, { status, sentAt: '09:05' }, over);
 }
 
 /* ---------- Scripted tasks ---------- */
@@ -4619,7 +4634,7 @@ Object.assign(TASKS, {
       scene({ user: 'bob' }, true);
       /* Alice's set-up card from "Ask in my words", built and sent, waiting for an Approver. */
       const d = parseReq(REQ);
-      Object.assign(d, { status: 'sent', sentAt: '9:05', project: 'MOCK' });
+      Object.assign(d, { status: 'sent', sentAt: '09:05', project: 'MOCK' });
       d.sched.time = '9:00';
       W.drafts[d.key] = d;
       const m = pushCard(partsCard(d), 'lead', nw('Alice set this up. It needs your approval to go live.'));

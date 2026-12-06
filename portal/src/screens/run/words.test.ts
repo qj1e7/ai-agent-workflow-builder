@@ -7,6 +7,7 @@ import card from '@contracts/fixtures/runs/card.json'
 import failure from '@contracts/fixtures/runs/failure.json'
 import rejected from '@contracts/fixtures/runs/rejected.json'
 import success from '@contracts/fixtures/runs/success.json'
+import { BACK_TO_WORKFLOW } from './words'
 import { emptyModel, foldWire, type ChatItem, type RunModel } from './runModel'
 import { stageAnswers } from './stageAnswers'
 import { announcementOf, declinedBy, declinedNext, declinedNowWords, declinedOfSteps, declinedRecord, factsOf, declinedWithNext, declineTail, feedTroubleOf, lineOf, logRowsOf, messageRowsOf, runKind, runPill, scheduleShort, speakerName, stageFactsOf, stageWords, type StageFacts } from './words'
@@ -248,8 +249,8 @@ describe('What happened, in plain steps', () => {
     expect(told.join(' ')).not.toMatch(/created|Created/)
   })
 
-  it('says a stopped run stopped before anything was written', () => {
-    expect(rows(replay(failure)).at(-1)).toMatch(/The run stopped\. Nothing was written\.$/)
+  it('says a stopped run stopped, and leaves what was written to the troubleshooter’s Affected line', () => {
+    expect(rows(replay(failure)).at(-1)).toMatch(/The run stopped\.$/)
   })
 
   it('reads a card run’s releases and its drafted ticket the same way', () => {
@@ -420,5 +421,12 @@ describe('what the live region speaks', () => {
 
   it('has nothing to say before anything arrives', () => {
     expect(announcementOf(undefined, named, null)).toBeNull()
+  })
+})
+
+
+describe('the run page’s back link (W16h B12)', () => {
+  it('does not repeat the workflow name that the title already shows', () => {
+    expect(BACK_TO_WORKFLOW).toBe('Back to the workflow')
   })
 })

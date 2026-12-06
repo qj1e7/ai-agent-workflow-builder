@@ -1118,8 +1118,7 @@ def test_a_workflow_started_only_from_the_portal_that_reads_nothing_says_so() ->
         "settings": {},
     }
     assert text(report_of(document).in_short) == (
-        "When someone starts it, it runs. It tells the team in its Teams channel. "
-        "It changes nothing."
+        "When someone starts it, it runs. It posts in the team’s Teams channel. It changes nothing."
     )
 
 
@@ -1258,7 +1257,7 @@ def test_a_read_says_how_many_it_reads_and_names_a_tag_as_n8n_shows_it() -> None
 
     assert text(report.in_short) == (
         "Every Monday at 9:00, it reads up to 5 results from Hacker News “Front Page”. "
-        "It tells the team in its Teams channel. It changes nothing."
+        "It posts in the team’s Teams channel. It changes nothing."
     )
     [read] = [t for t in report.touches if t.action == "reads"]
     assert text(read.phrase) == "reads up to 5 results from Hacker News “Front Page”"
@@ -1285,9 +1284,10 @@ def test_with_no_tell_flow_a_tell_never_claims_it_tells_the_team_and_says_what_i
 
     assert text(report.in_short) == (
         "Every Monday at 9:00, it reads up to 5 results from Hacker News “Front Page”. "
-        "It would tell the team in its Teams channel. It changes nothing."
+        "It would post in the team’s Teams channel. It changes nothing."
     )
     assert "tells the team" not in text(report.in_short)
+    assert "post in the team’s Teams channel" in text(report.in_short)
     assert "Tell flow" not in text(report.in_short)
     assert [(t.system, t.not_connected) for t in report.touches if t.action == "posts"] == [
         ("Teams", True)
@@ -1304,7 +1304,7 @@ def test_with_the_practice_teams_copy_a_channel_tell_posts_there_and_is_not_a_ga
 
     assert text(report.in_short) == (
         "Every Monday at 9:00, it reads up to 5 results from Hacker News “Front Page”. "
-        "It tells the team in its Teams channel, in the practice Teams copy. It changes nothing."
+        "It posts in the team’s Teams channel, in the practice Teams copy. It changes nothing."
     )
     assert [(t.system, t.not_connected) for t in report.touches if t.action == "posts"] == [
         ("Teams", False)
@@ -1516,6 +1516,22 @@ def test_the_summary_reads_then_posts_in_two_short_sentences() -> None:
     assert gone == (
         "Reads open tickets in Jira project “MOCK” that haven’t changed for 3 days. "
         "Teams isn’t connected, so it won’t post anything yet. It changes nothing."
+    )
+
+
+def test_a_summary_that_starts_with_the_post_keeps_the_capital_in_Teams() -> None:
+    """W16h B7: "Posts it in the team’s teams channel, in the practice teams copy." came from
+    str.capitalize() lowering the rest of the sentence."""
+    practice = Touch(
+        "posts",
+        "Teams",
+        None,
+        Quoted("Tell"),
+        ("posts in the team’s Teams channel, in the practice Teams copy",),
+        tell="channel",
+    )
+    assert text(_summary([practice])) == (
+        "Posts it in the team’s Teams channel, in the practice Teams copy. It changes nothing."
     )
 
 

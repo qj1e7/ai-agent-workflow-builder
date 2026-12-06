@@ -8862,7 +8862,7 @@
             "title": "Cause"
           },
           "changes": {
-            "description": "What the fix changed, block by block, in the words a change approval uses. A step's Approver count is in approvers instead.",
+            "description": "What the fix changed, block by block, in the words a change approval uses. A step's Approver count is in approvers instead. For a fix of a change, the fix's part: what it changed in the change's version.",
             "items": {
               "type": "string"
             },
@@ -8900,6 +8900,17 @@
             ],
             "title": "Made By",
             "type": "string"
+          },
+          "of_a_change": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/FixOfAChangeView"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The change the fix starts from, whose edits differ from the version in use too. Null for a fix of a version that ran live."
           },
           "read_list": {
             "anyOf": [
@@ -9271,6 +9282,42 @@
           "source"
         ],
         "title": "FixNoteOut",
+        "type": "object"
+      },
+      "FixOfAChangeView": {
+        "additionalProperties": false,
+        "description": "The change a fix starts from, when its deploy's test run didn't pass (ADR 0055, amended 6\nDec 2026). The page leads with what differs from the version in use: the change's edits here,\nthen the fix's part, which the fix's own changes mark.",
+        "properties": {
+          "change_id": {
+            "title": "Change Id",
+            "type": "string"
+          },
+          "changes": {
+            "description": "What the change changed from the version in use, in the words its own approval used. Its approval covered only the change's version, not the fix's part.",
+            "items": {
+              "type": "string"
+            },
+            "title": "Changes",
+            "type": "array"
+          },
+          "made_by": {
+            "description": "The name of the person who made the change.",
+            "title": "Made By",
+            "type": "string"
+          },
+          "words": {
+            "description": "What the page says of it, in code's own words.",
+            "title": "Words",
+            "type": "string"
+          }
+        },
+        "required": [
+          "change_id",
+          "words",
+          "made_by",
+          "changes"
+        ],
+        "title": "FixOfAChangeView",
         "type": "object"
       },
       "FixOffer": {
@@ -9961,6 +10008,19 @@
           },
           "asked_by_name": {
             "$ref": "#/components/schemas/ShownName"
+          },
+          "change_id": {
+            "anyOf": [
+              {
+                "pattern": "^chg_[0-9A-Za-z]{1,40}$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The change whose deploy's test run the fix starts from, when it fixes one (ADR 0055, amended 6 Dec 2026). None for a fix of a version that ran live.",
+            "title": "Change Id"
           },
           "ends_by": {
             "description": "When the fix counts as handed back for time if nothing ended it: at most 20 minutes after the press of the button.",

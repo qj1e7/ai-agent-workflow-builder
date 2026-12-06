@@ -119,6 +119,27 @@ async def test_a_test_run_asks_nobody_and_writes_nothing(e: Engine):
     assert await e.tickets() == []
 
 
+async def test_a_fix_of_a_change_s_test_run_asks_nobody_and_writes_nothing(e: Engine):
+    """Test 9 of ADR 0055's 6 Dec 2026 amendment (P5). A fix of a change's version is tried as
+    any fix's is, beside the version in use, with the marks the builder's deploy starts it with
+    (tests/invariants/test_only_deployed_runs.py): it stops at the step that asks, asks nobody,
+    and the write gateway refuses its write."""
+    run_id = await e.start(replace(OWN, test=True, **TEST_RUNS["a fix's"]))
+    await e.tick()
+    pending = await e.state(run_id)
+    assert isinstance(pending, Pending) and pending.claimant is not None
+    execution = pending.claimant
+
+    assert await e.ask(execution) == TEST_RUN_STOPS
+    assert await e.write(execution) == TEST_RUN_WRITES_NOTHING
+
+    assert await e.state(run_id) == Succeeded(run_id, Outcome.TEST_PASSED, ())
+    await e.tick()
+    assert await e.rows("SELECT 1 FROM orchestration.approval_requests") == []
+    assert await e.h.teams.messages() == [], "nobody was asked"
+    assert await e.tickets() == []
+
+
 async def test_a_test_run_with_no_approval_step_ends_at_its_first_write_making_nothing(
     w: Writes,
 ):

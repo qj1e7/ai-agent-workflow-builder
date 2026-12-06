@@ -444,7 +444,7 @@ class RetryChecks(Protocol):
 
 
 NOT_CHECKED = "The platform can’t check this run just now, so it can’t be retried yet."
-DRAFT_TEST_NEW = "A draft’s test run never starts again. Do a test run again."
+DRAFT_TEST_NEW = "A draft’s test run can’t be retried. Do a test run again."
 """A draft's test run counts its version only for the run its record binds (ADR 0061, amended
 6 Dec 2026), so once it stops the next step is a new test run, which checks the draft again."""
 TEST_STARTS_AGAIN = (

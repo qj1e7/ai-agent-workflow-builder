@@ -1,5 +1,5 @@
 {
-  "wording": "On a schedule the Portal can\u2019t show, it runs. It could change or send data through \u201cRead group members\u201d, with no approval on each run. It could change or send data through \u201cRemove from group\u201d, each after approval. It tells the team in its Teams channel. It changes nothing else.",
+  "wording": "On a schedule the Portal can\u2019t show, it runs. It could change or send data through \u201cRead group members\u201d, with no approval on each run. It could change or send data through \u201cRemove from group\u201d, each after approval. It posts in the team\u2019s Teams channel. It changes nothing else.",
   "facts": [
     {
       "kind": "runs",
@@ -30,7 +30,7 @@
     {
       "kind": "posts",
       "together": [
-        "tell",
+        "post",
         "Teams"
       ],
       "negated": false

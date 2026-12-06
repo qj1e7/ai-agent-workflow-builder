@@ -59,13 +59,12 @@ export const askStepOf = (useCase: Pick<UseCaseView, 'plan'>): { readonly approv
 
 /**
  * What the Ask an Approver step does on each run, and nothing it doesn't (ADR 0061). A write with no such step before it is made with no approval.
- * A step after a proposal asks only when the run proposes a change. Approvers decide in the Portal, and Teams carries the notice.
+ * A step after a proposal asks only when the run proposes a change. Who says yes, and how many, is said once, above it (W16h B6).
  */
-export function approvalRule(approvers: number, writes = true, onlyWhenProposed = false): string {
-  const who = approvers === 1 ? 'an Approver' : `${approvers} Approvers, one after the other`
-  if (!writes && onlyWhenProposed) return proposalRule(approvers)
-  if (!writes) return `Each run waits for ${who}. Approvers get a notice in Teams.`
-  return `The writes after the Ask an Approver step wait for ${approvers === 1 ? 'an Approver' : `${approvers} Approvers`} on each run. Approvers get a notice in Teams.`
+export function approvalRule(writes = true, onlyWhenProposed = false): string {
+  if (!writes && onlyWhenProposed) return proposalRule()
+  if (!writes) return 'Each run waits for that yes. Approvers get a notice in Teams.'
+  return 'The writes after the Ask an Approver step wait for that yes on each run. Approvers get a notice in Teams.'
 }
 
 export type Four = 'needs' | 'on' | 'paused' | 'draft'

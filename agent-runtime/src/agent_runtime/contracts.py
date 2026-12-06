@@ -1219,7 +1219,7 @@ def scenario_explain_request() -> ScenarioExplainRequest:
                 ending="failed",
                 stopped_at="Compare",
                 expected="It ends in one of the cases above, never in a failure with no reason.",
-                happened='It failed at "Compare", which is not a stop with a reason: Cannot read '
+                happened='It failed at "Compare". n8n said: Cannot read '
                 "properties of undefined (reading 'tag_name')",
                 ran=["Start from the Portal", "Read releases", "Compare"],
                 plays=[ScenarioPlay(block="Read releases", serve="varied", vary=["suffix"])],

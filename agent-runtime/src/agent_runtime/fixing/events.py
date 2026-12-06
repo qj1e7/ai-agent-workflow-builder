@@ -107,6 +107,11 @@ class FixStartedData(WireModel):
         description="When the fix counts as handed back for time if nothing ended it: at most 20 "
         "minutes after the press of the button."
     )
+    change_id: Annotated[str, StringConstraints(pattern=r"^chg_[0-9A-Za-z]{1,40}$")] | None = Field(
+        default=None,
+        description="The change whose deploy's test run the fix starts from, when it fixes one "
+        "(ADR 0055, amended 6 Dec 2026). None for a fix of a version that ran live.",
+    )
 
 
 class FixHandoffData(WireModel):

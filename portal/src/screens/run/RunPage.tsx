@@ -38,7 +38,7 @@ import { historyOpen, WORKING } from './historyOpen'
 import { landingOf, scrollsToDecision } from './landing'
 import { useRunStory } from './useRunStory'
 import { testAgainOf } from './testAgain'
-import { announcementOf, declinedNext, declinedNowWords, feedTroubleOf, logRowsOf, messageRowsOf, RUN_MISSING, RUN_PROBLEM, stageWords } from './words'
+import { announcementOf, BACK_TO_WORKFLOW, declinedNext, declinedNowWords, feedTroubleOf, logRowsOf, messageRowsOf, RUN_MISSING, RUN_PROBLEM, stageWords } from './words'
 import styles from './RunPage.module.css'
 
 function notFound(error: unknown): boolean {
@@ -290,7 +290,7 @@ function RunView({ run, useCase, live, fromApproval, detail }: RunViewProps) {
       {fromChat ? null : (
         <Link to={workflowPath(run)} className={styles['back']}>
           <IconChevronLeft size={16} />
-          {run.use_case_name}
+          {BACK_TO_WORKFLOW}
         </Link>
       )}
       <div className={styles['head']}>

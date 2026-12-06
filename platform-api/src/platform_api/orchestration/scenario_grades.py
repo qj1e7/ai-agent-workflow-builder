@@ -37,6 +37,7 @@ Whatever the kind, a run that asks to write with no yes fails. A pinned block ne
 since n8n shows it as run although it never ran. It is listed as not tried, with why.
 """
 
+import re
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from typing import Final, Literal
@@ -217,7 +218,14 @@ def _stopped(plan: SimulationPlan, run: SimulatedRun, execution: ExecutionRecord
         said = words if stop is None else stop_words(stop)
         named = stop is not None
         return _Seen("stopped", f"“{at}” stopped it: {said}", at, named=named, said=said)
-    return _Seen("failed", f"It failed at “{at}”, which is not a stop with a reason: {words}", at)
+    return _Seen("failed", _n8n_said(at, words), at)
+
+
+def _n8n_said(at: str, words: str) -> str:
+    """A failure with no reason of ours: the block, then n8n's own words, with one full stop and
+    curly apostrophes between letters (W16h B1)."""
+    said = re.sub(r"(?<=\w)'(?=\w)", "’", words.strip()).rstrip(".")
+    return f"It failed at “{at}”. n8n said: {said}."
 
 
 def _unnamed(execution: ExecutionRecord, words: str) -> str:
@@ -321,7 +329,7 @@ def _problem(
         case "approver_says_no":
             return None if seen.ending == "declined" else seen.happened
         case "odd_data" if seen.ending == "stopped" and not seen.named:
-            return f"It failed at “{seen.at}”, which is not a stop with a reason: {seen.said}"
+            return _n8n_said(seen.at or "", seen.said)
         case "odd_data":
             return None if seen.ending in WITH_A_REASON else seen.happened
 

@@ -353,9 +353,10 @@ describe('the Step by step', () => {
   it('says the stop row of a run that stopped before writing in plain words, with no red', () => {
     const html = steps(replay(failure).chat)
     const stop = html.split('<li').find((part) => part.includes('The run stopped.')) ?? ''
-    expect(stop).toContain('The run stopped. Nothing was written.')
+    expect(stop).toContain('The run stopped.')
+    expect(stop, 'the troubleshooter’s Affected line says nothing was written').not.toContain('Nothing was written')
     expect(stop).not.toMatch(/class="[^"]*bad[^"]*"/)
-    expect(text(html)).toContain('The run stopped. Nothing was written.')
+    expect(text(html)).toContain('The run stopped.')
   })
 
   it('animates only what arrived while the page watched', () => {
