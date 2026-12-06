@@ -385,7 +385,11 @@ function WorkflowView({ useCase, me, now, onReread }: ViewProps) {
               <OperatorsNote what="this workflow" />
             </p>
           )}
-          {draft ? <p className={`muted ${styles['draftWords'] ?? ''}`}>{draft.words}</p> : null}
+          {draft ? (
+            <p className={`muted ${styles['draftWords'] ?? ''}`} id={draft.wordsId}>
+              {draft.words}
+            </p>
+          ) : null}
           {wentLive ? <p className={`muted ${styles['draftWords'] ?? ''}`}>{wentLive}</p> : null}
           {showBanner ? (
             <StatusBanner

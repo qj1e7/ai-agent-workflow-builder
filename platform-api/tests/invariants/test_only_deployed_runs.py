@@ -1722,3 +1722,6 @@ async def test_a_passing_draft_test_run_puts_nothing_live_and_the_draft_stays_a_
         assert await records_counted_for(conn, b.workflow_id, b.version) == []
     view = await v.view(b.use_case_id)
     assert (view["state"], view["test_run_refused"]) == ("draft", None)
+    assert view["test_run_passed"] == "Test run passed. Deploy to live puts it live.", (
+        "the page says a pass puts nothing live"
+    )

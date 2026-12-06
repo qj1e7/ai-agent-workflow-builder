@@ -807,7 +807,10 @@ class Builder:
         view = (await self._views([row], schedules, viewer, runs=runs))[0]
         if view.state == "draft" and runs:
             refused = await self.test_run_refused(use_case_id)
-            return view.model_copy(update={"test_run_refused": refused})
+            passed = (
+                None if self._draft_tests is None else await self._draft_tests.passed(use_case_id)
+            )
+            return view.model_copy(update={"test_run_refused": refused, "test_run_passed": passed})
         if view.state != "changed_outside":
             return view
         off = await self._deployed_with_approval_off(use_case_id, view.version)
@@ -1058,7 +1061,7 @@ class Builder:
     def serve_draft_tests(self, draft_tests: DraftTests) -> None:
         """A new workflow's draft test-run again by an Operator after its deploy's test run
         failed (ADR 0061, amended 6 Dec 2026), made after the builder with Deploy to live. With
-        none, only Deploy to live tests a draft."""
+        none, an Operator's test run of a draft is refused."""
         self._draft_tests = draft_tests
         self.facts.draft_tests = draft_tests
 

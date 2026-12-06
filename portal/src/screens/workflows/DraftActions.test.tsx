@@ -38,7 +38,7 @@ const text = (html: string) => html.replace(/<[^>]*>/g, ' ').replaceAll('&#x27;'
 const buttons = (html: string) => [...html.matchAll(/<button\b[^>]*>([\s\S]*?)<\/button>/g)].map((m) => text(m[1] ?? ''))
 
 describe('a draft on its page and in the panel', () => {
-  it('has no Test run, since only Deploy to live tests a draft, and says so', () => {
+  it('has no Test run before its deploy, since Deploy to live tests it first, and says so', () => {
     const html = draw(DRAFT)
     expect(buttons(html)).toEqual([])
     expect(text(html)).toContain('A draft. Deploy to live runs a test run first, which writes nothing.')
@@ -50,12 +50,34 @@ describe('a draft on its page and in the panel', () => {
     expect(buttons(draw({ ...DRAFT, last_run: PASSED }, ALICE, ready)), 'a passed test run no longer turns it on').toEqual(['Deploy to live'])
   })
 
-  it('says what to do once the deploy’s test run didn’t pass, with Deploy to live to test it again (W16c)', () => {
-    const html = draw(DRAFT, ALICE, testFailed)
-    expect(buttons(html)).toEqual(['Deploy to live'])
-    expect(text(html)).toContain(
-      'The test run didn’t pass, so it never went live. The workflow stays as it was. Open the run to see why. Deploy to live tests it again.',
+  /** Test 21 (ADR 0061, amended 6 Dec 2026, which replaces W16c's refusal). */
+  it('offers Test run beside Deploy to live once the deploy’s test run didn’t pass, while the platform says the start would go', () => {
+    const html = draw({ ...DRAFT, test_run_refused: null }, ALICE, testFailed)
+    expect(buttons(html)).toEqual(['Test run', 'Deploy to live'])
+    expect(html.match(/class="[^"]*_primary_[^"]*"/g)?.length, 'Deploy to live stays the one main button').toBe(1)
+    const said = text(html)
+    expect(said).toContain(
+      'The test run didn’t pass, so it never went live. The workflow stays as it was. Open the run to see why. Test run tries it again and writes nothing.',
     )
+    const wordsId = /<p class="muted" id="([^"]+)"/.exec(html)?.[1]
+    expect(html, 'Test run is described by the words').toContain(`aria-describedby="${wordsId ?? 'the words'}"`)
+  })
+
+  it('says a passed test run puts nothing live, in place of the failed deploy’s words, and keeps both buttons', () => {
+    const passed = 'Test run passed. Deploy to live puts it live.'
+    const html = draw({ ...DRAFT, test_run_refused: null, test_run_passed: passed }, ALICE, testFailed)
+    expect(buttons(html)).toEqual(['Test run', 'Deploy to live'])
+    expect(text(html)).toContain(passed)
+    expect(text(html)).not.toContain('didn’t pass')
+  })
+
+  it('says why in place of Test run when the platform says the start would make no run, and Deploy to live is the step', () => {
+    for (const refused of ['Its last test was over 7 days ago. Deploy to live tests it again.', 'A test run is already going.']) {
+      const html = draw({ ...DRAFT, test_run_refused: refused }, ALICE, testFailed)
+      expect(buttons(html)).toEqual(['Deploy to live'])
+      expect(text(html)).toContain(`The test run didn’t pass, so it never went live. The workflow stays as it was. ${refused}`)
+      expect(text(html)).not.toContain('Test run tries it again')
+    }
   })
 
   it('says the approval is off beside Deploy to live while the switch is off', () => {

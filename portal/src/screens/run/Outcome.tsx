@@ -1,4 +1,5 @@
 import { useId, type ReactNode } from 'react'
+import { useUseCase } from '../../api/queries'
 import type { TroubleshootingOut } from '../../api/types'
 import { useShownInPanel } from '../../ui/sidePanel'
 import { RetryButton, TestAgainButton } from '../home/HomeItem'
@@ -151,7 +152,7 @@ export function StopNext({ runId, useCaseId, failure, advice, loading = false, m
   }
   if (next === 'wait') return <p className={styles['note']}>{N8N_STILL_RUNS}</p>
   if (useCaseId && next === 'test_again' && !modelOff) {
-    return me?.operator ? <TestAgainButton useCaseId={useCaseId} label={TEST_AGAIN} primary={!quiet} describedBy={safeId} /> : <p className={styles['note']}>{OPERATORS_TEST_AGAIN}</p>
+    return <TestAgainStep useCaseId={useCaseId} operator={me?.operator === true} primary={!quiet} describedBy={safeId} />
   }
   if (useCaseId && next === 'change') {
     return me?.operator ? (
@@ -165,6 +166,19 @@ export function StopNext({ runId, useCaseId, failure, advice, loading = false, m
   ) : (
     <p className={styles['note']}>{OPERATORS_REPORT}</p>
   )
+}
+
+/**
+ * Do a test run again, only once the platform has said a new test run of the workflow would start (`test_run_refused`). When it says
+ * the start would make no run, as for a draft whose deploy's test run failed over 7 days ago, its words say why in place of the button,
+ * and they name Deploy to live as the step (ADR 0061, amended 6 Dec 2026). Nothing while the platform hasn't answered.
+ */
+function TestAgainStep({ useCaseId, operator, primary, describedBy }: { useCaseId: string; operator: boolean; primary: boolean; describedBy: string }) {
+  const useCase = useUseCase(useCaseId).data
+  if (useCase === undefined) return null
+  const refused = useCase.test_run_refused ?? null
+  if (refused !== null) return <p className={styles['note']}>{refused}</p>
+  return operator ? <TestAgainButton useCaseId={useCaseId} label={TEST_AGAIN} primary={primary} describedBy={describedBy} /> : <p className={styles['note']}>{OPERATORS_TEST_AGAIN}</p>
 }
 
 /** The answers with the next step under them, for the run page and the side panel. `bare` leaves out the box, for a place that draws its own. */

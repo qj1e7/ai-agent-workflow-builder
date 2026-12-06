@@ -55,6 +55,9 @@ TEST_GOING: Final = "A test run is already going."
 DEPLOY_TESTING: Final = "Deploy to live is testing it now."
 
 PASSED: Final = "Its test run passed."
+TEST_RUN_PASSED: Final = "Test run passed. Deploy to live puts it live."
+"""What the draft's page says once its newest test run, after its deploy's test run failed,
+passed. A pass puts nothing live (ADR 0061, amended 6 Dec 2026)."""
 STOPPED: Final = "Its test run stopped."
 NOT_STARTED: Final = "Its test run didn’t start."
 DELETED: Final = "The workflow was deleted."
@@ -118,6 +121,24 @@ class DraftTests:
             if await _open(conn, use_case_id) is not None:
                 return TEST_GOING
         return None
+
+    async def passed(self, use_case_id: str) -> str | None:
+        """`TEST_RUN_PASSED` when the draft's newest test run by an Operator passed, after the
+        test run of its newest deploy failed. Null otherwise, and once a new deploy is pressed."""
+        async with self._db.connection("builder") as conn:
+            row = await (
+                await conn.execute(
+                    "SELECT t.ended_why FROM builder.draft_tests t"
+                    " JOIN builder.deploys d ON d.deploy_id = t.deploy_id"
+                    " WHERE t.use_case_id = %(use_case)s AND d.state = 'test_failed'"
+                    " AND d.deploy_id = (SELECT deploy_id FROM builder.deploys"
+                    "   WHERE use_case_id = %(use_case)s"
+                    "   ORDER BY pressed_at DESC, deploy_id DESC LIMIT 1)"
+                    " ORDER BY t.pressed_at DESC, t.test_id DESC LIMIT 1",
+                    {"use_case": use_case_id},
+                )
+            ).fetchone()
+        return TEST_RUN_PASSED if row is not None and row["ended_why"] == PASSED else None
 
     async def press(
         self, use_case_id: str, by: UserId, n8n_version_id: str | None, pins: str | None

@@ -58,6 +58,7 @@
   "move_refused": null,
   "start_refused": null,
   "test_run_refused": null,
+  "test_run_passed": null,
   "made_in_n8n_by": null,
   "made_words": null,
   "changed_outside": [],

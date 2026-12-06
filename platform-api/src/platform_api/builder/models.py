@@ -424,6 +424,12 @@ class UseCaseView(WireModel):
         "amended 6 Dec 2026). Null when Test run would start, and for a workflow that isn't a "
         "draft. The Portal offers Test run only when this is null, and Deploy to live otherwise.",
     )
+    test_run_passed: str | None = Field(
+        default=None,
+        description="For a draft whose newest test run by an Operator passed, after its "
+        "deploy's test run failed, what to show in place of the failed deploy's words: a pass "
+        "puts nothing live (ADR 0061, amended 6 Dec 2026). Null otherwise.",
+    )
     made_in_n8n_by: UserId | None = Field(
         default=None,
         description="Who made it in n8n, for a workflow made in n8n and then set up from "
