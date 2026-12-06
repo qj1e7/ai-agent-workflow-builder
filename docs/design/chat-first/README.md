@@ -437,3 +437,11 @@ A version whose only step after the Ask an Approver step is an HTTP Request, a C
 Where to click: type "Draft a workflow that every Monday reads the leavers page and, once an Approver approves, sends the names to the HR API", or pick "Send leavers to the HR API". Open See them on the card, then send it to see the Approver's page. Remove the step and the note goes, since no Ask guards the step.
 
 New words: "Practice doesn’t check that “A” waits for approval." (“A” and “B” wait, for two or more), and its line "A practice case passes even when the run never reaches the approval step."
+
+## Fix it for me on a change whose test run failed, 6 Dec 2026 (ADR 0055, amended)
+
+A change whose Deploy to live test run didn't pass is offered Fix it for me. The fix starts from the change's version and goes live beside the version in use, as any fix does. Its approval page leads with what differs from the version in use: the change's lines first, then the fix's part. The scope line reads "The fix stays inside the blocks where the change’s test run stopped." The lines about settings and Ask an Approver steps count the change too, so a change that lowered a step shows "An Ask an Approver step was removed or asks fewer Approvers." as Did not pass.
+
+Where to click: in the controls, set Fix it for me to "Of a change" and Why it stopped to "A field moved". Press Fix it for me on the stopped run, then open the approval as Bob.
+
+New words: "Fixes a change that didn’t pass its test run.", "What differs from the version in use", "From Carol’s change", "The fix’s part", and the Teams card's "A fix for a change that didn’t pass its test run." Two refusals are new on the run page: "This draft isn’t live yet, so a fix can’t help. Edit it, then deploy it." and "This version isn’t live, so a fix can’t help."
