@@ -31,7 +31,7 @@ const EVIDENCE: Evidence = {
   ],
   checks: [
     { check: 'inside_the_failed_part', passed: true, words: 'The change stays inside the blocks where the run stopped.' },
-    { check: 'every_scenario_passed', passed: false, words: 'Every scenario passed on practice systems.' },
+    { check: 'every_scenario_passed', passed: false, words: 'All practice cases passed.' },
   ],
   read_list: 'fastapi/fastapi',
 }
@@ -95,7 +95,7 @@ describe('the approval page for a fix', () => {
   it('shows each of the platform’s checks in its words, passed or not', () => {
     const words = text(draw(view()))
     expect(words).toContain('Passed The change stays inside the blocks where the run stopped.')
-    expect(words).toContain('Did not pass Every scenario passed on practice systems.')
+    expect(words).toContain('Did not pass All practice cases passed.')
   })
 
   it('says which repository joins the read list, and nothing when none does', () => {

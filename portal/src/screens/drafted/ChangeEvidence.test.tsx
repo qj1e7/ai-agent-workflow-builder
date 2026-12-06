@@ -37,7 +37,7 @@ describe('the approval page for a change to a live workflow', () => {
 
   it('says each check as the platform does, and a check that did not pass is not hidden', () => {
     const words = text(draw(CHANGE))
-    expect(words).toContain('Did not pass Every scenario passed on practice systems.')
+    expect(words).toContain('Did not pass All practice cases passed.')
     expect(words).toContain('Passed It passes the safety check.')
     expect(words).toContain('Tried 5 cases on practice systems: 4 passed.')
     expect(words, 'Turn on is not the next step here').not.toContain('Turn on')

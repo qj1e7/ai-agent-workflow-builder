@@ -55,7 +55,7 @@ describe('what the run wants to do', () => {
   })
 
   it('counts tickets', () => {
-    expect(wantsLine([], 'wants', { steps: [], canDecide: true, me: 'bob' })).toBe('Its next steps wait for your approval.')
+    expect(wantsLine([], 'wants', { steps: [], canDecide: true, me: 'bob' })).toBe('Waiting for your approval.')
     expect(wantsLine([], 'doing', ANYONE)).toBe('Its next steps are running.')
     expect(wantsLine([...one, ...one], 'wants', ANYONE)).toBe('This run wants to create 2 Jira tickets in MOCK:')
   })

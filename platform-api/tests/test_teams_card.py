@@ -301,6 +301,7 @@ def test_an_outcome_goes_on_top_and_replaces_an_earlier_one():
 
 
 ASKING = (
+    "Waiting for an Approver",
     "until an Approver approves",
     "until an Approver says yes",
     "Who can decide",

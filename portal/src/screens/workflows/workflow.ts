@@ -64,7 +64,7 @@ export const askStepOf = (useCase: Pick<UseCaseView, 'plan'>): { readonly approv
 export function approvalRule(approvers: number, writes = true, onlyWhenProposed = false): string {
   const who = approvers === 1 ? 'an Approver' : `${approvers} Approvers, one after the other`
   if (!writes && onlyWhenProposed) return proposalRule(approvers)
-  if (!writes) return `Each run waits at the Ask an Approver step for ${who}. Approvers get a notice in Teams.`
+  if (!writes) return `Each run waits for ${who}. Approvers get a notice in Teams.`
   return `The writes after the Ask an Approver step wait for ${approvers === 1 ? 'an Approver' : `${approvers} Approvers`} on each run. Approvers get a notice in Teams.`
 }
 

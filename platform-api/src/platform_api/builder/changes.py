@@ -194,7 +194,7 @@ NOT_CHANGED_SAID: Final = "Not changed"
 """A setting the version in use already had, as the change left it."""
 APPROVAL_LINE: Final = "It goes live only after an Approver approves it and its test run passes."
 CHECK_WORDS: Final[Mapping[str, str]] = {
-    "every_scenario_passed": "Every scenario passed on practice systems.",
+    "every_scenario_passed": "All practice cases passed.",
     "safety_check": "It passes the safety check.",
 }
 FAILED_CHECK_WORDS: Final[Mapping[str, str]] = {

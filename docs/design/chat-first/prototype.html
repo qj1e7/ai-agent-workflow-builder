@@ -1634,7 +1634,7 @@ function fixApprView() {
     <div class="pv-sec"><h4>The cause</h4><p>GitHub answered, but the “Read release” block couldn’t find the field “tag”.</p></div>
     <div class="pv-sec"><h4>What it changes</h4>${W.fixAns ? `<p class="ba"><b>Read release</b><span class="muted">Repository</span><span class="was">tiangolo/fastapi-old</span><span class="arr" aria-hidden="true">→</span><b>${W.fixAns}</b></p><p>Alice answered the question, and the platform made the change from the answer.</p><p>Once it is turned back on, ${W.fixAns} joins the team’s list of repositories any workflow may read.</p>` : '<p class="ba"><b>Read release</b><span class="muted">Field it reads</span><span class="was">tag</span><span class="arr" aria-hidden="true">→</span><b>tag_name</b></p>'}</div>
     <div class="pv-sec"><h4>Scenarios, on practice systems</h4><ul class="fx-sc"><li><span>Replay the stop</span><span class="v ok">Passed</span></li><li><span>A newer release</span><span class="v ok">Passed</span></li><li><span>No newer release</span><span class="v ok">Passed</span></li></ul></div>
-    <div class="pv-sec"><h4>What the platform checked</h4><ul class="fx-sc"><li><span class="v ok">Passed</span><span>The change stays inside the blocks where the run stopped.</span></li><li><span class="v ok">Passed</span><span>Every scenario passed on practice systems.</span></li><li><span class="v ok">Passed</span><span>It passes the safety check.</span></li><li><span class="v ok">Passed</span><span>No setting a person filled changed.</span></li></ul></div>
+    <div class="pv-sec"><h4>What the platform checked</h4><ul class="fx-sc"><li><span class="v ok">Passed</span><span>The change stays inside the blocks where the run stopped.</span></li><li><span class="v ok">Passed</span><span>All practice cases passed.</span></li><li><span class="v ok">Passed</span><span>It passes the safety check.</span></li><li><span class="v ok">Passed</span><span>No setting a person filled changed.</span></li></ul></div>
     <p class="fx-note">These come from the platform’s own checks, never from the AI’s summary.</p>
     <div class="pv-foot">${foot}</div>
   </div>`;
@@ -2281,7 +2281,7 @@ function chgView(id) {
     <div class="pv-sec"><h4>${nw('What changed')}</h4><ul class="caps">${c.lines.map(([k, t]) => `<li><b>${k}</b> ${t}</li>`).join('')}</ul><p class="small muted">${nw(`Version ${n.ver} keeps running until an Approver says yes.`)}</p></div>
     <div class="pv-sec"><h4>${nw('What looks risky')}</h4>${risk}</div>
     <div class="pv-foot">${foot}</div>
-    <div class="pv-sec"><h4>What the platform checked</h4><ul class="fx-sc"><li><span class="v ok">Passed</span><span>Every scenario passed on practice systems.</span></li><li><span class="v ok">Passed</span><span>It passes the safety check.</span></li></ul></div>
+    <div class="pv-sec"><h4>What the platform checked</h4><ul class="fx-sc"><li><span class="v ok">Passed</span><span>All practice cases passed.</span></li><li><span class="v ok">Passed</span><span>It passes the safety check.</span></li></ul></div>
   </div>`;
 }
 function chgDecide(ok) {
@@ -2415,7 +2415,7 @@ function arunInner() {
     : bob ? '<button class="btn ghost" type="button" data-ar="no">Decline</button><span class="c-act"><button class="btn" type="button" data-ar="ok">Approve</button></span>'
     : '<span class="c-left">Waiting for an Approver. You can’t approve your own work.</span>';
   return `<div class="pv-head"><div><p class="pv-kind">Approval, from Alice’s access review</p><h3>Quarterly access review</h3></div><span class="pill lg" data-s="${ps}">${pt}</span></div>
-    <p class="pv-sent">${nw('Its next steps wait for your approval.')}</p><p class="d-wants">${nw(arStep())}</p>
+    <p class="pv-sent">${nw('Waiting for your approval.')}</p><p class="d-wants">${nw(arStep())}</p>
     <div class="pv-sec"><h4>${nw('The next steps it guards')}</h4><ul class="caps"><li><b>${nw('“Remove from group”')}</b> ${nw('Could change data in Microsoft Entra')}</li></ul></div>
     <div class="pv-sec"><h4>${nw('What reached this step')}</h4><p class="small muted">${nw('3 accounts, each in full.')}</p>${AR_ITEMS.map((it, i) => `<dl class="dl2"><div><dt>${nw(`Item ${i + 1}`)}</dt><dd></dd></div>${Object.entries(it).map(([k, v]) => `<div><dt>${esc(k)}</dt><dd>${arVal(v)}</dd></div>`).join('')}</dl>`).join('')}</div>
     <div class="pv-foot" data-live="ar-foot">${foot}</div>`;

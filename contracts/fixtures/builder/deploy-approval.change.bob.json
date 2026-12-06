@@ -401,7 +401,7 @@
       {
         "check": "every_scenario_passed",
         "passed": false,
-        "words": "Every scenario passed on practice systems."
+        "words": "All practice cases passed."
       },
       {
         "check": "safety_check",

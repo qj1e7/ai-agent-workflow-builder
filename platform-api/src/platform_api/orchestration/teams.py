@@ -205,9 +205,7 @@ def _what(notice: ApprovalNotice) -> list[CardElement]:
     )
     wants = f" wants to make {_changes(len(lines))}." if lines else " wants to carry on."
     waits = (
-        "Nothing is written until an Approver approves it."
-        if lines
-        else "Its next steps wait until an Approver approves them."
+        "Nothing is written until an Approver approves it." if lines else "Waiting for an Approver."
     )
     return [
         _runs(_plain(notice.use_case_name, weight="bolder"), TextRun(text=wants)),
@@ -477,7 +475,7 @@ def practice_text(notice: ApprovalNotice) -> str:
         + (
             f"It would {listed(notice.actions)}. "
             if notice.actions
-            else "Its next steps wait until an Approver approves them. "
+            else "Waiting for an Approver. "
         )
         + f"Open the approval page to decide.{_agents_said(notice.summary)}"
     )

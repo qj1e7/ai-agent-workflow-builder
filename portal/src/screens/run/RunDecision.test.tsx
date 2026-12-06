@@ -207,7 +207,7 @@ describe('the run page’s decision, for a request that proposes nothing', () =>
   const words = text(html)
 
   it('leads with what the Approver decides and never says 0 changes', () => {
-    expect(words).toContain('Its next steps wait for your approval.')
+    expect(words).toContain('Waiting for your approval.')
     expect(words).not.toMatch(/0 changes|wants to write/)
   })
 
@@ -305,7 +305,7 @@ describe('the line over a request that proposes nothing, for each reader (walk 1
   })
 
   it('tells someone who can decide that it waits for theirs, and anyone else, before it is in Teams, that it waits for an Approver', () => {
-    expect(lead(asked(secondStep, true, null), 'erin')).toBe('Its next steps wait for your approval.')
+    expect(lead(asked(secondStep, true, null), 'erin')).toBe('Waiting for your approval.')
     const unsent = asked([step(0, { status: 'open', post: 'waiting' }), step(1, { post: 'waiting' })], false, 'own_work')
     expect(lead(unsent, 'alice')).toBe('Waiting for an Approver.')
   })

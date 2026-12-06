@@ -7,7 +7,7 @@ import { andList, count, LOST_TAIL, sentence, settledWhen, stageWords, UNSENT_WO
 const isTicket = (action: Pick<WriteActionView, 'connector' | 'operation'>) => action.connector === 'jira' && action.operation === 'create_ticket'
 
 /** The head of a request that proposes nothing: the Approver decides on the steps that follow, never on "0 changes". */
-export const NEXT_STEPS_TITLE = 'Its next steps wait for approval'
+export const NEXT_STEPS_TITLE = 'Waiting for approval'
 
 /** "Create 1 Jira ticket", or what else the request writes and where: the head of the card, the panel and the page. */
 export function approvalTitle(actions: readonly Pick<WriteActionView, 'connector' | 'operation'>[]): string {

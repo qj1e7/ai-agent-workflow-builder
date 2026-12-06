@@ -272,8 +272,7 @@ async def test_the_teams_card_names_the_next_steps_and_what_the_run_read(w: Writ
     await w.tick()
     [message] = await w.h.teams.messages()
     assert message.text.startswith(
-        f"A run of the {SPEC.use_case_name} needs an Approver. Its next steps wait until an "
-        "Approver approves them."
+        f"A run of the {SPEC.use_case_name} needs an Approver. Waiting for an Approver."
     )
     card = json.dumps(message.card.model_dump(mode="json") if message.card else {})
     for said in (

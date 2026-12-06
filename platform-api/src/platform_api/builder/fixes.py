@@ -273,7 +273,7 @@ FIX_NAME: Final = "a fix for {name}"
 """How the Teams card names it: "Alice asks to set up a fix for Release check."."""
 CHECK_WORDS: Final[Mapping[str, str]] = {
     "inside_the_failed_part": "The change stays inside the blocks where the run stopped.",
-    "every_scenario_passed": "Every scenario passed on practice systems.",
+    "every_scenario_passed": "All practice cases passed.",
     "safety_check": "It passes the safety check.",
     "settings_unchanged": "No setting a person filled changed.",
     "approvers_kept": "No Ask an Approver step was removed or asks fewer Approvers.",

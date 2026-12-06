@@ -49,7 +49,7 @@ function inWhere(actions: readonly Pick<ApprovalActionView, 'connector'>[]): str
 const NEXT_STEPS_LINE: Readonly<Record<Exclude<Tense, 'wants'>, string>> = {
   doing: 'Its next steps are running.',
   did: 'Its next steps ran after approval.',
-  wanted: 'Its next steps waited for approval.',
+  wanted: 'Waited for approval.',
 }
 
 /** Who reads the request: whether they may decide the step it waits at now, and who they are. */
@@ -66,7 +66,7 @@ const stepAt = (steps: readonly ApprovalStepView[]) => steps.find((step) => step
  * before it is in Teams. Someone who approved an earlier step reads that they did.
  */
 function nextStepsWait({ steps, canDecide, me }: Reader): string {
-  if (canDecide) return 'Its next steps wait for your approval.'
+  if (canDecide) return 'Waiting for your approval.'
   const open = stepAt(steps)
   const before = new Set(steps.flatMap((step) => (open && step.index < open.index && step.decided_by ? [step.decided_by] : [])))
   const names = open?.post === 'sent' ? (open.sent_to ?? []).filter((person) => person.id !== me && !before.has(person.id)).map((person) => person.display) : []

@@ -229,9 +229,9 @@ describe('a workflow page', () => {
   it('walk 8: a workflow whose Ask an Approver step has no write after it never talks of writes after it', () => {
     const none: UseCaseView = { ...AGENTS, plan: AGENTS.plan.filter((block) => block.kind !== 'write_action').map((block) => (block.kind === 'approval' ? { ...block, approvers: 2 } : block)) }
     const said = sectionText(render({ useCase: none }), 'Who approves')
-    expect(said).toMatch(/^2 Approvers but you, one after the other, in the Portal\. Each run waits at the Ask an Approver step for 2 Approvers, one after the other\. Approvers get a notice in Teams\./)
+    expect(said).toMatch(/^2 Approvers but you, one after the other, in the Portal\. Each run waits for 2 Approvers, one after the other\. Approvers get a notice in Teams\./)
     expect(said).not.toContain('The writes after')
-    expect(sectionText(render({ useCase: { ...none, plan: none.plan.map((block) => (block.kind === 'approval' ? { ...block, approvers: 1 } : block)) } }), 'Who approves')).toContain('Each run waits at the Ask an Approver step for an Approver.')
+    expect(sectionText(render({ useCase: { ...none, plan: none.plan.map((block) => (block.kind === 'approval' ? { ...block, approvers: 1 } : block)) } }), 'Who approves')).toContain('Each run waits for an Approver.')
   })
 
   it('says a step after a proposal asks only when a run proposes a change (the Fable review of W11b, minor 5)', () => {

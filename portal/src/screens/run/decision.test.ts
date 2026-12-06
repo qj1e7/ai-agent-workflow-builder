@@ -104,7 +104,7 @@ describe('the request’s words', () => {
 
   it('heads it with what will be written, in the sketch’s words', () => {
     expect(approvalTitle(BOB.actions)).toBe('Create 1 Jira ticket')
-    expect(approvalTitle([])).toBe('Its next steps wait for approval')
+    expect(approvalTitle([])).toBe('Waiting for approval')
     expect(approvalTitle([...BOB.actions, ...BOB.actions])).toBe('Create 2 Jira tickets')
     const [ticket] = BOB.actions
     if (!ticket) throw new Error('the fixture has one action')
