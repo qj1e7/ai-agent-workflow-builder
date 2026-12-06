@@ -72,6 +72,7 @@ from platform_api.orchestration.runs import (
     fail,
 )
 from platform_api.orchestration.service import (
+    DRAFT_TEST_NEW,
     NO_EXECUTION,
     NOT_CHECKED,
     NOT_CHECKED_IN_TIME,
@@ -1033,30 +1034,33 @@ async def test_a_queued_retry_waits_while_an_earlier_execution_of_the_run_can_t_
     assert e.records.retries == [second]
 
 
-async def test_safety_a_test_run_started_again_runs_the_checked_draft_by_hand_again(e: Engine):
-    """Never the live version through its trigger. It stops at the yes and writes nothing, so it
-    starts again while the workflow is a draft, as it started."""
+async def test_safety_a_draft_s_test_run_never_starts_again(e: Engine):
+    """Never the live version through its trigger, nor the draft by hand again: its version
+    counted only for the run its record bound, so the next step is a new test run (ADR 0061,
+    amended 6 Dec 2026)."""
     e.pinned.on = False
     run_id, _ = await e.stopped_at_n8n_s_own_block(replace(OWN, stops_at_gate=True))
 
-    assert await e.orchestrator.retry(run_id, ALICE) == Retried("pending")
+    assert await e.orchestrator.retry(run_id, ALICE) == NotRetryable(DRAFT_TEST_NEW)
     await e.tick(timedelta(seconds=3))
     assert e.trigger.posts == [] and e.records.retries == []
-    assert len(e.records.draft_runs) == 2, "the draft, run by hand again"
+    assert len(e.records.draft_runs) == 1, "never the draft by hand again"
 
 
 async def failed_test_run(
     e: Engine, checked: str | None = None, beside: bool = False
 ) -> tuple[RunId, str]:
-    """A test run whose Read failed, as n8n ran the draft by hand. `checked` is the draft's
-    version id the platform checked before it, as a test run asked for in the Portal holds.
-    `beside`: the test run of a new version beside the one in use, as Deploy to live starts for
-    a change or a fix."""
+    """A test run of a paused workflow whose Read failed, as n8n ran the draft by hand. `checked`
+    is the draft's version id the platform checked before it, as a test run asked for in the
+    Portal holds. `beside`: the test run of a new version beside the one in use, as Deploy to
+    live starts for a change or a fix. A draft's test run, which stops at the approval step,
+    never starts again: its next step is a new test run (ADR 0061, amended 6 Dec 2026, test 15
+    in tests/invariants/test_test_run_writes_nothing.py)."""
     e.pinned.on = False
     target = OWN.n8n
     assert target is not None
     draft = replace(target, draft_version=checked)
-    run_id = await e.start(replace(OWN, test=beside, stops_at_gate=True, beside=beside, n8n=draft))
+    run_id = await e.start(replace(OWN, test=True, stops_at_gate=beside, beside=beside, n8n=draft))
     await e.tick()
     pending = await e.state(run_id)
     assert isinstance(pending, Pending) and pending.claimant is not None
