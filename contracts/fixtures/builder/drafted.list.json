@@ -7,7 +7,9 @@
       "state": "draft",
       "in_n8n": false,
       "saved_at": "2026-11-17T01:23:00Z",
-      "sent_at": null
+      "sent_at": null,
+      "declined_by": null,
+      "reason": null
     },
     {
       "drafted_id": "dw_01JDRAFTRELEASE",
@@ -16,7 +18,20 @@
       "state": "waiting",
       "in_n8n": false,
       "saved_at": "2026-11-17T01:00:00Z",
-      "sent_at": "2026-11-17T01:03:00Z"
+      "sent_at": "2026-11-17T01:03:00Z",
+      "declined_by": null,
+      "reason": null
+    },
+    {
+      "drafted_id": "dw_01JDRAFTLEAVERS",
+      "use_case_id": "uc_01JDRAFTLEAVERS",
+      "name": "Send leavers to the HR API",
+      "state": "declined",
+      "in_n8n": false,
+      "saved_at": "2026-11-17T00:00:00Z",
+      "sent_at": null,
+      "declined_by": "Bob",
+      "reason": "Not needed"
     }
   ]
 }

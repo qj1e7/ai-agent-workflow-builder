@@ -3675,6 +3675,7 @@ const DT = {
       { id: 'not_checked', block: null, with: 'yes', what: 'Practice doesn’t check that “Send to the HR API” waits for approval.', why: 'A practice case passes even when the run never reaches the approval step.' },
     ],
     fixed: () => [...FIXED, 'Pinned test output on “Send to the HR API”, so a test run changes and sends nothing.'],
+    untried: ['Send to the HR API'],
   },
 };
 const REQ_DRAFT = DT.stale.ask;
@@ -3683,7 +3684,10 @@ const SIM_KINDS = ['Normal run', 'Nothing new to report', 'Source can’t be fou
 const SIM_RUNNING = 'Trying it on practice systems. Each case can take up to 2 minutes.';
 const SIM_WAITING = 'It will be tried on practice systems once every setting is filled.';
 const SIM_CHECKS = 'It will be tried on practice systems once every check passes.';
-const simDone = (then = 'Deploy to live tests it once more first. That test changes nothing.') => `<section class="sim" aria-label="Practice systems"><p><b>Tried 6 cases on practice systems: 6 passed.</b></p><ul class="sim-cases">${SIM_KINDS.map((k) => `<li>${ICON.check}<b>Passed</b> ${k}</li>`).join('')}</ul>${then ? `<p class="small muted">${then}</p>` : ''}</section>`;
+/* 6 Dec 2026 (W16h A4): a step that calls a real address never runs in practice. Practice answers in its place, and says so in plain words. */
+const SIM_STAND_IN = 'It calls a real address, so practice used a stand-in answer.';
+const simUntried = (untried) => untried.map((b) => `<p class="small muted">${nw(`Practice didn’t run “${b}”. ${SIM_STAND_IN}`)}</p>`).join('');
+const simDone = (then = 'Deploy to live tests it once more first. That test changes nothing.', untried = []) => `<section class="sim" aria-label="Practice systems"><p><b>Tried 6 cases on practice systems: 6 passed${untried.length ? `, but practice didn’t run ${untried.map((b) => `“${b}”`).join(' or ')}` : ''}.</b></p><ul class="sim-cases">${SIM_KINDS.map((k) => `<li>${ICON.check}<b>Passed</b> ${k}</li>`).join('')}</ul>${simUntried(untried)}${then ? `<p class="small muted">${then}</p>` : ''}</section>`;
 const DSTEPS = ['Reading what you asked', 'Choosing n8n blocks', 'Checking each block is in our n8n', 'Laying it out', 'Safety checker is checking it', 'Writing the report'];
 const RESTEPS = ['Checking each block is in our n8n', 'Laying it out', 'Safety checker is checking it', 'Writing the report'];
 const SREASONS = ['Too risky as it is', 'Wrong project or channel', 'Not needed'];
@@ -3718,14 +3722,15 @@ function dPill(d) {
   if (d.status === 'inn8n') return ['In n8n', 'idle'];
   if (d.status === 'sent') return canDecide(d) ? ['Needs your approval', 'wait'] : ['Waiting for approval', 'wait'];
   if (d.status === 'live') return ['On', 'ok'];
-  if (d.status === 'declined') return ['Declined', 'idle'];
   if (d.status === 'discarded') return [nw('Discarded'), 'idle'];
   return ['Draft', 'idle'];
 }
-const dwListed = () => Object.keys(W.dw).filter((k) => ['sent', 'live', 'test_failed'].includes(W.dw[k].status));
+/* 6 Dec 2026 (W16h A2): a declined draft stays a Draft, listed with what happened, and keeps every way forward: Ask for a change, Edit in the sandbox, Deploy to live and Discard. */
+const dDeclined = (d) => `Bob declined it: ${d.declWhy}.`;
+const dwListed = () => Object.keys(W.dw).filter((k) => ['sent', 'live', 'test_failed', 'declined'].includes(W.dw[k].status) || W.dw[k].movedRev);
 /* A drafted workflow is a Draft until it goes live, and Needs you for an Approver who may decide its deploy (ADR 0053, item 2). Its line says where it stands. */
 const dwState = (k) => (canDecide(W.dw[k]) ? [NEEDS, 'wait', NEEDS] : W.dw[k].status === 'live' ? ['On', 'on', 'On'] : ['Draft', 'idle', 'Draft']);
-const dwSub = (k) => (W.dw[k].status === 'live' ? `${dLiveLine(W.dw[k])} · test run passed` : W.dw[k].status === 'test_failed' ? nw('Test run stopped · never went live') : `Sent for approval at ${W.dw[k].sentAt}`);
+const dwSub = (k) => (W.dw[k].status === 'live' ? `${dLiveLine(W.dw[k])} · test run passed` : W.dw[k].status === 'test_failed' || W.dw[k].movedRev ? nw('Test run stopped · never went live') : W.dw[k].status === 'declined' ? nw(dDeclined(W.dw[k])) : `Sent for approval at ${W.dw[k].sentAt}`);
 /* A deploy whose test run didn't pass leaves a draft (W16c, 6 Dec 2026). Since W16d (ADR 0061, amended 6 Dec 2026) an Operator may test-run it again with Test run, which writes nothing and asks nobody, for 7 days, until someone presses Deploy to live or the draft changes. Once it may no longer, Test run goes and the page says why: Deploy to live tests it again. Deploy to live stays the one main button. */
 /* A new workflow was never live, so it has nothing to stay as (W16h B5). A fix's or a change's words keep "The workflow stays as it was." */
 const D_TEST_FAILED = 'The test run stopped, so it never went live.';
@@ -3733,12 +3738,15 @@ const D_AFTER_FAILED = 'Open the run to see why. Test run tries it again and wri
 const D_TOO_OLD = 'Its last test was over 7 days ago. Deploy to live tests it again.';
 /* A pass puts nothing live, so the draft stays a draft and says so in place of the failed deploy's words. */
 const D_PASSED = 'Test run passed. Deploy to live puts it live.';
+/* The page draws the revision its deploy moved. A newer one waits on its card, which deploys it into the same workflow (W16h A1). */
+const dNewer = (d) => `Revision ${d.rev} is newer than this page. Deploy it from its card.`;
 const dAgain = () => DAGAIN !== 'old';
 const dTestStop = (d) => {
   const ours = dBlocks(d).find((b) => b.kind === 'read' && b.ours);
   return ours ? `in “${ours.short}”, only a listed Confluence page can be named by its title` : `“${(dBlocks(d).find((b) => b.kind !== 'read') || dBlocks(d)[0]).short}” failed`; /* W16h B2: the block, not the engine */
 };
-const dWent = (d, appr, at) => Object.assign(d, { status: DTEST === 'fail' ? 'test_failed' : 'live', appr, at, cancelled: false });
+/* A deploy moves the revision into the platform's n8n. One whose test run stopped stays a draft there, holding that revision (movedRev), and a newer one goes into the same workflow at its next Deploy to live (W16h A1). */
+const dWent = (d, appr, at) => Object.assign(d, { status: DTEST === 'fail' ? 'test_failed' : 'live', appr, at, cancelled: false, movedRev: d.rev });
 const setupNeeds = () => Object.keys(W.dw).filter((k) => canDecide(W.dw[k])).map((k) => {
   const n = dT(W.dw[k]).name;
   return { g: 'now', t: `<b>${n}</b> needs your approval to go live`, s: `<b>${n}</b> needs your approval`, go: 'Review and decide', open: `setup:${k}`, tone: 'wait' };
@@ -3799,14 +3807,14 @@ function dFoot(d) {
   if (d.status === 'inn8n') return [nw('Open in the sandbox editor, with practice keys only.'), `<button class="btn sm" type="button" data-ddone="${k}">${nw('Done in the sandbox')}</button><button class="btn ghost sm" type="button" data-dstop="${k}">${nw('Stop editing')}</button>`];
   if (d.status === 'sent') return ['Waiting for an Approver. You can’t approve your own draft.', ''];
   if (d.status === 'live') return [`ok:${ICON.check}${nw(`${dLiveLine(d)}. The test run passed, so it’s on.`)}`, `<button class="btn ghost sm" type="button" data-open="dw:${k}">Open it</button>`];
-  if (d.status === 'declined') return [`Declined by Bob: ${lower(d.declWhy)}. ${nw('Nothing went live.')}`, ''];
   const n = dNeeded(d).length;
   const asked = d.opAsked && dNeeded(d).some((s) => s.op) ? 1 : 0;
   const left = n - asked;
   const fails = chkFails(d);
   const wait = left ? (left === 1 ? 'Answer 1 question first' : `Answer this question, then ${left - 1} more`) : n ? 'Waiting for an Operator to add a key' : nw(`Fix ${fails} ${fails === 1 ? 'check' : 'checks'} first`);
   const off = APPR.on || n || fails ? '' : nw('Approval is off, so it goes live as soon as you deploy it.');
-  return [d.cancelled ? 'This revision cancelled the waiting approval.' : off, `<button class="btn ghost sm" type="button" data-dask="${k}">Ask for a change</button>${W.maint && SBX === 'built' ? `<button class="btn ghost sm" type="button" data-dn8n="${k}">${nw('Edit in the sandbox')}</button>` : ''}${n || fails ? `<span class="waiting dwait">${wait}</span>` : SBX === 'building' ? `<span class="waiting dwait">${nw('Waiting for the sandbox')}</span>` : SBX === 'refused' ? `<span class="waiting dwait">${nw('Ask for a change first')}</span>` : SBX === 'silent' ? `<button class="btn sm" type="button" data-sbxagain>${nw('Try again')}</button>` : `<button class="btn sm" type="button" data-dsend="${k}">${nw('Deploy to live')}</button>`}`];
+  const said = d.status === 'declined' ? nw(`${dDeclined(d)} Nothing went live.`) : d.cancelled ? 'This revision cancelled the waiting approval.' : off;
+  return [said, `<button class="btn ghost sm" type="button" data-dask="${k}">Ask for a change</button>${W.maint && SBX === 'built' ? `<button class="btn ghost sm" type="button" data-dn8n="${k}">${nw('Edit in the sandbox')}</button>` : ''}${n || fails ? `<span class="waiting dwait">${wait}</span>` : SBX === 'building' ? `<span class="waiting dwait">${nw('Waiting for the sandbox')}</span>` : SBX === 'refused' ? `<span class="waiting dwait">${nw('Ask for a change first')}</span>` : SBX === 'silent' ? `<button class="btn sm" type="button" data-sbxagain>${nw('Try again')}</button>` : `<button class="btn sm" type="button" data-dsend="${k}">${nw('Deploy to live')}</button>`}`];
 }
 /* Discard sits last on a draft its drafter can still drop, and asks first. It withdraws an approval still waiting, removes the sandbox copy, and the draft leaves every list. The record stays. Not while it is drafting, open in the sandbox, approved or set up. */
 const dCanDiscard = (d) => W.user === 'alice' && ['draft', 'sent', 'declined'].includes(d.status);
@@ -3828,7 +3836,7 @@ function dCardInner(d) {
   const T = dT(d);
   const [pt, ps] = dPill(d);
   if (d.status === 'discarded') return `<div class="c-head"><b>${T.name}</b><span class="c-hr"><span class="pill" data-s="${ps}">${pt}</span></span></div><p class="small muted">${nw('Discarded. Nothing was set up.')}</p>`;
-  const editing = d.status === 'draft';
+  const editing = d.status === 'draft' || d.status === 'declined';
   const q = editing ? dQ(d) : null;
   const opS = editing && d.opAsked ? dNeeded(d).find((s) => s.op) : null;
   const rk = dRisks(d).length;
@@ -3841,7 +3849,7 @@ function dCardInner(d) {
   return `<div class="c-head"><b>${T.name}</b><span class="c-hr"><span class="small muted">Revision ${d.rev}</span><span class="pill" data-s="${ps}">${pt}</span></span></div>
   <div class="dl-scroll">${dLine(d)}</div>
   <p class="c-sent">${dFacts(d).short}</p>
-  ${d.status === 'drafting' ? '' : dNeeded(d).length ? `<p class="small muted">${SIM_WAITING}</p>` : editing && chkFails(d) ? `<p class="small muted">${nw(SIM_CHECKS)}</p>` : simDone(d.status === 'live' ? '' : nw('Deploy to live tests it once more first. That test changes nothing.'))}
+  ${d.status === 'drafting' ? '' : dNeeded(d).length ? `<p class="small muted">${SIM_WAITING}</p>` : editing && chkFails(d) ? `<p class="small muted">${nw(SIM_CHECKS)}</p>` : simDone(d.status === 'live' ? '' : nw('Deploy to live tests it once more first. That test changes nothing.'), T.untried || [])}
   ${sb}
   ${editing ? `<p class="c-note">${fw('safety', 20, 'success')}<span>${dNote(d)}</span></p>` : ''}
   ${rows ? `<ul class="parts">${rows}</ul>` : ''}
@@ -3953,7 +3961,7 @@ function dTyped(form) {
 }
 function dSend(k) {
   const d = W.dw[k];
-  if (!d || !['draft', 'test_failed'].includes(d.status) || dNeeded(d).length || chkFails(d)) return;
+  if (!d || !['draft', 'test_failed', 'declined'].includes(d.status) || dNeeded(d).length || chkFails(d)) return;
   if (APPR.on) Object.assign(d, { status: 'sent', sentAt: '09:05', appr: null, cancelled: false });
   else dWent(d, null, '9:05');
   refresh();
@@ -3975,7 +3983,7 @@ function setupFoot(d) {
     return `<button class="btn ghost" type="button" data-sdecl="${k}|1">Decline</button><span class="c-act"><button class="btn sapprove" type="button" data-k="${k}">${nw('Approve and deploy')}</button></span>`;
   }
   if (d.status === 'live') return `<span class="c-left okline done-line">${ICON.check}${nw(`${dLiveLine(d)}. The test run passed, so it’s on.`)}<span class="stamp" aria-hidden="true">${d.appr ? 'Approved' : 'Live'}</span></span><span class="c-act"><button class="btn ghost" type="button" data-open="dw:${k}">Open the workflow</button></span>`;
-  if (d.status === 'declined') return `<span class="c-left">Declined by Bob: ${lower(d.declWhy)}. ${nw('Nothing went live.')}</span>`;
+  if (d.status === 'declined') return `<span class="c-left">${nw(`${dDeclined(d)} Nothing went live.`)}</span>`;
   if (d.status === 'test_failed') return `<span class="c-left">${d.appr ? `Approved by ${d.appr}. ` : ''}${nw(D_TEST_FAILED)}</span><span class="c-act"><button class="btn ghost" type="button" data-open="dw:${k}">Open the workflow</button></span>`;
   if (d.status === 'discarded') return `<span class="c-left">${nw('Withdrawn, because the draft was discarded. Nothing went live.')}</span>`;
   return '';
@@ -3996,7 +4004,7 @@ function setupView(k) {
     <div class="pv-head"><div><p class="pv-kind">${nw('Deploy to live, from Alice’s draft')}</p><h3>${T.name}</h3></div><span class="pill lg" data-live="d-pill" data-k="${k}"></span></div>
     ${warn}
     <p class="pv-sent">${F.sum}</p>
-    <div class="pv-sec"><details class="pv-cases"><summary><b>${nw('Practice run: all 6 cases passed')}</b> <span class="muted">See cases</span></summary><ul class="sim-cases">${SIM_KINDS.map((c) => `<li>${ICON.check}<b>Passed</b> ${c}</li>`).join('')}</ul></details><p class="small muted">${nw('Deploy to live tests it once more first. That test changes nothing.')}</p></div>
+    <div class="pv-sec"><details class="pv-cases"><summary><b>${nw('Practice run: all 6 cases passed')}</b> <span class="muted">See cases</span></summary><ul class="sim-cases">${SIM_KINDS.map((c) => `<li>${ICON.check}<b>Passed</b> ${c}</li>`).join('')}</ul></details>${simUntried(T.untried || [])}<p class="small muted">${nw('Deploy to live tests it once more first. That test changes nothing.')}</p></div>
     ${risk}
     <div class="pv-foot" data-live="s-foot"></div>
     <details class="d-fold"><summary>${nw('Details')}</summary><div class="pv">
@@ -4039,9 +4047,17 @@ function dwView(k, full) {
   const [t, s] = dwState(k);
   const live = d.status === 'live';
   const failed = d.status === 'test_failed';
+  /* W16h A1: an Operator with n8n access changes a draft whose test run stopped in the sandbox, from its page. Done makes its next revision, on its card in the chat, which Deploy to live there puts into the same workflow. */
+  const editing = d.status === 'inn8n' && d.movedRev;
+  const newer = d.status === 'draft' && d.movedRev && d.rev > d.movedRev;
   const T = dT(d);
-  const line = live ? `<p><button class="linkbtn okl" type="button" data-open="slog:${k}">${ICON.check}${dLiveLine(d)}</button></p>` : failed ? `<p class="muted">${DAGAIN === 'passed' ? nw(D_PASSED) : `${D_TEST_FAILED} ${nw(dAgain() ? D_AFTER_FAILED : D_TOO_OLD)}`}</p>` : `<p class="muted">${dwSub(k)}.</p>`;
-  const acts = failed && W.user !== 'bob' ? `<div class="pv-actions"><button class="btn ghost" type="button" data-toast="Opens the stopped test run.">Open the run</button>${dAgain() ? `<button class="btn ghost" type="button" data-toast="Started a test run. It writes nothing and asks nobody.">${nw('Test run')}</button>` : ''}<button class="btn" type="button" data-dsend="${k}">Deploy to live</button></div>` : '';
+  const line = live ? `<p><button class="linkbtn okl" type="button" data-open="slog:${k}">${ICON.check}${dLiveLine(d)}</button></p>` : failed ? `<p class="muted">${DAGAIN === 'passed' ? nw(D_PASSED) : `${D_TEST_FAILED} ${nw(dAgain() ? D_AFTER_FAILED : D_TOO_OLD)}`}</p>` : editing ? `<p class="muted">${nw(d.stopAsk ? 'Stop editing? What you changed in the sandbox isn’t kept.' : 'Open in the sandbox editor, with practice keys only.')}</p>` : newer ? `<p class="muted">${nw(dNewer(d))}</p>` : `<p class="muted">${dwSub(k)}.</p>`;
+  const edit = W.maint && sbxOn() ? `<button class="btn ghost" type="button" data-dn8n="${k}">${nw('Edit in the sandbox')}</button>` : '';
+  const acts = W.user === 'bob' ? ''
+    : failed ? `<div class="pv-actions"><button class="btn ghost" type="button" data-toast="Opens the stopped test run.">Open the run</button>${dAgain() ? `<button class="btn ghost" type="button" data-toast="Started a test run. It writes nothing and asks nobody.">${nw('Test run')}</button>` : ''}${edit}<button class="btn" type="button" data-dsend="${k}">Deploy to live</button></div>`
+    : editing && d.stopAsk ? `<div class="pv-actions"><button class="btn ghost" type="button" data-dkeep="${k}">${nw('Keep editing')}</button><button class="btn danger" type="button" data-dstopyes="${k}">${nw('Yes, stop editing')}</button></div>`
+    : editing ? `<div class="pv-actions"><button class="btn ghost" type="button" data-dstop="${k}">${nw('Stop editing')}</button><button class="btn" type="button" data-ddone="${k}">${nw('Done in the sandbox')}</button></div>`
+    : newer ? `<div class="pv-actions"><button class="btn" type="button" data-toast="Opens its card in the chat.">${nw('Open the draft')}</button></div>` : '';
   if (!full) {
     return `<div class="pv"><div class="pv-head"><div><p class="pv-kind">Workflow</p><h3>${F.name}</h3></div><span class="pill lg" data-s="${s}">${t}</span></div>
     <p class="pv-sent">${F.short}</p>
@@ -4904,13 +4920,13 @@ app.addEventListener('click', (e) => {
   if (pick('[data-ddiscard]')) { W.dw[pick('[data-ddiscard]').dataset.ddiscard].discardAsk = true; refresh(); vis(`[data-ddiscardno]`)?.focus(); return; }
   if (pick('[data-ddiscardno]')) { W.dw[pick('[data-ddiscardno]').dataset.ddiscardno].discardAsk = false; refresh(); return; }
   if (pick('[data-ddiscardyes]')) { const d = W.dw[pick('[data-ddiscardyes]').dataset.ddiscardyes]; Object.assign(d, { discardAsk: false, status: 'discarded' }); refresh(); return; }
-  if (pick('[data-dn8n]')) { W.dw[pick('[data-dn8n]').dataset.dn8n].status = 'inn8n'; refresh(); toast('Opened the sandbox editor. It has only practice keys.'); return; }
+  if (pick('[data-dn8n]')) { const d = W.dw[pick('[data-dn8n]').dataset.dn8n]; Object.assign(d, { before: d.status, status: 'inn8n' }); refresh(); toast('Opened the sandbox editor. It has only practice keys.'); return; }
   if (pick('[data-sbxagain]')) { SBX = 'building'; refresh(); quiet(wait(1500).then(() => { if (SBX === 'building') { SBX = 'built'; refresh(); } })); return; }
   if (pick('[data-chgok]')) { chgDecide(true); return; }
   if (pick('[data-chgno]')) { chgDecide(false); return; }
   if (pick('[data-dstop]')) { W.dw[pick('[data-dstop]').dataset.dstop].stopAsk = true; refresh(); return; }
   if (pick('[data-dkeep]')) { W.dw[pick('[data-dkeep]').dataset.dkeep].stopAsk = false; refresh(); return; }
-  if (pick('[data-dstopyes]')) { const d = W.dw[pick('[data-dstopyes]').dataset.dstopyes]; d.stopAsk = false; d.status = 'draft'; refresh(); toast('Stopped editing. What you changed in the sandbox isn’t kept.'); return; }
+  if (pick('[data-dstopyes]')) { const d = W.dw[pick('[data-dstopyes]').dataset.dstopyes]; d.stopAsk = false; d.status = d.before || 'draft'; refresh(); toast('Stopped editing. What you changed in the sandbox isn’t kept.'); return; }
   if (pick('[data-ddone]')) { quiet(dDone(pick('[data-ddone]').dataset.ddone)); return; }
   if (pick('.sapprove')) { sApprove(pick('.sapprove').dataset.k); return; }
   if (pick('[data-sdecl]')) { const [k, v] = pick('[data-sdecl]').dataset.sdecl.split('|'); W.dw[k].declUI = !!v; refresh(); return; }

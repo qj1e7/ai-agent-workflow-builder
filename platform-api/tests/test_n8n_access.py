@@ -134,6 +134,19 @@ async def test_the_in_n8n_views_are_for_people_with_n8n_access(s: InN8n):
     assert view["published_at"] == versions["versions"][0]["at"], "the versions list's time"
 
 
+async def test_a_draft_names_who_made_it_since_nobody_published_it_yet(s: InN8n):
+    """W16h A5: a draft in n8n read "saved as a draft by someone we don't know"."""
+    assert (await s.give("carol")).status_code == 200
+    use_case_id, workflow_id = await made(s.own)
+    s.n8n.workflows[workflow_id]["shared"] = [
+        {"projectId": PLATFORM_PROJECT, "role": "workflow:owner"}
+    ]
+    row = await s.own.row("SELECT owner FROM builder.use_cases WHERE use_case_id = %s", use_case_id)
+    assert row is not None
+    view = (await s.call("carol", "GET", f"/api/v1/use-cases/{use_case_id}/n8n")).json()
+    assert (view["published_by"], view["published_by_name"]) == (row["owner"], "Alice")
+
+
 async def test_a_run_in_n8n_has_each_block_s_state_from_its_calls_then_n8n_s_record(s: InN8n):
     assert (await s.give("carol")).status_code == 200
     use_case_id, workflow_id = await in_the_platforms_project(s)

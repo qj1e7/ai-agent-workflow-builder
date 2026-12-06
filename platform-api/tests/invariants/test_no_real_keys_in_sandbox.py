@@ -30,6 +30,7 @@ from platform_api.orchestration.sandbox_editor import Refused, read_request
 from tests.test_drafted_questions import TOKEN, copy_of, in_a_header, opened
 from tests.test_drafted_sandbox import Gatewayed, gatewayed
 from tests.test_drafted_workflows import Lab, lab
+from tests.test_mock_setup import JIRA as PRACTICE_JIRA
 from tests.test_mock_setup import REAL, FakeSimulationN8n, code, http_request, keys, version
 from tests.test_mock_setup import node as block
 from tests.test_sandbox import DIGEST, MINE, Sandbox, typed_in
@@ -200,9 +201,26 @@ JIRA = "n8n-nodes-base.jira"
 
 
 def a_simulations_copy(given: dict[str, Any]) -> dict[str, Any]:
-    planned = plan_copy(given, keys(), {})
+    """With the practice Jira running, so a Jira block keeps its parameters. A block with no
+    practice system becomes a stand-in that holds only its answer (W16h A4), which
+    `test_a_stand_in_holds_nothing_of_the_block_it_stands_in_for` checks."""
+    planned = plan_copy(given, keys(jira=PRACTICE_JIRA), {})
     assert isinstance(planned, MockSetup), planned
     return planned.document
+
+
+def test_a_stand_in_holds_nothing_of_the_block_it_stands_in_for() -> None:
+    """W16h A4: a block practice can't run becomes a Code stand-in that returns its answer. It
+    keeps none of the block's parameters, so no key typed into one reaches the sandbox."""
+    jira = jira_get("Read the ticket", "WAB-12", **dict.fromkeys(NAMED_FOR_A_KEY, TYPED))
+    planned = plan_copy(version(jira), keys(), {})
+    assert isinstance(planned, MockSetup), planned
+
+    [stood_in] = [n for n in planned.document["nodes"] if n["name"] == "Read the ticket"]
+
+    assert stood_in["type"] == "n8n-nodes-base.code"
+    assert set(stood_in["parameters"]) == {"jsCode"}
+    assert TYPED not in json.dumps(stood_in) and "credentials" not in stood_in
 
 
 def jira_get(name: str, issue_key: str, **more: str) -> dict[str, Any]:

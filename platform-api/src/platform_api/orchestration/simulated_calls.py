@@ -90,18 +90,18 @@ from platform_api.wire import WireIn, WireModel
 
 log = logging.getLogger(__name__)
 
-NEVER_WRITES = Refused(403, "A simulation never writes.")
+NEVER_WRITES = Refused(403, "Practice never writes.")
 """As the write gateway refuses a test run's write (DENIED[DenyReason.TEST_RUN])."""
-SENDS_NOTHING = "A simulation sends nothing."
-FAILS_NO_RUN = "A simulation fails no run."
+SENDS_NOTHING = "Practice sends nothing."
+FAILS_NO_RUN = "Practice fails no run."
 NOT_A_SIMULATION = Refused(
     403, "This execution did not start from a start the simulation gateway made."
 )
 START_UNKNOWN_HERE = Refused(403, "This start is not one the simulation gateway made.")
-FORGOTTEN = Refused(409, "The simulation gateway no longer keeps this simulated run.")
+FORGOTTEN = Refused(409, "Practice no longer keeps this run.")
 TOO_MANY_CALLS = Refused(409, "This simulated run made too many calls, so the gateway stopped it.")
 TOO_MUCH = Refused(409, "This simulated run sent too much, so the gateway stopped it.")
-N8N_SILENT = TryLater("The simulation n8n did not answer.")
+N8N_SILENT = TryLater("The practice n8n didn’t answer.")
 SOURCE_NOT_FOUND = "The place was not found at the source."
 """What a Read of a source other than GitHub's releases is refused with for a place not found,
 as a Confluence page, as the real read refuses it (`_not_found`)."""

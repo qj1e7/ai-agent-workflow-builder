@@ -162,6 +162,7 @@ from platform_api.orchestration import (
     Approved,
     ApprovedSetUp,
     CanEdit,
+    ChangedInN8n,
     ChannelList,
     Closed,
     Declined,
@@ -202,6 +203,7 @@ from platform_api.orchestration import (
     WorkflowDraftResult,
     WorkflowNotDrafted,
     WorkflowPlan,
+    Written,
     attach_keys,
     block_id,
     deploy_link,
@@ -554,6 +556,12 @@ class SettingUp(Protocol):
 
     async def remove(self, workflow_id: str) -> None: ...
 
+    async def change(
+        self, workflow_id: str, expected_version_id: str, document: Mapping[str, Any], live: bool
+    ) -> Written | ChangedInN8n:
+        """Saves the document over n8n's draft of the workflow, under the version compare."""
+        ...
+
 
 @dataclass(frozen=True)
 class Made:
@@ -796,7 +804,9 @@ class DraftedWorkflows:
             kept = await _kept(uow.conn, drafted_id)
             if kept is None or kept.newest.number != number or kept.newest.plan is None:
                 return Refused(NEWER_BELOW)
-            if kept.set_up_at is not None or kept.in_n8n is not None:
+            if kept.in_n8n is not None or (
+                kept.set_up_at is not None and await _held_revision(uow.conn, kept) is None
+            ):
                 return Refused(NEWER_BELOW)
             if kept.discarded_at is not None:
                 return Refused(DISCARDED)
@@ -1134,7 +1144,7 @@ class DraftedWorkflows:
             kept = await _kept(uow.conn, drafted_id)
             if kept is None:
                 return NotFound()
-            if kept.set_up_at is not None:
+            if kept.set_up_at is not None and await _held_revision(uow.conn, kept) is None:
                 return Refused(SET_UP_ALREADY)
             if kept.discarded_at is not None:
                 return Refused(DISCARDED)
@@ -1193,6 +1203,8 @@ class DraftedWorkflows:
         newest = kept.newest
         state: ListedState
         sent_at = None
+        declined_by: str | None = None
+        reason: str | None = None
         if newest.state == "drafting" and self._drafting_now(newest):
             state = "drafting"
         elif newest.state != "drafted" or newest.plan is None:
@@ -1205,6 +1217,11 @@ class DraftedWorkflows:
             state = lived
             if mine is not None and state == "waiting":
                 sent_at = mine.pressed_at
+            if mine is not None and state == "declined" and mine.approval_id is not None:
+                asked = await self._approvals.get(mine.approval_id)
+                said = None if asked is None else _approval_view(asked)
+                declined_by = None if said is None else said.decided_by
+                reason = None if said is None else said.reason
         return DraftedItemView(
             drafted_id=kept.drafted_id,
             use_case_id=kept.use_case_id,
@@ -1213,6 +1230,8 @@ class DraftedWorkflows:
             in_n8n=kept.in_n8n is not None,
             saved_at=newest.started_at,
             sent_at=sent_at,
+            declined_by=declined_by,
+            reason=reason,
         )
 
     def _ensure_copy(self, kept: Kept) -> None:
@@ -1685,6 +1704,8 @@ class DraftedWorkflows:
         view = await self._view(kept, person)
         if view.state != "draft":
             return Refused(_not_now(view.state) or COULDNT_DRAFT)
+        if kept.set_up_at is not None and view.moved_revision is None:
+            return Refused(CHANGED_SINCE_SET_UP)
         return None
 
     async def _keep(
@@ -1908,6 +1929,9 @@ class DraftedWorkflows:
         one. A workflow an earlier try or a set-up from before ADR 0061 left there with the same
         digest is taken as it is, so a retry never makes a second one."""
         assert deploy.subject_id is not None and deploy.digest is not None
+        again = await self._move_again(deploy)
+        if again is not None:
+            return again
         claimed: Claimed | None = None
         async with self._db.transaction("builder") as uow:
             await hold_workflow(uow.conn, f"drafted:{deploy.subject_id}", alone=True)
@@ -1985,6 +2009,100 @@ class DraftedWorkflows:
             deploy.deploy_id,
         )
         return Moved(1, held.workflow_id, held.version_id, _settings(held.document), held.document)
+
+    async def _move_again(self, deploy: Deploy) -> Moved | Stop | TryAgain | None:
+        """W16h A1: a newer revision of a draft whose earlier deploy moved it into the platform's
+        n8n and never put it live, written over that same workflow's draft there under n8n's
+        version compare, read back, and kept as the workflow's next version, as set up (ADR 0058,
+        decision 4). Only the pressed revision, which an Approver approved when approval is on.
+        A try cut off after n8n kept it takes what n8n holds. None for any other draft, and for
+        one whose workflow holds the pressed revision already, which `_moved_before` takes."""
+        assert deploy.subject_id is not None and deploy.digest is not None
+        async with self._db.transaction("builder") as uow:
+            await hold_workflow(uow.conn, f"drafted:{deploy.subject_id}", alone=True)
+            kept = await _kept(uow.conn, deploy.subject_id)
+            if kept is None or await _held_revision(uow.conn, kept) is None:
+                return None
+            row = await (
+                await uow.conn.execute(
+                    "SELECT u.n8n_workflow_id, v.version, v.n8n_version_id, v.document"
+                    " FROM builder.use_cases u JOIN builder.use_case_versions v"
+                    " ON v.use_case_id = u.use_case_id AND v.version = u.current_version"
+                    " WHERE u.use_case_id = %s FOR UPDATE OF u",
+                    (kept.use_case_id,),
+                )
+            ).fetchone()
+            assert row is not None
+            if workflow_digest(row["document"]) == deploy.digest:
+                return None
+            newest = kept.newest
+            if (
+                deploy.revision != newest.number
+                or newest.digest != deploy.digest
+                or newest.document is None
+                or newest.plan is None
+                or workflow_digest(newest.document) != deploy.digest
+                or row["n8n_workflow_id"] is None
+                or row["n8n_version_id"] is None
+            ):
+                return Stop(CHANGED)
+            n8n = self._n8n
+            if n8n is None:
+                return Stop(NO_N8N)
+            error_workflow = await n8n.error_workflow_id()
+            if error_workflow is None:
+                return TryAgain("n8n’s error workflow is not loaded")
+            graded = grade(newest.document, error_workflow, self._zone, await self._facts.known())
+            if graded.stops:
+                return Stop(NO_LONGER_PASSES)
+            workflow_id = str(row["n8n_workflow_id"])
+            try:
+                there = await n8n.look(workflow_id)
+                if there is None or there.active_version_id is not None:
+                    return Stop(CHANGED)
+                if workflow_digest(_with_pins(there)) != deploy.digest:
+                    written = await n8n.change(
+                        workflow_id, str(row["n8n_version_id"]), newest.document, live=False
+                    )
+                    if isinstance(written, ChangedInN8n):
+                        return Stop(CHANGED)
+                    there = await n8n.look(workflow_id)
+                    if there is None or there.version_id != written.version_id:
+                        return Stop(CHANGED)
+            except (N8nError, httpx.HTTPError) as error:
+                return TryAgain(f"n8n did not answer ({type(error).__name__})")
+            document = _with_pins(there)
+            if workflow_digest(document) != deploy.digest:
+                return Stop(CHANGED)
+            version = int(row["version"]) + 1
+            await _insert_version(
+                uow.conn,
+                kept,
+                version,
+                there.version_id,
+                document,
+                grading_mark(error_workflow, self._zone),
+                [f.text for f in graded.findings],
+                kept.parties | {deploy.pressed_by},
+                uow.now,
+            )
+            await uow.conn.execute(
+                "UPDATE builder.drafted_workflows SET set_up_approval = %s, set_up_revision = %s"
+                " WHERE drafted_id = %s",
+                (deploy.deploy_id, newest.number, kept.drafted_id),
+            )
+            claimed = await self._versions.claim(uow.conn, kept.use_case_id, uow.now)
+        await self._simulations.start(claimed)
+        self._copies.remove(deploy.subject_id)
+        log.info(
+            "moved %s revision %d into n8n workflow %s as version %d, a draft, for deploy %s",
+            deploy.subject_id,
+            newest.number,
+            workflow_id,
+            version,
+            deploy.deploy_id,
+        )
+        return Moved(version, workflow_id, there.version_id, _settings(document), document)
 
     async def _tried(self, drafted_id: str, deploy_id: str, workflow_id: str | None) -> None:
         """Kept at once, outside the move's own transaction, so a try cut off after n8n created
@@ -2245,20 +2363,11 @@ class DraftedWorkflows:
     async def _mine(self, kept: Kept) -> Deploy | None:
         return _of_newest(kept, await self._latest(kept))
 
-    async def _holds(self, kept: Kept) -> bool:
-        """Whether the workflow it set up holds its newest revision, the one version a move can
-        put live (`_moved_before`)."""
+    async def _moved(self, kept: Kept) -> int | None:
+        if kept.set_up_at is None:
+            return None
         async with self._db.connection("builder") as conn:
-            row = await (
-                await conn.execute(
-                    "SELECT v.document FROM builder.use_cases u JOIN builder.use_case_versions v"
-                    " ON v.use_case_id = u.use_case_id AND v.version = u.current_version"
-                    " WHERE u.use_case_id = %s",
-                    (kept.use_case_id,),
-                )
-            ).fetchone()
-        held = None if row is None else row["document"]
-        return held is not None and workflow_digest(held) == kept.newest.digest
+            return await _held_revision(conn, kept)
 
     async def _deploy_view(self, deploy: Deploy) -> DeployView:
         view = await deploy_view(self._approvals, deploy)
@@ -2351,6 +2460,11 @@ class DraftedWorkflows:
         waiting = [(s, q) for s, q in asked if s.mark == "needed" and q.waits is not None]
         stops = report.stops
         lived = _lived(mine)
+        if lived == "declined":
+            # W16h A2: a declined draft stays a draft. Its deploy and approval say who declined
+            # it and why, and every way forward stays: change it, deploy it again, discard it.
+            # Deploy to live again asks an Approver again, under the same rules.
+            lived = "draft"
         editing = lived == "draft" and kept.in_n8n is None
         checks = (
             await version_checks(self._places, newest.document, report, checked.settings)
@@ -2372,11 +2486,18 @@ class DraftedWorkflows:
             else checks_wait(checks)
         )
         sandbox = self._copies.view(newest.sandbox, kept.set_up_at is not None)
-        built = sandbox is not None and sandbox.state == "built"
+        moved = await self._moved(kept)
+        # W16h A1: a draft its deploy moved into the platform's n8n, which never went live, gets
+        # its copy again at Edit in the sandbox, as a live workflow's sandbox copy is made.
+        built = (sandbox is not None and sandbox.state == "built") or (
+            moved is not None
+            and self._copies.available
+            and (sandbox is None or sandbox.state == "removed")
+        )
         question = next_question(checked.settings, options) if editing else None
         if why is None and sandbox is not None:
             why = SANDBOX_HOLDS.get(sandbox.state)
-        if editing and kept.set_up_at is not None and not await self._holds(kept):
+        if editing and kept.set_up_at is not None and moved is None:
             why = CHANGED_SINCE_SET_UP
         if kept.in_n8n is not None:
             why = IN_N8N_NOW
@@ -2417,6 +2538,7 @@ class DraftedWorkflows:
                 "can_edit_in_n8n": editing and built and await self._may_edit_in_n8n(viewer),
                 "can_deploy": deployable,
                 "can_discard": lived in DISCARDABLE
+                and kept.set_up_at is None
                 and kept.in_n8n is None
                 and viewer is not None
                 and viewer.user_id == kept.owner
@@ -2428,6 +2550,7 @@ class DraftedWorkflows:
                 else _not_now(lived),
                 "simulation": simulation,
                 "sandbox": sandbox,
+                "moved_revision": moved,
                 "refinement": None
                 if self._refinements is None
                 else await self._refinements.view(
@@ -2591,8 +2714,6 @@ def _not_now(state: DraftedState) -> str | None:
             return SETTING_UP
         case "deployed":
             return SET_UP_ALREADY
-        case "declined":
-            return "Declined. Ask for a change to deploy it again."
         case "drafting":
             return STILL_DRAFTING
         case "discarded":
@@ -2897,6 +3018,31 @@ async def _left_by_an_earlier_try(n8n: SettingUp, kept: Kept, digest: str) -> He
     return kept_one
 
 
+async def _held_revision(conn: Connection, kept: Kept) -> int | None:
+    """W16h A1: the revision of this draft its workflow holds in the platform's n8n, while that
+    workflow is a draft there that never went live. Its newer revisions may move into the same
+    workflow (`_move_again`). None when it isn't set up, went live, was deleted or discarded, or
+    holds a version that is no revision of it, as after Save schedule on Workflows, which a
+    newer revision would lose."""
+    if kept.set_up_at is None or kept.discarded_at is not None:
+        return None
+    row = await (
+        await conn.execute(
+            "SELECT u.draft, u.deleted_at, v.document FROM builder.use_cases u"
+            " JOIN builder.use_case_versions v"
+            " ON v.use_case_id = u.use_case_id AND v.version = u.current_version"
+            " WHERE u.use_case_id = %s",
+            (kept.use_case_id,),
+        )
+    ).fetchone()
+    if row is None or not row["draft"] or row["deleted_at"] is not None:
+        return None
+    if row["document"] is None:
+        return None
+    held = workflow_digest(row["document"])
+    return next((r.number for r in reversed(kept.revisions) if r.digest == held), None)
+
+
 async def _moved_before(conn: Connection, kept: Kept, deploy: Deploy) -> Moved | Stop:
     """A drafted workflow n8n holds already: by an earlier try of this deploy, a deploy whose
     test failed, or a set-up from before ADR 0061. It moves as it is when it is the version the
@@ -3113,4 +3259,49 @@ async def _insert_use_case(
         "UPDATE builder.drafted_workflows SET set_up_at = %s, set_up_problem = NULL,"
         " set_up_approval = %s, set_up_revision = %s WHERE drafted_id = %s",
         (now, deploy_id, newest.number, kept.drafted_id),
+    )
+
+
+async def _insert_version(
+    conn: Connection,
+    kept: Kept,
+    version: int,
+    version_id: str,
+    document: dict[str, Any],
+    graded_by: str,
+    findings: list[str],
+    parties: frozenset[UserId],
+    now: datetime,
+) -> None:
+    """The newest revision as the workflow's next version, as n8n holds it, still a Draft that
+    the deploy's turn on publishes. It counts as set up, as version 1 does, and everyone who
+    described it, changed it, answered it or pressed Deploy to live is one of its authors."""
+    newest = kept.newest
+    assert newest.plan is not None
+    authors = [Publication(p, "portal") for p in sorted(parties)]
+    await conn.execute(
+        "INSERT INTO builder.use_case_versions (use_case_id, version, template, name,"
+        " instruction, params, created_at, n8n_version_id, grade, document, digest, findings,"
+        " graded_by, published_by, published_in, also)"
+        " VALUES (%s, %s, %s, %s, %s, %s, %s, %s, 'can_run', %s, %s, %s, %s, NULL, NULL, %s)",
+        (
+            kept.use_case_id,
+            version,
+            AGENT_CARDS.key,
+            newest.plan.name,
+            kept.revisions[0].words,
+            json({}),
+            now,
+            version_id,
+            json(document),
+            run_digest(document),
+            json(findings),
+            graded_by,
+            authors_json(authors),
+        ),
+    )
+    await conn.execute(
+        "UPDATE builder.use_cases SET current_version = %s, n8n_draft_id = %s"
+        " WHERE use_case_id = %s",
+        (version, version_id, kept.use_case_id),
     )

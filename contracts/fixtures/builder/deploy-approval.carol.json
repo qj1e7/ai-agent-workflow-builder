@@ -428,7 +428,7 @@
     {
       "block": "Make the ticket",
       "asked": true,
-      "words": "Waits for an Approver"
+      "words": "waits for an Approver on each run"
     }
   ],
   "after_yes": null,

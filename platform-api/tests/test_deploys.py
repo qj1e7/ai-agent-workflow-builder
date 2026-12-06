@@ -185,9 +185,9 @@ async def test_a_trigger_that_registers_itself_reads_so_on_the_record_and_its_pa
         {
             "block": "Every Monday",
             "asked": False,
-            "words": "Starts runs from Jira and registers itself there",
+            "words": "starts runs from Jira and registers itself there",
         },
-        {"block": "Make the ticket", "asked": True, "words": "Waits for an Approver"},
+        {"block": "Make the ticket", "asked": True, "words": "waits for an Approver on each run"},
     ]
     deploy = await record(lab, view["drafted_id"])
     assert deploy.described is not None
@@ -218,7 +218,7 @@ async def test_each_record_names_its_systems_address_and_account_and_its_asked_w
     }
     assert jira in page.json()["systems"]
     assert page.json()["writes"] == [
-        {"block": "Make the ticket", "asked": True, "words": "Waits for an Approver"}
+        {"block": "Make the ticket", "asked": True, "words": "waits for an Approver on each run"}
     ]
 
 
@@ -685,10 +685,10 @@ async def test_a_declined_deploy_shows_the_reason_and_nothing_is_in_n8n(lab: Lab
     assert declined.status_code == 201, declined.text
     after = await lab.read(view["drafted_id"])
     assert (after["state"], after["deploy"]["state"], after["deploy"]["words"]) == (
-        "declined",
+        "draft",
         "declined",
         "Too risky as it is",
-    )
+    ), "a declined draft stays a draft (W16h A2)"
     assert lab.n8n.saved == []
     deploy = await record(lab, view["drafted_id"])
     assert lab.deploys is not None

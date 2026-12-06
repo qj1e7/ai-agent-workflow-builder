@@ -246,7 +246,9 @@ describe('the drafted workflow card', () => {
   it('after a test run that did not pass, it says why and that nothing went live, and offers Deploy to live again', () => {
     const html = card(testFailed as DraftedWorkflowView)
     expect(text(html)).toContain('The test run stopped, so it never went live.')
-    expect(buttons(html)).toEqual(['Ask for a change', 'Deploy to live', 'Discard'])
+    expect(text(html)).not.toContain('The workflow stays as it was.')
+    expect(buttons(html), 'no Discard once a deploy moved it: Delete on its page removes it (W16h A1)').toEqual(['Ask for a change', 'Deploy to live'])
+    expect(buttons(card({ ...(testFailed as DraftedWorkflowView), can_edit_in_n8n: true }))).toEqual(['Ask for a change', 'Edit in the sandbox', 'Deploy to live'])
   })
 
   it('after n8n did not take it, it says so and the same button tries it again', () => {
@@ -258,11 +260,14 @@ describe('the drafted workflow card', () => {
     expect(buttons(html)).not.toContain('Try again')
   })
 
-  it('says it was declined, by whom and why, and that nothing went live', () => {
+  it('stays a Draft once declined, says by whom and why, and keeps every way forward (W16h A2)', () => {
     const base = declined as DraftedWorkflowView
     const html = card({ ...base, approval: { ...base.approval!, status: 'declined', decided_by: 'Bob', reason: 'Wrong project or channel' } })
-    expect(text(html)).toContain('Revision 2 Declined')
-    expect(text(html)).toContain('Declined by Bob: wrong project or channel. Nothing went live.')
+    expect(text(html)).toContain('Revision 2 Draft')
+    expect(text(html)).toContain('Bob declined it: Wrong project or channel. Nothing went live.')
+    expect(text(html), 'a never-live draft has nothing to stay as (W16h B5)').not.toContain('stays as it was')
+    expect(buttons(html)).toEqual(buttons(card(ready as DraftedWorkflowView)))
+    expect(buttons(html)).toContain('Deploy to live')
   })
 
   it('says a new revision cancelled the waiting approval', () => {
@@ -354,17 +359,17 @@ describe('the drafted card’s simulation (ADR 0054, PR 7)', () => {
     expect(words).toContain('Passed Normal run')
   })
 
-  it('names only the block no mock stands in for as not tried, never HTTP Request or Code', () => {
+  it('names only the block practice didn’t run, never HTTP Request or Code', () => {
     const view = simulated as DraftedWorkflowView
-    const why = 'No mock stands in for this block in a simulation, so its output is pinned.'
+    const why = 'No practice system stands in for it, so practice used a stand-in answer.'
     const block = (name: string, kind: 'other') => ({ name, kind, badge: 'n8n' as const, tag: null, next: [] })
     const blocks = [...view.blocks, block('Call the API', 'other'), block('Tidy the data', 'other'), block('Append to sheet', 'other')]
     const cases = view.simulation!.cases.filter((c) => c.verdict === 'passed')
     const sim = { ...view.simulation!, tried: cases.length, passed: cases.length, cases, not_tried: [{ block: 'Append to sheet', why }] }
     const words = text(card({ ...view, blocks, simulation: sim }))
-    expect(words).toContain(`Tried ${String(cases.length)} cases on practice systems: ${String(cases.length)} passed, but no case tried “Append to sheet”.`)
-    expect(words).toContain(`Not tried in any case: “Append to sheet”. ${why}`)
-    expect(words).not.toMatch(/tried[^.]*(Call the API|Tidy the data|HTTP Request|Code)/)
+    expect(words).toContain(`Tried ${String(cases.length)} cases on practice systems: ${String(cases.length)} passed, but practice didn’t run “Append to sheet”.`)
+    expect(words).toContain(`Practice didn’t run “Append to sheet”. ${why}`)
+    expect(words).not.toMatch(/(tried|run)[^.]*(Call the API|Tidy the data|HTTP Request|Code)/)
   })
 
   it('never blocks Deploy to live: a failed case leaves the same buttons as no simulation at all', () => {
@@ -374,10 +379,11 @@ describe('the drafted card’s simulation (ADR 0054, PR 7)', () => {
 
   it('names the blocks no case could try', () => {
     const view = simulated as DraftedWorkflowView
-    const sim = { ...view.simulation!, not_tried: [{ block: 'Post the notice', why: 'No mock runs for it, so its output is pinned.' }] }
+    const sim = { ...view.simulation!, not_tried: [{ block: 'Post the notice', why: 'It calls a real address, so practice used a stand-in answer.' }] }
     const words = text(card({ ...view, simulation: sim }))
-    expect(words).toContain('Tried 5 cases on practice systems: 4 passed, but no case tried “Post the notice”.')
-    expect(words).toContain('Not tried in any case: “Post the notice”. No mock runs for it, so its output is pinned.')
+    expect(words).toContain('Tried 5 cases on practice systems: 4 passed, but practice didn’t run “Post the notice”.')
+    expect(words).toContain('Practice didn’t run “Post the notice”. It calls a real address, so practice used a stand-in answer.')
+    expect(words, 'MOCK is a Jira project key').not.toMatch(/[Ss]imulation|\bmock|[Pp]inned|Not tried in any case/)
   })
 
   it('says so while it runs, with each case’s time limit, and claims no result', () => {
@@ -389,7 +395,7 @@ describe('the drafted card’s simulation (ADR 0054, PR 7)', () => {
 
   it('says simulation isn’t available here where there is no simulation n8n, and claims no result', () => {
     const words = text(card(ready as DraftedWorkflowView))
-    expect(words).toContain('Simulation on practice systems isn’t available here.')
+    expect(words).toContain('Practice systems aren’t available here.')
     expect(words).toContain(STILL_TESTS)
     expect(words).not.toContain('Tried')
     expect(words).not.toContain('Trying it')
@@ -556,7 +562,7 @@ describe('the deploy approval page', () => {
     const shown = text(html)
     expect(shown).toContain('What it reads and changes')
     for (const system of view.systems) expect(shown).not.toContain(system.address ?? '\u0000')
-    for (const write of view.writes) expect(shown).toContain(`${write.block} ${write.words}`)
+    for (const write of view.writes) expect(shown).toContain(`“${write.block}” ${write.words}.`)
     expect(shown).toContain('What looks risky')
     expect(html, 'the decision is in view, the rest is one fold').toMatch(/<details[\s\S]*Details[\s\S]*What it reads and changes/)
     expect(shown).not.toMatch(/More details|\bExplain\b|Step by step/)

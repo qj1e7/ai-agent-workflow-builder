@@ -20,7 +20,6 @@ from platform_api.orchestration.agents import (
 from platform_api.orchestration.n8n_call_service import CLAIM_LEASE, CallBook, NodeCalls
 from platform_api.orchestration.n8n_calls import (
     ANOTHER_EXECUTION,
-    NOTHING_READ,
     AgentCall,
     ExecutionFacts,
     NodeCall,
@@ -288,14 +287,29 @@ async def test_a_tell_after_a_failed_or_lost_run_is_refused(t: Tells, ending: st
     assert t.flow.posts == []
 
 
-async def test_a_tell_with_nothing_read_is_refused_and_sends_nothing(t: Tells):
+@pytest.mark.parametrize("what", ["result", "only_when_something_to_report"])
+async def test_a_tell_with_nothing_read_or_made_has_nothing_to_report_and_the_run_goes_on(
+    t: Tells, what: Any
+):
+    """W16h A7: a Tell after only an Ask an Approver step stopped the run its Approvers let on.
+    With nothing read or made there is nothing a notice may carry, which is no fault."""
     t.started("101")
     # DG13: a Read reads any place its key reaches, so a refused read is one of a source the
     # platform doesn't know.
     await t.call("101", ReadCall("no_such_source", "evil/repo", None), "Read release")
-    assert await t.tell() == NOTHING_READ
-    assert await t.tell() == NOTHING_READ
+    nothing = Told("nothing_to_report", "Nothing to report, so nothing was sent.")
+    assert await t.tell(tell=TellCall("channel", what)) == nothing
+    assert await t.tell(tell=TellCall("channel", what)) == nothing
     assert t.flow.posts == []
+
+
+async def test_a_tell_with_nothing_read_still_reports_what_the_gateway_made(t: Tells):
+    t.started("101")
+    await t.call("101", ReadCall("no_such_source", "evil/repo", None), "Read release")
+    await t.made()
+    assert await t.tell() == Told("sent", "Posted to CODESparks Ops and emailed the team’s list.")
+    [post] = t.flow.posts
+    assert "MOCK-142" in json.dumps(post["attachments"]) and "MOCK-142" in post["emailHtml"]
 
 
 async def test_a_tell_in_a_test_run_sends_nothing_and_says_what_it_would_have_sent(t: Tells):
@@ -531,6 +545,18 @@ def test_text_the_run_read_never_becomes_a_link_in_the_card_or_the_email():
     assert "<script>" not in message.email.html and "&lt;script&gt;" in message.email.html
 
 
+def test_a_notice_says_where_it_comes_from_in_one_wording_wherever_it_is_read():
+    """W16h A6: the card's last line, its fallback text and the email end alike."""
+    read = BlockResult("Read release", "read", ({"title": "LangGraph 1.2.16"},))
+    message = compose("Release check", [read], REACH["both"], SETUP, RunId("run_1"))
+    assert message.card is not None and message.email is not None
+    last = message.card.body[-1]
+    assert getattr(last, "text", None) == "From AI Workflow Builder. No action needed."
+    assert message.card.fallbackText == "From AI Workflow Builder. No action needed."
+    assert message.email.html.endswith("<p>From AI Workflow Builder. No action needed.</p>")
+    assert "asks for nothing" not in json.dumps(message.body())
+
+
 @pytest.mark.parametrize(
     ("where", "card", "email"),
     [("channel", True, False), ("email", False, True), ("both", True, True)],
@@ -581,8 +607,9 @@ def test_the_tell_route_hands_the_block_its_choices_and_answers_what_it_did():
 
 
 def test_a_refused_tell_answers_403_with_its_words():
-    app = app_with(env=NODE_KEY_ENV, node_calls=FakeNodeCalls(NOTHING_READ))
+    refused = Refused(403, "Not for this run.")
+    app = app_with(env=NODE_KEY_ENV, node_calls=FakeNodeCalls(refused))
     response = TestClient(app).post("/internal/v1/n8n/calls/tell", headers=NODE_KEY, json=TELL_BODY)
     assert response.status_code == 403
-    assert response.json() == {"detail": NOTHING_READ.detail}
+    assert response.json() == {"detail": refused.detail}
     declared_status(app, "POST", "/internal/v1/n8n/calls/tell", response)

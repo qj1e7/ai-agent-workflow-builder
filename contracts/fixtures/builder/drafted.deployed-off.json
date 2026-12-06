@@ -619,5 +619,6 @@
     "workflow_id": null,
     "findings": [],
     "sent_back": false
-  }
+  },
+  "moved_revision": null
 }

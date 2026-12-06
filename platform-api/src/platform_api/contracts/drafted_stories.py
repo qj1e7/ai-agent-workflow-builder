@@ -627,6 +627,17 @@ def drafted_fixtures() -> dict[str, WireModel]:
                     saved_at=STARTED,
                     sent_at=SENT,
                 ),
+                DraftedItemView(
+                    drafted_id="dw_01JDRAFTLEAVERS",
+                    use_case_id="uc_01JDRAFTLEAVERS",
+                    name="Send leavers to the HR API",
+                    state="declined",
+                    in_n8n=False,
+                    saved_at=STARTED - timedelta(hours=1),
+                    sent_at=None,
+                    declined_by="Bob",
+                    reason="Not needed",
+                ),
             ]
         ),
         "builder/drafted.deployed.json": deployed,
@@ -647,14 +658,15 @@ def drafted_fixtures() -> dict[str, WireModel]:
         "builder/drafted.test-failed.json": ready.model_copy(
             update={
                 "can_edit_in_n8n": False,
+                "can_discard": False,
                 "approval": _approval("approved"),
                 "deploy": _deploy("test_failed", words=never_live(TEST_FAILED)),
+                "moved_revision": ready.revision,
             }
         ),
-        "builder/drafted.declined.json": waiting.model_copy(
+        # W16h A2: a declined draft stays a draft, with every way forward.
+        "builder/drafted.declined.json": ready.model_copy(
             update={
-                "state": "declined",
-                "why_not_deploy": "Declined. Ask for a change to deploy it again.",
                 "approval": _approval("declined"),
                 "deploy": _deploy("declined", words="Not needed"),
             }

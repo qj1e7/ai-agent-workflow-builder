@@ -100,6 +100,13 @@ describe('drafted workflows on the Home board, as the sketch draws them', () => 
     expect(total).toBe(3)
   })
 
+  it('lists a declined draft too, as a Draft, since its maker can still change, deploy or discard it (W16h A2)', () => {
+    const declined = (draftedList as { drafted: DraftedItemView[] }).drafted.find((item) => item.state === 'declined')
+    if (!declined) throw new Error('the fixture lists a declined draft')
+    const { drafted } = boardOf([made('a')], NOW, [unsent, declined])
+    expect(drafted.map((item) => item.drafted_id)).toEqual([declined.drafted_id])
+  })
+
   it('draws them only in the tiles the workflows leave, and still counts every one', () => {
     const list = Array.from({ length: BOARD_SHOWN - 1 }, (_, index) => made(`w${String(index)}`))
     const { tiles, drafted, total } = boardOf(list, NOW, [sent, setUp])

@@ -41,7 +41,7 @@ PROPOSE = {
     "subject": "langgraph",
 }
 EXITS = ("No answer", "Make the approved changes", "Declined", "Nothing to change")
-HOW_PINNED = "Its output is pinned, so a simulation can’t play it as {how}."
+HOW_PINNED = "It gets a stand-in answer in practice, so practice can’t play it as {how}."
 
 
 def block(name: str, node_type: str, version: float = 1, **parameters: Any) -> dict[str, Any]:
@@ -209,7 +209,7 @@ def test_a_version_with_no_start_from_the_portal_is_refused_in_words() -> None:
     setup = plan_copy(version, mock_keys(GITHUB_URL, None, None), {})
     assert isinstance(setup, MockSetup)
     assert plan_of(version, setup.blocks) == (
-        "A simulation starts a version from Start from the Portal, and this one has none."
+        "Practice starts a workflow from Start from the Portal, and this one has none."
     )
 
 

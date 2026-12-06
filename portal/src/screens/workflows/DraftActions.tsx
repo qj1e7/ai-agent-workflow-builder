@@ -3,8 +3,9 @@ import { useErrorWords } from '../../api/context'
 import { pressOnce, useLatch } from '../../api/latch'
 import { useDeployDrafted, useDeployPlanner, useDrafted, usePlannerDeploy } from '../../api/draftedQueries'
 import type { UseCaseView } from '../../api/types'
-import { Button } from '../../ui/Button'
-import { DEPLOY_TO_LIVE, deployWords } from '../drafted/drafted'
+import { Button, ButtonLink } from '../../ui/Button'
+import { EditInN8n, InN8nActions } from '../drafted/DraftedCard'
+import { DEPLOY_TO_LIVE, deployWords, draftedPath, IN_N8N_WORDS, newerRevisionWords, OPEN_THE_DRAFT } from '../drafted/drafted'
 import { TestAgainButton } from '../home/HomeItem'
 import type { Viewer } from './workflow'
 import styles from './Workflows.module.css'
@@ -35,6 +36,10 @@ interface Draft {
  * its drafted workflow's, each from the same read as its card, so a draft that can't be deployed says why here in place of the button.
  * The workflow reads On only once the platform answers that it is on. A page puts the buttons in its title row and the words under the
  * sentence, and the panel puts all three together in DraftActions. Null for anyone but an Operator, and for a draft nothing in n8n can start.
+ *
+ * W16h A1: an Operator with n8n access changes such a draft in the sandbox from here, with the card's own Edit in the sandbox, Done in
+ * the sandbox and Stop editing. Done makes the draft's next revision, which this page doesn't draw, so the page then sends them to its
+ * card, whose Deploy to live puts it into the same workflow.
  */
 export function useDraft(useCase: UseCaseView, viewer: Viewer): Draft | null {
   const draftedId = useCase.state === 'draft' && viewer.operator ? (useCase.drafted_id ?? '') : ''
@@ -62,22 +67,46 @@ export function useDraft(useCase: UseCaseView, viewer: Viewer): Draft | null {
   const refused = useCase.test_run_refused ?? null
   const passed = failed ? (useCase.test_run_passed ?? null) : null
   const testAgain = failed && refused === null
-  return {
-    words: said === '' ? DRAFT_WORDS : passed !== null && refused === null ? passed : failed ? `${said} ${refused ?? AFTER_A_FAILED_TEST}` : said,
-    wordsId,
-    buttons: deployable ? (
-      <>
-        {testAgain ? <TestAgainButton useCaseId={useCase.use_case_id} label={TEST_RUN} primary={false} describedBy={wordsId} /> : null}
-        <Button variant="primary" loading={deploying} onClick={goLive}>
-          {DEPLOY_TO_LIVE}
-        </Button>
-      </>
-    ) : null,
-    problem: problem ? (
+  const problems = (
+    problem ? (
       <p className={styles['problem']} role="alert">
         {problem}
       </p>
-    ) : null,
+    ) : null
+  )
+  if (drafted && useCase.drafted_id && drafted.state === 'draft' && drafted.in_n8n) {
+    return { words: IN_N8N_WORDS, wordsId, buttons: <InN8nActions view={drafted} onProblem={setProblem} />, problem: problems }
+  }
+  const moved = drafted && useCase.drafted_id ? (drafted.moved_revision ?? null) : null
+  if (drafted && moved !== null && drafted.revision !== moved) {
+    return {
+      words: newerRevisionWords(drafted.revision),
+      wordsId,
+      buttons: (
+        <ButtonLink variant="primary" to={draftedPath(drafted.drafted_id)}>
+          {OPEN_THE_DRAFT}
+        </ButtonLink>
+      ),
+      problem: problems,
+    }
+  }
+  const edit = drafted && useCase.drafted_id && drafted.can_edit_in_n8n ? <EditInN8n view={drafted} onProblem={setProblem} /> : null
+  return {
+    words: said === '' ? DRAFT_WORDS : passed !== null && refused === null ? passed : failed ? `${said} ${refused ?? AFTER_A_FAILED_TEST}` : said,
+    wordsId,
+    buttons:
+      deployable || edit ? (
+        <>
+          {deployable && testAgain ? <TestAgainButton useCaseId={useCase.use_case_id} label={TEST_RUN} primary={false} describedBy={wordsId} /> : null}
+          {edit}
+          {deployable ? (
+            <Button variant="primary" loading={deploying} onClick={goLive}>
+              {DEPLOY_TO_LIVE}
+            </Button>
+          ) : null}
+        </>
+      ) : null,
+    problem: problems,
   }
 }
 

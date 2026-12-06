@@ -62,6 +62,9 @@ FINDINGS_SENT: Final = 3
 SENT_CHARS: Final = 400
 """What of n8n's words go to the drafter, which takes at most 2000 characters of words."""
 LEFT: Final = ("building", "built", "not_answered")
+ENDED_NOT_LIVE: Final = ("test_failed", "failed", "declined", "withdrawn", "expired")
+"""A deploy that ended and left its draft a draft (`_lived`), whose copies the sweep keeps while
+its workflow is still a draft in the platform's n8n (W16h A1)."""
 """The states in which the sandbox n8n may hold a copy."""
 
 
@@ -357,7 +360,10 @@ class SandboxCopies:
 
     async def sweep(self) -> None:
         """Removes every copy left of a drafted workflow that was set up or discarded, and moves
-        back each copy a person edited that Done kept and that didn't go back."""
+        back each copy a person edited that Done kept and that didn't go back. A workflow still
+        a draft in the platform's n8n, not deleted, whose newest deploy ended without going live,
+        keeps its copies, since a person may change it in the sandbox again (W16h A1). Its next
+        move removes them, as the first one did."""
         if not self.available:
             return
         async with self._db.connection("builder") as conn:
@@ -365,9 +371,13 @@ class SandboxCopies:
                 await conn.execute(
                     "SELECT DISTINCT r.drafted_id FROM builder.drafted_revisions r"
                     " JOIN builder.drafted_workflows d USING (drafted_id)"
-                    " WHERE (d.set_up_at IS NOT NULL OR d.discarded_at IS NOT NULL)"
+                    " LEFT JOIN builder.use_cases u ON u.use_case_id = d.use_case_id"
+                    " WHERE (d.discarded_at IS NOT NULL OR (d.set_up_at IS NOT NULL AND NOT"
+                    " (u.draft AND u.deleted_at IS NULL AND COALESCE((SELECT e.state"
+                    "   FROM builder.deploys e WHERE e.subject_id = d.drafted_id"
+                    "   ORDER BY e.pressed_at DESC, e.deploy_id DESC LIMIT 1) = ANY(%s), false))))"
                     " AND r.sandbox = ANY(%s)",
-                    (list(LEFT),),
+                    (list(ENDED_NOT_LIVE), list(LEFT)),
                 )
             ).fetchall()
             due = await (
