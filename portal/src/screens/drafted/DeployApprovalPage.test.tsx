@@ -200,7 +200,7 @@ describe('the deploy approval page an Approver reads', () => {
     const said = text(draw({ ...view, approvers: 1, asks_on_each_run: false }, null))
     expect(said).toContain('Who approves changes')
     expect(said).not.toContain('Who approves each run')
-    expect(said).toContain('Any Approver but Carol, in the Portal. A run that proposes a change waits for an Approver, who gets a notice in Teams. A run that proposes nothing isn’t asked and skips the steps after Yes.')
+    expect(said).toContain('Any Approver but Carol, in the Portal. A run that proposes a change waits for that yes, and Approvers get a notice in Teams. A run that proposes nothing isn’t asked and skips the steps after Yes.')
   })
 
   it('walk 8: says nothing of cases or an Ask step when the platform sent none', () => {

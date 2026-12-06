@@ -311,7 +311,7 @@ export function DeployApproval({ view }: { view: DeployApprovalView }) {
           {view.approvers ? (
             <p className={styles['note']}>
               <b>{view.asks_on_each_run ? WHO_APPROVES_EACH_RUN : WHO_APPROVES_A_PROPOSAL}</b> {askWho(view.approvers, view.approval.sent_by)}
-              {view.asks_on_each_run ? '' : ` ${proposalRule(view.approvers)}`}
+              {view.asks_on_each_run ? '' : ` ${proposalRule()}`}
             </p>
           ) : null}
         </section>
