@@ -9,7 +9,8 @@ def upgrade() -> None:
     # m6). When its deploy ends without going live, the platform writes the version in use back
     # over n8n's draft. n8n gives every save that changes a block a new version id, so the draft
     # is the version in use under an id of its own. Each such id is kept here with the version
-    # in use it copies and that version's run digest, so the version check finds the record that
+    # in use it copies and the run digest of what n8n holds under it, as read back after the save
+    # (the Fable review of D5, m8), so the version check finds the record that
     # counts for the version in use, as it does for a version the platform stored again (Roll
     # back, Undo, Put back). n8n runs a draft only by hand, so this counts for a Test run of the
     # live workflow and never puts anything live.
@@ -23,7 +24,7 @@ def upgrade() -> None:
             put_at timestamptz NOT NULL
         );
         CREATE INDEX drafts_put_back_by_use_case ON builder.drafts_put_back (use_case_id, digest);
-        GRANT SELECT, INSERT ON builder.drafts_put_back TO wab_builder;
+        GRANT SELECT, INSERT, UPDATE ON builder.drafts_put_back TO wab_builder;
 
         -- A put back that can't happen, as the workflow is no longer on or paused or n8n's draft
         -- changed since, is tried a few rounds, then left for good (the Fable review of D5, m7).

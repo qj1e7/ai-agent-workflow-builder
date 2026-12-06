@@ -2471,18 +2471,25 @@ class Builder:
                 log.warning("n8n's draft of %s changed since, so it was left", use_case_id)
                 await _put_back_failed(uow, use_case_id, deploy_id, "n8n's draft changed since")
                 return
+            # The run digest of what n8n holds after it, as read back after the save, never the
+            # one hoped for. A draft id n8n kept from before is updated, so it never stays under
+            # an older digest (the Fable review of D5, m8).
+            in_n8n = run_digest(put.document)
+            if in_n8n != stored["digest"]:
+                log.warning(
+                    "n8n's draft %s of %s isn't the version in use as n8n holds it,"
+                    " so it counts for nothing",
+                    put.draft,
+                    use_case_id,
+                )
             await uow.conn.execute(
                 "INSERT INTO builder.drafts_put_back"
                 " (n8n_version_id, use_case_id, version, digest, deploy_id, put_at)"
-                " VALUES (%s, %s, %s, %s, %s, %s) ON CONFLICT (n8n_version_id) DO NOTHING",
-                (
-                    put.draft,
-                    use_case_id,
-                    row["current_version"],
-                    stored["digest"],
-                    deploy_id,
-                    uow.now,
-                ),
+                " VALUES (%s, %s, %s, %s, %s, %s) ON CONFLICT (n8n_version_id) DO UPDATE SET"
+                " use_case_id = EXCLUDED.use_case_id, version = EXCLUDED.version,"
+                " digest = EXCLUDED.digest, deploy_id = EXCLUDED.deploy_id,"
+                " put_at = EXCLUDED.put_at",
+                (put.draft, use_case_id, row["current_version"], in_n8n, deploy_id, uow.now),
             )
             await uow.conn.execute(
                 "UPDATE builder.use_cases SET n8n_draft_id = %s WHERE use_case_id = %s",

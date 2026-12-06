@@ -59,12 +59,13 @@ from platform_api.builder.n8n_facts import BuilderWorkflowFacts
 from platform_api.builder.redeploys import TURN_BACK_ON
 from platform_api.builder.service import NOT_DEPLOYED_YET, PUT_BACK_TRIES
 from platform_api.builder.sweep import Drifted, what_moved
+from platform_api.builder.versions import run_digest
 from platform_api.db import json
 from platform_api.migrations import downgrade, upgrade
 from platform_api.orchestration import RunSpec, RunStarted
 from platform_api.orchestration.dispatch import DispatchRefused
 from platform_api.orchestration.jira import PRACTICE_SITE
-from platform_api.orchestration.n8n import N8nWorkflows, same_as_sent
+from platform_api.orchestration.n8n import N8nWorkflows, PutBack, same_as_sent
 from platform_api.orchestration.n8n_call_book import CallBook
 from platform_api.orchestration.n8n_call_service import NodeCalls
 from platform_api.orchestration.n8n_calls import (
@@ -1360,6 +1361,53 @@ async def test_a_put_back_that_can_t_happen_is_given_up_after_a_few_rounds(
         failed.deploy_id,
     )
     assert row == {"tries": PUT_BACK_TRIES, "left": True}
+
+
+async def test_a_put_back_keeps_the_digest_of_what_n8n_holds_after_it(
+    c: ChangeLab, monkeypatch: pytest.MonkeyPatch
+):
+    """The Fable review of D5, m8. The put back keeps, for n8n's draft id, the run digest of what
+    n8n holds after it, as read back, never the stored digest it hoped for. A draft id n8n kept
+    from before is updated, so it never stays under an older digest. A draft whose digest isn't
+    the version in use's counts for nothing."""
+    use_case_id, _, failed = await failed_without_its_put_back(c, monkeypatch)
+    in_n8n = c.v.builder._n8n
+    real = in_n8n.put_back
+    held: list[dict[str, Any]] = []
+
+    async def holds_other_settings(*args: Any, **kwargs: Any) -> Any:
+        put = await real(*args, **kwargs)
+        assert isinstance(put, PutBack)
+        settings = {**put.document.get("settings", {}), "timezone": "Europe/Paris"}
+        held.append({**put.document, "settings": settings})
+        return PutBack(KEPT_ID, held[-1], KEPT_ID)
+
+    in_use = await c.v.own.row(
+        "SELECT v.version, v.digest FROM builder.use_cases u JOIN builder.use_case_versions v"
+        " ON v.use_case_id = u.use_case_id AND v.version = u.current_version"
+        " WHERE u.use_case_id = %s",
+        use_case_id,
+    )
+    assert in_use is not None
+    async with c.v.own.lab.h.db.transaction("builder") as uow:
+        await uow.conn.execute(
+            "INSERT INTO builder.drafts_put_back"
+            " (n8n_version_id, use_case_id, version, digest, deploy_id, put_at)"
+            " VALUES (%s, %s, %s, 'an older digest', %s, %s)",
+            (KEPT_ID, use_case_id, in_use["version"], failed.deploy_id, uow.now),
+        )
+    monkeypatch.setattr(in_n8n, "put_back", holds_other_settings)
+
+    await c.v.builder.put_in_use_back(use_case_id, failed.n8n_version_id, failed.deploy_id)
+
+    row = await c.v.own.row(
+        "SELECT digest FROM builder.drafts_put_back WHERE n8n_version_id = %s", KEPT_ID
+    )
+    assert row == {"digest": run_digest(held[0])}
+    assert row["digest"] != in_use["digest"], "so it counts for nothing"
+
+
+KEPT_ID = "kept-by-n8n"
 
 
 async def test_no_put_back_while_another_deploy_of_the_workflow_is_on_its_way(
