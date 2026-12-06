@@ -84,12 +84,12 @@ export function writeLabel(connector: string | null): string {
 
 const dayAndTime = inTeamZone({ weekday: 'short', hour: 'numeric', minute: '2-digit', hourCycle: 'h23' })
 
-/** "Fri 9:14", in the team time zone. */
+/** "Fri 09:14" and "Fri 14:08", in the team time zone: two digits for the hour, so a morning time never reads like an afternoon one (W16h B11). */
 export function shortTime(iso: string): string {
   const at = new Date(iso)
   if (Number.isNaN(at.getTime())) return ''
   const part = (type: Intl.DateTimeFormatPartTypes) => dayAndTime().formatToParts(at).find((p) => p.type === type)?.value ?? ''
-  return `${part('weekday')} ${Number(part('hour'))}:${part('minute')}`
+  return `${part('weekday')} ${part('hour').padStart(2, '0')}:${part('minute')}`
 }
 
 const logParts = inTeamZone({ weekday: 'short', day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit', hourCycle: 'h23' })

@@ -2428,7 +2428,7 @@ function arDecide(ok) {
   if (paging) renderPage();
   refresh();
 }
-const arTeams = () => `<div class="tmsg"><p class="meta"><b>AI Workflow Builder</b> · 9:01</p><p><b>${nw('Access review: its next steps wait for approval.')}</b></p><p class="small">${nw('“Remove from group” Could change data in Microsoft Entra.')}</p><ul class="caps small">${AR_ITEMS.slice(0, 2).map((it) => `<li>${nw(`${it.userPrincipalName}, ${it.daysSinceSignIn} days`)}</li>`).join('')}<li>${nw('and 1 more')}</li></ul><p class="small">${nw('See all on the approval page, in full, before you decide.')}</p><div class="c-act"><button class="btn" type="button" data-tarun>Open in AI Workflow Builder</button></div></div>`;
+const arTeams = () => `<div class="tmsg"><p class="meta"><b>AI Workflow Builder</b> · 09:01</p><p><b>${nw('Access review: its next steps wait for approval.')}</b></p><p class="small">${nw('“Remove from group” Could change data in Microsoft Entra.')}</p><ul class="caps small">${AR_ITEMS.slice(0, 2).map((it) => `<li>${nw(`${it.userPrincipalName}, ${it.daysSinceSignIn} days`)}</li>`).join('')}<li>${nw('and 1 more')}</li></ul><p class="small">${nw('See all on the approval page, in full, before you decide.')}</p><div class="c-act"><button class="btn" type="button" data-tarun>Open in AI Workflow Builder</button></div></div>`;
 function rdBanner(id) {
   const op = canEdit();
   const say = nw('Jira’s address or account changed. Deploy to live again to turn it back on.');
@@ -3328,7 +3328,7 @@ function teamsHTML() {
   return `<div class="th"><div><h2 id="teamsH">Microsoft Teams</h2><small>Practice copy. Nothing reaches the real Teams.</small></div><button class="btn sm" type="button" data-tclose>Close</button></div>
   ${chat}
   <p class="tmsg meta" style="box-shadow:none;background:none;margin-bottom:0"># Release checks · signed in as ${W.user === 'bob' ? 'Bob' : 'Alice'}</p>
-  ${waiting ? `<div class="tmsg"><p class="meta"><b>AI Workflow Builder</b> · 9:01</p><p><b>Create 1 Jira ticket</b>, from Alice’s FastAPI release check.</p><p class="muted small">Upgrade FastAPI from 0.115.2 to 0.121.0</p><div class="c-act">${act}</div></div>` : ''}${W.ar ? arTeams() : ''}${deploys}${waiting || deploys || W.ar ? '' : '<p class="tmsg muted">No messages yet. When a run needs an approval, its message shows here.</p>'}`;
+  ${waiting ? `<div class="tmsg"><p class="meta"><b>AI Workflow Builder</b> · 09:01</p><p><b>Create 1 Jira ticket</b>, from Alice’s FastAPI release check.</p><p class="muted small">Upgrade FastAPI from 0.115.2 to 0.121.0</p><div class="c-act">${act}</div></div>` : ''}${W.ar ? arTeams() : ''}${deploys}${waiting || deploys || W.ar ? '' : '<p class="tmsg muted">No messages yet. When a run needs an approval, its message shows here.</p>'}`;
 }
 function openTeams() { const d = $('#teams'); d.innerHTML = teamsHTML(); if (!d.open) d.showModal(); $('[data-tclose]', d).focus(); }
 function closeTeams() { const d = $('#teams'); if (d.open) d.close(); $('[data-teams]').focus(); }
@@ -3930,7 +3930,7 @@ function dTyped(form) {
 function dSend(k) {
   const d = W.dw[k];
   if (!d || !['draft', 'test_failed'].includes(d.status) || dNeeded(d).length || chkFails(d)) return;
-  if (APPR.on) Object.assign(d, { status: 'sent', sentAt: '9:05', appr: null, cancelled: false });
+  if (APPR.on) Object.assign(d, { status: 'sent', sentAt: '09:05', appr: null, cancelled: false });
   else dWent(d, null, '9:05');
   refresh();
 }
@@ -4416,7 +4416,7 @@ function refreshDrafts() {
 function seeded(t, status, over = {}) {
   const d = dNew(t, t);
   DT[t].settings.forEach((s) => { if (s.ans) d.vals[s.id] = { value: s.ans, src: 'You chose' }; });
-  return Object.assign(d, { status, sentAt: '9:05' }, over);
+  return Object.assign(d, { status, sentAt: '09:05' }, over);
 }
 
 /* ---------- Scripted tasks ---------- */
@@ -4604,7 +4604,7 @@ Object.assign(TASKS, {
       scene({ user: 'bob' }, true);
       /* Alice's set-up card from "Ask in my words", built and sent, waiting for an Approver. */
       const d = parseReq(REQ);
-      Object.assign(d, { status: 'sent', sentAt: '9:05', project: 'MOCK' });
+      Object.assign(d, { status: 'sent', sentAt: '09:05', project: 'MOCK' });
       d.sched.time = '9:00';
       W.drafts[d.key] = d;
       const m = pushCard(partsCard(d), 'lead', nw('Alice set this up. It needs your approval to go live.'));
