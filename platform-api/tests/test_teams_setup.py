@@ -5,15 +5,18 @@ and saved only after the flow takes a test post. Every address here is an exampl
 import asyncio
 import json
 import logging
+import re
 from collections.abc import AsyncIterator, Awaitable, Callable
 from dataclasses import dataclass, field
 from ipaddress import ip_address
+from pathlib import Path
 from typing import Any
 
 import httpx
 import pytest
 from fastapi import FastAPI
 
+import platform_api
 from platform_api.app import create_app
 from platform_api.auth import DEV_PEOPLE
 from platform_api.db import Database
@@ -569,3 +572,21 @@ async def test_a_refused_disconnect_logs_only_who_which_row_and_a_fixed_reason(
     assert [r.getMessage() for r in caplog.records if "teams_setup" in r.name] == [
         "bob's Disconnect of Tell posts was refused: why=not_operator"
     ]
+
+
+def test_no_teams_address_can_reach_n8n():
+    """Test 1, n8n's part (ADR 0063, section 1): the addresses live only in
+    orchestration.teams_posts. Only TeamsSetup reads that table, and it takes nothing from the n8n
+    key code but the vault port, so no path makes an n8n credential of an address."""
+    src = Path(platform_api.__file__).parent
+    readers = sorted(
+        path.relative_to(src).as_posix()
+        for path in src.rglob("*.py")
+        if re.search(r"orchestration\.teams_posts\b(?! import)", path.read_text())
+    )
+    assert readers == [
+        "migrations/orchestration/versions/0044_teams_posts.py",
+        "orchestration/teams_setup.py",
+    ]
+    setup = (src / "orchestration" / "teams_setup.py").read_text()
+    assert re.findall(r"from platform_api\.orchestration\.n8n_\w+ import (.+)", setup) == ["Vault"]
