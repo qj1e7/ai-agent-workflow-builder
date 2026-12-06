@@ -616,7 +616,8 @@ def test_passed_claims_no_approval_step_or_post_the_workflow_does_not_have() -> 
 
 def test_a_code_block_says_plainly_that_it_runs_its_own_code() -> None:
     """Walk 5, minor 7 (G-13): the row read "could change or send data through “Code in
-    JavaScript”", which doesn't say what the block is."""
+    JavaScript”", which doesn't say what the block is. It comes after the Ask an Approver step,
+    so it runs each after approval (W16h A3)."""
     document = fastapi()
     document["nodes"].append(
         {
@@ -634,7 +635,7 @@ def test_a_code_block_says_plainly_that_it_runs_its_own_code() -> None:
     assert (code.action, code.system, code.place) == ("writes", None, None)
     assert text(code.phrase) == (
         "runs the code written in “Code in JavaScript”, which could change data or send it to a "
-        "web address, with no approval on each run"
+        "web address, each after approval"
     )
 
 
@@ -1368,6 +1369,49 @@ def test_walk8_an_ask_step_with_no_write_after_it_is_in_the_short_words(
     said = text(report_of(ask_without_a_write(approvers)).in_short)
     assert "It changes nothing." in said
     assert f"It asks {who}." in said
+
+
+def ask_then(block: dict[str, Any]) -> Doc:
+    """Walk 18's "Walk18 http": Start, an Ask an Approver step, then one of n8n's blocks on its
+    Yes exit."""
+    document = ask_without_a_write(1)
+    document["nodes"] = [n for n in document["nodes"] if n["name"] != "Edit Fields"]
+    document["nodes"].append(block)
+    to = {"node": block["name"], "type": "main", "index": 0}
+    document["connections"]["Ask an Approver"]["main"] = [[], [to]]
+    return document
+
+
+HTTP_REQUEST = {
+    "name": "HTTP Request",
+    "type": "n8n-nodes-base.httpRequest",
+    "typeVersion": 4.2,
+    "parameters": {"method": "POST", "url": "https://example.com/anything"},
+}
+CODE_BLOCK = {
+    "name": "Code",
+    "type": "n8n-nodes-base.code",
+    "typeVersion": 2,
+    "parameters": {"jsCode": "return $input.all();"},
+}
+
+
+@pytest.mark.parametrize("block", [HTTP_REQUEST, CODE_BLOCK])
+def test_w16h_a3_a_block_an_ask_step_guards_gets_approval_on_each_run(
+    block: dict[str, Any],
+) -> None:
+    """W16h A3: the short words said "with no approval on each run" for a block an Ask an
+    Approver step guards, while Who approves said it waits for one. It says what our writes say."""
+    guarded = text(report_of(ask_then(deepcopy(block)), "n8n").in_short)
+    assert f"“{block['name']}”" in guarded
+    assert "with no approval" not in guarded and ", each after approval." in guarded
+    unguarded = ask_then(deepcopy(block))
+    unguarded["connections"]["Start"]["main"] = [
+        [{"node": block["name"], "type": "main", "index": 0}]
+    ]
+    del unguarded["connections"]["Ask an Approver"]
+    alone = text(report_of(unguarded, "n8n").in_short)
+    assert "with no approval on each run" in alone
 
 
 def ask_after_a_proposal(approvers: int | None) -> Doc:

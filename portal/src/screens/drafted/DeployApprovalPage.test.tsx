@@ -94,7 +94,15 @@ describe('the deploy approval page an Approver reads', () => {
     expect(shown.indexOf('What it reads and changes')).toBeGreaterThan(shown.indexOf('Details'))
     expect(shown.indexOf('Settings')).toBeGreaterThan(shown.indexOf('Details'))
     expect(shown.indexOf('What the platform added and checked')).toBeGreaterThan(shown.indexOf('Details'))
-    expect(shown).toContain('Make the ticket Waits for an Approver')
+    expect(shown).toContain('“Make the ticket” waits for an Approver on each run.')
+  })
+
+  it('says a write a step guards waits on each run in one sentence after the risks, never as one of them (W16h A3)', () => {
+    const html = draw(bobSetUp as DeployApprovalView, null)
+    const lists = [...html.matchAll(/<ul[\s\S]*?<\/ul>/g)].map((list) => text(list[0]))
+    expect(lists.some((list) => list.includes('waits for an Approver'))).toBe(false)
+    const section = /<section[^>]*aria-label="What looks risky"[\s\S]*?<\/section>/.exec(html)?.[0] ?? ''
+    expect(text(section)).toContain('“Make the ticket” waits for an Approver on each run.')
   })
 
   it('never shows a service address, an account or a key renewal, whatever the record holds', () => {
@@ -159,7 +167,7 @@ describe('the deploy approval page an Approver reads', () => {
       const base = bobSetUp as DeployApprovalView
       return { ...base, report: { ...base.report, risky: count, flags: Array.from({ length: count }, (_, at) => note(`Block ${String(at)}`, `Does something ${String(at)}`)) } }
     }
-    const risky = (view: DeployApprovalView) => text(/<section[^>]*aria-label="What looks risky"[\s\S]*?<\/section>/.exec(draw(view, null))?.[0] ?? '').replace(' Make the ticket Waits for an Approver', '')
+    const risky = (view: DeployApprovalView) => text(/<section[^>]*aria-label="What looks risky"[\s\S]*?<\/section>/.exec(draw(view, null))?.[0] ?? '').replace(' “Make the ticket” waits for an Approver on each run.', '')
 
     it.each([
       [0, 'What looks risky Nothing looks risky.'],
@@ -176,8 +184,8 @@ describe('the deploy approval page an Approver reads', () => {
   })
 
   it('says when some paths skip the Ask an Approver step', () => {
-    const skipping: DeployApprovalView = { ...view, writes: [{ block: 'Make the ticket', asked: false, words: 'Some paths skip the Ask an Approver step' }] }
-    expect(text(draw(skipping, null))).toContain('Make the ticket Some paths skip the Ask an Approver step')
+    const skipping: DeployApprovalView = { ...view, writes: [{ block: 'Make the ticket', asked: false, words: 'skips the Ask an Approver step on some paths' }] }
+    expect(text(draw(skipping, null))).toContain('“Make the ticket” skips the Ask an Approver step on some paths.')
   })
 
   it('walk 8: shows the Approver the practice cases the Operator saw, and the Ask an Approver step with who approves', () => {
@@ -234,7 +242,7 @@ describe('a change’s approval after the yes', () => {
   it('says what a change reads and changes in the report’s words, as before it deploys the same way', () => {
     const words = text(draw(bobChange as DeployApprovalView, null))
     expect(words).toContain('What it reads and changes')
-    expect(words).not.toContain('Waits for an Approver')
+    expect(words).not.toContain('waits for an Approver on each run')
   })
 
   it('wears the approval’s own pill once its version is live, never a state the workflow may have left', () => {

@@ -119,9 +119,9 @@ class DeployWriteView(WireModel):
     block: str
     asked: bool = Field(description="Every path to it passes an Ask an Approver step.")
     words: str = Field(
-        description="Waits for an Approver, or Some paths skip the Ask an Approver step. For a "
-        "trigger that registers itself in its system, Starts runs from <system> and registers "
-        "itself there."
+        description="What follows the write's quoted name in one sentence: waits for an Approver "
+        "on each run, or skips the Ask an Approver step on some paths. For a trigger that "
+        "registers itself in its system, starts runs from <system> and registers itself there."
     )
 
 

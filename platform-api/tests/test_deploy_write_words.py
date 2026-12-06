@@ -1,4 +1,4 @@
-"""The deploy page says "Some paths skip the Ask an Approver step" only of a write some path
+"""The deploy page says a write "skips the Ask an Approver step on some paths" only of a write some path
 reaches after a step. A write no step guards waits for nobody, so it says that (walk 4 of 4 Dec
 2026, minor 7)."""
 
@@ -16,7 +16,7 @@ def test_a_write_no_step_guards_waits_for_nobody():
 
     words = write_words(AskedWrite(CREATE_TICKET, False), ask_steps(unwired))
 
-    assert words == "Nothing waits for an Approver on each run"
+    assert words == "runs with no approval on each run"
 
 
 def test_a_write_a_step_guards_on_some_paths_says_some_paths_skip_it():
@@ -24,7 +24,17 @@ def test_a_write_a_step_guards_on_some_paths_says_some_paths_skip_it():
 
     words = write_words(AskedWrite(CREATE_TICKET, False), guarded)
 
-    assert words == "Some paths skip the Ask an Approver step"
+    assert words == "skips the Ask an Approver step on some paths"
+
+
+def test_a_write_a_step_guards_reads_as_a_sentence_after_its_name():
+    """W16h A3: the approval page listed "HTTP Request Waits for an Approver" among the risks.
+    It now reads as one sentence after the risks, as the sketch's does."""
+    guarded = ask_steps(lay_out(RELEASE_CHECK))
+
+    words = write_words(AskedWrite(CREATE_TICKET, True), guarded)
+
+    assert words == "waits for an Approver on each run"
 
 
 def test_someone_who_isn_t_an_approver_reads_that_only_an_approver_decides_a_deploy():

@@ -61,7 +61,7 @@ def test_the_deploy_record_says_the_removal_waits_for_two_approvers():
         AskedWrite(REMOVE, True, (), False, approvers=write_approvers(document)[REMOVE]),
         ask_steps(document),
     )
-    assert words == TWO_ASKED_WORDS == "Waits for 2 Approvers, one after the other"
+    assert words == TWO_ASKED_WORDS == "waits for 2 Approvers on each run, one after the other"
 
 
 def test_the_deploy_record_says_two_approvers_when_a_card_s_tool_needs_two_and_the_step_one():
