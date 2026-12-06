@@ -141,6 +141,15 @@ TEST_DIDNT_START: Final = (
 NOT_SAFE_NOW: Final = (
     "It no longer passes the safety check, so it never went live. The workflow stays as it was."
 )
+STAYS: Final = " The workflow stays as it was."
+
+
+def never_live(words: str) -> str:
+    """The words of a deploy of a workflow that was never live: it has nothing to stay as, so it
+    drops the sentence (W16h B5). A workflow that was live keeps it."""
+    return words.replace(STAYS, "")
+
+
 GONE: Final = "The workflow was deleted since."
 NOT_AS_DRAWN: Final = "It changed after you looked at it. Look again before you deploy it."
 """A press from a page that drew another version than the one it would put live."""

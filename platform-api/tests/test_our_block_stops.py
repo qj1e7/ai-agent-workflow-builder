@@ -9,7 +9,6 @@ from typing import Any
 from platform_api.monitoring.events import RunFailedData
 from platform_api.monitoring.our_block_stops import read_our_block_stop
 from platform_api.monitoring.troubleshooter import (
-    ADVICE,
     answers,
     asks_the_model,
     explain_failure,
@@ -90,7 +89,7 @@ def test_the_troubleshooter_heads_our_block_s_stop_with_our_first_sentence():
 
 def test_words_that_name_another_block_are_not_read_as_ours():
     failure = run_failed(stopped(JIRA_REFUSED), block="Another block")
-    assert what_happened(failure) == ADVICE["WorkflowNodeError"].explanation
+    assert what_happened(failure) == "“Another block” failed."
 
 
 def test_a_read_our_platform_refused_says_a_retry_won_t_help_and_to_change_it():
@@ -121,3 +120,25 @@ def test_a_refused_read_names_who_refused_and_what_before_the_block_and_no_code(
     assert read_our_block_stop(old, BLOCK) is not None
     new = read_our_block_stop(f"{HEADLINE} {WHAT_TO_DO}", BLOCK)
     assert new is not None and (new.headline, new.rest) == (HEADLINE, WHAT_TO_DO)
+
+
+def test_a_tell_with_nothing_read_says_so_in_few_words():
+    """W16h B9: "In “Tell”, a Tell reports only what this run read, and it has read nothing
+    yet." is now one plain sentence."""
+    from platform_api.orchestration.n8n_calls import NOTHING_READ
+
+    stop = read_our_block_stop(f"In “Tell”, {NOTHING_READ.detail}", "Tell")
+    assert stop is not None
+    assert stop.headline == "In “Tell”, nothing has been read yet, so there is nothing to report."
+
+
+def test_an_old_stored_refused_read_shows_no_trailing_http_code():
+    """W16h B13: runs stored before W16f read "Jira refused to read MOCK (400) in “block”." and
+    "In “block”, Jira refused to read MOCK (400)." The code is dropped as they are shown."""
+    stored = f"Jira refused to read OPS (400) in “{BLOCK}”. {WHAT_TO_DO}"
+    new = read_our_block_stop(stored, BLOCK)
+    assert new is not None and new.headline == HEADLINE
+    older = read_our_block_stop(
+        f"In “{BLOCK}”, Jira refused to read OPS (400). {WHAT_TO_DO}", BLOCK
+    )
+    assert older is not None and older.headline == HEADLINE

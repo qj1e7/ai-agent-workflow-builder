@@ -218,26 +218,26 @@ describe('a workflow page', () => {
     const html = render()
     expect(whenOf(html)).toBe('Runs only when you press Run now.')
     expect(mainOf(html), 'a workflow with no schedule has no next run to give').not.toContain('>Next run</h2>')
-    expect(sectionText(html, 'Who approves')).toBe('Any Approver but you, in the Portal. The writes after the Ask an Approver step wait for an Approver on each run. Approvers get a notice in Teams. Who can’t approve Nobody approves their own work. The workflow’s owner, whoever starts a run and whoever retries it can’t approve that run.')
+    expect(sectionText(html, 'Who approves')).toBe('Any Approver but you, in the Portal. The writes after the Ask an Approver step wait for that yes on each run. Approvers get a notice in Teams. Nobody approves their own work. The workflow’s owner, whoever starts a run and whoever retries it can’t approve that run.')
   })
 
   it('says how many Approvers its Ask an Approver step asks (walk 4, minor 11)', () => {
     const two: UseCaseView = { ...AGENTS, plan: AGENTS.plan.map((block) => (block.kind === 'approval' ? { ...block, approvers: 2 } : block)) }
-    expect(sectionText(render({ useCase: two }), 'Who approves')).toMatch(/^2 Approvers but you, one after the other, in the Portal\. The writes after the Ask an Approver step wait for 2 Approvers on each run\. Approvers get a notice in Teams\./)
+    expect(sectionText(render({ useCase: two }), 'Who approves')).toMatch(/^2 Approvers but you, one after the other, in the Portal\. The writes after the Ask an Approver step wait for that yes on each run\. Approvers get a notice in Teams\./)
   })
 
   it('walk 8: a workflow whose Ask an Approver step has no write after it never talks of writes after it', () => {
     const none: UseCaseView = { ...AGENTS, plan: AGENTS.plan.filter((block) => block.kind !== 'write_action').map((block) => (block.kind === 'approval' ? { ...block, approvers: 2 } : block)) }
     const said = sectionText(render({ useCase: none }), 'Who approves')
-    expect(said).toMatch(/^2 Approvers but you, one after the other, in the Portal\. Each run waits for 2 Approvers, one after the other\. Approvers get a notice in Teams\./)
+    expect(said).toMatch(/^2 Approvers but you, one after the other, in the Portal\. Each run waits for that yes\. Approvers get a notice in Teams\./)
     expect(said).not.toContain('The writes after')
-    expect(sectionText(render({ useCase: { ...none, plan: none.plan.map((block) => (block.kind === 'approval' ? { ...block, approvers: 1 } : block)) } }), 'Who approves')).toContain('Each run waits for an Approver.')
+    expect(sectionText(render({ useCase: { ...none, plan: none.plan.map((block) => (block.kind === 'approval' ? { ...block, approvers: 1 } : block)) } }), 'Who approves')).toContain('Each run waits for that yes.')
   })
 
   it('says a step after a proposal asks only when a run proposes a change (the Fable review of W11b, minor 5)', () => {
     const proposed: UseCaseView = { ...AGENTS, plan: AGENTS.plan.filter((block) => block.kind !== 'write_action').map((block) => (block.kind === 'approval' ? { ...block, approvers: 2, only_when_proposed: true } : block)) }
     const said = sectionText(render({ useCase: proposed }), 'Who approves')
-    expect(said).toMatch(/^2 Approvers but you, one after the other, in the Portal\. A run that proposes a change waits for 2 Approvers, who get a notice in Teams\. A run that proposes nothing isn’t asked and skips the steps after Yes\./)
+    expect(said).toMatch(/^2 Approvers but you, one after the other, in the Portal\. A run that proposes a change waits for that yes, and Approvers get a notice in Teams\. A run that proposes nothing isn’t asked and skips the steps after Yes\./)
     expect(said).not.toContain('Each run waits')
   })
 
@@ -263,10 +263,10 @@ describe('a workflow page', () => {
     expect(text(mainOf(html))).not.toMatch(/Waits for approval|Writes after approval|Ask an Approver/)
   })
 
-  it('keeps the sketch’s short Who says yes line, with the whole own-work rule folded one tap away', () => {
-    const rule = /<details[^>]*>\s*<summary>Who can’t approve<\/summary>([\s\S]*?)<\/details>/.exec(mainOf(render({ useCase: SCHEDULED })))
-    expect(text(rule?.[1] ?? '')).toBe('Nobody approves their own work. The workflow’s owner, whoever starts a run and whoever retries it can’t approve that run. A scheduled run starts as Carol.')
-    expect(rule?.[0]).not.toMatch(/<details[^>]*\bopen\b/)
+  it('says the own-work rule once, in the section, under no heading of its own (W16h B6)', () => {
+    const html = mainOf(render({ useCase: SCHEDULED }))
+    expect(html).not.toContain('Who can’t approve')
+    expect(sectionText(html, 'Who approves')).toContain('Nobody approves their own work. The workflow’s owner, whoever starts a run and whoever retries it can’t approve that run. A scheduled run starts as Carol.')
   })
 
   it('gives its schedule’s day and time, and its next run', () => {
@@ -437,7 +437,7 @@ describe('a workflow page', () => {
 
   it('gives an Approver who may approve and the recent runs, but no manage buttons', () => {
     const html = render({ me: BOB, runs: [{ ...(done as RunView), use_case_id: 'uc_01JD0' }] })
-    expect(sectionText(html, 'Who approves')).toMatch(/^Any Approver but Alice, in the Portal\. The writes after the Ask an Approver step wait for an Approver on each run\. Approvers get a notice in Teams\. Who can’t approve /)
+    expect(sectionText(html, 'Who approves')).toMatch(/^Any Approver but Alice, in the Portal\. The writes after the Ask an Approver step wait for that yes on each run\. Approvers get a notice in Teams\. Nobody approves their own work./)
     expect(text(mainOf(html))).toContain('Recent runs')
     expect(mainOf(html)).toContain('href="/runs/run_01JB8"')
     expect(buttons(html).filter((label) => /Run now|Pause|Resume|Delete|More actions/.test(label))).toEqual([])
@@ -607,7 +607,7 @@ describe('the rest of the workflow page', () => {
   })
 
   it('says the one approval rule where the page names who says yes', () => {
-    expect(text(mainOf(render()))).toContain('Who approves Any Approver but you, in the Portal. The writes after the Ask an Approver step wait for an Approver on each run. Approvers get a notice in Teams.')
+    expect(text(mainOf(render()))).toContain('Who approves Any Approver but you, in the Portal. The writes after the Ask an Approver step wait for that yes on each run. Approvers get a notice in Teams.')
   })
 })
 
@@ -831,7 +831,8 @@ describe('the Change buttons and the Check on a draft', () => {
 describe('what a reader without a test to press sees of a draft’s Check', () => {
   it('keeps the line that a test run still comes first, since the draft’s own line is not shown to them', () => {
     const words = text(mainOf(render({ me: BOB, useCase: { ...AGENTS, state: 'draft' }, simulation: (simulated as DraftedWorkflowView).simulation as SimulationView })))
-    expect(words).toContain('Turn on tests it once more first. That test changes nothing.')
+    expect(words).toContain('Deploy to live tests it once more first. That test changes nothing.')
+    expect(words).not.toContain('Turn on')
   })
 })
 
@@ -1093,7 +1094,7 @@ describe('a workflow turned off because a system it uses moved (DG15b)', () => {
 
   it('offers the button again after a test run that failed, and says why it never went live', () => {
     const html = render({ me: ALICE, useCase: MOVED, again: againTestFailed as DeployAgainView })
-    expect(text(mainOf(html))).toContain('The test run stopped, so it never went live. The workflow stays as it was.')
+    expect(text(mainOf(html))).toContain('The test run stopped, so it never went live.')
     expect(named(html)).toContain('Deploy to live again')
   })
 

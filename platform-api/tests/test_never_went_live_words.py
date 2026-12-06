@@ -42,12 +42,12 @@ WORDS = {
     ),
     "planner_deploys.CHANGED": (
         planner_deploys.CHANGED,
-        f"It changed since Deploy to live was pressed, so it never went live. {STAYS}",
+        "It changed since Deploy to live was pressed, so it never went live.",
     ),
     "planner_deploys.CHANGED_IN_N8N": (
         planner_deploys.CHANGED_IN_N8N,
         "It was changed in n8n since it was laid out, so it never went live. "
-        f"{STAYS} Delete it and set it up again.",
+        "Delete it and set it up again.",
     ),
     "fixes.DECLINED": (
         fixes.DECLINED,

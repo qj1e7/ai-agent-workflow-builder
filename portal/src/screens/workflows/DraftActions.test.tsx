@@ -57,7 +57,7 @@ describe('a draft on its page and in the panel', () => {
     expect(html.match(/class="[^"]*_primary_[^"]*"/g)?.length, 'Deploy to live stays the one main button').toBe(1)
     const said = text(html)
     expect(said).toContain(
-      'The test run stopped, so it never went live. The workflow stays as it was. Open the run to see why. Test run tries it again and writes nothing.',
+      'The test run stopped, so it never went live. Open the run to see why. Test run tries it again and writes nothing.',
     )
     const wordsId = /<p class="muted" id="([^"]+)"/.exec(html)?.[1]
     expect(html, 'Test run is described by the words').toContain(`aria-describedby="${wordsId ?? 'the words'}"`)
@@ -75,7 +75,7 @@ describe('a draft on its page and in the panel', () => {
     for (const refused of ['Its last test was over 7 days ago. Deploy to live tests it again.', 'A test run is already going.']) {
       const html = draw({ ...DRAFT, test_run_refused: refused }, ALICE, testFailed)
       expect(buttons(html)).toEqual(['Deploy to live'])
-      expect(text(html)).toContain(`The test run stopped, so it never went live. The workflow stays as it was. ${refused}`)
+      expect(text(html)).toContain(`The test run stopped, so it never went live. ${refused}`)
       expect(text(html)).not.toContain('Test run tries it again')
     }
   })

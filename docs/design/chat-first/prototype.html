@@ -2428,7 +2428,7 @@ function arDecide(ok) {
   if (paging) renderPage();
   refresh();
 }
-const arTeams = () => `<div class="tmsg"><p class="meta"><b>AI Workflow Builder</b> · 9:01</p><p><b>${nw('Access review: its next steps wait for approval.')}</b></p><p class="small">${nw('“Remove from group” Could change data in Microsoft Entra.')}</p><ul class="caps small">${AR_ITEMS.slice(0, 2).map((it) => `<li>${nw(`${it.userPrincipalName}, ${it.daysSinceSignIn} days`)}</li>`).join('')}<li>${nw('and 1 more')}</li></ul><p class="small">${nw('See all on the approval page, in full, before you decide.')}</p><div class="c-act"><button class="btn" type="button" data-tarun>Open in AI Workflow Builder</button></div></div>`;
+const arTeams = () => `<div class="tmsg"><p class="meta"><b>AI Workflow Builder</b> · 09:01</p><p><b>${nw('Access review: its next steps wait for approval.')}</b></p><p class="small">${nw('“Remove from group” Could change data in Microsoft Entra.')}</p><ul class="caps small">${AR_ITEMS.slice(0, 2).map((it) => `<li>${nw(`${it.userPrincipalName}, ${it.daysSinceSignIn} days`)}</li>`).join('')}<li>${nw('and 1 more')}</li></ul><p class="small">${nw('See all on the approval page, in full, before you decide.')}</p><div class="c-act"><button class="btn" type="button" data-tarun>Open in AI Workflow Builder</button></div></div>`;
 function rdBanner(id) {
   const op = canEdit();
   const say = nw('Jira’s address or account changed. Deploy to live again to turn it back on.');
@@ -3328,7 +3328,7 @@ function teamsHTML() {
   return `<div class="th"><div><h2 id="teamsH">Microsoft Teams</h2><small>Practice copy. Nothing reaches the real Teams.</small></div><button class="btn sm" type="button" data-tclose>Close</button></div>
   ${chat}
   <p class="tmsg meta" style="box-shadow:none;background:none;margin-bottom:0"># Release checks · signed in as ${W.user === 'bob' ? 'Bob' : 'Alice'}</p>
-  ${waiting ? `<div class="tmsg"><p class="meta"><b>AI Workflow Builder</b> · 9:01</p><p><b>Create 1 Jira ticket</b>, from Alice’s FastAPI release check.</p><p class="muted small">Upgrade FastAPI from 0.115.2 to 0.121.0</p><div class="c-act">${act}</div></div>` : ''}${W.ar ? arTeams() : ''}${deploys}${waiting || deploys || W.ar ? '' : '<p class="tmsg muted">No messages yet. When a run needs an approval, its message shows here.</p>'}`;
+  ${waiting ? `<div class="tmsg"><p class="meta"><b>AI Workflow Builder</b> · 09:01</p><p><b>Create 1 Jira ticket</b>, from Alice’s FastAPI release check.</p><p class="muted small">Upgrade FastAPI from 0.115.2 to 0.121.0</p><div class="c-act">${act}</div></div>` : ''}${W.ar ? arTeams() : ''}${deploys}${waiting || deploys || W.ar ? '' : '<p class="tmsg muted">No messages yet. When a run needs an approval, its message shows here.</p>'}`;
 }
 function openTeams() { const d = $('#teams'); d.innerHTML = teamsHTML(); if (!d.open) d.showModal(); $('[data-tclose]', d).focus(); }
 function closeTeams() { const d = $('#teams'); if (d.open) d.close(); $('[data-teams]').focus(); }
@@ -3703,7 +3703,8 @@ const dwListed = () => Object.keys(W.dw).filter((k) => ['sent', 'live', 'test_fa
 const dwState = (k) => (canDecide(W.dw[k]) ? [NEEDS, 'wait', NEEDS] : W.dw[k].status === 'live' ? ['On', 'on', 'On'] : ['Draft', 'idle', 'Draft']);
 const dwSub = (k) => (W.dw[k].status === 'live' ? `${dLiveLine(W.dw[k])} · test run passed` : W.dw[k].status === 'test_failed' ? nw('Test run stopped · never went live') : `Sent for approval at ${W.dw[k].sentAt}`);
 /* A deploy whose test run didn't pass leaves a draft (W16c, 6 Dec 2026). Since W16d (ADR 0061, amended 6 Dec 2026) an Operator may test-run it again with Test run, which writes nothing and asks nobody, for 7 days, until someone presses Deploy to live or the draft changes. Once it may no longer, Test run goes and the page says why: Deploy to live tests it again. Deploy to live stays the one main button. */
-const D_TEST_FAILED = 'The test run stopped, so it never went live. The workflow stays as it was.';
+/* A new workflow was never live, so it has nothing to stay as (W16h B5). A fix's or a change's words keep "The workflow stays as it was." */
+const D_TEST_FAILED = 'The test run stopped, so it never went live.';
 const D_AFTER_FAILED = 'Open the run to see why. Test run tries it again and writes nothing.';
 const D_TOO_OLD = 'Its last test was over 7 days ago. Deploy to live tests it again.';
 /* A pass puts nothing live, so the draft stays a draft and says so in place of the failed deploy's words. */
@@ -3711,7 +3712,7 @@ const D_PASSED = 'Test run passed. Deploy to live puts it live.';
 const dAgain = () => DAGAIN !== 'old';
 const dTestStop = (d) => {
   const ours = dBlocks(d).find((b) => b.kind === 'read' && b.ours);
-  return ours ? `in “${ours.short}”, only a listed Confluence page can be named by its title` : 'a step in the workflow engine failed';
+  return ours ? `in “${ours.short}”, only a listed Confluence page can be named by its title` : `“${(dBlocks(d).find((b) => b.kind !== 'read') || dBlocks(d)[0]).short}” failed`; /* W16h B2: the block, not the engine */
 };
 const dWent = (d, appr, at) => Object.assign(d, { status: DTEST === 'fail' ? 'test_failed' : 'live', appr, at, cancelled: false });
 const setupNeeds = () => Object.keys(W.dw).filter((k) => canDecide(W.dw[k])).map((k) => {
@@ -3929,7 +3930,7 @@ function dTyped(form) {
 function dSend(k) {
   const d = W.dw[k];
   if (!d || !['draft', 'test_failed'].includes(d.status) || dNeeded(d).length || chkFails(d)) return;
-  if (APPR.on) Object.assign(d, { status: 'sent', sentAt: '9:05', appr: null, cancelled: false });
+  if (APPR.on) Object.assign(d, { status: 'sent', sentAt: '09:05', appr: null, cancelled: false });
   else dWent(d, null, '9:05');
   refresh();
 }
@@ -4415,7 +4416,7 @@ function refreshDrafts() {
 function seeded(t, status, over = {}) {
   const d = dNew(t, t);
   DT[t].settings.forEach((s) => { if (s.ans) d.vals[s.id] = { value: s.ans, src: 'You chose' }; });
-  return Object.assign(d, { status, sentAt: '9:05' }, over);
+  return Object.assign(d, { status, sentAt: '09:05' }, over);
 }
 
 /* ---------- Scripted tasks ---------- */
@@ -4603,7 +4604,7 @@ Object.assign(TASKS, {
       scene({ user: 'bob' }, true);
       /* Alice's set-up card from "Ask in my words", built and sent, waiting for an Approver. */
       const d = parseReq(REQ);
-      Object.assign(d, { status: 'sent', sentAt: '9:05', project: 'MOCK' });
+      Object.assign(d, { status: 'sent', sentAt: '09:05', project: 'MOCK' });
       d.sched.time = '9:00';
       W.drafts[d.key] = d;
       const m = pushCard(partsCard(d), 'lead', nw('Alice set this up. It needs your approval to go live.'));

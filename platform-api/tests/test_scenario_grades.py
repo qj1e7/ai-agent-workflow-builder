@@ -680,6 +680,19 @@ def test_odd_data_passes_when_it_ends_in_any_case_with_a_reason() -> None:
     assert grade(plan, odd, simulated(), ended).verdict == "passed"
 
 
+def test_a_failure_with_no_reason_says_what_n8n_said_with_one_full_stop_and_curly_apostrophes() -> (
+    None
+):
+    """W16h B1: the old words ended in "a stop with a reason: Referenced node doesn't exist". They
+    now read: It failed at “Edit Fields”. n8n said: Referenced node doesn’t exist."""
+    plan = planned(release_check([our_read(), tidy()]))
+    odd = staged(plan)["odd_data"]
+    for said in ("Referenced node doesn't exist", "Referenced node doesn't exist."):
+        failed = execution("error", (START, "Read releases", "Tidy"), "Tidy", said)
+        graded = grade(plan, odd, simulated(), failed)
+        assert graded.happened == "It failed at “Tidy”. n8n said: Referenced node doesn’t exist."
+
+
 def test_odd_data_fails_on_a_failure_with_no_reason() -> None:
     plan = planned(release_check([our_read(), tidy()]))
     odd = staged(plan)["odd_data"]
@@ -687,7 +700,7 @@ def test_odd_data_fails_on_a_failure_with_no_reason() -> None:
     failed = execution("error", (START, "Read releases", "Tidy"), "Tidy", words)
     graded = grade(plan, odd, simulated(), failed)
     assert graded.verdict == "failed"
-    assert graded.happened == f"It failed at “Tidy”, which is not a stop with a reason: {words}"
+    assert graded.happened == f"It failed at “Tidy”. n8n said: {words}."
     crashed = grade(plan, odd, simulated(), execution("crashed", (START,)))
     assert (crashed.verdict, crashed.happened) == ("failed", "n8n crashed while it ran.")
     silent = grade(plan, odd, simulated(), execution("error", (START, "Tidy"), "Tidy"))
@@ -718,9 +731,7 @@ def test_odd_data_fails_when_a_read_block_throws_on_it() -> None:
     threw = execution("error", (START, "GitHub releases"), "GitHub releases", words, github_read())
     graded = grade(plan, odd, simulated(), threw)
     assert graded.verdict == "failed"
-    assert graded.happened == (
-        f"It failed at “GitHub releases”, which is not a stop with a reason: {words}"
-    )
+    assert graded.happened == (f"It failed at “GitHub releases”. n8n said: {words}.")
 
 
 def test_odd_data_passes_on_a_stop_the_troubleshooter_names() -> None:

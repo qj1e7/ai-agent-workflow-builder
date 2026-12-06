@@ -908,7 +908,7 @@ DENIED: Mapping[DenyReason, str] = {
 """What the safety checker's refusal says on the block, and in the run's failure."""
 NOT_OUR_ERROR_WORKFLOW = Refused(403, "Only our error workflow may report a failure.")
 NOT_FAILED = Refused(409, "n8n does not say this execution failed.")
-NOTHING_READ = Refused(403, "A Tell reports only what this run read, and it has read nothing yet.")
+NOTHING_READ = Refused(403, "Nothing has been read yet, so there is nothing to report.")
 NOT_A_WATCHLIST_RUN = Refused(409, "Only the Software watchlist reads and checks the watchlist.")
 NO_TEAMS = Refused(409, "Teams isn’t connected, so no notice was sent.")
 
