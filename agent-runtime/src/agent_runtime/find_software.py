@@ -25,7 +25,7 @@ from agent_runtime.release_source import (
     SourceUnavailable,
     candidates,
     github_words,
-    phrase,
+    refused_message,
     tag_list,
 )
 from agent_runtime.tags import highest
@@ -391,11 +391,11 @@ def _trouble(error: SourceRejected | SourceUnavailable, where: str = "GitHub") -
             return limited
         if where == "GitHub":
             return Trouble(*github_words(error.status))
-        return Trouble(f"{where} answered {phrase(error.status)}", "")
+        return Trouble(refused_message(where, error.status), "")
     if error.status == 429:
         return limited
     if error.status is None:
         return Trouble(f"I couldn’t reach {where}", later)
     if where == "GitHub":
         return Trouble(GITHUB_PROBLEM, later)
-    return Trouble(f"{where} answered {phrase(error.status)}", later)
+    return Trouble(f"{where} had a problem", later)

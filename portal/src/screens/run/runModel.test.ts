@@ -524,8 +524,8 @@ describe('a read that failed, and where each read came from', () => {
   })
 
   it('says a software check that could not read one as failed too, naming the software and where it looked', () => {
-    const model = fold({ software_id: 'sw_1', state: 'cant_check', newest: null, software: 'Express', source: 'npm', problem: 'npm answered 404 Not Found.' }, 'read_source')
-    expect(model.chat).toMatchObject([{ kind: 'checked', newest: null, problem: 'npm answered 404 Not Found.', source: 'npm', software: 'Express' }])
+    const model = fold({ software_id: 'sw_1', state: 'cant_check', newest: null, software: 'Express', source: 'npm', problem: 'npm couldn’t find that package.' }, 'read_source')
+    expect(model.chat).toMatchObject([{ kind: 'checked', newest: null, problem: 'npm couldn’t find that package.', source: 'npm', software: 'Express' }])
   })
 
   it('keeps a read that worked but could not be checked apart from a read that failed', () => {

@@ -75,7 +75,7 @@ The team lead chose this layout on 25 Nov 2026. A run's page and its side panel 
 - **Gone from this page.** "Summary by AI" and "Not checked". The AI's words live only under "Show agent messages".
 - **A stopped run** keeps "What happened", "Affected", "Safe to retry" and Retry, so the folded history is "Run history", and the page never has two "What happened" headings.
 - **A request opened from the chat** has the same shape in the side panel: the same found line, preview and decision, and no "Not checked".
-- **A read that failed** says so in the steps ("Couldn't read Express on npm: npm answered 404 Not Found."), named for its source (npm, Maven Central or GitHub) and its software. It never reads "no releases found".
+- **A read that failed** says so in the steps ("Couldn't read Express on npm: npm couldn’t find that package."), named for its source (npm, Maven Central or GitHub) and its software. It never reads "no releases found".
 
 New words, for the team lead to confirm: "Waiting for approval", "Approved by Bob", "Show full text", "Run history (3 steps)", "Show agent messages", "Hide agent messages", "An Approver decides in Teams (asked 9:01).", "You can't approve your own run." and the found and wants lines above. Switch "New words" to Show to see them in place.
 

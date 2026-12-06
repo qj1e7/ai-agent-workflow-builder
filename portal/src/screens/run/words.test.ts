@@ -383,7 +383,7 @@ describe('a read in the plain steps', () => {
 
   it('names the right source: npm, Maven Central or GitHub', () => {
     expect(texts([read(1, { source: 'npm', software: 'Express', newest: '5.1.0' })])).toEqual(['Checked npm: found 5.1.0'])
-    expect(texts([read(1, { source: 'Maven Central', software: 'Guava', problem: 'Maven Central answered 503 Service Unavailable.' })])).toEqual(['Couldn’t read Guava on Maven Central: Maven Central answered 503 Service Unavailable.'])
+    expect(texts([read(1, { source: 'Maven Central', software: 'Guava', problem: 'Maven Central had a problem.' })])).toEqual(['Couldn’t read Guava on Maven Central: Maven Central had a problem.'])
   })
 
   it('names each software when the run read more than one, and says nothing of the name when it read one', () => {

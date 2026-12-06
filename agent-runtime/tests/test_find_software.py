@@ -408,9 +408,7 @@ def test_a_registry_outage_says_which_registry():
     npm = FakeRegistry({}, errors={"lodash": SourceUnavailable(503)})
     result = SoftwareFinder(FakeProjectSource({}), {"npm": npm}).find("Lodash", RELEASE_TAG_PATTERN)
     assert isinstance(result, SoftwareNotChecked)
-    assert result.message.startswith(
-        "npm answered 503 Service Unavailable, so I can’t check Lodash"
-    )
+    assert result.message.startswith("npm had a problem, so I can’t check Lodash")
 
 
 @pytest.mark.parametrize(

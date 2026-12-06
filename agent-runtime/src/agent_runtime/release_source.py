@@ -1,7 +1,6 @@
 import re
 from collections.abc import Callable
 from dataclasses import dataclass
-from http import HTTPStatus
 from typing import Protocol
 
 from agent_runtime.capped import OutOfTime, time_left
@@ -29,8 +28,8 @@ GITHUB_PROBLEM = "GitHub had a problem"
 NOT_FOUND = frozenset({404, 410})
 """W16g: GitHub's failed reads, said once for the Version checker, the Planner's answers and the
 cards. The HTTP code stays on SourceRejected.status and SourceUnavailable.status, for logs and
-for the code that decides what to do, and is never said to a person. npm and Maven Central keep
-their own words."""
+for the code that decides what to do, and is never said to a person. npm and Maven Central say
+the same with no code and no key advice, as they have no key on Settings."""
 
 
 def github_words(status: int | None) -> tuple[str, str]:
@@ -45,7 +44,13 @@ def github_words(status: int | None) -> tuple[str, str]:
 def refused_message(source_name: str, status: int) -> str:
     """The words for a source that refused the read, with no final full stop."""
     if source_name != SOURCE_NAME:
-        return f"{source_name} answered {phrase(status)}"
+        if status in NOT_FOUND:
+            return f"{source_name} couldn’t find that package"
+        return (
+            f"{source_name} refused the read"
+            if status in (401, 403)
+            else f"{source_name} had a problem"
+        )
     what, then = github_words(status)
     return f"{what}. {then}".rstrip(".") if then else what
 
@@ -207,10 +212,6 @@ def tag_list(tags: list[str]) -> str:
     return tags[0] if len(tags) == 1 else f"{', '.join(tags[:-1])} and {tags[-1]}"
 
 
-def phrase(status: int) -> str:
-    return f"{status} {HTTPStatus(status).phrase}"
-
-
 def could_not_check(name: str, detail: str) -> str:
     return f"Could not check {name}: {detail}"
 
@@ -219,7 +220,7 @@ def gave_up_message(error: SourceUnavailable, source_name: str = SOURCE_NAME) ->
     if error.status:
         if source_name == SOURCE_NAME:
             return GITHUB_PROBLEM
-        return f"{source_name} returned {phrase(error.status)}"
+        return f"{source_name} had a problem"
     return f"{source_name} could not be reached"
 
 
@@ -227,7 +228,7 @@ def tried_words(error: SourceUnavailable, source_name: str, attempt: int) -> str
     """Why the source was given up on, after `attempt` tries. GitHub with a code says it had a
     problem, and how many times in a row when it was tried more than once."""
     said = gave_up_message(error, source_name)
-    if said == GITHUB_PROBLEM:
+    if said.endswith("had a problem"):
         return said if attempt == 1 else f"{said} {word(attempt)} times in a row"
     return f"{said} {word(attempt)} {'time' if attempt == 1 else 'times'}"
 
@@ -261,10 +262,7 @@ def try_failed(
     agent: AgentRef = CHECKER,
     source_name: str = SOURCE_NAME,
 ) -> Draft:
-    short = f"answered {error.status}" if error.status else "could not be reached"
-    long = f"answered {phrase(error.status)}" if error.status else "could not be reached"
-    if error.status and source_name == SOURCE_NAME:
-        short = long = "had a problem"
+    short = long = "had a problem" if error.status else "could not be reached"
     return to_room(
         f"reported that {source_name} {short} (try {attempt} of {tries}).",
         f"{source_name} {long} (try {attempt} of {tries}). {ending}",
