@@ -368,9 +368,8 @@ def test_a_planned_capability_carries_what_the_person_has_instead():
     found = dead_end(AbilitiesAnswer(), [], "post the bug list in our Teams channel")
     assert found is not None
     assert (
-        "The message asks for teams.post, which is planned: The team's Tell flow isn't connected "
-        "yet. Until it is, Teams carries approval requests, run outcomes and requests for the "
-        "team, and nothing is emailed. Instead: Run results show here, in the chat."
+        "The message asks for teams.post, which is planned: Teams isn't connected for run results "
+        "or email. Instead: Run results show here, in the chat."
     ) in found.notes
 
 

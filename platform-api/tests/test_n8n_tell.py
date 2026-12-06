@@ -325,7 +325,7 @@ async def test_a_tell_is_never_posted_again_after_the_flow_answers_5xx(t: Tells,
     await t.read_and_compare("101")
     first = await t.tell()
     assert first == Told(
-        "not_confirmed", f"Not confirmed: the Tell flow answered {status}. It is not sent again."
+        "not_confirmed", f"Not confirmed: Teams answered {status}. It is not sent again."
     )
     t.h.advance(CLAIM_LEASE * 2)
     assert await t.tell() == first
@@ -335,7 +335,7 @@ async def test_a_tell_is_never_posted_again_after_the_flow_answers_5xx(t: Tells,
         (
             "Tell you",
             "not_confirmed",
-            f"Not confirmed: the Tell flow answered {status}. It is not sent again.",
+            f"Not confirmed: Teams answered {status}. It is not sent again.",
         )
     ]
 

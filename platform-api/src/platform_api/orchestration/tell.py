@@ -297,7 +297,7 @@ def posted_in_practice_line(reach: Reach, channel: str) -> str:
     return f"Posted in {channel}, in the practice Teams copy{emailed}. Nothing reaches {nothing}."
 
 
-NO_FLOW_YET = "Nothing was sent: Teams isn’t connected."
+TEAMS_NOT_CONNECTED = "Nothing was sent: Teams isn’t connected."
 """Why a Tell the practice copy kept sent nothing, as the card says it: nothing goes out until
 Teams is connected."""
 
@@ -417,9 +417,9 @@ class TellFlow:
         try:
             response = await self._client.post(self._url, json=message.body())
         except (httpx.HTTPError, httpx.InvalidURL) as error:
-            raise NotConfirmed(f"the Tell flow did not answer ({type(error).__name__})") from None
+            raise NotConfirmed(f"Teams didn’t answer ({type(error).__name__})") from None
         if not response.is_success:
-            raise NotConfirmed(f"the Tell flow answered {response.status_code}")
+            raise NotConfirmed(f"Teams answered {response.status_code}")
 
     async def close(self) -> None:
         await self._client.aclose()

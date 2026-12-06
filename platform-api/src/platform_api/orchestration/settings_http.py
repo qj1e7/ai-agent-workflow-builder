@@ -111,7 +111,8 @@ class ConnectionOut(WireModel):
 
 class TellSetupOut(WireModel):
     flow_set: bool = Field(
-        description="Whether the Tell flow's address is set. The address is a secret and is "
+        description="Whether the address that posts a Tell to Teams and emails it is set. The "
+        "address is a secret and is "
         "never shown."
     )
     channel: str = Field(description="The Teams channel every Tell posts in.")

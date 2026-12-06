@@ -253,10 +253,10 @@ def test_a_refusal_says_yet_for_what_is_planned_and_not_for_what_the_registry_wi
     assert {c.id for c in CAPABILITIES if c.state == "unsupported"} == set(UNSUPPORTED_WORDS)
 
 
-def test_teams_also_gets_outcomes_and_requests_for_the_team_so_post_is_not_approval_only():
+def test_teams_post_names_run_results_so_it_is_not_approval_only():
     why = BY_ID["teams.post"].why or ""
     assert "approval requests only" not in why
-    assert "outcome" in why and "team" in why
+    assert "run results" in why
 
 
 def test_reading_confluence_is_ready_only_through_the_confluence_connection():
@@ -313,3 +313,17 @@ def test_the_approval_switch_is_ready_so_the_portal_shows_its_tab_and_banner():
         [],
     )
     assert (entry.cant, entry.why) == (None, None)
+
+
+def test_no_capability_names_an_internal_part_and_teams_posts_say_what_runs_say():
+    """W16d item 3: the registry's words reach Home's lists and the Planner's answers, so they
+    never name an internal part such as the Tell flow. Posting run results says what a run's
+    page says when nothing was posted: Teams isn’t connected."""
+    said = [
+        (spec.id, value)
+        for spec in CAPABILITIES
+        for value in spec.model_dump().values()
+        if isinstance(value, str) and "tell flow" in value.lower()
+    ]
+    assert said == []
+    assert BY_ID["teams.post"].why == "Teams isn’t connected for run results or email."

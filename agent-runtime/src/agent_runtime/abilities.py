@@ -346,8 +346,7 @@ CAPABILITIES: Final = (
         "Teams",
         None,
         "post in Teams or send email",
-        "The team’s Tell flow isn’t connected yet. Until it is, Teams carries approval requests, "
-        "run outcomes and requests for the team, and nothing is emailed.",
+        "Teams isn’t connected for run results or email.",
         # Two names in the chat's Not yet note, as the sketch lists them. It stays planned, with
         # these words, until E14 lets the Planner lay out a Tell block, set flow or not.
         short="Teams channels, email",
@@ -453,7 +452,7 @@ CAPABILITIES: Final = (
         None,
         "add n8n’s Teams block for you",
         "n8n’s Teams block can post only with a person’s own sign-in, so the platform has no key "
-        "for it. Run results reach Teams through the platform’s own Tell.",
+        "for it. The platform’s own Tell step posts run results once Teams is connected.",
     ),
     _not_yet(
         "outlook.send",

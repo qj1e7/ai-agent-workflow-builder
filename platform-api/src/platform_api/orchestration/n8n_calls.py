@@ -894,7 +894,7 @@ NOT_OUR_ERROR_WORKFLOW = Refused(403, "Only our error workflow may report a fail
 NOT_FAILED = Refused(409, "n8n does not say this execution failed.")
 NOTHING_READ = Refused(403, "A Tell reports only what this run read, and it has read nothing yet.")
 NOT_A_WATCHLIST_RUN = Refused(409, "Only the Software watchlist reads and checks the watchlist.")
-NO_TELL_FLOW = Refused(409, "This platform has no Tell flow, so it sends no notice.")
+NO_TEAMS = Refused(409, "Teams isn’t connected, so no notice was sent.")
 
 
 def run_stopped(why: str) -> Refused:

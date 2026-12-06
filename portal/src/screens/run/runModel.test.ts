@@ -284,7 +284,7 @@ describe('a Tell block', () => {
   })
 
   it('marks a notice the flow did not confirm', () => {
-    const line = 'Not confirmed: the Tell flow answered 502. It is not sent again.'
+    const line = 'Not confirmed: Teams answered 502. It is not sent again.'
     const told = fold(done, event(next, 'told', { block: 'Tell the team', status: 'not_confirmed', line }))
     expect(told.chat.at(-1)).toMatchObject({ kind: 'told', line, bad: true })
   })

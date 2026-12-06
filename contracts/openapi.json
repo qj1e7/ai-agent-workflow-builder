@@ -19126,7 +19126,7 @@
             "type": "array"
           },
           "flow_set": {
-            "description": "Whether the Tell flow's address is set. The address is a secret and is never shown.",
+            "description": "Whether the address that posts a Tell to Teams and emails it is set. The address is a secret and is never shown.",
             "title": "Flow Set",
             "type": "boolean"
           }
@@ -19377,7 +19377,7 @@
           },
           "status": {
             "$ref": "#/components/schemas/ToldStatus",
-            "description": "sent, or not_confirmed when the Tell flow's answer didn't say. Nothing was sent otherwise: would_have_sent in a test run, nothing_to_report, or not_set_up when the Tell flow isn't set up, so the practice copy kept the notice. posted_in_practice when the practice Teams copy shows the card, and nothing reached the real Teams."
+            "description": "sent, or not_confirmed when Teams' answer didn't say. Nothing was sent otherwise: would_have_sent in a test run, nothing_to_report, or not_set_up when the Teams isn't connected, so the practice copy kept the notice. posted_in_practice when the practice Teams copy shows the card, and nothing reached the real Teams."
           }
         },
         "required": [

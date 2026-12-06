@@ -65,7 +65,7 @@ from platform_api.orchestration.n8n_calls import (
     N8N_BEHIND_AT_MOST,
     NAMED_BY_N8N,
     NO_EXECUTION,
-    NO_TELL_FLOW,
+    NO_TEAMS,
     NO_YES,
     NOT_A_WATCHLIST_RUN,
     NOT_DEPLOYED_VERSION,
@@ -205,10 +205,10 @@ from platform_api.orchestration.spec import CardsTask, Task, WatchlistTask
 from platform_api.orchestration.store import RunRecord, Store
 from platform_api.orchestration.system_keys import renewals_in
 from platform_api.orchestration.tell import (
-    NO_FLOW_YET,
     NOTHING_TO_REPORT,
     REACH,
     SENDING_LINE,
+    TEAMS_NOT_CONNECTED,
     NotConfirmed,
     Reach,
     TellMessage,
@@ -1429,7 +1429,7 @@ class NodeCalls:
         if not results:
             return await self._keep_tell(admitted, call, NOTHING_READ)
         if self._tells is None:
-            return await self._keep_tell(admitted, call, NO_TELL_FLOW)
+            return await self._keep_tell(admitted, call, NO_TEAMS)
         reach = REACH[tell.where]
         if tell.what == "only_when_something_to_report" and not something_to_report(
             results, ending.made
@@ -1485,7 +1485,7 @@ class NodeCalls:
             elif outlet.in_teams_panel and reach.card:
                 told = Told("posted_in_practice", posted_in_practice_line(reach, channel))
             else:
-                told = Told("not_set_up", would_have_line(reach, channel, NO_FLOW_YET))
+                told = Told("not_set_up", would_have_line(reach, channel, TEAMS_NOT_CONNECTED))
         except NotConfirmed as why:
             told = Told("not_confirmed", not_confirmed_line(str(why)))
         async with self._db.transaction("orchestration") as uow:
