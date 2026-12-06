@@ -259,7 +259,7 @@ FLAGGED: Final = (
     "fix again."
 )
 ENDED: Final = "The fix ended, so nothing was stored."
-UNPROVEN: Final = "No simulation here passed every scenario on this version, so it wasn’t stored."
+UNPROVEN: Final = "No practice run here passed every case on this version, so it wasn’t stored."
 SETTING: Final = "A fix can’t change a setting."
 OUTSIDE: Final = "The change reaches past the blocks where the run stopped, so it wasn’t stored."
 UNSAFE: Final = "It doesn’t pass the safety check, so it wasn’t stored."

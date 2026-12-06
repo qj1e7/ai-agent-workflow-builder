@@ -640,7 +640,7 @@ class Health(WireModel):
 REFUSED = {401: error_response("Not signed with the simulation's start secret")}
 SANDBOX_REFUSED = {401: error_response("Not signed with the sandbox routes' secret")}
 SANDBOX_DOWN = error_response("The sandbox n8n did not answer")
-CANT_COPY = "The simulation can’t copy this version as it is."
+CANT_COPY = "Practice can’t copy this version as it is."
 
 control = APIRouter(prefix="/simulation/v1", tags=["simulation"])
 

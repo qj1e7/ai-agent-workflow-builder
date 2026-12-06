@@ -437,3 +437,11 @@ A version whose only step after the Ask an Approver step is an HTTP Request, a C
 Where to click: type "Draft a workflow that every Monday reads the leavers page and, once an Approver approves, sends the names to the HR API", or pick "Send leavers to the HR API". Open See them on the card, then send it to see the Approver's page. Remove the step and the note goes, since no Ask guards the step.
 
 New words: "Practice doesn’t check that “A” waits for approval." (“A” and “B” wait, for two or more), and its line "A practice case passes even when the run never reaches the approval step."
+
+## A step practice didn't run, 6 Dec 2026 (W16h A4)
+
+A step that calls a real address, or one no practice system stands in for, never runs in practice. Practice puts a stand-in answer in its place, even after an Ask an Approver step lets the run go on. The card and the Approver's page say so in plain words, with no "simulation", "mock" or "pinned".
+
+Where to click: pick "Send leavers to the HR API". The practice result and the Approver's page both read the line under the cases.
+
+New words: "Tried 6 cases on practice systems: 6 passed, but practice didn’t run “Send to the HR API”." and "Practice didn’t run “Send to the HR API”. It calls a real address, so practice used a stand-in answer."

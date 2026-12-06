@@ -5,7 +5,7 @@ import type { SimulatedCaseView, SimulationView } from '../../api/types'
 import { Button } from '../../ui/Button'
 import { CardFold } from '../../ui/Card'
 import { IconCheck, IconX } from '../../ui/icons'
-import { AI_NOTE, caseLimitWords, casesInOrder, EXPECTED, HAPPENED, KIND_WORDS, NOT_AVAILABLE, NOT_FINISHED, NOT_STARTED, NOT_TRIED_ANYWHERE, practiceLine, SIMULATING, simulationLead, STILL_TESTS, STILL_TESTS_DEPLOY, VERDICT_WORDS, WAITING, YOU_DECIDE, YOU_DECIDE_DEPLOY } from './simulation'
+import { AI_NOTE, caseLimitWords, casesInOrder, EXPECTED, HAPPENED, KIND_WORDS, NOT_AVAILABLE, NOT_FINISHED, NOT_RUN, NOT_STARTED, practiceLine, SIMULATING, simulationLead, STILL_TESTS, STILL_TESTS_DEPLOY, VERDICT_WORDS, WAITING, YOU_DECIDE, YOU_DECIDE_DEPLOY } from './simulation'
 import styles from './Drafted.module.css'
 
 function Mark({ verdict }: { verdict: SimulatedCaseView['verdict'] }) {
@@ -166,7 +166,7 @@ export function SimulationResult({ simulation, tryAgain, onWorkflowPage = false,
           )}
           {simulation.not_tried.map((block) => (
             <p key={block.block} className={styles['note']}>
-              {`${NOT_TRIED_ANYWHERE} “${block.block}”. ${block.why}`}
+              {`${NOT_RUN(block.block)} ${block.why}`}
             </p>
           ))}
           {closing === 'none' ? null : (

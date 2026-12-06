@@ -54,7 +54,7 @@ from tests.test_scenarios import (
 
 NOW = datetime(2026, 11, 24, 9, 0, tzinfo=UTC)
 WRITE = "Make the approved changes"
-NEVER_WRITES = "A simulation never writes."
+NEVER_WRITES = "Practice never writes."
 DROPPED = (
     "The connection to the server was closed unexpectedly, perhaps it is offline. You can retry "
     "the request immediately or wait and retry later."

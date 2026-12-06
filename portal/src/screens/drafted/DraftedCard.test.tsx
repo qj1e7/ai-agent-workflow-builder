@@ -354,17 +354,17 @@ describe('the drafted card’s simulation (ADR 0054, PR 7)', () => {
     expect(words).toContain('Passed Normal run')
   })
 
-  it('names only the block no mock stands in for as not tried, never HTTP Request or Code', () => {
+  it('names only the block practice didn’t run, never HTTP Request or Code', () => {
     const view = simulated as DraftedWorkflowView
-    const why = 'No mock stands in for this block in a simulation, so its output is pinned.'
+    const why = 'No practice system stands in for it, so practice used a stand-in answer.'
     const block = (name: string, kind: 'other') => ({ name, kind, badge: 'n8n' as const, tag: null, next: [] })
     const blocks = [...view.blocks, block('Call the API', 'other'), block('Tidy the data', 'other'), block('Append to sheet', 'other')]
     const cases = view.simulation!.cases.filter((c) => c.verdict === 'passed')
     const sim = { ...view.simulation!, tried: cases.length, passed: cases.length, cases, not_tried: [{ block: 'Append to sheet', why }] }
     const words = text(card({ ...view, blocks, simulation: sim }))
-    expect(words).toContain(`Tried ${String(cases.length)} cases on practice systems: ${String(cases.length)} passed, but no case tried “Append to sheet”.`)
-    expect(words).toContain(`Not tried in any case: “Append to sheet”. ${why}`)
-    expect(words).not.toMatch(/tried[^.]*(Call the API|Tidy the data|HTTP Request|Code)/)
+    expect(words).toContain(`Tried ${String(cases.length)} cases on practice systems: ${String(cases.length)} passed, but practice didn’t run “Append to sheet”.`)
+    expect(words).toContain(`Practice didn’t run “Append to sheet”. ${why}`)
+    expect(words).not.toMatch(/(tried|run)[^.]*(Call the API|Tidy the data|HTTP Request|Code)/)
   })
 
   it('never blocks Deploy to live: a failed case leaves the same buttons as no simulation at all', () => {
@@ -374,10 +374,11 @@ describe('the drafted card’s simulation (ADR 0054, PR 7)', () => {
 
   it('names the blocks no case could try', () => {
     const view = simulated as DraftedWorkflowView
-    const sim = { ...view.simulation!, not_tried: [{ block: 'Post the notice', why: 'No mock runs for it, so its output is pinned.' }] }
+    const sim = { ...view.simulation!, not_tried: [{ block: 'Post the notice', why: 'It calls a real address, so practice used a stand-in answer.' }] }
     const words = text(card({ ...view, simulation: sim }))
-    expect(words).toContain('Tried 5 cases on practice systems: 4 passed, but no case tried “Post the notice”.')
-    expect(words).toContain('Not tried in any case: “Post the notice”. No mock runs for it, so its output is pinned.')
+    expect(words).toContain('Tried 5 cases on practice systems: 4 passed, but practice didn’t run “Post the notice”.')
+    expect(words).toContain('Practice didn’t run “Post the notice”. It calls a real address, so practice used a stand-in answer.')
+    expect(words, 'MOCK is a Jira project key').not.toMatch(/[Ss]imulation|\bmock|[Pp]inned|Not tried in any case/)
   })
 
   it('says so while it runs, with each case’s time limit, and claims no result', () => {
@@ -389,7 +390,7 @@ describe('the drafted card’s simulation (ADR 0054, PR 7)', () => {
 
   it('says simulation isn’t available here where there is no simulation n8n, and claims no result', () => {
     const words = text(card(ready as DraftedWorkflowView))
-    expect(words).toContain('Simulation on practice systems isn’t available here.')
+    expect(words).toContain('Practice systems aren’t available here.')
     expect(words).toContain(STILL_TESTS)
     expect(words).not.toContain('Tried')
     expect(words).not.toContain('Trying it')

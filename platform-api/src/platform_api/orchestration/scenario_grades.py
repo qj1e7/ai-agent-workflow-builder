@@ -70,7 +70,8 @@ type Ending = Literal[
 WAIT_LIMIT_SECONDS: Final = 120
 """How long code waits for one scenario's run to end."""
 ENDED: Final = frozenset({"success", "error", "crashed", "canceled"})
-AFTER_WRITE: Final = "A simulation never writes, so a block after a write never runs."
+AFTER_WRITE: Final = "Practice never writes, so a block after a write never runs."
+FORGOTTEN_RUN: Final = "Practice no longer keeps this run."
 NOT_PLAYED: Final = "No block here can play this case, so it was not tried."
 EXPECTED: Final[Mapping[ScenarioKind, str]] = {
     "happy_path": "It reaches the approval step with the expected change.",
@@ -167,7 +168,7 @@ def _seen(
     if execution is None or execution.status not in ENDED:
         return _Seen("did_not_end", f"It did not end within {WAIT_LIMIT_SECONDS} seconds.")
     if run is None:
-        return _Seen("failed", "The simulation gateway no longer keeps this run.")
+        return _Seen("failed", FORGOTTEN_RUN)
     written = run.would_have_written
     if written is not None and run.approver != "yes":
         return _Seen("wrong_write", "It asked to make changes without approval from an Approver.")

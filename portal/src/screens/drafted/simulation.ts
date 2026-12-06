@@ -14,7 +14,7 @@ export const KIND_WORDS: Readonly<Record<SimulatedCaseView['kind'], string>> = {
 /** Code's grade, the verdict. A case no block could play is Not tried, never passed. */
 export const VERDICT_WORDS: Readonly<Record<SimulatedCaseView['verdict'], string>> = { passed: 'Passed', failed: 'Failed', not_tried: 'Not tried' }
 
-export const NOT_AVAILABLE = 'Simulation on practice systems isn’t available here.'
+export const NOT_AVAILABLE = 'Practice systems aren’t available here.'
 export const NOT_STARTED = 'It hasn’t been tried on practice systems yet.'
 /** A revision that still needs a setting: a blank would fail every case, so it is tried once the person fills it. */
 export const WAITING = 'It will be tried on practice systems once every setting is filled.'
@@ -31,19 +31,20 @@ export const EXPECTED = 'Expected:'
 export const HAPPENED = 'What happened:'
 /** The explainer's sentence is help for the reader. Code's grade above it is the verdict. */
 export const AI_NOTE = 'The AI’s note:'
-export const NOT_TRIED_ANYWHERE = 'Not tried in any case:'
+/** Said of a step practice gave a stand-in answer for, or never reached, before the platform's reason (W16h A4). */
+export const NOT_RUN = (block: string): string => `Practice didn’t run “${block}”.`
 
 const plural = (n: number, one: string) => `${n} ${one}${n === 1 ? '' : 's'}`
 
 /**
  * The result first, as ADR 0054 words it: how many cases were tried and how many passed. A pass covers only the steps a case tried, so a
- * step no case tried, such as a pinned read, is named beside the count. Null until there is one.
+ * step practice didn’t run, such as a read with a stand-in answer, is named beside the count. Null until there is one.
  */
 export function simulationLead(simulation: SimulationView): string | null {
   if (simulation.state !== 'done') return null
   if (simulation.tried === 0) return 'No case could be tried on practice systems.'
   const untried = simulation.not_tried.map((b) => `“${b.block}”`)
-  const but = untried.length > 0 ? `, but no case tried ${orList(untried)}` : ''
+  const but = untried.length > 0 ? `, but practice didn’t run ${orList(untried)}` : ''
   return `Tried ${plural(simulation.tried, 'case')} on practice systems: ${String(simulation.passed)} passed${but}.`
 }
 

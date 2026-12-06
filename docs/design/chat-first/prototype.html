@@ -3651,6 +3651,7 @@ const DT = {
       { id: 'not_checked', block: null, with: 'yes', what: 'Practice doesn’t check that “Send to the HR API” waits for approval.', why: 'A practice case passes even when the run never reaches the approval step.' },
     ],
     fixed: () => [...FIXED, 'Pinned test output on “Send to the HR API”, so a test run changes and sends nothing.'],
+    untried: ['Send to the HR API'],
   },
 };
 const REQ_DRAFT = DT.stale.ask;
@@ -3659,7 +3660,10 @@ const SIM_KINDS = ['Normal run', 'Nothing new to report', 'Source can’t be fou
 const SIM_RUNNING = 'Trying it on practice systems. Each case can take up to 2 minutes.';
 const SIM_WAITING = 'It will be tried on practice systems once every setting is filled.';
 const SIM_CHECKS = 'It will be tried on practice systems once every check passes.';
-const simDone = (then = 'Deploy to live tests it once more first. That test changes nothing.') => `<section class="sim" aria-label="Practice systems"><p><b>Tried 6 cases on practice systems: 6 passed.</b></p><ul class="sim-cases">${SIM_KINDS.map((k) => `<li>${ICON.check}<b>Passed</b> ${k}</li>`).join('')}</ul>${then ? `<p class="small muted">${then}</p>` : ''}</section>`;
+/* 6 Dec 2026 (W16h A4): a step that calls a real address never runs in practice. Practice answers in its place, and says so in plain words. */
+const SIM_STAND_IN = 'It calls a real address, so practice used a stand-in answer.';
+const simUntried = (untried) => untried.map((b) => `<p class="small muted">${nw(`Practice didn’t run “${b}”. ${SIM_STAND_IN}`)}</p>`).join('');
+const simDone = (then = 'Deploy to live tests it once more first. That test changes nothing.', untried = []) => `<section class="sim" aria-label="Practice systems"><p><b>Tried 6 cases on practice systems: 6 passed${untried.length ? `, but practice didn’t run ${untried.map((b) => `“${b}”`).join(' or ')}` : ''}.</b></p><ul class="sim-cases">${SIM_KINDS.map((k) => `<li>${ICON.check}<b>Passed</b> ${k}</li>`).join('')}</ul>${simUntried(untried)}${then ? `<p class="small muted">${then}</p>` : ''}</section>`;
 const DSTEPS = ['Reading what you asked', 'Choosing n8n blocks', 'Checking each block is in our n8n', 'Laying it out', 'Safety checker is checking it', 'Writing the report'];
 const RESTEPS = ['Checking each block is in our n8n', 'Laying it out', 'Safety checker is checking it', 'Writing the report'];
 const SREASONS = ['Too risky as it is', 'Wrong project or channel', 'Not needed'];
@@ -3816,7 +3820,7 @@ function dCardInner(d) {
   return `<div class="c-head"><b>${T.name}</b><span class="c-hr"><span class="small muted">Revision ${d.rev}</span><span class="pill" data-s="${ps}">${pt}</span></span></div>
   <div class="dl-scroll">${dLine(d)}</div>
   <p class="c-sent">${dFacts(d).short}</p>
-  ${d.status === 'drafting' ? '' : dNeeded(d).length ? `<p class="small muted">${SIM_WAITING}</p>` : editing && chkFails(d) ? `<p class="small muted">${nw(SIM_CHECKS)}</p>` : simDone(d.status === 'live' ? '' : nw('Deploy to live tests it once more first. That test changes nothing.'))}
+  ${d.status === 'drafting' ? '' : dNeeded(d).length ? `<p class="small muted">${SIM_WAITING}</p>` : editing && chkFails(d) ? `<p class="small muted">${nw(SIM_CHECKS)}</p>` : simDone(d.status === 'live' ? '' : nw('Deploy to live tests it once more first. That test changes nothing.'), T.untried || [])}
   ${sb}
   ${editing ? `<p class="c-note">${fw('safety', 20, 'success')}<span>${dNote(d)}</span></p>` : ''}
   ${rows ? `<ul class="parts">${rows}</ul>` : ''}
@@ -3971,7 +3975,7 @@ function setupView(k) {
     <div class="pv-head"><div><p class="pv-kind">${nw('Deploy to live, from Alice’s draft')}</p><h3>${T.name}</h3></div><span class="pill lg" data-live="d-pill" data-k="${k}"></span></div>
     ${warn}
     <p class="pv-sent">${F.sum}</p>
-    <div class="pv-sec"><details class="pv-cases"><summary><b>${nw('Practice run: all 6 cases passed')}</b> <span class="muted">See cases</span></summary><ul class="sim-cases">${SIM_KINDS.map((c) => `<li>${ICON.check}<b>Passed</b> ${c}</li>`).join('')}</ul></details><p class="small muted">${nw('Deploy to live tests it once more first. That test changes nothing.')}</p></div>
+    <div class="pv-sec"><details class="pv-cases"><summary><b>${nw('Practice run: all 6 cases passed')}</b> <span class="muted">See cases</span></summary><ul class="sim-cases">${SIM_KINDS.map((c) => `<li>${ICON.check}<b>Passed</b> ${c}</li>`).join('')}</ul></details>${simUntried(T.untried || [])}<p class="small muted">${nw('Deploy to live tests it once more first. That test changes nothing.')}</p></div>
     ${risk}
     <div class="pv-foot" data-live="s-foot"></div>
     <details class="d-fold"><summary>${nw('Details')}</summary><div class="pv">

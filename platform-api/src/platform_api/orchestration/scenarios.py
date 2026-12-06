@@ -103,10 +103,12 @@ STEERED: Final[frozenset[Mock]] = frozenset({"github"})
 """The mocks a simulation steers for each scenario. Any other mock answers one way."""
 FAILURES: Final[frozenset[Serve]] = frozenset({"not_found", "too_slow"})
 
-NO_START: Final = "A simulation starts a version from Start from the Portal, and this one has none."
-PINNED_PLAY: Final = "Its output is pinned, so a simulation can’t play it as {how}."
-ONE_WAY_MOCK: Final = "Its mock answers only one way, so a simulation can’t play it as {how}."
-NO_ALLOW_LIST: Final = "No allow list covers what it reads, so a simulation can’t play it as {how}."
+NO_START: Final = "Practice starts a workflow from Start from the Portal, and this one has none."
+PINNED_PLAY: Final = "It gets a stand-in answer in practice, so practice can’t play it as {how}."
+ONE_WAY_MOCK: Final = (
+    "Its practice system answers only one way, so practice can’t play it as {how}."
+)
+NO_ALLOW_LIST: Final = "No allow list covers what it reads, so practice can’t play it as {how}."
 
 SAMPLE_REPLY: Final[dict[str, JsonValue]] = {"summary": "An answer made up for a simulation."}
 SAMPLE_CHANGE: Final = Change(

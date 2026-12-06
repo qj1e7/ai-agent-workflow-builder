@@ -12,7 +12,11 @@ simulation tried and what it did not:
 - `pinned`: any other block, such as one for a system with no mock here, or one doing what no mock
   answers. Its output is pinned, so it never runs, and its "not found" and "timeout" are never
   tried (ADR 0054, Upkeep). The pin is the scenario's own, or an item that says it was pinned. The
-  version's own pinned output is never used, since it may be what a real run read.
+  version's own pinned output is never used, since it may be what a real run read. n8n keeps pins
+  only until a run waits: once an Ask an Approver step is answered, it runs each block as it is
+  (spiked on n8n 2.42.6, W16h A4). So in the copy each pinned block that isn't a start is a
+  stand-in, a Code block that answers its pin and calls nothing. A start runs only before any
+  wait, so it stays itself, with its pin.
 
 Every block n8n could load gets a mode, so no block is refused (ADR 0061, DG12). The setup refuses
 only a version it can't copy as it is: two blocks with one name, or pins for a block that runs.
@@ -51,6 +55,7 @@ from urllib.parse import urlsplit
 from platform_api.orchestration.block_sources import CODE, HTTP_REQUEST
 from platform_api.orchestration.key_shapes import HIDDEN, KEY_SHAPE
 from platform_api.orchestration.n8n import N8nCredential, N8nWorkflow
+from platform_api.orchestration.n8n_blocks import starts_runs
 from platform_api.orchestration.node_classes import (
     NODE_CLASSES,
     OURS,
@@ -74,12 +79,11 @@ SIMULATION_SETTINGS = {"saveManualExecutions": True, "saveExecutionProgress": Tr
 MOCK_EMAIL = "simulation@simulation.example"
 NOT_PINNABLE = "A scenario may pin only a block with no mock."
 NO_SUCH_BLOCK = "The version has no block by this name."
-NO_MOCK = "No mock stands in for this block in a simulation, so its output is pinned."
-NOT_ANSWERED = "No mock answers what this block is set to do, so its output is pinned."
-CALLS_OUT = (
-    "It calls an address that isn’t written out to one of the simulation’s mocks, so its output "
-    "is pinned."
+NO_MOCK = "No practice system stands in for it, so practice used a stand-in answer."
+NOT_ANSWERED = (
+    "Its practice system can’t answer what it is set to do, so practice used a stand-in answer."
 )
+CALLS_OUT = "It calls a real address, so practice used a stand-in answer."
 WRITTEN_OUT = re.compile(r"https?://([a-z0-9.-]+)(?::\d{1,5})?(?:[/?][^\s\\@#]*)?", re.IGNORECASE)
 """An address written out in full, with nothing in it that could read as another host to n8n."""
 SENT_ON = ("proxy", "pagination")
@@ -288,10 +292,27 @@ def plan_copy(
     left = keys_left(document)
     if left:
         return SetupRefused(left)
-    pinned = _pins(blocks, pins)
+    pinned: dict[str, Any] = _hidden(_pins(blocks, pins), by_name=False)
     if pinned:
         document["pinData"] = pinned
+        stood_in = {b.block for b in blocks if b.mode == "pinned" and not starts_runs(b.node_type)}
+        document["nodes"] = [
+            _stand_in(n, pinned[n["name"]]) if n["name"] in stood_in else n for n in nodes
+        ]
     return MockSetup(document, tuple(blocks), tuple(used.values()))
+
+
+STAND_IN_KEEPS = ("id", "name", "position", "disabled")
+"""What a stand-in keeps of the block it stands in for: what places it, and whether it is off, as
+n8n passes a run's items through a block that is off."""
+
+
+def _stand_in(copied: Mapping[str, Any], items: object) -> dict[str, Any]:
+    """A Code block in the place of a pinned block, which returns the pin's items: none of the
+    block's own settings, address or key, so it calls nothing even where n8n drops the pin."""
+    kept = {name: copied[name] for name in STAND_IN_KEEPS if name in copied}
+    answer = json.dumps(items, ensure_ascii=True)
+    return {**kept, "type": CODE, "typeVersion": 2, "parameters": {"jsCode": f"return {answer};"}}
 
 
 def _mode(
@@ -325,7 +346,8 @@ def _mode(
         case Mocked(mock=mock):
             key = _mock_key(mock, parameters, keys)
             if key is None:
-                why = f"No mock {KEYS[mock].said} runs in this simulation, so its output is pinned."
+                said = KEYS[mock].said
+                why = f"The practice {said} isn’t running here, so practice used a stand-in answer."
                 return BlockMode(name, node_type, "pinned", why=why), None
             return BlockMode(name, node_type, "mock", mock=mock), key
 
