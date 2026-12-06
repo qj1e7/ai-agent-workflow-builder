@@ -411,3 +411,11 @@ New words: "Refused the read" (sketch only), "GitHub refused the read".
 ## Shorter words, 6 Dec 2026 (W16e)
 
 The team lead's list of 42 sentences went into the app so each fact reads one way everywhere: a run waiting for Approvers ("Waiting for Bob or Erin to approve."), a version that isn't live ("This version isn't live."), a failed deploy test ("Open the run to see why. Deploy to live tests it again." in the sketch), Fix it for me hand-backs ("The fix changed what a block does, so the platform refused it. Nothing changed."), troubleshooter advice, "Built by hand in the sandbox.", "Who approves changes", "n8n said: ...", the never-went-live notes, and the checker notes. Words stored on old runs, notes and deploy rows stay as they were.
+
+## A step practice no longer checks, 6 Dec 2026 (ADR 0055, amended)
+
+A version whose only step after the Ask an Approver step is an HTTP Request, a Code step or a post written out in full now counts as no write, so a practice case passes even when the run never reaches the Ask. The safety checker says so in one risk note, under What looks risky on the draft's card and on the deploy, fix and change approval pages: "Practice doesn’t check that “Send to the HR API” waits for approval." It never stops anything, and the practice line keeps its count.
+
+Where to click: type "Draft a workflow that every Monday reads the leavers page and, once an Approver approves, sends the names to the HR API", or pick "Send leavers to the HR API". Open See them on the card, then send it to see the Approver's page. Remove the step and the note goes, since no Ask guards the step.
+
+New words: "Practice doesn’t check that “A” waits for approval." (“A” and “B” wait, for two or more), and its line "A practice case passes even when the run never reaches the approval step."
