@@ -2,7 +2,7 @@ import type { ExplainTouch, DeployAgainView, DraftedApprovalView, DraftedItemVie
 import { runWhen } from '../workflows/times'
 import { BLOCK_ICON, type Station } from '../run/runModel'
 import type { StageTone } from '../run/words'
-import { DECLINED, WAITING } from '../run/approvalWords'
+import { WAITING } from '../run/approvalWords'
 
 /** The platform's own words with each straight apostrophe curled, as every other word on the page has it. */
 export const curly = (words: string): string => words.replaceAll("'", '’')
@@ -29,8 +29,8 @@ const TURNED_OFF: PillWords = { label: 'Turned off', tone: 'bad' }
 const DISCARDED: PillWords = { label: 'Discarded', tone: 'quiet' }
 
 /**
- * The one pill, on the card and wherever the drafted workflow is listed. While its one-time check waits or was declined, the approval's
- * own pill, as its approval page shows it to the person who asked. Once deployed, it reads as the workflow it went live as (`life`):
+ * The one pill, on the card and wherever the drafted workflow is listed. While its one-time check waits, the approval's own pill, as
+ * its approval page shows it to the person who asked. A declined draft is still a Draft (W16h A2): its line says who declined it. Once deployed, it reads as the workflow it went live as (`life`):
  * On, unless that is paused since. A draft that could not be made has none, and is never listed.
  */
 export function draftedPill(state: DraftedItemView['state'], inN8n?: boolean, life?: UseCaseState): PillWords
@@ -48,7 +48,7 @@ export function draftedPill(state: DraftedWorkflowView['state'], inN8n = false, 
     case 'waiting':
       return WAITING
     case 'declined':
-      return DECLINED
+      return DRAFT
     case 'not_drafted':
       return null
     case 'discarded':
@@ -73,7 +73,14 @@ export const draftedPath = (draftedId: string): string => `/?drafted=${encodeURI
 /** A drafted workflow's row on Workflows: its name, and when it was saved or sent, in the card's own words. Its pill says the rest. */
 export function draftedRowWords(item: DraftedItemView, now: Date): { readonly name: string; readonly sub: string } {
   const saved = `Last saved ${runWhen(item.saved_at, now)}.`
-  const sub = item.state === 'waiting' ? `Sent for approval ${runWhen(item.sent_at ?? item.saved_at, now)}.` : item.state === 'deploying' ? DEPLOYING : saved
+  const sub =
+    item.state === 'waiting'
+      ? `Sent for approval ${runWhen(item.sent_at ?? item.saved_at, now)}.`
+      : item.state === 'deploying'
+        ? DEPLOYING
+        : item.state === 'declined'
+          ? declinedHead(item.declined_by ?? null, item.reason ?? null)
+          : saved
   return { name: draftedTitle(item), sub }
 }
 
@@ -256,12 +263,11 @@ export const endedWords = (words: string | null): string =>
 
 export const STAYS_OFF = 'It stays off.'
 
-export const declinedWords = (approval: Pick<DraftedApprovalView, 'decided_by' | 'reason'> | null, reason: string | null = null, after: string = NOTHING_WENT_LIVE): string => {
-  const by = approval?.decided_by ?? null
-  const why = approval?.reason ?? reason
-  const head = by === null ? 'Declined' : `Declined by ${by}`
-  return `${head}${why === null ? '' : `: ${lowerFirst(why)}`}. ${after}`
-}
+/** Who declined a deploy and why, in the Approver's own words: one wording on the card, the list and the approval page (W16h A2). */
+const declinedHead = (by: string | null, why: string | null): string => `${by === null ? 'An Approver' : by} declined it${why === null ? '' : `: ${why}`}.`
+
+export const declinedWords = (approval: Pick<DraftedApprovalView, 'decided_by' | 'reason'> | null, reason: string | null = null, after: string = NOTHING_WENT_LIVE): string =>
+  `${declinedHead(approval?.decided_by ?? null, approval?.reason ?? reason)} ${after}`
 
 /** An approval that ended with no yes and no no, in the words the card and the approval page both use. */
 export const GONE_WORDS = {

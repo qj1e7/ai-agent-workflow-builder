@@ -438,6 +438,12 @@ class DraftedItemView(WireModel):
     sent_at: datetime | None = Field(
         description="When Deploy to live was pressed, while it waits for an Approver."
     )
+    declined_by: str | None = Field(
+        default=None,
+        description="The Approver who declined its deploy, by name, while its state is declined. "
+        "A declined draft is still a draft, which its maker may change, deploy again or discard.",
+    )
+    reason: str | None = Field(default=None, description="The reason they gave.")
 
 
 class DraftedListView(WireModel):

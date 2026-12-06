@@ -986,8 +986,49 @@ async def test_a_decline_needs_a_reason_from_the_short_list(lab: Lab):
 
     assert (bare.status_code, made_up.status_code, declined.status_code) == (422, 422, 201)
     after = await lab.read(view["drafted_id"])
-    assert after["state"] == "declined"
+    assert (after["state"], after["deploy"]["state"]) == ("draft", "declined")
     assert (after["approval"]["decided_by"], after["approval"]["reason"]) == ("Bob", "Not needed")
+    assert lab.n8n.saved == []
+
+
+async def test_w16h_a2_a_declined_draft_stays_a_draft_with_every_way_forward(lab: Lab):
+    """W16h A2: "Walk18 http" offered only Discard once Bob declined it, and left its maker's
+    Home. It stays a draft, listed with who declined it and why, and may be changed, deployed
+    again or discarded. Deploy to live again asks an Approver again, never its presser."""
+    view = await lab.start()
+    drafted_id = view["drafted_id"]
+    sent = (await lab.deploy(drafted_id, view["revision"], user="alice")).json()
+    first = sent["approval"]["approval_id"]
+    page = (await lab.call("bob", "GET", f"/api/v1/deploy-approvals/{first}")).json()
+    no = {"verdict": "decline", "digest": page["digest"], "reason": "Not needed"}
+    path = f"/api/v1/deploy-approvals/{first}/decisions"
+    assert (await lab.call("bob", "POST", path, no)).status_code == 201
+    await lab.work()
+
+    after = await lab.mine(drafted_id)
+    assert (after["state"], after["deploy"]["state"]) == ("draft", "declined")
+    assert (after["approval"]["decided_by"], after["approval"]["reason"]) == ("Bob", "Not needed")
+    assert (after["can_deploy"], after["can_discard"], after["why_not_deploy"]) == (
+        True,
+        True,
+        None,
+    )
+    listed = (await lab.call("alice", "GET", "/api/v1/drafted-workflows")).json()["drafted"]
+    assert [(i["state"], i["declined_by"], i["reason"]) for i in listed] == [
+        ("declined", "Bob", "Not needed")
+    ]
+
+    again = await lab.deploy(drafted_id, view["revision"], user="alice")
+    assert again.status_code == 200, again.text
+    asked = again.json()["approval"]
+    assert (asked["status"], asked["approval_id"] != first) == ("waiting", True)
+    own = await lab.call(
+        "alice",
+        "POST",
+        f"/api/v1/deploy-approvals/{asked['approval_id']}/decisions",
+        {"verdict": "approve", "digest": page["digest"]},
+    )
+    assert own.status_code == 403, "nobody approves their own press"
     assert lab.n8n.saved == []
 
 

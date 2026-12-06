@@ -3698,14 +3698,15 @@ function dPill(d) {
   if (d.status === 'inn8n') return ['In n8n', 'idle'];
   if (d.status === 'sent') return canDecide(d) ? ['Needs your approval', 'wait'] : ['Waiting for approval', 'wait'];
   if (d.status === 'live') return ['On', 'ok'];
-  if (d.status === 'declined') return ['Declined', 'idle'];
   if (d.status === 'discarded') return [nw('Discarded'), 'idle'];
   return ['Draft', 'idle'];
 }
-const dwListed = () => Object.keys(W.dw).filter((k) => ['sent', 'live', 'test_failed'].includes(W.dw[k].status));
+/* 6 Dec 2026 (W16h A2): a declined draft stays a Draft, listed with what happened, and keeps every way forward: Ask for a change, Edit in the sandbox, Deploy to live and Discard. */
+const dDeclined = (d) => `Bob declined it: ${d.declWhy}.`;
+const dwListed = () => Object.keys(W.dw).filter((k) => ['sent', 'live', 'test_failed', 'declined'].includes(W.dw[k].status));
 /* A drafted workflow is a Draft until it goes live, and Needs you for an Approver who may decide its deploy (ADR 0053, item 2). Its line says where it stands. */
 const dwState = (k) => (canDecide(W.dw[k]) ? [NEEDS, 'wait', NEEDS] : W.dw[k].status === 'live' ? ['On', 'on', 'On'] : ['Draft', 'idle', 'Draft']);
-const dwSub = (k) => (W.dw[k].status === 'live' ? `${dLiveLine(W.dw[k])} · test run passed` : W.dw[k].status === 'test_failed' ? nw('Test run stopped · never went live') : `Sent for approval at ${W.dw[k].sentAt}`);
+const dwSub = (k) => (W.dw[k].status === 'live' ? `${dLiveLine(W.dw[k])} · test run passed` : W.dw[k].status === 'test_failed' ? nw('Test run stopped · never went live') : W.dw[k].status === 'declined' ? nw(dDeclined(W.dw[k])) : `Sent for approval at ${W.dw[k].sentAt}`);
 /* A deploy whose test run didn't pass leaves a draft (W16c, 6 Dec 2026). Since W16d (ADR 0061, amended 6 Dec 2026) an Operator may test-run it again with Test run, which writes nothing and asks nobody, for 7 days, until someone presses Deploy to live or the draft changes. Once it may no longer, Test run goes and the page says why: Deploy to live tests it again. Deploy to live stays the one main button. */
 const D_TEST_FAILED = 'The test run stopped, so it never went live. The workflow stays as it was.';
 const D_AFTER_FAILED = 'Open the run to see why. Test run tries it again and writes nothing.';
@@ -3778,14 +3779,14 @@ function dFoot(d) {
   if (d.status === 'inn8n') return [nw('Open in the sandbox editor, with practice keys only.'), `<button class="btn sm" type="button" data-ddone="${k}">${nw('Done in the sandbox')}</button><button class="btn ghost sm" type="button" data-dstop="${k}">${nw('Stop editing')}</button>`];
   if (d.status === 'sent') return ['Waiting for an Approver. You can’t approve your own draft.', ''];
   if (d.status === 'live') return [`ok:${ICON.check}${nw(`${dLiveLine(d)}. The test run passed, so it’s on.`)}`, `<button class="btn ghost sm" type="button" data-open="dw:${k}">Open it</button>`];
-  if (d.status === 'declined') return [`Declined by Bob: ${lower(d.declWhy)}. ${nw('Nothing went live.')}`, ''];
   const n = dNeeded(d).length;
   const asked = d.opAsked && dNeeded(d).some((s) => s.op) ? 1 : 0;
   const left = n - asked;
   const fails = chkFails(d);
   const wait = left ? (left === 1 ? 'Answer 1 question first' : `Answer this question, then ${left - 1} more`) : n ? 'Waiting for an Operator to add a key' : nw(`Fix ${fails} ${fails === 1 ? 'check' : 'checks'} first`);
   const off = APPR.on || n || fails ? '' : nw('Approval is off, so it goes live as soon as you deploy it.');
-  return [d.cancelled ? 'This revision cancelled the waiting approval.' : off, `<button class="btn ghost sm" type="button" data-dask="${k}">Ask for a change</button>${W.maint && SBX === 'built' ? `<button class="btn ghost sm" type="button" data-dn8n="${k}">${nw('Edit in the sandbox')}</button>` : ''}${n || fails ? `<span class="waiting dwait">${wait}</span>` : SBX === 'building' ? `<span class="waiting dwait">${nw('Waiting for the sandbox')}</span>` : SBX === 'refused' ? `<span class="waiting dwait">${nw('Ask for a change first')}</span>` : SBX === 'silent' ? `<button class="btn sm" type="button" data-sbxagain>${nw('Try again')}</button>` : `<button class="btn sm" type="button" data-dsend="${k}">${nw('Deploy to live')}</button>`}`];
+  const said = d.status === 'declined' ? nw(`${dDeclined(d)} Nothing went live.`) : d.cancelled ? 'This revision cancelled the waiting approval.' : off;
+  return [said, `<button class="btn ghost sm" type="button" data-dask="${k}">Ask for a change</button>${W.maint && SBX === 'built' ? `<button class="btn ghost sm" type="button" data-dn8n="${k}">${nw('Edit in the sandbox')}</button>` : ''}${n || fails ? `<span class="waiting dwait">${wait}</span>` : SBX === 'building' ? `<span class="waiting dwait">${nw('Waiting for the sandbox')}</span>` : SBX === 'refused' ? `<span class="waiting dwait">${nw('Ask for a change first')}</span>` : SBX === 'silent' ? `<button class="btn sm" type="button" data-sbxagain>${nw('Try again')}</button>` : `<button class="btn sm" type="button" data-dsend="${k}">${nw('Deploy to live')}</button>`}`];
 }
 /* Discard sits last on a draft its drafter can still drop, and asks first. It withdraws an approval still waiting, removes the sandbox copy, and the draft leaves every list. The record stays. Not while it is drafting, open in the sandbox, approved or set up. */
 const dCanDiscard = (d) => W.user === 'alice' && ['draft', 'sent', 'declined'].includes(d.status);
@@ -3807,7 +3808,7 @@ function dCardInner(d) {
   const T = dT(d);
   const [pt, ps] = dPill(d);
   if (d.status === 'discarded') return `<div class="c-head"><b>${T.name}</b><span class="c-hr"><span class="pill" data-s="${ps}">${pt}</span></span></div><p class="small muted">${nw('Discarded. Nothing was set up.')}</p>`;
-  const editing = d.status === 'draft';
+  const editing = d.status === 'draft' || d.status === 'declined';
   const q = editing ? dQ(d) : null;
   const opS = editing && d.opAsked ? dNeeded(d).find((s) => s.op) : null;
   const rk = dRisks(d).length;
@@ -3932,7 +3933,7 @@ function dTyped(form) {
 }
 function dSend(k) {
   const d = W.dw[k];
-  if (!d || !['draft', 'test_failed'].includes(d.status) || dNeeded(d).length || chkFails(d)) return;
+  if (!d || !['draft', 'test_failed', 'declined'].includes(d.status) || dNeeded(d).length || chkFails(d)) return;
   if (APPR.on) Object.assign(d, { status: 'sent', sentAt: '9:05', appr: null, cancelled: false });
   else dWent(d, null, '9:05');
   refresh();

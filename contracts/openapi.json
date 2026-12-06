@@ -6771,6 +6771,18 @@
         "additionalProperties": false,
         "description": "A drafted workflow not in the platform's n8n yet, as Workflows lists it, so it can be found\nagain once the chat that made it is gone.",
         "properties": {
+          "declined_by": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The Approver who declined its deploy, by name, while its state is declined. A declined draft is still a draft, which its maker may change, deploy again or discard.",
+            "title": "Declined By"
+          },
           "drafted_id": {
             "title": "Drafted Id",
             "type": "string"
@@ -6791,6 +6803,18 @@
             ],
             "description": "The plan's name. Null until the first plan.",
             "title": "Name"
+          },
+          "reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The reason they gave.",
+            "title": "Reason"
           },
           "saved_at": {
             "description": "When its newest revision was asked for.",

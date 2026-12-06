@@ -291,6 +291,6 @@ describe('the deploy approval page for Deploy to live again (DG15b)', () => {
 
   it('says it stays off when a draft was declined', () => {
     const declined: DeployApprovalView = { ...view, approval: { ...view.approval, status: 'declined', decided_by: 'Bob' }, you_can_decide: false }
-    expect(text(draw(declined, null))).toContain('Declined by Bob. It stays off.')
+    expect(text(draw(declined, null))).toContain('Bob declined it. It stays off.')
   })
 })

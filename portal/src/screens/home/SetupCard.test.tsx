@@ -746,8 +746,8 @@ describe('the set-up card after Set up', () => {
 
   it('says who declined it and why, and offers Deploy to live again', () => {
     const html = building({ planner: view(declined) })
-    expect(pill(html)).toBe('Declined')
-    expect(text(html)).toContain('Declined: too risky as it is. Nothing went live.')
+    expect(pill(html), 'a declined draft is still a Draft (W16h A2)').toBe('Draft')
+    expect(text(html)).toContain('An Approver declined it: Too risky as it is. Nothing went live.')
     expect(buttons(html)).toEqual(['Deploy to live'])
   })
 

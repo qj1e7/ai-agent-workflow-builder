@@ -445,3 +445,11 @@ A step that calls a real address, or one no practice system stands in for, never
 Where to click: pick "Send leavers to the HR API". The practice result and the Approver's page both read the line under the cases.
 
 New words: "Tried 6 cases on practice systems: 6 passed, but practice didn’t run “Send to the HR API”." and "Practice didn’t run “Send to the HR API”. It calls a real address, so practice used a stand-in answer."
+
+## A declined draft stays a draft, 6 Dec 2026 (W16h A2)
+
+Once an Approver declines a draft's deploy, the draft stays a Draft. It stays on Home and Workflows with what happened, and its card keeps every way forward: Ask for a change, Edit in the sandbox (for an Operator with n8n access), Deploy to live, and Discard. Deploy to live asks an Approver again, under the same rules, and the person who pressed can't approve it.
+
+Where to click: send "Send leavers to the HR API", switch to Bob, Decline with "Not needed", then switch back to Alice.
+
+New words: "Bob declined it: Not needed." on the list, and "Bob declined it: Not needed. Nothing went live." on the card and the Approver's page. The old "Declined by Bob: not needed." and the Declined pill on a draft are gone.

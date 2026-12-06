@@ -683,10 +683,10 @@ async def test_a_declined_deploy_shows_the_reason_and_nothing_is_in_n8n(lab: Lab
     assert declined.status_code == 201, declined.text
     after = await lab.read(view["drafted_id"])
     assert (after["state"], after["deploy"]["state"], after["deploy"]["words"]) == (
-        "declined",
+        "draft",
         "declined",
         "Too risky as it is",
-    )
+    ), "a declined draft stays a draft (W16h A2)"
     assert lab.n8n.saved == []
     deploy = await record(lab, view["drafted_id"])
     assert lab.deploys is not None

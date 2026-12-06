@@ -69,7 +69,7 @@ describe('where the set-up stands, from the replay, the platform’s deploy and 
 
   it('has the drafted card’s pill for each stage, so the same words mean the same state', () => {
     const kinds = ['laying_out', 'ready', 'waiting', 'deploying', 'stopped', 'declined', 'on'] as const
-    expect(kinds.map((kind) => draftPill({ kind }).label)).toEqual(['Building', 'Draft', 'Waiting for approval', 'Deploying', 'Draft', 'Declined', 'On'])
+    expect(kinds.map((kind) => draftPill({ kind }).label)).toEqual(['Building', 'Draft', 'Waiting for approval', 'Deploying', 'Draft', 'Draft', 'On'])
   })
 })
 

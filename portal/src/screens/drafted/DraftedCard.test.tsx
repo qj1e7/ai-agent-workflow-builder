@@ -258,11 +258,13 @@ describe('the drafted workflow card', () => {
     expect(buttons(html)).not.toContain('Try again')
   })
 
-  it('says it was declined, by whom and why, and that nothing went live', () => {
+  it('stays a Draft once declined, says by whom and why, and keeps every way forward (W16h A2)', () => {
     const base = declined as DraftedWorkflowView
     const html = card({ ...base, approval: { ...base.approval!, status: 'declined', decided_by: 'Bob', reason: 'Wrong project or channel' } })
-    expect(text(html)).toContain('Revision 2 Declined')
-    expect(text(html)).toContain('Declined by Bob: wrong project or channel. Nothing went live.')
+    expect(text(html)).toContain('Revision 2 Draft')
+    expect(text(html)).toContain('Bob declined it: Wrong project or channel. Nothing went live.')
+    expect(buttons(html)).toEqual(buttons(card(ready as DraftedWorkflowView)))
+    expect(buttons(html)).toContain('Deploy to live')
   })
 
   it('says a new revision cancelled the waiting approval', () => {

@@ -21,7 +21,7 @@ describe('drafted workflow words', () => {
     expect(draftedPill('drafting')?.label).toBe('Drafting')
     expect(draftedPill('draft')?.label).toBe('Draft')
     expect(draftedPill('waiting')).toEqual({ label: 'Waiting for approval', tone: 'wait' })
-    expect(draftedPill('declined')).toEqual({ label: 'Declined', tone: 'quiet' })
+    expect(draftedPill('declined'), 'a declined draft is still a Draft (W16h A2)').toEqual(draftedPill('draft'))
     expect(draftedPill('deploying')).toEqual({ label: 'Deploying', tone: 'wait' })
     expect(draftedPill('not_drafted')).toBeNull()
   })
@@ -72,8 +72,8 @@ describe('drafted workflow words', () => {
     expect(addedWords(3)).toBe('Added 3 things every workflow needs.')
   })
 
-  it('says a decline in lower case, and what an older card and the box say', () => {
-    expect(declinedWords({ decided_by: 'Bob', reason: 'Not needed' })).toBe('Declined by Bob: not needed. Nothing went live.')
+  it('says a decline in the Approver’s own words, and what an older card and the box say', () => {
+    expect(declinedWords({ decided_by: 'Bob', reason: 'Not needed' })).toBe('Bob declined it: Not needed. Nothing went live.')
     expect(settledWords(1, 2)).toBe('Revision 1. Revision 2 is below.')
     expect(changingWords('Release check', 1)).toBe('Changing “Release check”, revision 1')
     expect(draftedTitle({ name: null, state: 'drafting' })).toBe('Drafting it as an n8n workflow')
@@ -128,7 +128,7 @@ describe('a drafted workflow not set up yet, found again on Workflows', () => {
     expect(draftedRowWords(unsent, NOW)).toEqual({ name: 'Morning Hacker News digest', sub: 'Last saved Today, 9:23.' })
     expect(draftedRowWords(sent, NOW)).toEqual({ name: 'Release check', sub: 'Sent for approval Today, 9:03.' })
     expect(draftedRowWords({ ...unsent, in_n8n: true }, NOW).sub, 'its pill says In n8n').toBe('Last saved Today, 9:23.')
-    expect(draftedRowWords({ ...unsent, state: 'declined' }, NOW).sub, 'its pill says Declined').toBe('Last saved Today, 9:23.')
+    expect(draftedRowWords({ ...unsent, state: 'declined', declined_by: 'Bob', reason: 'Not needed' }, NOW).sub, 'its pill says Draft').toBe('Bob declined it: Not needed.')
     expect(draftedRowWords({ ...unsent, state: 'deploying' }, NOW).sub).toBe('It’s being deployed to live now.')
     expect(draftedRowWords({ ...unsent, name: null, state: 'drafting' }, NOW), 'its pill says Drafting').toEqual({ name: 'Drafting it as an n8n workflow', sub: 'Last saved Today, 9:23.' })
   })
@@ -195,7 +195,7 @@ describe('the deploy line, a function of the deploy, the switch and the card', (
   })
 
   it('says a decline with who and why, as the card and the approval page both do', () => {
-    expect(words(declined)).toEqual(['Declined by Bob: not needed. Nothing went live.'])
+    expect(words(declined)).toEqual(['Bob declined it: Not needed. Nothing went live.'])
   })
 
   it('says what n8n did not take, and leaves the press to try it again', () => {

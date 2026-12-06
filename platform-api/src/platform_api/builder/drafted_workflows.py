@@ -1157,6 +1157,8 @@ class DraftedWorkflows:
         newest = kept.newest
         state: ListedState
         sent_at = None
+        declined_by: str | None = None
+        reason: str | None = None
         if newest.state == "drafting" and self._drafting_now(newest):
             state = "drafting"
         elif newest.state != "drafted" or newest.plan is None:
@@ -1169,6 +1171,11 @@ class DraftedWorkflows:
             state = lived
             if mine is not None and state == "waiting":
                 sent_at = mine.pressed_at
+            if mine is not None and state == "declined" and mine.approval_id is not None:
+                asked = await self._approvals.get(mine.approval_id)
+                said = None if asked is None else _approval_view(asked)
+                declined_by = None if said is None else said.decided_by
+                reason = None if said is None else said.reason
         return DraftedItemView(
             drafted_id=kept.drafted_id,
             use_case_id=kept.use_case_id,
@@ -1177,6 +1184,8 @@ class DraftedWorkflows:
             in_n8n=kept.in_n8n is not None,
             saved_at=newest.started_at,
             sent_at=sent_at,
+            declined_by=declined_by,
+            reason=reason,
         )
 
     def _ensure_copy(self, kept: Kept) -> None:
@@ -2305,6 +2314,11 @@ class DraftedWorkflows:
         waiting = [(s, q) for s, q in asked if s.mark == "needed" and q.waits is not None]
         stops = report.stops
         lived = _lived(mine)
+        if lived == "declined":
+            # W16h A2: a declined draft stays a draft. Its deploy and approval say who declined
+            # it and why, and every way forward stays: change it, deploy it again, discard it.
+            # Deploy to live again asks an Approver again, under the same rules.
+            lived = "draft"
         editing = lived == "draft" and kept.in_n8n is None
         checks = (
             await version_checks(self._places, newest.document, report, checked.settings)
@@ -2545,8 +2559,6 @@ def _not_now(state: DraftedState) -> str | None:
             return SETTING_UP
         case "deployed":
             return SET_UP_ALREADY
-        case "declined":
-            return "Declined. Ask for a change to deploy it again."
         case "drafting":
             return STILL_DRAFTING
         case "discarded":
