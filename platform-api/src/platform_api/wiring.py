@@ -1230,7 +1230,9 @@ async def build(settings: Settings) -> Services:
         system_keys=system_keys,
         team_defaults=team_defaults,
         key_sweep=key_sweep,
-        ended_tests=None if n8n.api is None else EndedTestRuns(db, n8n.api),
+        ended_tests=(
+            None if n8n.api is None else EndedTestRuns(db, n8n.api, settings.n8n_execution_age)
+        ),
         legacy_drain=(
             None
             if n8n_api is None or n8n.drafts is None or keys is None

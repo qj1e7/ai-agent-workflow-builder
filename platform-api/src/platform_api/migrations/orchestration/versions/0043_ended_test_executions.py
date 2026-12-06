@@ -7,27 +7,39 @@ down_revision = "0042"
 def upgrade() -> None:
     # Each execution of a test run that ended, which the platform deletes in its n8n once it has
     # read and kept n8n's record of it, so n8n has no Retry to press (ADR 0061, amended 6 Dec
-    # 2026, B1). The row is the delete's log: what was kept and when, when n8n deleted it, and
-    # each try that failed, with when the next one is due. A record is null only for an
-    # execution n8n no longer held when the platform came to read it.
+    # 2026, B1). The row is the delete's log: when the record was kept, when n8n deleted it, and
+    # each try that failed, with when the next one is due.
+    #
+    # The kept record sits in its own table, as `orchestration.n8n.kept_form` cuts it down: no
+    # item a block put out, no pin and no static data, only what the run page, the failure
+    # reader and the troubleshooter read. Its row goes once it is as old as n8n keeps an
+    # execution (EXECUTIONS_DATA_MAX_AGE), and the log stays (the security review of B1).
     op.execute("""
         CREATE TABLE orchestration.ended_test_executions (
             execution_id text PRIMARY KEY,
             run_id text NOT NULL REFERENCES orchestration.runs (run_id),
-            record jsonb,
             kept_at timestamptz,
             deleted_at timestamptz,
             tries integer NOT NULL DEFAULT 0 CHECK (tries >= 0),
             last_error text,
-            next_try_at timestamptz,
-            CONSTRAINT ended_test_executions_kept_with_its_time
-                CHECK ((record IS NULL) = (kept_at IS NULL))
+            next_try_at timestamptz
         );
         CREATE INDEX ended_test_executions_due
             ON orchestration.ended_test_executions (next_try_at) WHERE deleted_at IS NULL;
         GRANT SELECT, INSERT, UPDATE ON orchestration.ended_test_executions TO wab_orchestration;
+
+        CREATE TABLE orchestration.kept_executions (
+            execution_id text PRIMARY KEY
+                REFERENCES orchestration.ended_test_executions (execution_id),
+            record jsonb NOT NULL,
+            kept_at timestamptz NOT NULL
+        );
+        CREATE INDEX kept_executions_by_age ON orchestration.kept_executions (kept_at);
+        GRANT SELECT, INSERT, UPDATE, DELETE ON orchestration.kept_executions
+            TO wab_orchestration;
     """)
 
 
 def downgrade() -> None:
+    op.execute("DROP TABLE orchestration.kept_executions")
     op.execute("DROP TABLE orchestration.ended_test_executions")

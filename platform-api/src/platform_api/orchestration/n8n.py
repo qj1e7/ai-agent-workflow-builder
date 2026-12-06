@@ -1021,6 +1021,85 @@ class KeptRecords(Protocol):
         ...
 
 
+KEPT_EXECUTION_KEYS = (
+    "id",
+    "workflowId",
+    "status",
+    "mode",
+    "retryOf",
+    "workflowVersionId",
+    "waitTill",
+    "startedAt",
+    "stoppedAt",
+    "data",
+    "workflowData",
+)
+_KEPT_TRY = ("executionStatus", "startTime", "executionTime")
+_KEPT_ERROR = ("name", "message", "description", "httpCode")
+
+
+def kept_form(held: Mapping[str, Any]) -> dict[str, Any]:
+    """What the platform keeps of an ended test run's execution before n8n deletes it (ADR 0061,
+    amended 6 Dec 2026, B1), in n8n's own shape so `held_record` reads it as n8n's: the
+    execution's ids, status, mode, times and version; each block's tries with their status,
+    times and error words, and the error words an item carried (a block that goes on past its
+    failure passes it on); the Start from the Portal item's nonce only; n8n's error that ended
+    the execution, with its block's name and type; the block n8n would run next; and the
+    workflow it ran, as its blocks, wires and settings. Never an item a block put out, a pin or
+    the workflow's static data: those are what the test run read (the security review of B1)."""
+    data = _fields(held.get("data"))
+    result = _fields(data.get("resultData"))
+    workflow = _fields(held.get("workflowData"))
+    starts = {str(n.get("name")) for n in _nodes(workflow) if n.get("type") == START_TYPE}
+    run_data: dict[str, Any] = {}
+    for name, tries in _fields(result.get("runData")).items():
+        listed = [_fields(t) for t in cast(list[object], tries)] if isinstance(tries, list) else []
+        run_data[name] = [
+            _kept_try(t, name in (starts or {START_NAME}) and i == 0) for i, t in enumerate(listed)
+        ]
+    kept_result: dict[str, Any] = {"runData": run_data}
+    if isinstance(last := result.get("lastNodeExecuted"), str):
+        kept_result["lastNodeExecuted"] = last
+    if error := _fields(result.get("error")):
+        node = _fields(error.get("node"))
+        kept_error: dict[str, Any] = {k: error[k] for k in _KEPT_ERROR if k in error}
+        if node:
+            kept_error["node"] = {k: node[k] for k in ("name", "type") if k in node}
+        kept_result["error"] = kept_error
+    kept: dict[str, Any] = {k: held[k] for k in KEPT_EXECUTION_KEYS[:-2] if k in held}
+    kept["data"] = {"resultData": kept_result}
+    if isinstance(
+        running := _at(data, "executionData", "nodeExecutionStack", 0, "node", "name"), str
+    ):
+        kept["data"]["executionData"] = {"nodeExecutionStack": [{"node": {"name": running}}]}
+    if workflow:
+        kept["workflowData"] = {
+            k: workflow[k]
+            for k in ("id", "name", "nodes", "connections", "settings")
+            if k in workflow
+        }
+    return kept
+
+
+def _kept_try(given: Mapping[str, Any], start: bool) -> dict[str, Any]:
+    kept: dict[str, Any] = {k: given[k] for k in _KEPT_TRY if k in given}
+    if error := _fields(given.get("error")):
+        kept["error"] = {k: error[k] for k in _KEPT_ERROR if k in error}
+    items: list[dict[str, Any]] = []
+    if start and isinstance(nonce := _at(given, "data", "main", 0, 0, "json", "nonce"), str):
+        items.append({"json": {"nonce": nonce}})
+    for output in cast(list[object], _at(given, "data", "main") or []):
+        for item in cast(list[object], output) if isinstance(output, list) else []:
+            said = _at(item, "json", "error")
+            if not isinstance(said, str):
+                said = _fields(said).get("message")
+            if isinstance(said, str) and said.strip():
+                items.append({"json": {"error": said}})
+    if items:
+        kept["data"] = {"main": [items]}
+    return kept
+
+
 def held_record(held: Mapping[str, Any]) -> ExecutionRecord:
     """An execution as n8n sent it, read as any execution n8n holds is."""
     try:

@@ -7,8 +7,10 @@ pin, and starts again only from its trigger. A test run stops at its approval st
 nobody either, and from DG7 one with no approval step ends at its first write as passed, with
 what it would make (spike DG-S2)."""
 
+import json
 from collections.abc import Mapping
 from dataclasses import replace
+from datetime import timedelta
 from typing import Any, Literal, cast, get_args
 
 import pytest
@@ -16,7 +18,7 @@ import pytest
 from platform_api.monitoring.troubleshooter import CannotRetry
 from platform_api.orchestration import RunSpec, WorkflowPlan, pin_for_tests, unpinned_for_tests
 from platform_api.orchestration.ended_tests import RETRY_AFTER, EndedTestRuns, KeptExecutions
-from platform_api.orchestration.n8n import N8nApi, N8nExecutions, N8nWorkflows
+from platform_api.orchestration.n8n import KEPT_EXECUTION_KEYS, N8nApi, N8nExecutions, N8nWorkflows
 from platform_api.orchestration.n8n_call_book import CallBook
 from platform_api.orchestration.n8n_calls import (
     TEST_RUN_STOPS,
@@ -70,7 +72,7 @@ from tests.test_drafted_layout import block, laid, release_check, wire
 from tests.test_n8n_api import api_for
 from tests.test_n8n_builder import lab
 from tests.test_n8n_calls import SAFE_BY_ALICE, WORKFLOW
-from tests.test_n8n_engine import OWN, Engine, e, nodes_of
+from tests.test_n8n_engine import OWN, READ_BLOCK, TOP_STORIES, Engine, e, nodes_of
 from tests.test_n8n_tell import Tells, t
 from tests.test_n8n_versions import Versions, v
 from tests.test_n8n_wait import resume_url
@@ -447,7 +449,29 @@ async def a_run_in_n8n(
     failed = ("Read release", "It did not answer.") if status == "error" else None
     n8n.execution(execution, status, workflow_id=target.workflow_id, mode="manual", failed=failed)
     ran = n8n.executions[execution]["data"]["resultData"]["runData"]
-    ran["Read release"] = [{"executionStatus": status, "data": {"main": [[{"json": {"n": 1}}]]}}]
+    ran["Read release"] = [
+        {
+            "executionStatus": status,
+            "startTime": 1,
+            "executionTime": 2,
+            "data": {"main": [[{"json": {"summary": TICKET_BODY}}, {"json": {"error": "Gone."}}]]},
+        }
+    ]
+    ran["Start from the Portal"] = [
+        {
+            "executionStatus": "success",
+            "data": {"main": [[{"json": {"nonce": f"nonce-{execution}", "who": TICKET_BODY}}]]},
+        }
+    ]
+    held = n8n.executions[execution]
+    held["workflowData"] = {
+        "id": target.workflow_id,
+        "nodes": [READ_BLOCK, TOP_STORIES],
+        "connections": {},
+        "settings": {"executionOrder": "v1"},
+        "pinData": {"Top stories": [{"json": {"summary": TICKET_BODY}}]},
+        "staticData": {"seen": TICKET_BODY},
+    }
     if ended:
         stopped = Failure(FailureReason.TIMED_OUT, "n8n did not come back.", retryable=True)
         async with e.h.db.transaction("orchestration") as uow:
@@ -456,6 +480,10 @@ async def a_run_in_n8n(
             moved = cast(Any, record.state).fail(stopped)
             await Store().save_run(uow, record, moved.state)
     return run_id
+
+
+TICKET_BODY = "Payroll for Jane Tan, account 1234-5678"
+"""Something a test run read, which the platform never keeps once n8n deletes its execution."""
 
 
 def readers(e: Engine, n8n: FakeN8n) -> tuple[N8nApi, RunsInN8n, N8nWorkflows]:
@@ -483,7 +511,7 @@ async def test_safety_an_ended_test_run_s_execution_is_kept_then_gone_from_n8n(e
     before = {kind: await view.read(run_id) for kind, run_id in tests.items()}
     stops = [await failures.failure(N8nExecutionId(str(100 + i))) for i in range(5)]
 
-    deleted = await EndedTestRuns(e.h.db, api).sweep()
+    deleted = await EndedTestRuns(e.h.db, api, KEEP_FOR).sweep()
 
     assert sorted(deleted) == ["100", "101", "102", "103", "104"]
     assert sorted(n8n.executions) == ["200", "201", "202"], "a live run's and running ones stay"
@@ -492,14 +520,15 @@ async def test_safety_an_ended_test_run_s_execution_is_kept_then_gone_from_n8n(e
     fresh = N8nWorkflows(api, e.h.db)
     assert [await fresh.failure(N8nExecutionId(str(100 + i))) for i in range(5)] == stops
     logged = await e.rows(
-        "SELECT execution_id, run_id, record ->> 'status' AS status FROM"
-        " orchestration.ended_test_executions WHERE deleted_at IS NOT NULL ORDER BY 1"
+        "SELECT t.execution_id, t.run_id, k.record ->> 'status' AS status"
+        " FROM orchestration.ended_test_executions t JOIN orchestration.kept_executions k"
+        " USING (execution_id) WHERE t.deleted_at IS NOT NULL ORDER BY 1"
     )
     assert logged == [
         {"execution_id": str(100 + i), "run_id": run_id, "status": "error"}
         for i, run_id in enumerate(tests.values())
     ]
-    assert await EndedTestRuns(e.h.db, api).sweep() == [], "each is deleted once"
+    assert await EndedTestRuns(e.h.db, api, KEEP_FOR).sweep() == [], "each is deleted once"
 
 
 async def test_safety_a_failed_delete_is_tried_again_after_a_short_wait(e: Engine):
@@ -509,7 +538,7 @@ async def test_safety_a_failed_delete_is_tried_again_after_a_short_wait(e: Engin
     api, _, _ = readers(e, n8n)
     await a_run_in_n8n(e, n8n, "100", replace(OWN, test=True, stops_at_gate=True))
     n8n.delete_answers = [502]
-    sweep = EndedTestRuns(e.h.db, api)
+    sweep = EndedTestRuns(e.h.db, api, KEEP_FOR)
 
     assert await sweep.sweep() == []
     assert await sweep.sweep() == [], "not again at once"
@@ -521,3 +550,60 @@ async def test_safety_a_failed_delete_is_tried_again_after_a_short_wait(e: Engin
 
     assert await sweep.sweep() == ["100"]
     assert "100" not in n8n.executions and n8n.deletes == ["100", "100"]
+
+
+KEEP_FOR = timedelta(hours=336)
+
+
+async def test_safety_the_platform_keeps_no_data_a_test_run_read(e: Engine):
+    """The security review of B1: the kept copy holds only what the run page, the failure reader
+    and the troubleshooter read, never an item a block put out, a pin or static data. Kept: the
+    execution's ids, status, mode, times and version; each block's tries with their status,
+    times, error words and the error words an item carried; the start item's nonce; n8n's error
+    that ended it, with its block's name and type; the block it would run next; and the workflow
+    it ran, as its blocks, wires and settings."""
+    n8n = FakeN8n()
+    api, _, _ = readers(e, n8n)
+    await a_run_in_n8n(e, n8n, "100", replace(OWN, test=True, stops_at_gate=True))
+
+    assert await EndedTestRuns(e.h.db, api, KEEP_FOR).sweep() == ["100"]
+
+    [kept] = await e.rows("SELECT record FROM orchestration.kept_executions")
+    assert TICKET_BODY not in json.dumps(kept), "nothing it read"
+    record = kept["record"]
+    assert set(record) <= set(KEPT_EXECUTION_KEYS)
+    assert set(record["workflowData"]) <= {"id", "name", "nodes", "connections", "settings"}
+    assert record["data"]["resultData"]["runData"]["Read release"] == [
+        {
+            "executionStatus": "error",
+            "startTime": 1,
+            "executionTime": 2,
+            "data": {"main": [[{"json": {"error": "Gone."}}]]},
+        }
+    ]
+
+
+async def test_a_kept_copy_goes_once_it_is_as_old_as_n8n_would_keep_its_execution(e: Engine):
+    """n8n prunes an execution after EXECUTIONS_DATA_MAX_AGE hours, 336 unless set. The kept copy
+    goes then too, and the delete's log stays, so the sweep never reads the execution again."""
+    n8n = FakeN8n()
+    api, view, _ = readers(e, n8n)
+    run_id = await a_run_in_n8n(e, n8n, "100", replace(OWN, test=True, stops_at_gate=True))
+    sweep = EndedTestRuns(e.h.db, api, KEEP_FOR)
+    assert await sweep.sweep() == ["100"]
+
+    e.h.advance(KEEP_FOR - timedelta(minutes=1))
+    await sweep.sweep()
+    assert len(await e.rows("SELECT 1 FROM orchestration.kept_executions")) == 1
+
+    e.h.advance(timedelta(minutes=2))
+    await sweep.sweep()
+
+    assert await e.rows("SELECT 1 FROM orchestration.kept_executions") == []
+    [logged] = await e.rows(
+        "SELECT deleted_at IS NOT NULL AS deleted FROM orchestration.ended_test_executions"
+    )
+    assert logged == {"deleted": True}
+    seen = await view.read(run_id)
+    assert seen is not None and not seen.read_n8n, "as when n8n has pruned it"
+    assert n8n.deletes == ["100"]

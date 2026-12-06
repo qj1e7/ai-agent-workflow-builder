@@ -4,7 +4,11 @@ or not. Once a test run has ended, a deploy's, a draft's, a change's, a fix's or
 workflow's, the platform reads n8n's record of each of its executions, keeps it, and deletes the
 execution in its n8n. What read n8n's record before reads the kept copy after. A live run's
 execution is never deleted, nor one n8n still runs or waits in. Each delete is logged, and one
-that fails is tried again after a short wait."""
+that fails is tried again after a short wait.
+
+The copy holds only what those readers read (`n8n.kept_form`), never what the test run read, and
+goes once it is as old as n8n keeps an execution, EXECUTIONS_DATA_MAX_AGE hours (the security
+review of B1). The delete's log stays."""
 
 import asyncio
 import contextlib
@@ -16,6 +20,7 @@ from typing import Any, Literal, LiteralString, Protocol
 from psycopg.types.json import Jsonb
 
 from platform_api.db import Database
+from platform_api.orchestration.n8n import kept_form
 from platform_api.orchestration.n8n_run_view import ENDED
 from platform_api.shared import RunId
 
@@ -59,8 +64,7 @@ class KeptExecutions:
         async with self._db.connection("orchestration") as conn:
             row = await (
                 await conn.execute(
-                    "SELECT record FROM orchestration.ended_test_executions"
-                    " WHERE execution_id = %s AND record IS NOT NULL",
+                    "SELECT record FROM orchestration.kept_executions WHERE execution_id = %s",
                     (execution_id,),
                 )
             ).fetchone()
@@ -82,13 +86,16 @@ LIMIT %s
 
 
 class EndedTestRuns:
-    def __init__(self, db: Database, n8n: HeldExecutions) -> None:
+    def __init__(self, db: Database, n8n: HeldExecutions, keep_for: timedelta) -> None:
+        """`keep_for`: how long n8n keeps an execution, EXECUTIONS_DATA_MAX_AGE."""
         self._db = db
         self._n8n = n8n
+        self._keep_for = keep_for
 
     async def sweep(self) -> list[str]:
-        """Deletes in n8n each execution of a test run that ended, once its record is kept.
-        The executions it deleted."""
+        """Deletes in n8n each execution of a test run that ended, once its record is kept, and
+        each kept record as old as n8n keeps an execution. The executions it deleted in n8n."""
+        await self._prune()
         async with self._db.connection("orchestration") as conn:
             rows = await (
                 await conn.execute(_DUE, (sorted(ENDED), self._db.clock(), AT_MOST))
@@ -131,10 +138,22 @@ class EndedTestRuns:
         async with self._db.transaction("orchestration") as uow:
             await uow.conn.execute(
                 "INSERT INTO orchestration.ended_test_executions"
-                " (execution_id, run_id, record, kept_at) VALUES (%s, %s, %s, %s)"
-                " ON CONFLICT (execution_id) DO UPDATE SET record = EXCLUDED.record,"
-                " kept_at = EXCLUDED.kept_at",
-                (execution_id, run_id, Jsonb(dict(held)), uow.now),
+                " (execution_id, run_id, kept_at) VALUES (%s, %s, %s)"
+                " ON CONFLICT (execution_id) DO UPDATE SET kept_at = EXCLUDED.kept_at",
+                (execution_id, run_id, uow.now),
+            )
+            await uow.conn.execute(
+                "INSERT INTO orchestration.kept_executions (execution_id, record, kept_at)"
+                " VALUES (%s, %s, %s) ON CONFLICT (execution_id) DO UPDATE SET"
+                " record = EXCLUDED.record, kept_at = EXCLUDED.kept_at",
+                (execution_id, Jsonb(kept_form(held)), uow.now),
+            )
+
+    async def _prune(self) -> None:
+        async with self._db.transaction("orchestration") as uow:
+            await uow.conn.execute(
+                "DELETE FROM orchestration.kept_executions WHERE kept_at <= %s",
+                (uow.now - self._keep_for,),
             )
 
     async def _gone(self, execution_id: str, run_id: RunId) -> None:
