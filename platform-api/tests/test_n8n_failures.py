@@ -14,7 +14,9 @@ import pytest
 from fastapi.testclient import TestClient
 
 from platform_api.db import json
+from platform_api.monitoring.troubleshooter import CannotRetry, answers
 from platform_api.orchestration.approvals import Verdict
+from platform_api.orchestration.jira_tickets import QUERY_REFUSED
 from platform_api.orchestration.n8n_call_service import (
     CallBook,
     FailedRun,
@@ -38,6 +40,7 @@ from platform_api.orchestration.n8n_calls import (
     PlatformWorkflow,
     ProposeCall,
     ReadCall,
+    Refused,
     StartedExecution,
     StillRunning,
     TryLater,
@@ -53,6 +56,7 @@ from platform_api.orchestration.runs import (
     Stage,
     Succeeded,
     Working,
+    failed_data,
 )
 from platform_api.orchestration.self_test import SelfTests, SelfTestsSeen
 from platform_api.orchestration.service import Retried
@@ -258,7 +262,7 @@ class Reports:
         return run_id
 
 
-def reports_for(h: Harness) -> Reports:
+def reports_for(h: Harness, sources: FakeSources | None = None) -> Reports:
     n8n, workflows, failures = FakeN8n(), FakeWorkflows(), FakeFailures()
     calls = NodeCalls(
         h.db,
@@ -268,7 +272,7 @@ def reports_for(h: Harness) -> Reports:
         NodeCatalog(workflows, FakeSources(), [JIRA]),
         workflows,
         n8n,
-        FakeSources(),
+        sources or FakeSources(),
         {},
         failures=failures,
     )
@@ -315,6 +319,61 @@ async def test_a_place_the_source_does_not_have_fails_the_run_with_no_retry(r: R
     failure = run.state.failure
     assert failure.message.startswith(f"GitHub can’t find {REPO}, so “Read release” stopped.")
     assert not failure.retryable
+
+
+JIRA_READ = ReadCall("jira_tickets", "MOCK", "nosuchfield = 1")
+JIRA_REFUSED = QUERY_REFUSED.format(project="MOCK", status=" (400)")
+OUR_JIRA_READ = {
+    "name": "Read stale open tickets",
+    "type": "CUSTOM.wabRead",
+    "parameters": {"source": "jira_tickets", "place": "MOCK"},
+}
+
+
+async def test_a_read_its_source_refused_fails_the_run_with_no_retry(postgres: PostgresUrls):
+    """W16d item 7, as in run_01M92EHNAF9SWTFG731THEV85S: Jira answered 400 to the block's query,
+    so our platform refused the read and the block stopped. A retry asks the same and is refused
+    the same way, so the run can't be retried."""
+    async with open_harness(postgres) as h:
+        r = reports_for(h, FakeSources(refusing=JIRA_REFUSED))
+        r.started("101")
+        assert await r.call("101", JIRA_READ, "Read stale open tickets") == Refused(
+            422, JIRA_REFUSED
+        )
+        reported = await r.report(
+            node="Read stale open tickets", message=JIRA_REFUSED, block=OUR_JIRA_READ
+        )
+        assert isinstance(reported, FailedRun)
+        failure = (await r.runs())[0].state
+        assert isinstance(failure, Failed)
+        assert failure.failure.message.startswith(
+            "Stopped before it read anything. In “Read stale open tickets”, Jira refused to read "
+            "MOCK (400)."
+        )
+        assert not failure.failure.retryable
+        check = await h.orchestrator.check_retry(failure.run_id)
+        assert isinstance(check, CannotRetry)
+        assert check.next == "change"
+        said = answers(failed_data(failure.stage, failure.failure), check=check)
+        assert said.safe_to_retry == (
+            "No. This kind of stop can’t be retried. Change the query or setting through a "
+            "sandbox copy."
+        )
+        assert (said.retry.possible, said.next) == (False, "change"), "Change it, never Retry"
+
+
+async def test_a_stop_at_another_block_after_a_refused_read_can_still_be_retried(
+    postgres: PostgresUrls,
+):
+    """Only the block whose read our platform refused stops for good."""
+    async with open_harness(postgres) as h:
+        r = reports_for(h, FakeSources(refusing=JIRA_REFUSED))
+        r.started("101")
+        await r.call("101", JIRA_READ, "Read stale open tickets")
+        assert isinstance(await r.report(node="Compare"), FailedRun)
+        failure = (await r.runs())[0].state
+        assert isinstance(failure, Failed)
+        assert failure.failure.retryable
 
 
 async def test_a_report_without_a_link_shows_the_run_that_stopped_before_reading(r: Reports):

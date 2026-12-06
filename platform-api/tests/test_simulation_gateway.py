@@ -44,6 +44,7 @@ from platform_api.orchestration.n8n_calls import (
     ProposeCall,
     ReadFailed,
     ReadItems,
+    ReadRefused,
     RecordCall,
     Recorded,
     TellCall,
@@ -53,6 +54,7 @@ from platform_api.orchestration.n8n_calls import (
 )
 from platform_api.orchestration.sandbox import DraftCopies, SandboxAccounts, copy_owner
 from platform_api.orchestration.simulated_calls import (
+    SOURCE_NOT_FOUND,
     VERSION_BLOCKS_LIMIT,
     MockGitHub,
     Scenario,
@@ -459,6 +461,19 @@ def test_a_missing_repository_is_played_as_the_real_read_answers_it(
         gateway.run(scenario({"Read releases": answer}))
         played = gateway.call("calls/read", READ)
     assert (played.status_code, played.json()) == (404, {"detail": "GitHub can’t find a/b."})
+
+
+@pytest.mark.parametrize(
+    ("source", "place"), [("confluence_page", "123456"), ("jira_tickets", "MOCK")]
+)
+def test_a_place_not_found_is_refused_for_every_source_as_the_live_read_refuses_it(
+    gw: Gateway, source: str, place: str
+) -> None:
+    """W16d item 7: the live read refuses a page or a project its source doesn't have, since a
+    retry finds none either, so practice refuses it too instead of saying try again."""
+    gw.run(scenario({"Read releases": {"serve": "not_found"}}))
+    missing = gw.call("calls/read", {**READ, "source": source, "place": place})
+    assert (missing.status_code, missing.json()) == (422, {"detail": SOURCE_NOT_FOUND})
 
 
 def test_mock_github_failing_is_a_try_again() -> None:
@@ -990,7 +1005,7 @@ async def test_mock_github_answers_as_the_read_block_expects() -> None:
         {"kind": "release", "id": "1.2.16", "name": "1.2.16", "published_at": "2026-10-28"}
     ]
     assert await mock.releases("a/missing") == NotFoundAtSource("GitHub", "a/missing")
-    assert isinstance(await mock.releases("../../user"), ReadFailed)
+    assert isinstance(await mock.releases("../../user"), ReadRefused), "as the live read refuses it"
     await client.aclose()
     assert asked == [
         "http://mock-github:8200/repos/a/b/releases?per_page=100",

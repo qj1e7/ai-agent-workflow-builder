@@ -49,6 +49,7 @@ from platform_api.orchestration import (
     Publisher,
     RanVersion,
     ReadFailed,
+    ReadRefused,
     ReadSources,
     RunSpec,
     SettingsCheck,
@@ -373,6 +374,8 @@ class BuilderWorkflowFacts:
         match await self._github.releases(place):
             case GitHubNotRead(failure="not_found"):
                 return NotFoundAtSource("GitHub", place)
+            case GitHubNotRead(failure="refused") as failed:
+                return ReadRefused(not_read_words(failed))
             case GitHubNotRead() as failed:
                 return ReadFailed(not_read_words(failed))
             case GitHubReleases(releases=found):

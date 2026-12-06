@@ -9,6 +9,7 @@ from typing import Any
 from platform_api.monitoring.events import RunFailedData
 from platform_api.monitoring.troubleshooter import (
     ADVICE,
+    answers,
     asks_the_model,
     explain_failure,
     what_happened,
@@ -89,3 +90,21 @@ def test_the_troubleshooter_heads_our_block_s_stop_with_our_first_sentence():
 def test_words_that_name_another_block_are_not_read_as_ours():
     failure = run_failed(stopped(JIRA_REFUSED), block="Another block")
     assert what_happened(failure) == ADVICE["WorkflowNodeError"].explanation
+
+
+def test_a_read_our_platform_refused_says_a_retry_won_t_help_and_to_change_it():
+    """W16d item 7: the source refused the read itself, so the run can't be retried. Safe to
+    retry says so in two short sentences, and the next step is Change it, never Retry."""
+    for message in (stopped(JIRA_REFUSED), stopped(JIRA_REFUSED, read_anything=False)):
+        failure = run_failed(message).model_copy(update={"retryable": False})
+        assert what_happened(failure) == HEADLINE
+        found = answers(failure)
+        assert found.safe_to_retry == (
+            "No. This kind of stop can’t be retried. Change the query or setting through a "
+            "sandbox copy."
+        )
+        assert (found.retry.possible, found.next) == (False, "change")
+        advice = explain_failure(failure)
+        assert advice.suggested_action == "change_it"
+        assert "Retry" not in advice.suggestion
+        assert not asks_the_model(failure)

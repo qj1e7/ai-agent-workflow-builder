@@ -567,6 +567,13 @@ class ReadRefused:
     detail: str
 
 
+def refuses(status: int | None) -> bool:
+    """Whether a source's answer refused the request itself: a 4xx other than 408 (it waited too
+    long) and 429 (asked too often), so every try is refused the same way. Each reader makes its
+    read a ReadRefused by this one rule, and anything else a ReadFailed."""
+    return status is not None and 400 <= status < 500 and status not in (408, 429)
+
+
 type ReadItems = Sequence[Mapping[str, Json]]
 
 
@@ -1323,13 +1330,14 @@ def speaks_for_us(failed: FailedExecution) -> bool:
     return ours and failed.end == "error" and failed.own_error is None
 
 
-def block_failure(failed: FailedExecution, read_anything: bool) -> Failure:
-    """How a failed block fails its run. A place its source doesn't have stops a retry the same
-    way, so that run can't be retried, and every screen reads it from this one fact. Whether the
+def block_failure(failed: FailedExecution, read_anything: bool, refused_read: bool) -> Failure:
+    """How a failed block fails its run. A place its source doesn't have, or a read our platform
+    refused (`refused_read`, as when the source refused the query), stops a retry the same way,
+    so that run can't be retried, and every screen reads it from this one fact. Whether the
     cause is inside the workflow is n8n's account of the block's own error, apart from that: a
     block whose code or setting broke may still be retried."""
     stop = source_stop(failed.node, failed.block, failed.message)
-    retryable = stop is None or stop.delay != "not_found"
+    retryable = not refused_read and (stop is None or stop.delay != "not_found")
     words = failure_words(failed, read_anything)
     own = failed.own_error if stop is None else None
     return Failure(FailureReason.WORKFLOW_NODE_ERROR, words, retryable, failed.node, own)

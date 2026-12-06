@@ -499,7 +499,8 @@ class NodeCalls:
                 state
             ) not in (None, failed.execution_id):
                 return LeftAsIs(f"The run is {state_name(state)}, so it stays as it is.")
-            failure = block_failure(failed, read_anything=True)
+            refused = await self._book.refused_read(uow, failed.execution_id, failed.node)
+            failure = block_failure(failed, read_anything=True, refused_read=refused)
             await self._commit(uow, record, state.fail(failure))
             await self._store.cancel_outbox(uow, run_id)
         return FailedRun(run_id)
@@ -526,7 +527,8 @@ class NodeCalls:
             record = await self._store.load_run(uow, run_id, lock=True)
             assert record is not None
             read = await self._book.results_in_run(uow, run_id)
-            failure = block_failure(failed, read_anything=bool(read))
+            refused = await self._book.refused_read(uow, execution, failed.node)
+            failure = block_failure(failed, read_anything=bool(read), refused_read=refused)
             writing = await self._book.writing(uow, execution)
             moved = fail_by_report(record.state, execution, failure, writing)
             if moved is None and writing and isinstance(record.state, Acting):

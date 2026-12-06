@@ -66,6 +66,7 @@ from platform_api.orchestration.n8n_calls import (
     ProposeCall,
     ReadCall,
     ReadFailed,
+    ReadRefused,
     RecordCall,
     Recorded,
     Refused,
@@ -78,6 +79,7 @@ from platform_api.orchestration.n8n_calls import (
     WriteCall,
     not_shown,
     read_answer,
+    refuses,
     release_compared,
     release_of,
 )
@@ -101,9 +103,8 @@ TOO_MANY_CALLS = Refused(409, "This simulated run made too many calls, so the ga
 TOO_MUCH = Refused(409, "This simulated run sent too much, so the gateway stopped it.")
 N8N_SILENT = TryLater("The simulation n8n did not answer.")
 SOURCE_NOT_FOUND = "The place was not found at the source."
-"""What a Read of a source the real platform answers with a try again gets for a place not
-found, as a Confluence page. Where the real read refuses, as GitHub's, the simulation refuses as
-it does (`_not_found`)."""
+"""What a Read of a source other than GitHub's releases is refused with for a place not found,
+as a Confluence page, as the real read refuses it (`_not_found`)."""
 SOURCE_TIMED_OUT = "The source did not answer in time."
 AGENT_TIMED_OUT = "The agent did not answer in time."
 
@@ -250,11 +251,12 @@ class ExecutionReads(Protocol):
 
 
 def _not_found(source: str, place: str) -> CallResult:
-    """A place not found, played as the real read answers it: for GitHub's releases, the answer
-    `read_answer` gives our API's read of a repository GitHub doesn't have."""
+    """A place not found, played as the real read answers it: refused, since a retry finds none
+    either, and for GitHub's releases in the words our API's read of a repository GitHub
+    doesn't have gives."""
     if source == GITHUB_RELEASES:
         return read_answer(NotFoundAtSource("GitHub", place))
-    return TryLater(SOURCE_NOT_FOUND)
+    return read_answer(ReadRefused(SOURCE_NOT_FOUND))
 
 
 class ReleaseReads(Protocol):
@@ -292,7 +294,7 @@ class MockGitHub:
 
     async def releases(self, repo: str) -> SourceRead:
         if not REPO.match(repo) or ".." in repo:
-            return ReadFailed(f"“{repo}” is not a GitHub repository name.")
+            return ReadRefused(f"“{repo}” is not a GitHub repository name.")
         try:
             response = await self._client.get(
                 f"{self._base_url}/repos/{repo}/releases", params={"per_page": "100"}
@@ -302,7 +304,8 @@ class MockGitHub:
         if response.status_code == 404:
             return NotFoundAtSource("GitHub", repo)
         if response.status_code != 200:
-            return ReadFailed(f"Mock GitHub answered {response.status_code}.")
+            said = f"Mock GitHub answered {response.status_code}."
+            return ReadRefused(said) if refuses(response.status_code) else ReadFailed(said)
         found: object = response.json()
         listed = cast(list[object], found) if isinstance(found, list) else []
         items: list[Mapping[str, Json]] = []

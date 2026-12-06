@@ -70,7 +70,7 @@ async def failed_in(record: dict[str, Any]) -> FailedExecution:
 async def stop_of(record: dict[str, Any]) -> RunFailedData:
     """The run_failed event the platform writes for this record, by the production path."""
     failed = await failed_in(record)
-    return failed_data(Stage.WORKING, block_failure(failed, read_anything=True))
+    return failed_data(Stage.WORKING, block_failure(failed, read_anything=True, refused_read=False))
 
 
 async def expression_stop(block: dict[str, Any]) -> RunFailedData:

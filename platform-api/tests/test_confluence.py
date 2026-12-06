@@ -239,14 +239,14 @@ async def test_a_page_the_key_can_t_read_fails_with_confluence_s_answer(wiki: Fa
         403,
     )
     read = await wiki.pages_allowed().read(CONFLUENCE_PAGE, "555", None)
-    assert read == ReadFailed("Confluence refused to read the page (403).")
+    assert read == ReadRefused("Confluence refused to read the page (403).")
 
 
 async def test_a_page_confluence_no_longer_has_reads_as_none(wiki: FakeWiki):
     del wiki.pages["777"]
     assert await wiki.pages_allowed().read_page(PATCHES.id) is None
     read = await wiki.pages_allowed().read(CONFLUENCE_PAGE, PATCHES.id, None)
-    assert read == ReadFailed("Confluence has no page 777 now.")
+    assert read == ReadRefused("Confluence has no page 777 now."), "a retry finds none either"
 
 
 async def test_a_refused_key_is_not_an_outage_and_says_which_key_to_replace(wiki: FakeWiki):

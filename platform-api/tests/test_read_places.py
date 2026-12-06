@@ -18,7 +18,6 @@ from platform_api.orchestration.n8n_calls import (
     ProposeCall,
     ReadCall,
     Refused,
-    TryLater,
     read_answer,
 )
 from platform_api.settings import settings_from_env
@@ -91,8 +90,8 @@ async def test_a_confluence_page_the_key_reaches_is_read_by_its_id_and_one_it_ca
     answer = read_answer(await pages.read(CONFLUENCE_PAGE, "999", None))
     assert isinstance(answer, Answer)
     assert [item["title"] for item in answer.items] == ["Board salaries"]
-    assert read_answer(await pages.read(CONFLUENCE_PAGE, "555", None)) == TryLater(
-        "Confluence refused to read the page (403)."
+    assert read_answer(await pages.read(CONFLUENCE_PAGE, "555", None)) == Refused(
+        422, "Confluence refused to read the page (403)."
     )
 
 

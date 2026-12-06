@@ -14,14 +14,7 @@ from collections.abc import Mapping, Sequence
 from datetime import UTC, datetime
 from typing import Final, Protocol
 
-from platform_api.orchestration.jira import (
-    JiraError,
-    JiraIssue,
-    JiraProject,
-    JiraRefused,
-    JiraUnavailable,
-    SearchResult,
-)
+from platform_api.orchestration.jira import JiraError, JiraIssue, JiraProject, SearchResult
 from platform_api.orchestration.n8n_calls import (
     JIRA_TICKETS,
     READ_LIMIT,
@@ -30,6 +23,7 @@ from platform_api.orchestration.n8n_calls import (
     ReadFailed,
     ReadRefused,
     SourceRead,
+    refuses,
 )
 from platform_api.orchestration.write_actions import Json
 from platform_api.shared import STORED_JIRA_PROJECT_PATTERN
@@ -128,8 +122,9 @@ class JiraTickets:
 
     async def read(self, source: str, place: str, query: str | None) -> SourceRead:
         """At most READ_LIMIT of the project's tickets, in the query's order. A read Jira
-        refuses is refused in our words, since asking again changes nothing. A Jira that is down
-        is a try again. Only tickets of the project pass on, whatever Jira sends."""
+        refuses (`refuses`) is refused in our words, since asking again changes nothing. A Jira
+        that is down, slow or busy is a try again. Only tickets of the project pass on, whatever
+        Jira sends."""
         if source != JIRA_TICKETS or STORED_JIRA_PROJECT_PATTERN.match(place) is None:
             return NOT_A_PROJECT
         jql = scoped(place, query or "")
@@ -137,12 +132,11 @@ class JiraTickets:
             return jql
         try:
             page = await self._jira.jql(jql, READ_LIMIT)
-        except JiraRefused as refused:
-            log.warning("Jira refused a Read block's query in %s: %s", place, refused)
-            status = "" if refused.status is None else f" ({refused.status})"
-            return ReadRefused(QUERY_REFUSED.format(project=place, status=status))
-        except JiraUnavailable as unavailable:
-            return ReadFailed(str(unavailable))
+        except JiraError as error:
+            if not refuses(error.status):
+                return ReadFailed(str(error))
+            log.warning("Jira refused a Read block's query in %s: %s", place, error)
+            return ReadRefused(QUERY_REFUSED.format(project=place, status=f" ({error.status})"))
         items = [self._item(issue) for issue in page.issues if issue.project == place]
         return CutOff(items) if page.cut_off else items
 
