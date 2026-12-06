@@ -135,7 +135,9 @@ from platform_api.orchestration import (
     workflow_digest,
 )
 from platform_api.shared import (
+    OLD_VERSION_NOT_DEPLOYED,
     VERSION_FAILED_CHECK,
+    VERSION_NOT_DEPLOYED,
     ApprovalId,
     Digest,
     Principal,
@@ -177,6 +179,10 @@ NOT_ITS_KIND: Final = (
 NOT_LIVE_YET: Final = (
     "This version isn’t live yet, so a fix can’t help. Change it through a sandbox copy."
 )
+NOT_DEPLOYED: Final = f"{VERSION_NOT_DEPLOYED.removesuffix('.')}, so a fix can’t help."
+"""A run stopped at its first call because the version that ran isn't live (W16d, follow-up 8),
+in the run page's words for that stop. The run's own next step says what to do."""
+NOT_DEPLOYED_STOPS: Final = frozenset({VERSION_NOT_DEPLOYED, OLD_VERSION_NOT_DEPLOYED})
 VERSION_UNKNOWN: Final = (
     "The platform can’t tell which version this run used, so a fix can’t start. Change it through "
     "a sandbox copy instead."
@@ -864,6 +870,10 @@ class Fixes:
             return Refused(NOT_STOPPED)
         if failure.data.reason == "SafetyDenied" and failure.data.message == VERSION_FAILED_CHECK:
             return Refused(FAILED_THE_CHECK)
+        if failure.data.reason == "SafetyDenied" and (
+            as_said_now(failure.data.message) in NOT_DEPLOYED_STOPS
+        ):
+            return Refused(NOT_DEPLOYED)
         if not inside_the_workflow(failure.data):
             return Refused(NOT_IN_THE_WORKFLOW)
         if failure.data.own_error == "code":
