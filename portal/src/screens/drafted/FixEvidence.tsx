@@ -11,6 +11,10 @@ export const NO_CHECKS = 'The platform has no checks to show for this fix.'
 /** An Ask an Approver step's count has a row of its own, before the data rows: a fix may raise it and never lowers it. */
 const APPROVERS_IT_ASKS = 'Approvers it asks'
 
+/** ADR 0055, amended 6 Dec 2026: a fix of a change is decided on everything that differs from the version in use, the change first. */
+const WHAT_DIFFERS = 'What differs from the version in use'
+const THE_FIX_S_PART = 'The fix’s part'
+
 /** The coordinator's own replay of the stop has a name made for code. Say it in plain words. */
 const REPLAY_THE_STOP = 'Replay the stop'
 
@@ -23,40 +27,67 @@ function ListHead({ children }: { children: string }) {
   return <h2 className={styles['kind']}>{children}</h2>
 }
 
+/** What the fix itself changes, in the words a change approval uses. */
+function FixPart({ fix }: { fix: Fix }) {
+  return (
+    <>
+      {fix.changes.length > 0 || fix.approvers.length > 0 ? (
+        <ul className={styles['rows']}>
+          {fix.approvers.map((step) => (
+            <li key={`approvers:${step.step}`}>
+              <b>{step.step}</b> <span className="muted">{APPROVERS_IT_ASKS}</span> <s>{step.before}</s> <span aria-hidden="true">→</span> <b>{step.after}</b>
+            </li>
+          ))}
+          {fix.changes.map((line) => (
+            <li key={line}>{line}</li>
+          ))}
+        </ul>
+      ) : (
+        <p>No value changed.</p>
+      )}
+      {fix.made_by === 'person' ? <p>{fix.answered_by ?? 'A person'} answered the question, and the platform made the change from the answer.</p> : null}
+      {fix.read_list ? <p>{fix.read_list}</p> : null}
+    </>
+  )
+}
+
 /**
  * What an Approver decides on for a fix, all of it the platform's own: the cause with n8n's words for the stop, what changed in the
  * words a change approval uses, each scenario and its verdict, and each check. Nothing here is the AI's summary, and the page says so.
+ * A fix of a change whose test run failed leads with what differs from the version in use: the change's lines, then the fix's part.
  */
 export function FixEvidence({ fix }: { fix: Fix }) {
   const failed = failureLine(fix.failure_text)
   // Each scenario shows its own verdict above, so the check that all of them passed is not said a second time.
   const checks = fix.checks.filter((check) => !(check.check === 'every_scenario_passed' && fix.scenarios.length > 0))
+  const change = fix.of_a_change
   return (
     <>
+      {change ? (
+        <section className={styles['more']} aria-label={WHAT_DIFFERS}>
+          <ListHead>{WHAT_DIFFERS}</ListHead>
+          <p>{change.words}</p>
+          <p className="muted">From {change.made_by}’s change</p>
+          <ul className={styles['rows']}>
+            {change.changes.map((line) => (
+              <li key={line}>{line}</li>
+            ))}
+          </ul>
+          <p className="muted">{THE_FIX_S_PART}</p>
+          <FixPart fix={fix} />
+        </section>
+      ) : null}
       <section className={styles['more']} aria-label="The cause">
         <ListHead>The cause</ListHead>
         <p>{fix.cause ?? 'The platform could not confirm the cause.'}</p>
         {failed ? <p>{failed}</p> : null}
       </section>
-      <section className={styles['more']} aria-label="What it changes">
-        <ListHead>What it changes</ListHead>
-        {fix.changes.length > 0 || fix.approvers.length > 0 ? (
-          <ul className={styles['rows']}>
-            {fix.approvers.map((step) => (
-              <li key={`approvers:${step.step}`}>
-                <b>{step.step}</b> <span className="muted">{APPROVERS_IT_ASKS}</span> <s>{step.before}</s> <span aria-hidden="true">→</span> <b>{step.after}</b>
-              </li>
-            ))}
-            {fix.changes.map((line) => (
-              <li key={line}>{line}</li>
-            ))}
-          </ul>
-        ) : (
-          <p>No value changed.</p>
-        )}
-        {fix.made_by === 'person' ? <p>{fix.answered_by ?? 'A person'} answered the question, and the platform made the change from the answer.</p> : null}
-        {fix.read_list ? <p>{fix.read_list}</p> : null}
-      </section>
+      {change ? null : (
+        <section className={styles['more']} aria-label="What it changes">
+          <ListHead>What it changes</ListHead>
+          <FixPart fix={fix} />
+        </section>
+      )}
       <section className={styles['more']} aria-label="Scenarios">
         <ListHead>Scenarios, on practice systems</ListHead>
         <ul className={styles['rows']}>

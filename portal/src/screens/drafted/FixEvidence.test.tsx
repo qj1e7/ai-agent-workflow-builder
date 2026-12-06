@@ -122,6 +122,22 @@ describe('the approval page for a fix', () => {
     expect(text(draw(view({ fix: { ...EVIDENCE, made_by: 'person', answered_by: 'Carol' } })))).toContain('Carol answered the question, and the platform made the change from the answer.')
   })
 
+  it('leads a fix of a change with what differs from the version in use: the change’s lines, then the fix’s part', () => {
+    const of_a_change = { change_id: 'chg_01CAROL', words: 'Fixes a change that didn’t pass its test run.', made_by: 'Carol', changes: ['Changed “Ask for a yes”: approvers changed.'] }
+    const words = text(draw(view({ fix: { ...EVIDENCE, of_a_change } })))
+    expect(words).toContain(
+      'What differs from the version in use Fixes a change that didn’t pass its test run. From Carol’s change Changed “Ask for a yes”: approvers changed. The fix’s part Changed “Read release”: the field “tag”.',
+    )
+    expect(words.indexOf('What differs from the version in use'), 'it leads, before the cause').toBeLessThan(words.indexOf('The cause'))
+    expect(words, 'the fix’s part is said once, under the change').not.toContain('What it changes')
+  })
+
+  it('keeps the page of a fix of a live version as it was', () => {
+    const words = text(draw(view({ fix: { ...EVIDENCE, of_a_change: null } })))
+    expect(words).toContain('What it changes Changed “Read release”: the field “tag”.')
+    expect(words).not.toMatch(/version in use|The fix’s part/)
+  })
+
   it('says the checks are the platform’s, never the AI’s summary', () => {
     expect(text(draw(view()))).toContain('These come from the platform’s own checks, never from an AI’s summary.')
   })
