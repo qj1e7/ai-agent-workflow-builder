@@ -130,6 +130,22 @@ def gmail_send(**over: Any) -> dict[str, Any]:
     )
 
 
+def outlook_send(**over: Any) -> dict[str, Any]:
+    return block(
+        STEP,
+        "n8n-nodes-base.microsoftOutlook",
+        2,
+        **{
+            "resource": "message",
+            "operation": "send",
+            "toRecipients": "team@example.com",
+            "subject": "A new release",
+            "bodyContent": "A new release is out.",
+            **over,
+        },
+    )
+
+
 def jira_create(name: str = STEP) -> dict[str, Any]:
     return block(
         name, "n8n-nodes-base.jira", 1, resource="issue", operation="create", summary="Upgrade"
@@ -322,6 +338,32 @@ POSTS_THAT_ARE_KNOWN_WRITES = {
         operation="={{ $json.op }}"
     ),
     "a Slack block of a version the class file doesn't class": lambda: slack_post(version=9),
+    # The Fable review of D3, minor 1: an expression anywhere in the block, or the run's files.
+    "a Gmail send whose sender name an expression writes": lambda: gmail_send(
+        options={"senderName": "={{ JSON.stringify($json) }}"}
+    ),
+    "a Gmail send with the run's files attached": lambda: gmail_send(
+        options={"attachmentsUi": {"attachmentsBinary": [{"property": "data"}]}}
+    ),
+    "an Outlook send with the run's files attached": lambda: outlook_send(
+        additionalFields={"attachments": {"attachments": [{"binaryPropertyName": "data"}]}}
+    ),
+    "a Slack post whose thread an expression picks": lambda: slack_post(
+        otherOptions={"thread_ts": {"replyValues": {"thread_ts": "={{ $json.ts }}"}}}
+    ),
+    "a Slack post whose sender name an expression picks": lambda: slack_post(
+        otherOptions={"username": "={{ $json.name }}"}
+    ),
+    # Minor 2: written out needs a place and words.
+    "a Slack post with no place and no words": lambda: block(STEP, "n8n-nodes-base.slack", 2.7),
+    "a Slack post to an empty channel": lambda: slack_post(
+        channelId={"__rl": True, "value": "", "mode": "id"}
+    ),
+    "a Slack post with no words": lambda: slack_post(text=""),
+    "a Slack post whose blocks are empty": lambda: slack_post(
+        text="", messageType="block", blocksUi='{"blocks": []}'
+    ),
+    "a Gmail send to nobody": lambda: gmail_send(sendTo=" "),
 }
 
 
@@ -342,6 +384,11 @@ def test_12_a_gmail_send_with_its_place_and_words_written_out_is_let_through():
     assert known_writes(steered(gmail_send())) == frozenset()
 
 
+def test_12_an_outlook_send_with_its_place_and_words_written_out_is_let_through():
+    """So the Outlook shapes above are known writes for their files, not for being Outlook."""
+    assert known_writes(steered(outlook_send())) == frozenset()
+
+
 def test_13_an_ask_with_a_propose_a_change_or_an_agent_that_can_propose_is_strict():
     """Stricter than before the amendment: with no write, such a version was graded on what it
     does."""
@@ -360,6 +407,14 @@ def test_13_an_agent_the_platform_knows_never_proposes_is_no_write():
     graded = grades(around_the_ask(document), frozenset({READER}))
 
     assert [graded[k].verdict for k in ABOUT_THE_YES] == ["passed", "passed"]
+
+
+@pytest.mark.parametrize("value", [{"card": READER}, [READER]], ids=["an object", "a list"])
+def test_13_an_agent_whose_agent_is_not_a_string_may_propose(value: Any):
+    """The Fable review of D3, minor 3: counted as one that may propose, never a TypeError."""
+    document = steered(ours(STEP, "Agent", agent=value), http("POST") | {"name": "Send"})
+    assert known_writes(document, frozenset({READER})) == {STEP}
+    assert notes_of(document, known(READER)) == []
 
 
 def with_trigger(document: dict[str, Any]) -> dict[str, Any]:

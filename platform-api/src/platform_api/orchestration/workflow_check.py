@@ -1816,23 +1816,67 @@ def _registers(block: Block, started: set[str]) -> bool:
     )
 
 
+CARRIES_FILES: Final = ("options.attachmentsUi", "additionalFields.attachments")
+"""Where Gmail's and Outlook's sends take the run's files to attach."""
+SELECTS: Final = frozenset({"select"})
+"""A place parameter that only picks which other one names the place, as Slack's select picks
+channelId or user."""
+
+
 def _written_post(block: Block) -> bool:
     """One of n8n's own blocks set to an operation the class file classes as a post, with where
     it posts and what it says written out in the block, as the checker's notes on a post read
     them (`notice_place_expression`, `notice_words_expression`, `notice_words_unreadable`). A row
-    that names no place or no words is one the checker can't read."""
+    that names no place or no words is one the checker can't read. Stricter than those notes (the
+    Fable review of D3, minors 1 and 2): no parameter in the block holds an expression, it attaches
+    none of the run's files, and it names a place and has words."""
     verdict = NODE_CLASSES.verdict(block.type, block.version, block.parameters)
     if not isinstance(verdict, Runs) or verdict.on != "notice" or verdict.use is None:
         return False
     use = verdict.use
-    if not use.target or not use.text:
+    parameters = block.parameters
+    if not use.target or not use.text or not _literal(dict(parameters)):
         return False
-    if not all(_literal(_at_path(block.parameters, path)) for path in use.target):
+    if any(_at_path(parameters, path) is not None for path in CARRIES_FILES):
         return False
-    return _said(block.parameters, use) not in (
+    if not any(_filled(_at_path(parameters, p)) for p in use.target if p not in SELECTS):
+        return False
+    if not any(_filled(_words_at(parameters, path, use)) for path in use.text):
+        return False
+    return _said(parameters, use) not in (
         "notice_words_expression",
         "notice_words_unreadable",
     )
+
+
+def _words_at(parameters: Mapping[str, JsonValue], path: str, use: Use) -> JsonValue:
+    """What a post's words parameter says, decoded where it holds JSON in a string. Words that
+    don't decode read as none."""
+    value = _at_path(parameters, path)
+    if path in use.encoded and isinstance(value, str):
+        try:
+            return cast(JsonValue, json.loads(value))
+        except ValueError:
+            return None
+    return value
+
+
+def _filled(value: JsonValue) -> bool:
+    """Whether a parameter holds something: text that isn't blank, a number, or a resource
+    locator, a list or an object with one of those in it."""
+    match value:
+        case bool() | None:
+            return False
+        case str():
+            return bool(value.strip())
+        case {"__rl": True, **rest}:
+            return _filled(rest.get("value"))
+        case dict():
+            return any(_filled(v) for v in value.values())
+        case list():
+            return any(_filled(v) for v in value)
+        case _:
+            return True
 
 
 def never_proposes(known: KnownOptions | None) -> frozenset[str]:
@@ -1873,9 +1917,12 @@ def after_a_proposal(flow: Flow, never: frozenset[str] = frozenset()) -> frozens
 
 
 def _proposes(flow: Flow, name: str, never: frozenset[str]) -> bool:
+    """An agent that isn't named by a plain string, such as a list or an object, counts as one
+    that may propose (the Fable review of D3, minor 3)."""
     kind = _kind(flow, name)
+    agent = flow.blocks[name].parameters.get("agent")
     return kind in PROPOSES and (
-        kind != "agent" or flow.blocks[name].parameters.get("agent") not in never
+        kind != "agent" or not isinstance(agent, str) or agent not in never
     )
 
 
