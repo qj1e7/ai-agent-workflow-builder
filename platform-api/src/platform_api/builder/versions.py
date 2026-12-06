@@ -797,6 +797,14 @@ def _written(block: Block) -> dict[str, Any]:
     return dict(block.parameters)
 
 
+TELL_WHAT: Final[Mapping[str, str]] = {
+    "result": "posts the run’s result",
+    "only_when_something_to_report": "posts only when there is something to report",
+}
+"""A Tell's `what` option in the words its label has, not its value (W16h B8)."""
+TELL_TYPE: Final = "CUSTOM.wabTell"
+
+
 def changed_words(name: str, was: Block, now: Block) -> str:
     """A block's changed settings by name. The old and new value come only for a setting a
     change may show (`SHOWN_SETTINGS`). A Set block's fields are named one by one. A note is
@@ -827,7 +835,9 @@ def changed_words(name: str, was: Block, now: Block) -> str:
             _shown(path, old[path]) if path in old else None,
             _shown(path, new[path]) if path in new else None,
         )
-        if path == "url" and was.type == "n8n-nodes-base.httpRequest":
+        if was.type == TELL_TYPE and path == "what" and new.get(path) in TELL_WHAT:
+            parts.append(TELL_WHAT[str(new[path])])
+        elif path == "url" and was.type == "n8n-nodes-base.httpRequest":
             parts.append(_address_words(old.get(path), new.get(path)))
         elif path not in new:
             parts.append(f"{_setting_name(path, True)} was removed")

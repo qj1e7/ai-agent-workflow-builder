@@ -386,6 +386,21 @@ def test_a_change_to_a_place_that_is_never_secret_shows_its_old_and_new_value():
     assert said == ["Changed “Edit Fields”: place from “one/x” to “two/x”."]
 
 
+def test_a_change_to_what_a_tell_posts_says_it_in_the_option_s_words_not_its_values():
+    """W16h B8: "what from “result” to “only_when_something_to_report”" showed raw values."""
+    tell = "CUSTOM.wabTell"
+    said = changes_between(
+        _set_block({"what": "result"}, tell),
+        _set_block({"what": "only_when_something_to_report"}, tell),
+    )
+    assert said == ["Changed “Edit Fields”: posts only when there is something to report."]
+    back = changes_between(
+        _set_block({"what": "only_when_something_to_report"}, tell),
+        _set_block({"what": "result"}, tell),
+    )
+    assert back == ["Changed “Edit Fields”: posts the run’s result."]
+
+
 def test_safety_a_url_shows_only_its_scheme_and_host_never_its_path():
     """A webhook address carries its secret in the path."""
 
@@ -1635,10 +1650,10 @@ def test_safety_a_real_change_to_one_of_our_blocks_is_still_a_change(
         saved_as_n8ns_editor_saves(node)
 
     [line] = changes_between(AT_DEFAULTS, changed)
-    assert line.startswith(f"Changed “{block}”: {parameter} "), line
     if parameter == "what":
-        assert f"to “{value}”" in line, line
+        assert line == f"Changed “{block}”: posts only when there is something to report.", line
     else:
+        assert line.startswith(f"Changed “{block}”: {parameter} "), line
         assert line == f"Changed “{block}”: {parameter} changed.", "a setting off the list"
     assert run_digest(changed) != run_digest(AT_DEFAULTS)
 
