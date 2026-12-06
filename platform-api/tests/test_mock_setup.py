@@ -408,7 +408,9 @@ def test_a_field_named_for_a_key_is_hidden_wherever_it_sits_in_one_of_n8ns_block
         1,
         {"user": "alice", "password": SECRET, "options": {"clientSecret": SECRET, "size": 3}},
     )
-    sent = nodes_of(planned(version(typed)))["Sign in"]["parameters"]
+    given = version(typed)
+    del given["connections"]["Post in Teams"]
+    sent = nodes_of(planned(given))["Sign in"]["parameters"]
     assert sent == {
         "user": "alice",
         "password": HIDDEN,
@@ -688,6 +690,35 @@ def test_w16h_a4_a_pinned_start_stays_itself_as_a_run_starts_before_any_wait() -
     assert modes(setup)[START] == ("pinned", None)
     assert nodes_of(setup)[START]["type"] == "n8n-nodes-base.jiraTrigger"
     assert START in setup.document["pinData"]
+
+
+@pytest.mark.parametrize(
+    "late",
+    [
+        node(
+            "Watch a feed",
+            "n8n-nodes-base.rssFeedReadTrigger",
+            1,
+            {"feedUrl": "https://feed.example/releases.rss"},
+        ),
+        node("Something new", "n8n-nodes-base.somethingNew", 1, {"url": "https://feed.example/x"}),
+    ],
+    ids=["a start that polls an address", "a type n8n doesn't serve"],
+)
+def test_fable_m4_a_pinned_block_with_a_link_into_it_is_a_stand_in_even_a_start(
+    late: dict[str, Any],
+) -> None:
+    """Fable m4: n8n runs a poll block's poll() wherever it sits, so a start after the Ask would
+    read its real feed once the pin is dropped. The graph decides, not the type: only a pinned
+    start with no link into it stays itself."""
+    setup = planned(version(late))
+    assert modes(setup)[late["name"]] == ("pinned", None)
+    copied = nodes_of(setup)[late["name"]]
+    assert (copied["type"], stand_in_answer(copied)) == (
+        "n8n-nodes-base.code",
+        setup.document["pinData"][late["name"]],
+    )
+    assert "feed.example" not in json.dumps(copied)
 
 
 def test_w16h_a4_a_stand_in_says_what_it_answers_and_hides_any_key_in_it() -> None:

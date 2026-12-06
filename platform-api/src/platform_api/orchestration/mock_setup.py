@@ -295,11 +295,37 @@ def plan_copy(
     pinned: dict[str, Any] = _hidden(_pins(blocks, pins), by_name=False)
     if pinned:
         document["pinData"] = pinned
-        stood_in = {b.block for b in blocks if b.mode == "pinned" and not starts_runs(b.node_type)}
+        linked = _linked_into(document["connections"])
+        stood_in = {
+            b.block
+            for b in blocks
+            if b.mode == "pinned" and (b.block in linked or not starts_runs(b.node_type))
+        }
         document["nodes"] = [
             _stand_in(n, pinned[n["name"]]) if n["name"] in stood_in else n for n in nodes
         ]
     return MockSetup(document, tuple(blocks), tuple(used.values()))
+
+
+def _linked_into(connections: Mapping[str, Any]) -> frozenset[str]:
+    """Every block a link of any kind leads into. A pinned block with one is a stand-in, a start
+    too: n8n polls a poll block wherever it sits, so only a start no link leads into runs before
+    any wait, while its pin holds (Fable m4)."""
+    found: set[str] = set()
+    for outputs in connections.values():
+        if not isinstance(outputs, dict):
+            continue
+        for lists in cast(Mapping[str, object], outputs).values():
+            for links in cast(list[object], lists) if isinstance(lists, list) else ():
+                for link in cast(list[object], links) if isinstance(links, list) else ():
+                    target = (
+                        cast(Mapping[str, object], link).get("node")
+                        if isinstance(link, dict)
+                        else None
+                    )
+                    if isinstance(target, str):
+                        found.add(target)
+    return frozenset(found)
 
 
 STAND_IN_KEEPS = ("id", "name", "position", "disabled")
