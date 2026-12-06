@@ -87,10 +87,22 @@ async def named(conn: Connection, execution_id: str, run_id: RunId, at: datetime
     """n8n named a test run's execution as it started it, before any block called, so the sweep
     finds it even when the run ends before one of ours calls: a workflow of n8n's own blocks
     only, an early failure, or the run's deadline (the Fable review of D5, B1). It never links
-    the execution for the first call's version check."""
+    the execution for the first call's version check.
+
+    n8n made afresh while the platform kept its database gives ids again. An id another run
+    held is this run's now: its row starts over, and the other run's kept copy goes, so the new
+    execution is swept (the Fable re-check of D5, N3)."""
+    await conn.execute(
+        "DELETE FROM orchestration.kept_executions k USING orchestration.ended_test_executions t"
+        " WHERE k.execution_id = t.execution_id AND t.execution_id = %s AND t.run_id <> %s",
+        (execution_id, run_id),
+    )
     await conn.execute(
         "INSERT INTO orchestration.ended_test_executions (execution_id, run_id, named_at)"
-        " VALUES (%s, %s, %s) ON CONFLICT (execution_id) DO NOTHING",
+        " VALUES (%s, %s, %s) ON CONFLICT (execution_id) DO UPDATE SET"
+        " run_id = EXCLUDED.run_id, named_at = EXCLUDED.named_at, kept_at = NULL,"
+        " deleted_at = NULL, tries = 0, last_error = NULL, next_try_at = NULL, left_at = NULL"
+        " WHERE orchestration.ended_test_executions.run_id <> EXCLUDED.run_id",
         (execution_id, run_id, at),
     )
 
@@ -102,8 +114,8 @@ WITH known AS (
     SELECT execution_id, run_id, named_at FROM orchestration.ended_test_executions
     WHERE named_at IS NOT NULL
 ), each_once AS (
-    SELECT execution_id, min(run_id) AS run_id, min(since) AS since FROM known
-    GROUP BY execution_id HAVING count(DISTINCT run_id) = 1
+    SELECT DISTINCT ON (execution_id) execution_id, run_id, since FROM known
+    ORDER BY execution_id, since DESC, run_id DESC
 )
 SELECT x.execution_id, x.run_id FROM each_once x
 JOIN orchestration.runs r ON r.run_id = x.run_id
@@ -119,7 +131,9 @@ LIMIT %s
 """
 """Each execution of an ended test run that n8n named at its start or that a block's first call
 linked, not yet deleted in n8n, and due, the longest due first, so deletes that keep failing
-never fill every sweep (the Fable review of D5, m3)."""
+never fill every sweep (the Fable review of D5, m3). An id two runs claim, as n8n made afresh
+gives ids again, is the newest claim's (N3). The delete still checks n8n's record carries
+that run's own start, so a wrong claim is left, never deleted."""
 
 
 def _stopped_at(held: Mapping[str, Any]) -> datetime | None:

@@ -18,7 +18,13 @@ import pytest
 from platform_api.monitoring.troubleshooter import CannotRetry
 from platform_api.orchestration import RunSpec, WorkflowPlan, pin_for_tests, unpinned_for_tests
 from platform_api.orchestration.ended_tests import RETRY_AFTER, EndedTestRuns, KeptExecutions
-from platform_api.orchestration.n8n import KEPT_EXECUTION_KEYS, N8nApi, N8nExecutions, N8nWorkflows
+from platform_api.orchestration.n8n import (
+    KEPT_EXECUTION_KEYS,
+    N8nApi,
+    N8nExecutions,
+    N8nWorkflows,
+    start_nonce_of,
+)
 from platform_api.orchestration.n8n_call_book import CallBook
 from platform_api.orchestration.n8n_calls import (
     TEST_RUN_STOPS,
@@ -579,6 +585,47 @@ async def test_safety_a_test_run_failed_by_its_deadline_is_gone_from_n8n(e: Engi
 
     assert deleted == [execution]
     assert execution not in e.records.executions
+
+
+@pytest.mark.parametrize("linked", [False, True], ids=["named", "named and linked"])
+async def test_safety_an_execution_id_n8n_gives_again_is_swept_for_its_new_run(
+    e: Engine, linked: bool
+):
+    """The Fable re-check of D5, N3. n8n was made afresh while the platform kept its database,
+    and gave a new test run's execution an id an earlier test run's execution had, which the
+    platform already deleted. The new run takes the id over, the earlier run's kept copy goes,
+    and the new execution is still gone from the platform's n8n after the sweep."""
+    earlier, execution = await a_test_run_n8n_named(e)
+    if linked:
+        async with e.h.db.transaction("orchestration") as uow:
+            await uow.conn.execute(
+                "INSERT INTO orchestration.executions"
+                " (execution_id, run_id, n8n_workflow_id, mode, version_id, linked_at)"
+                " VALUES (%s, %s, %s, 'manual', 'v1', %s)",
+                (execution, earlier, WORKFLOW, uow.now),
+            )
+    e.stopped_at(execution, TOP_STORIES)
+    await e.calls.sweep()
+    sweep = EndedTestRuns(e.h.db, e.api, KEEP_FOR)
+    assert await sweep.sweep() == [execution]
+
+    e.records.next_execution = int(execution) - 1
+    run_id, again = await a_test_run_n8n_named(e)
+    assert again == execution, "n8n gave the id again"
+    # The earlier run's link holds the id, so the new run is never read through it and ends by
+    # its deadline.
+    await e.failed_by_its_deadline(run_id)
+    e.h.advance(timedelta(minutes=1))
+
+    assert await sweep.sweep() == [execution]
+    assert execution not in e.records.executions
+    rows = await e.rows(
+        "SELECT run_id, deleted_at IS NOT NULL AS deleted FROM orchestration.ended_test_executions"
+    )
+    assert rows == [{"run_id": run_id, "deleted": True}]
+    [start] = await e.rows("SELECT nonce FROM orchestration.starts WHERE run_id = %s", run_id)
+    kept = await KeptExecutions(e.h.db).kept(execution)
+    assert kept is not None and start_nonce_of(kept) == start["nonce"], "the new run's copy"
 
 
 async def test_safety_the_sweep_deletes_only_the_execution_its_run_started(e: Engine):
