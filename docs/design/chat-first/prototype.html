@@ -1003,7 +1003,7 @@ button.dneeds .dcount { background: #ffd7d2; color: #7d1209; }
       <button type="button" data-t="morning">Morning check</button><button type="button" data-t="words">Ask in my words</button><button type="button" data-t="edit">Change by talking</button><button type="button" data-t="cant">Something it can’t do</button><button type="button" data-t="decline">Bob declines</button><button type="button" data-t="browse">Browse</button><button type="button" data-t="n8n">Change in the sandbox</button><button type="button" data-t="draft">Draft a workflow</button><button type="button" data-t="setupyes">Bob approves a draft</button><button type="button" data-t="setupoff">Bob opens a draft, Slack not added</button><button type="button" data-t="psetup">Bob approves a set-up</button><button type="button" data-t="chgyes">Bob approves a change</button><button type="button" data-t="access">Access review</button><button type="button" data-t="apoff">Bob turns approval off</button><button type="button" data-t="explain">Explain</button><button type="button" data-t="arun">Bob reviews an access review</button><button type="button" data-t="syschg">A system’s address changed</button>
     </div></div>
     <div class="ctl"><span class="lbl" id="finder-l">Repository finder</span><div class="seg" id="finderSeg" role="group" aria-labelledby="finder-l"><button type="button" data-finder="one">One match</button><button type="button" data-finder="several">Several</button><button type="button" data-finder="none">None</button><button type="button" data-finder="looking">Looking</button><button type="button" data-finder="slow">Slow</button><button type="button" data-finder="reach">Can’t reach GitHub</button><button type="button" data-finder="unchecked">Not checked</button><button type="button" data-finder="operator">Not an Operator</button></div></div>
-    <div class="ctl"><span class="lbl" id="cause-l">Why it stopped</span><div class="seg" id="causeSeg" role="group" aria-labelledby="cause-l"><button type="button" data-cause="quiet">No answer</button><button type="button" data-cause="moved">A field moved</button></div></div>
+    <div class="ctl"><span class="lbl" id="cause-l">Why it stopped</span><div class="seg" id="causeSeg" role="group" aria-labelledby="cause-l"><button type="button" data-cause="quiet">No answer</button><button type="button" data-cause="moved">A field moved</button><button type="button" data-cause="refused">Refused the read</button></div></div>
     <div class="ctl"><span class="lbl" id="fixp-l">Fix it for me</span><div class="seg" id="fixSeg" role="group" aria-labelledby="fixp-l"><button type="button" data-fixplan="ready">Ready</button><button type="button" data-fixplan="fails">Test fails</button><button type="button" data-fixplan="back">Handed back</button></div></div>
     <button class="btn ghost sm" id="reset" type="button">Start over</button>
   </div>
@@ -1393,7 +1393,9 @@ function resetWorld(over = {}) {
 const canEdit = () => W.user !== 'bob';
 /* Why the run stopped. 'quiet': GitHub didn’t answer, so a retry is safe. 'moved': GitHub answered, but a field the Read release block reads is gone, so a retry would stop again and Fix it for me is offered. */
 const moved = () => W.cause === 'moved';
-const stopWhy = () => (moved() ? 'GitHub answered without the “tag” field' : 'GitHub didn’t answer');
+/* 'refused': GitHub refused the read itself (a 4xx other than 408 and 429), so a retry is refused the same way and Change it is the one next step (W16d). */
+const refused = () => W.cause === 'refused';
+const stopWhy = () => (moved() ? 'GitHub answered without the “tag” field' : refused() ? 'GitHub refused the read' : 'GitHub didn’t answer');
 let FIXPLAN = 'ready';
 /* A workflow shows one of four states (ADR 0053, item 2): Needs you, On, Paused or Draft, as [words, tone, state]. Needs you is only for
    the person who has something to do, the same rule as their Needs you list. Anyone else reads On, with what it waits on. */
@@ -1661,7 +1663,7 @@ async function fixOn() {
 }
 
 /* ---------- The stopped run, with the troubleshooter’s answers ---------- */
-const STOP_LOG = () => (moved() ? 'Read release couldn’t find the field “tag” in GitHub’s answer. Stopped before anything was written.' : 'GitHub didn’t answer in 30 seconds. Stopped before anything was written.');
+const STOP_LOG = () => (moved() ? 'Read release couldn’t find the field “tag” in GitHub’s answer. Stopped before anything was written.' : refused() ? 'In “Read release”, GitHub answered 403 Forbidden. Stopped before anything was written.' : 'GitHub didn’t answer in 30 seconds. Stopped before anything was written.');
 const FOUND = 'Found 0.121.0. You run 0.115.2.';
 const QA = {
   stopped: [['What happened', 'GitHub didn’t answer at 8:00.'], ['Affected', 'Nothing. No ticket was written.'], ['Safe to retry', 'Yes. GitHub is answering again.']],
@@ -1674,7 +1676,8 @@ const QA = {
 const TODAY = { get stopped() { return stopWhy(); }, retrying: 'Retrying', waiting: 'Waiting for Bob to approve', writing: 'Creating the ticket', done: 'MOCK-22 created', declined: 'Declined. Nothing was written.' };
 const RUNPILL = { stopped: ['Stopped', 'err'], retrying: ['Running', 'run'], waiting: ['Waiting for approval', 'wait'], writing: ['Approved by Bob', 'run'], done: ['Done', 'ok'], declined: ['Declined', 'idle'] };
 const QA_MOVED = [['What happened', 'GitHub answered, but the “Read release” block couldn’t find the field “tag”.'], ['Affected', 'Nothing. No ticket was written.'], ['Safe to retry', 'No. It would stop in the same place.']];
-const qaHTML = () => (W.stage === 'stopped' && moved() ? QA_MOVED : QA[W.stage]).map(([k, v]) => `<div><dt>${k}</dt><dd>${k === 'Result' && W.stage === 'declined' ? `Bob declined${W.reason ? `: ${lower(W.reason)}` : ''}. Nothing was written.` : v}</dd></div>`).join('');
+const QA_REFUSED = [['What happened', 'In “Read release”, GitHub answered 403 Forbidden.'], ['Affected', 'Nothing. No ticket was written.'], ['Safe to retry', 'No. This kind of stop can’t be retried. Change the query or setting through a sandbox copy.']];
+const qaHTML = () => (W.stage === 'stopped' && moved() ? QA_MOVED : W.stage === 'stopped' && refused() ? QA_REFUSED : QA[W.stage]).map(([k, v]) => `<div><dt>${k}</dt><dd>${k === 'Result' && W.stage === 'declined' ? `Bob declined${W.reason ? `: ${lower(W.reason)}` : ''}. Nothing was written.` : v}</dd></div>`).join('');
 const runCard = () => `<div class="card" data-live="run" data-spec="run">
   <div class="c-head"><b>FastAPI release check</b><span class="pill" data-live="run-pill"></span></div>
   ${runLine()}
@@ -1757,7 +1760,7 @@ const stageHTML = () => `<div class="stage-wrap"><div class="stage" data-stage>
   <div class="hub"><span data-hub></span><p class="hub-who">Planner</p></div>
   <ol class="talk" data-talk aria-label="What the agents said"></ol>
   <ol class="stations" data-stations aria-label="Steps"></ol>
-  <p class="sysdot" data-sys hidden style="left:calc(20% - 150px);top:242px">${ICON.code}${nw(moved() ? 'GitHub, no “tag” field' : 'GitHub, no answer')}</p>
+  <p class="sysdot" data-sys hidden style="left:calc(20% - 150px);top:242px">${ICON.code}${nw(moved() ? 'GitHub, no “tag” field' : refused() ? 'GitHub, refused' : 'GitHub, no answer')}</p>
   <section class="fix" data-fix hidden aria-label="AI troubleshooter" style="--dl:2.4s">${fw('trouble', 52)}<div><p class="fix-who">AI troubleshooter</p><dl class="qa" data-live="run-qa"></dl><span class="c-act" data-live="run-act"></span><div class="fx" data-live="run-fix" hidden></div></div></section>
   <ul class="key" aria-label="Key"><li><i class="ok"></i>Done</li><li><i class="run"></i>${nw('At work')}</li><li><i class="wait"></i>${nw('Waits for a person')}</li><li><i class="stop"></i>Stopped</li><li><i class="todo"></i>${nw('Not reached yet')}</li></ul>
 </div></div>`;
@@ -2371,7 +2374,7 @@ function patchRun(el) {
   $$('[data-live="run-now"]', el).forEach((p) => { p.innerHTML = runNowHTML(); });
   $$('[data-stage]', el).forEach((s) => { patchStage(s); stageRO?.observe(s); });
   setFace(el, 'trouble', TR_FACE[W.stage]);
-  $$('[data-live="run-act"]', el).forEach((p) => { p.innerHTML = W.stage === 'stopped' && canEdit() ? `<button class="btn ghost" type="button" data-toast="Sent to support with this run attached. The reply will show here.">Report to support</button>${moved() ? '' : '<button class="btn retry" type="button">Retry</button>'}` : ''; });
+  $$('[data-live="run-act"]', el).forEach((p) => { p.innerHTML = W.stage === 'stopped' && canEdit() ? (refused() ? '<button class="btn" type="button" data-toast="Opens a sandbox copy of the workflow, where the read can change.">Change it</button>' : `<button class="btn ghost" type="button" data-toast="Sent to support with this run attached. The reply will show here.">Report to support</button>${moved() ? '' : '<button class="btn retry" type="button">Retry</button>'}`) : ''; });
   $$('[data-live="run-fix"]', el).forEach(patchFix);
 }
 function patchAppr(el) {
@@ -4638,6 +4641,7 @@ const causeNow = () => $('#causeSeg [aria-pressed="true"]')?.dataset.cause || 'q
 const whoWorld = (u, keepFix = false) => ({ ...whoWorld0(u, keepFix), ...(W.rd ? { rd: W.rd, rdBy: W.rdBy || '' } : {}), ...(W.ar ? { ar: W.ar } : {}) });
 const whoWorld0 = (u, keepFix = false) => {
   if (causeNow() === 'moved') return { user: u === 'bob' ? 'bob' : 'alice', maint: u === 'maint', cause: 'moved', ...(keepFix ? { fix: W.fix, fixAns: W.fixAns || '', fixWas: W.fixWas || '' } : {}) };
+  if (causeNow() === 'refused') return { user: u === 'bob' ? 'bob' : 'alice', maint: u === 'maint', cause: 'refused' };
   return u === 'bob' ? { user: 'bob', ...WAITING } : { maint: u === 'maint' };
 };
 const whoNow = () => $('#whoSeg [aria-pressed="true"]')?.dataset.u || 'alice';

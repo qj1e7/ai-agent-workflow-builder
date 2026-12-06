@@ -395,3 +395,11 @@ Only Deploy to live tests a draft (ADR 0061), so a draft's page has no Test run.
 Where to click: set "Deploy’s test run" to Fails, then play "Bob approves a draft". Switch "View as" to Alice and open the workflow to see the buttons.
 
 New words for the team lead to confirm: "Deploy’s test run", "Open the run to see why it stopped. Deploy to live runs a new test run, which writes nothing.", "Test run didn’t pass · never went live".
+
+## A read its source refused, 6 Dec 2026 (W16d)
+
+When a system refuses the read itself, as Jira refusing a query (400), a retry asks the same and is refused again. So the run can't be retried. Safe to retry says "No. This kind of stop can’t be retried. Change the query or setting through a sandbox copy." The one next step is Change it, never Retry. A timeout, a 5xx, a 408 or a 429 can still be retried.
+
+Where to click: set "Why it stopped" to Refused the read, then open the stopped FastAPI run.
+
+New words: "Refused the read" (sketch only), "GitHub refused the read".
