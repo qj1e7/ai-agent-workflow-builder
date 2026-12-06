@@ -553,6 +553,29 @@ class CallBook:
             for row in rows
         ]
 
+    async def unused_test_starts(self, uow: UnitOfWork, run_id: RunId) -> list[UnusedStart]:
+        """Each start of the run's draft run that no execution used and that has not lapsed. n8n
+        may have run the draft from one while its answer was lost (the Fable re-check of D5,
+        N1)."""
+        rows = await (
+            await uow.conn.execute(
+                "SELECT nonce, run_id, n8n_workflow_id, issued_at, expires_at"
+                " FROM orchestration.starts WHERE used_at IS NULL AND lapsed_at IS NULL"
+                " AND kind = 'test' AND run_id = %s ORDER BY issued_at",
+                (run_id,),
+            )
+        ).fetchall()
+        return [
+            UnusedStart(
+                row["nonce"],
+                RunId(row["run_id"]),
+                row["n8n_workflow_id"],
+                row["issued_at"],
+                row["expires_at"],
+            )
+            for row in rows
+        ]
+
     async def lapse(self, uow: UnitOfWork, nonce: str) -> None:
         """n8n, read after it could no longer take the start, held no execution of it."""
         await uow.conn.execute(
