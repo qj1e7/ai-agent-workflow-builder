@@ -1750,6 +1750,9 @@ def asked_before_writes(document: Mapping[str, Any]) -> tuple[WriteAsked, ...]:
     )
 
 
+KNOWN_WRITES_RULE: Final = "0055-2026-12-06"
+"""The rule `known_writes` follows, which a practice result keeps with the facts it was graded on.
+Change it whenever that rule changes, so each result an older rule graded is tried again."""
 LET_THROUGH_TYPES: Final = frozenset({"n8n-nodes-base.httpRequest", "n8n-nodes-base.code"})
 """n8n's HTTP Request and Code, by their exact types in any version. HTTP Request Tool and Code
 Tool are other types."""
@@ -1877,6 +1880,21 @@ def _filled(value: JsonValue) -> bool:
             return any(_filled(v) for v in value)
         case _:
             return True
+
+
+def agents_named(document: Mapping[str, Any]) -> frozenset[str]:
+    """The agents the version's Agent blocks name in plain strings: the only ones whose cards can
+    change its grade, since every other Agent counts as one that may propose. None for a document
+    that is not an n8n workflow's shape, which practice never grades."""
+    try:
+        flow = read_flow(document)
+    except Unreadable:
+        return frozenset()
+    return frozenset(
+        agent
+        for name, block in flow.blocks.items()
+        if _kind(flow, name) == "agent" and isinstance(agent := block.parameters.get("agent"), str)
+    )
 
 
 def never_proposes(known: KnownOptions | None) -> frozenset[str]:
