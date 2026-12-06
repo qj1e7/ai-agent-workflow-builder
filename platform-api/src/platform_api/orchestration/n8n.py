@@ -1005,6 +1005,22 @@ def _start_nonce(execution: _ExecutionOut) -> str | None:
     return None
 
 
+def start_nonce_of(held: Mapping[str, Any]) -> str | None:
+    """The nonce in the Start from the Portal item of n8n's whole record of an execution, as
+    `_start_nonce` reads it from a parsed one."""
+    starts = [
+        str(node.get("name"))
+        for node in _nodes(_fields(held.get("workflowData")))
+        if node.get("type") == START_TYPE
+    ]
+    for name in starts or [START_NAME]:
+        path = ("resultData", "runData", name, 0, "data", "main", 0, 0, "json", "nonce")
+        nonce = _at(held.get("data"), *path)
+        if isinstance(nonce, str):
+            return nonce
+    return None
+
+
 def _at(value: object, *path: str | int) -> object:
     for step in path:
         if isinstance(step, str):

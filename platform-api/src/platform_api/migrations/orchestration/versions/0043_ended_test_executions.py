@@ -10,7 +10,8 @@ def upgrade() -> None:
     # 2026, B1). The row is the delete's log: when the record was kept, when n8n deleted it, and
     # each try that failed, with when the next one is due. A test run's row is made when n8n
     # names its execution, before any block calls, so a test that ends before one of our blocks
-    # called is deleted too (the Fable review of D5, B1).
+    # called is deleted too (the Fable review of D5, B1). One whose record in n8n names another
+    # workflow or another start than the run's is left alone for good (m1).
     #
     # The kept record sits in its own table, as `orchestration.n8n.kept_form` cuts it down: no
     # item a block put out, no pin and no static data, only what the run page, the failure
@@ -25,10 +26,12 @@ def upgrade() -> None:
             deleted_at timestamptz,
             tries integer NOT NULL DEFAULT 0 CHECK (tries >= 0),
             last_error text,
-            next_try_at timestamptz
+            next_try_at timestamptz,
+            left_at timestamptz
         );
         CREATE INDEX ended_test_executions_due
-            ON orchestration.ended_test_executions (next_try_at) WHERE deleted_at IS NULL;
+            ON orchestration.ended_test_executions (next_try_at)
+            WHERE deleted_at IS NULL AND left_at IS NULL;
         GRANT SELECT, INSERT, UPDATE ON orchestration.ended_test_executions TO wab_orchestration;
 
         CREATE TABLE orchestration.kept_executions (

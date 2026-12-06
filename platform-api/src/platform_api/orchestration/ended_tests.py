@@ -3,8 +3,10 @@ failed execution isn't a run by hand, so n8n runs the blocks after the failed on
 or not. Once a test run has ended, a deploy's, a draft's, a change's, a fix's or a live
 workflow's, the platform reads n8n's record of each of its executions, keeps it, and deletes the
 execution in its n8n. What read n8n's record before reads the kept copy after. A live run's
-execution is never deleted, nor one n8n still runs or waits in. Each delete is logged, and one
-that fails is tried again after a short wait.
+execution is never deleted, nor one n8n still runs or waits in, nor one whose record names another
+workflow or another start item than the run's. Each delete is logged, and one that fails is tried
+again after a short wait. A test run's execution is known from when n8n names it at the start, so
+one that ends before any block of ours calls is deleted too.
 
 The copy holds only what those readers read (`n8n.kept_form`), never what the test run read, and
 goes once it is as old as n8n keeps an execution, EXECUTIONS_DATA_MAX_AGE hours (the security
@@ -15,12 +17,12 @@ import contextlib
 import logging
 from collections.abc import Mapping
 from datetime import datetime, timedelta
-from typing import Any, Literal, LiteralString, Protocol
+from typing import Any, Final, Literal, LiteralString, Protocol
 
 from psycopg.types.json import Jsonb
 
 from platform_api.db import Connection, Database
-from platform_api.orchestration.n8n import kept_form
+from platform_api.orchestration.n8n import kept_form, start_nonce_of
 from platform_api.orchestration.n8n_run_view import ENDED
 from platform_api.shared import RunId
 
@@ -29,6 +31,11 @@ log = logging.getLogger(__name__)
 type TestExecutionStep = Literal["deleted"]
 """What the platform logs of an ended test run's execution, one row each."""
 
+NOT_ITS_OWN = "not this run’s execution"
+"""Why the sweep left an execution alone: n8n's record of that id names another workflow, mode
+or start item than the run's, as after n8n was made afresh while the platform kept its data."""
+BY_HAND: Final = frozenset({"manual", "retry"})
+"""The modes of a test run's execution: n8n runs a test by hand, and n8n's own Retry of one."""
 ENDED_IN_N8N = frozenset({"success", "error", "crashed", "canceled"})
 """n8n's statuses for an execution that ended. One still new, running or waiting stays."""
 RETRY_AFTER = timedelta(seconds=30)
@@ -100,7 +107,8 @@ WHERE r.state = ANY(%s)
   AND (r.spec ->> 'test' = 'true' OR r.spec ->> 'stops_at_gate' = 'true')
   AND jsonb_typeof(r.spec -> 'n8n') = 'object'
   AND (k.execution_id IS NULL
-       OR (k.deleted_at IS NULL AND (k.next_try_at IS NULL OR k.next_try_at <= %s)))
+       OR (k.deleted_at IS NULL AND k.left_at IS NULL
+           AND (k.next_try_at IS NULL OR k.next_try_at <= %s)))
 ORDER BY x.since, x.execution_id
 LIMIT %s
 """
@@ -149,6 +157,14 @@ class EndedTestRuns:
         if held.get("status") not in ENDED_IN_N8N:
             await self._later(execution_id, run_id)
             return False
+        if not await self._its_own(run_id, held):
+            await self._left(execution_id, run_id)
+            log.warning(
+                "left execution %s in n8n: it is not test run %s's, so it was not deleted",
+                execution_id,
+                run_id,
+            )
+            return False
         await self._keep(execution_id, run_id, held)
         await self._n8n.delete_execution(execution_id)
         await self._gone(execution_id, run_id)
@@ -170,6 +186,32 @@ class EndedTestRuns:
                 " VALUES (%s, %s, %s) ON CONFLICT (execution_id) DO UPDATE SET"
                 " record = EXCLUDED.record, kept_at = EXCLUDED.kept_at",
                 (execution_id, Jsonb(kept_form(held)), uow.now),
+            )
+
+    async def _its_own(self, run_id: RunId, held: Mapping[str, Any]) -> bool:
+        """n8n's record names the run's workflow, a run by hand or n8n's retry of one, and the
+        start item the platform gave this run (the Fable review of D5, m1)."""
+        nonce = start_nonce_of(held)
+        if nonce is None or held.get("mode") not in BY_HAND:
+            return False
+        async with self._db.connection("orchestration") as conn:
+            row = await (
+                await conn.execute(
+                    "SELECT 1 FROM orchestration.starts"
+                    " WHERE nonce = %s AND run_id = %s AND n8n_workflow_id = %s",
+                    (nonce, run_id, str(held.get("workflowId"))),
+                )
+            ).fetchone()
+        return row is not None
+
+    async def _left(self, execution_id: str, run_id: RunId) -> None:
+        async with self._db.transaction("orchestration") as uow:
+            await uow.conn.execute(
+                "INSERT INTO orchestration.ended_test_executions"
+                " (execution_id, run_id, last_error, left_at) VALUES (%s, %s, %s, %s)"
+                " ON CONFLICT (execution_id) DO UPDATE SET last_error = EXCLUDED.last_error,"
+                " left_at = EXCLUDED.left_at, next_try_at = NULL",
+                (execution_id, run_id, NOT_ITS_OWN, uow.now),
             )
 
     async def _prune(self) -> None:

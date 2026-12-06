@@ -440,6 +440,7 @@ async def a_run_in_n8n(
     target = OWN.n8n
     assert target is not None
     async with e.h.db.transaction("orchestration") as uow:
+        start = await CallBook().issue_start(uow, run_id, "test", target.workflow_id)
         await uow.conn.execute(
             "INSERT INTO orchestration.executions"
             " (execution_id, run_id, n8n_workflow_id, mode, version_id, linked_at)"
@@ -460,7 +461,7 @@ async def a_run_in_n8n(
     ran["Start from the Portal"] = [
         {
             "executionStatus": "success",
-            "data": {"main": [[{"json": {"nonce": f"nonce-{execution}", "who": TICKET_BODY}}]]},
+            "data": {"main": [[{"json": {"nonce": start.nonce, "who": TICKET_BODY}}]]},
         }
     ]
     held = n8n.executions[execution]
@@ -578,6 +579,36 @@ async def test_safety_a_test_run_failed_by_its_deadline_is_gone_from_n8n(e: Engi
 
     assert deleted == [execution]
     assert execution not in e.records.executions
+
+
+async def test_safety_the_sweep_deletes_only_the_execution_its_run_started(e: Engine):
+    """The Fable review of D5, m1. n8n was made afresh while the platform kept its database, so
+    an id the platform linked to a test run now names another execution: another workflow's
+    scheduled run, or a run by hand from another start. The sweep checks n8n's record names the
+    run's workflow and the start item the platform gave the run before it deletes, and leaves
+    the execution alone otherwise, for good."""
+    n8n = FakeN8n()
+    api, _, _ = readers(e, n8n)
+    spec = replace(OWN, test=True, stops_at_gate=True)
+    await a_run_in_n8n(e, n8n, "100", spec)
+    await a_run_in_n8n(e, n8n, "101", spec)
+    n8n.execution("100", "error", workflow_id="wf-other", mode="trigger")
+    n8n.execution("101", "error", workflow_id=WORKFLOW, mode="manual", nonce="another-start")
+    sweep = EndedTestRuns(e.h.db, api, KEEP_FOR)
+
+    assert await sweep.sweep() == []
+
+    assert sorted(n8n.executions) == ["100", "101"] and n8n.deletes == []
+    left = await e.rows(
+        "SELECT execution_id, last_error, deleted_at FROM orchestration.ended_test_executions"
+        " ORDER BY 1"
+    )
+    assert left == [
+        {"execution_id": x, "last_error": "not this run’s execution", "deleted_at": None}
+        for x in ("100", "101")
+    ]
+    e.h.advance(timedelta(days=1))
+    assert await sweep.sweep() == [] and n8n.deletes == [], "never read again"
 
 
 async def test_safety_a_failed_delete_is_tried_again_after_a_short_wait(e: Engine):
