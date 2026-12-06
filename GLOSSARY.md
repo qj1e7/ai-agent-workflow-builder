@@ -412,7 +412,11 @@ _Avoid_: Platform key, write key, connection, credential, token
 The platform's look at every key in n8n, every minute, whenever a workflow opens in n8n and whenever one comes back. It deletes each key the platform did not make, makes one of its own keys anew when it was changed or moved, marks a workflow its holder added a key for, and takes off a workflow in the platform's project that would run with someone else's key. A key it plants each day proves it (ENGINE-PLAN E17).
 
 **Tell flow**:
-The team's one Power Automate flow that posts a Tell's card in the team's channel and emails the team's list. Its address is a secret, kept in Key Vault and never shown. Until it is set, a Tell goes to the practice copy. Setting it alone does not make "Posts in Teams and emails" ready. That waits for E14, when the Planner can lay out a Tell block.
+The team's one Power Automate flow that posts a Tell's card in the team's channel and emails the team's list. An Operator pastes its address on Settings, Teams posts, where it is sealed and never shown again; the deploy's `TEAMS_TELL_WEBHOOK_URL` is only a starting value (ADR 0063). Until one is set, a Tell goes to the practice copy. Only a different Tell flow pauses the workflows that tell. Setting it alone does not make "Posts in Teams and emails" ready. That waits for E14, when the Planner can lay out a Tell block. The words "Tell flow" never show on a page.
+
+**Teams posts**:
+The card on Settings, Systems where any Operator sets where the platform's own cards go: approval requests, Tell posts and team requests. Each row holds one Power Automate flow's address on the team's own environment (`TEAMS_FLOW_HOSTS`), sealed like a System key but never given to n8n. Every save sends a test post first. A flow's last 4 characters tell flows apart, and no page shows an address (ADR 0063).
+_Avoid_: Teams webhook, Teams connection (Microsoft Teams is n8n's own Teams block, a separate system)
 
 **Approval card**:
 The Adaptive Card the platform posts in Teams for each approval request: what would be written, what the agents found, and who can decide. Its button, Open in AI Workflow Builder, opens the approval page, where the Approver decides. A deploy approval's card also has Approve and deploy, shown only to an Approver who may decide (ADR 0061). Once decided, it shows who approved or declined. The practice copy shows the same card.

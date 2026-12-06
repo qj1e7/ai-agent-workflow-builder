@@ -19162,7 +19162,7 @@
                 "type": "null"
               }
             ],
-            "description": "The last 4 characters of the flow's id, which tell flows apart. Never the address.",
+            "description": "The last 4 characters of the flow's id, so two flows can be told apart. Never the address.",
             "title": "Flow"
           },
           "from_settings": {

@@ -68,11 +68,11 @@ The email list lives in the platform, not in the flow. Leave **To** as the expre
 
 These change cloud settings, so the team lead does them.
 
-1. In the GitHub repository, add the secret `TEAMS_TELL_WEBHOOK_URL` with the flow's address. Add the variable `TELL_EMAIL_TO` with the team's list, separated by commas. The list is a plain setting, not a secret, and anyone signed in sees it on Settings, Connections.
+1. Since ADR 0063, an Operator pastes the flow's address and the team's list on **Settings, Systems, Teams posts**, under Tell posts, and the save sends a test post first. For that, the GitHub repository needs the variable `TEAMS_FLOW_HOSTS`, the whole host of the team's own Power Automate environment, and may have `TELL_EMAIL_DOMAINS`, the domains the list may hold. The secret `TEAMS_TELL_WEBHOOK_URL` and the variable `TELL_EMAIL_TO` still work, as a starting value only, until someone saves on Settings.
 2. Check that the repository variable `TEAMS_CHANNEL` names the channel the flow posts in.
 3. Run the deploy. Terraform keeps the address in Key Vault as `teams-tell-webhook-url`.
 4. In the Portal, check:
-   - [ ] **Settings, Connections** shows **Tell flow** as **Set**, with the channel and the list, and not the address.
+   - [ ] **Settings, Systems, Teams posts** shows **Tell posts** with the flow's last 4 characters, the channel and the list, and not the address.
    - [ ] **What can you do?** in the chat still names Teams channels and email in its Not yet note.
 5. Once E14 lands, it makes "Posts in Teams and emails" ready. Then check:
    - [ ] **What can you do?** lists **Posts in Teams and emails**, and the Not yet note no longer names Teams channels or email.

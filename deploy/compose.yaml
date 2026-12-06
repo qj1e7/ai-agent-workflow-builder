@@ -388,6 +388,13 @@ services:
       # copy. Set, it needs TELL_EMAIL_TO, the team's email list, separated by commas.
       TEAMS_TELL_WEBHOOK_URL: ${TEAMS_TELL_WEBHOOK_URL:-}
       TELL_EMAIL_TO: ${TELL_EMAIL_TO:-}
+      # ADR 0063: Operators paste the three Teams addresses on Settings, Teams posts, and the values
+      # above are a starting value only. TEAMS_FLOW_HOSTS names the team's own Power Automate
+      # environment's host, whole, separated by commas, with no default: while it is empty, nothing
+      # can be saved there. TELL_EMAIL_DOMAINS names the domains the Tell list may hold; empty, it is
+      # the domains of people who signed in through the organisation's sign-in.
+      TEAMS_FLOW_HOSTS: ${TEAMS_FLOW_HOSTS:-}
+      TELL_EMAIL_DOMAINS: ${TELL_EMAIL_DOMAINS:-}
       # The first deploy's people (ADR 0030). Read only while the People list is empty, and only
       # with real sign-in; dev mode seeds alice, bob and carol instead.
       FIRST_OPERATOR: ${FIRST_OPERATOR:-}
