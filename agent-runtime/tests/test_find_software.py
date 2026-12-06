@@ -269,8 +269,13 @@ def test_when_github_finds_none_of_them_the_answer_says_only_that():
         ),
         (SourceUnavailable(429), "GitHub is limiting how often we can ask it", "Try again later."),
         (SourceUnavailable(None), "I couldn’t reach GitHub", "Try again later."),
-        (SourceUnavailable(503), "GitHub answered 503 Service Unavailable", "Try again later."),
-        (SourceRejected(403), "GitHub answered 403 Forbidden", ""),
+        (SourceUnavailable(503), "GitHub had a problem", "Try again later."),
+        (
+            SourceRejected(403),
+            "GitHub refused the read",
+            "Check GitHub’s key on Settings, Systems.",
+        ),
+        (SourceRejected(422), "GitHub had a problem", ""),
     ],
 )
 def test_when_github_cannot_check_nothing_is_offered_and_the_answer_says_why(
@@ -606,7 +611,7 @@ def test_a_limit_while_checking_a_search_hit_is_also_busy():
     ("error", "says"),
     [
         (SourceUnavailable(None), "I couldn’t reach GitHub, so I can’t check Widget yet."),
-        (SourceUnavailable(503), "GitHub answered 503 Service Unavailable, so I can’t check"),
+        (SourceUnavailable(503), "GitHub had a problem, so I can’t check"),
         (SourceRejected(401), "GitHub did not accept the key in the GitHub connection"),
     ],
 )

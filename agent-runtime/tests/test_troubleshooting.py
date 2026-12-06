@@ -337,6 +337,17 @@ a run's stop carries them."""
         ("not_found", SOURCE_STOPS["unreachable"], "unknown"),
         ("permission", SOURCE_STOPS["unreachable"], "unknown"),
         ("unknown", "GitHub answered 404 Not Found", "unknown"),
+        # W16g: GitHub's words carry no code. Each kind is still shown by its own sentence.
+        ("not_found", "GitHub couldn’t find that repository, or its key can’t see it", "not_found"),
+        (
+            "permission",
+            "GitHub refused the read. Check GitHub’s key on Settings, Systems.",
+            "permission",
+        ),
+        ("refused", "GitHub refused the read. Check GitHub’s key on Settings, Systems.", "unknown"),
+        ("no_answer", "GitHub had a problem three times in a row", "no_answer"),
+        ("permission", "GitHub had a problem three times in a row", "unknown"),
+        ("not_found", "GitHub had a problem", "unknown"),
     ],
 )
 def test_a_kind_the_stop_shows_no_sign_of_is_shown_as_unknown(

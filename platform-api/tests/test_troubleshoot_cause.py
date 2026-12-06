@@ -222,11 +222,21 @@ async def test_an_agent_stop_of_a_kind_the_rule_table_doesnt_know_gets_the_model
     [
         stop("AgentError", retryable=False, message="JiraNotConnected: Connect Jira in Settings."),
         stop("AgentError", message="UpstreamUnavailable: GitHub returned 503 three times"),
+        stop(
+            "AgentError", message="UpstreamUnavailable: GitHub had a problem three times in a row"
+        ),
         stop("WriteFailed", retryable=False, message="Jira refused the write", stage="acting"),
         stop("TimedOut", message="The workflow engine did not answer"),
         stop("SafetyDenied", retryable=False, message="digest_mismatch"),
     ],
-    ids=["known-agent-stop", "outage", "refused-write", "timed-out", "safety-checker"],
+    ids=[
+        "known-agent-stop",
+        "outage",
+        "outage-in-words",
+        "refused-write",
+        "timed-out",
+        "safety-checker",
+    ],
 )
 async def test_a_cause_the_rule_table_knows_asks_no_model(
     client: httpx.AsyncClient, app: FastAPI, known: PendingEvent

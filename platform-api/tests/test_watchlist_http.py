@@ -68,7 +68,14 @@ class Renamed:
     ) -> WatchlistStanding:
         run = RunId("run_1")
         check = (
-            CouldNotCheck(run, NOW, "GitHub answered 404 Not Found.", None, None, True)
+            CouldNotCheck(
+                run,
+                NOW,
+                "GitHub couldn’t find that repository, or its key can’t see it.",
+                None,
+                None,
+                True,
+            )
             if self.not_found
             else Checked(run, NOW, "0.115.1", self.name)
         )

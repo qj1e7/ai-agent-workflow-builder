@@ -85,8 +85,7 @@ STOPS: list[tuple[FailureStage, FailureReason, bool, str, str]] = [
         "working",
         "AgentError",
         True,
-        "UpstreamUnavailable: Could not check LangGraph: GitHub returned 503 Service "
-        "Unavailable three times",
+        "UpstreamUnavailable: Could not check LangGraph: GitHub had a problem three times in a row",
         "GitHub didn’t answer.",
     ),
     (
@@ -321,13 +320,14 @@ def test_no_stop_sentence_uses_a_retired_name():
 
 def test_what_happened_is_the_advice_explanation_unless_github_didnt_answer():
     for row in STOPS:
-        if "GitHub returned 5" not in row[3]:
+        if "GitHub had a problem" not in row[3]:
             assert answers(stopped(row)).what_happened == explain_failure(stopped(row)).explanation
 
 
 @pytest.mark.parametrize(
     "said",
     [
+        "Could not check LangGraph: GitHub had a problem three times in a row",
         "Could not check LangGraph: GitHub returned 503 Service Unavailable three times",
         "None of the 3 watched software could be checked. GitHub could not be reached three times",
     ],
@@ -338,8 +338,16 @@ def test_github_not_answering_is_one_sentence_with_the_time_it_stopped(said: str
     assert answers(stop, at).what_happened == "GitHub didn’t answer at 8:00."
 
 
-def test_a_github_refusal_is_not_github_not_answering():
-    stop = failure("AgentError", False, message="UpstreamRejected: GitHub answered 404 Not Found")
+@pytest.mark.parametrize(
+    "said",
+    [
+        "UpstreamRejected: GitHub answered 404 Not Found",
+        "UpstreamRejected: GitHub couldn’t find that repository, or its key can’t see it",
+        "UpstreamRejected: GitHub refused the read. Check GitHub’s key on Settings, Systems",
+    ],
+)
+def test_a_github_refusal_is_not_github_not_answering(said: str):
+    stop = failure("AgentError", False, message=said)
     assert "GitHub" not in answers(stop).what_happened
 
 

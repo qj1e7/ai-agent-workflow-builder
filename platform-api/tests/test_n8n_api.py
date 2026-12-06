@@ -483,7 +483,7 @@ READ_BLOCK = {"name": "Read release", "type": "CUSTOM.wabRead"}
 
 async def test_the_sweep_reads_how_each_execution_ended_from_n8n_s_own_record() -> None:
     n8n = FakeN8n()
-    n8n.execution("45", "error", failed=("Read release", "GitHub answered 503."))
+    n8n.execution("45", "error", failed=("Read release", "GitHub had a problem."))
     n8n.execution("46", "success")
     for status in ("running", "waiting", "crashed"):
         n8n.execution(status, status)
@@ -491,7 +491,7 @@ async def test_the_sweep_reads_how_each_execution_ended_from_n8n_s_own_record() 
     ended = {e: await failures.ended(N8nExecutionId(e)) for e in ("45", "46", "running")}
     assert ended == {
         "45": FailedExecution(
-            N8nExecutionId("45"), RAN, "Read release", "GitHub answered 503.", READ_BLOCK, None
+            N8nExecutionId("45"), RAN, "Read release", "GitHub had a problem.", READ_BLOCK, None
         ),
         # The fake's record holds no workflow, so nobody can tell what either one ran.
         "46": Finished(N8nExecutionId("46"), None),
@@ -575,11 +575,11 @@ async def test_a_failure_is_the_block_and_the_words_from_n8n_s_own_record() -> N
     """With what the execution ran, read from the same record, since n8n no longer reads a failed
     execution as running (#265)."""
     n8n = FakeN8n()
-    n8n.execution("45", "error", failed=("Read release", "GitHub answered 503."))
+    n8n.execution("45", "error", failed=("Read release", "GitHub had a problem."))
     n8n.execution("46", "error", last_node="Compare", nonce="start_1", retry_of="44")
     failures = failures_for(n8n)
     assert await failures.failure(N8nExecutionId("45")) == FailedExecution(
-        N8nExecutionId("45"), RAN, "Read release", "GitHub answered 503.", READ_BLOCK, None
+        N8nExecutionId("45"), RAN, "Read release", "GitHub had a problem.", READ_BLOCK, None
     )
     retried = ExecutionFacts("wf1", "webhook", N8nExecutionId("44"), "start_1", "v1")
     assert await failures.failure(N8nExecutionId("46")) == FailedExecution(
@@ -679,7 +679,7 @@ async def test_an_end_names_n8n_s_own_blocks_that_ran_and_could_change_or_send_s
 
 async def test_a_failure_without_the_workflow_takes_the_block_from_n8n_s_error() -> None:
     n8n = FakeN8n()
-    n8n.execution("45", "error", failed=("Read release", "GitHub answered 503."))
+    n8n.execution("45", "error", failed=("Read release", "GitHub had a problem."))
     failed = await failures_for(n8n).failure(N8nExecutionId("45"))
     assert isinstance(failed, FailedExecution)
     assert failed.block == READ_BLOCK
@@ -825,7 +825,7 @@ async def test_what_n8n_says_of_an_ended_execution_is_read_from_n8n_once():
     ended execution's record no longer changes, so n8n is asked once. One still going, or one
     n8n can't be read for, is asked again each time."""
     n8n = FakeN8n()
-    n8n.execution("45", "error", failed=("Read release", "GitHub answered 503."))
+    n8n.execution("45", "error", failed=("Read release", "GitHub had a problem."))
     n8n.execution("46", "success")
     n8n.execution("47", "running")
     failures = failures_for(n8n)
@@ -857,7 +857,7 @@ async def test_a_failure_n8n_cannot_be_read_for_is_asked_again_not_refused(refus
     """A report whose failure n8n cannot be read for is answered with a retry, never with "n8n
     does not say this execution failed", which the block would not send again."""
     n8n = UnreadN8n(refused=refused)
-    n8n.execution("45", "error", failed=("Read release", "GitHub answered 503."))
+    n8n.execution("45", "error", failed=("Read release", "GitHub had a problem."))
     assert isinstance(await failures_for(n8n).failure(N8nExecutionId("45")), TryLater)
 
 
@@ -944,14 +944,14 @@ async def test_the_sweep_reads_an_execution_s_data_only_once_it_ended() -> None:
     n8n = FakeN8n()
     n8n.execution("45", "running")
     n8n.execution("46", "success")
-    n8n.execution("47", "error", failed=("Read release", "GitHub answered 503."))
+    n8n.execution("47", "error", failed=("Read release", "GitHub had a problem."))
     failures = failures_for(n8n)
     await failures.ended(N8nExecutionId("45"))
     assert await N8nExecutions(api_for(n8n)).landed(N8nExecutionId("46"))
     assert n8n.data_reads == []
     assert await failures.ended(N8nExecutionId("46")) == Finished(N8nExecutionId("46"), None)
     assert await failures.ended(N8nExecutionId("47")) == FailedExecution(
-        N8nExecutionId("47"), RAN, "Read release", "GitHub answered 503.", READ_BLOCK, None
+        N8nExecutionId("47"), RAN, "Read release", "GitHub had a problem.", READ_BLOCK, None
     )
     assert n8n.data_reads == ["46", "47"]
 

@@ -160,7 +160,7 @@ TICKET_BODY = (
     "1.2.14:\n- 1.2.16\n- 1.2.15\n\nProposed by the AI workflow builder."
 )
 SUMMARY = "LangGraph has a new release: 1.2.16."
-GITHUB_503 = "GitHub returned 503 Service Unavailable three times"
+GITHUB_503 = "GitHub had a problem three times in a row"
 NOTHING_READABLE = f"Could not check LangGraph: {GITHUB_503}"
 
 WATCHLIST_T0 = datetime(2026, 11, 10, 2, 14, tzinfo=UTC)
@@ -474,7 +474,7 @@ def watchlist_finished() -> TaskFinished:
         "cant_check",
         None,
         "could not read FastAPI.",
-        "GitHub answered 404 Not Found.",
+        "GitHub couldn’t find that repository, or its key can’t see it.",
     )
     rec.add(
         AgentMessageEvent,
@@ -484,7 +484,8 @@ def watchlist_finished() -> TaskFinished:
         AgentMessageData(
             speaker=CHECKER,
             addressee=TO_ROOM,
-            text="I could not read FastAPI’s releases: GitHub answered 404 Not Found.",
+            text="I could not read FastAPI’s releases: GitHub couldn’t find that repository, "
+            "or its key can’t see it.",
         ),
     )
     rec.add(
@@ -546,7 +547,7 @@ def watchlist_finished() -> TaskFinished:
                     state="cant_check",
                     newest=None,
                     new_versions=[],
-                    detail="GitHub answered 404 Not Found.",
+                    detail="GitHub couldn’t find that repository, or its key can’t see it.",
                     not_found=True,
                 ),
             ],
@@ -564,11 +565,11 @@ def failed_task() -> TaskFailed:
             AgentMessageEvent,
             seconds,
             CHECKER,
-            f"Version checker reported that GitHub answered 503 (try {try_number} of 3).",
+            f"Version checker reported that GitHub had a problem (try {try_number} of 3).",
             AgentMessageData(
                 speaker=CHECKER,
                 addressee=TO_ROOM,
-                text=f"GitHub answered 503 Service Unavailable (try {try_number} of 3). "
+                text=f"GitHub had a problem (try {try_number} of 3). "
                 + ("I am giving up." if last else "Waiting 2 s before trying again."),
             ),
         )
@@ -585,7 +586,7 @@ def failed_task() -> TaskFailed:
                 "newest": None,
                 "software": "LangGraph",
                 "source": "GitHub",
-                "problem": "GitHub returned 503 Service Unavailable three times.",
+                "problem": "GitHub had a problem three times in a row.",
             },
         ),
     )
@@ -1235,8 +1236,8 @@ def cause_request() -> CauseRequest:
             stage="working",
             reason="WorkflowNodeError",
             retryable=True,
-            message="“Read releases” failed in n8n: GitHub answered 404 Not Found for "
-            "fastapi/fastapy.",
+            message="“Read releases” failed in n8n: GitHub couldn’t find that repository, "
+            "or its key can’t see it.",
             block="Read releases",
         ),
         events=[

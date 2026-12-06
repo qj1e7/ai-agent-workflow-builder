@@ -24,6 +24,7 @@ from platform_api.orchestration.system_github import (
     GitHubRepositories,
     GitHubRepository,
     SystemGitHub,
+    not_read_words,
 )
 from platform_api.settings import GITHUB_API
 from tests.test_platform_addresses import OWN, Answer, Network, answer
@@ -493,3 +494,35 @@ async def test_a_list_github_didn_t_give_is_one_of_the_reads_failures(
     answer: Handler, expected: GitHubNotRead
 ):
     assert await reader(Row(SETTINGS_KEY), GitHub(answer), GitHub()).repositories() == expected
+
+
+@pytest.mark.parametrize(
+    ("failed", "words"),
+    [
+        (
+            GitHubNotRead(failure="not_found", code=404),
+            "GitHub couldn’t find that repository, or its key can’t see it.",
+        ),
+        (
+            GitHubNotRead(failure="refused", code=401),
+            "GitHub refused the read. Check GitHub’s key on Settings, Systems.",
+        ),
+        (
+            GitHubNotRead(failure="refused", code=403),
+            "GitHub refused the read. Check GitHub’s key on Settings, Systems.",
+        ),
+        (GitHubNotRead(failure="refused", code=410), "GitHub had a problem."),
+        (GitHubNotRead(failure="unavailable", code=503), "GitHub had a problem."),
+        (GitHubNotRead(failure="unavailable", code=429), "GitHub had a problem."),
+        (GitHubNotRead(failure="unavailable", code=None), "GitHub could not be reached."),
+        (
+            GitHubNotRead(failure="rate_limited", code=403),
+            "GitHub is limiting how often we can ask it. Try again later.",
+        ),
+    ],
+)
+def test_a_read_that_failed_says_what_to_do_and_never_an_http_code(
+    failed: GitHubNotRead, words: str
+) -> None:
+    """W16g: one wording per fact. The code stays in the field a person never reads."""
+    assert not_read_words(failed) == words

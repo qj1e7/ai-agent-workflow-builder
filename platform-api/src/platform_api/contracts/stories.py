@@ -482,7 +482,7 @@ def success_events() -> Timeline:
     return tl
 
 
-GITHUB_503 = "GitHub returned 503 Service Unavailable three times"
+GITHUB_503 = "GitHub had a problem three times in a row"
 NOTHING_READABLE = f"Could not check LangGraph: {GITHUB_503}"
 
 
@@ -496,11 +496,11 @@ def failure_events() -> Timeline:
             AgentMessage,
             seconds,
             AGENT_CHECKER,
-            f"Version checker reported that GitHub answered 503 (try {try_number} of 3).",
+            f"Version checker reported that GitHub had a problem (try {try_number} of 3).",
             AgentMessageData(
                 speaker=CHECKER,
                 addressee=TO_ROOM,
-                text=f"GitHub answered 503 Service Unavailable (try {try_number} of 3). "
+                text=f"GitHub had a problem (try {try_number} of 3). "
                 + ("I am giving up." if last else "Waiting 2 s before trying again."),
             ),
         )
@@ -517,7 +517,7 @@ def failure_events() -> Timeline:
                 "newest": None,
                 "software": "LangGraph",
                 "source": "GitHub",
-                "problem": "GitHub returned 503 Service Unavailable three times.",
+                "problem": "GitHub had a problem three times in a row.",
             },
         ),
     )

@@ -518,9 +518,9 @@ describe('a read that failed, and where each read came from', () => {
   })
 
   it('says a card’s read that failed with its problem, source and repository, and finds no release in it', () => {
-    const model = fold({ problem: 'GitHub answered 404 Not Found.', source: 'GitHub', repo: 'fastapi/fastapi' })
+    const model = fold({ problem: 'GitHub couldn’t find that repository, or its key can’t see it.', source: 'GitHub', repo: 'fastapi/fastapi' })
     expect(model.release).toBeNull()
-    expect(model.chat).toMatchObject([{ kind: 'checked', newest: null, problem: 'GitHub answered 404 Not Found.', source: 'GitHub', software: 'fastapi/fastapi' }])
+    expect(model.chat).toMatchObject([{ kind: 'checked', newest: null, problem: 'GitHub couldn’t find that repository, or its key can’t see it.', source: 'GitHub', software: 'fastapi/fastapi' }])
   })
 
   it('says a software check that could not read one as failed too, naming the software and where it looked', () => {

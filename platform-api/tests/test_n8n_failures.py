@@ -508,10 +508,10 @@ async def test_a_report_takes_the_block_and_its_words_from_n8n_never_from_the_bo
     """The body's block and words never reach the run: only n8n's own record does."""
     r.started("101")
     await r.call("101", READ, "Read release")
-    await r.report(node="Read release", message="GitHub answered 503")
+    await r.report(node="Read release", message="GitHub had a problem")
     state = await r.state()
     assert isinstance(state, Failed)
-    assert state.failure.message == "“Read release” failed in n8n: GitHub answered 503."
+    assert state.failure.message == "“Read release” failed in n8n: GitHub had a problem."
 
 
 @pytest.mark.parametrize(

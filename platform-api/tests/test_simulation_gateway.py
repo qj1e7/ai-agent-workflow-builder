@@ -991,6 +991,10 @@ async def test_mock_github_answers_as_the_read_block_expects() -> None:
         asked.append(str(request.url))
         if request.url.path == "/repos/a/missing/releases":
             return httpx.Response(404, json={"message": "Not Found"})
+        if request.url.path == "/repos/a/private/releases":
+            return httpx.Response(403, json={})
+        if request.url.path == "/repos/a/down/releases":
+            return httpx.Response(503, json={})
         return httpx.Response(
             200,
             json=[
@@ -1006,10 +1010,14 @@ async def test_mock_github_answers_as_the_read_block_expects() -> None:
     ]
     assert await mock.releases("a/missing") == NotFoundAtSource("GitHub", "a/missing")
     assert isinstance(await mock.releases("../../user"), ReadRefused), "as the live read refuses it"
+    assert await mock.releases("a/private") == ReadRefused("Mock GitHub refused the read.")
+    assert await mock.releases("a/down") == ReadFailed("Mock GitHub had a problem.")
     await client.aclose()
     assert asked == [
         "http://mock-github:8200/repos/a/b/releases?per_page=100",
         "http://mock-github:8200/repos/a/missing/releases?per_page=100",
+        "http://mock-github:8200/repos/a/private/releases?per_page=100",
+        "http://mock-github:8200/repos/a/down/releases?per_page=100",
     ]
 
 

@@ -536,6 +536,11 @@ def test_words_that_are_no_source_stop_give_no_facts():
             "UpstreamUnavailable: Could not check LangGraph: GitHub returned 503 three times",
             "GitHub",
         ),
+        (
+            "UpstreamUnavailable: Could not check LangGraph: GitHub had a problem three times "
+            "in a row",
+            "GitHub",
+        ),
     ],
 )
 def test_an_agent_whose_source_did_not_answer_names_that_source(said: str, source: str):
@@ -552,6 +557,7 @@ def test_an_agent_whose_source_did_not_answer_names_that_source(said: str, sourc
         "UpstreamUnavailable: The Platform could not be reached.",
         "UpstreamUnavailable: Our Jira could not be reached.",
         "UpstreamUnavailable: GitHubby returned 503 three times",
+        "UpstreamUnavailable: GitHubby had a problem three times in a row",
     ],
 )
 def test_an_agent_stop_names_only_a_source_the_runtime_s_own_sentences_name(said: str):

@@ -287,23 +287,25 @@ def counted(releases: Sequence[GitHubRelease], tag_pattern: str) -> list[GitHubR
     return [r for r in releases if not (r.draft or r.prerelease) and pattern.search(r.tag)]
 
 
+NOT_FOUND: Final = "GitHub couldn’t find that repository, or its key can’t see it."
+REFUSED: Final = "GitHub refused the read. Check GitHub’s key on Settings, Systems."
+PROBLEM: Final = "GitHub had a problem."
+UNREACHED: Final = "GitHub could not be reached."
+
+
 def not_read_words(failed: GitHubNotRead) -> str:
-    """Why a read failed, in the words the Read block said it in before DG13."""
+    """Why a read failed, in the words every screen, answer and Teams line uses (W16g). The HTTP
+    code stays on `GitHubNotRead.code` for the logs and is never said to a person."""
     match failed.failure:
         case "rate_limited":
             return LIMITED
         case "no_key":
             return NO_KEY
         case "unavailable" if failed.code is None:
-            return "GitHub could not be reached."
-        case "unavailable":
-            return f"GitHub returned {phrase(failed.code)}."
-        case "not_found" | "refused":
-            return f"GitHub answered {phrase(failed.code)}."
-
-
-def phrase(status: int | None) -> str:
-    try:
-        return f"{status} {HTTPStatus(status).phrase}"
-    except ValueError:
-        return str(status)
+            return UNREACHED
+        case "not_found":
+            return NOT_FOUND
+        case "refused" if failed.code in (HTTPStatus.UNAUTHORIZED, HTTPStatus.FORBIDDEN):
+            return REFUSED
+        case _:
+            return PROBLEM

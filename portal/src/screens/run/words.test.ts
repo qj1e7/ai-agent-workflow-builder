@@ -374,7 +374,7 @@ describe('a read in the plain steps', () => {
   const texts = (items: ChatItem[]) => logRowsOf(items, named, QUICK).map((row) => row.text)
 
   it('says a read that failed was not read, and why, and never that no release was found', () => {
-    expect(texts([read(1, { software: 'fastapi/fastapi', problem: 'GitHub answered 404 Not Found.' })])).toEqual(['Couldn’t read fastapi/fastapi on GitHub: GitHub answered 404 Not Found.'])
+    expect(texts([read(1, { software: 'fastapi/fastapi', problem: 'GitHub couldn’t find that repository, or its key can’t see it.' })])).toEqual(['Couldn’t read fastapi/fastapi on GitHub: GitHub couldn’t find that repository, or its key can’t see it.'])
   })
 
   it('says a read that worked but could not be checked was not checked, with its reason, never not read', () => {

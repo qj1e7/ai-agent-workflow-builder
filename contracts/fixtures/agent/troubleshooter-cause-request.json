@@ -9,7 +9,7 @@
     "stage": "working",
     "reason": "WorkflowNodeError",
     "retryable": true,
-    "message": "\u201cRead releases\u201d failed in n8n: GitHub answered 404 Not Found for fastapi/fastapy.",
+    "message": "\u201cRead releases\u201d failed in n8n: GitHub couldn\u2019t find that repository, or its key can\u2019t see it.",
     "block": "Read releases",
     "own_error": null
   },

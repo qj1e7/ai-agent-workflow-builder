@@ -18,11 +18,13 @@ from agent_runtime.contract import (
 )
 from agent_runtime.registries import package_candidates
 from agent_runtime.release_source import (
+    GITHUB_PROBLEM,
     FoundRepo,
     ReleaseSource,
     SourceRejected,
     SourceUnavailable,
     candidates,
+    github_words,
     phrase,
     tag_list,
 )
@@ -387,9 +389,13 @@ def _trouble(error: SourceRejected | SourceUnavailable, where: str = "GitHub") -
             )
         if error.limited:
             return limited
+        if where == "GitHub":
+            return Trouble(*github_words(error.status))
         return Trouble(f"{where} answered {phrase(error.status)}", "")
     if error.status == 429:
         return limited
     if error.status is None:
         return Trouble(f"I couldn’t reach {where}", later)
+    if where == "GitHub":
+        return Trouble(GITHUB_PROBLEM, later)
     return Trouble(f"{where} answered {phrase(error.status)}", later)

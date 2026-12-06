@@ -304,8 +304,9 @@ class MockGitHub:
         if response.status_code == 404:
             return NotFoundAtSource("GitHub", repo)
         if response.status_code != 200:
-            said = f"Mock GitHub answered {response.status_code}."
-            return ReadRefused(said) if refuses(response.status_code) else ReadFailed(said)
+            if refuses(response.status_code):
+                return ReadRefused("Mock GitHub refused the read.")
+            return ReadFailed("Mock GitHub had a problem.")
         found: object = response.json()
         listed = cast(list[object], found) if isinstance(found, list) else []
         items: list[Mapping[str, Json]] = []

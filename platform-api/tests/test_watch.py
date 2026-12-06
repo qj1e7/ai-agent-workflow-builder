@@ -108,7 +108,14 @@ def test_newer_compares_version_numbers_part_by_part(candidate: str, than: str, 
         (SoftwareFacts(GIVEN, NEWEST, None, OPEN), "ticket_open"),
         (SoftwareFacts(GIVEN, NEWEST, PENDING, OPEN), "awaiting_approval"),
         (
-            SoftwareFacts(GIVEN, CouldNotCheck(RUN, LATER, "GitHub answered 404"), None, None),
+            SoftwareFacts(
+                GIVEN,
+                CouldNotCheck(
+                    RUN, LATER, "GitHub couldn’t find that repository, or its key can’t see it"
+                ),
+                None,
+                None,
+            ),
             "cant_check",
         ),
         (SoftwareFacts(GIVEN, CouldNotCheck(RUN, LATER, "no answer"), PENDING, OPEN), "cant_check"),
@@ -170,7 +177,12 @@ def ticket(
 FINDINGS = [
     finding(LANGGRAPH, "behind", "1.2.16"),
     finding(REDIS, "starting_point", "8.2.1"),
-    finding(FASTAPI, "cant_check", None, "GitHub answered 404 Not Found."),
+    finding(
+        FASTAPI,
+        "cant_check",
+        None,
+        "GitHub couldn’t find that repository, or its key can’t see it.",
+    ),
     finding(POSTGRES, "up_to_date", "17.2.0"),
 ]
 
@@ -180,7 +192,7 @@ def test_a_sound_answer_is_kept_as_what_was_learned_and_which_tickets_to_make():
         (
             ReadNewest(LANGGRAPH, "1.2.16", False),
             ReadNewest(REDIS, "8.2.1", True),
-            CouldNotRead(FASTAPI, "GitHub answered 404 Not Found."),
+            CouldNotRead(FASTAPI, "GitHub couldn’t find that repository, or its key can’t see it."),
             ReadNewest(POSTGRES, "17.2.0", False),
         ),
         (TicketToPropose(0, LANGGRAPH, "1.2.16"),),
@@ -192,7 +204,7 @@ def test_tickets_may_be_absent_but_every_software_needs_its_finding():
         (
             ReadNewest(LANGGRAPH, "1.2.16", False),
             ReadNewest(REDIS, "8.2.1", True),
-            CouldNotRead(FASTAPI, "GitHub answered 404 Not Found."),
+            CouldNotRead(FASTAPI, "GitHub couldn’t find that repository, or its key can’t see it."),
             ReadNewest(POSTGRES, "17.2.0", False),
         ),
         (),
@@ -218,7 +230,9 @@ def test_the_name_github_answered_and_a_not_found_are_kept_with_what_was_learned
     assert reviewed.learned == (
         ReadNewest(LANGGRAPH, "1.2.16", False, "langchain-ai/langgraph"),
         ReadNewest(REDIS, "8.2.1", True, "Redis/redis"),
-        CouldNotRead(FASTAPI, "GitHub answered 404 Not Found.", None, True),
+        CouldNotRead(
+            FASTAPI, "GitHub couldn’t find that repository, or its key can’t see it.", None, True
+        ),
         ReadNewest(POSTGRES, "17.2.0", False, None),
     )
 
@@ -238,13 +252,24 @@ def test_a_name_that_is_not_an_owner_and_a_repository_is_refused_when_the_answer
 def test_a_failed_check_keeps_each_findings_address_beside_its_reason():
     error = TaskError(type="UpstreamRejected", message="None could be checked", retryable=False)
     findings = [
-        addressed(finding(LANGGRAPH, "cant_check", None, "GitHub answered 404."), None, True),
+        addressed(
+            finding(
+                LANGGRAPH,
+                "cant_check",
+                None,
+                "GitHub couldn’t find that repository, or its key can’t see it.",
+            ),
+            None,
+            True,
+        ),
         addressed(finding(REDIS, "cant_check", None, "No plain version."), "redis/redis"),
     ]
     reviewed = all_could_not_read(TASK, error, findings)
     assert reviewed is not None
     by_id = {entry.software_id: entry for entry in reviewed.learned}
-    assert by_id[LANGGRAPH] == CouldNotRead(LANGGRAPH, "GitHub answered 404.", None, True)
+    assert by_id[LANGGRAPH] == CouldNotRead(
+        LANGGRAPH, "GitHub couldn’t find that repository, or its key can’t see it.", None, True
+    )
     assert by_id[REDIS] == CouldNotRead(REDIS, "No plain version.", "redis/redis", False)
     assert by_id[FASTAPI] == CouldNotRead(FASTAPI, "None could be checked.", None, False)
 
@@ -461,31 +486,53 @@ def test_a_check_that_read_no_source_could_not_check_any_listed_software(kind: s
         ),
         (),
     )
-    ended = error.model_copy(update={"message": "GitHub answered 404 Not Found."})
+    ended = error.model_copy(
+        update={"message": "GitHub couldn’t find that repository, or its key can’t see it."}
+    )
     unread = all_could_not_read(TASK, ended, [])
     assert unread is not None
     assert {entry.problem for entry in unread.learned if isinstance(entry, CouldNotRead)} == {
-        "GitHub answered 404 Not Found."
+        "GitHub couldn’t find that repository, or its key can’t see it."
     }
 
 
 def test_each_software_the_runtime_gave_a_reason_for_keeps_its_own_and_the_rest_share_one():
     error = TaskError(
         type="UpstreamRejected",
-        message="None of the 4 watched software could be checked. GitHub answered 404 Not Found",
+        message=(
+            "None of the 4 watched software could be checked. "
+            "GitHub couldn’t find that repository, or its key can’t see it"
+        ),
         retryable=False,
     )
     findings = [
-        finding(LANGGRAPH, "cant_check", None, "GitHub answered 404 Not Found."),
-        finding(REDIS, "cant_check", None, "GitHub answered 403 Forbidden."),
+        finding(
+            LANGGRAPH,
+            "cant_check",
+            None,
+            "GitHub couldn’t find that repository, or its key can’t see it.",
+        ),
+        finding(
+            REDIS,
+            "cant_check",
+            None,
+            "GitHub refused the read. Check GitHub’s key on Settings, Systems.",
+        ),
         finding(FASTAPI, "cant_check", None, "   "),
         finding(SoftwareId("sw_not_listed"), "cant_check", None, "Not on the list."),
     ]
-    shared = "None of the 4 watched software could be checked. GitHub answered 404 Not Found."
+    shared = (
+        "None of the 4 watched software could be checked. "
+        "GitHub couldn’t find that repository, or its key can’t see it."
+    )
     assert all_could_not_read(TASK, error, findings) == Reviewed(
         (
-            CouldNotRead(LANGGRAPH, "GitHub answered 404 Not Found."),
-            CouldNotRead(REDIS, "GitHub answered 403 Forbidden."),
+            CouldNotRead(
+                LANGGRAPH, "GitHub couldn’t find that repository, or its key can’t see it."
+            ),
+            CouldNotRead(
+                REDIS, "GitHub refused the read. Check GitHub’s key on Settings, Systems."
+            ),
             CouldNotRead(FASTAPI, shared),
             CouldNotRead(POSTGRES, shared),
         ),

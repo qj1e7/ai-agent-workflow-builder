@@ -619,12 +619,14 @@ async def test_a_read_block_gets_the_counted_releases_newest_first_or_github_s_t
         {"kind": "release", "id": "v1.2.14", "name": None, "published_at": None},
     ]
     down = await n8n_lab.facts(github_answering(503, {})).read("github_releases", REPO, None)
-    assert down == ReadFailed("GitHub returned 503 Service Unavailable.")
+    assert down == ReadFailed("GitHub had a problem.")
     limited = github_answering(403, {"message": "API rate limit exceeded for 203.0.113.7."})
     told = await n8n_lab.facts(limited).read("github_releases", REPO, None)
     assert told == ReadFailed("GitHub is limiting how often we can ask it. Try again later.")
     refused = await n8n_lab.facts(github_answering(401, {})).read("github_releases", REPO, None)
-    assert refused == ReadRefused("GitHub answered 401 Unauthorized."), "a retry is refused too"
+    assert refused == ReadRefused(
+        "GitHub refused the read. Check GitHub’s key on Settings, Systems."
+    ), "a retry is refused too"
 
 
 async def test_a_repository_github_does_not_have_is_not_found_at_the_source(n8n_lab: N8nLab):
