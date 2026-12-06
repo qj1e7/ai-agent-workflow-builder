@@ -130,7 +130,7 @@ class KeyPlaces:
                     case "no_key":
                         return NotAdded()
                     case _:
-                        return Unreached(f"GitHub answered {answer.code or 'nothing'}.")
+                        return Unreached(not_read_words(answer))
             case "channel":
                 match await self.slack.added():
                     case "none":

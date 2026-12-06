@@ -15,7 +15,11 @@ from platform_api.orchestration.jira import JiraProject, JiraUnavailable
 from platform_api.orchestration.keys_in_use import KeyUnusable
 from platform_api.orchestration.n8n_calls import NodeOption
 from platform_api.orchestration.slack_channels import SlackChannels
-from platform_api.orchestration.system_github import GitHubNotRead, GitHubRepositories
+from platform_api.orchestration.system_github import (
+    GitHubNotRead,
+    GitHubRepositories,
+    GitHubRepository,
+)
 from tests.test_slack_channels import Keys, Slack
 
 pytestmark = pytest.mark.anyio
@@ -44,6 +48,10 @@ class GitHub:
         default_factory=lambda: GitHubRepositories(repositories=["codesparks/ops", "x/y"])
     )
     asked: int = 0
+    one: GitHubNotRead | None = None
+
+    async def repository(self, repo: str) -> GitHubNotRead | GitHubRepository:
+        return self.one or GitHubRepository(full_name=repo, moved=False)
 
     async def repositories(self) -> GitHubRepositories | GitHubNotRead:
         self.asked += 1
@@ -153,9 +161,7 @@ async def test_github_s_repositories_are_asked_once_in_half_a_minute_and_none_wi
     assert await places.listed("repository") == NotAdded()
     lab.clock.now += KEPT_FOR + 1
     lab.github.answer = GitHubNotRead(failure="unavailable", code=503)
-    assert await places.listed("repository") == Unreached(
-        "GitHub returned 503 Service Unavailable."
-    )
+    assert await places.listed("repository") == Unreached("GitHub had a problem.")
 
 
 async def test_confluence_s_pages_are_listed_only_where_the_platform_has_its_key():
@@ -176,3 +182,15 @@ async def test_confluence_s_pages_are_listed_only_where_the_platform_has_its_key
         "Confluence could not list the pages (503)."
     )
     assert lab.confluence.asked == 3, "a system that didn't answer is asked again at once"
+
+
+async def test_a_repository_github_will_not_read_says_what_to_do_and_never_a_code():
+    lab = Lab()
+    places = lab.places()
+    lab.github.one = GitHubNotRead(failure="refused", code=403)
+    assert await places.find("repository", "a/b") == Unreached(
+        "GitHub refused the read. Check GitHub’s key on Settings, Systems."
+    )
+    lab.clock.now += KEPT_FOR + 1
+    lab.github.one = GitHubNotRead(failure="unavailable", code=503)
+    assert await places.find("repository", "a/b") == Unreached("GitHub had a problem.")
