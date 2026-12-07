@@ -50,9 +50,23 @@ scripts/local-up.sh                  # builds and starts the app and the sandbox
 
 | ID | Date | Issue | Status |
 |---|---|---|---|
+| I3 | 7 Dec | A sandbox change doesn't say what changed before Deploy to live | Decided, to do |
 | I2 | 7 Dec | The Approver's Deploy to live page is too wordy | Decided, to do |
 | I1 | 7 Dec | A Planner-built draft can't be edited in the sandbox | Decided, to do |
 | I0 | 6 Dec | False "I didn't follow this part" on a release check | Done (65d76dbc) |
+
+### I3: Show what changed before Deploy to live
+
+- **What the team lead saw:** as Carol, made a sandbox copy of the live react js workflow, changed the Schedule block from 8:00 to 9:00 in n8n, and pressed Done in the sandbox. The panel said "Checked on practice systems. Deploy it to live when it's ready." and "Tried 6 cases on practice systems: 6 passed." Nothing said what changed, and the page below still shows 8:00 (the live version), which looks like the change was lost. The copy did read back 9:00.
+- **Cause:** "See what changed" is drawn only once the change is sent for approval (`change.state === 'sent'` in `portal/src/screens/workflows/Change.tsx`), and it opens the Approver's page.
+- **Decision (team lead, 7 Dec):** show the changes in the panel before Deploy to live.
+- **What to build:**
+  1. After Done in the sandbox, the change panel shows one short line per change under the practice result, for example "Changed: time 8:00 to 9:00."
+  2. Use the same comparison the Approver's page uses (see `changes_between` in `platform-api/src/platform_api/builder/versions.py`), so both pages always say the same thing (principle 7). Add it to the change view from the API if it isn't there.
+  3. When nothing changed, say "Nothing changed yet." and don't offer Deploy to live.
+  4. Keep it short: no heading, no diff of raw n8n settings.
+- **Steps:** draw it in the chat-first prototype first, then build it test first. Walk it as Carol: change the time, press Done, read the line, then Deploy to live and check the Approver's page lists the same change.
+- **Done when:** Carol sees "Changed: time 8:00 to 9:00." before pressing Deploy to live, and Bob's page lists the same change.
 
 ### I2: The Approver's Deploy to live page is too wordy
 
