@@ -50,8 +50,39 @@ scripts/local-up.sh                  # builds and starts the app and the sandbox
 
 | ID | Date | Issue | Status |
 |---|---|---|---|
+| I2 | 7 Dec | The Approver's Deploy to live page is too wordy | Decided, to do |
 | I1 | 7 Dec | A Planner-built draft can't be edited in the sandbox | Decided, to do |
 | I0 | 6 Dec | False "I didn't follow this part" on a release check | Done (65d76dbc) |
+
+### I2: The Approver's Deploy to live page is too wordy
+
+- **What the team lead saw:** as Bob, opening Carol's react js deploy. The page says "needs your approval" twice (the badge and "This needs your approval to go live."), puts a heading over "Nothing looks risky", and ends with a long "Who approves changes" paragraph. Too many words and too many text styles.
+- **Where:** `portal/src/screens/drafted/DeployApprovalPage.tsx`, words in `portal/src/screens/drafted/drafted.ts` (`NEEDS_YOUR_APPROVAL`, `WHO_APPROVES_A_PROPOSAL`).
+- **Decision (team lead, 7 Dec):** the three-line summary layout:
+
+  ```text
+  From Carol's draft          (Needs your approval)
+  react js release check
+
+  When      Every day at 8:00
+  Does      Checks react/react for a new release
+  Changes   1 Jira ticket in MOCK, after an
+            Approver's yes. Nothing else.
+
+  ✓ Nothing looks risky   ✓ Practice check passed
+
+  [ Approve and deploy ]  [ Decline ]
+  ▸ Details
+  ```
+
+- **What to build:**
+  1. Keep the badge, drop the line "This needs your approval to go live."
+  2. Three rows, When, Does and Changes, read from the version being approved, not from the AI's summary (principle 6). Changes lists every write and says "Nothing else." only when there is no other write.
+  3. Risk and practice as two short ticks. When something is risky, show each risk as its own line in place of the tick, never hidden.
+  4. Move "Who approves changes" and the per-run approval words into Details.
+  5. One text size for the rows, one muted size for labels. No extra headings.
+- **Steps:** draw it in the chat-first prototype first (`docs/design/chat-first/prototype.html`), then build it. Keep the existing tests that the page names what can't happen and who may approve. Walk it as Bob, and as Carol (who must not see Approve).
+- **Done when:** Bob sees the page above for the react js deploy, and a risky deploy still shows each risk.
 
 ### I1: Edit in the sandbox for a Planner-built draft
 
