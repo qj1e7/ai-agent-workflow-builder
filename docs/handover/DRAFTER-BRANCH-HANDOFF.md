@@ -1,0 +1,89 @@
+# Handoff: the drafter branch
+
+Last updated: 7 Dec 2026. Kept by the team lead.
+
+The team lead tests the app by hand and logs each problem here. A teammate picks the next open issue, fixes it with their own AI tool, and marks it done. Give this whole file to your AI tool as its brief.
+
+## How to use this file
+
+- **Team lead:** add a new issue at the top of the Issue log with the template at the end.
+- **Teammate:** work the open issues from the top. When you finish one, set its status to Done and add the commit.
+- **AI tools:** read `AGENTS.md`, `docs/design/ai-native-principles.md` and the ADRs named in the issue before you change code.
+
+## Start here
+
+All the work is on the branch `spike/drafter-anything`. It is not on `main` yet.
+
+```sh
+git fetch origin
+git switch spike/drafter-anything
+cp deploy/.env.example deploy/.env   # ask the team lead for values; never commit .env
+scripts/local-up.sh                  # builds and starts the app and the sandbox n8n, then runs smoke checks
+```
+
+- Portal: http://localhost:8080. Local mode lets you act as the seeded people (see `platform-api/src/platform_api/auth.py`): alice is an Operator and an Approver, bob is an Approver, carol is an Operator with n8n access.
+- Sandbox n8n editor: http://sandbox.localhost:5690. It has practice keys only.
+- Teams from Settings needs `TEAMS_FLOW_HOSTS` in `deploy/.env` (your Power Automate host).
+
+## What the branch adds
+
+- The Planner takes any request. What the rules can't lay out goes to an AI drafter that builds a real n8n workflow (ADRs 0057, 0059, 0060).
+- Drafts are built in a separate sandbox n8n and tried on practice cases (ADR 0058).
+- One approval, at Deploy to live, with a Settings switch to turn it off (ADR 0061).
+- Fix it for me, also for a change whose test run failed (ADR 0055).
+- Operators connect Teams on Settings (ADR 0063).
+- ADR 0062 (practice runs read the real systems) is written but on hold. Don't build it.
+
+## Rules for every fix
+
+- Write a failing test first, then the fix. Run the whole suite of each package you touched:
+  - platform-api: `uv run pytest -q -p no:randomly`, `uv run ruff check`, `uv run pyright`, `uv run lint-imports`
+  - agent-runtime: `uv run pytest -q`, `uv run ruff check`, `uv run pyright`
+  - portal: `npm run generate`, `npx tsc -b`, `npx eslint .`, `npx vitest run`
+- Keep the safety rules: only a deployed version runs, nobody approves their own work, a test run writes nothing, and approval stays at Deploy to live.
+- Anything that touches approval, the safety checker, or a new way to write to n8n needs an ADR change first, then a safety review by the strongest model before it merges.
+- Words on screens: short and clear, one wording per fact, no HTTP codes, no em dashes, names from `GLOSSARY.md`.
+- Before you say an issue is done, walk it in a browser as each role it touches.
+- Never put keys, tokens or passwords in code, logs, issues or this file.
+
+## Issue log
+
+| ID | Date | Issue | Status |
+|---|---|---|---|
+| I1 | 7 Dec | A Planner-built draft can't be edited in the sandbox | Decided, to do |
+| I0 | 6 Dec | False "I didn't follow this part" on a release check | Done (65d76dbc) |
+
+### I1: Edit in the sandbox for a Planner-built draft
+
+- **What the team lead saw:** on a draft made by the Planner ("react js release check"), there was no way to open its blocks in the sandbox n8n. The only sandbox button nearby, Build it in the sandbox on the Workflows page, starts an empty workflow, so it looked like the edit had lost all the blocks.
+- **Cause:** the platform refuses a sandbox copy of a draft: `TURN_ON_FIRST` in `platform-api/src/platform_api/builder/changes.py` ("Turn it on first. A draft can't be changed through a sandbox copy."). Today a person must deploy to live first, then make a sandbox copy.
+- **Decision (team lead, 7 Dec):** allow it.
+- **What to build:**
+  1. The draft's workflow page offers **Edit in the sandbox**. It opens the draft's own blocks in the sandbox n8n.
+  2. **Done in the sandbox** brings the result back as the next revision of the same draft. It runs the same checks and practice cases as any draft.
+  3. **Deploy to live** then works as usual, with its one approval and test run.
+  4. Remove the old "Turn it on first" wording. The app now says "Deploy to live".
+- **Steps:** amend ADR 0058 first (a new path that writes to the sandbox n8n). Build test first. Get a safety review. Walk it in the browser as carol (Operator) and bob (Approver).
+- **Done when:** carol opens the react js draft in the sandbox, changes a block, presses Done, sees the new revision with its practice result, and bob approves Deploy to live.
+
+### I0: False "I didn't follow this part" on a release check (done)
+
+- **What the team lead saw:** "i would like to keep track of the react js version" showed a can't row, although the card's Watch line covered it.
+- **Fix:** a lone "I" was not in the watch words. Added "i" and "i'd" to `WATCH_WORDS` in `agent-runtime/src/agent_runtime/answers.py`, with 7 tests (commit 65d76dbc).
+- **Left open:** "...and its security advisories" goes down the vulnerabilities path and also flags the first clause. This was there before the fix.
+
+## Other open items
+
+- Merging this branch into `main`. It is very large (about 1,450 commits), so plan it as a few pull requests. The team lead decides when.
+- This branch has not been deployed to Azure. Deploying it needs the team lead's yes.
+
+## Template for a new issue
+
+```md
+### I<n>: <short title>
+
+- **What the team lead saw:** <screen, who you acted as, what you pressed, what you saw>
+- **Expected:** <what should happen>
+- **Screenshot:** <file in docs/handover/screens/, if any>
+- **Status:** Open
+```
