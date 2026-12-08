@@ -54,7 +54,7 @@ scripts/local-up.sh                  # builds and starts the app and the sandbox
 | I6 | 8 Dec | A draft has no Test run before Deploy to live | Decided, to do |
 | I5 | 8 Dec | Unfinished Planner cards show as extra rows in Workflows | Decided, to do |
 | I4 | 8 Dec | Fix it for me waits for a failed deploy, even when practice already failed | Decided, to do |
-| I3 | 7 Dec | A sandbox change doesn't say what changed before Deploy to live | Decided, to do |
+| I3 | 7 Dec | A sandbox change doesn't say what changed before Deploy to live | Done (0be3e1ed) |
 | I2 | 7 Dec | The Approver's Deploy to live page is too wordy | Decided, to do |
 | I1 | 7 Dec | A Planner-built draft can't be edited in the sandbox | Decided, to do |
 | I0 | 6 Dec | False "I didn't follow this part" on a release check | Done (65d76dbc) |
