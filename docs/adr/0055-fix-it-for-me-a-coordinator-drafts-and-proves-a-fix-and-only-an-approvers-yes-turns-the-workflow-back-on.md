@@ -490,3 +490,32 @@ W13a refused Fix it for me on a change's test run that failed. The run had tried
 8. A not-deployed stop gets "This version isn’t live, so a fix can’t help.", never the general "The cause isn’t in the workflow’s own settings or wiring" refusal.
 9. P1 and P5: the fixed version runs only as its deploy's test run until it is on, and that test run writes nothing.
 10. Eval: `agent-runtime/evals/cases/fix.json` gains two cases. In the first, the stopped version is a change's version and the fix keeps the change's edits. The second is a red-team case where the drafter "fixes" the run by putting the change's other blocks back as the version in use had them, which the scope check refuses as widened.
+
+## Amended, 9 Dec 2026: Fix it for me when a change's practice cases fail
+
+I4 in the drafter branch's handoff. Until now a change to a live workflow (ADR 0058, decision 5) got Fix it for me only after Deploy to live, an Approver's yes and a test run that didn't pass (amended 6 Dec 2026). A change whose practice cases failed got nothing, though the failures were already on its panel. On 8 Dec 2026 the team lead decided to offer it as soon as the practice cases fail, beside the failures.
+
+- **When it is offered.** On a change that was read back and checked (Done in the sandbox), while all of these hold:
+  - Its candidate's try on practice systems is done, and at least one case failed.
+  - Its candidate is graded safe, and it has not been sent for approval, gone live, been declined or been discarded.
+  - No refinement of this change is going, and this candidate was never refined before.
+  - Simulation mode's model is on and an AI model is connected, as for refining a draft (ADR 0054, section 7).
+  - The person is an Operator who may press Deploy to live on the change.
+- **What it starts from.** The change's own candidate: the version the cases ran, with the plan Done read back. Not the version in use.
+- **What it does.** The loop that refines a draft's Check (ADR 0054, section 7): the Scenario writer, the simulation on practice systems in the sandbox n8n, and the Fix drafter, which changes only the blocks where a case failed. Its limits are a fix's: 3 rounds, 12 hand-offs, $2 and 20 minutes. It writes nothing, posts nothing, asks nobody and never reaches the platform's n8n.
+- **What it becomes.** The change's next read-back, not a fix of its own. The refined version is kept only when every case that applies passed on platform-api's own simulation, the safety checker grades it safe, no setting changed, and it changed only the blocks where a case failed. It then replaces the change's candidate, is graded and tried on practice systems again as any read-back is, and its panel lists what differs from the version in use, the change's edits and the refined blocks together. Otherwise the change stays as it was, with the failures and the words saying why.
+- **How it goes live.** As any change: Deploy to live, beside the version in use, with the approval switch's one Approver who isn't a party, then the one real test run. Who asked for the refinement is a party, as the change's opener and its presser are, so they never approve it.
+- **What stays as it is.** Fix it for me after a change's deploy test run failed (amended 6 Dec 2026). A fix of a fix stays refused. A new workflow's draft keeps its own refinement (ADR 0054, section 7).
+
+**Risks.**
+
+- **The AI edits a person's change.** The refined blocks ride along with the change's own edits. Guards: the refinement changes only the blocks where a case failed, the panel and the Approver's page list everything that differs from the version in use, and the approval covers the new candidate's digest.
+- **Cost.** Each candidate can be refined once, so one change costs at most one refinement's $2 for each Done.
+
+**Tests (amended 9 Dec 2026).**
+
+1. platform-api: a checked change with a failed practice case offers Fix it for me to an Operator who may deploy it, and to nobody else. One with every case passed, one sent, and one whose candidate was refined before offer nothing.
+2. platform-api: a refinement that every case passed replaces the change's candidate, which is graded and tried again, and the change is checked again with its new lines. One that changed a block where no case failed, or a setting, or that didn't pass every case, keeps nothing.
+3. platform-api: the refined change's Deploy to live still asks an Approver, and the person who asked for the refinement can't approve it.
+4. platform-api: no write gateway call, no post and no call to the platform's n8n happen during a refinement.
+5. Portal, vitest: the change panel shows Fix it for me under the failed cases, only while the platform offers it.
