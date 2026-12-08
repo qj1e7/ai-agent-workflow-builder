@@ -50,7 +50,11 @@ scripts/local-up.sh                  # builds and starts the app and the sandbox
 
 | ID | Date | Issue | Status |
 |---|---|---|---|
-| I7 | 8 Dec | Run now is hidden in More actions | Decided, to do |
+| I11 | 9 Dec | `scripts/local-up.sh` stops at the isolation check on Windows | Open |
+| I10 | 9 Dec | The GitHub check says "didn't answer" for a repo that moved | Open |
+| I9 | 9 Dec | Saving a schedule on a live workflow can turn it off | Open |
+| I8 | 9 Dec | A schedule set on a draft is lost at Deploy to live | Open |
+| I7 | 8 Dec | Run now is hidden in More actions | Done (5e72ee3f) |
 | I6 | 8 Dec | A draft has no Test run before Deploy to live | Decided, to do |
 | I5 | 8 Dec | Unfinished Planner cards show as extra rows in Workflows | Decided, to do |
 | I4 | 8 Dec | Fix it for me waits for a failed deploy, even when practice already failed | Decided, to do |
@@ -58,6 +62,30 @@ scripts/local-up.sh                  # builds and starts the app and the sandbox
 | I2 | 7 Dec | The Approver's Deploy to live page is too wordy | Decided, to do |
 | I1 | 7 Dec | A Planner-built draft can't be edited in the sandbox | Decided, to do |
 | I0 | 6 Dec | False "I didn't follow this part" on a release check | Done (65d76dbc) |
+
+### I11: `scripts/local-up.sh` stops at the isolation check on Windows
+
+- **What the team lead saw:** seen by a teammate on Windows (Git Bash). `scripts/local-up.sh` builds and starts the stack, then fails at "Check the sandbox holds no real key and reaches only the mocks" with "could not render deploy\compose.simulation.yaml: ... The process cannot access the file because it is being used by another process." The steps after it (the smoke checks) don't run. The Portal and the API still answer.
+- **Expected:** the check runs on Windows as it does elsewhere. The cause looks like `tempfile.NamedTemporaryFile` in `scripts/simulation_isolation.py` (around line 1187), which Windows won't let docker open while Python holds it.
+- **Status:** Open
+
+### I10: The GitHub check says "didn't answer" for a repo that moved
+
+- **What the team lead saw:** seen by a teammate. As Carol, a release check of `facebook/react` (the repo moved to `react/react` on GitHub) gets the check "GitHub didn't answer, so I can't check facebook/react." every time, so Deploy to live never shows. GitHub answers with a redirect, and the platform's check doesn't follow it. Without a key, a repo that didn't move, such as `langchain-ai/langgraph`, passes.
+- **Expected:** the check follows the move, or says the repo moved and names the new one. It never says GitHub didn't answer when GitHub did.
+- **Status:** Open
+
+### I9: Saving a schedule on a live workflow can turn it off
+
+- **What the team lead saw:** seen by a teammate, after I8. As Carol, on the live workflow from I8 (no schedule), set Every day at 8:00 under When and pressed Save. The page said "Saved.", but no new version was published. About 40 seconds later the workflow was turned off: "changed in n8n outside the platform", with "Now runs every day at 8:00. Added Daily 8:00." The save wrote the trigger into n8n, then compared the new schedule with the stale one left from the draft (8:00), saw no change, and published no version. The sweep then took the platform's own write for an outside change.
+- **Expected:** a schedule saved on the page is published as a new version and the workflow stays on. On a workflow with no stale schedule the same save works (version 2, stays on).
+- **Status:** Open
+
+### I8: A schedule set on a draft is lost at Deploy to live
+
+- **What the team lead saw:** seen by a teammate. As Carol, made a release check draft with no time, set Every day at 8:00 under When on the draft's page, pressed Deploy to live, and Bob approved. The draft's page said "Every day at 8:00". The live workflow has no schedule ("Runs only when you press Run now."). Bob's approval page doesn't say when it runs, so he can't catch it. A schedule saved on a draft that isn't in n8n yet goes only to `orchestration.schedules`, and Deploy to live moves version 1's document, which has no Schedule Trigger (`_layout` in `platform-api/src/platform_api/builder/planner_deploys.py`). A time the Planner knows when it lays out the draft is in that document, so the Home path may not hit this.
+- **Expected:** the version that goes live runs on the schedule the draft's page shows, and the approval page says when it runs (as I2 asks). One source for the schedule, so the pages never disagree (principle 7).
+- **Status:** Open
 
 ### I7: Show Run now as its own button
 
