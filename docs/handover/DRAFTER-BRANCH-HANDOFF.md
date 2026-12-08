@@ -50,11 +50,39 @@ scripts/local-up.sh                  # builds and starts the app and the sandbox
 
 | ID | Date | Issue | Status |
 |---|---|---|---|
+| I7 | 8 Dec | Run now is hidden in More actions | Decided, to do |
+| I6 | 8 Dec | A draft has no Test run before Deploy to live | Decided, to do |
+| I5 | 8 Dec | Unfinished Planner cards show as extra rows in Workflows | Decided, to do |
 | I4 | 8 Dec | Fix it for me waits for a failed deploy, even when practice already failed | Decided, to do |
 | I3 | 7 Dec | A sandbox change doesn't say what changed before Deploy to live | Decided, to do |
 | I2 | 7 Dec | The Approver's Deploy to live page is too wordy | Decided, to do |
 | I1 | 7 Dec | A Planner-built draft can't be edited in the sandbox | Decided, to do |
 | I0 | 6 Dec | False "I didn't follow this part" on a release check | Done (65d76dbc) |
+
+### I7: Show Run now as its own button
+
+- **What the team lead saw:** as Carol, on a live workflow's page, Run now is inside the More actions menu.
+- **Where:** `portal/src/screens/workflows/WorkflowPage.tsx` (the menu items, around line 306).
+- **Decision (team lead, 8 Dec):** Run now should not be hidden.
+- **What to build:** on a live workflow that an Operator may run, show Run now as a visible button beside Pause, and take it out of More actions. Keep one primary action per state (principle 3): pick which button leads and say why in the PR.
+- **Done when:** Carol sees Run now next to Pause without opening a menu, and Bob (Approver only) doesn't see it.
+
+### I6: Test run on every draft
+
+- **What the team lead saw:** as Carol, on a Planner-built draft before Deploy to live, there is no Test run button.
+- **Cause:** Test run on a draft is offered only after its Deploy to live test failed (`deployable && testAgain` in `portal/src/screens/workflows/DraftActions.tsx`, ADR 0061's 6 Dec amendment).
+- **Decision (team lead, 8 Dec):** offer Test run on every draft, before Deploy to live.
+- **What to build:** Test run on any draft an Operator owns or may change. It runs on practice systems only, writes nothing, and shows its result in plain words. Deploy to live and its approval stay as they are.
+- **Steps:** amend ADR 0061 first (a test run of a draft no longer needs a failed deploy), then build test first and get a safety review that a test run still writes nothing (P5). Walk it as Carol.
+- **Done when:** Carol can press Test run on a fresh draft, sees the practice result, and nothing is written anywhere real.
+
+### I5: Unfinished Planner cards show as extra rows in Workflows
+
+- **What the team lead saw:** as Carol, after asking the Planner twice about react js and pressing Set up once, Workflows showed three "react js release check" rows.
+- **Cause:** each Planner card that isn't set up is kept as a saved draft (`builder.drafts`), and the Workflows page lists those beside real workflows (`useDrafts` in `portal/src/screens/workflows/WorkflowsPage.tsx`).
+- **Decision (team lead, 8 Dec):** keep unfinished cards in the Home chat only. Workflows lists only real workflows.
+- **What to build:** drop the saved-draft rows from Workflows (and from its counts, so the rail count agrees). The card stays in the chat with its Set up button. Check nothing else reads those rows for a count.
+- **Done when:** after two Planner answers and one Set up, Workflows shows one react js row, and the rail count says 1.
 
 ### I4: Offer Fix it for me when a change's practice cases fail
 
@@ -80,6 +108,7 @@ scripts/local-up.sh                  # builds and starts the app and the sandbox
   4. Keep it short: no heading, no diff of raw n8n settings.
 - **Steps:** draw it in the chat-first prototype first, then build it test first. Walk it as Carol: change the time, press Done, read the line, then Deploy to live and check the Approver's page lists the same change.
 - **Done when:** Carol sees "Changed: time 8:00 to 9:00." before pressing Deploy to live, and Bob's page lists the same change.
+- **Seen again:** 8 Dec test run, step E3.
 
 ### I2: The Approver's Deploy to live page is too wordy
 
