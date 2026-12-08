@@ -411,6 +411,7 @@ button.dneeds .dcount { background: #ffd7d2; color: #7d1209; }
 /* Practice systems (ADR 0054): the result first, then each case. */
 .sim { display: grid; gap: 6px; }
 .sim p { margin: 0; }
+.chg-said { display: grid; gap: 2px; margin-top: 8px; }
 .sim-cases { list-style: none; margin: 0; padding: 0; display: grid; gap: 4px; font-size: var(--fs-small); }
 .sim-cases li { display: flex; align-items: center; gap: 6px; }
 .sim-cases svg { width: 14px; height: 14px; color: var(--ok); flex: none; }
@@ -2360,7 +2361,7 @@ async function publishEdit() {
   const parts = [];
   if (!sameS(sched, n.sched)) { changes.push(`Now runs ${lower(long(sched))}.`); parts.push(`Moved to ${short(sched)}`); }
   if (yes !== n.yes) { changes.push(yes ? 'Put “Ask an Approver” back.' : 'Deleted “Ask an Approver”.'); parts.push(yes ? 'Put “Ask an Approver” back' : 'Deleted “Ask an Approver”'); }
-  if (!changes.length) { toast('Nothing changed, so there’s nothing to send.'); return null; }
+  if (!changes.length) { toast('Nothing changed yet.'); return null; }
   $('#toast').hidden = true;
   closeEditor();
   if (!APPR.on) {
@@ -2368,7 +2369,17 @@ async function publishEdit() {
     await fold();
     return pushCard(`<div class="card"><div class="c-head"><b>${nw('Deployed to live')}</b><span class="pill" data-s="ok">On</span></div><p>${n.name}, version ${n.ver}.</p><p class="small muted">${nw('Approval is off, so no Approver was asked. The test run passed, so this version is live.')}</p></div>`, 'safety', 'I checked your copy in the sandbox.');
   }
-  W.chg = { id, status: 'sent', sched, yes, parts, lines: chgLines(n, sched, yes) };
+  W.chg = { id, status: 'checked', sched, yes, parts, lines: chgLines(n, sched, yes) };
+  await fold();
+  /* I3: after Done, the panel says what changed before Deploy to live: the practice result, then one plain line per change, from the
+     same chgLines the Approver's page lists, so both pages say the same thing. No heading, and no raw n8n settings. */
+  const said = W.chg.lines.map(([verb, rest]) => `<p class="small">${nw(`${verb} ${rest}`)}</p>`).join('');
+  return pushCard(`<div class="card"><div class="c-head"><b>${nw('Checked on practice systems')}</b><span class="pill">Draft</span></div><p>${n.name}.</p>${simDone('')}<div class="chg-said">${said}</div><div class="c-foot"><span class="c-left"></span><span class="c-act"><button class="btn sm" type="button" data-chgdeploy="${id}">${nw('Deploy to live')}</button></span></div></div>`, 'safety', 'I checked your copy in the sandbox.');
+}
+async function deployChange(id) {
+  const n = W.wf[id];
+  if (!W.chg || W.chg.id !== id) return null;
+  W.chg.status = 'sent';
   await fold();
   return pushCard(`<div class="card"><div class="c-head"><b>${nw('Change sent for approval')}</b><span class="pill" data-s="wait">Waiting</span></div><p>${n.name}.</p><p class="small muted">${nw(`Version ${n.ver} keeps running until an Approver says yes.`)}</p><div class="c-foot"><span class="c-left"></span><span class="c-act"><button class="btn ghost sm" type="button" data-open="chg:${id}">${nw('See what changed')}</button></span></div></div>`, 'safety', 'I checked your copy in the sandbox.');
 }
@@ -4945,6 +4956,7 @@ app.addEventListener('click', (e) => {
   if (pick('[data-editor]')) { openEditor(pick('[data-editor]').dataset.editor); return; }
   if (pick('[data-nx-close]')) { closeEditor(); return; }
   if (pick('[data-publish]')) { quiet(publishEdit()); return; }
+  if (pick('[data-chgdeploy]')) { quiet(deployChange(pick('[data-chgdeploy]').dataset.chgdeploy)); return; }
   if (pick('[data-delyes]')) { delYes(); return; }
   if (pick('.cv.edit [data-node]')) { selectNode(pick('.cv.edit [data-node]').dataset.node); return; }
   if (pick('[data-rollback]')) { const [id, v] = pick('[data-rollback]').dataset.rollback.split(':'); rollback(id, +v); return; }

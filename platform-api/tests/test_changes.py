@@ -329,6 +329,17 @@ async def test_done_reads_the_copy_back_checks_it_and_says_what_changed(c: Chang
     assert (reopened["state"], reopened["changes"]) == ("open", []), "Alice changes it more"
 
 
+async def test_i3_a_done_with_nothing_changed_says_so_in_the_team_lead_s_words_and_offers_no_deploy(
+    c: ChangeLab,
+):
+    use_case_id, _ = await c.live()
+    change = await c.open(use_case_id)
+    unchanged = await c.call("alice", "POST", f"/api/v1/changes/{change['change_id']}/done")
+    assert (unchanged.status_code, unchanged.json()["detail"]) == (409, "Nothing changed yet.")
+    after = await c.change(change["change_id"])
+    assert (after["state"], after["can_deploy"], after["changes"]) == ("open", False, [])
+
+
 async def test_done_takes_the_copy_out_of_the_person_s_space_so_no_later_edit_goes_unseen(
     c: ChangeLab,
 ):

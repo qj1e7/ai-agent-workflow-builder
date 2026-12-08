@@ -17,6 +17,7 @@ import noSandboxFixture from '../../../../contracts/fixtures/builder/workflow-ch
 import changeopen from '../../../../contracts/fixtures/builder/change.open.json'
 import changereadback from '../../../../contracts/fixtures/builder/change.read-back.json'
 import changechecked from '../../../../contracts/fixtures/builder/change.checked.json'
+import approverChange from '../../../../contracts/fixtures/builder/deploy-approval.change.bob.json'
 import changechecks from '../../../../contracts/fixtures/builder/change.checks.json'
 import changefailedpractice from '../../../../contracts/fixtures/builder/change.failed-practice.json'
 import changeflagged from '../../../../contracts/fixtures/builder/change.flagged.json'
@@ -928,6 +929,24 @@ describe('the workflow page with a sandbox n8n', () => {
     const shown = text(mainOf(render({ me: withN8n, change: asOffer(changechecked) })))
     expect(shown).toContain('Tried 4 cases on practice systems: 4 passed.')
     expect(shown).toContain('Deploy to live tests it once more first. That test changes nothing.')
+  })
+
+  it('I3: says what changed under the practice result, one line per change, before Deploy to live, in the Approver page’s words', () => {
+    const html = mainOf(render({ me: withN8n, change: asOffer(changechecked) }))
+    const shown = text(html)
+    const lines = (changechecked as { changes: string[] }).changes
+    expect(lines.length, 'the fixture has a change to show').toBeGreaterThan(0)
+    expect(lines, 'the same words the Approver reads on the deploy approval page').toEqual(approverChange.change.changes)
+    for (const line of lines) {
+      expect(shown).toContain(line)
+      expect(shown.indexOf(line), line).toBeGreaterThan(shown.indexOf('Tried 4 cases on practice systems: 4 passed.'))
+    }
+    expect(html, 'a list named for screen readers, with no heading over the lines').toMatch(/<ul[^>]*aria-label="What changed"/)
+    expect(html).not.toMatch(/<h[1-6][^>]*>\s*What changed/)
+  })
+
+  it('I3: says nothing of what changed while the copy is still open', () => {
+    expect(text(mainOf(render({ me: withN8n, change: asOffer(changeopen) })))).not.toContain('Now runs')
   })
 
   it('leads a copy whose case failed on practice systems with what failed, shows its cases, and keeps Deploy to live (walk 11, major 3)', () => {
