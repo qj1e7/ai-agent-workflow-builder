@@ -51,7 +51,7 @@ scripts/local-up.sh                  # builds and starts the app and the sandbox
 | ID | Date | Issue | Status |
 |---|---|---|---|
 | I7 | 8 Dec | Run now is hidden in More actions | Decided, to do |
-| I6 | 8 Dec | A draft has no Test run before Deploy to live | Decided, to do |
+| I6 | 8 Dec | A draft has no Test run before Deploy to live | Done (1bee3600) |
 | I5 | 8 Dec | Unfinished Planner cards show as extra rows in Workflows | Decided, to do |
 | I4 | 8 Dec | Fix it for me waits for a failed deploy, even when practice already failed | Decided, to do |
 | I3 | 7 Dec | A sandbox change doesn't say what changed before Deploy to live | Decided, to do |
