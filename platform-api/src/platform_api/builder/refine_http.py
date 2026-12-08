@@ -95,7 +95,7 @@ class RefineRevisionIn(WireIn):
     )
 
 
-def _not_simulated(not_simulated: NotSimulated) -> JSONResponse:
+def not_simulated(not_simulated: NotSimulated) -> JSONResponse:
     status = 503 if not_simulated.again else 422
     return JSONResponse(status_code=status, content={"detail": not_simulated.words})
 
@@ -169,7 +169,7 @@ async def refine_scenarios(
     fix_id: FixId, body: FixScenariosIn, _: Authorized, parts: Parts
 ) -> FixScenariosOut | JSONResponse:
     written = await _here(parts).scenarios(fix_id, body)
-    return _not_simulated(written) if isinstance(written, NotSimulated) else written
+    return not_simulated(written) if isinstance(written, NotSimulated) else written
 
 
 @router.post(
@@ -186,7 +186,7 @@ async def refine_simulation(
     fix_id: FixId, body: FixSimulationIn, _: Authorized, parts: Parts
 ) -> FixSimulationOut | JSONResponse:
     done = await _here(parts).simulate(fix_id, body)
-    return _not_simulated(done) if isinstance(done, NotSimulated) else done
+    return not_simulated(done) if isinstance(done, NotSimulated) else done
 
 
 @router.post(

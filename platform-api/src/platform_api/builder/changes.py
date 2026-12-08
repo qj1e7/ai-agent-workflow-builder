@@ -58,6 +58,7 @@ from platform_api.builder.drafted_views import (
     ChangeCheckView,
     ChangeEvidenceView,
     CheckView,
+    RefinementView,
     check_views,
 )
 from platform_api.builder.drafted_workflows import (
@@ -197,6 +198,7 @@ CHECK_WORDS: Final[Mapping[str, str]] = {
     "every_scenario_passed": "All practice cases passed.",
     "safety_check": "It passes the safety check.",
 }
+NOT_CHECKED_NOW: Final = "It changed since the fix started, so the fix wasn’t kept."
 FAILED_CHECK_WORDS: Final[Mapping[str, str]] = {
     "every_scenario_passed": "Some practice cases failed.",
     "safety_check": "It fails the safety check.",
@@ -290,6 +292,9 @@ class ChangeRow:
     ended_why: EndedWhy | None
     reason: str | None
     copy_removed_at: datetime | None
+    refined_by: UserId | None = None
+    """Who asked Fix it for me that made its candidate (ADR 0055, amended 9 Dec 2026), a party
+    to its Deploy to live as its opener and its presser are."""
     deploy: Deploy | None = None
     """Its newest deploy, which holds where it stands from Deploy to live on."""
 
@@ -563,6 +568,12 @@ class ChangeView(WireModel):
         "place it reads or posts to and per system n8n's own blocks call. Only once it is "
         "checked and passes the safety check.",
     )
+    refinement: RefinementView | None = Field(
+        default=None,
+        description="Fix it for me on practice systems (ADR 0055, amended 9 Dec 2026): offered "
+        "to an Operator once a checked candidate failed a case there, or how the fix of this "
+        "candidate, or of the one it came from, stands. Its revision is always null.",
+    )
 
 
 class WorkflowChangeOut(WireModel):
@@ -587,6 +598,18 @@ class WorkflowChangeOut(WireModel):
 
 class Rules(Protocol):
     async def todays_rules(self) -> Team: ...
+
+
+class RefineSide(Protocol):
+    """Fix it for me on a change's practice cases (`change_refinements.py`)."""
+
+    async def view(
+        self,
+        row: ChangeRow,
+        state: ChangeState,
+        simulation: SimulationView | None,
+        viewer: Principal,
+    ) -> RefinementView | None: ...
 
 
 @dataclass(frozen=True)
@@ -648,6 +671,11 @@ class Changes:
         self._zone = time_zone
         self._cards = CardLibrary(db)
         self._wake = asyncio.Event()
+        self._refinements: RefineSide | None = None
+
+    def serve_refinements(self, refinements: RefineSide) -> None:
+        """Fix it for me on practice systems, bound once both are built."""
+        self._refinements = refinements
 
     @property
     def offered(self) -> bool:
@@ -719,7 +747,8 @@ class Changes:
                     return put
                 await uow.conn.execute(
                     "UPDATE builder.changes SET document = NULL, digest = NULL, grade = NULL,"
-                    " findings = NULL, read_back_at = NULL WHERE change_id = %s",
+                    " findings = NULL, read_back_at = NULL, refined_by = NULL"
+                    " WHERE change_id = %s",
                     (current.change_id,),
                 )
                 change_id = current.change_id
@@ -830,6 +859,49 @@ class Changes:
         log.info("%s read change %s back from the sandbox", person.user_id, change_id)
         return await self._viewed(change_id, person)
 
+    async def keep_refined(
+        self, change_id: str, digest: str, document: Mapping[str, Any], by: UserId
+    ) -> str | Refused:
+        """A fix made on practice systems as the change's next read-back (ADR 0055, amended 9
+        Dec 2026): it replaces the candidate, is graded under today's rules and tried on practice
+        systems again, as Done does. Only while the change is checked and still holds the
+        candidate `digest` the fix started from, and only when the safety checker grades it
+        safe. Who asked for the fix, `by`, is a party to its Deploy to live. Its digest, or why
+        not."""
+        found = await self._row(change_id)
+        if found is None:
+            return Refused(NOT_CHECKED_NOW)
+        team = await self._rules.todays_rules()
+        async with self._db.transaction("builder") as uow:
+            await hold_workflow(uow.conn, f"change:{found.use_case_id}", alone=True)
+            locked = await _row(uow.conn, change_id, lock=True)
+            assert locked is not None
+            locked = await self._with_deploy(locked)
+            if locked.digest != digest or change_state(locked, False) != "checked":
+                return Refused(NOT_CHECKED_NOW)
+            candidate = dict(document)
+            graded = grade(candidate, team.error_workflow, team.time_zone, team.known)
+            if graded.grade != "can_run":
+                return Refused(FLAGGED)
+            refined = workflow_digest(candidate)
+            await uow.conn.execute(
+                "UPDATE builder.changes SET document = %s, digest = %s, grade = %s,"
+                " findings = %s, read_back_at = %s, refined_by = %s WHERE change_id = %s",
+                (
+                    json(candidate),
+                    refined,
+                    graded.grade,
+                    json([f.text for f in graded.findings]),
+                    uow.now,
+                    by,
+                    change_id,
+                ),
+            )
+            claimed = await self._simulations.claim(uow.conn, candidate, uow.now)
+        await self._simulations.start(claimed)
+        log.info("change %s: a fix asked by %s is its candidate now", change_id, by)
+        return refined
+
     async def deploy(self, change_id: str, person: Principal) -> ChangeView | Refused | NotFound:
         """Deploy to live, once its scenarios ran and it passes the safety check. Its parties are
         the person who changed the copy and the person who pressed. It holds the change's lock,
@@ -878,7 +950,7 @@ class Changes:
             digest=Digest(row.digest),
             name=CHANGE_NAME.format(name=row.name),
             in_short=in_short_of(changes_between(base, row.document), summary),
-            parties=frozenset({row.opened_by, by}),
+            parties=_parties(row, by),
             sent_by=by,
         )
 
@@ -962,7 +1034,7 @@ class Changes:
             document=row.document,
             digest=row.digest,
             stopped_version=row.base_version,
-            authors=frozenset({row.opened_by, deploy.pressed_by}),
+            authors=_parties(row, deploy.pressed_by),
             made="changed",
         )
 
@@ -1371,7 +1443,17 @@ class Changes:
             approval_off=await self._deploys.approval_off() is not None,
             can_discard=operator and state in DISCARDS,
             checks=check_views(checks),
+            refinement=None
+            if self._refinements is None
+            else await self._refinements.view(row, state, simulation, viewer),
         )
+
+
+def _parties(row: ChangeRow, pressed_by: UserId) -> frozenset[UserId]:
+    """Who never approves the change's Deploy to live: who changed the copy, who pressed, and
+    who asked Fix it for me that made its candidate."""
+    asked = () if row.refined_by is None else (row.refined_by,)
+    return frozenset({row.opened_by, pressed_by, *asked})
 
 
 def _all_passed(simulation: SimulationView) -> bool:
@@ -1412,7 +1494,7 @@ _COLUMNS: Final = (
     "change_id, use_case_id, name, base_version, base_digest, opened_by, opened_at, copy_id,"
     " document, digest, grade, findings, read_back_at, sent_by, sent_at, approval_id,"
     " approved_at, tried_at, test_run_id, test_draft, live_at, live_version, stays_paused,"
-    " test_failed_at, problem, ended_at, ended_why, reason, copy_removed_at"
+    " test_failed_at, problem, ended_at, ended_why, reason, copy_removed_at, refined_by"
 )
 
 
@@ -1475,4 +1557,5 @@ def _from(r: Mapping[str, Any]) -> ChangeRow:
         ended_why=r["ended_why"],
         reason=r["reason"],
         copy_removed_at=r["copy_removed_at"],
+        refined_by=None if r["refined_by"] is None else UserId(r["refined_by"]),
     )

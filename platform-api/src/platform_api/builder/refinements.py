@@ -252,7 +252,7 @@ class Refinements:
         plan, digest = drafted
         gaps = await self._simulations.gaps(digest)
         blocks = {b.name for b in plan.blocks}
-        failed = [_checked(case, blocks) for case in gaps.failed][:MOST_NAMED]
+        failed = [checked_case(case, blocks) for case in gaps.failed][:MOST_NAMED]
         not_reached = [name for name in gaps.not_reached if name in blocks][:MOST_NAMED]
         if not failed and not not_reached:
             return Refused(NOTHING_TO_REFINE)
@@ -385,7 +385,7 @@ class Refinements:
         events keep on a run: only while it runs, only the hand-back for time after its
         deadline, a repeat writes nothing, and a different repeat is a conflict. A proposal must
         name what this refinement kept."""
-        kind, number = _key(data)
+        kind, number = event_key(data)
         async with self._db.transaction("builder") as uow:
             row = await _row(uow.conn, fix_id, lock=True)
             if row is None or row.drafted_id != drafted_id:
@@ -525,7 +525,7 @@ class Refinements:
             )
 
 
-def _checked(case: Mapping[str, Any], blocks: set[str]) -> CheckedCase:
+def checked_case(case: Mapping[str, Any], blocks: set[str]) -> CheckedCase:
     """A case the Check failed, with where it stopped only when that is a block of the draft."""
     step, why = case.get("step"), case.get("why")
     return CheckedCase(
@@ -544,7 +544,7 @@ def _names_what_was_kept(row: RefineRow, data: FixProposedData) -> bool:
     return row.unchanged and (data.version, data.digest) == (row.revision, named_digest(row.digest))
 
 
-def _key(data: FixData) -> tuple[str, int]:
+def event_key(data: FixData) -> tuple[str, int]:
     match data:
         case FixHandoffData(handoff=handoff):
             return "fix_handoff", handoff

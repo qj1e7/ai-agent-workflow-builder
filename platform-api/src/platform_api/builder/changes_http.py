@@ -11,6 +11,7 @@ from platform_api.auth import OPERATORS_ONLY, SIGNED_IN, CurrentPrincipal
 from platform_api.builder.changes import Changes, ChangeView, WorkflowChangeOut
 from platform_api.builder.drafted_workflows import Forbidden, NotFound, Refused, Unavailable
 from platform_api.builder.http import NO_SUCH, NOT_FOUND, WorkflowOperator
+from platform_api.builder.refinements import OFF
 from platform_api.wire import error_response
 
 router = APIRouter(prefix="/api/v1", tags=["builder"])
@@ -135,3 +136,22 @@ async def discard_a_change(
     change_id: str, principal: WorkflowOperator, changes: CurrentChanges
 ) -> ChangeView:
     return _answered(await _here(changes).discard(change_id, principal), NO_SUCH_CHANGE)
+
+
+@router.post(
+    "/changes/{change_id}/refinements",
+    description="Fix it for me on practice systems (ADR 0055, amended 9 Dec 2026), once the "
+    "change's checked candidate failed a case there. The coordinator of Fix it for me drafts a "
+    "fix of the blocks where a case failed, and code decides when it is done. A fix that every "
+    "case passed becomes the change's next read-back, which is checked again and goes live only "
+    "through Deploy to live. Nothing turns on and nothing is written. Only where Simulation "
+    "mode's model is on and a model is connected. It answers at once with the fix under way. "
+    "409, with words to show, when there is nothing to fix, one is under way, or this candidate "
+    "was fixed already.",
+    responses={**OPERATORS_ONLY, 404: error_response(NO_SUCH_CHANGE), **REFUSED},
+)
+async def fix_a_change(change_id: str, principal: WorkflowOperator, request: Request) -> ChangeView:
+    refinements = getattr(request.app.state, "change_refinements", None)
+    if refinements is None:
+        raise HTTPException(409, OFF)
+    return _answered(await refinements.start(change_id, principal), NO_SUCH_CHANGE)

@@ -83,7 +83,9 @@ class FixStart(WireModel):
     token: str = Field(min_length=1, max_length=200, description="The fix's own token.")
 
 
-type DraftedIdText = Annotated[str, StringConstraints(pattern=r"^dw_[0-9A-Za-z]{1,40}$")]
+type DraftedIdText = Annotated[str, StringConstraints(pattern=r"^(dw|chg)_[0-9A-Za-z]{1,40}$")]
+"""A drafted workflow's id, or a change's for Fix it for me on its practice cases (ADR 0055,
+amended 9 Dec 2026)."""
 
 
 class RefineStart(WireModel):

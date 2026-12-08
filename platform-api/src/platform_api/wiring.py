@@ -11,6 +11,7 @@ from fastapi import FastAPI
 from platform_api.auth import DEV_PEOPLE, DevAuth, OidcAuth
 from platform_api.builder import Builder, Home, PlannerFront, TeamRequests, Watchlist
 from platform_api.builder.beside_deploys import NEWER_CAME_FIRST, BesideDeploys, Trying, WentLive
+from platform_api.builder.change_refinements import ChangeRefinements
 from platform_api.builder.changes import Changes
 from platform_api.builder.deploys import (
     APPROVED_JIRA,
@@ -250,6 +251,8 @@ class Services:
     changes: Changes | None = None
     refine_parts: FixParts | None = None
     refinements: Refinements | None = None
+    change_refine_parts: FixParts | None = None
+    change_refinements: ChangeRefinements | None = None
     team_defaults: TeamDefaults | None = None
 
 
@@ -405,6 +408,8 @@ def install(app: FastAPI, services: Services) -> None:
     app.state.changes = services.changes
     app.state.refine_parts = services.refine_parts
     app.state.refinements = services.refinements
+    app.state.change_refine_parts = services.change_refine_parts
+    app.state.change_refinements = services.change_refinements
 
 
 class ConnectedModel:
@@ -1229,6 +1234,17 @@ async def build(settings: Settings) -> Services:
         ),
     )
     drafted.serve_refinements(refinements)
+    # Fix it for me when a change's practice cases fail (ADR 0055, amended 9 Dec 2026).
+    change_refinements = ChangeRefinements(
+        db,
+        drafted,
+        simulations,
+        agents,
+        ConnectedModel(connected_model(db, model_settings)),
+        refinements.settings,
+    )
+    change_refinements.serve(changes)
+    changes.serve_refinements(change_refinements)
     fix_layouts = FixLayouts(
         facts, n8n.drafts, settings.public_base_url, settings.team_time_zone.key
     )
@@ -1274,6 +1290,14 @@ async def build(settings: Settings) -> Services:
             refinements,
         ),
         refinements=refinements,
+        change_refine_parts=FixParts(
+            fix_layouts,
+            simulation_client,
+            simulation_model if uses_model else None,
+            None,
+            change_refinements,
+        ),
+        change_refinements=change_refinements,
         deploy_approvals=deploy_approvals,
         home=home,
         watchlist=watchlist,

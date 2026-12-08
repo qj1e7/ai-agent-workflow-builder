@@ -4023,6 +4023,17 @@
             "description": "Why an Approver declined it, from the short list.",
             "title": "Reason"
           },
+          "refinement": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/RefinementView"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Fix it for me on practice systems (ADR 0055, amended 9 Dec 2026): offered to an Operator once a checked candidate failed a case there, or how the fix of this candidate, or of the one it came from, stands. Its revision is always null."
+          },
           "said": {
             "description": "The state in code's own words.",
             "title": "Said",
@@ -24078,6 +24089,107 @@
         ]
       }
     },
+    "/api/v1/changes/{change_id}/refinements": {
+      "post": {
+        "description": "Fix it for me on practice systems (ADR 0055, amended 9 Dec 2026), once the change's checked candidate failed a case there. The coordinator of Fix it for me drafts a fix of the blocks where a case failed, and code decides when it is done. A fix that every case passed becomes the change's next read-back, which is checked again and goes live only through Deploy to live. Nothing turns on and nothing is written. Only where Simulation mode's model is on and a model is connected. It answers at once with the fix under way. 409, with words to show, when there is nothing to fix, one is under way, or this candidate was fixed already.",
+        "operationId": "fix_a_change_api_v1_changes__change_id__refinements_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "change_id",
+            "required": true,
+            "schema": {
+              "title": "Change Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ChangeView"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Not signed in: no valid access token, or in local mode no known X-Dev-User"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Only an Operator can do this, or the person is not on the People list"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "No such change"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Why not now, in words to show"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "The sandbox n8n didn't do it, so nothing changed"
+          }
+        },
+        "security": [
+          {
+            "DevUser": []
+          },
+          {
+            "OidcBearer": []
+          }
+        ],
+        "summary": "Fix A Change",
+        "tags": [
+          "builder"
+        ]
+      }
+    },
     "/api/v1/confirmations": {
       "get": {
         "description": "The setup changes waiting for a second person, and whether you may decide each.",
@@ -34308,6 +34420,516 @@
         "summary": "Ready",
         "tags": [
           "health"
+        ]
+      }
+    },
+    "/internal/v1/changes/{change_id}/refinements/{fix_id}/checks": {
+      "post": {
+        "description": "The safety checker's grade of a plan, laid out as any drafted plan is.",
+        "operationId": "change_refine_check_internal_v1_changes__change_id__refinements__fix_id__checks_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "fix_id",
+            "required": true,
+            "schema": {
+              "pattern": "^fix_[0-9A-Za-z]{1,40}$",
+              "title": "Fix Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "change_id",
+            "required": true,
+            "schema": {
+              "pattern": "^chg_[0-9A-Za-z]{1,40}$",
+              "title": "Change Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "X-Fix-Token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Fix-Token"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/FixCheckIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FixCheckOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "The token is not valid for this change and refinement"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Fixes aren\u2019t set up here."
+          }
+        },
+        "summary": "Change Refine Check",
+        "tags": [
+          "internal"
+        ]
+      }
+    },
+    "/internal/v1/changes/{change_id}/refinements/{fix_id}/events": {
+      "post": {
+        "description": "Keeps one event of the fix by its change, under the rules a drafted workflow's refinement keeps them, or says why none was kept. A proposal must name the candidate the fix kept.",
+        "operationId": "note_change_refine_event_internal_v1_changes__change_id__refinements__fix_id__events_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "change_id",
+            "required": true,
+            "schema": {
+              "pattern": "^chg_[0-9A-Za-z]{1,40}$",
+              "title": "Change Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "fix_id",
+            "required": true,
+            "schema": {
+              "pattern": "^fix_[0-9A-Za-z]{1,40}$",
+              "title": "Fix Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "X-Fix-Token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Fix-Token"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RefineEventIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RefineEventOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "The token is not valid for this change and refinement"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "The event is another fix\u2019s."
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Fixes aren\u2019t set up here."
+          }
+        },
+        "summary": "Note Change Refine Event",
+        "tags": [
+          "internal"
+        ]
+      }
+    },
+    "/internal/v1/changes/{change_id}/refinements/{fix_id}/revisions": {
+      "post": {
+        "description": "Keeps the fixed version as the change's next read-back, once: asking again with the same plan answers the same. Only while the fix runs and the change still holds the candidate it started from, with no setting changed, the change inside the blocks where a case failed, a simulation here that every case passed, and the safety checker's grade of safe. It is checked again, and goes live only through Deploy to live.",
+        "operationId": "keep_change_refined_internal_v1_changes__change_id__refinements__fix_id__revisions_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "change_id",
+            "required": true,
+            "schema": {
+              "pattern": "^chg_[0-9A-Za-z]{1,40}$",
+              "title": "Change Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "fix_id",
+            "required": true,
+            "schema": {
+              "pattern": "^fix_[0-9A-Za-z]{1,40}$",
+              "title": "Fix Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "X-Fix-Token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Fix-Token"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RefineRevisionIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FixRevisionOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "The token is not valid for this change and refinement"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "The fix ended, or nothing here proved the version"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "A refinement can't change a setting."
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Fixes aren\u2019t set up here."
+          }
+        },
+        "summary": "Keep Change Refined",
+        "tags": [
+          "internal"
+        ]
+      }
+    },
+    "/internal/v1/changes/{change_id}/refinements/{fix_id}/scenarios": {
+      "post": {
+        "description": "Scenarios for the change's candidate, as a drafted workflow's refinement gets them.",
+        "operationId": "change_refine_scenarios_internal_v1_changes__change_id__refinements__fix_id__scenarios_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "fix_id",
+            "required": true,
+            "schema": {
+              "pattern": "^fix_[0-9A-Za-z]{1,40}$",
+              "title": "Fix Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "change_id",
+            "required": true,
+            "schema": {
+              "pattern": "^chg_[0-9A-Za-z]{1,40}$",
+              "title": "Change Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "X-Fix-Token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Fix-Token"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/FixScenariosIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FixScenariosOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "The token is not valid for this change and refinement"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "The version can't be simulated"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Fixes aren\u2019t set up here."
+          }
+        },
+        "summary": "Change Refine Scenarios",
+        "tags": [
+          "internal"
+        ]
+      }
+    },
+    "/internal/v1/changes/{change_id}/refinements/{fix_id}/simulations": {
+      "post": {
+        "description": "Runs a plan in the scenarios given on practice systems, and grades each run, with what it reached.",
+        "operationId": "change_refine_simulation_internal_v1_changes__change_id__refinements__fix_id__simulations_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "fix_id",
+            "required": true,
+            "schema": {
+              "pattern": "^fix_[0-9A-Za-z]{1,40}$",
+              "title": "Fix Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "change_id",
+            "required": true,
+            "schema": {
+              "pattern": "^chg_[0-9A-Za-z]{1,40}$",
+              "title": "Change Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "X-Fix-Token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Fix-Token"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/FixSimulationIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FixSimulationOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "The token is not valid for this change and refinement"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "The version or a scenario can't be simulated"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Fixes aren\u2019t set up here."
+          }
+        },
+        "summary": "Change Refine Simulation",
+        "tags": [
+          "internal"
         ]
       }
     },
