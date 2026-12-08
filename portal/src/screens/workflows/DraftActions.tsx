@@ -1,8 +1,11 @@
 import { useId, useState, type ReactNode } from 'react'
-import { useErrorWords } from '../../api/context'
+import { useQueryClient } from '@tanstack/react-query'
+import { useCacheScope, useErrorWords } from '../../api/context'
 import { pressOnce, useLatch } from '../../api/latch'
-import { useDeployDrafted, useDeployPlanner, useDrafted, usePlannerDeploy } from '../../api/draftedQueries'
-import type { UseCaseView } from '../../api/types'
+import { useDeployDrafted, useDeployPlanner, useDrafted, usePlannerDeploy, useSimulateAgain } from '../../api/draftedQueries'
+import { keys } from '../../api/queries'
+import type { DraftedWorkflowView, UseCaseView } from '../../api/types'
+import { useUseCaseSimulateAgain, useUseCaseSimulation } from '../../api/workflowQueries'
 import { Button, ButtonLink } from '../../ui/Button'
 import { EditInN8n, InN8nActions } from '../drafted/DraftedCard'
 import { DEPLOY_TO_LIVE, deployWords, draftedPath, IN_N8N_WORDS, newerRevisionWords, OPEN_THE_DRAFT } from '../drafted/drafted'
@@ -17,6 +20,41 @@ const DRAFT_WORDS = 'A draft. Deploy to live runs a test run first, which writes
  */
 export const AFTER_A_FAILED_TEST = 'Open the run to see why. Test run tries it again and writes nothing.'
 export const TEST_RUN = 'Test run'
+
+/**
+ * I6 (ADR 0061, amended 9 Dec 2026): Test run on a draft no deploy has moved tries it on practice systems again, in the sandbox n8n
+ * only, once its last try finished and the platform says an Operator may start one. The result shows where the practice result
+ * already is. Nothing when the platform says no try can start now, so the button is never shown dead (principle 9).
+ */
+function PracticeTestRun({ useCase, drafted, describedBy, onProblem }: { useCase: UseCaseView; drafted: DraftedWorkflowView | undefined; describedBy: string; onProblem: (problem: string | null) => void }) {
+  const planner = useUseCaseSimulation(drafted ? '' : useCase.use_case_id).data
+  const againPlanner = useUseCaseSimulateAgain(useCase.use_case_id)
+  const againDrafted = useSimulateAgain(drafted?.drafted_id ?? '')
+  const queryClient = useQueryClient()
+  const scope = useCacheScope()
+  const latch = useLatch()
+  const words = useErrorWords()
+  const simulation = drafted ? drafted.simulation : planner?.simulation
+  if (!simulation || simulation.state !== 'done' || !simulation.can_try_again) return null
+  const answers = {
+    onSuccess: () => {
+      onProblem(null)
+      void queryClient.invalidateQueries({ queryKey: keys.useCaseSimulation(scope, useCase.use_case_id) })
+    },
+    onError: (error: unknown) => onProblem(words(error)),
+  }
+  const press = () =>
+    drafted
+      ? pressOnce(latch, (outcome) => againDrafted.mutate(drafted.revision, outcome), answers)
+      : planner
+        ? pressOnce(latch, (outcome) => againPlanner.mutate(planner.version, outcome), answers)
+        : undefined
+  return (
+    <Button loading={againPlanner.isPending || againDrafted.isPending} onClick={press} aria-describedby={describedBy}>
+      {TEST_RUN}
+    </Button>
+  )
+}
 
 interface Draft {
   /** The one sentence on where the draft stands: what Deploy to live does, or where its deploy stands. */
@@ -98,6 +136,7 @@ export function useDraft(useCase: UseCaseView, viewer: Viewer): Draft | null {
       deployable || edit ? (
         <>
           {deployable && testAgain ? <TestAgainButton useCaseId={useCase.use_case_id} label={TEST_RUN} primary={false} describedBy={wordsId} /> : null}
+          {deployable && !failed ? <PracticeTestRun useCase={useCase} drafted={useCase.drafted_id ? drafted : undefined} describedBy={wordsId} onProblem={setProblem} /> : null}
           {edit}
           {deployable ? (
             <Button variant="primary" loading={deploying} onClick={goLive}>

@@ -7,10 +7,12 @@ import draft from '../../../../contracts/fixtures/builder/use-case.draft.json'
 import ready from '../../../../contracts/fixtures/builder/planner-deploy.ready.json'
 import testFailed from '../../../../contracts/fixtures/builder/planner-deploy.test-failed.json'
 import waiting from '../../../../contracts/fixtures/builder/planner-deploy.waiting.json'
+import tried from '../../../../contracts/fixtures/builder/use-case.simulation.json'
 import { ApiProvider } from '../../api/context'
 import { plannerDeployKey } from '../../api/draftedQueries'
+import { keys } from '../../api/queries'
 import { createDevSession } from '../../api/session'
-import type { UseCaseView } from '../../api/types'
+import type { UseCaseSimulationView, UseCaseView } from '../../api/types'
 import { DraftActions } from './DraftActions'
 import type { LastRun, Viewer } from './workflow'
 
@@ -21,9 +23,10 @@ const PASSED: LastRun = { run_id: 'run_1', state: 'succeeded', at: '2026-11-14T0
 
 const session = createDevSession(null)
 
-const draw = (useCase: UseCaseView, viewer: Viewer = ALICE, planner?: unknown) => {
+const draw = (useCase: UseCaseView, viewer: Viewer = ALICE, planner?: unknown, practice?: UseCaseSimulationView) => {
   const queryClient = new QueryClient()
   if (planner) queryClient.setQueryData(plannerDeployKey(session.cacheScope(), useCase.use_case_id), planner)
+  if (practice) queryClient.setQueryData(keys.useCaseSimulation(session.cacheScope(), useCase.use_case_id), practice)
   return renderToStaticMarkup(
     <QueryClientProvider client={queryClient}>
       <ApiProvider session={session} platformFetch={fetch} origin="http://portal.test">
@@ -48,6 +51,24 @@ describe('a draft on its page and in the panel', () => {
     const html = draw(DRAFT, ALICE, ready)
     expect(buttons(html)).toEqual(['Deploy to live'])
     expect(buttons(draw({ ...DRAFT, last_run: PASSED }, ALICE, ready)), 'a passed test run no longer turns it on').toEqual(['Deploy to live'])
+  })
+
+  /** I6 (ADR 0061, amended 9 Dec 2026): Test run on every draft tries it on practice systems again, beside Deploy to live. */
+  describe('Test run on a fresh draft', () => {
+    const done = tried as UseCaseSimulationView
+    const mayTry: UseCaseSimulationView = { ...done, use_case_id: DRAFT.use_case_id, simulation: { ...done.simulation!, can_try_again: true } }
+
+    it('offers Test run beside Deploy to live once its practice try finished, with Deploy to live the one main button', () => {
+      const html = draw(DRAFT, ALICE, ready, mayTry)
+      expect(buttons(html)).toEqual(['Test run', 'Deploy to live'])
+      expect(html.match(/class="[^"]*_primary_[^"]*"/g)?.length).toBe(1)
+    })
+
+    it('offers no Test run while the platform says it can’t start one, or to someone who isn’t an Operator', () => {
+      expect(buttons(draw(DRAFT, ALICE, ready, { ...mayTry, simulation: { ...mayTry.simulation!, can_try_again: false } }))).toEqual(['Deploy to live'])
+      expect(buttons(draw(DRAFT, ALICE, ready, { ...mayTry, simulation: { ...mayTry.simulation!, state: 'running' } }))).toEqual(['Deploy to live'])
+      expect(buttons(draw(DRAFT, BOB, ready, mayTry))).toEqual([])
+    })
   })
 
   /** Test 21 (ADR 0061, amended 6 Dec 2026, which replaces W16c's refusal). */
