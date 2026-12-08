@@ -106,3 +106,21 @@ Mapping the code for this ADR found nine points the decision above didn't settle
 ## Amended on 3 Dec 2026, after a safety review of the walkthrough fixes
 
 - **Done and Stop editing take the copy out of the person's space first** (decision 3). Done moves the copy back to the gateway's own space before it reads it, so what it reads is final and nothing the person saves after Done goes unseen. Stop editing does the same before it frees the drafted workflow. While the sandbox won't take the copy back, neither changes anything. Each answers "The sandbox didn't show it, so nothing changed. Try again.", and the drafted workflow stays open in n8n, so it can't be sent. What an Approver approves is still the stored revision and its digest, never the copy.
+
+## Amended on 9 Dec 2026: Edit in the sandbox for a Planner-built draft
+
+I1 in the drafter branch's handoff. A Planner layout (ADR 0061, section 1) is kept as a draft until Deploy to live, and the platform refused a sandbox copy of it with "Turn it on first. A draft can’t be changed through a sandbox copy." So the only way to change its blocks was to deploy it first. On 7 Dec 2026 the team lead decided to allow it.
+
+- **Edit in the sandbox.** A Planner-built draft's page offers Edit in the sandbox where a live workflow offers Make a sandbox copy to change. It is decision 5's copy: the draft's version, without its keys, in the person's own space in the sandbox n8n. Only an Operator with n8n access opens it, one at a time for each workflow, and nobody else can open it while it is open.
+- **Done.** The copy is taken back and read back as decision 5 reads a change: keys back on, the platform's settings and pins from the draft's version, and the same refusals for a key, a field our blocks never take, or nothing changed. The safety checker grades it. It then becomes the draft's next version, still a draft, made by the person, and is tried on practice systems as any version is. The platform's n8n never holds it, and nothing runs for real. The copy goes.
+- **Deploy to live.** The draft's own Deploy to live, as before (ADR 0061, section 1): with the approval switch on, one Approver who isn't a party approves its digest. The person who edited the version is a party, beside the workflow's owner and the person who pressed. Then the deploy's test run, which writes nothing, and only then does it turn on.
+- **Why the version may say "changed".** A version made through a sandbox copy is recorded as changed by the person, as a change that went live is. Point 4 lets the platform write such a version again only when n8n held it: Roll back and Undo need a version n8n held, Save schedule refuses a draft, and Put back needs a workflow changed outside. A draft's edited version is held by nothing until its own Deploy to live, so nothing writes it to the platform's n8n without that yes.
+- **Words.** "Turn it on first" goes. A draft's page says Edit in the sandbox, and Done says "Kept as version N of the draft. Deploy it to live when it’s ready."
+
+**Tests (amended 9 Dec 2026).**
+
+1. platform-api: an Operator with n8n access opens a sandbox copy of a Planner draft. An Approver can't.
+2. platform-api: Done keeps the read-back as the draft's next version, still a draft, with nothing written to the platform's n8n, and claims its try on practice systems. A key, a field our blocks never take, or nothing changed, keep nothing, as for a change.
+3. platform-api: the draft's Deploy to live asks an Approver, and the person who edited the version is a party.
+4. platform-api: Roll back to the edited version is refused while n8n never held it.
+5. Portal, vitest: a draft's page offers Edit in the sandbox, and no page says "Turn it on first".
