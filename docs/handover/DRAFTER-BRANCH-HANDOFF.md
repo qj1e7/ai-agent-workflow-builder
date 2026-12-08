@@ -57,7 +57,14 @@ scripts/local-up.sh                  # builds and starts the app and the sandbox
 | I3 | 7 Dec | A sandbox change doesn't say what changed before Deploy to live | Done (0be3e1ed) |
 | I2 | 7 Dec | The Approver's Deploy to live page is too wordy | Decided, to do |
 | I1 | 7 Dec | A Planner-built draft can't be edited in the sandbox | Decided, to do |
+| I14 | 9 Dec | 15 platform-api tests fail on Windows | Open |
 | I0 | 6 Dec | False "I didn't follow this part" on a release check | Done (65d76dbc) |
+
+### I14: 15 platform-api tests fail on Windows
+
+- **What the team lead saw:** not seen by the team lead. Found while checking I3: `uv run pytest -q -p no:randomly` in `platform-api` on Windows 11 ends with 15 failed. The same 15 fail on an untouched `spike/drafter-anything`, so no fix caused them. They are in `test_ready.py` (7), `test_team_time_zone.py` (2), `test_app_start.py`, `test_bootstrap.py`, `test_contracts.py::test_every_fixture_file_has_a_parser`, `test_n8n_api.py`, `test_no_raw_block_types.py` and `test_teams_announce.py`. The causes seen are Windows ones: psycopg can't run on the Proactor event loop, and fixture paths read with `\` where the test expects `/`.
+- **Expected:** the suite passes on Windows as it does in CI, or those tests are marked to run on Linux only.
+- **Status:** Open
 
 ### I7: Show Run now as its own button
 
