@@ -50,14 +50,28 @@ scripts/local-up.sh                  # builds and starts the app and the sandbox
 
 | ID | Date | Issue | Status |
 |---|---|---|---|
+| I13 | 9 Dec | False "I didn't follow this part" for "js" in "react js" | Open |
+| I12 | 9 Dec | Drafted workflows not set up are listed on Workflows but not counted | Open |
 | I7 | 8 Dec | Run now is hidden in More actions | Decided, to do |
 | I6 | 8 Dec | A draft has no Test run before Deploy to live | Decided, to do |
-| I5 | 8 Dec | Unfinished Planner cards show as extra rows in Workflows | Decided, to do |
+| I5 | 8 Dec | Unfinished Planner cards show as extra rows in Workflows | Done (47e4ff04) |
 | I4 | 8 Dec | Fix it for me waits for a failed deploy, even when practice already failed | Decided, to do |
 | I3 | 7 Dec | A sandbox change doesn't say what changed before Deploy to live | Decided, to do |
 | I2 | 7 Dec | The Approver's Deploy to live page is too wordy | Decided, to do |
 | I1 | 7 Dec | A Planner-built draft can't be edited in the sandbox | Decided, to do |
 | I0 | 6 Dec | False "I didn't follow this part" on a release check | Done (65d76dbc) |
+
+### I13: False "I didn't follow this part" for "js" in "react js"
+
+- **What the team lead saw:** seen by a teammate on the I5 walk. As Carol, asked the Planner "i would like to keep track of the react js version". The card watches "New releases of react" and also shows a can't row: "js", "I didn't follow this part.", with Ask about this. The Watch line already covers "react js", as in I0.
+- **Expected:** no can't row for a word the Watch line covers, such as "js" after a software name.
+- **Status:** Open
+
+### I12: Drafted workflows not set up are listed on Workflows but not counted
+
+- **What the team lead saw:** seen by a teammate while fixing I5. I5 took the Planner's saved cards off Workflows. A workflow the AI drafter made that is not set up yet (pill Draft, Waiting for approval or In n8n) is still a row under All workflows, but the rail's Workflows count leaves it out (it counts only real workflows). With one, the list and the count disagree.
+- **Expected:** the team lead decides: list it and count it, or keep it in the Home chat only as I5 does for saved cards. Either way the list and the count agree (principle 7).
+- **Status:** Open
 
 ### I7: Show Run now as its own button
 
