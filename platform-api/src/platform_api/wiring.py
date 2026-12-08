@@ -1166,7 +1166,13 @@ async def build(settings: Settings) -> Services:
     deploys.also_each_round(draft_tests.work_once)
     builder.serve_draft_tests(draft_tests)
     planner_deploys = PlannerDeploys(
-        db, deploy_approvals, deploys, builder, n8n.drafts, places=places
+        db,
+        deploy_approvals,
+        deploys,
+        builder,
+        n8n.drafts,
+        places=places,
+        simulations=use_case_simulations,
     )
     builder.when_deleted(planner_deploys.deleted)
     drafted.serve_side(planner_deploys.side)

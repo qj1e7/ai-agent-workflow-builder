@@ -230,7 +230,13 @@ def planner_for(
     deploys.also_each_round(draft_tests.work_once)
     builder.serve_draft_tests(draft_tests)
     planner_deploys = PlannerDeploys(
-        db, approvals, deploys, builder, Drafts(n8n, db), places=places
+        db,
+        approvals,
+        deploys,
+        builder,
+        Drafts(n8n, db),
+        places=places,
+        simulations=getattr(lab.app.state, "use_case_simulations", None),
     )
     builder.when_deleted(planner_deploys.deleted)
     drafted.serve_side(planner_deploys.side)

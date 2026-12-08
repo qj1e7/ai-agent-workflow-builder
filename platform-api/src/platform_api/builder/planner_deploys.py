@@ -51,6 +51,7 @@ from platform_api.builder.models import ApprovalStepView
 from platform_api.builder.n8n_draft import approval_steps
 from platform_api.builder.sweep import grading_mark
 from platform_api.builder.templates import AGENT_CARDS
+from platform_api.builder.use_case_simulations import UseCaseSimulations
 from platform_api.builder.versions import run_digest
 from platform_api.builder.workflow_report import SetUp, WorkflowReport, workflow_report
 from platform_api.db import Connection, Database, hold_workflow, json
@@ -164,6 +165,7 @@ class PlannerDeploys:
         rules: Rules,
         n8n: Moving | None,
         places: Places | None = None,
+        simulations: UseCaseSimulations | None = None,
     ) -> None:
         self._db = db
         self._approvals = approvals
@@ -172,7 +174,7 @@ class PlannerDeploys:
         self._n8n = n8n
         self._places = places
         self._cards = CardLibrary(db)
-        self.side = PlannerApprovals(db, rules, deploys)
+        self.side = PlannerApprovals(db, rules, deploys, simulations)
         deploys.serve(self)
 
     async def deleted(self, use_case_id: str, by: UserId) -> None:
@@ -421,11 +423,18 @@ class PlannerApprovals:
     """The deploy approval's side for a Planner layout, which the approval page and Home read
     through DraftedWorkflows (`ApprovalSide`): filed under the workflow's own id."""
 
-    def __init__(self, db: Database, rules: Rules, deploys: Deploys) -> None:
+    def __init__(
+        self,
+        db: Database,
+        rules: Rules,
+        deploys: Deploys,
+        simulations: UseCaseSimulations | None = None,
+    ) -> None:
         self._db = db
         self._rules = rules
         self._deploys = deploys
         self._cards = CardLibrary(db)
+        self._simulations = simulations
 
     def owns(self, drafted_id: str) -> bool:
         return drafted_id.startswith(OURS)
@@ -444,6 +453,9 @@ class PlannerApprovals:
             held=await self.held_now(state),
             after_yes=None,
             document=layout.document,
+            simulation=None
+            if self._simulations is None
+            else await self._simulations.of_version(layout.document),
         )
 
     async def held_now(self, state: SetUpState) -> str | None:

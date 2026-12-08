@@ -674,6 +674,9 @@ class SideApproval:
     document: Mapping[str, Any] | None = None
     """The new version as n8n runs it, which the page reads the Approvers each run asks from,
     as it does a drafted workflow's. None for a side that makes no new version."""
+    simulation: SimulationView | None = None
+    """A Planner layout's try on practice systems, by the version's digest, as a drafted
+    workflow's page shows its own (I2). None for a side with its own evidence."""
 
 
 class ApprovalSide(Protocol):
@@ -1859,6 +1862,7 @@ class DraftedWorkflows:
             fix=shown.fix,
             change=shown.change,
             again=shown.again,
+            simulation=shown.simulation,
             approvers=None if shown.document is None else asked_approvers(shown.document),
             asks_on_each_run=shown.document is None or asks_on_each_run(shown.document),
         )

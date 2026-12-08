@@ -19,7 +19,7 @@ from dataclasses import dataclass
 from datetime import datetime
 from typing import Any, Final
 
-from platform_api.builder.simulation_views import UseCaseSimulationView
+from platform_api.builder.simulation_views import SimulationView, UseCaseSimulationView
 from platform_api.builder.simulations import (
     NO_SIMULATION,
     NOTHING_TO_TRY,
@@ -65,6 +65,11 @@ class UseCaseSimulations:
     async def start(self, claimed: Claimed | None) -> None:
         """Starts the try a version claimed, once its transaction committed."""
         await self._simulations.start(claimed)
+
+    async def of_version(self, document: Mapping[str, Any]) -> SimulationView:
+        """The try of this exact version, as the Approver's page shows it: never one to start
+        from there (I2)."""
+        return await self._simulations.view(workflow_digest(document), False)
 
     async def view(self, use_case_id: str, viewer: Principal) -> UseCaseSimulationView | None:
         """The current version's simulation. It only reads. None when there is no such
