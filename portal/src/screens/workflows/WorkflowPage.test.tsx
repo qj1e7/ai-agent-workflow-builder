@@ -329,12 +329,19 @@ describe('a workflow page', () => {
     expect(text(mainOf(html))).not.toContain('Not running')
   })
 
-  it('gives an Operator Pause and a More actions button, last on the page, and keeps Run now and Delete inside the closed menu', () => {
+  it('I7: gives an Operator Run now beside Pause as the one main button, with Delete left in the closed menu', () => {
     const html = render({ useCase: SCHEDULED })
-    expect(buttons(html)).toEqual(expect.arrayContaining(['Pause', 'More actions']))
-    expect(buttons(html)).not.toContain('Run now')
+    const row = buttons(html).filter((label) => ['Run now', 'Pause', 'More actions'].includes(label))
+    expect(row, 'Run now leads, More actions is last').toEqual(['Run now', 'Pause', 'More actions'])
     expect(buttons(html)).not.toContain('Delete')
+    expect(mainOf(html)).toMatch(/<button[^>]*class="[^"]*_primary_[^"]*"[^>]*>(<svg[\s\S]*?<\/svg>)?Run now<\/button>/)
+    expect(mainOf(html).match(/_primary_/g), 'one primary action for the state').toHaveLength(1)
     expect(mainOf(html)).toMatch(/<button[^>]*aria-haspopup="menu"[^>]*aria-expanded="false"[^>]*>More actions/)
+  })
+
+  it('I7: gives an Approver who is not an Operator no Run now on a scheduled workflow either', () => {
+    const html = render({ me: BOB, useCase: SCHEDULED })
+    expect(buttons(html)).not.toContain('Run now')
   })
 
   it('gives an Operator a Change button, a link to the Home chat with this workflow’s card, before More actions and never the one primary action', () => {

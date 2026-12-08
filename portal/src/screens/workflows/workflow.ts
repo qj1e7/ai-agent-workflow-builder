@@ -263,7 +263,7 @@ export function workflowPath(useCase: Pick<UseCaseView, 'use_case_id'>): string 
 
 export type Control = 'run' | 'pause' | 'resume' | 'delete'
 
-/** Pause and Resume sit apart from the More actions menu, which holds Run now and Delete. */
+/** Pause and Resume sit apart from the More actions menu, which holds Delete, and Run now only where a start is refused. */
 export type Place = 'switch' | 'more'
 export const PLACES_IN_PAGE_ORDER: readonly Place[] = ['switch', 'more']
 const PLACE_OF: Record<Control, Place> = { run: 'more', pause: 'switch', resume: 'switch', delete: 'more' }
@@ -420,13 +420,21 @@ export function mainActionOf(useCase: ActionFacts, viewer: Viewer): 'run' | null
   return runs && controlsOf(useCase, viewer).includes('run') ? 'run' : null
 }
 
+/**
+ * Whether Run now stands on the page as its own button (I7): on every live workflow an Operator may start now, scheduled or not, beside Pause.
+ * Where a start is refused it stays inside More actions instead, so the press reads back the reason rather than a button that can't run.
+ */
+export function showsRunNow(useCase: ActionFacts, viewer: Viewer): boolean {
+  return !needsFix(useCase) && !useCase.deleted_in_n8n_at && controlsOf(useCase, viewer).includes('run')
+}
+
 /** What the More actions menu holds, in order. Delete is last. A workflow with none shows no menu. */
 export type MenuAction = 'run' | 'schedule' | 'delete'
 
 export function menuActionsOf(useCase: ActionFacts, viewer: Viewer): readonly MenuAction[] {
   const controls = controlsOf(useCase, viewer)
   const actions: MenuAction[] = []
-  if (controls.includes('run') && mainActionOf(useCase, viewer) === null) actions.push('run')
+  if (controls.includes('run') && !showsRunNow(useCase, viewer)) actions.push('run')
   if (mayChangeSchedule(useCase, viewer)) actions.push('schedule')
   if (controls.includes('delete')) actions.push('delete')
   return actions
