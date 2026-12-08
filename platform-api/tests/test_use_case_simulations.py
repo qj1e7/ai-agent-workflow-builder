@@ -380,3 +380,57 @@ async def test_an_unknown_or_deleted_workflow_has_no_check(tried: Tried):
     gone = await tried.own.lab.call("alice", "GET", f"/api/v1/use-cases/{use_case_id}/simulation")
 
     assert gone.status_code == 404
+
+
+async def test_i6_an_operator_tries_a_draft_again_on_practice_systems_after_its_try_finished(
+    tried: Tried,
+):
+    """I6 (team lead, 8 Dec; ADR 0061, amended 9 Dec 2026): Test run on every draft before
+    Deploy to live. On a draft no deploy has moved, it tries the draft's version on practice
+    systems again, in the sandbox n8n only. It writes no deploy record, starts no run and leaves
+    the draft a draft. An Approver can't, and a second press while it goes starts nothing."""
+    use_case_id, _ = await made(tried.own)
+    await tried.simulations.settle()
+    calls_before = len(tried.own.n8n.calls)
+    before = await _deploys_and_runs(tried)
+
+    done = (await tried.check(use_case_id))["simulation"]
+    assert (done["state"], done["can_try_again"]) == ("done", True)
+    assert (await tried.check(use_case_id, "bob"))["simulation"]["can_try_again"] is False
+    assert (await tried.again(use_case_id, 1, "bob")).status_code == 403
+
+    tried.driver.hold = asyncio.Event()
+    r = await tried.again(use_case_id, 1)
+    assert r.status_code == 200, r.text
+    assert r.json()["simulation"]["state"] == "running"
+    running = await tried.again(use_case_id, 1)
+    assert (running.status_code, running.json()["detail"]) == (409, SIMULATING)
+    tried.driver.hold.set()
+    await tried.simulations.settle()
+
+    assert (await tried.check(use_case_id))["simulation"]["state"] == "done"
+    assert len(tried.driver.versions) == 2, "the same version, tried again in the sandbox n8n"
+    assert len(tried.own.n8n.calls) == calls_before, "the platform's n8n is never called"
+    view = await tried.own.lab.call("alice", "GET", f"/api/v1/use-cases/{use_case_id}")
+    assert view.json()["state"] == "draft"
+    assert await _deploys_and_runs(tried) == before, "no deploy record and no run"
+
+
+async def _deploys_and_runs(tried: Tried) -> tuple[int, int]:
+    db = tried.own.lab.h.db
+    async with db.connection("builder") as conn:
+        deploys = await (await conn.execute("SELECT count(*) AS n FROM builder.deploys")).fetchone()
+    async with db.connection("orchestration") as conn:
+        runs = await (await conn.execute("SELECT count(*) AS n FROM orchestration.runs")).fetchone()
+    assert deploys is not None and runs is not None
+    return deploys["n"], runs["n"]
+
+
+async def test_i6_a_workflow_that_is_on_is_not_tried_again_once_its_try_finished(tried: Tried):
+    """Test run on practice systems is for a draft. A workflow that is on keeps its result."""
+    use_case_id, _ = await made(tried.own, on=True)
+    await tried.simulations.settle()
+
+    assert (await tried.check(use_case_id))["simulation"]["can_try_again"] is False
+    refused = await tried.again(use_case_id, 1)
+    assert refused.status_code == 409

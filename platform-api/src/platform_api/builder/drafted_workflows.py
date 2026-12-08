@@ -2255,7 +2255,8 @@ class DraftedWorkflows:
             running = simulation is not None and simulation.state == "running"
             return Refused(SIMULATING if running else NOTHING_TO_TRY)
         assert newest.document is not None and newest.digest is not None
-        if not await self._simulations.again(newest.digest, newest.document):
+        # The view's can_try_again already says whether a finished try may start again (I6).
+        if not await self._simulations.again(newest.digest, newest.document, finished_too=True):
             return Refused(SIMULATING)
         return await self._viewed(drafted_id, person)
 
@@ -2534,7 +2535,7 @@ class DraftedWorkflows:
             else self._simulations.waiting()
             if needed
             else await self._simulations.view(
-                newest.digest, viewer is not None and Role.OPERATOR in viewer.roles
+                newest.digest, viewer is not None and Role.OPERATOR in viewer.roles, editing
             )
         )
         stuck = mine is not None and mine.gave_up and kept.in_n8n is None

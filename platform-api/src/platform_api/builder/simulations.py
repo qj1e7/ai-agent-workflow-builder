@@ -180,9 +180,13 @@ class Simulations:
         except Exception as error:
             log.error("could not start simulating %s: %s", _short(digest), type(error).__name__)
 
-    async def again(self, digest: str, document: Mapping[str, Any]) -> bool:
+    async def again(
+        self, digest: str, document: Mapping[str, Any], finished_too: bool = False
+    ) -> bool:
         """Tries the version again when it was never tried, wasn't run, ran past its limit, or
-        was graded on facts that changed since. False when nothing was started."""
+        was graded on facts that changed since, and with `finished_too` once its try finished,
+        as Test run on a draft does (ADR 0061, amended 9 Dec 2026). False when nothing was
+        started."""
         if self._driver is None or self._closed or self._going(digest):
             return False
         stale = await self._stale(digest)
@@ -195,9 +199,9 @@ class Simulations:
                         " finished_at = NULL, result = NULL, said = NULL, again = false"
                         " WHERE digest = %s"
                         " AND (state = 'not_run' OR (state = 'running' AND started_at < %s)"
-                        " OR (state = 'done' AND finished_at = %s))"
+                        " OR (state = 'done' AND (finished_at = %s OR %s)))"
                         " RETURNING started_at",
-                        (uow.now, digest, uow.now - self._limit, stale),
+                        (uow.now, digest, uow.now - self._limit, stale, finished_too),
                     )
                 ).fetchone()
                 started_at = None if row is None else cast(datetime, row["started_at"])
@@ -309,8 +313,9 @@ class Simulations:
             return Gaps((), ())
         return Gaps(tuple(result.get("failed", ())), tuple(result.get("not_reached", ())))
 
-    async def view(self, digest: str, operator: bool) -> SimulationView:
-        """A version's simulation, by its digest, as this person may act on it."""
+    async def view(self, digest: str, operator: bool, finished_too: bool = False) -> SimulationView:
+        """A version's simulation, by its digest, as this person may act on it. With
+        `finished_too`, a draft's, an Operator may try it again once its try finished (I6)."""
         empty = self._empty()
         if not self.available:
             return empty
@@ -346,7 +351,8 @@ class Simulations:
             case _ if not await self._current(row["result"]):
                 return empty.model_copy(update={"state": "not_started", "can_try_again": can_start})
             case _:
-                return _done(empty.model_copy(update=at), row["result"])
+                done = _done(empty.model_copy(update=at), row["result"])
+                return done.model_copy(update={"can_try_again": can_start and finished_too})
 
 
 async def _insert(conn: Connection, digest: str, now: datetime) -> datetime | None:

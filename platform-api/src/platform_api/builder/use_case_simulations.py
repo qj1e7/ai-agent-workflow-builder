@@ -46,6 +46,8 @@ class NotTried:
 class _Current:
     version: int
     document: Mapping[str, Any] | None
+    draft: bool = False
+    """Not deployed yet, so Test run may try it again once its try finished (I6)."""
 
 
 class UseCaseSimulations:
@@ -90,7 +92,9 @@ class UseCaseSimulations:
         if current.document is None or shown is None or not shown.can_try_again:
             running = shown is not None and shown.state == "running"
             return NotTried(SIMULATING if running else NOTHING_TO_TRY)
-        if not await self._simulations.again(workflow_digest(current.document), current.document):
+        if not await self._simulations.again(
+            workflow_digest(current.document), current.document, current.draft
+        ):
             return NotTried(SIMULATING)
         return await self._view(use_case_id, current, person)
 
@@ -101,7 +105,7 @@ class UseCaseSimulations:
             None
             if current.document is None
             else await self._simulations.view(
-                workflow_digest(current.document), Role.OPERATOR in viewer.roles
+                workflow_digest(current.document), Role.OPERATOR in viewer.roles, current.draft
             )
         )
         return UseCaseSimulationView(
@@ -115,7 +119,7 @@ async def _current(conn: Connection, use_case_id: str) -> _Current | None:
     refused can't be turned on, so it isn't tried."""
     row = await (
         await conn.execute(
-            "SELECT v.version, v.template, v.document, v.grade, u.made_in_n8n_by"
+            "SELECT v.version, v.template, v.document, v.grade, u.made_in_n8n_by, u.draft"
             " FROM builder.use_cases u JOIN builder.use_case_versions v"
             " ON v.use_case_id = u.use_case_id AND v.version = u.current_version"
             " WHERE u.use_case_id = %s AND u.deleted_at IS NULL",
@@ -130,4 +134,4 @@ async def _current(conn: Connection, use_case_id: str) -> _Current | None:
         and row["document"] is not None
         and row["grade"] == "can_run"
     )
-    return _Current(row["version"], row["document"] if tried else None)
+    return _Current(row["version"], row["document"] if tried else None, bool(row["draft"]))

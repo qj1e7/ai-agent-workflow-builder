@@ -750,3 +750,25 @@ async def test_walk8_the_approver_s_page_shows_the_cases_and_the_ask_step_the_ca
     assert (page["simulation"]["state"], page["simulation"]["tried"]) == ("done", 6)
     assert [c["verdict"] for c in page["simulation"]["cases"]].count("failed") == 1
     assert page["approvers"] == 1
+
+
+async def test_i6_an_operator_tries_a_finished_draft_again_on_practice_systems(bench: Bench):
+    """I6 (ADR 0061, amended 9 Dec 2026): Test run on a drafted workflow's draft tries its
+    newest revision on practice systems again once its try finished. An Approver can't."""
+    view = await bench.start()
+    await bench.drafted.settle()
+    drafted_id = view["drafted_id"]
+
+    alice = (await bench.read(drafted_id, "alice"))["simulation"]
+    bob = (await bench.read(drafted_id, "bob"))["simulation"]
+    assert (alice["state"], alice["can_try_again"]) == ("done", True)
+    assert bob["can_try_again"] is False
+    assert (await bench.again(drafted_id, view["revision"], "bob")).status_code == 403
+
+    r = await bench.again(drafted_id, view["revision"])
+    assert r.status_code == 200, r.text
+    await bench.drafted.settle()
+
+    assert (await bench.read(drafted_id))["simulation"]["state"] == "done"
+    assert len(bench.driver.versions) == 2, "the same revision, tried again"
+    assert (await bench.read(drafted_id))["state"] == "draft"
