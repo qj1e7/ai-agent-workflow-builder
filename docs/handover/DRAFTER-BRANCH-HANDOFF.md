@@ -50,14 +50,22 @@ scripts/local-up.sh                  # builds and starts the app and the sandbox
 
 | ID | Date | Issue | Status |
 |---|---|---|---|
+| I15 | 9 Dec | Opening a change again after Fix it for me loses the fix | Open |
 | I7 | 8 Dec | Run now is hidden in More actions | Decided, to do |
 | I6 | 8 Dec | A draft has no Test run before Deploy to live | Decided, to do |
 | I5 | 8 Dec | Unfinished Planner cards show as extra rows in Workflows | Decided, to do |
-| I4 | 8 Dec | Fix it for me waits for a failed deploy, even when practice already failed | Decided, to do |
+| I4 | 8 Dec | Fix it for me waits for a failed deploy, even when practice already failed | Done (6ae647d9) |
 | I3 | 7 Dec | A sandbox change doesn't say what changed before Deploy to live | Decided, to do |
 | I2 | 7 Dec | The Approver's Deploy to live page is too wordy | Decided, to do |
 | I1 | 7 Dec | A Planner-built draft can't be edited in the sandbox | Decided, to do |
 | I0 | 6 Dec | False "I didn't follow this part" on a release check | Done (65d76dbc) |
+
+### I15: Opening a change again after Fix it for me loses the fix
+
+- **What the team lead saw:** found while building I4, not seen in the app yet. As Carol, a change whose practice cases failed was fixed by Fix it for me, so its candidate is now the fixed version. Pressing Edit in the sandbox on the change opens Carol's own sandbox copy as Done read it, without the fix. Done then reads that copy back, so the fix is gone unless Carol makes it again by hand.
+- **Expected:** opening the change again puts the fixed version in the sandbox copy, or the panel says first that the fix will be lost.
+- **Screenshot:** none.
+- **Status:** Open
 
 ### I7: Show Run now as its own button
 
