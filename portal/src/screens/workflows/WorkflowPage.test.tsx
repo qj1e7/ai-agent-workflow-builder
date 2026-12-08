@@ -20,6 +20,9 @@ import changechecked from '../../../../contracts/fixtures/builder/change.checked
 import changechecks from '../../../../contracts/fixtures/builder/change.checks.json'
 import changefailedpractice from '../../../../contracts/fixtures/builder/change.failed-practice.json'
 import changeflagged from '../../../../contracts/fixtures/builder/change.flagged.json'
+import changefixoffered from '../../../../contracts/fixtures/builder/change.fix-offered.json'
+import changefixing from '../../../../contracts/fixtures/builder/change.fixing.json'
+import changefixed from '../../../../contracts/fixtures/builder/change.fixed.json'
 import changeapprovaloff from '../../../../contracts/fixtures/builder/change.approval-off.json'
 import changedeployingoff from '../../../../contracts/fixtures/builder/change.deploying-approval-off.json'
 import changewaiting from '../../../../contracts/fixtures/builder/change.waiting.json'
@@ -941,6 +944,33 @@ describe('the workflow page with a sandbox n8n', () => {
     expect(at('Tried 5 cases on practice systems: 4 passed.')).toBeLessThan(at('Failed Source can’t be found'))
     expect(shown).toContain('A failed case doesn’t stop Deploy to live. You decide.')
     expect(buttons(html)).toContain('Deploy to live')
+  })
+
+  it('offers Fix it for me under a copy’s failed cases, while the platform offers it, and keeps Deploy to live the main button (I4)', () => {
+    const html = render({ me: withN8n, change: asOffer(changefixoffered) })
+    const shown = text(mainOf(html))
+    const at = (s: string) => shown.indexOf(s)
+    expect(at('Failed Source can’t be found')).toBeLessThan(at(changefixoffered.refinement.said))
+    expect(shown).toContain('Nothing is written and nothing goes live. The fixed version is checked again and still needs Deploy to live.')
+    expect(buttons(html)).toEqual(expect.arrayContaining(['Deploy to live', 'Fix it for me']))
+    expect(mainOf(html).match(/_primary_/g) ?? []).toHaveLength(1)
+    expect(buttons(render({ me: withN8n, change: asOffer(changefailedpractice) }))).not.toContain('Fix it for me')
+  })
+
+  it('says a fix is under way with each round, and offers no second press (I4)', () => {
+    const html = render({ me: withN8n, change: asOffer(changefixing) })
+    const shown = text(mainOf(html))
+    expect(shown).toContain('Fixing it on practice systems.')
+    expect(shown).toContain('Round 1: 4 of 6 cases passed.')
+    expect(buttons(html)).not.toContain('Fix it for me')
+  })
+
+  it('says a change was fixed and checked again, with Deploy to live still to press (I4)', () => {
+    const html = render({ me: withN8n, change: asOffer(changefixed) })
+    const shown = text(mainOf(html))
+    expect(shown).toContain(changefixed.refinement.said)
+    expect(buttons(html)).toContain('Deploy to live')
+    expect(buttons(html)).not.toContain('Fix it for me')
   })
 
   it('says why a copy can’t run, in the checker’s words, and that its maker edits it in the sandbox (walk 11, major 2)', () => {

@@ -6,6 +6,9 @@ export const KEEPS_RUNNING = 'The live version keeps running until you deploy th
 export const SEE_WHAT_CHANGED = 'See what changed'
 export { APPROVAL_OFF_WORDS, DEPLOY_TO_LIVE } from '../drafted/drafted'
 export const DISCARD = 'Discard'
+export const FIX_IT_FOR_ME = 'Fix it for me'
+/** What Fix it for me on a change does and never does, beside the button, so nobody reads it as going live (principle 6). */
+export const FIX_NEVER = 'Nothing is written and nothing goes live. The fixed version is checked again and still needs Deploy to live.'
 export const BUILD_IN_SANDBOX = 'Build it in the sandbox'
 export const BUILT_THERE = 'Starts an empty workflow in the sandbox n8n. Nothing runs for real until it’s deployed to live.'
 export const SURE_DISCARD = 'Discard this change and its sandbox copy?'

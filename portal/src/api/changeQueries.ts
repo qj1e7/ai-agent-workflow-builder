@@ -7,9 +7,12 @@ import { VERSIONS_REFRESH_MS } from './workflowQueries'
 
 export const CHANGE_POLL_MS = 3000
 
-/** True while the platform moves a change on its own: its copy is read back and tried, or it waits for an Approver, or it is going live. */
-export const changeMoving = (change: Pick<ChangeView, 'state'> | null | undefined): boolean =>
-  change !== null && change !== undefined && ['read_back', 'sent', 'approved', 'tried'].includes(change.state)
+/**
+ * True while the platform moves a change on its own: its copy is read back and tried, Fix it for me works on it, or it waits for an
+ * Approver, or it is going live.
+ */
+export const changeMoving = (change: Pick<ChangeView, 'state' | 'refinement'> | null | undefined): boolean =>
+  change !== null && change !== undefined && (['read_back', 'sent', 'approved', 'tried'].includes(change.state) || change.refinement?.state === 'refining')
 
 /**
  * Whether the person can make a sandbox copy of the workflow to change it, and its newest change. Read again every few seconds while
@@ -51,9 +54,9 @@ export function useOpenChange(useCaseId: string) {
   })
 }
 
-type Press = 'done' | 'deploy' | 'discard'
+type Press = 'done' | 'deploy' | 'discard' | 'fix'
 
-/** Done, Deploy to live and Discard on one change. */
+/** Done, Deploy to live, Discard and Fix it for me on one change. */
 export function useChangePress(useCaseId: string, changeId: string) {
   const client = useApiClient()
   const keep = useKeepChange(useCaseId)
@@ -67,6 +70,8 @@ export function useChangePress(useCaseId: string, changeId: string) {
           return unwrap(await client.POST('/api/v1/changes/{change_id}/deploy', params))
         case 'discard':
           return unwrap(await client.POST('/api/v1/changes/{change_id}/discard', params))
+        case 'fix':
+          return unwrap(await client.POST('/api/v1/changes/{change_id}/refinements', params))
       }
     },
     onSuccess: keep,
