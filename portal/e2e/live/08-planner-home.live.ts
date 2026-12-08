@@ -436,10 +436,9 @@ test.describe('with the AI model on', () => {
     const id = new URL(page.url()).searchParams.get('draft') ?? ''
 
     await page.goto('/workflows')
-    const row = page.locator(`li[data-draft="${id}"]`)
-    await expect(row, 'the draft shows on Workflows with the card’s own reason').toContainText(/Needs |questions? to answer|Nothing is unclear/)
-    await row.getByRole('link').click()
-    await expect(page, 'Resume reopens the card on Home').toHaveURL(new RegExp(`/\\?draft=${id}`))
+    await expect(page.getByRole('heading', { level: 1 })).toHaveText('Workflows')
+    await expect(page.locator(`li[data-draft="${id}"]`), 'I5: a card that is not set up stays in the Home chat, never a row on Workflows').toHaveCount(0)
+    await page.goto(`/?draft=${id}`)
     await expect(card(page)).toContainText('Bug tickets in OPS, with no update for 10 days')
     await expect(card(page)).toContainText('Every weekday')
     await shot(page, info, 'n11-resumed')
@@ -1263,28 +1262,6 @@ test.describe('the chat after the first message', () => {
       await again.getByLabel('Software name').press('Enter')
       await expect(thread(page).getByRole('heading', { name: 'Redis', level: 3 }), 'focus goes to the card for the name, never to the page').toBeFocused()
       await context.close()
-    }
-  })
-
-  test('Resume on Workflows with a conversation open adds the draft’s card after it, with focus on the card', async ({ browser, backend }) => {
-    const id = await cardDraft(backend, 'Resume in chat')
-    const context = await devContext(browser, 'alice')
-    try {
-      const page = await context.newPage()
-      await page.goto('/')
-      await ask(page, 'What can you do?')
-      await expect(thread(page).locator('li[data-answer]')).toHaveCount(1)
-      const rail = page.getByRole('navigation', { name: 'Browse' }).filter({ visible: true })
-      await rail.getByRole('link', { name: /^Workflows/ }).click()
-      await page.locator(`li[data-draft="${id}"]`).getByRole('link').click()
-      const resumed = thread(page).locator('[data-card]')
-      await expect(resumed).toContainText('Tickets closed last week')
-      await expect(thread(page), 'the conversation before it stays').toContainText('What can you do?')
-      await expect(resumed.getByRole('heading', { level: 3 }).first(), 'focus goes to the card').toBeFocused()
-      await expect(page, 'the address no longer asks for the draft').toHaveURL(/\/$/)
-    } finally {
-      await context.close()
-      await backend.send('DELETE', 'alice', `/api/v1/drafts/${id}`)
     }
   })
 
