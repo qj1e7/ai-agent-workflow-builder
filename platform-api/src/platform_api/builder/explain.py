@@ -19,6 +19,7 @@ from platform_api.builder.workflow_report import (
     Words,
     WorkflowReport,
     WriteApproval,
+    glance,
 )
 from platform_api.orchestration import (
     CantRun,
@@ -114,6 +115,11 @@ class ExplainSetting(WireModel):
     said: str = Field(description="Where it was set, or its mark, in words to show.")
 
 
+class GlanceRow(WireModel):
+    label: Literal["When", "Does", "Changes"]
+    said: list[Segment]
+
+
 class WorkflowExplained(WireModel):
     """A drafted workflow or a fix, explained from the report code builds, as its card and its
     set-up approval show it. In in_short, phrase, label and value, each string from the plan or
@@ -130,6 +136,11 @@ class WorkflowExplained(WireModel):
     summary: list[Segment] = Field(
         description="What it does in two or three plain sentences, built from its own blocks and "
         "settings. The Approver's page leads with it."
+    )
+    glance: list[GlanceRow] = Field(
+        description="When it runs, what it does and what it changes, in three rows the "
+        "Approver's page leads with, built from its own blocks. Changes names every write, then "
+        "Nothing else. Empty when the checker can't read it."
     )
     risky: int = Field(
         description="How many things look risky: the risk notes, and one more while a system it "
@@ -166,6 +177,12 @@ def view_of(
         grade=report.grade,
         in_short=segments(report.in_short),
         summary=segments(report.summary),
+        glance=[
+            GlanceRow(label=label, said=segments(said))
+            for label, said in glance(report.when, report.touches)
+        ]
+        if report.when
+        else [],
         risky=report.risky,
         reworded=reworded,
         steps=[ExplainStep(name=s.name.text, ours=s.ours, tag=s.tag) for s in report.steps],

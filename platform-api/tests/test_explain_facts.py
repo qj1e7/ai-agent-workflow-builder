@@ -204,3 +204,30 @@ def test_each_fact_sits_in_one_sentence_of_code_s_wording_with_its_negation(make
     assert to_smooth(report) == CodeWording(wording=wording, facts=facts), (
         "within what the agent runtime takes"
     )
+
+
+def test_i2_changes_lists_every_write_then_nothing_else_and_says_nothing_with_none():
+    """I2: the Changes row names each write in its own words, and says "Nothing else." only
+    after the last one. With no write it says "Nothing."; a post is what it does, not a change."""
+    from platform_api.builder.workflow_report import Touch, glance, quoted
+
+    reads = Touch(
+        "reads", "GitHub", quoted("a/b"), quoted("Read"), ("reads GitHub ", quoted("a/b"))
+    )
+    jira = Touch("writes", "Jira", quoted("MOCK"), quoted("Make"), ("can create Jira tickets",))
+    gitlab = Touch("writes", "GitLab", None, quoted("Close"), ("closes GitLab issues",))
+
+    def rows(*touches: Touch) -> dict[str, str]:
+        return {
+            label: "".join(w if isinstance(w, str) else f"“{w.text}”" for w in said)
+            for label, said in glance(("Every day at 8:00",), touches)
+        }
+
+    assert rows(reads, jira, gitlab)["Changes"] == (
+        "Can create Jira tickets. Closes GitLab issues. Nothing else."
+    )
+    assert rows(reads) == {
+        "When": "Every day at 8:00",
+        "Does": "Reads releases of GitHub repo “a/b”.",
+        "Changes": "Nothing.",
+    }

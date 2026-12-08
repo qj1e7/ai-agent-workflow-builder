@@ -120,6 +120,71 @@
         "quoted": false
       }
     ],
+    "glance": [
+      {
+        "label": "When",
+        "said": [
+          {
+            "text": "Every Monday at 9:00",
+            "quoted": false
+          }
+        ]
+      },
+      {
+        "label": "Does",
+        "said": [
+          {
+            "text": "Reads ",
+            "quoted": false
+          },
+          {
+            "text": "releases of GitHub repo ",
+            "quoted": false
+          },
+          {
+            "text": "langchain-ai/langgraph",
+            "quoted": true
+          },
+          {
+            "text": ".",
+            "quoted": false
+          }
+        ]
+      },
+      {
+        "label": "Changes",
+        "said": [
+          {
+            "text": "",
+            "quoted": false
+          },
+          {
+            "text": "Can create Jira tickets",
+            "quoted": false
+          },
+          {
+            "text": " in ",
+            "quoted": false
+          },
+          {
+            "text": "MOCK",
+            "quoted": true
+          },
+          {
+            "text": ", each after approval",
+            "quoted": false
+          },
+          {
+            "text": ".",
+            "quoted": false
+          },
+          {
+            "text": " Nothing else.",
+            "quoted": false
+          }
+        ]
+      }
+    ],
     "risky": 0,
     "reworded": null,
     "steps": [

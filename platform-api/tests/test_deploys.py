@@ -1619,3 +1619,26 @@ def test_only_the_configured_practice_address_is_the_practice_copy() -> None:
         ("Confluence", False, "https://jira.company.com/practice-jira"),
     ]
     assert not any(s.practice for s in _systems_view(described, {}, None)), "a real Jira"
+
+
+def _said(segments: list[dict[str, Any]]) -> str:
+    return "".join(f"“{s['text']}”" if s["quoted"] else s["text"] for s in segments)
+
+
+async def test_i2_the_approver_reads_when_does_and_changes_from_the_version_itself(lab: Lab):
+    """I2 (team lead, 7 Dec): the Approver's page leads with three rows, When, Does and Changes,
+    built by code from the version being approved, never from the AI's words (principle 6).
+    Changes lists every write, then "Nothing else."."""
+    view = await lab.start(user="alice")
+    pressed = (await lab.deploy(view["drafted_id"], view["revision"], user="carol")).json()
+
+    page = await lab.call(
+        "bob", "GET", f"/api/v1/deploy-approvals/{pressed['approval']['approval_id']}"
+    )
+
+    rows = [(row["label"], _said(row["said"])) for row in page.json()["report"]["glance"]]
+    assert rows == [
+        ("When", "Every Monday at 9:00"),
+        ("Does", "Reads releases of GitHub repo “langchain-ai/langgraph”."),
+        ("Changes", "Can create Jira tickets in “MOCK”, each after approval. Nothing else."),
+    ]

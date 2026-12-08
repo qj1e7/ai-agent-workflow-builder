@@ -563,7 +563,7 @@ describe('the deploy approval page', () => {
     expect(shown).toContain('What it reads and changes')
     for (const system of view.systems) expect(shown).not.toContain(system.address ?? '\u0000')
     for (const write of view.writes) expect(shown).toContain(`“${write.block}” ${write.words}.`)
-    expect(shown).toContain('What looks risky')
+    expect(shown).toContain('Nothing looks risky.')
     expect(html, 'the decision is in view, the rest is one fold').toMatch(/<details[\s\S]*Details[\s\S]*What it reads and changes/)
     expect(shown).not.toMatch(/More details|\bExplain\b|Step by step/)
   })

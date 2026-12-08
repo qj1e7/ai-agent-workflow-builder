@@ -290,3 +290,60 @@
   font-size: var(--fs-body);
   font-weight: var(--fw-bold);
 }
+
+/* I2: the Approver's three rows, one size for the words and one muted size for the labels, then the two ticks. */
+.glance {
+  display: grid;
+  gap: var(--space-2);
+  margin: 0;
+}
+
+.glance div {
+  display: grid;
+  grid-template-columns: 6rem minmax(0, 1fr);
+  gap: var(--space-3);
+}
+
+.glance dt {
+  color: var(--text-2);
+  font-size: var(--fs-small);
+  line-height: 1.6;
+}
+
+.glance dd {
+  max-width: 62ch;
+  margin: 0;
+  line-height: 1.6;
+}
+
+.ticks {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: var(--space-2) var(--space-5);
+}
+
+.ticks > section:has(ul) {
+  flex-basis: 100%;
+}
+
+.tick {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  margin: 0;
+}
+
+.tick svg {
+  flex: none;
+  width: 1rem;
+  height: 1rem;
+  color: var(--ok);
+}
+
+@media (max-width: 30rem) {
+  .glance div {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 0;
+  }
+}

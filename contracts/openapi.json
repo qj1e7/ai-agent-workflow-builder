@@ -10747,6 +10747,33 @@
         "title": "GitHubRepository",
         "type": "object"
       },
+      "GlanceRow": {
+        "additionalProperties": false,
+        "properties": {
+          "label": {
+            "enum": [
+              "When",
+              "Does",
+              "Changes"
+            ],
+            "title": "Label",
+            "type": "string"
+          },
+          "said": {
+            "items": {
+              "$ref": "#/components/schemas/Segment"
+            },
+            "title": "Said",
+            "type": "array"
+          }
+        },
+        "required": [
+          "label",
+          "said"
+        ],
+        "title": "GlanceRow",
+        "type": "object"
+      },
       "Grade": {
         "enum": [
           "can_run",
@@ -21739,6 +21766,14 @@
             "title": "Flags",
             "type": "array"
           },
+          "glance": {
+            "description": "When it runs, what it does and what it changes, in three rows the Approver's page leads with, built from its own blocks. Changes names every write, then Nothing else. Empty when the checker can't read it.",
+            "items": {
+              "$ref": "#/components/schemas/GlanceRow"
+            },
+            "title": "Glance",
+            "type": "array"
+          },
           "grade": {
             "$ref": "#/components/schemas/Grade",
             "description": "The safety checker's grade under today's rules."
@@ -21827,6 +21862,7 @@
           "grade",
           "in_short",
           "summary",
+          "glance",
           "risky",
           "reworded",
           "steps",

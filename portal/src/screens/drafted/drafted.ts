@@ -295,7 +295,6 @@ export const askWho = (approvers: number, sentBy: string): string =>
 export const WAITING_FOR_APPROVER = 'Waiting for an Approver. You can’t approve your own draft.'
 export const APPROVAL_OFF_WORDS = 'Approval is off, so it goes live as soon as you deploy it.'
 export const DEPLOYING = 'It’s being deployed to live now.'
-export const NEEDS_YOUR_APPROVAL = 'This needs your approval to go live.'
 const TEST_PASSED = 'The test run passed, so it’s on.'
 const DID_NOT_FINISH = 'It didn’t finish going live.'
 const NOT_TAKEN = 'n8n didn’t take it.'
