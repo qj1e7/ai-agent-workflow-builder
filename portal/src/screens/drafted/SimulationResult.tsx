@@ -150,7 +150,11 @@ export function SimulationResult({ simulation, tryAgain, onWorkflowPage = false,
             <CardFold
               summary={
                 <>
-                  {practiceLine(simulation)} <span className={styles['note']}>See cases</span>
+                  <span className={styles['tick']}>
+                    <IconCheck aria-hidden="true" />
+                    {practiceLine(simulation)}
+                  </span>{' '}
+                  <span className={styles['note']}>See cases</span>
                 </>
               }
             >
