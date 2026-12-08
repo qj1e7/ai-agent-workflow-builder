@@ -153,6 +153,9 @@ class Layout:
     """The platform carries its workflows in n8n, so it can go live."""
     n8n_workflow_id: str | None
     n8n_version_id: str | None
+    edited_by: UserId | None = None
+    """Who edited the draft in the sandbox to make this version (ADR 0058, amended 9 Dec 2026),
+    a party to its Deploy to live beside the owner and the presser."""
 
 
 class PlannerDeploys:
@@ -277,7 +280,9 @@ class PlannerDeploys:
             digest=Digest(layout.digest),
             name=layout.name,
             in_short="".join(s.text for s in report.summary),
-            parties=frozenset({layout.owner, by}),
+            parties=frozenset(
+                {layout.owner, by, *(() if layout.edited_by is None else (layout.edited_by,))}
+            ),
             sent_by=by,
         )
 
@@ -487,7 +492,8 @@ async def _layout(conn: Connection, use_case_id: str, deleted_too: bool = False)
         await conn.execute(
             "SELECT u.use_case_id, u.owner, u.paused_at, u.paused_by, u.deleted_at,"
             " u.deleted_by, u.draft, u.changed_outside_at, u.changed_outside, u.engine,"
-            " u.n8n_workflow_id, v.version, v.name, v.document, v.digest, v.n8n_version_id"
+            " u.n8n_workflow_id, v.version, v.name, v.document, v.digest, v.n8n_version_id,"
+            " v.made, v.made_by"
             " FROM builder.use_cases u JOIN builder.use_case_versions v"
             " ON v.use_case_id = u.use_case_id AND v.version = u.current_version"
             " WHERE u.use_case_id = %s AND v.template = %s AND u.made_in_n8n_by IS NULL"
@@ -511,4 +517,7 @@ async def _layout(conn: Connection, use_case_id: str, deleted_too: bool = False)
         in_n8n=row["engine"] == "own",
         n8n_workflow_id=row["n8n_workflow_id"],
         n8n_version_id=row["n8n_version_id"],
+        edited_by=UserId(row["made_by"])
+        if row["made"] == "changed" and row["made_by"] is not None
+        else None,
     )

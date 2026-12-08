@@ -7,7 +7,7 @@ import { Button, ButtonLink } from '../../ui/Button'
 import { CheckLines } from '../drafted/ChecksBeforeDeploy'
 import { NO_TRY_AGAIN, SimulationResult } from '../drafted/SimulationResult'
 import { IconAlert, IconExternal, IconLock, IconPencil } from '../../ui/icons'
-import { curly, KEEP_THE_CHANGE, YES_DISCARD } from '../drafted/drafted'
+import { curly, EDIT_IN_SANDBOX, KEEP_THE_CHANGE, YES_DISCARD } from '../drafted/drafted'
 import { APPROVAL_OFF_WORDS, changeLink, changeWords, DEPLOY_TO_LIVE, DISCARD, DONE_IN_SANDBOX, KEEPS_RUNNING, leadingPress, openWords, SEE_WHAT_CHANGED, SURE_DISCARD } from './sandboxChange'
 import { openEditorTab, type EditorTab } from './editorTab'
 import { WithN8nLogin } from './N8nLoginHint'
@@ -22,13 +22,15 @@ interface OpenProps {
   readonly running: boolean
   /** The button's words where the page asking for it names the step differently, such as a run's Change it. */
   readonly label?: string
+  /** A Planner-built draft, never deployed: the copy is the draft's own blocks, so the button says Edit in the sandbox (ADR 0058, amended 9 Dec 2026). */
+  readonly draft?: boolean
 }
 
 /**
  * Make a sandbox copy to change: opens the change, then its copy in the sandbox n8n, in a new tab. Under it, the sketch's line that
  * the live version keeps running. It is drawn only where the platform says it works for this person.
  */
-export function MakeASandboxCopy({ useCaseId, offer, leads, running, label }: OpenProps) {
+export function MakeASandboxCopy({ useCaseId, offer, leads, running, label, draft = false }: OpenProps) {
   const open = useOpenChange(useCaseId)
   const words = useErrorWords()
   const latch = useLatch()
@@ -65,12 +67,12 @@ export function MakeASandboxCopy({ useCaseId, offer, leads, running, label }: Op
     <div className={styles['sandboxOpen']}>
       <WithN8nLogin>
         <Button variant={leads ? 'primary' : 'secondary'} loading={open.isPending} onClick={press}>
-          {label ?? openWords(offer.change)}
+          {label ?? (draft ? EDIT_IN_SANDBOX : openWords(offer.change))}
           <IconExternal size={16} />
           <span className="visually-hidden"> (opens in a new tab)</span>
         </Button>
       </WithN8nLogin>
-      {running && !offer.change?.said.includes(KEEPS_RUNNING) ? <p className={styles['small']}>{KEEPS_RUNNING}</p> : null}
+      {running && !draft && !offer.change?.said.includes(KEEPS_RUNNING) ? <p className={styles['small']}>{KEEPS_RUNNING}</p> : null}
       {problem ? (
         <p className={styles['problem']} role="alert">
           {problem}

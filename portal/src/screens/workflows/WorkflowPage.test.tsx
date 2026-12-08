@@ -885,6 +885,15 @@ describe('the workflow page with a sandbox n8n', () => {
     }
   })
 
+  it('offers Edit in the sandbox on a Planner-built draft, with no line about a live version (I1)', () => {
+    const html = render({ me: withN8n, change: OFFER, useCase: { ...AGENTS, state: 'draft' } })
+    const shown = buttons(html).map((b) => b.replace(/ \(opens in a new tab\)/, ''))
+    expect(shown).toContain('Edit in the sandbox')
+    expect(shown).not.toContain(MAKE)
+    expect(text(mainOf(html))).not.toContain(KEEPS)
+    expect(text(mainOf(html))).not.toContain('Turn it on first')
+  })
+
   it('says nothing about a sandbox where there is none, and keeps the live Open in n8n for staff', () => {
     const html = render({ me: withN8n })
     expect(text(mainOf(html))).not.toMatch(/sandbox/i)

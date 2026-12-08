@@ -89,14 +89,14 @@ from platform_api.builder.lifecycle import (
 from platform_api.builder.simulation_views import SimulationView
 from platform_api.builder.simulations import SIMULATING, Simulations
 from platform_api.builder.templates import SOFTWARE_WATCHLIST
-from platform_api.builder.versions import changes_between
+from platform_api.builder.versions import authors_json, changes_between, run_digest
 from platform_api.builder.workflow_report import (
     SetUp,
     Team,
     WorkflowReport,
     workflow_report,
 )
-from platform_api.db import Connection, Database, hold_workflow, json
+from platform_api.db import Connection, Database, UnitOfWork, hold_workflow, json
 from platform_api.orchestration import (
     CARD_SUMMARY_LIMIT,
     NO_SANDBOX,
@@ -107,6 +107,7 @@ from platform_api.orchestration import (
     DeployAsk,
     DraftCopyOut,
     Grade,
+    Graded,
     HeldCopyOut,
     MadeKey,
     NoSandboxAccount,
@@ -165,7 +166,9 @@ COPY_GONE: Final = (
     "The sandbox n8n no longer has the copy, so the change was dropped. Make a new sandbox copy "
     "to change it."
 )
-TURN_ON_FIRST: Final = "Turn it on first. A draft can’t be changed through a sandbox copy."
+KEPT_AS_DRAFT: Final = "Kept as version {number} of the draft. Deploy it to live when it’s ready."
+"""Done on a Planner-built draft (ADR 0058, amended 9 Dec 2026): the read-back is the draft's next
+version, which only its own Deploy to live takes to the platform's n8n."""
 NOT_OWN: Final = "This workflow has no n8n workflow of its own yet."
 GONE: Final = "This workflow was deleted in n8n, so it can’t be opened there."
 SOFTWARE_PAGE: Final = "Change the Software watchlist on the Software page."
@@ -227,6 +230,10 @@ def flagged(stops: Sequence[str], maker: str | None) -> str:
     `maker` is None when the reader made it."""
     step = EDIT_TO_FIX if maker is None else f"Only {maker} can edit it in the sandbox."
     return " ".join([FLAGGED, *stops, step])
+
+
+def kept_as_draft(number: int) -> str:
+    return KEPT_AS_DRAFT.format(number=number)
 
 
 def changing(name: str, since: datetime, zone: str) -> str:
@@ -597,6 +604,9 @@ class _Live:
     name: str
     version: int
     document: dict[str, Any]
+    draft: bool = False
+    """A Planner-built draft, never deployed: Done keeps its read-back as the draft's next
+    version (ADR 0058, amended 9 Dec 2026)."""
 
 
 _LIVE = """
@@ -617,11 +627,15 @@ async def _live(conn: Connection, use_case_id: str) -> _Live | Refused | NotFoun
         return Refused(SOFTWARE_PAGE)
     if row["engine"] != "own" or row["document"] is None:
         return Refused(NOT_OWN)
-    if row["draft"]:
-        return Refused(TURN_ON_FIRST)
     if row["deleted_in_n8n_at"] is not None:
         return Refused(GONE)
-    return _Live(use_case_id, row["name"], int(row["current_version"]), row["document"])
+    return _Live(
+        use_case_id,
+        row["name"],
+        int(row["current_version"]),
+        row["document"],
+        draft=bool(row["draft"]),
+    )
 
 
 class Changes:
@@ -813,6 +827,11 @@ class Changes:
             note = NoteLine(await made_of(uow.conn, row.use_case_id), changer)
             candidate = candidate_of(copy, base, team.known.keys, row.use_case_id, note)
             graded = grade(candidate, team.error_workflow, team.time_zone, team.known)
+            live = await _live(uow.conn, row.use_case_id)
+            if isinstance(live, _Live) and live.draft:
+                number = await _keep_as_draft(uow, locked, candidate, graded, person.user_id)
+                await _ended(uow.conn, change_id, "abandoned", kept_as_draft(number), uow.now)
+                self._wake.set()
             await uow.conn.execute(
                 "UPDATE builder.changes SET document = %s, digest = %s, grade = %s,"
                 " findings = %s, read_back_at = %s WHERE change_id = %s",
@@ -1389,6 +1408,47 @@ async def _ended(
         (now, why, reason, change_id),
     )
     log.info("change %s: ended (%s)", change_id, why)
+
+
+async def _keep_as_draft(
+    uow: UnitOfWork, row: ChangeRow, candidate: Mapping[str, Any], graded: Graded, by: UserId
+) -> int:
+    """The read-back of a Planner-built draft as its next version, still a draft, made by `by`
+    from the page, with the cards of the version it was made from (ADR 0058, amended 9 Dec 2026).
+    The platform's n8n holds nothing of it, so n8n_version_id stays empty until the draft's own
+    Deploy to live moves it."""
+    number = row.base_version + 1
+    await uow.conn.execute(
+        "INSERT INTO builder.use_case_versions (use_case_id, version, template, name,"
+        " instruction, params, created_at, document, digest, grade, made, made_by, made_via,"
+        " also, findings) SELECT use_case_id, %s, template, name, instruction, params, %s, %s,"
+        " %s, %s, 'changed', %s, 'page', %s, %s FROM builder.use_case_versions"
+        " WHERE use_case_id = %s AND version = %s",
+        (
+            number,
+            uow.now,
+            json(dict(candidate)),
+            run_digest(candidate),
+            graded.grade,
+            by,
+            authors_json(()),
+            json([f.text for f in graded.findings]),
+            row.use_case_id,
+            row.base_version,
+        ),
+    )
+    await uow.conn.execute(
+        "INSERT INTO builder.use_case_cards (use_case_id, version, position, card_id,"
+        ' card_version, "values") SELECT use_case_id, %s, position, card_id, card_version,'
+        ' "values" FROM builder.use_case_cards WHERE use_case_id = %s AND version = %s',
+        (number, row.use_case_id, row.base_version),
+    )
+    await uow.conn.execute(
+        "UPDATE builder.use_cases SET current_version = %s WHERE use_case_id = %s",
+        (number, row.use_case_id),
+    )
+    log.info("%s kept change %s as version %d of its draft", by, row.change_id, number)
+    return number
 
 
 async def _version_document(conn: Connection, use_case_id: str, version: int) -> dict[str, Any]:

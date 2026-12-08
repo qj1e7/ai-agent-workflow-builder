@@ -362,7 +362,7 @@ function WorkflowView({ useCase, me, now, onReread }: ViewProps) {
               </Button>
             ) : null}
             {mayChange ? <ButtonLink to={changePath(id)}>Change</ButtonLink> : null}
-            {offer && banner.action?.kind !== 'putback' ? <MakeASandboxCopy useCaseId={id} offer={offer} leads={false} running={!paused} /> : null}
+            {offer && banner.action?.kind !== 'putback' ? <MakeASandboxCopy useCaseId={id} offer={offer} leads={false} running={!paused} draft={useCase.state === 'draft'} /> : null}
             {items.length > 0 ? <ActionMenu items={items} buttonRef={moreButton} busy={!runNowLeads && runNow.pending} place={placeOf('delete')} /> : null}
           </div>
         ) : null}
@@ -402,7 +402,7 @@ function WorkflowView({ useCase, me, now, onReread }: ViewProps) {
               puttingBack={move.isPending}
               onDeployAgain={deployLiveAgain}
               deployingAgain={deployAgain.isPending}
-              sandboxCopy={offer ? <MakeASandboxCopy useCaseId={id} offer={offer} leads={false} running={false} /> : null}
+              sandboxCopy={offer ? <MakeASandboxCopy useCaseId={id} offer={offer} leads={false} running={false} draft={useCase.state === 'draft'} /> : null}
             />
           ) : null}
           {useCase.moving_to_n8n ? (
