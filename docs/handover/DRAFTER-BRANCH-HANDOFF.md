@@ -50,10 +50,23 @@ scripts/local-up.sh                  # builds and starts the app and the sandbox
 
 | ID | Date | Issue | Status |
 |---|---|---|---|
+| I4 | 8 Dec | Fix it for me waits for a failed deploy, even when practice already failed | Decided, to do |
 | I3 | 7 Dec | A sandbox change doesn't say what changed before Deploy to live | Decided, to do |
 | I2 | 7 Dec | The Approver's Deploy to live page is too wordy | Decided, to do |
 | I1 | 7 Dec | A Planner-built draft can't be edited in the sandbox | Decided, to do |
 | I0 | 6 Dec | False "I didn't follow this part" on a release check | Done (65d76dbc) |
+
+### I4: Offer Fix it for me when a change's practice cases fail
+
+- **What the team lead saw:** as Carol, a sandbox change of the live react js workflow with a broken "Newer?" block. The panel said "Tried 6 cases on practice systems: 3 passed." with each failure ("It failed at "Newer?". n8n said: Referenced node doesn't exist."). There was no Fix it for me. Today it appears only after Deploy to live, an Approver's yes, and a failed test run.
+- **Cause:** Fix it for me on a change is offered only for a change whose deploy test run failed (ADR 0055, 6 Dec amendment, decision 4). A failed practice check doesn't offer it, and Deploy to live is still allowed (`_why_not_deploy` in `platform-api/src/platform_api/builder/changes.py` only waits on the checks).
+- **Decision (team lead, 8 Dec):** offer Fix it for me as soon as the practice cases fail, beside the failures.
+- **What to build:**
+  1. When a checked change has failed practice cases, show Fix it for me in the change panel, under the failures.
+  2. The fix starts from the change's own copy (the version the cases ran), proves itself on the same cases, and comes back as the next read-back of that change. Nothing goes live without Deploy to live and its one approval.
+  3. Keep Fix it for me after a failed deploy test run as it is.
+- **Steps:** this widens when Fix it for me runs, so amend ADR 0055 first, then build test first and get a safety review (no write, approval stays at Deploy to live, nobody approves their own fix). Walk it as Carol, then Bob.
+- **Done when:** Carol sees Fix it for me beside the 3 failed cases, the fix's read-back passes all 6, and Deploy to live still needs Bob.
 
 ### I3: Show what changed before Deploy to live
 
