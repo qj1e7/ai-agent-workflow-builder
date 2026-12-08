@@ -61,6 +61,20 @@ status: accepted
   - "Only Deploy to live tests a draft…" goes.
 - **The next step on a stopped test run of a draft** (W16d, follow-up 1). This covers the deploy's own test run and an Operator's. While the draft may be test-run, the one next step is Do a test run again. Otherwise it is Deploy to live on the workflow's page, with "Open the run to see why. Deploy to live tests it again." Retry is never offered there: a test run starts again only from its first step, and a draft's starts as a new run. Home's card and the run page take the step from the platform's check, the same check the press makes, never from the run's own fields. So the button is never shown dead (principle 9). The draft's page shows Test run only in the same case, as its one primary action, with "Open the run to see why. Test run tries it again."
 
+**Amended on 9 Dec 2026, for I6 in the drafter branch's handoff, decided by the team lead on 8 Dec 2026,** so an Operator can press Test run on every draft before Deploy to live, not only after its deploy's test run failed. The team lead's words: it runs on practice systems only and writes nothing. So:
+
+- **A draft no deploy has moved tries its practice cases again.** Test run on such a draft runs the draft's newest revision on practice systems in the sandbox n8n, as its practice cases first did (ADR 0054). It never moves the draft into the platform's n8n, and no deploy record names it, so "only a deployed version runs in the platform's n8n" is unchanged. The sandbox n8n holds only practice keys and reaches only the mocks and the simulation gateway, so it writes nothing and posts nothing anywhere real.
+- **Which drafts.** A new workflow's draft, drafted, built in the sandbox or laid out by the Planner, that may be tried on practice systems (ADR 0054, section 1), while there is a sandbox n8n and no try of it is going. That includes a draft whose last try finished. A draft whose deploy's test run failed keeps the 6 Dec amendment's Test run in the platform's n8n while it may be test-run there.
+- **Who presses.** Any Operator, as before. An Approver starts no runs.
+- **What it shows.** The practice result in place of the last one, in the words its practice cases already use, and on the Approver's page for the same revision. A pass puts nothing live. Deploy to live and its approval are unchanged, and it runs its own test run.
+- **What changes in "What still refuses".** "Deploy to live tests this draft first." goes for a draft that may be tried on practice systems. A draft that can't, such as one with no sandbox n8n or one built of n8n's own blocks outside our layout, keeps it.
+
+**Tests for Test run on every draft (amended 9 Dec 2026).**
+
+22. platform-api: an Operator's Test run on a fresh draft whose practice try finished starts a new practice try of the same revision, and only in the sandbox n8n. No deploy record is written, the platform's n8n is not called, and the draft stays a draft.
+23. platform-api: an Approver's press makes no run, and a press while a try is going makes no second try.
+24. Portal, vitest: the draft's page shows Test run beside Deploy to live on a fresh draft for an Operator, and not for an Approver.
+
 **Upgrade note for DG13 (builder 0044).** A record from before named one Jira, so the upgrade describes only Jira again, with the places the platform holds at the first start, and keeps every other system as recorded. A workflow that is off for a change keeps its record, and a deploy still waiting for an Approver, or approved and not yet moved, goes no further until someone presses Deploy to live again. So:
 
 - Don't change Jira's settings or any key's settings (`JIRA_`, `N8N_KEY_`) in the same restart as this upgrade. Upgrade first, check that workflows run, then change them, so the change pauses the workflows that use it as usual.
