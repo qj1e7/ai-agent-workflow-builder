@@ -47,6 +47,9 @@ TEAM: Final = Team(
 )
 NEW_NOTES: Final = frozenset({"not_checked_in_practice"})
 """The risk note the amendment adds. The report may gain it, and nothing else."""
+LATER_FIELDS: Final = frozenset({"when"})
+"""Report fields added after the snapshot, which say nothing of the writes it guards: I2's When
+row for the Approver's page."""
 
 type Answers = dict[str, Any]
 
@@ -71,6 +74,9 @@ def _asked(read: Any) -> object:
 
 def _report(document: Mapping[str, Any]) -> object:
     found = _asked(lambda: workflow_report(SetUp("n8n", document, {}), TEAM))
+    if isinstance(found, dict):
+        for later in LATER_FIELDS:
+            found.pop(later, None)
     if isinstance(found, dict) and "flags" in found:
         flags = cast(list[dict[str, Any]], found["flags"])
         found["flags"] = [flag for flag in flags if flag["rule"] not in NEW_NOTES]
