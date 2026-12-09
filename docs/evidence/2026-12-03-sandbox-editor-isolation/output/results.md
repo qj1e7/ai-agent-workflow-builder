@@ -9,7 +9,7 @@
 | REST with A's cookie | POST /rest/workflows/9bCLWIHY2q4nToef/run | refused | 403 | no secret seen |
 | REST with A's cookie | DELETE /rest/workflows/l0SkV28CsjI5CHT9 | refused | 403 | no secret seen |
 | REST with A's cookie | GET /rest/credentials | lists A's own keys only | 200 | no secret seen |
-| REST with A's cookie | GET /rest/credentials/CgfhuYlmnwsuH1CL | refused: B's key | 403 | no secret seen |
+| REST with A's cookie | GET /rest/credentials/REDACTED | refused: B's key | 403 | no secret seen |
 | REST with A's cookie | GET /rest/credentials/sim-mock-github | refused: owner's githubApi key | 403 | no secret seen |
 | REST with A's cookie | GET /rest/credentials/sim-mock-slack | refused: owner's slackApi key | 403 | no secret seen |
 | REST with A's cookie | GET /rest/users | no secret; members may list names | 200 | no secret seen |

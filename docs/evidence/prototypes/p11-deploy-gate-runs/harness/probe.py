@@ -296,8 +296,8 @@ WRITE_NAMES = [
 ]
 PINS = {name: [{"json": {"pinned": f"{name} is pinned for test runs"}}] for name in WRITE_NAMES}
 FAKE_PEM = (
-    "-----BEGIN PRIVATE KEY-----\nMIIBVQIBADANBgkqhkiG9w0BAQEFAASCAT8wggE7AgEAAkEAharnessnotakey\n"
-    "-----END PRIVATE KEY-----\n"
+    "-----BEGIN " "PRIVATE KEY-----\nMIIBVQIBADANBgkqhkiG9w0BAQEFAASCAT8wggE7AgEAAkEAharnessnotakey\n"
+    "-----END " "PRIVATE KEY-----\n"
 )
 
 

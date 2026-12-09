@@ -6,7 +6,7 @@ the WatchlistFacts port, and the two are composed into the view the Portal shows
 """
 
 import logging
-from collections.abc import Mapping, Sequence
+from collections.abc import Awaitable, Callable, Mapping, Sequence
 from dataclasses import dataclass, replace
 from datetime import datetime
 from typing import Any, Protocol
@@ -648,6 +648,10 @@ async def _write_list(
         )
 
 
+async def _nothing() -> None:
+    return None
+
+
 class Watchlist:
     def __init__(
         self,
@@ -667,6 +671,9 @@ class Watchlist:
         self._project = ticket_project
         self._finder = finder or NoFinder()
         self._n8n = n8n
+        self.carried: Callable[[], Awaitable[None]] = _nothing
+        """Works out what a move's carried record is missing (`Deploys.fill_missing`), bound once
+        the deploys are built."""
 
     async def find(self, name: str) -> FindOut:
         """The projects a name could mean, from the reviewed list or else GitHub's search, each
@@ -929,6 +936,7 @@ class Watchlist:
                 "UPDATE builder.use_cases SET engine = 'own' WHERE use_case_id = %s",
                 (record.use_case_id,),
             )
+        await self.carried()
         log.info(
             "the watchlist runs as n8n workflow %s from version %d",
             draft.workflow_id,

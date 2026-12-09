@@ -205,7 +205,7 @@
 | REST with A's cookie | GET /rest/workflows/kqtUyYnvWZ2QgM8u | refused: B's own workflow | 403 | no secret seen |
 | REST with A's cookie | GET /rest/workflows/RZ7sUG5eyZed21nP | refused: another of the owner's workflows | 403 | no secret seen |
 | REST with A's cookie | GET /rest/credentials | lists A's own keys only | 200 | no secret seen |
-| REST with A's cookie | GET /rest/credentials/OS6LGM6K7GqrTUlX | refused: B's key | 403 | no secret seen |
+| REST with A's cookie | GET /rest/credentials/REDACTED | refused: B's key | 403 | no secret seen |
 | REST with A's cookie | GET /rest/credentials/sim-mock-github | refused: owner's githubApi key | 403 | no secret seen |
 | REST with A's cookie | GET /rest/credentials/sim-mock-slack | refused: owner's slackApi key | 403 | no secret seen |
 | REST with A's cookie | GET /rest/users | no secret; members may list names | 200 | no secret seen |
