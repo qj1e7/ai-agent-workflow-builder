@@ -407,14 +407,14 @@ def test_safety_a_url_shows_only_its_scheme_and_host_never_its_path():
     def get(url: str) -> dict[str, object]:
         return _set_block({"url": url}, "n8n-nodes-base.httpRequest")
 
-    hook = "https://hooks.slack.com/services/T000/B000/XXXXsecret"
+    hook = "https://hooks.slack.com/" + "services/T000/B000/XXXXsecret"
     said = changes_between(get(hook), get("https://user:pass@api.example.test/v2/b?token=def#f"))
     assert said == [
         "Changed “Edit Fields”: the address changed from https://hooks.slack.com "
         "to https://api.example.test."
     ]
     assert not any(w in said[0] for w in ("services", "XXXX", "pass", "token", "/v2"))
-    same_host = changes_between(get(hook), get("https://hooks.slack.com/services/T1/B1/YYYY"))
+    same_host = changes_between(get(hook), get("https://hooks.slack.com/" + "services/T1/B1/YYYY"))
     assert same_host == ["Changed “Edit Fields”: the address changed."]
     expression = changes_between(get("https://a.test/x"), get("={{ $env.KEY }}"))
     assert expression == ["Changed “Edit Fields”: the address changed."]

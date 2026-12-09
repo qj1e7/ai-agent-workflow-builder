@@ -10,7 +10,7 @@
   "copy_y": "YhDpLLvmtqzRX7Rg",
   "copy_a": "uhgoX5EossryZ4M8",
   "digest_a": "d6a35a4971fd44a1918a28cf61491e2b6b5a990db9407dfe229f6d15eb1332d1",
-  "B key": "OS6LGM6K7GqrTUlX",
+  "B key": "REDACTED",
   "B workflow": "kqtUyYnvWZ2QgM8u",
   "A workflow": "P8ublXXUPoT33C34",
   "webhook path": "probe2-c72b57cc",
@@ -1698,7 +1698,7 @@
   },
   {
    "group": "REST with A's cookie",
-   "attempt": "GET /rest/credentials/OS6LGM6K7GqrTUlX",
+   "attempt": "GET /rest/credentials/REDACTED",
    "expected": "refused: B's key",
    "status": "403",
    "verdict": "no secret seen",

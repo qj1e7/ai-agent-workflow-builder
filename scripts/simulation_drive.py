@@ -8,7 +8,7 @@ It lays out one workflow of our blocks in the simulation n8n, then runs it by ha
 of four scenarios, with the start item the gateway issued. For each it checks n8n's own record of
 the execution and the gateway's record of the simulated run:
 
-- the Approver says yes: the write is refused with "A simulation never writes.", and the gateway
+- the Approver says yes: the write is refused with "Practice never writes.", and the gateway
   kept the change it would have made;
 - the Approver says no: the run leaves by No, and nothing would have been written;
 - the source is not found: Read fails after its tries, and the gateway kept why;
@@ -21,7 +21,8 @@ Then it has the gateway make a version's copy (ADR 0054, PR 4): a version with n
 Jira, Slack and Teams blocks, each naming one of the platform's keys. The copy must name only the
 mock keys, the GitHub block must read mock GitHub's releases, the Slack block must post to mock
 Slack with the key its stack made up, and the Jira and Teams blocks, which have no mock here, must
-run from their pins. A version with HTTP Request must be refused, with nothing made.
+run from their pins. An HTTP Request to an address that isn't a mock must be pinned, so in the
+n8n it is a stand-in that calls nothing (ADR 0061, DG12).
 
 Last it has the gateway run whole simulations (ADR 0054, PR 5), with code's six templates and no
 model: a release check of our blocks, and one that reads with n8n's own GitHub block, against mock
@@ -384,15 +385,20 @@ def check_mock_setup() -> None:
     off = version_with_systems()
     off["nodes"].append(node("Call anything", "n8n-nodes-base.httpRequest", 5, {"url": "x"}))
     off["nodes"][-1]["typeVersion"] = 4.2
-    _, before = public("GET", "/workflows")
-    status, refused = gateway("POST", "/simulation/v1/copies", {"version": off})
-    _, after = public("GET", "/workflows")
-    named = [b["block"] for b in (refused or {}).get("blocks", [])]
+    status, copied = gateway("POST", "/simulation/v1/copies", {"version": off})
+    mode = {b["block"]: b["mode"] for b in (copied or {}).get("blocks", [])}.get("Call anything")
     check(
-        status == 422 and named == ["Call anything"],
-        f"a version with HTTP Request is refused, naming it ({status}, {named})",
+        status == 201 and mode == "pinned",
+        f"HTTP Request to an address that isn't a mock is pinned (DG12) ({status}, {mode})",
     )
-    check(len(after["data"]) == len(before["data"]), "the refused version made nothing in the n8n")
+    if status == 201:
+        _, held = public("GET", f"/workflows/{copied['workflow_id']}")
+        types = [n["type"] for n in held.get("nodes", []) if n["name"] == "Call anything"]
+        check(
+            types == ["n8n-nodes-base.code"],
+            f"in the n8n, that block is a stand-in that calls nothing ({types})",
+        )
+        public("DELETE", f"/workflows/{copied['workflow_id']}")
 
     status, copied = gateway("POST", "/simulation/v1/copies", {"version": version_with_systems()})
     if status != 201:
@@ -448,7 +454,7 @@ def check_mock_setup() -> None:
 
 
 KINDS = ["happy_path", "nothing_new", "source_not_found", "timeout", "approver_says_no", "odd_data"]
-AFTER_WRITE = "A simulation never writes, so a block after a write never runs."
+AFTER_WRITE = "Practice never writes, so a block after a write never runs."
 
 
 def simulation(value: dict[str, Any]) -> tuple[int, Any]:
@@ -559,7 +565,8 @@ def check_simulations() -> None:
         len(after["data"]) == len(before["data"]),
         f"every copy was deleted after grading ({len(before['data'])}, {len(after['data'])})",
     )
-    _, mode, _ = http("GET", "http://mock-github:8200/_admin/mode")
+    admin = {"Authorization": f"Bearer {os.environ['MOCK_GITHUB_ADMIN_TOKEN']}"}
+    _, mode, _ = http("GET", "http://mock-github:8200/_admin/mode", None, admin)
     _, served, _ = http("GET", "http://mock-github:8200/repos/langchain-ai/langgraph/releases")
     check(
         mode == {"mode": "ok"} and served[0]["tag_name"] == "1.2.16",
@@ -591,7 +598,7 @@ def main() -> int:
     )
     calls = first_calls(kept)
     check(
-        record.get("status") == "error" and "A simulation never writes." in error(record),
+        record.get("status") == "error" and "Practice never writes." in error(record),
         f"yes: the write is refused in the gateway's words ({error(record)})",
     )
     check(
@@ -641,7 +648,7 @@ def main() -> int:
         workflow, {"name": "source_not_found", "blocks": {"Read releases": {"serve": "not_found"}}}
     )
     reads = [(c["outcome"], c["detail"]) for c in kept["calls"]]
-    gone = "GitHub can't find langchain-ai/langgraph."
+    gone = "GitHub can’t find langchain-ai/langgraph."
     check(
         record.get("status") == "error" and "Compare" not in ran(record),
         f"not found: Read failed and nothing after it ran ({error(record)})",

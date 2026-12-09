@@ -45,11 +45,11 @@ def test_set_up_keeps_a_layout_that_only_deploy_to_live_puts_in_n8n(api: Api) ->
     assert [line["text"] for line in created["build_log"]] == SKETCH_LOG
     assert [step["kept"] for step in created["approval_steps"]] == [True]
     use_case_id = created["use_case_id"]
-    api.get("alice", f"/api/v1/use-cases/{use_case_id}/n8n", expect=(404,))
+    api.in_n8n(use_case_id, expect=(404,))
 
     api.deploy("alice", use_case_id)
 
-    workflow_id = api.get("alice", f"/api/v1/use-cases/{use_case_id}/n8n")["workflow_id"]
+    workflow_id = api.in_n8n(use_case_id)["workflow_id"]
     held = held_in_n8n(workflow_id)
     assert held["activeVersionId"] is not None, "Deploy to live published it"
     types = {node["name"]: node["type"] for node in held["nodes"]}

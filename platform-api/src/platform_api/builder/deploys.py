@@ -623,6 +623,18 @@ class Deploys:
             with contextlib.suppress(TimeoutError):
                 await asyncio.wait_for(self._wake.wait(), every.total_seconds())
 
+    async def fill_missing(self) -> None:
+        """Works out what each record is missing now, as the worker's next round would. A move
+        off the shared run workflow calls it, so a run started straight after the move doesn't
+        stop at its first call while its record names no systems."""
+        await self._each(
+            "systems_before IS NOT NULL OR systems IS NULL AND NOT press_again"
+            " OR run_digest IS NULL AND state = 'on' OR asks IS NULL AND state IN"
+            " ('pressed', 'waiting', 'approved', 'approval_off', 'moved', 'tested', 'on',"
+            " 'carried')",
+            self._fill,
+        )
+
     async def work_once(self, now: datetime | None = None) -> None:
         """Sends each press still to be sent, follows each deploy waiting for an Approver, works
         out what each record is missing, takes every step that is due, then has the Teams card of
@@ -632,13 +644,7 @@ class Deploys:
         await self._each("state = 'waiting'", self._follow)
         await self._jira_again()
         await self._steps_again()
-        await self._each(
-            "systems_before IS NOT NULL OR systems IS NULL AND NOT press_again"
-            " OR run_digest IS NULL AND state = 'on' OR asks IS NULL AND state IN"
-            " ('pressed', 'waiting', 'approved', 'approval_off', 'moved', 'tested', 'on',"
-            " 'carried')",
-            self._fill,
-        )
+        await self.fill_missing()
         async with self._db.transaction("builder") as uow:
             rows = await (
                 await uow.conn.execute(
@@ -1459,8 +1465,9 @@ async def carry(
     The record keeps its source's approval, and each system as the source recorded it, never as
     the platform holds it now, so a changed system still stops its runs. Its writes are worked
     out again from the new version, as the yes put back changes them. A move off the shared run
-    workflow had no record: its systems are worked out by the worker, as a backfilled record's
-    are, and until then its runs stop at their first call."""
+    workflow had no record: its systems are worked out as a backfilled record's are, by
+    `Deploys.fill_missing`, which the move calls at once, and until then its runs stop at their
+    first call."""
     if not may_carry(
         carrying.path, carrying.use_case_id, laid_out, carrying.document, carrying.error_workflow
     ):

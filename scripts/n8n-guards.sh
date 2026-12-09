@@ -108,13 +108,11 @@ else
 fi
 
 # n8n's own blocks give up on a source after this long a try (ADR 0056), and platform-api's stop
-# words say that limit. source_stops.py reads in nothing but the standard library.
+# words say that limit. It is read from source_stops.py without running the module.
 said=$(python3 -I -c '
-import importlib.util, sys
-spec = importlib.util.spec_from_file_location("source_stops", sys.argv[1])
-stops = importlib.util.module_from_spec(spec)
-spec.loader.exec_module(stops)
-print(stops.REQUEST_LIMIT_SECONDS)
+import ast, sys
+tree = ast.parse(open(sys.argv[1]).read())
+print(next(ast.literal_eval(n.value) for n in tree.body if isinstance(n, ast.AnnAssign) and getattr(n.target, "id", "") == "REQUEST_LIMIT_SECONDS"))
 ' platform-api/src/platform_api/monitoring/source_stops.py)
 limit=$(jq -r '.services.n8n.environment.WAB_REQUEST_TIMEOUT_SECONDS // "unset"' "$work/config.json")
 # The simulation n8n (ADR 0054) renders with its own made-up SIM_ settings, as
