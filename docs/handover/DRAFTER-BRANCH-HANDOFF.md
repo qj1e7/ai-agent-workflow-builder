@@ -1,13 +1,13 @@
 # Handoff: the drafter branch
 
-Last updated: 7 Dec 2026. Kept by the team lead.
+Last updated: 9 Dec 2026. Kept by the team lead.
 
 The team lead tests the app by hand and logs each problem here. A teammate picks the next open issue, fixes it with their own AI tool, and marks it done. Give this whole file to your AI tool as its brief.
 
 ## How to use this file
 
 - **Team lead:** add a new issue at the top of the Issue log with the template at the end.
-- **Teammate:** work the open issues from the top. When you finish one, set its status to Done and add the commit.
+- **Teammate:** work the issues marked **Decided, to do**, in the order under the Issue log. **Open** means the team lead hasn't decided yet, so leave it. When you finish one, set its status to Done and add the commit.
 - **AI tools:** read `AGENTS.md`, `docs/design/ai-native-principles.md` and the ADRs named in the issue before you change code.
 
 ## Start here
@@ -50,14 +50,76 @@ scripts/local-up.sh                  # builds and starts the app and the sandbox
 
 | ID | Date | Issue | Status |
 |---|---|---|---|
-| I7 | 8 Dec | Run now is hidden in More actions | Decided, to do |
+| I14 | 9 Dec | 15 platform-api tests fail on Windows | Open |
+| I13 | 9 Dec | False "I didn't follow this part" for "js" in "react js" | Decided, to do |
+| I12 | 9 Dec | Drafted workflows not set up are listed on Workflows but not counted | Decided, to do |
+| I11 | 9 Dec | `scripts/local-up.sh` stops at the isolation check on Windows | Open |
+| I10 | 9 Dec | The GitHub check says "didn't answer" for a repo that moved | Decided, to do |
+| I9 | 9 Dec | Saving a schedule on a live workflow can turn it off | Decided, to do |
+| I8 | 9 Dec | A schedule set on a draft is lost at Deploy to live | Decided, to do |
+| I7 | 8 Dec | Run now is hidden in More actions | In review (#415) |
 | I6 | 8 Dec | A draft has no Test run before Deploy to live | Decided, to do |
-| I5 | 8 Dec | Unfinished Planner cards show as extra rows in Workflows | Decided, to do |
+| I5 | 8 Dec | Unfinished Planner cards show as extra rows in Workflows | In review (#416), changes asked |
 | I4 | 8 Dec | Fix it for me waits for a failed deploy, even when practice already failed | Decided, to do |
-| I3 | 7 Dec | A sandbox change doesn't say what changed before Deploy to live | Decided, to do |
-| I2 | 7 Dec | The Approver's Deploy to live page is too wordy | Decided, to do |
+| I3 | 7 Dec | A sandbox change doesn't say what changed before Deploy to live | In review (#417) |
+| I2 | 7 Dec | The Approver's Deploy to live page is too wordy | In review (#418), one fix asked |
 | I1 | 7 Dec | A Planner-built draft can't be edited in the sandbox | Decided, to do |
 | I0 | 6 Dec | False "I didn't follow this part" on a release check | Done (65d76dbc) |
+
+**Order (9 Dec):**
+
+1. Finish the review fixes: #416 (I5), #418 (I2), and the sketch on #415 (I7). Each PR's review comment says what.
+2. I9, then I8. Both can stop or change a live workflow without anyone seeing it.
+3. Then the other **Decided, to do** issues from the top: I13, I12, I10, I6, I4, I1.
+
+### I14: 15 platform-api tests fail on Windows
+
+- **What the team lead saw:** not seen by the team lead. Found while checking I3: `uv run pytest -q -p no:randomly` in `platform-api` on Windows 11 ends with 15 failed. The same 15 fail on an untouched `spike/drafter-anything`, so no fix caused them. They are in `test_ready.py` (7), `test_team_time_zone.py` (2), `test_app_start.py`, `test_bootstrap.py`, `test_contracts.py::test_every_fixture_file_has_a_parser`, `test_n8n_api.py`, `test_no_raw_block_types.py` and `test_teams_announce.py`. The causes seen are Windows ones: psycopg can't run on the Proactor event loop, and fixture paths read with `\` where the test expects `/`.
+- **Expected:** the suite passes on Windows as it does in CI, or those tests are marked to run on Linux only.
+- **Status:** Open
+
+### I13: False "I didn't follow this part" for "js" in "react js"
+
+- **What the team lead saw:** seen by a teammate on the I5 walk. As Carol, asked the Planner "i would like to keep track of the react js version". The card watches "New releases of react" and also shows a can't row: "js", "I didn't follow this part.", with Ask about this. The Watch line already covers "react js", as in I0.
+- **Decision (team lead, 9 Dec):** fix it the way I0 was fixed.
+- **What to build:** a word the Watch line already covers, such as "js" after a software name, never becomes a can't row. Add tests beside I0's (commit 65d76dbc).
+- **Done when:** "i would like to keep track of the react js version" shows the Watch line and no can't row.
+
+### I12: Drafted workflows not set up are listed on Workflows but not counted
+
+- **What the team lead saw:** seen by a teammate while fixing I5. I5 took the Planner's saved cards off Workflows. A workflow the AI drafter made that is not set up yet (pill Draft, Waiting for approval or In n8n) is still a row under All workflows, but the rail's Workflows count leaves it out (it counts only real workflows). With one, the list and the count disagree.
+- **Decision (team lead, 9 Dec):** list it and count it. A drafted workflow in progress is real work, so it stays on Workflows and the rail counts it.
+- **What to build:** the rail's Workflows count equals the rows each person sees on Workflows (principle 7). Today the server counts only real workflows (`workflows=len(use_cases)` in `platform-api/src/platform_api/builder/home.py`). An Approver who isn't an Operator sees no drafted rows, so their count leaves them out.
+- **Done when:** with one live workflow and one drafted workflow, Carol sees 2 rows on Workflows and the rail says 2. Bob's count matches his own list.
+
+### I11: `scripts/local-up.sh` stops at the isolation check on Windows
+
+- **What the team lead saw:** seen by a teammate on Windows (Git Bash). `scripts/local-up.sh` builds and starts the stack, then fails at "Check the sandbox holds no real key and reaches only the mocks" with "could not render deploy\compose.simulation.yaml: ... The process cannot access the file because it is being used by another process." The steps after it (the smoke checks) don't run. The Portal and the API still answer.
+- **Expected:** the check runs on Windows as it does elsewhere. The cause looks like `tempfile.NamedTemporaryFile` in `scripts/simulation_isolation.py` (around line 1187), which Windows won't let docker open while Python holds it.
+- **Status:** Open
+
+### I10: The GitHub check says "didn't answer" for a repo that moved
+
+- **What the team lead saw:** seen by a teammate. As Carol, a release check of `facebook/react` (the repo moved to `react/react` on GitHub) gets the check "GitHub didn't answer, so I can't check facebook/react." every time, so Deploy to live never shows. GitHub answers with a redirect, and the platform's check doesn't follow it. Without a key, a repo that didn't move, such as `langchain-ai/langgraph`, passes.
+- **Decision (team lead, 9 Dec):** follow the move, and say so.
+- **What to build:** when GitHub answers that a repo moved, the check follows it and passes if the new repo answers. The check says once that the repo moved and names the new one, for example "facebook/react moved to react/react." It never says GitHub didn't answer when GitHub did. Make sure the workflow's own runs read the new repo too, not only the check.
+- **Done when:** as Carol, a facebook/react release check passes its checks, says it moved to react/react, and its first run reads react's releases.
+
+### I9: Saving a schedule on a live workflow can turn it off
+
+- **What the team lead saw:** seen by a teammate, after I8. As Carol, on the live workflow from I8 (no schedule), set Every day at 8:00 under When and pressed Save. The page said "Saved.", but no new version was published. About 40 seconds later the workflow was turned off: "changed in n8n outside the platform", with "Now runs every day at 8:00. Added Daily 8:00." The save wrote the trigger into n8n, then compared the new schedule with the stale one left from the draft (8:00), saw no change, and published no version. The sweep then took the platform's own write for an outside change.
+- **Decision (team lead, 9 Dec):** fix it first. A save must never turn a workflow off.
+- **What to build:** saving a schedule on a live workflow's page always publishes a new version and keeps the workflow on. Compare the new schedule with the live version's, never a stale one left from the draft. Don't loosen the sweep's outside-change check: the fix is that the platform's own write becomes a version, not that the sweep lets more through.
+- **Steps:** test first. The outside-change check is a safety rule, so get a safety review before it merges.
+- **Done when:** as Carol, on a live workflow with a stale draft schedule (the I8 set-up), set Every day at 8:00 and press Save. A new version appears, Versions lists the change, and the workflow is still on after a sweep.
+
+### I8: A schedule set on a draft is lost at Deploy to live
+
+- **What the team lead saw:** seen by a teammate. As Carol, made a release check draft with no time, set Every day at 8:00 under When on the draft's page, pressed Deploy to live, and Bob approved. The draft's page said "Every day at 8:00". The live workflow has no schedule ("Runs only when you press Run now."). Bob's approval page doesn't say when it runs, so he can't catch it. A schedule saved on a draft that isn't in n8n yet goes only to `orchestration.schedules`, and Deploy to live moves version 1's document, which has no Schedule Trigger (`_layout` in `platform-api/src/platform_api/builder/planner_deploys.py`). A time the Planner knows when it lays out the draft is in that document, so the Home path may not hit this.
+- **Decision (team lead, 9 Dec):** fix it second, after I9. One source for the schedule (principle 7).
+- **What to build:** the schedule the draft's page shows goes into the version before an Approver is asked, so Bob approves exactly what goes live. His When row (I2) then shows it, and the live workflow runs on it.
+- **Steps:** test first. This changes the version that Deploy to live sends, so get a safety review before it merges.
+- **Done when:** as Carol, set Every day at 8:00 on a draft with no time and press Deploy to live. Bob's page says When "Every day at 8:00". After his yes, the live workflow's page says the same, and it runs at 8:00.
 
 ### I7: Show Run now as its own button
 
@@ -66,6 +128,7 @@ scripts/local-up.sh                  # builds and starts the app and the sandbox
 - **Decision (team lead, 8 Dec):** Run now should not be hidden.
 - **What to build:** on a live workflow that an Operator may run, show Run now as a visible button beside Pause, and take it out of More actions. Keep one primary action per state (principle 3): pick which button leads and say why in the PR.
 - **Done when:** Carol sees Run now next to Pause without opening a menu, and Bob (Approver only) doesn't see it.
+- **Review (team lead, 9 Dec, #415):** Run now leads on a scheduled workflow too. Before it merges, move Run now out of More actions in the chat-first sketch as well.
 
 ### I6: Test run on every draft
 
@@ -83,6 +146,8 @@ scripts/local-up.sh                  # builds and starts the app and the sandbox
 - **Decision (team lead, 8 Dec):** keep unfinished cards in the Home chat only. Workflows lists only real workflows.
 - **What to build:** drop the saved-draft rows from Workflows (and from its counts, so the rail count agrees). The card stays in the chat with its Set up button. Check nothing else reads those rows for a count.
 - **Done when:** after two Planner answers and one Set up, Workflows shows one react js row, and the rail count says 1.
+- **Review (team lead, 9 Dec, #416):** with the rows gone, a card saved by New chat can't be reached anywhere. Keep saving unfinished cards, and list them on Home near the chat, apart from the workflow count. Each one can be reopened and discarded there. Draw it in the sketch first. Change the three lines that still say the draft is on Workflows (in `ChatProvider.tsx`, `SetupCard.tsx` and `Building.tsx`).
+- **Also done when:** after New chat, Carol finds the unfinished card on Home, reopens it, and can discard it.
 
 ### I4: Offer Fix it for me when a change's practice cases fail
 
@@ -109,6 +174,7 @@ scripts/local-up.sh                  # builds and starts the app and the sandbox
 - **Steps:** draw it in the chat-first prototype first, then build it test first. Walk it as Carol: change the time, press Done, read the line, then Deploy to live and check the Approver's page lists the same change.
 - **Done when:** Carol sees "Changed: time 8:00 to 9:00." before pressing Deploy to live, and Bob's page lists the same change.
 - **Seen again:** 8 Dec test run, step E3.
+- **Review (team lead, 9 Dec, #417):** keep the platform's own line ("Now runs every day at 9:00."), not the sample words above, so every page says the same thing (principle 7).
 
 ### I2: The Approver's Deploy to live page is too wordy
 
@@ -139,6 +205,7 @@ scripts/local-up.sh                  # builds and starts the app and the sandbox
   5. One text size for the rows, one muted size for labels. No extra headings.
 - **Steps:** draw it in the chat-first prototype first (`docs/design/chat-first/prototype.html`), then build it. Keep the existing tests that the page names what can't happen and who may approve. Walk it as Bob, and as Carol (who must not see Approve).
 - **Done when:** Bob sees the page above for the react js deploy, and a risky deploy still shows each risk.
+- **Review (team lead, 9 Dec, #418):** keep the platform's own words, not the sample words above. Before it merges, show the practice tick only when every case passed.
 
 ### I1: Edit in the sandbox for a Planner-built draft
 
@@ -163,6 +230,7 @@ scripts/local-up.sh                  # builds and starts the app and the sandbox
 
 - Merging this branch into `main`. It is very large (about 1,450 commits), so plan it as a few pull requests. The team lead decides when.
 - This branch has not been deployed to Azure. Deploying it needs the team lead's yes.
+- CI fails on this branch by itself: secret-scan hits in old evidence files, a Dockerfile that ends as root, a type error and the simulation checks. The team lead is fixing it in a pull request into this branch. Until that merges, red CI on your pull request doesn't mean your change broke something. Run the checks under Rules for every fix on your own machine.
 
 ## Template for a new issue
 
