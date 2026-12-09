@@ -43,7 +43,7 @@ def set_up(api: Api, name: str, *, on: bool, at: str = "09:00") -> Json:
     made: Json = api.post("carol", "/api/v1/agent-use-cases", body, expect=(201,)).json()
     if on:
         api.deploy("carol", made["use_case_id"])
-        n8n = api.get("carol", f"/api/v1/use-cases/{made['use_case_id']}/n8n")
+        n8n = api.in_n8n(made["use_case_id"])
         made["n8n_workflow_id"] = n8n["workflow_id"]
     return made
 
@@ -86,7 +86,7 @@ def test_the_sketch_flow_runs_on_the_workflow_s_own_n8n_workflow(api: Api, mock_
 
     api.deploy("alice", use_case_id)
 
-    workflow_id = api.get("alice", f"/api/v1/use-cases/{use_case_id}/n8n")["workflow_id"]
+    workflow_id = api.in_n8n(use_case_id)["workflow_id"]
     view = api.get("alice", f"/api/v1/use-cases/{use_case_id}")
     status = publication(workflow_id)
     assert view["state"] == "on"

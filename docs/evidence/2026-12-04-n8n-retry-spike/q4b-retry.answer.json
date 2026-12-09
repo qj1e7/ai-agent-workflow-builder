@@ -110,7 +110,7 @@
        "hints": [],
        "executionTime": 0,
        "metadata": {
-        "resumeUrl": "http://localhost:5791/webhook-waiting/6?signature=ab44f62891bfc31e1d9f369ba49c9644611206f2b2708b9e7e29ac4f793390e5"
+        "resumeUrl": "http://localhost:5791/webhook-waiting/6?signature=REDACTED"
        },
        "executionStatus": "success",
        "data": {
@@ -214,7 +214,7 @@
      }
     }
    },
-   "resumeToken": "ab44f62891bfc31e1d9f369ba49c9644611206f2b2708b9e7e29ac4f793390e5"
+   "resumeToken": "REDACTED"
   },
   "workflowData": {
    "id": "fIXZrT9bISvd19KL",

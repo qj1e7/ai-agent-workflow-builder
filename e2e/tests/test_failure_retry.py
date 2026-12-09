@@ -17,7 +17,7 @@ def test_github_outage_fails_the_run_and_a_retry_after_recovery_succeeds(
     run_id, _ = api.start_run("alice", use_case_id)
 
     failed = api.wait_for_state("alice", run_id, {"failed"})
-    assert failed["reason"] == "AgentError"
+    assert failed["reason"] == "AgentError", failed
     assert failed["retryable"] is True
     assert failed["stage"] == "working"
     assert tickets_for(api, run_id) == []

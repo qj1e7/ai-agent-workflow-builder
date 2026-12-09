@@ -34,6 +34,23 @@ def lead(simulation: Json) -> str:
     return f"Tried {tried} {cases} on practice systems: {simulation['passed']} passed."
 
 
+def deployable(api: Api, drafted_id: str, seconds: float = 60) -> Json:
+    """With a sandbox n8n linked, Deploy to live can wait a moment after the last answer. The
+    first reason it waits is printed for the job's log."""
+    deadline = time.monotonic() + seconds
+    said = None
+    while True:
+        view = api.get("carol", f"/api/v1/drafted-workflows/{drafted_id}")
+        if view["can_deploy"]:
+            return view
+        if view["why_not_deploy"] != said:
+            said = view["why_not_deploy"]
+            print(f"\nDeploy to live waits: {said}")
+        if time.monotonic() > deadline:
+            fail(f"Deploy to live never showed for {drafted_id}: {said}")
+        time.sleep(1)
+
+
 def ended(read: Callable[[], Json], what: str) -> Json:
     deadline = time.monotonic() + SIMULATION_SECONDS
     while True:
@@ -76,7 +93,8 @@ def test_a_drafted_workflow_is_tried_on_practice_systems_through_the_link(
     assert view["simulation"]["state"] == "waiting", "a revision with a blank waits to be tried"
 
     view = answer(api, "carol", view, APPROVERS, choice=ANY_APPROVER)
-    assert (view["needed"], view["can_send"]) == (0, True), view["report"]
+    assert view["needed"] == 0, view["report"]
+    view = deployable(api, drafted_id)
     assert view["simulation"]["state"] != "unavailable", "platform-api has no simulation gateway"
 
     simulation = simulated(api, drafted_id)
