@@ -3,7 +3,6 @@ import re
 from collections.abc import Awaitable, Callable, Iterable
 from dataclasses import replace
 from ipaddress import ip_address
-from pathlib import Path
 
 import httpcore
 import httpx
@@ -20,7 +19,7 @@ from platform_api.orchestration.platform_addresses import (
     platform_addresses,
 )
 from platform_api.settings import settings_from_env
-from tests.support import LOCAL_ENV
+from tests.support import COMPOSE, LOCAL_ENV
 
 STACK = {
     **LOCAL_ENV,
@@ -525,7 +524,7 @@ async def test_a_lookup_that_hangs_ends_at_the_connect_timeout():
 def test_the_ranges_refused_for_a_database_are_the_ones_n8n_refuses_for_a_web_address():
     """One list (the Fable review of DG9, M2): what n8n's SSRF protection blocks in every stack is
     what the platform refuses for a system n8n reaches outside it."""
-    compose = (Path(__file__).parents[2] / "deploy" / "compose.yaml").read_text()
+    compose = COMPOSE.read_text()
     [written] = re.findall(r"N8N_SSRF_BLOCKED_IP_RANGES: (\S+)", compose)
 
     assert written == N8N_BLOCKED

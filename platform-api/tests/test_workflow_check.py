@@ -49,7 +49,7 @@ from platform_api.orchestration.workflow_check import (
     platform_stops,
     read_flow,
 )
-from tests.support import FIXTURES, TEAM_ZONE
+from tests.support import COMPOSE, FIXTURES, TEAM_ZONE
 
 PAT = "jiraSoftwareServerPatApi"
 """The credential type of a Data Center personal access token."""
@@ -1302,7 +1302,7 @@ def test_every_host_n8n_lets_past_its_ssrf_protection_by_name_is_one_no_block_ma
     to by name, whatever it resolves to, and a redirect from any address can lead there. That
     host answers nothing without the step key, which a block can't read, so a redirect gains
     nothing. No block may name it either, so `platform_address` never widens what n8n allows."""
-    compose = (Path(__file__).parents[2] / "deploy" / "compose.yaml").read_text()
+    compose = COMPOSE.read_text()
     allowed = {
         host.strip()
         for line in compose.splitlines()

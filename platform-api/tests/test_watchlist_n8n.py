@@ -177,6 +177,19 @@ async def test_the_watchlist_s_record_names_where_its_approved_changes_go(world:
     assert APPROVED_JIRA in {s["system"] for s in row["systems"]}
 
 
+async def test_a_new_watchlist_s_record_is_worked_out_before_add_answers(world: World):
+    """A run started straight after the first add must not stop because the worker hasn't
+    worked out the carried record's systems yet: the move asks the deploys for them at once."""
+    unused = cast(Any, None)
+    deploys = Deploys(world.db, unused, unused, unused, unused, Rules(), HeldNow(HELD))
+    world.on_n8n.carried = deploys.fill_missing
+
+    await world.on_n8n.add(ALICE, langgraph())
+
+    [row] = await world.rows("SELECT systems FROM builder.deploys WHERE state = 'carried'")
+    assert row["systems"] is not None, "worked out before add answered"
+
+
 async def test_a_second_move_changes_nothing(world: World):
     await watchlist_before_the_move(world)
     await world.on_n8n.move_to_n8n()

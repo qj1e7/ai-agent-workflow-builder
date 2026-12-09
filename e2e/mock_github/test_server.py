@@ -67,13 +67,14 @@ class MockGithubTest(unittest.TestCase):
     def test_with_an_admin_token_only_its_holder_steers_the_mock(self) -> None:
         """In a simulation, the sandbox n8n's blocks reach mock GitHub too. Only the gateway holds
         the token, so no block can change what a scenario reads."""
+        steers: tuple[tuple[str, dict[str, Any] | None], ...] = (
+            ("/_admin/mode", None),
+            ("/_admin/mode", {"mode": "unavailable"}),
+            ("/_admin/releases", {"releases": []}),
+        )
         with running(server.State(admin_token=ADMIN_TOKEN)) as base:
             for token in (None, "wrong", f"{ADMIN_TOKEN}x"):
-                for path, body in (
-                    ("/_admin/mode", None),
-                    ("/_admin/mode", {"mode": "unavailable"}),
-                    ("/_admin/releases", {"releases": []}),
-                ):
+                for path, body in steers:
                     status, _, _ = call_with(base, path, body, token)
                     self.assertEqual(status, 401, (path, token))
             self.assertEqual(call(base, RELEASES_URL)[0], 200, "unchanged and still open")

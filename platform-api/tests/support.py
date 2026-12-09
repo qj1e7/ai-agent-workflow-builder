@@ -40,6 +40,8 @@ FIXTURES = Path(os.environ.get("CONTRACT_FIXTURES") or CONTRACTS / "fixtures")
 MOCK_OIDC_CONFIG = Path(
     os.environ.get("MOCK_OIDC_CONFIG") or REPO / "deploy" / "mock-oidc" / "config.json"
 )
+COMPOSE = Path(os.environ.get("DEPLOY_COMPOSE") or REPO / "deploy" / "compose.yaml")
+"""The test image has no deploy/ folder either, so CI mounts compose.yaml and names it here."""
 
 ALICE = Principal(UserId("alice"), frozenset({Role.OPERATOR, Role.APPROVER}), "Alice")
 BOB = Principal(UserId("bob"), frozenset({Role.APPROVER}), "Bob")
