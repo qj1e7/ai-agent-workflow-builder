@@ -102,7 +102,7 @@ function TryAgainButton({ tryAgain, label }: { tryAgain: TryAgain; label: string
  * leads, then what failed and why. A failed case never blocks Turn on, and a pass never stands in for the real test run Turn on
  * starts. `closing: 'none'` leaves that last line out, for a page where Deploy to live is not the next step. Any other value says it for Deploy to live, a drafted workflow's one button. It never claims a result it doesn't have. On a workflow's page, and on the draft's card in the chat, the cases that passed fold under the result, a failed one
  * stays in view, and the draft's own line already says a test run still comes first, so this one does not say it again. `line` is the
- * Approver's page: one line, "Practice run: all 4 cases passed", with the cases on request, and a failed case shows the line plainly with the whole list open.
+ * Approver's page: one line, "Practice run: all 4 cases passed", with a tick and the cases on request. Any other result, a failed case or one not tried, shows the line plainly with the whole list open.
  */
 export function SimulationResult({ simulation, tryAgain, onWorkflowPage = false, fold = onWorkflowPage, testLineShown = false, closing, line = false }: { simulation: SimulationView; tryAgain: TryAgain; onWorkflowPage?: boolean; fold?: boolean; testLineShown?: boolean; closing?: 'none' | 'deploy'; line?: boolean }) {
   const again = (label: string) => (simulation.can_try_again ? <TryAgainButton tryAgain={tryAgain} label={label} /> : null)
@@ -143,7 +143,8 @@ export function SimulationResult({ simulation, tryAgain, onWorkflowPage = false,
     case 'done': {
       const failed = simulation.cases.some((c) => c.verdict === 'failed')
       const cases = casesInOrder(simulation.cases)
-      const onRequest = line && !failed && simulation.cases.length > 0
+      // The tick means all clear, so only a run where every case was tried and passed earns it (#418 review).
+      const onRequest = line && simulation.tried > 0 && simulation.passed === simulation.tried
       return (
         <section className={styles['simulation']} aria-label="Practice systems" data-simulation>
           {onRequest ? (

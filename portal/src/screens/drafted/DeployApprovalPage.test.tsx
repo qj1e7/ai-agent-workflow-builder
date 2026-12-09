@@ -9,7 +9,7 @@ import draftUseCase from '../../../../contracts/fixtures/builder/use-case.draft.
 import { ApiProvider } from '../../api/context'
 import { keys } from '../../api/queries'
 import { createDevSession } from '../../api/session'
-import type { DeployApprovalView, ExplainTouch, UseCaseView } from '../../api/types'
+import type { DeployApprovalView, ExplainTouch, SimulationView, UseCaseView } from '../../api/types'
 import { DeployApproval, deployApprovalPill } from './DeployApprovalPage'
 
 /**
@@ -230,6 +230,34 @@ describe('the deploy approval page an Approver reads', () => {
     expect(said).toContain('Who approves each run')
     expect(said).toContain('2 Approvers but Carol, one after the other, in the Portal.')
     expect(said.indexOf('Practice run')).toBeLessThan(said.indexOf('What it reads and changes'))
+  })
+
+  describe('#418 review: the practice line’s tick means every case passed, nothing less', () => {
+    const passedCase = { kind: 'happy_path', verdict: 'passed', expected: 'It reaches the approval step.', happened: 'It reached the approval step.', note: null } as const
+    const untriedCase = { kind: 'approver_says_no', verdict: 'not_tried', expected: 'It ends as Declined.', happened: 'This case couldn’t be tried.', note: null } as const
+    const practice = (tried: number, passed: number, cases: SimulationView['cases']): string =>
+      draw({ ...view, simulation: { state: 'done', started_at: null, case_seconds: 60, tried, passed, cases, not_tried: [], said: null, can_try_again: false } }, null)
+    // The tick folds the cases under "See cases"; any other result shows its line and the cases plainly.
+    const ticked = (html: string) => html.includes('See cases')
+
+    it('ticks a run where every case passed', () => {
+      const html = practice(2, 2, [passedCase, { ...passedCase, kind: 'approver_says_no' }])
+      expect(text(html)).toContain('Practice run: all 2 cases passed')
+      expect(ticked(html)).toBe(true)
+    })
+
+    it('never ticks a run where no case could be tried', () => {
+      const html = practice(0, 0, [untriedCase])
+      expect(text(html)).toContain('Practice run: no case could be tried.')
+      expect(ticked(html)).toBe(false)
+    })
+
+    it('never ticks a run where some cases passed and one wasn’t tried', () => {
+      const cases = [...Array.from({ length: 5 }, (_, n) => ({ ...passedCase, expected: `Case ${String(n)}.` })), untriedCase]
+      const html = practice(6, 5, cases)
+      expect(text(html)).toContain('Practice run: 5 of 6 cases passed')
+      expect(ticked(html)).toBe(false)
+    })
   })
 
   it('W12a: says a step after a proposal asks only when a run proposes a change, as the workflow page does', () => {
