@@ -56,7 +56,7 @@ scripts/local-up.sh                  # builds and starts the app and the sandbox
 | I4 | 8 Dec | Fix it for me waits for a failed deploy, even when practice already failed | Decided, to do |
 | I3 | 7 Dec | A sandbox change doesn't say what changed before Deploy to live | Decided, to do |
 | I2 | 7 Dec | The Approver's Deploy to live page is too wordy | Decided, to do |
-| I1 | 7 Dec | A Planner-built draft can't be edited in the sandbox | Done (29338886) |
+| I1 | 7 Dec | A Planner-built draft can't be edited in the sandbox | Done (417ae14e) |
 | I0 | 6 Dec | False "I didn't follow this part" on a release check | Done (65d76dbc) |
 
 ### I7: Show Run now as its own button
