@@ -2286,10 +2286,10 @@ function putBack(id) {
   setDrift(false);
   toast(`Version ${W.wf[id].ver} is back as approved. ${W.paused[id] ? 'It stays paused.' : 'It’s on again.'}`);
 }
-/* The approval of a change to a live workflow leads with what changed, in plain words (ADR 0058, decision 5). */
+/* The approval of a change to a live workflow leads with what changed, in plain words (ADR 0058, decision 5), in the app's own lines (I3). */
 const chgLines = (n, sched, yes) => [
-  !sameS(sched, n.sched) ? ['Changed', `the run time. It now runs ${lower(long(sched))}, not ${lower(long(n.sched))}.`] : null,
-  yes !== n.yes ? [yes ? 'Added' : 'Removed', 'the step “Ask an Approver”.'] : null,
+  !sameS(sched, n.sched) ? ['Now runs', `${lower(long(sched))}.`] : null,
+  yes !== n.yes ? [yes ? 'Added' : 'Deleted', '“Ask an Approver”.'] : null,
 ].filter(Boolean);
 function chgView(id) {
   const c = W.chg;
