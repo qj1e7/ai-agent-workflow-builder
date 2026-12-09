@@ -50,6 +50,7 @@ scripts/local-up.sh                  # builds and starts the app and the sandbox
 
 | ID | Date | Issue | Status |
 |---|---|---|---|
+| I16 | 9 Dec | The e2e mock model can't draft a fix, so a local walk never sees one succeed | Open |
 | I15 | 9 Dec | Opening a change again after Fix it for me loses the fix | Open |
 | I7 | 8 Dec | Run now is hidden in More actions | Decided, to do |
 | I6 | 8 Dec | A draft has no Test run before Deploy to live | Decided, to do |
@@ -59,6 +60,13 @@ scripts/local-up.sh                  # builds and starts the app and the sandbox
 | I2 | 7 Dec | The Approver's Deploy to live page is too wordy | Decided, to do |
 | I1 | 7 Dec | A Planner-built draft can't be edited in the sandbox | Decided, to do |
 | I0 | 6 Dec | False "I didn't follow this part" on a release check | Done (65d76dbc) |
+
+### I16: The e2e mock model can't draft a fix
+
+- **What the team lead saw:** found while walking I4, on the local stack with the e2e mock model and `SIMULATION_MODEL=on`. As Carol, on a change whose practice cases failed, Fix it for me showed and started. The mock model answered the fix's first turn in words, with no tool call, so the fix handed back at once with "I couldn't fix it. Nothing it tried passed every case." The same is true of Refine it and of Fix it for me on a stopped run.
+- **Expected:** the mock model has a script for a fix, so a local walk or an end-to-end test can see a fix succeed and then Deploy to live.
+- **Screenshot:** none.
+- **Status:** Open
 
 ### I15: Opening a change again after Fix it for me loses the fix
 
