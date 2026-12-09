@@ -50,7 +50,7 @@ scripts/local-up.sh                  # builds and starts the app and the sandbox
 
 | ID | Date | Issue | Status |
 |---|---|---|---|
-| I15 | 9 Dec | The full e2e suite fails on this branch | Decided, to do |
+| I17 | 9 Dec | The full e2e suite fails on this branch | Decided, to do |
 | I14 | 9 Dec | 15 platform-api tests fail on Windows | Open |
 | I13 | 9 Dec | False "I didn't follow this part" for "js" in "react js" | Decided, to do |
 | I12 | 9 Dec | Drafted workflows not set up are listed on Workflows but not counted | Decided, to do |
@@ -72,9 +72,9 @@ scripts/local-up.sh                  # builds and starts the app and the sandbox
 1. Finish the review fixes: #416 (I5), #418 (I2), and the sketch on #415 (I7). Each PR's review comment says what.
 2. I9, then I8. Both can stop or change a live workflow without anyone seeing it.
 3. Then the other **Decided, to do** issues from the top: I13, I12, I10, I6, I4, I1.
-4. Last, I15. It blocks only the merge into `main`.
+4. Last, I17. It blocks only the merge into `main`.
 
-### I15: The full e2e suite fails on this branch
+### I17: The full e2e suite fails on this branch
 
 - **What the team lead saw:** the e2e, browser e2e and DAST jobs run only on a push to `main` or when started by hand, never on a pull request, so they had never run on this branch. A manual run (Actions, CI, Run workflow, on this branch) found 24 failing API tests. #423 and #424 fixed the two shared causes. Run 48242290482 still fails 11 API tests, 4 setups and about 37 browser tests. DAST passes. The causes below are separate. A failed run's own words now show in the e2e output.
 - **Decision (team lead, 9 Dec):** fix them on this branch, one pull request per cause, before it goes to `main`.
@@ -248,7 +248,7 @@ scripts/local-up.sh                  # builds and starts the app and the sandbox
 
 - Merging this branch into `main`. It goes as one squashed commit on a fresh branch from `main` (team lead, 9 Dec). Old commits of this branch hold 6 values shaped like keys, which fail the commit scan, and a squash leaves them out. The team lead decides when.
 - This branch has not been deployed to Azure. Deploying it needs the team lead's yes.
-- Every check a pull request runs passes on this branch since #421, #423 and #424 (9 Dec). Update your branch from `spike/drafter-anything`, and a red check on your pull request is then yours to fix. The full e2e suite still fails, see I15.
+- Every check a pull request runs passes on this branch since #421, #423 and #424 (9 Dec). Update your branch from `spike/drafter-anything`, and a red check on your pull request is then yours to fix. The full e2e suite still fails, see I17.
 
 ## Template for a new issue
 
