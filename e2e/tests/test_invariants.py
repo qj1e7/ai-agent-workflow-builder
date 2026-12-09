@@ -15,6 +15,10 @@ import pytest
 from harness import N8N_OWNER, WAIT_SECONDS, Api, Json, approval_requested, bob_decides, fail
 from test_drafted_workflow import ANY_APPROVER, APPROVERS, SETTLED, WORDS, answer, drafted_now
 
+P2_WORDS = WORDS.replace("09:00", "08:00")
+"""Not WORDS: the same words from the same Operator within 2 minutes join the draft they started
+(SAME_WORDS_WITHIN), and the practice systems test drafts WORDS as Carol right after P2."""
+
 LANGGRAPH = {"GitHub repository": "langchain-ai/langgraph", "Jira project": "MOCK"}
 MOCK_SLACK = os.environ.get("MOCK_SLACK_URL", "http://mock-slack:8500")
 PEOPLE = {"alice", "bob", "carol"}
@@ -35,7 +39,7 @@ def set_up(api: Api, name: str, *, on: bool) -> Json:
     made: Json = api.post("carol", "/api/v1/agent-use-cases", body, expect=(201,)).json()
     if on:
         api.deploy("carol", made["use_case_id"])
-        n8n = api.get("carol", f"/api/v1/use-cases/{made['use_case_id']}/n8n")
+        n8n = api.in_n8n(made["use_case_id"])
         made["n8n_workflow_id"] = n8n["workflow_id"]
     return made
 
@@ -154,7 +158,7 @@ def test_p1_a_version_save_schedule_carried_runs(api: Api, mock_model: None):
 def test_p2_the_sandbox_gets_copies_of_a_draft_and_a_change(api: Api, mock_model: None):
     """The copies are made here. The isolation check that follows on the same stacks lists
     every key the sandbox n8n holds and fails on any that isn't a mock key."""
-    started = api.post("carol", "/api/v1/planner/answer", {"text": WORDS}, expect=(200,)).json()
+    started = api.post("carol", "/api/v1/planner/answer", {"text": P2_WORDS}, expect=(200,)).json()
     view = drafted_now(api, started["drafted_id"], SETTLED)
     view = answer(api, "carol", view, APPROVERS, choice=ANY_APPROVER)
     path = f"/api/v1/drafted-workflows/{view['drafted_id']}/changes"

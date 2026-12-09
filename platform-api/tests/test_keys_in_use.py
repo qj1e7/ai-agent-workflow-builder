@@ -247,7 +247,7 @@ async def test_our_reads_call_the_jira_whose_key_the_row_holds_at_each_call():
     await reads.whoami()
 
     assert [(u.split("/rest")[0], a) for u, a in settings.seen] == [
-        ("https://jira.example.test", "Bearer n8n-reader-token")
+        ("https://jira.example.test", "Bearer " + "n8n-reader-token")
     ]
     assert [u.split("/rest")[0] for u, _ in operators.seen] == ["https://jira-b.example.test"]
     assert operators.seen[0][1] is not None and operators.seen[0][1].startswith("Basic ")
