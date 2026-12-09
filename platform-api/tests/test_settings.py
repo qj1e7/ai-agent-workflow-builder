@@ -21,6 +21,29 @@ def test_readers_use_postgresql_and_nothing_is_copied_without_cosmos_db():
     assert (settings.activity_reader, settings.cosmos) == ("postgres", None)
 
 
+def test_cors_allowed_origins_are_empty_by_default_and_read_from_environment():
+    assert settings_from_env(LOCAL_ENV).cors_allowed_origins == ()
+    settings = settings_from_env(
+        {
+            **LOCAL_ENV,
+            "CORS_ALLOWED_ORIGINS": " http://localhost:8081, https://portal.example.com ",
+        }
+    )
+    assert settings.cors_allowed_origins == (
+        "http://localhost:8081",
+        "https://portal.example.com",
+    )
+
+
+@pytest.mark.parametrize(
+    "origin",
+    ["*", "ftp://portal.example.com", "https://portal.example.com/path", "https://"],
+)
+def test_invalid_cors_allowed_origins_refuse_to_start(origin: str):
+    with pytest.raises(ConfigError, match="CORS_ALLOWED_ORIGINS"):
+        settings_from_env({**LOCAL_ENV, "CORS_ALLOWED_ORIGINS": origin})
+
+
 def test_cosmos_db_settings_copy_the_log_while_readers_stay_on_postgresql():
     settings = settings_from_env({**LOCAL_ENV, **COSMOS})
     assert settings.activity_reader == "postgres"

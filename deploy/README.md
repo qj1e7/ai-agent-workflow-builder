@@ -10,6 +10,26 @@ docker compose -f deploy/compose.yaml down -v   # stop and delete the data
 
 `make-env.sh` never changes a value in an existing `.env`, because `N8N_ENCRYPTION_KEY` must not change while the volumes exist. When a change adds a new key, run it again and it adds only the missing keys. After `down -v` you may run `make-env.sh --force` to replace the file.
 
+### Local HTTPS
+
+To open the Portal at `https://localhost:8081`, install [mkcert](https://github.com/FiloSottile/mkcert), then run these PowerShell commands once on your machine:
+
+```powershell
+mkcert -install
+New-Item -ItemType Directory -Force deploy/local-certs
+mkcert -cert-file deploy/local-certs/localhost.pem -key-file deploy/local-certs/localhost-key.pem localhost 127.0.0.1 ::1
+```
+
+`mkcert -install` adds a local development certificate authority to your Windows trust store. The generated certificate and private key stay under the ignored `deploy/local-certs/` directory. Start the stack with the HTTPS overlay:
+
+```powershell
+docker compose -f deploy/compose.yaml -f deploy/compose.https.yaml up --build --wait
+```
+
+Or run `scripts/up.sh`; it automatically includes the overlay when both certificate files exist. Open `https://localhost:8081` for HTTPS or `http://localhost:8080` for HTTP. To stop this stack, use `scripts/down.sh` or the same two Compose files with `down`. The overlay publishes the existing HTTP listener on loopback and terminates browser TLS at a second loopback-only Nginx proxy.
+
+The browser's requests to `/api` still go through the Portal, so they are same-origin and do not require CORS. `CORS_ALLOWED_ORIGINS` only matters for browser code that calls platform-api directly from a different origin.
+
 To sign in for real against a mock identity provider instead of the dev user switcher, add `compose.oidc.yaml`. It runs `navikt/mock-oauth2-server` with the users alice, bob and carol, sets `AUTH_MODE=oidc`, and publishes no host ports, because the provider's address only resolves inside the compose network. It removes those ports with the `!reset` tag, so it needs Docker Compose 2.24.0 or later. `E2E_AUTH=oidc scripts/e2e.sh` uses it. [docs/auth/entra-setup.md](../docs/auth/entra-setup.md) covers the real provider in Azure.
 
 | Service | Host port |

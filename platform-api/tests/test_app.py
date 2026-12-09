@@ -213,6 +213,35 @@ def test_healthz(client: TestClient):
     assert client.get("/healthz").json() == {"status": "ok"}
 
 
+def test_cors_preflight_allows_a_configured_origin_and_authorization_header():
+    origin = "http://localhost:8081"
+    client = TestClient(create_app({**LOCAL, "CORS_ALLOWED_ORIGINS": origin}))
+    response = client.options(
+        "/api/v1/me",
+        headers={
+            "Origin": origin,
+            "Access-Control-Request-Method": "GET",
+            "Access-Control-Request-Headers": "authorization",
+        },
+    )
+    assert response.status_code == 200
+    assert response.headers["access-control-allow-origin"] == origin
+    assert "authorization" in response.headers["access-control-allow-headers"].lower()
+
+
+def test_cors_preflight_rejects_an_unconfigured_origin():
+    client = TestClient(create_app({**LOCAL, "CORS_ALLOWED_ORIGINS": "http://localhost:8081"}))
+    response = client.options(
+        "/api/v1/me",
+        headers={
+            "Origin": "https://untrusted.example",
+            "Access-Control-Request-Method": "GET",
+        },
+    )
+    assert response.status_code == 400
+    assert "access-control-allow-origin" not in response.headers
+
+
 def test_an_app_that_is_let_go_is_freed():
     """FastAPI caches every endpoint function it has seen. An endpoint that held the app would
     keep each test's app alive, and the full garbage collections, slower as the heap grows, came
