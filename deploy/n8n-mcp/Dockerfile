@@ -34,3 +34,5 @@ FROM mcp
 COPY --from=rebuild --chown=nodejs:nodejs /work/nodes.db /app/.db-seed/nodes.db
 COPY --from=rebuild --chown=nodejs:nodejs /work/nodes.db /app/data/nodes.db
 COPY --from=rebuild /work/n8n-match.json /app/n8n-match.json
+# The upstream image's own user. Only the rebuild stage above runs as root.
+USER nodejs

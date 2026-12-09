@@ -1,0 +1,11 @@
+# Findings in old commits of spike/drafter-anything, allowed one by one. None of them unlocks anything.
+# The n8n retry spike answers held resume tokens and the sandbox isolation runs held a throwaway
+# local n8n key, both from stacks that are gone. probe.py held a made-up private key. The current
+# files are redacted or build the value from pieces, so only these commits still show them.
+7a30c33df37038cc78937c7585ef60894ac232f9:docs/evidence/2026-12-03-sandbox-editor-isolation/rerun-after-owner-keys/output/attempts.json:generic-api-key:13
+7e796c3ff95fec96029e9a53058ff433b5b10193:docs/evidence/2026-12-04-n8n-retry-spike/q3-retry.answer.json:generic-api-key:214
+7e796c3ff95fec96029e9a53058ff433b5b10193:docs/evidence/2026-12-04-n8n-retry-spike/q4-retry.answer.json:generic-api-key:214
+7e796c3ff95fec96029e9a53058ff433b5b10193:docs/evidence/2026-12-04-n8n-retry-spike/q4b-retry.answer.json:generic-api-key:217
+7e796c3ff95fec96029e9a53058ff433b5b10193:docs/evidence/2026-12-04-n8n-retry-spike/q5-retry.answer.json:generic-api-key:214
+cea356f5f1a1e1c70274294e913268eac978a6fa:docs/evidence/prototypes/p11-deploy-gate-runs/harness/probe.py:private-key:299
+f475285db48f628820762f58854c07e32d22b5f3:docs/evidence/2026-12-03-sandbox-editor-isolation/output/attempts.json:generic-api-key:9

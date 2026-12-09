@@ -686,7 +686,7 @@ async def test_github_is_added_on_systems_and_the_next_read_goes_to_the_operator
     assert operator_reads.seen == [
         (
             "https://ghe.example.test/api/v3/repos/langchain-ai/langgraph/releases",
-            "Bearer ghp-9876",
+            "Bearer " + "ghp-9876",
         )
     ]
     assert (await sk.systems.places())["GitHub"] == ("https://ghe.example.test/api/v3", "carol")

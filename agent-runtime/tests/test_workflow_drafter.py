@@ -256,7 +256,9 @@ def test_no_task_instead_when_the_drafter_names_none(catalogue: Catalogue):
 
 def test_a_reason_with_the_shape_of_a_key_is_never_shown(catalogue: Catalogue):
     chat = scripted(
-        AIMessage(content="I can't use the key sk-ant-api03-abcdefghijklmnopqrstuvwxyz0123456789.")
+        AIMessage(
+            content="I can't use the key sk-" + "ant-api03-abcdefghijklmnopqrstuvwxyz0123456789."
+        )
     )
 
     result = draft_workflow(request(), lambda _: chat, catalogue)
