@@ -397,7 +397,7 @@ button.dneeds .dcount { background: #ffd7d2; color: #7d1209; }
 .n8nopen { display: grid; justify-items: start; gap: 4px; min-width: 0; max-width: 100%; }
 .n8nopen p { margin: 0; max-width: 100%; overflow-wrap: anywhere; }
 .pv-actions { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 10px; }
-/* More actions holds Run now and Delete, as the app's menu does. */
+/* More actions holds Delete, as the app's menu does. Run now is its own button beside Pause (I7). */
 .menu-wrap { position: relative; }
 .menu { position: absolute; inset-inline-end: 0; top: calc(100% + 6px); z-index: 15; min-width: 180px; display: grid; padding: 6px; border-radius: var(--r-md); background: var(--surface); box-shadow: var(--shadow-3); }
 .menu[hidden] { display: none; }
@@ -1104,7 +1104,7 @@ button.dneeds .dcount { background: #ffd7d2; color: #7d1209; }
     <h2 id="h-sync">Matched to the app on 27 Nov 2026</h2>
     <ul>
       <li>The rail has no Watchlist. The Software watchlist is a workflow, on Home’s board, the slim list and Workflows like any other. Its page has Run now and Pause, its steps, its list, Recent runs and Versions, and In n8n for people with n8n access (#361). Every software on it reads “checked by Software watchlist” while it is on.</li>
-      <li>A workflow page has More actions with Run now and Delete. Run now opens the run it starts. Delete asks first, and Undo puts it back.</li>
+      <li>A live workflow’s page has Run now as its own button beside Pause, the main one unless a run needs opening. Run now opens the run it starts. More actions holds Delete, which asks first, and Undo puts it back.</li>
       <li>A software’s page has History and Remove from watchlist. “Open the last check” opens the watchlist’s Monday check.</li>
       <li>The set-up card, a drafted workflow’s card and a Draft’s page show the result on practice systems (ADR 0054).</li>
       <li>The Planner answers in the app’s words: “New releases of LangGraph” on the card, “You already have this one.”, “Add Grafana to the watchlist”, “Add Kubernetes to the watchlist and check it every day”, and a change to when the watchlist runs (#353, #354, #356).</li>
@@ -2115,8 +2115,10 @@ async function runNow(id) {
   r.log.push(r.state === 'stopped' ? ['Now', STOP_LOG(), 'bad'] : ['Now', 'Found nothing new, so nothing was written.']);
   refresh();
 }
-/* More actions, as the app's menu: Run now while it is on, and Delete, last. The watchlist has neither, since Run now leads its page and Delete would delete its list. */
-const moreMenu = (id) => `<span class="menu-wrap"><button class="btn ghost" type="button" data-menu aria-haspopup="menu" aria-expanded="false">More actions</button><div class="menu" role="menu" aria-label="More actions" hidden>${W.paused[id] ? '' : `<button type="button" role="menuitem" data-runnow="${id}">Run now</button>`}<button type="button" role="menuitem" class="danger" data-del="${id}">Delete</button></div></span>`;
+/* More actions, as the app's menu: Delete, last. Run now is its own button beside Pause (I7). The watchlist has no menu, since Run now leads its page and Delete would delete its list. */
+const moreMenu = (id) => `<span class="menu-wrap"><button class="btn ghost" type="button" data-menu aria-haspopup="menu" aria-expanded="false">More actions</button><div class="menu" role="menu" aria-label="More actions" hidden><button type="button" role="menuitem" class="danger" data-del="${id}">Delete</button></div></span>`;
+/* Run now, as the app has it (I7): on a live workflow, scheduled or not, the main button unless a run needs opening first. */
+const runNowButton = (id, leads) => (W.paused[id] || drifted(id) ? '' : `<button class="btn${leads ? '' : ' ghost'}" type="button" data-runnow="${id}">Run now</button>`);
 function closeMenus(except) { $$('.menu:not([hidden])').forEach((m) => { if (except && m.parentElement.contains(except)) return; m.hidden = true; m.previousElementSibling.setAttribute('aria-expanded', 'false'); }); }
 const pastRuns = (id) => (id === 'fastapi' ? 3 : 2) + Object.values(W.runs).filter((r) => r.rn && r.wf === id).length;
 function askDelete(id) {
@@ -2529,7 +2531,7 @@ function patchWf(el) {
   $('[data-live="wf-flow"]', el).innerHTML = flowHTML(steps, ran ? st : {}, { first: short(f.sched), note, run: ran });
   $('[data-live="wf-vers"]', el).innerHTML = versRows(id);
   const open = id === 'fastapi' && ['stopped', 'waiting'].includes(W.stage) ? '<button class="btn" type="button" data-open="run">Open the run</button>' : '';
-  $('[data-live="wf-acts"]', el).innerHTML = `${open}${canEdit() ? `<button class="btn ghost" type="button" data-change="${id}">Change</button>${drifted(id) ? '' : `<button class="btn ghost" type="button" data-pause="${id}">${W.paused[id] ? 'Resume' : 'Pause'}</button>`}${moreMenu(id)}` : ''}`;
+  $('[data-live="wf-acts"]', el).innerHTML = `${open}${canEdit() ? `${runNowButton(id, !open)}<button class="btn ghost" type="button" data-change="${id}">Change</button>${drifted(id) ? '' : `<button class="btn ghost" type="button" data-pause="${id}">${W.paused[id] ? 'Resume' : 'Pause'}</button>`}${moreMenu(id)}` : ''}`;
   const ver = $('[data-live="n8n-ver"]', el);
   if (ver) { ver.textContent = `Version ${f.ver}, published by ${f.by}, ${f.on}`; $('[data-live="n8n-canvas"]', el).innerHTML = canvasSVG(id); }
 }
