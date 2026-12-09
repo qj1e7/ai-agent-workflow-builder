@@ -58,6 +58,7 @@ TYPED_TITLE = (
 
 STAYS_STRAIGHT: dict[str, str] = {
     "builder/card_store.py::CardLibrary.agents_of": SQL,
+    "builder/changes.py::_keep_as_draft": SQL,
     "builder/n8n_facts.py::_PLACES": SQL,
     "builder/service.py::Builder._insert_agent_use_case": SQL,
     "builder/versions.py::add_version": SQL,

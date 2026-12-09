@@ -1418,6 +1418,7 @@ async def _keep_as_draft(
     The platform's n8n holds nothing of it, so n8n_version_id stays empty until the draft's own
     Deploy to live moves it."""
     number = row.base_version + 1
+    document = dict(candidate)
     await uow.conn.execute(
         "INSERT INTO builder.use_case_versions (use_case_id, version, template, name,"
         " instruction, params, created_at, document, digest, grade, made, made_by, made_via,"
@@ -1427,8 +1428,8 @@ async def _keep_as_draft(
         (
             number,
             uow.now,
-            json(dict(candidate)),
-            run_digest(candidate),
+            json(document),
+            run_digest(document),
             graded.grade,
             by,
             authors_json(()),
