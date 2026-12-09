@@ -2,8 +2,8 @@
 they are made from (ADR 0056). orchestration builds the facts from n8n's record of the failed
 block, and the troubleshooter reads them back from the run's stop, so both say the same.
 
-It reads in nothing but the standard library, so scripts/n8n-guards.sh can load it to check that
-n8n's limit a try is the one these words say.
+scripts/n8n-guards.sh reads REQUEST_LIMIT_SECONDS from this file to check that n8n's limit a try
+is the one these words say.
 """
 
 import re
