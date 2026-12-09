@@ -79,6 +79,8 @@ run_zap() {
     # Cap JVM heap at 4g so Java + tmpfs stays safely within an 8 GB Docker VM.
     docker run --rm --name "$zap_name" --network "$network" \
       -e _JAVA_OPTIONS="-Xmx4g" \
+    # Git Bash on Windows rewrites Linux paths such as /work before docker sees them. MSYS_NO_PATHCONV stops that, and does nothing elsewhere.
+    MSYS_NO_PATHCONV=1 docker run --rm --name "$zap_name" --network "$network" \
       --tmpfs /home/zap/.ZAP:rw,exec,uid=1000,gid=1000,size=1g --tmpfs /tmp:rw,exec,size=512m \
       --volume "${root}/${stack_out}:/zap/wrk:rw" \
       "$ZAP_IMAGE" "$@" -P "$zap_port" -c "$rules" -z "$opts" \

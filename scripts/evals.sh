@@ -48,7 +48,8 @@ mkdir -p "$out"
 # The container runs as nobody and writes the results here.
 chmod a+rwx "$out"
 
-docker run --rm --name "wab-evals-$$" \
+# Git Bash on Windows rewrites Linux paths such as /work before docker sees them. MSYS_NO_PATHCONV stops that, and does nothing elsewhere.
+MSYS_NO_PATHCONV=1 docker run --rm --name "wab-evals-$$" \
   --add-host host.docker.internal:host-gateway \
   --volume "$root/contracts:/contracts:ro" \
   --volume "$root/$out:/app/evals/out:rw" \
