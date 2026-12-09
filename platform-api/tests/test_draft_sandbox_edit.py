@@ -96,6 +96,19 @@ async def test_done_keeps_the_read_back_as_the_draft_s_next_version(c: ChangeLab
     assert changes_between(first["document"], second["document"]) == ["Now runs every day at 7:30."]
 
 
+async def test_the_draft_s_page_says_when_the_edited_version_runs(c: ChangeLab):
+    """Principle 7: the page says what Deploy to live would put in n8n, the edited version."""
+    use_case_id, _ = await edited(c)
+
+    shown = await c.v.view(use_case_id)
+
+    assert (shown["state"], shown["schedule"]["day"], shown["schedule"]["at"]) == (
+        "draft",
+        "every_day",
+        "07:30",
+    )
+
+
 async def test_done_tries_the_new_version_on_practice_systems(c: ChangeLab):
     use_case_id, _ = await edited(c)
     second = await version(c, use_case_id, 2)

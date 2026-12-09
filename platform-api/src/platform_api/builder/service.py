@@ -250,9 +250,11 @@ def _schedule_view(
 ) -> UseCaseSchedule | None:
     """An own workflow runs when the Schedule Trigger of the version in use says, whatever was
     saved in the Portal: a version published in n8n may have added, changed or taken out its
-    schedule. So its day, time and zone are read from that version alone, as its next run is. A
-    schedule saved in the Portal names its owner."""
-    if _own(row) and row["document"] is not None:
+    schedule. So its day, time and zone are read from that version alone, as its next run is. So
+    is a draft's laid out in its own workflow, which Deploy to live puts in n8n as its version
+    holds it, sandbox edits included (ADR 0058, amended 9 Dec 2026). A schedule saved in the
+    Portal names its owner."""
+    if row["engine"] == "own" and row["document"] is not None:
         schedule = schedule_of(row["document"], team_zone)
     else:
         schedule = None if saved is None else saved.schedule
