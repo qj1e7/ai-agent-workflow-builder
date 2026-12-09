@@ -25,6 +25,7 @@ import { NeedsMore } from './panels/NeedsMore'
 import { usePagedNeeds } from './usePagedNeeds'
 import { NeedsSection, useArrival } from './NeedsSection'
 import { HeroBoard } from './HeroBoard'
+import { SavedDrafts } from './SavedDrafts'
 import { ChatView, NEWEST } from './ChatView'
 import { foldSender, type Transition } from './fold'
 import { useChat } from './ChatProvider'
@@ -150,7 +151,7 @@ function PlannerHome({ greeting, home, now, operator }: { greeting: string; home
 
   useSweepOnFocus(operator)
 
-  // Resume on Workflows lands here with the draft's id in the address, and the draft opens as the card it was, after any
+  // A row under Saved drafts lands here with the draft's id in the address, and the draft opens as the card it was, after any
   // conversation. The newest card writes its own draft's id there too, and that card is already shown.
   const newest = thread.messages.at(-1)
   const newestDraft = newest ? chat.cardMemory(newest.id).kept()?.draft : undefined
@@ -372,6 +373,7 @@ function PlannerHome({ greeting, home, now, operator }: { greeting: string; home
           {box(<PlannerBot state={hero} size={38} keys={keys} look={look} />)}
           {chips}
         </div>
+        {operator ? <SavedDrafts now={now} /> : null}
       </div>
       <HeroBoard needs={needs.shown} total={needs.total} more={<More needs={needs} pager={pager} full={!operator} />} now={now} operator={operator} />
     </div>

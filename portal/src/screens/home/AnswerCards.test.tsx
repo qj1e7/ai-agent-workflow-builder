@@ -406,7 +406,7 @@ describe('a card offered instead, once a newer answer came', () => {
     expect(offered).toContain('What I can do instead')
     expect(offered, 'nothing they chose was saved, so Workflows has no draft of it').not.toContain('Saved as a draft')
     expect(offered).toContain('You didn’t pick this, so it wasn’t saved.')
-    expect(replaced(SETUP)).toContain('Saved as a draft. Open it from Workflows to carry on.')
+    expect(replaced(SETUP)).toContain('Saved as a draft. Open it from Saved drafts on Home to carry on.')
   })
 })
 

@@ -26,6 +26,7 @@ import { useShowBesideOnWide } from './autoOpen'
 import { approvalStepParts, STEP_ASKED_NONE_WORDS, STEP_REMOVED_WORDS } from './approvalStep'
 import { useMainButton } from './primary'
 import { PartsList, type Part } from './PartsList'
+import { KEPT_DRAFT_STILL_SAVED } from './SavedDrafts'
 import styles from './SetupCard.module.css'
 
 /** A draft's one pill: Draft, Building, Waiting, Deploying, On or Declined. */
@@ -190,7 +191,7 @@ export function Building({ useCaseId, title, parts, newAgents, draftKept, askedN
       ))}
       <UseCaseSimulation useCaseId={useCaseId} closing="deploy" />
       {newAgents.length > 0 ? <p className="muted">{newAgents.length === 1 ? `The ${newAgents[0] ?? ''} is saved under How it works, in Settings.` : `${newAgents.join(' and ')} are saved under How it works, in Settings.`}</p> : null}
-      {draftKept ? <p className="muted">Your saved draft of this card is still on Workflows. Discard it there.</p> : null}
+      {draftKept ? <p className="muted">{KEPT_DRAFT_STILL_SAVED}</p> : null}
       {problem ? (
         <p className={styles['problem']} role="alert">
           {problem}
