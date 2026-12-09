@@ -6,7 +6,7 @@
   "B id": "1565cb75-306d-4c5d-bfc2-4de3fad96a38",
   "owner draft": "9bCLWIHY2q4nToef",
   "B draft": "l0SkV28CsjI5CHT9",
-  "B key": "CgfhuYlmnwsuH1CL",
+  "B key": "REDACTED",
   "B workflow": "oAHti4CZcsoNFEhG",
   "owner keys": [
    {
@@ -111,7 +111,7 @@
   },
   {
    "group": "REST with A's cookie",
-   "attempt": "GET /rest/credentials/CgfhuYlmnwsuH1CL",
+   "attempt": "GET /rest/credentials/REDACTED",
    "expected": "refused: B's key",
    "status": "403",
    "verdict": "no secret seen",
