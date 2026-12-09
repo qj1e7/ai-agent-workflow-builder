@@ -35,7 +35,10 @@ type Note = { readonly id: number; readonly discarded: DraftView } | { readonly 
  * the message after puts the draft back as it was saved.
  */
 export function SavedDrafts({ now }: { now: Date }) {
-  const drafts = useDrafts(true).data ?? []
+  const list = useDrafts(true)
+  const drafts = list.data ?? []
+  // Saving and deleting a draft mark the list stale without reading it again, for the card's sake; this list is on screen, so it reads it.
+  const reread = () => void list.refetch()
   const deleteDraft = useDeleteDraft()
   const saveDraft = useSaveDraft()
   const latch = useLatch()
@@ -52,6 +55,7 @@ export function SavedDrafts({ now }: { now: Date }) {
         onSuccess: () => {
           setAsking(null)
           setNote((before) => ({ id: next(before), discarded: draft }))
+          reread()
         },
         onError: (error) => setProblem(`Could not discard it. ${words(error)}`),
         onSettled: settled,
@@ -63,7 +67,10 @@ export function SavedDrafts({ now }: { now: Date }) {
       saveDraft.mutate(
         { draftId: draft.draft_id, draft: { step: draft.step, content: draft.content, put_back: { created_at: draft.created_at, saved_at: draft.saved_at } } },
         {
-          onSuccess: () => setNote((before) => ({ id: next(before), text: `Put back ${savedRow(draft, now).name}.` })),
+          onSuccess: () => {
+            setNote((before) => ({ id: next(before), text: `Put back ${savedRow(draft, now).name}.` }))
+            reread()
+          },
           onError: (error) => setNote((before) => ({ id: next(before), text: `Could not put it back. ${words(error)}` })),
           onSettled: settled,
         },
