@@ -50,6 +50,7 @@ scripts/local-up.sh                  # builds and starts the app and the sandbox
 
 | ID | Date | Issue | Status |
 |---|---|---|---|
+| I15 | 9 Dec | The full e2e suite fails on this branch | Decided, to do |
 | I14 | 9 Dec | 15 platform-api tests fail on Windows | Open |
 | I13 | 9 Dec | False "I didn't follow this part" for "js" in "react js" | Decided, to do |
 | I12 | 9 Dec | Drafted workflows not set up are listed on Workflows but not counted | Decided, to do |
@@ -71,6 +72,23 @@ scripts/local-up.sh                  # builds and starts the app and the sandbox
 1. Finish the review fixes: #416 (I5), #418 (I2), and the sketch on #415 (I7). Each PR's review comment says what.
 2. I9, then I8. Both can stop or change a live workflow without anyone seeing it.
 3. Then the other **Decided, to do** issues from the top: I13, I12, I10, I6, I4, I1.
+4. Last, I15. It blocks only the merge into `main`.
+
+### I15: The full e2e suite fails on this branch
+
+- **What the team lead saw:** the e2e, browser e2e and DAST jobs run only on a push to `main` or when started by hand, never on a pull request, so they had never run on this branch. A manual run (Actions, CI, Run workflow, on this branch) found 24 failing API tests. #423 and #424 fixed the two shared causes. Run 48242290482 still fails 11 API tests, 4 setups and about 37 browser tests. DAST passes. The causes below are separate. A failed run's own words now show in the e2e output.
+- **Decision (team lead, 9 Dec):** fix them on this branch, one pull request per cause, before it goes to `main`.
+- **What to build:** for each cause, decide whether the test is out of date or the platform is wrong, and fix that one. Never loosen a safety check to make a test pass.
+  1. The watchlist is turned off as "changed outside the platform" after the n8n tests run (`test_n8n_draft`, `test_n8n_engine`, `test_n8n_keys`, `test_n8n_versions`). Later runs get 409 "It was changed outside the platform, so it was turned off", so `test_rejected`, `test_safety` (stale digest) and `test_watchlist` fail. Find which test changes the watchlist's n8n workflow, or what makes the platform think it changed.
+  2. `test_failure_retry`: a run that failed because GitHub was down is marked `retryable: False`. The test expects True.
+  3. `test_confluence` (4 setup errors): `POST /api/v1/agent-cards` answers 422 "Add a Confluence page detail, so the agent knows which page it may read." The test's card has no page detail.
+  4. `test_agent_cards` (4): Deploy to live answers 409 "Fix 1 check first" for the GitHub outage card. The Planner answers `new_agent` where the test wants `cannot_do`. The stale-bug agent lists no bugs where the test wants MOCK-3 and MOCK-4. The second run's words say "created on or after 9 Dec (the last run)", which the test says must not be there.
+  5. `test_invariants::test_p5_a_block_added_in_n8n_with_no_pin_never_runs_in_a_test_run`: the words use curly quotes, “Post the release”, and the test looks for straight ones.
+  6. `test_n8n_draft::test_set_up_keeps_a_layout_that_only_deploy_to_live_puts_in_n8n`: its deploy ends `test_failed`.
+  7. `test_n8n_engine::test_publisher_cannot_approve`: n8n's Schedule Trigger didn't fire, so the run was started by a person, not the schedule.
+  8. `test_old_engine_move`: the moved workflow has no grade where the test wants `can_run`.
+  9. Browser e2e: mostly text and visibility checks (`toContainText`, `toBeVisible`), plus two 409 "This workflow isn’t on yet" and two "her request went to the other Approvers". Open the Playwright report the job uploads.
+- **Done when:** a manual CI run of this branch passes e2e, browser e2e and DAST. The key-shape commit scan still lists 6 values from old commits. Leave those, because the branch goes to `main` as one squashed commit, which passes it.
 
 ### I14: 15 platform-api tests fail on Windows
 
@@ -228,9 +246,9 @@ scripts/local-up.sh                  # builds and starts the app and the sandbox
 
 ## Other open items
 
-- Merging this branch into `main`. It is very large (about 1,450 commits), so plan it as a few pull requests. The team lead decides when.
+- Merging this branch into `main`. It goes as one squashed commit on a fresh branch from `main` (team lead, 9 Dec). Old commits of this branch hold 6 values shaped like keys, which fail the commit scan, and a squash leaves them out. The team lead decides when.
 - This branch has not been deployed to Azure. Deploying it needs the team lead's yes.
-- CI fails on this branch by itself: secret-scan hits in old evidence files, a Dockerfile that ends as root, a type error and the simulation checks. The team lead is fixing it in a pull request into this branch. Until that merges, red CI on your pull request doesn't mean your change broke something. Run the checks under Rules for every fix on your own machine.
+- Every check a pull request runs passes on this branch since #421, #423 and #424 (9 Dec). Update your branch from `spike/drafter-anything`, and a red check on your pull request is then yours to fix. The full e2e suite still fails, see I15.
 
 ## Template for a new issue
 
