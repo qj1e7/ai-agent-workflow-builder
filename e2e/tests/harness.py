@@ -318,7 +318,11 @@ class Api:
                     if event["kind"] in until:
                         return events
                     if event["kind"] in TERMINAL_EVENTS:
-                        fail(f"run {run_id} ended with {event['kind']} before {sorted(until)}")
+                        said = event.get("data")
+                        fail(
+                            f"run {run_id} ended with {event['kind']} "
+                            f"before {sorted(until)}: {said}"
+                        )
         except httpx.TransportError as error:
             fail(f"SSE for {run_id} broke ({error!r}). {self.describe_run(user, run_id)}")
         seen = [e["kind"] for e in events][-3:]
