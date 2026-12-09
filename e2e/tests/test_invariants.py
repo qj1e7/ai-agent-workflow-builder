@@ -39,7 +39,7 @@ def set_up(api: Api, name: str, *, on: bool) -> Json:
     made: Json = api.post("carol", "/api/v1/agent-use-cases", body, expect=(201,)).json()
     if on:
         api.deploy("carol", made["use_case_id"])
-        n8n = api.get("carol", f"/api/v1/use-cases/{made['use_case_id']}/n8n")
+        n8n = api.in_n8n(made["use_case_id"])
         made["n8n_workflow_id"] = n8n["workflow_id"]
     return made
 
