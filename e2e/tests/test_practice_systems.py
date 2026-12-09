@@ -76,7 +76,7 @@ def test_a_drafted_workflow_is_tried_on_practice_systems_through_the_link(
     assert view["simulation"]["state"] == "waiting", "a revision with a blank waits to be tried"
 
     view = answer(api, "carol", view, APPROVERS, choice=ANY_APPROVER)
-    assert (view["needed"], view["can_send"]) == (0, True), view["report"]
+    assert (view["needed"], view["can_deploy"]) == (0, True), view["report"]
     assert view["simulation"]["state"] != "unavailable", "platform-api has no simulation gateway"
 
     simulation = simulated(api, drafted_id)
