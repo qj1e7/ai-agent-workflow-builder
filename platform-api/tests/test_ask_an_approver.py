@@ -274,7 +274,10 @@ async def test_the_teams_card_names_the_next_steps_and_what_the_run_read(w: Writ
     assert message.text.startswith(
         f"A run of the {SPEC.use_case_name} needs an Approver. Waiting for an Approver."
     )
-    card = json.dumps(message.card.model_dump(mode="json") if message.card else {})
+    # As the card says it: JSON would write the dot between fields as \u00b7.
+    card = json.dumps(
+        message.card.model_dump(mode="json") if message.card else {}, ensure_ascii=False
+    )
     for said in (
         "wants to carry on",
         "Next steps",
