@@ -437,6 +437,17 @@ button.dneeds .dcount { background: #ffd7d2; color: #7d1209; }
 .dl2 div { display: grid; grid-template-columns: 120px minmax(0, 1fr); gap: 12px; }
 .dl2 dt { font-size: var(--fs-small); color: var(--text-2); font-weight: 600; }
 .dl2 dd { margin: 0; font-weight: 600; }
+/* A list or fields that reached an Ask an Approver step: its label on its own line, then its entries as rows across the full width, a hairline between entries. Values keep every space and wrap inside the box. */
+.dl2 div.ar-nested { grid-template-columns: minmax(0, 1fr); gap: 6px; }
+.ar-parts { list-style: none; margin: 0; padding: 0 0 0 12px; border-left: 2px solid var(--line); display: grid; }
+.ar-parts > li { padding: 8px 0; }
+.ar-parts > li + li { border-top: 1px solid var(--line); }
+.ar-parts > li:first-child { padding-top: 0; }
+.ar-parts > li:last-child { padding-bottom: 0; }
+.dl2.ar-rows { gap: 6px; }
+.ar-name { display: block; font-weight: 400; color: var(--text-2); font-size: var(--fs-small); overflow-wrap: anywhere; }
+.dl2 dt { white-space: break-spaces; overflow-wrap: anywhere; }
+.dl2.ar-rows dd, .ar-parts > li { white-space: break-spaces; overflow-wrap: anywhere; }
 .log { list-style: none; margin: 0; padding: 0; }
 .log li { display: grid; grid-template-columns: 72px minmax(0, 1fr); gap: 10px; padding: 9px 0; border-top: 1px solid var(--line); font-size: var(--fs-small); line-height: 1.45; }
 .log .t { color: var(--text-2); font-variant-numeric: tabular-nums; }
@@ -2450,12 +2461,59 @@ function patchAppr(el) {
 const rdLines = (tag = 'li') => SYS_LINES.map((l) => `<${tag}>${nw(l)}</${tag}>`).join('');
 /* An Ask an Approver step with nothing proposed (DG-ASK). The page shows the next steps it guards, and every item that reached it in full, with its kind beside any value that isn't text. */
 const AR_ITEMS = [
-  { userPrincipalName: 'ana.lim@acme.test', displayName: 'Ana Lim', daysSinceSignIn: 112, accountEnabled: true },
-  { userPrincipalName: 'raj.nair@acme.test', displayName: 'Raj Nair', daysSinceSignIn: 97, accountEnabled: true },
-  { userPrincipalName: 'mei.tan@acme.test', displayName: 'Mei Tan', daysSinceSignIn: 140, accountEnabled: false },
+  { userPrincipalName: 'ana.lim@acme.test', displayName: 'Ana Lim', daysSinceSignIn: 112, accountEnabled: true, memberOf: [{ groupId: 'grp-entra-admins', displayName: 'Entra admins', roles: ['Owner'] }, { groupId: 'grp-gitlab-owners', displayName: 'GitLab owners', roles: ['Owner', 'Maintainer'] }] },
+  { userPrincipalName: 'raj.nair@acme.test', displayName: 'Raj Nair', daysSinceSignIn: 97, accountEnabled: true, memberOf: [{ groupId: 'grp-gitlab-owners', displayName: 'GitLab owners', roles: ['Maintainer'] }] },
+  { userPrincipalName: 'mei.tan@acme.test', displayName: 'Mei Tan', daysSinceSignIn: 140, accountEnabled: false, memberOf: [] },
 ];
-const AR_KIND = { number: 'number', boolean: 'true or false' };
-const arVal = (v) => (typeof v === 'string' ? esc(v) : `${esc(String(v))} <span class="muted small">${nw(AR_KIND[typeof v])}</span>`);
+/* Every field name reads as plain words: userPrincipalName is "User principal name", software_id is "Software id". Every field stays, and its value is exact. */
+const plainLabel = (k) => {
+  const words = String(k).replace(/([a-z0-9])([A-Z])/g, '$1 $2').replace(/([A-Z]+)([A-Z][a-z])/g, '$1 $2').split(/[\s_.-]+/).filter(Boolean);
+  if (!words.length) return String(k);
+  const said = words.map((w) => (w.length > 1 && w === w.toUpperCase() ? w : w.toLowerCase())).join(' ');
+  return said.charAt(0).toUpperCase() + said.slice(1);
+};
+/* Labels side by side, in one item or one group of rows. Names that would read the same show as they are, so no two labels match. */
+/* Labels are compared as the eye reads them: NFKC, case folded, with invisible characters and extra spaces gone, and look-alike letters such as Cyrillic о as their Latin twin. */
+const LOOK_ALIKE = { 'а': 'a', 'е': 'e', 'о': 'o', 'р': 'p', 'с': 'c', 'у': 'y', 'х': 'x', 'і': 'i', 'ј': 'j', 'ѕ': 's', 'ο': 'o', 'α': 'a', 'ν': 'v', 'ι': 'i', 'κ': 'k', 'τ': 't' };
+const skeleton = (l) => [...l.normalize('NFKC').toLowerCase().replace(/\p{Cf}/gu, '').normalize('NFD').replace(/\p{Mn}/gu, '')].map((c) => LOOK_ALIKE[c] ?? c).join('').replace(/\s+/g, ' ').trim();
+/* A name as it is written, quoted, with every character outside plain ASCII, and a space at either end or next to another, shown as its code, so two names never look the same. */
+const asWritten = (k) => { const cs = [...k]; return `“${cs.map((c, i) => (c === '\\' ? '\\\\' : (c > ' ' && c <= '~') || (c === ' ' && i > 0 && i < cs.length - 1 && cs[i - 1] !== ' ' && cs[i + 1] !== ' ') ? c : `\\u${c.codePointAt(0).toString(16).padStart(4, '0')}`)).join('')}”`; };
+/* A name with a character that hides, such as a bidi control or a zero-width space, always shows as written. */
+const HIDES = /[\p{Cf}\p{Cc}\p{Mn}\p{Me}\u115f\u1160\u3164\uffa0\u2800]/u;
+const arLabels = (keys) => {
+  const quoted = keys.map((k) => HIDES.test(k));
+  const shown = keys.map((k, i) => (quoted[i] ? asWritten(k) : plainLabel(k)));
+  for (;;) {
+    const sk = shown.map(skeleton);
+    const clash = sk.map((x, i) => (!quoted[i] && sk.filter((y) => y === x).length > 1 ? i : -1)).filter((i) => i >= 0);
+    if (!clash.length) return shown;
+    clash.forEach((i) => { shown[i] = asWritten(keys[i]); quoted[i] = true; });
+  }
+};
+/* A value inside a row that is itself a list or fields stays compact, as the platform writes it, and wraps inside its box. */
+const compact = (v) => (Array.isArray(v) ? `[${v.map(compact).join(', ')}]` : v !== null && typeof v === 'object' ? `{${Object.entries(v).map(([k, x]) => `${JSON.stringify(k)}: ${compact(x)}`).join(', ')}}` : JSON.stringify(v));
+const AR_KIND = { number: 'number', boolean: 'true or false', list: 'list', fields: 'fields', empty: 'empty' };
+const arKind = (v) => (v === null ? 'empty' : Array.isArray(v) ? 'list' : typeof v === 'object' ? 'fields' : typeof v);
+const arLeaf = (v) => (typeof v === 'string' ? esc(v) : `${esc(typeof v === 'object' && v !== null ? compact(v) : String(v))} <span class="muted small">${nw(AR_KIND[arKind(v)])}</span>`);
+/* A list or fields with something in them read as rows with plain labels, one block per entry of a list, with list or fields beside their label. Anything else is one value. */
+const arParts = (v) => (Array.isArray(v) && v.length ? v : v !== null && typeof v === 'object' && !Array.isArray(v) && Object.keys(v).length ? [v] : null);
+/* With Show field names on, each label that isn't its field's own name has that name under it, small. */
+const arDt = (k, label, extra = '') => `<dt>${esc(label)}${extra}${W.arNames && label !== k && !label.startsWith('“') ? `<span class="ar-name">${esc(k)}</span>` : ''}</dt>`;
+const arRows = (o) => { const l = arLabels(Object.keys(o)); return `<dl class="dl2 ar-rows">${Object.entries(o).map(([k, x], i) => `<div>${arDt(k, l[i])}<dd>${arLeaf(x)}</dd></div>`).join('')}</dl>`; };
+const arVal = (v) => {
+  const parts = arParts(v);
+  if (!parts) return arLeaf(v);
+  return `<ol class="ar-parts">${parts.map((p) => `<li>${p !== null && typeof p === 'object' && !Array.isArray(p) && Object.keys(p).length ? arRows(p) : arLeaf(p)}</li>`).join('')}</ol>`;
+};
+const arField = ([k, v], label) => `<div${arParts(v) ? ' class="ar-nested"' : ''}>${arDt(k, label, arParts(v) ? ` <span class="muted small">${nw(AR_KIND[arKind(v)])}</span>` : '')}<dd>${arVal(v)}</dd></div>`;
+const arFields = (it) => { const l = arLabels(Object.keys(it)); return Object.entries(it).map((e, i) => arField(e, l[i])).join(''); };
+/* The Teams card's short line for an item: the same rows in plain text, a list's entries one after another. */
+/* On the card a text holding one of its separators, starting with a quote, or with any character outside plain ASCII is quoted as JSON writes it, a character that hides as its code, so it never reads as more fields. */
+const cardText = (t) => (/[^ -~]/.test(t) || / · |; |, |: |^"/.test(t) ? JSON.stringify(t).replace(/[\p{Cf}\p{Cc}\p{Mn}\p{Me}\p{Zl}\p{Zp}\u115f\u1160\u3164\uffa0\u2800]|(?! )\p{Zs}/gu, (c) => `\\u${c.codePointAt(0).toString(16).padStart(4, '0')}`) : t);
+const arCardVal = (v) => (arParts(v) ? arParts(v).map((p) => (p !== null && typeof p === 'object' && !Array.isArray(p) ? Object.entries(p).map(([k, x], i) => `${cardText(arLabels(Object.keys(p))[i])}: ${typeof x === 'string' ? cardText(x) : compact(x)}`).join(', ') : typeof p === 'string' ? cardText(p) : compact(p))).join('; ') : typeof v === 'string' ? cardText(v) : compact(v));
+/* Each value cut to 80 characters and each item to 300, as the platform cuts them. */
+const cutTo = (s, n) => (s.length > n ? `${s.slice(0, n - 1).trimEnd()}…` : s);
+const arCardLine = (it) => Object.entries(it).map(([, v], i) => `${cardText(arLabels(Object.keys(it))[i])}: ${cutTo(arCardVal(v), 80)}`).join(' · ');
 const arStep = () => (W.ar === 's2' ? 'Step 2 of 2. Bob approved first.' : 'Step 1 of 2. It needs two Approvers, one after the other.');
 function arunInner() {
   const bob = W.user === 'bob';
@@ -2467,7 +2525,7 @@ function arunInner() {
   return `<div class="pv-head"><div><p class="pv-kind">Approval, from Alice’s access review</p><h3>Quarterly access review</h3></div><span class="pill lg" data-s="${ps}">${pt}</span></div>
     <p class="pv-sent">${nw('Waiting for your approval.')}</p><p class="d-wants">${nw(arStep())}</p>
     <div class="pv-sec"><h4>${nw('The next steps it guards')}</h4><ul class="caps"><li><b>${nw('“Remove from group”')}</b> ${nw('Could change data in Microsoft Entra')}</li></ul></div>
-    <div class="pv-sec"><h4>${nw('What reached this step')}</h4><p class="small muted">${nw('3 accounts, each in full.')}</p>${AR_ITEMS.map((it, i) => `<dl class="dl2"><div><dt>${nw(`Item ${i + 1}`)}</dt><dd></dd></div>${Object.entries(it).map(([k, v]) => `<div><dt>${esc(k)}</dt><dd>${arVal(v)}</dd></div>`).join('')}</dl>`).join('')}</div>
+    <div class="pv-sec"><h4>${nw('What reached this step')}</h4><p class="small muted">${nw('3 accounts, each in full.')} <button class="linkbtn" type="button" data-arnames aria-pressed="${W.arNames ? 'true' : 'false'}">${nw(W.arNames ? 'Hide field names' : 'Show field names')}</button></p>${AR_ITEMS.map((it, i) => `<dl class="dl2"><div><dt>${nw(`Item ${i + 1}`)}</dt><dd></dd></div>${arFields(it)}</dl>`).join('')}</div>
     <div class="pv-foot" data-live="ar-foot">${foot}</div>`;
 }
 const arunView = () => `<div class="pv" data-live="arun">${arunInner()}</div>`;
@@ -2477,7 +2535,7 @@ function arDecide(ok) {
   if (paging) renderPage();
   refresh();
 }
-const arTeams = () => `<div class="tmsg"><p class="meta"><b>AI Workflow Builder</b> · 09:01</p><p><b>${nw('Access review: its next steps wait for approval.')}</b></p><p class="small">${nw('“Remove from group” Could change data in Microsoft Entra.')}</p><ul class="caps small">${AR_ITEMS.slice(0, 2).map((it) => `<li>${nw(`${it.userPrincipalName}, ${it.daysSinceSignIn} days`)}</li>`).join('')}<li>${nw('and 1 more')}</li></ul><p class="small">${nw('See all on the approval page, in full, before you decide.')}</p><div class="c-act"><button class="btn" type="button" data-tarun>Open in AI Workflow Builder</button></div></div>`;
+const arTeams = () => `<div class="tmsg"><p class="meta"><b>AI Workflow Builder</b> · 09:01</p><p><b>${nw('Access review: its next steps wait for approval.')}</b></p><p class="small">${nw('“Remove from group” Could change data in Microsoft Entra.')}</p><ul class="caps small">${AR_ITEMS.slice(0, 2).map((it) => `<li>${nw(esc(cutTo(arCardLine(it), 300)))}</li>`).join('')}<li>${nw('and 1 more')}</li></ul><p class="small">${nw('See all on the approval page, in full, before you decide.')}</p><div class="c-act"><button class="btn" type="button" data-tarun>Open in AI Workflow Builder</button></div></div>`;
 function rdBanner(id) {
   const op = canEdit();
   const say = nw('Jira’s address or account changed. Deploy to live again to turn it back on.');
@@ -5019,6 +5077,7 @@ app.addEventListener('click', (e) => {
   if (pick('[data-rollback]')) { const [id, v] = pick('[data-rollback]').dataset.rollback.split(':'); rollback(id, +v); return; }
   if (pick('[data-putback]')) { putBack(pick('[data-putback]').dataset.putback); return; }
   if (pick('[data-ar]')) { arDecide(pick('[data-ar]').dataset.ar === 'ok'); return; }
+  if (pick('[data-arnames]')) { W.arNames = !W.arNames; if (paging) renderPage(); refresh(); return; }
   if (pick('[data-tarun]')) { closeTeams(); quiet(openView('arun')); return; }
   if (pick('[data-rd]')) { const a = pick('[data-rd]').dataset.rd; if (a === 'press') rdPress(); else rdDecide(a === 'ok'); return; }
   if (pick('[data-fix]')) {

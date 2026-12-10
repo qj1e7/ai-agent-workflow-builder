@@ -142,20 +142,92 @@
   gap: 4px 12px;
 }
 
+/* break-spaces here too, so a name shown as written keeps every space it has. */
 .read dt {
   color: var(--muted);
+  white-space: break-spaces;
   overflow-wrap: anywhere;
 }
 
+/* break-spaces keeps every space of the run's data, as pre-wrap does, but a space where a line breaks stays inside the box
+   instead of hanging past it. */
 .read dd {
   margin: 0;
-  white-space: pre-wrap;
+  white-space: break-spaces;
   overflow-wrap: anywhere;
+}
+
+/* A list or fields that read as rows: the label on its own line, then the groups across the item's full width, a quiet line on
+   their left and a hairline between entries. */
+.read dl > .nested {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.parts {
+  display: grid;
+  margin: 2px 0 0;
+  padding: 0 0 0 12px;
+  border-left: 2px solid var(--hair);
+  list-style: none;
+}
+
+.part {
+  min-width: 0;
+  padding: 8px 0;
+  white-space: break-spaces;
+  overflow-wrap: anywhere;
+}
+
+.part + .part {
+  border-top: 1px solid var(--hair);
+}
+
+.part:first-child {
+  padding-top: 0;
+}
+
+.part:last-child {
+  padding-bottom: 0;
+}
+
+.read .rows {
+  margin: 0;
+}
+
+.lone {
+  margin: 0;
 }
 
 .kind {
   color: var(--muted);
   font-size: var(--fs-small);
+}
+
+/* A field's own name under its plain label, once Show field names is pressed: small, and it wraps anywhere, so a long name stays
+   inside the label's column. */
+.name {
+  display: block;
+  font-size: var(--fs-small);
+  overflow-wrap: anywhere;
+}
+
+.names {
+  padding: 0 2px;
+  border: 0;
+  background: none;
+  color: var(--ink);
+  font: inherit;
+  font-size: var(--fs-small);
+  font-weight: var(--fw-semi);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  cursor: pointer;
+}
+
+.names:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
+  border-radius: var(--r-ctl);
 }
 
 .long > summary {

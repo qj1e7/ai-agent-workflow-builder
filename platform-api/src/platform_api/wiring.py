@@ -19,6 +19,7 @@ from platform_api.builder.deploys import (
     NOT_THE_MOVED_VERSION,
     TEST_DIDNT_START,
     TEST_FAILED,
+    TEST_NEEDS_A_MODEL,
     Deploy,
     Deploys,
     HeldNow,
@@ -47,6 +48,7 @@ from platform_api.builder.service import (
     NOT_TAKEN,
     UNREAD_TEST,
     DeployedVersion,
+    NoModelToRun,
     NoTestRun,
     NotMovedYet,
     NotThatVersion,
@@ -485,6 +487,8 @@ class BuilderTrials:
                 return run_id
             case NoTestRun(words) | NotMovedYet(words):
                 return Stop(words)
+            case NoModelToRun():
+                return Stop(TEST_NEEDS_A_MODEL)
             case _:
                 return Stop(TEST_DIDNT_START)
 
@@ -1166,6 +1170,8 @@ async def build(settings: Settings) -> Services:
     deploys.also_each_round(draft_tests.work_once)
     builder.serve_draft_tests(draft_tests)
     watchlist.carried = deploys.fill_missing
+    if builder.moves is not None:
+        builder.moves.carried = deploys.fill_missing
     planner_deploys = PlannerDeploys(
         db, deploy_approvals, deploys, builder, n8n.drafts, places=places
     )

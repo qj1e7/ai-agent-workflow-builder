@@ -39,6 +39,7 @@ from platform_api.orchestration import (
     GuardedStep,
     Publisher,
     RanVersion,
+    RanWith,
     Schedule,
 )
 from platform_api.orchestration.approvals import Refusal, Verdict
@@ -310,6 +311,34 @@ async def test_safety_everyone_whose_work_it_was_stays_a_party_after_the_move(m:
     async with m.lab.h.db.connection("orchestration") as conn:
         saved = await saved_schedule(conn, UseCaseId(use_case_id))
     assert saved is not None and saved.owner == ALICE.user_id
+
+
+async def test_a_workflow_moved_while_live_runs_straight_after_the_move(m: Moving):
+    """I17, cause 8b: the old-engine e2e (CI run 48588064840) pressed Run now on "Old release
+    check" a second after the platform's move put it live, and the check made before the start
+    stopped it with "This version isn’t live.": the deploys' worker had not yet worked out the
+    systems of the move's carried record, and a record that names none makes no version
+    deployed. The move asks the deploys for them at once, as the watchlist's move does (#424),
+    so the run is checked against the move's own record, at the places held now."""
+    unused = cast(Any, None)
+    deploys = Deploys(m.lab.h.db, unused, unused, unused, unused, m.builder, HeldNow(HELD))
+    m.moves.carried = deploys.fill_missing
+    use_case_id = await m.shared()
+
+    moved = await m.moves.move(use_case_id)
+
+    assert isinstance(moved, MovedToN8n)
+    live = m.n8n.workflows[moved.workflow_id]
+    ran = await m.builder.facts.version(
+        moved.workflow_id, live["activeVersionId"], RanWith(live["settings"])
+    )
+    async with m.lab.h.db.connection("builder") as conn:
+        [record] = await counted_for(conn, moved.workflow_id, live["activeVersionId"])
+    assert record.carried_path == "engine_move"
+    assert ran is not None and ran.deployed is not None, "the start's check finds it deployed"
+    assert (ran.grade, ran.deployed.record) == ("can_run", record.deploy_id), (
+        "by the move's own record, and no other"
+    )
 
 
 async def test_safety_nobody_whose_work_a_moved_workflow_is_approves_its_scheduled_run(w: Writes):
