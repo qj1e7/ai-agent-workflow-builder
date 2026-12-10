@@ -64,22 +64,72 @@
         {
           "name": "id",
           "value": "u-7f3a",
-          "kind": "text"
+          "kind": "text",
+          "label": "Id",
+          "parts": []
         },
         {
           "name": "userPrincipalName",
           "value": "alee@codesparks.example",
-          "kind": "text"
+          "kind": "text",
+          "label": "User principal name",
+          "parts": []
         },
         {
           "name": "displayName",
           "value": "Ann Lee",
-          "kind": "text"
+          "kind": "text",
+          "label": "Display name",
+          "parts": []
         },
         {
           "name": "daysSinceSignIn",
           "value": "112",
-          "kind": "number"
+          "kind": "number",
+          "label": "Days since sign in",
+          "parts": []
+        },
+        {
+          "name": "memberOf",
+          "value": "[{\"groupId\": \"grp-entra-admins\", \"displayName\": \"Entra admins\", \"roles\": [\"Owner\"]}, {\"groupId\": \"grp-gitlab-owners\", \"displayName\": \"GitLab owners\", \"roles\": []}]",
+          "kind": "list",
+          "label": "Member of",
+          "parts": [
+            [
+              {
+                "label": "Group id",
+                "value": "grp-entra-admins",
+                "kind": "text"
+              },
+              {
+                "label": "Display name",
+                "value": "Entra admins",
+                "kind": "text"
+              },
+              {
+                "label": "Roles",
+                "value": "[\"Owner\"]",
+                "kind": "list"
+              }
+            ],
+            [
+              {
+                "label": "Group id",
+                "value": "grp-gitlab-owners",
+                "kind": "text"
+              },
+              {
+                "label": "Display name",
+                "value": "GitLab owners",
+                "kind": "text"
+              },
+              {
+                "label": "Roles",
+                "value": "[]",
+                "kind": "list"
+              }
+            ]
+          ]
         }
       ]
     },
@@ -88,22 +138,37 @@
         {
           "name": "id",
           "value": "u-91c2",
-          "kind": "text"
+          "kind": "text",
+          "label": "Id",
+          "parts": []
         },
         {
           "name": "userPrincipalName",
           "value": "bko@codesparks.example",
-          "kind": "text"
+          "kind": "text",
+          "label": "User principal name",
+          "parts": []
         },
         {
           "name": "displayName",
           "value": "Ben Ko",
-          "kind": "text"
+          "kind": "text",
+          "label": "Display name",
+          "parts": []
         },
         {
           "name": "daysSinceSignIn",
           "value": "112",
-          "kind": "number"
+          "kind": "number",
+          "label": "Days since sign in",
+          "parts": []
+        },
+        {
+          "name": "memberOf",
+          "value": "[]",
+          "kind": "list",
+          "label": "Member of",
+          "parts": []
         }
       ]
     }

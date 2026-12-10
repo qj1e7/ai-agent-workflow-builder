@@ -14,6 +14,7 @@ Pure, apart from the ports. The service that runs the calls is in n8n_call_servi
 import hashlib
 import hmac
 import json
+import re
 from collections.abc import Awaitable, Mapping, Sequence
 from dataclasses import asdict, dataclass, replace
 from datetime import datetime, timedelta
@@ -245,13 +246,29 @@ DG-ASK, minor 5)."""
 
 
 @dataclass(frozen=True)
+class ShownRow:
+    """One row of a list or fields the run read: a plain label and the exact value, or no label
+    for a value that is an entry of a list on its own. A list or fields inside the row stays
+    compact JSON."""
+
+    label: str | None
+    value: str
+    kind: ValueKind
+
+
+@dataclass(frozen=True)
 class ShownField:
     """One field of an item the run read, as the approval page shows it: whole, since an item
-    with anything the page couldn't show stops the run before anyone is asked (`not_shown`)."""
+    with anything the page couldn't show stops the run before anyone is asked (`not_shown`).
+    Its name reads as plain words (`label`), and a list or fields with something in them read
+    as rows, one group per entry (`parts`), so people read them, not JSON (team lead, 11 Dec).
+    `value` keeps the whole value as the platform writes it."""
 
     name: str
     value: str
     kind: ValueKind
+    label: str
+    parts: tuple[tuple[ShownRow, ...], ...] = ()
 
 
 @dataclass(frozen=True)
@@ -288,13 +305,58 @@ def shown_fields(item: Mapping[str, Json]) -> tuple[ShownField, ...]:
     """Each field by its name, with its whole value as text: a string as it is, anything else as
     compact JSON. The values are the run's data, so a reader shows them as data."""
     return tuple(
-        ShownField(
-            name,
-            value if isinstance(value, str) else json.dumps(value, ensure_ascii=False),
-            _kind_of(value),
-        )
+        ShownField(name, _text_of(value), _kind_of(value), plain_label(name), _parts_of(value))
         for name, value in item.items()
     )
+
+
+def _text_of(value: Json) -> str:
+    return value if isinstance(value, str) else json.dumps(value, ensure_ascii=False)
+
+
+def _rows_of(fields: Mapping[str, Json]) -> tuple[ShownRow, ...]:
+    return tuple(
+        ShownRow(plain_label(name), _text_of(value), _kind_of(value))
+        for name, value in fields.items()
+    )
+
+
+def _parts_of(value: Json) -> tuple[tuple[ShownRow, ...], ...]:
+    """A list or fields with something in them as groups of rows: fields are one group, and each
+    entry of a list is its own, its fields as rows, or one row with no label for anything else.
+    Anything else has none, and is shown as its value."""
+    match value:
+        case dict() if value:
+            return (_rows_of(value),)
+        case list() if value:
+            return tuple(
+                _rows_of(entry)
+                if isinstance(entry, dict) and entry
+                else (ShownRow(None, _text_of(entry), _kind_of(entry)),)
+                for entry in value
+            )
+        case _:
+            return ()
+
+
+_WORD_BREAKS: Final = (
+    re.compile(r"(?<=[a-z0-9])(?=[A-Z])"),
+    re.compile(r"(?<=[A-Z])(?=[A-Z][a-z])"),
+)
+
+
+def plain_label(name: str) -> str:
+    """A field's name in plain words, as a label: `software_id` reads "Software id" and
+    `userPrincipalName` "User principal name". A word in capitals, such as ID, stays as it is.
+    A name with no letter or digit in it stays as it is."""
+    spaced = name
+    for breaks in _WORD_BREAKS:
+        spaced = breaks.sub(" ", spaced)
+    words = [w for w in re.split(r"[\s_.\-]+", spaced) if w]
+    if not words:
+        return name
+    said = " ".join(w if len(w) > 1 and w.isupper() else w.lower() for w in words)
+    return said[0].upper() + said[1:]
 
 
 def _kind_of(value: Json) -> ValueKind:
@@ -375,10 +437,22 @@ def _written(value: object) -> bytes | None:
 
 
 def _card_line(fields: Sequence[ShownField]) -> str:
-    said = [f"{f.name}: {one_line(f.value, VALUE_ON_THE_CARD)}" for f in fields]
+    """The rows of the page in plain text: each field as "Label: value", a dot between fields,
+    and a list's entries one after another. Each value and the item are cut short, since the card
+    sends the Approver to the page to see them all."""
+    said = [f"{f.label}: {one_line(_card_value(f), VALUE_ON_THE_CARD)}" for f in fields]
     more = len(said) - FIELDS_ON_THE_CARD
     shown = said[:FIELDS_ON_THE_CARD] + ([f"and {more} more"] if more > 0 else [])
-    return one_line(", ".join(shown) or "an empty item", ITEM_ON_THE_CARD)
+    return one_line(" · ".join(shown) or "an empty item", ITEM_ON_THE_CARD)
+
+
+def _card_value(field: ShownField) -> str:
+    if not field.parts:
+        return field.value
+    return "; ".join(
+        ", ".join(row.value if row.label is None else f"{row.label}: {row.value}" for row in part)
+        for part in field.parts
+    )
 
 
 @dataclass(frozen=True)
