@@ -3763,7 +3763,7 @@ function dVal(d, s) {
 const dNeeded = (d) => dSets(d).filter((s) => dVal(d, s).mark === 'needed');
 /* Questions come one at a time, in ADR 0051's order. A key someone asked an Operator for waits, and the next question comes up. */
 const dQ = (d) => dNeeded(d).find((s) => !(s.op && d.opAsked)) || null;
-const dNew = (t, key) => ({ key, t, rev: 1, status: 'drafting', vals: {}, drop: [], by: 'Alice' });
+const dNew = (t, key) => ({ key, t, rev: 1, status: 'drafting', vals: {}, drop: [], by: 'Alice', cant: [] });
 const dLine = (d, o = {}) => line({ steps: dBlocks(d).filter((b) => !b.side), first: dT(d).whenShort(dVal(d, dT(d).settings[0]).value), ...o });
 const dNote = (d) => `Added ${dT(d).fixed((id) => has(d, id)).length} things every workflow needs.`;
 const srcFor = (src) => (W.user === 'bob' ? src.replace('your words', 'Alice’s words').replace(/^You /, 'Alice ') : src);
@@ -3949,15 +3949,22 @@ async function draftSteps(c, d, steps) {
   refresh();
   scroll();
 }
+/* 11 Dec 2026: a part of the words the Planner didn't follow stays crossed above the drafted card, as the set-up card keeps it,
+   and the workflow keeps it as Left out (ADR 0057). In the sketch, a colour or an order is the part it doesn't follow:
+   try the sample's words with ". Colour them by team" added. */
+const D_NOT_FOLLOWED = /\b(colou?r|order them|sort them)\b/;
+const dCrosses = (t) => t.split(/;|\.(?!\d)/).map((c) => c.trim()).filter((c) => D_NOT_FOLLOWED.test(c.toLowerCase())).map((c) => ({ label: `“${c}”`, why: 'I didn’t follow this part.', text: c }));
+const dCrossesHTML = (d) => (d.cant.length ? `<ul class="parts" aria-label="Each part of your request">${d.cant.map(noRow).join('')}</ul>` : '');
+const dLeftOut = (d) => (d.cant.length ? `<p class="muted">${nw(`Left out: ${andList(d.cant.map((c) => `“${esc(c.text)}”`))}. It was set up without ${d.cant.length === 1 ? 'that part' : 'those parts'}.`)}</p>` : '');
 async function draftAsk(t) {
   if (!canEdit()) return pushText('Operators draft workflows. Ask Alice, or another Operator.');
   const s = t.toLowerCase();
   const tid = /(hr api)/.test(s) ? 'hrapi' : /(leaver|remov|offboard|access)/.test(s) ? 'leavers' : /(gitlab|stale|issue)/.test(s) ? 'stale' : '';
   if (!tid) return pushCard(`<div class="card"><div class="c-head"><b>Try a sample draft</b></div><p class="muted">This sketch has three sample drafts. In the app, the drafter drafts what you describe.</p><div class="pick">${Object.keys(DT).map((k) => `<button type="button" data-say="${DT[k].ask}">${DT[k].name}</button>`).join('')}</div></div>`);
-  const d = dNew(tid, W.dw[tid] ? `${tid}${Object.keys(W.dw).length + 1}` : tid);
+  const d = { ...dNew(tid, W.dw[tid] ? `${tid}${Object.keys(W.dw).length + 1}` : tid), cant: dCrosses(t) };
   W.dw[d.key] = d;
   W.dwFocus = d.key;
-  const m = pushCard(dCardShell(d), 'drafter', 'Drafting it as an n8n workflow.');
+  const m = pushCard(`${dCrossesHTML(d)}${dCardShell(d)}`, 'drafter', 'Drafting it as an n8n workflow.');
   await draftSteps($('[data-live="dcard"]', m), d, DSTEPS);
   return m;
 }
@@ -4113,6 +4120,7 @@ function dwView(k, full) {
   if (!full) {
     return `<div class="pv"><div class="pv-head"><div><p class="pv-kind">Workflow</p><h3>${F.name}</h3></div><span class="pill lg" data-s="${s}">${t}</span></div>
     <p class="pv-sent">${F.short}</p>
+    ${dLeftOut(d)}
     ${line}
   </div>`;
   }
@@ -4122,6 +4130,7 @@ function dwView(k, full) {
     : `<li><span><b>No runs yet</b><span class="s">${nw('It runs only after it goes live.')}</span></span><span></span><span></span></li>`;
   return `<div class="pv"><div class="pg-head"><div><p class="pv-kind">Workflow</p><div class="title-row"><h3 class="page-title">${F.name}</h3><span class="pill lg" data-s="${s}">${t}</span></div></div>${acts}</div>
     <p class="pv-sent">${F.short}</p>
+    ${dLeftOut(d)}
     ${line}
     <dl class="meta-strip"><div><dt>When</dt><dd>${T.whenLong(dVal(d, T.settings[0]).value)}</dd></div></dl>
     <section class="pcard flow-card"><div class="flow-head"><h4 class="sec-title">Steps</h4></div>${flowHTML(dBlocks(d), {}, { first: T.whenShort(dVal(d, T.settings[0]).value) })}</section>
