@@ -507,15 +507,16 @@ test.describe('with the AI model on', () => {
     await expect(drafted.getByText(who)).toHaveCount(0, { timeout: 30_000 })
     const pressed = page.waitForResponse((response) => response.request().method() === 'POST' && /\/api\/v1\/drafted-workflows\/[^/]+\/deploy$/.test(new URL(response.url()).pathname))
     await drafted.getByRole('button', { name: 'Deploy to live', exact: true }).click()
-    const sent = (await (await pressed).json()) as { use_case_id: string; approval: { approval_id: string } | null }
+    const sent = (await (await pressed).json()) as { drafted_id: string; approval: { approval_id: string } | null }
     expect(sent.approval, 'with approval on, Deploy to live asks an Approver first').not.toBeNull()
     const approvalId = sent.approval?.approval_id ?? ''
     const { digest } = await backend.get<{ digest: string }>('bob', `/api/v1/deploy-approvals/${approvalId}`)
     await backend.post('bob', `/api/v1/deploy-approvals/${approvalId}/decisions`, { verdict: 'approve', digest }, undefined, [201])
     await expect(answer.locator('[data-draft-pill]').last(), 'the test run passed, so it is on').toHaveText('On', { timeout: 120_000 })
-    const made = await backend.get<{ left_out: string[] }>('alice', `/api/v1/use-cases/${sent.use_case_id}`)
+    const useCaseId = (await backend.get<{ deploy: { use_case_id: string | null } | null }>('alice', `/api/v1/drafted-workflows/${sent.drafted_id}`)).deploy?.use_case_id ?? ''
+    const made = await backend.get<{ left_out: string[] }>('alice', `/api/v1/use-cases/${useCaseId}`)
     expect(made.left_out, 'the workflow keeps her words for the part with a cross').toEqual(['Colour them by team'])
-    await page.goto(`/workflows/${sent.use_case_id}`)
+    await page.goto(`/workflows/${useCaseId}`)
     await expect(main(page)).toContainText('Left out: “Colour them by team”. It was set up without that part.')
     await shot(page, info, 'r5-left-out-page')
     assertClean(watch)
