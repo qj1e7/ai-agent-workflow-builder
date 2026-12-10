@@ -118,7 +118,8 @@ def test_an_agent_reads_the_allowed_page_and_asks_nobody(
     events = api.stream_until("alice", run_id, {"run_succeeded"})
     assert READ in [e["summary"] for e in events if e["kind"] == "agent_step_finished"]
     assert "approval_requested" not in [e["kind"] for e in events], "a read asks nobody"
-    assert confluence.reads() == [INVENTORY_ID]
+    # Deploy to live's own test run reads it too (ADR 0061), and no other page is read.
+    assert set(confluence.reads()) == {INVENTORY_ID}
 
 
 def test_an_agent_reads_a_page_nobody_listed_by_its_id(
@@ -128,7 +129,8 @@ def test_an_agent_reads_a_page_nobody_listed_by_its_id(
     events = api.stream_until("alice", run_id, {"run_succeeded"})
     summaries = [e["summary"] for e in events if e["kind"] == "agent_step_finished"]
     assert "Page reader read the Confluence page Board salaries." in summaries
-    assert confluence.reads() == [BOARD_SALARIES_ID]
+    # Deploy to live's own test run reads it too (ADR 0061), and no other page is read.
+    assert set(confluence.reads()) == {BOARD_SALARIES_ID}
 
 
 def test_a_page_named_by_its_title_is_refused_at_set_up_before_confluence_is_asked(
