@@ -208,6 +208,8 @@ for (const phone of [false, true]) {
     await expect(page.getByRole('main'), 'the AI’s summary, Not checked and the old rows are gone from the page').not.toContainText(/Summary by AI|Not checked|Why you|What will be written/)
     await expect(part(page, 'What the run read'), 'the run’s items show in full, and the agents’ report is one of them (DG-ASK)').toContainText(answered.found)
     expect(await outsideWhatItRead(page), 'the agents’ report is never a summary anywhere else on the page').not.toContain(answered.found)
+    await expect(part(page, 'What the run read'), 'the findings read as rows under plain labels').toContainText(/Findings\s*Software id\s*sw_\w+\s*State\s*behind/)
+    await expect(part(page, 'What the run read'), 'never as JSON').not.toContainText('"software_id"')
     await expect(page.getByRole('main'), 'today’s rule: no stop time or backup is named').not.toContainText(/backup|expires|reminder/i)
     await expect(page.getByRole('button', { name: /^(Approve|Decline)$/ })).toHaveCount(2)
     await expect(page.getByRole('button', { name: 'Ask Alice', exact: true })).toBeVisible()
