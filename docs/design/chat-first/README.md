@@ -484,6 +484,8 @@ The app shows these too, on pages the sketch draws without a Tell: the deploy ap
 
 A request with a part the Planner didn't follow goes to the drafter whole. The team lead chose to keep the Planner's crosses: they stand above the drafted card, in the set-up card's look, and the workflow keeps them as Left out, as a card from our blocks does. A part only our blocks couldn't run without, and a watched software's time of its own, are the set-up card's and are never left out of a draft. A draft the drafter couldn't make, or one discarded, draws no crosses: its card says why, once, with one Ask the team.
 
-Where to click: send the sample draft's words with ". Colour them by team" added, then open the drafted workflow's page.
+In a narrow window the drafted card's step line wraps onto more rows, two for five steps at 390 px, so nothing scrolls sideways (team lead, 11 Dec 2026).
+
+Where to click: send the sample draft's words with ". Colour them by team" added, then open the drafted workflow's page. Make the window narrow to see the line wrap.
 
 New words: none on the card. On the drafted workflow's page, the app's own "Left out: “Colour them by team”. It was set up without that part."

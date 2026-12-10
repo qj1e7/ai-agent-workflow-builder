@@ -584,8 +584,12 @@ button.dneeds .dcount { background: #ffd7d2; color: #7d1209; }
 .mc { position: absolute; top: calc(var(--d) / 2 - 1px); left: -50%; width: 100%; height: 2px; border-radius: 2px; pointer-events: none; }
 .mc > .mfill { position: absolute; inset: 0; border-radius: 2px; background: var(--ok); transform: scaleX(0); transform-origin: left center; }
 .nd.flowing::before { background: transparent; }
-.dl-scroll { overflow-x: auto; }
+.dl-scroll { overflow-x: auto; container: dline / inline-size; }
 .dl-scroll .ml { min-width: 520px; padding-top: 6px; }
+/* 11 Dec 2026, team lead: in a narrow card the drafted line wraps onto more rows, so nothing scrolls sideways. A link that runs past a row's edge is clipped there, so it reads as going on. */
+@container dline (max-width: 520px) {
+  .dl-scroll .ml { min-width: 0; display: grid; grid-template-columns: repeat(auto-fit, minmax(64px, 1fr)); row-gap: 14px; overflow-x: clip; }
+}
 
 /* The live activity view: a light stage */
 .live-body { display: grid; grid-template-columns: minmax(0, 1fr); gap: 20px; align-items: start; }
