@@ -1,21 +1,12 @@
 import { useEffect, useId, useRef, type ReactNode } from 'react'
 import { Link } from 'react-router'
 import { useFollowingPages, useHome } from '../../api/homeQueries'
-import type { DraftItem, DraftView } from '../../api/types'
 import { Button } from '../../ui/Button'
 import { IconChevronRight, IconTrash } from '../../ui/icons'
 import { ShowMore } from '../../ui/ShowMore'
 import homeStyles from '../home/Home.module.css'
-import { followingWords, oneLine, requestPath } from './requests'
+import { followingWords, requestPath } from './requests'
 import styles from './Workflows.module.css'
-
-const NAME_SHOWN = 80
-
-export function draftItem(draft: DraftView): DraftItem {
-  const saved = draft.content['name']
-  const name = typeof saved === 'string' && saved.trim() !== '' ? oneLine(saved, NAME_SHOWN) : null
-  return { draft_id: draft.draft_id, name, step: draft.step, saved_at: draft.saved_at }
-}
 
 function Section({ id, title, count, children }: { id: string; title: string; count?: number; children: ReactNode }) {
   const headingId = useId()

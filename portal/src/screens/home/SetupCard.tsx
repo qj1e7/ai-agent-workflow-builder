@@ -91,6 +91,7 @@ import { ASKED_NEXT, partMark, type Mark } from './parts'
 import { approvalStepParts, PUT_IT_BACK, REMOVE_THE_STEP, stepWords } from './approvalStep'
 import { crossParts, PartsList, type Part } from './PartsList'
 import { CardLive, useMainButton } from './primary'
+import { SAVED_DRAFTS } from './SavedDrafts'
 import styles from './SetupCard.module.css'
 import { teamPlace, teamTime } from '../workflows/times'
 
@@ -112,8 +113,9 @@ const SAVE_PAUSE_MS = 800
 const picked = (before: Keeping): Keeping => (before === 'handed_over' ? before : 'keeps')
 
 /** What a card says once a newer answer replaced it, by what it kept. */
+export const SETTLED_KEEPS = `Saved as a draft. Open it from ${SAVED_DRAFTS} on Home to carry on.`
 const SETTLED: Readonly<Record<Keeping, string>> = {
-  keeps: 'Saved as a draft. Open it from Workflows to carry on.',
+  keeps: SETTLED_KEEPS,
   unpicked: 'You didn’t pick this, so it wasn’t saved.',
   handed_over: 'Building it with any n8n block instead, so this card isn’t saved.',
 }
@@ -433,7 +435,7 @@ export type Phase = CardPhase
 
 /**
  * The set-up card, in the sketch's shape: what it understood as Watch, When and Then, a cross for each part it can't do, and one
- * question at a time. Every change is saved as a draft after a short pause, so Resume on Workflows reopens it. Set up makes the
+ * question at a time. Every change is saved as a draft after a short pause, so its row under Saved drafts on Home reopens it. Set up makes the
  * workflow as a draft, and the card goes on to build, test and turn it on.
  */
 /** `anyBlock` sits under the card while it is open, and goes with it once it is set up, dropped or no longer the live card. */

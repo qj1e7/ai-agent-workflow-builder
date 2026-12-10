@@ -60,7 +60,7 @@ scripts/local-up.sh                  # builds and starts the app and the sandbox
 | I8 | 9 Dec | A schedule set on a draft is lost at Deploy to live | Decided, to do |
 | I7 | 8 Dec | Run now is hidden in More actions | Done (5e72ee3f) |
 | I6 | 8 Dec | A draft has no Test run before Deploy to live | Decided, to do |
-| I5 | 8 Dec | Unfinished Planner cards show as extra rows in Workflows | In review (#416), changes asked |
+| I5 | 8 Dec | Unfinished Planner cards show as extra rows in Workflows | Done (47e4ff04) |
 | I4 | 8 Dec | Fix it for me waits for a failed deploy, even when practice already failed | Decided, to do |
 | I3 | 7 Dec | A sandbox change doesn't say what changed before Deploy to live | In review (#417) |
 | I2 | 7 Dec | The Approver's Deploy to live page is too wordy | In review (#418), one fix asked |

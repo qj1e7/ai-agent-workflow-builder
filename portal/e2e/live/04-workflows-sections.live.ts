@@ -230,20 +230,18 @@ test('a connection that does not answer sends Alice to the Systems tab, where Ch
   }
 })
 
-test('a draft is a row under All workflows with the pill Draft, never in Needs you, and its one link opens it in the chat', async ({ browser, backend }, info) => {
+test('I5: a Planner card that is not set up is never a row on Workflows, so the list and the rail count agree; it stays in the Home chat', async ({ browser, backend }, info) => {
   const draft = await draftFor(backend, 'row')
   const context = await devContext(browser, 'alice')
   const page = await context.newPage()
   try {
     await page.goto('/workflows')
-    const row = draftRow(page, draft.id)
-    await expect(row).toContainText(draft.name)
-    await expect(row).toContainText('Only your words are saved.')
-    await expect(row.getByText('Draft', { exact: true }), 'the row has one pill, Draft').toHaveCount(1)
-    await expect(row.getByRole('button'), 'the row is one link, and Discard is on the draft’s card in the chat').toHaveCount(0)
-    await expect(page.getByRole('region', { name: 'Needs you' }).locator('li[data-draft]'), 'the strip does not count a draft, so Needs you does not list one').toHaveCount(0)
-    await expect(row.getByRole('link')).toHaveAttribute('href', `/?draft=${draft.id}`)
-    await shot(page, info, 'n9b-draft-row')
+    await expect(page.getByRole('heading', { level: 1 })).toHaveText('Workflows')
+    await expect(page.getByRole('main').locator('li[data-workflow-id]').first()).toBeVisible()
+    await expect(draftRow(page, draft.id), 'no row for the saved card').toHaveCount(0)
+    await expect(page.getByRole('main').locator(`a[href="/?draft=${draft.id}"]`)).toHaveCount(0)
+    await expect(page.getByRole('main'), 'its name is nowhere on Workflows').not.toContainText(draft.name)
+    await shot(page, info, 'n9b-no-draft-row')
   } finally {
     await backend.delete('alice', `/api/v1/drafts/${draft.id}`)
     await context.close()
@@ -274,7 +272,6 @@ test('the search and the filters show once there are more than ten workflows, an
 for (const phone of [false, true]) {
   test(`Workflows with every section, and a request, pass WCAG 2.2 AA and do not scroll sideways at ${phone ? '390' : '1440'} px, even with a long link in a request and in a reply`, async ({ browser, backend }, info) => {
     const { requestId } = await askAndAnswer(backend, phone ? 'phone' : 'desktop', true)
-    const draft = await draftFor(backend, phone ? 'phone' : 'desktop')
     await backend.waitingRun('alice')
     const context = await devContext(browser, 'alice', { phone })
     const page = await context.newPage()
@@ -285,7 +282,6 @@ for (const phone of [false, true]) {
     const name = phone ? 'phone' : 'desktop'
     await page.goto('/workflows')
     await expect(replyItem(page, requestId)).toBeVisible()
-    await expect(draftRow(page, draft.id)).toBeVisible()
     await expect(followingRow(page, requestId)).toBeVisible()
     await page.waitForFunction(() => document.getAnimations().length === 0)
     await expectAccessible(page, path.join(OUT, 'axe'), `workflows-sections-${name}`)
@@ -316,7 +312,6 @@ for (const phone of [false, true]) {
     await sideways()
     await shot(page, info, `n9b-request-${name}`)
 
-    await backend.delete('alice', `/api/v1/drafts/${draft.id}`)
     await context.close()
   })
 }
