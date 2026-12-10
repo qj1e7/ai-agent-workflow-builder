@@ -33,7 +33,10 @@ def into(document: Json, target: str) -> list[tuple[str, int]]:
     return found
 
 
-def test_set_up_keeps_a_layout_that_only_deploy_to_live_puts_in_n8n(api: Api) -> None:
+def test_set_up_keeps_a_layout_that_only_deploy_to_live_puts_in_n8n(
+    api: Api, mock_model: None
+) -> None:
+    """Deploy to live tries it first, and its agent asks the model, so the model is connected."""
     body: Json = {
         "name": "e2e release check in n8n",
         "instruction": "Check acme/planted for new releases.",

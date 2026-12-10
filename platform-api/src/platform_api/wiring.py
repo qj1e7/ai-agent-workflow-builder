@@ -19,6 +19,7 @@ from platform_api.builder.deploys import (
     NOT_THE_MOVED_VERSION,
     TEST_DIDNT_START,
     TEST_FAILED,
+    TEST_NEEDS_A_MODEL,
     Deploy,
     Deploys,
     HeldNow,
@@ -47,6 +48,7 @@ from platform_api.builder.service import (
     NOT_TAKEN,
     UNREAD_TEST,
     DeployedVersion,
+    NoModelToRun,
     NoTestRun,
     NotMovedYet,
     NotThatVersion,
@@ -485,6 +487,8 @@ class BuilderTrials:
                 return run_id
             case NoTestRun(words) | NotMovedYet(words):
                 return Stop(words)
+            case NoModelToRun():
+                return Stop(TEST_NEEDS_A_MODEL)
             case _:
                 return Stop(TEST_DIDNT_START)
 
