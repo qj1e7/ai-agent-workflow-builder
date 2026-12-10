@@ -514,7 +514,14 @@ class Lab:
             user, "POST", f"/api/v1/drafted-workflows/{view['drafted_id']}/answers", body
         )
         assert r.status_code == status, r.text
-        return r.json()
+        if r.status_code != 200:
+            return r.json()
+        # An answer keeps a new revision, whose copy in the sandbox is made in the background,
+        # and Deploy to live waits for it ("Waiting for the sandbox"), as the card shows. So the
+        # draft comes back once its copy is made, as a person sees it when the card offers
+        # Deploy to live, never while it is still building: a press straight after an answer
+        # otherwise raced the copy, and lost it on a slow runner.
+        return await self.mine(view["drafted_id"], user)
 
     async def read(self, drafted_id: str) -> dict[str, Any]:
         r = await self.call("bob", "GET", f"/api/v1/drafted-workflows/{drafted_id}")
@@ -621,6 +628,33 @@ async def test_the_drafter_gets_the_words_unchanged_and_the_team_s_facts_but_no_
     assert facts.jira_projects == ["MOCK"]
     assert facts.repositories == ["fastapi/fastapi"]
     assert "bob" not in facts.model_dump_json() and "Bob" not in facts.model_dump_json()
+
+
+async def test_an_answer_hands_the_draft_back_once_its_sandbox_copy_is_made(
+    lab: Lab, monkeypatch: pytest.MonkeyPatch
+):
+    """CI's flaky deploy tests (10 Dec): an answer keeps a new revision and asks for its copy in
+    the sandbox in the background, and Deploy to live waits for that copy. The Lab handed the
+    draft back without waiting, so a press straight after it raced the copy, and on a slow
+    runner was refused with "Waiting for the sandbox". Here the copy is held until the Lab
+    waits for it, so a Lab that doesn't wait loses that race every time."""
+    view = await lab.start(answered=False)
+    gate = lab.sandbox.gate = asyncio.Event()
+    settle = lab.drafted.settle
+
+    async def waits_for_the_copy() -> None:
+        gate.set()
+        await settle()
+
+    monkeypatch.setattr(lab.drafted, "settle", waits_for_the_copy)
+    try:
+        view = await lab.answer(view, APPROVERS, choice=ANY_APPROVER)
+        pressed = await lab.deploy(view["drafted_id"], view["revision"])
+    finally:
+        gate.set()
+
+    assert pressed.status_code == 200, pressed.text
+    assert view["sandbox"]["state"] == "built"
 
 
 async def test_a_drafted_release_check_with_nothing_needed_and_no_flags_can_be_sent(lab: Lab):
