@@ -1230,8 +1230,10 @@ class Builder:
         against the schedule the newest version recorded, so that retry publishes the missing
         version. Version 1 and the watchlist's versions record no schedule, so against them it
         is judged on the live schedule, and the first change after version 1 stays without a
-        version if its commit is lost. A draft has published no version, so a change to it
-        saves its schedule and publishes none.
+        version if its commit is lost. An own workflow's is judged on the Schedule Trigger of
+        the version in use, and whatever it writes to n8n is published, so no schedule left
+        from its draft hides a change (I9). A draft has published no version, so a change to
+        it saves its schedule and publishes none.
 
         An own workflow's new schedule changes only its Schedule Trigger's rule in the version
         in use, and Undo puts back the version before as it was, so neither drops a step an
@@ -1302,12 +1304,18 @@ class Builder:
                 await _store_in_n8n(uow, use_case_id, row["current_version"], in_n8n, authors)
             if not draft:
                 recorded = versions[0].change
-                if recorded is None:
+                if _own(row):
+                    # An own workflow runs on the Schedule Trigger of the version in use, so a
+                    # save is judged against that, never a schedule left from its draft (I9).
+                    before = schedule_of(row["document"], self._zone)
+                elif recorded is None:
                     saved = await self._schedules.get(UseCaseId(use_case_id))
                     before = None if saved is None else saved.schedule
                 else:
                     before = recorded.after
-                if decided.after != before or decided.undid is not None:
+                # What was just written to n8n is always a version, so the sweep never takes
+                # the platform's own write for a change made outside it.
+                if decided.after != before or decided.undid is not None or in_n8n is not None:
                     change = ScheduleChange(
                         principal.user_id, via, before, decided.after, decided.undid
                     )
