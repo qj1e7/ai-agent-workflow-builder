@@ -140,6 +140,11 @@ TEST_FAILED: Final = "The test run stopped, so it never went live. The workflow 
 TEST_DIDNT_START: Final = (
     "The test run didn’t start, so it never went live. The workflow stays as it was."
 )
+TEST_NEEDS_A_MODEL: Final = (
+    "The test run needs an AI model, and none is connected, so it never went live. The workflow "
+    "stays as it was. Connect one in Settings, then press Deploy to live again."
+)
+"""An agent workflow's test run asks the model, so with none connected it can't start (I17)."""
 NOT_SAFE_NOW: Final = (
     "It no longer passes the safety check, so it never went live. The workflow stays as it was."
 )
