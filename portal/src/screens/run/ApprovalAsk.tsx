@@ -1,3 +1,4 @@
+import { useState } from 'react'
 import type { ApprovalView, GuardedStepView, ReadFieldView, ReadItemView, ReadRowView } from '../../api/types'
 import { Pill } from '../../ui/Pill'
 import { count } from './words'
@@ -42,12 +43,11 @@ const LONG = 400
 /** How much of a folded value shows: whole words up to about this many characters. */
 const PREVIEW = 240
 
-/** Markdown's bold marks, which an agent's summary may carry. The words are drawn without them, and nothing else changes. */
-const withoutBold = (value: string) => value.replace(/(\*\*|__)(?=\S)([\s\S]+?)(?<=\S)\1/g, '$2')
-
-/** A text value as plain text, whole. A long one folds behind Show all, with its opening words above it. */
-function TextValue({ value }: { value: string }) {
-  const plain = withoutBold(value)
+/**
+ * A text value as plain text, whole and exact: every mark stays, since taking ** or __ out changes what the run read (the Fable
+ * review of the rows, major 1). A long one folds behind Show all, with its opening words above it.
+ */
+function TextValue({ value: plain }: { value: string }) {
   if (plain.length <= LONG) return plain
   const preview = plain.slice(0, plain.lastIndexOf(' ', PREVIEW) > 0 ? plain.lastIndexOf(' ', PREVIEW) : PREVIEW)
   return (
@@ -65,10 +65,26 @@ function TextValue({ value }: { value: string }) {
 }
 
 /**
- * A field's own name, one hover away from its plain label, so a label always leads back to its field. None where the label is
- * the name: the platform shows two names that would read the same as they are, so no two labels on an item match.
+ * A field's own name, for Show field names, so a label always leads back to its field. None where the label is the name, or the
+ * name as written: the platform shows names that would look alike that way, so no two labels on an item look the same.
  */
-const ownName = ({ label, name }: { label: string | null; name: string | null }) => (name !== null && name !== label ? name : undefined)
+const ownName = ({ label, name, as_written }: Pick<ReadRowView, 'label' | 'name' | 'as_written'>) => (name !== null && name !== label && !as_written ? name : null)
+
+/** Whether any field or row the run read has a name its label doesn't show, so Show field names has something to show. */
+const anyOwnName = (items: readonly ReadItemView[]) =>
+  items.some((item) => item.fields.some((field) => ownName(field) !== null || field.parts.some((rows) => rows.some((row) => ownName(row) !== null))))
+
+/** A label, with the field's own name under it, small, once Show field names is pressed, and what it is beside it if it reads as rows. */
+function Label({ field, names, kind }: { field: Pick<ReadRowView, 'label' | 'name' | 'as_written'>; names: boolean; kind?: string | null }) {
+  const name = names ? ownName(field) : null
+  return (
+    <dt>
+      {field.label}
+      {kind ? <span className={styles['kind']}> {kind}</span> : null}
+      {name !== null ? <span className={styles['name']}>{name}</span> : null}
+    </dt>
+  )
+}
 
 /** A value as it is, with what it is beside any value that isn't text. */
 function Value({ value, kind }: Pick<ReadRowView, 'value' | 'kind'>) {
@@ -85,7 +101,7 @@ function Value({ value, kind }: Pick<ReadRowView, 'value' | 'kind'>) {
  * each field under its plain label, or a lone value on its own line. The platform makes the rows from the whole value, so every
  * field is there and every value is exact. A list or fields inside a row stays compact.
  */
-function Parts({ parts }: { parts: readonly (readonly ReadRowView[])[] }) {
+function Parts({ parts, names }: { parts: readonly (readonly ReadRowView[])[]; names: boolean }) {
   return (
     <ol className={styles['parts']}>
       {parts.map((rows, index) => (
@@ -94,7 +110,7 @@ function Parts({ parts }: { parts: readonly (readonly ReadRowView[])[] }) {
             <dl className={styles['rows']}>
               {rows.map((row, at) => (
                 <div key={at}>
-                  <dt title={ownName(row)}>{row.label}</dt>
+                  <Label field={row} names={names} />
                   <dd>
                     <Value value={row.value} kind={row.kind} />
                   </dd>
@@ -114,16 +130,20 @@ function Parts({ parts }: { parts: readonly (readonly ReadRowView[])[] }) {
   )
 }
 
-/** One item the run read, with every field under its plain label and its whole value. A value wraps and is never cut, though a long one folds. The text is data, so it is drawn as plain text only. */
-function Item({ item, number }: { item: ReadItemView; number: number }) {
+/**
+ * One item the run read, with every field under its plain label and its whole value. A value wraps and is never cut, though a long
+ * one folds. The text is data, so it is drawn as plain text only. A value drawn as rows keeps List or Fields beside its label, so
+ * fields and a list of them never draw the same (the Fable review of the rows, major 2).
+ */
+function Item({ item, number, names }: { item: ReadItemView; number: number; names: boolean }) {
   return (
     <li className={styles['read']}>
       <p className={styles['itemNo']}>Item {number}</p>
       <dl>
         {item.fields.map((field, index) => (
           <div key={index} className={field.parts.length > 0 ? styles['nested'] : undefined}>
-            <dt title={ownName(field)}>{field.label}</dt>
-            <dd>{field.parts.length > 0 ? <Parts parts={field.parts} /> : <Value value={field.value} kind={field.kind} />}</dd>
+            <Label field={field} names={names} kind={field.parts.length > 0 ? KIND_WORDS[field.kind] : null} />
+            <dd>{field.parts.length > 0 ? <Parts parts={field.parts} names={names} /> : <Value value={field.value} kind={field.kind} />}</dd>
           </div>
         ))}
       </dl>
@@ -131,18 +151,31 @@ function Item({ item, number }: { item: ReadItemView; number: number }) {
   )
 }
 
-/** What the run read, in full, with the line that says approving passes it on unchanged. */
-export function WhatItRead({ items }: { items: readonly ReadItemView[] }) {
+/**
+ * What the run read, in full, with the line that says approving passes it on unchanged. Show field names puts each field's own
+ * name under its plain label, a press away for the keyboard and touch as well as the mouse (the Fable review of the rows, minor 5).
+ * `namesShown` is where it starts.
+ */
+export function WhatItRead({ items, namesShown = false }: { items: readonly ReadItemView[]; namesShown?: boolean }) {
+  const [names, setNames] = useState(namesShown)
   if (items.length === 0) return null
   return (
     <section className={styles['ask']} aria-labelledby="ask-what-read">
       <h4 id="ask-what-read">What the run read</h4>
       <p>
         {count(items.length, 'item')}. Approving passes these on to the next steps.
+        {anyOwnName(items) ? (
+          <>
+            {' '}
+            <button type="button" className={styles['names']} onClick={() => setNames((shown) => !shown)}>
+              {names ? 'Hide field names' : 'Show field names'}
+            </button>
+          </>
+        ) : null}
       </p>
       <ol className={styles['items']}>
         {items.map((item, index) => (
-          <Item key={index} item={item} number={index + 1} />
+          <Item key={index} item={item} number={index + 1} names={names} />
         ))}
       </ol>
     </section>
