@@ -299,7 +299,9 @@ test.describe('with the AI model on', () => {
       await ask(page, SUMMARY)
       await expect(card(page), 'the Planner answers with a set-up card').toBeVisible()
       const parts = card(page).getByRole('list', { name: 'Each part of your request' })
-      await expect(parts.locator('[data-part]').evaluateAll((rows) => rows.map((row) => row.getAttribute('data-part')))).resolves.toEqual(['Watch', 'When', 'Then'])
+      // ADR 0061: the card lays out an Ask an Approver step before the write, as its own row, which the Operator may remove before Deploy to live.
+      await expect(parts.locator('[data-part]').evaluateAll((rows) => rows.map((row) => row.getAttribute('data-part')))).resolves.toEqual(['Watch', 'When', 'Then', 'approval-step-0'])
+      await expect(parts.locator('[data-part="approval-step-0"]'), 'the step stands before the ticket, and says so').toContainText('It waits for an Approver on each run, before each ticket is made.')
       await expect(parts.locator('[data-part="Then"]'), 'what it writes needs approval, and says so').toContainText('Each ticket needs an Approver’s approval in the Portal, after a notice in Teams.')
       await expect(pillOf(page)).toHaveText('Draft')
       await expect(parts.locator('[data-mark="ask"]'), 'only the When part is open').toHaveCount(1)
@@ -380,22 +382,20 @@ test.describe('with the AI model on', () => {
     await context.close()
   })
 
-  test('a draft’s own page: no Run now and no Pause, a test run that writes nothing, then Deploy to live, an Approver’s yes and On only once the platform says so', async ({ browser, backend }) => {
+  // ADR 0061, amended 6 Dec: only Deploy to live tests a draft its deploy hasn't moved, so its page offers no Test run (aa1583231).
+  // I6 (decided 8 Dec, not built yet) offers Test run on every draft: when it lands, press it here before Deploy to live again.
+  test('a draft’s own page: no Pause and no Test run, then Deploy to live, which tests it first and writes nothing, an Approver’s yes and On only once the platform says so', async ({ browser, backend }) => {
     const name = `Draft page ${randomUUID().slice(0, 6)}`
     const made = await backend.post<{ use_case_id: string }>('alice', '/api/v1/agent-use-cases', { name, instruction: 'Check LangGraph for a new release and raise a ticket in MOCK.', agents: [{ card_id: 'crd_version_checker', values: { 'GitHub repository': 'langchain-ai/langgraph', 'Jira project': 'MOCK' } }], schedule: { day: 'monday', at: '09:00' } }, undefined, [201])
     const context = await devContext(browser, 'alice')
     const page = await context.newPage()
     const watch = watchPage(page)
     await page.goto(`/workflows/${made.use_case_id}`)
-    await expect(main(page)).toContainText('A draft. It runs only as a test, which writes nothing, until it goes live.')
+    await expect(main(page)).toContainText('A draft. Deploy to live runs a test run first, which writes nothing.')
     await expect(main(page).getByRole('button', { name: 'Pause' }), 'pausing a draft would change nothing').toHaveCount(0)
     await expect(main(page).getByRole('button', { name: 'Turn it on' }), 'Turn it on is refused for a draft, so it is never offered').toHaveCount(0)
+    await expect(main(page).getByRole('button', { name: 'Test run', exact: true }), 'only Deploy to live tests a draft no deploy has moved, so no dead Test run').toHaveCount(0)
     await expect(main(page).getByRole('button', { name: 'Deploy to live', exact: true }), 'Deploy to live is how a draft goes live').toBeVisible()
-    await main(page).getByRole('button', { name: 'Test run', exact: true }).click()
-    await expect(page).toHaveURL(/\/runs\/run_/, { timeout: 30_000 })
-    await expect.poll(async () => (await backend.get<{ last_run: { test: boolean; state: string; outcome: string | null } | null }>('alice', `/api/v1/use-cases/${made.use_case_id}`)).last_run?.outcome ?? null, { timeout: 90_000 }).toMatch(/test_passed|nothing_to_write/)
-    await page.goto(`/workflows/${made.use_case_id}`)
-    await expect(main(page)).toContainText(/Test run passed/)
     await main(page).getByRole('button', { name: 'Deploy to live', exact: true }).click()
     await expect(main(page), 'with approval on, it waits for an Approver').toContainText('Waiting for an Approver. You can’t approve your own draft.', { timeout: 30_000 })
     await expect(main(page).getByRole('button', { name: 'Deploy to live' }), 'the reason stands in place of the button').toHaveCount(0)
@@ -404,6 +404,8 @@ test.describe('with the AI model on', () => {
     const { digest } = await backend.get<{ digest: string }>('bob', `/api/v1/deploy-approvals/${approvalId}`)
     await backend.post('bob', `/api/v1/deploy-approvals/${approvalId}/decisions`, { verdict: 'approve', digest }, undefined, [201])
     await expect.poll(async () => (await backend.get<{ state: string }>('alice', `/api/v1/use-cases/${made.use_case_id}`)).state, { message: 'On only once the platform says so', timeout: 90_000 }).toBe('on')
+    const { last_run: tested } = await backend.get<{ last_run: { test: boolean; outcome: string | null } | null }>('alice', `/api/v1/use-cases/${made.use_case_id}`)
+    expect([tested?.test, tested?.outcome], 'the deploy’s own test run went first and wrote nothing').toEqual([true, expect.stringMatching(/^(test_passed|nothing_to_write)$/)])
     assertClean(watch)
     await context.close()
   })
@@ -453,7 +455,7 @@ test.describe('with the AI model on', () => {
     await expect(card(page)).toBeVisible()
     expect((await drafts()).some((draft) => draft.draft_id === id), 'keeping the draft leaves it saved').toBe(true)
     await card(page).getByRole('button', { name: 'Never mind' }).click()
-    await page.getByRole('alertdialog').getByRole('button', { name: 'Discard draft' }).click()
+    await page.getByRole('alertdialog').getByRole('button', { name: 'Yes, discard it' }).click()
     await expect(pillOf(page), 'Never mind drops it').toHaveText('Dropped')
     await expect(card(page)).toContainText('Nothing was set up.')
     await expect.poll(async () => (await drafts()).some((draft) => draft.draft_id === id), { timeout: 15_000 }).toBe(false)
@@ -461,7 +463,7 @@ test.describe('with the AI model on', () => {
     await expect(card(page), 'Undo puts the draft and its card back').toBeVisible()
     await expect.poll(async () => (await drafts()).some((draft) => draft.draft_id === id), { timeout: 15_000 }).toBe(true)
     await card(page).getByRole('button', { name: 'Never mind' }).click()
-    await page.getByRole('alertdialog').getByRole('button', { name: 'Discard draft' }).click()
+    await page.getByRole('alertdialog').getByRole('button', { name: 'Yes, discard it' }).click()
     await expect.poll(async () => (await drafts()).some((draft) => draft.draft_id === id), { timeout: 15_000 }).toBe(false)
     assertClean(watch)
     await context.close()
@@ -741,17 +743,20 @@ test.describe('with the AI model on', () => {
     await expect(page.locator('a[href^="/new"]'), 'no link goes straight to a set-up').toHaveCount(0)
     await shot(page, info, 'n10-08-refused')
 
+    const rest = thread(page).getByRole('button', { name: 'Set up the rest' })
     await thread(page).getByRole('button', { name: 'Say it another way' }).click()
     await expect(box(page)).toBeFocused()
     await expect(box(page)).toHaveValue(typed)
+    // c5df51846: once one of its buttons is used, the refusal keeps its words and loses both.
+    await expect(rest, 'the used refusal offers nothing more').toHaveCount(0)
 
+    // The same words again get the refusal again, and its Set up the rest sends only the rest, as words, back through the Planner.
+    await box(page).press('Enter')
+    await expect(rest).toHaveCount(1)
     const asked = page.waitForRequest((request) => request.url().endsWith('/api/v1/planner/answer') && request.method() === 'POST')
-    const rest = thread(page).getByRole('button', { name: 'Set up the rest' })
-    if (await rest.count()) {
-      await rest.click()
-      const body = (await asked).postDataJSON() as { text: string | null }
-      expect(body.text, 'the rest goes back through the Planner as words').not.toBeNull()
-    }
+    await rest.click()
+    const body = (await asked).postDataJSON() as { text: string | null }
+    expect(body.text, 'the rest goes back through the Planner as words, without the part that was refused').toBe('Create the follow-up ticket')
     await context.close()
   })
 
