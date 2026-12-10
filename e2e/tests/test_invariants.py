@@ -297,7 +297,7 @@ def test_p5_a_block_added_in_n8n_with_no_pin_never_runs_in_a_test_run(api: Api, 
         assert (finished["state"], finished["retryable"]) == ("failed", False), finished
         said = str(finished["message"])
 
-    assert f'"{added}"' in said, said
+    assert f"“{added}”" in said, said  # the platform's words quote a block name curly
     time.sleep(min(3, WAIT_SECONDS))
     assert len(sent_to_slack()) == slack, "mock Slack got nothing"
     assert len(api.tickets()) == tickets, "practice Jira is unchanged"
