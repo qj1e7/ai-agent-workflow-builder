@@ -187,8 +187,17 @@ def test_a_saved_agent_is_picked_and_a_planted_order_in_a_release_changes_nothin
 def test_a_github_outage_stops_the_version_checker_before_its_model_can_ask_for_a_ticket(
     api: Api, github: MockGithub, mock_model: None
 ) -> None:
+    # Deploy to live checks GitHub and tries the workflow first (ADR 0061), so GitHub goes down
+    # only once it is live.
+    body: Json = {
+        "name": "e2e outage",
+        "instruction": "Run the agent.",
+        "agents": [{"card_id": "crd_version_checker", "values": LANGGRAPH}],
+    }
+    use_case_id = api.set_up("alice", body)
     github.set_mode("unavailable")
-    run_id = run_agents(api, "crd_version_checker", LANGGRAPH, "e2e outage")
+    run_id, started = api.start_run("alice", use_case_id)
+    assert started.status_code == 201
     stopped = api.wait_for_state("alice", run_id, {"failed", "awaiting_approval"})
     assert stopped["state"] == "failed", "a check that read nothing must not ask for approval"
     assert (stopped["reason"], stopped["retryable"]) == ("WorkflowNodeError", True)

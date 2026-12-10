@@ -243,7 +243,14 @@ CATALOGUE: Final[Mapping[SystemId, System]] = {
             "github",
             "GitHub",
             ["github"],
-            Form("githubApi", UrlField("server", "GitHub server"), "user"),
+            # n8n's GitHub key signs in with its token alone, and one set up from the
+            # environment names no user, so a renewal may leave User empty and keep the account.
+            Form(
+                "githubApi",
+                UrlField("server", "GitHub server"),
+                "user",
+                optional=frozenset({"user"}),
+            ),
             note=READS_FOR_ANYONE,
         ),
     )

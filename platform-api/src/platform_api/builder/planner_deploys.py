@@ -51,7 +51,7 @@ from platform_api.builder.models import ApprovalStepView
 from platform_api.builder.n8n_draft import approval_steps
 from platform_api.builder.sweep import grading_mark
 from platform_api.builder.templates import AGENT_CARDS
-from platform_api.builder.versions import run_digest
+from platform_api.builder.versions import authors_from, run_digest
 from platform_api.builder.workflow_report import SetUp, WorkflowReport, workflow_report
 from platform_api.db import Connection, Database, hold_workflow, json
 from platform_api.orchestration import (
@@ -153,6 +153,9 @@ class Layout:
     """The platform carries its workflows in n8n, so it can go live."""
     n8n_workflow_id: str | None
     n8n_version_id: str | None
+    authors: frozenset[UserId] = frozenset()
+    """Everyone whose work the version also is, such as whoever saved its time on the draft's
+    page (I8): each is a party to its Deploy to live beside the owner and the presser."""
 
 
 class PlannerDeploys:
@@ -187,6 +190,19 @@ class PlannerDeploys:
             await self._deploys.follow(use_case_id)
         elif going.gave_up and going.state in BEFORE_THE_MOVE:
             await self._deploys.withdraw(going, by)
+
+    async def draft_changed(self, use_case_id: str) -> None:
+        """A layout's request that waits for an Approver ends once its version changed, as a
+        schedule saved on the draft changes it (I8), and as a drafted workflow's new revision
+        ends one. Nobody is left a request for a version that would never go live, and the
+        Operator presses again to ask about the new one. One for the same version stays."""
+        going = await self._deploys.going(use_case_id)
+        if going is None or going.subject_id != use_case_id or going.state != "waiting":
+            return
+        if await self.newest(going) is not False:
+            return
+        await self._approvals.replace_waiting(use_case_id)
+        await self._deploys.follow(use_case_id)
 
     async def view(self, use_case_id: str) -> PlannerDeployView | None:
         """None for a workflow that is not a Planner layout, or is deleted."""
@@ -277,7 +293,7 @@ class PlannerDeploys:
             digest=Digest(layout.digest),
             name=layout.name,
             in_short="".join(s.text for s in report.summary),
-            parties=frozenset({layout.owner, by}),
+            parties=frozenset({layout.owner, by, *layout.authors}),
             sent_by=by,
         )
 
@@ -487,7 +503,8 @@ async def _layout(conn: Connection, use_case_id: str, deleted_too: bool = False)
         await conn.execute(
             "SELECT u.use_case_id, u.owner, u.paused_at, u.paused_by, u.deleted_at,"
             " u.deleted_by, u.draft, u.changed_outside_at, u.changed_outside, u.engine,"
-            " u.n8n_workflow_id, v.version, v.name, v.document, v.digest, v.n8n_version_id"
+            " u.n8n_workflow_id, v.version, v.name, v.document, v.digest, v.n8n_version_id,"
+            " v.also"
             " FROM builder.use_cases u JOIN builder.use_case_versions v"
             " ON v.use_case_id = u.use_case_id AND v.version = u.current_version"
             " WHERE u.use_case_id = %s AND v.template = %s AND u.made_in_n8n_by IS NULL"
@@ -511,4 +528,5 @@ async def _layout(conn: Connection, use_case_id: str, deleted_too: bool = False)
         in_n8n=row["engine"] == "own",
         n8n_workflow_id=row["n8n_workflow_id"],
         n8n_version_id=row["n8n_version_id"],
+        authors=frozenset(a.by for a in authors_from(row["also"]) if a.by is not None),
     )

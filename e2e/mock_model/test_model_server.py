@@ -203,6 +203,12 @@ class MockModelTest(unittest.TestCase):
             self.forced("ChoiceAnswer", "book a meeting room")["decision"], "cannot_do"
         )
 
+    def test_a_draft_for_a_task_no_tool_can_do_is_a_can_t(self) -> None:
+        drafted = self.forced("DraftAnswer", "Book a meeting room for Friday.")
+        self.assertEqual((drafted["can_do"], drafted["blocks"]), (False, []))
+        self.assertEqual(drafted["why_not"], "No calendar tool.")
+        self.assertTrue(drafted["missing_tools"])
+
     def test_a_task_that_names_no_github_project_gets_a_new_agent(self) -> None:
         task = "Find bug tickets in MOCK with no update for 10 days. Create one ticket for them."
         self.assertEqual(self.forced("ChoiceAnswer", task)["decision"], "new_agent")
