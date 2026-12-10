@@ -499,16 +499,12 @@ test.describe('with the AI model on', () => {
     await expect(drafted.locator('[data-draft-pill]'), 'the drafter works, then it is a Draft').toHaveText('Draft', { timeout: 90_000 })
     await expect(crossed, 'the cross stays above the card once it is drafted').toHaveCount(1)
     await shot(page, info, 'r5-cross')
-    // The card asks what the draft still needs, one question at a time, each with buttons.
-    for (const [question, pick] of [
-      ['How often should it run?', 'Fridays'],
-      ['Fridays, at what time?', '17:00'],
-      ['Who approves “Make the ticket” on each run?', 'Any Approver on the team'],
-    ] as const) {
-      await expect(drafted.getByText(question)).toBeVisible({ timeout: 30_000 })
-      await drafted.getByRole('button', { name: pick, exact: true }).click()
-      await expect(drafted.getByText(question)).toHaveCount(0, { timeout: 30_000 })
-    }
+    await expect(drafted, 'the time in her words is the draft’s, shown on the card').toContainText('Every Friday at 17:00')
+    // The card asks what the draft still needs: here only who approves its write.
+    const who = 'Who approves “Make the ticket” on each run?'
+    await expect(drafted.getByText(who)).toBeVisible({ timeout: 30_000 })
+    await drafted.getByRole('button', { name: 'Any Approver on the team', exact: true }).click()
+    await expect(drafted.getByText(who)).toHaveCount(0, { timeout: 30_000 })
     const pressed = page.waitForResponse((response) => response.request().method() === 'POST' && /\/api\/v1\/drafted-workflows\/[^/]+\/deploy$/.test(new URL(response.url()).pathname))
     await drafted.getByRole('button', { name: 'Deploy to live', exact: true }).click()
     const sent = (await (await pressed).json()) as { use_case_id: string; approval: { approval_id: string } | null }

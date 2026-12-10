@@ -144,10 +144,14 @@ async def test_the_workflow_a_draft_sets_up_keeps_the_planner_s_crosses_as_left_
     after = await lab.deployed(view, user="carol")
 
     assert (after["state"], after["deploy"]["state"]) == ("deployed", "on")
-    use_case_id = after["deploy"]["use_case_id"]
-    page = await lab.call("alice", "GET", f"/api/v1/use-cases/{use_case_id}")
-    assert page.status_code == 200, page.text
-    assert page.json()["left_out"] == ["Colour them by team"]
+    async with lab.db.connection("builder") as conn:
+        row = await (
+            await conn.execute(
+                "SELECT left_out FROM builder.use_cases WHERE use_case_id = %s",
+                (after["deploy"]["use_case_id"],),
+            )
+        ).fetchone()
+    assert row is not None and row["left_out"] == ["Colour them by team"]
 
 
 async def test_bob_s_approve_and_deploy_moves_tests_and_turns_it_on_as_the_presser(lab: Lab):

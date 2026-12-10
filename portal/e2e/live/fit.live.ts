@@ -487,7 +487,7 @@ for (const width of WIDTHS) {
     // Each state is ready once all its words show: a drafted card once it asks its first question.
     const states = [
       ['a drafted card with ticks and a question, under long crosses', 'card', `Find bug tickets in MOCK with no update for 10 days and create one ticket that lists them. ${LONG_CROSS}.`, ['I can’t tell a ticket’s reporter yet.', 'How often should it run?']],
-      ['a drafted card under the part it can’t do, with Ask the team', 'part', 'Every Friday at 5pm, find tickets in MOCK with no update for 10 days that mention VPN and create one ticket that lists them', ['Ask the team', 'How often should it run?']],
+      ['a drafted card under the part it can’t do, with Ask the team', 'part', 'Every Friday at 5pm, find tickets in MOCK with no update for 10 days that mention VPN and create one ticket that lists them', ['Ask the team', 'Who approves “Make the ticket” on each run?']],
       ['a watched software’s own time, its own release check', 'own-time', 'Watch LangGraph releases on the watchlist every Thursday at 7am', ['Thursday at 7:00']],
       ['a clash between two days', 'clash', 'Every Monday and Friday at 9am, find bug tickets in MOCK with no update for 10 days and create one ticket that lists them', ['Monday or Friday?']],
     ] as const
