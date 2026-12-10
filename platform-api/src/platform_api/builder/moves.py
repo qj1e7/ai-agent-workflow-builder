@@ -167,6 +167,10 @@ def refusal_words(refused: DraftRefused | N8nNotReady) -> str:
             return NOT_TAKEN_WORDS
 
 
+async def _nothing() -> None:
+    return None
+
+
 async def _authors(conn: Connection, use_case_id: str, owner: UserId) -> list[UserId]:
     """Everyone whose work its versions are: the person who set it up, then each person who
     changed when it runs, in the order they did."""
@@ -215,6 +219,9 @@ class Moves:
         self._lay_out = lay_out
         self._known = known
         self._watchlist = watchlist
+        self.carried: Callable[[], Awaitable[None]] = _nothing
+        """Works out what a move's carried record is missing (`Deploys.fill_missing`), bound once
+        the deploys are built, as the watchlist's move does."""
 
     async def left(self) -> list[UseCaseId]:
         """The agent workflows still on the shared run workflow. A deleted one stays there, as it
@@ -323,6 +330,9 @@ class Moves:
             await carry(uow, moved, None, laid.document)
             # Laid out in n8n and graded, so it is tried on practice systems (ADR 0054).
             claimed = await self._simulations.claim(uow.conn, use_case_id, uow.now)
+        # Its record names no systems until they are worked out, and until then every run of it
+        # stops at its first call, so a run started straight after the move would too (I17).
+        await self.carried()
         await self._simulations.start(claimed)
         log.info(
             "%s runs as n8n workflow %s from version %d", use_case_id, draft.workflow_id, version

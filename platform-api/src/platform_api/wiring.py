@@ -1166,6 +1166,8 @@ async def build(settings: Settings) -> Services:
     deploys.also_each_round(draft_tests.work_once)
     builder.serve_draft_tests(draft_tests)
     watchlist.carried = deploys.fill_missing
+    if builder.moves is not None:
+        builder.moves.carried = deploys.fill_missing
     planner_deploys = PlannerDeploys(
         db, deploy_approvals, deploys, builder, n8n.drafts, places=places
     )
