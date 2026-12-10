@@ -188,6 +188,19 @@ class PlannerDeploys:
         elif going.gave_up and going.state in BEFORE_THE_MOVE:
             await self._deploys.withdraw(going, by)
 
+    async def draft_changed(self, use_case_id: str) -> None:
+        """A layout's request that waits for an Approver ends once its version changed, as a
+        schedule saved on the draft changes it (I8), and as a drafted workflow's new revision
+        ends one. Nobody is left a request for a version that would never go live, and the
+        Operator presses again to ask about the new one. One for the same version stays."""
+        going = await self._deploys.going(use_case_id)
+        if going is None or going.subject_id != use_case_id or going.state != "waiting":
+            return
+        if await self.newest(going) is not False:
+            return
+        await self._approvals.replace_waiting(use_case_id)
+        await self._deploys.follow(use_case_id)
+
     async def view(self, use_case_id: str) -> PlannerDeployView | None:
         """None for a workflow that is not a Planner layout, or is deleted."""
         async with self._db.connection("builder") as conn:

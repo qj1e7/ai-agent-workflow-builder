@@ -1,0 +1,117 @@
+"""A schedule saved on a draft goes into the draft's own version, so Deploy to live sends exactly
+what the draft's page shows, the Approver is asked about it, and the live workflow runs on it
+(I8, principle 7: one source for the schedule)."""
+
+from typing import Any
+
+import pytest
+
+from platform_api.builder.versions import run_digest, schedule_of
+from platform_api.orchestration.schedule import Schedule
+from platform_api.orchestration.schedule_store import ScheduleBook
+from platform_api.shared import TEAM_TIME_ZONE, Principal, Role, UseCaseId, UserId
+from tests.test_n8n_builder import BODY, N8nLab
+from tests.test_n8n_lifecycle import lab, own, version_row
+
+pytestmark = pytest.mark.anyio
+
+__all__ = ["lab", "own"]
+
+DAILY_EIGHT = {"day": "every_day", "at": "08:00"}
+CAROL = Principal(UserId("carol"), frozenset({Role.OPERATOR}), "Carol")
+
+
+async def draft_without_a_time(own: N8nLab) -> str:
+    created = await own.create({**BODY, "schedule": None})
+    assert created.status_code == 201, created.text
+    return created.json()["use_case_id"]
+
+
+async def view(own: N8nLab, use_case_id: str) -> dict[str, Any]:
+    return (await own.lab.call("carol", "GET", f"/api/v1/use-cases/{use_case_id}")).json()
+
+
+async def test_safety_a_schedule_saved_on_a_draft_is_in_the_version_deploy_to_live_sends(
+    own: N8nLab,
+):
+    use_case_id = await draft_without_a_time(own)
+    path = f"/api/v1/use-cases/{use_case_id}/schedule"
+    saved = await own.lab.call("carol", "PUT", path, {**DAILY_EIGHT, "expected_version": 1})
+    assert saved.status_code == 200, saved.text
+
+    first = await version_row(own, use_case_id, 1)
+    in_version = schedule_of(first["document"], TEAM_TIME_ZONE.key)
+    assert in_version is not None, "the draft's version holds the schedule its page shows"
+    assert (in_version.day, in_version.at) == ("every_day", "08:00")
+    digest = await own.row(
+        "SELECT digest FROM builder.use_case_versions WHERE use_case_id = %s AND version = 1",
+        use_case_id,
+    )
+    assert digest is not None and digest["digest"] == run_digest(first["document"])
+    shown = (await view(own, use_case_id))["schedule"]
+    assert (shown["day"], shown["at"]) == ("every_day", "08:00")
+
+    await own.planner.deployed(use_case_id)
+
+    live = await view(own, use_case_id)
+    assert live["state"] == "on"
+    assert (live["schedule"]["day"], live["schedule"]["at"]) == ("every_day", "08:00")
+    workflow = await own.row(
+        "SELECT n8n_workflow_id FROM builder.use_cases WHERE use_case_id = %s", use_case_id
+    )
+    assert workflow is not None
+    held = own.n8n.workflows[workflow["n8n_workflow_id"]]
+    assert schedule_of(held, TEAM_TIME_ZONE.key) == in_version, "n8n runs it at 8:00"
+
+
+async def test_a_draft_s_page_shows_the_schedule_its_version_holds(own: N8nLab):
+    """One source: a schedule saved only in the Portal's store, as drafts before I8 kept it, is
+    not shown as when the draft will run, since Deploy to live would not send it."""
+    use_case_id = await draft_without_a_time(own)
+    stale = Schedule("every_day", "08:00", TEAM_TIME_ZONE.key)
+    await ScheduleBook(own.lab.h.db).save(UseCaseId(use_case_id), stale, CAROL)
+    assert (await view(own, use_case_id))["schedule"] is None
+
+
+async def test_safety_a_schedule_saved_after_the_press_ends_the_request_for_the_old_version(
+    own: N8nLab,
+):
+    """Bob is asked about the version Deploy to live was pressed on. A schedule saved after the
+    press changes that version, so his request ends, nothing goes live, and Carol presses again
+    to ask about the new one, with its time."""
+    use_case_id = await draft_without_a_time(own)
+    pressed = await own.planner.press(use_case_id, user="carol")
+    assert pressed.status_code == 200, pressed.text
+    await own.planner.work()
+    link = (await own.planner.read(use_case_id, user="carol"))["approval_link"]
+    path = f"/api/v1/use-cases/{use_case_id}/schedule"
+    saved = await own.lab.call("carol", "PUT", path, {**DAILY_EIGHT, "expected_version": 1})
+    assert saved.status_code == 200, saved.text
+
+    approved = await own.planner.approve(link.rsplit("/", 1)[1])
+    await own.planner.work()
+
+    assert approved.status_code >= 400, "the old request can’t be approved"
+    assert (await view(own, use_case_id))["state"] == "draft"
+    assert all(held["activeVersionId"] is None for held in own.n8n.workflows.values())
+    after = await own.planner.read(use_case_id, user="carol")
+    assert after["approval_link"] is None
+    assert after["can_deploy"], after["why_not_deploy"]
+    again = await own.planner.press(use_case_id, user="carol")
+    assert again.status_code == 200, again.text
+    assert (await own.planner.read(use_case_id, user="carol"))["approval_link"] != link
+
+
+async def test_saving_the_same_schedule_keeps_the_request_that_waits(own: N8nLab):
+    use_case_id = await draft_without_a_time(own)
+    path = f"/api/v1/use-cases/{use_case_id}/schedule"
+    body = {**DAILY_EIGHT, "expected_version": 1}
+    assert (await own.lab.call("carol", "PUT", path, body)).status_code == 200
+    assert (await own.planner.press(use_case_id, user="carol")).status_code == 200
+    await own.planner.work()
+    link = (await own.planner.read(use_case_id, user="carol"))["approval_link"]
+
+    assert (await own.lab.call("carol", "PUT", path, body)).status_code == 200
+
+    assert (await own.planner.read(use_case_id, user="carol"))["approval_link"] == link
+    assert (await own.planner.approve(link.rsplit("/", 1)[1])).status_code == 201
