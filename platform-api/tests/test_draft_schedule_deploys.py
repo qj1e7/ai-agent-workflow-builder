@@ -115,3 +115,45 @@ async def test_saving_the_same_schedule_keeps_the_request_that_waits(own: N8nLab
 
     assert (await own.planner.read(use_case_id, user="carol"))["approval_link"] == link
     assert (await own.planner.approve(link.rsplit("/", 1)[1])).status_code == 201
+
+
+async def test_safety_whoever_saved_the_time_on_a_draft_can_t_approve_its_deploy(own: N8nLab):
+    """The time is part of what goes live, so the person who set it is a party to the deploy,
+    beside the owner and the presser: nobody approves their own work."""
+    created = await own.lab.call(
+        "carol", "POST", "/api/v1/agent-use-cases", {**BODY, "schedule": None}
+    )
+    assert created.status_code == 201, created.text
+    use_case_id = created.json()["use_case_id"]
+    path = f"/api/v1/use-cases/{use_case_id}/schedule"
+    saved = await own.lab.call("alice", "PUT", path, {**DAILY_EIGHT, "expected_version": 1})
+    assert saved.status_code == 200, saved.text
+    assert (await own.planner.press(use_case_id, user="carol")).status_code == 200
+    await own.planner.work()
+    approval_id = (await own.planner.read(use_case_id, user="carol"))["approval_link"].rsplit(
+        "/", 1
+    )[1]
+
+    assert (await own.planner.approve(approval_id, user="alice")).status_code == 403
+    assert (await own.planner.approve(approval_id, user="bob")).status_code == 201
+
+
+async def test_a_time_saved_on_a_draft_is_tried_on_practice_systems_again(
+    own: N8nLab, monkeypatch: pytest.MonkeyPatch
+):
+    """Practice results belong to one version's digest, so a draft whose time changed is tried
+    again, as any version the platform lays out again is (ADR 0054)."""
+    use_case_id = await draft_without_a_time(own)
+    claimed: list[str] = []
+    simulations = own.lab.builder.simulations
+
+    async def claim(conn: Any, use_case: str, now: Any) -> None:
+        claimed.append(use_case)
+
+    monkeypatch.setattr(simulations, "claim", claim)
+    path = f"/api/v1/use-cases/{use_case_id}/schedule"
+    body = {**DAILY_EIGHT, "expected_version": 1}
+    assert (await own.lab.call("carol", "PUT", path, body)).status_code == 200
+    assert claimed == [use_case_id]
+    assert (await own.lab.call("carol", "PUT", path, body)).status_code == 200
+    assert claimed == [use_case_id], "the same time again changes nothing to try"
