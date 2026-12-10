@@ -2472,8 +2472,8 @@ const plainLabel = (k) => {
 /* Labels are compared as the eye reads them: NFKC, case folded, with invisible characters and extra spaces gone, and look-alike letters such as Cyrillic о as their Latin twin. */
 const LOOK_ALIKE = { 'а': 'a', 'е': 'e', 'о': 'o', 'р': 'p', 'с': 'c', 'у': 'y', 'х': 'x', 'і': 'i', 'ј': 'j', 'ѕ': 's', 'ο': 'o', 'α': 'a', 'ν': 'v', 'ι': 'i', 'κ': 'k', 'τ': 't' };
 const skeleton = (l) => [...l.normalize('NFKC').toLowerCase().replace(/\p{Cf}/gu, '').normalize('NFD').replace(/\p{Mn}/gu, '')].map((c) => LOOK_ALIKE[c] ?? c).join('').replace(/\s+/g, ' ').trim();
-/* A name as it is written, quoted, with every character outside plain ASCII shown as its code, so two names never look the same. */
-const asWritten = (k) => `“${[...k].map((c) => (c === '\\' ? '\\\\' : c >= ' ' && c <= '~' ? c : `\\u${c.codePointAt(0).toString(16).padStart(4, '0')}`)).join('')}”`;
+/* A name as it is written, quoted, with every character outside plain ASCII, and a space at either end or next to another, shown as its code, so two names never look the same. */
+const asWritten = (k) => { const cs = [...k]; return `“${cs.map((c, i) => (c === '\\' ? '\\\\' : (c > ' ' && c <= '~') || (c === ' ' && i > 0 && i < cs.length - 1 && cs[i - 1] !== ' ' && cs[i + 1] !== ' ') ? c : `\\u${c.codePointAt(0).toString(16).padStart(4, '0')}`)).join('')}”`; };
 const arLabels = (keys) => {
   const shown = keys.map(plainLabel);
   const quoted = keys.map(() => false);
