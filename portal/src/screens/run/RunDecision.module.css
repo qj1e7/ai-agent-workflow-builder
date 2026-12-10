@@ -147,9 +147,11 @@
   overflow-wrap: anywhere;
 }
 
+/* break-spaces keeps every space of the run's data, as pre-wrap does, but a space where a line breaks stays inside the box
+   instead of hanging past it. */
 .read dd {
   margin: 0;
-  white-space: pre-wrap;
+  white-space: break-spaces;
   overflow-wrap: anywhere;
 }
 
