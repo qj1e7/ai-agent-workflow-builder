@@ -296,9 +296,29 @@ def task_text(body: dict[str, Any]) -> str:
     return text.rpartition(mark)[2]
 
 
+def books_a_room(task: str) -> bool:
+    words = task.lower()
+    return "book" in words and "room" in words
+
+
+def card_draft(task: str) -> dict[str, Any]:
+    """The drafted agent. A task no tool on the list can do is a can't, naming what it lacks, as
+    a real model's draft must since a can't-do choice drafts too (627ca875e)."""
+    if books_a_room(task):
+        return {
+            **DRAFT,
+            "can_do": False,
+            "why_not": "No calendar tool.",
+            "blocks": [],
+            "approvals": [],
+            "missing_tools": [{"need": "Book rooms", "why": "No calendar tool is on the list."}],
+        }
+    return follow_up_draft(task) if FOLLOW_UP.search(task) else DRAFT
+
+
 def choice(task: str) -> dict[str, Any]:
     words = task.lower()
-    if "book" in words and "room" in words:
+    if books_a_room(task):
         return {
             "decision": "cannot_do",
             "agents": [],
@@ -676,11 +696,7 @@ def forced(body: dict[str, Any], name: str) -> dict[str, Any]:
     if mode == "broken":
         return call(name, BROKEN, 0)
     if "draft" in lowered:
-        return call(
-            name,
-            follow_up_draft(task_text(body)) if FOLLOW_UP.search(task_text(body)) else DRAFT,
-            0,
-        )
+        return call(name, card_draft(task_text(body)), 0)
     if "choice" in lowered:
         return call(name, choice(task_text(body)), 0)
     if "questionreply" in lowered:
