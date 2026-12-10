@@ -1,5 +1,6 @@
 import type { ReactNode } from 'react'
 import type { PartView, PlannerReply } from '../../api/types'
+import { useDrafted } from '../../api/draftedQueries'
 import { useWatchlist } from '../../api/queries'
 import { useOperatorsSay } from '../../shell/OperatorsNote'
 import { buttonClassName } from '../../ui/Button'
@@ -71,7 +72,9 @@ export function crossParts(parts: readonly PartView[], context: CrossContext = {
  * drafted card, a part the Planner can't do yet has Ask the team, with what they typed, as on the set-up card.
  */
 export function Leftovers({ reply, ask, typed }: { reply: PlannerReply; ask?: (text: string) => void; typed?: string }) {
-  const parts = leftoverParts(reply)
+  // The drafted card's own read, shared through the cache: a draft the drafter couldn't make draws no crosses.
+  const drafted = useDrafted(reply.answer === 'draft_started' ? (reply.drafted_id ?? '') : '')
+  const parts = leftoverParts(reply, drafted.data?.state)
   const watchlist = useWatchlist({ enabled: parts.some((part) => part.reason === 'own_time') })
   const operators = useOperatorsSay()
   const operator = useAsker() === 'operator'

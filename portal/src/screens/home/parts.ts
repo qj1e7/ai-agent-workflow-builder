@@ -1,4 +1,4 @@
-import type { CantReply, CantRowView, PartReason, PartView, PlannerReply, ScheduleView } from '../../api/types'
+import type { CantReply, CantRowView, DraftedWorkflowView, PartReason, PartView, PlannerReply, ScheduleView } from '../../api/types'
 import { clockWords, repeatWords } from '../software/software'
 import { andList, clashChosen, isClash, type When } from './card'
 
@@ -189,9 +189,10 @@ function holdsCard(reply: PlannerReply): boolean {
  * answer’s card already names what it can’t do, so only the clauses it didn’t read are added. A card inside the answer asks its
  * own clash and days, so they aren’t drawn twice. A refusal that offers a set-up with a yes draws none, and one that offers none
  * draws why it can’t do the rest, past the skip its card names. Which software, places to start and the offline answer draw none.
- * A draft the drafter took on keeps the crosses the set-up card would have held, since the platform keeps them as its Left out.
+ * A draft the drafter took on keeps the crosses the set-up card would have held, since the platform keeps them as its Left out,
+ * until `drafted`, its state, says the drafter couldn’t make it, which its card says why, or it was discarded.
  */
-export function leftoverParts(reply: PlannerReply): PartView[] {
+export function leftoverParts(reply: PlannerReply, drafted?: DraftedWorkflowView['state']): PartView[] {
   const above = (parts: readonly PartView[]) => parts.filter((part) => part.mark !== 'will_do' && !(holdsCard(reply) && asksOnCard(part)))
   switch (reply.answer) {
     case 'setup_card':
@@ -204,7 +205,8 @@ export function leftoverParts(reply: PlannerReply): PartView[] {
     case 'didnt_follow':
       return []
     case 'draft_started':
-      return reply.drafted_id === null ? [] : reply.parts.filter((part) => part.mark === 'cant' && crossesOnCard(part))
+      if (reply.drafted_id === null || drafted === 'not_drafted' || drafted === 'discarded') return []
+      return reply.parts.filter((part) => part.mark === 'cant' && crossesOnCard(part))
     case 'cant': {
       // A card names each can't with something to build, once. One with nothing to build, as a yes that can't be skipped, is drawn
       // here. A time of its own beside a software card is the card's.

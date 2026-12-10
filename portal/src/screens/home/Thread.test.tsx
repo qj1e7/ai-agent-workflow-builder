@@ -3,6 +3,7 @@ import { renderToStaticMarkup } from 'react-dom/server'
 import { MemoryRouter } from 'react-router'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import drafting from '../../../../contracts/fixtures/builder/drafted.drafting.json'
+import notDrafted from '../../../../contracts/fixtures/builder/drafted.not-drafted.json'
 import editChoices from '../../../../contracts/fixtures/planner/answer.edit.choices.json'
 import question from '../../../../contracts/fixtures/planner/answer.question.json'
 import refused from '../../../../contracts/fixtures/planner/answer.refused.json'
@@ -155,5 +156,27 @@ describe('a draft the Planner started', () => {
     expect(crosses).toContain('Can’t do: “Colour them by team” I didn’t follow this part.')
     expect(crosses, 'a part it does is no cross').not.toContain('Every Friday at 5pm')
     expect(html.indexOf('Each part of your request'), 'above the card').toBeLessThan(html.indexOf('Drafting it as an n8n workflow'))
+  })
+
+  it('draws no crosses above a draft the drafter couldn’t make, so its card says why once, with one Ask the team', () => {
+    const typed = 'Every Friday, print the list of tickets we closed this week'
+    const view = notDrafted as DraftedWorkflowView
+    const parts: PlannerReply['parts'] = [{ text: 'print the list', mark: 'cant', reason: 'cant_do', note: 'I can’t print yet.', choices: [] }]
+    let thread = threadReducer(EMPTY, { type: 'sent', text: typed, chat: 'c1', at: Date.now() })
+    thread = threadReducer(thread, { type: 'answered', reply: { trace_id: null, answer: 'draft_started', drafted_id: view.drafted_id, refused: null, parts }, typed })
+    const session = createDevSession(null)
+    const client = new QueryClient()
+    client.setQueryData(draftedKey(session.cacheScope(), view.drafted_id), view)
+    const html = renderToStaticMarkup(
+      <QueryClientProvider client={client}>
+        <ApiProvider session={session} platformFetch={fetch} origin="http://portal.test">
+          <MemoryRouter>
+            <Thread thread={thread} now={new Date()} page={{ ask: () => undefined, edit: () => undefined, box: () => undefined }} />
+          </MemoryRouter>
+        </ApiProvider>
+      </QueryClientProvider>,
+    )
+    expect(html).not.toContain('Each part of your request')
+    expect(html.match(/>Ask the team</g)).toHaveLength(1)
   })
 })

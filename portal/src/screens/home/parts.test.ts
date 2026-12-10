@@ -137,6 +137,12 @@ describe('a draft the Planner started', () => {
   it('draws none beside a draft that never started', () => {
     expect(leftoverParts(started([colour], null))).toEqual([])
   })
+
+  it('draws none once the drafter couldn’t draft it or it was discarded: its card says why, and nothing is set up without them', () => {
+    expect(leftoverParts(started([colour, vpn]), 'drafting')).toEqual([colour, vpn])
+    expect(leftoverParts(started([colour, vpn]), 'not_drafted')).toEqual([])
+    expect(leftoverParts(started([colour, vpn]), 'discarded')).toEqual([])
+  })
 })
 
 describe('a refusal’s rest', () => {
