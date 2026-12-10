@@ -314,11 +314,17 @@ class Store:
     async def last_finished_start(
         self, uow: UnitOfWork, use_case_id: UseCaseId, before: RunId
     ) -> datetime | None:
-        """When the latest earlier run of this use case that finished (succeeded) started."""
+        """When the latest earlier run of this use case that finished (succeeded) started. A test
+        run writes nothing, so it never counts: an Operator's, Deploy to live's own test run of a
+        draft, or one beside the version in use (I17). Otherwise the first real run after Deploy
+        to live would search only what was created that day."""
         row = await (
             await uow.conn.execute(
                 "SELECT started_at FROM orchestration.runs "
                 "WHERE use_case_id = %s AND state = 'Succeeded' AND run_id <> %s "
+                "AND NOT COALESCE((spec ->> 'test')::boolean, false) "
+                "AND NOT COALESCE((spec ->> 'stops_at_gate')::boolean, false) "
+                "AND NOT COALESCE((spec ->> 'beside')::boolean, false) "
                 "AND started_at < (SELECT started_at FROM orchestration.runs WHERE run_id = %s) "
                 "ORDER BY started_at DESC, run_id DESC LIMIT 1",
                 (use_case_id, before, before),

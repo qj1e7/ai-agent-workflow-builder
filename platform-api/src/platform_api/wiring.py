@@ -1174,6 +1174,7 @@ async def build(settings: Settings) -> Services:
         db, deploy_approvals, deploys, builder, n8n.drafts, places=places
     )
     builder.when_deleted(planner_deploys.deleted)
+    builder.when_draft_changed(planner_deploys.draft_changed)
     drafted.serve_side(planner_deploys.side)
     redeploys = Redeploys(
         db,
