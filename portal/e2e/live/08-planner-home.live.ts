@@ -301,7 +301,8 @@ test.describe('with the AI model on', () => {
       await expect(card(page), 'the Planner answers with a set-up card').toBeVisible()
       const parts = card(page).getByRole('list', { name: 'Each part of your request' })
       // ADR 0061: the card lays out an Ask an Approver step before the write, as its own row, which the Operator may remove before Deploy to live.
-      await expect(parts.locator('[data-part]').evaluateAll((rows) => rows.map((row) => row.getAttribute('data-part')))).resolves.toEqual(['Watch', 'When', 'Then', 'approval-step-0'])
+      // Polled: the Approval step row comes with the plan, a moment after the card.
+      await expect.poll(() => parts.locator('[data-part]').evaluateAll((rows) => rows.map((row) => row.getAttribute('data-part')))).toEqual(['Watch', 'When', 'Then', 'approval-step-0'])
       await expect(parts.locator('[data-part="approval-step-0"]'), 'the step stands before the ticket, and says so').toContainText('It waits for an Approver on each run, before each ticket is made.')
       await expect(parts.locator('[data-part="Then"]'), 'what it writes needs approval, and says so').toContainText('Each ticket needs an Approver’s approval in the Portal, after a notice in Teams.')
       await expect(pillOf(page)).toHaveText('Draft')
