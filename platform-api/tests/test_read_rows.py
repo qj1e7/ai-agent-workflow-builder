@@ -67,14 +67,14 @@ def test_a_list_of_fields_is_rows_with_plain_labels_and_exact_values():
     )
     assert findings.parts == (
         (
-            ShownRow("Software id", "sw_01M9", "text"),
-            ShownRow("State", "behind", "text"),
-            ShownRow("Newest", "1.2.16", "text"),
-            ShownRow("New versions", '["1.2.16", "1.2.15"]', "list"),
-            ShownRow("Not found", "false", "true_or_false"),
-            ShownRow("Vulnerabilities", "[]", "list"),
-            ShownRow("Detail", "null", "empty"),
-            ShownRow("Count", "2.0", "number"),
+            ShownRow("Software id", "sw_01M9", "text", "software_id"),
+            ShownRow("State", "behind", "text", "state"),
+            ShownRow("Newest", "1.2.16", "text", "newest"),
+            ShownRow("New versions", '["1.2.16", "1.2.15"]', "list", "new_versions"),
+            ShownRow("Not found", "false", "true_or_false", "not_found"),
+            ShownRow("Vulnerabilities", "[]", "list", "vulnerabilities"),
+            ShownRow("Detail", "null", "empty", "detail"),
+            ShownRow("Count", "2.0", "number", "count"),
         ),
     )
 
@@ -94,9 +94,9 @@ def test_fields_are_one_group_of_rows():
     [owner] = shown_fields({"owner": {"login": "alee", "id": 7, "teams": {"a": 1}}})
     assert owner.parts == (
         (
-            ShownRow("Login", "alee", "text"),
-            ShownRow("Id", "7", "number"),
-            ShownRow("Teams", '{"a": 1}', "fields"),
+            ShownRow("Login", "alee", "text", "login"),
+            ShownRow("Id", "7", "number", "id"),
+            ShownRow("Teams", '{"a": 1}', "fields", "teams"),
         ),
     )
 
@@ -141,3 +141,61 @@ def test_the_approval_card_shows_the_rows_and_no_raw_list():
     said = card.model_dump_json()
     assert "Findings: Software id: sw_01M9, State: behind" in said
     assert "software_id" not in said
+
+
+CLASH: dict[str, Json] = {
+    "software_id": "sw_1",
+    "software-id": "sw_2",
+    "softwareId": "sw_3",
+    "Software id": "sw_4",
+    "state": "behind",
+}
+"""Four names that read "Software id" in plain words, as data from outside may hold them."""
+
+
+def test_names_that_read_the_same_show_as_they_are_so_no_two_labels_match():
+    """The security review of the rows: two fields with different values under one label would
+    mislead the Approver about what they approve. Each keeps its own name, and the others still
+    read in plain words."""
+    fields = shown_fields(CLASH)
+    assert [f.label for f in fields] == [
+        "software_id",
+        "software-id",
+        "softwareId",
+        "Software id",
+        "State",
+    ]
+    assert [f.value for f in fields] == ["sw_1", "sw_2", "sw_3", "sw_4", "behind"]
+
+
+def test_a_group_of_rows_keeps_its_labels_apart_too():
+    [found] = shown_fields({"found": [CLASH, {"software_id": "sw_5", "state": "ok"}]})
+    clashing, alone = found.parts
+    assert [(row.label, row.name, row.value) for row in clashing] == [
+        ("software_id", "software_id", "sw_1"),
+        ("software-id", "software-id", "sw_2"),
+        ("softwareId", "softwareId", "sw_3"),
+        ("Software id", "Software id", "sw_4"),
+        ("State", "state", "behind"),
+    ]
+    assert [row.label for row in alone] == ["Software id", "State"], (
+        "only names that clash in the same group keep their own name"
+    )
+
+
+def test_a_label_that_matches_another_field_s_own_name_is_kept_apart():
+    """ "A b" reads as itself, and so do a_b and aB once they clash with it. No label is shown
+    twice, whatever the names."""
+    labels = [f.label for f in shown_fields({"a_b": 1, "aB": 2, "A b": 3, "c": 4})]
+    assert labels == ["a_b", "aB", "A b", "C"]
+    assert len(set(labels)) == len(labels)
+
+
+def test_the_teams_card_keeps_clashing_names_apart():
+    [line] = Asked(items=(CLASH,)).item_lines
+    assert line == (
+        "software_id: sw_1 · software-id: sw_2 · softwareId: sw_3 · Software id: sw_4 · "
+        "State: behind"
+    )
+    [rows] = Asked(items=({"found": [CLASH]},)).item_lines
+    assert rows.startswith("Found: software_id: sw_1, software-id: sw_2, softwareId: sw_3, ")

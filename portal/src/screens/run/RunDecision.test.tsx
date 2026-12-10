@@ -236,8 +236,20 @@ describe('the run page’s decision, for a request that proposes nothing', () =>
     expect(html.match(/data-read-part/g), 'one group per entry of the list').toHaveLength(2)
   })
 
+  it('keeps each field’s own name one hover away, on a label in plain words, and leaves it off where the label is the name', () => {
+    expect(html).toContain('<dt title="userPrincipalName">User principal name</dt>')
+    expect(html, 'and on a row of a list').toContain('<dt title="groupId">Group id</dt>')
+    const clash: ReadFieldView[] = [
+      { name: 'software_id', label: 'software_id', value: 'sw_1', kind: 'text', parts: [] },
+      { name: 'softwareId', label: 'softwareId', value: 'sw_2', kind: 'text', parts: [] },
+    ]
+    const drawn = draw({ ...ERIN, read: [{ fields: clash }] }, { found: null, me: 'erin' })
+    expect(drawn, 'names that would read the same show as they are, from the platform').toContain('<dt>software_id</dt>')
+    expect(drawn).toContain('<dt>softwareId</dt>')
+  })
+
   it('draws a list of lone values one per line, and a list with nothing in it as its value', () => {
-    const lone = (value: string) => [{ label: null, value, kind: 'text' as const }]
+    const lone = (value: string) => [{ label: null, name: null, value, kind: 'text' as const }]
     const fields: ReadFieldView[] = [
       { name: 'tags', label: 'Tags', value: '["a", "b"]', kind: 'list', parts: [lone('a'), lone('b')] },
       { name: 'none', label: 'None', value: '[]', kind: 'list', parts: [] },
@@ -279,7 +291,7 @@ describe('the run page’s decision, for a request that proposes nothing', () =>
     ]
     const drawn = text(draw({ ...ERIN, read: [{ fields }] }, { found: null, me: 'erin' }))
     expect(drawn).toContain('code 5 count 5 Number said null gone Empty on true True or false ids [] List more {} Fields')
-    const nested: ReadFieldView = { ...field('owner', '{"n": 5, "on": true}', 'fields'), parts: [[{ label: 'N', value: '5', kind: 'number' }, { label: 'On', value: 'true', kind: 'true_or_false' }]] }
+    const nested: ReadFieldView = { ...field('owner', '{"n": 5, "on": true}', 'fields'), parts: [[{ label: 'N', name: 'n', value: '5', kind: 'number' }, { label: 'On', name: 'on', value: 'true', kind: 'true_or_false' }]] }
     expect(text(draw({ ...ERIN, read: [{ fields: [nested] }] }, { found: null, me: 'erin' })), 'and a row inside a list or fields too').toContain('owner N 5 Number On true True or false')
   })
 

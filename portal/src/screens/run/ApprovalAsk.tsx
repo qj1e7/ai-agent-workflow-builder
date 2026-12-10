@@ -64,6 +64,12 @@ function TextValue({ value }: { value: string }) {
   )
 }
 
+/**
+ * A field's own name, one hover away from its plain label, so a label always leads back to its field. None where the label is
+ * the name: the platform shows two names that would read the same as they are, so no two labels on an item match.
+ */
+const ownName = ({ label, name }: { label: string | null; name: string | null }) => (name !== null && name !== label ? name : undefined)
+
 /** A value as it is, with what it is beside any value that isn't text. */
 function Value({ value, kind }: Pick<ReadRowView, 'value' | 'kind'>) {
   return (
@@ -88,7 +94,7 @@ function Parts({ parts }: { parts: readonly (readonly ReadRowView[])[] }) {
             <dl className={styles['rows']}>
               {rows.map((row, at) => (
                 <div key={at}>
-                  <dt>{row.label}</dt>
+                  <dt title={ownName(row)}>{row.label}</dt>
                   <dd>
                     <Value value={row.value} kind={row.kind} />
                   </dd>
@@ -116,7 +122,7 @@ function Item({ item, number }: { item: ReadItemView; number: number }) {
       <dl>
         {item.fields.map((field, index) => (
           <div key={index} className={field.parts.length > 0 ? styles['nested'] : undefined}>
-            <dt>{field.label}</dt>
+            <dt title={ownName(field)}>{field.label}</dt>
             <dd>{field.parts.length > 0 ? <Parts parts={field.parts} /> : <Value value={field.value} kind={field.kind} />}</dd>
           </div>
         ))}

@@ -122,6 +122,10 @@ class ReadRowView(WireModel):
         description="The exact value: a string as it is, anything else as compact JSON."
     )
     kind: ValueKind = Field(description="What the value is, as for a field.")
+    name: str | None = Field(
+        description="The field's own name, as the run's data holds it, or null for an entry of a "
+        "list on its own."
+    )
 
 
 class ReadFieldView(WireModel):
@@ -136,7 +140,8 @@ class ReadFieldView(WireModel):
         "a number, true or false, empty (null), a list, or fields of their own."
     )
     label: str = Field(
-        description='The field\'s name in plain words, such as "Software id" for software_id.'
+        description='The field\'s name in plain words, such as "Software id" for software_id, or '
+        "its own name when two fields side by side would read the same, so no two labels match."
     )
     parts: list[list[ReadRowView]] = Field(
         description="A list or fields with something in them, as rows to read in place of the "

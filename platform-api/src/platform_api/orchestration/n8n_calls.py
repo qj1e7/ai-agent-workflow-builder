@@ -15,6 +15,7 @@ import hashlib
 import hmac
 import json
 import re
+from collections import Counter
 from collections.abc import Awaitable, Mapping, Sequence
 from dataclasses import asdict, dataclass, replace
 from datetime import datetime, timedelta
@@ -249,11 +250,12 @@ DG-ASK, minor 5)."""
 class ShownRow:
     """One row of a list or fields the run read: a plain label and the exact value, or no label
     for a value that is an entry of a list on its own. A list or fields inside the row stays
-    compact JSON."""
+    compact JSON. `name` is the field's own name, None for an entry on its own."""
 
     label: str | None
     value: str
     kind: ValueKind
+    name: str | None = None
 
 
 @dataclass(frozen=True)
@@ -305,8 +307,8 @@ def shown_fields(item: Mapping[str, Json]) -> tuple[ShownField, ...]:
     """Each field by its name, with its whole value as text: a string as it is, anything else as
     compact JSON. The values are the run's data, so a reader shows them as data."""
     return tuple(
-        ShownField(name, _text_of(value), _kind_of(value), plain_label(name), _parts_of(value))
-        for name, value in item.items()
+        ShownField(name, _text_of(value), _kind_of(value), label, _parts_of(value))
+        for (name, value), label in zip(item.items(), labels_of(list(item)), strict=True)
     )
 
 
@@ -316,8 +318,8 @@ def _text_of(value: Json) -> str:
 
 def _rows_of(fields: Mapping[str, Json]) -> tuple[ShownRow, ...]:
     return tuple(
-        ShownRow(plain_label(name), _text_of(value), _kind_of(value))
-        for name, value in fields.items()
+        ShownRow(label, _text_of(value), _kind_of(value), name)
+        for (name, value), label in zip(fields.items(), labels_of(list(fields)), strict=True)
     )
 
 
@@ -343,6 +345,22 @@ _WORD_BREAKS: Final = (
     re.compile(r"(?<=[a-z0-9])(?=[A-Z])"),
     re.compile(r"(?<=[A-Z])(?=[A-Z][a-z])"),
 )
+
+
+def labels_of(names: Sequence[str]) -> list[str]:
+    """The labels of fields shown side by side, in one item or one group of rows: each name in
+    plain words, unless that would read the same as another label there. Then the field shows by
+    its own name, so no two labels match and each one leads back to its field. Plain words lose
+    what tells software_id from softwareId, and the run's data may come from outside, so two
+    fields with different values must never read as one (the security review of the rows)."""
+    shown = [plain_label(name) for name in names]
+    while True:
+        seen = Counter(shown)
+        clashing = [at for at, label in enumerate(shown) if seen[label] > 1 and label != names[at]]
+        if not clashing:
+            return shown
+        for at in clashing:
+            shown[at] = names[at]
 
 
 def plain_label(name: str) -> str:

@@ -14928,7 +14928,7 @@
             "description": "What the value is, so the page tells the number 5 from the text \"5\": text, a number, true or false, empty (null), a list, or fields of their own."
           },
           "label": {
-            "description": "The field's name in plain words, such as \"Software id\" for software_id.",
+            "description": "The field's name in plain words, such as \"Software id\" for software_id, or its own name when two fields side by side would read the same, so no two labels match.",
             "title": "Label",
             "type": "string"
           },
@@ -15093,6 +15093,18 @@
             "description": "The field's name in plain words, or null for an entry of a list on its own.",
             "title": "Label"
           },
+          "name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The field's own name, as the run's data holds it, or null for an entry of a list on its own.",
+            "title": "Name"
+          },
           "value": {
             "description": "The exact value: a string as it is, anything else as compact JSON.",
             "title": "Value",
@@ -15102,7 +15114,8 @@
         "required": [
           "label",
           "value",
-          "kind"
+          "kind",
+          "name"
         ],
         "title": "ReadRowView",
         "type": "object"

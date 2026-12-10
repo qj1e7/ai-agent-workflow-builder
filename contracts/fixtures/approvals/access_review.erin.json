@@ -99,34 +99,40 @@
               {
                 "label": "Group id",
                 "value": "grp-entra-admins",
-                "kind": "text"
+                "kind": "text",
+                "name": "groupId"
               },
               {
                 "label": "Display name",
                 "value": "Entra admins",
-                "kind": "text"
+                "kind": "text",
+                "name": "displayName"
               },
               {
                 "label": "Roles",
                 "value": "[\"Owner\"]",
-                "kind": "list"
+                "kind": "list",
+                "name": "roles"
               }
             ],
             [
               {
                 "label": "Group id",
                 "value": "grp-gitlab-owners",
-                "kind": "text"
+                "kind": "text",
+                "name": "groupId"
               },
               {
                 "label": "Display name",
                 "value": "GitLab owners",
-                "kind": "text"
+                "kind": "text",
+                "name": "displayName"
               },
               {
                 "label": "Roles",
                 "value": "[]",
-                "kind": "list"
+                "kind": "list",
+                "name": "roles"
               }
             ]
           ]
