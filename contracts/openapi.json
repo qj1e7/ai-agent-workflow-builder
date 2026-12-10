@@ -14923,12 +14923,17 @@
       "ReadFieldView": {
         "additionalProperties": false,
         "properties": {
+          "as_written": {
+            "description": "True when the label is the name as it is written, since plain words would read like another label there. The name then needs no other place on the page.",
+            "title": "As Written",
+            "type": "boolean"
+          },
           "kind": {
             "$ref": "#/components/schemas/ValueKind",
             "description": "What the value is, so the page tells the number 5 from the text \"5\": text, a number, true or false, empty (null), a list, or fields of their own."
           },
           "label": {
-            "description": "The field's name in plain words, such as \"Software id\" for software_id, or its own name when two fields side by side would read the same, so no two labels match.",
+            "description": "The field's name in plain words, such as \"Software id\" for software_id, or its own name as it is written when two fields side by side would read alike: quoted, with every character outside plain ASCII as its code, so no two labels look the same.",
             "title": "Label",
             "type": "string"
           },
@@ -14959,7 +14964,8 @@
           "value",
           "kind",
           "label",
-          "parts"
+          "parts",
+          "as_written"
         ],
         "title": "ReadFieldView",
         "type": "object"
@@ -15077,6 +15083,11 @@
       "ReadRowView": {
         "additionalProperties": false,
         "properties": {
+          "as_written": {
+            "description": "True when the label is the name as it is written, as for a field.",
+            "title": "As Written",
+            "type": "boolean"
+          },
           "kind": {
             "$ref": "#/components/schemas/ValueKind",
             "description": "What the value is, as for a field."
@@ -15115,7 +15126,8 @@
           "label",
           "value",
           "kind",
-          "name"
+          "name",
+          "as_written"
         ],
         "title": "ReadRowView",
         "type": "object"

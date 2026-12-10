@@ -126,6 +126,9 @@ class ReadRowView(WireModel):
         description="The field's own name, as the run's data holds it, or null for an entry of a "
         "list on its own."
     )
+    as_written: bool = Field(
+        description="True when the label is the name as it is written, as for a field."
+    )
 
 
 class ReadFieldView(WireModel):
@@ -141,12 +144,17 @@ class ReadFieldView(WireModel):
     )
     label: str = Field(
         description='The field\'s name in plain words, such as "Software id" for software_id, or '
-        "its own name when two fields side by side would read the same, so no two labels match."
+        "its own name as it is written when two fields side by side would read alike: quoted, "
+        "with every character outside plain ASCII as its code, so no two labels look the same."
     )
     parts: list[list[ReadRowView]] = Field(
         description="A list or fields with something in them, as rows to read in place of the "
         "JSON: fields are one group, and each entry of a list is its own. The rows hold every "
         "field and the exact values of value. Empty for anything else."
+    )
+    as_written: bool = Field(
+        description="True when the label is the name as it is written, since plain words would "
+        "read like another label there. The name then needs no other place on the page."
     )
 
 
@@ -161,6 +169,7 @@ def read_field_view(field: ShownField) -> ReadFieldView:
         kind=field.kind,
         label=field.label,
         parts=[[ReadRowView(**asdict(row)) for row in part] for part in field.parts],
+        as_written=field.as_written,
     )
 
 
