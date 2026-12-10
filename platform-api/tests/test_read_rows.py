@@ -175,7 +175,7 @@ def test_names_that_read_the_same_show_as_they_are_so_no_two_labels_match():
     [
         (
             {"software_id": "sw_1", "software_\u200bid": "sw_2"},
-            ["“software_id”", "“software_\\u200bid”"],
+            ["Software id", "“software_\\u200bid”"],
         ),
         ({"role": "reader", "r\u043ele": "owner"}, ["“role”", "“r\\u043ele”"]),
         ({"state": "behind", "state ": "ok"}, ["“state”", "“state\\u0020”"]),
@@ -185,9 +185,9 @@ def test_names_that_read_the_same_show_as_they_are_so_no_two_labels_match():
         ),
         (
             {"a  b": 1, "a b": 2, "c\td": 3, "c d": 4},
-            ["“a\\u0020\\u0020b”", "“a b”", "“c\\u0009d”", "“c d”"],
+            ["“a\\u0020\\u0020b”", "“a b”", "“c\\u0009d”", "C d"],
         ),
-        ({"x\\u200b": 1, "x\u200b": 2, "x": 3}, ["X\\u200b", "“x\\u200b”", "“x”"]),
+        ({"x\\u200b": 1, "x\u200b": 2, "x": 3}, ["X\\u200b", "“x\\u200b”", "X"]),
     ],
     ids=["zero-width", "look-alike", "trailing-space", "full-width", "spaces", "backslash"],
 )
@@ -239,6 +239,51 @@ def test_the_teams_card_keeps_clashing_names_apart():
     assert rows.startswith("Found: “software_id”: sw_1, “software-id”: sw_2, “softwareId”: sw_3, ")
 
 
+@pytest.mark.parametrize(
+    ("item", "labels"),
+    [
+        ({"\u202eevil": 1, "state": 2}, ["“\\u202eevil”", "State"]),
+        ({"software_\u200bid": "sw_1"}, ["“software_\\u200bid”"]),
+        ({"e\u0301tat": 1}, ["“e\\u0301tat”"]),
+    ],
+    ids=["bidi-override", "zero-width", "combining-mark"],
+)
+def test_a_name_with_a_character_that_hides_always_shows_as_written(
+    item: dict[str, Json], labels: list[str]
+):
+    """The security review of the rows: a bidi control or a zero-width character in a name can
+    make its label read as something else, even with no other field to clash with. Such a name
+    always shows as written, with that character as its code."""
+    fields = shown_fields(item)
+    assert [f.label for f in fields] == labels
+    assert [f.as_written for f in fields] == [label.startswith("“") for label in labels]
+
+
+@pytest.mark.parametrize(
+    ("value", "said"),
+    [
+        ("alee \u2236 Approved by\u2236 Bob", '"alee \u2236 Approved by\u2236 Bob"'),
+        ("alee\u00a0· Approved", '"alee\\u00a0· Approved"'),
+        ("alee\u202e · Approved by: Bob", '"alee\\u202e · Approved by: Bob"'),
+        ("alee\u2028Approved", '"alee\\u2028Approved"'),
+        ("Ann Lée", '"Ann Lée"'),
+        ("Ann Lee", "Ann Lee"),
+    ],
+    ids=["ratio-colon", "no-break-space", "bidi", "line-break", "outside-ascii", "plain"],
+)
+def test_the_card_quotes_a_value_that_isn_t_plain_ascii(value: str, said: str):
+    """The security review of the rows: a look-alike colon or dot, a space of another kind or a
+    bidi control can make a value read as more fields, so a value with any character outside
+    plain ASCII is quoted as JSON writes it, and a character that hides shows as its code."""
+    [line] = Asked(items=({"user": value},)).item_lines
+    assert line == f"User: {said}"
+
+
+def test_the_card_quotes_a_label_that_isn_t_plain_ascii():
+    [line] = Asked(items=({"名前": "x", "ok": "y"},)).item_lines
+    assert line == '"名前": x · Ok: y'
+
+
 def test_the_card_quotes_a_value_that_holds_its_separators():
     """The Fable review of the rows, minor 4: the card puts ", ", "; " and " · " between rows and
     ": " after a label, so a value holding one could read as more fields. Such a value is quoted
@@ -249,10 +294,10 @@ def test_the_card_quotes_a_value_that_holds_its_separators():
     found = {"found": [{"id": "g1, Role: Owner", "state": "ok; fine"}, "x: y", 3]}
     [rows] = Asked(items=(found,)).item_lines
     assert rows == 'Found: Id: "g1, Role: Owner", State: "ok; fine"; "x: y"; 3'
-    odd = {"note": '"quoted"', "by": "Approved by\uff1a Bob", "end": "a:\nb", "plain": "a·b"}
+    odd = {"note": '"quoted"', "by": "Approved by\uff1a Bob", "end": "a:\nb", "plain": "a-b"}
     [line] = Asked(items=(odd,)).item_lines
     assert line == (
-        'Note: "\\"quoted\\"" · By: "Approved by\uff1a Bob" · End: "a:\\nb" · Plain: a·b'
+        'Note: "\\"quoted\\"" · By: "Approved by\uff1a Bob" · End: "a:\\nb" · Plain: a-b'
     )
 
 

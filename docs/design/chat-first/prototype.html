@@ -2474,9 +2474,11 @@ const LOOK_ALIKE = { 'а': 'a', 'е': 'e', 'о': 'o', 'р': 'p', 'с': 'c', 'у'
 const skeleton = (l) => [...l.normalize('NFKC').toLowerCase().replace(/\p{Cf}/gu, '').normalize('NFD').replace(/\p{Mn}/gu, '')].map((c) => LOOK_ALIKE[c] ?? c).join('').replace(/\s+/g, ' ').trim();
 /* A name as it is written, quoted, with every character outside plain ASCII, and a space at either end or next to another, shown as its code, so two names never look the same. */
 const asWritten = (k) => { const cs = [...k]; return `“${cs.map((c, i) => (c === '\\' ? '\\\\' : (c > ' ' && c <= '~') || (c === ' ' && i > 0 && i < cs.length - 1 && cs[i - 1] !== ' ' && cs[i + 1] !== ' ') ? c : `\\u${c.codePointAt(0).toString(16).padStart(4, '0')}`)).join('')}”`; };
+/* A name with a character that hides, such as a bidi control or a zero-width space, always shows as written. */
+const HIDES = /[\p{Cf}\p{Cc}\p{Mn}\p{Me}\u115f\u1160\u3164\uffa0\u2800]/u;
 const arLabels = (keys) => {
-  const shown = keys.map(plainLabel);
-  const quoted = keys.map(() => false);
+  const quoted = keys.map((k) => HIDES.test(k));
+  const shown = keys.map((k, i) => (quoted[i] ? asWritten(k) : plainLabel(k)));
   for (;;) {
     const sk = shown.map(skeleton);
     const clash = sk.map((x, i) => (!quoted[i] && sk.filter((y) => y === x).length > 1 ? i : -1)).filter((i) => i >= 0);
@@ -2502,8 +2504,8 @@ const arVal = (v) => {
 const arField = ([k, v], label) => `<div${arParts(v) ? ' class="ar-nested"' : ''}>${arDt(k, label, arParts(v) ? ` <span class="muted small">${nw(AR_KIND[arKind(v)])}</span>` : '')}<dd>${arVal(v)}</dd></div>`;
 const arFields = (it) => { const l = arLabels(Object.keys(it)); return Object.entries(it).map((e, i) => arField(e, l[i])).join(''); };
 /* The Teams card's short line for an item: the same rows in plain text, a list's entries one after another. */
-/* On the card a text holding one of its separators, or starting with a quote, is quoted as JSON writes it, so it never reads as more fields. */
-const cardText = (t) => (/ · |; |, |: |^"/.test(t) ? JSON.stringify(t) : t);
+/* On the card a text holding one of its separators, starting with a quote, or with any character outside plain ASCII is quoted as JSON writes it, a character that hides as its code, so it never reads as more fields. */
+const cardText = (t) => (/[^ -~]/.test(t) || / · |; |, |: |^"/.test(t) ? JSON.stringify(t).replace(/[\p{Cf}\p{Cc}\p{Mn}\p{Me}\p{Zl}\p{Zp}\u115f\u1160\u3164\uffa0\u2800]|(?! )\p{Zs}/gu, (c) => `\\u${c.codePointAt(0).toString(16).padStart(4, '0')}`) : t);
 const arCardVal = (v) => (arParts(v) ? arParts(v).map((p) => (p !== null && typeof p === 'object' && !Array.isArray(p) ? Object.entries(p).map(([k, x], i) => `${cardText(arLabels(Object.keys(p))[i])}: ${typeof x === 'string' ? cardText(x) : compact(x)}`).join(', ') : typeof p === 'string' ? cardText(p) : compact(p))).join('; ') : typeof v === 'string' ? cardText(v) : compact(v));
 /* Each value cut to 80 characters and each item to 300, as the platform cuts them. */
 const cutTo = (s, n) => (s.length > n ? `${s.slice(0, n - 1).trimEnd()}…` : s);

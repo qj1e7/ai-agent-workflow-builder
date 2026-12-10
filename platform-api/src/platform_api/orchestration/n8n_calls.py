@@ -362,9 +362,14 @@ def labels_of(names: Sequence[str]) -> list[str]:
     shows its own name as it is written (`as_written`), so no two labels look alike and each one
     leads back to its field. Plain words lose what tells software_id from softwareId, and the
     run's data may come from outside, so two fields with different values must never read as one
-    (the security review of the rows, and the Fable review's minor 3)."""
-    shown = [plain_label(name) for name in names]
-    written = [False] * len(names)
+    (the security review of the rows, and the Fable review's minor 3). A name with a character
+    that hides (`hides`), such as a bidi control, always shows as written, since its plain words
+    could read as something else even alone."""
+    written = [any(map(hides, name)) for name in names]
+    shown = [
+        as_written(name) if hidden else plain_label(name)
+        for name, hidden in zip(names, written, strict=True)
+    ]
     while True:
         seen = Counter(as_read(label) for label in shown)
         clashing = [
@@ -393,8 +398,15 @@ _LOOK_ALIKE: Final = str.maketrans(
 Armenian and a few Latin ones."""
 
 _HIDDEN: Final = frozenset("\u115f\u1160\u3164\uffa0\u2800")
-"""Letters that draw as nothing, beside the format characters, marks and controls `as_read`
-drops by their category."""
+"""Letters that draw as nothing, beside the format characters, marks and controls `hides` finds
+by their category."""
+
+
+def hides(c: str) -> bool:
+    """Whether a character draws as nothing, or only as a mark on another, so a reader can't see
+    it: a format character such as a zero-width space or a bidi control, a control, a combining
+    mark, or one of `_HIDDEN`."""
+    return c in _HIDDEN or unicodedata.category(c) in {"Cf", "Cc", "Mn", "Me"}
 
 
 def as_read(label: str) -> str:
@@ -402,11 +414,7 @@ def as_read(label: str) -> str:
     letters from other scripts that look Latin as their twin, case folded, with characters that
     draw as nothing or as a mark on another dropped, and spaces collapsed."""
     folded = unicodedata.normalize("NFKC", label).translate(_LOOK_ALIKE).casefold()
-    kept = "".join(
-        c
-        for c in unicodedata.normalize("NFD", folded)
-        if c not in _HIDDEN and unicodedata.category(c) not in {"Cf", "Cc", "Mn", "Me"}
-    )
+    kept = "".join(c for c in unicodedata.normalize("NFD", folded) if not hides(c))
     return " ".join(kept.split())
 
 
@@ -554,11 +562,32 @@ def _card_text(shown: ShownField | ShownRow) -> str:
 
 
 def _quoted_if_breaking(text: str) -> str:
-    """Text that holds what the card puts between fields, in any width, quoted as JSON writes
-    it, so a value such as "alee · Approved by: Bob" can't read as more fields (the Fable review
-    of the rows, minor 4)."""
-    flat = " ".join(unicodedata.normalize("NFKC", text).split())
-    return json.dumps(text, ensure_ascii=False) if _CARD_BREAKS.search(flat) else text
+    """Text that holds what the card puts between fields, in any width or with any kind of
+    space, or any character outside plain ASCII, quoted as JSON writes it, so a value such as
+    "alee · Approved by: Bob", or one with a look-alike colon or a bidi control, can't read as
+    more fields (the Fable review of the rows, minor 4, and the security review)."""
+    spaced = "".join(" " if _spaces(c) else c for c in text)
+    flat = " ".join(unicodedata.normalize("NFKC", spaced).split())
+    if all(" " <= c <= "~" for c in text) and not _CARD_BREAKS.search(flat):
+        return text
+    return "".join(
+        _json_code(c) if hides(c) or (c != " " and _spaces(c)) else c
+        for c in json.dumps(text, ensure_ascii=False)
+    )
+
+
+def _spaces(c: str) -> bool:
+    """Whether a character reads as a space, or as nothing, on the card."""
+    return c in _HIDDEN or unicodedata.category(c) in {"Cf", "Zs", "Zl", "Zp"}
+
+
+def _json_code(c: str) -> str:
+    """A character as JSON's code for it, so one that hides shows on the card."""
+    point = ord(c)
+    if point <= 0xFFFF:
+        return f"\\u{point:04x}"
+    point -= 0x10000
+    return f"\\u{0xD800 + (point >> 10):04x}\\u{0xDC00 + (point & 0x3FF):04x}"
 
 
 @dataclass(frozen=True)
