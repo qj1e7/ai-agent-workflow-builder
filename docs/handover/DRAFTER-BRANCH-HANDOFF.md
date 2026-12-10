@@ -58,7 +58,7 @@ scripts/local-up.sh                  # builds and starts the app and the sandbox
 | I10 | 9 Dec | The GitHub check says "didn't answer" for a repo that moved | Decided, to do |
 | I9 | 9 Dec | Saving a schedule on a live workflow can turn it off | Decided, to do |
 | I8 | 9 Dec | A schedule set on a draft is lost at Deploy to live | Decided, to do |
-| I7 | 8 Dec | Run now is hidden in More actions | In review (#415) |
+| I7 | 8 Dec | Run now is hidden in More actions | Done (5e72ee3f) |
 | I6 | 8 Dec | A draft has no Test run before Deploy to live | Decided, to do |
 | I5 | 8 Dec | Unfinished Planner cards show as extra rows in Workflows | In review (#416), changes asked |
 | I4 | 8 Dec | Fix it for me waits for a failed deploy, even when practice already failed | Decided, to do |
