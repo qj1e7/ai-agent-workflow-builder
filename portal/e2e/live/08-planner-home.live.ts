@@ -484,25 +484,42 @@ test.describe('with the AI model on', () => {
     return backend.get('alice', `/api/v1/use-cases/${newest?.use_case_id ?? ''}`)
   }
 
-  test('ANS-cross and ANS-left-out: a clause the Planner didn’t follow is crossed, the button sets up the part it can, and the workflow keeps it as Left out', async ({ browser, backend }, info) => {
-    const context = await devContext(browser, 'alice')
+  test('ANS-cross and ANS-left-out: a clause the Planner didn’t follow is crossed above the drafted card, and the workflow it deploys keeps it as Left out', async ({ browser, backend }, info) => {
+    test.slow()
+    const context = await devContext(browser, 'alice', { reducedMotion: true })
     const page = await context.newPage()
     const watch = watchPage(page)
     await page.goto('/')
-    await ask(page, `Every Friday at 5pm, ${STALE}. Colour them by team.`)
-    await expect(thread(page).getByText('Here’s what I understood.')).toBeVisible()
+    // ADR 0057: a clause the rules can't read sends the task to the drafter, and the Planner's cross stays above the drafted card.
+    const answer = await askAndWait(page, `Every Friday at 5pm, ${STALE}. Colour them by team.`)
+    const crossed = answer.getByRole('list', { name: 'Each part of your request' }).locator('[data-mark="no"]')
+    await expect(crossed).toHaveText(/Can’t do: “Colour them by team”\s*I didn’t follow this part\./)
     await expect(thread(page).getByRole('heading', { name: 'What I can’t do yet' }), 'a clause it didn’t follow is no can’t').toHaveCount(0)
-    await expect(crosses(page)).toHaveText(/Can’t do: “Colour them by team”\s*I didn’t follow this part\./)
-    await expect(whenPart(page)).toContainText('Every Friday at 17:00, Singapore time')
-    await fillTheRest(page, 'MOCK')
-    await expect(partCan(page), 'Set it up shows once nothing is left to answer').toBeVisible()
-    await expect(left(page).last(), 'nothing is left to answer, and the cross stays on the card').toHaveText('', { timeout: 30_000 })
-    await expect(crosses(page)).toHaveCount(1)
+    const drafted = answer.locator('section', { has: page.locator('[data-draft-pill]') })
+    await expect(drafted.locator('[data-draft-pill]'), 'the drafter works, then it is a Draft').toHaveText('Draft', { timeout: 90_000 })
+    await expect(crossed, 'the cross stays above the card once it is drafted').toHaveCount(1)
     await shot(page, info, 'r5-cross')
-    await partCan(page).click()
-    await expect(crosses(page), 'the cross stays on the card as it builds').toHaveCount(1)
-    await expect.poll(async () => (await leftOutOf(backend)).left_out, { message: 'the workflow keeps her words for the part with a cross', timeout: 30_000 }).toEqual(['Colour them by team'])
-    await page.goto(`/workflows/${(await leftOutOf(backend)).use_case_id}`)
+    // The card asks what the draft still needs, one question at a time, each with buttons.
+    for (const [question, pick] of [
+      ['How often should it run?', 'Fridays'],
+      ['Fridays, at what time?', '17:00'],
+      ['Who approves “Make the ticket” on each run?', 'Any Approver on the team'],
+    ] as const) {
+      await expect(drafted.getByText(question)).toBeVisible({ timeout: 30_000 })
+      await drafted.getByRole('button', { name: pick, exact: true }).click()
+      await expect(drafted.getByText(question)).toHaveCount(0, { timeout: 30_000 })
+    }
+    const pressed = page.waitForResponse((response) => response.request().method() === 'POST' && /\/api\/v1\/drafted-workflows\/[^/]+\/deploy$/.test(new URL(response.url()).pathname))
+    await drafted.getByRole('button', { name: 'Deploy to live', exact: true }).click()
+    const sent = (await (await pressed).json()) as { use_case_id: string; approval: { approval_id: string } | null }
+    expect(sent.approval, 'with approval on, Deploy to live asks an Approver first').not.toBeNull()
+    const approvalId = sent.approval?.approval_id ?? ''
+    const { digest } = await backend.get<{ digest: string }>('bob', `/api/v1/deploy-approvals/${approvalId}`)
+    await backend.post('bob', `/api/v1/deploy-approvals/${approvalId}/decisions`, { verdict: 'approve', digest }, undefined, [201])
+    await expect(answer.locator('[data-draft-pill]').last(), 'the test run passed, so it is on').toHaveText('On', { timeout: 120_000 })
+    const made = await backend.get<{ left_out: string[] }>('alice', `/api/v1/use-cases/${sent.use_case_id}`)
+    expect(made.left_out, 'the workflow keeps her words for the part with a cross').toEqual(['Colour them by team'])
+    await page.goto(`/workflows/${sent.use_case_id}`)
     await expect(main(page)).toContainText('Left out: “Colour them by team”. It was set up without that part.')
     await shot(page, info, 'r5-left-out-page')
     assertClean(watch)

@@ -453,14 +453,20 @@ test('the check can fail: a seeded overflow, a clipped label, an overlap, two un
 const LONG_CROSS = 'Colour them by team and order them by how long each one has waited, oldest first, with the name of whoever reported it beside each one'
 const CARD_SHOTS: ReadonlySet<number> = new Set([1920, 1280, 900, 390])
 
-/** Each state of the Planner's parts list, long crosses included, and the Left out line on a workflow's page (spec 6.5 and 7). */
+/**
+ * Each state of the Planner's parts list, long crosses included, and the Left out line on a workflow's page (spec 6.5 and 7). Since
+ * ADR 0057 a clause the rules can't read sends the task to the drafter, so the long cross and the part it can't do stand above a
+ * drafted card, which asks its own questions.
+ */
 for (const width of WIDTHS) {
   test(`the parts list fits with ticks, a long cross, a question, a clash and the part I can do, and so does Left out, as an Operator at ${String(width)} px`, async ({ browser, backend }) => {
     test.slow()
     // LangGraph is watched, so the own-time state is its own release check card (ADR 0053).
     await backend.freshWatchlist('alice')
     const drafts = async () => (await backend.get<{ drafts: { draft_id: string }[] }>('alice', '/api/v1/drafts')).drafts.map((draft) => draft.draft_id)
+    const draftedIds = async () => (await backend.get<{ drafted: { drafted_id: string }[] }>('alice', '/api/v1/drafted-workflows')).drafted.map((one) => one.drafted_id)
     const before = await drafts()
+    const draftedBefore = await draftedIds()
     const context = await devContext(browser, 'alice', { reducedMotion: true })
     const page = await context.newPage()
     await page.setViewportSize({ width, height: width > 900 ? 1000 : 844 })
@@ -478,11 +484,12 @@ for (const width of WIDTHS) {
       }
       if (problems.length) found.push(`${state} at ${String(width)} px:\n${describeProblems(problems).replace(/^/gm, '    ')}`)
     }
+    // Each state is ready once all its words show: a drafted card once it asks its first question.
     const states = [
-      ['a set-up card with ticks, a long cross and a question', 'card', `Find bug tickets in MOCK with no update for 10 days and create one ticket that lists them. ${LONG_CROSS}.`, 'How often?'],
-      ['the part I can do', 'part', 'Every Friday at 5pm, find tickets in MOCK with no update for 10 days that mention VPN and create one ticket that lists them', 'Ask the team'],
-      ['a watched software’s own time, its own release check', 'own-time', 'Watch LangGraph releases on the watchlist every Thursday at 7am', 'Thursday at 7:00'],
-      ['a clash between two days', 'clash', 'Every Monday and Friday at 9am, find bug tickets in MOCK with no update for 10 days and create one ticket that lists them', 'Monday or Friday?'],
+      ['a drafted card with ticks and a question, under long crosses', 'card', `Find bug tickets in MOCK with no update for 10 days and create one ticket that lists them. ${LONG_CROSS}.`, ['I can’t tell a ticket’s reporter yet.', 'How often should it run?']],
+      ['a drafted card under the part it can’t do, with Ask the team', 'part', 'Every Friday at 5pm, find tickets in MOCK with no update for 10 days that mention VPN and create one ticket that lists them', ['Ask the team', 'How often should it run?']],
+      ['a watched software’s own time, its own release check', 'own-time', 'Watch LangGraph releases on the watchlist every Thursday at 7am', ['Thursday at 7:00']],
+      ['a clash between two days', 'clash', 'Every Monday and Friday at 9am, find bug tickets in MOCK with no update for 10 days and create one ticket that lists them', ['Monday or Friday?']],
     ] as const
     try {
       await page.goto('/')
@@ -490,7 +497,7 @@ for (const width of WIDTHS) {
         await box.fill(words)
         await box.press('Enter')
         await expect(newest).toHaveAttribute('data-answer', 'true')
-        await expect(newest).toContainText(ready, { timeout: 20_000 })
+        for (const words of ready) await expect(newest).toContainText(words, { timeout: 90_000 })
         await check(state, name, newest)
       }
       const before = await page.evaluate(() => [window.scrollX, document.documentElement.scrollLeft])
@@ -513,6 +520,8 @@ for (const width of WIDTHS) {
       // The cards a newer answer replaced were kept as drafts, which alice's draft limit counts.
       await new Promise((resolve) => setTimeout(resolve, 1_500))
       for (const id of await drafts()) if (!before.includes(id)) await backend.send('DELETE', 'alice', `/api/v1/drafts/${id}`)
+      // So are the drafted workflows its requests started, which Home lists as saved drafts.
+      for (const id of await draftedIds()) if (!draftedBefore.includes(id)) await backend.send('POST', 'alice', `/api/v1/drafted-workflows/${id}/discard`)
     }
     expect(found, found.join('\n')).toEqual([])
   })
