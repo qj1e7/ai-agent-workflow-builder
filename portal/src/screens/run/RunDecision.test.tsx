@@ -1,4 +1,5 @@
 import alice from '@contracts/fixtures/approvals/apr_01JB8.alice.json'
+import { readFileSync } from 'node:fs'
 import erin from '@contracts/fixtures/approvals/access_review.erin.json'
 import bobTwo from '@contracts/fixtures/approvals/access_review.bob.json'
 import bob from '@contracts/fixtures/approvals/apr_01JB8.bob.json'
@@ -283,6 +284,15 @@ describe('the run page’s decision, for a request that proposes nothing', () =>
     expect(words).toContain('“Remove from group” Could change data in Microsoft Entra')
     expect(words).toContain('2 items. Approving passes these on to the next steps.')
     expect(words).toContain('bko@codesparks.example')
+  })
+
+  it('wraps a value inside its box, with no space left hanging past its edge at the end of a line (I17, the fit lane)', () => {
+    // Vitest blanks a CSS import, so the rule is read from the file. With pre-wrap a space where a line breaks hangs past the
+    // box, so a list such as [{"software_id": ...}] spilled its card by 3 px. break-spaces keeps every space, inside the box.
+    const css = readFileSync(new URL('./RunDecision.module.css', import.meta.url), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '')
+    const value = /\.read dd\s*\{([^}]*)\}/.exec(css)?.[1] ?? ''
+    expect(/white-space:\s*([^;]+);/.exec(value)?.[1]).toBe('break-spaces')
+    expect(value).toMatch(/overflow-wrap:\s*anywhere;/)
   })
 })
 
