@@ -6,6 +6,7 @@ import { buttonClassName } from '../../ui/Button'
 import { cx } from '../../ui/cx'
 import { IconCheck, IconX } from '../../ui/icons'
 import { useAsker } from './asker'
+import { askTheTeamOfCant } from './AskTheTeam'
 import { CrossNext } from './CrossNext'
 import { crossLabel, crossWords, leftoverParts, MARK_WORDS, watchlistRuns, type CrossContext, type Mark } from './parts'
 import styles from './PartsList.module.css'
@@ -66,15 +67,18 @@ export function crossParts(parts: readonly PartView[], context: CrossContext = {
 
 /**
  * The clauses an answer didn’t read, above its card. A time one software can’t have of its own is offered to the whole Software
- * watchlist, as a request they send: the Planner answers it with the edit card, so nothing changes until they save it.
+ * watchlist, as a request they send: the Planner answers it with the edit card, so nothing changes until they save it. Above a
+ * drafted card, a part the Planner can't do yet has Ask the team, with what they typed, as on the set-up card.
  */
-export function Leftovers({ reply, ask }: { reply: PlannerReply; ask?: (text: string) => void }) {
+export function Leftovers({ reply, ask, typed }: { reply: PlannerReply; ask?: (text: string) => void; typed?: string }) {
   const parts = leftoverParts(reply)
   const watchlist = useWatchlist({ enabled: parts.some((part) => part.reason === 'own_time') })
   const operators = useOperatorsSay()
   const operator = useAsker() === 'operator'
   if (parts.length === 0) return null
+  const team = reply.answer === 'draft_started' && typed !== undefined ? askTheTeamOfCant(typed) : null
   const offer = (part: PartView) => {
+    if (team) return team(part)
     if (!ask || !operator || part.reason !== 'own_time') return null
     const words = watchlistRuns(part.text)
     return (

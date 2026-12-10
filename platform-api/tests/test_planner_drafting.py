@@ -22,9 +22,12 @@ from platform_api.builder.planner import (
     DidntFollowReply,
     FreeReply,
     PartReply,
+    PartView,
     PlannerReply,
     RefusedReply,
+    ReplyReason,
     SetupCardReply,
+    left_out_of,
     to_the_drafter,
 )
 from platform_api.builder.planner_facts import PlannerFactsReader
@@ -35,6 +38,7 @@ from platform_api.orchestration import (
     CantRow,
     FreeReplyAnswer,
     PartAnswer,
+    PartMark,
     RequestPart,
     ScheduleBook,
     SetupCardAnswer,
@@ -245,6 +249,23 @@ async def test_a_task_goes_to_the_drafter_only_where_the_answer_can_t_lay_it_out
     assert to_the_drafter(reply, task) is drafted
 
 
+def test_a_draft_is_set_up_without_each_part_the_planner_crossed_as_the_set_up_card_keeps_them():
+    def part(text: str, mark: PartMark, reason: ReplyReason | None = None) -> PartView:
+        return PartView(text=text, mark=mark, reason=reason, note=None, choices=[])
+
+    parts = [
+        part("Every Friday at 5pm", "will_do"),
+        part("mention VPN", "cant", "cant_do"),
+        part("list them", "cant", "needs_the_rest"),
+        part("every Thursday at 7am", "cant", "own_time"),
+        part("how many days?", "question", "how_many_days"),
+        part("Colour them by team", "cant", "not_followed"),
+        part("Monday and Friday", "cant", "one_day"),
+    ]
+
+    assert left_out_of(parts) == ["mention VPN", "Colour them by team", "Monday and Friday"]
+
+
 def tasked(answer: CantAnswer | PartAnswer | SetupCardAnswer, words: str) -> Answered:
     """The runtime's answer to words its reading found ask for a task."""
     parts = [RequestPart(text=words, mark="cant", reason="cant_do")]
@@ -323,6 +344,51 @@ async def test_a_question_whose_answer_is_a_can_t_starts_nothing_and_offers_no_d
 
     assert reply["answer"] == "cant" and reply["draft_words"] is None
     assert chat.drafter.asked == []
+
+
+async def test_the_planner_s_crosses_stay_with_the_draft_it_starts_as_its_left_out(
+    chat: Chat, db: Database
+):
+    """The parts the Planner crossed stay above the drafted card and are what its workflow is set up
+    without, as Set it up keeps them on a card from our blocks (plan 4.6). A part only our blocks
+    couldn't run without, and a watch request's time of its own, are the set-up card's, never
+    left out of a draft."""
+    words = "Every Friday at 5pm, find tickets that mention VPN and list them. Colour them by team."
+    vpn = CantRow(kind="look_for", text="mention VPN", note="I can't search by this yet.")
+    parts = [
+        RequestPart(text="Every Friday at 5pm", mark="will_do"),
+        RequestPart(text="mention VPN", mark="cant", reason="cant_do", note=vpn.note),
+        RequestPart(text="list them", mark="cant", reason="needs_the_rest"),
+        RequestPart(text="Colour them by team", mark="cant", reason="not_followed"),
+    ]
+    chat.answers.result = Answered(answer=CantAnswer(cant=[vpn]), parts=parts, asks_for_a_task=True)
+
+    reply = await chat.say("carol", words)
+    await chat.drafted.settle()
+
+    assert reply["answer"] == "draft_started"
+    async with db.connection("builder") as conn:
+        row = await (
+            await conn.execute(
+                "SELECT left_out FROM builder.drafted_workflows WHERE drafted_id = %s",
+                (reply["drafted_id"],),
+            )
+        ).fetchone()
+    assert row is not None and row["left_out"] == ["mention VPN", "Colour them by team"]
+
+
+async def test_a_draft_asked_for_in_so_many_words_leaves_nothing_out(chat: Chat, db: Database):
+    reply = await chat.say("carol", WORDS)
+    await chat.drafted.settle()
+
+    async with db.connection("builder") as conn:
+        row = await (
+            await conn.execute(
+                "SELECT left_out FROM builder.drafted_workflows WHERE drafted_id = %s",
+                (reply["drafted_id"],),
+            )
+        ).fetchone()
+    assert row is not None and row["left_out"] == []
 
 
 async def test_a_watch_that_asks_for_more_than_the_watchlist_does_goes_to_the_drafter(chat: Chat):

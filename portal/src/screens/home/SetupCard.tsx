@@ -13,7 +13,7 @@ import { useMadeBySetUp, useSetUpOff } from '../../api/workflowQueries'
 import type { DraftView, InputKind, SimilarWorkflow, ToolId, ToolView } from '../../api/types'
 import { Button, buttonClassName } from '../../ui/Button'
 import { Card } from '../../ui/Card'
-import { AskTheTeam } from './AskTheTeam'
+import { askTheTeamOfCant } from './AskTheTeam'
 import { AlreadyHave } from './AlreadyHave'
 import { Pill } from '../../ui/Pill'
 import { Building, DraftPill } from './Building'
@@ -821,7 +821,7 @@ function SettingUp({ start, anyBlock }: { start: CardStart; anyBlock: ReactNode 
   const crosses = crossParts(
     form.marked.filter((part) => part.mark === 'cant'),
     { when: form.when, short: true },
-    (part) => (part.reason === 'cant_do' ? <AskTheTeam capability={part.text} starter={`I asked the Planner for: ${form.text}\n\nWhat it can’t do yet: ${part.text}`} /> : null),
+    askTheTeamOfCant(form.text),
   )
 
   if (phase.kind === 'dropped')

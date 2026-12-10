@@ -442,6 +442,9 @@ class Kept:
     """The revision whose refusal by the sandbox n8n went back to the drafter, once at most."""
     discarded_at: datetime | None = None
     """When its drafter discarded it. Nothing changes it, sets it up or lists it after that."""
+    left_out: tuple[str, ...] = ()
+    """The parts the Planner crossed on the words it started from, which the workflow it sets up
+    keeps as its Left out (plan 4.6)."""
 
     @property
     def newest(self) -> Revision:
@@ -1086,10 +1089,12 @@ class DraftedWorkflows:
         words: str,
         idempotency_key: str | None = None,
         same_words_within: timedelta | None = None,
+        left_out: Sequence[str] = (),
     ) -> DraftedWorkflowView | Refused:
         """A new drafted workflow, drafting its first revision now. The same key from the same
         Operator answers the drafted workflow it started, and so do the same words within
-        `same_words_within`, for a request with no key of its own."""
+        `same_words_within`, for a request with no key of its own. `left_out` is the parts the
+        Planner crossed on the words, which the workflow it sets up keeps as its Left out."""
         if PASTED_KEY.search(words):
             return Refused(KEY_PASTED)
         async with self._db.transaction("builder") as uow:
@@ -1124,8 +1129,8 @@ class DraftedWorkflows:
             drafted_id = new_id("dw")
             await uow.conn.execute(
                 "INSERT INTO builder.drafted_workflows (drafted_id, owner, created_at,"
-                " use_case_id, idempotency_key) VALUES (%s, %s, %s, %s, %s)",
-                (drafted_id, owner.user_id, uow.now, new_id("uc"), idempotency_key),
+                " use_case_id, idempotency_key, left_out) VALUES (%s, %s, %s, %s, %s, %s)",
+                (drafted_id, owner.user_id, uow.now, new_id("uc"), idempotency_key, list(left_out)),
             )
             await _begin(uow.conn, drafted_id, 1, owner.user_id, words, uow.now)
         self._draft_in_the_background(drafted_id, 1)
@@ -3109,7 +3114,7 @@ async def _kept(conn: Connection, drafted_id: str) -> Kept | None:
         await conn.execute(
             "SELECT drafted_id, owner, use_case_id, set_up_at, set_up_approval,"
             " set_up_trying_at, set_up_n8n_id, set_up_problem, in_n8n_id, in_n8n_by,"
-            " in_n8n_since, in_n8n_revision, sandbox_sent_back, discarded_at"
+            " in_n8n_since, in_n8n_revision, sandbox_sent_back, discarded_at, left_out"
             " FROM builder.drafted_workflows WHERE drafted_id = %s",
             (drafted_id,),
         )
@@ -3168,6 +3173,7 @@ async def _kept(conn: Connection, drafted_id: str) -> Kept | None:
         in_n8n,
         row["sandbox_sent_back"],
         row["discarded_at"],
+        tuple(str(part) for part in row["left_out"]),
     )
 
 
@@ -3254,15 +3260,16 @@ async def _insert_use_case(
 ) -> None:
     """Version 1 is the pressed revision as n8n holds it, a Draft that the deploy's turn on
     publishes (ADR 0044). Everyone who described it, changed it, answered it or pressed Deploy to
-    live is one of its authors, so a run of it is their work too, as Made in n8n's maker's is."""
+    live is one of its authors, so a run of it is their work too, as Made in n8n's maker's is.
+    It keeps the parts the Planner crossed as its Left out, as Set it up does (plan 4.6)."""
     newest = kept.newest
     assert newest.plan is not None
     authors = [Publication(p, "portal") for p in sorted(parties)]
     await conn.execute(
         "INSERT INTO builder.use_cases (use_case_id, owner, created_at, current_version,"
         " left_out, draft, engine, n8n_workflow_id, n8n_draft_id)"
-        " VALUES (%s, %s, %s, 1, '{}', true, 'own', %s, %s)",
-        (kept.use_case_id, kept.owner, now, workflow_id, version_id),
+        " VALUES (%s, %s, %s, 1, %s, true, 'own', %s, %s)",
+        (kept.use_case_id, kept.owner, now, list(kept.left_out), workflow_id, version_id),
     )
     await conn.execute(
         "INSERT INTO builder.use_case_versions (use_case_id, version, template, name,"

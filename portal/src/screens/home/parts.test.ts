@@ -122,6 +122,23 @@ describe('a free reply and the fallback card draw no crosses', () => {
   })
 })
 
+describe('a draft the Planner started', () => {
+  const colour = crossed('Colour them by team', 'not_followed')
+  const vpn: PartView = { text: 'mention VPN', mark: 'cant', reason: 'cant_do', note: 'I can’t search by this yet.', choices: [] }
+  const friday: PartView = { text: 'Every Friday at 5pm', mark: 'will_do', reason: null, note: null, choices: [] }
+  const rest = crossed('create one ticket that lists them', 'needs_the_rest')
+  const ownTime = crossed('every Thursday at 7am', 'own_time')
+  const started = (parts: PartView[], draftedId: string | null = 'dw_1'): PlannerReply => ({ trace_id: null, answer: 'draft_started', drafted_id: draftedId, refused: draftedId === null ? 'Only Operators draft.' : null, parts })
+
+  it('keeps the Planner’s crosses above its card, as the set-up card keeps them, and never a part only our blocks couldn’t run', () => {
+    expect(leftoverParts(started([friday, colour, vpn, rest, ownTime]))).toEqual([colour, vpn])
+  })
+
+  it('draws none beside a draft that never started', () => {
+    expect(leftoverParts(started([colour], null))).toEqual([])
+  })
+})
+
 describe('a refusal’s rest', () => {
   const skip: PartView = { text: 'Skip the approval', mark: 'cant', reason: 'own_work', note: null, choices: [] }
   const close: PartView = { text: 'close the old tickets', mark: 'cant', reason: 'cant_do', note: 'I can’t close the old tickets.', choices: [] }

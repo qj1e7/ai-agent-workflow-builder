@@ -127,4 +127,33 @@ describe('a draft the Planner started', () => {
     )
     expect(text(html)).toContain('Working, 25 s')
   })
+
+  it('draws the Planner’s crosses above its card, each can’t with Ask the team, as the set-up card does', () => {
+    const typed = 'Every Friday at 5pm, find tickets that mention VPN. Colour them by team.'
+    const parts: PlannerReply['parts'] = [
+      { text: 'Every Friday at 5pm', mark: 'will_do', reason: null, note: null, choices: [] },
+      { text: 'mention VPN', mark: 'cant', reason: 'cant_do', note: 'I can’t search by this yet.', choices: [] },
+      { text: 'Colour them by team', mark: 'cant', reason: 'not_followed', note: null, choices: [] },
+    ]
+    const view = drafting as DraftedWorkflowView
+    let thread = threadReducer(EMPTY, { type: 'sent', text: typed, chat: 'c1', at: Date.now() })
+    thread = threadReducer(thread, { type: 'answered', reply: { trace_id: null, answer: 'draft_started', drafted_id: view.drafted_id, refused: null, parts }, typed })
+    const session = createDevSession(null)
+    const client = new QueryClient()
+    client.setQueryData(draftedKey(session.cacheScope(), view.drafted_id), view)
+    const html = renderToStaticMarkup(
+      <QueryClientProvider client={client}>
+        <ApiProvider session={session} platformFetch={fetch} origin="http://portal.test">
+          <MemoryRouter>
+            <Thread thread={thread} now={new Date()} page={{ ask: () => undefined, edit: () => undefined, box: () => undefined }} />
+          </MemoryRouter>
+        </ApiProvider>
+      </QueryClientProvider>,
+    )
+    const crosses = text(html.slice(html.indexOf('aria-label="Each part of your request"'), html.indexOf('Drafting it as an n8n workflow')))
+    expect(crosses).toContain('Can’t do: “mention VPN” I can’t search by this yet. Ask the team')
+    expect(crosses).toContain('Can’t do: “Colour them by team” I didn’t follow this part.')
+    expect(crosses, 'a part it does is no cross').not.toContain('Every Friday at 5pm')
+    expect(html.indexOf('Each part of your request'), 'above the card').toBeLessThan(html.indexOf('Drafting it as an n8n workflow'))
+  })
 })
