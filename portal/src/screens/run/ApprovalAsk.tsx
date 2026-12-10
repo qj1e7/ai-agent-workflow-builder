@@ -1,4 +1,4 @@
-import type { ApprovalView, GuardedStepView, ReadFieldView, ReadItemView } from '../../api/types'
+import type { ApprovalView, GuardedStepView, ReadFieldView, ReadItemView, ReadRowView } from '../../api/types'
 import { Pill } from '../../ui/Pill'
 import { count } from './words'
 import styles from './RunDecision.module.css'
@@ -64,19 +64,60 @@ function TextValue({ value }: { value: string }) {
   )
 }
 
-/** One item the run read, with every field and its whole value. A value wraps and is never cut, though a long one folds. The text is data, so it is drawn as plain text only. */
+/** A value as it is, with what it is beside any value that isn't text. */
+function Value({ value, kind }: Pick<ReadRowView, 'value' | 'kind'>) {
+  return (
+    <>
+      {kind === 'empty' ? null : kind === 'text' ? <TextValue value={value} /> : value}
+      {KIND_WORDS[kind] ? <span className={styles['kind']}> {KIND_WORDS[kind]}</span> : null}
+    </>
+  )
+}
+
+/**
+ * A list or fields with something in them, as rows to read in place of their JSON (team lead, 11 Dec): one group per entry,
+ * each field under its plain label, or a lone value on its own line. The platform makes the rows from the whole value, so every
+ * field is there and every value is exact. A list or fields inside a row stays compact.
+ */
+function Parts({ parts }: { parts: readonly (readonly ReadRowView[])[] }) {
+  return (
+    <ol className={styles['parts']}>
+      {parts.map((rows, index) => (
+        <li key={index} className={styles['part']} data-read-part>
+          {rows.every((row) => row.label !== null) ? (
+            <dl className={styles['rows']}>
+              {rows.map((row, at) => (
+                <div key={at}>
+                  <dt>{row.label}</dt>
+                  <dd>
+                    <Value value={row.value} kind={row.kind} />
+                  </dd>
+                </div>
+              ))}
+            </dl>
+          ) : (
+            rows.map((row, at) => (
+              <p key={at} className={styles['lone']}>
+                <Value value={row.value} kind={row.kind} />
+              </p>
+            ))
+          )}
+        </li>
+      ))}
+    </ol>
+  )
+}
+
+/** One item the run read, with every field under its plain label and its whole value. A value wraps and is never cut, though a long one folds. The text is data, so it is drawn as plain text only. */
 function Item({ item, number }: { item: ReadItemView; number: number }) {
   return (
     <li className={styles['read']}>
       <p className={styles['itemNo']}>Item {number}</p>
       <dl>
         {item.fields.map((field, index) => (
-          <div key={index}>
-            <dt>{field.name}</dt>
-            <dd>
-              {field.kind === 'empty' ? null : field.kind === 'text' ? <TextValue value={field.value} /> : field.value}
-              {KIND_WORDS[field.kind] ? <span className={styles['kind']}> {KIND_WORDS[field.kind]}</span> : null}
-            </dd>
+          <div key={index} className={field.parts.length > 0 ? styles['nested'] : undefined}>
+            <dt>{field.label}</dt>
+            <dd>{field.parts.length > 0 ? <Parts parts={field.parts} /> : <Value value={field.value} kind={field.kind} />}</dd>
           </div>
         ))}
       </dl>

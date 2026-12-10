@@ -155,6 +155,47 @@
   overflow-wrap: anywhere;
 }
 
+/* A list or fields that read as rows: the label on its own line, then the groups across the item's full width, a quiet line on
+   their left and a hairline between entries. */
+.read dl > .nested {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.parts {
+  display: grid;
+  margin: 2px 0 0;
+  padding: 0 0 0 12px;
+  border-left: 2px solid var(--hair);
+  list-style: none;
+}
+
+.part {
+  min-width: 0;
+  padding: 8px 0;
+  white-space: break-spaces;
+  overflow-wrap: anywhere;
+}
+
+.part + .part {
+  border-top: 1px solid var(--hair);
+}
+
+.part:first-child {
+  padding-top: 0;
+}
+
+.part:last-child {
+  padding-bottom: 0;
+}
+
+.read .rows {
+  margin: 0;
+}
+
+.lone {
+  margin: 0;
+}
+
 .kind {
   color: var(--muted);
   font-size: var(--fs-small);

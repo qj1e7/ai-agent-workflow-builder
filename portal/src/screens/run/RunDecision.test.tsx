@@ -6,7 +6,7 @@ import bob from '@contracts/fixtures/approvals/apr_01JB8.bob.json'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { MemoryRouter } from 'react-router'
 import { describe, expect, it } from 'vitest'
-import type { ApprovalStepView, ApprovalView } from '../../api/types'
+import type { ApprovalStepView, ApprovalView, ReadFieldView } from '../../api/types'
 import { declineReasons, partyOf, stepsAfter } from './decision'
 import { RunDecision, type RunDecisionProps } from './RunDecision'
 import { NO_QUESTIONS } from './questions'
@@ -225,8 +225,30 @@ describe('the run page’s decision, for a request that proposes nothing', () =>
     expect(words).not.toMatch(/hidden/i)
   })
 
+  it('reads every field name in plain words, never as n8n writes it', () => {
+    for (const label of ['User principal name', 'Display name', 'Days since sign in', 'Member of']) expect(words).toContain(label)
+    expect(words).not.toMatch(/userPrincipalName|daysSinceSignIn|memberOf/)
+  })
+
+  it('draws a list of fields as rows with plain labels, one group per entry, every value exact and no JSON', () => {
+    expect(words.replaceAll('&quot;', '"')).toContain('Member of Group id grp-entra-admins Display name Entra admins Roles ["Owner"] List Group id grp-gitlab-owners Display name GitLab owners Roles [] List')
+    expect(html, 'the whole list is never drawn as JSON once it has rows').not.toContain('[{&quot;groupId')
+    expect(html.match(/data-read-part/g), 'one group per entry of the list').toHaveLength(2)
+  })
+
+  it('draws a list of lone values one per line, and a list with nothing in it as its value', () => {
+    const lone = (value: string) => [{ label: null, value, kind: 'text' as const }]
+    const fields: ReadFieldView[] = [
+      { name: 'tags', label: 'Tags', value: '["a", "b"]', kind: 'list', parts: [lone('a'), lone('b')] },
+      { name: 'none', label: 'None', value: '[]', kind: 'list', parts: [] },
+    ]
+    const drawn = draw({ ...ERIN, read: [{ fields }] }, { found: null, me: 'erin' })
+    expect(text(drawn)).toContain('Tags a b None [] List')
+    expect(drawn).not.toContain('[&quot;a&quot;')
+  })
+
   it('draws values as plain text, never as links or markup', () => {
-    const odd: ApprovalView = { ...ERIN, read: [{ fields: [{ name: 'note', value: '<a href="https://x.example">go</a> https://y.example', kind: 'text' }] }] }
+    const odd: ApprovalView = { ...ERIN, read: [{ fields: [{ name: 'note', label: 'Note', value: '<a href="https://x.example">go</a> https://y.example', kind: 'text', parts: [] }] }] }
     const drawn = draw(odd, { found: null, me: 'erin' })
     expect(drawn).not.toContain('<a href')
     expect(drawn).toContain('&lt;a href=')
@@ -235,7 +257,7 @@ describe('the run page’s decision, for a request that proposes nothing', () =>
   it('draws a long text value whole behind Show all, with no Markdown marks', () => {
     // Walk 5, minor 10 (M10-*): an agent's summary showed cut with "..." and with raw ** marks.
     const report = `**Release:** 1.2.25\n${'Checked in full. '.repeat(40)}`
-    const long: ApprovalView = { ...ERIN, read: [{ fields: [{ name: 'summary', value: report, kind: 'text' }] }] }
+    const long: ApprovalView = { ...ERIN, read: [{ fields: [{ name: 'summary', label: 'Summary', value: report, kind: 'text', parts: [] }] }] }
     const drawn = draw(long, { found: null, me: 'erin' })
     expect(drawn).not.toContain('**')
     expect(drawn).toContain('<details')
@@ -245,18 +267,20 @@ describe('the run page’s decision, for a request that proposes nothing', () =>
   })
 
   it('tells a number, true or false, a list, fields and nothing from text that reads the same', () => {
+    const field = (name: string, value: string, kind: ReadFieldView['kind']): ReadFieldView => ({ name, label: name, value, kind, parts: [] })
     const fields = [
-      { name: 'code', value: '5', kind: 'text' },
-      { name: 'count', value: '5', kind: 'number' },
-      { name: 'said', value: 'null', kind: 'text' },
-      { name: 'gone', value: 'null', kind: 'empty' },
-      { name: 'on', value: 'true', kind: 'true_or_false' },
-      { name: 'ids', value: '[1, 2]', kind: 'list' },
-      { name: 'more', value: '{}', kind: 'fields' },
+      field('code', '5', 'text'),
+      field('count', '5', 'number'),
+      field('said', 'null', 'text'),
+      field('gone', 'null', 'empty'),
+      field('on', 'true', 'true_or_false'),
+      field('ids', '[]', 'list'),
+      field('more', '{}', 'fields'),
     ]
-    const typed = { ...ERIN, read: [{ fields }] } as ApprovalView
-    const drawn = text(draw(typed, { found: null, me: 'erin' }))
-    expect(drawn).toContain('code 5 count 5 Number said null gone Empty on true True or false ids [1, 2] List more {} Fields')
+    const drawn = text(draw({ ...ERIN, read: [{ fields }] }, { found: null, me: 'erin' }))
+    expect(drawn).toContain('code 5 count 5 Number said null gone Empty on true True or false ids [] List more {} Fields')
+    const nested: ReadFieldView = { ...field('owner', '{"n": 5, "on": true}', 'fields'), parts: [[{ label: 'N', value: '5', kind: 'number' }, { label: 'On', value: 'true', kind: 'true_or_false' }]] }
+    expect(text(draw({ ...ERIN, read: [{ fields: [nested] }] }, { found: null, me: 'erin' })), 'and a row inside a list or fields too').toContain('owner N 5 Number On true True or false')
   })
 
   it('says it needs two Approvers one after the other, and whose turn it is', () => {
@@ -290,9 +314,11 @@ describe('the run page’s decision, for a request that proposes nothing', () =>
     // Vitest blanks a CSS import, so the rule is read from the file. With pre-wrap a space where a line breaks hangs past the
     // box, so a list such as [{"software_id": ...}] spilled its card by 3 px. break-spaces keeps every space, inside the box.
     const css = readFileSync(new URL('./RunDecision.module.css', import.meta.url), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '')
-    const value = /\.read dd\s*\{([^}]*)\}/.exec(css)?.[1] ?? ''
-    expect(/white-space:\s*([^;]+);/.exec(value)?.[1]).toBe('break-spaces')
-    expect(value).toMatch(/overflow-wrap:\s*anywhere;/)
+    for (const selector of ['.read dd', '.part']) {
+      const value = new RegExp(`(?:^|[},])\\s*${selector.replace('.', '\\.')}\\s*\\{([^}]*)\\}`).exec(css)?.[1] ?? ''
+      expect(/white-space:\s*([^;]+);/.exec(value)?.[1], selector).toBe('break-spaces')
+      expect(value, selector).toMatch(/overflow-wrap:\s*anywhere;/)
+    }
   })
 })
 
