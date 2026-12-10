@@ -14923,14 +14923,35 @@
       "ReadFieldView": {
         "additionalProperties": false,
         "properties": {
+          "as_written": {
+            "description": "True when the label is the name as it is written, since plain words would read like another label there. The name then needs no other place on the page.",
+            "title": "As Written",
+            "type": "boolean"
+          },
           "kind": {
             "$ref": "#/components/schemas/ValueKind",
             "description": "What the value is, so the page tells the number 5 from the text \"5\": text, a number, true or false, empty (null), a list, or fields of their own."
+          },
+          "label": {
+            "description": "The field's name in plain words, such as \"Software id\" for software_id, or its own name as it is written when two fields side by side would read alike: quoted, with every character outside plain ASCII as its code, so no two labels look the same.",
+            "title": "Label",
+            "type": "string"
           },
           "name": {
             "description": "The field's name, as n8n holds it.",
             "title": "Name",
             "type": "string"
+          },
+          "parts": {
+            "description": "A list or fields with something in them, as rows to read in place of the JSON: fields are one group, and each entry of a list is its own. The rows hold every field and the exact values of value. Empty for anything else.",
+            "items": {
+              "items": {
+                "$ref": "#/components/schemas/ReadRowView"
+              },
+              "type": "array"
+            },
+            "title": "Parts",
+            "type": "array"
           },
           "value": {
             "description": "The whole value, as text: a string as it is, anything else as compact JSON. It is the run's data. Nothing is hidden: an item with anything shaped like a key stops the run before anyone is asked.",
@@ -14941,7 +14962,10 @@
         "required": [
           "name",
           "value",
-          "kind"
+          "kind",
+          "label",
+          "parts",
+          "as_written"
         ],
         "title": "ReadFieldView",
         "type": "object"
@@ -15054,6 +15078,58 @@
           "fields"
         ],
         "title": "ReadItemView",
+        "type": "object"
+      },
+      "ReadRowView": {
+        "additionalProperties": false,
+        "properties": {
+          "as_written": {
+            "description": "True when the label is the name as it is written, as for a field.",
+            "title": "As Written",
+            "type": "boolean"
+          },
+          "kind": {
+            "$ref": "#/components/schemas/ValueKind",
+            "description": "What the value is, as for a field."
+          },
+          "label": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The field's name in plain words, or null for an entry of a list on its own.",
+            "title": "Label"
+          },
+          "name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The field's own name, as the run's data holds it, or null for an entry of a list on its own.",
+            "title": "Name"
+          },
+          "value": {
+            "description": "The exact value: a string as it is, anything else as compact JSON.",
+            "title": "Value",
+            "type": "string"
+          }
+        },
+        "required": [
+          "label",
+          "value",
+          "kind",
+          "name",
+          "as_written"
+        ],
+        "title": "ReadRowView",
         "type": "object"
       },
       "Readiness": {

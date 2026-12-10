@@ -208,6 +208,14 @@ for (const phone of [false, true]) {
     await expect(page.getByRole('main'), 'the AI’s summary, Not checked and the old rows are gone from the page').not.toContainText(/Summary by AI|Not checked|Why you|What will be written/)
     await expect(part(page, 'What the run read'), 'the run’s items show in full, and the agents’ report is one of them (DG-ASK)').toContainText(answered.found)
     expect(await outsideWhatItRead(page), 'the agents’ report is never a summary anywhere else on the page').not.toContain(answered.found)
+    await expect(part(page, 'What the run read'), 'the findings read as rows under plain labels, with List beside them').toContainText(/Findings\s*List\s*Software id\s*sw_\w+\s*State\s*behind/)
+    await expect(part(page, 'What the run read'), 'never as JSON').not.toContainText('"software_id"')
+    const names = part(page, 'What the run read').getByRole('button', { name: 'Show field names', exact: true })
+    await names.focus()
+    await page.keyboard.press('Enter')
+    await expect(part(page, 'What the run read'), 'each field’s own name is a key press away, under its label (principle 11)').toContainText(/Software id\s*software_id\s*sw_\w+/)
+    await part(page, 'What the run read').getByRole('button', { name: 'Hide field names', exact: true }).press('Enter')
+    await expect(part(page, 'What the run read')).not.toContainText('software_id')
     await expect(page.getByRole('main'), 'today’s rule: no stop time or backup is named').not.toContainText(/backup|expires|reminder/i)
     await expect(page.getByRole('button', { name: /^(Approve|Decline)$/ })).toHaveCount(2)
     await expect(page.getByRole('button', { name: 'Ask Alice', exact: true })).toBeVisible()
@@ -320,7 +328,9 @@ test('the waiting gate pulses while the page is in view and pauses while the tab
   await context.close()
 })
 
-test('scenario B: a stopped run opens on the three answers, an Operator retries it on the page, and an Approver is told who can', async ({ browser, backend }, info) => {
+test('scenario B: a stopped run opens on the three answers, an Operator retries it on the page, and an Approver is told who can', async ({ browser, backend, baseURL }, info) => {
+  // Safe to retry says Yes only with an AI model connected, so this test connects one itself, whatever ran before it.
+  await connectMockModel(String(baseURL))
   let runId = ''
   try {
     await setMockGithubMode('unavailable')
