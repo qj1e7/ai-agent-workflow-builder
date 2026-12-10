@@ -112,7 +112,7 @@ async function noSideways(page: Page): Promise<void> {
   expect(widths[0], 'no sideways scroll').toBeLessThanOrEqual(widths[1] ?? 0)
 }
 
-/** The controls under 44 px tall. The sketch's chips (36 px), Send (40 px) and the needs strip's Open and “N more” (32 px) are drawn smaller on purpose, so they are left out by name. */
+/** The controls under 44 px tall. The sketch's chips (36 px), Send (40 px), the needs strip's Open and “N more” and Saved drafts' Discard (32 px) are drawn smaller on purpose, so they are left out by name. */
 async function tooSmall(controls: Locator, sketchSized: readonly string[] = []): Promise<string[]> {
   const small: string[] = []
   for (const control of await controls.all()) {
@@ -123,11 +123,12 @@ async function tooSmall(controls: Locator, sketchSized: readonly string[] = []):
   return small
 }
 
-/** The names of the controls the sketch draws under 44 px: the chips, Send, and the strip's Open and “N more”. */
+/** The names of the controls the sketch draws under 44 px: the chips, Send, the strip's Open and “N more”, and each saved draft's Discard (I5, the sketch's small ghost button). */
 async function sketchSized(page: Page): Promise<string[]> {
   const chips = await page.getByRole('group', { name: /^(Suggestions|Starting points)$/ }).getByRole('button').allInnerTexts()
   const strip = await page.getByRole('region', { name: 'Needs you', exact: true }).locator('a, button').allInnerTexts()
-  return [...chips, ...strip, 'Send'].map((name) => name.trim())
+  const saved = await page.getByRole('region', { name: 'Saved drafts', exact: true }).getByRole('button').allInnerTexts()
+  return [...chips, ...strip, ...saved, 'Send'].map((name) => name.trim())
 }
 
 test.describe('with no AI model', () => {
