@@ -1,8 +1,10 @@
 ---
-status: proposed
+status: accepted
 ---
 
 # Operators connect Teams on Settings, and only a different Tell flow pauses the workflows that tell
+
+**Accepted on 11 Dec 2026 by the team lead,** once it was built on the drafter branch.
 
 **Proposed on 6 Dec 2026,** for item 8 of the team lead's hand check of 5 Dec. The team lead agreed it needs an ADR, since it moves secrets out of the deploy's settings and a change can alter what an Approver saw at Deploy to live. The team lead answered its open questions the same day. They are listed at the end.
 
