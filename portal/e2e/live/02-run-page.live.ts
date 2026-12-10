@@ -328,7 +328,9 @@ test('the waiting gate pulses while the page is in view and pauses while the tab
   await context.close()
 })
 
-test('scenario B: a stopped run opens on the three answers, an Operator retries it on the page, and an Approver is told who can', async ({ browser, backend }, info) => {
+test('scenario B: a stopped run opens on the three answers, an Operator retries it on the page, and an Approver is told who can', async ({ browser, backend, baseURL }, info) => {
+  // Safe to retry says Yes only with an AI model connected, so this test connects one itself, whatever ran before it.
+  await connectMockModel(String(baseURL))
   let runId = ''
   try {
     await setMockGithubMode('unavailable')
