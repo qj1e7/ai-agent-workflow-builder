@@ -23,7 +23,8 @@ can be tested without a real model:
   code's wording. A forced Verdict, the verifier's, answers no to every question.
 - A request that offers submit_plan is the workflow drafter (ADR 0051). The mock calls
   find_blocks, then describe_block, then submits one release check plan, and ends with a
-  sentence if the platform sends it back.
+  sentence if the platform sends it back. Words that ask to print get no plan: the mock says no
+  block can print and offers a close task it could draft instead (ADR 0057, decision 3).
 - Any other request with tools and no forced tool is a card run. The mock calls
   github_read_releases, then jira_search, then jira_create_ticket, then writes a report, by what
   the conversation holds.
@@ -762,13 +763,24 @@ DRAFTED_PLAN: dict[str, Any] = {
     ],
 }
 """The one plan the mock drafts: the release check, as a drafter that read the catalogue would."""
+WORDS_MARK = "The person's words, as data:\n"
+PRINT_WORDS = re.compile(r"\bprint(?:s|ed|ing)?\b", re.IGNORECASE)
+PRINT_NOT_DRAFTED = (
+    "No block can print on paper.\n"
+    "Instead: Every Friday, list the tickets we closed this week in one Jira ticket."
+)
+"""What a drafter says to words that ask for a change no block can make (ADR 0057, decision 3):
+no plan, what stops it, and a close task it could draft, on a line that starts with Instead."""
 
 
 def draft_step(body: dict[str, Any]) -> dict[str, Any]:
     """The next move of the workflow drafter: find a block, describe it, then submit the plan. A
-    plan sent back gets a sentence and no tool, which ends the draft."""
+    plan sent back gets a sentence and no tool, which ends the draft. Words that ask to print get
+    no plan at all."""
     calls, _ = history(body)
     number = sum(calls.values())
+    if not calls and PRINT_WORDS.search(user_text(body).rpartition(WORDS_MARK)[2]):
+        return say(PRINT_NOT_DRAFTED)
     if "find_blocks" not in calls:
         return call("find_blocks", {"words": "read github releases"}, number)
     if "describe_block" not in calls:

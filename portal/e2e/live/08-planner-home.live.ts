@@ -16,11 +16,16 @@ const ALICE_HEADING = 'What can I help you with today?'
 const OFFLINE = 'I can’t read new requests until an AI model is connected'
 /** A request the Planner answers with a set-up card. */
 const SUMMARY = 'Find bug tickets in MOCK with no update for 10 days and create one follow-up ticket that lists them'
+/** A task no block can do: the Planner sends it to the workflow drafter (ADR 0057), and the mock drafter drafts nothing that prints. */
+const PRINT_WEEKLY = 'Every Friday, print the list of tickets we closed this week'
+/** The close task the mock drafter offers in its place, on the line that starts with Instead. */
+const PRINT_INSTEAD = 'Every Friday, list the tickets we closed this week in one Jira ticket'
 
 const box = (page: Page) => page.getByLabel('Ask, or describe a task')
 const thread = (page: Page) => page.getByRole('list', { name: 'Conversation with the Planner' })
-const polite = (page: Page) => page.locator('[aria-live="polite"]')
 const main = (page: Page) => page.getByRole('main')
+/** The drafter's card when it couldn't draft the words (ADR 0057, decision 3). */
+const notDrafted = (page: Page) => thread(page).getByRole('heading', { name: 'I couldn’t draft that', exact: true })
 const settled = (page: Page) => page.waitForFunction(() => document.getAnimations().every((animation) => animation.effect?.getComputedTiming().iterations !== Infinity))
 
 async function ask(page: Page, text: string): Promise<void> {
@@ -246,7 +251,9 @@ test.describe('with the AI model on', () => {
     await context.close()
   })
 
-  test('scenario D: asking to email a weekly list gets the can’t answer, the Jira ticket alternative and Ask the team', async ({ browser }, info) => {
+  // ADR 0057: a task the Planner's rules can't lay out goes to the workflow drafter, which says when it can't draft it. The mock
+  // drafter drafts nothing that prints (e2e/mock_model), as no block can.
+  test('scenario D: asking to print a weekly list goes to the drafter, which says it couldn’t draft that and why, offers the Jira ticket it can draft instead, and Ask the team', async ({ browser }, info) => {
     const context = await devContext(browser, 'alice')
     const page = await context.newPage()
     const watch = watchPage(page)
@@ -256,15 +263,12 @@ test.describe('with the AI model on', () => {
       await new Promise((resolve) => setTimeout(resolve, 800))
       await route.continue()
     })
-    await ask(page, 'Every Friday, email me the list of tickets we closed this week')
+    await ask(page, PRINT_WEEKLY)
     await expect(box(page), 'the box stays focused and read-only while the Planner answers, so one message goes at a time').toHaveAttribute('readonly', '')
     await expect(box(page)).toBeFocused()
-    await expect(thread(page).getByText('I can’t do all of that, but I can set up something close.')).toBeVisible()
-    await expect(thread(page).getByRole('heading', { name: 'I can’t send email yet' })).toBeVisible()
-    await expect(thread(page)).toContainText('Run results show here, in the chat.')
-    await expect(thread(page).getByRole('heading', { name: 'What I can do instead' })).toBeVisible()
-    await expect(thread(page)).toContainText('email')
-    await expect(polite(page), 'the sentence is read once, in the polite region').toContainText('I can’t do all of that, but I can set up something close.')
+    await expect(notDrafted(page), 'the drafter says it couldn’t draft it, never shows it as working').toBeVisible({ timeout: 60_000 })
+    await expect(thread(page)).toContainText('No block can print on paper.')
+    await expect(thread(page).getByRole('button', { name: `Try “${PRINT_INSTEAD}”` }), 'the close task it can draft is one press away').toBeVisible()
     await expect(box(page)).toBeEnabled()
     await expect(box(page)).toHaveAttribute('placeholder', 'Ask, or describe a task')
 
@@ -272,14 +276,14 @@ test.describe('with the AI model on', () => {
     const cantCard = thread(page).locator('section').filter({ has: page.getByLabel('What should the team know?') })
     const [cardBox, fieldBox] = await Promise.all([cantCard.boundingBox(), page.getByLabel('What should the team know?').boundingBox()])
     expect(fieldBox?.width ?? 0, 'Ask the team opens across the card, not squeezed into the buttons’ corner').toBeGreaterThan((cardBox?.width ?? 0) - 60)
-    await page.getByLabel('What should the team know?').fill('Please add email so the Planner can send the Friday list')
+    await page.getByLabel('What should the team know?').fill('Please add printing so the Planner can print the Friday list')
     await page.getByRole('button', { name: 'Save the request' }).click()
     await expect(thread(page)).toContainText('Saved as a request for the team.')
     await expect(thread(page)).not.toContainText('Sent')
     await shot(page, info, 'n10-08-cant')
     await thread(page).getByRole('link', { name: 'Open it under Following up' }).click()
     await expect(page).toHaveURL(/\/workflows\?request=/)
-    await expect(main(page)).toContainText('Please add email')
+    await expect(main(page)).toContainText('Please add printing')
     assertClean(watch)
     await context.close()
   })
@@ -952,7 +956,8 @@ test.describe('with the AI model on', () => {
     await tabTo(page, page.getByRole('button', { name: 'Which software is behind?' }))
     await page.keyboard.press('Enter')
     await expect(thread(page)).toContainText(/software/i)
-    await ask(page, 'Every Friday, email me the list of tickets we closed this week')
+    await ask(page, PRINT_WEEKLY)
+    await expect(notDrafted(page)).toBeVisible({ timeout: 60_000 })
     await tabTo(page, thread(page).getByRole('button', { name: 'Ask the team' }))
     await page.keyboard.press('Enter')
     await expect(page.getByLabel('What should the team know?')).toBeVisible()
@@ -1023,12 +1028,13 @@ test.describe('with the AI model on', () => {
       for (const [text, shown] of [
         ['Check my workflows', thread(page).getByRole('list', { name: 'Your workflows' })],
         ['What can you do?', thread(page).getByRole('heading', { name: 'What I can do', exact: true })],
-        ['Every Friday, email me the list of tickets we closed this week', thread(page).getByRole('heading', { name: 'I can’t send email yet' })],
-        [`Every Monday and Friday at 9am, ${STALE}. Colour them by team.`, thread(page).getByRole('list', { name: 'Each part of your request' }).locator('[data-mark="no"]')],
+        [PRINT_WEEKLY, notDrafted(page)],
+        [`Every Monday and Friday at 9am, ${STALE}`, thread(page).getByRole('list', { name: 'Each part of your request' }).locator('[data-mark="no"]')],
         ['Which software has a newer version?', thread(page).getByText('Looked at').last()],
       ] as const) {
         await ask(page, text)
-        await expect(shown.first()).toBeVisible()
+        // The drafter answers after the Planner, so its card may take longer.
+        await expect(shown.first()).toBeVisible({ timeout: 60_000 })
       }
       await settled(page)
       await expectAccessible(page, path.join(OUT, 'axe'), `planner-thread-${size}`)

@@ -101,6 +101,24 @@ class MockModelTest(unittest.TestCase):
         sent_back = ("submit_plan", plan, "The platform sent the plan back.")
         self.assertEqual(turn(found, described_turn, sent_back)["stop_reason"], "end_turn")
 
+    def test_the_drafter_drafts_nothing_that_prints_and_says_what_it_can_draft_instead(
+        self,
+    ) -> None:
+        drafter = [{"name": "find_blocks"}, {"name": "describe_block"}, {"name": "submit_plan"}]
+        words = (
+            "The team's facts, as data:\n{}\n\nThe person's words, as data:\n"
+            "Every Friday, print the list of tickets we closed this week"
+        )
+        reply = post({"messages": [{"role": "user", "content": words}], "tools": drafter})
+        self.assertEqual(reply["stop_reason"], "end_turn")
+        self.assertEqual(
+            reply["content"][0]["text"].splitlines(),
+            [
+                "No block can print on paper.",
+                "Instead: Every Friday, list the tickets we closed this week in one Jira ticket.",
+            ],
+        )
+
     def test_a_card_without_the_github_tool_never_reads_releases(self) -> None:
         body = {**run(), "tools": TOOLS[1:]}
         self.assertEqual(tool_use(post(body)), SEARCH[:2])
