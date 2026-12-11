@@ -21,6 +21,7 @@ from platform_api.orchestration import ApprovalOff
 from platform_api.orchestration.n8n_calls import RanWith
 from platform_api.shared import ApprovalId, Principal, Role, RunId, UseCaseId, UserId
 from tests.support import BOB, RESENT, deploy_requests, stopped_before_it_was_kept
+from tests.test_n8n_builder import BODY
 from tests.test_n8n_lifecycle import made
 from tests.test_n8n_versions import Versions, lab, without_yes
 from tests.test_put_back import drifted, put_back
@@ -183,6 +184,39 @@ async def test_whoever_last_saved_the_moved_system_s_key_never_approves_it_again
     bob = await v.own.planner.approve(approval_id)
     assert bob.status_code == 403, bob.text
     assert (await v.view(use_case_id))["state"] == "changed_outside"
+
+
+@pytest.mark.parametrize("alice", ["set it up", "saved its time while it was paused"])
+async def test_safety_nobody_whose_work_the_version_is_approves_it_again(
+    moving: tuple[Versions, dict[str, SystemPlace]], alice: str
+):
+    """The parties are everyone who described or changed the version (ADR 0061, section 2). A
+    Planner layout's version names no author, so the person who set it up is one as its owner,
+    whoever pressed. A time saved while the workflow is paused is nobody's to put live then, so
+    whoever saved it is an author of that version, though Carol resumed it."""
+    v, held = moving
+    owner = "alice" if alice == "set it up" else "carol"
+    created = await v.call(owner, "POST", "/api/v1/agent-use-cases", BODY)
+    use_case_id, planner = created.json()["use_case_id"], v.own.planner
+    path = f"/api/v1/use-cases/{use_case_id}"
+    await planner.approval_off()
+    assert (await planner.press(use_case_id, user="carol")).status_code == 200
+    await planner.work()
+    if owner == "carol":
+        assert (await planner.move("pause", use_case_id, "carol")).status_code == 200
+        friday = {"day": "friday", "at": "17:30", "expected_version": 1}
+        assert (await v.call("alice", "PUT", f"{path}/schedule", friday)).status_code == 200
+        assert (await planner.move("resume", use_case_id, "carol")).status_code == 200
+    held["Jira"] = SystemPlace("Jira", ELSEWHERE, held["Jira"].account)
+    assert await sweep_of(v.builder.sweep).sweep() == [Drifted(use_case_id, (JIRA_MOVED,))]
+    await planner.switch.turn_on(BOB)
+
+    pressed = await again(v, use_case_id, user="carol", method="POST")
+    assert pressed.status_code == 200, pressed.text
+    approval_id = pressed.json()["approval_link"].rsplit("/", 1)[-1]
+
+    assert (await planner.approve(approval_id, user="alice")).status_code == 403
+    assert (await planner.approve(approval_id, user="bob")).status_code == 201
 
 
 async def test_an_approval_of_places_that_moved_again_is_refused_and_a_new_press_asks_anew(
