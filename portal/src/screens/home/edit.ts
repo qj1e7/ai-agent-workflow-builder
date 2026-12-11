@@ -263,9 +263,9 @@ export function saveProblem(error: unknown, words: (error: unknown) => string): 
   return changedSinceOpened(error) ? CHANGED_SINCE_OPENED : `Could not save the change. ${words(error)}`
 }
 
-/** What pressing Save does: send the change with the version it was read at, point at the question still open, wait for the read, or nothing. */
+/** What pressing Save does: send the change with the version and the schedule it was read at, point at the question still open, wait for the read, or nothing. */
 export type Press =
-  | { readonly kind: 'send'; readonly target: EditChoice; readonly after: Schedule; readonly known: number }
+  | { readonly kind: 'send'; readonly target: EditChoice; readonly after: Schedule; readonly known: number; readonly seen: Schedule | null }
   | { readonly kind: 'ask' }
   | { readonly kind: 'wait' }
   | { readonly kind: 'none' }
@@ -274,5 +274,5 @@ export function pressSave(view: EditView, read: Read): Press {
   if (view.kind === 'ask') return { kind: 'ask' }
   if (view.kind !== 'ready') return { kind: 'none' }
   if (read.kind !== 'read') return { kind: read.kind === 'reading' ? 'wait' : 'none' }
-  return { kind: 'send', target: view.target, after: view.after, known: read.version }
+  return { kind: 'send', target: view.target, after: view.after, known: read.version, seen: read.schedule }
 }

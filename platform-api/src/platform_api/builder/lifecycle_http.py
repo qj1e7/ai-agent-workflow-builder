@@ -381,7 +381,8 @@ async def restore_use_case(
     "run it by saving its schedule. A new schedule publishes a new version of the workflow, "
     "which the answer names. Saving the same schedule again publishes none. A paused workflow "
     "stays paused. Saving is not a write to Jira or Confluence, so it needs no approval. With "
-    "expected_version, a save made from a version that is no longer in use saves nothing.",
+    "expected_version, a save made from a version that is no longer in use saves nothing. With "
+    "expected_schedule, neither does one made from a schedule the workflow no longer has.",
     responses={
         **OPERATORS_ONLY,
         404: NOT_FOUND,

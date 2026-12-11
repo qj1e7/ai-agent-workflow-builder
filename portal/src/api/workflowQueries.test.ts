@@ -80,10 +80,10 @@ describe('saving a workflow’s schedule', () => {
     const client = { PUT: (path: string, init: unknown) => (sent.push([path, init]), Promise.resolve({ data: saved, response: { ok: true, status: 200 } })) } as unknown as ApiClient
     const options = saveScheduleOptions(client, queryClient, 'me', NEWER.use_case_id)
 
-    const view = await options.mutationFn({ day: 'monday', at: '09:00', expected_version: NEWER.version })
+    const view = await options.mutationFn({ day: 'monday', at: '09:00', expected_version: NEWER.version, expected_schedule: null })
     options.onSuccess(view)
 
-    expect(sent).toEqual([['/api/v1/use-cases/{use_case_id}/schedule', { params: { path: { use_case_id: NEWER.use_case_id } }, body: { day: 'monday', at: '09:00', expected_version: NEWER.version, via: 'page' } }]])
+    expect(sent).toEqual([['/api/v1/use-cases/{use_case_id}/schedule', { params: { path: { use_case_id: NEWER.use_case_id } }, body: { day: 'monday', at: '09:00', expected_version: NEWER.version, expected_schedule: null, via: 'page' } }]])
     expect(queryClient.getQueryData(keys.useCase('me', NEWER.use_case_id))).toEqual(saved)
   })
 })

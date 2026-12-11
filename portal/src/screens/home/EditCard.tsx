@@ -144,14 +144,14 @@ export function EditCard({ reply, typed, page, say, now, about }: EditCardProps)
     const press = pressSave(view, read)
     if (press.kind === 'ask') document.getElementById(`${id}-question`)?.querySelector('button')?.focus()
     if (press.kind !== 'send') return
-    const { target: chosen, after, known } = press
+    const { target: chosen, after, known, seen } = press
     const failed = (error: unknown) => setProblem(saveProblem(error, words))
     if (chosen.watchlist) {
       saveWatchlist.mutate({ useCaseId: chosen.use_case_id, schedule: after, known }, { onSuccess: () => saved(after, null, chosen), onError: failed })
       return
     }
     saveChange.mutate(
-      { useCaseId: chosen.use_case_id, schedule: after, known },
+      { useCaseId: chosen.use_case_id, schedule: after, known, seen },
       { onSuccess: ({ view: answer, newest }) => saved(after, publishedVersion(chosen, answer, newest, me.data?.id, known), chosen), onError: failed },
     )
   }

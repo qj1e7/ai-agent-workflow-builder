@@ -435,9 +435,9 @@ describe('a workflow page', () => {
     const sent: unknown[] = []
     const client = { PUT: (path: string, init: unknown) => (sent.push([path, init]), Promise.resolve({ data: taken, response: { ok: true, status: 200 } })) } as unknown as ApiClient
 
-    await saveScheduleOptions(client, new QueryClient(), 'me', held.use_case_id).mutationFn({ day: 'monday', at: '09:00', expected_version: 3 })
+    await saveScheduleOptions(client, new QueryClient(), 'me', held.use_case_id).mutationFn({ day: 'monday', at: '09:00', expected_version: 3, expected_schedule: { day: 'monday', at: '09:00' } })
 
-    expect(sent).toEqual([['/api/v1/use-cases/{use_case_id}/schedule', { params: { path: { use_case_id: held.use_case_id } }, body: { day: 'monday', at: '09:00', expected_version: 3, via: 'page' } }]])
+    expect(sent).toEqual([['/api/v1/use-cases/{use_case_id}/schedule', { params: { path: { use_case_id: held.use_case_id } }, body: { day: 'monday', at: '09:00', expected_version: 3, expected_schedule: { day: 'monday', at: '09:00' }, via: 'page' } }]])
     const after = render({ me: ALICE, useCase: taken })
     expect(sectionText(after, 'When')).toContain('Set by Alice.')
     expect(nextOf(after)).not.toContain('Not running')
