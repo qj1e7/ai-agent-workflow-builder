@@ -439,10 +439,8 @@ async def test_safety_done_never_keeps_a_draft_s_copy_as_a_live_change(c: Change
     assert await current(c, use_case_id) == 1
 
 
-async def test_safety_a_change_of_a_draft_never_deploys_as_a_live_change(c: ChangeLab):
-    """Should a draft's read-back ever be kept as a change, as a Done before this fix kept it,
-    the change's Deploy to live is refused: a draft goes live only through its own."""
-    use_case_id = await planner_draft(c)
+async def kept_as_a_change(c: ChangeLab, use_case_id: str) -> tuple[dict[str, Any], str]:
+    """A draft's read-back kept as a change, checked, as a Done before this fix kept it."""
     change = await c.open(use_case_id, "carol")
     copy = deepcopy(c.sandbox.held[change["editor_url"].rsplit("/", 1)[-1]])
     at_nine(copy)
@@ -455,12 +453,49 @@ async def test_safety_a_change_of_a_draft_never_deploys_as_a_live_change(c: Chan
         claimed = await c.simulations.claim(uow.conn, copy, uow.now)
     await c.simulations.start(claimed)
     await c.simulations.settle()
+    return change, workflow_digest(copy)
+
+
+async def test_safety_a_change_of_a_draft_never_deploys_as_a_live_change(c: ChangeLab):
+    """Should a draft's read-back ever be kept as a change, the change's Deploy to live is
+    refused: a draft goes live only through its own."""
+    use_case_id = await planner_draft(c)
+    change, _ = await kept_as_a_change(c, use_case_id)
 
     shown = await c.change(change["change_id"], "carol")
     pressed = await c.press(shown, "carol")
 
     assert shown["can_deploy"] is False, "no button that would be refused"
     assert (pressed.status_code, pressed.json()["detail"]) == (409, DRAFT_DEPLOYS_ITSELF)
+
+
+async def test_safety_the_deploy_worker_never_moves_a_change_of_a_draft(c: ChangeLab):
+    """Where the deploy runs, under the workflow's lock, a change's version is tried and put
+    live only on a workflow that is on, paused or changed outside: never on a draft, even for a
+    deploy that got past the press. Already so before this fix (`Builder.try_beside` and
+    `put_tried_live` take only those states), and kept so by this test."""
+    use_case_id = await planner_draft(c)
+    change, digest = await kept_as_a_change(c, use_case_id)
+    held = deepcopy(c.v.n8n.workflows)
+    async with c.v.own.lab.h.db.transaction("builder") as uow:
+        await uow.conn.execute(
+            "INSERT INTO builder.deploys (deploy_id, use_case_id, subject_id, revision, digest,"
+            " state, pressed_by, pressed_at, approval, approval_off_by, approval_off_at,"
+            " version) VALUES ('dep_draft', %s, %s, 2, %s, 'approved', 'carol', %s, 'off',"
+            " 'bob', %s, 1)",
+            (use_case_id, change["change_id"], digest, uow.now, uow.now),
+        )
+
+    await c.work()
+
+    deploy = await c.deploy_of(change["change_id"])
+    assert deploy.state == "approved", "the builder refuses the try, so it never gets further"
+    assert await current(c, use_case_id) == 1, "no version was added"
+    draft = await c.v.own.row(
+        "SELECT draft FROM builder.use_cases WHERE use_case_id = %s", use_case_id
+    )
+    assert draft == {"draft": True}
+    assert c.v.n8n.workflows == held, "nothing was written to the platform's n8n"
 
 
 async def test_a_drafted_workflow_s_draft_is_edited_on_its_own_card_only(c: ChangeLab):
