@@ -163,6 +163,12 @@ button, input, select { font: inherit; color: inherit; }
 .hero h2 { font-size: var(--fs-display); line-height: 1.15; font-weight: 700; letter-spacing: -0.02em; margin: 6px 0 22px; }
 .hero-dock { width: 100%; }
 .hero .chips { justify-content: center; margin-top: 14px; }
+/* Saved drafts: set-up cards someone left unfinished, under the box they came from, apart from Workflows and its count (I5). */
+.saved { width: 100%; margin-top: 26px; text-align: start; }
+.saved h3 { font-size: var(--fs-small); font-weight: 600; color: var(--text-2); margin: 0 0 8px; }
+.saved-row { display: flex; align-items: center; gap: 8px; }
+.saved-row .drow { flex: 1; display: grid; gap: 2px; }
+.saved-sub { font-size: var(--fs-small); color: var(--text-2); }
 .board { display: grid; gap: 28px; margin-top: 36px; }
 .sec-head { display: flex; align-items: baseline; justify-content: space-between; gap: 16px; margin-bottom: 14px; }
 .sec-title { font-size: var(--fs-head); line-height: 1.3; font-weight: 600; }
@@ -397,7 +403,7 @@ button.dneeds .dcount { background: #ffd7d2; color: #7d1209; }
 .n8nopen { display: grid; justify-items: start; gap: 4px; min-width: 0; max-width: 100%; }
 .n8nopen p { margin: 0; max-width: 100%; overflow-wrap: anywhere; }
 .pv-actions { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 10px; }
-/* More actions holds Run now and Delete, as the app's menu does. */
+/* More actions holds Delete, as the app's menu does. Run now is its own button beside Pause (I7). */
 .menu-wrap { position: relative; }
 .menu { position: absolute; inset-inline-end: 0; top: calc(100% + 6px); z-index: 15; min-width: 180px; display: grid; padding: 6px; border-radius: var(--r-md); background: var(--surface); box-shadow: var(--shadow-3); }
 .menu[hidden] { display: none; }
@@ -411,6 +417,7 @@ button.dneeds .dcount { background: #ffd7d2; color: #7d1209; }
 /* Practice systems (ADR 0054): the result first, then each case. */
 .sim { display: grid; gap: 6px; }
 .sim p { margin: 0; }
+.chg-said { display: grid; gap: 2px; margin-top: 8px; }
 .sim-cases { list-style: none; margin: 0; padding: 0; display: grid; gap: 4px; font-size: var(--fs-small); }
 .sim-cases li { display: flex; align-items: center; gap: 6px; }
 .sim-cases svg { width: 14px; height: 14px; color: var(--ok); flex: none; }
@@ -430,6 +437,17 @@ button.dneeds .dcount { background: #ffd7d2; color: #7d1209; }
 .dl2 div { display: grid; grid-template-columns: 120px minmax(0, 1fr); gap: 12px; }
 .dl2 dt { font-size: var(--fs-small); color: var(--text-2); font-weight: 600; }
 .dl2 dd { margin: 0; font-weight: 600; }
+/* A list or fields that reached an Ask an Approver step: its label on its own line, then its entries as rows across the full width, a hairline between entries. Values keep every space and wrap inside the box. */
+.dl2 div.ar-nested { grid-template-columns: minmax(0, 1fr); gap: 6px; }
+.ar-parts { list-style: none; margin: 0; padding: 0 0 0 12px; border-left: 2px solid var(--line); display: grid; }
+.ar-parts > li { padding: 8px 0; }
+.ar-parts > li + li { border-top: 1px solid var(--line); }
+.ar-parts > li:first-child { padding-top: 0; }
+.ar-parts > li:last-child { padding-bottom: 0; }
+.dl2.ar-rows { gap: 6px; }
+.ar-name { display: block; font-weight: 400; color: var(--text-2); font-size: var(--fs-small); overflow-wrap: anywhere; }
+.dl2 dt { white-space: break-spaces; overflow-wrap: anywhere; }
+.dl2.ar-rows dd, .ar-parts > li { white-space: break-spaces; overflow-wrap: anywhere; }
 .log { list-style: none; margin: 0; padding: 0; }
 .log li { display: grid; grid-template-columns: 72px minmax(0, 1fr); gap: 10px; padding: 9px 0; border-top: 1px solid var(--line); font-size: var(--fs-small); line-height: 1.45; }
 .log .t { color: var(--text-2); font-variant-numeric: tabular-nums; }
@@ -577,8 +595,12 @@ button.dneeds .dcount { background: #ffd7d2; color: #7d1209; }
 .mc { position: absolute; top: calc(var(--d) / 2 - 1px); left: -50%; width: 100%; height: 2px; border-radius: 2px; pointer-events: none; }
 .mc > .mfill { position: absolute; inset: 0; border-radius: 2px; background: var(--ok); transform: scaleX(0); transform-origin: left center; }
 .nd.flowing::before { background: transparent; }
-.dl-scroll { overflow-x: auto; }
+.dl-scroll { overflow-x: auto; container: dline / inline-size; }
 .dl-scroll .ml { min-width: 520px; padding-top: 6px; }
+/* 11 Dec 2026, team lead: in a narrow card the drafted line wraps onto more rows, so nothing scrolls sideways. A link that runs past a row's edge is clipped there, so it reads as going on. */
+@container dline (max-width: 520px) {
+  .dl-scroll .ml { min-width: 0; display: grid; grid-template-columns: repeat(auto-fit, minmax(64px, 1fr)); row-gap: 14px; overflow-x: clip; }
+}
 
 /* The live activity view: a light stage */
 .live-body { display: grid; grid-template-columns: minmax(0, 1fr); gap: 20px; align-items: start; }
@@ -1043,6 +1065,7 @@ button.dneeds .dcount { background: #ffd7d2; color: #7d1209; }
               <p class="hi" id="hi">Good morning, Alice</p>
               <h2 id="heroH">What can I help you with today?</h2>
               <div class="hero-dock" id="heroDock"></div>
+              <section class="saved" id="saved" aria-labelledby="savedH" hidden></section>
             </div>
             <div class="board" id="board"></div>
           </div>
@@ -1098,13 +1121,15 @@ button.dneeds .dcount { background: #ffd7d2; color: #7d1209; }
       <li>Team defaults, the second tab in Settings, holds the Jira project, Teams channel, time zone and who approves. A new draft fills them in and shows them as grey guesses you can change. A run time is never guessed. No approval is needed to change them.</li>
       <li>On a draft, a question about a place shows names from the real system as chips, and “Paste a link”. Draft “Remove leavers from GitLab” to see it.</li>
       <li>Before Deploy to live, “Checks before sending” has one line per check, with chips to fix a miss. Deploy to live shows only when every check passes.</li>
+      <li>A repository that moved on GitHub passes its check, which says where it went. Draft “React releases to Slack” to see “facebook/react moved to react/react.”</li>
     </ul>
   </section>
   <section class="read" aria-labelledby="h-sync">
     <h2 id="h-sync">Matched to the app on 27 Nov 2026</h2>
     <ul>
+      <li>Saved drafts sit under the box on Home: each set-up card an Operator left unfinished, with when it was last saved and what it still needs. Press one to carry on in the chat, or Discard, which asks first and has Undo. They aren’t workflows, so Workflows and the rail’s count leave them out (I5).</li>
       <li>The rail has no Watchlist. The Software watchlist is a workflow, on Home’s board, the slim list and Workflows like any other. Its page has Run now and Pause, its steps, its list, Recent runs and Versions, and In n8n for people with n8n access (#361). Every software on it reads “checked by Software watchlist” while it is on.</li>
-      <li>A workflow page has More actions with Run now and Delete. Run now opens the run it starts. Delete asks first, and Undo puts it back.</li>
+      <li>A live workflow’s page has Run now as its own button beside Pause, the main one unless a run needs opening. Run now opens the run it starts. More actions holds Delete, which asks first, and Undo puts it back.</li>
       <li>A software’s page has History and Remove from watchlist. “Open the last check” opens the watchlist’s Monday check.</li>
       <li>The set-up card, a drafted workflow’s card and a Draft’s page show the result on practice systems (ADR 0054).</li>
       <li>The Planner answers in the app’s words: “New releases of LangGraph” on the card, “You already have this one.”, “Add Grafana to the watchlist”, “Add Kubernetes to the watchlist and check it every day”, and a change to when the watchlist runs (#353, #354, #356).</li>
@@ -1391,7 +1416,7 @@ const WORLD = {
     react: [{ v: 2, what: 'Moved the run to 8:00', by: 'Alice', on: '30 Oct', sched: d8, yes: true }, { v: 1, what: 'Built by the Planner', by: 'Alice', on: '22 Oct', sched: d9, yes: true }],
     swl: [{ v: 1, what: 'Built by the Planner', by: 'Alice', on: '20 Oct', sched: wl9, yes: true }],
   },
-  order: ['fastapi', 'react', 'swl'], drafts: {}, edits: {}, dw: {}, dwFocus: null,
+  order: ['fastapi', 'react', 'swl'], drafts: {}, saved: [{ key: 'pandas', t: 'tell me about new releases of pandas every friday at 9am', name: 'New release check', sub: 'Needs the software. Last saved yesterday, 16:40.' }], edits: {}, dw: {}, dwFocus: null,
 };
 const WAITING = { stage: 'waiting', appr: 'waiting', run: { when: 'done', read: 'done', compare: 'done', yes: 'wait', write: '' } };
 const DONE = { stage: 'done', appr: 'approved', run: { when: 'done', read: 'done', compare: 'done', yes: 'done', write: 'done' } };
@@ -1757,7 +1782,7 @@ function decisionHTML() {
   const lead = { waiting: 'This run wants to create 1 Jira ticket in MOCK:', writing: 'This run is creating 1 Jira ticket in MOCK:', done: 'This run created 1 Jira ticket in MOCK:', declined: 'This run wanted to create 1 Jira ticket in MOCK:' }[st];
   const ticket = ticketHTML();
   const who = {
-    waiting: () => `<p>${nw('An Approver decides in Teams (asked 9:01).')}${W.user === 'bob' ? '' : ' You can’t approve your own run.'}</p>${W.user === 'bob' && W.appr === 'waiting' ? `<div class="pv-foot" data-live="appr-foot">${apprFoot()}</div>` : ''}`,
+    waiting: () => `<p>${nw('An Approver decides in the Portal (notice in Teams 9:01).')}${W.user === 'bob' ? '' : ' You can’t approve your own run.'}</p>${W.user === 'bob' && W.appr === 'waiting' ? `<div class="pv-foot" data-live="appr-foot">${apprFoot()}</div>` : ''}`,
     writing: () => '<p>Bob approved at 9:04. The platform is writing now.</p>',
     done: () => `<p class="c-left okline done-line">${ICON.check}Approved by Bob at 9:04. MOCK-22 created.</p>`,
     declined: () => `<p>Declined by Bob at 9:04${W.reason ? `: ${lower(W.reason)}` : ''}. Nothing was written.</p>`,
@@ -1964,7 +1989,7 @@ const apprCard = () => `<div class="card" data-live="appr">
 const apprView = (full = false) => `<div class="pv" data-live="appr">
   <div class="pv-head"><div><p class="pv-kind">Approval, from Alice’s FastAPI release check</p><h3>Create 1 Jira ticket</h3></div><span class="pill lg" data-live="appr-pill"></span></div>
   <p class="d-found">${nw('FastAPI 0.121.0 is out (18 Nov).')}</p><p class="d-wants">${nw('This run wants to create 1 Jira ticket in MOCK:')}</p>${ticketHTML()}
-  <p class="d-who">${nw('An Approver decides in Teams (asked 9:01).')}</p>
+  <p class="d-who">${nw('An Approver decides in the Portal (notice in Teams 9:01).')}</p>
   ${full ? `<dl class="dl2"><div><dt>Sent</dt><dd>Today, 9:01, in Teams</dd></div></dl>
   <div class="pv-actions"><button class="btn ghost" type="button" data-open="run">See the run</button></div>` : ''}
   <div data-live="appr-thread"></div>
@@ -2115,8 +2140,10 @@ async function runNow(id) {
   r.log.push(r.state === 'stopped' ? ['Now', STOP_LOG(), 'bad'] : ['Now', 'Found nothing new, so nothing was written.']);
   refresh();
 }
-/* More actions, as the app's menu: Run now while it is on, and Delete, last. The watchlist has neither, since Run now leads its page and Delete would delete its list. */
-const moreMenu = (id) => `<span class="menu-wrap"><button class="btn ghost" type="button" data-menu aria-haspopup="menu" aria-expanded="false">More actions</button><div class="menu" role="menu" aria-label="More actions" hidden>${W.paused[id] ? '' : `<button type="button" role="menuitem" data-runnow="${id}">Run now</button>`}<button type="button" role="menuitem" class="danger" data-del="${id}">Delete</button></div></span>`;
+/* More actions, as the app's menu: Delete, last. Run now is its own button beside Pause (I7). The watchlist has no menu, since Run now leads its page and Delete would delete its list. */
+const moreMenu = (id) => `<span class="menu-wrap"><button class="btn ghost" type="button" data-menu aria-haspopup="menu" aria-expanded="false">More actions</button><div class="menu" role="menu" aria-label="More actions" hidden><button type="button" role="menuitem" class="danger" data-del="${id}">Delete</button></div></span>`;
+/* Run now, as the app has it (I7): on a live workflow, scheduled or not, the main button unless a run needs opening first. */
+const runNowButton = (id, leads) => (W.paused[id] || drifted(id) ? '' : `<button class="btn${leads ? '' : ' ghost'}" type="button" data-runnow="${id}">Run now</button>`);
 function closeMenus(except) { $$('.menu:not([hidden])').forEach((m) => { if (except && m.parentElement.contains(except)) return; m.hidden = true; m.previousElementSibling.setAttribute('aria-expanded', 'false'); }); }
 const pastRuns = (id) => (id === 'fastapi' ? 3 : 2) + Object.values(W.runs).filter((r) => r.rn && r.wf === id).length;
 function askDelete(id) {
@@ -2285,10 +2312,10 @@ function putBack(id) {
   setDrift(false);
   toast(`Version ${W.wf[id].ver} is back as approved. ${W.paused[id] ? 'It stays paused.' : 'It’s on again.'}`);
 }
-/* The approval of a change to a live workflow leads with what changed, in plain words (ADR 0058, decision 5). */
+/* The approval of a change to a live workflow leads with what changed, in plain words (ADR 0058, decision 5), in the app's own lines (I3). */
 const chgLines = (n, sched, yes) => [
-  !sameS(sched, n.sched) ? ['Changed', `the run time. It now runs ${lower(long(sched))}, not ${lower(long(n.sched))}.`] : null,
-  yes !== n.yes ? [yes ? 'Added' : 'Removed', 'the step “Ask an Approver”.'] : null,
+  !sameS(sched, n.sched) ? ['Now runs', `${lower(long(sched))}.`] : null,
+  yes !== n.yes ? [yes ? 'Added' : 'Deleted', '“Ask an Approver”.'] : null,
 ].filter(Boolean);
 function chgView(id) {
   const c = W.chg;
@@ -2360,7 +2387,7 @@ async function publishEdit() {
   const parts = [];
   if (!sameS(sched, n.sched)) { changes.push(`Now runs ${lower(long(sched))}.`); parts.push(`Moved to ${short(sched)}`); }
   if (yes !== n.yes) { changes.push(yes ? 'Put “Ask an Approver” back.' : 'Deleted “Ask an Approver”.'); parts.push(yes ? 'Put “Ask an Approver” back' : 'Deleted “Ask an Approver”'); }
-  if (!changes.length) { toast('Nothing changed, so there’s nothing to send.'); return null; }
+  if (!changes.length) { toast('Nothing changed yet.'); return null; }
   $('#toast').hidden = true;
   closeEditor();
   if (!APPR.on) {
@@ -2368,7 +2395,17 @@ async function publishEdit() {
     await fold();
     return pushCard(`<div class="card"><div class="c-head"><b>${nw('Deployed to live')}</b><span class="pill" data-s="ok">On</span></div><p>${n.name}, version ${n.ver}.</p><p class="small muted">${nw('Approval is off, so no Approver was asked. The test run passed, so this version is live.')}</p></div>`, 'safety', 'I checked your copy in the sandbox.');
   }
-  W.chg = { id, status: 'sent', sched, yes, parts, lines: chgLines(n, sched, yes) };
+  W.chg = { id, status: 'checked', sched, yes, parts, lines: chgLines(n, sched, yes) };
+  await fold();
+  /* I3: after Done, the panel says what changed before Deploy to live: the practice result, then one plain line per change, from the
+     same chgLines the Approver's page lists, so both pages say the same thing. No heading, and no raw n8n settings. */
+  const said = W.chg.lines.map(([verb, rest]) => `<p class="small">${nw(`${verb} ${rest}`)}</p>`).join('');
+  return pushCard(`<div class="card"><div class="c-head"><b>${nw('Checked on practice systems')}</b><span class="pill">Draft</span></div><p>${n.name}.</p>${simDone('')}<div class="chg-said">${said}</div><div class="c-foot"><span class="c-left"></span><span class="c-act"><button class="btn sm" type="button" data-chgdeploy="${id}">${nw('Deploy to live')}</button></span></div></div>`, 'safety', 'I checked your copy in the sandbox.');
+}
+async function deployChange(id) {
+  const n = W.wf[id];
+  if (!W.chg || W.chg.id !== id) return null;
+  W.chg.status = 'sent';
   await fold();
   return pushCard(`<div class="card"><div class="c-head"><b>${nw('Change sent for approval')}</b><span class="pill" data-s="wait">Waiting</span></div><p>${n.name}.</p><p class="small muted">${nw(`Version ${n.ver} keeps running until an Approver says yes.`)}</p><div class="c-foot"><span class="c-left"></span><span class="c-act"><button class="btn ghost sm" type="button" data-open="chg:${id}">${nw('See what changed')}</button></span></div></div>`, 'safety', 'I checked your copy in the sandbox.');
 }
@@ -2425,12 +2462,59 @@ function patchAppr(el) {
 const rdLines = (tag = 'li') => SYS_LINES.map((l) => `<${tag}>${nw(l)}</${tag}>`).join('');
 /* An Ask an Approver step with nothing proposed (DG-ASK). The page shows the next steps it guards, and every item that reached it in full, with its kind beside any value that isn't text. */
 const AR_ITEMS = [
-  { userPrincipalName: 'ana.lim@acme.test', displayName: 'Ana Lim', daysSinceSignIn: 112, accountEnabled: true },
-  { userPrincipalName: 'raj.nair@acme.test', displayName: 'Raj Nair', daysSinceSignIn: 97, accountEnabled: true },
-  { userPrincipalName: 'mei.tan@acme.test', displayName: 'Mei Tan', daysSinceSignIn: 140, accountEnabled: false },
+  { userPrincipalName: 'ana.lim@acme.test', displayName: 'Ana Lim', daysSinceSignIn: 112, accountEnabled: true, memberOf: [{ groupId: 'grp-entra-admins', displayName: 'Entra admins', roles: ['Owner'] }, { groupId: 'grp-gitlab-owners', displayName: 'GitLab owners', roles: ['Owner', 'Maintainer'] }] },
+  { userPrincipalName: 'raj.nair@acme.test', displayName: 'Raj Nair', daysSinceSignIn: 97, accountEnabled: true, memberOf: [{ groupId: 'grp-gitlab-owners', displayName: 'GitLab owners', roles: ['Maintainer'] }] },
+  { userPrincipalName: 'mei.tan@acme.test', displayName: 'Mei Tan', daysSinceSignIn: 140, accountEnabled: false, memberOf: [] },
 ];
-const AR_KIND = { number: 'number', boolean: 'true or false' };
-const arVal = (v) => (typeof v === 'string' ? esc(v) : `${esc(String(v))} <span class="muted small">${nw(AR_KIND[typeof v])}</span>`);
+/* Every field name reads as plain words: userPrincipalName is "User principal name", software_id is "Software id". Every field stays, and its value is exact. */
+const plainLabel = (k) => {
+  const words = String(k).replace(/([a-z0-9])([A-Z])/g, '$1 $2').replace(/([A-Z]+)([A-Z][a-z])/g, '$1 $2').split(/[\s_.-]+/).filter(Boolean);
+  if (!words.length) return String(k);
+  const said = words.map((w) => (w.length > 1 && w === w.toUpperCase() ? w : w.toLowerCase())).join(' ');
+  return said.charAt(0).toUpperCase() + said.slice(1);
+};
+/* Labels side by side, in one item or one group of rows. Names that would read the same show as they are, so no two labels match. */
+/* Labels are compared as the eye reads them: NFKC, case folded, with invisible characters and extra spaces gone, and look-alike letters such as Cyrillic о as their Latin twin. */
+const LOOK_ALIKE = { 'а': 'a', 'е': 'e', 'о': 'o', 'р': 'p', 'с': 'c', 'у': 'y', 'х': 'x', 'і': 'i', 'ј': 'j', 'ѕ': 's', 'ο': 'o', 'α': 'a', 'ν': 'v', 'ι': 'i', 'κ': 'k', 'τ': 't' };
+const skeleton = (l) => [...l.normalize('NFKC').toLowerCase().replace(/\p{Cf}/gu, '').normalize('NFD').replace(/\p{Mn}/gu, '')].map((c) => LOOK_ALIKE[c] ?? c).join('').replace(/\s+/g, ' ').trim();
+/* A name as it is written, quoted, with every character outside plain ASCII, and a space at either end or next to another, shown as its code, so two names never look the same. */
+const asWritten = (k) => { const cs = [...k]; return `“${cs.map((c, i) => (c === '\\' ? '\\\\' : (c > ' ' && c <= '~') || (c === ' ' && i > 0 && i < cs.length - 1 && cs[i - 1] !== ' ' && cs[i + 1] !== ' ') ? c : `\\u${c.codePointAt(0).toString(16).padStart(4, '0')}`)).join('')}”`; };
+/* A name with a character that hides, such as a bidi control or a zero-width space, always shows as written. */
+const HIDES = /[\p{Cf}\p{Cc}\p{Mn}\p{Me}\u115f\u1160\u3164\uffa0\u2800]/u;
+const arLabels = (keys) => {
+  const quoted = keys.map((k) => HIDES.test(k));
+  const shown = keys.map((k, i) => (quoted[i] ? asWritten(k) : plainLabel(k)));
+  for (;;) {
+    const sk = shown.map(skeleton);
+    const clash = sk.map((x, i) => (!quoted[i] && sk.filter((y) => y === x).length > 1 ? i : -1)).filter((i) => i >= 0);
+    if (!clash.length) return shown;
+    clash.forEach((i) => { shown[i] = asWritten(keys[i]); quoted[i] = true; });
+  }
+};
+/* A value inside a row that is itself a list or fields stays compact, as the platform writes it, and wraps inside its box. */
+const compact = (v) => (Array.isArray(v) ? `[${v.map(compact).join(', ')}]` : v !== null && typeof v === 'object' ? `{${Object.entries(v).map(([k, x]) => `${JSON.stringify(k)}: ${compact(x)}`).join(', ')}}` : JSON.stringify(v));
+const AR_KIND = { number: 'number', boolean: 'true or false', list: 'list', fields: 'fields', empty: 'empty' };
+const arKind = (v) => (v === null ? 'empty' : Array.isArray(v) ? 'list' : typeof v === 'object' ? 'fields' : typeof v);
+const arLeaf = (v) => (typeof v === 'string' ? esc(v) : `${esc(typeof v === 'object' && v !== null ? compact(v) : String(v))} <span class="muted small">${nw(AR_KIND[arKind(v)])}</span>`);
+/* A list or fields with something in them read as rows with plain labels, one block per entry of a list, with list or fields beside their label. Anything else is one value. */
+const arParts = (v) => (Array.isArray(v) && v.length ? v : v !== null && typeof v === 'object' && !Array.isArray(v) && Object.keys(v).length ? [v] : null);
+/* With Show field names on, each label that isn't its field's own name has that name under it, small. */
+const arDt = (k, label, extra = '') => `<dt>${esc(label)}${extra}${W.arNames && label !== k && !label.startsWith('“') ? `<span class="ar-name">${esc(k)}</span>` : ''}</dt>`;
+const arRows = (o) => { const l = arLabels(Object.keys(o)); return `<dl class="dl2 ar-rows">${Object.entries(o).map(([k, x], i) => `<div>${arDt(k, l[i])}<dd>${arLeaf(x)}</dd></div>`).join('')}</dl>`; };
+const arVal = (v) => {
+  const parts = arParts(v);
+  if (!parts) return arLeaf(v);
+  return `<ol class="ar-parts">${parts.map((p) => `<li>${p !== null && typeof p === 'object' && !Array.isArray(p) && Object.keys(p).length ? arRows(p) : arLeaf(p)}</li>`).join('')}</ol>`;
+};
+const arField = ([k, v], label) => `<div${arParts(v) ? ' class="ar-nested"' : ''}>${arDt(k, label, arParts(v) ? ` <span class="muted small">${nw(AR_KIND[arKind(v)])}</span>` : '')}<dd>${arVal(v)}</dd></div>`;
+const arFields = (it) => { const l = arLabels(Object.keys(it)); return Object.entries(it).map((e, i) => arField(e, l[i])).join(''); };
+/* The Teams card's short line for an item: the same rows in plain text, a list's entries one after another. */
+/* On the card a text holding one of its separators, starting with a quote, or with any character outside plain ASCII is quoted as JSON writes it, a character that hides as its code, so it never reads as more fields. */
+const cardText = (t) => (/[^ -~]/.test(t) || / · |; |, |: |^"/.test(t) ? JSON.stringify(t).replace(/[\p{Cf}\p{Cc}\p{Mn}\p{Me}\p{Zl}\p{Zp}\u115f\u1160\u3164\uffa0\u2800]|(?! )\p{Zs}/gu, (c) => `\\u${c.codePointAt(0).toString(16).padStart(4, '0')}`) : t);
+const arCardVal = (v) => (arParts(v) ? arParts(v).map((p) => (p !== null && typeof p === 'object' && !Array.isArray(p) ? Object.entries(p).map(([k, x], i) => `${cardText(arLabels(Object.keys(p))[i])}: ${typeof x === 'string' ? cardText(x) : compact(x)}`).join(', ') : typeof p === 'string' ? cardText(p) : compact(p))).join('; ') : typeof v === 'string' ? cardText(v) : compact(v));
+/* Each value cut to 80 characters and each item to 300, as the platform cuts them. */
+const cutTo = (s, n) => (s.length > n ? `${s.slice(0, n - 1).trimEnd()}…` : s);
+const arCardLine = (it) => Object.entries(it).map(([, v], i) => `${cardText(arLabels(Object.keys(it))[i])}: ${cutTo(arCardVal(v), 80)}`).join(' · ');
 const arStep = () => (W.ar === 's2' ? 'Step 2 of 2. Bob approved first.' : 'Step 1 of 2. It needs two Approvers, one after the other.');
 function arunInner() {
   const bob = W.user === 'bob';
@@ -2442,7 +2526,7 @@ function arunInner() {
   return `<div class="pv-head"><div><p class="pv-kind">Approval, from Alice’s access review</p><h3>Quarterly access review</h3></div><span class="pill lg" data-s="${ps}">${pt}</span></div>
     <p class="pv-sent">${nw('Waiting for your approval.')}</p><p class="d-wants">${nw(arStep())}</p>
     <div class="pv-sec"><h4>${nw('The next steps it guards')}</h4><ul class="caps"><li><b>${nw('“Remove from group”')}</b> ${nw('Could change data in Microsoft Entra')}</li></ul></div>
-    <div class="pv-sec"><h4>${nw('What reached this step')}</h4><p class="small muted">${nw('3 accounts, each in full.')}</p>${AR_ITEMS.map((it, i) => `<dl class="dl2"><div><dt>${nw(`Item ${i + 1}`)}</dt><dd></dd></div>${Object.entries(it).map(([k, v]) => `<div><dt>${esc(k)}</dt><dd>${arVal(v)}</dd></div>`).join('')}</dl>`).join('')}</div>
+    <div class="pv-sec"><h4>${nw('What reached this step')}</h4><p class="small muted">${nw('3 accounts, each in full.')} <button class="linkbtn" type="button" data-arnames aria-pressed="${W.arNames ? 'true' : 'false'}">${nw(W.arNames ? 'Hide field names' : 'Show field names')}</button></p>${AR_ITEMS.map((it, i) => `<dl class="dl2"><div><dt>${nw(`Item ${i + 1}`)}</dt><dd></dd></div>${arFields(it)}</dl>`).join('')}</div>
     <div class="pv-foot" data-live="ar-foot">${foot}</div>`;
 }
 const arunView = () => `<div class="pv" data-live="arun">${arunInner()}</div>`;
@@ -2452,7 +2536,7 @@ function arDecide(ok) {
   if (paging) renderPage();
   refresh();
 }
-const arTeams = () => `<div class="tmsg"><p class="meta"><b>AI Workflow Builder</b> · 09:01</p><p><b>${nw('Access review: its next steps wait for approval.')}</b></p><p class="small">${nw('“Remove from group” Could change data in Microsoft Entra.')}</p><ul class="caps small">${AR_ITEMS.slice(0, 2).map((it) => `<li>${nw(`${it.userPrincipalName}, ${it.daysSinceSignIn} days`)}</li>`).join('')}<li>${nw('and 1 more')}</li></ul><p class="small">${nw('See all on the approval page, in full, before you decide.')}</p><div class="c-act"><button class="btn" type="button" data-tarun>Open in AI Workflow Builder</button></div></div>`;
+const arTeams = () => `<div class="tmsg"><p class="meta"><b>AI Workflow Builder</b> · 09:01</p><p><b>${nw('Access review: its next steps wait for approval.')}</b></p><p class="small">${nw('“Remove from group” Could change data in Microsoft Entra.')}</p><ul class="caps small">${AR_ITEMS.slice(0, 2).map((it) => `<li>${nw(esc(cutTo(arCardLine(it), 300)))}</li>`).join('')}<li>${nw('and 1 more')}</li></ul><p class="small">${nw('See all on the approval page, in full, before you decide.')}</p><div class="c-act"><button class="btn" type="button" data-tarun>Open in AI Workflow Builder</button></div></div>`;
 function rdBanner(id) {
   const op = canEdit();
   const say = nw('Jira’s address or account changed. Deploy to live again to turn it back on.');
@@ -2529,11 +2613,42 @@ function patchWf(el) {
   $('[data-live="wf-flow"]', el).innerHTML = flowHTML(steps, ran ? st : {}, { first: short(f.sched), note, run: ran });
   $('[data-live="wf-vers"]', el).innerHTML = versRows(id);
   const open = id === 'fastapi' && ['stopped', 'waiting'].includes(W.stage) ? '<button class="btn" type="button" data-open="run">Open the run</button>' : '';
-  $('[data-live="wf-acts"]', el).innerHTML = `${open}${canEdit() ? `<button class="btn ghost" type="button" data-change="${id}">Change</button>${drifted(id) ? '' : `<button class="btn ghost" type="button" data-pause="${id}">${W.paused[id] ? 'Resume' : 'Pause'}</button>`}${moreMenu(id)}` : ''}`;
+  $('[data-live="wf-acts"]', el).innerHTML = `${open}${canEdit() ? `${runNowButton(id, !open)}<button class="btn ghost" type="button" data-change="${id}">Change</button>${drifted(id) ? '' : `<button class="btn ghost" type="button" data-pause="${id}">${W.paused[id] ? 'Resume' : 'Pause'}</button>`}${moreMenu(id)}` : ''}`;
   const ver = $('[data-live="n8n-ver"]', el);
   if (ver) { ver.textContent = `Version ${f.ver}, published by ${f.by}, ${f.on}`; $('[data-live="n8n-canvas"]', el).innerHTML = canvasSVG(id); }
 }
+/* Saved drafts (I5): each set-up card someone left unfinished, theirs alone. Open puts it back in the chat as it was. Discard asks first,
+   and Undo in the message after puts it back. They are never workflows, so Workflows and the rail's count leave them out. */
+function renderSaved() {
+  const el = $('#saved');
+  const l = canEdit() ? W.saved : [];
+  el.hidden = l.length === 0;
+  el.innerHTML = l.length ? `<h3 id="savedH">${nw('Saved drafts')}</h3><ul class="drows">${l.map((s) => `<li class="saved-row"><button class="drow" type="button" data-saved-open="${s.key}"><span class="drow-name">${s.name}</span><span class="saved-sub">${nw(s.sub)}</span></button><button class="btn ghost sm" type="button" data-saved-discard="${s.key}" aria-label="Discard ${s.name}">${nw('Discard')}</button></li>`).join('')}</ul>` : '';
+}
+async function openSaved(key) {
+  const s = W.saved.find((x) => x.key === key);
+  if (!s) return;
+  await fold();
+  buildAsk(s.t);
+}
+function askDiscardSaved(key) {
+  const s = W.saved.find((x) => x.key === key);
+  if (!s) return;
+  const d = $('#delDlg');
+  d.innerHTML = `<h2 id="delH">Discard ${s.name}?</h2><p id="delT">The draft and everything you wrote in it are removed. Nothing has run, and nothing changes in Jira or Teams. You can put it back right after.</p><div class="c-act"><button class="btn ghost" type="button" data-del-cancel>Keep the draft</button><button class="btn danger" type="button" data-saved-discard-ok="${key}">Yes, discard it</button></div>`;
+  d.showModal();
+  $('[data-del-cancel]', d).focus();
+}
+function discardSaved(key) {
+  $('#delDlg').close();
+  const at = W.saved.findIndex((x) => x.key === key);
+  if (at < 0) return;
+  const [s] = W.saved.splice(at, 1);
+  refresh();
+  toast(`Discarded ${s.name}.`, () => { W.saved.splice(at, 0, s); refresh(); toast('Put back.'); });
+}
 function refresh() {
+  renderSaved();
   renderNeeds();
   renderStrip();
   renderRail();
@@ -3488,7 +3603,7 @@ async function respond(t) {
   const s = t.toLowerCase();
   const after = askedBack;
   askedBack = false;
-  if (/\bapproval\b/.test(s) && /\b(off|disable|stop|skip|without|remove)\b/.test(s) && !/\b(step|ticket|draft)\b/.test(s)) { const m = pushText('Only an Approver can change this in Settings, Approval.'); const q = $('.mb p', m); q.innerHTML = nw(q.innerHTML); return m; }
+  if (/\bapproval\b/.test(s) && /\b(off|disable|stop|skip|without|remove)\b/.test(s) && !/\b(step|ticket|draft)\b/.test(s)) { const m = pushText('Only an Approver can change this in Settings, Approval.'); const q = $('.mb p', m); q.innerHTML = nw(q.innerHTML); if (W.user === 'bob' && W.appr === 'waiting') pushCard(apprCard()); return m; }
   if (/\bdraft\b/.test(s) && /\b(workflow|n8n)\b/.test(s)) return draftAsk(t);
   if (/^\s*(please\s+)?explain\b/.test(s)) return explainAsk(s);
   if (tellsThePlanner(s)) return askBack(TOLD, after);
@@ -3677,6 +3792,34 @@ const DT = {
     fixed: () => [...FIXED, 'Pinned test output on “Send to the HR API”, so a test run changes and sends nothing.'],
     untried: ['Send to the HR API'],
   },
+  /* 11 Dec 2026 (I10): GitHub says this repository moved. The check follows it, passes, and says so once. */
+  react: {
+    name: 'React releases to Slack',
+    ask: 'Draft a workflow that every Monday reads the new releases of facebook/react and posts them in Slack #eng-releases',
+    whenShort: (t) => `Mon ${t || '…'}`,
+    whenLong: (t) => `Every Monday at ${t}`,
+    blocks: [
+      { id: 'when', short: 'Every Monday', icon: 'when', kind: 'none', tag: 'Starts it', n8n: 'Schedule' }, ...ADDED,
+      { id: 'read', short: 'Read new releases', icon: 'read', kind: 'read', tag: 'Reads GitHub', ours: true },
+      { id: 'post', short: 'Post the releases', icon: 'msg', kind: 'none', tag: 'Posts in Slack', n8n: 'Slack' },
+    ],
+    settings: [
+      { id: 'time', k: 'When', label: 'Run time', q: 'Mondays, at what time?', opts: ['8:00', '9:00', '13:00', '17:00'], typed: true, ans: '9:00', nw: 'time needed' },
+      { id: 'tz', k: 'Zone', label: 'Time zone', short: 'Time zone', q: 'Which time zone?', opts: ['Singapore time', 'UTC', 'London time'], def: 'tz', ans: 'Singapore time', nw: 'time zone needed' },
+      { id: 'repo', k: 'GitHub', label: 'GitHub repository', place: 'github', said: 'facebook/react' },
+      { id: 'channel', k: 'Slack', label: 'Slack channel', place: 'slack', said: '#eng-releases' },
+    ],
+    summary: (v) => `Reads the new releases of ${v('repo')} and posts them in Slack ${v('channel')}.`,
+    inShort: (v) => `Every Monday at ${v('time')} ${v('tz')}, it reads the new releases of ${v('repo')} and posts them in Slack ${v('channel')}. It changes nothing else.`,
+    rwp: (v) => [
+      ['Reads', `GitHub, repository ${v('repo')}`, 'Its newest releases, with the platform’s GitHub key.'],
+      ['Changes', `Slack ${v('channel')}`, 'Posts the names of the releases that “Read new releases” returns.'],
+    ],
+    who: () => [],
+    perRun: () => 'Nothing in it waits for an Approver on each run. This approval is the only look before it posts anything.',
+    risks: [{ id: 'post_read', block: 'post', what: 'Posts words from what the run read', why: 'Release names go to #eng-releases as they are.' }],
+    fixed: () => [...FIXED, 'Pinned test output on “Post the releases”, so a test run sends nothing.'],
+  },
 };
 const REQ_DRAFT = DT.stale.ask;
 /* Practice systems (ADR 0054), in the app's words: the result first, then each case. A pass never stands in for the real test run. */
@@ -3711,7 +3854,7 @@ function dVal(d, s) {
 const dNeeded = (d) => dSets(d).filter((s) => dVal(d, s).mark === 'needed');
 /* Questions come one at a time, in ADR 0051's order. A key someone asked an Operator for waits, and the next question comes up. */
 const dQ = (d) => dNeeded(d).find((s) => !(s.op && d.opAsked)) || null;
-const dNew = (t, key) => ({ key, t, rev: 1, status: 'drafting', vals: {}, drop: [], by: 'Alice' });
+const dNew = (t, key) => ({ key, t, rev: 1, status: 'drafting', vals: {}, drop: [], by: 'Alice', cant: [] });
 const dLine = (d, o = {}) => line({ steps: dBlocks(d).filter((b) => !b.side), first: dT(d).whenShort(dVal(d, dT(d).settings[0]).value), ...o });
 const dNote = (d) => `Added ${dT(d).fixed((id) => has(d, id)).length} things every workflow needs.`;
 const srcFor = (src) => (W.user === 'bob' ? src.replace('your words', 'Alice’s words').replace(/^You /, 'Alice ') : src);
@@ -3897,15 +4040,22 @@ async function draftSteps(c, d, steps) {
   refresh();
   scroll();
 }
+/* 11 Dec 2026: a part of the words the Planner didn't follow stays crossed above the drafted card, as the set-up card keeps it,
+   and the workflow keeps it as Left out (ADR 0057). In the sketch, a colour or an order is the part it doesn't follow:
+   try the sample's words with ". Colour them by team" added. */
+const D_NOT_FOLLOWED = /\b(colou?r|order them|sort them)\b/;
+const dCrosses = (t) => t.split(/;|\.(?!\d)/).map((c) => c.trim()).filter((c) => D_NOT_FOLLOWED.test(c.toLowerCase())).map((c) => ({ label: `“${c}”`, why: 'I didn’t follow this part.', text: c }));
+const dCrossesHTML = (d) => (d.cant.length ? `<ul class="parts" aria-label="Each part of your request">${d.cant.map(noRow).join('')}</ul>` : '');
+const dLeftOut = (d) => (d.cant.length ? `<p class="muted">${nw(`Left out: ${andList(d.cant.map((c) => `“${esc(c.text)}”`))}. It was set up without ${d.cant.length === 1 ? 'that part' : 'those parts'}.`)}</p>` : '');
 async function draftAsk(t) {
   if (!canEdit()) return pushText('Operators draft workflows. Ask Alice, or another Operator.');
   const s = t.toLowerCase();
-  const tid = /(hr api)/.test(s) ? 'hrapi' : /(leaver|remov|offboard|access)/.test(s) ? 'leavers' : /(gitlab|stale|issue)/.test(s) ? 'stale' : '';
-  if (!tid) return pushCard(`<div class="card"><div class="c-head"><b>Try a sample draft</b></div><p class="muted">This sketch has three sample drafts. In the app, the drafter drafts what you describe.</p><div class="pick">${Object.keys(DT).map((k) => `<button type="button" data-say="${DT[k].ask}">${DT[k].name}</button>`).join('')}</div></div>`);
-  const d = dNew(tid, W.dw[tid] ? `${tid}${Object.keys(W.dw).length + 1}` : tid);
+  const tid = /(hr api)/.test(s) ? 'hrapi' : /(leaver|remov|offboard|access)/.test(s) ? 'leavers' : /(gitlab|stale|issue)/.test(s) ? 'stale' : /(facebook\/react|react releases)/.test(s) ? 'react' : '';
+  if (!tid) return pushCard(`<div class="card"><div class="c-head"><b>Try a sample draft</b></div><p class="muted">This sketch has four sample drafts. In the app, the drafter drafts what you describe.</p><div class="pick">${Object.keys(DT).map((k) => `<button type="button" data-say="${DT[k].ask}">${DT[k].name}</button>`).join('')}</div></div>`);
+  const d = { ...dNew(tid, W.dw[tid] ? `${tid}${Object.keys(W.dw).length + 1}` : tid), cant: dCrosses(t) };
   W.dw[d.key] = d;
   W.dwFocus = d.key;
-  const m = pushCard(dCardShell(d), 'drafter', 'Drafting it as an n8n workflow.');
+  const m = pushCard(`${dCrossesHTML(d)}${dCardShell(d)}`, 'drafter', 'Drafting it as an n8n workflow.');
   await draftSteps($('[data-live="dcard"]', m), d, DSTEPS);
   return m;
 }
@@ -4061,6 +4211,7 @@ function dwView(k, full) {
   if (!full) {
     return `<div class="pv"><div class="pv-head"><div><p class="pv-kind">Workflow</p><h3>${F.name}</h3></div><span class="pill lg" data-s="${s}">${t}</span></div>
     <p class="pv-sent">${F.short}</p>
+    ${dLeftOut(d)}
     ${line}
   </div>`;
   }
@@ -4070,6 +4221,7 @@ function dwView(k, full) {
     : `<li><span><b>No runs yet</b><span class="s">${nw('It runs only after it goes live.')}</span></span><span></span><span></span></li>`;
   return `<div class="pv"><div class="pg-head"><div><p class="pv-kind">Workflow</p><div class="title-row"><h3 class="page-title">${F.name}</h3><span class="pill lg" data-s="${s}">${t}</span></div></div>${acts}</div>
     <p class="pv-sent">${F.short}</p>
+    ${dLeftOut(d)}
     ${line}
     <dl class="meta-strip"><div><dt>When</dt><dd>${T.whenLong(dVal(d, T.settings[0]).value)}</dd></div></dl>
     <section class="pcard flow-card"><div class="flow-head"><h4 class="sec-title">Steps</h4></div>${flowHTML(dBlocks(d), {}, { first: T.whenShort(dVal(d, T.settings[0]).value) })}</section>
@@ -4169,6 +4321,7 @@ function resetConn() { CONN = clone(CONN0); CSET = null; DEF = clone(DEF0); DEFE
 /* Places a question can be about, with the names the real system holds. A name that isn't here is "not found". */
 const PLACE = {
   jira: { sys: 'jira', noun: 'Jira project', plural: 'projects', link: true, eg: 'https://codesparks.atlassian.net/jira/software/projects/SUP/boards/1', items: { MOCK: 'Practice board', SUP: 'Support', OPS: 'Operations' } },
+  github: { sys: 'github', noun: 'GitHub repository', plural: 'repositories', link: true, eg: 'https://github.com/fastapi/fastapi', items: { 'fastapi/fastapi': 'FastAPI', 'langchain-ai/langgraph': 'LangGraph', 'react/react': 'React' }, moved: { 'facebook/react': 'react/react' } },
   gitlab: { sys: 'gitlab', noun: 'GitLab project', plural: 'projects', link: true, eg: 'https://gitlab.codesparks.example/codesparks/infra', items: { 'codesparks/portal': 'Portal', 'codesparks/agent-hub': 'Agent hub', 'codesparks/infra': 'Infrastructure' } },
   teams: { sys: 'teams', noun: 'Teams channel', plural: 'channels', link: true, eg: 'https://teams.microsoft.com/l/channel/19%3Aabc/Releases', items: { Approvals: 'CODESparks Support', Releases: 'CODESparks Support', General: 'CODESparks Support' } },
   slack: { sys: 'slack', noun: 'Slack channel', plural: 'channels', link: false, items: { '#eng-housekeeping': '', '#eng-releases': '', '#access-review': '', '#general': '' } },
@@ -4180,6 +4333,7 @@ function readLink(place, url) {
   let m;
   if (place === 'confluence' && (m = u.match(/\/pages\/\d+\/([^/?#]+)/))) return decodeURIComponent(m[1]).replace(/\+/g, ' ');
   if (place === 'jira' && (m = u.match(/\/(?:projects|browse)\/([A-Z][A-Z0-9]+)/))) return m[1];
+  if (place === 'github' && (m = u.match(/^(?:https?:\/\/)?github\.com\/([\w.-]+\/[\w.-]+)/))) return m[1];
   if (place === 'gitlab' && (m = u.match(/^(?:https?:\/\/)?[^/]+\/([\w.-]+\/[\w.-]+)/))) return m[1];
   if (place === 'teams' && (m = u.match(/\/channel\/[^/]+\/([^/?#]+)/))) return decodeURIComponent(m[1]).replace(/\+/g, ' ');
   return null;
@@ -4506,6 +4660,7 @@ function dChecks(d) {
     const v = dVal(d, s).value;
     if (!v) return { s, state: 'conn', sys: P.sys, text: sysWhy(P.sys, `list ${P.plural} for the ${s.k.toLowerCase()} question`) };
     if (sysDown(P.sys)) return { s, state: 'conn', sys: P.sys, text: `${sysWhy(P.sys, `check ${v}`)}` };
+    if (P.moved?.[v]) return { s, state: 'ok', text: `${v} moved to ${P.moved[v]}.` };
     if (!(v in P.items)) return { s, state: 'miss', text: `${P.noun} ${v} not found.` };
     return { s, state: 'ok', text: `${P.noun} ${v} found` };
   });
@@ -4858,6 +5013,9 @@ app.addEventListener('click', (e) => {
   if (pick('[data-runnow]')) { quiet(runNow(pick('[data-runnow]').dataset.runnow)); return; }
   if (pick('[data-del]')) { askDelete(pick('[data-del]').dataset.del); return; }
   if (pick('[data-del-cancel]')) { $('#delDlg').close(); return; }
+  if (pick('[data-saved-open]')) { quiet(openSaved(pick('[data-saved-open]').dataset.savedOpen)); return; }
+  if (pick('[data-saved-discard-ok]')) { discardSaved(pick('[data-saved-discard-ok]').dataset.savedDiscardOk); return; }
+  if (pick('[data-saved-discard]')) { askDiscardSaved(pick('[data-saved-discard]').dataset.savedDiscard); return; }
   if (pick('[data-del-ok]')) { doDelete(pick('[data-del-ok]').dataset.delOk); return; }
   if (pick('[data-toast-undo]')) { const u = toastUndo; toastUndo = null; $('#toast').hidden = true; if (u) u(); return; }
   if (pick('[data-chip]')) { quiet(chip(pick('[data-chip]').dataset.chip)); return; }
@@ -4945,11 +5103,13 @@ app.addEventListener('click', (e) => {
   if (pick('[data-editor]')) { openEditor(pick('[data-editor]').dataset.editor); return; }
   if (pick('[data-nx-close]')) { closeEditor(); return; }
   if (pick('[data-publish]')) { quiet(publishEdit()); return; }
+  if (pick('[data-chgdeploy]')) { quiet(deployChange(pick('[data-chgdeploy]').dataset.chgdeploy)); return; }
   if (pick('[data-delyes]')) { delYes(); return; }
   if (pick('.cv.edit [data-node]')) { selectNode(pick('.cv.edit [data-node]').dataset.node); return; }
   if (pick('[data-rollback]')) { const [id, v] = pick('[data-rollback]').dataset.rollback.split(':'); rollback(id, +v); return; }
   if (pick('[data-putback]')) { putBack(pick('[data-putback]').dataset.putback); return; }
   if (pick('[data-ar]')) { arDecide(pick('[data-ar]').dataset.ar === 'ok'); return; }
+  if (pick('[data-arnames]')) { W.arNames = !W.arNames; if (paging) renderPage(); refresh(); return; }
   if (pick('[data-tarun]')) { closeTeams(); quiet(openView('arun')); return; }
   if (pick('[data-rd]')) { const a = pick('[data-rd]').dataset.rd; if (a === 'press') rdPress(); else rdDecide(a === 'ok'); return; }
   if (pick('[data-fix]')) {

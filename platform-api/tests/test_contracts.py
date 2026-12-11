@@ -792,5 +792,18 @@ def test_an_ask_with_nothing_proposed_shows_what_it_guards_and_every_item_in_ful
     ]
     assert [g.block for g in erin.guards if g.changes] == ["Remove from group"]
     assert erin.you_can_decide and not bob.you_can_decide
-    assert [len(item.fields) for item in erin.read] == [4, 4]
-    assert {f.kind for item in erin.read for f in item.fields} == {"text", "number"}
+    assert [len(item.fields) for item in erin.read] == [5, 5]
+    assert {f.kind for item in erin.read for f in item.fields} == {"text", "number", "list"}
+    groups = [field for field in erin.read[0].fields if field.name == "memberOf"]
+    assert [f.label for f in erin.read[0].fields] == [
+        "Id",
+        "User principal name",
+        "Display name",
+        "Days since sign in",
+        "Member of",
+    ]
+    assert [[row.label for row in part] for part in groups[0].parts] == [
+        ["Group id", "Display name", "Roles"],
+        ["Group id", "Display name", "Roles"],
+    ], "a list of fields reads as rows, one group per entry, every field kept"
+    assert [f.parts for f in erin.read[1].fields if f.name == "memberOf"] == [[]]

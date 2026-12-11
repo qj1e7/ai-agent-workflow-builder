@@ -210,7 +210,13 @@ def test_publisher_cannot_approve(api: Api, mock_model: None):
     run: Json | None = None
     while run is None and time.monotonic() < deadline:
         listed = api.get("alice", "/api/v1/runs")["runs"]
-        ours = [r for r in listed if r["use_case_name"] == "e2e engine publisher"]
+        # Deploy to live's own test run is Alice's too, started by a person (ADR 0061), so the
+        # run to wait for is the one the schedule started.
+        ours = [
+            r
+            for r in listed
+            if r["use_case_name"] == "e2e engine publisher" and r["trigger"] == "schedule"
+        ]
         run = ours[0] if ours else None
         time.sleep(2)
     if run is None:

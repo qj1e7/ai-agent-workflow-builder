@@ -268,10 +268,11 @@ class Redeploys:
     async def _out_of_date(self, deploy: Deploy) -> bool:
         """A Deploy to live again that waits for an Approver while a system it described moved
         again: the places its Approver would approve are not today's."""
-        return (
-            self.owns(deploy)
-            and deploy.state == "waiting"
-            and bool(moved_places(deploy.described, await self._systems.held()))
+        return deploy.state == "waiting" and await self._moved_again(deploy)
+
+    async def _moved_again(self, deploy: Deploy) -> bool:
+        return self.owns(deploy) and bool(
+            moved_places(deploy.described, await self._systems.held())
         )
 
     async def _viewed(self, conn: Connection, in_use: InUse) -> DeployAgainView:
@@ -462,7 +463,12 @@ class Redeploys:
         if not isinstance(in_use.state, ChangedOutside):
             return NOT_OFF
         deploy = await self._deploys.of_approval(ApprovalId(approval_id))
-        if deploy is not None and await self._out_of_date(deploy):
+        if (
+            deploy is not None
+            # One still pressed has sent its request but not kept it yet.
+            and deploy.state in ("pressed", "waiting")
+            and await self._moved_again(deploy)
+        ):
             return MOVED_AGAIN
         rules = await self._rules.todays_rules()
         if rules.error_workflow is not None:

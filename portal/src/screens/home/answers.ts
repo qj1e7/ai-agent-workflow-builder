@@ -346,6 +346,15 @@ export function sayOf(reply: PlannerReply, asker: Asker = 'operator', card?: Car
   }
 }
 
+/**
+ * What the status region reads for an answer: its sentence, or for an ask to turn approval off the crossed part's note, which is all that
+ * answer says. Without it the region would keep the sentence of the answer before.
+ */
+export function readOut(reply: PlannerReply, sentence: string | null): string | null {
+  if (sentence !== null || reply.answer !== 'refused') return sentence
+  return reply.parts.find((part) => part.mark === 'cant')?.note ?? null
+}
+
 /** The button that sends a free reply’s offer. It says the request itself, so what they tap is exactly what is sent. */
 export const offerLabel = (request: string): string => `Try ${quote(request.trim())}`
 

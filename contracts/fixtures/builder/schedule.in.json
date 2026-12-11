@@ -2,5 +2,9 @@
   "day": "monday",
   "at": "08:00",
   "expected_version": 1,
-  "via": "chat"
+  "via": "chat",
+  "expected_schedule": {
+    "day": "weekdays",
+    "at": "08:00"
+  }
 }

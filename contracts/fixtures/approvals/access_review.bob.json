@@ -64,22 +64,89 @@
         {
           "name": "id",
           "value": "u-7f3a",
-          "kind": "text"
+          "kind": "text",
+          "label": "Id",
+          "parts": [],
+          "as_written": false
         },
         {
           "name": "userPrincipalName",
           "value": "alee@codesparks.example",
-          "kind": "text"
+          "kind": "text",
+          "label": "User principal name",
+          "parts": [],
+          "as_written": false
         },
         {
           "name": "displayName",
           "value": "Ann Lee",
-          "kind": "text"
+          "kind": "text",
+          "label": "Display name",
+          "parts": [],
+          "as_written": false
         },
         {
           "name": "daysSinceSignIn",
           "value": "112",
-          "kind": "number"
+          "kind": "number",
+          "label": "Days since sign in",
+          "parts": [],
+          "as_written": false
+        },
+        {
+          "name": "memberOf",
+          "value": "[{\"groupId\": \"grp-entra-admins\", \"displayName\": \"Entra admins\", \"roles\": [\"Owner\"]}, {\"groupId\": \"grp-gitlab-owners\", \"displayName\": \"GitLab owners\", \"roles\": []}]",
+          "kind": "list",
+          "label": "Member of",
+          "parts": [
+            [
+              {
+                "label": "Group id",
+                "value": "grp-entra-admins",
+                "kind": "text",
+                "name": "groupId",
+                "as_written": false
+              },
+              {
+                "label": "Display name",
+                "value": "Entra admins",
+                "kind": "text",
+                "name": "displayName",
+                "as_written": false
+              },
+              {
+                "label": "Roles",
+                "value": "[\"Owner\"]",
+                "kind": "list",
+                "name": "roles",
+                "as_written": false
+              }
+            ],
+            [
+              {
+                "label": "Group id",
+                "value": "grp-gitlab-owners",
+                "kind": "text",
+                "name": "groupId",
+                "as_written": false
+              },
+              {
+                "label": "Display name",
+                "value": "GitLab owners",
+                "kind": "text",
+                "name": "displayName",
+                "as_written": false
+              },
+              {
+                "label": "Roles",
+                "value": "[]",
+                "kind": "list",
+                "name": "roles",
+                "as_written": false
+              }
+            ]
+          ],
+          "as_written": false
         }
       ]
     },
@@ -88,22 +155,42 @@
         {
           "name": "id",
           "value": "u-91c2",
-          "kind": "text"
+          "kind": "text",
+          "label": "Id",
+          "parts": [],
+          "as_written": false
         },
         {
           "name": "userPrincipalName",
           "value": "bko@codesparks.example",
-          "kind": "text"
+          "kind": "text",
+          "label": "User principal name",
+          "parts": [],
+          "as_written": false
         },
         {
           "name": "displayName",
           "value": "Ben Ko",
-          "kind": "text"
+          "kind": "text",
+          "label": "Display name",
+          "parts": [],
+          "as_written": false
         },
         {
           "name": "daysSinceSignIn",
           "value": "112",
-          "kind": "number"
+          "kind": "number",
+          "label": "Days since sign in",
+          "parts": [],
+          "as_written": false
+        },
+        {
+          "name": "memberOf",
+          "value": "[]",
+          "kind": "list",
+          "label": "Member of",
+          "parts": [],
+          "as_written": false
         }
       ]
     }

@@ -56,6 +56,7 @@ import {
   ownWorkRule,
   placeOf,
   PLACES_IN_PAGE_ORDER,
+  showsRunNow,
   statusOf,
   pressChange,
   pressRunNow,
@@ -741,7 +742,7 @@ describe('what happens when a schedule is saved', () => {
       reread: (id) => seen.push(`reread ${id}`),
       stale: () => seen.push('closed, the workflow read again shows in its place'),
     })
-    save({ day: 'monday', at: '09:00', expected_version: 1 }, form)
+    save({ day: 'monday', at: '09:00', expected_version: 1, expected_schedule: null }, form)
     return seen
   }
 
@@ -770,14 +771,28 @@ describe('what happens when a schedule is saved', () => {
 describe('the More actions menu', () => {
   const SCHEDULED = { ...AGENTS, schedule: { day: 'monday', at: '09:00', time_zone: 'Asia/Singapore', owner_name: 'Alice', held: null } } as UseCaseView
 
-  it('holds Run now, Change schedule and Delete in that order, with Delete last', () => {
-    expect(menuActionsOf(SCHEDULED, ALICE)).toEqual(['run', 'schedule', 'delete'])
+  it('holds only Delete once Run now stands as its own button, with Delete last', () => {
+    expect(menuActionsOf(SCHEDULED, ALICE)).toEqual(['schedule', 'delete'])
   })
 
-  it('leaves out Run now when it is the page’s main button, for a workflow with no schedule', () => {
+  it('leaves Run now out of the menu when it stands as its own button, scheduled or not', () => {
     expect(mainActionOf(AGENTS, ALICE)).toBe('run')
     expect(menuActionsOf(AGENTS, ALICE)).toEqual(['schedule', 'delete'])
-    expect(mainActionOf(SCHEDULED, ALICE), 'a workflow on a schedule runs by itself, so Run now stays in the menu').toBeNull()
+    expect(menuActionsOf(SCHEDULED, ALICE), 'I7: a scheduled workflow keeps Run now as its own button next to Pause, not in the menu').not.toContain('run')
+  })
+
+  it('shows Run now as its own button next to Pause for every live workflow an Operator can start, scheduled or not', () => {
+    expect(showsRunNow(AGENTS, ALICE)).toBe(true)
+    expect(showsRunNow(SCHEDULED, ALICE), 'I7: the schedule runs by itself, but Run now is still the press a person can make now').toBe(true)
+    expect(showsRunNow(SCHEDULED, CAROL)).toBe(true)
+  })
+
+  it('never shows Run now as its own button when nothing can start, for an Approver, or while paused', () => {
+    expect(showsRunNow({ ...SCHEDULED, state: 'paused' }, ALICE)).toBe(false)
+    expect(showsRunNow(SCHEDULED, BOB)).toBe(false)
+    expect(showsRunNow({ ...AGENTS, grade: 'cant_run' }, ALICE)).toBe(false)
+    expect(showsRunNow({ ...SCHEDULED, deleted_in_n8n_at: '2026-11-09T01:00:00Z' }, ALICE)).toBe(false)
+    expect(showsRunNow({ ...AGENTS, start_refused: 'Not running. The owner left the team.' }, ALICE)).toBe(false)
   })
 
   it('drops Run now while paused, because a paused workflow starts nothing', () => {
@@ -793,9 +808,10 @@ describe('the More actions menu', () => {
     ['can’t run, so every run stops at its first block', { grade: 'cant_run' }],
     ['was deleted in n8n, so it won’t run again', { deleted_in_n8n_at: '2026-11-09T01:00:00Z' }],
     ['could not move to its own n8n workflow, so the platform refuses the start', { move_refused: 'Not running. n8n did not take it yet.' }],
-  ] as const)('never leads with Run now on a workflow that %s, and keeps it where it was', (_, state) => {
+  ] as const)('never leads with Run now on a workflow that %s, and keeps it in the menu where its refusal can be read', (_, state) => {
     const useCase = { ...AGENTS, ...state } as UseCaseView
     expect(mainActionOf(useCase, ALICE)).toBeNull()
+    expect(showsRunNow(useCase, ALICE)).toBe(false)
     expect(menuActionsOf(useCase, ALICE)).toContain('run')
   })
 

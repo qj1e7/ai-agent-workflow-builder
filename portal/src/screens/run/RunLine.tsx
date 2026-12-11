@@ -71,6 +71,8 @@ interface RunLineProps {
   readonly noRun?: boolean
   /** Steps nothing leads into, such as a block left unconnected in n8n: the line draws no link into them. */
   readonly unjoined?: ReadonlySet<string>
+  /** A small line that wraps onto more rows in a narrow card rather than scroll sideways, as a drafted card's does. */
+  readonly wraps?: boolean
 }
 
 /** How a run ended, as the one line the page, the panel and the card keep for it. */
@@ -83,7 +85,7 @@ export function SettledLine({ settled }: { settled: Settled }) {
   )
 }
 
-export function RunLine({ stations, arrivedLive, settled, small = false, hidden, added = null, noRun = false, unjoined }: RunLineProps) {
+export function RunLine({ stations, arrivedLive, settled, small = false, hidden, added = null, noRun = false, unjoined, wraps = false }: RunLineProps) {
   const pauseUnseen = usePauseUnseen()
   const moving = motionAllowed()
   const [replaying, setReplaying] = useState(() => moving && stations.some((station) => station.state === 'err'))
@@ -94,7 +96,7 @@ export function RunLine({ stations, arrivedLive, settled, small = false, hidden,
   }, [replaying])
   const arrived = stations.findIndex((station) => station.key === arrivedLive)
   return (
-    <div className={cx(styles['line'], small ? styles['small'] : styles['large'])}>
+    <div className={cx(styles['line'], small ? styles['small'] : styles['large'], wraps && styles['wraps'])}>
       {/* The steps scroll sideways when the line is too long for its space, so the keyboard can reach them (axe: scrollable-region-focusable). */}
       {/* eslint-disable-next-line jsx-a11y/no-noninteractive-tabindex */}
       <div className={styles['scroll']} tabIndex={0} role="group" aria-label="Steps">
