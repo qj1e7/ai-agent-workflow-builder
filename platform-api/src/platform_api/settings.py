@@ -170,7 +170,6 @@ class Settings:
     activity_reader: ActivityReader = "postgres"
     cosmos: CosmosSettings | None = None
     max_body_bytes: int = MAX_BODY_BYTES_DEFAULT
-    db_pool_size: int = 16
     practice_systems: bool = True
     watchlist_jira_project: str = PRACTICE_JIRA_PROJECT
     jira: JiraSettings = JiraSettings()
@@ -581,7 +580,6 @@ def settings_from_env(env: Mapping[str, str]) -> Settings:
             orchestration=_required(env, "DATABASE_URL_ORCHESTRATION"),
             monitoring=_required(env, "DATABASE_URL_MONITORING"),
         ),
-        db_pool_size=db_pool_size_from_env(env),
         agent_runtime_url=_required(env, "AGENT_RUNTIME_URL").rstrip("/"),
         agent_api_key=_required(env, "AGENT_API_KEY"),
         n8n_base_url=_required(env, "N8N_BASE_URL").rstrip("/"),
@@ -657,15 +655,6 @@ def answers_per_minute_from_env(env: Mapping[str, str]) -> int:
         return ANSWERS_PER_MINUTE
     if not raw.isdigit() or int(raw) < 1:
         raise ConfigError("PLANNER_ANSWERS_PER_MINUTE must be a whole number of at least 1.")
-    return int(raw)
-
-
-def db_pool_size_from_env(env: Mapping[str, str]) -> int:
-    raw = env.get("DB_POOL_SIZE", "").strip()
-    if not raw:
-        return 16
-    if not raw.isdigit() or int(raw) < 1:
-        raise ConfigError("DB_POOL_SIZE must be a whole number of at least 1.")
     return int(raw)
 
 

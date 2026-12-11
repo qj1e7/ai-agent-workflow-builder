@@ -4,7 +4,6 @@
 # Exit codes: 0 pass; 1 an alert, or ZAP stopped with an error before its summary; 2 the stack did not start;
 # 3 ZAP did not start for a scan and nothing else failed, so running the job again is the fix.
 set -euo pipefail
-export MSYS_NO_PATHCONV=1
 
 root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$root"
@@ -76,9 +75,6 @@ run_zap() {
   shift 3
   for try in 1 2; do
     # ZAP unpacks its add-ons into its home and temp folders. In memory, they leave nothing behind and need no free disk.
-    # Cap JVM heap at 4g so Java + tmpfs stays safely within an 8 GB Docker VM.
-    docker run --rm --name "$zap_name" --network "$network" \
-      -e _JAVA_OPTIONS="-Xmx4g" \
     # Git Bash on Windows rewrites Linux paths such as /work before docker sees them. MSYS_NO_PATHCONV stops that, and does nothing elsewhere.
     MSYS_NO_PATHCONV=1 docker run --rm --name "$zap_name" --network "$network" \
       --tmpfs /home/zap/.ZAP:rw,exec,uid=1000,gid=1000,size=1g --tmpfs /tmp:rw,exec,size=512m \

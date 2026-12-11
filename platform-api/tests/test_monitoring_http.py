@@ -189,6 +189,7 @@ async def test_the_json_page_returns_events_after_a_seq(client: httpx.AsyncClien
     assert r.status_code == 200
     assert [e["seq"] for e in r.json()["events"]] == [2, 3]
     assert r.headers["content-type"].startswith("application/json")
+    assert r.headers["cache-control"] == "no-store"
 
 
 async def test_an_unknown_run_has_an_empty_page(client: httpx.AsyncClient):
