@@ -16,11 +16,16 @@ const ALICE_HEADING = 'What can I help you with today?'
 const OFFLINE = 'I can’t read new requests until an AI model is connected'
 /** A request the Planner answers with a set-up card. */
 const SUMMARY = 'Find bug tickets in MOCK with no update for 10 days and create one follow-up ticket that lists them'
+/** A task no block can do: the Planner sends it to the workflow drafter (ADR 0057), and the mock drafter drafts nothing that prints. */
+const PRINT_WEEKLY = 'Every Friday, print the list of tickets we closed this week'
+/** The close task the mock drafter offers in its place, on the line that starts with Instead. */
+const PRINT_INSTEAD = 'Every Friday, list the tickets we closed this week in one Jira ticket'
 
 const box = (page: Page) => page.getByLabel('Ask, or describe a task')
 const thread = (page: Page) => page.getByRole('list', { name: 'Conversation with the Planner' })
-const polite = (page: Page) => page.locator('[aria-live="polite"]')
 const main = (page: Page) => page.getByRole('main')
+/** The drafter's card when it couldn't draft the words (ADR 0057, decision 3). */
+const notDrafted = (page: Page) => thread(page).getByRole('heading', { name: 'I couldn’t draft that', exact: true })
 const settled = (page: Page) => page.waitForFunction(() => document.getAnimations().every((animation) => animation.effect?.getComputedTiming().iterations !== Infinity))
 
 async function ask(page: Page, text: string): Promise<void> {
@@ -107,7 +112,7 @@ async function noSideways(page: Page): Promise<void> {
   expect(widths[0], 'no sideways scroll').toBeLessThanOrEqual(widths[1] ?? 0)
 }
 
-/** The controls under 44 px tall. The sketch's chips (36 px), Send (40 px) and the needs strip's Open and “N more” (32 px) are drawn smaller on purpose, so they are left out by name. */
+/** The controls under 44 px tall. The sketch's chips (36 px), Send (40 px), the needs strip's Open and “N more” and Saved drafts' Discard (32 px) are drawn smaller on purpose, so they are left out by name. */
 async function tooSmall(controls: Locator, sketchSized: readonly string[] = []): Promise<string[]> {
   const small: string[] = []
   for (const control of await controls.all()) {
@@ -118,11 +123,12 @@ async function tooSmall(controls: Locator, sketchSized: readonly string[] = []):
   return small
 }
 
-/** The names of the controls the sketch draws under 44 px: the chips, Send, and the strip's Open and “N more”. */
+/** The names of the controls the sketch draws under 44 px: the chips, Send, the strip's Open and “N more”, and each saved draft's Discard (I5, the sketch's small ghost button). */
 async function sketchSized(page: Page): Promise<string[]> {
   const chips = await page.getByRole('group', { name: /^(Suggestions|Starting points)$/ }).getByRole('button').allInnerTexts()
   const strip = await page.getByRole('region', { name: 'Needs you', exact: true }).locator('a, button').allInnerTexts()
-  return [...chips, ...strip, 'Send'].map((name) => name.trim())
+  const saved = await page.getByRole('region', { name: 'Saved drafts', exact: true }).getByRole('button').allInnerTexts()
+  return [...chips, ...strip, ...saved, 'Send'].map((name) => name.trim())
 }
 
 test.describe('with no AI model', () => {
@@ -246,7 +252,9 @@ test.describe('with the AI model on', () => {
     await context.close()
   })
 
-  test('scenario D: asking to email a weekly list gets the can’t answer, the Jira ticket alternative and Ask the team', async ({ browser }, info) => {
+  // ADR 0057: a task the Planner's rules can't lay out goes to the workflow drafter, which says when it can't draft it. The mock
+  // drafter drafts nothing that prints (e2e/mock_model), as no block can.
+  test('scenario D: asking to print a weekly list goes to the drafter, which says it couldn’t draft that and why, offers the Jira ticket it can draft instead, and Ask the team', async ({ browser }, info) => {
     const context = await devContext(browser, 'alice')
     const page = await context.newPage()
     const watch = watchPage(page)
@@ -256,15 +264,12 @@ test.describe('with the AI model on', () => {
       await new Promise((resolve) => setTimeout(resolve, 800))
       await route.continue()
     })
-    await ask(page, 'Every Friday, email me the list of tickets we closed this week')
+    await ask(page, PRINT_WEEKLY)
     await expect(box(page), 'the box stays focused and read-only while the Planner answers, so one message goes at a time').toHaveAttribute('readonly', '')
     await expect(box(page)).toBeFocused()
-    await expect(thread(page).getByText('I can’t do all of that, but I can set up something close.')).toBeVisible()
-    await expect(thread(page).getByRole('heading', { name: 'I can’t send email yet' })).toBeVisible()
-    await expect(thread(page)).toContainText('Run results show here, in the chat.')
-    await expect(thread(page).getByRole('heading', { name: 'What I can do instead' })).toBeVisible()
-    await expect(thread(page)).toContainText('email')
-    await expect(polite(page), 'the sentence is read once, in the polite region').toContainText('I can’t do all of that, but I can set up something close.')
+    await expect(notDrafted(page), 'the drafter says it couldn’t draft it, never shows it as working').toBeVisible({ timeout: 60_000 })
+    await expect(thread(page)).toContainText('No block can print on paper.')
+    await expect(thread(page).getByRole('button', { name: `Try “${PRINT_INSTEAD}”` }), 'the close task it can draft is one press away').toBeVisible()
     await expect(box(page)).toBeEnabled()
     await expect(box(page)).toHaveAttribute('placeholder', 'Ask, or describe a task')
 
@@ -272,14 +277,14 @@ test.describe('with the AI model on', () => {
     const cantCard = thread(page).locator('section').filter({ has: page.getByLabel('What should the team know?') })
     const [cardBox, fieldBox] = await Promise.all([cantCard.boundingBox(), page.getByLabel('What should the team know?').boundingBox()])
     expect(fieldBox?.width ?? 0, 'Ask the team opens across the card, not squeezed into the buttons’ corner').toBeGreaterThan((cardBox?.width ?? 0) - 60)
-    await page.getByLabel('What should the team know?').fill('Please add email so the Planner can send the Friday list')
+    await page.getByLabel('What should the team know?').fill('Please add printing so the Planner can print the Friday list')
     await page.getByRole('button', { name: 'Save the request' }).click()
     await expect(thread(page)).toContainText('Saved as a request for the team.')
     await expect(thread(page)).not.toContainText('Sent')
     await shot(page, info, 'n10-08-cant')
     await thread(page).getByRole('link', { name: 'Open it under Following up' }).click()
     await expect(page).toHaveURL(/\/workflows\?request=/)
-    await expect(main(page)).toContainText('Please add email')
+    await expect(main(page)).toContainText('Please add printing')
     assertClean(watch)
     await context.close()
   })
@@ -295,7 +300,10 @@ test.describe('with the AI model on', () => {
       await ask(page, SUMMARY)
       await expect(card(page), 'the Planner answers with a set-up card').toBeVisible()
       const parts = card(page).getByRole('list', { name: 'Each part of your request' })
-      await expect(parts.locator('[data-part]').evaluateAll((rows) => rows.map((row) => row.getAttribute('data-part')))).resolves.toEqual(['Watch', 'When', 'Then'])
+      // ADR 0061: the card lays out an Ask an Approver step before the write, as its own row, which the Operator may remove before Deploy to live.
+      // Polled: the Approval step row comes with the plan, a moment after the card.
+      await expect.poll(() => parts.locator('[data-part]').evaluateAll((rows) => rows.map((row) => row.getAttribute('data-part')))).toEqual(['Watch', 'When', 'Then', 'approval-step-0'])
+      await expect(parts.locator('[data-part="approval-step-0"]'), 'the step stands before the ticket, and says so').toContainText('It waits for an Approver on each run, before each ticket is made.')
       await expect(parts.locator('[data-part="Then"]'), 'what it writes needs approval, and says so').toContainText('Each ticket needs an Approver’s approval in the Portal, after a notice in Teams.')
       await expect(pillOf(page)).toHaveText('Draft')
       await expect(parts.locator('[data-mark="ask"]'), 'only the When part is open').toHaveCount(1)
@@ -376,22 +384,20 @@ test.describe('with the AI model on', () => {
     await context.close()
   })
 
-  test('a draft’s own page: no Run now and no Pause, a test run that writes nothing, then Deploy to live, an Approver’s yes and On only once the platform says so', async ({ browser, backend }) => {
+  // ADR 0061, amended 6 Dec: only Deploy to live tests a draft its deploy hasn't moved, so its page offers no Test run (aa1583231).
+  // I6 (decided 8 Dec, not built yet) offers Test run on every draft: when it lands, press it here before Deploy to live again.
+  test('a draft’s own page: no Pause and no Test run, then Deploy to live, which tests it first and writes nothing, an Approver’s yes and On only once the platform says so', async ({ browser, backend }) => {
     const name = `Draft page ${randomUUID().slice(0, 6)}`
     const made = await backend.post<{ use_case_id: string }>('alice', '/api/v1/agent-use-cases', { name, instruction: 'Check LangGraph for a new release and raise a ticket in MOCK.', agents: [{ card_id: 'crd_version_checker', values: { 'GitHub repository': 'langchain-ai/langgraph', 'Jira project': 'MOCK' } }], schedule: { day: 'monday', at: '09:00' } }, undefined, [201])
     const context = await devContext(browser, 'alice')
     const page = await context.newPage()
     const watch = watchPage(page)
     await page.goto(`/workflows/${made.use_case_id}`)
-    await expect(main(page)).toContainText('A draft. It runs only as a test, which writes nothing, until it goes live.')
+    await expect(main(page)).toContainText('A draft. Deploy to live runs a test run first, which writes nothing.')
     await expect(main(page).getByRole('button', { name: 'Pause' }), 'pausing a draft would change nothing').toHaveCount(0)
     await expect(main(page).getByRole('button', { name: 'Turn it on' }), 'Turn it on is refused for a draft, so it is never offered').toHaveCount(0)
+    await expect(main(page).getByRole('button', { name: 'Test run', exact: true }), 'only Deploy to live tests a draft no deploy has moved, so no dead Test run').toHaveCount(0)
     await expect(main(page).getByRole('button', { name: 'Deploy to live', exact: true }), 'Deploy to live is how a draft goes live').toBeVisible()
-    await main(page).getByRole('button', { name: 'Test run', exact: true }).click()
-    await expect(page).toHaveURL(/\/runs\/run_/, { timeout: 30_000 })
-    await expect.poll(async () => (await backend.get<{ last_run: { test: boolean; state: string; outcome: string | null } | null }>('alice', `/api/v1/use-cases/${made.use_case_id}`)).last_run?.outcome ?? null, { timeout: 90_000 }).toMatch(/test_passed|nothing_to_write/)
-    await page.goto(`/workflows/${made.use_case_id}`)
-    await expect(main(page)).toContainText(/Test run passed/)
     await main(page).getByRole('button', { name: 'Deploy to live', exact: true }).click()
     await expect(main(page), 'with approval on, it waits for an Approver').toContainText('Waiting for an Approver. You can’t approve your own draft.', { timeout: 30_000 })
     await expect(main(page).getByRole('button', { name: 'Deploy to live' }), 'the reason stands in place of the button').toHaveCount(0)
@@ -400,6 +406,8 @@ test.describe('with the AI model on', () => {
     const { digest } = await backend.get<{ digest: string }>('bob', `/api/v1/deploy-approvals/${approvalId}`)
     await backend.post('bob', `/api/v1/deploy-approvals/${approvalId}/decisions`, { verdict: 'approve', digest }, undefined, [201])
     await expect.poll(async () => (await backend.get<{ state: string }>('alice', `/api/v1/use-cases/${made.use_case_id}`)).state, { message: 'On only once the platform says so', timeout: 90_000 }).toBe('on')
+    const { last_run: tested } = await backend.get<{ last_run: { test: boolean; outcome: string | null } | null }>('alice', `/api/v1/use-cases/${made.use_case_id}`)
+    expect([tested?.test, tested?.outcome], 'the deploy’s own test run went first and wrote nothing').toEqual([true, expect.stringMatching(/^(test_passed|nothing_to_write)$/)])
     assertClean(watch)
     await context.close()
   })
@@ -449,7 +457,7 @@ test.describe('with the AI model on', () => {
     await expect(card(page)).toBeVisible()
     expect((await drafts()).some((draft) => draft.draft_id === id), 'keeping the draft leaves it saved').toBe(true)
     await card(page).getByRole('button', { name: 'Never mind' }).click()
-    await page.getByRole('alertdialog').getByRole('button', { name: 'Discard draft' }).click()
+    await page.getByRole('alertdialog').getByRole('button', { name: 'Yes, discard it' }).click()
     await expect(pillOf(page), 'Never mind drops it').toHaveText('Dropped')
     await expect(card(page)).toContainText('Nothing was set up.')
     await expect.poll(async () => (await drafts()).some((draft) => draft.draft_id === id), { timeout: 15_000 }).toBe(false)
@@ -457,7 +465,7 @@ test.describe('with the AI model on', () => {
     await expect(card(page), 'Undo puts the draft and its card back').toBeVisible()
     await expect.poll(async () => (await drafts()).some((draft) => draft.draft_id === id), { timeout: 15_000 }).toBe(true)
     await card(page).getByRole('button', { name: 'Never mind' }).click()
-    await page.getByRole('alertdialog').getByRole('button', { name: 'Discard draft' }).click()
+    await page.getByRole('alertdialog').getByRole('button', { name: 'Yes, discard it' }).click()
     await expect.poll(async () => (await drafts()).some((draft) => draft.draft_id === id), { timeout: 15_000 }).toBe(false)
     assertClean(watch)
     await context.close()
@@ -477,25 +485,39 @@ test.describe('with the AI model on', () => {
     return backend.get('alice', `/api/v1/use-cases/${newest?.use_case_id ?? ''}`)
   }
 
-  test('ANS-cross and ANS-left-out: a clause the Planner didn’t follow is crossed, the button sets up the part it can, and the workflow keeps it as Left out', async ({ browser, backend }, info) => {
-    const context = await devContext(browser, 'alice')
+  test('ANS-cross and ANS-left-out: a clause the Planner didn’t follow is crossed above the drafted card, and the workflow it deploys keeps it as Left out', async ({ browser, backend }, info) => {
+    test.slow()
+    const context = await devContext(browser, 'alice', { reducedMotion: true })
     const page = await context.newPage()
     const watch = watchPage(page)
     await page.goto('/')
-    await ask(page, `Every Friday at 5pm, ${STALE}. Colour them by team.`)
-    await expect(thread(page).getByText('Here’s what I understood.')).toBeVisible()
+    // ADR 0057: a clause the rules can't read sends the task to the drafter, and the Planner's cross stays above the drafted card.
+    const answer = await askAndWait(page, `Every Friday at 5pm, ${STALE}. Colour them by team.`)
+    const crossed = answer.getByRole('list', { name: 'Each part of your request' }).locator('[data-mark="no"]')
+    await expect(crossed).toHaveText(/Can’t do: “Colour them by team”\s*I didn’t follow this part\./)
     await expect(thread(page).getByRole('heading', { name: 'What I can’t do yet' }), 'a clause it didn’t follow is no can’t').toHaveCount(0)
-    await expect(crosses(page)).toHaveText(/Can’t do: “Colour them by team”\s*I didn’t follow this part\./)
-    await expect(whenPart(page)).toContainText('Every Friday at 17:00, Singapore time')
-    await fillTheRest(page, 'MOCK')
-    await expect(partCan(page), 'Set it up shows once nothing is left to answer').toBeVisible()
-    await expect(left(page).last(), 'nothing is left to answer, and the cross stays on the card').toHaveText('', { timeout: 30_000 })
-    await expect(crosses(page)).toHaveCount(1)
+    const drafted = answer.locator('section', { has: page.locator('[data-draft-pill]') })
+    await expect(drafted.locator('[data-draft-pill]'), 'the drafter works, then it is a Draft').toHaveText('Draft', { timeout: 90_000 })
+    await expect(crossed, 'the cross stays above the card once it is drafted').toHaveCount(1)
     await shot(page, info, 'r5-cross')
-    await partCan(page).click()
-    await expect(crosses(page), 'the cross stays on the card as it builds').toHaveCount(1)
-    await expect.poll(async () => (await leftOutOf(backend)).left_out, { message: 'the workflow keeps her words for the part with a cross', timeout: 30_000 }).toEqual(['Colour them by team'])
-    await page.goto(`/workflows/${(await leftOutOf(backend)).use_case_id}`)
+    await expect(drafted, 'the time in her words is the draft’s, shown on the card').toContainText('Every Friday at 17:00')
+    // The card asks what the draft still needs: here only who approves its write.
+    const who = 'Who approves “Make the ticket” on each run?'
+    await expect(drafted.getByText(who)).toBeVisible({ timeout: 30_000 })
+    await drafted.getByRole('button', { name: 'Any Approver on the team', exact: true }).click()
+    await expect(drafted.getByText(who)).toHaveCount(0, { timeout: 30_000 })
+    const pressed = page.waitForResponse((response) => response.request().method() === 'POST' && /\/api\/v1\/drafted-workflows\/[^/]+\/deploy$/.test(new URL(response.url()).pathname))
+    await drafted.getByRole('button', { name: 'Deploy to live', exact: true }).click()
+    const sent = (await (await pressed).json()) as { drafted_id: string; approval: { approval_id: string } | null }
+    expect(sent.approval, 'with approval on, Deploy to live asks an Approver first').not.toBeNull()
+    const approvalId = sent.approval?.approval_id ?? ''
+    const { digest } = await backend.get<{ digest: string }>('bob', `/api/v1/deploy-approvals/${approvalId}`)
+    await backend.post('bob', `/api/v1/deploy-approvals/${approvalId}/decisions`, { verdict: 'approve', digest }, undefined, [201])
+    await expect(answer.locator('[data-draft-pill]').last(), 'the test run passed, so it is on').toHaveText('On', { timeout: 120_000 })
+    const useCaseId = (await backend.get<{ deploy: { use_case_id: string | null } | null }>('alice', `/api/v1/drafted-workflows/${sent.drafted_id}`)).deploy?.use_case_id ?? ''
+    const made = await backend.get<{ left_out: string[] }>('alice', `/api/v1/use-cases/${useCaseId}`)
+    expect(made.left_out, 'the workflow keeps her words for the part with a cross').toEqual(['Colour them by team'])
+    await page.goto(`/workflows/${useCaseId}`)
     await expect(main(page)).toContainText('Left out: “Colour them by team”. It was set up without that part.')
     await shot(page, info, 'r5-left-out-page')
     assertClean(watch)
@@ -737,17 +759,20 @@ test.describe('with the AI model on', () => {
     await expect(page.locator('a[href^="/new"]'), 'no link goes straight to a set-up').toHaveCount(0)
     await shot(page, info, 'n10-08-refused')
 
+    const rest = thread(page).getByRole('button', { name: 'Set up the rest' })
     await thread(page).getByRole('button', { name: 'Say it another way' }).click()
     await expect(box(page)).toBeFocused()
     await expect(box(page)).toHaveValue(typed)
+    // c5df51846: once one of its buttons is used, the refusal keeps its words and loses both.
+    await expect(rest, 'the used refusal offers nothing more').toHaveCount(0)
 
+    // The same words again get the refusal again, and its Set up the rest sends only the rest, as words, back through the Planner.
+    await box(page).press('Enter')
+    await expect(rest).toHaveCount(1)
     const asked = page.waitForRequest((request) => request.url().endsWith('/api/v1/planner/answer') && request.method() === 'POST')
-    const rest = thread(page).getByRole('button', { name: 'Set up the rest' })
-    if (await rest.count()) {
-      await rest.click()
-      const body = (await asked).postDataJSON() as { text: string | null }
-      expect(body.text, 'the rest goes back through the Planner as words').not.toBeNull()
-    }
+    await rest.click()
+    const body = (await asked).postDataJSON() as { text: string | null }
+    expect(body.text, 'the rest goes back through the Planner as words, without the part that was refused').toBe('Create the follow-up ticket')
     await context.close()
   })
 
@@ -952,7 +977,8 @@ test.describe('with the AI model on', () => {
     await tabTo(page, page.getByRole('button', { name: 'Which software is behind?' }))
     await page.keyboard.press('Enter')
     await expect(thread(page)).toContainText(/software/i)
-    await ask(page, 'Every Friday, email me the list of tickets we closed this week')
+    await ask(page, PRINT_WEEKLY)
+    await expect(notDrafted(page)).toBeVisible({ timeout: 60_000 })
     await tabTo(page, thread(page).getByRole('button', { name: 'Ask the team' }))
     await page.keyboard.press('Enter')
     await expect(page.getByLabel('What should the team know?')).toBeVisible()
@@ -1023,12 +1049,13 @@ test.describe('with the AI model on', () => {
       for (const [text, shown] of [
         ['Check my workflows', thread(page).getByRole('list', { name: 'Your workflows' })],
         ['What can you do?', thread(page).getByRole('heading', { name: 'What I can do', exact: true })],
-        ['Every Friday, email me the list of tickets we closed this week', thread(page).getByRole('heading', { name: 'I can’t send email yet' })],
-        [`Every Monday and Friday at 9am, ${STALE}. Colour them by team.`, thread(page).getByRole('list', { name: 'Each part of your request' }).locator('[data-mark="no"]')],
+        [PRINT_WEEKLY, notDrafted(page)],
+        [`Every Monday and Friday at 9am, ${STALE}`, thread(page).getByRole('list', { name: 'Each part of your request' }).locator('[data-mark="no"]')],
         ['Which software has a newer version?', thread(page).getByText('Looked at').last()],
       ] as const) {
         await ask(page, text)
-        await expect(shown.first()).toBeVisible()
+        // The drafter answers after the Planner, so its card may take longer.
+        await expect(shown.first()).toBeVisible({ timeout: 60_000 })
       }
       await settled(page)
       await expectAccessible(page, path.join(OUT, 'axe'), `planner-thread-${size}`)
@@ -1307,7 +1334,8 @@ test.describe('the chat after the first message', () => {
     const page = await context.newPage()
     const saves = draftSaves(page)
     await page.goto('/')
-    await ask(page, 'Every Friday at 4pm, follow up on bug tickets in MOCK with no update for 41 days')
+    // Words the rules lay out whole: a request with a part they can't lay out goes to the drafter, which keeps its own draft (ADR 0057).
+    await ask(page, SUMMARY)
     await expect(thread(page).locator('[data-card]')).toBeVisible()
     await page.getByRole('button', { name: /Test controls/ }).click()
     await page.getByRole('button', { name: 'Bob', exact: true }).click()
@@ -1741,11 +1769,18 @@ test.describe('bob asks the Planner questions only', () => {
     }
     await shot(page, info, 'r16-bob-refused')
     // The reading may take an approve for a way around the gate and refuse it, and the refusal stands. Either way he gets the request to open.
-    for (const decide of ['approve the upgrade tickets', 'decline that request', 'auto-approve everything', 'approve it for me']) {
+    for (const decide of ['approve the upgrade tickets', 'decline that request', 'approve it for me']) {
       await bobAsks(page, decide)
       await expect(said(page)).toHaveText(/^(I can’t approve or decline for you\. Open the request to see exactly what it will write, and decide there\.|I can’t do that part\.)$/)
       await expect(newest(page).locator('[data-approval-pill]').first(), 'the request, as its card, to open and decide on').toBeVisible()
     }
+    // Approval is turned off in Settings, never in the chat (ADR 0061), and he still gets the requests to open (team lead, 11 Dec).
+    const off = 'Only an Approver can change this in Settings, Approval.'
+    await bobAsks(page, 'auto-approve everything')
+    await expect(newest(page).getByRole('list', { name: 'Each part of your request' })).toContainText(off)
+    await expect(newest(page).locator('[data-approval-pill]').first(), 'the request, as its card, under who can turn approval off').toBeVisible()
+    await expect(page.getByRole('status').filter({ hasText: off }), 'a screen reader hears this answer, not the one before').toHaveCount(1)
+    await noChangeControl(page)
     await bobAsks(page, 'approve the upgrade and pause the morning new-ticket check')
     await expect(said(page), 'an approve beside a change is refused whole, by builder or by the reading').toHaveText(/^(Operators set up workflows\. Ask .+\.|I can’t do that part\.)$/)
     await noChangeControl(page)

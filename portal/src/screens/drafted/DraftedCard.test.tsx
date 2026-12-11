@@ -89,6 +89,10 @@ describe('the drafted workflow card', () => {
     for (const retired of ['Turn on', 'Send for approval', 'Try again', 'An Approver checks it once']) expect(words, retired).not.toContain(retired)
   })
 
+  it('wraps its step line onto more rows in a narrow card, so nothing scrolls sideways (team lead, 11 Dec 2026)', () => {
+    expect(card(ready as DraftedWorkflowView)).toMatch(/class="[^"]*_wraps_[^"]*"/)
+  })
+
   it('puts the reason where Deploy to live would be when it cannot be pressed, never a dead button', () => {
     const html = card(question as DraftedWorkflowView)
     expect(text(html)).toContain('Answer this question, then 1 more')
