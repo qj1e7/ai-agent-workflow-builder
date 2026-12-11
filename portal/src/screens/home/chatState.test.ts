@@ -70,12 +70,12 @@ describe('the chat each person keeps', () => {
     const cleared = run(
       [
         ['alice', { type: 'new_chat' }],
-        ['alice', { type: 'note', text: 'Your draft is saved. Find it on Workflows.' }],
+        ['alice', { type: 'note', text: 'Your draft is saved. Find it under Saved drafts.' }],
       ],
       both,
     )
     expect(deskOf(cleared, 'alice').thread.messages).toEqual([])
-    expect(deskOf(cleared, 'alice').note?.text).toBe('Your draft is saved. Find it on Workflows.')
+    expect(deskOf(cleared, 'alice').note?.text).toBe('Your draft is saved. Find it under Saved drafts.')
     expect(deskOf(cleared, 'bob').thread.messages).toHaveLength(2)
     expect(deskOf(run([['alice', { type: 'note_read' }]], cleared), 'alice').note).toBeNull()
   })

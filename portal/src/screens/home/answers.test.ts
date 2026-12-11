@@ -5,6 +5,7 @@ import capabilitiesTrouble from '../../../../contracts/fixtures/planner/capabili
 import part from '../../../../contracts/fixtures/planner/answer.part.json'
 import question from '../../../../contracts/fixtures/planner/answer.question.json'
 import refused from '../../../../contracts/fixtures/planner/answer.refused.json'
+import refusedSwitch from '../../../../contracts/fixtures/planner/answer.refused.switch.json'
 import setupCard from '../../../../contracts/fixtures/planner/answer.setup_card.json'
 import watchlist from '../../../../contracts/fixtures/planner/answer.watchlist.json'
 import stoppedUseCase from '../../../../contracts/fixtures/builder/use-case.stopped.json'
@@ -22,6 +23,7 @@ import {
   lineText,
   needsSay,
   refusalNext,
+  readOut,
   sayOf,
   startingPoints,
   startSteps,
@@ -132,6 +134,13 @@ describe('the sentence for each answer', () => {
     const own = { ...CANT, alternative: null, cant: CANT.cant.map((row) => ({ ...row, instead: null })) }
     expect(sayOf(own)).toBe('I can’t do that yet.')
     expect(sayOf(answers['refused']!)).toBe('I can’t do that part.')
+  })
+
+  it('reads out an ask to turn approval off, whose crossed part is its only sentence, so the region never keeps the answer before', () => {
+    const reply = refusedSwitch as PlannerReply
+    expect(readOut(reply, sayOf(reply))).toBe('Only an Approver can change this in Settings, Approval.')
+    expect(readOut(refused as PlannerReply, 'I can’t do that part.'), 'a sentence on the page is read as it is').toBe('I can’t do that part.')
+    expect(readOut({ trace_id: null, answer: 'ideas', parts: [] }, null), 'an answer that says its own sentence later').toBeNull()
   })
 
   it('says a question answer in the Planner’s own words, not in fixed text', () => {

@@ -75,6 +75,14 @@ status: accepted
 23. platform-api: an Approver's press makes no run, and a press while a try is going makes no second try.
 24. Portal, vitest: the draft's page shows Test run beside Deploy to live on a fresh draft for an Operator, and not for an Approver.
 
+**Amendment, accepted on 11 Dec 2026 by the team lead,** after two safety reviews. One press of Deploy to live makes one request, and a decision on it is never asked for again. On 11 Dec a CI run showed one press make two requests, 8 ms apart. The press and the platform's worker had each sent one. Bob approved one and the workflow went live, and the other stayed in his Needs you with no deploy behind it.
+
+- **One press, one request.** A press that asks an Approver makes one deploy approval, whatever happens in between: the worker runs at the same moment, the press is slow, or the platform restarts. The request takes its id from the press, so sending it again answers the request already sent, whether it waits, is decided or has ended. It is sent only while its deploy still waits to send it.
+- **A decision on it counts, also an early one.** An approval takes the deploy on and a decline ends it, also when the platform stopped after sending the request and before the deploy kept it. No second request follows a decision. One case puts nothing live after a yes: the platform checks the press again before it goes on, and if the draft changed or the person who pressed is no longer an Operator, the deploy ends as failed, and the approval page says why. An Operator has to press again.
+- **It keeps the parties it was sent with.** Sending it again never changes who may decide it.
+- **Every refusal holds from the moment the request is sent.** The request's id names its press, so the platform checks an Approver against that press before the deploy has kept the request too. Whoever connected the Tell flow after the press is refused, and so is a yes to Deploy to live again when a system moved again.
+- **What stays the same.** Who may approve, every refusal, the approval switch, and how a request expires, is replaced or is withdrawn. A new press still replaces a request an earlier press left waiting, so a request never answers someone else's press.
+
 **Upgrade note for DG13 (builder 0044).** A record from before named one Jira, so the upgrade describes only Jira again, with the places the platform holds at the first start, and keeps every other system as recorded. A workflow that is off for a change keeps its record, and a deploy still waiting for an Approver, or approved and not yet moved, goes no further until someone presses Deploy to live again. So:
 
 - Don't change Jira's settings or any key's settings (`JIRA_`, `N8N_KEY_`) in the same restart as this upgrade. Upgrade first, check that workflows run, then change them, so the change pauses the workflows that use it as usual.

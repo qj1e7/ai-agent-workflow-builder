@@ -111,14 +111,19 @@ class GitHubApi:
     def __init__(self, status: int = 200) -> None:
         self.asked: list[tuple[str, str | None]] = []
         self.status = status
+        self.moved = False
 
     def answer(self, request: httpx.Request) -> httpx.Response:
         self.asked.append((str(request.url), request.headers.get("authorization")))
+        if self.moved and "/repos/" in request.url.path:
+            tail = "/releases" if request.url.path.endswith("/releases") else ""
+            to = f"https://ghe.example.test/api/v3/repositories/42{tail}"
+            return httpx.Response(301, headers={"Location": to})
         if self.status != 200:
             return httpx.Response(self.status, json={"message": "Not Found"})
         if request.url.path.endswith("/releases"):
             return httpx.Response(200, json=[{"tag_name": "1.2.16", "body": "Notes."}])
-        return httpx.Response(200, json={"full_name": REPO})
+        return httpx.Response(200, json={"full_name": "react/react" if self.moved else REPO})
 
 
 @dataclass
@@ -222,6 +227,22 @@ async def test_a_watchlist_run_reads_its_software_s_repository(
 
     assert answer.status_code == 200, answer.text
     assert answer.json() == {"status": "found", "full_name": REPO, "moved": False}
+
+
+async def test_the_agents_and_the_watchlist_read_the_repository_one_moved_to(
+    client: httpx.AsyncClient, github: GitHubApi
+):
+    """I10: a run whose repository moved reads the new one, and the answer says it moved, so the
+    watchlist can name where."""
+    github.moved = True
+
+    card = await read(client, VERSION_CHECKER, f"{REPO}/releases")
+    watched = await read(client, WATCHLIST, REPO, card=None)
+
+    assert (card.json()["status"], card.json()["moved"]) == ("read", True)
+    assert watched.json() == {"status": "found", "full_name": "react/react", "moved": True}
+    assert {key for _, key in github.asked} == {"Bearer settings-token"}
+    assert all(url.startswith("https://ghe.example.test/api/v3/") for url, _ in github.asked)
 
 
 async def test_a_card_that_names_no_repository_reads_none_with_the_key(

@@ -3,7 +3,7 @@ reads only, nothing in a test run, and never twice."""
 
 import json
 from collections.abc import AsyncIterator, Callable
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import timedelta
 from typing import Any
 
@@ -17,6 +17,7 @@ from platform_api.orchestration.agents import (
     Finding,
     TaskOutput,
 )
+from platform_api.orchestration.missing_fields import MissingField
 from platform_api.orchestration.n8n_call_service import CLAIM_LEASE, CallBook, NodeCalls
 from platform_api.orchestration.n8n_calls import (
     ANOTHER_EXECUTION,
@@ -217,6 +218,15 @@ async def test_a_tell_posts_what_the_run_read_to_the_one_fixed_flow(t: Tells):
     assert await t.told() == [
         ("Tell you", "sent", "Posted to CODESparks Ops and emailed the team’s list.")
     ]
+
+
+async def test_a_tell_posts_nothing_once_a_field_was_missing(t: Tells):
+    t.started("101")
+    await t.read_and_compare("101", "LangGraph is behind: 1.2.16 is out.")
+    missing = MissingField("Is it stable", "prerelease", "Fetch releases")
+    t.n8n.executions["101"] = replace(t.n8n.executions["101"], missing=(missing,))
+    assert isinstance(await t.tell(), Refused)
+    assert t.flow.posts == []
 
 
 async def test_a_tell_claims_no_change_and_names_no_proposal(t: Tells):

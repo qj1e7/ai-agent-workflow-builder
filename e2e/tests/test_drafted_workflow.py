@@ -70,6 +70,13 @@ def test_a_drafted_release_check_is_approved_by_another_and_deployed_to_live(
 
     view = drafted_now(api, drafted_id, SETTLED)
     assert view["state"] == "draft", view.get("said")
+    # The rail counts what Workflows lists: the team's workflows, and for her the drafts she
+    # described. Bob sets none up, so he sees, and counts, the workflows alone (I12).
+    team = len(api.get("carol", "/api/v1/use-cases")["use_cases"])
+    hers = api.get("carol", "/api/v1/drafted-workflows")["drafted"]
+    assert drafted_id in [d["drafted_id"] for d in hers]
+    assert api.get("carol", "/api/v1/home")["workflows"] == team + len(hers)
+    assert api.get("bob", "/api/v1/home")["workflows"] == team
     assert (view["needed"], view["risky"], view["can_deploy"]) == (1, 0, False), view["report"]
     assert (view["question"], view["why_not_deploy"]) == (APPROVERS, "Answer 1 question first")
     names = [b["name"] for b in view["blocks"]]

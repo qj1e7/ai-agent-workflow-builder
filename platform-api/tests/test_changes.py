@@ -72,7 +72,7 @@ from platform_api.orchestration.people_store import People
 from platform_api.orchestration.teams import SUMMARY_LIMIT
 from platform_api.shared import TEAM_TIME_ZONE, ApprovalId, RunId
 from platform_api.wiring import BuilderTrials, BuilderTries
-from tests.support import BOB, TEAM_ZONE
+from tests.support import BOB, RESENT, TEAM_ZONE, deploy_requests, stopped_before_it_was_kept
 from tests.test_checks_before_deploy import REPO, FakePlaces
 from tests.test_deploy_approvals import Channel
 from tests.test_drafted_layout import ERROR_WORKFLOW, ZONE, checked, hacker_news
@@ -327,6 +327,17 @@ async def test_done_reads_the_copy_back_checks_it_and_says_what_changed(c: Chang
     )
     reopened = await c.open(use_case_id)
     assert (reopened["state"], reopened["changes"]) == ("open", []), "Alice changes it more"
+
+
+async def test_i3_a_done_with_nothing_changed_says_so_in_the_team_lead_s_words_and_offers_no_deploy(
+    c: ChangeLab,
+):
+    use_case_id, _ = await c.live()
+    change = await c.open(use_case_id)
+    unchanged = await c.call("alice", "POST", f"/api/v1/changes/{change['change_id']}/done")
+    assert (unchanged.status_code, unchanged.json()["detail"]) == (409, "Nothing changed yet.")
+    after = await c.change(change["change_id"])
+    assert (after["state"], after["can_deploy"], after["changes"]) == ("open", False, [])
 
 
 async def test_done_takes_the_copy_out_of_the_person_s_space_so_no_later_edit_goes_unseen(
@@ -1294,10 +1305,10 @@ async def test_safety_a_reopen_and_done_while_it_is_sent_never_bind_the_yes_to_a
         done = await c.call("alice", "POST", f"/api/v1/changes/{change['change_id']}/done")
         return done.status_code
 
-    async def asked_while_racing(ask: DeployAsk) -> SetUpRequest:
+    async def asked_while_racing(ask: DeployAsk, press: str) -> SetUpRequest:
         raced.append(asyncio.ensure_future(reopened_and_done()))
         await waits_for_a_lock_or_ends(c, raced[0])
-        return await send(ask)
+        return await send(ask, press)
 
     monkeypatch.setattr(c.approvals, "send", asked_while_racing)
     sent = await c.deploy(change)
@@ -1456,3 +1467,22 @@ async def test_deploy_to_live_on_a_change_waits_until_every_check_passes(v: Vers
     assert ready["can_deploy"] is True
     assert ready["said"] == "Checked on practice systems. Deploy it to live when it’s ready."
     assert (await c.press(change)).status_code == 200
+
+
+@pytest.mark.parametrize("decided", RESENT)
+async def test_a_change_s_deploy_cut_off_after_its_send_goes_live_on_its_one_request(
+    c: ChangeLab, decided: str
+):
+    _, _, sent = await c.sent()
+    db, approval_id = c.v.own.lab.h.db, sent["approval_id"]
+    await stopped_before_it_was_kept(db, approval_id)
+    if decided == "after the resend":
+        await c.work()
+
+    assert (await c.decide(approval_id, "bob")).status_code == 201
+    c.trials.answer = Passed()
+    await c.work()
+
+    assert await deploy_requests(db, sent["change_id"]) == [(approval_id, None)]
+    deploy = await c.deploy_of(sent["change_id"])
+    assert (deploy.state, deploy.approval_id, deploy.approved_by) == ("on", approval_id, "bob")

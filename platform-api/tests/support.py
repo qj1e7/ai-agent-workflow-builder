@@ -134,3 +134,33 @@ async def schedule_owners_listed(db: Database, *owners: Principal) -> None:
         for p in owners
     ]
     assert await People(db).seed_dev(seed)
+
+
+async def deploy_requests(db: Database, subject: str) -> list[tuple[str, str | None]]:
+    """Every deploy approval made for a drafted workflow, a layout, a change or a fix, with how
+    each ended."""
+    async with db.connection("orchestration") as conn:
+        rows = await (
+            await conn.execute(
+                "SELECT approval_id, ended FROM orchestration.setup_requests"
+                " WHERE drafted_id = %s ORDER BY created_at, approval_id",
+                (subject,),
+            )
+        ).fetchall()
+    return [(row["approval_id"], row["ended"]) for row in rows]
+
+
+async def stopped_before_it_was_kept(db: Database, approval_id: str) -> None:
+    """As when the platform stops after a press's request is sent and before its deploy keeps it:
+    the request waits, and the deploy still reads pressed and names no request."""
+    async with db.transaction("builder") as uow:
+        cut = await uow.conn.execute(
+            "UPDATE builder.deploys SET state = 'pressed', approval_id = NULL"
+            " WHERE approval_id = %s AND state = 'waiting'",
+            (approval_id,),
+        )
+        assert cut.rowcount == 1
+
+
+RESENT = ("before the resend", "after the resend")
+"""When Bob decides a request its press sent and the platform stopped before keeping."""

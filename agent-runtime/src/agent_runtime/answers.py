@@ -598,6 +598,17 @@ def _software_of(read: TaskRead, request: str) -> str | None:
     return None if found is None else found.group(0)
 
 
+def _with_its_js(software: str, request: str) -> str:
+    """The software's name with the "js" the request wrote straight after it, as "react js" or
+    "Vue.js" where the model read "react" or "Vue". It is part of the name, so the Watch line
+    says it and it is no part of its own (I13). Any other word after the name, as "react native",
+    can make it another software, so it stays a word of its own."""
+    written = re.search(
+        rf"(?<![\w./-]){re.escape(software)}[ .-]?js(?!\w|[./-]\w)", request, re.IGNORECASE
+    )
+    return software if written is None else written.group(0)
+
+
 def _watch_instead(cant: list[CantRow], read: TaskRead, request: str) -> WatchlistAnswer | None:
     software = _software_of(read, request)
     if _asks_for_vulnerabilities(cant):
@@ -1520,7 +1531,8 @@ def _decided(
         read = read.model_copy(update={"asks_about": unchanged})
     task = None
     covered = covered + _stretches(RUNS_BY_ITSELF, text)
-    release_check = one_software_check(read, text, facts)
+    checked = one_software_check(read, text, facts)
+    release_check = None if checked is None else _with_its_js(checked, text)
     beside = release_check is not None and _finds_beside(read, text)
     if read.belongs_on_watchlist:
         covered += _stretches(WATCHLISTS_OWN_TICKET, text)

@@ -7,7 +7,7 @@ import { Button, ButtonLink } from '../../ui/Button'
 import { CheckLines } from '../drafted/ChecksBeforeDeploy'
 import { NO_TRY_AGAIN, SimulationResult } from '../drafted/SimulationResult'
 import { IconAlert, IconExternal, IconLock, IconPencil } from '../../ui/icons'
-import { curly, KEEP_THE_CHANGE, YES_DISCARD } from '../drafted/drafted'
+import { curly, KEEP_THE_CHANGE, WHAT_CHANGED, YES_DISCARD } from '../drafted/drafted'
 import { APPROVAL_OFF_WORDS, changeLink, changeWords, DEPLOY_TO_LIVE, DISCARD, DONE_IN_SANDBOX, KEEPS_RUNNING, leadingPress, openWords, SEE_WHAT_CHANGED, SURE_DISCARD } from './sandboxChange'
 import { openEditorTab, type EditorTab } from './editorTab'
 import { WithN8nLogin } from './N8nLoginHint'
@@ -108,6 +108,17 @@ export function ChangeBanner({ useCaseId, offer, primary }: { readonly useCaseId
       {change.state === 'checked' && change.simulation?.state === 'done' ? (
         <div className={styles['bannerMore']}>
           <SimulationResult simulation={{ ...change.simulation, can_try_again: false }} tryAgain={NO_TRY_AGAIN} onWorkflowPage closing={change.can_deploy ? 'deploy' : 'none'} />
+        </div>
+      ) : null}
+      {/* I3: what changed, one line each, under the practice result and before Deploy to live is pressed. The platform's own lines, the
+          ones the Approver's page lists, so both pages say the same thing. No heading. */}
+      {(change.state === 'read_back' || change.state === 'checked') && change.changes.length > 0 ? (
+        <div className={styles['bannerMore']}>
+          <ul className={styles['changeLines']} aria-label={WHAT_CHANGED}>
+            {change.changes.map((line) => (
+              <li key={line}>{line}</li>
+            ))}
+          </ul>
         </div>
       ) : null}
       {change.state === 'read_back' || change.state === 'checked' ? (

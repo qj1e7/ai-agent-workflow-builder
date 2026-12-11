@@ -78,8 +78,28 @@ def our_block_words(block: str, said: str) -> str:
     return f"{headline} {rest}" if rest else headline
 
 
+_MISSING_FIELD: Final = re.compile(
+    r"(?P<headline>In “(?P<block>[^”]+)”, the field “[^”]+” is missing from what “[^”]+” passed "
+    r"on\.)(?: (?P<rest>.*))?",
+    re.DOTALL,
+)
+"""Read whole, since a block or a field may have a full stop in its name."""
+
+
+def missing_field_words(block: str, field: str, source: str) -> str:
+    """The stop of a step that named a field its data didn't have, whichever block it is."""
+    return f"In “{block}”, the field “{field}” is missing from what “{source}” passed on."
+
+
+def says_a_field_is_missing(stop: OurBlockStop) -> bool:
+    return _MISSING_FIELD.fullmatch(stop.headline) is not None
+
+
 def read_our_block_stop(message: str, block: str | None) -> OurBlockStop | None:
     """The headline and the rest, when the stop's words are ours for this block."""
+    missing = _MISSING_FIELD.fullmatch(message)
+    if missing is not None and missing.group("block") == block:
+        return OurBlockStop(missing.group("headline"), missing.group("rest") or "")
     refused = _REFUSED_HEADLINE.fullmatch(message)
     if refused is not None and block is not None and refused.group("block") == block:
         who, place = refused.group("who"), _place(refused.group("place"))

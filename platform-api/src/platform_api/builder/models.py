@@ -800,6 +800,14 @@ VIA_WORDS = (
 
 class UseCaseScheduleIn(ScheduleSaveIn):
     via: Via = Field(default="page", description=VIA_WORDS)
+    expected_schedule: ScheduleIn | None = Field(
+        default=None,
+        description="The schedule the person read before making this change, or null when there "
+        "was none. A draft keeps its version while its schedule changes, so its version alone "
+        "can't say that a teammate changed it. When the workflow has another schedule by now, "
+        "nothing is saved and the answer is 409, as for expected_version. Left out, only "
+        "expected_version is checked.",
+    )
 
 
 class UndoIn(WireIn):

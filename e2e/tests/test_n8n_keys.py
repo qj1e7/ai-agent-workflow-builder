@@ -84,11 +84,12 @@ MOCK_GITHUB_IN_N8N = "http://mock-github:8200"
 
 def test_an_operator_renews_a_system_and_its_key_reaches_only_its_own_host(api: Api):
     """DG9 on the real n8n: Carol renews GitHub on Settings, Systems. n8n tests it first, it keeps
-    the platform's id, and its allowed domains are GitHub's host alone (spike DG-S1, Q6)."""
+    the platform's id, and its allowed domains are GitHub's host alone (spike DG-S1, Q6). A
+    renewal keeps the address and account the stack started with (no user), as a new account
+    would rightly take every live workflow that reads GitHub off (ADR 0061, section 4) and fail
+    the tests after it."""
     platform_keys(api)
-    body = {
-        "fields": {"server": MOCK_GITHUB_IN_N8N, "user": "e2e", "accessToken": "mock-github-reader"}
-    }
+    body = {"fields": {"server": MOCK_GITHUB_IN_N8N, "accessToken": "mock-github-reader"}}
     saved = api.request(
         "carol", "PUT", "/api/v1/settings/systems/github", expect=(200,), json_body=body
     ).json()

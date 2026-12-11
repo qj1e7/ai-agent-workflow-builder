@@ -11000,7 +11000,7 @@
             "type": "integer"
           },
           "workflows": {
-            "description": "How many workflows the team has.",
+            "description": "How many rows this person sees on Workflows: the team's workflows, and for an Operator the drafted workflows they described that aren't set up yet.",
             "title": "Workflows",
             "type": "integer"
           }
@@ -14923,14 +14923,35 @@
       "ReadFieldView": {
         "additionalProperties": false,
         "properties": {
+          "as_written": {
+            "description": "True when the label is the name as it is written, since plain words would read like another label there. The name then needs no other place on the page.",
+            "title": "As Written",
+            "type": "boolean"
+          },
           "kind": {
             "$ref": "#/components/schemas/ValueKind",
             "description": "What the value is, so the page tells the number 5 from the text \"5\": text, a number, true or false, empty (null), a list, or fields of their own."
+          },
+          "label": {
+            "description": "The field's name in plain words, such as \"Software id\" for software_id, or its own name as it is written when two fields side by side would read alike: quoted, with every character outside plain ASCII as its code, so no two labels look the same.",
+            "title": "Label",
+            "type": "string"
           },
           "name": {
             "description": "The field's name, as n8n holds it.",
             "title": "Name",
             "type": "string"
+          },
+          "parts": {
+            "description": "A list or fields with something in them, as rows to read in place of the JSON: fields are one group, and each entry of a list is its own. The rows hold every field and the exact values of value. Empty for anything else.",
+            "items": {
+              "items": {
+                "$ref": "#/components/schemas/ReadRowView"
+              },
+              "type": "array"
+            },
+            "title": "Parts",
+            "type": "array"
           },
           "value": {
             "description": "The whole value, as text: a string as it is, anything else as compact JSON. It is the run's data. Nothing is hidden: an item with anything shaped like a key stops the run before anyone is asked.",
@@ -14941,7 +14962,10 @@
         "required": [
           "name",
           "value",
-          "kind"
+          "kind",
+          "label",
+          "parts",
+          "as_written"
         ],
         "title": "ReadFieldView",
         "type": "object"
@@ -15054,6 +15078,58 @@
           "fields"
         ],
         "title": "ReadItemView",
+        "type": "object"
+      },
+      "ReadRowView": {
+        "additionalProperties": false,
+        "properties": {
+          "as_written": {
+            "description": "True when the label is the name as it is written, as for a field.",
+            "title": "As Written",
+            "type": "boolean"
+          },
+          "kind": {
+            "$ref": "#/components/schemas/ValueKind",
+            "description": "What the value is, as for a field."
+          },
+          "label": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The field's name in plain words, or null for an entry of a list on its own.",
+            "title": "Label"
+          },
+          "name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The field's own name, as the run's data holds it, or null for an entry of a list on its own.",
+            "title": "Name"
+          },
+          "value": {
+            "description": "The exact value: a string as it is, anything else as compact JSON.",
+            "title": "Value",
+            "type": "string"
+          }
+        },
+        "required": [
+          "label",
+          "value",
+          "kind",
+          "name",
+          "as_written"
+        ],
+        "title": "ReadRowView",
         "type": "object"
       },
       "Readiness": {
@@ -20283,6 +20359,17 @@
           },
           "day": {
             "$ref": "#/components/schemas/Day"
+          },
+          "expected_schedule": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ScheduleIn"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The schedule the person read before making this change, or null when there was none. A draft keeps its version while its schedule changes, so its version alone can't say that a teammate changed it. When the workflow has another schedule by now, nothing is saved and the answer is 409, as for expected_version. Left out, only expected_version is checked."
           },
           "expected_version": {
             "description": "The version the person read before making this change. When another version is in use by now, nothing is saved or published and the answer is 409, so a teammate's later change is never overwritten.",
@@ -32650,7 +32737,7 @@
     },
     "/api/v1/use-cases/{use_case_id}/schedule": {
       "put": {
-        "description": "Saves when the workflow runs on its own, in the team time zone. The caller becomes the schedule owner, whose scheduled runs start as them and who can never approve them. That lifts a hold, so an Operator takes over a workflow whose owner can no longer run it by saving its schedule. A new schedule publishes a new version of the workflow, which the answer names. Saving the same schedule again publishes none. A paused workflow stays paused. Saving is not a write to Jira or Confluence, so it needs no approval. With expected_version, a save made from a version that is no longer in use saves nothing.",
+        "description": "Saves when the workflow runs on its own, in the team time zone. The caller becomes the schedule owner, whose scheduled runs start as them and who can never approve them. That lifts a hold, so an Operator takes over a workflow whose owner can no longer run it by saving its schedule. A new schedule publishes a new version of the workflow, which the answer names. Saving the same schedule again publishes none. A paused workflow stays paused. Saving is not a write to Jira or Confluence, so it needs no approval. With expected_version, a save made from a version that is no longer in use saves nothing. With expected_schedule, neither does one made from a schedule the workflow no longer has.",
         "operationId": "save_schedule_api_v1_use_cases__use_case_id__schedule_put",
         "parameters": [
           {

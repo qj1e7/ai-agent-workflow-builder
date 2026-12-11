@@ -1,6 +1,6 @@
 import { useEffect, useId, useRef, useState, type FormEvent } from 'react'
 import { useErrorWords } from '../../api/context'
-import type { Day, ScheduleSaveIn, UseCaseView } from '../../api/types'
+import type { Day, UseCaseView, WorkflowScheduleSave } from '../../api/types'
 import { useRereadWorkflow, useSaveWorkflowSchedule } from '../../api/workflowQueries'
 import { Button } from '../../ui/Button'
 import { checkClock, DAYS, everyWords } from '../software/software'
@@ -14,10 +14,10 @@ const capital = (words: string): string => `${words.charAt(0).toUpperCase()}${wo
 
 interface EditorProps {
   readonly schedule: Pick<NonNullable<UseCaseView['schedule']>, 'day' | 'at'> | null
-  /** The version the editor opened on. A save carries it, so a teammate's later change is never saved over. */
+  /** The version the editor opened on. A save carries it and the schedule it opened on, so a teammate's later change is never saved over. */
   readonly version: number
   readonly isPending: boolean
-  readonly save: (body: ScheduleSaveIn, form: { onSuccess: () => void; onError: (failure: unknown) => void }) => void
+  readonly save: (body: WorkflowScheduleSave, form: { onSuccess: () => void; onError: (failure: unknown) => void }) => void
   readonly onDone: () => void
 }
 
@@ -25,7 +25,7 @@ interface EditorProps {
 export function WhenEditor({ schedule, version, isPending, save, onDone }: EditorProps) {
   const [day, setDay] = useState<Day>(schedule?.day ?? 'every_day')
   const [at, setAt] = useState(schedule?.at ?? '')
-  const [opened] = useState(version)
+  const [opened] = useState({ expected_version: version, expected_schedule: schedule && { day: schedule.day, at: schedule.at } })
   const [error, setError] = useState<string | undefined>()
   const words = useErrorWords()
   const first = useRef<HTMLSelectElement>(null)
@@ -41,7 +41,7 @@ export function WhenEditor({ schedule, version, isPending, save, onDone }: Edito
       return
     }
     setError(undefined)
-    save({ day, at: clock.value, expected_version: opened }, { onSuccess: onDone, onError: (failure) => setError(words(failure)) })
+    save({ day, at: clock.value, ...opened }, { onSuccess: onDone, onError: (failure) => setError(words(failure)) })
   }
 
   return (
