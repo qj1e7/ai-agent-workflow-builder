@@ -230,6 +230,23 @@ async def test_safety_everyone_who_edited_the_draft_is_a_party_to_its_deploy(c: 
     assert bob.status_code == 201, bob.text
 
 
+async def test_safety_an_editor_kept_only_as_the_version_s_maker_is_still_a_party(c: ChangeLab):
+    """A version kept before its editor was written among its authors names them only as the
+    person who made it. They stay a party to its Deploy to live."""
+    use_case_id, _ = await edited(c, "carol")
+    async with c.v.own.lab.h.db.transaction("builder") as uow:
+        await uow.conn.execute(
+            "UPDATE builder.use_case_versions SET also = '[]' WHERE use_case_id = %s"
+            " AND version = 2 AND made = 'changed' AND made_by = 'carol'",
+            (use_case_id,),
+        )
+    assert await authors(c, use_case_id, 2) == set()
+    await now_an_approver(c, "carol")
+    approval_id = await sent(c, use_case_id)
+
+    assert (await c.v.own.planner.approve(approval_id, user="carol")).status_code == 403
+
+
 async def test_safety_the_last_editor_can_t_approve_their_own_edit(c: ChangeLab):
     use_case_id, _ = await edited(c, "carol")
     await now_an_approver(c, "carol")

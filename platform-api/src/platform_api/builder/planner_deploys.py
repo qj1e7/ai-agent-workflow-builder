@@ -508,7 +508,7 @@ async def _layout(conn: Connection, use_case_id: str, deleted_too: bool = False)
             "SELECT u.use_case_id, u.owner, u.paused_at, u.paused_by, u.deleted_at,"
             " u.deleted_by, u.draft, u.changed_outside_at, u.changed_outside, u.engine,"
             " u.n8n_workflow_id, v.version, v.name, v.document, v.digest, v.n8n_version_id,"
-            " v.also"
+            " v.also, v.made, v.made_by"
             " FROM builder.use_cases u JOIN builder.use_case_versions v"
             " ON v.use_case_id = u.use_case_id AND v.version = u.current_version"
             " WHERE u.use_case_id = %s AND v.template = %s AND u.made_in_n8n_by IS NULL"
@@ -532,5 +532,14 @@ async def _layout(conn: Connection, use_case_id: str, deleted_too: bool = False)
         in_n8n=row["engine"] == "own",
         n8n_workflow_id=row["n8n_workflow_id"],
         n8n_version_id=row["n8n_version_id"],
-        authors=frozenset(a.by for a in authors_from(row["also"]) if a.by is not None),
+        authors=_authors(row),
     )
+
+
+def _authors(row: Mapping[str, Any]) -> frozenset[UserId]:
+    """Everyone the version names as its authors, and whoever made it through a sandbox copy,
+    whom a version kept before its authors held the editor names only as its maker."""
+    authors = {a.by for a in authors_from(row["also"]) if a.by is not None}
+    if row["made"] == "changed" and row["made_by"] is not None:
+        authors.add(UserId(row["made_by"]))
+    return frozenset(authors)
