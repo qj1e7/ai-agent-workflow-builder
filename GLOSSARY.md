@@ -483,6 +483,9 @@ The blocks the AI troubleshooter names as the cause of a stop, once code confirm
 **Kind of failure**:
 What stopped a run, as the AI troubleshooter picks it from a fixed list: not found, refused, no answer, wrong value, changed field, permission, limit, or unknown. Code checks the stop shows it, or shows unknown, and writes the cause people see from it, the failed part, the system and one name from the stop (ADR 0055).
 
+**Missing field**:
+A field that a step names and that none of the items it read has, as when a source renames one or a person misspells it. The run stops there and says which field and which step, unless the step says what to use instead (ADR 0064).
+
 **Fix**:
 A new version of a workflow that changes only the failed part, drafted by the Fix drafter and proven by simulation. A person asks for one on a stopped run, and it goes live through Deploy to live (ADR 0055, ADR 0061).
 

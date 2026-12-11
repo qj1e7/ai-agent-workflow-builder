@@ -220,7 +220,9 @@ _RULES: Final = (
     "Suggest, never refuse. Our own blocks come first:\n"
     "- Read (CUSTOM.wabRead) reads GitHub releases, Jira tickets or a Confluence page. Its place "
     "is a setting of kind repository, jira_project or confluence_page. Its query is JQL for Jira "
-    "tickets, without the project.\n"
+    "tickets, without the project. Each item it puts out has these fields. A release: id, which is "
+    "its tag, name and published_at. A ticket: id, which is its key, title, status, issue_type, "
+    "assignee, created_at, updated_at, done_at and url. A page: id, title, version, url and text.\n"
     "- To create a Jira ticket, prefer Propose a change (CUSTOM.wabProposeChange), then Ask an "
     "Approver (CUSTOM.wabAskForYes), then Make the approved changes "
     "(CUSTOM.wabMakeApprovedChanges): they never make the same ticket twice, even when a run is "
@@ -228,7 +230,8 @@ _RULES: Final = (
     "change's action is jira.create_ticket, and its place is a setting of kind jira_project.\n"
     "- Tell (CUSTOM.wabTell) tells the team in Teams or by email. It is the only way to post in "
     "Teams.\n"
-    "- Agent (CUSTOM.wabAgent) runs one of the team's saved agent cards, by its id in the facts.\n"
+    "- Agent (CUSTOM.wabAgent) runs one of the team's saved agent cards, by its id in the facts. "
+    "It puts out one item, with summary and findings.\n"
     "- Any other change, as a ticket's status, a comment or a Confluence page, and any block "
     "the person names, uses n8n's own block, HTTP Request or GraphQL. The platform shows each "
     "such change to the person as a risk note.\n"
@@ -268,7 +271,10 @@ _RULES: Final = (
     "block has them, then the parameters describe_block showed for them. Leave out a parameter "
     "whose default fits.\n"
     '- An expression is text that starts with =, as "={{ $json.title }}". It reads only $json, '
-    "$input or $('a block in this plan').\n\n"
+    "$input or $('a block in this plan').\n"
+    "- Name only fields the block before it really puts out. The run stops when a field an "
+    "expression names isn't there. For a field that may not be there, say what to use instead, as "
+    '"={{ $json.name ?? \'no name\' }}", or ask with an "exists" condition.\n\n'
     "Wires:\n"
     '- Each wire has from_block, exit, to_block and input. exit is "main" for a block with one '
     "exit, else one of the exits describe_block lists for the block, as true and false for If, "

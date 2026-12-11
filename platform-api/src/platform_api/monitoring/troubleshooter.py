@@ -7,7 +7,11 @@ from typing import Final, Literal, Protocol
 from pydantic import Field
 
 from platform_api.monitoring.events import RunFailedData
-from platform_api.monitoring.our_block_stops import OurBlockStop, read_our_block_stop
+from platform_api.monitoring.our_block_stops import (
+    OurBlockStop,
+    read_our_block_stop,
+    says_a_field_is_missing,
+)
 from platform_api.monitoring.source_stops import CAUSES, Delay, SourceStop, headline, read_stop
 from platform_api.shared import (
     CANNOT_SEAL,
@@ -460,6 +464,8 @@ def _advice_for(failure: RunFailedData) -> Advice:
             if words in said:
                 return advice
     ours = _our_block_stop(failure)
+    if ours is not None and says_a_field_is_missing(ours):
+        return _field_missing(ours)
     if ours is not None:
         return _ours_stopped(ours) if failure.retryable else _read_refused(ours)
     if failure.reason == "WorkflowNodeError" and failure.block is not None:
@@ -489,6 +495,18 @@ def _ours_stopped(stop: OurBlockStop) -> Advice:
             "likely_cause": "The platform reported this itself.",
             "suggestion": f"{stop.rest} {usual.suggestion}".lstrip(),
         }
+    )
+
+
+def _field_missing(stop: OurBlockStop) -> Advice:
+    """A step that named a field its data didn't have. n8n would go on with nothing in its place,
+    so the platform stopped the run. A retry holds the same data."""
+    return Advice(
+        explanation=stop.headline,
+        likely_cause="The step has the field’s name wrong, or the source changed its data.",
+        suggested_action="change_it",
+        suggestion="Change the step to name the right field, or to say what to use when the "
+        "field isn’t there. Then start a new run.",
     )
 
 
@@ -723,6 +741,10 @@ def _wait_first(advice: Advice) -> str:
 def _what_affected(failure: RunFailedData, check: RetryCheck) -> str:
     if _advice_for(failure) is ENDED_WITHOUT_THE_CHANGE:
         return CHANGE_NOT_MADE
+    ours = _our_block_stop(failure)
+    if ours is not None and says_a_field_is_missing(ours):
+        # The stop itself says which blocks ran that could change or send something.
+        return ours.rest or NOTHING_WRITTEN
     ran = check.ran
     if ran is None:
         said = CANT_TELL_WHAT_RAN
