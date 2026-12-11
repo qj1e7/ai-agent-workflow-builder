@@ -1334,7 +1334,8 @@ test.describe('the chat after the first message', () => {
     const page = await context.newPage()
     const saves = draftSaves(page)
     await page.goto('/')
-    await ask(page, 'Every Friday at 4pm, follow up on bug tickets in MOCK with no update for 41 days')
+    // Words the rules lay out whole: a request with a part they can't lay out goes to the drafter, which keeps its own draft (ADR 0057).
+    await ask(page, SUMMARY)
     await expect(thread(page).locator('[data-card]')).toBeVisible()
     await page.getByRole('button', { name: /Test controls/ }).click()
     await page.getByRole('button', { name: 'Bob', exact: true }).click()
