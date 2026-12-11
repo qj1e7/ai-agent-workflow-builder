@@ -7,6 +7,7 @@ from typing import Literal
 
 from fastapi import FastAPI, Request
 from fastapi.exceptions import RequestValidationError
+from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 from pydantic import Field
 
@@ -123,6 +124,21 @@ def create_app(env: Mapping[str, str] | None = None) -> FastAPI:
     app.add_middleware(RefuseDeepJson, max_bytes=settings.max_body_bytes)
     app.add_exception_handler(RequestValidationError, refuse_invalid_request)
     app.state.people = auth.people_for(settings.auth)
+    app.add_middleware(
+        CORSMiddleware,
+        allow_origins=list(settings.cors_allowed_origins),
+        allow_credentials=False,
+        allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
+        allow_headers=[
+            "Authorization",
+            "Content-Type",
+            "Idempotency-Key",
+            "Last-Event-ID",
+            "X-Dev-User",
+        ],
+    )
+    # Starlette wraps middleware in reverse registration order. Keep SecurityHeaders outside
+    # CORS so its short-circuited OPTIONS responses get the same headers as normal responses.
     app.add_middleware(SecurityHeaders)
     app.include_router(builder_http.router)
     app.include_router(lifecycle_http.router)

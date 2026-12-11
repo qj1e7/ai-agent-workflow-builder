@@ -173,6 +173,7 @@ class Settings:
     practice_systems: bool = True
     watchlist_jira_project: str = PRACTICE_JIRA_PROJECT
     jira: JiraSettings = JiraSettings()
+    cors_allowed_origins: tuple[str, ...] = ()
     confluence: ConfluenceSettings = ConfluenceSettings()
     team_time_zone: ZoneInfo = TEAM_TIME_ZONE
     planner_answers_per_minute: int = ANSWERS_PER_MINUTE
@@ -215,6 +216,36 @@ def _required(env: Mapping[str, str], name: str) -> str:
     if not value:
         raise ConfigError(f"{name} is not set.")
     return value
+
+
+def cors_allowed_origins_from_env(env: Mapping[str, str]) -> tuple[str, ...]:
+    """Return the exact browser origins allowed to call the API cross-origin."""
+    raw = env.get("CORS_ALLOWED_ORIGINS", "")
+    origins = tuple(origin.strip() for origin in raw.split(",") if origin.strip())
+    for origin in origins:
+        parsed = urlsplit(origin)
+        try:
+            port = parsed.port
+        except ValueError as exc:
+            raise ConfigError(
+                "CORS_ALLOWED_ORIGINS must be comma-separated origins such as "
+                "https://localhost:8081 or http://localhost:8081."
+            ) from exc
+        if (
+            parsed.scheme not in {"http", "https"}
+            or not parsed.hostname
+            or parsed.path
+            or parsed.query
+            or parsed.fragment
+            or parsed.username is not None
+            or parsed.password is not None
+            or (port is not None and not 1 <= port <= 65535)
+        ):
+            raise ConfigError(
+                "CORS_ALLOWED_ORIGINS must be comma-separated origins such as "
+                "https://localhost:8081 or http://localhost:8081, without paths."
+            )
+    return origins
 
 
 def first_people_from_env(env: Mapping[str, str]) -> FirstPeople | None:
@@ -574,6 +605,7 @@ def settings_from_env(env: Mapping[str, str]) -> Settings:
     return Settings(
         auth=auth,
         first_people=first_people_from_env(env),
+        cors_allowed_origins=cors_allowed_origins_from_env(env),
         public_base_url=public_base_url,
         database=DatabaseUrls(
             builder=_required(env, "DATABASE_URL_BUILDER"),

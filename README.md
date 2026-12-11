@@ -25,10 +25,11 @@ The first run writes `deploy/.env` with random dev secrets and builds the images
 | What | Where |
 |---|---|
 | Portal, the page a person opens | http://localhost:8080 |
+| Portal over local HTTPS, when mkcert files are present | https://localhost:8081 |
 | platform-api, with its OpenAPI page | http://localhost:8000/docs |
 | n8n editor | http://localhost:5678 (sign in with `N8N_OWNER_EMAIL` and `N8N_OWNER_PASSWORD` from `deploy/.env`) |
 
-`scripts/up.sh` prints these addresses when it is done, Portal first.
+`scripts/up.sh` automatically adds the HTTPS overlay when both files in `deploy/local-certs/` are present. It prints both Portal addresses in that case. Without those files, it starts HTTP only and uses `PORTAL_HOST_PORT` (default 8080). See [deploy/README.md](deploy/README.md#local-https) to set up a local certificate.
 
 If a port is already taken on your machine, change it in `deploy/.env` and run `scripts/up.sh` again. The settings are `PORTAL_HOST_PORT`, `PLATFORM_API_HOST_PORT` (try `18000` when 8000 is taken) and `N8N_HOST_PORT`.
 
