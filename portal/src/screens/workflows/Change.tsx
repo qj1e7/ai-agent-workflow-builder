@@ -1,14 +1,14 @@
 import { useEffect, useRef, useState } from 'react'
 import { useErrorWords } from '../../api/context'
 import { useChangePress, useOpenChange } from '../../api/changeQueries'
-import { pressOnce, useLatch } from '../../api/latch'
+import { pressOnce, useLatch, whenAnswered } from '../../api/latch'
 import type { ChangeView, WorkflowChangeOut } from '../../api/types'
 import { Button, ButtonLink } from '../../ui/Button'
 import { CheckLines } from '../drafted/ChecksBeforeDeploy'
 import { NO_TRY_AGAIN, SimulationResult } from '../drafted/SimulationResult'
 import { IconAlert, IconExternal, IconLock, IconPencil } from '../../ui/icons'
 import { curly, EDIT_IN_SANDBOX, KEEP_THE_CHANGE, WHAT_CHANGED, YES_DISCARD } from '../drafted/drafted'
-import { APPROVAL_OFF_WORDS, changeLink, changeWords, DEPLOY_TO_LIVE, DISCARD, DONE_IN_SANDBOX, KEEPS_RUNNING, leadingPress, openWords, SEE_WHAT_CHANGED, SURE_DISCARD } from './sandboxChange'
+import { APPROVAL_OFF_WORDS, changeLink, changeWords, DEPLOY_TO_LIVE, DISCARD, DONE_IN_SANDBOX, KEEPS_RUNNING, leadingPress, openWords, SEE_WHAT_CHANGED, showsChange, SURE_DISCARD } from './sandboxChange'
 import { openEditorTab, type EditorTab } from './editorTab'
 import { WithN8nLogin } from './N8nLoginHint'
 import styles from './Workflows.module.css'
@@ -82,14 +82,22 @@ export function MakeASandboxCopy({ useCaseId, offer, leads, running, label, draf
   )
 }
 
+interface BannerProps {
+  readonly useCaseId: string
+  readonly offer: WorkflowChangeOut
+  readonly primary: boolean
+  readonly say: (text: string) => void
+}
+
 const MARK = { wait: IconLock, bad: IconAlert, off: IconPencil } as const
 
 /**
  * What the newest change says, in the platform's words, and the buttons the platform offers for it: Done, Deploy to live and
  * Discard, each only when it says so. `primary` says whether its main button is the page's one main button. A sent change links to the approval that holds what changed.
  * A checked change shows its cases on practice systems with their marks, a failed one in view, as the draft card does.
+ * Done on a Planner-built draft makes the draft's next version and ends the change, so the panel leaves and `say` tells which version.
  */
-export function ChangeBanner({ useCaseId, offer, primary }: { readonly useCaseId: string; readonly offer: WorkflowChangeOut; readonly primary: boolean }) {
+export function ChangeBanner({ useCaseId, offer, primary, say }: BannerProps) {
   const { change } = offer
   const said = changeWords(offer)
   if (!change || !said) return null
@@ -104,7 +112,7 @@ export function ChangeBanner({ useCaseId, offer, primary }: { readonly useCaseId
       </span>
       <p>{said.text}</p>
       <div className={styles['bannerButtons']}>
-        <ChangeButtons useCaseId={useCaseId} change={change} lead={lead} />
+        <ChangeButtons useCaseId={useCaseId} change={change} lead={lead} say={say} />
       </div>
       {whyNot ? <p className={styles['small']}>{whyNot}</p> : null}
       {change.state === 'checked' && change.simulation?.state === 'done' ? (
@@ -130,7 +138,14 @@ export function ChangeBanner({ useCaseId, offer, primary }: { readonly useCaseId
   )
 }
 
-function ChangeButtons({ useCaseId, change, lead }: { readonly useCaseId: string; readonly change: ChangeView; readonly lead: 'done' | 'deploy' | null }) {
+interface ButtonsProps {
+  readonly useCaseId: string
+  readonly change: ChangeView
+  readonly lead: 'done' | 'deploy' | null
+  readonly say: (text: string) => void
+}
+
+function ChangeButtons({ useCaseId, change, lead, say }: ButtonsProps) {
   const press = useChangePress(useCaseId, change.change_id)
   const latch = useLatch()
   const words = useErrorWords()
@@ -138,7 +153,13 @@ function ChangeButtons({ useCaseId, change, lead }: { readonly useCaseId: string
   const [asking, setAsking] = useState(false)
   const go = (what: 'done' | 'deploy' | 'discard') => {
     setProblem(null)
-    pressOnce<ChangeView>(latch, (outcome) => press.mutate(what, outcome), { onError: (error) => setProblem(words(error)) })
+    pressOnce<ChangeView>(latch, (outcome) => whenAnswered(press.mutateAsync(what), outcome), {
+      onSuccess: (answer) => {
+        const stays: boolean = showsChange(answer)
+        if (what === 'done' && !stays) say(curly(answer.said))
+      },
+      onError: (error) => setProblem(words(error)),
+    })
   }
   const pending = (what: string) => press.isPending && press.variables === what
   return (
