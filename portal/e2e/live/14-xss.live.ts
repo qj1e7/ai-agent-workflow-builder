@@ -48,6 +48,6 @@ test('untrusted card text stays text in the browser and the live page sends a st
     await expect(row.locator('img[src="x"], svg[onload], script, a[href^="javascript:"]')).toHaveCount(0)
   }
 
-  const executions = await page.evaluate(() => Reflect.get(window, '__xssExecutionCount'))
+  const executions = await page.evaluate(() => Number(Reflect.get(window, '__xssExecutionCount')))
   expect(executions).toBe(0)
 })
