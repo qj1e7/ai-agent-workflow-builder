@@ -466,7 +466,8 @@ async def approved_before_deploy_to_live(fix_lab: FixLab) -> dict[str, Any]:
             in_short=IN_SHORT,
             parties=frozenset({UserId("alice"), UserId("carol")}),
             sent_by=UserId("alice"),
-        )
+        ),
+        "dep_before",
     )
     assert (await fix_lab.decide(request.id, "bob")).status_code == 201
     await fix_lab.lab.approvals.work_once()

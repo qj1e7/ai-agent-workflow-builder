@@ -1305,10 +1305,10 @@ async def test_safety_a_reopen_and_done_while_it_is_sent_never_bind_the_yes_to_a
         done = await c.call("alice", "POST", f"/api/v1/changes/{change['change_id']}/done")
         return done.status_code
 
-    async def asked_while_racing(ask: DeployAsk) -> SetUpRequest:
+    async def asked_while_racing(ask: DeployAsk, press: str) -> SetUpRequest:
         raced.append(asyncio.ensure_future(reopened_and_done()))
         await waits_for_a_lock_or_ends(c, raced[0])
-        return await send(ask)
+        return await send(ask, press)
 
     monkeypatch.setattr(c.approvals, "send", asked_while_racing)
     sent = await c.deploy(change)

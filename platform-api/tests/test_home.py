@@ -778,7 +778,7 @@ async def test_a_confirmation_shows_to_approvers_who_may_decide_it_and_not_to_th
 
 
 async def test_a_set_up_approval_is_in_needs_you_for_each_approver_who_may_decide_it(lab: Lab):
-    request = await lab.setups.send(ASK)
+    request = await lab.setups.send(ASK, "dep_1")
 
     bob = await lab.home("bob")
     assert bob["deploy_approvals"] == [

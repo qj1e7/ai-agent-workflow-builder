@@ -789,6 +789,16 @@ class Deploys:
 
     async def _reach(self, deploy: Deploy, reached: Reached) -> None:
         """One step, once: from the state the deploy is in now, to one NEXT allows."""
+        async with self._db.transaction("builder") as uow:
+            done, due = await self._keep(uow, deploy, reached)
+        if done:
+            log.info("deploy %s: %s, then %s", deploy.deploy_id, deploy.state, reached.state)
+            if due:
+                self.nudge()
+
+    async def _keep(self, uow: UnitOfWork, deploy: Deploy, reached: Reached) -> tuple[bool, bool]:
+        """The step on the deploy's row and in its log. Whether it was taken, which it isn't when
+        the deploy left that state meanwhile, and whether the worker has its next one to do."""
         assert reached.state in NEXT.get(deploy.state, frozenset()), (deploy.state, reached)
         due = reached.state in WORKED or (
             reached.state in NOT_LIVE_AFTER_A_YES and deploy.approved_by is not None
@@ -796,29 +806,47 @@ class Deploys:
         by = reached.by
         if by is None and reached.state in BY_THE_PRESSER:
             by = deploy.pressed_by
-        async with self._db.transaction("builder") as uow:
-            fields = {
-                **reached.fields,
-                "state": reached.state,
-                "next_at": uow.now if due else None,
-                "attempt": 0,
-                "error": None,
-                "gave_up_at": None,
-            }
-            done = await uow.conn.execute(
-                _update(fields, "deploy_id = %(deploy_id)s AND state = %(was)s"),
-                {**fields, "deploy_id": deploy.deploy_id, "was": deploy.state},
-            )
-            if done.rowcount == 1:
-                await _log(uow.conn, deploy.deploy_id, reached.state, by, uow.now)
+        fields = {
+            **reached.fields,
+            "state": reached.state,
+            "next_at": uow.now if due else None,
+            "attempt": 0,
+            "error": None,
+            "gave_up_at": None,
+        }
+        done = await uow.conn.execute(
+            _update(fields, "deploy_id = %(deploy_id)s AND state = %(was)s"),
+            {**fields, "deploy_id": deploy.deploy_id, "was": deploy.state},
+        )
         if done.rowcount == 1:
-            log.info("deploy %s: %s, then %s", deploy.deploy_id, deploy.state, reached.state)
-            if due:
-                self.nudge()
+            await _log(uow.conn, deploy.deploy_id, reached.state, by, uow.now)
+        return done.rowcount == 1, due
 
     async def _send(self, deploy: Deploy, ask: DeployAsk) -> Deploy:
-        request = await self._approvals.send(ask)
-        await self._reach(deploy, Reached("waiting", {"approval_id": request.id}))
+        """The press's one request (ADR 0061, amendment proposed 11 Dec 2026). It goes while this
+        holds the deploy's row and reads it still pressed, so the press and the worker never both
+        send, and neither sends for a deploy the other took on or ended. A stop between the send
+        and the keep leaves it pressed, and the next send finds the same request by its id.
+
+        It holds the row and not the workflow's deploy lock, which the sweep holds while n8n
+        answers. Nothing that holds a deploy approval's rows waits for a deploy's."""
+        async with self._db.transaction("builder") as uow:
+            row = await (
+                await uow.conn.execute(
+                    "SELECT * FROM builder.deploys WHERE deploy_id = %s FOR UPDATE",
+                    (deploy.deploy_id,),
+                )
+            ).fetchone()
+            assert row is not None
+            now = _deploy(row)
+            kept = False
+            if now.state == "pressed":
+                request = await self._approvals.send(ask, now.deploy_id)
+                kept, _ = await self._keep(
+                    uow, now, Reached("waiting", {"approval_id": request.id})
+                )
+        if kept:
+            log.info("deploy %s: pressed, then waiting", deploy.deploy_id)
         sent = await self.get(deploy.deploy_id)
         assert sent is not None
         return sent

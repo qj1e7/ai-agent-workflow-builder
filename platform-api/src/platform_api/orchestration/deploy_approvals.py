@@ -54,7 +54,7 @@ from platform_api.orchestration.dispatch import (
 )
 from platform_api.orchestration.service import RolesNow
 from platform_api.orchestration.working_hours import EXPIRES_AFTER, after_working_time
-from platform_api.shared import ApprovalId, Digest, Principal, UserId, new_id
+from platform_api.shared import ApprovalId, Digest, Principal, UserId
 
 log = logging.getLogger(__name__)
 
@@ -98,6 +98,12 @@ STEPS: Final[tuple[ApprovalStep, ...]] = (ApprovalStep("Any Approver", AnyApprov
 
 def deploy_link(approval_id: ApprovalId) -> str:
     return DEPLOY_LINK.format(approval_id=approval_id)
+
+
+def request_of(press: str) -> ApprovalId:
+    """The id of the one request a press of Deploy to live makes, worked out from the press's own
+    deploy id, so whoever sends it, and however often, names the same request."""
+    return ApprovalId(f"apr_{press.removeprefix('dep_')}")
 
 
 def set_up_ended(ended: Ended) -> SetUpEnded:
@@ -231,25 +237,22 @@ class DeployApprovals:
     def nudge(self) -> None:
         self._wake.set()
 
-    async def send(self, ask: DeployAsk) -> SetUpRequest:
-        """A request for this revision. Sending the same ask again while its request still waits
-        answers that request. One with other parties or another sender is replaced, so a request
-        never answers a press whose presser it doesn't name. One sent before 3 Dec 2026 for two
-        Approvers is replaced."""
+    async def send(self, ask: DeployAsk, press: str) -> SetUpRequest:
+        """The one request of this press, by its deploy id. Sending it again answers the request
+        as it was sent, whether it waits, is decided or has ended. A request another press left
+        waiting for the same subject is replaced, so a request never answers a press whose
+        presser it doesn't name. The caller sends one press at a time."""
+        approval_id = request_of(press)
         async with self._db.transaction("orchestration") as uow:
-            for waiting in await _requests_of(uow, ask.drafted_id, lock=True):
+            requests = await _requests_of(uow, ask.drafted_id, lock=True)
+            for sent in requests:
+                if sent.id == approval_id:
+                    return sent
+            for waiting in requests:
                 if waiting.ended is None and not await _decisions(uow, waiting.id):
-                    if (
-                        waiting.revision == ask.revision
-                        and waiting.digest == ask.digest
-                        and waiting.parties == ask.parties
-                        and waiting.sent_by == ask.sent_by
-                        and waiting.policy.steps == STEPS
-                    ):
-                        return waiting
                     await self._end(uow, waiting, Ended.CANCELLED)
             request = SetUpRequest(
-                id=ApprovalId(new_id("apr")),
+                id=approval_id,
                 drafted_id=ask.drafted_id,
                 revision=ask.revision,
                 digest=ask.digest,
