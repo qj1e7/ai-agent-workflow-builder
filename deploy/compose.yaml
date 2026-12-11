@@ -347,6 +347,9 @@ services:
       # on lets an Operator press Fix it for me on a stopped run (ADR 0055). Each fix makes paid
       # calls, capped at $2, and needs the simulation link, so it stays off until the team lead sets it.
       FIX_MODEL: ${FIX_MODEL:-off}
+      # The model writes practice cases and explains failures, which are paid calls, and Refine it
+      # and a change's Fix it for me are offered (ADR 0054, ADR 0055). Needs the linked simulation.
+      SIMULATION_MODEL: ${SIMULATION_MODEL:-off}
       DATABASE_URL_BUILDER: postgresql://wab_builder:${WAB_BUILDER_PASSWORD:?run deploy/make-env.sh}@postgres:5432/platform
       DATABASE_URL_ORCHESTRATION: postgresql://wab_orchestration:${WAB_ORCHESTRATION_PASSWORD:?run deploy/make-env.sh}@postgres:5432/platform
       DATABASE_URL_MONITORING: postgresql://wab_monitoring:${WAB_MONITORING_PASSWORD:?run deploy/make-env.sh}@postgres:5432/platform
