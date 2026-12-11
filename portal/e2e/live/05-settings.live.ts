@@ -81,7 +81,8 @@ test('an Operator adds a person, asks for them as an Approver, and another Appro
 
 test('Systems shows the seeded systems with what each reads and changes, and an old Connections link opens it', async ({ page }, info) => {
   await openSettings(page, 'systems')
-  for (const name of ['Jira', 'Slack']) await expect(page.getByRole('article', { name })).toBeVisible()
+  // Jira has two cards: the key workflows read with, and the account approved changes are made with (ADR 0061).
+  for (const name of ['Jira', 'Jira, for approved changes', 'Slack']) await expect(page.getByRole('article', { name, exact: true })).toBeVisible()
   const jira = page.locator('[data-system="jira"]')
   await expect(jira).toContainText('Added when the platform was set up.')
   await expect(jira).toContainText('Reads')

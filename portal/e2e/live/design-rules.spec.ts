@@ -49,12 +49,15 @@ async function noDeadButtons(page: Page, state: string): Promise<void> {
   expect(dead, `Principle 9 (the person stays in control): ${state} shows ${String(dead)} dead buttons`).toBe(0)
 }
 
-/** Principle 4: a clause the Planner didn't follow keeps its cross, and the card never says nothing is unclear while it does. */
-async function noPartDropped(page: Page, state: string): Promise<void> {
-  const card = main(page).locator('[data-card]').last()
-  await expect(card.locator('[data-mark="no"]'), `Principle 4 (no part dropped): ${state} shows no cross`).not.toHaveCount(0)
-  await expect(card, `Principle 4: ${state} says nothing is unclear while a part has a cross`).not.toContainText('Nothing is unclear')
-  await expect(card.getByRole('button', { name: 'Set it up', exact: true }), `Principle 4: ${state} offers to set up the whole request`).toBeVisible()
+/**
+ * Principle 4: a part the Planner can't do or didn't follow keeps its cross, above the card the rest is drafted on (ADR 0057), once the
+ * draft is done too. The answer never says nothing is unclear while it does.
+ */
+async function noPartDropped(answer: Locator, part: RegExp, state: string): Promise<void> {
+  await expect(answer.locator('[data-draft-pill]'), `${state}: the rest of the request is drafted`).toHaveText('Draft', { timeout: 90_000 })
+  const crosses = answer.getByRole('list', { name: 'Each part of your request' }).locator('[data-mark="no"]')
+  await expect(crosses, `Principle 4 (no part dropped): ${state} shows no cross`).toHaveText(part)
+  await expect(answer, `Principle 4: ${state} says nothing is unclear while a part has a cross`).not.toContainText('Nothing is unclear')
 }
 
 /** Principle 5: the "I can" lists name only what the platform's registry says is ready. */
@@ -68,16 +71,19 @@ async function listsMatchTheRegistry(page: Page, registry: readonly Capability[]
   }
 }
 
-/** Jira stops answering, so one item sits in Alice's Needs you. The returned function puts it right again. */
-async function jiraDown(backend: Backend): Promise<() => Promise<void>> {
-  const answering = (on: boolean) => backend.post('alice', '/api/v1/dev/practice-jira/answering', { answering: on })
-  await answering(false)
+let jiraIsOff = false
+
+/** With `on` false, Jira stops answering, so one item sits in Alice's Needs you. */
+async function jiraAnswers(backend: Backend, on: boolean): Promise<void> {
+  jiraIsOff = !on
+  await backend.post('alice', '/api/v1/dev/practice-jira/answering', { answering: on })
   await backend.post('alice', '/api/v1/settings/connections/jira/check')
-  return async () => {
-    await answering(true)
-    await backend.post('alice', '/api/v1/settings/connections/jira/check')
-  }
 }
+
+// A test that fails puts Jira right as well. With Jira off, the checks before Deploy to live refuse every workflow after it.
+test.afterEach(async ({ backend }) => {
+  if (jiraIsOff) await jiraAnswers(backend, true)
+})
 
 async function allRules(page: Page, registry: readonly Capability[], state: string): Promise<void> {
   await onePrimary(page, state)
@@ -91,9 +97,10 @@ test.beforeAll(async ({ baseURL }) => {
 })
 
 test('Home keeps the design rules in each of its states', async ({ browser, backend }) => {
+  test.slow()
   const { capabilities } = await backend.get<{ capabilities: Capability[] }>('alice', '/api/v1/capabilities')
   await backend.waitingRun('alice')
-  const repair = await jiraDown(backend)
+  await jiraAnswers(backend, false)
   const context = await devContext(browser, 'alice')
   const page = await context.newPage()
   await page.goto('/')
@@ -113,15 +120,19 @@ test('Home keeps the design rules in each of its states', async ({ browser, back
   await expect(main(page)).toContainText(/things? needs? you\./)
   await allRules(page, capabilities, 'the What needs me answer')
 
-  await ask(page, 'Every Friday, email me the list of tickets we closed this week')
-  await expect(main(page).getByRole('heading', { name: 'I can’t send email yet' }).last()).toBeVisible()
+  // ADR 0057: only a question gets the can't answer. A task with a part the Planner can't do is drafted, under that part's cross.
+  const cant = await askAndWait(page, 'What can you do with email?')
+  await expect(cant.getByRole('heading', { name: 'What I can’t do yet' })).toBeVisible()
+  await expect(cant).toContainText('I can’t send email yet.')
   await allRules(page, capabilities, 'the can’t answer')
 
-  await ask(page, 'Every Friday at 5pm, find bug tickets in MOCK with no update for 10 days and create one ticket that lists them. Colour them by team.')
-  await expect(main(page).locator('[data-card]').last()).toContainText('I didn’t follow this part.')
-  await noPartDropped(page, 'a set-up card with a clause it didn’t follow')
-  await allRules(page, capabilities, 'a set-up card with a cross')
-  await repair()
+  const email = await askAndWait(page, 'Every Friday, email me the list of tickets we closed this week')
+  await noPartDropped(email, /Can’t do: “email me the list of tickets we closed this week”\s*I can’t send email yet\./, 'a drafted card with a can’t')
+  await allRules(page, capabilities, 'a drafted card with a can’t')
+
+  const colours = await askAndWait(page, 'Every Friday at 5pm, find bug tickets in MOCK with no update for 10 days and create one ticket that lists them. Colour them by team.')
+  await noPartDropped(colours, /Can’t do: “Colour them by team”\s*I didn’t follow this part\./, 'a drafted card with a clause it didn’t follow')
+  await allRules(page, capabilities, 'a drafted card with a cross')
   await context.close()
 })
 
@@ -182,7 +193,7 @@ async function railCount(page: Page, label: string): Promise<number> {
 
 test('the Needs you rows on Workflows are the number the Planner’s answer, the strip and Home on the rail say, the rail shows totals, and the count line is its rows', async ({ browser, backend }) => {
   await backend.waitingRun('alice')
-  const repair = await jiraDown(backend)
+  await jiraAnswers(backend, false)
   const context = await devContext(browser, 'alice')
   const page = await context.newPage()
   await page.goto('/workflows')
@@ -215,7 +226,6 @@ test('the Needs you rows on Workflows are the number the Planner’s answer, the
   expect(said(/(\d+) can’t be checked/), `Principle 7: the count line "${line}" counts every row whose pill says Can’t check`).toBe(await withPill('Can’t check'))
   expect(said(/(\d+) (?:is|are) up to date/), `Principle 7: the count line "${line}" counts every row whose pill says Up to date`).toBe(await withPill('Up to date'))
   expect(said(/(\d+) watching/), `Principle 7: the count line "${line}" counts every row whose pill says Watching`).toBe(await withPill('Watching'))
-  await repair()
   await context.close()
 })
 

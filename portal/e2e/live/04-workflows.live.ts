@@ -3,6 +3,7 @@ import type { APIRequestContext, Locator, Page } from '@playwright/test'
 import path from 'node:path'
 import { expectAccessible } from '../support/axe'
 import { MOCK_MODEL, MOCK_MODEL_URL, SettingsApi } from './support/settings'
+import type { Backend } from './support/stack'
 import { expect, test } from './support/test'
 import { devContext, expectReadOnly, OUT, shot } from './support/ui'
 
@@ -42,19 +43,29 @@ async function connectMockModel(baseURL: string): Promise<void> {
   }
 }
 
-async function agentWorkflow(request: APIRequestContext, label: string): Promise<{ id: string; name: string }> {
-  const name = `p9 ${label} ${randomUUID().slice(0, 6)}`
-  const response = await request.post('/api/v1/agent-use-cases', {
-    headers: { 'X-Dev-User': 'alice' },
-    data: { name, instruction: 'Check LangGraph for a new release and raise a ticket in MOCK.', agents: [VERSION_CHECKER] },
-  })
+const releaseCheck = (label: string) => ({ name: `p9 ${label} ${randomUUID().slice(0, 6)}`, instruction: 'Check LangGraph for a new release and raise a ticket in MOCK.', agents: [VERSION_CHECKER] })
+
+/** A workflow of alice's that is on: she presses Deploy to live and Bob approves it (ADR 0061). */
+async function liveWorkflow(backend: Backend, label: string): Promise<{ id: string; name: string }> {
+  const body = releaseCheck(label)
+  return { id: await backend.setUpLive('alice', body), name: body.name }
+}
+
+/** A workflow of alice's that is still a Draft, as every new one is until Deploy to live. */
+async function draftWorkflow(request: APIRequestContext, label: string): Promise<{ id: string; name: string }> {
+  const { name, ...rest } = releaseCheck(label)
+  const response = await request.post('/api/v1/agent-use-cases', { headers: { 'X-Dev-User': 'alice' }, data: { name, ...rest } })
   expect(response.status(), 'alice makes an agent workflow').toBe(201)
   return { id: ((await response.json()) as { use_case_id: string }).use_case_id, name }
 }
 
-test('alice opens a workflow from Workflows, presses Run now, and lands on the new run’s page', async ({ browser, backend, request, baseURL }, info) => {
+// Deploy to live runs the version once before it turns it on, and its agents need a model.
+test.beforeAll(async ({ baseURL }) => {
   await connectMockModel(String(baseURL))
-  const workflow = await agentWorkflow(request, 'run now')
+})
+
+test('alice opens a workflow from Workflows, presses Run now, and lands on the new run’s page', async ({ browser, backend }, info) => {
+  const workflow = await liveWorkflow(backend, 'run now')
   const context = await devContext(browser, 'alice')
   const page = await context.newPage()
   await page.goto('/workflows')
@@ -83,7 +94,7 @@ test('alice opens a workflow from Workflows, presses Run now, and lands on the n
 })
 
 test('alice presses Change on a workflow’s page, and its edit card opens in the Home chat and asks the day', async ({ browser, request }) => {
-  const workflow = await agentWorkflow(request, 'change')
+  const workflow = await draftWorkflow(request, 'change')
   const context = await devContext(browser, 'alice')
   const page = await context.newPage()
   await page.goto(`/workflows/${workflow.id}`)
@@ -95,8 +106,8 @@ test('alice presses Change on a workflow’s page, and its edit card opens in th
   await context.close()
 })
 
-test('alice pauses a workflow, its next run reads Paused and Run now goes, and resuming brings them back', async ({ browser, request }) => {
-  const workflow = await agentWorkflow(request, 'pause')
+test('alice pauses a workflow, its next run reads Paused and Run now goes, and resuming brings them back', async ({ browser, backend }) => {
+  const workflow = await liveWorkflow(backend, 'pause')
   const context = await devContext(browser, 'alice')
   const page = await context.newPage()
   await page.goto(`/workflows/${workflow.id}`)
@@ -117,9 +128,8 @@ test('alice pauses a workflow, its next run reads Paused and Run now goes, and r
   await context.close()
 })
 
-test('every workflow row, Needs you row and Recent runs row is a target of at least 44 px, at 1440 and 390 px', async ({ browser, backend, request, baseURL }) => {
-  await connectMockModel(String(baseURL))
-  const workflow = await agentWorkflow(request, 'targets')
+test('every workflow row, Needs you row and Recent runs row is a target of at least 44 px, at 1440 and 390 px', async ({ browser, backend }) => {
+  const workflow = await liveWorkflow(backend, 'targets')
   await backend.checkNow('alice', workflow.id)
   for (const phone of [false, true]) {
     const context = await devContext(browser, 'alice', { phone })
@@ -142,7 +152,7 @@ test('every workflow row, Needs you row and Recent runs row is a target of at le
 })
 
 test('alice deletes a workflow, it leaves the list, and Undo puts it back', async ({ browser, request }, info) => {
-  const { id: useCaseId, name } = await agentWorkflow(request, 'delete')
+  const { id: useCaseId, name } = await draftWorkflow(request, 'delete')
   const context = await devContext(browser, 'alice')
   const page = await context.newPage()
   await page.goto(`/workflows/${useCaseId}`)
@@ -173,9 +183,8 @@ test('alice deletes a workflow, it leaves the list, and Undo puts it back', asyn
   await context.close()
 })
 
-test('bob sees who may approve and the recent runs, with no Run now, Pause or Delete', async ({ browser, backend, request, baseURL }, info) => {
-  await connectMockModel(String(baseURL))
-  const workflow = await agentWorkflow(request, 'approver')
+test('bob sees who may approve and the recent runs, with no Run now, Pause or Delete', async ({ browser, backend }, info) => {
+  const workflow = await liveWorkflow(backend, 'approver')
   await backend.checkNow('alice', workflow.id)
   const context = await devContext(browser, 'bob')
   const page = await context.newPage()
@@ -211,8 +220,8 @@ test('the Software watchlist opens on its workflow page, from its row and from i
   await context.close()
 })
 
-test('scenario H: alice changes the schedule, pauses and deletes through the page, every menu step by keyboard', async ({ browser, request }, info) => {
-  const workflow = await agentWorkflow(request, 'scenario h')
+test('scenario H: alice changes the schedule, pauses and deletes through the page, every menu step by keyboard', async ({ browser, backend, request }, info) => {
+  const workflow = await liveWorkflow(backend, 'scenario h')
   const context = await devContext(browser, 'alice')
   const page = await context.newPage()
   await page.goto(`/workflows/${workflow.id}`)
@@ -296,8 +305,8 @@ async function undo(request: APIRequestContext, user: string, useCaseId: string,
   return request.post(`/api/v1/use-cases/${useCaseId}/versions/${version}/undo`, { headers: { 'X-Dev-User': user }, data: { via: 'chat' } })
 }
 
-test('alice’s schedule changes publish versions the page lists read only, an Undo shows as a new version, a stale Undo is refused, and bob reads the same list', async ({ browser, request }, info) => {
-  const workflow = await agentWorkflow(request, 'versions')
+test('alice’s schedule changes publish versions the page lists read only, an Undo shows as a new version, a stale Undo is refused, and bob reads the same list', async ({ browser, backend, request }, info) => {
+  const workflow = await liveWorkflow(backend, 'versions')
   const context = await devContext(browser, 'alice')
   const page = await context.newPage()
   await page.goto(`/workflows/${workflow.id}`)
@@ -359,38 +368,41 @@ test('alice’s schedule changes publish versions the page lists read only, an U
   await context.close()
 })
 
-test('a schedule saved from an old read is refused, says so, and shows carol’s schedule in its place', async ({ browser, request }, info) => {
-  const workflow = await agentWorkflow(request, 'changed since')
-  const context = await devContext(browser, 'alice')
-  const page = await context.newPage()
-  await page.goto(`/workflows/${workflow.id}`)
-  await expect(heading(page)).toHaveText(workflow.name)
-  await changeWhen(page).click()
-  await page.getByLabel('Day').selectOption('monday')
-  await page.getByLabel('Time, Singapore').fill('09:00')
+// A draft keeps its version while its schedule changes, so its page sends the schedule it opened on as well.
+for (const draft of [false, true]) {
+  test(`a schedule saved from an old read of ${draft ? 'a draft' : 'a live workflow'} is refused, says so, and shows carol’s schedule in its place`, async ({ browser, backend, request }, info) => {
+    const workflow = draft ? await draftWorkflow(request, 'changed since') : await liveWorkflow(backend, 'changed since')
+    const context = await devContext(browser, 'alice')
+    const page = await context.newPage()
+    await page.goto(`/workflows/${workflow.id}`)
+    await expect(heading(page)).toHaveText(workflow.name)
+    await changeWhen(page).click()
+    await page.getByLabel('Day').selectOption('monday')
+    await page.getByLabel('Time, Singapore').fill('09:00')
 
-  await saveSchedule(request, 'carol', workflow.id, { day: 'friday', at: '17:30' })
-  await page.getByRole('button', { name: 'Save', exact: true }).click()
+    await saveSchedule(request, 'carol', workflow.id, { day: 'friday', at: '17:30' })
+    await page.getByRole('button', { name: 'Save', exact: true }).click()
 
-  await expect(page.getByRole('main').getByRole('alert')).toHaveText('Changed since you opened it. Nothing was saved.')
-  await expect(page.getByRole('form', { name: 'Change when it runs' }), 'the editor gives way to the schedule read again').toHaveCount(0)
-  await expect(page.getByRole('main')).toContainText('Every Friday at 17:30')
-  await expect(page.getByRole('main')).toContainText('Set by Carol.')
-  await expect(changeWhen(page), 'focus returns to Change, which opens on carol’s schedule').toBeFocused()
-  await shot(page, info, 'sched-changed-since')
-  const kept = await request.get(`/api/v1/use-cases/${workflow.id}`, { headers: { 'X-Dev-User': 'alice' } })
-  const view = (await kept.json()) as { version: number; schedule: { day: string; owner_name: string } }
-  expect([view.version, view.schedule.day, view.schedule.owner_name], 'alice’s stale save published nothing').toEqual([2, 'friday', 'Carol'])
+    await expect(page.getByRole('main').getByRole('alert')).toHaveText('Changed since you opened it. Nothing was saved.')
+    await expect(page.getByRole('form', { name: 'Change when it runs' }), 'the editor gives way to the schedule read again').toHaveCount(0)
+    await expect(page.getByRole('main')).toContainText('Every Friday at 17:30')
+    await expect(page.getByRole('main')).toContainText('Set by Carol.')
+    await expect(changeWhen(page), 'focus returns to Change, which opens on carol’s schedule').toBeFocused()
+    await shot(page, info, `sched-changed-since${draft ? '-draft' : ''}`)
+    const kept = await request.get(`/api/v1/use-cases/${workflow.id}`, { headers: { 'X-Dev-User': 'alice' } })
+    const view = (await kept.json()) as { version: number; schedule: { day: string; owner_name: string } }
+    expect([view.version, view.schedule.day, view.schedule.owner_name], 'alice’s stale save changed nothing').toEqual([draft ? 1 : 2, 'friday', 'Carol'])
 
-  await changeWhen(page).click()
-  await expect(page.getByLabel('Day')).toHaveValue('friday')
-  await expect(page.getByRole('main').getByRole('alert'), 'opening the editor again clears the refusal').toHaveCount(0)
-  await context.close()
-})
+    await changeWhen(page).click()
+    await expect(page.getByLabel('Day')).toHaveValue('friday')
+    await expect(page.getByRole('main').getByRole('alert'), 'opening the editor again clears the refusal').toHaveCount(0)
+    await context.close()
+  })
+}
 
 for (const phone of [false, true]) {
-  test(`the workflow page passes WCAG 2.2 AA, keeps reduced motion calm and does not scroll sideways at ${phone ? '390' : '1440'} px`, async ({ browser, request }, info) => {
-    const workflow = await agentWorkflow(request, phone ? 'phone' : 'desktop')
+  test(`the workflow page passes WCAG 2.2 AA, keeps reduced motion calm and does not scroll sideways at ${phone ? '390' : '1440'} px`, async ({ browser, backend }, info) => {
+    const workflow = await liveWorkflow(backend, phone ? 'phone' : 'desktop')
     const context = await devContext(browser, 'alice', { phone, reducedMotion: true })
     const page = await context.newPage()
     await page.goto(`/workflows/${workflow.id}`)
@@ -417,7 +429,7 @@ for (const phone of [false, true]) {
 
 test('Escape on the delete dialog closes it at once, and the next Enter keeps focus in the menu it opens', async ({ browser, request }) => {
   test.setTimeout(120_000)
-  const workflow = await agentWorkflow(request, 'escape')
+  const workflow = await draftWorkflow(request, 'escape')
   const context = await devContext(browser, 'alice')
   const page = await context.newPage()
   await page.goto(`/workflows/${workflow.id}`)

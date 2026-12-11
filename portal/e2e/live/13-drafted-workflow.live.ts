@@ -82,7 +82,7 @@ test.describe('Drafted workflow', () => {
     await bob.goto('/')
     const row = bob.locator(`a[href="${link}"]`)
     await expect(row, 'one Needs you row for an Approver who can say yes').toHaveCount(1)
-    await expect(row).toContainText('Deploy to live, from Alice’s draft')
+    await expect(row).toContainText(`${name} needs your approval to go live`)
     await shot(bob, info, 'deploy-needs-you-bob')
     await row.click()
     await expect(bob).toHaveURL(new RegExp(`${link}$`))
