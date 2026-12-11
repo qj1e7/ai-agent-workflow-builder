@@ -10,9 +10,17 @@ from typing import Any
 
 import pytest
 
-from platform_api.builder.changes import FLAGGED, NOT_FROM_HERE, STALE, kept_as_draft
+from platform_api.builder.changes import (
+    DRAFT_DEPLOYS_ITSELF,
+    FLAGGED,
+    GONE,
+    NOT_FROM_HERE,
+    STALE,
+    kept_as_draft,
+)
 from platform_api.builder.layout import schedule_rule
 from platform_api.builder.versions import changes_between, schedule_of
+from platform_api.db import json
 from platform_api.orchestration import workflow_digest
 from platform_api.orchestration.schedule import Schedule
 from tests.support import BOB, TEAM_ZONE
@@ -405,6 +413,54 @@ async def test_a_time_saved_while_the_copy_is_open_is_never_lost(c: ChangeLab):
 
 
 # Test 6: which drafts
+
+
+async def gone_in_n8n(c: ChangeLab, use_case_id: str) -> None:
+    async with c.v.own.lab.h.db.transaction("builder") as uow:
+        await uow.conn.execute(
+            "UPDATE builder.use_cases SET deleted_in_n8n_at = %s WHERE use_case_id = %s",
+            (uow.now, use_case_id),
+        )
+
+
+async def test_safety_done_never_keeps_a_draft_s_copy_as_a_live_change(c: ChangeLab):
+    """A draft the page can't keep a version of, here one n8n lost while the copy was open, is
+    refused at Done. Its read-back never becomes a change that Deploy to live could press."""
+    use_case_id = await planner_draft(c)
+    change = await c.open(use_case_id, "carol")
+    c.edit(change, at_nine)
+    await gone_in_n8n(c, use_case_id)
+
+    done = await c.call("carol", "POST", f"/api/v1/changes/{change['change_id']}/done")
+
+    assert (done.status_code, done.json()["detail"]) == (409, GONE)
+    shown = await c.change(change["change_id"], "carol")
+    assert (shown["state"], shown["can_deploy"]) == ("open", False), "nothing was kept"
+    assert await current(c, use_case_id) == 1
+
+
+async def test_safety_a_change_of_a_draft_never_deploys_as_a_live_change(c: ChangeLab):
+    """Should a draft's read-back ever be kept as a change, as a Done before this fix kept it,
+    the change's Deploy to live is refused: a draft goes live only through its own."""
+    use_case_id = await planner_draft(c)
+    change = await c.open(use_case_id, "carol")
+    copy = deepcopy(c.sandbox.held[change["editor_url"].rsplit("/", 1)[-1]])
+    at_nine(copy)
+    async with c.v.own.lab.h.db.transaction("builder") as uow:
+        await uow.conn.execute(
+            "UPDATE builder.changes SET document = %s, digest = %s, grade = 'can_run',"
+            " findings = '[]', read_back_at = %s WHERE change_id = %s",
+            (json(copy), workflow_digest(copy), uow.now, change["change_id"]),
+        )
+        claimed = await c.simulations.claim(uow.conn, copy, uow.now)
+    await c.simulations.start(claimed)
+    await c.simulations.settle()
+
+    shown = await c.change(change["change_id"], "carol")
+    pressed = await c.press(shown, "carol")
+
+    assert shown["can_deploy"] is False, "no button that would be refused"
+    assert (pressed.status_code, pressed.json()["detail"]) == (409, DRAFT_DEPLOYS_ITSELF)
 
 
 async def test_a_drafted_workflow_s_draft_is_edited_on_its_own_card_only(c: ChangeLab):

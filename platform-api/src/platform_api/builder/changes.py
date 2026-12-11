@@ -177,6 +177,9 @@ KEPT_AS_DRAFT: Final = "Kept as version {number} of the draft. Deploy it to live
 """Done on a Planner-built draft (ADR 0058, amended 9 Dec 2026): the read-back is the draft's next
 version, which only its own Deploy to live takes to the platform's n8n."""
 NOT_FROM_HERE: Final = "This draft can’t be edited from here."
+DRAFT_DEPLOYS_ITSELF: Final = "This workflow is still a draft. Use its own Deploy to live."
+GOES_LIVE: Final[frozenset[str]] = frozenset({"read_back", "checked", "sent", "approved", "tried"})
+"""Where a change stands on its way to live, which a draft's read-back never is."""
 """A draft the Planner didn't lay out. One the AI drafter built is edited on its own card, whose
 Done makes the revision its Deploy to live sends."""
 NOT_OWN: Final = "This workflow has no n8n workflow of its own yet."
@@ -833,18 +836,20 @@ class Changes:
                 self._wake.set()
                 return Refused(COPY_GONE)
             copy = held.document.model_dump(mode="json")
-            live = await _live(uow.conn, row.use_case_id)
-            draft = isinstance(live, _Live) and live.draft
+            draft = await _a_draft(uow.conn, row.use_case_id)
             if draft:
                 # Done writes a draft's next version, so from here it holds the workflow's own
-                # lock too, as a time saved on the draft and its Deploy to live do.
+                # lock too, as a time saved on the draft and its Deploy to live do. A draft is
+                # never kept as a live change: one this page can't keep a version of is refused.
                 await hold_workflow(uow.conn, row.use_case_id, alone=True)
                 if await _newer(uow.conn, locked):
                     await _ended(uow.conn, change_id, "stale", None, uow.now)
                     self._wake.set()
                     return Refused(STALE)
                 live = await _live(uow.conn, row.use_case_id)
-                draft = isinstance(live, _Live) and live.draft
+                if not isinstance(live, _Live):
+                    refused = live if isinstance(live, Refused) else Refused(STALE)
+                    return await self._put_back(uow.conn, locked, held, person, refused)
             base = await _version_document(uow.conn, row.use_case_id, row.base_version)
             if holds_a_key(copy):
                 # Never the value, nor where it is: only that the read-back was refused.
@@ -1176,6 +1181,11 @@ class Changes:
         for an Approver, a press goes at once only once approval is off, and one whose step gave
         up tries again."""
         deploy = row.deploy
+        if state in GOES_LIVE:
+            async with self._db.connection("builder") as conn:
+                if await _a_draft(conn, row.use_case_id):
+                    # Done keeps a draft's read-back as its next version, never as a change.
+                    return DRAFT_DEPLOYS_ITSELF
         going = await self._deploys.going(row.use_case_id)
         if going is not None and going.subject_id != row.change_id:
             return ANOTHER_GOING
@@ -1445,6 +1455,16 @@ async def _ended(
         (now, why, reason, change_id),
     )
     log.info("change %s: ended (%s)", change_id, why)
+
+
+async def _a_draft(conn: Connection, use_case_id: str) -> bool:
+    """The workflow is still a draft, whatever else holds."""
+    row = await (
+        await conn.execute(
+            "SELECT draft FROM builder.use_cases WHERE use_case_id = %s", (use_case_id,)
+        )
+    ).fetchone()
+    return row is not None and bool(row["draft"])
 
 
 async def _newer(conn: Connection, row: ChangeRow) -> bool:
