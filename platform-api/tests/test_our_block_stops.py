@@ -7,7 +7,11 @@ with the block, is the headline, and the rest is what to do."""
 from typing import Any
 
 from platform_api.monitoring.events import RunFailedData
-from platform_api.monitoring.our_block_stops import read_our_block_stop
+from platform_api.monitoring.our_block_stops import (
+    missing_field_words,
+    read_our_block_stop,
+    says_a_field_is_missing,
+)
 from platform_api.monitoring.troubleshooter import (
     answers,
     asks_the_model,
@@ -108,6 +112,43 @@ def test_a_read_our_platform_refused_says_a_retry_won_t_help_and_to_change_it():
         assert advice.suggested_action == "change_it"
         assert "Retry" not in advice.suggestion
         assert not asks_the_model(failure)
+
+
+def test_a_missing_field_says_its_likely_cause_and_to_change_the_step():
+    said = missing_field_words("Propose a ticket", "tag_name", "Fetch releases")
+    assert said == (
+        "In “Propose a ticket”, the field “tag_name” is missing from what “Fetch releases” "
+        "passed on."
+    )
+    failure = RunFailedData(
+        reason="WorkflowNodeError",
+        message=f"{said} “Post” ran, and it may have changed data in another system.",
+        retryable=False,
+        stage="working",
+        block="Propose a ticket",
+    )
+    advice = explain_failure(failure)
+    assert advice.explanation == said
+    assert advice.likely_cause == (
+        "The step has the field’s name wrong, or the source changed its data."
+    )
+    assert advice.suggested_action == "change_it"
+
+
+def test_a_missing_field_is_read_back_whole_when_a_name_holds_a_full_stop():
+    said = missing_field_words("Propose a ticket", "Ticket No. 5", "Get v1. releases")
+    stop = read_our_block_stop(f"{said} “Post” ran.", "Propose a ticket")
+    assert stop is not None
+    assert (stop.headline, stop.rest, says_a_field_is_missing(stop)) == (said, "“Post” ran.", True)
+
+
+def test_a_missing_field_never_says_nothing_was_written_once_a_write_block_ran():
+    """The run can't be retried, so no check says what ran. The stop does."""
+    said = missing_field_words("Create an issue", "tag", "Get releases")
+    ran = "“Create an issue” ran, and it may have changed data in another system."
+    for message, affected in ((f"{said} {ran}", ran), (said, "Nothing was written.")):
+        failure = run_failed(message, "Create an issue").model_copy(update={"retryable": False})
+        assert answers(failure).what_affected == affected
 
 
 def test_a_refused_read_names_who_refused_and_what_before_the_block_and_no_code():
