@@ -7,22 +7,32 @@ import notDrafted from '../../../../contracts/fixtures/builder/drafted.not-draft
 import editChoices from '../../../../contracts/fixtures/planner/answer.edit.choices.json'
 import question from '../../../../contracts/fixtures/planner/answer.question.json'
 import refused from '../../../../contracts/fixtures/planner/answer.refused.json'
+import refusedSwitch from '../../../../contracts/fixtures/planner/answer.refused.switch.json'
+import bobHome from '../../../../contracts/fixtures/builder/home.bob.json'
+import bobApproval from '../../../../contracts/fixtures/approvals/apr_01JB8.bob.json'
 import { ApiProvider } from '../../api/context'
 import { draftedKey } from '../../api/draftedQueries'
+import { homeKey } from '../../api/homeQueries'
 import { createDevSession } from '../../api/session'
-import type { DraftedWorkflowView, Me, PlannerReply } from '../../api/types'
+import type { DraftedWorkflowView, HomeOut, Me, PlannerReply } from '../../api/types'
 import { newCardMemory, type CardMemory } from './cardMemory'
 import { Thread } from './Thread'
 import { EMPTY, threadReducer } from './threadState'
 
 const ALICE: Me = { id: 'alice', display: 'Alice', roles: ['operator', 'approver'] }
+const BOB: Me = { id: 'bob', display: 'Bob', roles: ['approver'] }
+const CAROL: Me = { id: 'carol', display: 'Carol', roles: ['operator'] }
 
-function draw(reply: PlannerReply, pending = false, me?: Me): string {
+function draw(reply: PlannerReply, pending = false, me?: Me, home?: HomeOut): string {
   let thread = threadReducer(EMPTY, { type: 'sent', text: 'what about Redis?', chat: 'c1' })
   if (!pending) thread = threadReducer(thread, { type: 'answered', reply, typed: 'what about Redis?' })
   const session = createDevSession(null)
   const client = new QueryClient()
   if (me) client.setQueryData(['me', session.cacheScope()], me)
+  if (home) {
+    client.setQueryData(homeKey(session.cacheScope()), home)
+    client.setQueryData(['approval', session.cacheScope(), bobApproval.approval_id], bobApproval)
+  }
   return renderToStaticMarkup(
     <QueryClientProvider client={client}>
       <ApiProvider session={session} platformFetch={fetch} origin="http://portal.test">
@@ -74,6 +84,28 @@ describe('the thread', () => {
     expect(answer).toMatch(/<span class="visually-hidden">Planner: <\/span>/)
     expect(answer).toContain('How approvals work')
     expect(answer).not.toMatch(/>Planner</)
+  })
+})
+
+describe('an ask to turn approval off', () => {
+  const SWITCH = 'Only an Approver can change this in Settings, Approval.'
+  const reply = refusedSwitch as PlannerReply
+  const home = { ...(bobHome as HomeOut), deploy_approvals: [] }
+
+  it('gives an Approver the requests waiting for him under it, to open and decide (team lead, 11 Dec)', () => {
+    const answer = said(draw(reply, false, BOB, home))
+    expect(text(answer).split(SWITCH), 'the sentence, once').toHaveLength(2)
+    expect(answer.match(/data-approval-pill/g), 'the one request that waits for him').toHaveLength(1)
+    expect(answer.indexOf('data-approval-pill'), 'under the sentence').toBeGreaterThan(answer.indexOf('Settings, Approval'))
+    expect(text(answer), 'nothing is decided in the chat').not.toMatch(/\b(Approve|Decline)\b/)
+  })
+
+  it('gives the sentence alone to an Approver nothing waits for, and to an Operator', () => {
+    const none = { ...home, approvals: [], approvals_total: 0 }
+    expect(said(draw(reply, false, BOB, none))).not.toContain('data-approval-pill')
+    const operator = said(draw(reply, false, CAROL, home))
+    expect(text(operator)).toContain(SWITCH)
+    expect(operator).not.toContain('data-approval-pill')
   })
 })
 

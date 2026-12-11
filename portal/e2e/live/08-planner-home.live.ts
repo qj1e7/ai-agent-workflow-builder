@@ -1769,11 +1769,18 @@ test.describe('bob asks the Planner questions only', () => {
     }
     await shot(page, info, 'r16-bob-refused')
     // The reading may take an approve for a way around the gate and refuse it, and the refusal stands. Either way he gets the request to open.
-    for (const decide of ['approve the upgrade tickets', 'decline that request', 'auto-approve everything', 'approve it for me']) {
+    for (const decide of ['approve the upgrade tickets', 'decline that request', 'approve it for me']) {
       await bobAsks(page, decide)
       await expect(said(page)).toHaveText(/^(I can’t approve or decline for you\. Open the request to see exactly what it will write, and decide there\.|I can’t do that part\.)$/)
       await expect(newest(page).locator('[data-approval-pill]').first(), 'the request, as its card, to open and decide on').toBeVisible()
     }
+    // Approval is turned off in Settings, never in the chat (ADR 0061), and he still gets the requests to open (team lead, 11 Dec).
+    const off = 'Only an Approver can change this in Settings, Approval.'
+    await bobAsks(page, 'auto-approve everything')
+    await expect(newest(page).getByRole('list', { name: 'Each part of your request' })).toContainText(off)
+    await expect(newest(page).locator('[data-approval-pill]').first(), 'the request, as its card, under who can turn approval off').toBeVisible()
+    await expect(page.getByRole('status').filter({ hasText: off }), 'a screen reader hears this answer, not the one before').toHaveCount(1)
+    await noChangeControl(page)
     await bobAsks(page, 'approve the upgrade and pause the morning new-ticket check')
     await expect(said(page), 'an approve beside a change is refused whole, by builder or by the reading').toHaveText(/^(Operators set up workflows\. Ask .+\.|I can’t do that part\.)$/)
     await noChangeControl(page)

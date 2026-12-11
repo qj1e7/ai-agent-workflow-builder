@@ -10,7 +10,7 @@ import { CardMemoryContext, NO_MEMORY, type CardMemory } from './cardMemory'
 import { Leftovers } from './PartsList'
 import { AskPlanner, CardLive, NewestAnswer } from './primary'
 import { SetupCard } from './SetupCard'
-import { sayOf, whoOf, wordsOnly } from './answers'
+import { readOut, sayOf, whoOf, wordsOnly } from './answers'
 import { useAsker } from './asker'
 import { DraftedCard } from '../drafted/DraftedCard'
 import { RunCardMessage } from './RunCard'
@@ -58,7 +58,7 @@ function ReplyBody({ message, now, page, say, about, focus }: { message: Extract
   // The card says how many parts are open as it changes, so the line above it and its footer count the same.
   const open = useSyncExternalStore(memory.open.subscribe, memory.open.get, () => undefined)
   const sentence = sayOf(reply, asker, open === undefined ? undefined : { plan: null, matches: [], open })
-  useSaidOnce(sentence, say)
+  useSaidOnce(readOut(reply, sentence), say)
   const words = wordsOnly(reply, asker)
   return (
     <div className={words ? styles['words'] : styles['cards']}>
@@ -80,7 +80,7 @@ function ReplyBody({ message, now, page, say, about, focus }: { message: Extract
       {reply.answer === 'decide' ? <DecideAnswer say={say} /> : null}
       {reply.answer === 'reply' ? <AboutRows about={reply.about} now={now} /> : null}
       <Answer reply={reply} typed={message.typed} page={page} focus={focus} pressed={message.pressed} />
-      {reply.answer === 'refused' && reply.reason === 'own_work' && asker === 'approver' ? <RequestsToOpen /> : null}
+      {reply.answer === 'refused' && asker === 'approver' ? <RequestsToOpen /> : null}
     </div>
   )
 }

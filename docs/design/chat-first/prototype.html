@@ -3602,7 +3602,7 @@ async function respond(t) {
   const s = t.toLowerCase();
   const after = askedBack;
   askedBack = false;
-  if (/\bapproval\b/.test(s) && /\b(off|disable|stop|skip|without|remove)\b/.test(s) && !/\b(step|ticket|draft)\b/.test(s)) { const m = pushText('Only an Approver can change this in Settings, Approval.'); const q = $('.mb p', m); q.innerHTML = nw(q.innerHTML); return m; }
+  if (/\bapproval\b/.test(s) && /\b(off|disable|stop|skip|without|remove)\b/.test(s) && !/\b(step|ticket|draft)\b/.test(s)) { const m = pushText('Only an Approver can change this in Settings, Approval.'); const q = $('.mb p', m); q.innerHTML = nw(q.innerHTML); if (W.user === 'bob' && W.appr === 'waiting') pushCard(apprCard()); return m; }
   if (/\bdraft\b/.test(s) && /\b(workflow|n8n)\b/.test(s)) return draftAsk(t);
   if (/^\s*(please\s+)?explain\b/.test(s)) return explainAsk(s);
   if (tellsThePlanner(s)) return askBack(TOLD, after);
