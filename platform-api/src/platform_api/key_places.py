@@ -11,14 +11,20 @@ from dataclasses import dataclass, field
 from typing import Final
 from urllib.parse import urlsplit
 
-from platform_api.builder.checks_before_deploy import SystemNow
+from platform_api.builder.checks_before_deploy import WAITS, SystemNow
 from platform_api.builder.deploys import SystemPlace
 from platform_api.builder.place_links import Found, LinkKind, Named, NotAdded, PlaceKind, Unreached
 from platform_api.orchestration.confluence_rest import ConfluenceError, ConfluencePages
 from platform_api.orchestration.jira import JiraError
 from platform_api.orchestration.slack_channels import SlackChannels
 from platform_api.orchestration.system_catalogue import CATALOGUE, NeedsSetup
-from platform_api.orchestration.system_github import GitHubNotRead, SystemGitHub, not_read_words
+from platform_api.orchestration.system_github import (
+    GitHubNotRead,
+    SystemGitHub,
+    answered,
+    is_repo,
+    not_read_words,
+)
 from platform_api.orchestration.system_jira import SystemJira
 from platform_api.orchestration.system_keys import SystemKeys
 
@@ -121,16 +127,16 @@ class KeyPlaces:
                     return Unreached(str(error))
                 return None if page is None else Named(page.id, page.title)
             case "repository":
-                answer = await self.github.repository(value)
+                answer = await self.github.repository(value, WAITS)
                 if not isinstance(answer, GitHubNotRead):
-                    return Named(value, answer.full_name)
+                    return Named(value, answer.full_name if is_repo(answer.full_name) else value)
                 match answer.failure:
                     case "not_found":
                         return None
                     case "no_key":
                         return NotAdded()
                     case _:
-                        return Unreached(not_read_words(answer))
+                        return Unreached(not_read_words(answer), answered(answer))
             case "channel":
                 match await self.slack.added():
                     case "none":

@@ -7,6 +7,8 @@ check", whose one run Bob declined, and "Old waiting check", whose run waits for
 E11 the shared run workflow's blocks are off, so the platform ends the waiting run as it starts,
 says so, and refuses a late yes, and both workflows move."""
 
+import time
+
 import pytest
 from harness import Api, Json, approval_requested, assert_story, bob_decides, tickets_for
 
@@ -17,6 +19,8 @@ ENDED = (
 pytestmark = pytest.mark.old_engine
 
 MOVED = "Old release check"
+MOVE_WAIT_SECONDS = 150
+"""Two passes of the platform's moves, a minute apart, and time to spare."""
 WAITING = "Old waiting check"
 
 
@@ -24,6 +28,19 @@ def workflow(api: Api, name: str) -> Json:
     listed = api.get("alice", "/api/v1/use-cases")["use_cases"]
     [found] = [w for w in listed if w["name"] == name]
     return found
+
+
+def moved_into_n8n(name: str, api: Api) -> Json:
+    """The workflow once it is laid out in n8n. Jira here is the platform's own practice Jira,
+    which doesn't answer until the platform is up, so the move the platform tries as it starts is
+    held, and the next pass, a minute on (MOVES_EVERY), makes it."""
+    deadline = time.monotonic() + MOVE_WAIT_SECONDS
+    while time.monotonic() < deadline:
+        found = workflow(api, name)
+        if found["grade"] is not None:
+            return found
+        time.sleep(2)
+    pytest.fail(f"{name} was not moved into n8n within {MOVE_WAIT_SECONDS}s")
 
 
 def runs_of(api: Api, use_case_id: str) -> list[Json]:
@@ -37,7 +54,7 @@ def versions(api: Api, use_case_id: str) -> list[Json]:
 def test_the_old_engine_database_moves_to_the_new_engine_with_its_history(
     api: Api, mock_model: None
 ):
-    moved = workflow(api, MOVED)
+    moved = moved_into_n8n(MOVED, api)
     assert (moved["state"], moved["grade"], moved["moving_to_n8n"]) == ("on", "can_run", False)
     assert moved["blocks"], "it is laid out in its own n8n workflow"
     assert moved["next_run_at"] is not None, "n8n's Schedule Trigger runs it"
@@ -45,7 +62,7 @@ def test_the_old_engine_database_moves_to_the_new_engine_with_its_history(
     assert made == [(2, "moved_to_n8n"), (1, None)]
     assert [r["state"] for r in runs_of(api, moved["use_case_id"])] == ["rejected"]
 
-    waiting = workflow(api, WAITING)
+    waiting = moved_into_n8n(WAITING, api)
     assert (waiting["state"], waiting["grade"], waiting["moving_to_n8n"]) == (
         "on",
         "can_run",

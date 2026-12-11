@@ -17,6 +17,7 @@ from platform_api.db import json
 from platform_api.monitoring.troubleshooter import CannotRetry, answers
 from platform_api.orchestration.approvals import Verdict
 from platform_api.orchestration.jira_tickets import QUERY_REFUSED
+from platform_api.orchestration.missing_fields import MissingField
 from platform_api.orchestration.n8n_call_service import (
     CallBook,
     FailedRun,
@@ -105,6 +106,12 @@ class FakeFailures:
     self_test: str | None = SELF_TEST
     read: list[str] = field(default_factory=list[str])
     finished: set[str] = field(default_factory=set[str])
+    missing: dict[str, tuple[MissingField, ...]] = field(
+        default_factory=dict[str, tuple[MissingField, ...]]
+    )
+    """The fields each finished execution's blocks named that their data didn't have."""
+    changed: dict[str, tuple[str, ...]] = field(default_factory=dict[str, tuple[str, ...]])
+    """n8n's own blocks each finished execution ran that could change or send something."""
     unreadable: set[str] = field(default_factory=set[str])
     """The platform workflows n8n cannot say where it holds just now."""
     unread: set[str] = field(default_factory=set[str])
@@ -177,7 +184,8 @@ class FakeFailures:
 
     async def ended(self, execution_id: N8nExecutionId) -> Ended | None:
         if execution_id in self.finished:
-            return Finished(execution_id)
+            changed, missing = self.changed.get(execution_id, ()), self.missing.get(execution_id)
+            return Finished(execution_id, changed, missing or ())
         found = await self.failure(execution_id)
         return found if isinstance(found, FailedExecution) else None
 
@@ -247,8 +255,8 @@ class Reports:
         [run] = await self.runs()
         return run.state
 
-    async def test_run_at_the_gate(self) -> RunId:
-        """A test run that passed up to the yes: n8n shows its Ask for a yes red (409)."""
+    async def test_run(self) -> RunId:
+        """A test run whose execution 101 has read its release."""
         run_id = RunId("run_test")
         pending = Pending(run_id, 1, None, NOW)
         record = RunRecord(run_id, SPEC, SPEC.owner, NOW, NOW, 1, pending, (), None)
@@ -257,6 +265,11 @@ class Reports:
             start = await CallBook().issue_start(uow, run_id, "test", WORKFLOW)
         self.started("101", "manual", start.nonce)
         await self.call("101", READ, "Read release")
+        return run_id
+
+    async def test_run_at_the_gate(self) -> RunId:
+        """A test run that passed up to the yes: n8n shows its Ask for a yes red (409)."""
+        run_id = await self.test_run()
         await self.call("101", PROPOSE, "Propose a change")
         await self.call("101", ASK, "Ask for a yes")
         return run_id
@@ -619,6 +632,103 @@ async def test_the_sweep_closes_a_run_whose_execution_ended_without_asking_for_a
     assert await r.state() == Succeeded(run.run_id, Outcome.NOTHING_TO_WRITE, ())
     assert (await r.h.kinds(run.run_id))[-1] == "run_succeeded"
     assert await r.calls.sweep() == []
+
+
+NO_TAG = MissingField("Is it stable", "prerelease", "Fetch releases")
+NO_TAG_WORDS = (
+    "In “Is it stable”, the field “prerelease” is missing from what “Fetch releases” passed on."
+)
+
+
+async def test_a_run_that_ended_after_a_field_was_missing_failed_and_never_reads_succeeded(
+    r: Reports,
+):
+    """A condition on a field its data no longer has takes a branch nobody meant, and the run
+    read "There was nothing to change."."""
+    r.started("101")
+    await r.call("101", READ, "Read release")
+    [run] = await r.runs()
+    r.failures.finished.add("101")
+    r.failures.missing["101"] = (NO_TAG,)
+
+    assert await r.calls.sweep() == [run.run_id]
+    state = await r.state()
+    assert isinstance(state, Failed)
+    failure = state.failure
+    assert (failure.message, failure.block) == (NO_TAG_WORDS, "Is it stable")
+    assert not failure.retryable, "a retry holds the same data"
+    assert (await r.h.kinds(run.run_id))[-1] == "run_failed"
+    assert await r.calls.sweep() == []
+
+
+async def test_a_run_that_ended_after_a_field_was_missing_says_what_may_have_changed(r: Reports):
+    r.started("101")
+    await r.call("101", READ, "Read release")
+    r.failures.finished.add("101")
+    r.failures.missing["101"] = (NO_TAG,)
+    r.failures.changed["101"] = ("Create an issue",)
+
+    await r.calls.sweep()
+    state = await r.state()
+    assert isinstance(state, Failed)
+    assert state.failure.message == (
+        f"{NO_TAG_WORDS} “Create an issue” ran, and it may have changed data in another system."
+    )
+
+
+@pytest.mark.parametrize(
+    ("ran", "after"),
+    [
+        (
+            ("Create an issue",),
+            " “Create an issue” ran, and it may have changed data in another system.",
+        ),
+        (
+            None,
+            " The platform can’t tell which steps ran, so it may have changed data in another "
+            "system.",
+        ),
+        ((), ""),
+    ],
+)
+async def test_a_stop_at_our_block_says_what_n8ns_own_blocks_ran_before_it(
+    r: Reports, ran: tuple[str, ...] | None, after: str
+):
+    r.started("101")
+    await r.call("101", READ, "Read release")
+    facts = r.n8n.executions["101"]
+    r.n8n.executions["101"] = replace(facts, missing=(NO_TAG,), changed=ran)
+    await r.call("101", PROPOSE, "Propose a change")
+    state = await r.state()
+    assert isinstance(state, Failed)
+    assert state.failure.message == NO_TAG_WORDS + after
+
+
+async def test_a_test_run_s_stop_names_no_block_it_only_skipped(r: Reports):
+    """n8n lists a pinned block as run, and it changed nothing."""
+    await r.test_run()
+    skipped = ("Create an issue",)
+    facts = r.n8n.executions["101"]
+    r.n8n.executions["101"] = replace(facts, missing=(NO_TAG,), changed=skipped)
+    await r.call("101", PROPOSE, "Propose a change")
+    state = await r.state()
+    assert isinstance(state, Failed)
+    assert state.failure.message == NO_TAG_WORDS
+
+
+async def test_a_test_run_none_of_our_blocks_called_fails_on_a_missing_field(r: Reports):
+    run_id = RunId("run_test")
+    claimed = Pending(run_id, 1, N8nExecutionId("101"), NOW)
+    own = replace(SPEC, n8n=N8nTarget(WORKFLOW, "hook-1"))
+    record = RunRecord(run_id, own, SPEC.owner, NOW, NOW, 1, claimed, (), None)
+    async with r.h.db.transaction("orchestration") as uow:
+        await Store().insert_run(uow, record, "portal:test")
+    r.failures.finished.add("101")
+    r.failures.missing["101"] = (NO_TAG,)
+
+    assert await r.calls.sweep() == [run_id]
+    state = await r.state()
+    assert isinstance(state, Failed) and state.failure.message == NO_TAG_WORDS
 
 
 async def test_the_sweep_fails_a_test_run_whose_execution_failed_before_any_block_called(

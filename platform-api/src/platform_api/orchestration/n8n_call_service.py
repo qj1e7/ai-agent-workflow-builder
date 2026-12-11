@@ -152,6 +152,7 @@ from platform_api.orchestration.n8n_calls import (
     counted_for,
     decide_link,
     fail_by_report,
+    missing_failure,
     not_shown,
     read_answer,
     rejoin,
@@ -566,9 +567,30 @@ class NodeCalls:
             ran = None
         return replace(found, ran=ran)
 
+    async def _changed_in_run(
+        self,
+        uow: UnitOfWork,
+        record: RunRecord,
+        execution: N8nExecutionId,
+        changed: tuple[str, ...] | None,
+    ) -> tuple[str, ...] | None:
+        """n8n's own blocks that could change or send something which the run ran, in this
+        execution, as `changed` says, and in its earlier tries. A test run ran each only by its
+        pin. None when nobody can tell."""
+        run_id = record.run_id
+        if record.spec.stops_at_gate or await self._book.started_as_test(uow, run_id):
+            return ()
+        tries = (await self._store.executions_of(uow, [run_id])).get(run_id, ())
+        before = await self._ran_by([each for each in tries if each != execution])
+        if before is None or changed is None:
+            return None
+        return tuple(dict.fromkeys((*before, *changed)))
+
     async def _ran_by(self, executions: Sequence[N8nExecutionId]) -> tuple[str, ...] | None:
         """n8n's own blocks that could change or send something which these executions ran. None
         when n8n can't say, or one is still running."""
+        if not executions:
+            return ()
         assert self._failures is not None
         read = [await self._failures.failure(each) for each in executions]
         if any(isinstance(each, TryLater | StillRunning) for each in read):
@@ -787,7 +809,8 @@ class NodeCalls:
         or nobody can tell: then they may have changed data in another system. A test run ran
         each of them only by its pin, which n8n lists as run, so it still had nothing to change.
         A test run n8n finished before any of its blocks called passed: it reached no yes and
-        wrote nothing."""
+        wrote nothing. A run whose steps named a field their data didn't have ended somewhere
+        nobody meant it to, so it fails, and says what else ran."""
         execution = ended.execution_id
         async with self._db.transaction("orchestration") as uow:
             await self._book.hold_execution(uow, execution)
@@ -802,9 +825,17 @@ class NodeCalls:
                     test = record.spec.stops_at_gate or await self._book.started_as_test(
                         uow, record.run_id
                     )
-                    moved = working.ran_to_its_end(() if test else ended.changed)
+                    changed = () if test else ended.changed
+                    if ended.missing:
+                        ran = await self._changed_in_run(uow, record, execution, ended.changed)
+                        moved = working.fail(missing_failure(ended.missing[0], ran))
+                    else:
+                        moved = working.ran_to_its_end(changed)
                 case Pending(claimant=claimant) as pending if claimant == execution:
-                    moved = pending.passed_test()
+                    if ended.missing:
+                        moved = pending.fail(missing_failure(ended.missing[0], ()))
+                    else:
+                        moved = pending.passed_test()
                 case _:
                     return None
             await self._commit(uow, record, moved)
@@ -824,18 +855,27 @@ class NodeCalls:
         if isinstance(call.work, WriteCall):
             return await self._write(call)
         ran_as = None
+        facts: ExecutionFacts | None = None
         if call.kind in NAMED_BY_N8N:
             named = await self._running_block(call)
-            if not isinstance(named, str):
+            if not isinstance(named, ExecutionFacts):
                 return named
-            ran_as = named
+            facts, ran_as = named, named.running
+        elif call.kind == "tell":
+            facts = await self._n8n.execution(call.execution_id)
         async with self._db.transaction("orchestration") as uow:
             admitted = await self._admit(uow, call, ran_as)
         if admitted == NOT_OURS:
             await self._take_off_if_deleted(call.execution_id)
         if not isinstance(admitted, Admitted):
             return admitted
-        work = await self._work(admitted, call)
+        record = admitted.record
+        if facts is not None and facts.missing and isinstance(record.state, Working):
+            async with self._db.transaction("orchestration") as uow:
+                ran = await self._changed_in_run(uow, record, call.execution_id, facts.changed)
+            work: Work = Stopped(missing_failure(facts.missing[0], ran))
+        else:
+            work = await self._work(admitted, call)
         async with self._db.transaction("orchestration") as uow:
             result = await self._finish(uow, admitted, call, work)
         if isinstance(result, Waiting) and self._nudge is not None:
@@ -1696,7 +1736,7 @@ class NodeCalls:
         held = await self._the_request(uow, record.state)
         if writing.unasked and not test and held is None:
             named = await self._running_block(call)
-            if not isinstance(named, str):
+            if not isinstance(named, ExecutionFacts):
                 return named
         if (
             isinstance(record.state, Working)
@@ -1782,8 +1822,8 @@ class NodeCalls:
         await self._commit(uow, record, working.would_make(shown, left_out, unread))
         return answer
 
-    async def _running_block(self, call: NodeCall) -> str | CallResult:
-        """The block n8n's own record of the execution says it runs now, which must be the one
+    async def _running_block(self, call: NodeCall) -> ExecutionFacts | CallResult:
+        """The facts of the execution, whose running block, by n8n's own record, must be the one
         the call's body names: for a write with no Ask, which is let through by that name, and
         for a call that may propose changes, which such a write makes by that name. One n8n
         can't show is refused too, as n8n retries it. Neither is kept, so the real block's own
@@ -1800,7 +1840,7 @@ class NodeCalls:
                 facts.running,
             )
             return NOT_THE_RUNNING_BLOCK
-        return facts.running
+        return facts
 
     async def _act_as_deployed(
         self,

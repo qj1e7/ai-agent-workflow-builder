@@ -81,6 +81,7 @@ from platform_api.builder.models import (
     OffBecause,
     PlanOut,
     RepublishIn,
+    ScheduleIn,
     SuggestOut,
     SweepOut,
     ToolList,
@@ -125,6 +126,7 @@ from platform_api.builder.simulations import Claimed, Simulations
 from platform_api.builder.sweep import (
     OpenRequests,
     VersionsSweep,
+    grading_mark,
     moved_systems,
     said_now,
     what_moved,
@@ -245,14 +247,27 @@ _IN_N8N = (
 when a save waited on the lock had moved the current version on."""
 
 
+@dataclass(frozen=True)
+class SeenSchedule:
+    """The day and time a workflow's page shows, or None in both for no schedule."""
+
+    day: str | None
+    at: str | None
+
+    @classmethod
+    def of(cls, schedule: ScheduleIn | UseCaseSchedule | None) -> SeenSchedule:
+        return cls(None, None) if schedule is None else cls(schedule.day, schedule.at)
+
+
 def _schedule_view(
     row: Mapping[str, Any], saved: SavedSchedule | None, team_zone: str
 ) -> UseCaseSchedule | None:
     """An own workflow runs when the Schedule Trigger of the version in use says, whatever was
     saved in the Portal: a version published in n8n may have added, changed or taken out its
     schedule. So its day, time and zone are read from that version alone, as its next run is. A
-    schedule saved in the Portal names its owner."""
-    if _own(row) and row["document"] is not None:
+    draft Deploy to live hasn't moved into n8n yet is read the same way, as that version is what
+    Deploy to live sends (I8). A schedule saved in the Portal names its owner."""
+    if row["engine"] == "own" and row["document"] is not None:
         schedule = schedule_of(row["document"], team_zone)
     else:
         schedule = None if saved is None else saved.schedule
@@ -767,6 +782,7 @@ class Builder:
         """The Jira projects the team's writes may land in, which the Planner reads in any case."""
         self._requests = requests
         self._when_deleted: list[Callable[[str, UserId], Awaitable[None]]] = []
+        self._when_draft_changed: list[Callable[[str], Awaitable[None]]] = []
         self._way_back: WayBack | None = None
         self._draft_tests: DraftTests | None = None
         self.sweep = (
@@ -1090,6 +1106,11 @@ class Builder:
         layout's waiting request."""
         self._when_deleted.append(hook)
 
+    def when_draft_changed(self, hook: Callable[[str], Awaitable[None]]) -> None:
+        """Called after a schedule is saved on a draft, as Deploy to live ends a Planner layout's
+        request that waits for a version the save changed (I8)."""
+        self._when_draft_changed.append(hook)
+
     def serve_draft_tests(self, draft_tests: DraftTests) -> None:
         """A new workflow's draft test-run again by an Operator after its deploy's test run
         failed (ADR 0061, amended 6 Dec 2026), made after the builder with Deploy to live. With
@@ -1123,7 +1144,8 @@ class Builder:
         A new schedule publishes a new version. Saving the same one again publishes none.
         Saving is not a write to Jira or Confluence, so it needs no approval. An own workflow's
         new schedule is saved in n8n first (ENGINE-PLAN 2.5). A save made from a version that
-        is no longer in use changes nothing."""
+        is no longer in use changes nothing, and neither does one made from another schedule than
+        the one it has now, which a draft's version doesn't say."""
         # Read the workflow before the lock, so the lock holds one connection and no more.
         view = await self.get_use_case(use_case_id, principal)
         if view is None:
@@ -1133,8 +1155,15 @@ class Builder:
         if view.made_in_n8n_by is not None:
             return ScheduleInN8n()
         after = Schedule(body.day, body.at, self._zone)
+        named = "expected_schedule" in body.model_fields_set
+        seen = SeenSchedule.of(body.expected_schedule) if named else None
         match await self._publish(
-            use_case_id, principal, body.via, lambda _, __: Publish(after), body.expected_version
+            use_case_id,
+            principal,
+            body.via,
+            lambda _, __: Publish(after),
+            body.expected_version,
+            seen,
         ):
             case None:
                 return None
@@ -1148,6 +1177,14 @@ class Builder:
             ):
                 return refused
             case _:
+                if view.state == "draft":
+                    for hook in self._when_draft_changed:
+                        try:
+                            await hook(use_case_id)
+                        except Exception:
+                            # The save committed. A request left waiting is still refused at
+                            # the yes, since its digest is no longer the version's.
+                            log.exception("after a schedule saved on draft %s", use_case_id)
                 return await self.get_use_case(use_case_id, principal)
 
     async def todays_rules(self) -> Team:
@@ -1220,6 +1257,7 @@ class Builder:
         via: Via,
         decide: Callable[[Sequence[Version], bool], Undo],
         expected: int | None = None,
+        seen: SeenSchedule | None = None,
     ) -> Undo | InN8nRefused | None:
         """Publishes what `decide` makes of the versions, and saves its schedule. The builder
         cannot write orchestration's schedules, so the schedule is saved in its own transaction,
@@ -1230,8 +1268,10 @@ class Builder:
         against the schedule the newest version recorded, so that retry publishes the missing
         version. Version 1 and the watchlist's versions record no schedule, so against them it
         is judged on the live schedule, and the first change after version 1 stays without a
-        version if its commit is lost. A draft has published no version, so a change to it
-        saves its schedule and publishes none.
+        version if its commit is lost. An own workflow's is judged on the Schedule Trigger of
+        the version in use, and whatever it writes to n8n is published, so no schedule left
+        from its draft hides a change (I9). A draft has published no version, so a change to
+        it saves its schedule and publishes none.
 
         An own workflow's new schedule changes only its Schedule Trigger's rule in the version
         in use, and Undo puts back the version before as it was, so neither drops a step an
@@ -1252,6 +1292,8 @@ class Builder:
                 return None
             if expected is not None and row["current_version"] != expected:
                 return ChangedSince()
+            if seen is not None and seen != await self._schedule_now(uow.conn, use_case_id, row):
+                return ChangedSince()
             draft = isinstance(state, Draft)
             versions = [] if draft else await versions_of(uow.conn, use_case_id)
             decided = decide(versions, _set_up_approved(row))
@@ -1259,6 +1301,13 @@ class Builder:
             error_workflow: str | None = None
             if not isinstance(decided, Publish):
                 return decided
+            relaid_draft = False
+            if draft and row["engine"] == "own" and not _own(row) and decided.after is not None:
+                relaid_draft = await self._scheduled_draft(
+                    uow, use_case_id, row, decided.after, principal.user_id
+                )
+                if isinstance(relaid_draft, N8nNotReady):
+                    return relaid_draft
             in_n8n = None
             if _own(row) and (held := await held_before(uow.conn, use_case_id)) is not None:
                 return held
@@ -1302,12 +1351,18 @@ class Builder:
                 await _store_in_n8n(uow, use_case_id, row["current_version"], in_n8n, authors)
             if not draft:
                 recorded = versions[0].change
-                if recorded is None:
+                if _own(row):
+                    # An own workflow runs on the Schedule Trigger of the version in use, so a
+                    # save is judged against that, never a schedule left from its draft (I9).
+                    before = schedule_of(row["document"], self._zone)
+                elif recorded is None:
                     saved = await self._schedules.get(UseCaseId(use_case_id))
                     before = None if saved is None else saved.schedule
                 else:
                     before = recorded.after
-                if decided.after != before or decided.undid is not None:
+                # What was just written to n8n is always a version, so the sweep never takes
+                # the platform's own write for a change made outside it.
+                if decided.after != before or decided.undid is not None or in_n8n is not None:
                     change = ScheduleChange(
                         principal.user_id, via, before, decided.after, decided.undid
                     )
@@ -1340,7 +1395,7 @@ class Builder:
             # Laid out again and graded, so its new version is tried (ADR 0054).
             claimed = (
                 None
-                if in_n8n is None
+                if in_n8n is None and not relaid_draft
                 else await self.simulations.claim(uow.conn, use_case_id, uow.now)
             )
         await self.simulations.start(claimed)
@@ -1765,6 +1820,61 @@ class Builder:
             return N8nNotReady(NO_ERROR_WORKFLOW)
         changed = with_schedule(row["document"], decided.after, use_case_id, error_workflow)
         return N8nNotReady(NOT_ONE_SCHEDULE) if changed is None else changed
+
+    async def _schedule_now(
+        self, conn: Connection, use_case_id: str, row: Mapping[str, Any]
+    ) -> SeenSchedule:
+        """The schedule the workflow's page shows now, for a save that names the one it read."""
+        version = (use_case_id, row["current_version"])
+        in_use = await (await conn.execute(_IN_N8N, version)).fetchone()
+        assert in_use is not None
+        saved = await self._schedules.get(UseCaseId(use_case_id))
+        return SeenSchedule.of(_schedule_view({**row, **in_use}, saved, self._zone))
+
+    async def _scheduled_draft(
+        self,
+        uow: UnitOfWork,
+        use_case_id: str,
+        row: Mapping[str, Any],
+        after: Schedule,
+        by: UserId,
+    ) -> N8nNotReady | bool:
+        """A draft Deploy to live hasn't moved into n8n yet keeps its schedule in its own version,
+        so Deploy to live sends what the draft's page shows and the Approver is asked about that
+        (I8). Only its Schedule Trigger's rule changes, as on a live workflow, and the new run
+        digest means a deploy pressed before stops as changed rather than send the old one. Whoever
+        saved it joins the version's authors, so they are a party to its Deploy to live and can't
+        approve it. True when the version changed."""
+        version = row["current_version"]
+        current = await (await uow.conn.execute(_IN_N8N, (use_case_id, version))).fetchone()
+        if current is None or current["document"] is None or self._n8n is None:
+            return False
+        error_workflow = await self._n8n.error_workflow_id()
+        if error_workflow is None:
+            return N8nNotReady(NO_ERROR_WORKFLOW)
+        changed = with_schedule(current["document"], after, use_case_id, error_workflow)
+        if changed is None:
+            return N8nNotReady(NOT_ONE_SCHEDULE)
+        if changed == current["document"]:
+            return False
+        rules = await self.todays_rules()
+        graded = grade(changed, rules.error_workflow, rules.time_zone, rules.known)
+        authors = tuple(dict.fromkeys((*authors_from(current["also"]), Publication(by, "portal"))))
+        await uow.conn.execute(
+            "UPDATE builder.use_case_versions SET document = %s, digest = %s, grade = %s,"
+            " findings = %s, graded_by = %s, also = %s WHERE use_case_id = %s AND version = %s",
+            (
+                json(changed),
+                run_digest(changed),
+                graded.grade,
+                json([f.text for f in graded.findings]),
+                grading_mark(rules.error_workflow, rules.time_zone),
+                authors_json(authors),
+                use_case_id,
+                version,
+            ),
+        )
+        return True
 
     async def _schedule_in_n8n(
         self, row: Mapping[str, Any], target: dict[str, Any], live: bool

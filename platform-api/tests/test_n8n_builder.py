@@ -233,6 +233,7 @@ def planner_for(
         db, approvals, deploys, builder, Drafts(n8n, db), places=places
     )
     builder.when_deleted(planner_deploys.deleted)
+    builder.when_draft_changed(planner_deploys.draft_changed)
     drafted.serve_side(planner_deploys.side)
     redeploys = Redeploys(
         db,

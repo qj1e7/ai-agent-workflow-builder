@@ -20,7 +20,7 @@ from platform_api.orchestration.approvals import (
     why_not,
 )
 from platform_api.orchestration.connections import Connections
-from platform_api.orchestration.n8n_calls import ValueKind
+from platform_api.orchestration.n8n_calls import ShownField, ValueKind
 from platform_api.orchestration.questions import AnswerRefusal, Question, QuestionId
 from platform_api.orchestration.runs import (
     Acting,
@@ -114,6 +114,23 @@ class GuardedStepView(WireModel):
     )
 
 
+class ReadRowView(WireModel):
+    label: str | None = Field(
+        description="The field's name in plain words, or null for an entry of a list on its own."
+    )
+    value: str = Field(
+        description="The exact value: a string as it is, anything else as compact JSON."
+    )
+    kind: ValueKind = Field(description="What the value is, as for a field.")
+    name: str | None = Field(
+        description="The field's own name, as the run's data holds it, or null for an entry of a "
+        "list on its own."
+    )
+    as_written: bool = Field(
+        description="True when the label is the name as it is written, as for a field."
+    )
+
+
 class ReadFieldView(WireModel):
     name: str = Field(description="The field's name, as n8n holds it.")
     value: str = Field(
@@ -125,10 +142,35 @@ class ReadFieldView(WireModel):
         description='What the value is, so the page tells the number 5 from the text "5": text, '
         "a number, true or false, empty (null), a list, or fields of their own."
     )
+    label: str = Field(
+        description='The field\'s name in plain words, such as "Software id" for software_id, or '
+        "its own name as it is written when two fields side by side would read alike: quoted, "
+        "with every character outside plain ASCII as its code, so no two labels look the same."
+    )
+    parts: list[list[ReadRowView]] = Field(
+        description="A list or fields with something in them, as rows to read in place of the "
+        "JSON: fields are one group, and each entry of a list is its own. The rows hold every "
+        "field and the exact values of value. Empty for anything else."
+    )
+    as_written: bool = Field(
+        description="True when the label is the name as it is written, since plain words would "
+        "read like another label there. The name then needs no other place on the page."
+    )
 
 
 class ReadItemView(WireModel):
     fields: list[ReadFieldView]
+
+
+def read_field_view(field: ShownField) -> ReadFieldView:
+    return ReadFieldView(
+        name=field.name,
+        value=field.value,
+        kind=field.kind,
+        label=field.label,
+        parts=[[ReadRowView(**asdict(row)) for row in part] for part in field.parts],
+        as_written=field.as_written,
+    )
 
 
 class ProposalView(WireModel):
@@ -744,8 +786,7 @@ async def get_approval(
         questions=[question_view(q) for q in detail.questions],
         guards=[GuardedStepView(**asdict(step)) for step in detail.asked.guards],
         read=[
-            ReadItemView(fields=[ReadFieldView(**asdict(f)) for f in item])
-            for item in detail.asked.shown
+            ReadItemView(fields=[read_field_view(f) for f in item]) for item in detail.asked.shown
         ],
     )
 

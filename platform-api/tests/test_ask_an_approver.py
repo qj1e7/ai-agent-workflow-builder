@@ -106,8 +106,8 @@ async def test_a_step_that_guards_a_change_of_n8n_s_own_asks_with_nothing_propos
     assert detail is not None
     assert (detail.proposal.actions, detail.asked.guards) == ((), (REMOVE, TELL))
     assert detail.asked.item_lines == (
-        "username: alee, name: Ann Lee",
-        "username: bko, name: Ben Ko",
+        "Username: alee · Name: Ann Lee",
+        "Username: bko · Name: Ben Ko",
     )
     assert await w.h.kinds(run.run_id) == ["run_created", "execution_linked", "approval_requested"]
 
@@ -274,7 +274,10 @@ async def test_the_teams_card_names_the_next_steps_and_what_the_run_read(w: Writ
     assert message.text.startswith(
         f"A run of the {SPEC.use_case_name} needs an Approver. Waiting for an Approver."
     )
-    card = json.dumps(message.card.model_dump(mode="json") if message.card else {})
+    # As the card says it: JSON would write the dot between fields as \u00b7.
+    card = json.dumps(
+        message.card.model_dump(mode="json") if message.card else {}, ensure_ascii=False
+    )
     for said in (
         "wants to carry on",
         "Next steps",
@@ -282,7 +285,7 @@ async def test_the_teams_card_names_the_next_steps_and_what_the_run_read(w: Writ
         "Could change data in GitLab",
         "What the run read",
         "2 items",
-        "username: alee, name: Ann Lee",
+        "Username: alee · Name: Ann Lee",
         "Who can decide, one after the other",
     ):
         assert said in card, said

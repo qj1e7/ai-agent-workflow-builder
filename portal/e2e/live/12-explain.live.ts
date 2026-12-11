@@ -16,6 +16,9 @@ import { devContext, OUT, shot } from './support/ui'
 
 const DAILY_8 = { day: 'every_day', at: '08:00' }
 
+// Both release checks share this word. It sits inside "release check", so a workflow named just "Release check", as the Home specs leave, never answers for them.
+const OURS = tag()
+
 interface Made {
   readonly id: string
   readonly name: string
@@ -40,20 +43,20 @@ async function expectNoReport(scope: Locator): Promise<void> {
 
 test.describe('Explain this workflow', () => {
   let fastapi: Made
-  let react: Made
+  let terraform: Made
   let versioned: Made
 
   test.beforeAll(async ({ backend, baseURL }) => {
     await connectMockModel(String(baseURL))
-    fastapi = await releaseCheck(backend, `FastAPI release check ${tag()}`, 'fastapi/fastapi')
-    react = await releaseCheck(backend, `React release check ${tag()}`, 'facebook/react')
+    fastapi = await releaseCheck(backend, `FastAPI release ${OURS} check`, 'fastapi/fastapi')
+    terraform = await releaseCheck(backend, `Terraform release ${OURS} check`, 'hashicorp/terraform')
     versioned = await releaseCheck(backend, `Versioned check ${tag()}`, 'fastapi/fastapi')
     const saved = await backend.saveWorkflowSchedule('alice', versioned.id, { day: 'monday', at: '09:00' })
     expect(saved.status, `alice moves ${versioned.name} to version 2: ${JSON.stringify(saved.body)}`).toBe(200)
   })
 
   test.afterAll(async ({ backend }) => {
-    for (const made of [fastapi, react, versioned]) await backend.delete('alice', `/api/v1/use-cases/${made.id}`, [200, 404])
+    for (const made of [fastapi, terraform, versioned]) await backend.delete('alice', `/api/v1/use-cases/${made.id}`, [200, 404])
   })
 
   test('EXPLAIN-gone: no Explain on a Workflows row, the workflow page, its versions or the side panel, and an old Explain address opens the workflow’s page', async ({ browser }, info) => {
@@ -122,12 +125,12 @@ test.describe('Explain this workflow', () => {
     const context = await devContext(browser, 'alice', { reducedMotion: true })
     const page = await context.newPage()
     await page.goto('/')
-    const which = await askAndWait(page, 'explain the release check')
+    const which = await askAndWait(page, `explain the release ${OURS} check`)
     await expect(which.getByRole('heading', { level: 3, name: 'Which workflow?' })).toBeVisible()
-    await which.getByRole('button', { name: react.name, exact: true }).click()
+    await which.getByRole('button', { name: terraform.name, exact: true }).click()
     const chosen = page.getByRole('list', { name: 'Conversation with the Planner' }).locator(':scope > li').last()
-    await expect(chosen.getByRole('heading', { level: 3, name: react.name })).toBeVisible({ timeout: 30_000 })
-    await expect(says(chosen, 'facebook/react')).toBeVisible()
+    await expect(chosen.getByRole('heading', { level: 3, name: terraform.name })).toBeVisible({ timeout: 30_000 })
+    await expect(says(chosen, 'hashicorp/terraform')).toBeVisible()
 
     const none = await askAndWait(page, 'explain the Kubernetes check')
     await expect(none.getByRole('heading', { level: 3, name: 'I can’t find a workflow called that.' })).toBeVisible()
@@ -143,11 +146,11 @@ test.describe('Explain this workflow', () => {
     await page.goto('/')
     await askAndWait(page, 'Check my workflows')
     await page.getByRole('button', { name: 'See all workflows' }).last().click()
-    await panel(page).locator(`li[data-workflow-id="${react.id}"]`).getByRole('button', { name: new RegExp(`^${react.name}`) }).first().click()
-    await expect(panelHeading(page)).toHaveText(react.name)
+    await panel(page).locator(`li[data-workflow-id="${terraform.id}"]`).getByRole('button', { name: new RegExp(`^${terraform.name}`) }).first().click()
+    await expect(panelHeading(page)).toHaveText(terraform.name)
     const answer = await askAndWait(page, 'explain it')
-    await expect(answer.getByRole('heading', { level: 3, name: react.name })).toBeVisible({ timeout: 30_000 })
-    await expect(says(answer, 'facebook/react')).toBeVisible()
+    await expect(answer.getByRole('heading', { level: 3, name: terraform.name })).toBeVisible({ timeout: 30_000 })
+    await expect(says(answer, 'hashicorp/terraform')).toBeVisible()
     await expectNoReport(answer)
     await context.close()
   })

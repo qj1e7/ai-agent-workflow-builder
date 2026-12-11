@@ -11,10 +11,14 @@ one of the platform's own addresses reaches nothing.
 There are three reads: a repository, its newest releases, and the repositories the key can see,
 for a pick list (DG15). Home's GitHub check asks GitHub's rate limit the same way, with the same
 key and client. GitHub answers a renamed repository
-with a redirect. The platform team chose only the first address, so every hop after it goes
-through the vetted transport, whatever the key (the Fable review of DG13, minor 4), and httpx
-sends the key to no other origin. The answer says the read moved."""
+with a redirect to its id, on the same host. A redirect is followed only there, over https and for
+HOPS hops, so the key goes to no other host and no other host is read in GitHub's place (I10). The
+platform team chose only the first address, so every hop after it goes through the vetted
+transport, whatever the key (the Fable review of DG13, minor 4). The answer says the read moved.
+A redirect the platform doesn't follow, or can't, keeps GitHub's redirect status, since GitHub did
+answer."""
 
+import asyncio
 import re
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
@@ -33,9 +37,14 @@ from platform_api.wire import REPO_PATTERN, WireModel
 PAGE_SIZE: Final = 30
 LISTED: Final = 50
 """The most repositories a pick list reads, those changed last first."""
+HOPS: Final = 3
+"""The most redirects one read follows. GitHub sends a renamed repository's read on once."""
+FOLLOWS_FOR: Final = 2
+"""How many times as long a moved repository's new address gets to answer as the first read got."""
 NOTES_LENGTH: Final = 400
 """How much of a release's notes an agent reads."""
 RETRY_STATUSES: Final = frozenset({408, 429})
+REDIRECTS: Final = frozenset({301, 302, 303, 307, 308})
 NO_KEY: Final = "GitHub has a key on Settings, Systems that the platform can’t use now."
 LIMITED: Final = "GitHub is limiting how often we can ask it. Try again later."
 EXPIRY_HEADER: Final = "github-authentication-token-expiration"
@@ -154,8 +163,12 @@ class SystemGitHub:
         ]
         return GitHubReleases(releases=releases, moved=bool(answer.history))
 
-    async def repository(self, repo: str) -> GitHubRepository | GitHubNotRead:
-        answer = await self._get(_repo_path(repo, ""), {})
+    async def repository(
+        self, repo: str, waits: float | None = None
+    ) -> GitHubRepository | GitHubNotRead:
+        """The repository GitHub answers for now. `waits` is the longest GitHub gets to answer, in
+        seconds, and a repository that moved gets FOLLOWS_FOR times as long to be read again."""
+        answer = await self._get(_repo_path(repo, ""), {}, waits)
         if isinstance(answer, GitHubNotRead):
             return answer
         try:
@@ -194,16 +207,20 @@ class SystemGitHub:
         await self._vetted.aclose()
 
     async def _get(
-        self, path: str | None, params: Mapping[str, int | str]
+        self, path: str | None, params: Mapping[str, int | str], waits: float | None = None
     ) -> httpx.Response | GitHubNotRead:
         """A repository's read, by the path `_repo_path` gives, which is None for a name that
         isn't owner/name."""
         if path is None:
             return GitHubNotRead(failure="refused", code=400)
-        return await self._call(path, params)
+        return await self._call(path, params, waits=waits)
 
     async def _call(
-        self, path: str, params: Mapping[str, int | str], needs_key: bool = False
+        self,
+        path: str,
+        params: Mapping[str, int | str],
+        needs_key: bool = False,
+        waits: float | None = None,
     ) -> httpx.Response | GitHubNotRead:
         match await self.key_now():
             case KeyUnusable():
@@ -218,16 +235,35 @@ class SystemGitHub:
                 client = self._client if key.from_settings else self._vetted
         headers = dict(HEADERS) | ({} if token is None else {"Authorization": f"Bearer {token}"})
         try:
-            first = await client.get(
-                f"{address.rstrip('/')}{path}", params=dict(params), headers=headers
-            )
-            response = first
-            if first.next_request is not None:
-                response = await self._vetted.send(first.next_request, follow_redirects=True)
-                response.history = [first, *response.history]
-        except httpx.HTTPError:
+            async with asyncio.timeout(waits):
+                first = await client.get(
+                    f"{address.rstrip('/')}{path}", params=dict(params), headers=headers
+                )
+        except httpx.HTTPError, TimeoutError:
             return GitHubNotRead(failure="unavailable", code=None)
+        response = await self._followed(first, None if waits is None else waits * FOLLOWS_FOR)
+        if isinstance(response, GitHubNotRead):
+            return response
         return _refused(response) or response
+
+    async def _followed(
+        self, first: httpx.Response, waits: float | None
+    ) -> httpx.Response | GitHubNotRead:
+        """GitHub's answer once its redirects are followed, or that GitHub answered with a move the
+        platform didn't read: it leaves GitHub's host or https, never ends, or its hop failed."""
+        response, passed = first, list[httpx.Response]()
+        unread = GitHubNotRead(failure="unavailable", code=first.status_code)
+        try:
+            async with asyncio.timeout(waits):
+                while (onward := response.next_request) is not None:
+                    if len(passed) == HOPS or not _same_host(response.url, onward.url):
+                        return unread
+                    passed.append(response)
+                    response = await self._vetted.send(onward, follow_redirects=False)
+        except httpx.HTTPError, TimeoutError:
+            return unread
+        response.history = passed
+        return response
 
 
 def token_of(key: KeyInUse) -> str | None:
@@ -255,6 +291,15 @@ def _repo_path(repo: str, tail: str) -> str | None:
         return None
     owner, name = (quote(part, safe="") for part in repo.split("/"))
     return f"/repos/{owner}/{name}{tail}"
+
+
+def _same_host(here: httpx.URL, onward: httpx.URL) -> bool:
+    """Whether a redirect stays on the GitHub API host that gave it, over https. An address saved
+    as plain http may stay as it is or move up to https. Nothing moves down to http."""
+    if here.host != onward.host:
+        return False
+    at, to = (here.scheme, here.port), (onward.scheme, onward.port)
+    return at == to or (at, to) == (("http", None), ("https", None))
 
 
 def _refused(response: httpx.Response) -> GitHubNotRead | None:
@@ -291,6 +336,13 @@ NOT_FOUND: Final = "GitHub couldn’t find that repository, or its key can’t s
 REFUSED: Final = "GitHub refused the read. Check GitHub’s key on Settings, Systems."
 PROBLEM: Final = "GitHub had a problem."
 UNREACHED: Final = "GitHub could not be reached."
+MOVED_UNREAD: Final = "GitHub says that repository moved, but its new address couldn’t be read."
+
+
+def answered(failed: GitHubNotRead) -> bool:
+    """Whether GitHub gave an answer, so nobody is told it didn't: it refused, limited how often it
+    is asked, or said the repository moved. An outage is GitHub not answering, whatever its code."""
+    return failed.failure in ("refused", "rate_limited") or failed.code in REDIRECTS
 
 
 def not_read_words(failed: GitHubNotRead) -> str:
@@ -303,6 +355,8 @@ def not_read_words(failed: GitHubNotRead) -> str:
             return NO_KEY
         case "unavailable" if failed.code is None:
             return UNREACHED
+        case "unavailable" if failed.code in REDIRECTS:
+            return MOVED_UNREAD
         case "not_found":
             return NOT_FOUND
         case "refused" if failed.code in (HTTPStatus.UNAUTHORIZED, HTTPStatus.FORBIDDEN):

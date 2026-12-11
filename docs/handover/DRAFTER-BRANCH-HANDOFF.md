@@ -1,6 +1,6 @@
 # Handoff: the drafter branch
 
-Last updated: 9 Dec 2026. Kept by the team lead.
+Last updated: 12 Dec 2026. Kept by the team lead.
 
 The team lead tests the app by hand and logs each problem here. A teammate picks the next open issue, fixes it with their own AI tool, and marks it done. Give this whole file to your AI tool as its brief.
 
@@ -32,6 +32,7 @@ scripts/local-up.sh                  # builds and starts the app and the sandbox
 - One approval, at Deploy to live, with a Settings switch to turn it off (ADR 0061).
 - Fix it for me, also for a change whose test run failed (ADR 0055).
 - Operators connect Teams on Settings (ADR 0063).
+- A run stops when a step uses a field its data doesn't have (ADR 0064).
 - ADR 0062 (practice runs read the real systems) is written but on hold. Don't build it.
 
 ## Rules for every fix
@@ -50,31 +51,56 @@ scripts/local-up.sh                  # builds and starts the app and the sandbox
 
 | ID | Date | Issue | Status |
 |---|---|---|---|
-| I17 | 9 Dec | The full e2e suite fails on this branch | Decided, to do |
+| I20 | 12 Dec | Several presses of Deploy to live at the same moment can fail | Open |
+| I19 | 12 Dec | An approval request can outlive its deploy, and its Teams card can still say Approved | Open, known issue |
+| I18 | 12 Dec | A repo that moves after approval changes what a live workflow reads, and nobody is told | Open, after `main` |
+| I17 | 9 Dec | The full e2e suite fails on this branch | Fixed (#429 to #448). `scans` passes after the squash |
 | I16 | 9 Dec | The e2e mock model can't draft a fix, so a local walk never sees one succeed | Open |
 | I15 | 9 Dec | Opening a change again after Fix it for me loses the fix | Open |
 | I14 | 9 Dec | 15 platform-api tests fail on Windows | Open |
-| I13 | 9 Dec | False "I didn't follow this part" for "js" in "react js" | Decided, to do |
-| I12 | 9 Dec | Drafted workflows not set up are listed on Workflows but not counted | Decided, to do |
+| I13 | 9 Dec | False "I didn't follow this part" for "js" in "react js" | Merged (#442), to walk |
+| I12 | 9 Dec | Drafted workflows not set up are listed on Workflows but not counted | Merged (#444), to walk |
 | I11 | 9 Dec | `scripts/local-up.sh` stops at the isolation check on Windows | Open |
-| I10 | 9 Dec | The GitHub check says "didn't answer" for a repo that moved | Decided, to do |
-| I9 | 9 Dec | Saving a schedule on a live workflow can turn it off | Decided, to do |
-| I8 | 9 Dec | A schedule set on a draft is lost at Deploy to live | Decided, to do |
-| I7 | 8 Dec | Run now is hidden in More actions | In review (#415) |
-| I6 | 8 Dec | A draft has no Test run before Deploy to live | Decided, to do |
-| I5 | 8 Dec | Unfinished Planner cards show as extra rows in Workflows | In review (#416), changes asked |
-| I4 | 8 Dec | Fix it for me waits for a failed deploy, even when practice already failed | Done (6ae647d9) |
-| I3 | 7 Dec | A sandbox change doesn't say what changed before Deploy to live | In review (#417) |
+| I10 | 9 Dec | The GitHub check says "didn't answer" for a repo that moved | Merged (#445), to walk |
+| I9 | 9 Dec | Saving a schedule on a live workflow can turn it off | Merged (#426), to walk |
+| I8 | 9 Dec | A schedule set on a draft is lost at Deploy to live | Merged (#427), to walk |
+| I7 | 8 Dec | Run now is hidden in More actions | Done (5e72ee3f) |
+| I6 | 8 Dec | A draft has no Test run before Deploy to live | In review (#419) |
+| I5 | 8 Dec | Unfinished Planner cards show as extra rows in Workflows | Done (47e4ff04) |
+| I4 | 8 Dec | Fix it for me waits for a failed deploy, even when practice already failed | In review (#420) |
+| I3 | 7 Dec | A sandbox change doesn't say what changed before Deploy to live | Done (0be3e1ed) |
 | I2 | 7 Dec | The Approver's Deploy to live page is too wordy | In review (#418), one fix asked |
-| I1 | 7 Dec | A Planner-built draft can't be edited in the sandbox | Decided, to do |
+| I1 | 7 Dec | A Planner-built draft can't be edited in the sandbox | In review (#422) |
 | I0 | 6 Dec | False "I didn't follow this part" on a release check | Done (65d76dbc) |
 
 **Order (9 Dec):**
 
 1. Finish the review fixes: #416 (I5), #418 (I2), and the sketch on #415 (I7). Each PR's review comment says what.
 2. I9, then I8. Both can stop or change a live workflow without anyone seeing it.
-3. Then the other **Decided, to do** issues from the top: I13, I12, I10, I6, I4, I1.
+3. Then the other **Decided, to do** issues from the top: I13, I12, I10, I6, I4, I1. I13, I12 and I10 are merged (11 Dec). I6, I4 and I1 are in review.
 4. Last, I17. It blocks only the merge into `main`.
+
+### I20: Several presses of Deploy to live at the same moment can fail
+
+- **What the team lead saw:** not seen by the team lead. Found in the safety review of #441: 7 presses of Deploy to live at the same moment use up the platform's database connections, and some of them fail after 30 seconds. It was there before #441.
+- **Expected:** each press is answered, or says at once that the platform is busy.
+- **Status:** Open
+
+### I19: An approval request can outlive its deploy
+
+- **What the team lead saw:** not seen by the team lead. Found in the safety review of #441. It takes two things: the platform restarts just after it sent the request, and by then the draft has changed or the person who pressed is no longer an Operator.
+  - If Bob had already said yes, nothing goes live and the approval page says why, but the Teams card still says Approved.
+  - If Bob hadn't decided, the request stays in his Needs you, and a yes on it does nothing.
+- **Expected:** the request ends when its deploy does, and the Teams card says so. Nothing wrong goes live either way.
+- **Decision (team lead, 11 Dec):** log it as a known issue. It was there before #441.
+- **Status:** Open
+
+### I18: A repo that moves after approval changes what a live workflow reads
+
+- **What the team lead saw:** not seen by the team lead. Found while fixing I10. When a GitHub repo moves after Bob approved a workflow, the live workflow reads the new one, and only the watchlist says so. If someone else takes over the old name, the workflow reads their repo.
+- **Expected:** a person is told that the repo moved, or the workflow stays on the repo that was approved.
+- **Decision (team lead, 12 Dec):** fix it after `main`. It only affects what is read: a write that asks an Approver still asks. Showing or pinning the repo needs an ADR first.
+- **Status:** Open
 
 ### I17: The full e2e suite fails on this branch
 
@@ -90,6 +116,19 @@ scripts/local-up.sh                  # builds and starts the app and the sandbox
   7. `test_n8n_engine::test_publisher_cannot_approve`: n8n's Schedule Trigger didn't fire, so the run was started by a person, not the schedule.
   8. `test_old_engine_move`: the moved workflow has no grade where the test wants `can_run`.
   9. Browser e2e: mostly text and visibility checks (`toContainText`, `toBeVisible`), plus two 409 "This workflow isn’t on yet" and two "her request went to the other Approvers". Open the Playwright report the job uploads.
+- **Progress (11 Dec):**
+  - Causes 1 to 7 are fixed. A CI run with all of them passed the whole API suite: 56 passed, 0 failed (run 48592970497).
+    - 1: GitHub's User is optional, so a renewal keeps GitHub's account (#429).
+    - 2, 3, 5, 7: the tests were out of date (#431).
+    - 4: a test run no longer counts as the last run (#432).
+    - 6: Deploy to live now says its test run needs an AI model (#433).
+  - Cause 8 was a platform bug: a workflow moved off the old engine was refused until its deploy record was filled in (#434).
+  - Cause 9, the browser tests, mostly expected a workflow to run without Deploy to live:
+    - The run page and Settings specs (#430), Planner Home (#438), and Workflows, Explain, drafted workflow and the design rules (#447).
+    - They also showed platform faults, now fixed: no crosses above a drafted card (#438), lists shown as raw text in What the run read (#436), two approval requests from one press (#441, ADR 0061 amended), and a schedule saved from an old page replacing a teammate's on a draft (#447).
+  - The drafted workflow tests that failed half the time wait for the sandbox copy now (#437, #440).
+  - **The whole suite passes** (run 48841139492): API e2e 56 passed, browser 298 passed, DAST and both simulation jobs passed. The browser tests run in five parts now (#448).
+  - 5 browser tests are skipped: 4 need a linked sandbox n8n editor, which the test stack doesn't start, and 1 runs only while the approval switch is planned. Walk the In n8n tabs by hand.
 - **Done when:** a manual CI run of this branch passes e2e, browser e2e and DAST. The key-shape commit scan still lists 6 values from old commits. Leave those, because the branch goes to `main` as one squashed commit, which passes it.
 
 ### I16: The e2e mock model can't draft a fix
@@ -118,6 +157,7 @@ scripts/local-up.sh                  # builds and starts the app and the sandbox
 - **Decision (team lead, 9 Dec):** fix it the way I0 was fixed.
 - **What to build:** a word the Watch line already covers, such as "js" after a software name, never becomes a can't row. Add tests beside I0's (commit 65d76dbc).
 - **Done when:** "i would like to keep track of the react js version" shows the Watch line and no can't row.
+- **Merged (#442, 11 Dec).** "js" straight after a software's name is part of the name, so the Watch line says "New releases of react js". "native" and "security" still come back crossed. Still to do: the browser walk as Carol.
 
 ### I12: Drafted workflows not set up are listed on Workflows but not counted
 
@@ -125,6 +165,7 @@ scripts/local-up.sh                  # builds and starts the app and the sandbox
 - **Decision (team lead, 9 Dec):** list it and count it. A drafted workflow in progress is real work, so it stays on Workflows and the rail counts it.
 - **What to build:** the rail's Workflows count equals the rows each person sees on Workflows (principle 7). Today the server counts only real workflows (`workflows=len(use_cases)` in `platform-api/src/platform_api/builder/home.py`). An Approver who isn't an Operator sees no drafted rows, so their count leaves them out.
 - **Done when:** with one live workflow and one drafted workflow, Carol sees 2 rows on Workflows and the rail says 2. Bob's count matches his own list.
+- **Merged (#444, 11 Dec).** The count uses the list's own rule, so each person's number is the rows they see. Still to do: the browser walk as Carol and Bob.
 
 ### I11: `scripts/local-up.sh` stops at the isolation check on Windows
 
@@ -138,6 +179,10 @@ scripts/local-up.sh                  # builds and starts the app and the sandbox
 - **Decision (team lead, 9 Dec):** follow the move, and say so.
 - **What to build:** when GitHub answers that a repo moved, the check follows it and passes if the new repo answers. The check says once that the repo moved and names the new one, for example "facebook/react moved to react/react." It never says GitHub didn't answer when GitHub did. Make sure the workflow's own runs read the new repo too, not only the check.
 - **Done when:** as Carol, a facebook/react release check passes its checks, says it moved to react/react, and its first run reads react's releases.
+- **Merged (#445, 11 Dec).** The check passes and says "facebook/react moved to react/react." A redirect is followed only on GitHub's own host. The workflow's own runs read the new repo.
+  - Limit: if one of the platform's own servers can't be found on the network, a moved repo still can't deploy. The check says why. Getting around it would loosen a safety rule.
+  - Limit: the Approver's page names facebook/react and doesn't say it moved.
+  - Still to do: the browser walk as Carol.
 
 ### I9: Saving a schedule on a live workflow can turn it off
 
@@ -146,6 +191,7 @@ scripts/local-up.sh                  # builds and starts the app and the sandbox
 - **What to build:** saving a schedule on a live workflow's page always publishes a new version and keeps the workflow on. Compare the new schedule with the live version's, never a stale one left from the draft. Don't loosen the sweep's outside-change check: the fix is that the platform's own write becomes a version, not that the sweep lets more through.
 - **Steps:** test first. The outside-change check is a safety rule, so get a safety review before it merges.
 - **Done when:** as Carol, on a live workflow with a stale draft schedule (the I8 set-up), set Every day at 8:00 and press Save. A new version appears, Versions lists the change, and the workflow is still on after a sweep.
+- **Merged (#426, 10 Dec)** after a Fable safety review. A live workflow's save compares against the schedule of the version in use, and anything the platform writes to n8n is always a new version. The sweep's check is unchanged. Still to do: the browser walk as Carol.
 
 ### I8: A schedule set on a draft is lost at Deploy to live
 
@@ -154,6 +200,11 @@ scripts/local-up.sh                  # builds and starts the app and the sandbox
 - **What to build:** the schedule the draft's page shows goes into the version before an Approver is asked, so Bob approves exactly what goes live. His When row (I2) then shows it, and the live workflow runs on it.
 - **Steps:** test first. This changes the version that Deploy to live sends, so get a safety review before it merges.
 - **Done when:** as Carol, set Every day at 8:00 on a draft with no time and press Deploy to live. Bob's page says When "Every day at 8:00". After his yes, the live workflow's page says the same, and it runs at 8:00.
+- **Merged (#427, 10 Dec)** after a Fable safety review. The time goes into the draft's version, which Deploy to live sends, and the draft page reads it from there.
+  - A time saved after the press ends the waiting request, so nothing goes live, and Carol presses again.
+  - Whoever saved the time can't approve it.
+  - Gap: a draft already in n8n doesn't yet record who saved its time.
+  - Still to do: the browser walk as Carol and Bob.
 
 ### I7: Show Run now as its own button
 
@@ -264,7 +315,7 @@ scripts/local-up.sh                  # builds and starts the app and the sandbox
 
 - Merging this branch into `main`. It goes as one squashed commit on a fresh branch from `main` (team lead, 9 Dec). Old commits of this branch hold 6 values shaped like keys, which fail the commit scan, and a squash leaves them out. The team lead decides when.
 - This branch has not been deployed to Azure. Deploying it needs the team lead's yes.
-- Every check a pull request runs passes on this branch since #421, #423 and #424 (9 Dec). Update your branch from `spike/drafter-anything`, and a red check on your pull request is then yours to fix. The full e2e suite still fails, see I17.
+- Every check a pull request runs passes on this branch since #421, #423 and #424 (9 Dec). Update your branch from `spike/drafter-anything`, and a red check on your pull request is then yours to fix. The full e2e suite passes too, except the commit scan (I17). Start it by hand before the merge into `main`.
 
 ## Template for a new issue
 

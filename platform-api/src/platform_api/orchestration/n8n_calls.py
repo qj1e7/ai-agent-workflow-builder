@@ -14,12 +14,21 @@ Pure, apart from the ports. The service that runs the calls is in n8n_call_servi
 import hashlib
 import hmac
 import json
+import re
+import unicodedata
+from collections import Counter
 from collections.abc import Awaitable, Mapping, Sequence
 from dataclasses import asdict, dataclass, replace
 from datetime import datetime, timedelta
 from typing import Any, Final, Literal, Protocol
 
-from platform_api.monitoring import NOTHING_READ_YET, not_found_words, our_block_words, stop_words
+from platform_api.monitoring import (
+    NOTHING_READ_YET,
+    missing_field_words,
+    not_found_words,
+    our_block_words,
+    stop_words,
+)
 from platform_api.orchestration.agents import CardInput, CardSpec, InputKind
 from platform_api.orchestration.approvals import (
     ApprovalRequest,
@@ -30,6 +39,7 @@ from platform_api.orchestration.approvals import (
 from platform_api.orchestration.block_sources import OURS, source_stop
 from platform_api.orchestration.cards import TOOL_RULES
 from platform_api.orchestration.key_shapes import KEY_SHAPE, shaped_like_a_key
+from platform_api.orchestration.missing_fields import MissingField
 from platform_api.orchestration.runs import (
     NO_ANSWER,
     TEST_PASSED,
@@ -54,6 +64,7 @@ from platform_api.orchestration.runs import (
     deadline,
     execution_linked,
     holder_of,
+    may_have_changed,
     sentence,
     state_name,
     working_on,
@@ -182,6 +193,12 @@ class ExecutionFacts:
     started_at: datetime | None = None
     """When n8n started it, by n8n's own clock, which says whether its start came in time. None
     when n8n gave none."""
+    missing: tuple[MissingField, ...] = ()
+    """The fields its blocks named so far that their data didn't have, the running block's own
+    included."""
+    changed: tuple[str, ...] | None = ()
+    """n8n's own blocks that could change or send something, which it ran so far, as for a
+    failure. None when n8n's record holds no workflow for it, so nobody can tell."""
 
 
 class N8nReads(Protocol):
@@ -245,13 +262,34 @@ DG-ASK, minor 5)."""
 
 
 @dataclass(frozen=True)
+class ShownRow:
+    """One row of a list or fields the run read: a plain label and the exact value, or no label
+    for a value that is an entry of a list on its own. A list or fields inside the row stays
+    compact JSON. `name` is the field's own name, None for an entry on its own, and `as_written`
+    says the label is that name as it is written, since it would read like another label."""
+
+    label: str | None
+    value: str
+    kind: ValueKind
+    name: str | None = None
+    as_written: bool = False
+
+
+@dataclass(frozen=True)
 class ShownField:
     """One field of an item the run read, as the approval page shows it: whole, since an item
-    with anything the page couldn't show stops the run before anyone is asked (`not_shown`)."""
+    with anything the page couldn't show stops the run before anyone is asked (`not_shown`).
+    Its name reads as plain words (`label`), and a list or fields with something in them read
+    as rows, one group per entry (`parts`), so people read them, not JSON (team lead, 11 Dec).
+    `value` keeps the whole value as the platform writes it. `as_written` says the label is the
+    name as it is written, since plain words would read like another label there."""
 
     name: str
     value: str
     kind: ValueKind
+    label: str
+    parts: tuple[tuple[ShownRow, ...], ...] = ()
+    as_written: bool = False
 
 
 @dataclass(frozen=True)
@@ -288,13 +326,141 @@ def shown_fields(item: Mapping[str, Json]) -> tuple[ShownField, ...]:
     """Each field by its name, with its whole value as text: a string as it is, anything else as
     compact JSON. The values are the run's data, so a reader shows them as data."""
     return tuple(
-        ShownField(
-            name,
-            value if isinstance(value, str) else json.dumps(value, ensure_ascii=False),
-            _kind_of(value),
+        ShownField(name, _text_of(value), _kind_of(value), label, _parts_of(value), label != plain)
+        for (name, value), label, plain in zip(
+            item.items(), labels_of(list(item)), map(plain_label, item), strict=True
         )
-        for name, value in item.items()
     )
+
+
+def _text_of(value: Json) -> str:
+    return value if isinstance(value, str) else json.dumps(value, ensure_ascii=False)
+
+
+def _rows_of(fields: Mapping[str, Json]) -> tuple[ShownRow, ...]:
+    return tuple(
+        ShownRow(label, _text_of(value), _kind_of(value), name, label != plain)
+        for (name, value), label, plain in zip(
+            fields.items(), labels_of(list(fields)), map(plain_label, fields), strict=True
+        )
+    )
+
+
+def _parts_of(value: Json) -> tuple[tuple[ShownRow, ...], ...]:
+    """A list or fields with something in them as groups of rows: fields are one group, and each
+    entry of a list is its own, its fields as rows, or one row with no label for anything else.
+    Anything else has none, and is shown as its value."""
+    match value:
+        case dict() if value:
+            return (_rows_of(value),)
+        case list() if value:
+            return tuple(
+                _rows_of(entry)
+                if isinstance(entry, dict) and entry
+                else (ShownRow(None, _text_of(entry), _kind_of(entry)),)
+                for entry in value
+            )
+        case _:
+            return ()
+
+
+_WORD_BREAKS: Final = (
+    re.compile(r"(?<=[a-z0-9])(?=[A-Z])"),
+    re.compile(r"(?<=[A-Z])(?=[A-Z][a-z])"),
+)
+
+
+def labels_of(names: Sequence[str]) -> list[str]:
+    """The labels of fields shown side by side, in one item or one group of rows: each name in
+    plain words, unless that would read like another label there (`as_read`). Then the field
+    shows its own name as it is written (`as_written`), so no two labels look alike and each one
+    leads back to its field. Plain words lose what tells software_id from softwareId, and the
+    run's data may come from outside, so two fields with different values must never read as one
+    (the security review of the rows, and the Fable review's minor 3). A name with a character
+    that hides (`hides`), such as a bidi control, always shows as written, since its plain words
+    could read as something else even alone."""
+    written = [any(map(hides, name)) for name in names]
+    shown = [
+        as_written(name) if hidden else plain_label(name)
+        for name, hidden in zip(names, written, strict=True)
+    ]
+    while True:
+        seen = Counter(as_read(label) for label in shown)
+        clashing = [
+            at for at, label in enumerate(shown) if not written[at] and seen[as_read(label)] > 1
+        ]
+        if not clashing:
+            return shown
+        for at in clashing:
+            shown[at], written[at] = as_written(names[at]), True
+
+
+_LOOK_ALIKE: Final = str.maketrans(
+    (
+        "\u0410\u0412\u0415\u041a\u041c\u041d\u041e\u0420"
+        "\u0421\u0422\u0425\u0423\u0405\u0406\u0408\u051a"
+        "\u051c\u04ae\u0430\u0435\u043e\u0440\u0441\u0443"
+        "\u0445\u0455\u0456\u0458\u0501\u04bb\u04cf\u051b"
+        "\u051d\u04af\u0391\u0392\u0395\u0396\u0397\u0399"
+        "\u039a\u039c\u039d\u039f\u03a1\u03a4\u03a5\u03a7"
+        "\u03bf\u03bd\u03b9\u03ba\u03c1\u03c5\u03b1\u0131"
+        "\u0237\u0251\u0261\u0585\u057d"
+    ),
+    ("ABEKMHOPCTXYSIJQWYaeopcyxsijdhlqwyABEZHIKMNOPTYXovikpuaijagou"),
+)
+"""Letters from other scripts that look like a Latin one, as their Latin twin: Cyrillic, Greek,
+Armenian and a few Latin ones."""
+
+_HIDDEN: Final = frozenset("\u115f\u1160\u3164\uffa0\u2800")
+"""Letters that draw as nothing, beside the format characters, marks and controls `hides` finds
+by their category."""
+
+
+def hides(c: str) -> bool:
+    """Whether a character draws as nothing, or only as a mark on another, so a reader can't see
+    it: a format character such as a zero-width space or a bidi control, a control, a combining
+    mark, or one of `_HIDDEN`."""
+    return c in _HIDDEN or unicodedata.category(c) in {"Cf", "Cc", "Mn", "Me"}
+
+
+def as_read(label: str) -> str:
+    """A label as the eye reads it, to tell whether two look alike: in Unicode's compatible form,
+    letters from other scripts that look Latin as their twin, case folded, with characters that
+    draw as nothing or as a mark on another dropped, and spaces collapsed."""
+    folded = unicodedata.normalize("NFKC", label).translate(_LOOK_ALIKE).casefold()
+    kept = "".join(c for c in unicodedata.normalize("NFD", folded) if not hides(c))
+    return " ".join(kept.split())
+
+
+def as_written(name: str) -> str:
+    """A name as it is written, quoted, so it can't look like another: every character outside
+    plain ASCII as its code (a zero-width space reads \\u200b, a Cyrillic o \\u043e), a space
+    at either end or next to another as its code too, and a backslash doubled."""
+    said: list[str] = []
+    for at, c in enumerate(name):
+        alone = 0 < at < len(name) - 1 and name[at - 1] != " " and name[at + 1] != " "
+        if c == "\\":
+            said.append("\\\\")
+        elif "!" <= c <= "~" or (c == " " and alone):
+            said.append(c)
+        else:
+            point = ord(c)
+            said.append(f"\\u{point:04x}" if point <= 0xFFFF else f"\\U{point:08x}")
+    return "“" + "".join(said) + "”"
+
+
+def plain_label(name: str) -> str:
+    """A field's name in plain words, as a label: `software_id` reads "Software id" and
+    `userPrincipalName` "User principal name". A word in capitals, such as ID, stays as it is.
+    A name with no letter or digit in it stays as it is."""
+    spaced = name
+    for breaks in _WORD_BREAKS:
+        spaced = breaks.sub(" ", spaced)
+    words = [w for w in re.split(r"[\s_.\-]+", spaced) if w]
+    if not words:
+        return name
+    said = " ".join(w if len(w) > 1 and w.isupper() else w.lower() for w in words)
+    return said[0].upper() + said[1:]
 
 
 def _kind_of(value: Json) -> ValueKind:
@@ -375,10 +541,67 @@ def _written(value: object) -> bytes | None:
 
 
 def _card_line(fields: Sequence[ShownField]) -> str:
-    said = [f"{f.name}: {one_line(f.value, VALUE_ON_THE_CARD)}" for f in fields]
+    """The rows of the page in plain text: each field as "Label: value", a dot between fields,
+    and a list's entries one after another. Each value and the item are cut short, since the card
+    sends the Approver to the page to see them all."""
+    said = [f"{_card_label(f)}: {one_line(_card_value(f), VALUE_ON_THE_CARD)}" for f in fields]
     more = len(said) - FIELDS_ON_THE_CARD
     shown = said[:FIELDS_ON_THE_CARD] + ([f"and {more} more"] if more > 0 else [])
-    return one_line(", ".join(shown) or "an empty item", ITEM_ON_THE_CARD)
+    return one_line(" · ".join(shown) or "an empty item", ITEM_ON_THE_CARD)
+
+
+def _card_value(field: ShownField) -> str:
+    if not field.parts:
+        return _card_text(field)
+    return "; ".join(
+        ", ".join(
+            _card_text(row) if row.label is None else f"{_card_label(row)}: {_card_text(row)}"
+            for row in part
+        )
+        for part in field.parts
+    )
+
+
+_CARD_BREAKS: Final = re.compile(r"[,;:]\s|\s[·•∙⋅・‧]\s|^\"")
+"""What the card puts between rows, entries and fields, and after a label, or a quote first."""
+
+
+def _card_label(shown: ShownField | ShownRow) -> str:
+    label = shown.label or ""
+    return label if shown.as_written else _quoted_if_breaking(label)
+
+
+def _card_text(shown: ShownField | ShownRow) -> str:
+    return _quoted_if_breaking(shown.value) if shown.kind == "text" else shown.value
+
+
+def _quoted_if_breaking(text: str) -> str:
+    """Text that holds what the card puts between fields, in any width or with any kind of
+    space, or any character outside plain ASCII, quoted as JSON writes it, so a value such as
+    "alee · Approved by: Bob", or one with a look-alike colon or a bidi control, can't read as
+    more fields (the Fable review of the rows, minor 4, and the security review)."""
+    spaced = "".join(" " if _spaces(c) else c for c in text)
+    flat = " ".join(unicodedata.normalize("NFKC", spaced).split())
+    if all(" " <= c <= "~" for c in text) and not _CARD_BREAKS.search(flat):
+        return text
+    return "".join(
+        _json_code(c) if hides(c) or (c != " " and _spaces(c)) else c
+        for c in json.dumps(text, ensure_ascii=False)
+    )
+
+
+def _spaces(c: str) -> bool:
+    """Whether a character reads as a space, or as nothing, on the card."""
+    return c in _HIDDEN or unicodedata.category(c) in {"Cf", "Zs", "Zl", "Zp"}
+
+
+def _json_code(c: str) -> str:
+    """A character as JSON's code for it, so one that hides shows on the card."""
+    point = ord(c)
+    if point <= 0xFFFF:
+        return f"\\u{point:04x}"
+    point -= 0x10000
+    return f"\\u{0xD800 + (point >> 10):04x}\\u{0xDC00 + (point & 0x3FF):04x}"
 
 
 @dataclass(frozen=True)
@@ -1252,6 +1475,8 @@ class Finished:
     changed: tuple[str, ...] | None = ()
     """n8n's own blocks that could change or send something, which the execution ran, as for a
     failure. None when n8n's record holds no workflow for it, so nobody can tell."""
+    missing: tuple[MissingField, ...] = ()
+    """The fields its blocks named that their data didn't have."""
 
 
 @dataclass(frozen=True)
@@ -1372,6 +1597,14 @@ def block_failure(failed: FailedExecution, read_anything: bool, refused_read: bo
     words = failure_words(failed, read_anything)
     own = failed.own_error if stop is None else None
     return Failure(FailureReason.WORKFLOW_NODE_ERROR, words, retryable, failed.node, own)
+
+
+def missing_failure(missing: MissingField, changed: tuple[str, ...] | None) -> Failure:
+    """How a field that isn't there fails its run, with the run's blocks that could change or send
+    something. The data is the same on a retry, so the run can't be retried."""
+    words = missing_field_words(missing.block, missing.field, missing.source)
+    said = words if changed == () else f"{words} {may_have_changed(changed)}"
+    return Failure(FailureReason.WORKFLOW_NODE_ERROR, said, False, missing.block)
 
 
 def fail_by_report(

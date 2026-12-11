@@ -1,6 +1,7 @@
 """GitHub as our Read block and the agents read it (DG13): with GitHub's System key, read at each
 call, at the address its row names, or GitHub's public API with no key when there is no row."""
 
+import asyncio
 from collections.abc import Callable, Iterable
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
@@ -231,7 +232,7 @@ async def test_each_hop_of_a_redirect_is_vetted_so_github_can_t_send_the_read_to
 
     read = await reader(Row(operator), GitHub(), vetted).releases(REPO)
 
-    assert read == GitHubNotRead(failure="unavailable", code=None)
+    assert read == GitHubNotRead(failure="unavailable", code=301)
     assert network.connected == [("203.0.113.20", 80)], "n8n was never connected to"
 
 
@@ -258,15 +259,112 @@ async def test_a_renamed_repository_is_followed_with_the_key_and_the_read_says_i
     assert len(vetted.seen) == 1, "the second hop through the vetted client"
 
 
-async def test_a_redirect_to_another_origin_never_carries_the_key():
-    settings = GitHub(renamed("https://elsewhere.example.test/repositories/42/releases"))
-    vetted = GitHub(renamed("https://elsewhere.example.test/repositories/42/releases"))
+MOVED_UNREAD = GitHubNotRead(failure="unavailable", code=301)
+"""GitHub answered that the repository moved, and the platform didn't read its new address."""
 
-    read = await reader(Row(SETTINGS_KEY), settings, vetted).releases("old/name")
 
-    assert isinstance(read, GitHubReleases) and read.moved
-    assert vetted.seen == [("https://elsewhere.example.test/repositories/42/releases", None)]
-    assert settings.seen[0][1] == "Bearer settings-token"
+@pytest.mark.parametrize("key", [SETTINGS_KEY, None], ids=["the settings' key", "no key"])
+@pytest.mark.parametrize(
+    "to",
+    [
+        "https://elsewhere.example.test/repositories/42",
+        "https://{host}.elsewhere.example.test/repositories/42",
+        "http://{host}/repositories/42",
+        "https://{host}:8443/repositories/42",
+    ],
+    ids=["another host", "a host that starts the same", "plain http", "another port"],
+)
+async def test_a_redirect_off_github_s_own_host_is_refused_and_never_asked(
+    key: KeyInUse | None, to: str
+):
+    """I10: a move is followed only on the GitHub API host the read went to, over https, so the
+    key goes nowhere else and no other host's releases are ever read as the repository's."""
+    host = "api.github.com" if key is None else "ghe.example.test"
+    settings, vetted = GitHub(renamed(to.format(host=host))), GitHub()
+
+    read = await reader(Row(key), settings, vetted).releases("old/name")
+
+    assert read == MOVED_UNREAD
+    assert len(settings.seen) == 1 and vetted.seen == []
+
+
+async def test_a_second_hop_is_held_to_the_same_host_as_the_first():
+    settings = GitHub(renamed("https://ghe.example.test/api/v3/repositories/42/releases"))
+    vetted = GitHub(
+        lambda request: httpx.Response(302, headers={"Location": "https://elsewhere.example.test"})
+    )
+
+    assert await reader(Row(SETTINGS_KEY), settings, vetted).releases("old/name") == MOVED_UNREAD
+    assert [url for url, _ in vetted.seen] == [
+        "https://ghe.example.test/api/v3/repositories/42/releases"
+    ]
+
+
+async def test_a_redirect_that_never_ends_is_given_up_after_three_hops():
+    again = "https://api.github.com/repos/old/name/releases"
+    settings, vetted = GitHub(renamed(again)), GitHub(renamed(again))
+
+    assert await reader(Row(None), settings, vetted).releases("old/name") == MOVED_UNREAD
+    assert (len(settings.seen), len(vetted.seen)) == (1, 3)
+
+
+async def test_an_address_in_plain_http_may_move_to_https_on_the_same_host():
+    """As a GitHub Enterprise server saved as http:// does, and the stack's own mock GitHub, which
+    has only http, redirects to itself."""
+    for to in ("https://ghe-b.example.test/repositories/42", "http://ghe-b.example.test/r/42"):
+        key = KeyInUse("github", "githubApi", {}, "http://ghe-b.example.test", "c", False)
+        vetted = GitHub(renamed(to))
+
+        read = await reader(Row(key), GitHub(), vetted).releases("old/name")
+
+        assert isinstance(read, GitHubReleases) and read.moved
+        assert vetted.seen[-1][0] == to
+
+
+async def test_a_moved_repository_names_the_one_github_has_now():
+    def answer(request: httpx.Request) -> httpx.Response:
+        if request.url.path == "/repos/facebook/react":
+            return httpx.Response(301, headers={"Location": f"{GITHUB_API}/repositories/10270250"})
+        return httpx.Response(200, json={"full_name": "react/react"})
+
+    settings, vetted = GitHub(answer), GitHub(answer)
+
+    read = await reader(Row(None), settings, vetted).repository("facebook/react")
+
+    assert read == GitHubRepository(full_name="react/react", moved=True)
+    assert vetted.seen == [(f"{GITHUB_API}/repositories/10270250", None)]
+
+
+async def test_a_move_the_platform_can_t_read_is_never_github_not_answering():
+    """I10: the redirect's hop looks up every one of the platform's own addresses first, so it can
+    fail, or take too long, while GitHub answers. GitHub said the repository moved."""
+
+    async def slow(request: httpx.Request) -> httpx.Response:
+        await asyncio.sleep(5)
+        return httpx.Response(200, json=RELEASES)
+
+    moved = GitHub(renamed("https://api.github.com/repositories/42"))
+    refused = GitHub(broken)
+    stuck = httpx.AsyncClient(transport=httpx.MockTransport(slow))
+
+    assert await reader(Row(None), moved, refused).repository("old/name") == MOVED_UNREAD
+    assert await reader(Row(None), moved, stuck).repository("old/name", 0.01) == MOVED_UNREAD
+    late = SystemGitHub(Row(None), stuck, refused.client())
+    assert await late.repository("old/name", 0.01) == GitHubNotRead(
+        failure="unavailable", code=None
+    )
+
+
+async def test_a_same_host_redirect_still_goes_through_the_vetted_transport():
+    """The Fable review of DG13, minor 4: GitHub's own host, resolving to a platform address, is
+    never connected to on the second hop."""
+    key = KeyInUse("github", "githubApi", {}, "http://sneaky.example.test", "c", True)
+    settings = GitHub(renamed("http://sneaky.example.test/repositories/42"))
+    network = Network()
+    vetted = httpx.AsyncClient(transport=VettedTransport(ADDRESSES, network))
+
+    assert await reader(Row(key), settings, vetted).releases("old/name") == MOVED_UNREAD
+    assert network.connected == []
 
 
 @pytest.mark.parametrize("key", [SETTINGS_KEY, None], ids=["the settings' key", "no key"])
@@ -281,7 +379,7 @@ async def test_a_redirect_from_the_settings_github_or_the_public_api_is_vetted_a
 
     read = await reader(Row(key), settings, vetted).releases("old/name")
 
-    assert read == GitHubNotRead(failure="unavailable", code=None)
+    assert read == MOVED_UNREAD
     assert len(settings.seen) == 1, "only the first hop went out unvetted"
     assert network.connected == [], "n8n was never connected to"
 
@@ -515,6 +613,10 @@ async def test_a_list_github_didn_t_give_is_one_of_the_reads_failures(
         (GitHubNotRead(failure="unavailable", code=503), "GitHub had a problem."),
         (GitHubNotRead(failure="unavailable", code=429), "GitHub had a problem."),
         (GitHubNotRead(failure="unavailable", code=None), "GitHub could not be reached."),
+        (
+            GitHubNotRead(failure="unavailable", code=301),
+            "GitHub says that repository moved, but its new address couldn’t be read.",
+        ),
         (
             GitHubNotRead(failure="rate_limited", code=403),
             "GitHub is limiting how often we can ask it. Try again later.",

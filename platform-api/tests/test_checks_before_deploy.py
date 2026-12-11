@@ -11,6 +11,8 @@ import pytest
 from platform_api.app import create_app
 from platform_api.auth import DEV_PEOPLE
 from platform_api.builder.checks_before_deploy import (
+    REPO_WAITS,
+    WAITS,
     PlaceToCheck,
     SystemNow,
     checks_for,
@@ -28,6 +30,7 @@ from platform_api.db import Database
 from platform_api.orchestration import CantRun, NeedsAnAnswer, NeedsASetting
 from platform_api.orchestration.deploy_approvals import DeployApprovals
 from platform_api.orchestration.people_store import People
+from platform_api.orchestration.system_github import FOLLOWS_FOR
 from platform_api.shared import TEAM_TIME_ZONE
 from tests.conftest import PostgresUrls
 from tests.support import LOCAL_ENV
@@ -258,6 +261,48 @@ def test_a_place_found_passes_and_one_missing_says_so():
     missing = place_check(PlaceToCheck("jira_project", "jira_project", "NOPE"), None, None)
     assert (missing.state, missing.words) == ("not_found", "Jira project NOPE not found.")
     assert missing.setting == "jira_project"
+
+
+def test_a_repository_that_moved_passes_and_names_the_one_it_moved_to():
+    """I10: GitHub answers facebook/react with react/react."""
+    react = PlaceToCheck("repository", "repository", "facebook/react")
+    moved = place_check(react, Named("facebook/react", "react/react"), None)
+    assert (moved.state, moved.words) == ("passed", "facebook/react moved to react/react.")
+
+    same = place_check(react, Named("facebook/react", "Facebook/React"), None)
+    assert same.words == "GitHub repository facebook/react found", "only its case differs"
+
+
+def test_a_system_that_answered_is_never_said_not_to_have():
+    """I10: GitHub answered, so the line says what it answered, and Deploy to live still waits."""
+    react = PlaceToCheck("repository", "repository", "facebook/react")
+    said = Unreached("GitHub is limiting how often we can ask it. Try again later.", answered=True)
+
+    line = place_check(react, said, SystemNow("working", "github"))
+
+    assert line.words == (
+        "I can’t check facebook/react. GitHub is limiting how often we can ask it. Try again later."
+    )
+    assert (line.state, line.passed, line.system_id) == ("no_answer", False, None)
+
+
+async def test_a_repository_gets_the_time_to_be_read_at_both_addresses():
+    """I10: a repository that moved is read twice, and GitHub's own reader ends each read, so a
+    slow second read is never taken for GitHub not answering."""
+    waited = list[float | None]()
+
+    async def wait_for(asked: Any, timeout: float | None) -> Any:
+        waited.append(timeout)
+        return await asked
+
+    places = FakePlaces()
+    named = [PlaceToCheck("repository", "repository", REPO), CHANNEL]
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setattr("platform_api.builder.checks_before_deploy.asyncio.wait_for", wait_for)
+        await checks_for(places, places, named, [])
+
+    assert waited == [REPO_WAITS, WAITS]
+    assert REPO_WAITS > WAITS * (1 + FOLLOWS_FOR)
 
 
 def test_a_system_not_added_names_the_form_that_adds_it():

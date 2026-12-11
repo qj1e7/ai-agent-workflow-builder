@@ -401,7 +401,10 @@ async def test_the_form_is_drawn_from_n8n_with_every_field_it_shows_with_no_defa
         False,
         "https://api.github.com",
     )
-    assert github["user"]["required"] is True
+    assert github["user"]["required"] is False, (
+        "n8n's GitHub key signs in with its token alone, and a key set up from the environment "
+        "names no user, so a renewal need not name one (I17)"
+    )
 
 
 async def test_github_s_server_field_says_github_as_the_product_writes_it(sk: Lab):
@@ -690,6 +693,18 @@ async def test_github_is_added_on_systems_and_the_next_read_goes_to_the_operator
         )
     ]
     assert (await sk.systems.places())["GitHub"] == ("https://ghe.example.test/api/v3", "carol")
+
+
+async def test_a_github_key_renewed_with_no_user_keeps_github_s_account(sk: Lab):
+    """A key set up from the environment names no user. Renewing its token on Settings, also with
+    no user, keeps GitHub's address and account, so no workflow that reads GitHub goes off as
+    moved (I17)."""
+    await sk.keys.adopt()
+    await sk.keys.sweep()
+    put = await sk.put("github", {"server": "ghe.example.test/api/v3", "accessToken": "ghp-9876"})
+
+    assert put.status_code == 200, put.text
+    assert (await sk.systems.places())["GitHub"] == ("https://ghe.example.test/api/v3", None)
 
 
 @dataclass

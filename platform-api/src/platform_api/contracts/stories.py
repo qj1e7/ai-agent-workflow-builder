@@ -1,4 +1,4 @@
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
 from typing import TypedDict
@@ -72,7 +72,6 @@ from platform_api.orchestration.http import (
     GuardedStepView,
     ProposalView,
     QuestionView,
-    ReadFieldView,
     ReadItemView,
     RefusalOut,
     RejectedView,
@@ -84,13 +83,19 @@ from platform_api.orchestration.http import (
     WorkingView,
     WriteActionView,
     WriteDoneView,
+    read_field_view,
 )
 from platform_api.orchestration.jira import PRACTICE_SITE
-from platform_api.orchestration.n8n_calls import ExecutionFacts, FailedExecution, block_failure
+from platform_api.orchestration.n8n_calls import (
+    ExecutionFacts,
+    FailedExecution,
+    block_failure,
+    shown_fields,
+)
 from platform_api.orchestration.questions import QuestionId
 from platform_api.orchestration.runs import Stage, failed_data
 from platform_api.orchestration.teams import approval_card, practice_text, with_outcome
-from platform_api.orchestration.write_actions import WriteAction, describe_at, digest
+from platform_api.orchestration.write_actions import Json, WriteAction, describe_at, digest
 from platform_api.practice_jira.http import MockJiraTicket, MockJiraTickets
 from platform_api.shared import (
     TEAM_TIME_ZONE,
@@ -747,18 +752,33 @@ ACCESS_REVIEW_GUARDS = [
 """What the access review's Ask 2 Approvers step guards (tests/golden/n8n/access_review.json)."""
 
 
-def _read_item(**fields: str) -> ReadItemView:
-    return ReadItemView(
-        fields=[
-            *(ReadFieldView(name=k, value=v, kind="text") for k, v in fields.items()),
-            ReadFieldView(name="daysSinceSignIn", value="112", kind="number"),
-        ]
-    )
+def _read_item(item: Mapping[str, Json]) -> ReadItemView:
+    """An item as the approval page reads it, through the same code as a real request."""
+    return ReadItemView(fields=[read_field_view(field) for field in shown_fields(item)])
 
 
 ACCESS_REVIEW_READ = [
-    _read_item(id="u-7f3a", userPrincipalName="alee@codesparks.example", displayName="Ann Lee"),
-    _read_item(id="u-91c2", userPrincipalName="bko@codesparks.example", displayName="Ben Ko"),
+    _read_item(
+        {
+            "id": "u-7f3a",
+            "userPrincipalName": "alee@codesparks.example",
+            "displayName": "Ann Lee",
+            "daysSinceSignIn": 112,
+            "memberOf": [
+                {"groupId": "grp-entra-admins", "displayName": "Entra admins", "roles": ["Owner"]},
+                {"groupId": "grp-gitlab-owners", "displayName": "GitLab owners", "roles": []},
+            ],
+        }
+    ),
+    _read_item(
+        {
+            "id": "u-91c2",
+            "userPrincipalName": "bko@codesparks.example",
+            "displayName": "Ben Ko",
+            "daysSinceSignIn": 112,
+            "memberOf": [],
+        }
+    ),
 ]
 
 

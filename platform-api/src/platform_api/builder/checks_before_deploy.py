@@ -5,7 +5,8 @@ alike (DG15). A drafted version's places are the ones its settings name. A versi
 settings, as a Planner layout or a change, names its places where code's report says it reads
 or posts.
 
-A place's line says whether the system holds it. A system's line says whether it is added on
+A place's line says whether the system holds it, and a repository that moved on GitHub passes
+and names where it moved to (I10). A system's line says whether it is added on
 Settings, Systems and its key works. A system that isn't added names the System form that adds
 it, so the card opens that form where the person is.
 
@@ -38,6 +39,10 @@ type SystemState = Literal["working", "not_working", "not_added"]
 
 WAITS: Final = 3.0
 """The longest one check waits on its system, in seconds."""
+REPO_WAITS: Final = 3 * WAITS + 1
+"""The longest a repository's check waits. GitHub gets WAITS to answer, and when it says the
+repository moved, its new address gets twice that (system_github.FOLLOWS_FOR). GitHub's reader ends
+each read itself, a second before this does, so the line always knows whether GitHub answered."""
 SANDBOX: Final = "Sandbox"
 SANDBOX_WAITS: Final = (
     "The sandbox didn’t answer, so I can’t tell a practice address from a real one, and Deploy "
@@ -158,6 +163,8 @@ def place_check(place: PlaceToCheck, found: Found, system: SystemNow | None) -> 
     name = SYSTEM_OF[place.kind]
     noun = NOUN[place.kind]
     match found:
+        case Named(name=title) if place.kind == "repository" and _other_repo(place.value, title):
+            return Check("passed", f"{place.value} moved to {title}.", name, None, place.setting)
         case Named(name=title):
             said = title if place.kind == "confluence_page" else place.value
             return Check("passed", f"{noun} {said} found", name, None, place.setting)
@@ -166,12 +173,21 @@ def place_check(place: PlaceToCheck, found: Found, system: SystemNow | None) -> 
         case NotAdded():
             words = f"{name} isn’t added yet, so I can’t check {place.value}."
             return Check("not_added", words, name, _fixes(system), place.setting)
-        case Unreached():
+        case Unreached(words=why, answered=answered):
             if system is not None and system.state == "not_working":
                 words = f"{name} isn’t working, so I can’t check {place.value}."
                 return Check("not_working", words, name, system.system_id, place.setting)
-            words = f"{name} didn’t answer, so I can’t check {place.value}."
+            words = (
+                f"I can’t check {place.value}. {why}"
+                if answered
+                else f"{name} didn’t answer, so I can’t check {place.value}."
+            )
             return Check("no_answer", words, name, None, place.setting)
+
+
+def _other_repo(asked: str, now: str) -> bool:
+    """Whether GitHub answers for another name than the one asked for. Case alone is no other."""
+    return asked.casefold() != now.casefold()
 
 
 def system_check(name: str, system: SystemNow) -> Check:
@@ -265,7 +281,8 @@ def _unsure(block: str) -> str:
 
 
 async def _find(reach: Reach, place: PlaceToCheck) -> Found:
+    longest = REPO_WAITS if place.kind == "repository" else WAITS
     try:
-        return await asyncio.wait_for(reach.find(place.kind, place.value), WAITS)
+        return await asyncio.wait_for(reach.find(place.kind, place.value), longest)
     except TimeoutError:
         return Unreached(f"{SYSTEM_OF[place.kind]} didn’t answer in time.")
