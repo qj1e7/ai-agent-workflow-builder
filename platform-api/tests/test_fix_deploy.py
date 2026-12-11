@@ -466,7 +466,8 @@ async def approved_before_deploy_to_live(fix_lab: FixLab) -> dict[str, Any]:
             in_short=IN_SHORT,
             parties=frozenset({UserId("alice"), UserId("carol")}),
             sent_by=UserId("alice"),
-        )
+        ),
+        "dep_before",
     )
     assert (await fix_lab.decide(request.id, "bob")).status_code == 201
     await fix_lab.lab.approvals.work_once()
@@ -520,3 +521,24 @@ async def test_a_fix_approved_before_deploy_to_live_goes_live_on_a_press_with_no
         ("tested", None),
         ("on", "carol"),
     ]
+
+
+@pytest.mark.parametrize("decided", support.RESENT)
+async def test_a_fix_s_deploy_cut_off_after_its_send_goes_live_on_its_one_request(
+    fix_lab: FixLab, decided: str
+):
+    await fix_lab.set_up_and_stop()
+    view = await fix_lab.pressed(user="dave")
+    approval_id = view["approval_id"]
+    await support.stopped_before_it_was_kept(fix_lab.db, approval_id)
+    if decided == "after the resend":
+        await fix_lab.work()
+
+    assert (await fix_lab.decide(approval_id, "bob")).status_code == 201
+    fix_lab.trials.answer = Passed()
+    await fix_lab.work()
+
+    assert await support.deploy_requests(fix_lab.db, view["fix_id"]) == [(approval_id, None)]
+    deploy = await fix_lab.deploys.of_subject(view["fix_id"])
+    assert deploy is not None
+    assert (deploy.state, deploy.approval_id, deploy.approved_by) == ("on", approval_id, "bob")

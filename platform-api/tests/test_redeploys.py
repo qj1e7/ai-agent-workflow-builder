@@ -8,13 +8,19 @@ import pytest
 
 from platform_api.builder.checks_before_deploy import Check, practice_checks
 from platform_api.builder.deploys import POLL, HeldNow, SystemPlace, again_of
-from platform_api.builder.redeploys import CHANGED_IN_N8N, NOTHING_MOVED, WAITING, refused_again
+from platform_api.builder.redeploys import (
+    CHANGED_IN_N8N,
+    MOVED_AGAIN,
+    NOTHING_MOVED,
+    WAITING,
+    refused_again,
+)
 from platform_api.builder.service import DeployedVersion, TurnedOff
 from platform_api.builder.sweep import CHANGE_THROUGH_SANDBOX, Drifted, what_moved
 from platform_api.orchestration import ApprovalOff
 from platform_api.orchestration.n8n_calls import RanWith
 from platform_api.shared import ApprovalId, Principal, Role, RunId, UseCaseId, UserId
-from tests.support import BOB
+from tests.support import BOB, RESENT, deploy_requests, stopped_before_it_was_kept
 from tests.test_n8n_lifecycle import made
 from tests.test_n8n_versions import Versions, lab, without_yes
 from tests.test_put_back import drifted, put_back
@@ -368,3 +374,57 @@ async def test_its_test_run_starts_only_on_the_marked_workflow_it_was_asked_for(
     assert isinstance(live, TurnedOff), "only a test run"
     started = await v.builder.start_run(UseCaseId(use_case_id), alice, "k3", test=True, marked=True)
     assert not isinstance(started, TurnedOff), started
+
+
+@pytest.mark.parametrize("decided", RESENT)
+async def test_a_deploy_to_live_again_cut_off_after_its_send_goes_live_on_its_one_request(
+    moving: tuple[Versions, dict[str, SystemPlace]], decided: str
+):
+    v, held = moving
+    use_case_id, _ = await off_for_jira(v, held)
+    await v.own.planner.switch.turn_on(BOB)
+    pressed = await again(v, use_case_id, user="carol", method="POST")
+    approval_id = pressed.json()["approval_link"].rsplit("/", 1)[-1]
+    await stopped_before_it_was_kept(v.own.lab.h.db, approval_id)
+    if decided == "after the resend":
+        await v.own.planner.work()
+
+    assert (await v.own.planner.approve(approval_id)).status_code == 201
+    await v.own.planner.work()
+
+    subject = again_of(use_case_id)
+    assert await deploy_requests(v.own.lab.h.db, subject) == [(approval_id, None)]
+    record = await v.own.planner.deploys.of_subject(subject)
+    assert record is not None
+    assert (record.state, record.approval_id, record.approved_by) == ("on", approval_id, "bob")
+
+
+async def test_places_that_moved_again_are_refused_before_the_deploy_kept_its_request(
+    moving: tuple[Versions, dict[str, SystemPlace]],
+):
+    """The safety review of one press, one request: Jira moved again since Carol's press, and the
+    platform has yet to keep the request it sent. Bob would approve places that aren't today's."""
+    v, held = moving
+    use_case_id, _ = await off_for_jira(v, held)
+    await v.own.planner.switch.turn_on(BOB)
+    pressed = await again(v, use_case_id, user="carol", method="POST")
+    stale = pressed.json()["approval_link"].rsplit("/", 1)[-1]
+    await stopped_before_it_was_kept(v.own.lab.h.db, stale)
+    held["Jira"] = SystemPlace("Jira", "https://third.example.test", held["Jira"].account)
+
+    async def bob_is_refused() -> None:
+        page = (await v.call("bob", "GET", f"/api/v1/deploy-approvals/{stale}")).json()
+        assert (page["you_can_decide"], page["why_not"]) == (False, MOVED_AGAIN)
+        assert [m["address"] for m in page["again"]["moved"]] == [ELSEWHERE], "as it was pressed"
+        refused = await v.own.planner.approve(stale)
+        assert (refused.status_code, refused.json()["detail"]) == (403, MOVED_AGAIN)
+
+    await bob_is_refused()
+    await v.own.planner.work()
+    await bob_is_refused()
+
+    assert (await v.view(use_case_id))["state"] == "changed_outside"
+    anew = await again(v, use_case_id, user="carol", method="POST")
+    fresh = anew.json()["approval_link"].rsplit("/", 1)[-1]
+    assert fresh != stale, "a new press asks with today's places"
+    assert (await v.own.planner.approve(fresh)).status_code == 201

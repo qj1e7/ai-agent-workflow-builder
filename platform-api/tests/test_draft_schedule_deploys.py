@@ -11,6 +11,7 @@ from platform_api.builder.versions import run_digest, schedule_of
 from platform_api.orchestration.schedule import Schedule
 from platform_api.orchestration.schedule_store import ScheduleBook
 from platform_api.shared import TEAM_TIME_ZONE, Principal, Role, UseCaseId, UserId
+from tests.support import RESENT, deploy_requests, stopped_before_it_was_kept
 from tests.test_n8n_builder import BODY, N8nLab
 from tests.test_n8n_lifecycle import lab, own, version_row
 
@@ -202,3 +203,24 @@ async def test_a_time_saved_on_a_draft_is_tried_on_practice_systems_again(
     assert claimed == [use_case_id]
     assert (await own.lab.call("carol", "PUT", path, body)).status_code == 200
     assert claimed == [use_case_id], "the same time again changes nothing to try"
+
+
+@pytest.mark.parametrize("decided", RESENT)
+async def test_a_layout_s_deploy_cut_off_after_its_send_goes_live_on_its_one_request(
+    own: N8nLab, decided: str
+):
+    use_case_id = await draft_without_a_time(own)
+    assert (await own.planner.press(use_case_id, user="carol")).status_code == 200
+    link = (await own.planner.read(use_case_id, user="carol"))["approval_link"]
+    approval_id = link.rsplit("/", 1)[1]
+    await stopped_before_it_was_kept(own.lab.h.db, approval_id)
+    if decided == "after the resend":
+        await own.planner.work()
+
+    assert (await own.planner.approve(approval_id)).status_code == 201
+    await own.planner.work()
+
+    assert await deploy_requests(own.lab.h.db, use_case_id) == [(approval_id, None)]
+    deploy = await own.planner.deploys.of_subject(use_case_id)
+    assert deploy is not None
+    assert (deploy.state, deploy.approval_id, deploy.approved_by) == ("on", approval_id, "bob")
