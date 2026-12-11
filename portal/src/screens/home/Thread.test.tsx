@@ -3,25 +3,36 @@ import { renderToStaticMarkup } from 'react-dom/server'
 import { MemoryRouter } from 'react-router'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import drafting from '../../../../contracts/fixtures/builder/drafted.drafting.json'
+import notDrafted from '../../../../contracts/fixtures/builder/drafted.not-drafted.json'
 import editChoices from '../../../../contracts/fixtures/planner/answer.edit.choices.json'
 import question from '../../../../contracts/fixtures/planner/answer.question.json'
 import refused from '../../../../contracts/fixtures/planner/answer.refused.json'
+import refusedSwitch from '../../../../contracts/fixtures/planner/answer.refused.switch.json'
+import bobHome from '../../../../contracts/fixtures/builder/home.bob.json'
+import bobApproval from '../../../../contracts/fixtures/approvals/apr_01JB8.bob.json'
 import { ApiProvider } from '../../api/context'
 import { draftedKey } from '../../api/draftedQueries'
+import { homeKey } from '../../api/homeQueries'
 import { createDevSession } from '../../api/session'
-import type { DraftedWorkflowView, Me, PlannerReply } from '../../api/types'
+import type { DraftedWorkflowView, HomeOut, Me, PlannerReply } from '../../api/types'
 import { newCardMemory, type CardMemory } from './cardMemory'
 import { Thread } from './Thread'
 import { EMPTY, threadReducer } from './threadState'
 
 const ALICE: Me = { id: 'alice', display: 'Alice', roles: ['operator', 'approver'] }
+const BOB: Me = { id: 'bob', display: 'Bob', roles: ['approver'] }
+const CAROL: Me = { id: 'carol', display: 'Carol', roles: ['operator'] }
 
-function draw(reply: PlannerReply, pending = false, me?: Me): string {
+function draw(reply: PlannerReply, pending = false, me?: Me, home?: HomeOut): string {
   let thread = threadReducer(EMPTY, { type: 'sent', text: 'what about Redis?', chat: 'c1' })
   if (!pending) thread = threadReducer(thread, { type: 'answered', reply, typed: 'what about Redis?' })
   const session = createDevSession(null)
   const client = new QueryClient()
   if (me) client.setQueryData(['me', session.cacheScope()], me)
+  if (home) {
+    client.setQueryData(homeKey(session.cacheScope()), home)
+    client.setQueryData(['approval', session.cacheScope(), bobApproval.approval_id], bobApproval)
+  }
   return renderToStaticMarkup(
     <QueryClientProvider client={client}>
       <ApiProvider session={session} platformFetch={fetch} origin="http://portal.test">
@@ -76,6 +87,28 @@ describe('the thread', () => {
   })
 })
 
+describe('an ask to turn approval off', () => {
+  const SWITCH = 'Only an Approver can change this in Settings, Approval.'
+  const reply = refusedSwitch as PlannerReply
+  const home = { ...(bobHome as HomeOut), deploy_approvals: [] }
+
+  it('gives an Approver the requests waiting for him under it, to open and decide (team lead, 11 Dec)', () => {
+    const answer = said(draw(reply, false, BOB, home))
+    expect(text(answer).split(SWITCH), 'the sentence, once').toHaveLength(2)
+    expect(answer.match(/data-approval-pill/g), 'the one request that waits for him').toHaveLength(1)
+    expect(answer.indexOf('data-approval-pill'), 'under the sentence').toBeGreaterThan(answer.indexOf('Settings, Approval'))
+    expect(text(answer), 'nothing is decided in the chat').not.toMatch(/\b(Approve|Decline)\b/)
+  })
+
+  it('gives the sentence alone to an Approver nothing waits for, and to an Operator', () => {
+    const none = { ...home, approvals: [], approvals_total: 0 }
+    expect(said(draw(reply, false, BOB, none))).not.toContain('data-approval-pill')
+    const operator = said(draw(reply, false, CAROL, home))
+    expect(text(operator)).toContain(SWITCH)
+    expect(operator).not.toContain('data-approval-pill')
+  })
+})
+
 describe('“it” in a request', () => {
   it('means the workflow they picked on the edit card before, when that card offered several', () => {
     const choices = editChoices as PlannerReply
@@ -126,5 +159,56 @@ describe('a draft the Planner started', () => {
       </QueryClientProvider>,
     )
     expect(text(html)).toContain('Working, 25 s')
+  })
+
+  it('draws the Planner’s crosses above its card, each can’t with Ask the team, as the set-up card does', () => {
+    const typed = 'Every Friday at 5pm, find tickets that mention VPN. Colour them by team.'
+    const parts: PlannerReply['parts'] = [
+      { text: 'Every Friday at 5pm', mark: 'will_do', reason: null, note: null, choices: [] },
+      { text: 'mention VPN', mark: 'cant', reason: 'cant_do', note: 'I can’t search by this yet.', choices: [] },
+      { text: 'Colour them by team', mark: 'cant', reason: 'not_followed', note: null, choices: [] },
+    ]
+    const view = drafting as DraftedWorkflowView
+    let thread = threadReducer(EMPTY, { type: 'sent', text: typed, chat: 'c1', at: Date.now() })
+    thread = threadReducer(thread, { type: 'answered', reply: { trace_id: null, answer: 'draft_started', drafted_id: view.drafted_id, refused: null, parts }, typed })
+    const session = createDevSession(null)
+    const client = new QueryClient()
+    client.setQueryData(draftedKey(session.cacheScope(), view.drafted_id), view)
+    const html = renderToStaticMarkup(
+      <QueryClientProvider client={client}>
+        <ApiProvider session={session} platformFetch={fetch} origin="http://portal.test">
+          <MemoryRouter>
+            <Thread thread={thread} now={new Date()} page={{ ask: () => undefined, edit: () => undefined, box: () => undefined }} />
+          </MemoryRouter>
+        </ApiProvider>
+      </QueryClientProvider>,
+    )
+    const crosses = text(html.slice(html.indexOf('aria-label="Each part of your request"'), html.indexOf('Drafting it as an n8n workflow')))
+    expect(crosses).toContain('Can’t do: “mention VPN” I can’t search by this yet. Ask the team')
+    expect(crosses).toContain('Can’t do: “Colour them by team” I didn’t follow this part.')
+    expect(crosses, 'a part it does is no cross').not.toContain('Every Friday at 5pm')
+    expect(html.indexOf('Each part of your request'), 'above the card').toBeLessThan(html.indexOf('Drafting it as an n8n workflow'))
+  })
+
+  it('draws no crosses above a draft the drafter couldn’t make, so its card says why once, with one Ask the team', () => {
+    const typed = 'Every Friday, print the list of tickets we closed this week'
+    const view = notDrafted as DraftedWorkflowView
+    const parts: PlannerReply['parts'] = [{ text: 'print the list', mark: 'cant', reason: 'cant_do', note: 'I can’t print yet.', choices: [] }]
+    let thread = threadReducer(EMPTY, { type: 'sent', text: typed, chat: 'c1', at: Date.now() })
+    thread = threadReducer(thread, { type: 'answered', reply: { trace_id: null, answer: 'draft_started', drafted_id: view.drafted_id, refused: null, parts }, typed })
+    const session = createDevSession(null)
+    const client = new QueryClient()
+    client.setQueryData(draftedKey(session.cacheScope(), view.drafted_id), view)
+    const html = renderToStaticMarkup(
+      <QueryClientProvider client={client}>
+        <ApiProvider session={session} platformFetch={fetch} origin="http://portal.test">
+          <MemoryRouter>
+            <Thread thread={thread} now={new Date()} page={{ ask: () => undefined, edit: () => undefined, box: () => undefined }} />
+          </MemoryRouter>
+        </ApiProvider>
+      </QueryClientProvider>,
+    )
+    expect(html).not.toContain('Each part of your request')
+    expect(html.match(/>Ask the team</g)).toHaveLength(1)
   })
 })

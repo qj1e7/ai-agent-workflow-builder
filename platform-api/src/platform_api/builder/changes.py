@@ -175,7 +175,7 @@ SOFTWARE_PAGE: Final = "Change the Software watchlist on the Software page."
 WAITS_NOW: Final = "A change to it is being deployed to live."
 ANOTHER_GOING: Final = "Another version of it is being deployed to live now."
 DONE_FIRST: Final = "Press Done first, so the platform can check your copy."
-NOTHING_CHANGED: Final = "Nothing changed in the copy, so there’s nothing to deploy."
+NOTHING_CHANGED: Final = "Nothing changed yet."
 FLAGGED: Final = "It can’t run on this platform under today’s rules, so it can’t be deployed."
 EDIT_TO_FIX: Final = "Edit in the sandbox to fix it."
 """The next step for the person who made the copy, which stays open in the sandbox until the

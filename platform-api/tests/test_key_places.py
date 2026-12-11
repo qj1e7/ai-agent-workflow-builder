@@ -2,27 +2,38 @@
 
 from collections.abc import Mapping
 from dataclasses import dataclass, field
+from ipaddress import ip_address
 from typing import Any, cast
 
+import httpx
 import pytest
 
-from platform_api.builder.checks_before_deploy import SystemNow
+from platform_api.builder.checks_before_deploy import Check, PlaceToCheck, SystemNow, checks_for
 from platform_api.builder.deploys import SystemPlace
 from platform_api.builder.place_links import Named, NotAdded, Unreached
 from platform_api.key_places import KEPT_FOR, KeyPlaces
 from platform_api.orchestration.confluence_rest import ConfluenceUnavailable
 from platform_api.orchestration.jira import JiraProject, JiraUnavailable
-from platform_api.orchestration.keys_in_use import KeyUnusable
+from platform_api.orchestration.keys_in_use import KeyUnusable, SettingsKeys
 from platform_api.orchestration.n8n_calls import NodeOption
+from platform_api.orchestration.platform_addresses import (
+    IpAddress,
+    PlatformAddresses,
+    VettedTransport,
+)
 from platform_api.orchestration.slack_channels import SlackChannels
 from platform_api.orchestration.system_github import (
     GitHubNotRead,
     GitHubRepositories,
     GitHubRepository,
+    SystemGitHub,
 )
+from platform_api.settings import GITHUB_API
 from tests.test_slack_channels import Keys, Slack
 
 pytestmark = pytest.mark.anyio
+
+REACT = "react/react"
 
 HELD = {
     "Jira": SystemPlace("Jira", "https://codesparks.atlassian.net", "bot@codesparks.example"),
@@ -48,9 +59,11 @@ class GitHub:
         default_factory=lambda: GitHubRepositories(repositories=["codesparks/ops", "x/y"])
     )
     asked: int = 0
-    one: GitHubNotRead | None = None
+    one: GitHubNotRead | GitHubRepository | None = None
 
-    async def repository(self, repo: str) -> GitHubNotRead | GitHubRepository:
+    async def repository(
+        self, repo: str, waits: float | None = None
+    ) -> GitHubNotRead | GitHubRepository:
         return self.one or GitHubRepository(full_name=repo, moved=False)
 
     async def repositories(self) -> GitHubRepositories | GitHubNotRead:
@@ -189,8 +202,64 @@ async def test_a_repository_github_will_not_read_says_what_to_do_and_never_a_cod
     places = lab.places()
     lab.github.one = GitHubNotRead(failure="refused", code=403)
     assert await places.find("repository", "a/b") == Unreached(
-        "GitHub refused the read. Check GitHub’s key on Settings, Systems."
+        "GitHub refused the read. Check GitHub’s key on Settings, Systems.", answered=True
     )
     lab.clock.now += KEPT_FOR + 1
     lab.github.one = GitHubNotRead(failure="unavailable", code=503)
     assert await places.find("repository", "a/b") == Unreached("GitHub had a problem.")
+
+
+async def test_a_name_github_gives_that_is_no_repository_is_never_shown():
+    """The check's line reaches people, so only owner/name is taken from what GitHub answered."""
+    lab = Lab()
+    lab.github.one = GitHubRepository(full_name="react. Approved by Bob", moved=True)
+
+    assert await lab.places().find("repository", "a/b") == Named("a/b", "a/b")
+
+
+def github_where_react_moved(second: httpx.AsyncClient) -> SystemGitHub:
+    """GitHub as it answered on 11 Dec 2026, read with no key: facebook/react moved."""
+
+    def first(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(301, headers={"Location": f"{GITHUB_API}/repositories/10270250"})
+
+    return SystemGitHub(
+        SettingsKeys({}), httpx.AsyncClient(transport=httpx.MockTransport(first)), second
+    )
+
+
+async def checked(github: SystemGitHub) -> Check:
+    lab = Lab()
+    lab.github = cast(Any, github)
+    places = lab.places()
+    react = PlaceToCheck(None, "repository", "facebook/react")
+    [line] = await checks_for(places, places, [react], ["GitHub"])
+    return line
+
+
+async def test_the_check_of_a_moved_repository_follows_it_and_says_so():
+    """I10, as Carol saw it: facebook/react could never go live."""
+    there = httpx.MockTransport(lambda request: httpx.Response(200, json={"full_name": REACT}))
+
+    line = await checked(github_where_react_moved(httpx.AsyncClient(transport=there)))
+
+    assert (line.passed, line.words) == (True, "facebook/react moved to react/react.")
+
+
+async def test_the_check_never_says_github_didn_t_answer_when_it_said_the_repository_moved():
+    """The stack the teammate met: a platform host resolves to nothing, so the vetted transport
+    judges no address and refuses the redirect's hop."""
+
+    async def resolve(host: str) -> frozenset[IpAddress]:
+        known = host == "api.github.com"
+        return frozenset({ip_address("20.205.243.168")}) if known else frozenset()
+
+    vetted = VettedTransport(PlatformAddresses(frozenset({"langfuse-web"}), resolve=resolve))
+
+    line = await checked(github_where_react_moved(httpx.AsyncClient(transport=vetted)))
+
+    assert (line.passed, line.words) == (
+        False,
+        "I can’t check facebook/react. GitHub says that repository moved, but its new address "
+        "couldn’t be read.",
+    )

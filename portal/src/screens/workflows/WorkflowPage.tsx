@@ -50,7 +50,6 @@ import {
   deleteWords,
   keysRenewed,
   leftOutWords,
-  mainActionOf,
   mayChangeSchedule,
   menuActionsOf,
   movedBanner,
@@ -60,6 +59,7 @@ import {
   PLACES_IN_PAGE_ORDER,
   pressChange,
   pressRunNow,
+  showsRunNow,
   putBackOf,
   putBackWords,
   REFRESH_MS,
@@ -212,7 +212,8 @@ function WorkflowView({ useCase, me, now, onReread }: ViewProps) {
   // The watchlist's Run now checks its list, so it waits for software to check, and is never drawn dead.
   const watching = useWatchlist({ enabled: isWatchlist(useCase) })
   const nothingToCheck = isWatchlist(useCase) && (watching.data?.software.length ?? 0) === 0
-  const runNowLeads = mainActionOf(useCase, viewer) === 'run' && !nothingToCheck
+  // I7: a live workflow an Operator may start shows Run now beside Pause, scheduled or not. Where it leads and where Pause or a change leads is the banner's and changeLeads' call.
+  const runNowShown = showsRunNow(useCase, viewer) && !nothingToCheck
   const mayPause = controls.includes('pause')
   // The chat's edit card changes when it runs, the one thing the platform changes in a saved workflow. The watchlist and one made in n8n have their own places for it.
   const mayChange = mayChangeSchedule(useCase, viewer)
@@ -286,7 +287,7 @@ function WorkflowView({ useCase, me, now, onReread }: ViewProps) {
       },
     })
     const send = { useCaseId: id, inUse: useCase.version, via: 'page' } as const
-    if (action.kind === 'resave') saveAgain.mutate({ day: action.day, at: action.at, expected_version: useCase.version }, answers((view) => scheduleSavedWords(view, now)))
+    if (action.kind === 'resave') saveAgain.mutate({ day: action.day, at: action.at, expected_version: useCase.version, expected_schedule: { day: action.day, at: action.at } }, answers((view) => scheduleSavedWords(view, now)))
     else rollback.mutate({ ...send, version: action.to }, answers((view) => backToVersionToast(action.to, view.version)))
   }
 
@@ -351,7 +352,7 @@ function WorkflowView({ useCase, me, now, onReread }: ViewProps) {
                 {runAction.kind === 'decide' ? 'Review and decide' : 'Open the run'}
               </ButtonLink>
             ) : null}
-            {runNowLeads ? (
+            {runNowShown ? (
               <Button variant={listed || changeLeads || leadsThePage(banner.action) ? 'secondary' : 'primary'} icon={IconPlay} data-place={placeOf('run')} loading={runNow.pending} onClick={runNow.press}>
                 Run now
               </Button>
@@ -363,7 +364,7 @@ function WorkflowView({ useCase, me, now, onReread }: ViewProps) {
             ) : null}
             {mayChange ? <ButtonLink to={changePath(id)}>Change</ButtonLink> : null}
             {offer && banner.action?.kind !== 'putback' ? <MakeASandboxCopy useCaseId={id} offer={offer} leads={false} running={!paused} draft={useCase.state === 'draft'} /> : null}
-            {items.length > 0 ? <ActionMenu items={items} buttonRef={moreButton} busy={!runNowLeads && runNow.pending} place={placeOf('delete')} /> : null}
+            {items.length > 0 ? <ActionMenu items={items} buttonRef={moreButton} busy={!runNowShown && runNow.pending} place={placeOf('delete')} /> : null}
           </div>
         ) : null}
       </div>

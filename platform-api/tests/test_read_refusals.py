@@ -67,6 +67,43 @@ async def mock_github(status: int, repo: str = REPO) -> SourceRead:
 SYSTEMS = {"Jira": jira, "Confluence": confluence, "GitHub": github, "mock GitHub": mock_github}
 
 
+async def test_our_read_block_reads_the_repository_one_moved_to():
+    """I10: a live run of a facebook/react release check reads react/react's releases."""
+
+    def answer(request: httpx.Request) -> httpx.Response:
+        if request.url.path == "/repos/facebook/react/releases":
+            to = "https://api.github.com/repositories/10270250/releases"
+            return httpx.Response(301, headers={"Location": to})
+        return httpx.Response(200, json=[{"tag_name": "v19.2.0", "name": "19.2.0"}])
+
+    client = httpx.AsyncClient(transport=httpx.MockTransport(answer))
+    github = SystemGitHub(Row(None), client, client)
+    facts = BuilderWorkflowFacts(cast(Any, None), cast(Any, None), github, ())
+
+    read = await facts.sources.read(GITHUB_RELEASES, "facebook/react", None)
+
+    assert isinstance(read, list)
+    assert [release["id"] for release in read] == ["v19.2.0"]
+
+
+async def test_our_read_block_tries_a_move_it_couldn_t_read_again_and_says_it_moved():
+    """GitHub's redirect reached no one this time. The next try may, as for any hop that fails."""
+
+    def moved(request: httpx.Request) -> httpx.Response:
+        to = "https://elsewhere.example.test/repositories/42/releases"
+        return httpx.Response(301, headers={"Location": to})
+
+    client = httpx.AsyncClient(transport=httpx.MockTransport(moved))
+    github = SystemGitHub(Row(None), client, client)
+    facts = BuilderWorkflowFacts(cast(Any, None), cast(Any, None), github, ())
+
+    answer = read_answer(await facts.sources.read(GITHUB_RELEASES, "facebook/react", None))
+
+    assert answer == TryLater(
+        "GitHub says that repository moved, but its new address couldn’t be read."
+    )
+
+
 @pytest.mark.parametrize("system", SYSTEMS)
 @pytest.mark.parametrize("status", REFUSED)
 async def test_a_refusal_of_the_request_itself_is_refused_on_every_try(system: str, status: int):

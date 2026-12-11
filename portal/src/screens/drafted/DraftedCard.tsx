@@ -318,7 +318,7 @@ function Revision({ view }: { view: DraftedWorkflowView }) {
       status={inN8nWords(view) ?? undefined}
       actions={<Foot view={view} onProblem={setProblem} />}
     >
-      {stations.length > 0 ? <RunLine stations={stations} unjoined={unjoined} arrivedLive={null} settled={null} small noRun /> : null}
+      {stations.length > 0 ? <RunLine stations={stations} unjoined={unjoined} arrivedLive={null} settled={null} small noRun wraps /> : null}
       {report ? (
         <p className={styles['said']} data-in-short>
           <Words segments={report.in_short} />

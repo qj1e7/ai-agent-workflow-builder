@@ -290,6 +290,38 @@
   font-size: var(--fs-small);
 }
 
+/* Saved drafts (I5): under the Planner's box, apart from the workflows, each row with its own Discard. */
+.saved {
+  display: grid;
+  gap: var(--space-2);
+  width: 100%;
+  margin-top: var(--space-3);
+  text-align: start;
+}
+
+.savedHead {
+  color: var(--muted);
+  font-size: var(--fs-small);
+  font-weight: var(--fw-semi);
+}
+
+.savedRows {
+  display: grid;
+  border-top: 1px solid var(--rule);
+}
+
+.savedRow {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: var(--space-2);
+  border-bottom: 1px solid var(--rule);
+}
+
+.savedRow .rowLink {
+  border-bottom: 0;
+}
+
 .steps {
   display: grid;
   counter-reset: step;

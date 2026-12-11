@@ -1,6 +1,7 @@
 """A run of agent cards through the orchestrator: the request, the review, and the binding."""
 
 from collections.abc import AsyncIterator
+from dataclasses import replace
 from datetime import date, datetime, timedelta
 from zoneinfo import ZoneInfo
 
@@ -17,7 +18,13 @@ from platform_api.orchestration.agents import (
     TaskOutput,
 )
 from platform_api.orchestration.cards import card_bindings, cards_policy
-from platform_api.orchestration.runs import AwaitingApproval, Failed, FailureReason, StepName
+from platform_api.orchestration.runs import (
+    AwaitingApproval,
+    Failed,
+    FailureReason,
+    StepName,
+    Succeeded,
+)
 from platform_api.orchestration.spec import CardRun, CardsTask, RunSpec
 from platform_api.shared import N8nExecutionId, UseCaseId, UserId
 from tests.conftest import PostgresUrls
@@ -214,6 +221,21 @@ async def test_the_last_run_date_is_the_singapore_day_the_run_started(
     h.advance(timedelta(days=3))
     await run_work(h, spec("AAA"), "second", "42")
     assert h.agent.requests[-1].carry_forward.last_run_on == date(2026, 10, 17)
+
+
+@pytest.mark.parametrize("kind", ["test", "stops_at_gate", "beside"])
+async def test_a_test_run_is_never_the_last_run(h: Harness, kind: str):
+    """A test run writes nothing, so what it read is still new to the next real run: an
+    Operator's Do a test run, Deploy to live's own test run of a draft, and the test run of a new
+    version beside the one in use (I17). Otherwise a workflow's first real run, just after Deploy
+    to live tried it, would search only what was created that day."""
+    h.agent.output = output()
+    tried, _ = await run_work(h, replace(spec("AAA"), **{kind: True}), "tried")
+    assert isinstance(await h.state(tried), Succeeded), "a finished test run"
+    h.advance(timedelta(days=2))
+    await run_work(h, spec("AAA"), "first real", "42")
+    assert len(h.agent.requests) == 2
+    assert h.agent.requests[-1].carry_forward.last_run_on is None
 
 
 async def test_a_run_that_did_not_finish_is_not_the_last_run(h: Harness):

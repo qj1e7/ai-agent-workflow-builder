@@ -165,7 +165,14 @@ def test_p2_the_sandbox_gets_copies_of_a_draft_and_a_change(api: Api, mock_model
     change = {"words": "post at 10:00 instead", "revision": view["revision"]}
     api.post("carol", path, change, expect=(202,))
     view = drafted_now(api, view["drafted_id"], SETTLED)
-    assert view["sandbox"]["state"] == "built", view["sandbox"]
+    # The change's copy is made in the background, after its revision is kept, so the draft can
+    # read as settled while the copy is still building. Any other state ends the wait.
+    drafted = f"/api/v1/drafted-workflows/{view['drafted_id']}"
+    sandbox = api.poll(
+        "the sandbox copy of the change",
+        lambda: (now := api.get("carol", drafted)["sandbox"])["state"] != "building" and now,
+    )
+    assert sandbox["state"] == "built", sandbox
 
 
 def test_p3_every_action_on_a_run_names_who_did_it(api: Api, mock_model: None):
@@ -297,7 +304,7 @@ def test_p5_a_block_added_in_n8n_with_no_pin_never_runs_in_a_test_run(api: Api, 
         assert (finished["state"], finished["retryable"]) == ("failed", False), finished
         said = str(finished["message"])
 
-    assert f'"{added}"' in said, said
+    assert f"“{added}”" in said, said  # the platform's words quote a block name curly
     time.sleep(min(3, WAIT_SECONDS))
     assert len(sent_to_slack()) == slack, "mock Slack got nothing"
     assert len(api.tickets()) == tickets, "practice Jira is unchanged"

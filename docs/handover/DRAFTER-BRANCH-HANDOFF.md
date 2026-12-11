@@ -50,21 +50,21 @@ scripts/local-up.sh                  # builds and starts the app and the sandbox
 
 | ID | Date | Issue | Status |
 |---|---|---|---|
-| I17 | 9 Dec | The full e2e suite fails on this branch | Decided, to do |
+| I17 | 9 Dec | The full e2e suite fails on this branch | In progress: API suite passes (#429, #431, #432, #433), #430 merged, #434 and the Home fixes open |
 | I14 | 9 Dec | 15 platform-api tests fail on Windows | Open |
 | I13 | 9 Dec | False "I didn't follow this part" for "js" in "react js" | Decided, to do |
 | I12 | 9 Dec | Drafted workflows not set up are listed on Workflows but not counted | Decided, to do |
 | I11 | 9 Dec | `scripts/local-up.sh` stops at the isolation check on Windows | Open |
 | I10 | 9 Dec | The GitHub check says "didn't answer" for a repo that moved | Decided, to do |
-| I9 | 9 Dec | Saving a schedule on a live workflow can turn it off | Decided, to do |
-| I8 | 9 Dec | A schedule set on a draft is lost at Deploy to live | Decided, to do |
-| I7 | 8 Dec | Run now is hidden in More actions | In review (#415) |
+| I9 | 9 Dec | Saving a schedule on a live workflow can turn it off | Merged (#426), to walk |
+| I8 | 9 Dec | A schedule set on a draft is lost at Deploy to live | Merged (#427), to walk |
+| I7 | 8 Dec | Run now is hidden in More actions | Done (5e72ee3f) |
 | I6 | 8 Dec | A draft has no Test run before Deploy to live | Decided, to do |
-| I5 | 8 Dec | Unfinished Planner cards show as extra rows in Workflows | In review (#416), changes asked |
+| I5 | 8 Dec | Unfinished Planner cards show as extra rows in Workflows | Done (47e4ff04) |
 | I4 | 8 Dec | Fix it for me waits for a failed deploy, even when practice already failed | Decided, to do |
-| I3 | 7 Dec | A sandbox change doesn't say what changed before Deploy to live | In review (#417) |
+| I3 | 7 Dec | A sandbox change doesn't say what changed before Deploy to live | Done (0be3e1ed) |
 | I2 | 7 Dec | The Approver's Deploy to live page is too wordy | In review (#418), one fix asked |
-| I1 | 7 Dec | A Planner-built draft can't be edited in the sandbox | Done (417ae14e) |
+| I1 | 7 Dec | A Planner-built draft can't be edited in the sandbox | Decided, to do |
 | I0 | 6 Dec | False "I didn't follow this part" on a release check | Done (65d76dbc) |
 
 **Order (9 Dec):**
@@ -88,6 +88,18 @@ scripts/local-up.sh                  # builds and starts the app and the sandbox
   7. `test_n8n_engine::test_publisher_cannot_approve`: n8n's Schedule Trigger didn't fire, so the run was started by a person, not the schedule.
   8. `test_old_engine_move`: the moved workflow has no grade where the test wants `can_run`.
   9. Browser e2e: mostly text and visibility checks (`toContainText`, `toBeVisible`), plus two 409 "This workflow isn’t on yet" and two "her request went to the other Approvers". Open the Playwright report the job uploads.
+- **Progress (11 Dec):**
+  - Causes 1 to 7 are fixed. A CI run with all of them passed the whole API suite: 56 passed, 0 failed (run 48592970497).
+    - 1: GitHub's User is optional, so a renewal keeps GitHub's account (#429).
+    - 2, 3, 5, 7: the tests were out of date (#431).
+    - 4: a test run no longer counts as the last run (#432).
+    - 6: Deploy to live now says its test run needs an AI model (#433).
+  - Cause 8 was a platform bug: a workflow moved off the old engine was refused until its deploy record was filled in (#434).
+  - Cause 9, the browser tests:
+    - The run page and Settings specs were out of date, plus one CSS fix (#430).
+    - The Home specs are on `fix/i17-browser-planner`, with the Left out crosses for drafted cards that the team lead chose on 11 Dec.
+    - What the run read now shows lists as rows (`fix/read-list-rows`, team lead's choice on 11 Dec).
+  - Some deploy unit tests of drafted workflows fail on CI about half the time (`fix/flaky-drafted-deploys`).
 - **Done when:** a manual CI run of this branch passes e2e, browser e2e and DAST. The key-shape commit scan still lists 6 values from old commits. Leave those, because the branch goes to `main` as one squashed commit, which passes it.
 
 ### I14: 15 platform-api tests fail on Windows
@@ -130,6 +142,7 @@ scripts/local-up.sh                  # builds and starts the app and the sandbox
 - **What to build:** saving a schedule on a live workflow's page always publishes a new version and keeps the workflow on. Compare the new schedule with the live version's, never a stale one left from the draft. Don't loosen the sweep's outside-change check: the fix is that the platform's own write becomes a version, not that the sweep lets more through.
 - **Steps:** test first. The outside-change check is a safety rule, so get a safety review before it merges.
 - **Done when:** as Carol, on a live workflow with a stale draft schedule (the I8 set-up), set Every day at 8:00 and press Save. A new version appears, Versions lists the change, and the workflow is still on after a sweep.
+- **Merged (#426, 10 Dec)** after a Fable safety review. A live workflow's save compares against the schedule of the version in use, and anything the platform writes to n8n is always a new version. The sweep's check is unchanged. Still to do: the browser walk as Carol.
 
 ### I8: A schedule set on a draft is lost at Deploy to live
 
@@ -138,6 +151,11 @@ scripts/local-up.sh                  # builds and starts the app and the sandbox
 - **What to build:** the schedule the draft's page shows goes into the version before an Approver is asked, so Bob approves exactly what goes live. His When row (I2) then shows it, and the live workflow runs on it.
 - **Steps:** test first. This changes the version that Deploy to live sends, so get a safety review before it merges.
 - **Done when:** as Carol, set Every day at 8:00 on a draft with no time and press Deploy to live. Bob's page says When "Every day at 8:00". After his yes, the live workflow's page says the same, and it runs at 8:00.
+- **Merged (#427, 10 Dec)** after a Fable safety review. The time goes into the draft's version, which Deploy to live sends, and the draft page reads it from there.
+  - A time saved after the press ends the waiting request, so nothing goes live, and Carol presses again.
+  - Whoever saved the time can't approve it.
+  - Gap: a draft already in n8n doesn't yet record who saved its time.
+  - Still to do: the browser walk as Carol and Bob.
 
 ### I7: Show Run now as its own button
 

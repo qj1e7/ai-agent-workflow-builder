@@ -17,6 +17,7 @@ import noSandboxFixture from '../../../../contracts/fixtures/builder/workflow-ch
 import changeopen from '../../../../contracts/fixtures/builder/change.open.json'
 import changereadback from '../../../../contracts/fixtures/builder/change.read-back.json'
 import changechecked from '../../../../contracts/fixtures/builder/change.checked.json'
+import approverChange from '../../../../contracts/fixtures/builder/deploy-approval.change.bob.json'
 import changechecks from '../../../../contracts/fixtures/builder/change.checks.json'
 import changefailedpractice from '../../../../contracts/fixtures/builder/change.failed-practice.json'
 import changeflagged from '../../../../contracts/fixtures/builder/change.flagged.json'
@@ -329,12 +330,19 @@ describe('a workflow page', () => {
     expect(text(mainOf(html))).not.toContain('Not running')
   })
 
-  it('gives an Operator Pause and a More actions button, last on the page, and keeps Run now and Delete inside the closed menu', () => {
+  it('I7: gives an Operator Run now beside Pause as the one main button, with Delete left in the closed menu', () => {
     const html = render({ useCase: SCHEDULED })
-    expect(buttons(html)).toEqual(expect.arrayContaining(['Pause', 'More actions']))
-    expect(buttons(html)).not.toContain('Run now')
+    const row = buttons(html).filter((label) => ['Run now', 'Pause', 'More actions'].includes(label))
+    expect(row, 'Run now leads, More actions is last').toEqual(['Run now', 'Pause', 'More actions'])
     expect(buttons(html)).not.toContain('Delete')
+    expect(mainOf(html)).toMatch(/<button[^>]*class="[^"]*_primary_[^"]*"[^>]*>(<svg[\s\S]*?<\/svg>)?Run now<\/button>/)
+    expect(mainOf(html).match(/_primary_/g), 'one primary action for the state').toHaveLength(1)
     expect(mainOf(html)).toMatch(/<button[^>]*aria-haspopup="menu"[^>]*aria-expanded="false"[^>]*>More actions/)
+  })
+
+  it('I7: gives an Approver who is not an Operator no Run now on a scheduled workflow either', () => {
+    const html = render({ me: BOB, useCase: SCHEDULED })
+    expect(buttons(html)).not.toContain('Run now')
   })
 
   it('gives an Operator a Change button, a link to the Home chat with this workflow’s card, before More actions and never the one primary action', () => {
@@ -427,9 +435,9 @@ describe('a workflow page', () => {
     const sent: unknown[] = []
     const client = { PUT: (path: string, init: unknown) => (sent.push([path, init]), Promise.resolve({ data: taken, response: { ok: true, status: 200 } })) } as unknown as ApiClient
 
-    await saveScheduleOptions(client, new QueryClient(), 'me', held.use_case_id).mutationFn({ day: 'monday', at: '09:00', expected_version: 3 })
+    await saveScheduleOptions(client, new QueryClient(), 'me', held.use_case_id).mutationFn({ day: 'monday', at: '09:00', expected_version: 3, expected_schedule: { day: 'monday', at: '09:00' } })
 
-    expect(sent).toEqual([['/api/v1/use-cases/{use_case_id}/schedule', { params: { path: { use_case_id: held.use_case_id } }, body: { day: 'monday', at: '09:00', expected_version: 3, via: 'page' } }]])
+    expect(sent).toEqual([['/api/v1/use-cases/{use_case_id}/schedule', { params: { path: { use_case_id: held.use_case_id } }, body: { day: 'monday', at: '09:00', expected_version: 3, expected_schedule: { day: 'monday', at: '09:00' }, via: 'page' } }]])
     const after = render({ me: ALICE, useCase: taken })
     expect(sectionText(after, 'When')).toContain('Set by Alice.')
     expect(nextOf(after)).not.toContain('Not running')
@@ -937,6 +945,24 @@ describe('the workflow page with a sandbox n8n', () => {
     const shown = text(mainOf(render({ me: withN8n, change: asOffer(changechecked) })))
     expect(shown).toContain('Tried 4 cases on practice systems: 4 passed.')
     expect(shown).toContain('Deploy to live tests it once more first. That test changes nothing.')
+  })
+
+  it('I3: says what changed under the practice result, one line per change, before Deploy to live, in the Approver page’s words', () => {
+    const html = mainOf(render({ me: withN8n, change: asOffer(changechecked) }))
+    const shown = text(html)
+    const lines = (changechecked as { changes: string[] }).changes
+    expect(lines.length, 'the fixture has a change to show').toBeGreaterThan(0)
+    expect(lines, 'the same words the Approver reads on the deploy approval page').toEqual(approverChange.change.changes)
+    for (const line of lines) {
+      expect(shown).toContain(line)
+      expect(shown.indexOf(line), line).toBeGreaterThan(shown.indexOf('Tried 4 cases on practice systems: 4 passed.'))
+    }
+    expect(html, 'a list named for screen readers, with no heading over the lines').toMatch(/<ul[^>]*aria-label="What changed"/)
+    expect(html).not.toMatch(/<h[1-6][^>]*>\s*What changed/)
+  })
+
+  it('I3: says nothing of what changed while the copy is still open', () => {
+    expect(text(mainOf(render({ me: withN8n, change: asOffer(changeopen) })))).not.toContain('Now runs')
   })
 
   it('leads a copy whose case failed on practice systems with what failed, shows its cases, and keeps Deploy to live (walk 11, major 3)', () => {

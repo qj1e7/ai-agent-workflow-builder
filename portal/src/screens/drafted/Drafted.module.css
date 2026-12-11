@@ -125,6 +125,7 @@
 }
 
 .parts {
+  container: settings / inline-size;
   display: grid;
   gap: var(--space-3);
   margin: 0;
@@ -134,7 +135,7 @@
 
 .part {
   display: grid;
-  grid-template-columns: var(--space-5) minmax(56px, auto) 1fr;
+  grid-template-columns: var(--space-5) minmax(56px, auto) minmax(0, 1fr);
   align-items: start;
   gap: var(--space-1) var(--space-3);
 }
@@ -167,6 +168,23 @@
   display: flex;
   flex-wrap: wrap;
   gap: var(--space-2);
+}
+
+/* A choice as long as “2 Approvers, one after the other” wraps inside a narrow card rather than spilling out of it. */
+.picks > :is(button, a) {
+  max-width: 100%;
+  white-space: normal;
+}
+
+/* In a narrow card each key sits above its words, as the Planner's parts list does, so the words keep the card's width. */
+@container settings (max-width: 420px) {
+  .part {
+    grid-template-columns: var(--space-5) minmax(0, 1fr);
+  }
+
+  .value {
+    grid-column: 2;
+  }
 }
 
 .typeForm {

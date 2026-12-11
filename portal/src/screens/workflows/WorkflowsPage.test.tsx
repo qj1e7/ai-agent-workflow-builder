@@ -14,11 +14,9 @@ import bobHome from '../../../../contracts/fixtures/builder/home.bob.json'
 import questionHome from '../../../../contracts/fixtures/builder/home.alice.question.json'
 import declinedHome from '../../../../contracts/fixtures/builder/home.alice.declined-test.json'
 import capabilities from '../../../../contracts/fixtures/planner/capabilities.json'
-import setupCardFixture from '../../../../contracts/fixtures/planner/answer.setup_card.json'
-import { cardFrom, draftContent } from '../home/card'
 import draftsFixture from '../../../../contracts/fixtures/builder/drafts.json'
 import peopleList from '../../../../contracts/fixtures/people/list.json'
-import type { DraftedItemView, DraftView, HomeOut, Me, PersonOut, ReplyView, TeamRequestView, UnderstoodRowView, UseCaseView } from '../../api/types'
+import type { DraftedItemView, DraftView, HomeOut, Me, PersonOut, ReplyView, TeamRequestView, UseCaseView } from '../../api/types'
 import { EVERY_BLOCK_WORKS } from './n8nChange'
 import { BUILT_THERE } from './sandboxChange'
 import type { LastRun } from './workflow'
@@ -471,9 +469,9 @@ describe('the rest of the page under Needs you', () => {
   const HOME = aliceHome as HomeOut
   const DRAFTS = draftsFixture.drafts as DraftView[]
 
-  it('come in order: Needs you, All workflows with its drafts after the workflows, Following up', () => {
+  it('come in order: Needs you, All workflows, Following up', () => {
     const html = mainOf(render({ home: HOME, drafts: DRAFTS }))
-    const at = ['>Needs you</h2>', 'aria-labelledby="all-workflows-h"', 'data-workflow-id="', 'data-draft="', 'data-section="following"'].map((marker) => html.indexOf(marker))
+    const at = ['>Needs you</h2>', 'aria-labelledby="all-workflows-h"', 'data-workflow-id="', 'data-section="following"'].map((marker) => html.indexOf(marker))
     expect(at.every((index) => index >= 0)).toBe(true)
     expect(at).toEqual([...at].sort((a, b) => a - b))
   })
@@ -482,22 +480,19 @@ describe('the rest of the page under Needs you', () => {
     expect(mainOf(render({ home: HOME }))).not.toContain('Waiting on others')
   })
 
-  it('lists a draft under All workflows as a row like a workflow’s, with the pill Draft, one link that opens it in the chat, where its card has Discard', () => {
-    const html = mainOf(render({ home: HOME, drafts: DRAFTS }))
-    const draft = /<li[^>]*data-draft="drf-7f3a2c"[\s\S]*?<\/li>/.exec(html)?.[0] ?? ''
-    expect(text(draft)).toBe('Draft Nudge stale tickets Only your words are saved. Last saved Today, 14:24.')
-    expect(draft).toMatch(/<a[^>]*href="\/\?draft=drf-7f3a2c"/)
-    expect(draft).not.toContain('<button')
-    expect(html.indexOf('data-draft=')).toBeGreaterThan(html.indexOf('aria-label="Workflows"'))
+  it('I5: lists no Planner card that is not set up, so its rows are the workflows the rail counts', () => {
+    const one = { ...HOME, workflows: 1 }
+    const html = mainOf(render({ home: one, useCases: [LANGGRAPH], drafts: DRAFTS }))
+    expect(DRAFTS.length, 'the fixture has saved cards to leave out').toBeGreaterThan(0)
+    expect(html).not.toContain('data-draft=')
+    expect(html).not.toContain('?draft=')
+    expect([...html.matchAll(/<li[^>]*data-workflow-id="/g)], 'one row, as the rail’s count of 1').toHaveLength(one.workflows)
   })
 
-
-  it('gives a saved card’s draft the reason setupLeft gives, the same words as the card’s footer', () => {
-    const card = cardFrom('Weekly summary', setupCardFixture.rows as UnderstoodRowView[], 'Every Friday, sum up the closed tickets')
-    const saved: DraftView = { ...(DRAFTS[0] as DraftView), step: null, content: draftContent(card, null) }
-    const html = mainOf(render({ home: HOME, drafts: [saved] }))
-    expect(text(html)).toContain('Needs when it runs and the Planner to choose the agents. Last saved')
-    expect(text(html)).not.toContain('Step ')
+  it('I5: shows Nothing here yet when the only unfinished things are Planner cards, which stay in the Home chat', () => {
+    const html = mainOf(render({ home: HOME, useCases: [], drafts: DRAFTS }))
+    expect(text(html)).toContain('Nothing here yet')
+    expect(html).not.toContain('data-draft=')
   })
 
   it('lists a drafted workflow not set up yet as a row whose one link opens its card in the chat, with the card’s own pill and where it stands', () => {
@@ -524,8 +519,7 @@ describe('the rest of the page under Needs you', () => {
     expect(render({ me: BOB, home: bobHome as HomeOut, drafted: [only] })).not.toContain('data-drafted=')
   })
 
-  it('shows no draft without drafts, and none to an Approver who is not an Operator', () => {
-    expect(render({ home: HOME, drafts: [] })).not.toContain('data-draft=')
+  it('shows no Planner card to an Approver who is not an Operator either', () => {
     expect(render({ me: BOB, home: bobHome as HomeOut, drafts: DRAFTS })).not.toContain('data-draft=')
   })
 
