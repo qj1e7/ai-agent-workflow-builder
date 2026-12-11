@@ -5,7 +5,7 @@ import type { SimulatedCaseView, SimulationView } from '../../api/types'
 import { Button } from '../../ui/Button'
 import { CardFold } from '../../ui/Card'
 import { IconCheck, IconX } from '../../ui/icons'
-import { AI_NOTE, caseLimitWords, casesInOrder, EXPECTED, HAPPENED, KIND_WORDS, NOT_AVAILABLE, NOT_FINISHED, NOT_RUN, NOT_STARTED, practiceLine, SIMULATING, simulationLead, STILL_TESTS_DEPLOY, VERDICT_WORDS, WAITING, YOU_DECIDE_DEPLOY } from './simulation'
+import { AI_NOTE, allPassed, caseLimitWords, casesInOrder, EXPECTED, HAPPENED, KIND_WORDS, NOT_AVAILABLE, NOT_FINISHED, NOT_RUN, NOT_STARTED, practiceLine, SIMULATING, simulationLead, STILL_TESTS_DEPLOY, VERDICT_WORDS, WAITING, YOU_DECIDE_DEPLOY } from './simulation'
 import styles from './Drafted.module.css'
 
 function Mark({ verdict }: { verdict: SimulatedCaseView['verdict'] }) {
@@ -144,7 +144,7 @@ export function SimulationResult({ simulation, tryAgain, onWorkflowPage = false,
       const failed = simulation.cases.some((c) => c.verdict === 'failed')
       const cases = casesInOrder(simulation.cases)
       // The tick means all clear, so only a run where every case was tried and passed earns it (#418 review).
-      const onRequest = line && simulation.tried > 0 && simulation.passed === simulation.tried
+      const onRequest = line && allPassed(simulation)
       return (
         <section className={styles['simulation']} aria-label="Practice systems" data-simulation>
           {onRequest ? (

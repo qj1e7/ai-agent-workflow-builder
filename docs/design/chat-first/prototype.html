@@ -4167,7 +4167,7 @@ function setupView(k) {
   /* I2 (7 Dec 2026): what looks risky and the practice run as two short ticks. Each risk is its own line in place of the tick, never hidden. */
   const risk = n ? `<p>${n === 1 ? '1 thing looks' : `${n} things look`} risky.</p><ul class="parts">${items.map(([what, why]) => `<li class="pt wide" data-s="note"><span class="ic" aria-hidden="true">!</span><span class="v"><span><b>${what}</b></span><span class="s">${why}</span></span></li>`).join('')}</ul>` : '';
   return `<div class="pv" data-live="setup" data-k="${k}">
-    <div class="pv-head"><div><p class="pv-kind">${nw('From Alice’s draft')}</p><h3>${T.name}</h3></div><span class="pill lg" data-live="d-pill" data-k="${k}"></span></div>
+    <div class="pv-head"><div><p class="pv-kind">${nw('Deploy to live, from Alice’s draft')}</p><h3>${T.name}</h3></div><span class="pill lg" data-live="d-pill" data-k="${k}"></span></div>
     ${warn}
     <dl class="pv-glance">${F.glance.map(([k2, said]) => `<div><dt>${k2}</dt><dd>${said}</dd></div>`).join('')}</dl>
     <div class="pv-ticks" role="group" aria-label="What looks risky">${n ? risk : `<span class="tick">${ICON.check}${nw('Nothing looks risky.')}</span>`}<details class="pv-cases"><summary><span class="tick">${ICON.check}${nw('Practice run: all 6 cases passed')}</span> <span class="muted">See cases</span></summary><ul class="sim-cases">${SIM_KINDS.map((c) => `<li>${ICON.check}<b>Passed</b> ${c}</li>`).join('')}</ul></details></div>

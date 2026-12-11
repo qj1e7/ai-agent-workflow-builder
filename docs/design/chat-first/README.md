@@ -289,6 +289,8 @@ The decision: Operators build any workflow, with the AI's help. The one approval
 
 ### The Approver's page, redrawn 6 Dec 2026 (W16a)
 
+The order and headings here are replaced by "The Approver's page in three rows" below (I2, 7 Dec 2026).
+
 The team lead called the first page ugly. New order: the title and pill; a warning when a system the workflow posts to or changes isn't connected ("Slack isn’t connected, so it won’t post anything yet.", Teams in the app), which also counts as a risk; In short in plain words with no grey chips; one line "Practice run: all 6 cases passed" with See cases (a failed case shows the line plainly and opens the list); "Deploy to live still runs the real test, which writes nothing."; What looks risky with the one line on whether a run waits for an Approver; then Decline and "Approve and deploy"; then one folded "Details" with What it reads and changes, Settings and What the platform added and checked. No service address, account or key renewal shows. The six practice cases have plain names everywhere: Normal run, Nothing new to report, Source can’t be found, Source too slow, An Approver says no, Unusual data.
 
 Where to click: play "Bob approves a draft" for the page, and "Bob opens a draft, Slack not added" for the warning.
@@ -501,3 +503,15 @@ A check whose system answered never says it didn't. The line says what the syste
 Where to click: draft "React releases to Slack", one of the sample drafts, then look at Checks before sending.
 
 New words: "facebook/react moved to react/react.", "I can’t check facebook/react. GitHub says that repository moved, but its new address couldn’t be read.", and the same start before GitHub's own two lines, "GitHub is limiting how often we can ask it. Try again later." and "GitHub refused the read. Check GitHub’s key on Settings, Systems."
+
+## The Approver's page in three rows, 7 Dec 2026 (I2)
+
+The team lead found the page too wordy. The badge alone says "Needs your approval". Under the title stand three rows, When, Does and Changes, built by code from the version being approved. Changes names every write, then "Nothing else.", or says "Nothing.". Then two ticks, "Nothing looks risky." and "Practice run: all 6 cases passed", then Decline and "Approve and deploy". Who approves each run moves into Details with the rest. The rows have one text size and the labels one muted size, with no heading above Details.
+
+A risk is never hidden: each one is a line of its own in place of the tick.
+
+The practice tick means every case passed. When a case failed or couldn't be tried, the line stands with no tick and the cases stay open under it.
+
+Where to click: play "Bob approves a draft" for the page, and "Bob opens a draft, Slack not added" for a risk in place of the tick.
+
+New words: "When", "Does", "Changes", "Nothing else.", "Practice run: 5 of 6 cases passed, 1 not tried" and "Practice run: 1 of 6 cases failed, 1 not tried". The last two are the app's, as the sample drafts pass every case.

@@ -252,10 +252,18 @@ describe('the deploy approval page an Approver reads', () => {
       expect(ticked(html)).toBe(false)
     })
 
-    it('never ticks a run where some cases passed and one wasn’t tried', () => {
+    // The platform's `tried` leaves out the cases no block could play (simulation_views.py), so 5 of 5 can still miss one.
+    it('never ticks a run where every case tried passed and one wasn’t tried, and counts that one', () => {
       const cases = [...Array.from({ length: 5 }, (_, n) => ({ ...passedCase, expected: `Case ${String(n)}.` })), untriedCase]
-      const html = practice(6, 5, cases)
-      expect(text(html)).toContain('Practice run: 5 of 6 cases passed')
+      const html = practice(5, 5, cases)
+      expect(text(html)).toContain('Practice run: 5 of 6 cases passed, 1 not tried')
+      expect(ticked(html)).toBe(false)
+      expect(text(html), 'the case is in view, not folded away').toContain('Not tried An Approver says no This case couldn’t be tried.')
+    })
+
+    it('counts a case not tried beside one that failed', () => {
+      const html = practice(1, 0, [{ ...passedCase, verdict: 'failed' }, untriedCase])
+      expect(text(html)).toContain('Practice run: 1 of 2 cases failed, 1 not tried')
       expect(ticked(html)).toBe(false)
     })
   })
