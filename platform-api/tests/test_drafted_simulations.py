@@ -17,10 +17,16 @@ import pytest
 
 from platform_api.app import create_app
 from platform_api.auth import DEV_PEOPLE
-from platform_api.builder.deploys import Deploys
+from platform_api.builder.deploys import TEST_FAILED, Deploys, Stop
 from platform_api.builder.drafted_settings import ANY_APPROVER, APPROVERS
 from platform_api.builder.drafted_workflows import DraftedWorkflows
-from platform_api.builder.simulations import SIMULATING, Gaps, Simulations
+from platform_api.builder.simulations import (
+    ON_ITS_WAY,
+    SIMULATING,
+    TESTED_SINCE,
+    Gaps,
+    Simulations,
+)
 from platform_api.db import Database, json
 from platform_api.orchestration import workflow_digest
 from platform_api.orchestration.deploy_approvals import DeployApprovals
@@ -49,6 +55,7 @@ from tests.test_drafted_workflows import (
     Drafter,
     Facts,
     N8n,
+    Trials,
     deploys_for,
     drafted,
 )
@@ -137,6 +144,7 @@ class Bench:
     client: httpx.AsyncClient
     approvals: DeployApprovals
     deploys: Deploys
+    trials: Trials
 
     async def call(self, user: str, method: str, path: str, body: Any = None) -> httpx.Response:
         return await self.client.request(method, path, headers={"X-Dev-User": user}, json=body)
@@ -195,14 +203,21 @@ async def bench_of(
         simulations=simulations,
     )
     approvals.serve(drafted_workflows)
-    deploys, _, _ = deploys_for(db, approvals, drafted_workflows, people)
+    deploys, trials, _ = deploys_for(db, approvals, drafted_workflows, people)
     app = create_app(LOCAL_ENV)
     app.state.people = people
     app.state.drafted = drafted_workflows
     transport = httpx.ASGITransport(app=app)
     async with httpx.AsyncClient(transport=transport, base_url="http://test") as client:
         yield Bench(
-            db, drafted_workflows, simulations, driver or Driver(), client, approvals, deploys
+            db,
+            drafted_workflows,
+            simulations,
+            driver or Driver(),
+            client,
+            approvals,
+            deploys,
+            trials,
         )
     if driver is not None and driver.hold is not None:
         driver.hold.set()
@@ -765,10 +780,50 @@ async def test_i6_an_operator_tries_a_finished_draft_again_on_practice_systems(b
     assert bob["can_try_again"] is False
     assert (await bench.again(drafted_id, view["revision"], "bob")).status_code == 403
 
+    bench.driver.hold = asyncio.Event()
     r = await bench.again(drafted_id, view["revision"])
     assert r.status_code == 200, r.text
+    assert r.json()["simulation"]["state"] == "running"
+    second = await bench.again(drafted_id, view["revision"])
+    assert (second.status_code, second.json()["detail"]) == (409, SIMULATING)
+    bench.driver.hold.set()
     await bench.drafted.settle()
 
     assert (await bench.read(drafted_id))["simulation"]["state"] == "done"
     assert len(bench.driver.versions) == 2, "the same revision, tried again"
     assert (await bench.read(drafted_id))["state"] == "draft"
+
+
+async def test_safety_i6_a_drafted_workflow_s_practice_result_stays_while_its_deploy_goes(
+    bench: Bench,
+):
+    """Nobody changes the practice result while an Approver decides on it, and once its deploy's
+    test run failed, that version's Test run is the one in the platform's n8n (ADR 0061, amended
+    9 Dec 2026)."""
+    view = await bench.start()
+    await bench.drafted.settle()
+    drafted_id, revision = view["drafted_id"], view["revision"]
+    path = f"/api/v1/drafted-workflows/{drafted_id}/deploy"
+    sent = await bench.call("carol", "POST", path, {"revision": revision})
+    assert sent.status_code == 200, sent.text
+    approval_id = sent.json()["approval"]["approval_id"]
+
+    assert (await bench.read(drafted_id, "alice"))["simulation"]["can_try_again"] is False
+    refused = await bench.again(drafted_id, revision)
+    assert (refused.status_code, refused.json()["detail"]) == (409, ON_ITS_WAY)
+
+    bench.trials.answer = Stop(TEST_FAILED)
+    page = (await bench.call("bob", "GET", f"/api/v1/deploy-approvals/{approval_id}")).json()
+    yes = {"verdict": "approve", "digest": page["digest"]}
+    decided = f"/api/v1/deploy-approvals/{approval_id}/decisions"
+    assert (await bench.call("bob", "POST", decided, yes)).status_code == 201
+    for _ in range(6):
+        await bench.approvals.work_once()
+        await bench.deploys.work_once()
+
+    after = await bench.read(drafted_id, "alice")
+    assert (after["state"], after["deploy"]["state"]) == ("draft", "test_failed")
+    assert after["simulation"]["can_try_again"] is False
+    refused = await bench.again(drafted_id, revision)
+    assert (refused.status_code, refused.json()["detail"]) == (409, TESTED_SINCE)
+    assert len(bench.driver.versions) == 1, "never tried again"

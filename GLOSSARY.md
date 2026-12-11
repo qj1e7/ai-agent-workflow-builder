@@ -269,7 +269,7 @@ One execution of a use case, from trigger to result.
 _Avoid_: Job, execution (n8n uses "execution" for its own internal runs)
 
 **Test run**:
-A run an Operator starts by hand to try a workflow, and the run Deploy to live makes before it turns a version on, and an Operator may test-run it again for 7 days after its deploy's test run failed. On a draft no deploy has moved, Test run tries its practice cases again in the sandbox n8n, never in the platform's n8n. It asks nobody, writes nothing and posts nothing (ADR 0044, ADR 0061, amended 9 Dec 2026).
+A run an Operator starts by hand to try a workflow, and the run Deploy to live makes before it turns a version on, and an Operator may test-run it again for 7 days after its deploy's test run failed. On a draft before Deploy to live, Test run tries its practice cases again in the sandbox n8n, never in the platform's n8n. It asks nobody, writes nothing and posts nothing (ADR 0044, ADR 0061, amended 9 Dec 2026).
 _Avoid_: Dry run
 
 **May have changed data**:

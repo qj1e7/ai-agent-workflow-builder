@@ -122,9 +122,9 @@ from platform_api.builder.place_links import (
 from platform_api.builder.simulation_views import SimulationView
 from platform_api.builder.simulations import (
     NO_SIMULATION,
-    NOTHING_TO_TRY,
     SIMULATING,
     Claimed,
+    DraftVersion,
     Simulations,
 )
 from platform_api.builder.sweep import grading_mark
@@ -2255,7 +2255,7 @@ class DraftedWorkflows:
         self, drafted_id: str, person: Principal, revision: int
     ) -> DraftedWorkflowView | Refused | NotFound:
         """Tries the newest revision on practice systems, once it was never tried, its last try
-        wasn't run or it didn't finish."""
+        wasn't run or it didn't finish, and a draft's once its try finished too (I6)."""
         async with self._db.connection("builder") as conn:
             kept = await _kept(conn, drafted_id)
         if kept is None:
@@ -2266,13 +2266,13 @@ class DraftedWorkflows:
             return Refused(NEWER_BELOW)
         if not self._simulations.available:
             return Refused(NO_SIMULATION)
-        simulation = (await self._view(kept, person)).simulation
+        shown = await self._view(kept, person)
+        simulation = shown.simulation
+        draft = _to_try_again(kept, shown.state)
         if simulation is None or not simulation.can_try_again:
-            running = simulation is not None and simulation.state == "running"
-            return Refused(SIMULATING if running else NOTHING_TO_TRY)
+            return Refused(await self._simulations.not_again(simulation, draft))
         assert newest.document is not None and newest.digest is not None
-        # The view's can_try_again already says whether a finished try may start again (I6).
-        if not await self._simulations.again(newest.digest, newest.document, finished_too=True):
+        if not await self._simulations.again(newest.digest, newest.document, draft):
             return Refused(SIMULATING)
         return await self._viewed(drafted_id, person)
 
@@ -2551,7 +2551,9 @@ class DraftedWorkflows:
             else self._simulations.waiting()
             if needed
             else await self._simulations.view(
-                newest.digest, viewer is not None and Role.OPERATOR in viewer.roles, editing
+                newest.digest,
+                viewer is not None and Role.OPERATOR in viewer.roles,
+                _to_try_again(kept, lived),
             )
         )
         stuck = mine is not None and mine.gave_up and kept.in_n8n is None
@@ -2794,6 +2796,15 @@ def _lived(
             return "declined"
         case _:
             return "draft"
+
+
+def _to_try_again(kept: Kept, state: str) -> DraftVersion | None:
+    """The newest revision, when Test run may try it on practice systems again once its try
+    finished (I6): one not live, and not open in the sandbox n8n, where it is being changed."""
+    document = kept.newest.document
+    if document is None or state == "deployed" or kept.in_n8n is not None:
+        return None
+    return DraftVersion(kept.use_case_id, document)
 
 
 async def deploy_view(approvals: DeployApprovals, deploy: Deploy) -> DeployView:

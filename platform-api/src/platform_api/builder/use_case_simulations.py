@@ -22,9 +22,9 @@ from typing import Any, Final
 from platform_api.builder.simulation_views import UseCaseSimulationView
 from platform_api.builder.simulations import (
     NO_SIMULATION,
-    NOTHING_TO_TRY,
     SIMULATING,
     Claimed,
+    DraftVersion,
     Simulations,
 )
 from platform_api.builder.templates import AGENT_CARDS
@@ -46,8 +46,8 @@ class NotTried:
 class _Current:
     version: int
     document: Mapping[str, Any] | None
-    draft: bool = False
-    """Not deployed yet, so Test run may try it again once its try finished (I6)."""
+    draft: DraftVersion | None = None
+    """A draft's, which Test run may try again once its try finished (I6). None for any other."""
 
 
 class UseCaseSimulations:
@@ -79,7 +79,7 @@ class UseCaseSimulations:
         self, use_case_id: str, person: Principal, version: int
     ) -> UseCaseSimulationView | NotTried | None:
         """Tries the current version again, once it was never tried, wasn't run or didn't
-        finish."""
+        finish, and a draft's once its try finished too (I6)."""
         async with self._db.connection("builder") as conn:
             current = await _current(conn, use_case_id)
         if current is None:
@@ -90,8 +90,7 @@ class UseCaseSimulations:
             return NotTried(NO_SIMULATION)
         shown = (await self._view(use_case_id, current, person)).simulation
         if current.document is None or shown is None or not shown.can_try_again:
-            running = shown is not None and shown.state == "running"
-            return NotTried(SIMULATING if running else NOTHING_TO_TRY)
+            return NotTried(await self._simulations.not_again(shown, current.draft))
         if not await self._simulations.again(
             workflow_digest(current.document), current.document, current.draft
         ):
@@ -128,10 +127,14 @@ async def _current(conn: Connection, use_case_id: str) -> _Current | None:
     ).fetchone()
     if row is None:
         return None
-    tried = (
-        row["template"] == AGENT_CARDS.key
-        and row["made_in_n8n_by"] is None
-        and row["document"] is not None
-        and row["grade"] == "can_run"
+    document = row["document"]
+    if (
+        row["template"] != AGENT_CARDS.key
+        or row["made_in_n8n_by"] is not None
+        or document is None
+        or row["grade"] != "can_run"
+    ):
+        return _Current(row["version"], None)
+    return _Current(
+        row["version"], document, DraftVersion(use_case_id, document) if row["draft"] else None
     )
-    return _Current(row["version"], row["document"] if tried else None, bool(row["draft"]))
