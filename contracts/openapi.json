@@ -11000,7 +11000,7 @@
             "type": "integer"
           },
           "workflows": {
-            "description": "How many workflows the team has.",
+            "description": "How many rows this person sees on Workflows: the team's workflows, and for an Operator the drafted workflows they described that aren't set up yet.",
             "title": "Workflows",
             "type": "integer"
           }

@@ -1121,6 +1121,7 @@ button.dneeds .dcount { background: #ffd7d2; color: #7d1209; }
       <li>Team defaults, the second tab in Settings, holds the Jira project, Teams channel, time zone and who approves. A new draft fills them in and shows them as grey guesses you can change. A run time is never guessed. No approval is needed to change them.</li>
       <li>On a draft, a question about a place shows names from the real system as chips, and “Paste a link”. Draft “Remove leavers from GitLab” to see it.</li>
       <li>Before Deploy to live, “Checks before sending” has one line per check, with chips to fix a miss. Deploy to live shows only when every check passes.</li>
+      <li>A repository that moved on GitHub passes its check, which says where it went. Draft “React releases to Slack” to see “facebook/react moved to react/react.”</li>
     </ul>
   </section>
   <section class="read" aria-labelledby="h-sync">
@@ -3791,6 +3792,34 @@ const DT = {
     fixed: () => [...FIXED, 'Pinned test output on “Send to the HR API”, so a test run changes and sends nothing.'],
     untried: ['Send to the HR API'],
   },
+  /* 11 Dec 2026 (I10): GitHub says this repository moved. The check follows it, passes, and says so once. */
+  react: {
+    name: 'React releases to Slack',
+    ask: 'Draft a workflow that every Monday reads the new releases of facebook/react and posts them in Slack #eng-releases',
+    whenShort: (t) => `Mon ${t || '…'}`,
+    whenLong: (t) => `Every Monday at ${t}`,
+    blocks: [
+      { id: 'when', short: 'Every Monday', icon: 'when', kind: 'none', tag: 'Starts it', n8n: 'Schedule' }, ...ADDED,
+      { id: 'read', short: 'Read new releases', icon: 'read', kind: 'read', tag: 'Reads GitHub', ours: true },
+      { id: 'post', short: 'Post the releases', icon: 'msg', kind: 'none', tag: 'Posts in Slack', n8n: 'Slack' },
+    ],
+    settings: [
+      { id: 'time', k: 'When', label: 'Run time', q: 'Mondays, at what time?', opts: ['8:00', '9:00', '13:00', '17:00'], typed: true, ans: '9:00', nw: 'time needed' },
+      { id: 'tz', k: 'Zone', label: 'Time zone', short: 'Time zone', q: 'Which time zone?', opts: ['Singapore time', 'UTC', 'London time'], def: 'tz', ans: 'Singapore time', nw: 'time zone needed' },
+      { id: 'repo', k: 'GitHub', label: 'GitHub repository', place: 'github', said: 'facebook/react' },
+      { id: 'channel', k: 'Slack', label: 'Slack channel', place: 'slack', said: '#eng-releases' },
+    ],
+    summary: (v) => `Reads the new releases of ${v('repo')} and posts them in Slack ${v('channel')}.`,
+    inShort: (v) => `Every Monday at ${v('time')} ${v('tz')}, it reads the new releases of ${v('repo')} and posts them in Slack ${v('channel')}. It changes nothing else.`,
+    rwp: (v) => [
+      ['Reads', `GitHub, repository ${v('repo')}`, 'Its newest releases, with the platform’s GitHub key.'],
+      ['Changes', `Slack ${v('channel')}`, 'Posts the names of the releases that “Read new releases” returns.'],
+    ],
+    who: () => [],
+    perRun: () => 'Nothing in it waits for an Approver on each run. This approval is the only look before it posts anything.',
+    risks: [{ id: 'post_read', block: 'post', what: 'Posts words from what the run read', why: 'Release names go to #eng-releases as they are.' }],
+    fixed: () => [...FIXED, 'Pinned test output on “Post the releases”, so a test run sends nothing.'],
+  },
 };
 const REQ_DRAFT = DT.stale.ask;
 /* Practice systems (ADR 0054), in the app's words: the result first, then each case. A pass never stands in for the real test run. */
@@ -4021,8 +4050,8 @@ const dLeftOut = (d) => (d.cant.length ? `<p class="muted">${nw(`Left out: ${and
 async function draftAsk(t) {
   if (!canEdit()) return pushText('Operators draft workflows. Ask Alice, or another Operator.');
   const s = t.toLowerCase();
-  const tid = /(hr api)/.test(s) ? 'hrapi' : /(leaver|remov|offboard|access)/.test(s) ? 'leavers' : /(gitlab|stale|issue)/.test(s) ? 'stale' : '';
-  if (!tid) return pushCard(`<div class="card"><div class="c-head"><b>Try a sample draft</b></div><p class="muted">This sketch has three sample drafts. In the app, the drafter drafts what you describe.</p><div class="pick">${Object.keys(DT).map((k) => `<button type="button" data-say="${DT[k].ask}">${DT[k].name}</button>`).join('')}</div></div>`);
+  const tid = /(hr api)/.test(s) ? 'hrapi' : /(leaver|remov|offboard|access)/.test(s) ? 'leavers' : /(gitlab|stale|issue)/.test(s) ? 'stale' : /(facebook\/react|react releases)/.test(s) ? 'react' : '';
+  if (!tid) return pushCard(`<div class="card"><div class="c-head"><b>Try a sample draft</b></div><p class="muted">This sketch has four sample drafts. In the app, the drafter drafts what you describe.</p><div class="pick">${Object.keys(DT).map((k) => `<button type="button" data-say="${DT[k].ask}">${DT[k].name}</button>`).join('')}</div></div>`);
   const d = { ...dNew(tid, W.dw[tid] ? `${tid}${Object.keys(W.dw).length + 1}` : tid), cant: dCrosses(t) };
   W.dw[d.key] = d;
   W.dwFocus = d.key;
@@ -4292,6 +4321,7 @@ function resetConn() { CONN = clone(CONN0); CSET = null; DEF = clone(DEF0); DEFE
 /* Places a question can be about, with the names the real system holds. A name that isn't here is "not found". */
 const PLACE = {
   jira: { sys: 'jira', noun: 'Jira project', plural: 'projects', link: true, eg: 'https://codesparks.atlassian.net/jira/software/projects/SUP/boards/1', items: { MOCK: 'Practice board', SUP: 'Support', OPS: 'Operations' } },
+  github: { sys: 'github', noun: 'GitHub repository', plural: 'repositories', link: true, eg: 'https://github.com/fastapi/fastapi', items: { 'fastapi/fastapi': 'FastAPI', 'langchain-ai/langgraph': 'LangGraph', 'react/react': 'React' }, moved: { 'facebook/react': 'react/react' } },
   gitlab: { sys: 'gitlab', noun: 'GitLab project', plural: 'projects', link: true, eg: 'https://gitlab.codesparks.example/codesparks/infra', items: { 'codesparks/portal': 'Portal', 'codesparks/agent-hub': 'Agent hub', 'codesparks/infra': 'Infrastructure' } },
   teams: { sys: 'teams', noun: 'Teams channel', plural: 'channels', link: true, eg: 'https://teams.microsoft.com/l/channel/19%3Aabc/Releases', items: { Approvals: 'CODESparks Support', Releases: 'CODESparks Support', General: 'CODESparks Support' } },
   slack: { sys: 'slack', noun: 'Slack channel', plural: 'channels', link: false, items: { '#eng-housekeeping': '', '#eng-releases': '', '#access-review': '', '#general': '' } },
@@ -4303,6 +4333,7 @@ function readLink(place, url) {
   let m;
   if (place === 'confluence' && (m = u.match(/\/pages\/\d+\/([^/?#]+)/))) return decodeURIComponent(m[1]).replace(/\+/g, ' ');
   if (place === 'jira' && (m = u.match(/\/(?:projects|browse)\/([A-Z][A-Z0-9]+)/))) return m[1];
+  if (place === 'github' && (m = u.match(/^(?:https?:\/\/)?github\.com\/([\w.-]+\/[\w.-]+)/))) return m[1];
   if (place === 'gitlab' && (m = u.match(/^(?:https?:\/\/)?[^/]+\/([\w.-]+\/[\w.-]+)/))) return m[1];
   if (place === 'teams' && (m = u.match(/\/channel\/[^/]+\/([^/?#]+)/))) return decodeURIComponent(m[1]).replace(/\+/g, ' ');
   return null;
@@ -4629,6 +4660,7 @@ function dChecks(d) {
     const v = dVal(d, s).value;
     if (!v) return { s, state: 'conn', sys: P.sys, text: sysWhy(P.sys, `list ${P.plural} for the ${s.k.toLowerCase()} question`) };
     if (sysDown(P.sys)) return { s, state: 'conn', sys: P.sys, text: `${sysWhy(P.sys, `check ${v}`)}` };
+    if (P.moved?.[v]) return { s, state: 'ok', text: `${v} moved to ${P.moved[v]}.` };
     if (!(v in P.items)) return { s, state: 'miss', text: `${P.noun} ${v} not found.` };
     return { s, state: 'ok', text: `${P.noun} ${v} found` };
   });

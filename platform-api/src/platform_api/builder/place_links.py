@@ -53,6 +53,8 @@ class Unreached:
     """The system didn't answer, or refused the key, so nothing was looked up."""
 
     words: str
+    answered: bool = False
+    """The system did answer, and `words` say what, so it is never said not to have."""
 
 
 @dataclass(frozen=True)
