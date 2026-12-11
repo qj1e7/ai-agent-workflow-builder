@@ -87,7 +87,9 @@ test('alice opens a workflow from Workflows, presses Run now, and lands on the n
   const run = await backend.run(runId)
   expect(run.use_case_name).toBe(workflow.name)
   expect(run.started_by).toBe('alice')
-  expect((await backend.runs('alice')).filter((r) => r.use_case_name === workflow.name)).toHaveLength(1)
+  // Going live ran it once as a test, after Bob's yes. One press of Run now adds one real run, the one this page opened.
+  const real = (await backend.runs('alice')).filter((r) => r.use_case_name === workflow.name && !r.test)
+  expect(real.map((r) => r.run_id)).toEqual([runId])
   await expect(heading(page)).toBeVisible()
   await shot(page, info, 'p9-04-run-now')
   await context.close()
