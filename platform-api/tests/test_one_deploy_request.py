@@ -1,5 +1,5 @@
 """One press of Deploy to live makes one request, and a decision on it always counts (ADR 0061,
-amendment proposed 11 Dec 2026). CI run 48676028303 caught one press making two: the press and
+amended 11 Dec 2026). CI run 48676028303 caught one press making two: the press and
 the worker each sent one."""
 
 import asyncio

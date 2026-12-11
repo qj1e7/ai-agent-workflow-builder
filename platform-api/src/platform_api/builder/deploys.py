@@ -831,7 +831,7 @@ class Deploys:
         return done.rowcount == 1, due
 
     async def _send(self, deploy: Deploy, ask: DeployAsk) -> Deploy:
-        """The press's one request (ADR 0061, amendment proposed 11 Dec 2026). It goes while this
+        """The press's one request (ADR 0061, amended 11 Dec 2026). It goes while this
         holds the deploy's row and reads it still pressed, so the press and the worker never both
         send, and neither sends for a deploy the other took on or ended. A stop between the send
         and the keep leaves it pressed, and the next send finds the same request by its id.
