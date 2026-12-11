@@ -1866,9 +1866,9 @@ class Fixes:
         author and the publisher of the stopped version: none of them may approve the fix. A
         Planner layout's version names no author, so its owner, who described it, is a party
         only as the owner (the Fable review of W10b, minor 4). For a fix of a change, the
-        stopped version is the one the change was made from, and the change's maker and each
-        person who pressed its Deploy to live or sent it for approval are parties too (ADR 0055,
-        amended 6 Dec 2026)."""
+        stopped version is the one the change was made from, and the change's maker, whoever
+        asked Fix it for me on its practice cases, and each person who pressed its Deploy to live
+        or sent it for approval are parties too (ADR 0055, amended 6 and 9 Dec 2026)."""
         async with self._db.connection("builder") as conn:
             version = await (
                 await conn.execute(
@@ -1885,6 +1885,7 @@ class Fixes:
                     await conn.execute(
                         "SELECT opened_by AS by FROM builder.changes WHERE change_id = %(id)s"
                         " UNION SELECT sent_by FROM builder.changes WHERE change_id = %(id)s"
+                        " UNION SELECT refined_by FROM builder.changes WHERE change_id = %(id)s"
                         " UNION SELECT pressed_by FROM builder.deploys WHERE subject_id = %(id)s"
                         " UNION SELECT s.by FROM builder.deploy_steps s"
                         " JOIN builder.deploys d ON d.deploy_id = s.deploy_id"
@@ -1901,7 +1902,8 @@ class Fixes:
             authors |= {a.by for a in authors_from(version["also"]) if a.by is not None}
             if version["published_by"] is not None:
                 authors.add(UserId(version["published_by"]))
-        # A fix of a change: who made the change, and who pressed its Deploy to live.
+        # A fix of a change: who made the change, who fixed it on practice systems, and who
+        # pressed its Deploy to live.
         authors |= {UserId(c["by"]) for c in change if c["by"] is not None}
         return frozenset(authors)
 
