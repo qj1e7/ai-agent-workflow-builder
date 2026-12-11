@@ -3323,13 +3323,35 @@ function paintDeployFoot(c) {
   const act = $('[data-p-act]', c);
   const bob = W.user === 'bob';
   left.className = 'c-left';
+  /* I1 (ADR 0058, amended 9 Dec 2026): an Operator with n8n access edits a Planner-built draft in the sandbox. Done keeps its next version, still a draft, and ends a request that waits for the version before. */
+  if (d.editing && !bob) {
+    left.innerHTML = nw('Open in your sandbox copy.');
+    act.innerHTML = `<button class="btn" type="button" data-peditdone>${nw('Done in the sandbox')}</button>`;
+    return;
+  }
+  const edit = !bob && W.maint && sbxOn() ? `<button class="btn ghost" type="button" data-pedit>${nw('Edit in the sandbox')}</button>` : '';
   if (d.status === 'sent') {
     left.innerHTML = bob ? nw('This needs your approval to go live.') : 'Waiting for an Approver. You can’t approve your own draft.';
-    act.innerHTML = bob ? `<button class="btn" type="button" data-pappr="${d.key}">${nw('Approve and deploy')}</button>` : '';
+    act.innerHTML = bob ? `<button class="btn" type="button" data-pappr="${d.key}">${nw('Approve and deploy')}</button>` : edit;
     return;
   }
   left.innerHTML = APPR.on ? '' : nw('Approval is off, so it goes live as soon as you deploy it.');
-  act.innerHTML = `<button class="btn" type="button" data-pdeploy>${nw('Deploy to live')}</button>`;
+  act.innerHTML = `${edit}<button class="btn" type="button" data-pdeploy>${nw('Deploy to live')}</button>`;
+}
+function pEdit(c, done) {
+  const d = W.drafts[c.dataset.parts];
+  if (!d || !['built', 'sent'].includes(d.status) || !!d.editing !== done) return;
+  d.editing = !done;
+  if (done) {
+    Object.assign(d, { ver: (d.ver || 1) + 1, sched: { ...d.sched, time: '7:30' }, status: 'built' });
+    const pill = $('[data-p-pill]', c);
+    pill.textContent = 'Draft';
+    pill.dataset.s = 'idle';
+    patchParts(c);
+    $('[data-p-line]', c).innerHTML = line({ steps: pSteps(d), first: short(d.sched) });
+  }
+  paintDeployFoot(c);
+  toast(done ? `Kept as version ${d.ver} of the draft. Deploy it to live when it’s ready.` : 'Opened the sandbox editor. It has only practice keys.');
 }
 function partsStep(btn) {
   const c = btn.closest('[data-parts]');
@@ -3409,7 +3431,7 @@ function turnOn(c) {
   d.status = 'on';
   const id = d.second ? `${d.soft}2` : d.soft;
   if (!W.soft[id]) W.soft[id] = { name: EXTRA[id].name, src: EXTRA[id].src, repo: EXTRA[id].repo, run: null };
-  W.wf[id] = { name: d.name, soft: id, sched: { ...d.sched }, then: d.then, ver: 1, yes: d.then === 'jira', by: 'Alice', on: 'just now' };
+  W.wf[id] = { name: d.name, soft: id, sched: { ...d.sched }, then: d.then, ver: d.ver || 1, yes: d.then === 'jira', by: 'Alice', on: 'just now' };
   W.hist[id] = [{ v: 1, what: 'Built by the Planner', by: 'Alice', on: 'just now', sched: { ...d.sched }, yes: d.then === 'jira' }];
   W.order.push(id);
   W.focus = id;
@@ -5029,6 +5051,8 @@ app.addEventListener('click', (e) => {
   if (pick('[data-tpopen]')) { const k = pick('[data-tpopen]').dataset.tpopen; closeTeams(); $(`[data-parts="${k}"]`)?.scrollIntoView({ block: 'center' }); return; }
   if (pick('[data-pstep]')) { partsStep(pick('[data-pstep]')); return; }
   if (pick('[data-pdeploy]')) { quiet(pDeploy(pick('[data-parts]'))); return; }
+  if (pick('[data-pedit]')) { pEdit(pick('[data-parts]'), false); return; }
+  if (pick('[data-peditdone]')) { pEdit(pick('[data-parts]'), true); return; }
   if (pick('[data-pappr]')) { quiet(pApprove(pick('[data-pappr]').dataset.pappr)); return; }
   if (pick('[data-topen]')) { closeTeams(); quiet(openView('appr')); return; }
   if (pick('[data-tclose-after]')) { const ok = pick('.approve'); closeTeams(); if (ok) quiet(approve()); else decline(); return; }

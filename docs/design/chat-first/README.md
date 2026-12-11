@@ -501,3 +501,15 @@ A check whose system answered never says it didn't. The line says what the syste
 Where to click: draft "React releases to Slack", one of the sample drafts, then look at Checks before sending.
 
 New words: "facebook/react moved to react/react.", "I can’t check facebook/react. GitHub says that repository moved, but its new address couldn’t be read.", and the same start before GitHub's own two lines, "GitHub is limiting how often we can ask it. Try again later." and "GitHub refused the read. Check GitHub’s key on Settings, Systems."
+
+## Edit a Planner-built draft in the sandbox, 12 Dec 2026 (ADR 0058, I1)
+
+A draft the Planner laid out offers Edit in the sandbox beside Deploy to live, for an Operator with n8n access. The app shows it on the draft's page. The copy holds the draft's own blocks, and nothing about a live version is said, since there is none. Done keeps the copy as the draft's next version, tries it on practice systems and says which version it kept. The panel leaves with the copy, so the line is the page's own message.
+
+- A version that can't run on the platform is refused at Done, with why, and the copy stays open to fix.
+- A Deploy to live that waits for an Approver ends at Done, since it asked about the version before. Opening the copy changes nothing.
+- Everyone who edited the draft is a party to its Deploy to live, so none of them can approve it.
+
+Where to click: view as "Alice, with n8n access", set up a release check from Home, then press Edit in the sandbox and Done in the sandbox on its card.
+
+New words: "Kept as version 2 of the draft. Deploy it to live when it’s ready." The refusal at Done and "Open in your sandbox copy." are the words a live workflow's change has.
