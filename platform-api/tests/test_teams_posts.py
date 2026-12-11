@@ -348,7 +348,7 @@ async def test_a_deploy_approvals_outcome_isnt_posted_to_a_new_flow_and_stays_in
 ):
     approvals = await deploy_lab(p)
     await p.connect("approvals", flow(A))
-    request = await approvals.send(ASK)
+    request = await approvals.send(ASK, "dep_1")
     await approvals.work_once()
     assert len(cards_at(p.flow, flow(A))) == 1
 
@@ -363,7 +363,7 @@ async def test_a_deploy_approvals_outcome_isnt_posted_to_a_new_flow_and_stays_in
 async def test_the_approval_rows_warning_counts_the_approvals_waiting_and_posts_nothing(p: Posts):
     approvals = await deploy_lab(p)
     await p.connect("approvals", flow(A))
-    await approvals.send(ASK)
+    await approvals.send(ASK, "dep_1")
     await approvals.work_once()
     async with p.db.transaction("orchestration") as uow:
         await uow.conn.execute(
