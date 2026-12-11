@@ -30,7 +30,7 @@ mkdir -p deploy/local-certs
 mkcert -cert-file deploy/local-certs/localhost.pem -key-file deploy/local-certs/localhost-key.pem localhost 127.0.0.1 ::1
 ```
 
-`mkcert -install` adds a local development certificate authority to your Windows trust store. The generated certificate and private key stay under the ignored `deploy/local-certs/` directory. Start the stack with the HTTPS overlay:
+`mkcert -install` adds a local development certificate authority to your system trust store. The generated certificate and private key stay under the ignored `deploy/local-certs/` directory. Start the stack with the HTTPS overlay:
 
 ```powershell
 docker compose -p wab -f deploy/compose.yaml -f deploy/compose.https.yaml up --build --wait
@@ -42,13 +42,13 @@ The Portal and Vite both send browser requests through the same-origin `/api` pr
 
 To sign in for real against a mock identity provider instead of the dev user switcher, add `compose.oidc.yaml`. It runs `navikt/mock-oauth2-server` with the users alice, bob and carol, sets `AUTH_MODE=oidc`, and publishes no host ports, because the provider's address only resolves inside the compose network. It removes those ports with the `!reset` tag, so it needs Docker Compose 2.24.0 or later. `E2E_AUTH=oidc scripts/e2e.sh` uses it. [docs/auth/entra-setup.md](../docs/auth/entra-setup.md) covers the real provider in Azure.
 
-| Service | Host port |
-|---|---|
-| Portal HTTP | `PORTAL_HOST_PORT`, default 8080 |
-| platform-api | `PLATFORM_API_HOST_PORT`, default 8000 |
-| Portal HTTPS | `PORTAL_HTTPS_HOST_PORT`, default 8081 when local certificates are present |
-| n8n | `N8N_HOST_PORT`, default 5678 |
-| Langfuse, with the `langfuse` profile | `LANGFUSE_HOST_PORT`, default 3000, on localhost only |
+| Service                               | Host port                                                                  |
+| ------------------------------------- | -------------------------------------------------------------------------- |
+| Portal HTTP                           | `PORTAL_HOST_PORT`, default 8080                                           |
+| platform-api                          | `PLATFORM_API_HOST_PORT`, default 8000                                     |
+| Portal HTTPS                          | `PORTAL_HTTPS_HOST_PORT`, default 8081 when local certificates are present |
+| n8n                                   | `N8N_HOST_PORT`, default 5678                                              |
+| Langfuse, with the `langfuse` profile | `LANGFUSE_HOST_PORT`, default 3000, on localhost only                      |
 
 n8n runs our own image, `deploy/n8n/Dockerfile`: the pinned n8n with our node pack, `n8n-node-pack/`, built in. `scripts/pack-smoke.sh` checks that n8n loads it. The n8n editor is at http://localhost:5678. Sign in with `N8N_OWNER_EMAIL` and `N8N_OWNER_PASSWORD` from `deploy/.env`, once `bootstrap` has created the owner.
 
