@@ -1153,6 +1153,7 @@ async def build(settings: Settings) -> Services:
         ),
     )
     deploy_approvals.serve(drafted)
+    home.counts_drafted(drafted.how_many_listed)
     approval_switch = ApprovalSwitch(db, people)
     deploys = Deploys(
         db,

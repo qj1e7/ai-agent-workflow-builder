@@ -1187,6 +1187,18 @@ class DraftedWorkflows:
         Sticky Note in n8n links there. One that couldn't be drafted has nothing to carry on, so
         it is left out, and so is one its drafter discarded. A draft open in the sandbox is asked
         after as a read asks, so a copy the sandbox lost shows in the list's next read."""
+        kept = await self._not_set_up(person, use_case_id)
+        for one in kept:
+            self._ensure_open_copy(one)
+        items = await self._items(kept)
+        return DraftedListView(drafted=sorted(items, key=lambda i: i.saved_at, reverse=True))
+
+    async def how_many_listed(self, person: Principal) -> int:
+        """How many rows `listed` gives this person, for the rail's count of Workflows (I12). It
+        only counts, so it asks after no copy in the sandbox."""
+        return len(await self._items(await self._not_set_up(person, None)))
+
+    async def _not_set_up(self, person: Principal, use_case_id: str | None) -> list[Kept]:
         which = "owner = %s" if use_case_id is None else "use_case_id = %s"
         async with self._db.connection("builder") as conn:
             rows = await (
@@ -1196,11 +1208,10 @@ class DraftedWorkflows:
                     (person.user_id if use_case_id is None else use_case_id,),
                 )
             ).fetchall()
-            kept = [k for r in rows if (k := await _kept(conn, str(r["drafted_id"]))) is not None]
-        for one in kept:
-            self._ensure_open_copy(one)
-        items = [item for one in kept if (item := await self._item(one)) is not None]
-        return DraftedListView(drafted=sorted(items, key=lambda i: i.saved_at, reverse=True))
+            return [k for r in rows if (k := await _kept(conn, str(r["drafted_id"]))) is not None]
+
+    async def _items(self, kept: Sequence[Kept]) -> list[DraftedItemView]:
+        return [item for one in kept if (item := await self._item(one)) is not None]
 
     async def _item(self, kept: Kept) -> DraftedItemView | None:
         """The drafted workflow as Workflows lists it, in the draft card's states, or None when

@@ -1158,3 +1158,21 @@ async def test_a_declined_test_run_of_a_draft_says_why_do_a_test_run_again_would
         ("live", None),
     ]
     assert asked == ["draft"]
+
+
+async def test_the_workflows_count_holds_the_rows_each_person_sees_on_workflows(lab: Lab):
+    """I12: a drafted workflow not set up yet is a row on Workflows for the Operator who described
+    it, so the rail counts it. An Approver who isn't an Operator sees no drafted rows, so his
+    count leaves them out, even when one carries his name."""
+    await workflow(lab)
+    asked: list[str] = []
+
+    async def drafted_by(person: Principal) -> int:
+        asked.append(person.user_id)
+        return 2
+
+    lab.app.state.home.counts_drafted(drafted_by)
+
+    assert (await lab.home("alice"))["workflows"] == 3
+    assert (await lab.home("bob"))["workflows"] == 1
+    assert asked == ["alice"]

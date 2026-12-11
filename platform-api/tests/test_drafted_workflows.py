@@ -75,7 +75,7 @@ from platform_api.orchestration.simulation_gateway import DocumentOut
 from platform_api.orchestration.slack_channels import ChannelList
 from platform_api.shared import TEAM_TIME_ZONE, Principal, UserId
 from tests.conftest import PostgresUrls
-from tests.support import LOCAL_ENV
+from tests.support import ALICE, BOB, CAROL, LOCAL_ENV
 from tests.test_deploy_approvals import Channel
 from tests.test_drafted_layout import hacker_news, release_check
 
@@ -1109,3 +1109,18 @@ async def test_the_approval_step_is_from_your_words_when_the_words_asked_for_one
 
     assert [s["from_words"] for s in plain["approval_steps"]] == [False]
     assert [s["from_words"] for s in asked["approval_steps"]] == [True]
+
+
+async def test_the_count_of_drafted_rows_is_the_rows_the_list_gives(lab: Lab):
+    """I12: the rail counts what Workflows lists, by the list's own rule: each person's own, with
+    none that was discarded, set up or couldn't be drafted."""
+    kept = await lab.start()
+    gone = await lab.start()
+    r = await lab.call("alice", "POST", f"/api/v1/drafted-workflows/{gone['drafted_id']}/discard")
+    assert r.status_code == 200, r.text
+    for person in (ALICE, BOB, CAROL):
+        r = await lab.call(person.user_id, "GET", "/api/v1/drafted-workflows")
+        listed = r.json()["drafted"] if r.status_code == 200 else []
+        assert await lab.drafted.how_many_listed(person) == len(listed), person.user_id
+    listed = (await lab.call("alice", "GET", "/api/v1/drafted-workflows")).json()["drafted"]
+    assert [i["drafted_id"] for i in listed] == [kept["drafted_id"]]
