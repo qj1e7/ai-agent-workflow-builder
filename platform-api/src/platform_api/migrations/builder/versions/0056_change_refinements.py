@@ -14,6 +14,11 @@ def upgrade() -> None:
     # asking again with the same plan answers the same. unchanged says every case passed on the
     # candidate as checked, so nothing new was kept. The rest is as a drafted refinement's.
     #
+    # One refinement for each candidate, while it holds that candidate: once a fix is kept, the
+    # candidate it started from may come back when the copy opens again (I15) and be fixed again,
+    # and a start the agent runtime never took ('not_taken') tried nothing, so it may be tried
+    # again.
+    #
     # builder.changes.refined_by names who asked for the refinement that made its candidate,
     # who is then a party to its Deploy to live, as its opener and its presser are.
     op.execute("""
@@ -32,9 +37,11 @@ def upgrade() -> None:
             handed_back_why text,
             writer_calls integer NOT NULL DEFAULT 0,
             explainer_calls integer NOT NULL DEFAULT 0,
-            simulated jsonb NOT NULL DEFAULT '{}'::jsonb,
-            UNIQUE (change_id, digest)
+            simulated jsonb NOT NULL DEFAULT '{}'::jsonb
         );
+        CREATE UNIQUE INDEX change_refinements_one_for_each_candidate
+            ON builder.change_refinements (change_id, digest)
+            WHERE refined_digest IS NULL AND handed_back_why IS DISTINCT FROM 'not_taken';
         CREATE INDEX change_refinements_by_change
             ON builder.change_refinements (change_id, started_at DESC);
         CREATE TABLE builder.change_refinement_events (

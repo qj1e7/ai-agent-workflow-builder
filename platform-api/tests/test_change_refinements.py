@@ -13,7 +13,11 @@ from typing import Any
 import pytest
 
 from platform_api.builder.change_refinements import (
+    FIX_OFF,
     FIXED_ONCE,
+    FIXING_NOW,
+    NO_MODEL_FIX,
+    NOT_STARTED,
     OFFERED,
     ChangeRefinements,
     fixed_said,
@@ -30,13 +34,15 @@ from platform_api.builder.refinements import OUTSIDE, SETTING, UNPROVEN, RefineS
 from platform_api.builder.simulations import Simulations
 from platform_api.db import json
 from platform_api.orchestration import CauseFound, WorkflowPlan, sandbox_form, workflow_digest
+from platform_api.orchestration.sandbox import copy_owner
 from platform_api.shared import TEAM_TIME_ZONE, Principal
 from tests.support import ALICE, BOB, CAROL
 from tests.test_drafted_refinements import KEY, Models, Runtime, failing, passing
 from tests.test_drafted_simulations import Driver
-from tests.test_drafted_workflows import Editors, Rules
+from tests.test_drafted_workflows import Editors, Rules, Sandbox
 from tests.test_fix_after_a_change import document_of
-from tests.test_fix_approval import CAUSE, PROPOSE, READ, FixLab, fix_lab, fixed
+from tests.test_fix_approval import CAUSE, PROPOSE, READ, FixLab, fix_lab
+from tests.test_fix_approval import fixed as fixed_plan
 from tests.test_fix_of_a_change import CHANGE, carols_subject
 
 pytestmark = pytest.mark.anyio
@@ -53,6 +59,7 @@ class Lab:
     driver: Driver
     runtime: Runtime
     models: Models
+    sandbox: Sandbox
     use_case_id: str = ""
 
     async def view(self, who: Principal = CAROL) -> dict[str, Any]:
@@ -67,6 +74,10 @@ class Lab:
         copy = sandbox_form(base)
         carols_subject(copy)
         document = candidate_of(copy, base, {}, self.use_case_id)
+        # Carol's copy, as the sandbox n8n holds it once Done took it back.
+        self.sandbox.n8n["copy"] = workflow_digest(copy)
+        self.sandbox.held["copy"] = copy
+        self.sandbox.index[(copy_owner("change", CHANGE), workflow_digest(base))] = "copy"
         async with self.fix_lab.db.transaction("builder") as uow:
             await uow.conn.execute(
                 "INSERT INTO builder.changes (change_id, use_case_id, name, base_version,"
@@ -122,11 +133,12 @@ class Lab:
 async def lab(fix_lab: FixLab) -> AsyncIterator[Lab]:
     driver = Driver(answers=[failing(), passing()])
     simulations = Simulations(fix_lab.db, driver)
+    sandbox = Sandbox()
     changes = Changes(
         fix_lab.db,
         fix_lab.lab.approvals,
         Editors(),
-        None,
+        sandbox,
         simulations,
         Rules(),
         fix_lab.deploys,
@@ -143,10 +155,11 @@ async def lab(fix_lab: FixLab) -> AsyncIterator[Lab]:
     )
     refinements.serve(changes)
     changes.serve_refinements(refinements)
+    fix_lab.lab.drafted.serve_side(changes)
     app = fix_lab.lab.client._transport.app  # type: ignore[attr-defined]  # pyright: ignore[reportPrivateUsage, reportAttributeAccessIssue, reportUnknownMemberType]
     app.state.changes = changes
     app.state.change_refinements = refinements
-    yield Lab(fix_lab, changes, refinements, simulations, driver, runtime, models)
+    yield Lab(fix_lab, changes, refinements, simulations, driver, runtime, models, sandbox)
 
 
 # Test 1: when it is offered
@@ -209,7 +222,7 @@ async def test_the_fix_starts_from_the_change_s_candidate_with_the_failed_case(l
 async def test_a_proven_fix_replaces_the_candidate_and_is_checked_again(lab: Lab):
     before = await lab.checked()
     await lab.call_start(ALICE)
-    plan = fixed(await lab.candidate())
+    plan = fixed_plan(await lab.candidate())
     await lab.proven(plan)
 
     stored = await lab.store(plan)
@@ -238,7 +251,7 @@ async def test_a_proven_fix_replaces_the_candidate_and_is_checked_again(lab: Lab
 async def test_a_fix_that_changes_another_block_keeps_nothing(lab: Lab):
     await lab.checked()
     await lab.call_start(ALICE)
-    plan = fixed(await lab.candidate())
+    plan = fixed_plan(await lab.candidate())
     wider = plan.model_copy(
         update={
             "blocks": [
@@ -261,7 +274,7 @@ async def test_a_fix_that_changes_another_block_keeps_nothing(lab: Lab):
 async def test_a_fix_that_changes_a_setting_keeps_nothing(lab: Lab):
     await lab.checked()
     await lab.call_start(ALICE)
-    plan = fixed(await lab.candidate())
+    plan = fixed_plan(await lab.candidate())
     [first, *rest] = plan.settings
     other = plan.model_copy(
         update={"settings": [first.model_copy(update={"value": "other/repo"}), *rest]}
@@ -279,7 +292,7 @@ async def test_a_fix_no_simulation_here_passed_keeps_nothing(lab: Lab):
     await lab.call_start(ALICE)
 
     with pytest.raises(NotStored) as refused:
-        await lab.store(fixed(await lab.candidate()))
+        await lab.store(fixed_plan(await lab.candidate()))
 
     assert refused.value.words == UNPROVEN
 
@@ -290,7 +303,7 @@ async def test_a_fix_no_simulation_here_passed_keeps_nothing(lab: Lab):
 async def test_the_fixed_change_still_asks_an_approver_and_the_asker_is_a_party(lab: Lab):
     await lab.checked()
     await lab.call_start(ALICE)
-    plan = fixed(await lab.candidate())
+    plan = fixed_plan(await lab.candidate())
     await lab.proven(plan)
     await lab.store(plan)
     await lab.simulations.settle()
@@ -312,7 +325,7 @@ async def test_a_fix_writes_nothing_and_posts_nothing(lab: Lab):
     n8n, channel = lab.fix_lab.lab.n8n, lab.fix_lab.lab.channel
     sent, posted = len(n8n.sent), len(channel.posted)
     await lab.call_start(ALICE)
-    plan = fixed(await lab.candidate())
+    plan = fixed_plan(await lab.candidate())
     await lab.proven(plan)
     await lab.store(plan)
     await lab.simulations.settle()
@@ -353,3 +366,179 @@ async def test_the_public_route_starts_it_for_an_operator_only(lab: Lab):
 
     assert bob.status_code == 403
     assert (carol.status_code, carol.json()["refinement"]["state"]) == (200, "refining")
+
+
+# The 10 Dec review of #420
+
+
+async def fixed_change(lab: Lab) -> None:
+    """Carol's change was fixed by Fix it for me, which Alice asked for, and checked again."""
+    await lab.checked()
+    await lab.call_start(ALICE)
+    plan = fixed_plan(await lab.candidate())
+    await lab.proven(plan)
+    await lab.store(plan)
+    await lab.simulations.settle()
+
+
+async def test_a_change_opened_again_and_done_unchanged_is_offered_a_fix_again(lab: Lab):
+    """Must fix 1. Edit in the sandbox puts back Carol's own copy, without the fix (I15). Done
+    with no edit reads that back, so the candidate is the one the fix started from. It wasn't
+    fixed, so nothing says it was, and Fix it for me is offered again."""
+    await fixed_change(lab)
+    lab.driver.answers = [failing()]
+
+    reopened = await lab.changes.open(lab.use_case_id, CAROL)
+    assert getattr(reopened, "state", None) == "open"
+    done = await lab.changes.done(CHANGE, CAROL)
+    assert getattr(done, "state", None) in ("read_back", "checked"), done
+    await lab.simulations.settle()
+    after = await lab.view()
+
+    assert after["state"] == "checked"
+    assert after["refinement"]["state"] == "offered", after["refinement"]
+    assert after["refinement"]["said"] == OFFERED
+    again = await lab.call_start(ALICE)
+    assert again["refinement"]["state"] == "refining"
+    assert len(lab.runtime.started) == 2
+
+
+async def test_a_start_the_runtime_never_took_can_be_tried_again(lab: Lab):
+    """Should fix 2. Nothing was tried, so the one fix of this candidate isn't used up."""
+    await lab.checked()
+    lab.runtime.raises = True
+
+    refused = await lab.changes_start(ALICE)
+
+    assert getattr(refused, "words", None) == NOT_STARTED
+    assert (await lab.view())["refinement"]["state"] == "offered"
+    lab.runtime.raises = False
+    assert (await lab.call_start(ALICE))["refinement"]["state"] == "refining"
+
+
+async def test_the_route_says_the_runtime_didn_t_start_it(lab: Lab):
+    await lab.checked()
+    lab.runtime.raises = True
+
+    r = await lab.fix_lab.call("carol", "POST", f"/api/v1/changes/{CHANGE}/refinements")
+
+    assert (r.status_code, r.json()["detail"]) == (409, NOT_STARTED), "words the panel shows"
+
+
+async def test_safety_who_asked_for_the_fix_can_t_approve_its_deploy(lab: Lab):
+    """Should fix 3, ADR 0055's test 3: the asker is a party, so their yes is refused."""
+    await fixed_change(lab)
+    pressed = await lab.changes.deploy(CHANGE, CAROL)
+    assert getattr(pressed, "state", None) == "sent"
+    await lab.fix_lab.lab.approvals.work_once()
+    deploy = await lab.fix_lab.deploys.of_subject(CHANGE)
+    assert deploy is not None and deploy.approval_id is not None
+    approval_id = str(deploy.approval_id)
+
+    alice = await lab.fix_lab.decide(approval_id, "alice")
+    bob = await lab.fix_lab.decide(approval_id, "bob")
+
+    assert alice.status_code == 403, "Alice asked for the fix in it"
+    assert bob.status_code == 201, bob.text
+
+
+async def test_a_fix_s_rounds_count_in_what_it_says_once_fixed(lab: Lab):
+    """Should fix 3. Through the coordinator's own routes: a round, then the fixed version."""
+    await lab.checked()
+    await lab.call_start(ALICE)
+    [asked] = lab.runtime.started
+    fix_id = asked.request.fix_id
+    base = f"/internal/v1/changes/{CHANGE}/refinements/{fix_id}"
+    headers = {FIX_TOKEN_HEADER: asked.token}
+    client = lab.fix_lab.lab.client
+    round_one = {
+        "kind": "fix_round",
+        "data": {"fix_id": fix_id, "round": 1, "passed": 1, "scenarios": 1, "progress": True},
+    }
+    plan = fixed_plan(await lab.candidate())
+    await lab.proven(plan)
+
+    noted = await client.post(f"{base}/events", json=round_one, headers=headers)
+    body = {"version": plan.model_dump(mode="json"), "cause": CAUSE}
+    stored = await client.post(f"{base}/revisions", json=body, headers=headers)
+    assert noted.status_code == 200, noted.text
+    assert stored.status_code == 200, stored.text
+    proposed = {"kind": "fix_proposed", "data": {"fix_id": fix_id, **stored.json()}}
+    told = await client.post(f"{base}/events", json=proposed, headers=headers)
+    await lab.simulations.settle()
+
+    assert told.json() == {"refused": None}, told.text
+    after = await lab.view()
+    assert (after["refinement"]["state"], after["refinement"]["said"]) == ("refined", fixed_said(1))
+
+
+async def test_refusals_on_this_route_name_fix_it_for_me(lab: Lab):
+    """Should fix 4. One name per fact: the button says Fix it for me, and so do its refusals."""
+    await lab.checked()
+    await lab.call_start(ALICE)
+    assert getattr(await lab.changes_start(ALICE), "words", None) == FIXING_NOW
+
+    lab.refinements.settings = RefineSettings(on=False, signing_key=KEY, platform_url="x")
+    assert getattr(await lab.changes_start(ALICE), "words", None) == FIX_OFF
+
+
+async def test_a_model_gone_since_the_offer_is_named_in_fix_it_for_me_s_words(
+    lab: Lab, monkeypatch: pytest.MonkeyPatch
+):
+    await lab.checked()
+    shown = iter([True, False])
+    access = lab.models.access
+
+    async def once() -> Any:
+        return await access() if next(shown) else None
+
+    monkeypatch.setattr(lab.models, "access", once)
+
+    assert getattr(await lab.changes_start(ALICE), "words", None) == NO_MODEL_FIX
+
+
+async def test_nothing_is_offered_for_a_copy_no_plan_holds(
+    lab: Lab, monkeypatch: pytest.MonkeyPatch
+):
+    """Nit: no button that would answer "This change can't be fixed here.", as a copy with
+    something a plan can't hold would."""
+    assert (await lab.checked())["refinement"] is not None
+
+    async def no_plan(_: str) -> None:
+        return None
+
+    monkeypatch.setattr(lab.fix_lab.lab.drafted, "change_plan", no_plan)
+
+    assert (await lab.view())["refinement"] is None
+
+
+async def test_the_fixed_candidate_and_its_mark_are_kept_together(
+    lab: Lab, monkeypatch: pytest.MonkeyPatch
+):
+    """Nit: one transaction. Should keeping the mark fail, the candidate stays as it was, so a
+    fixed copy is never labelled "I couldn't fix it"."""
+    await lab.checked()
+    async with lab.fix_lab.db.connection("builder") as conn:
+        before = await (
+            await conn.execute("SELECT digest FROM builder.changes WHERE change_id = %s", (CHANGE,))
+        ).fetchone()
+    assert before is not None
+    await lab.call_start(ALICE)
+    plan = fixed_plan(await lab.candidate())
+    await lab.proven(plan)
+
+    async def breaks(*_: object) -> None:
+        raise RuntimeError("the database went away")
+
+    monkeypatch.setattr("platform_api.builder.change_refinements._mark_refined", breaks)
+    with pytest.raises(RuntimeError):
+        await lab.store(plan)
+
+    async with lab.fix_lab.db.connection("builder") as conn:
+        row = await (
+            await conn.execute(
+                "SELECT digest, refined_by FROM builder.changes WHERE change_id = %s", (CHANGE,)
+            )
+        ).fetchone()
+    assert row is not None
+    assert (row["digest"], row["refined_by"]) == (before["digest"], None)
