@@ -22,7 +22,13 @@ from dataclasses import asdict, dataclass, replace
 from datetime import datetime, timedelta
 from typing import Any, Final, Literal, Protocol
 
-from platform_api.monitoring import NOTHING_READ_YET, not_found_words, our_block_words, stop_words
+from platform_api.monitoring import (
+    NOTHING_READ_YET,
+    missing_field_words,
+    not_found_words,
+    our_block_words,
+    stop_words,
+)
 from platform_api.orchestration.agents import CardInput, CardSpec, InputKind
 from platform_api.orchestration.approvals import (
     ApprovalRequest,
@@ -33,6 +39,7 @@ from platform_api.orchestration.approvals import (
 from platform_api.orchestration.block_sources import OURS, source_stop
 from platform_api.orchestration.cards import TOOL_RULES
 from platform_api.orchestration.key_shapes import KEY_SHAPE, shaped_like_a_key
+from platform_api.orchestration.missing_fields import MissingField
 from platform_api.orchestration.runs import (
     NO_ANSWER,
     TEST_PASSED,
@@ -57,6 +64,7 @@ from platform_api.orchestration.runs import (
     deadline,
     execution_linked,
     holder_of,
+    may_have_changed,
     sentence,
     state_name,
     working_on,
@@ -185,6 +193,12 @@ class ExecutionFacts:
     started_at: datetime | None = None
     """When n8n started it, by n8n's own clock, which says whether its start came in time. None
     when n8n gave none."""
+    missing: tuple[MissingField, ...] = ()
+    """The fields its blocks named so far that their data didn't have, the running block's own
+    included."""
+    changed: tuple[str, ...] | None = ()
+    """n8n's own blocks that could change or send something, which it ran so far, as for a
+    failure. None when n8n's record holds no workflow for it, so nobody can tell."""
 
 
 class N8nReads(Protocol):
@@ -1461,6 +1475,8 @@ class Finished:
     changed: tuple[str, ...] | None = ()
     """n8n's own blocks that could change or send something, which the execution ran, as for a
     failure. None when n8n's record holds no workflow for it, so nobody can tell."""
+    missing: tuple[MissingField, ...] = ()
+    """The fields its blocks named that their data didn't have."""
 
 
 @dataclass(frozen=True)
@@ -1581,6 +1597,14 @@ def block_failure(failed: FailedExecution, read_anything: bool, refused_read: bo
     words = failure_words(failed, read_anything)
     own = failed.own_error if stop is None else None
     return Failure(FailureReason.WORKFLOW_NODE_ERROR, words, retryable, failed.node, own)
+
+
+def missing_failure(missing: MissingField, changed: tuple[str, ...] | None) -> Failure:
+    """How a field that isn't there fails its run, with the run's blocks that could change or send
+    something. The data is the same on a retry, so the run can't be retried."""
+    words = missing_field_words(missing.block, missing.field, missing.source)
+    said = words if changed == () else f"{words} {may_have_changed(changed)}"
+    return Failure(FailureReason.WORKFLOW_NODE_ERROR, said, False, missing.block)
 
 
 def fail_by_report(
