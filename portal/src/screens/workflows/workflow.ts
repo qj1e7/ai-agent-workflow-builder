@@ -2,7 +2,7 @@ import { ApiError } from '../../api/client'
 import { againMoving } from '../../api/draftedQueries'
 import { lowerStart } from '../../api/labels'
 import { pressOnce, type Latch, type Outcome } from '../../api/latch'
-import type { Day, DeployAgainView, Me, RunView, ScheduleSaveIn, UseCaseView, VersionSchedule, VersionView } from '../../api/types'
+import type { Day, DeployAgainView, Me, RunView, UseCaseView, VersionSchedule, VersionView, WorkflowScheduleSave } from '../../api/types'
 import { agentIdentity } from '../../ui/agents'
 import { andList, declinedOfSteps, declinedRecord, runPill, scheduleShort, stageWords, type NameOf, type NextRun, type StageFacts } from '../run/words'
 import { faceId } from '../agents/agents'
@@ -307,9 +307,9 @@ interface SaverTies {
  * What a save does with the platform's answer: close the form and say so, or show the refusal and, if the workflow changed or is gone,
  * read it again. A change since the form was opened closes it, so the workflow read again shows the new schedule in its place.
  */
-export function scheduleSaver(mutate: (body: ScheduleSaveIn, answers: SavedAnswers) => void, { useCaseId, now, say, refocus, reread, stale }: SaverTies) {
+export function scheduleSaver(mutate: (body: WorkflowScheduleSave, answers: SavedAnswers) => void, { useCaseId, now, say, refocus, reread, stale }: SaverTies) {
   const rereadIfOutOfDate = rereadWhenOutOfDate(useCaseId, refocus, reread)('schedule')
-  return (body: ScheduleSaveIn, form: FormAnswers): void =>
+  return (body: WorkflowScheduleSave, form: FormAnswers): void =>
     mutate(body, {
       onSuccess: (view) => {
         form.onSuccess()

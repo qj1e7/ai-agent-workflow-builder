@@ -742,7 +742,7 @@ describe('what happens when a schedule is saved', () => {
       reread: (id) => seen.push(`reread ${id}`),
       stale: () => seen.push('closed, the workflow read again shows in its place'),
     })
-    save({ day: 'monday', at: '09:00', expected_version: 1 }, form)
+    save({ day: 'monday', at: '09:00', expected_version: 1, expected_schedule: null }, form)
     return seen
   }
 

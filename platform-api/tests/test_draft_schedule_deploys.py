@@ -6,6 +6,7 @@ from typing import Any
 
 import pytest
 
+from platform_api.builder.lifecycle_http import CHANGED_SINCE_OPENED
 from platform_api.builder.versions import run_digest, schedule_of
 from platform_api.orchestration.schedule import Schedule
 from platform_api.orchestration.schedule_store import ScheduleBook
@@ -100,6 +101,50 @@ async def test_safety_a_schedule_saved_after_the_press_ends_the_request_for_the_
     again = await own.planner.press(use_case_id, user="carol")
     assert again.status_code == 200, again.text
     assert (await own.planner.read(use_case_id, user="carol"))["approval_link"] != link
+
+
+@pytest.mark.parametrize("live", [False, True], ids=["still a draft", "live since"])
+async def test_a_schedule_saved_from_an_old_read_of_a_draft_never_replaces_a_teammate_s(
+    own: N8nLab, live: bool
+):
+    """A draft is version 1 until it is changed live, so the version alone can't say that Carol set
+    a time after Alice opened the page. Alice's save names the schedule she read as well."""
+    use_case_id = await draft_without_a_time(own)
+    path = f"/api/v1/use-cases/{use_case_id}/schedule"
+    read = {"expected_version": 1, "expected_schedule": None}
+    friday = {"day": "friday", "at": "17:30"}
+    assert (await own.lab.call("carol", "PUT", path, {**friday, **read})).status_code == 200
+    if live:
+        await own.planner.deployed(use_case_id)
+    before = await view(own, use_case_id)
+
+    stale = await own.lab.call("alice", "PUT", path, {**DAILY_EIGHT, **read})
+
+    assert (stale.status_code, stale.json()["detail"]) == (409, CHANGED_SINCE_OPENED)
+    after = await view(own, use_case_id)
+    assert after == before and after["version"] == 1
+    assert (after["schedule"]["day"], after["schedule"]["owner_name"]) == ("friday", "Carol")
+    read_again = {"expected_version": 1, "expected_schedule": friday}
+    saved = await own.lab.call("alice", "PUT", path, {**DAILY_EIGHT, **read_again})
+    assert saved.status_code == 200, saved.text
+    assert saved.json()["schedule"]["day"] == "every_day"
+
+
+async def test_a_refused_save_on_a_draft_leaves_the_request_that_waits(own: N8nLab):
+    use_case_id = await draft_without_a_time(own)
+    path = f"/api/v1/use-cases/{use_case_id}/schedule"
+    saved = await own.lab.call("carol", "PUT", path, {**DAILY_EIGHT, "expected_version": 1})
+    assert saved.status_code == 200, saved.text
+    assert (await own.planner.press(use_case_id, user="carol")).status_code == 200
+    await own.planner.work()
+    link = (await own.planner.read(use_case_id, user="carol"))["approval_link"]
+
+    monday = {"day": "monday", "at": "09:00", "expected_version": 1, "expected_schedule": None}
+    stale = await own.lab.call("alice", "PUT", path, monday)
+
+    assert stale.status_code == 409, stale.text
+    assert (await own.planner.read(use_case_id, user="carol"))["approval_link"] == link
+    assert (await own.planner.approve(link.rsplit("/", 1)[1])).status_code == 201
 
 
 async def test_saving_the_same_schedule_keeps_the_request_that_waits(own: N8nLab):

@@ -300,7 +300,7 @@ describe('saving and undoing from the card', () => {
       GET: (path: string) => (sent.push([path]), answered({ versions: [version(2, 'chat'), version(1, null)] })),
     } as unknown as ApiClient
     const options = chatScheduleOptions(client, queryClient, 'me')
-    const change = { useCaseId: 'uc_01JB8', schedule: { day: 'monday' as const, at: '08:00' }, known: 1 }
+    const change = { useCaseId: 'uc_01JB8', schedule: { day: 'monday' as const, at: '08:00' }, known: 1, seen: { day: 'weekdays' as const, at: '08:00' } }
 
     const saved = await options.mutationFn(change)
     options.onSuccess(saved)
@@ -308,7 +308,7 @@ describe('saving and undoing from the card', () => {
 
     expect(saved.newest).toEqual(version(2, 'chat'))
     expect(sent).toEqual([
-      ['/api/v1/use-cases/{use_case_id}/schedule', { params: { path: { use_case_id: 'uc_01JB8' } }, body: { day: 'monday', at: '08:00', via: 'chat', expected_version: 1 } }],
+      ['/api/v1/use-cases/{use_case_id}/schedule', { params: { path: { use_case_id: 'uc_01JB8' } }, body: { day: 'monday', at: '08:00', via: 'chat', expected_version: 1, expected_schedule: { day: 'weekdays', at: '08:00' } } }],
       ['/api/v1/use-cases/{use_case_id}/versions'],
     ])
     expect(queryClient.getQueryState(keys.useCase('me', 'uc_01JB8'))?.isInvalidated).toBe(true)
@@ -321,7 +321,7 @@ describe('saving and undoing from the card', () => {
     const refused = { error: { detail: CHANGED_SINCE_OPENED }, response: { ok: false, status: 409 } }
     const client = { PUT: () => Promise.resolve(refused), GET: () => Promise.reject(new Error('nothing to read')) } as unknown as ApiClient
     const options = chatScheduleOptions(client, queryClient, 'me')
-    const change = { useCaseId: 'uc_01JB8', schedule: { day: 'monday' as const, at: '08:00' }, known: 1 }
+    const change = { useCaseId: 'uc_01JB8', schedule: { day: 'monday' as const, at: '08:00' }, known: 1, seen: { day: 'weekdays' as const, at: '08:00' } }
 
     const failure = await options.mutationFn(change).catch((error: unknown) => error)
     options.onSettled(undefined, failure, change)
@@ -332,7 +332,7 @@ describe('saving and undoing from the card', () => {
     const now = editView(EDIT, NO_PICKS, read({ day: 'friday', at: '17:30' }, 2))
     expect(openSay(EDIT, now, null)).toBe('Morning new-ticket check changed since I read it, and runs every Friday at 17:30 now. Ask again to change it.')
     const same = editView(EDIT, NO_PICKS, read(WEEKDAYS, 2))
-    expect(pressSave(same, read(WEEKDAYS, 2)), 'read again with the same schedule, Save sends the version read now').toMatchObject({ kind: 'send', known: 2 })
+    expect(pressSave(same, read(WEEKDAYS, 2)), 'read again with the same schedule, Save sends the version and the schedule read now, as a draft keeps its version').toMatchObject({ kind: 'send', known: 2, seen: WEEKDAYS })
   })
 
   it('saves the watchlist’s schedule through its own route, with the version the card read', async () => {

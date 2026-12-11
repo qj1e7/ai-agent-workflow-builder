@@ -81,6 +81,7 @@ from platform_api.builder.models import (
     OffBecause,
     PlanOut,
     RepublishIn,
+    ScheduleIn,
     SuggestOut,
     SweepOut,
     ToolList,
@@ -244,6 +245,18 @@ _IN_N8N = (
 )
 """Read once the use case's row is locked. Locking it joined to its version would drop the row
 when a save waited on the lock had moved the current version on."""
+
+
+@dataclass(frozen=True)
+class SeenSchedule:
+    """The day and time a workflow's page shows, or None in both for no schedule."""
+
+    day: str | None
+    at: str | None
+
+    @classmethod
+    def of(cls, schedule: ScheduleIn | UseCaseSchedule | None) -> SeenSchedule:
+        return cls(None, None) if schedule is None else cls(schedule.day, schedule.at)
 
 
 def _schedule_view(
@@ -1131,7 +1144,8 @@ class Builder:
         A new schedule publishes a new version. Saving the same one again publishes none.
         Saving is not a write to Jira or Confluence, so it needs no approval. An own workflow's
         new schedule is saved in n8n first (ENGINE-PLAN 2.5). A save made from a version that
-        is no longer in use changes nothing."""
+        is no longer in use changes nothing, and neither does one made from another schedule than
+        the one it has now, which a draft's version doesn't say."""
         # Read the workflow before the lock, so the lock holds one connection and no more.
         view = await self.get_use_case(use_case_id, principal)
         if view is None:
@@ -1141,8 +1155,15 @@ class Builder:
         if view.made_in_n8n_by is not None:
             return ScheduleInN8n()
         after = Schedule(body.day, body.at, self._zone)
+        named = "expected_schedule" in body.model_fields_set
+        seen = SeenSchedule.of(body.expected_schedule) if named else None
         match await self._publish(
-            use_case_id, principal, body.via, lambda _, __: Publish(after), body.expected_version
+            use_case_id,
+            principal,
+            body.via,
+            lambda _, __: Publish(after),
+            body.expected_version,
+            seen,
         ):
             case None:
                 return None
@@ -1236,6 +1257,7 @@ class Builder:
         via: Via,
         decide: Callable[[Sequence[Version], bool], Undo],
         expected: int | None = None,
+        seen: SeenSchedule | None = None,
     ) -> Undo | InN8nRefused | None:
         """Publishes what `decide` makes of the versions, and saves its schedule. The builder
         cannot write orchestration's schedules, so the schedule is saved in its own transaction,
@@ -1269,6 +1291,8 @@ class Builder:
             if not isinstance(state, Draft | On | Paused | ChangedOutside):
                 return None
             if expected is not None and row["current_version"] != expected:
+                return ChangedSince()
+            if seen is not None and seen != await self._schedule_now(uow.conn, use_case_id, row):
                 return ChangedSince()
             draft = isinstance(state, Draft)
             versions = [] if draft else await versions_of(uow.conn, use_case_id)
@@ -1796,6 +1820,16 @@ class Builder:
             return N8nNotReady(NO_ERROR_WORKFLOW)
         changed = with_schedule(row["document"], decided.after, use_case_id, error_workflow)
         return N8nNotReady(NOT_ONE_SCHEDULE) if changed is None else changed
+
+    async def _schedule_now(
+        self, conn: Connection, use_case_id: str, row: Mapping[str, Any]
+    ) -> SeenSchedule:
+        """The schedule the workflow's page shows now, for a save that names the one it read."""
+        version = (use_case_id, row["current_version"])
+        in_use = await (await conn.execute(_IN_N8N, version)).fetchone()
+        assert in_use is not None
+        saved = await self._schedules.get(UseCaseId(use_case_id))
+        return SeenSchedule.of(_schedule_view({**row, **in_use}, saved, self._zone))
 
     async def _scheduled_draft(
         self,

@@ -287,7 +287,7 @@ function WorkflowView({ useCase, me, now, onReread }: ViewProps) {
       },
     })
     const send = { useCaseId: id, inUse: useCase.version, via: 'page' } as const
-    if (action.kind === 'resave') saveAgain.mutate({ day: action.day, at: action.at, expected_version: useCase.version }, answers((view) => scheduleSavedWords(view, now)))
+    if (action.kind === 'resave') saveAgain.mutate({ day: action.day, at: action.at, expected_version: useCase.version, expected_schedule: { day: action.day, at: action.at } }, answers((view) => scheduleSavedWords(view, now)))
     else rollback.mutate({ ...send, version: action.to }, answers((view) => backToVersionToast(action.to, view.version)))
   }
 

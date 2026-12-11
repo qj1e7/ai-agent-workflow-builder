@@ -131,6 +131,8 @@ export type ScheduleView = Schemas['ScheduleView']
 export type ScheduleHold = Schemas['ScheduleHold']
 export type ScheduleIn = Schemas['ScheduleIn']
 export type ScheduleSaveIn = Schemas['ScheduleSaveIn']
+/** A workflow's schedule save, with the version and the schedule the person read. */
+export type WorkflowScheduleSave = ScheduleSaveIn & { readonly expected_schedule: ScheduleIn | null }
 export type Day = Schemas['Day']
 export type Trigger = Schemas['Trigger']
 
