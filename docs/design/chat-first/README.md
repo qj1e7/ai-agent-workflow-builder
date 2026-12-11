@@ -491,3 +491,13 @@ In a narrow window the drafted card's step line wraps onto more rows, two for fi
 Where to click: send the sample draft's words with ". Colour them by team" added, then open the drafted workflow's page. Make the window narrow to see the line wrap.
 
 New words: none on the card. On the drafted workflow's page, the app's own "Left out: “Colour them by team”. It was set up without that part."
+
+## A repository that moved, 11 Dec 2026 (I10)
+
+When GitHub answers that a repository moved, its check before Deploy to live follows the move and passes if the new repository answers. The line says where it went, once. Runs read the new repository too. The draft keeps the name the person gave.
+
+A check whose system answered never says it didn't. The line says what the system answered instead, and Deploy to live still waits. A mark that isn't a pass or a miss reads "Not checked" to a screen reader.
+
+Where to click: draft "React releases to Slack", one of the sample drafts, then look at Checks before sending.
+
+New words: "facebook/react moved to react/react.", "I can’t check facebook/react. GitHub says that repository moved, but its new address couldn’t be read.", and the same start before GitHub's own two lines, "GitHub is limiting how often we can ask it. Try again later." and "GitHub refused the read. Check GitHub’s key on Settings, Systems."
