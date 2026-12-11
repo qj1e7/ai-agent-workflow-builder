@@ -19,6 +19,7 @@ from platform_api.builder.deploys import (
     NOT_THE_MOVED_VERSION,
     TEST_DIDNT_START,
     TEST_FAILED,
+    TEST_NEEDS_A_MODEL,
     Deploy,
     Deploys,
     HeldNow,
@@ -47,6 +48,7 @@ from platform_api.builder.service import (
     NOT_TAKEN,
     UNREAD_TEST,
     DeployedVersion,
+    NoModelToRun,
     NoTestRun,
     NotMovedYet,
     NotThatVersion,
@@ -485,6 +487,8 @@ class BuilderTrials:
                 return run_id
             case NoTestRun(words) | NotMovedYet(words):
                 return Stop(words)
+            case NoModelToRun():
+                return Stop(TEST_NEEDS_A_MODEL)
             case _:
                 return Stop(TEST_DIDNT_START)
 
@@ -1149,6 +1153,7 @@ async def build(settings: Settings) -> Services:
         ),
     )
     deploy_approvals.serve(drafted)
+    home.counts_drafted(drafted.how_many_listed)
     approval_switch = ApprovalSwitch(db, people)
     deploys = Deploys(
         db,
@@ -1166,6 +1171,8 @@ async def build(settings: Settings) -> Services:
     deploys.also_each_round(draft_tests.work_once)
     builder.serve_draft_tests(draft_tests)
     watchlist.carried = deploys.fill_missing
+    if builder.moves is not None:
+        builder.moves.carried = deploys.fill_missing
     planner_deploys = PlannerDeploys(
         db,
         deploy_approvals,
@@ -1176,6 +1183,7 @@ async def build(settings: Settings) -> Services:
         simulations=use_case_simulations,
     )
     builder.when_deleted(planner_deploys.deleted)
+    builder.when_draft_changed(planner_deploys.draft_changed)
     drafted.serve_side(planner_deploys.side)
     redeploys = Redeploys(
         db,

@@ -153,7 +153,7 @@ describe('the set-up card before Set up', () => {
     )
     expect(text(render(offered))).toBe('You didn’t pick this, so it wasn’t saved.')
     const picked: CardKept = { form, draft: 'drf-1', phase: { kind: 'open' }, keeping: 'keeps' }
-    expect(text(render(offered, { kept: picked }))).toBe('Saved as a draft. Open it from Workflows to carry on.')
+    expect(text(render(offered, { kept: picked }))).toBe('Saved as a draft. Open it from Saved drafts on Home to carry on.')
   })
 
   it('keeps nothing once Build it with any n8n block handed its request to the drafter, whatever it was', () => {

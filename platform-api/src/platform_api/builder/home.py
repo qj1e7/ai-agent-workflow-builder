@@ -1,4 +1,4 @@
-from collections.abc import Callable, Sequence
+from collections.abc import Awaitable, Callable, Sequence
 from datetime import datetime
 from typing import Protocol
 
@@ -332,7 +332,10 @@ class HomeOut(WireModel):
         "leave after 30 days."
     )
     coming_up: ComingUp | None = Field(description="The workflow that runs next, if any.")
-    workflows: int = Field(description="How many workflows the team has.")
+    workflows: int = Field(
+        description="How many rows this person sees on Workflows: the team's workflows, and for "
+        "an Operator the drafted workflows they described that aren't set up yet."
+    )
     fixes: list[FixItem] = Field(
         description="Workflows that can't run, which this person has a button for: a version "
         "that needs a fix, or, for an Operator, one the platform turned off. They are part of "
@@ -616,6 +619,11 @@ class Home:
         self._connections = connections
         self._addresses = addresses
         self._setups = setups
+        self._drafted: Callable[[Principal], Awaitable[int]] | None = None
+
+    def counts_drafted(self, listed: Callable[[Principal], Awaitable[int]]) -> None:
+        """How many drafted workflows Workflows lists for a person, bound once they are built."""
+        self._drafted = listed
 
     async def _names(self) -> dict[UserId, str]:
         return {p.user_id: p.display for p in await self._people.listed()}
@@ -676,6 +684,8 @@ class Home:
         connections = await self._connections.needing_attention() if operator else []
         addresses = await self._addresses.needing_attention() if operator else []
         replied = await self._requests.replied(viewer)
+        # Workflows shows drafted rows to an Operator only (I12).
+        drafted = await self._drafted(viewer) if operator and self._drafted is not None else 0
         return HomeOut(
             approvals=needs.approvals,
             approvals_total=needs.approvals_total,
@@ -702,7 +712,7 @@ class Home:
             following_up_next=following.next,
             replied=replied,
             coming_up=_coming_up(use_cases),
-            workflows=len(use_cases),
+            workflows=len(use_cases) + drafted,
             fixes=fix_items(use_cases, operator),
             addresses=[_address(a) for a in addresses],
             connections=[_connection(c) for c in connections],

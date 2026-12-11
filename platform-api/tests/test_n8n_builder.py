@@ -239,6 +239,7 @@ def planner_for(
         simulations=getattr(lab.app.state, "use_case_simulations", None),
     )
     builder.when_deleted(planner_deploys.deleted)
+    builder.when_draft_changed(planner_deploys.draft_changed)
     drafted.serve_side(planner_deploys.side)
     redeploys = Redeploys(
         db,

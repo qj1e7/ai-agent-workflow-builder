@@ -36,7 +36,20 @@ const steps = (page: Page) => page.getByRole('list', { name: 'Steps of this run'
 const faceTick = (step: Locator) => step.locator('[data-face] circle[fill="var(--green)"]').evaluate((circle) => getComputedStyle(circle.parentElement ?? circle).opacity)
 /** Under the waiting gate, once the platform says the request is in Teams: who may decide it, never the person whose run it is. */
 const sentLine = (page: Page) => page.locator('li[data-state="wait"] [data-sent]')
-const SENT_TO_BOB = /^Sent to (.+, )?Bob( and .+|, .+)? in Teams$/
+/** Approvers decide in the Portal, and Teams carries the notice (69b44a40c). */
+const SENT_TO_BOB = /^Sent to (.+, )?Bob( and .+|, .+)? in Teams, to decide in the Portal$/
+/** What the Teams card says, in place of Approve and Decline, for a request whose run brought items to its step (DG-ASK). */
+const SEE_EVERY_ITEM = 'See every item on the approval page before you decide.'
+/**
+ * The page's words outside What the run read. That section shows every item the run brought to the step, in full, and the
+ * agents' report is one of them (ADR 0061, DG-ASK), so it is data there and never a summary anywhere else.
+ */
+const outsideWhatItRead = (page: Page) =>
+  page.getByRole('main').evaluate((main) => {
+    const copy = main.cloneNode(true) as HTMLElement
+    copy.querySelector('[aria-labelledby="ask-what-read"]')?.remove()
+    return copy.textContent
+  })
 
 test('alice starts a check; bob opens the waiting run, sees the ticket it will create, approves, and watches it reach Done', async ({ browser, backend }, info) => {
   const { runId, approvalId } = await backend.waitingRun('alice')
@@ -76,7 +89,7 @@ test('alice starts a check; bob opens the waiting run, sees the ticket it will c
   await showHistory(bob)
   await expect(bob.locator('li[aria-current="step"]')).toContainText('Waiting for approval')
   expect(await runLinks(bob), 'amber dashes lead into the yes that waits, and the links into the steps done are solid').toEqual(['solid', 'wait', 'todo'])
-  await expect(steps(bob), 'the line is the workflow’s blocks and nothing else').toHaveText([/Started by Alice$/, /Read every source$/, /Ask an Approver\s*Sent to .+ in Teams$/, /Create Jira tickets$/])
+  await expect(steps(bob), 'the line is the workflow’s blocks and nothing else').toHaveText([/Started by Alice$/, /Read every source$/, /Ask an Approver\s*Sent to .+ in Teams, to decide in the Portal$/, /Create Jira tickets$/])
   await expect(sentLine(bob), 'the gate says who the request went to in Teams, and never Alice, whose run it is').toHaveText(SENT_TO_BOB)
   expect(await faceTick(steps(bob).nth(1)), 'the agent that finished looks done when the page opens').toBe('1')
   await shot(bob, info, 'p5-02-bob-waiting')
@@ -121,9 +134,11 @@ test('the link in a Teams message opens the run page at the decision', async ({ 
   await teams.click()
   const drawer = page.getByRole('dialog', { name: 'Teams, practice copy' })
   const card = drawer.locator(`li[data-approval-id="${approvalId}"]`)
-  // The card a real Teams channel gets: one link to the approval page at its full address. Bob may decide, so the drawer also gives him Approve and Decline.
+  // The card a real Teams channel gets: one link to the approval page at its full address. Bob may decide, but the card shows the
+  // run's items cut short, so it sends him to the page to see them all, with no Approve or Decline in the drawer (DG-ASK).
   await expect(card.getByRole('link', { name: 'Open in AI Workflow Builder' })).toHaveAttribute('href', new RegExp(`^https?://[^/]+/approvals/${approvalId}$`))
-  await expect(card.getByRole('button', { name: /^(Approve|Decline)$/ })).toHaveText(['Approve', 'Decline'])
+  await expect(card).toContainText(SEE_EVERY_ITEM)
+  await expect(card.getByRole('button', { name: /^(Approve|Decline)$/ })).toHaveCount(0)
   await shot(page, info, 'p5-02-teams-drawer')
   await card.getByRole('link', { name: 'Open in AI Workflow Builder' }).click()
   await expect(page).toHaveURL(new RegExp(`/approvals/${approvalId}$`))
@@ -141,8 +156,11 @@ test('the link in a Teams message opens the run page at the decision', async ({ 
   await context.close()
 })
 
-test('the Teams drawer gives the person who started the run no Approve or Decline, and Bob’s Decline there ends the run as on the page', async ({ browser, backend }) => {
+test('the Teams drawer gives no Approve or Decline on a request with items, neither to the person who started the run nor to Bob, who is sent to the page', async ({ browser, backend }) => {
   const { runId, approvalId } = await backend.waitingRun('alice')
+  const forBob = await backend.get<{ read: unknown[]; you_can_decide: boolean }>('bob', `/api/v1/approvals/${approvalId}`)
+  expect(forBob.read.length, 'the check brings its report to the Ask an Approver step as an item').toBeGreaterThan(0)
+  expect(forBob.you_can_decide, 'bob may decide, on the approval page').toBe(true)
 
   const aliceContext = await devContext(browser, 'alice')
   const alice = await aliceContext.newPage()
@@ -151,6 +169,7 @@ test('the Teams drawer gives the person who started the run no Approve or Declin
   const aliceCard = alice.getByRole('dialog', { name: 'Teams, practice copy' }).locator(`li[data-approval-id="${approvalId}"]`)
   await expect(aliceCard.getByRole('link', { name: 'Open in AI Workflow Builder' })).toBeVisible({ timeout: 15_000 })
   await expect(aliceCard.getByRole('button', { name: /^(Approve|Decline)$/ })).toHaveCount(0)
+  await expect(aliceCard, 'she can’t decide her own run, so nothing asks her to').not.toContainText(SEE_EVERY_ITEM)
   await aliceContext.close()
 
   const bobContext = await devContext(browser, 'bob')
@@ -158,9 +177,10 @@ test('the Teams drawer gives the person who started the run no Approve or Declin
   await bob.goto('/')
   await bob.getByRole('button', { name: /^Teams, practice copy, \d+ (or more )?approvals? waiting for you$/ }).click()
   const bobCard = bob.getByRole('dialog', { name: 'Teams, practice copy' }).locator(`li[data-approval-id="${approvalId}"]`)
-  await bobCard.getByRole('button', { name: 'Decline', exact: true }).click()
-  await expect(bobCard).toContainText('You declined this.', { timeout: 30_000 })
-  await expect.poll(async () => (await backend.get<{ steps: { status: string }[] }>('bob', `/api/v1/approvals/${approvalId}`)).steps.map((step) => step.status), { timeout: 60_000 }).toEqual(['declined'])
+  await expect(bobCard, 'the card shows the items cut short, so bob decides on the page, after he sees them all').toContainText(SEE_EVERY_ITEM, { timeout: 15_000 })
+  await expect(bobCard.getByRole('button', { name: /^(Approve|Decline)$/ })).toHaveCount(0)
+  const open = (await backend.get<{ steps: { status: string }[] }>('bob', `/api/v1/approvals/${approvalId}`)).steps.map((step) => step.status)
+  expect(open, 'the drawer decided nothing').toEqual(['open'])
   expect((await backend.tickets()).filter((ticket) => ticket.run_id === runId)).toEqual([])
   await bobContext.close()
 })
@@ -186,7 +206,16 @@ for (const phone of [false, true]) {
     await expect(page.locator('#decision')).toContainText(/Where\s*Jira project MOCK on the practice Jira\s*Summary/)
     await expect(page.locator('#decision'), 'when it went to Teams').toContainText(/An Approver decides in the Portal \(notice in Teams (\d{1,2}:\d{2}|\w{3} \d{1,2} \w{3}, \d{1,2}:\d{2})\)\./)
     await expect(page.getByRole('main'), 'the AI’s summary, Not checked and the old rows are gone from the page').not.toContainText(/Summary by AI|Not checked|Why you|What will be written/)
-    await expect(page.getByRole('main')).not.toContainText(answered.found)
+    await expect(part(page, 'What the run read'), 'the run’s items show in full, and the agents’ report is one of them (DG-ASK)').toContainText(answered.found)
+    expect(await outsideWhatItRead(page), 'the agents’ report is never a summary anywhere else on the page').not.toContain(answered.found)
+    await expect(part(page, 'What the run read'), 'the findings read as rows under plain labels, with List beside them').toContainText(/Findings\s*List\s*Software id\s*sw_\w+\s*State\s*behind/)
+    await expect(part(page, 'What the run read'), 'never as JSON').not.toContainText('"software_id"')
+    const names = part(page, 'What the run read').getByRole('button', { name: 'Show field names', exact: true })
+    await names.focus()
+    await page.keyboard.press('Enter')
+    await expect(part(page, 'What the run read'), 'each field’s own name is a key press away, under its label (principle 11)').toContainText(/Software id\s*software_id\s*sw_\w+/)
+    await part(page, 'What the run read').getByRole('button', { name: 'Hide field names', exact: true }).press('Enter')
+    await expect(part(page, 'What the run read')).not.toContainText('software_id')
     await expect(page.getByRole('main'), 'today’s rule: no stop time or backup is named').not.toContainText(/backup|expires|reminder/i)
     await expect(page.getByRole('button', { name: /^(Approve|Decline)$/ })).toHaveCount(2)
     await expect(page.getByRole('button', { name: 'Ask Alice', exact: true })).toBeVisible()
@@ -299,7 +328,9 @@ test('the waiting gate pulses while the page is in view and pauses while the tab
   await context.close()
 })
 
-test('scenario B: a stopped run opens on the three answers, an Operator retries it on the page, and an Approver is told who can', async ({ browser, backend }, info) => {
+test('scenario B: a stopped run opens on the three answers, an Operator retries it on the page, and an Approver is told who can', async ({ browser, backend, baseURL }, info) => {
+  // Safe to retry says Yes only with an AI model connected, so this test connects one itself, whatever ran before it.
+  await connectMockModel(String(baseURL))
   let runId = ''
   try {
     await setMockGithubMode('unavailable')
@@ -852,15 +883,10 @@ test.describe('what a run didn’t check', () => {
       undefined,
       [201],
     )
-    const made = await backend.post<{ use_case_id: string }>(
-      user,
-      '/api/v1/agent-use-cases',
-      { name: `Weekly summary ${tag}`, instruction: 'Every Friday, sum up the tickets we closed this week in MOCK.', agents: [{ card_id: card.card_id, values: { 'Jira project': 'MOCK' } }] },
-      undefined,
-      [201],
-    )
-    if (user === 'carol') carolsWorkflows.push(made.use_case_id)
-    const runId = await backend.checkNow(user, made.use_case_id)
+    // Only a deployed version runs, so the layout goes through Deploy to live before Run now (ADR 0061).
+    const useCaseId = await backend.setUpLive(user, { name: `Weekly summary ${tag}`, instruction: 'Every Friday, sum up the tickets we closed this week in MOCK.', agents: [{ card_id: card.card_id, values: { 'Jira project': 'MOCK' } }] })
+    if (user === 'carol') carolsWorkflows.push(useCaseId)
+    const runId = await backend.checkNow(user, useCaseId)
     await backend.waitForState(runId, ['awaiting_approval'])
     const approvalId = await backend.approvalIdOf(runId)
     leftWaiting.push(approvalId)

@@ -12,6 +12,7 @@ import pytest
 
 from platform_api.bootstrap import LoadedWorkflow, record_status
 from platform_api.db import Database
+from platform_api.orchestration.missing_fields import MissingField
 from platform_api.orchestration.n8n import (
     PLATFORM_API_SCOPES,
     ChangedInN8n,
@@ -23,6 +24,8 @@ from platform_api.orchestration.n8n import (
     RetryRefused,
     StillRetrying,
     Written,
+    held_record,
+    kept_form,
     publisher_of,
     same_as_sent,
 )
@@ -478,7 +481,8 @@ def failures_for(n8n: FakeN8n) -> N8nWorkflows:
     return N8nWorkflows(api_for(n8n), None)  # type: ignore[arg-type]
 
 
-RAN = ExecutionFacts("wf1", "webhook", None, None, "v1")
+RAN = ExecutionFacts("wf1", "webhook", None, None, "v1", changed=None)
+"""The fake's record holds no workflow, so nobody can tell what the execution changed."""
 READ_BLOCK = {"name": "Read release", "type": "CUSTOM.wabRead"}
 """The failed block as the fake's error names it."""
 
@@ -520,7 +524,9 @@ async def test_the_execution_of_a_start_is_found_by_the_nonce_in_its_start_item(
     found = await failures.started_by("wf1", "start_a", since)
 
     started = datetime(2026, 12, 4, 12, 25, 16, 942000, tzinfo=UTC)
-    facts = ExecutionFacts("wf1", "webhook", None, "start_a", "v1", started_at=started)
+    facts = ExecutionFacts(
+        "wf1", "webhook", None, "start_a", "v1", started_at=started, changed=None
+    )
     assert found == StartedExecution(N8nExecutionId("81"), facts), "n8n's own start time"
     assert "82" not in n8n.data_reads, "one started before the start is never read whole"
     assert await failures.started_by("wf1", "start_c", since) is None
@@ -583,7 +589,7 @@ async def test_a_failure_is_the_block_and_the_words_from_n8n_s_own_record() -> N
     assert await failures.failure(N8nExecutionId("45")) == FailedExecution(
         N8nExecutionId("45"), RAN, "Read release", "GitHub had a problem.", READ_BLOCK, None
     )
-    retried = ExecutionFacts("wf1", "webhook", N8nExecutionId("44"), "start_1", "v1")
+    retried = ExecutionFacts("wf1", "webhook", N8nExecutionId("44"), "start_1", "v1", changed=None)
     assert await failures.failure(N8nExecutionId("46")) == FailedExecution(
         N8nExecutionId("46"), retried, "Compare", None, None, None
     )
@@ -677,6 +683,61 @@ async def test_an_end_names_n8n_s_own_blocks_that_ran_and_could_change_or_send_s
 
     assert ended == Finished(N8nExecutionId("46"), ("Post to the API", "Create an issue"))
     assert "46" in n8n.data_reads, "an end is read whole, once n8n says it ended"
+
+
+def with_a_wrong_field(n8n: FakeN8n, execution: str) -> None:
+    """Its Title block named `tag`, which the release Fetch releases read doesn't have."""
+    held = n8n.executions[execution]
+    title = {"name": "Title", "parameters": {"value": "={{ 'New release ' + $json.tag }}"}}
+    held["workflowData"] = {"nodes": [{"name": "Fetch releases"}, title], "connections": {}}
+    items = [{"json": {"tag_name": "1.2.16"}}]
+    run_data = held["data"]["resultData"]["runData"]
+    run_data["Fetch releases"] = [{"data": {"main": [items]}}]
+    if held["status"] == "success":
+        run_data["Title"] = [{"source": [{"previousNode": "Fetch releases"}], "data": {"main": []}}]
+        return
+    source = {"main": [{"previousNode": "Fetch releases"}]}
+    head = {"node": {"name": "Title"}, "data": {"main": [items]}, "source": source}
+    held["data"]["executionData"] = {"nodeExecutionStack": [head]}
+
+
+NO_TAG = (MissingField("Title", "tag", "Fetch releases"),)
+
+
+async def test_a_field_the_data_does_not_have_is_read_from_n8n_s_record() -> None:
+    n8n = FakeN8n()
+    n8n.execution("45", "running")
+    n8n.execution("46", "success")
+    with_a_wrong_field(n8n, "45")
+    with_a_wrong_field(n8n, "46")
+
+    facts = await N8nExecutions(api_for(n8n)).execution(N8nExecutionId("45"))
+    assert facts is not None and facts.missing == NO_TAG, "the block that runs now is read too"
+    ended = await failures_for(n8n).ended(N8nExecutionId("46"))
+    assert isinstance(ended, Finished) and ended.missing == NO_TAG
+
+
+async def test_a_record_the_check_cannot_work_out_still_reads(
+    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    """The sweep reads every open run's execution, so one odd record may hold up no other run."""
+
+    def breaks(*_: Any, **__: Any) -> Any:
+        raise RuntimeError("an odd record")
+
+    monkeypatch.setattr("platform_api.orchestration.n8n.missing_fields", breaks)
+    n8n = FakeN8n()
+    n8n.execution("46", "success")
+    ended = await failures_for(n8n).ended(N8nExecutionId("46"))
+    assert isinstance(ended, Finished) and ended.missing == ()
+    assert "could not look for missing fields in n8n execution 46" in caplog.text
+
+
+async def test_the_copy_the_platform_kept_holds_no_data_so_no_field_reads_as_missing() -> None:
+    n8n = FakeN8n()
+    n8n.execution("46", "success")
+    with_a_wrong_field(n8n, "46")
+    assert held_record(kept_form(n8n.executions["46"])).missing == ()
 
 
 async def test_a_failure_without_the_workflow_takes_the_block_from_n8n_s_error() -> None:

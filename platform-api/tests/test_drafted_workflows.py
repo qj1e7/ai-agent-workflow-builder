@@ -75,7 +75,7 @@ from platform_api.orchestration.simulation_gateway import DocumentOut
 from platform_api.orchestration.slack_channels import ChannelList
 from platform_api.shared import TEAM_TIME_ZONE, Principal, UserId
 from tests.conftest import PostgresUrls
-from tests.support import LOCAL_ENV
+from tests.support import ALICE, BOB, CAROL, LOCAL_ENV
 from tests.test_deploy_approvals import Channel
 from tests.test_drafted_layout import hacker_news, release_check
 
@@ -514,7 +514,14 @@ class Lab:
             user, "POST", f"/api/v1/drafted-workflows/{view['drafted_id']}/answers", body
         )
         assert r.status_code == status, r.text
-        return r.json()
+        if r.status_code != 200:
+            return r.json()
+        # An answer keeps a new revision, whose copy in the sandbox is made in the background,
+        # and Deploy to live waits for it ("Waiting for the sandbox"), as the card shows. So the
+        # draft comes back once its copy is made, as a person sees it when the card offers
+        # Deploy to live, never while it is still building: a press straight after an answer
+        # otherwise raced the copy, and lost it on a slow runner.
+        return await self.mine(view["drafted_id"], user)
 
     async def read(self, drafted_id: str) -> dict[str, Any]:
         r = await self.call("bob", "GET", f"/api/v1/drafted-workflows/{drafted_id}")
@@ -621,6 +628,33 @@ async def test_the_drafter_gets_the_words_unchanged_and_the_team_s_facts_but_no_
     assert facts.jira_projects == ["MOCK"]
     assert facts.repositories == ["fastapi/fastapi"]
     assert "bob" not in facts.model_dump_json() and "Bob" not in facts.model_dump_json()
+
+
+async def test_an_answer_hands_the_draft_back_once_its_sandbox_copy_is_made(
+    lab: Lab, monkeypatch: pytest.MonkeyPatch
+):
+    """CI's flaky deploy tests (10 Dec): an answer keeps a new revision and asks for its copy in
+    the sandbox in the background, and Deploy to live waits for that copy. The Lab handed the
+    draft back without waiting, so a press straight after it raced the copy, and on a slow
+    runner was refused with "Waiting for the sandbox". Here the copy is held until the Lab
+    waits for it, so a Lab that doesn't wait loses that race every time."""
+    view = await lab.start(answered=False)
+    gate = lab.sandbox.gate = asyncio.Event()
+    settle = lab.drafted.settle
+
+    async def waits_for_the_copy() -> None:
+        gate.set()
+        await settle()
+
+    monkeypatch.setattr(lab.drafted, "settle", waits_for_the_copy)
+    try:
+        view = await lab.answer(view, APPROVERS, choice=ANY_APPROVER)
+        pressed = await lab.deploy(view["drafted_id"], view["revision"])
+    finally:
+        gate.set()
+
+    assert pressed.status_code == 200, pressed.text
+    assert view["sandbox"]["state"] == "built"
 
 
 async def test_a_drafted_release_check_with_nothing_needed_and_no_flags_can_be_sent(lab: Lab):
@@ -1075,3 +1109,18 @@ async def test_the_approval_step_is_from_your_words_when_the_words_asked_for_one
 
     assert [s["from_words"] for s in plain["approval_steps"]] == [False]
     assert [s["from_words"] for s in asked["approval_steps"]] == [True]
+
+
+async def test_the_count_of_drafted_rows_is_the_rows_the_list_gives(lab: Lab):
+    """I12: the rail counts what Workflows lists, by the list's own rule: each person's own, with
+    none that was discarded, set up or couldn't be drafted."""
+    kept = await lab.start()
+    gone = await lab.start()
+    r = await lab.call("alice", "POST", f"/api/v1/drafted-workflows/{gone['drafted_id']}/discard")
+    assert r.status_code == 200, r.text
+    for person in (ALICE, BOB, CAROL):
+        r = await lab.call(person.user_id, "GET", "/api/v1/drafted-workflows")
+        listed = r.json()["drafted"] if r.status_code == 200 else []
+        assert await lab.drafted.how_many_listed(person) == len(listed), person.user_id
+    listed = (await lab.call("alice", "GET", "/api/v1/drafted-workflows")).json()["drafted"]
+    assert [i["drafted_id"] for i in listed] == [kept["drafted_id"]]

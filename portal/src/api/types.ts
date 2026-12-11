@@ -26,6 +26,7 @@ export type ApprovalView = Schemas['ApprovalView']
 export type GuardedStepView = Schemas['GuardedStepView']
 export type ReadItemView = Schemas['ReadItemView']
 export type ReadFieldView = Schemas['ReadFieldView']
+export type ReadRowView = Schemas['ReadRowView']
 export type ApprovalActionView = Schemas['ApprovalActionView']
 export type ApprovalRef = Schemas['ApprovalRef']
 export type ApprovalStepView = Schemas['platform_api__wire__ApprovalStepView']
@@ -130,6 +131,8 @@ export type ScheduleView = Schemas['ScheduleView']
 export type ScheduleHold = Schemas['ScheduleHold']
 export type ScheduleIn = Schemas['ScheduleIn']
 export type ScheduleSaveIn = Schemas['ScheduleSaveIn']
+/** A workflow's schedule save, with the version and the schedule the person read. */
+export type WorkflowScheduleSave = ScheduleSaveIn & { readonly expected_schedule: ScheduleIn | null }
 export type Day = Schemas['Day']
 export type Trigger = Schemas['Trigger']
 

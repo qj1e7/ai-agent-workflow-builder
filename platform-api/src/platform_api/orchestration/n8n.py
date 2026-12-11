@@ -11,7 +11,7 @@ import secrets
 import time
 from collections import OrderedDict
 from collections.abc import Awaitable, Callable, Collection, Mapping, Sequence
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime, timedelta
 from enum import Enum
 from typing import Any, Final, Literal, Protocol, cast
@@ -21,6 +21,7 @@ from pydantic import BaseModel, ConfigDict, Field, JsonValue, TypeAdapter, Valid
 
 from platform_api.db import Database
 from platform_api.orchestration.block_sources import own_error
+from platform_api.orchestration.missing_fields import MissingField, missing_fields
 from platform_api.orchestration.n8n_calls import (
     Ended,
     ExecutionFacts,
@@ -665,6 +666,10 @@ class ExecutionRecord:
     execution's data."""
     started_at: datetime | None = None
     """When n8n started it, by n8n's clock."""
+    missing: tuple[MissingField, ...] = ()
+    """The fields its blocks named that their data didn't have, the block that runs now
+    included. Read only with the execution's data, from n8n's own record, never from the copy
+    the platform kept, which holds no data."""
 
 
 @dataclass(frozen=True)
@@ -1119,7 +1124,7 @@ def _kept_try(given: Mapping[str, Any], start: bool) -> dict[str, Any]:
 def held_record(held: Mapping[str, Any]) -> ExecutionRecord:
     """An execution as n8n sent it, read as any execution n8n holds is."""
     try:
-        return _record_of(TypeAdapter(_ExecutionOut).validate_python(held))
+        return replace(_record_of(TypeAdapter(_ExecutionOut).validate_python(held)), missing=())
     except ValidationError:
         raise N8nError("a kept execution is in a shape the platform does not know") from None
 
@@ -1149,7 +1154,19 @@ def _record_of(execution: _ExecutionOut) -> ExecutionRecord:
         execution.wait_till,
         _fields(_at(execution.data, *result, "error")) or None,
         execution.started_at,
+        _missing(execution),
     )
+
+
+def _missing(execution: _ExecutionOut) -> tuple[MissingField, ...]:
+    """Every read of an execution comes through here, the sweep's included, which settles all the
+    runs. So a record this can't work out finds nothing missing, and holds up no other run."""
+    now_at = _running(execution) if execution.status in VOUCHED else None
+    try:
+        return missing_fields(execution.workflow_data or {}, _fields(execution.data), now_at=now_at)
+    except Exception:
+        log.exception("could not look for missing fields in n8n execution %s", execution.id)
+        return ()
 
 
 def _running(execution: _ExecutionOut) -> str | None:
@@ -1812,6 +1829,8 @@ def _facts(record: ExecutionRecord) -> ExecutionFacts:
         record.settings,
         record.running,
         record.started_at,
+        record.missing,
+        _changed(record, record.ran),
     )
 
 
@@ -2211,7 +2230,7 @@ class N8nWorkflows:
         if record is None or record.status not in ENDED:
             return None
         if record.status == "success":
-            return Finished(execution_id, _changed(record, record.ran))
+            return Finished(execution_id, _changed(record, record.ran), record.missing)
         return _failed(execution_id, record)
 
     async def failure(

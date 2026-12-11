@@ -8,9 +8,10 @@ import { deskOf, desksReducer, panelOf, type Changing, type DeskAction, type Des
 import { newCardMemory, type CardMemory } from './cardMemory'
 import type { CardStart } from './SetupCard'
 import { askOf, chatOf, isThinking, type Thread } from './threadState'
+import { SAVED_DRAFTS } from './SavedDrafts'
 
 export const SEND_FAILED = 'That didn’t send. Try again.'
-export const DRAFT_SAVED = 'Your draft is saved. Find it on Workflows.'
+export const DRAFT_SAVED = `Your draft is saved. Find it under ${SAVED_DRAFTS}.`
 
 export interface OpenPanel {
   readonly item: PanelItem

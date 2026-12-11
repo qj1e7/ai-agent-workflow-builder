@@ -3,7 +3,7 @@
   "drafted_id": "chg_01JCHANGERELEASE",
   "revision": 2,
   "name": "Release check",
-  "digest": "3010042a2cf17c598896001b47b5e9580996550f78a6f016112274133ad35314",
+  "digest": "20a5fcf6e29acded7b38af7eb704fb1bc1169032c5c3c5fd4eac852318e79740",
   "approval": {
     "approval_id": "apr_01JCHANGERELEASE",
     "link": "/deploy-approvals/apr_01JCHANGERELEASE",

@@ -455,7 +455,11 @@ def lifecycle_fixtures() -> dict[str, WireModel | list[WireModel]]:
         "builder/draft.in.json": DRAFT_IN,
         "builder/drafts.json": DRAFTS,
         "builder/schedule.in.json": UseCaseScheduleIn(
-            day="monday", at="08:00", via="chat", expected_version=1
+            day="monday",
+            at="08:00",
+            via="chat",
+            expected_version=1,
+            expected_schedule=ScheduleIn(day="weekdays", at="08:00"),
         ),
         "builder/undo.in.json": UndoIn(via="page"),
         "builder/use-case.versioned.json": VERSIONED,

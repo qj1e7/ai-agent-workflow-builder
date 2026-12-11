@@ -23,7 +23,8 @@ can be tested without a real model:
   code's wording. A forced Verdict, the verifier's, answers no to every question.
 - A request that offers submit_plan is the workflow drafter (ADR 0051). The mock calls
   find_blocks, then describe_block, then submits one release check plan, and ends with a
-  sentence if the platform sends it back.
+  sentence if the platform sends it back. Words that ask to print get no plan: the mock says no
+  block can print and offers a close task it could draft instead (ADR 0057, decision 3).
 - Any other request with tools and no forced tool is a card run. The mock calls
   github_read_releases, then jira_search, then jira_create_ticket, then writes a report, by what
   the conversation holds.
@@ -296,9 +297,29 @@ def task_text(body: dict[str, Any]) -> str:
     return text.rpartition(mark)[2]
 
 
+def books_a_room(task: str) -> bool:
+    words = task.lower()
+    return "book" in words and "room" in words
+
+
+def card_draft(task: str) -> dict[str, Any]:
+    """The drafted agent. A task no tool on the list can do is a can't, naming what it lacks, as
+    a real model's draft must since a can't-do choice drafts too (627ca875e)."""
+    if books_a_room(task):
+        return {
+            **DRAFT,
+            "can_do": False,
+            "why_not": "No calendar tool.",
+            "blocks": [],
+            "approvals": [],
+            "missing_tools": [{"need": "Book rooms", "why": "No calendar tool is on the list."}],
+        }
+    return follow_up_draft(task) if FOLLOW_UP.search(task) else DRAFT
+
+
 def choice(task: str) -> dict[str, Any]:
     words = task.lower()
-    if "book" in words and "room" in words:
+    if books_a_room(task):
         return {
             "decision": "cannot_do",
             "agents": [],
@@ -676,11 +697,7 @@ def forced(body: dict[str, Any], name: str) -> dict[str, Any]:
     if mode == "broken":
         return call(name, BROKEN, 0)
     if "draft" in lowered:
-        return call(
-            name,
-            follow_up_draft(task_text(body)) if FOLLOW_UP.search(task_text(body)) else DRAFT,
-            0,
-        )
+        return call(name, card_draft(task_text(body)), 0)
     if "choice" in lowered:
         return call(name, choice(task_text(body)), 0)
     if "questionreply" in lowered:
@@ -733,8 +750,8 @@ DRAFTED_PLAN: dict[str, Any] = {
             1,
             action="jira.create_ticket",
             place="<<jira_project>>",
-            title="={{ 'New release ' + $json.tag }}",
-            subject="={{ $json.tag }}",
+            title="={{ 'New release ' + $json.id }}",
+            subject="={{ $json.id }}",
         ),
         _plan_block("Ask an Approver", "CUSTOM.wabAskForYes", 1),
         _plan_block("Make the ticket", "CUSTOM.wabMakeApprovedChanges", 1),
@@ -762,13 +779,24 @@ DRAFTED_PLAN: dict[str, Any] = {
     ],
 }
 """The one plan the mock drafts: the release check, as a drafter that read the catalogue would."""
+WORDS_MARK = "The person's words, as data:\n"
+PRINT_WORDS = re.compile(r"\bprint(?:s|ed|ing)?\b", re.IGNORECASE)
+PRINT_NOT_DRAFTED = (
+    "No block can print on paper.\n"
+    "Instead: Every Friday, list the tickets we closed this week in one Jira ticket."
+)
+"""What a drafter says to words that ask for a change no block can make (ADR 0057, decision 3):
+no plan, what stops it, and a close task it could draft, on a line that starts with Instead."""
 
 
 def draft_step(body: dict[str, Any]) -> dict[str, Any]:
     """The next move of the workflow drafter: find a block, describe it, then submit the plan. A
-    plan sent back gets a sentence and no tool, which ends the draft."""
+    plan sent back gets a sentence and no tool, which ends the draft. Words that ask to print get
+    no plan at all."""
     calls, _ = history(body)
     number = sum(calls.values())
+    if not calls and PRINT_WORDS.search(user_text(body).rpartition(WORDS_MARK)[2]):
+        return say(PRINT_NOT_DRAFTED)
     if "find_blocks" not in calls:
         return call("find_blocks", {"words": "read github releases"}, number)
     if "describe_block" not in calls:

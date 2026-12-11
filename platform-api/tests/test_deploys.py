@@ -40,7 +40,9 @@ from platform_api.builder.deploys import (
     never_live,
     still_in_place,
 )
+from platform_api.builder.drafted_settings import ANY_APPROVER, APPROVERS
 from platform_api.builder.drafted_workflows import CONNECTED_IT
+from platform_api.builder.drafted_workflows import Refused as DraftRefused
 from platform_api.builder.layout import CREATE_TICKET, NEWER, lay_out
 from platform_api.builder.n8n_facts import BuilderWorkflowFacts
 from platform_api.builder.versions import SCHEDULE_TYPE, run_digest, with_schedule
@@ -63,10 +65,10 @@ from platform_api.settings import GITHUB_API, settings_from_env
 from platform_api.shared import ApprovalId, UserId
 from platform_api.wiring import TELL_SYSTEMS, deploy_systems
 from tests.conftest import PostgresUrls
-from tests.support import BOB, LOCAL_ENV, NOW, TEAM_ZONE
+from tests.support import ALICE, BOB, LOCAL_ENV, NOW, TEAM_ZONE
 from tests.test_access_review import access_review
 from tests.test_drafted_layout import block, release_check
-from tests.test_drafted_workflows import HELD, Lab, Rules, drafted, lab, without_an_ask
+from tests.test_drafted_workflows import HELD, WORDS, Lab, Rules, drafted, lab, without_an_ask
 from tests.test_layout import AGENT_CARDS, ERROR_WORKFLOW, RELEASE_CHECK
 
 pytestmark = pytest.mark.anyio
@@ -128,6 +130,28 @@ async def test_a_draft_deployed_with_a_risk_note_keeps_it_in_its_version_s_findi
     assert [(row["grade"], row["findings"]) for row in rows] == [
         ("can_run", ["“Make the ticket” makes its changes with no approval on each run."])
     ]
+
+
+async def test_the_workflow_a_draft_sets_up_keeps_the_planner_s_crosses_as_left_out(lab: Lab):
+    """What the Planner crossed on the words it sent to the drafter is what the workflow was set up
+    without, under Left out on its page, as Set it up keeps it for a card from our blocks."""
+    started = await lab.drafted.start(ALICE, WORDS, left_out=["Colour them by team"])
+    assert not isinstance(started, DraftRefused)
+    view = await lab.mine(started.drafted_id, "alice")
+    if view["question"] == APPROVERS:
+        view = await lab.answer(view, APPROVERS, "alice", choice=ANY_APPROVER)
+
+    after = await lab.deployed(view, user="carol")
+
+    assert (after["state"], after["deploy"]["state"]) == ("deployed", "on")
+    async with lab.db.connection("builder") as conn:
+        row = await (
+            await conn.execute(
+                "SELECT left_out FROM builder.use_cases WHERE use_case_id = %s",
+                (after["deploy"]["use_case_id"],),
+            )
+        ).fetchone()
+    assert row is not None and row["left_out"] == ["Colour them by team"]
 
 
 async def test_bob_s_approve_and_deploy_moves_tests_and_turns_it_on_as_the_presser(lab: Lab):

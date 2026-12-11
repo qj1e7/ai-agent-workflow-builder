@@ -911,6 +911,12 @@ details.rule > p {
   font-weight: var(--fw-regular);
 }
 
+/* What a sandbox change changed: plain lines, in line with the words above them. */
+.bannerMore .changeLines {
+  padding-left: 0;
+  list-style: none;
+}
+
 .banner > :nth-child(n + 4) {
   grid-column: 2 / -1;
   font-weight: var(--fw-regular);

@@ -43,6 +43,27 @@
   padding-top: 16px;
 }
 
+/* A small line that wraps (a drafted card's) takes more rows in a narrow card instead of scrolling sideways (team lead, 11 Dec
+   2026). Each step gets an equal column of at least --least, and the link from a row's last step is clipped at the edge, so it
+   reads as going on below. */
+@container (max-width: 520px) {
+  .small.wraps .track {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(var(--least), 1fr));
+    gap: 12px 8px;
+    width: auto;
+    overflow-x: clip;
+  }
+
+  .small.wraps .step {
+    width: auto;
+  }
+
+  .small.wraps .link {
+    width: calc(100% + 8px);
+  }
+}
+
 .large .track {
   --sw: 208px;
   --m: 28px;

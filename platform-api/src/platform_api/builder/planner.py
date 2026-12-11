@@ -1039,6 +1039,18 @@ def to_the_drafter(reply: PlannerReply, asks_for_a_task: bool) -> bool:
             return False
 
 
+CARD_ONLY: Final[frozenset[ReplyReason]] = frozenset({"needs_the_rest", "own_time"})
+"""Crosses only a card from our blocks has: a part it can't run without the part it can't do, and
+a watch request's time of its own, which the Software watchlist can't give one software."""
+
+
+def left_out_of(parts: Sequence[PartView]) -> list[str]:
+    """What a draft the Planner starts is set up without: each part it crossed, in the person's own
+    words, as Set it up keeps them for a card from our blocks (plan 4.6). The Portal draws the same
+    crosses above the drafted card."""
+    return [p.text for p in parts if p.mark == "cant" and p.reason not in CARD_ONLY]
+
+
 def past_decisions(text: str) -> DecidedReply | None:
     """A question about the person's own decisions, answered from platform state with no model:
     there is nothing in it for the runtime to refuse. None when the request holds an approve or
@@ -1134,19 +1146,28 @@ class PlannerFront:
             return reply
         if operator:
             if self._drafted is not None and body.text is not None and to_the_drafter(reply, task):
-                started = await self._draft(body.text, viewer, self._drafted)
+                left_out = left_out_of(reply.parts)
+                started = await self._draft(body.text, viewer, self._drafted, left_out)
                 return started.model_copy(update={"trace_id": reply.trace_id, "parts": reply.parts})
             return self._offer_draft(reply, body.text)
         return questions_only(reply, body.text).model_copy(update={"trace_id": reply.trace_id})
 
-    async def _draft(self, text: str, viewer: Principal, drafted: DraftedWorkflows) -> PlannerReply:
+    async def _draft(
+        self,
+        text: str,
+        viewer: Principal,
+        drafted: DraftedWorkflows,
+        left_out: Sequence[str] = (),
+    ) -> PlannerReply:
         """Answered by the platform, never a model: only an Operator may draft, and the drafter
         starts on the words unchanged (ADR 0051, flow step 1). A request that names approval goes
         to the runtime first, which refuses only own work and answers a request to turn approval
-        off (ADR 0061, section 6)."""
+        off (ADR 0061, section 6). `left_out` is what the Planner crossed, kept with the draft."""
         if Role.OPERATOR not in viewer.roles:
             return OperatorsReply(parts=[_cross(text, "operators")])
-        match await drafted.start(viewer, text, same_words_within=SAME_WORDS_WITHIN):
+        match await drafted.start(
+            viewer, text, same_words_within=SAME_WORDS_WITHIN, left_out=left_out
+        ):
             case DraftRefused(words=words):
                 return DraftStartedReply(drafted_id=None, refused=words)
             case started:

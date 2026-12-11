@@ -36,12 +36,12 @@ const text = (html: string) => html.replace(/<[^>]*>/g, ' ').replaceAll('&#x27;'
 
 const SAME_DAY = new Date('2026-11-05T09:00:00Z')
 
-function line(model: RunModel, { small = false, arrivedLive = null }: { small?: boolean; arrivedLive?: string | null } = {}): string {
+function line(model: RunModel, { small = false, arrivedLive = null, wraps = false }: { small?: boolean; arrivedLive?: string | null; wraps?: boolean } = {}): string {
   const stations = stationsOf(model, PLAN, 'Started by Alice')
   const settled = settledOf(model, nameOf, new Date((model.chat.at(-1)?.at ?? 0) + 3_600_000), QUICK)
   return renderToStaticMarkup(
     <MemoryRouter>
-      <RunLine stations={stations} arrivedLive={arrivedLive} settled={settled} small={small} />
+      <RunLine stations={stations} arrivedLive={arrivedLive} settled={settled} small={small} wraps={wraps} />
     </MemoryRouter>,
   )
 }
@@ -434,5 +434,28 @@ describe('ticket keys on the run page', () => {
   it('links a written ticket to the address the platform gave', () => {
     const real = JSON.parse(JSON.stringify(ops).replaceAll('/jira/OPS-142', 'https://jira.real.test/browse/OPS-142')) as Raw[]
     expect(chatHtml(replay(real).chat)).toContain('href="https://jira.real.test/browse/OPS-142"')
+  })
+})
+
+describe('a line that wraps', () => {
+  // Vitest blanks a CSS import, so the rule is read from the file, as the animation test above does.
+  const css = readFileSync(new URL('./RunLine.module.css', import.meta.url), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '')
+  const narrow = [...css.matchAll(/@container\s*\(max-width:\s*(\d+)px\)\s*\{([\s\S]*?)\n\}/g)].find((match) => (match[2] ?? '').includes('.wraps'))
+  const rule = (selector: string) => new RegExp(`${selector.replaceAll('.', '\\.')}\\s*\\{([^}]*)\\}`).exec(narrow?.[2] ?? '')?.[1] ?? ''
+
+  it('is asked for by name, and a line that isn’t asked keeps its one row', () => {
+    expect(line(replay(success), { small: true, wraps: true })).toMatch(/class="[^"]*_wraps_/)
+    expect(line(replay(success), { small: true })).not.toMatch(/_wraps_/)
+  })
+
+  it('wraps its steps onto more rows in a narrow card, so nothing scrolls sideways, and clips a link past a row’s end', () => {
+    expect(narrow, 'a container query for a narrow line').toBeDefined()
+    const track = rule('.small.wraps .track')
+    expect(track).toMatch(/display:\s*grid/)
+    expect(track).toMatch(/grid-template-columns:\s*repeat\(auto-fit,\s*minmax\(var\(--least\),\s*1fr\)\)/)
+    expect(track).toMatch(/width:\s*auto/)
+    expect(track).toMatch(/overflow-x:\s*clip/)
+    expect(rule('.small.wraps .step')).toMatch(/width:\s*auto/)
+    expect(rule('.small.wraps .link'), 'a link reaches the next step in its row').toMatch(/width:\s*calc\(100% \+ 8px\)/)
   })
 })

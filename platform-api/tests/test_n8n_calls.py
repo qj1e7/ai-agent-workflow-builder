@@ -18,6 +18,7 @@ from platform_api.orchestration.agents import (
 )
 from platform_api.orchestration.cards import card_bindings
 from platform_api.orchestration.jira import PRACTICE_SITE
+from platform_api.orchestration.missing_fields import MissingField
 from platform_api.orchestration.n8n_call_book import CallBook
 from platform_api.orchestration.n8n_call_service import NodeCalls
 from platform_api.orchestration.n8n_calls import (
@@ -39,6 +40,7 @@ from platform_api.orchestration.n8n_calls import (
     AgentCall,
     AgentToRun,
     Answer,
+    AskCall,
     AskStep,
     CannotRun,
     Deployed,
@@ -839,6 +841,38 @@ async def test_a_propose_block_adds_one_change_at_an_allowed_place(t: Calls):
             "subject": "langgraph",
         }
     ]
+
+
+@pytest.mark.parametrize(
+    ("node", "work"),
+    [
+        (
+            "Propose a change",
+            ProposeCall("jira.create_ticket", "MOCK", "New release undefined", "", "undefined"),
+        ),
+        ("Ask for a yes", AskCall("http://n8n:5678/webhook-waiting/101?signature=abc")),
+    ],
+)
+async def test_a_field_the_data_does_not_have_stops_the_run_before_anything_is_proposed_or_asked(
+    t: Calls, node: str, work: Any
+):
+    """n8n reads such a field as `undefined` and goes on, so a run asked an Approver for the
+    ticket "New release undefined"."""
+    t.started("101")
+    await t.call("101")
+    missing = MissingField("Propose a change", "tag_name", "Fetch releases")
+    t.n8n.executions["101"] = replace(t.n8n.executions["101"], missing=(missing,))
+
+    said = (
+        "In “Propose a change”, the field “tag_name” is missing from what “Fetch releases” "
+        "passed on."
+    )
+    assert await t.call("101", work, node=node) == run_stopped(said)
+    [run] = await t.runs()
+    assert isinstance(run.state, Failed)
+    failure = run.state.failure
+    assert (failure.message, failure.block, failure.retryable) == (said, "Propose a change", False)
+    assert all(not row["actions"] for row in await t.node_calls()), "nothing is proposed"
 
 
 async def test_n8n_with_no_record_of_the_execution_yet_is_asked_again(t: Calls):

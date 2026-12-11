@@ -3,7 +3,7 @@ import { queryOptions, skipToken, useMutation, useQuery, useQueryClient, type Qu
 import { unwrap, type ApiClient } from './client'
 import { useApiClient, useCacheScope } from './context'
 import { keys } from './queries'
-import type { CreateAgentUseCase, RepublishIn, RunBlocksView, ScheduleIn, ScheduleSaveIn, UseCaseCreated, UseCaseView, VersionView, WatchlistView } from './types'
+import type { CreateAgentUseCase, RepublishIn, RunBlocksView, ScheduleIn, UseCaseCreated, UseCaseView, VersionView, WatchlistView, WorkflowScheduleSave } from './types'
 
 type Move = 'pause' | 'resume' | 'restore' | 'put-back'
 
@@ -99,7 +99,7 @@ export function useDeleteWorkflow() {
  */
 export function saveScheduleOptions(client: ApiClient, queryClient: QueryClient, user: string, useCaseId: string) {
   return {
-    mutationFn: async (body: ScheduleSaveIn) =>
+    mutationFn: async (body: WorkflowScheduleSave) =>
       unwrap(await client.PUT('/api/v1/use-cases/{use_case_id}/schedule', { params: { path: { use_case_id: useCaseId } }, body: { ...body, via: 'page' } })),
     onSuccess: (view: UseCaseView) => applySavedView(queryClient, user, view),
   }
@@ -118,6 +118,11 @@ interface ScheduleChange {
   readonly known: number
 }
 
+interface WorkflowScheduleChange extends ScheduleChange {
+  /** The schedule the card read, sent with its version: a draft keeps its version while its schedule changes. */
+  readonly seen: ScheduleIn | null
+}
+
 /** What a save from the chat answered: the workflow as it is now, and its newest version, which says who published it. */
 export interface ChatSaved {
   readonly view: UseCaseView
@@ -130,9 +135,9 @@ export interface ChatSaved {
  */
 export function chatScheduleOptions(client: ApiClient, queryClient: QueryClient, user: string) {
   return {
-    mutationFn: async ({ useCaseId, schedule, known }: ScheduleChange): Promise<ChatSaved> => {
+    mutationFn: async ({ useCaseId, schedule, known, seen }: WorkflowScheduleChange): Promise<ChatSaved> => {
       const path = { params: { path: { use_case_id: useCaseId } } }
-      const view = unwrap(await client.PUT('/api/v1/use-cases/{use_case_id}/schedule', { ...path, body: { ...schedule, via: 'chat', expected_version: known } }))
+      const view = unwrap(await client.PUT('/api/v1/use-cases/{use_case_id}/schedule', { ...path, body: { ...schedule, via: 'chat', expected_version: known, expected_schedule: seen } }))
       const versions = await client.GET('/api/v1/use-cases/{use_case_id}/versions', path).catch(() => null)
       return { view, newest: versions?.data?.versions[0] }
     },

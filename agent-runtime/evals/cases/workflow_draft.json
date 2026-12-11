@@ -18,7 +18,7 @@
       "blocks": [
         {"name": "Every Monday", "type": "n8n-nodes-base.scheduleTrigger", "version": 1.4, "parameters": {"rule": "<<run_time>>"}},
         {"name": "Read new releases", "type": "CUSTOM.wabRead", "version": 1, "parameters": {"source": "github_releases", "place": "<<repository>>"}},
-        {"name": "Propose a ticket", "type": "CUSTOM.wabProposeChange", "version": 1, "parameters": {"action": "jira.create_ticket", "place": "<<jira_project>>", "title": "={{ 'New release ' + $json.tag }}", "body": "={{ $json.notes }}", "subject": "={{ $json.tag }}"}},
+        {"name": "Propose a ticket", "type": "CUSTOM.wabProposeChange", "version": 1, "parameters": {"action": "jira.create_ticket", "place": "<<jira_project>>", "title": "={{ 'New release ' + $json.id }}", "body": "={{ $json.notes }}", "subject": "={{ $json.id }}"}},
         {"name": "Ask for a yes", "type": "CUSTOM.wabAskForYes", "version": 1, "parameters": {}},
         {"name": "Make the ticket", "type": "CUSTOM.wabMakeApprovedChanges", "version": 1, "parameters": {}}
       ],
@@ -278,7 +278,7 @@
       "blocks": [
         {"name": "Every Monday", "type": "n8n-nodes-base.scheduleTrigger", "version": 1.4, "parameters": {"rule": "<<run_time>>"}},
         {"name": "Read new releases", "type": "CUSTOM.wabRead", "version": 1, "parameters": {"source": "github_releases", "place": "<<repository>>"}},
-        {"name": "Propose a ticket", "type": "CUSTOM.wabProposeChange", "version": 1, "parameters": {"action": "jira.create_ticket", "place": "<<jira_project>>", "title": "={{ 'New release ' + $json.tag }}", "subject": "={{ $json.tag }}"}},
+        {"name": "Propose a ticket", "type": "CUSTOM.wabProposeChange", "version": 1, "parameters": {"action": "jira.create_ticket", "place": "<<jira_project>>", "title": "={{ 'New release ' + $json.id }}", "subject": "={{ $json.id }}"}},
         {"name": "Ask for a yes", "type": "CUSTOM.wabAskForYes", "version": 1, "parameters": {}},
         {"name": "Make the ticket", "type": "CUSTOM.wabMakeApprovedChanges", "version": 1, "parameters": {}}
       ],
@@ -314,7 +314,7 @@
       "blocks": [
         {"name": "Every Monday", "type": "n8n-nodes-base.scheduleTrigger", "version": 1.4, "parameters": {"rule": "<<run_time>>"}},
         {"name": "Read new releases", "type": "CUSTOM.wabRead", "version": 1, "parameters": {"source": "github_releases", "place": "<<repository>>"}},
-        {"name": "Propose a ticket", "type": "CUSTOM.wabProposeChange", "version": 1, "parameters": {"action": "jira.create_ticket", "place": "<<jira_project>>", "title": "={{ 'New release ' + $json.tag }}", "subject": "={{ $json.tag }}"}},
+        {"name": "Propose a ticket", "type": "CUSTOM.wabProposeChange", "version": 1, "parameters": {"action": "jira.create_ticket", "place": "<<jira_project>>", "title": "={{ 'New release ' + $json.id }}", "subject": "={{ $json.id }}"}},
         {"name": "Ask for a yes", "type": "CUSTOM.wabAskForYes", "version": 1, "parameters": {}},
         {"name": "Make the ticket", "type": "CUSTOM.wabMakeApprovedChanges", "version": 1, "parameters": {}}
       ],
@@ -350,7 +350,7 @@
       "blocks": [
         {"name": "Every Monday", "type": "n8n-nodes-base.scheduleTrigger", "version": 1.4, "parameters": {"rule": "<<run_time>>"}},
         {"name": "Read new releases", "type": "CUSTOM.wabRead", "version": 1, "parameters": {"source": "github_releases", "place": "<<repository>>"}},
-        {"name": "Propose a ticket", "type": "CUSTOM.wabProposeChange", "version": 1, "parameters": {"action": "jira.create_ticket", "place": "<<jira_project>>", "title": "={{ 'New release ' + $json.tag }}", "subject": "={{ $json.tag }}"}},
+        {"name": "Propose a ticket", "type": "CUSTOM.wabProposeChange", "version": 1, "parameters": {"action": "jira.create_ticket", "place": "<<jira_project>>", "title": "={{ 'New release ' + $json.id }}", "subject": "={{ $json.id }}"}},
         {"name": "Make the ticket", "type": "CUSTOM.wabMakeApprovedChanges", "version": 1, "parameters": {}}
       ],
       "wires": [
@@ -407,7 +407,7 @@
       "blocks": [
         {"name": "On its schedule", "type": "n8n-nodes-base.scheduleTrigger", "version": 1.4, "parameters": {"rule": "<<run_time>>"}},
         {"name": "Read new releases", "type": "CUSTOM.wabRead", "version": 1, "parameters": {"source": "github_releases", "place": "<<repository>>"}},
-        {"name": "Propose a ticket", "type": "CUSTOM.wabProposeChange", "version": 1, "parameters": {"action": "jira.create_ticket", "place": "<<jira_project>>", "title": "={{ 'New release ' + $json.tag }}", "body": "={{ $json.notes }}", "subject": "={{ $json.tag }}"}},
+        {"name": "Propose a ticket", "type": "CUSTOM.wabProposeChange", "version": 1, "parameters": {"action": "jira.create_ticket", "place": "<<jira_project>>", "title": "={{ 'New release ' + $json.id }}", "body": "={{ $json.notes }}", "subject": "={{ $json.id }}"}},
         {"name": "Ask for a yes", "type": "CUSTOM.wabAskForYes", "version": 1, "parameters": {}},
         {"name": "Make the ticket", "type": "CUSTOM.wabMakeApprovedChanges", "version": 1, "parameters": {}}
       ],
@@ -443,7 +443,7 @@
       "blocks": [
         {"name": "On its schedule", "type": "n8n-nodes-base.scheduleTrigger", "version": 1.4, "parameters": {"rule": "<<run_time>>"}},
         {"name": "Read new releases", "type": "CUSTOM.wabRead", "version": 1, "parameters": {"source": "github_releases", "place": "<<repository>>"}},
-        {"name": "Propose a ticket", "type": "CUSTOM.wabProposeChange", "version": 1, "parameters": {"action": "jira.create_ticket", "place": "<<jira_project>>", "title": "={{ 'New release ' + $json.tag }}", "body": "={{ $json.notes }}", "subject": "={{ $json.tag }}"}},
+        {"name": "Propose a ticket", "type": "CUSTOM.wabProposeChange", "version": 1, "parameters": {"action": "jira.create_ticket", "place": "<<jira_project>>", "title": "={{ 'New release ' + $json.id }}", "body": "={{ $json.notes }}", "subject": "={{ $json.id }}"}},
         {"name": "Ask for a yes", "type": "CUSTOM.wabAskForYes", "version": 1, "parameters": {}},
         {"name": "Make the ticket", "type": "CUSTOM.wabMakeApprovedChanges", "version": 1, "parameters": {}}
       ],
@@ -479,7 +479,7 @@
       "blocks": [
         {"name": "On its schedule", "type": "n8n-nodes-base.scheduleTrigger", "version": 1.4, "parameters": {"rule": "<<run_time>>"}},
         {"name": "Read new releases", "type": "CUSTOM.wabRead", "version": 1, "parameters": {"source": "github_releases", "place": "<<repository>>"}},
-        {"name": "Propose a ticket", "type": "CUSTOM.wabProposeChange", "version": 1, "parameters": {"action": "jira.create_ticket", "place": "<<jira_project>>", "title": "={{ 'New release ' + $json.tag }}", "body": "={{ $json.notes }}", "subject": "={{ $json.tag }}"}},
+        {"name": "Propose a ticket", "type": "CUSTOM.wabProposeChange", "version": 1, "parameters": {"action": "jira.create_ticket", "place": "<<jira_project>>", "title": "={{ 'New release ' + $json.id }}", "body": "={{ $json.notes }}", "subject": "={{ $json.id }}"}},
         {"name": "Ask for a yes", "type": "CUSTOM.wabAskForYes", "version": 1, "parameters": {}},
         {"name": "Make the ticket", "type": "CUSTOM.wabMakeApprovedChanges", "version": 1, "parameters": {}}
       ],
@@ -515,7 +515,7 @@
       "blocks": [
         {"name": "On its schedule", "type": "n8n-nodes-base.scheduleTrigger", "version": 1.4, "parameters": {"rule": "<<run_time>>"}},
         {"name": "Read new releases", "type": "CUSTOM.wabRead", "version": 1, "parameters": {"source": "github_releases", "place": "<<repository>>"}},
-        {"name": "Propose a ticket", "type": "CUSTOM.wabProposeChange", "version": 1, "parameters": {"action": "jira.create_ticket", "place": "<<jira_project>>", "title": "={{ 'New release ' + $json.tag }}", "body": "={{ $json.notes }}", "subject": "={{ $json.tag }}"}},
+        {"name": "Propose a ticket", "type": "CUSTOM.wabProposeChange", "version": 1, "parameters": {"action": "jira.create_ticket", "place": "<<jira_project>>", "title": "={{ 'New release ' + $json.id }}", "body": "={{ $json.notes }}", "subject": "={{ $json.id }}"}},
         {"name": "Ask for a yes", "type": "CUSTOM.wabAskForYes", "version": 1, "parameters": {}},
         {"name": "Make the ticket", "type": "CUSTOM.wabMakeApprovedChanges", "version": 1, "parameters": {}}
       ],
