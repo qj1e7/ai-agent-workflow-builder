@@ -229,6 +229,19 @@ def test_cors_preflight_allows_a_configured_origin_and_authorization_header():
     assert "authorization" in response.headers["access-control-allow-headers"].lower()
 
 
+def test_cors_preflight_keeps_security_headers_when_origin_is_not_configured():
+    client = TestClient(create_app({**LOCAL, "CORS_ALLOWED_ORIGINS": ""}))
+    response = client.options(
+        "/api/v1/me",
+        headers={
+            "Origin": "https://portal.example.test",
+            "Access-Control-Request-Method": "GET",
+        },
+    )
+    assert response.status_code == 400
+    assert response.headers["x-content-type-options"] == "nosniff"
+
+
 def test_cors_preflight_rejects_an_unconfigured_origin():
     client = TestClient(create_app({**LOCAL, "CORS_ALLOWED_ORIGINS": "http://localhost:8081"}))
     response = client.options(

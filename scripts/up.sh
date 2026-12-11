@@ -22,12 +22,17 @@ env_value() {
 }
 
 portal_port=$(env_value PORTAL_HOST_PORT)
+portal_https_port=$(env_value PORTAL_HTTPS_HOST_PORT)
+public_base_url=$(env_value PUBLIC_BASE_URL)
 port=$(env_value PLATFORM_API_HOST_PORT)
 n8n_port=$(env_value N8N_HOST_PORT)
 echo
 if [ "$portal_https" = true ]; then
-  echo "Portal (HTTPS): https://localhost:8081"
-  echo "Portal (HTTP):  http://localhost:8080"
+  echo "Portal (HTTPS): https://localhost:${portal_https_port:-8081}"
+  echo "Portal (HTTP):  http://localhost:${portal_port:-8080}"
+  if [ -n "$public_base_url" ]; then
+    echo "Portal public base URL: $public_base_url"
+  fi
 else
   echo "Portal:         http://localhost:${portal_port:-8080}"
 fi

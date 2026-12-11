@@ -124,7 +124,6 @@ def create_app(env: Mapping[str, str] | None = None) -> FastAPI:
     app.add_middleware(RefuseDeepJson, max_bytes=settings.max_body_bytes)
     app.add_exception_handler(RequestValidationError, refuse_invalid_request)
     app.state.people = auth.people_for(settings.auth)
-    app.add_middleware(SecurityHeaders)
     app.add_middleware(
         CORSMiddleware,
         allow_origins=list(settings.cors_allowed_origins),
@@ -138,6 +137,9 @@ def create_app(env: Mapping[str, str] | None = None) -> FastAPI:
             "X-Dev-User",
         ],
     )
+    # Starlette wraps middleware in reverse registration order. Keep SecurityHeaders outside
+    # CORS so its short-circuited OPTIONS responses get the same headers as normal responses.
+    app.add_middleware(SecurityHeaders)
     app.include_router(builder_http.router)
     app.include_router(lifecycle_http.router)
     app.include_router(drafted_workflows_http.router)
