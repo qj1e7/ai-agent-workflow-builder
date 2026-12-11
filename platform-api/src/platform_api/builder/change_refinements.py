@@ -14,10 +14,11 @@ inside the blocks where a case failed, a simulation platform-api ran that every 
 the safety checker's grade of safe. It then replaces the change's candidate, which is graded and
 tried on practice systems again as any read-back is. It goes live only as any change does:
 through Deploy to live, with the approval switch's one Approver who isn't a party. Who asked for
-the refinement is a party. Each candidate is refined once."""
+the refinement is a party. Each candidate is refined once, but for one whose fix was lost when the
+change was opened again, and one the agent runtime never started: both may be asked again."""
 
 import logging
-from collections.abc import Mapping
+from collections.abc import Awaitable, Callable, Mapping
 from dataclasses import dataclass
 from datetime import datetime
 from typing import Any, Final, LiteralString, Protocol, cast
@@ -47,14 +48,11 @@ from platform_api.builder.refinements import (
     CALL_COLUMNS,
     ENDED,
     MOST_NAMED,
-    NO_MODEL,
     NOT_STORED,
     NOT_TAKEN,
-    OFF,
     OTHERWISE,
     OUTSIDE,
     REFINE_TIME_LIMIT,
-    REFINING,
     SETTING,
     UNCHANGED_SAID,
     UNPROVEN,
@@ -90,7 +88,18 @@ OFFERED: Final = (
 FIXING_SAID: Final = "Fixing it on practice systems."
 GAVE_UP_SAID: Final = "I couldn’t fix it. {why}"
 NOTHING_TO_FIX: Final = "No case failed on practice systems, so there’s nothing to fix."
-FIXED_ONCE: Final = "This version was fixed once already."
+TRIED: Final = "Fix it for me was tried on this version already."
+OFF: Final = "Fix it for me is off here."
+NO_MODEL: Final = "No AI model is connected yet, so Fix it for me can’t start."
+FIXING: Final = "Fix it for me is working on this change now."
+MOVED_ON: Final = "This change moved on, so there’s nothing to fix."
+NOT_STARTED_SAID: Final = (
+    "The AI service didn’t start it, so nothing was tried. You can ask for it again."
+)
+NOT_HELD_SAID: Final = (
+    "I fixed it on practice systems, but a case failed when it was checked again. Edit it in the "
+    "sandbox instead."
+)
 CANT_FIX: Final = "This change can’t be fixed here. Edit it in the sandbox instead."
 
 
@@ -107,7 +116,12 @@ class ChangeSide(Protocol):
     async def view(self, change_id: str, viewer: Principal) -> ChangeView | NotFound: ...
 
     async def keep_refined(
-        self, change_id: str, digest: str, document: Mapping[str, Any], by: UserId
+        self,
+        change_id: str,
+        digest: str,
+        document: Mapping[str, Any],
+        by: UserId,
+        kept: Callable[[Connection, str], Awaitable[None]],
     ) -> str | Refused: ...
 
 
@@ -139,6 +153,16 @@ class ChangeRefineRow:
     @property
     def ended(self) -> bool:
         return self.proposed_at is not None or self.handed_back_at is not None
+
+    @property
+    def never_started(self) -> bool:
+        return self.handed_back_why == NOT_TAKEN
+
+    def tried(self, digest: str) -> bool:
+        """Whether this is what became of the candidate `digest`. A fix that was kept is its own
+        candidate's, not the one it started from: that one is back without the fix when the
+        change was opened again."""
+        return not self.never_started and digest == (self.refined_digest or self.digest)
 
 
 class ChangeRefinements:
@@ -179,19 +203,20 @@ class ChangeRefinements:
         view = await changes.view(change_id, person)
         if isinstance(view, NotFound):
             return view
-        offer = view.refinement
-        if offer is None:
-            return Refused(NOTHING_TO_FIX)
-        if offer.state == "refining":
-            return Refused(REFINING)
-        if offer.state != "offered" or not offer.can_start:
-            return Refused(FIXED_ONCE)
+        if view.state != "checked":
+            return Refused(MOVED_ON)
         model = await self._models.access()
         if model is None:
             return Refused(NO_MODEL)
         ran = await self._drafted.change_plan(change_id)
         if ran is None:
             return Refused(CANT_FIX)
+        offer = view.refinement
+        if offer is None:
+            going = await self._going(change_id)
+            return Refused(FIXING if going else NOTHING_TO_FIX)
+        if not offer.can_start:
+            return Refused(FIXING if offer.state == "refining" else TRIED)
         gaps = await self._simulations.gaps(ran.digest)
         blocks = {b.name for b in ran.plan.blocks}
         failed = [checked_case(case, blocks) for case in gaps.failed][:MOST_NAMED]
@@ -234,15 +259,15 @@ class ChangeRefinements:
     async def _begin(
         self, change_id: str, digest: str, asked_by: UserId
     ) -> ChangeRefineRow | Refused:
-        """Keeps the refinement, one for each change at a time and one for each candidate, under
-        the change's refinement lock."""
+        """Keeps the refinement, one for each change at a time and one for each candidate that
+        wasn't tried, under the change's refinement lock."""
         async with self._db.transaction("builder") as uow:
             await hold_workflow(uow.conn, f"refine:{change_id}", alone=True)
             for row in await _rows_of(uow.conn, change_id):
                 if row.state(uow.now) == "refining":
-                    return Refused(REFINING)
-                if digest in (row.digest, row.refined_digest):
-                    return Refused(FIXED_ONCE)
+                    return Refused(FIXING)
+                if row.tried(digest):
+                    return Refused(TRIED)
             fix_id = new_id("fix")
             await uow.conn.execute(
                 "INSERT INTO builder.change_refinements (fix_id, change_id, digest, asked_by,"
@@ -262,36 +287,56 @@ class ChangeRefinements:
         simulation: SimulationView | None,
         viewer: Principal,
     ) -> RefinementView | None:
-        """The refinement of the change's candidate, or of the one it came from, as it stands.
-        Or the offer to an Operator, once the candidate is checked, safe, and a case failed on
-        practice systems, where refining is on and a model is connected."""
+        """What became of the change's candidate, or of the fix it holds, as it stands. Or the
+        offer to an Operator, once the candidate is checked, safe, and a case failed on practice
+        systems, where refining is on, a model is connected and no other fix of the change is
+        going."""
         if row.digest is None:
             return None
+        done = simulation is not None and simulation.state == "done"
+        failed = (
+            simulation is not None and done and any(c.verdict == "failed" for c in simulation.cases)
+        )
         async with self._db.connection("builder") as conn:
-            for kept in await _rows_of(conn, row.change_id):
-                if row.digest in (kept.digest, kept.refined_digest):
-                    return await self._view_of(conn, kept)
+            kept = await _rows_of(conn, row.change_id)
+            for one in kept:
+                if one.tried(row.digest):
+                    return await self._view_of(conn, one, held=not failed)
         operator = Role.OPERATOR in viewer.roles
         if not (operator and self.available and state == "checked" and row.grade == "can_run"):
             return None
-        if simulation is None or simulation.state != "done":
-            return None
-        if not any(c.verdict == "failed" for c in simulation.cases):
+        if not failed or any(one.state(self._db.clock()) == "refining" for one in kept):
             return None
         if not (await self._simulations.gaps(row.digest)).failed:
             return None
         if await self._models.access() is None:
             return None
+        if await self._drafted.change_plan(row.change_id) is None:
+            return None
+        not_started = any(one.never_started and one.digest == row.digest for one in kept)
         return RefinementView(
-            state="offered", said=OFFERED, rounds=[], revision=None, ends_by=None, can_start=True
+            state="offered",
+            said=NOT_STARTED_SAID if not_started else OFFERED,
+            rounds=[],
+            revision=None,
+            ends_by=None,
+            can_start=True,
         )
 
-    async def _view_of(self, conn: Connection, row: ChangeRefineRow) -> RefinementView:
+    async def _going(self, change_id: str) -> bool:
+        async with self._db.connection("builder") as conn:
+            kept = await _rows_of(conn, change_id)
+        return any(one.state(self._db.clock()) == "refining" for one in kept)
+
+    async def _view_of(
+        self, conn: Connection, row: ChangeRefineRow, *, held: bool
+    ) -> RefinementView:
+        """`held`: no case failed when the fixed version was checked again."""
         state = row.state(self._db.clock())
         rounds = await _rounds(conn, row.fix_id)
         match state:
             case "refined":
-                said = fixed_said(len(rounds))
+                said = fixed_said(len(rounds)) if held else NOT_HELD_SAID
             case "unchanged":
                 said = UNCHANGED_SAID
             case "gave_up":
@@ -388,15 +433,15 @@ class ChangeRefinements:
             raise NotStored(NOT_READY, 503)
         if laid.grade != "can_run":
             raise NotStored(UNSAFE)
-        kept = await self._changes.keep_refined(change_id, row.digest, laid.document, row.asked_by)
+
+        async def with_the_change(conn: Connection, refined: str) -> None:
+            await _kept(conn, fix_id, refined, key)
+
+        kept = await self._changes.keep_refined(
+            change_id, row.digest, laid.document, row.asked_by, with_the_change
+        )
         if isinstance(kept, Refused):
             raise NotStored(kept.words, 409)
-        async with self._db.transaction("builder") as uow:
-            await uow.conn.execute(
-                "UPDATE builder.change_refinements SET refined_digest = %s, refined_key = %s"
-                " WHERE fix_id = %s",
-                (kept, key, fix_id),
-            )
         log.info("change refinement %s: kept a new candidate of %s", fix_id, change_id)
         return FixRevisionOut(version=ran.version, digest=named_digest(kept))
 
@@ -454,6 +499,14 @@ class ChangeRefinements:
                 "UPDATE builder.change_refinements SET unchanged = true WHERE fix_id = %s",
                 (fix_id,),
             )
+
+
+async def _kept(conn: Connection, fix_id: str, refined: str, key: str) -> None:
+    await conn.execute(
+        "UPDATE builder.change_refinements SET refined_digest = %s, refined_key = %s"
+        " WHERE fix_id = %s",
+        (refined, key, fix_id),
+    )
 
 
 def _names_what_was_kept(row: ChangeRefineRow, data: FixProposedData) -> bool:

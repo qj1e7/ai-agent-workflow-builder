@@ -12,13 +12,19 @@ from typing import Any
 
 import pytest
 
+from platform_api.builder import change_refinements
 from platform_api.builder.change_refinements import (
-    FIXED_ONCE,
+    CANT_FIX,
+    FIXING,
+    NOT_HELD_SAID,
+    NOT_STARTED_SAID,
     OFFERED,
+    TRIED,
     ChangeRefinements,
     fixed_said,
 )
 from platform_api.builder.changes import Changes, candidate_of
+from platform_api.builder.drafted_workflows import WHY_NOT
 from platform_api.builder.fix_parts import (
     CHANGE_REFINE,
     FIX_TOKEN_HEADER,
@@ -29,7 +35,15 @@ from platform_api.builder.fixes import NotStored
 from platform_api.builder.refinements import OUTSIDE, SETTING, UNPROVEN, RefineSettings
 from platform_api.builder.simulations import Simulations
 from platform_api.db import json
-from platform_api.orchestration import CauseFound, WorkflowPlan, sandbox_form, workflow_digest
+from platform_api.monitoring import FixHandedBackData, FixProposedData, FixRoundData
+from platform_api.orchestration import (
+    AgentUnavailable,
+    CauseFound,
+    WorkflowPlan,
+    sandbox_form,
+    workflow_digest,
+)
+from platform_api.orchestration.approvals import Refusal
 from platform_api.shared import TEAM_TIME_ZONE, Principal
 from tests.support import ALICE, BOB, CAROL
 from tests.test_drafted_refinements import KEY, Models, Runtime, failing, passing
@@ -88,6 +102,41 @@ class Lab:
         await self.simulations.settle()
         return await self.view()
 
+    async def fixed(self) -> dict[str, Any]:
+        """Alice asked for the fix, and it went as the coordinator takes it: one round that every
+        case passed, the version kept, then handed in. The change is checked again."""
+        await self.call_start(ALICE)
+        fix_id, plan = await self.fix_id(), fixed(await self.candidate())
+        await self.proven(plan)
+        data = FixRoundData(fix_id=fix_id, round=1, passed=2, scenarios=2, progress=True)
+        assert await self.refinements.note(CHANGE, fix_id, data) is None
+        stored = await self.store(plan)
+        proposed = FixProposedData(fix_id=fix_id, version=stored.version, digest=stored.digest)
+        assert await self.refinements.note(CHANGE, fix_id, proposed) is None
+        await self.simulations.settle()
+        return await self.view()
+
+    async def reopened(self, document: Any) -> dict[str, Any]:
+        """Opened again and Done pressed with no edit: Carol's copy is read back as it was before
+        the fix (I15), tried on practice systems as before."""
+        async with self.fix_lab.db.transaction("builder") as uow:
+            await uow.conn.execute(
+                "UPDATE builder.changes SET document = %s, digest = %s, refined_by = NULL"
+                " WHERE change_id = %s",
+                (json(document), workflow_digest(document), CHANGE),
+            )
+        return await self.view()
+
+    async def document(self) -> Any:
+        async with self.fix_lab.db.connection("builder") as conn:
+            row = await (
+                await conn.execute(
+                    "SELECT document FROM builder.changes WHERE change_id = %s", (CHANGE,)
+                )
+            ).fetchone()
+        assert row is not None
+        return row["document"]
+
     async def changes_start(self, who: Principal) -> Any:
         return await self.refinements.start(CHANGE, who)
 
@@ -143,6 +192,7 @@ async def lab(fix_lab: FixLab) -> AsyncIterator[Lab]:
     )
     refinements.serve(changes)
     changes.serve_refinements(refinements)
+    fix_lab.lab.drafted.serve_side(changes)
     app = fix_lab.lab.client._transport.app  # type: ignore[attr-defined]  # pyright: ignore[reportPrivateUsage, reportAttributeAccessIssue, reportUnknownMemberType]
     app.state.changes = changes
     app.state.change_refinements = refinements
@@ -208,31 +258,143 @@ async def test_the_fix_starts_from_the_change_s_candidate_with_the_failed_case(l
 
 async def test_a_proven_fix_replaces_the_candidate_and_is_checked_again(lab: Lab):
     before = await lab.checked()
-    await lab.call_start(ALICE)
-    plan = fixed(await lab.candidate())
-    await lab.proven(plan)
 
-    stored = await lab.store(plan)
-    await lab.simulations.settle()
-    after = await lab.view()
+    after = await lab.fixed()
 
-    assert stored.version == 2, "numbered as the version it would become"
     assert after["state"] == "checked"
     assert after["simulation"]["passed"] == after["simulation"]["tried"], "tried again, all pass"
     assert after["refinement"]["state"] == "refined"
-    assert after["refinement"]["said"] == fixed_said(0)
+    assert after["refinement"]["said"] == fixed_said(1)
+    assert after["refinement"]["rounds"] == [{"round": 1, "passed": 2, "scenarios": 2}]
     assert after["changes"], "it lists what differs from the version in use"
     assert before["changes"]
     async with lab.fix_lab.db.connection("builder") as conn:
         row = await (
             await conn.execute(
-                "SELECT refined_by, digest FROM builder.changes WHERE change_id = %s", (CHANGE,)
+                "SELECT refined_by FROM builder.changes WHERE change_id = %s", (CHANGE,)
             )
         ).fetchone()
     assert row is not None and row["refined_by"] == "alice"
-    assert row["digest"] == stored.digest.removeprefix("sha256:")
+    assert (await lab.candidate()) != before and lab.driver.versions[-1] == await lab.document()
     again = await lab.changes_start(ALICE)
-    assert getattr(again, "words", None) == FIXED_ONCE, "each candidate is fixed once"
+    assert getattr(again, "words", None) == TRIED, "each candidate is fixed once"
+
+
+async def test_a_fix_lost_by_opening_the_change_again_isn_t_called_fixed_and_can_be_asked_again(
+    lab: Lab,
+):
+    """Carol opens the fixed change again and presses Done with no edit. Her copy never had the
+    fix (I15), so its case fails again: the panel may not say Fixed above it."""
+    await lab.checked()
+    unfixed = await lab.document()
+    await lab.fixed()
+
+    back = await lab.reopened(unfixed)
+
+    assert back["simulation"]["passed"] < back["simulation"]["tried"]
+    assert (back["refinement"]["state"], back["refinement"]["said"]) == ("offered", OFFERED)
+    again = await lab.call_start(CAROL)
+    assert again["refinement"]["state"] == "refining"
+    assert len(lab.runtime.started) == 2
+
+
+async def test_a_fix_that_fails_its_next_check_isn_t_called_fixed(lab: Lab):
+    """The fixed version is tried again, and an agent may answer otherwise the second time."""
+    lab.driver.answers = [failing(), failing()]
+    await lab.checked()
+
+    after = await lab.fixed()
+
+    assert after["simulation"]["passed"] < after["simulation"]["tried"]
+    assert after["refinement"]["said"] == NOT_HELD_SAID
+    assert not after["refinement"]["can_start"]
+
+
+async def test_a_fix_the_ai_service_never_started_can_be_asked_again(lab: Lab):
+    await lab.checked()
+    lab.runtime.answer = AgentUnavailable("down")
+
+    first = await lab.call_start(ALICE)
+
+    assert first["refinement"]["state"] == "offered"
+    assert first["refinement"]["said"] == NOT_STARTED_SAID
+    assert first["refinement"]["can_start"]
+    lab.runtime.answer = None
+    assert (await lab.call_start(ALICE))["refinement"]["state"] == "refining"
+
+
+async def test_a_fix_that_gave_up_says_why_and_isn_t_offered_again(lab: Lab):
+    await lab.checked()
+    await lab.call_start(ALICE)
+    fix_id = await lab.fix_id()
+    data = FixHandedBackData(fix_id=fix_id, why="no_progress")
+    assert await lab.refinements.note(CHANGE, fix_id, data) is None
+
+    after = await lab.view()
+
+    assert after["refinement"]["said"] == (
+        "I couldn’t fix it. A change didn’t make more cases pass or get further."
+    )
+    assert not after["refinement"]["can_start"]
+    again = await lab.changes_start(ALICE)
+    assert getattr(again, "words", None) == TRIED
+
+
+async def test_one_fix_of_a_change_at_a_time(lab: Lab):
+    """A fix goes on while its change was opened again and read back as another version."""
+    await lab.checked()
+    await lab.call_start(ALICE)
+    under_way = await lab.changes_start(CAROL)
+    assert getattr(under_way, "words", None) == FIXING
+    other = await lab.document()
+    [ticket] = [n for n in other["nodes"] if n["name"] == PROPOSE]
+    ticket["parameters"]["subject"] = "={{ 'Again ' + $json.id }}"
+    lab.driver.answers = [failing()]
+    async with lab.fix_lab.db.transaction("builder") as uow:
+        claimed = await lab.simulations.claim(uow.conn, other, uow.now)
+    await lab.simulations.start(claimed)
+    await lab.simulations.settle()
+
+    back = await lab.reopened(other)
+
+    assert back["refinement"] is None, "no button that would only refuse"
+    refused = await lab.changes_start(CAROL)
+    assert getattr(refused, "words", None) == FIXING
+    fix_id = await lab.fix_id()
+    over = FixHandedBackData(fix_id=fix_id, why="gave_up")
+    assert await lab.refinements.note(CHANGE, fix_id, over) is None
+    assert (await lab.view())["refinement"]["said"] == OFFERED
+
+
+async def test_a_change_its_plan_can_t_hold_offers_nothing(
+    lab: Lab, monkeypatch: pytest.MonkeyPatch
+):
+    async def no_plan(change_id: str) -> None:
+        return None
+
+    monkeypatch.setattr(lab.fix_lab.lab.drafted, "change_plan", no_plan)
+    assert (await lab.checked())["refinement"] is None
+    refused = await lab.changes_start(ALICE)
+    assert getattr(refused, "words", None) == CANT_FIX
+
+
+async def test_a_fix_and_the_change_that_holds_it_are_kept_together_or_not_at_all(
+    lab: Lab, monkeypatch: pytest.MonkeyPatch
+):
+    await lab.checked()
+    before = await lab.document()
+    await lab.call_start(ALICE)
+    plan = fixed(await lab.candidate())
+    await lab.proven(plan)
+
+    async def down(*_: Any) -> None:
+        raise RuntimeError("the database went away")
+
+    monkeypatch.setattr(change_refinements, "_kept", down)
+    with pytest.raises(RuntimeError):
+        await lab.store(plan)
+
+    assert await lab.document() == before, "no fixed candidate without its fix's record"
 
 
 async def test_a_fix_that_changes_another_block_keeps_nothing(lab: Lab):
@@ -287,13 +449,10 @@ async def test_a_fix_no_simulation_here_passed_keeps_nothing(lab: Lab):
 # Test 3: it goes live only through Deploy to live, and the asker is a party
 
 
-async def test_the_fixed_change_still_asks_an_approver_and_the_asker_is_a_party(lab: Lab):
+async def test_the_fixed_change_still_asks_an_approver_who_didn_t_ask_for_the_fix(lab: Lab):
+    """Alice is an Approver too, and she asked for the fix, so her yes is refused."""
     await lab.checked()
-    await lab.call_start(ALICE)
-    plan = fixed(await lab.candidate())
-    await lab.proven(plan)
-    await lab.store(plan)
-    await lab.simulations.settle()
+    await lab.fixed()
 
     pressed = await lab.changes.deploy(CHANGE, CAROL)
 
@@ -302,6 +461,14 @@ async def test_the_fixed_change_still_asks_an_approver_and_the_asker_is_a_party(
     assert deploy is not None
     ask = await lab.changes.ask(deploy)
     assert getattr(ask, "parties", None) == frozenset({"carol", "alice"})
+    approval_id = deploy.approval_id
+    assert approval_id is not None
+    page = await lab.fix_lab.page(approval_id, user="alice")
+    assert (page["you_can_decide"], page["why_not"]) == (False, WHY_NOT[Refusal.OWN_WORK])
+    own = await lab.fix_lab.decide(approval_id, "alice")
+    assert (own.status_code, own.json()) == (403, {"detail": WHY_NOT[Refusal.OWN_WORK]})
+    bobs = await lab.fix_lab.decide(approval_id, "bob")
+    assert bobs.status_code == 201, bobs.text
 
 
 # Test 4: nothing is written or posted

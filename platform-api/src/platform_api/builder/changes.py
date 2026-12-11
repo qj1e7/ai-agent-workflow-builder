@@ -32,7 +32,7 @@ Where there is no sandbox n8n, as on Azure today, nothing is offered and the wor
 
 import asyncio
 import logging
-from collections.abc import Mapping, Sequence
+from collections.abc import Awaitable, Callable, Mapping, Sequence
 from copy import deepcopy
 from dataclasses import dataclass, replace
 from datetime import datetime, timedelta
@@ -860,14 +860,19 @@ class Changes:
         return await self._viewed(change_id, person)
 
     async def keep_refined(
-        self, change_id: str, digest: str, document: Mapping[str, Any], by: UserId
+        self,
+        change_id: str,
+        digest: str,
+        document: Mapping[str, Any],
+        by: UserId,
+        kept: Callable[[Connection, str], Awaitable[None]],
     ) -> str | Refused:
         """A fix made on practice systems as the change's next read-back (ADR 0055, amended 9
         Dec 2026): it replaces the candidate, is graded under today's rules and tried on practice
         systems again, as Done does. Only while the change is checked and still holds the
         candidate `digest` the fix started from, and only when the safety checker grades it
-        safe. Who asked for the fix, `by`, is a party to its Deploy to live. Its digest, or why
-        not."""
+        safe. Who asked for the fix, `by`, is a party to its Deploy to live. `kept` notes the
+        new digest on the fix, in the same transaction. Its digest, or why not."""
         found = await self._row(change_id)
         if found is None:
             return Refused(NOT_CHECKED_NOW)
@@ -897,6 +902,7 @@ class Changes:
                     change_id,
                 ),
             )
+            await kept(uow.conn, refined)
             claimed = await self._simulations.claim(uow.conn, candidate, uow.now)
         await self._simulations.start(claimed)
         log.info("change %s: a fix asked by %s is its candidate now", change_id, by)

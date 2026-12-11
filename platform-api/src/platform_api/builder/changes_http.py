@@ -8,10 +8,10 @@ from typing import Annotated
 from fastapi import APIRouter, Depends, HTTPException, Request
 
 from platform_api.auth import OPERATORS_ONLY, SIGNED_IN, CurrentPrincipal
+from platform_api.builder.change_refinements import OFF
 from platform_api.builder.changes import Changes, ChangeView, WorkflowChangeOut
 from platform_api.builder.drafted_workflows import Forbidden, NotFound, Refused, Unavailable
 from platform_api.builder.http import NO_SUCH, NOT_FOUND, WorkflowOperator
-from platform_api.builder.refinements import OFF
 from platform_api.wire import error_response
 
 router = APIRouter(prefix="/api/v1", tags=["builder"])
@@ -146,8 +146,8 @@ async def discard_a_change(
     "case passed becomes the change's next read-back, which is checked again and goes live only "
     "through Deploy to live. Nothing turns on and nothing is written. Only where Simulation "
     "mode's model is on and a model is connected. It answers at once with the fix under way. "
-    "409, with words to show, when there is nothing to fix, one is under way, or this candidate "
-    "was fixed already.",
+    "409, with words to show, when there is nothing to fix, one is under way, or a fix of this "
+    "candidate was tried already.",
     responses={**OPERATORS_ONLY, 404: error_response(NO_SUCH_CHANGE), **REFUSED},
 )
 async def fix_a_change(change_id: str, principal: WorkflowOperator, request: Request) -> ChangeView:

@@ -13,6 +13,8 @@ def upgrade() -> None:
     # refined_digest is the candidate it kept from the refined plan, with the plan's key, so
     # asking again with the same plan answers the same. unchanged says every case passed on the
     # candidate as checked, so nothing new was kept. The rest is as a drafted refinement's.
+    # A candidate may have two: its first never started, or its fix was lost when the change was
+    # opened again. The code holds one at a time, under the change's refinement lock.
     #
     # builder.changes.refined_by names who asked for the refinement that made its candidate,
     # who is then a party to its Deploy to live, as its opener and its presser are.
@@ -32,8 +34,7 @@ def upgrade() -> None:
             handed_back_why text,
             writer_calls integer NOT NULL DEFAULT 0,
             explainer_calls integer NOT NULL DEFAULT 0,
-            simulated jsonb NOT NULL DEFAULT '{}'::jsonb,
-            UNIQUE (change_id, digest)
+            simulated jsonb NOT NULL DEFAULT '{}'::jsonb
         );
         CREATE INDEX change_refinements_by_change
             ON builder.change_refinements (change_id, started_at DESC);

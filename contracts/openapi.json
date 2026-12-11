@@ -24178,7 +24178,7 @@
     },
     "/api/v1/changes/{change_id}/refinements": {
       "post": {
-        "description": "Fix it for me on practice systems (ADR 0055, amended 9 Dec 2026), once the change's checked candidate failed a case there. The coordinator of Fix it for me drafts a fix of the blocks where a case failed, and code decides when it is done. A fix that every case passed becomes the change's next read-back, which is checked again and goes live only through Deploy to live. Nothing turns on and nothing is written. Only where Simulation mode's model is on and a model is connected. It answers at once with the fix under way. 409, with words to show, when there is nothing to fix, one is under way, or this candidate was fixed already.",
+        "description": "Fix it for me on practice systems (ADR 0055, amended 9 Dec 2026), once the change's checked candidate failed a case there. The coordinator of Fix it for me drafts a fix of the blocks where a case failed, and code decides when it is done. A fix that every case passed becomes the change's next read-back, which is checked again and goes live only through Deploy to live. Nothing turns on and nothing is written. Only where Simulation mode's model is on and a model is connected. It answers at once with the fix under way. 409, with words to show, when there is nothing to fix, one is under way, or a fix of this candidate was tried already.",
         "operationId": "fix_a_change_api_v1_changes__change_id__refinements_post",
         "parameters": [
           {
