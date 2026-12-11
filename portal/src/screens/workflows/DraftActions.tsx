@@ -1,14 +1,12 @@
 import { useId, useState, type ReactNode } from 'react'
-import { useQueryClient } from '@tanstack/react-query'
-import { useCacheScope, useErrorWords } from '../../api/context'
+import { useErrorWords } from '../../api/context'
 import { pressOnce, useLatch } from '../../api/latch'
-import { useDeployDrafted, useDeployPlanner, useDrafted, usePlannerDeploy, useSimulateAgain } from '../../api/draftedQueries'
-import { keys } from '../../api/queries'
-import type { DraftedWorkflowView, UseCaseView } from '../../api/types'
+import { useDeployDrafted, useDeployPlanner, useDrafted, usePlannerDeploy } from '../../api/draftedQueries'
+import type { UseCaseView } from '../../api/types'
 import { useUseCaseSimulateAgain, useUseCaseSimulation } from '../../api/workflowQueries'
 import { Button, ButtonLink } from '../../ui/Button'
-import { EditInN8n, InN8nActions } from '../drafted/DraftedCard'
-import { DEPLOY_TO_LIVE, deployWords, draftedPath, IN_N8N_WORDS, newerRevisionWords, OPEN_THE_DRAFT } from '../drafted/drafted'
+import { EditInN8n, InN8nActions, TestRunDrafted } from '../drafted/DraftedCard'
+import { DEPLOY_TO_LIVE, deployWords, draftedPath, IN_N8N_WORDS, newerRevisionWords, OPEN_THE_DRAFT, TEST_RUN } from '../drafted/drafted'
 import { TestAgainButton } from '../home/HomeItem'
 import type { Viewer } from './workflow'
 import styles from './Workflows.module.css'
@@ -19,38 +17,23 @@ const DRAFT_WORDS = 'A draft. Deploy to live runs a test run first, which writes
  * page says so. When the platform says Test run would make no run, its words say why, and Deploy to live tests it again.
  */
 export const AFTER_A_FAILED_TEST = 'Open the run to see why. Test run tries it again and writes nothing.'
-export const TEST_RUN = 'Test run'
 
 /**
- * I6 (ADR 0061, amended 9 Dec 2026): Test run on a draft no deploy has moved tries it on practice systems again, in the sandbox n8n
- * only, once its last try finished and the platform says an Operator may start one. The result shows where the practice result
- * already is. Nothing when the platform says no try can start now, so the button is never shown dead (principle 9).
+ * I6 (ADR 0061, amended 9 Dec 2026): Test run on a Planner layout tries its practice cases again, in the sandbox n8n only, as a drafted
+ * workflow's does (`TestRunDrafted`). Nothing unless the platform says this person can start one now, so it is never shown dead.
  */
-function PracticeTestRun({ useCase, drafted, describedBy, onProblem }: { useCase: UseCaseView; drafted: DraftedWorkflowView | undefined; describedBy: string; onProblem: (problem: string | null) => void }) {
-  const planner = useUseCaseSimulation(drafted ? '' : useCase.use_case_id).data
-  const againPlanner = useUseCaseSimulateAgain(useCase.use_case_id)
-  const againDrafted = useSimulateAgain(drafted?.drafted_id ?? '')
-  const queryClient = useQueryClient()
-  const scope = useCacheScope()
+function TestRunLayout({ useCaseId, describedBy, onProblem }: { useCaseId: string; describedBy: string; onProblem: (problem: string | null) => void }) {
+  const tried = useUseCaseSimulation(useCaseId).data
+  const again = useUseCaseSimulateAgain(useCaseId)
   const latch = useLatch()
   const words = useErrorWords()
-  const simulation = drafted ? drafted.simulation : planner?.simulation
-  if (!simulation || simulation.state !== 'done' || !simulation.can_try_again) return null
-  const answers = {
-    onSuccess: () => {
-      onProblem(null)
-      void queryClient.invalidateQueries({ queryKey: keys.useCaseSimulation(scope, useCase.use_case_id) })
-    },
-    onError: (error: unknown) => onProblem(words(error)),
-  }
-  const press = () =>
-    drafted
-      ? pressOnce(latch, (outcome) => againDrafted.mutate(drafted.revision, outcome), answers)
-      : planner
-        ? pressOnce(latch, (outcome) => againPlanner.mutate(planner.version, outcome), answers)
-        : undefined
+  if (tried?.simulation?.state !== 'done' || !tried.simulation.can_try_again) return null
   return (
-    <Button loading={againPlanner.isPending || againDrafted.isPending} onClick={press} aria-describedby={describedBy}>
+    <Button
+      loading={again.isPending}
+      aria-describedby={describedBy}
+      onClick={() => pressOnce(latch, (outcome) => again.mutate(tried.version, outcome), { onSuccess: () => onProblem(null), onError: (error) => onProblem(words(error)) })}
+    >
       {TEST_RUN}
     </Button>
   )
@@ -66,7 +49,8 @@ interface Draft {
 }
 
 /**
- * A draft's own control: Deploy to live, the one way a draft goes live, and its test run, which Deploy to live runs first. Once that test
+ * A draft's own control: Deploy to live, the one way a draft goes live, and its test run, which Deploy to live runs first. Before that,
+ * Test run tries its practice cases again, whenever the platform says it would start one (amended 9 Dec 2026). Once the deploy's test
  * run didn't pass, Test run beside it tries the draft again while the platform says the press would start a run (`test_run_refused`),
  * and Deploy to live stays the main button. Once such a test run passed, the platform's words say a pass puts nothing live
  * (`test_run_passed`) in place of the failed deploy's (ADR 0061, amended 6 Dec 2026). A Planner
@@ -136,7 +120,13 @@ export function useDraft(useCase: UseCaseView, viewer: Viewer): Draft | null {
       deployable || edit ? (
         <>
           {deployable && testAgain ? <TestAgainButton useCaseId={useCase.use_case_id} label={TEST_RUN} primary={false} describedBy={wordsId} /> : null}
-          {deployable && !failed ? <PracticeTestRun useCase={useCase} drafted={useCase.drafted_id ? drafted : undefined} describedBy={wordsId} onProblem={setProblem} /> : null}
+          {deployable && !testAgain ? (
+            drafted && useCase.drafted_id ? (
+              <TestRunDrafted view={drafted} describedBy={wordsId} onProblem={setProblem} />
+            ) : (
+              <TestRunLayout useCaseId={useCase.use_case_id} describedBy={wordsId} onProblem={setProblem} />
+            )
+          ) : null}
           {edit}
           {deployable ? (
             <Button variant="primary" loading={deploying} onClick={goLive}>

@@ -69,6 +69,12 @@ describe('a draft on its page and in the panel', () => {
       expect(buttons(draw(DRAFT, ALICE, ready, { ...mayTry, simulation: { ...mayTry.simulation!, state: 'running' } }))).toEqual(['Deploy to live'])
       expect(buttons(draw(DRAFT, BOB, ready, mayTry))).toEqual([])
     })
+
+    it('offers one Test run after a failed deploy: the platform’s own while that would start, else this one when the draft changed since', () => {
+      expect(buttons(draw({ ...DRAFT, test_run_refused: null }, ALICE, testFailed, mayTry)), 'never two').toEqual(['Test run', 'Deploy to live'])
+      const changed = { ...DRAFT, test_run_refused: 'It changed since its last test. Deploy to live tests it again.' }
+      expect(buttons(draw(changed, ALICE, testFailed, mayTry))).toEqual(['Test run', 'Deploy to live'])
+    })
   })
 
   /** Test 21 (ADR 0061, amended 6 Dec 2026, which replaces W16c's refusal). */
