@@ -7,6 +7,10 @@ workflow holds it: a drafted revision and the workflow it is set up as share one
 A version's running row is written in the transaction that keeps it (`claim`), and the
 simulation starts once it commits (`start`), so a poll never reads a new version as untried.
 
+Test run on a draft starts a finished try of its version again (ADR 0061, amended 9 Dec 2026),
+never while a deploy of the draft is on its way, so the result an Approver decides beside stays,
+and never for the version whose deploy's test run failed, which is test-run in the platform's n8n.
+
 A finished try keeps what it was graded on: the grader's rule and which of the agents the version
 names never propose (ADR 0055, amended 6 Dec 2026). Once those differ from the facts now, as when
 an agent's card gains a write tool, the try counts as never tried, so Try it now runs it again
