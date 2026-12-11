@@ -60,6 +60,7 @@ from platform_api.orchestration import (
     TryAgain,
     asked_before_writes,
     fed_by,
+    press_of,
     workflow_digest,
 )
 from platform_api.shared import ApprovalId, Principal, Role, UserId, new_id
@@ -596,9 +597,16 @@ class Deploys:
             return await _going(conn, use_case_id)
 
     async def of_approval(self, approval_id: ApprovalId) -> Deploy | None:
-        """The press the deploy approval was asked for. A carried record keeps its source's
-        approval, so it is never one: the Approver never saw what it carries."""
-        return await self._one("approval_id = %s AND state <> 'carried'", approval_id)
+        """The press the deploy approval was asked for, from the moment the request is sent. Until
+        the deploy keeps the request, only the request's own id names the press, and who may
+        decide it is checked against the press all the same (the safety review of one press, one
+        request). A carried record keeps its source's approval, so it is never one: the Approver
+        never saw what it carries."""
+        return await self._one(
+            "(approval_id = %s OR deploy_id = %s) AND state <> 'carried'",
+            approval_id,
+            press_of(approval_id),
+        )
 
     async def record_of(self, n8n_workflow_id: str, n8n_version_id: str) -> Deploy | None:
         """The newest record that makes this n8n version deployed, whatever settings a run of

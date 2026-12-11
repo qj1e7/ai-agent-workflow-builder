@@ -106,6 +106,12 @@ def request_of(press: str) -> ApprovalId:
     return ApprovalId(f"apr_{press.removeprefix('dep_')}")
 
 
+def press_of(approval_id: ApprovalId) -> str:
+    """The deploy id of the press whose request this is, as `request_of` names it. A request from
+    before 11 Dec 2026 has an id of its own, so this names no deploy there is."""
+    return f"dep_{approval_id.removeprefix('apr_')}"
+
+
 def set_up_ended(ended: Ended) -> SetUpEnded:
     """How a deploy approval nobody decided ended, in the word its page and its Teams card use."""
     return STORED_AS[ended]
