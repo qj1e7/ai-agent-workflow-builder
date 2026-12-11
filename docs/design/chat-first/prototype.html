@@ -1781,7 +1781,7 @@ function decisionHTML() {
   const lead = { waiting: 'This run wants to create 1 Jira ticket in MOCK:', writing: 'This run is creating 1 Jira ticket in MOCK:', done: 'This run created 1 Jira ticket in MOCK:', declined: 'This run wanted to create 1 Jira ticket in MOCK:' }[st];
   const ticket = ticketHTML();
   const who = {
-    waiting: () => `<p>${nw('An Approver decides in Teams (asked 9:01).')}${W.user === 'bob' ? '' : ' You can’t approve your own run.'}</p>${W.user === 'bob' && W.appr === 'waiting' ? `<div class="pv-foot" data-live="appr-foot">${apprFoot()}</div>` : ''}`,
+    waiting: () => `<p>${nw('An Approver decides in the Portal (notice in Teams 9:01).')}${W.user === 'bob' ? '' : ' You can’t approve your own run.'}</p>${W.user === 'bob' && W.appr === 'waiting' ? `<div class="pv-foot" data-live="appr-foot">${apprFoot()}</div>` : ''}`,
     writing: () => '<p>Bob approved at 9:04. The platform is writing now.</p>',
     done: () => `<p class="c-left okline done-line">${ICON.check}Approved by Bob at 9:04. MOCK-22 created.</p>`,
     declined: () => `<p>Declined by Bob at 9:04${W.reason ? `: ${lower(W.reason)}` : ''}. Nothing was written.</p>`,
@@ -1988,7 +1988,7 @@ const apprCard = () => `<div class="card" data-live="appr">
 const apprView = (full = false) => `<div class="pv" data-live="appr">
   <div class="pv-head"><div><p class="pv-kind">Approval, from Alice’s FastAPI release check</p><h3>Create 1 Jira ticket</h3></div><span class="pill lg" data-live="appr-pill"></span></div>
   <p class="d-found">${nw('FastAPI 0.121.0 is out (18 Nov).')}</p><p class="d-wants">${nw('This run wants to create 1 Jira ticket in MOCK:')}</p>${ticketHTML()}
-  <p class="d-who">${nw('An Approver decides in Teams (asked 9:01).')}</p>
+  <p class="d-who">${nw('An Approver decides in the Portal (notice in Teams 9:01).')}</p>
   ${full ? `<dl class="dl2"><div><dt>Sent</dt><dd>Today, 9:01, in Teams</dd></div></dl>
   <div class="pv-actions"><button class="btn ghost" type="button" data-open="run">See the run</button></div>` : ''}
   <div data-live="appr-thread"></div>
