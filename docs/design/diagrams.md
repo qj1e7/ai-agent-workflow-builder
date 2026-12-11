@@ -1489,7 +1489,7 @@ flowchart TB
     class azure,artifacts ext
 ```
 
-Each job starts its own runner and builds its images again, so most stages of `ci.yml` are steps inside a job, not one job each. The jobs of `ci.yml` run side by side. The end to end checks run only on a push to `main` or by hand, and they are the exception: `e2e`, the five parts of `e2e-browser` and `dast` each start their own stack at the same time. They took 70 minutes one after the other in one job (run 45977915310), and the whole `ci.yml` run takes about 25 (run 48835032335). The pipeline's results for the rebuilt app are in `docs/evidence/dast/2026-11-rebuild/`, `docs/evidence/load-test/2026-11-rebuild/` and `docs/evidence/unit-tests/2026-11-rebuild/`.
+Each job starts its own runner and builds its images again, so most stages of `ci.yml` are steps inside a job, not one job each. The jobs of `ci.yml` run side by side. The end to end checks run only on a push to `main` or by hand, and they are the exception: `e2e`, the five parts of `e2e-browser` and `dast` each start their own stack at the same time. They took 70 minutes one after the other in one job (run 45977915310), and the whole `ci.yml` run now takes about 21 (run 46093599215). The pipeline's results for the rebuilt app are in `docs/evidence/dast/2026-11-rebuild/`, `docs/evidence/load-test/2026-11-rebuild/` and `docs/evidence/unit-tests/2026-11-rebuild/`.
 
 ## Sequence: set up a workflow in the chat, test it and turn it on
 
