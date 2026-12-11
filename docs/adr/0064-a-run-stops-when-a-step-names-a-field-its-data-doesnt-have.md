@@ -1,8 +1,10 @@
 ---
-status: proposed
+status: accepted
 ---
 
 # A run stops when a step names a field its data doesn't have
+
+**Accepted on 12 Dec 2026 by the team lead.**
 
 On 11 Dec 2026 the team lead asked for runs to stop when a field is missing. This ADR records when that happens, and what is left alone.
 
