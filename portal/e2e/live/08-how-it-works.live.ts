@@ -6,15 +6,15 @@ import { OUT, shot } from './support/ui'
 
 const HOW = '/settings?tab=how'
 
-test('How it works opens on what it can do for software versioning, with no Not yet group', async ({ page }, info) => {
+test('How it works opens on what it can do, with no Not yet group', async ({ page }, info) => {
   await page.goto('/settings')
   await settingsTab(page, 'How it works').click()
   await expect(page).toHaveURL(/\/settings\?tab=how$/)
   await expect(page.getByRole('button', { name: 'What it can do' })).toHaveAttribute('aria-pressed', 'true')
   const main = page.getByRole('main')
   await expect(main.getByRole('heading', { level: 2, name: /^I can/ })).toBeVisible()
-  await expect(main).toContainText('Check software for new releases on GitHub')
-  await expect(main).not.toContainText(/Read Jira tickets|Post messages in Teams|Not yet|can’t I do yet/)
+  for (const line of ['Read Jira tickets', 'Check software for new releases on GitHub', 'Draft an n8n workflow from your words']) await expect(main).toContainText(line)
+  await expect(main).not.toContainText(/software versioning|Post messages in Teams|Not yet|can’t I do yet/)
   await expect(main.locator('details')).toHaveCount(0)
   await expect(main).not.toContainText(/\bPlanned\b/)
   await shot(page, info, 'n19-02-what-it-can-do')

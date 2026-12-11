@@ -1433,7 +1433,7 @@ flowchart TB
         subgraph fullrun["On a push to main or by hand: three jobs side by side, each with its own stack"]
             direction LR
             e2e["<b>job e2e</b><br/>1. scripts/e2e.sh: the API tests<br/>2. keep the logs<br/>3. move an old-engine database to the new engine<br/>4. keep the logs of the move<br/>5. load test: scripts/load.sh, k6<br/>6. keep the k6 summary"]
-            e2ebrowser["<b>job e2e-browser</b><br/>matrix: rest-1, rest-2, fit-1, fit-2<br/>1. scripts/e2e.sh with LIVE_PART: one part<br/>of the browser suite, on an empty stack<br/>2. keep the logs<br/>3. keep the screenshots and video"]
+            e2ebrowser["<b>job e2e-browser</b><br/>matrix: rest-1 to rest-3, fit-1, fit-2<br/>1. scripts/e2e.sh with LIVE_PART: one part<br/>of the browser suite, on an empty stack<br/>2. keep the logs<br/>3. keep the screenshots and video"]
             dast["<b>job dast</b><br/>1. DAST: scripts/dast.sh, OWASP ZAP<br/>2. keep the ZAP reports"]
             e2e ~~~ e2ebrowser ~~~ dast
         end
@@ -1489,7 +1489,7 @@ flowchart TB
     class azure,artifacts ext
 ```
 
-Each job starts its own runner and builds its images again, so most stages of `ci.yml` are steps inside a job, not one job each. The jobs of `ci.yml` run side by side. The end to end checks run only on a push to `main` or by hand, and they are the exception: `e2e`, the four parts of `e2e-browser` and `dast` each start their own stack at the same time. They took 70 minutes one after the other in one job (run 45977915310), and the whole `ci.yml` run now takes about 21 (run 46093599215). The pipeline's results for the rebuilt app are in `docs/evidence/dast/2026-11-rebuild/`, `docs/evidence/load-test/2026-11-rebuild/` and `docs/evidence/unit-tests/2026-11-rebuild/`.
+Each job starts its own runner and builds its images again, so most stages of `ci.yml` are steps inside a job, not one job each. The jobs of `ci.yml` run side by side. The end to end checks run only on a push to `main` or by hand, and they are the exception: `e2e`, the five parts of `e2e-browser` and `dast` each start their own stack at the same time. They took 70 minutes one after the other in one job (run 45977915310), and the whole `ci.yml` run takes about 25 (run 48835032335). The pipeline's results for the rebuilt app are in `docs/evidence/dast/2026-11-rebuild/`, `docs/evidence/load-test/2026-11-rebuild/` and `docs/evidence/unit-tests/2026-11-rebuild/`.
 
 ## Sequence: set up a workflow in the chat, test it and turn it on
 
