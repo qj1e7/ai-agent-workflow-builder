@@ -6,18 +6,20 @@ import asyncio
 import contextlib
 from collections.abc import Awaitable, Callable
 from dataclasses import replace
+from datetime import timedelta
 from typing import Any
 
 import psycopg
 import pytest
 
-from platform_api.builder.deploys import Deploy, Stop
-from platform_api.db import Database, UnitOfWork
+from platform_api.builder.deploys import NO_LONGER_AN_OPERATOR, TELL_NONE, Deploy, Stop, never_live
+from platform_api.builder.drafted_workflows import CONNECTED_IT
+from platform_api.db import Database, UnitOfWork, json
 from platform_api.orchestration import deploy_approvals
 from platform_api.orchestration.deploy_approvals import DeployAsk, SetUpRequest
 from platform_api.shared import UserId
 from tests.conftest import PostgresUrls
-from tests.support import BOB
+from tests.support import BOB, NOW, deploy_requests, stopped_before_it_was_kept
 from tests.test_deploys import record, restarted
 from tests.test_drafted_workflows import Lab, lab
 
@@ -27,19 +29,6 @@ pytestmark = pytest.mark.anyio
 
 VERDICTS = {"approve": "on", "decline": "declined"}
 """Bob's decision, and where it takes the deploy."""
-
-
-async def requests(lab: Lab, drafted_id: str) -> list[tuple[str, str | None]]:
-    """Every deploy approval made for it, with how each ended."""
-    async with lab.db.connection("orchestration") as conn:
-        rows = await (
-            await conn.execute(
-                "SELECT approval_id, ended FROM orchestration.setup_requests"
-                " WHERE drafted_id = %s ORDER BY created_at, approval_id",
-                (drafted_id,),
-            )
-        ).fetchall()
-    return [(row["approval_id"], row["ended"]) for row in rows]
 
 
 async def decide(lab: Lab, approval_id: str, verdict: str) -> None:
@@ -133,7 +122,7 @@ async def test_a_press_and_the_worker_at_the_same_moment_make_one_request(
     approval_id = await pressed(lab, view)
     await asyncio.gather(*worker)
 
-    assert await requests(lab, view["drafted_id"]) == [(approval_id, None)]
+    assert await deploy_requests(lab.db, view["drafted_id"]) == [(approval_id, None)]
     await decide(lab, approval_id, "approve")
     await lab.work()
     assert (await record(lab, view["drafted_id"])).state == "on"
@@ -152,7 +141,7 @@ async def test_a_worker_late_to_send_makes_no_request_after_the_decision(
     await late.goes_on()
     await lab.work()
 
-    assert await requests(lab, view["drafted_id"]) == [(approval_id, None)]
+    assert await deploy_requests(lab.db, view["drafted_id"]) == [(approval_id, None)]
     deploy = await record(lab, view["drafted_id"])
     assert (deploy.state, deploy.approval_id) == (VERDICTS[verdict], approval_id)
     assert await lab.approvals.waiting_for(BOB) == []
@@ -170,7 +159,7 @@ async def test_a_worker_that_works_out_other_parties_never_ends_the_request_the_
 
     await late.goes_on()
 
-    assert await requests(lab, view["drafted_id"]) == [(approval_id, None)]
+    assert await deploy_requests(lab.db, view["drafted_id"]) == [(approval_id, None)]
     deploy = await record(lab, view["drafted_id"])
     assert (deploy.state, deploy.approval_id) == ("waiting", approval_id)
     await decide(lab, approval_id, "approve")
@@ -194,13 +183,13 @@ async def test_a_press_a_restart_cut_off_before_it_sent_is_sent_once(
     with monkeypatch.context() as cut, pytest.raises(Killed):
         cut.setattr(lab.approvals, "send", killed)
         await lab.deploy(view["drafted_id"], view["revision"], user="carol")
-    assert await requests(lab, view["drafted_id"]) == []
+    assert await deploy_requests(lab.db, view["drafted_id"]) == []
 
     fresh = restarted(lab, db)
     await asyncio.gather(*(fresh.work_once() for _ in range(workers)))
     await fresh.work_once()
 
-    [(approval_id, ended)] = await requests(lab, view["drafted_id"])
+    [(approval_id, ended)] = await deploy_requests(lab.db, view["drafted_id"])
     assert ended is None
     await decide(lab, approval_id, "approve")
     await lab.work()
@@ -215,17 +204,80 @@ async def test_a_decision_made_before_the_deploy_kept_its_request_counts(
     the worker's first round."""
     view = await lab.start(user="alice")
     approval_id = await pressed(lab, view)
-    with psycopg.connect(postgres.owner, autocommit=True) as conn:
-        conn.execute("UPDATE builder.deploys SET state = 'pressed', approval_id = NULL")
-        conn.execute("DELETE FROM builder.deploy_steps WHERE state = 'waiting'")
+    await stopped_before_it_was_kept(lab.db, approval_id)
     await decide(lab, approval_id, verdict)
 
     restarted(lab, db)
     await lab.work()
 
-    assert await requests(lab, view["drafted_id"]) == [(approval_id, None)]
+    assert await deploy_requests(lab.db, view["drafted_id"]) == [(approval_id, None)]
     deploy = await record(lab, view["drafted_id"])
     assert (deploy.state, deploy.approval_id) == (VERDICTS[verdict], approval_id)
+    live = 1 if verdict == "approve" else 0
+    assert (len(lab.n8n.saved), len(lab.trials.on)) == (live, live), "live once, or never"
+
+
+async def test_whoever_connected_the_tell_flow_is_a_party_before_the_deploy_kept_its_request(
+    lab: Lab, db: Database, postgres: PostgresUrls
+):
+    """The safety review of this fix. Bob connected the first Tell flow after Carol's press, so he
+    never decides it (Fable m2), also while the platform has yet to keep the request it sent."""
+    view = await lab.start(user="alice")
+    approval_id = await pressed(lab, view)
+    tell = {
+        "system": "Teams",
+        "address": TELL_NONE,
+        "account": None,
+        "first": {
+            "mark": "flow:aaaaaaaaaaaaaaaa",
+            "end": "a1b2",
+            "by": "bob",
+            "by_name": "Bob",
+            "at": (NOW + timedelta(hours=1)).isoformat(),
+        },
+    }
+    with psycopg.connect(postgres.owner, autocommit=True) as conn:
+        conn.execute("UPDATE builder.deploys SET systems = %s", (json([tell]),))
+    await stopped_before_it_was_kept(lab.db, approval_id)
+
+    async def bob_is_refused() -> None:
+        page = (await lab.call("bob", "GET", f"/api/v1/deploy-approvals/{approval_id}")).json()
+        assert (page["you_can_decide"], page["why_not"]) == (False, CONNECTED_IT)
+        refused = await lab.approve(approval_id)
+        assert (refused.status_code, refused.json()["detail"]) == (403, CONNECTED_IT)
+
+    await bob_is_refused()
+    restarted(lab, db)
+    await lab.work()
+
+    assert (await record(lab, view["drafted_id"])).state == "waiting"
+    await bob_is_refused()
+    assert await deploy_requests(lab.db, view["drafted_id"]) == [(approval_id, None)]
+    assert lab.n8n.saved == [] and lab.trials.on == []
+
+
+async def test_a_yes_on_a_press_that_can_t_go_any_more_puts_nothing_live(
+    lab: Lab, db: Database, postgres: PostgresUrls
+):
+    """Bob approved before the deploy kept its request, and Carol stopped being an Operator before
+    the worker's first round: the deploy ends and says why."""
+    view = await lab.start(user="alice")
+    approval_id = await pressed(lab, view)
+    await stopped_before_it_was_kept(lab.db, approval_id)
+    await decide(lab, approval_id, "approve")
+    with psycopg.connect(postgres.owner, autocommit=True) as conn:
+        conn.execute("UPDATE orchestration.people SET is_operator = false WHERE id = 'carol'")
+
+    restarted(lab, db)
+    await lab.work()
+
+    deploy = await record(lab, view["drafted_id"])
+    assert (deploy.state, deploy.words) == ("failed", NO_LONGER_AN_OPERATOR)
+    page = (await lab.call("bob", "GET", f"/api/v1/deploy-approvals/{approval_id}")).json()
+    said = never_live(NO_LONGER_AN_OPERATOR)
+    assert (page["deploy"]["state"], page["deploy"]["words"]) == ("failed", said), "Bob reads why"
+    assert await deploy_requests(lab.db, view["drafted_id"]) == [(approval_id, None)]
+    assert lab.n8n.saved == [] and lab.trials.on == []
 
 
 async def test_a_press_the_worker_ended_before_it_sent_makes_no_request(
@@ -244,7 +296,7 @@ async def test_a_press_the_worker_ended_before_it_sent_makes_no_request(
     await lab.deploy(view["drafted_id"], view["revision"], user="carol")
 
     assert (await record(lab, view["drafted_id"])).state == "failed"
-    assert await requests(lab, view["drafted_id"]) == []
+    assert await deploy_requests(lab.db, view["drafted_id"]) == []
 
 
 @pytest.mark.parametrize("verdict", list(VERDICTS))
