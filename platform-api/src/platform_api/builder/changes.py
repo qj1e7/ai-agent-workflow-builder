@@ -32,7 +32,7 @@ Where there is no sandbox n8n, as on Azure today, nothing is offered and the wor
 
 import asyncio
 import logging
-from collections.abc import Mapping, Sequence
+from collections.abc import Awaitable, Callable, Mapping, Sequence
 from copy import deepcopy
 from dataclasses import dataclass, replace
 from datetime import datetime, timedelta
@@ -88,8 +88,15 @@ from platform_api.builder.lifecycle import (
 )
 from platform_api.builder.simulation_views import SimulationView
 from platform_api.builder.simulations import SIMULATING, Simulations
+from platform_api.builder.sweep import grading_mark
 from platform_api.builder.templates import SOFTWARE_WATCHLIST
-from platform_api.builder.versions import authors_json, changes_between, run_digest
+from platform_api.builder.versions import (
+    authors_from,
+    authors_json,
+    changes_between,
+    run_digest,
+    with_author,
+)
 from platform_api.builder.workflow_report import (
     SetUp,
     Team,
@@ -169,6 +176,9 @@ COPY_GONE: Final = (
 KEPT_AS_DRAFT: Final = "Kept as version {number} of the draft. Deploy it to live when it’s ready."
 """Done on a Planner-built draft (ADR 0058, amended 9 Dec 2026): the read-back is the draft's next
 version, which only its own Deploy to live takes to the platform's n8n."""
+NOT_FROM_HERE: Final = "This draft can’t be edited from here."
+"""A draft the Planner didn't lay out. One the AI drafter built is edited on its own card, whose
+Done makes the revision its Deploy to live sends."""
 NOT_OWN: Final = "This workflow has no n8n workflow of its own yet."
 GONE: Final = "This workflow was deleted in n8n, so it can’t be opened there."
 SOFTWARE_PAGE: Final = "Change the Software watchlist on the Software page."
@@ -605,13 +615,17 @@ class _Live:
     version: int
     document: dict[str, Any]
     draft: bool = False
-    """A Planner-built draft, never deployed: Done keeps its read-back as the draft's next
+    """A Planner-built draft, not live yet: Done keeps its read-back as the draft's next
     version (ADR 0058, amended 9 Dec 2026)."""
 
 
 _LIVE = """
     SELECT u.engine, u.draft, u.deleted_at, u.deleted_in_n8n_at, u.current_version,
-           v.template, v.name, v.document
+           v.template, v.name, v.document,
+           u.made_in_n8n_by IS NULL AND EXISTS (
+               SELECT 1 FROM builder.use_case_cards c
+               WHERE c.use_case_id = v.use_case_id AND c.version = v.version
+           ) AS laid_out
     FROM builder.use_cases u
     JOIN builder.use_case_versions v
       ON v.use_case_id = u.use_case_id AND v.version = u.current_version
@@ -629,6 +643,8 @@ async def _live(conn: Connection, use_case_id: str) -> _Live | Refused | NotFoun
         return Refused(NOT_OWN)
     if row["deleted_in_n8n_at"] is not None:
         return Refused(GONE)
+    if row["draft"] and not row["laid_out"]:
+        return Refused(NOT_FROM_HERE)
     return _Live(
         use_case_id,
         row["name"],
@@ -661,7 +677,13 @@ class Changes:
         self._deploys = deploys
         self._zone = time_zone
         self._cards = CardLibrary(db)
+        self._when_draft_changed: list[Callable[[str], Awaitable[None]]] = []
         self._wake = asyncio.Event()
+
+    def when_draft_changed(self, hook: Callable[[str], Awaitable[None]]) -> None:
+        """Called after Done kept a draft's next version, as Deploy to live ends a Planner
+        layout's request that waits for the version before (I1, as I8 does for a saved time)."""
+        self._when_draft_changed.append(hook)
 
     @property
     def offered(self) -> bool:
@@ -779,8 +801,8 @@ class Changes:
         unseen, then reads it back as the change's candidate, grades it with today's rules and
         tries it on practice systems. Only its opener presses Done. Something shaped like a key
         in it, a field on one of our blocks that no layout gives it, or no change at all, comes
-        back as words, and the copy goes back into their space
-        to put right."""
+        back as words, and the copy goes back into their space to put right. So does a stop of
+        the safety check on a Planner-built draft, whose read-back becomes its next version."""
         row = await self._settled(change_id)
         if row is None:
             return NotFound()
@@ -811,6 +833,18 @@ class Changes:
                 self._wake.set()
                 return Refused(COPY_GONE)
             copy = held.document.model_dump(mode="json")
+            live = await _live(uow.conn, row.use_case_id)
+            draft = isinstance(live, _Live) and live.draft
+            if draft:
+                # Done writes a draft's next version, so from here it holds the workflow's own
+                # lock too, as a time saved on the draft and its Deploy to live do.
+                await hold_workflow(uow.conn, row.use_case_id, alone=True)
+                if await _newer(uow.conn, locked):
+                    await _ended(uow.conn, change_id, "stale", None, uow.now)
+                    self._wake.set()
+                    return Refused(STALE)
+                live = await _live(uow.conn, row.use_case_id)
+                draft = isinstance(live, _Live) and live.draft
             base = await _version_document(uow.conn, row.use_case_id, row.base_version)
             if holds_a_key(copy):
                 # Never the value, nor where it is: only that the read-back was refused.
@@ -827,9 +861,13 @@ class Changes:
             note = NoteLine(await made_of(uow.conn, row.use_case_id), changer)
             candidate = candidate_of(copy, base, team.known.keys, row.use_case_id, note)
             graded = grade(candidate, team.error_workflow, team.time_zone, team.known)
-            live = await _live(uow.conn, row.use_case_id)
-            if isinstance(live, _Live) and live.draft:
-                number = await _keep_as_draft(uow, locked, candidate, graded, person.user_id)
+            if draft:
+                if graded.grade != "can_run":
+                    # It would never pass Deploy to live, and a draft has no version to go back to.
+                    why = flagged([f.text for f in graded.stops], None)
+                    return await self._put_back(uow.conn, locked, held, person, Refused(why))
+                mark = grading_mark(team.error_workflow, team.time_zone)
+                number = await _keep_as_draft(uow, locked, candidate, graded, mark, person.user_id)
                 await _ended(uow.conn, change_id, "abandoned", kept_as_draft(number), uow.now)
                 self._wake.set()
             await uow.conn.execute(
@@ -847,6 +885,8 @@ class Changes:
             claimed = await self._simulations.claim(uow.conn, candidate, uow.now)
         await self._simulations.start(claimed)
         log.info("%s read change %s back from the sandbox", person.user_id, change_id)
+        if draft:
+            await self._draft_changed(row.use_case_id)
         return await self._viewed(change_id, person)
 
     async def deploy(self, change_id: str, person: Principal) -> ChangeView | Refused | NotFound:
@@ -1318,24 +1358,21 @@ class Changes:
         assert again is not None
         return await self._with_deploy(again)
 
+    async def _draft_changed(self, use_case_id: str) -> None:
+        for hook in self._when_draft_changed:
+            try:
+                await hook(use_case_id)
+            except Exception:
+                # The version is kept. A request left waiting is still refused at the yes, since
+                # its digest is no longer the version's.
+                log.exception("after Done kept a version of draft %s", use_case_id)
+
     async def _with_deploy(self, row: ChangeRow) -> ChangeRow:
         return replace(row, deploy=await self._deploys.of_subject(row.change_id))
 
     async def _stale(self, row: ChangeRow) -> bool:
-        """A new version of the workflow came since the copy was made, or it's gone."""
         async with self._db.connection("builder") as conn:
-            workflow = await (
-                await conn.execute(
-                    "SELECT current_version, deleted_at FROM builder.use_cases"
-                    " WHERE use_case_id = %s",
-                    (row.use_case_id,),
-                )
-            ).fetchone()
-        return (
-            workflow is None
-            or workflow["deleted_at"] is not None
-            or workflow["current_version"] != row.base_version
-        )
+            return await _newer(conn, row)
 
     async def _viewed(self, change_id: str, viewer: Principal) -> ChangeView:
         row = await self._settled(change_id)
@@ -1410,20 +1447,53 @@ async def _ended(
     log.info("change %s: ended (%s)", change_id, why)
 
 
+async def _newer(conn: Connection, row: ChangeRow) -> bool:
+    """A new version of the workflow came since the copy was made, or it's gone. A time saved on
+    a draft changes its version in place (I8), so a draft's must still hold what was copied."""
+    workflow = await (
+        await conn.execute(
+            "SELECT u.current_version, u.deleted_at, u.draft, v.document FROM builder.use_cases u"
+            " JOIN builder.use_case_versions v"
+            " ON v.use_case_id = u.use_case_id AND v.version = u.current_version"
+            " WHERE u.use_case_id = %s",
+            (row.use_case_id,),
+        )
+    ).fetchone()
+    if workflow is None or workflow["deleted_at"] is not None:
+        return True
+    if workflow["current_version"] != row.base_version:
+        return True
+    return bool(workflow["draft"]) and workflow_digest(workflow["document"]) != row.base_digest
+
+
 async def _keep_as_draft(
-    uow: UnitOfWork, row: ChangeRow, candidate: Mapping[str, Any], graded: Graded, by: UserId
+    uow: UnitOfWork,
+    row: ChangeRow,
+    candidate: Mapping[str, Any],
+    graded: Graded,
+    graded_by: str,
+    by: UserId,
 ) -> int:
     """The read-back of a Planner-built draft as its next version, still a draft, made by `by`
     from the page, with the cards of the version it was made from (ADR 0058, amended 9 Dec 2026).
-    The platform's n8n holds nothing of it, so n8n_version_id stays empty until the draft's own
-    Deploy to live moves it."""
+    The authors of the version before stay its authors and `by` joins them, so everyone whose
+    work is in it is a party to its Deploy to live and to its runs. The platform's n8n holds
+    nothing of it, so n8n_version_id stays empty until the draft's own Deploy to live moves it."""
+    before = await (
+        await uow.conn.execute(
+            "SELECT also FROM builder.use_case_versions WHERE use_case_id = %s AND version = %s",
+            (row.use_case_id, row.base_version),
+        )
+    ).fetchone()
+    assert before is not None
+    authors = with_author(authors_from(before["also"]), by)
     number = row.base_version + 1
     document = dict(candidate)
     await uow.conn.execute(
         "INSERT INTO builder.use_case_versions (use_case_id, version, template, name,"
         " instruction, params, created_at, document, digest, grade, made, made_by, made_via,"
-        " also, findings) SELECT use_case_id, %s, template, name, instruction, params, %s, %s,"
-        " %s, %s, 'changed', %s, 'page', %s, %s FROM builder.use_case_versions"
+        " also, findings, graded_by) SELECT use_case_id, %s, template, name, instruction, params,"
+        " %s, %s, %s, %s, 'changed', %s, 'page', %s, %s, %s FROM builder.use_case_versions"
         " WHERE use_case_id = %s AND version = %s",
         (
             number,
@@ -1432,8 +1502,9 @@ async def _keep_as_draft(
             run_digest(document),
             graded.grade,
             by,
-            authors_json(()),
+            authors_json(authors),
             json([f.text for f in graded.findings]),
+            graded_by,
             row.use_case_id,
             row.base_version,
         ),

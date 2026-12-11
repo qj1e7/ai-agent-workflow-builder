@@ -167,6 +167,7 @@ from platform_api.builder.versions import (
     undo,
     version_view,
     versions_of,
+    with_author,
     with_schedule,
 )
 from platform_api.builder.views import template_view
@@ -308,6 +309,13 @@ async def _an_own_draft(conn: Connection, use_case_id: str) -> bool:
 def _own(row: Mapping[str, Any]) -> bool:
     """Carried by an n8n workflow of its own, not the shared run workflow (ENGINE-PLAN 2.6)."""
     return row["engine"] == "own" and row["n8n_workflow_id"] is not None
+
+
+async def _held_in_n8n(conn: Connection, use_case_id: str, version: int) -> bool:
+    """Whether n8n was given this version. A draft edited in the sandbox after its deploy's test
+    run failed has an n8n workflow, which still holds the version before."""
+    row = await (await conn.execute(_IN_N8N, (use_case_id, version))).fetchone()
+    return row is not None and row["n8n_version_id"] is not None
 
 
 def _start_webhook(document: Mapping[str, Any] | None) -> str | None:
@@ -1303,16 +1311,19 @@ class Builder:
             if not isinstance(decided, Publish):
                 return decided
             relaid_draft = False
-            if draft and row["engine"] == "own" and not _own(row) and decided.after is not None:
+            in_n8n_now = _own(row) and (
+                not draft or await _held_in_n8n(uow.conn, use_case_id, row["current_version"])
+            )
+            if draft and row["engine"] == "own" and not in_n8n_now and decided.after is not None:
                 relaid_draft = await self._scheduled_draft(
                     uow, use_case_id, row, decided.after, principal.user_id
                 )
                 if isinstance(relaid_draft, N8nNotReady):
                     return relaid_draft
             in_n8n = None
-            if _own(row) and (held := await held_before(uow.conn, use_case_id)) is not None:
+            if in_n8n_now and (held := await held_before(uow.conn, use_case_id)) is not None:
                 return held
-            if _own(row):
+            if in_n8n_now:
                 version = row["current_version"]
                 current = await (await uow.conn.execute(_IN_N8N, (use_case_id, version))).fetchone()
                 assert current is not None
@@ -1348,7 +1359,7 @@ class Builder:
                 if isinstance(in_n8n, N8nNotReady | DraftRefused | ChangedInN8n | HeldBefore):
                     return in_n8n
             if draft and in_n8n is not None:
-                authors = authors_from(row["also"])
+                authors = with_author(authors_from(row["also"]), principal.user_id)
                 await _store_in_n8n(uow, use_case_id, row["current_version"], in_n8n, authors)
             if not draft:
                 recorded = versions[0].change
@@ -1372,9 +1383,11 @@ class Builder:
                     if _own(row):
                         await _carry_n8n(uow, use_case_id, newest)
                     if in_n8n is not None:
-                        await _store_in_n8n(
-                            uow, use_case_id, newest + 1, in_n8n, authors_of(versions[0])
-                        )
+                        authors = authors_of(versions[0])
+                        if not is_on(state):
+                            # Nobody puts it live now, so no publisher names whoever saved it.
+                            authors = with_author(authors, principal.user_id)
+                        await _store_in_n8n(uow, use_case_id, newest + 1, in_n8n, authors)
                         if source is not None and error_workflow is not None:
                             carrying = Carrying(
                                 "save_schedule",
@@ -1771,7 +1784,15 @@ class Builder:
                 ):
                     # Deploy to live's own turn on ran them at its press.
                     return HeldBefore(refused)
-                if _own(row) and isinstance(before, Deleted) and not isinstance(after, Deleted):
+                # A draft edited in the sandbox since n8n held it goes back only by its own
+                # Deploy to live (ADR 0058, amended 9 Dec 2026).
+                held_there = row["n8n_version_id"] is not None or not isinstance(after, Draft)
+                if (
+                    _own(row)
+                    and held_there
+                    and isinstance(before, Deleted)
+                    and not isinstance(after, Deleted)
+                ):
                     back = await self._bring_back(uow, use_case_id, row)
                     if isinstance(back, N8nNotReady):
                         return back
@@ -1840,12 +1861,13 @@ class Builder:
         after: Schedule,
         by: UserId,
     ) -> N8nNotReady | bool:
-        """A draft Deploy to live hasn't moved into n8n yet keeps its schedule in its own version,
-        so Deploy to live sends what the draft's page shows and the Approver is asked about that
-        (I8). Only its Schedule Trigger's rule changes, as on a live workflow, and the new run
-        digest means a deploy pressed before stops as changed rather than send the old one. Whoever
-        saved it joins the version's authors, so they are a party to its Deploy to live and can't
-        approve it. True when the version changed."""
+        """A draft's version that n8n doesn't hold yet, one never moved there or one edited in the
+        sandbox since its deploy's test run failed, keeps its schedule in that version, so Deploy
+        to live sends what the draft's page shows and the Approver is asked about that (I8). Only
+        its Schedule Trigger's rule changes, as on a live workflow, and the new run digest means a
+        deploy pressed before stops as changed rather than send the old one. Whoever saved it
+        joins the version's authors, so they are a party to its Deploy to live and can't approve
+        it. True when the version changed."""
         version = row["current_version"]
         current = await (await uow.conn.execute(_IN_N8N, (use_case_id, version))).fetchone()
         if current is None or current["document"] is None or self._n8n is None:
@@ -1860,7 +1882,7 @@ class Builder:
             return False
         rules = await self.todays_rules()
         graded = grade(changed, rules.error_workflow, rules.time_zone, rules.known)
-        authors = tuple(dict.fromkeys((*authors_from(current["also"]), Publication(by, "portal"))))
+        authors = with_author(authors_from(current["also"]), by)
         await uow.conn.execute(
             "UPDATE builder.use_case_versions SET document = %s, digest = %s, grade = %s,"
             " findings = %s, graded_by = %s, also = %s WHERE use_case_id = %s AND version = %s",

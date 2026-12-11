@@ -1222,6 +1222,7 @@ async def build(settings: Settings) -> Services:
         settings.team_time_zone.key,
         places=places,
     )
+    changes.when_draft_changed(planner_deploys.draft_changed)
     drafted.serve_side(changes)
     BesideDeploys(db, changes, BuilderTries(builder), deploys)
     uses_model = settings.simulation is not None and settings.simulation.uses_model
