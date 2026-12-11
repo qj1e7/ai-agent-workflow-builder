@@ -114,10 +114,18 @@ describe('Checks before deploy', () => {
     expect(render({ ...(question as DraftedWorkflowView), checks: [] }, OPERATOR)).toBe('')
   })
 
+  it('marks a repository that moved as found, in the words the check gives', () => {
+    const moved = { state: 'passed' as const, words: 'facebook/react moved to react/react.', system: 'GitHub', system_id: null, setting: null }
+    const html = render({ ...CHECKS, checks: [moved] }, OPERATOR)
+    expect(html).toContain('aria-label="Found"')
+    expect(text(html)).toContain('facebook/react moved to react/react.')
+    expect(buttons(html)).toEqual([])
+  })
+
   it('writes a line with no answer as words alone', () => {
     const view = { ...CHECKS, checks: [{ state: 'no_answer' as const, words: 'Jira did not answer.', system: 'Jira', system_id: 'jira', setting: null }] }
     const html = render(view, OPERATOR)
-    expect(html).toContain('aria-label="No answer"')
+    expect(html).toContain('aria-label="Not checked"')
     expect(buttons(html)).toEqual([])
   })
 })
