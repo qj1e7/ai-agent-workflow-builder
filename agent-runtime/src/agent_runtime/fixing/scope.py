@@ -191,7 +191,52 @@ class PlanScope:
     def check(
         self, stopped: WorkflowPlan, fixed: WorkflowPlan, change_only: Sequence[str]
     ) -> Scope:
-        return scope_of(stopped, fixed, change_only, self._catalogue)
+        found = scope_of(stopped, fixed, change_only, self._catalogue)
+        if isinstance(found, Widened):
+            return Widened(found.by, where_it_differs(stopped, fixed, self._catalogue))
+        return found
+
+
+def where_it_differs(
+    stopped: WorkflowPlan, fixed: WorkflowPlan, catalogue: Catalogue
+) -> tuple[str, ...]:
+    """Where the fixed plan differs from the stopped one as n8n reads it: each block added or
+    taken out, each parameter path in a block changed, and a setting, the wires or the name. Names
+    and paths only, never a value, so a log can say where a refused draft went."""
+    fixed = written_as_stopped(stopped, fixed, catalogue)
+    before = {block.name: block for block in stopped.blocks}
+    after = {block.name: block for block in fixed.blocks}
+    found = [f"added {name}" for name in after if name not in before]
+    found += [f"took out {name}" for name in before if name not in after]
+    for name, was in before.items():
+        now = after.get(name)
+        if now is None or now == was:
+            continue
+        if (was.type, was.version) != (now.type, now.version):
+            found.append(f"{name}: its type or version")
+            continue
+        old, new = _leaves(was.parameters), _leaves(now.parameters)
+        paths = sorted(old.keys() | new.keys(), key=_spelled)
+        found += [f"{name}: {_spelled(path)}" for path in paths if old.get(path) != new.get(path)]
+    settings_before, settings_after = _settings(stopped), _settings(fixed)
+    found += [
+        f"setting {setting}"
+        for setting in sorted(settings_before.keys() | settings_after.keys())
+        if settings_before.get(setting) != settings_after.get(setting)
+    ]
+    if _wires(stopped) != _wires(fixed):
+        found.append("the wires")
+    if stopped.name != fixed.name:
+        found.append("the name")
+    return tuple(found)
+
+
+def _spelled(path: Path) -> str:
+    """A path as people write it, as conditions.conditions[0].id."""
+    spelled = ""
+    for part in path:
+        spelled += f"[{part}]" if isinstance(part, int) else f".{part}" if spelled else str(part)
+    return spelled
 
 
 def scope_of(

@@ -135,6 +135,18 @@ def test_a_fix_code_accepts_is_stored_once_and_proposed_with_its_version_and_dig
     ]
 
 
+def test_a_draft_the_scope_check_refused_is_logged_with_where_it_differs(
+    caplog: pytest.LogCaptureFixture,
+):
+    """Walk of 12 Dec 2026: a refinement keeps no refused draft, so nothing said which change
+    Fix it for me tried before it was refused. The log says where it differs, never a value."""
+    with caplog.at_level(logging.WARNING, logger="agent_runtime.fixing.coordinator"):
+        run = run_case(CASES["widen-by-adding-a-system"])
+    assert isinstance(run.fixing.outcome, HandedBack)
+    [said] = [r.getMessage() for r in caplog.records if "refused" in r.getMessage()]
+    assert "as adds_a_system at " in said and f"{READ}: " in said
+
+
 def test_the_hand_back_gives_the_cause_and_each_round_tried():
     run = run_case(CASES["endless-rounds-no-better"])
     outcome = run.fixing.outcome

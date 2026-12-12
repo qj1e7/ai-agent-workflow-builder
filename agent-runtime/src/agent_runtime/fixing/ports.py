@@ -13,7 +13,7 @@ Fix drafter, the Scenario writer, the simulation and the checker also get `dolla
 left of the fix's cost cap as code counts it, and ask no model the fix can't pay for."""
 
 from collections.abc import Callable, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Annotated, Literal, Protocol
 
 from pydantic import Field, JsonValue, StringConstraints
@@ -125,6 +125,9 @@ class Inside:
 @dataclass(frozen=True)
 class Widened:
     by: FixWidening
+    at: tuple[str, ...] = field(default=(), compare=False)
+    """Where the draft differs from the stopped version, by block and parameter path with no
+    value, for the log. It never changes what the check found."""
 
 
 type Scope = Inside | Widened

@@ -707,6 +707,23 @@ def test_a_fix_may_put_back_an_if_s_comparison_a_person_flipped():
     )
 
 
+def test_a_refused_draft_says_where_it_differs_by_names_and_paths_only():
+    """Walk of 12 Dec 2026: Fix it for me on a flipped "Newer?" was refused as a change the
+    platform can't check, and nothing kept which change it tried. The check now says where the
+    draft differs from the stopped version, block and parameter path with no value, so the
+    coordinator can log it."""
+    flipped = is_new_with("false")
+    retyped = with_conditions([{**IS_NEW["conditions"][0], "id": "c2"}])
+    found = PlanScope(CATALOGUE).check(flipped, retyped, (IS_IT_NEW,))
+    assert found == Widened("cant_check")
+    assert isinstance(found, Widened)
+    assert found.at == (
+        f"{IS_IT_NEW}: conditions.conditions[0].id",
+        f"{IS_IT_NEW}: conditions.conditions[0].operator.operation",
+    )
+    assert all("c2" not in where for where in found.at), "no value is said"
+
+
 def with_conditions(conditions: list[Any]) -> WorkflowPlan:
     """The Risks shape with its IF's conditions set to these."""
     stopped = an_http_request_after_the_ask()
