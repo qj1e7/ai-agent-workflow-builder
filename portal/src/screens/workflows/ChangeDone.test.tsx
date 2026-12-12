@@ -22,6 +22,7 @@ vi.mock('../../api/changeQueries', () => ({
   }),
 }))
 vi.mock('../../api/context', () => ({ useErrorWords: () => () => 'Something went wrong.' }))
+vi.mock('../drafted/ChecksBeforeDeploy', () => ({ CheckLines: () => null }))
 
 const OPEN = opened as unknown as ChangeView
 const OFFER: WorkflowChangeOut = { use_case_id: OPEN.use_case_id, sandbox: 'available', can_change: true, why_not: null, change: { ...OPEN, can_done: true } }
@@ -50,5 +51,31 @@ describe('Done in the sandbox', () => {
 
   it('says nothing more for a live workflow, whose panel stays with the result', async () => {
     expect(await done(checked)).toEqual([])
+  })
+})
+
+describe('Try again on a practice run with no result (I21)', () => {
+  const CHECKED = checked as unknown as ChangeView
+  const DIDNT_ANSWER = 'The practice systems didn’t answer, so nothing was tried.'
+  const NO_ANSWER: ChangeView = { ...CHECKED, said: DIDNT_ANSWER, simulation: { ...CHECKED.simulation!, state: 'not_run', tried: 0, passed: 0, cases: [], said: DIDNT_ANSWER, can_try_again: true } }
+  const draw = (change: ChangeView) => renderToStaticMarkup(<ChangeBanner useCaseId={change.use_case_id} offer={{ ...OFFER, change }} primary say={() => undefined} />)
+
+  beforeEach(() => {
+    clicksByLabel.clear()
+    world.pressed.length = 0
+  })
+
+  it('says once that nothing was tried, and Try again tries it on practice systems again', async () => {
+    const html = draw(NO_ANSWER)
+    expect(html.split(DIDNT_ANSWER)).toHaveLength(2)
+    expect(html).not.toContain('Checked on practice systems')
+    pressByLabel('Try again')
+    await Promise.resolve()
+    expect(world.pressed).toEqual(['practice'])
+  })
+
+  it('draws no Try again where the platform offers none', () => {
+    draw({ ...NO_ANSWER, simulation: { ...NO_ANSWER.simulation!, can_try_again: false } })
+    expect(clicksByLabel.has('Try again')).toBe(false)
   })
 })
