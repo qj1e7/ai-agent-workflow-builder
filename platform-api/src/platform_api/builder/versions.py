@@ -708,7 +708,7 @@ def cut(words: str, limit: int) -> str:
     return words if len(words) <= limit else f"{words[: limit - 1]}…"
 
 
-def _may_show(kind: str, path: str) -> bool:
+def may_show(kind: str, path: str) -> bool:
     flat = re.sub(r"\[\d+\]", "[]", path)
     return any(
         flat == shown or flat.startswith((f"{shown}.", f"{shown}["))
@@ -843,13 +843,13 @@ def changed_words(name: str, was: Block, now: Block) -> str:
     ]
     parts: list[str] = []
     for path in dict.fromkeys(
-        _setting_name(p, _may_show(was.type, p)) if not _may_show(was.type, p) else p for p in named
+        _setting_name(p, may_show(was.type, p)) if not may_show(was.type, p) else p for p in named
     ):
         if was.type == SET_TYPE and path == FIELDS:
             fields = _field_words(was.parameters, now.parameters)
             parts.extend(fields or [f"{path} changed"])
             continue
-        if not _may_show(was.type, path):
+        if not may_show(was.type, path):
             parts.append(f"{path} changed")
             continue
         before, after = (

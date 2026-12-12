@@ -21,6 +21,7 @@ from platform_api.builder.versions import (
     cut,
     host_of,
     leaves,
+    may_show,
     shown_value,
 )
 from platform_api.orchestration import WorkflowPlan, shaped_like_a_key
@@ -161,11 +162,15 @@ def _name(value: FixedValue) -> str:
 
 
 def _shown(value: FixedValue) -> str | None:
-    """The value as the line says it, or None when it is no plain value."""
+    """The value as the line says it, only for a setting whose value is never secret: a
+    condition's comparison, from n8n's own list, or a setting a change line may show
+    (`SHOWN_SETTINGS`), an address as its host. None for every other, which may hold what a
+    person typed, so the line names the setting and never shows it."""
     if value.kind in COMPARES and value.path.endswith(".operator.operation"):
         words = OPERATION_WORDS.get(str(value.value))
-        if words is not None:
-            return f"“{words}”"
+        return None if words is None else f"“{words}”"
+    if not may_show(value.kind, value.path):
+        return None
     if value.kind == "n8n-nodes-base.httpRequest" and value.path == "url":
         return host_of(value.value)
     return shown_value(value.path, value.value)
@@ -202,9 +207,8 @@ def fixed_lines(values: Sequence[FixedValue]) -> list[str]:
 
 
 def logged(values: Sequence[FixedValue]) -> str:
-    """The values for the log line: each block and path, with the value as the page shows it."""
+    """What the fix set, for the log line: each block and setting path, never a value."""
     return "; ".join(
         f"“{v.block}” {cut(v.path, PATH_SHOWN) if not shaped_like_a_key(v.path) else 'a setting'}"
-        f" {'removed' if v.removed else _shown(v) or 'changed'}"
         for v in values
     )

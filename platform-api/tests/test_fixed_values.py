@@ -8,9 +8,8 @@ from typing import Any
 
 import pytest
 
-from platform_api.builder.fixed_values import fixed_lines, fixed_values, setting_words
+from platform_api.builder.fixed_values import fixed_lines, fixed_values, logged, setting_words
 from platform_api.orchestration import WorkflowPlan
-from platform_api.orchestration.key_shapes import HIDDEN
 
 IF = "n8n-nodes-base.if"
 FIX_SCOPE = Path(__file__).parents[2] / "contracts/fixtures/agent/fix-scope.json"
@@ -62,37 +61,59 @@ def test_only_the_values_the_fix_set_are_named():
 
     lines = fixed_lines(fixed_values(broken, fixed, None))
 
-    assert lines == ["Fix it for me changed “Newer?”: the value the check compares with is “2.0”."]
+    assert lines == ["Fix it for me changed “Newer?”: the value the check compares with changed."]
 
 
-def test_a_value_shaped_like_a_key_is_hidden_and_a_long_one_is_cut():
-    key = "sk-" + "ant-" + "api03-" + "A" * 40
-    words = "a release name that runs well past what a line shows"
-    kind = "CUSTOM.wabProposeChange"
-    broken = plan(("Propose", kind, {"title": "old", "body": "old"}))
-    fixed = plan(("Propose", kind, {"title": key, "body": words}))
+@pytest.mark.parametrize(
+    ("kind", "parameters"),
+    [
+        ("CUSTOM.wabProposeChange", {"title": "Bump to 2.0 for Acme"}),
+        ("CUSTOM.wabProposeChange", {"body": "Bump to 2.0 for Acme"}),
+        ("n8n-nodes-base.slack", {"text": "Bump to 2.0 for Acme"}),
+        ("n8n-nodes-base.httpRequest", {"queryParameters": {"parameters": [{"value": "Acme"}]}}),
+        ("n8n-nodes-base.set", {"assignments": {"assignments": [{"value": "Acme"}]}}),
+        ("CUSTOM.wabAgent", {"inputs": {"release": "Acme"}}),
+        (IF, newer("true", "Acme")[2]),
+        (IF, {"unnamed": "Acme"}),
+    ],
+)
+def test_a_free_text_value_is_named_and_never_shown_or_logged(kind: str, parameters: Any):
+    """Only a setting whose value is never secret shows its value, as a change line's
+    allow-list has it: a condition operand, a Set value, a query value, a title, a text, a
+    message, an agent's input or a path no list names may hold what a person typed."""
+    before = plan(("Step", kind, newer("true")[2] if "conditions" in parameters else {}))
+    values = fixed_values(before, plan(("Step", kind, parameters)), None)
 
-    [line] = fixed_lines(fixed_values(broken, fixed, None))
+    [line] = fixed_lines(values)
 
-    assert key not in line
-    assert line == (
-        f"Fix it for me changed “Propose”: the title is {HIDDEN}, the text is “{words[:39]}…”."
-    )
+    assert "Acme" not in line and "Acme" not in logged(values)
+    assert line.endswith(" changed.") and " is " not in line, line
 
 
-def test_a_removed_value_says_so_and_more_than_three_are_counted():
+def test_a_never_secret_value_shows_and_more_than_three_are_counted():
     kind = "CUSTOM.wabProposeChange"
     broken = plan(("Propose", kind, {"title": "a", "body": "b", "subject": "c", "place": "d"}))
-    fixed = plan(("Propose", kind, {"title": "e", "body": "f", "subject": "g"}))
+    fixed = plan(("Propose", kind, {"title": "e", "body": "f", "subject": "g", "place": "h"}))
 
     [line] = fixed_lines(fixed_values(broken, fixed, None))
+    [repository] = fixed_lines(
+        fixed_values(
+            plan(("Read", "n8n-nodes-base.github", {"repository": "old"})),
+            plan(("Read", "n8n-nodes-base.github", {"repository": "langgraph"})),
+            plan(("Read", "n8n-nodes-base.github", {"repository": "langgraph"})),
+        )
+    )
 
     assert line == (
-        "Fix it for me changed “Propose”: the title is “e”, the text is “f”, "
-        "the subject is “g”, and 1 more setting."
+        "Fix it for me changed “Propose”: the title changed, the text changed, "
+        "the subject changed, and 1 more setting."
     )
-    [removed] = fixed_lines(fixed_values(broken, plan(("Propose", kind, {})), None)[3:])
-    assert removed == "Fix it for me changed “Propose”: the place it proposes in was removed."
+    assert repository == "Fix it for me changed “Read”: the repository is “langgraph” again."
+    removed = fixed_values(broken, plan(("Propose", kind, {"title": "a", "body": "b"})), None)
+    assert fixed_lines(removed) == [
+        "Fix it for me changed “Propose”: the subject was removed, "
+        "the place it proposes in was removed."
+    ]
 
 
 @pytest.mark.parametrize(

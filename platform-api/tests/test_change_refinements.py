@@ -52,7 +52,7 @@ from tests.test_drafted_refinements import KEY, Models, Runtime, failing, passin
 from tests.test_drafted_simulations import Driver, graded_before
 from tests.test_drafted_workflows import Editors, Rules, Sandbox
 from tests.test_fix_after_a_change import document_of
-from tests.test_fix_approval import CAUSE, PROPOSE, READ, FixLab, fix_lab
+from tests.test_fix_approval import CAUSE, MOVED_FIELD, PROPOSE, READ, FixLab, fix_lab
 from tests.test_fix_approval import fixed as fixed_plan
 from tests.test_fix_of_a_change import CHANGE, carols_subject
 
@@ -359,11 +359,9 @@ async def test_the_fixed_change_still_asks_an_approver_and_the_asker_is_a_party(
     assert getattr(ask, "parties", None) == frozenset({"carol", "alice"})
 
 
-FIXED_LINE = (
-    "Fix it for me changed “Propose a ticket”: "
-    "the title is “={{ 'New release ' + $json.release.tag …”."
-)
-"""The fixture's fix moves the ticket's title to an expression of 41 characters, cut at 40."""
+FIXED_LINE = "Fix it for me changed “Propose a ticket”: the title changed."
+"""The fixture's fix moves the ticket's title, which may hold what a person typed, so the line
+names it and never shows it."""
 
 
 async def test_the_panel_the_approver_s_page_and_the_card_say_what_fix_it_for_me_changed(
@@ -384,7 +382,7 @@ async def test_the_panel_the_approver_s_page_and_the_card_say_what_fix_it_for_me
     assert FIXED_LINE not in after["changes"], "the code's own lines are as they were"
     assert (await lab.view(BOB))["fixed"] == [FIXED_LINE], "the same words for all"
     [kept] = [r.getMessage() for r in caplog.records if "kept a new candidate" in r.getMessage()]
-    assert "“Propose a ticket” title" in kept
+    assert "“Propose a ticket” title" in kept and MOVED_FIELD not in kept, "never the value"
 
     await lab.changes.deploy(CHANGE, CAROL)
     await lab.fix_lab.lab.approvals.work_once()

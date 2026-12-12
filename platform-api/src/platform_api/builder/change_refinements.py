@@ -472,7 +472,7 @@ class ChangeRefinements:
         if isinstance(kept, Refused):
             raise NotStored(kept.words, 409)
         log.info(
-            "change refinement %s: kept a new candidate of %s, asked by %s. It set %s",
+            "change refinement %s: kept a new candidate of %s, asked by %s. It changed %s",
             fix_id,
             change_id,
             row.asked_by,
