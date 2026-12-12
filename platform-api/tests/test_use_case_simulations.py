@@ -390,6 +390,27 @@ async def test_an_unknown_or_deleted_workflow_has_no_check(tried: Tried):
     assert gone.status_code == 404
 
 
+async def test_i2_a_layout_s_approval_page_shows_the_practice_result_the_operator_saw(
+    tried: Tried,
+):
+    """I2: the Approver's page ticks the practice check for a Planner layout too, from the try
+    of the exact version pressed, as a drafted workflow's page does. It never offers to try
+    again there."""
+    use_case_id = (await tried.own.create()).json()["use_case_id"]
+    await tried.simulations.settle()
+    await tried.own.planner.switch.turn_on(BOB)
+
+    pressed = await tried.own.planner.press(use_case_id)
+    assert pressed.status_code == 200, pressed.text
+    approval_id = pressed.json()["approval_link"].rsplit("/", 1)[-1]
+    page = await tried.own.lab.call("bob", "GET", f"/api/v1/deploy-approvals/{approval_id}")
+
+    assert page.status_code == 200, page.text
+    shown = page.json()["simulation"]
+    assert (shown["state"], shown["tried"], shown["passed"]) == ("done", 6, 5)
+    assert shown["can_try_again"] is False
+
+
 async def test_i6_an_operator_tries_a_draft_again_on_practice_systems_after_its_try_finished(
     tried: Tried,
 ):
