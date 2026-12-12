@@ -638,6 +638,14 @@ describe('a deploy approval waiting for this person’s yes', () => {
     expect(needs.shown).toHaveLength(needs.total)
   })
 
+  it('words a fix, a change and Deploy to live again as their approval pages do', () => {
+    const setup = needsOf(WITH_SETUP).shown.find((need) => need.kind === 'deploy') as Extract<Need, { kind: 'deploy' }>
+    const as = (kind: 'change' | 'fix' | 'again', made: string | null) => wordsOf({ ...setup, item: { ...setup.item, kind, made_by_name: made } }, NOW).meta
+    expect(as('fix', 'Alice')).toBe('Deploy to live, a fix from Alice’s request')
+    expect(as('change', 'Alice')).toBe('Deploy to live, a change from Alice’s sandbox copy')
+    expect(as('again', null)).toBe('Deploy to live again, after a system changed')
+  })
+
   it('says whose draft it is in the approval page’s words, and its one button opens the approval page', () => {
     const setup = needsOf(WITH_SETUP).shown.find((need) => need.kind === 'deploy') as Need
     expect(wordsOf(setup, NOW)).toMatchObject({ tone: 'wait', title: 'Release check', meta: 'Deploy to live, from Carol’s draft' })

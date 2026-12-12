@@ -812,6 +812,7 @@ def _shown(path: str, value: object) -> str | None:
 
 
 SET_TYPE: Final = "n8n-nodes-base.set"
+IF_TYPE: Final = "n8n-nodes-base.if"
 NOTE_TYPE: Final = "n8n-nodes-base.stickyNote"
 FIELDS: Final = "assignments"
 """Where a Set block keeps the fields it sets, each with n8n's id, its name, its type and its
@@ -862,7 +863,16 @@ def _written(block: Block) -> dict[str, Any]:
     under its heading, which says who made the workflow and who changed it."""
     if block.type == NOTE_TYPE:
         return without_note_line(block.parameters)
-    return dict(block.parameters)
+    parameters = dict(block.parameters)
+    if block.type == IF_TYPE and isinstance(conditions := parameters.get("conditions"), Mapping):
+        # Our If layout writes the filter's version 2, and n8n's editor writes its own newer version
+        # whenever a condition is touched. That is n8n's rewrite, never a condition a person changed
+        # (walk, 12 Dec 2026).
+        held = cast(Mapping[str, Any], conditions)
+        if isinstance(options := held.get("options"), Mapping):
+            kept = {k: v for k, v in cast(Mapping[str, Any], options).items() if k != "version"}
+            parameters["conditions"] = {**held, "options": kept}
+    return parameters
 
 
 TELL_WHAT: Final[Mapping[str, str]] = {
@@ -882,7 +892,7 @@ def changed_words(name: str, was: Block, now: Block) -> str:
         return f"Changed “{name}”."
     if now.type == NOTE_TYPE:
         return "Changed the note."
-    old, new = _leaves(dict(was.parameters)), _leaves(dict(now.parameters))
+    old, new = _leaves(_written(was)), _leaves(_written(now))
     named = [
         path
         for path in [*old, *(p for p in new if p not in old)]

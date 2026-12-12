@@ -12,6 +12,7 @@ from agent_runtime.card_runner import (
     READ_FIRST,
     TASK_BUDGET_SECONDS,
     CardRunner,
+    cut_report,
     system_prompt,
 )
 from agent_runtime.contract import (
@@ -185,7 +186,7 @@ def test_a_card_run_hands_on_its_report_as_plain_text():
     )
 
 
-def test_a_report_past_1000_characters_is_cut_with_dots_and_the_contract_holds_none_longer():
+def test_a_report_past_1000_characters_is_cut_at_a_sentence_and_the_contract_holds_none_longer():
     """The Fable review of walk 4's fixes, minor 5: TaskOutput.report had no length limit. The
     runner hands on a report cut at 1,000 characters, so the run finishes, and the contract
     refuses a longer one."""
@@ -193,7 +194,7 @@ def test_a_report_past_1000_characters_is_cut_with_dots_and_the_contract_holds_n
     result = Room(ScriptedChat(script=[AIMessage(report)]), request=request_with(None)).run()
     assert isinstance(result, TaskFinished)
     kept = result.output.report
-    assert len(kept) <= 1_000 and kept.startswith("Checked in full.") and kept.endswith("...")
+    assert len(kept) <= 1_000 and kept.startswith("Checked in full.") and kept.endswith("full.")
 
     with pytest.raises(ValidationError):
         result.output.model_validate({**result.output.model_dump(), "report": "x" * 1_001})
@@ -1054,3 +1055,14 @@ def test_each_agent_reads_github_as_its_own_card_which_the_code_names():
 
     assert asked == [first.card.id, "crd_second"]
     assert source.calls == [REPO, REPO]
+
+
+def test_a_report_that_is_too_long_ends_at_a_whole_sentence_and_the_prompt_asks_for_no_reply():
+    """Walk 12 Dec: a report was cut at "tell me and I'll...", a page that takes no reply."""
+    report = "It found 3 releases. " * 60
+    shown = cut_report(report, 1000)
+    assert len(shown) <= 1000 and shown.endswith("releases.")
+    assert cut_report("short", 1000) == "short"
+    assert cut_report("x" * 2000, 1000).endswith("...")
+    agent = CardToRun(card=version_checker_card(), values=VALUES)
+    assert "takes no reply" in system_prompt(agent, [], TODAY)

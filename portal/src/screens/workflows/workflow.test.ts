@@ -946,6 +946,12 @@ describe('who says yes', () => {
     expect(whoSaysYes('alice', BOB, nameOf, 2)).toBe('2 Approvers but Alice, one after the other, in the Portal.')
   })
 
+  it('names everyone the rule below names: the owner, whoever a scheduled run starts as, and whoever set the time', () => {
+    const schedule = { starts_as: 'carol', owner_name: 'Alice' } as Parameters<typeof whoSaysYes>[4]
+    expect(whoSaysYes('bob', BOB, nameOf, 1, schedule)).toBe('Any Approver but you, Carol and Alice, in the Portal.')
+    expect(whoSaysYes('alice', BOB, nameOf, 1, schedule)).toBe('Any Approver but Alice and Carol, in the Portal.')
+  })
+
   it('keeps the whole rule one tap away: the owner, a run’s starter and whoever retries it can’t say yes to it', () => {
     const rule = 'Nobody approves their own work. The workflow’s owner, whoever starts a run and whoever retries it can’t approve that run.'
     expect(ownWorkRule({ state: 'on', schedule: null }, nameOf)).toBe(rule)

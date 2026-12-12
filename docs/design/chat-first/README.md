@@ -606,9 +606,38 @@ New words: none. "Fix it for me isn’t turned on here." is now the one wording,
 A browser walk found two claims the platform's own results didn't back.
 
 - **One wording for the practice result.** The draft's card, a workflow's page and both approval pages, a deploy's and a change's, say the practice run in the same words. A step practice never ran comes first: one with a stand-in answer in its place, one after a write, or one no case reached. Then the count, where a case practice couldn't try is counted, never passed. The tick shows only when every case passed and every step ran. Anything less is the same line, plain, with the cases open. A change's page has no separate "All practice cases passed." row any more, since its practice line says it.
-- **A part the draft does is never crossed.** The Tell block posts in the team's Teams channel and emails the team's list, so a draft does what "I can’t post in Teams channels yet" says the Planner can't. The registry marks that entry as the drafter's, and the Planner ticks the part when it sends the task to the drafter. No cross or Ask the team for it stands above the drafted card, and it is never left out. A cross stays only for what neither the watchlist nor the draft does, as a part the Planner didn't follow. The sketch already drew no such cross. For the same reason the chat's What I can do card no longer lists Teams channels and email under Not yet: it reads "Not yet: Confluence."
+- **A part the draft does is never crossed.** The Tell block posts in the team's Teams channel and emails the team's list, so a draft does what "I can’t post in Teams channels yet" says the Planner can't. The registry marks that entry as the drafter's, and the Planner ticks the part when it sends the task to the drafter. No cross or Ask the team for it stands above the drafted card, and it is never left out. A cross stays only for what neither the watchlist nor the draft does, as a part the Planner didn't follow. The sketch already drew no such cross. For the same reason the chat's What I can do card no longer lists Teams channels and email under Not yet: it reads "Not yet: Confluence changes."
 - **A step no case can reach.** A read that practice has nothing for, such as our Read of Jira tickets, which no allow list covers, gives no items in every case. So no case, old or new, reaches the steps after it. Those steps are named with the steps practice didn't run, with why, and Refine it isn't offered for them, since more cases can't reach them.
 
 Where to click: pick "Send leavers to the HR API". "Send to the HR API" never ran, so its card leads with that step, and once sent the Approver's page shows the line with no tick. Make a sandbox copy of a live workflow, send it, and open it as Bob for a change's practice line.
 
 New words: "Not every step was tried: “Send to the HR API” never ran.", "Practice run: all 6 cases passed.", "Practice run: the case passed.", "Practice run: 1 of 6 cases failed, 1 not tried.", "Practice run: 2 of 4 cases passed, 2 not tried.", "Practice run: no case could be tried." and, under the cases, "Practice didn’t run “Tell the team”. No case reached it." or, where no case can, "No case can reach it, as practice has nothing for “Read open tickets” to read." They replace "Tried 6 cases on practice systems: 6 passed" and its ", but practice didn’t run …".
+
+## Leftovers from the 12 Dec walks, 13 Dec 2026 (I26)
+
+Small fixes, one wording for one fact. Nothing here writes anything or loosens approval.
+
+- **One state, one wording.**
+  - A workflow's own name keeps its letters on Home. Only a change's or a fix's phrase, such as "a change to Release check", starts with a capital in Needs you.
+  - Who approves names everyone the rule below it names: the owner, whoever a scheduled run starts as, and whoever set the time. "Any Approver but Carol and Alice, in the Portal."
+  - A failed case says which way it went: "It ran to the end, turning away at “Is it new”." or "It ran to the end, last at “Is it new”."
+  - A case that passed while a step never ran says so under its tick: "Passed, but some steps never ran, so this is no proof of them."
+  - The chat's Not yet note says "Confluence changes", so it never reads against "Read Confluence pages".
+  - A condition's filter version that n8n's editor rewrites is no change, so a version never reads "conditions changed" for it.
+- **Settings.**
+  - Teams posts lead: "A workflow’s own Teams steps use their own Microsoft Teams key, set in Systems."
+  - An unconnected Tell row says "Not connected, so Tells go nowhere." and its email line says "No one is emailed."
+  - Team defaults says "Workflows post to one Teams channel, so there is nothing to pick yet.", with no word about a connection.
+  - A link to How it works, for someone who isn't an Operator, shows Systems with "How it works is for Operators, so this shows Systems."
+  - The sandbox n8n's set-password line says "The link is under Settings, People and permissions."
+- **Screens.**
+  - In a window 640 px wide or less, a workflow's Steps stack in one column. The strip never scrolls inside its card and no step is cut. The link between two steps runs down.
+  - A press the platform refuses reads the change again at once, so a dropped copy's panel goes away without a reload.
+  - An agent's report ends at its last whole sentence, and the agent is told the page takes no reply, so it never ends with an offer.
+  - Deploy to live waits while Fix it for me works on a change, and says "Fixing it on practice systems."
+  - A draft that waits for an Approver gives that Approver "Review and decide" on its workflow page.
+
+## Needs you for the person who may decide, 13 Dec 2026 (I26)
+
+- **One pill per person.** A workflow, a fix or a change that waits for an Approver reads "Needs you" to each Approver who may decide it, as Home's row does, and "Waiting for approval" to everyone else. A workflow's page, the Workflows list and the board draw it from the same list as Home.
+- **One title per kind.** Needs you and the approval page lead with the same words: "Deploy to live, from Carol’s draft", "Deploy to live, a fix from Alice’s request", "Deploy to live, a change from Alice’s sandbox copy" and "Deploy to live again, after a system changed". The Home row says which kind it is, so the Portal never guesses it.

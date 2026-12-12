@@ -5,6 +5,8 @@ from typing import Protocol
 from pydantic import Field
 
 from platform_api.builder.models import (
+    DeployKind,
+    DeploySubject,
     DraftView,
     FixReason,
     UseCaseView,
@@ -157,10 +159,17 @@ class DeployApprovalItem(WireModel):
     drafted_id: str
     name: str
     sent_by_name: str
+    kind: DeployKind = Field(
+        description="What it asks about: a draft, a change to a live workflow, a fix, or Deploy "
+        "to live again, so Needs you words it as its approval page does."
+    )
     made_by_name: str | None = Field(
         default=None,
-        description="Whose draft it is, by name, as its approval page's heading names them beside "
-        "sent_by_name. Null for a fix, a change or Deploy to live again.",
+        description="Whose it is, by name, as its approval page's heading names them: a draft's "
+        "maker, a change's opener or a fix's asker. Null for Deploy to live again.",
+    )
+    use_case_id: str | None = Field(
+        default=None, description="The workflow it belongs to. Null when it is not known."
     )
     sent_at: datetime
     link: str = Field(description="Its approval page, as the Teams card opens it.")
@@ -366,7 +375,7 @@ class SetUpsForHome(Protocol):
     async def waiting_for(self, principal: Principal) -> list[SetUpState]: ...
 
 
-type Makers = Callable[[Sequence[str]], Awaitable[Mapping[str, UserId]]]
+type Subjects = Callable[[Sequence[str]], Awaitable[Mapping[str, DeploySubject]]]
 """Whose draft each deploy approval asks about, by the id it is filed under."""
 
 
@@ -501,14 +510,18 @@ def _confirmation(row: ConfirmationRow) -> ConfirmationItem:
     )
 
 
-def _set_up(state: SetUpState, maker: str | None) -> DeployApprovalItem:
+def _set_up(
+    state: SetUpState, subject: DeploySubject | None, maker: str | None
+) -> DeployApprovalItem:
     request = state.request
     return DeployApprovalItem(
         approval_id=request.id,
         drafted_id=request.drafted_id,
         name=request.name,
         sent_by_name=state.names.get(request.sent_by, "Someone"),
+        kind="draft" if subject is None else subject.kind,
         made_by_name=maker,
+        use_case_id=None if subject is None else subject.use_case_id,
         sent_at=request.created_at,
         link=deploy_link(request.id),
     )
@@ -630,15 +643,16 @@ class Home:
         self._addresses = addresses
         self._setups = setups
         self._drafted: Callable[[Principal], Awaitable[int]] | None = None
-        self._makers: Makers | None = None
+        self._subjects: Subjects | None = None
 
     def counts_drafted(self, listed: Callable[[Principal], Awaitable[int]]) -> None:
         """How many drafted workflows Workflows lists for a person, bound once they are built."""
         self._drafted = listed
 
-    def reads_makers(self, makers: Makers) -> None:
-        """Whose draft each deploy approval asks about, bound once drafted workflows are built."""
-        self._makers = makers
+    def reads_subjects(self, subjects: Subjects) -> None:
+        """What each deploy approval asks about, and whose it is, bound once drafted workflows are
+        built."""
+        self._subjects = subjects
 
     async def _deploy_approvals(
         self, viewer: Principal, names: Mapping[UserId, str]
@@ -647,18 +661,28 @@ class Home:
         its sender, as its approval page does."""
         states = [] if self._setups is None else await self._setups.waiting_for(viewer)
         ids = [state.request.drafted_id for state in states]
-        makers: Mapping[str, UserId] = (
-            {} if self._makers is None or not ids else await self._makers(ids)
+        subjects: Mapping[str, DeploySubject] = (
+            {} if self._subjects is None or not ids else await self._subjects(ids)
         )
         return [
             _set_up(
                 state,
+                subject := subjects.get(state.request.drafted_id),
                 None
-                if (maker := makers.get(state.request.drafted_id)) is None
-                else names.get(maker, "Someone"),
+                if subject is None or subject.maker is None
+                else names.get(subject.maker, "Someone"),
             )
             for state in states
         ]
+
+    async def deciding(self, viewer: Principal) -> set[str]:
+        """The workflows this person may decide a deploy approval for now, so a workflow's pill
+        says Needs you for exactly the people whose Home has its row."""
+        return {
+            item.use_case_id
+            for item in await self._deploy_approvals(viewer, await self._names())
+            if item.use_case_id is not None
+        }
 
     async def _names(self) -> dict[UserId, str]:
         return {p.user_id: p.display for p in await self._people.listed()}

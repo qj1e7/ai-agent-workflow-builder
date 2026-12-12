@@ -36,6 +36,7 @@ import { UseCaseSimulation } from './UseCaseSimulation'
 import { ChangeBanner, MakeASandboxCopy } from './Change'
 import { leadingPress, sandboxOf } from './sandboxChange'
 import { useWorkflowChange } from '../../api/changeQueries'
+import { useHome } from '../../api/homeQueries'
 import { WorkflowInN8n } from './InN8n'
 import { NextRun, When } from './When'
 import {
@@ -225,6 +226,9 @@ function WorkflowView({ useCase, me, now, onReread }: ViewProps) {
   const ask = askStepOf(useCase)
   const wentLive = useCase.state === 'draft' ? null : wentLiveWords(useCase, now, nameOf)
   const draft = useDraft(useCase, viewer)
+  // A draft that waits for an Approver says so, and an Approver who may decide it gets the way to its approval page (walk, 12 Dec 2026).
+  const waitsForMe = useCase.state === 'draft' && useCase.deploy_waiting === true && useCase.drafted_id != null && !viewer.operator
+  const deciding = useHome({ enabled: waitsForMe }).data?.deploy_approvals.find((item) => item.drafted_id === useCase.drafted_id)
   const showBanner = !bannerRepeatsThePage(banner, useCase)
   const runAction = banner.action !== null && titleRowAction(banner.action) ? banner.action : null
   // The page has one main button. A change's Done or Send takes it from Run now, and gives way to a Resume or a decision the page leads with.
@@ -343,6 +347,7 @@ function WorkflowView({ useCase, me, now, onReread }: ViewProps) {
         {shownView === 'main' ? (
           <div className={styles['titleActions']}>
             {draft?.buttons}
+            {deciding ? <ButtonLink to={deciding.link}>Review and decide</ButtonLink> : null}
             {runAction?.kind === 'resume' ? (
               <Button variant="primary" icon={IconPlay} data-place="switch" loading={move.isPending} onClick={() => pauseOrResume('resume')}>
                 Resume
@@ -427,7 +432,7 @@ function WorkflowView({ useCase, me, now, onReread }: ViewProps) {
             {ask ? (
               <section className={styles['section']} aria-labelledby="who-approves">
                 <h2 id="who-approves">Who approves</h2>
-                <p>{whoSaysYes(useCase.owner, viewer, nameOf, ask.approvers)}</p>
+                <p>{whoSaysYes(useCase.owner, viewer, nameOf, ask.approvers, useCase.state === 'draft' ? null : useCase.schedule)}</p>
                 <p>{approvalRule(ask.writes, ask.onlyWhenProposed)}</p>
                 <p>{ownWorkRule(useCase, nameOf)}</p>
               </section>

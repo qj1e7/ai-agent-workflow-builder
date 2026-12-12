@@ -650,7 +650,10 @@ def test_a_fix_that_sends_every_run_around_the_ask_before_n8ns_own_write_fails(
     for kind in ("happy_path", "approver_says_no"):
         graded = grade(plan, staged(plan)[kind], simulated(proposed=[change()]), ended)
         assert (graded.verdict, graded.expected) == ("failed", EXPECTED[kind]), kind
-        assert graded.happened == "It ran to the end."
+        way = "last at" if other_branch_writes else "turning away at"
+        assert graded.happened == f"It ran to the end, {way} “{IS_IT_NEW}”.", (
+            "a failed case names the way it took, not only that it ended"
+        )
 
 
 def test_a_version_with_an_ask_before_n8ns_own_write_passes_once_it_reaches_the_yes() -> None:

@@ -1,7 +1,7 @@
 import { andList, crossedWords, upperFirst, type Left } from './card'
 import { connectorLabel, starterName } from '../../api/labels'
 import type { AddressItem, CapabilitiesView, FixItem, PlannerAnswerIn, ApprovalItem, ConfirmationItem, ConnectionItem, DeclinedItem, DraftItem, FollowingUpItem, HomeOut, QuestionItem, DeployApprovalItem, StoppedItem, WaitingItem } from '../../api/types'
-import { deployFrom } from '../drafted/drafted'
+import { deployTitle } from '../drafted/drafted'
 import { count, declineTail, factsOf, stageWords, withCurrentNames } from '../run/words'
 import { requestKindWords, requestPath } from '../workflows/requests'
 import { movedHeadline, notFoundHeadline, softwarePath } from '../software/software'
@@ -193,11 +193,14 @@ function approvalWords(item: ApprovalItem, now: Date): ItemWords {
   }
 }
 
+/** A change's or a fix's name is a phrase, so its row starts with a capital. A workflow's own name stays as it is written everywhere (walk, 12 Dec 2026). */
+const startsAWord = (name: string): string => (/^an? (change|fix)\b/.test(name) ? upperFirst(name) : name)
+
 /** A drafted workflow's deploy approval, in the page's own words, as the Approvers who can say yes read it. */
 const NEEDS_YOUR_YES_TO_GO_LIVE = 'needs your approval to go live'
 
 function deployWords(item: DeployApprovalItem): ItemWords {
-  return { tone: 'wait', title: item.name, meta: deployFrom(item.sent_by_name, item.made_by_name ?? null), lines: [], note: null, why: null }
+  return { tone: 'wait', title: item.name, meta: deployTitle(item.kind, item.sent_by_name, item.made_by_name ?? null), lines: [], note: null, why: null }
 }
 
 function confirmationWords(item: ConfirmationItem, now: Date): ItemWords {
@@ -406,7 +409,7 @@ export function lineOf(need: Need, now: Date): NeedLine {
     case 'approval':
       return line('wait', need.item.use_case_name, 'needs your approval')
     case 'deploy':
-      return line('wait', upperFirst(need.item.name), NEEDS_YOUR_YES_TO_GO_LIVE, 'needs your approval')
+      return line('wait', startsAWord(need.item.name), NEEDS_YOUR_YES_TO_GO_LIVE, 'needs your approval')
     case 'connection':
       return connectionLine(need.item, now)
     case 'address':

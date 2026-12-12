@@ -42,14 +42,14 @@ describe('Teams posts, in the words of ADR 0063 sections 4 to 7', () => {
   it('says where each kind goes with nothing connected', () => {
     const off = { state: 'not_connected', flow: null, connected_by: null, connected_at: null } as const
     expect(rowLine(row({ ...off }), NOW)).toBe('Not connected. Cards go to the practice Teams copy.')
-    expect(rowLine(row({ ...off, kind: 'tell' }), NOW)).toBe('Not connected.')
+    expect(rowLine(row({ ...off, kind: 'tell' }), NOW)).toBe('Not connected, so Tells go nowhere.')
     expect(rowLine(row({ ...off, kind: 'requests', falls_back: true }), NOW)).toBe('Not connected. Team requests go to the approval requests channel.')
     expect(rowLine(row({ ...off, kind: 'requests' }), NOW)).toBe('Not connected.')
   })
 
   it('shows Tell posts’ list in full', () => {
     expect(emailsLine(row({ kind: 'tell', email_to: ['ana@example.test', 'ben@example.test'] }))).toBe('Emails ana@example.test, ben@example.test.')
-    expect(emailsLine(row({ kind: 'tell' }))).toBe('Emails nobody.')
+    expect(emailsLine(row({ kind: 'tell' }))).toBe('No one is emailed.')
     expect(emailsLine(row({ kind: 'approvals', email_to: ['ana@example.test'] }))).toBeNull()
   })
 

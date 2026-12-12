@@ -62,6 +62,8 @@ type Press = 'done' | 'deploy' | 'discard' | 'fix'
 export function useChangePress(useCaseId: string, changeId: string) {
   const client = useApiClient()
   const keep = useKeepChange(useCaseId)
+  const queryClient = useQueryClient()
+  const user = useCacheScope()
   return useMutation({
     mutationFn: async (press: Press) => {
       const params = { params: { path: { change_id: changeId } } }
@@ -77,5 +79,8 @@ export function useChangePress(useCaseId: string, changeId: string) {
       }
     },
     onSuccess: keep,
+    // A press the platform refuses may be one the change ended under, such as a copy n8n no longer has. The page reads it again at once,
+    // so the panel never stays beside "the change was dropped" until a reload (walk, 12 Dec 2026).
+    onError: () => void queryClient.invalidateQueries({ queryKey: keys.useCaseChange(user, useCaseId) }),
   })
 }
