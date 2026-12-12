@@ -542,7 +542,7 @@ def settings_changed(
     return ", ".join([*(SETTING_WORDS[key] for key in named), *(f"“{key}”" for key in others)])
 
 
-NO_CHANGE = "Published again, with no change to its blocks."
+NO_CHANGE = "No change to its blocks."
 
 
 def run_digest(document: Mapping[str, Any]) -> str:

@@ -5,7 +5,7 @@ The layout is code, not a model call: the model chooses the cards and their valu
 and this places the blocks. Block names are the sketch's words, so the run line, the build
 canvas and n8n read the same. The Planner lays out an Ask an Approver step before each write it
 lays out, which the build panel shows ("I added an approval step. Before each ticket is made, an
-Approver must approve it in Teams."). The Operator may remove it, and code never adds it on its
+Approver must approve it in the Portal."). The Operator may remove it, and code never adds it on its
 own (ADR 0061, section 2).
 
 A layout may also place one of n8n's own blocks that the class file classes to read or post a
@@ -292,11 +292,11 @@ def _note(
     waits = (
         ""
         if not changes
-        else f" Each change to {systems} waits for an Approver in Teams before it is made."
+        else f" Each change to {systems} waits for an Approver in the Portal before it is made."
         if asked
         else f" Changes to {systems} are made with no approval on each run."
         if asked is False
-        else f" A change to {systems} waits for an Approver in Teams only where an Ask an"
+        else f" A change to {systems} waits for an Approver in the Portal only where an Ask an"
         " Approver step stands before it."
     )
     content = (
