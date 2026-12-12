@@ -22,6 +22,7 @@ from platform_api.app import create_app
 from platform_api.auth import DEV_PEOPLE
 from platform_api.builder import drafted_workflows
 from platform_api.builder.deploys import Deploys
+from platform_api.builder.drafted_in_n8n import not_kept
 from platform_api.builder.drafted_sandbox import (
     FINDINGS_KEPT,
     Copying,
@@ -700,6 +701,102 @@ async def test_done_with_nothing_changed_keeps_no_revision(lab: Lab):
     after = await lab.read(view["drafted_id"])
     assert (after["revision"], after["in_n8n"]["revision"]) == (view["revision"], view["revision"])
     assert lab.sandbox.spaces == {workflow_id: "alice@example.test"}, "hers to change"
+
+
+def wrote_on_the_sticky_note(document: dict[str, Any]) -> None:
+    note = next(n for n in document["nodes"] if n["type"] == "n8n-nodes-base.stickyNote")
+    note["parameters"]["content"] += "\nAsk Bob first."
+
+
+def moved_a_block(document: dict[str, Any]) -> None:
+    for node in document["nodes"]:
+        if node["name"] == "Read new releases":
+            node["position"] = [node["position"][0] + 200, node["position"][1] + 100]
+
+
+def set_the_time_zone(document: dict[str, Any]) -> None:
+    document["settings"]["timezone"] = "UTC"
+
+
+@pytest.mark.parametrize(
+    ("edits", "said"),
+    [
+        ((wrote_on_the_sticky_note,), "Nothing to save. Sticky notes aren’t kept."),
+        ((moved_a_block,), "Nothing to save. Where blocks sit isn’t kept."),
+        ((set_the_time_zone,), "Nothing to save. The time zone isn’t kept."),
+        (
+            (wrote_on_the_sticky_note, moved_a_block),
+            "Nothing to save. Sticky notes and where blocks sit aren’t kept.",
+        ),
+        (
+            (wrote_on_the_sticky_note, moved_a_block, set_the_time_zone),
+            "Nothing to save. Sticky notes, where blocks sit and the time zone aren’t kept.",
+        ),
+    ],
+)
+async def test_done_with_only_what_the_platform_lays_out_again_says_it_isn_t_kept(
+    lab: Lab, edits: tuple[Any, ...], said: str
+):
+    """Review of #463: Alice wrote on the Sticky Note, moved a block or set the time zone, and
+    pressed Done. The layout puts each back as it was, so nothing is kept, and Done says what
+    isn't, never a plain "Nothing changed yet." for what she did (principles 4 and 7)."""
+    view = await lab.answer(await lab.start())
+    workflow_id = (await lab.open(view))["sandbox"]["workflow_id"]
+    for edit in edits:
+        edit(lab.sandbox.held[workflow_id])
+
+    done = await lab.call(
+        "alice", "POST", f"/api/v1/drafted-workflows/{view['drafted_id']}/n8n/done"
+    )
+
+    assert (done.status_code, done.json()["detail"]) == (409, said)
+    after = await lab.read(view["drafted_id"])
+    assert (after["revision"], after["in_n8n"]["revision"]) == (view["revision"], view["revision"])
+    assert lab.sandbox.spaces == {workflow_id: "alice@example.test"}, "hers to change"
+
+
+def set_the_time_zone_to_default(document: dict[str, Any]) -> None:
+    document["settings"]["timezone"] = "DEFAULT"
+
+
+async def test_done_names_nothing_for_an_edit_that_runs_the_same(lab: Lab):
+    """Review of the Done words: n8n's "DEFAULT" time zone runs on the team's zone, so it is not
+    named as not kept (principle 7)."""
+    view = await lab.answer(await lab.start())
+    workflow_id = (await lab.open(view))["sandbox"]["workflow_id"]
+    set_the_time_zone_to_default(lab.sandbox.held[workflow_id])
+
+    done = await lab.call(
+        "alice", "POST", f"/api/v1/drafted-workflows/{view['drafted_id']}/n8n/done"
+    )
+
+    assert (done.status_code, done.json()["detail"]) == (409, "Nothing changed yet.")
+
+
+def test_a_whole_number_n8n_gives_back_as_a_float_is_not_a_changed_sticky_note():
+    note = {"type": "n8n-nodes-base.stickyNote", "parameters": {"width": 240}, "position": [0, 1]}
+    again = {**note, "parameters": {"width": 240.0}, "position": [0.0, 1.0]}
+
+    assert not_kept({"nodes": [again]}, {"nodes": [note]}, "Asia/Singapore") is None
+
+
+async def test_done_with_only_a_key_picked_keeps_a_revision_that_says_it_isn_t_kept(lab: Lab):
+    """A key Alice picked in n8n runs as before once the platform's keys go back on, but she did
+    it, so Done keeps a revision whose card says the key isn't kept, never "Nothing changed yet."
+    """
+    view = await lab.answer(await lab.start())
+    workflow_id = (await lab.open(view))["sandbox"]["workflow_id"]
+    for node in lab.sandbox.held[workflow_id]["nodes"]:
+        if node["name"] == "Propose a ticket":
+            node["credentials"] = {"jiraSoftwareCloudApi": {"id": "my-own", "name": "Mine"}}
+
+    done = await lab.done(view, touch=False)
+
+    assert done["revision"] == view["revision"] + 1
+    assert done["notes"] == [
+        "The key picked on “Propose a ticket” in n8n isn’t kept. The platform puts on only the "
+        "keys it may use."
+    ]
 
 
 async def test_done_reads_a_copy_n8ns_editor_saved_with_its_defaults_left_out(lab: Lab):

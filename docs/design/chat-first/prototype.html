@@ -1044,7 +1044,7 @@ button.dneeds .dcount { background: #ffd7d2; color: #7d1209; }
   </div>
   <div class="demo">
     <div class="ctl"><span class="lbl" id="tasks-l">Play</span><div class="seg" id="tasks" role="group" aria-labelledby="tasks-l">
-      <button type="button" data-t="morning">Morning check</button><button type="button" data-t="words">Ask in my words</button><button type="button" data-t="edit">Change by talking</button><button type="button" data-t="cant">Something it can’t do</button><button type="button" data-t="decline">Bob declines</button><button type="button" data-t="browse">Browse</button><button type="button" data-t="n8n">Change in the sandbox</button><button type="button" data-t="draft">Draft a workflow</button><button type="button" data-t="setupyes">Bob approves a draft</button><button type="button" data-t="setupoff">Bob opens a draft, Slack not added</button><button type="button" data-t="setupsent">Bob opens a draft Carol sent</button><button type="button" data-t="psetup">Bob approves a set-up</button><button type="button" data-t="chgyes">Bob approves a change</button><button type="button" data-t="access">Access review</button><button type="button" data-t="apoff">Bob turns approval off</button><button type="button" data-t="explain">Explain</button><button type="button" data-t="arun">Bob reviews an access review</button><button type="button" data-t="syschg">A system’s address changed</button>
+      <button type="button" data-t="morning">Morning check</button><button type="button" data-t="words">Ask in my words</button><button type="button" data-t="edit">Change by talking</button><button type="button" data-t="cant">Something it can’t do</button><button type="button" data-t="decline">Bob declines</button><button type="button" data-t="browse">Browse</button><button type="button" data-t="n8n">Change in the sandbox</button><button type="button" data-t="draft">Draft a workflow</button><button type="button" data-t="tidy">Tidy a draft in the sandbox</button><button type="button" data-t="setupyes">Bob approves a draft</button><button type="button" data-t="setupoff">Bob opens a draft, Slack not added</button><button type="button" data-t="setupsent">Bob opens a draft Carol sent</button><button type="button" data-t="psetup">Bob approves a set-up</button><button type="button" data-t="chgyes">Bob approves a change</button><button type="button" data-t="access">Access review</button><button type="button" data-t="apoff">Bob turns approval off</button><button type="button" data-t="explain">Explain</button><button type="button" data-t="arun">Bob reviews an access review</button><button type="button" data-t="syschg">A system’s address changed</button>
     </div></div>
     <div class="ctl"><span class="lbl" id="finder-l">Repository finder</span><div class="seg" id="finderSeg" role="group" aria-labelledby="finder-l"><button type="button" data-finder="one">One match</button><button type="button" data-finder="several">Several</button><button type="button" data-finder="none">None</button><button type="button" data-finder="looking">Looking</button><button type="button" data-finder="slow">Slow</button><button type="button" data-finder="reach">Can’t reach GitHub</button><button type="button" data-finder="unchecked">Not checked</button><button type="button" data-finder="operator">Not an Operator</button></div></div>
     <div class="ctl"><span class="lbl" id="cause-l">Why it stopped</span><div class="seg" id="causeSeg" role="group" aria-labelledby="cause-l"><button type="button" data-cause="quiet">No answer</button><button type="button" data-cause="moved">A field moved</button><button type="button" data-cause="refused">Refused the read</button><button type="button" data-cause="model">AI model refused</button></div></div>
@@ -4177,8 +4177,10 @@ async function dDone(k) {
   if (!d || d.status !== 'inn8n') return null;
   const typed = !d.vals.time;
   /* 12 Dec 2026 (walk): Done compares the copy with the revision it was opened from. The sketch's only sandbox edit is the time typed
-     there, so a copy with its time already set reads back the same: nothing is kept, and the copy stays open. */
-  if (!typed) { toast('Nothing changed yet.'); return null; }
+     there, so a copy with its time already set reads back the same: nothing is kept, and the copy stays open. Sticky notes, where
+     blocks sit and the time zone are laid out again, so a copy that changed only those (tidied) reads back the same too, and
+     Done names the ones that changed as not kept, in one line, and leads with "Nothing to save." because she did change something. */
+  if (!typed) { toast(d.tidied ? 'Nothing to save. Sticky notes and where blocks sit aren’t kept.' : 'Nothing changed yet.'); return null; }
   d.vals.time = { value: '9:00', src: 'You typed it in the sandbox' };
   return redraft(d, ['Reading it back from the sandbox', ...RESTEPS], 'Read back from the sandbox. You set the run time there, to 9:00.');
 }
@@ -4912,6 +4914,30 @@ Object.assign(TASKS, {
       const c = lastDraft();
       await tap($('[data-dsend]', c));
       dSend(c.dataset.k);
+    },
+  },
+  tidy: {
+    start: () => { resetConn(); CONN.slack = { st: 'ok', by: 'Carol', when: 'today 10:02' }; scene({ maint: true }, true); },
+    async run() {
+      await wait(400);
+      await typeIn(REQ_DRAFT);
+      for (const v of ['9:00', 'GitLab ops']) {
+        await wait(900);
+        const b = dqBtn(v);
+        await tap(b);
+        dAnswer(b);
+      }
+      await wait(900);
+      const { k } = lastDraft().dataset;
+      await tap($('[data-dn8n]', lastDraft()));
+      Object.assign(W.dw[k], { before: W.dw[k].status, status: 'inn8n' });
+      refresh();
+      await wait(1200);
+      W.dw[k].tidied = true;
+      toast('In the sandbox, you moved a block and wrote on a sticky note.');
+      await wait(2200);
+      await tap($('[data-ddone]', lastDraft()));
+      await dDone(k);
     },
   },
   chgyes: {

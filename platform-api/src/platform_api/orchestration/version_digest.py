@@ -29,17 +29,17 @@ def workflow_digest(document: Mapping[str, Any]) -> str:
         key=lambda node: str(node.get("name")),
     )
     canonical = json.dumps(
-        _whole_numbers(kept), sort_keys=True, separators=(",", ":"), ensure_ascii=False
+        whole_numbers(kept), sort_keys=True, separators=(",", ":"), ensure_ascii=False
     )
     return hashlib.sha256(canonical.encode()).hexdigest()
 
 
-def _whole_numbers(value: Any) -> Any:
+def whole_numbers(value: Any) -> Any:
     """n8n gives 1.0 back as 1, so a whole number counts the same either way."""
     if isinstance(value, float) and value.is_integer():
         return int(value)
     if isinstance(value, dict):
-        return {k: _whole_numbers(v) for k, v in cast(dict[str, Any], value).items()}
+        return {k: whole_numbers(v) for k, v in cast(dict[str, Any], value).items()}
     if isinstance(value, list):
-        return [_whole_numbers(v) for v in cast(list[Any], value)]
+        return [whole_numbers(v) for v in cast(list[Any], value)]
     return value

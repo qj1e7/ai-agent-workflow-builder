@@ -25,6 +25,7 @@ drafter (ADR 0055), and keeps every key out of the plan.
 
 Pure."""
 
+import json
 from collections.abc import Mapping, Sequence
 from copy import deepcopy
 from dataclasses import dataclass
@@ -43,7 +44,7 @@ from platform_api.builder.drafted_settings import (
     put_at,
 )
 from platform_api.builder.kept_keys import KeptPlace, keys_kept_out
-from platform_api.builder.layout import START
+from platform_api.builder.layout import START, STICKY_NOTE
 from platform_api.builder.n8n_draft import BRANCH_EXITS
 from platform_api.builder.versions import schedule_of
 from platform_api.orchestration import (
@@ -60,10 +61,12 @@ from platform_api.orchestration import (
     WorkflowPlan,
     parameters_as_n8n_runs,
     starts_runs,
+    whole_numbers,
+    zone_name,
 )
 from platform_api.shared import UserId
 
-LAID_OUT: Final = frozenset({"n8n-nodes-base.stickyNote", TYPE_OF["start"], TYPE_OF["record"]})
+LAID_OUT: Final = frozenset({STICKY_NOTE, TYPE_OF["start"], TYPE_OF["record"]})
 """Blocks the layout adds again: the Sticky Note, Start from the Portal and Record the run."""
 NODE_FIELDS: Final = frozenset(
     {"id", "name", "type", "typeVersion", "position", "parameters", "credentials", "webhookId"}
@@ -259,6 +262,45 @@ def read_back(
         settings=settings,
     )
     return _with_places_typed(plan, sources, facts, by, run_time, notes)
+
+
+def not_kept(document: Mapping[str, Any], laid: Mapping[str, Any], team_zone: str) -> str | None:
+    """What the person changed in n8n that the layout puts back as `laid` had it, in words, or
+    None: sticky notes, where blocks sit and the time zone. Edits to Start from the Portal or
+    Record the run, retries on our blocks and the workflow's other settings go unnamed."""
+    nodes = cast(list[Mapping[str, Any]], document.get("nodes") or [])
+    laid_nodes = cast(list[Mapping[str, Any]], laid.get("nodes") or [])
+    was = _places(laid_nodes)
+    settings = cast(Mapping[str, Any], document.get("settings") or {})
+    laid_settings = cast(Mapping[str, Any], laid.get("settings") or {})
+    changed = {
+        "sticky notes": _stickies(nodes) != _stickies(laid_nodes),
+        "where blocks sit": any(was.get(b, at) != at for b, at in _places(nodes).items()),
+        "the time zone": settings.get("timezone") is not None
+        and zone_name(settings, team_zone) != zone_name(laid_settings, team_zone),
+    }
+    named = [name for name, was_changed in changed.items() if was_changed]
+    if not named:
+        return None
+    said = named[0] if len(named) == 1 else f"{', '.join(named[:-1])} and {named[-1]}"
+    are = "aren’t" if len(named) > 1 or named == ["sticky notes"] else "isn’t"
+    return f"{said[:1].upper()}{said[1:]} {are} kept."
+
+
+def _stickies(nodes: Sequence[Mapping[str, Any]]) -> list[str]:
+    return sorted(
+        json.dumps(whole_numbers([n.get("parameters"), n.get("position")]), sort_keys=True)
+        for n in nodes
+        if n.get("type") == STICKY_NOTE
+    )
+
+
+def _places(nodes: Sequence[Mapping[str, Any]]) -> dict[str, Any]:
+    return {
+        str(n.get("id") or n.get("name")): n.get("position")
+        for n in nodes
+        if n.get("type") != STICKY_NOTE
+    }
 
 
 def _as_n8n_runs(node: Mapping[str, Any]) -> dict[str, Any]:
