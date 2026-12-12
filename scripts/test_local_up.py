@@ -109,6 +109,17 @@ class EnvValidation(unittest.TestCase):
             self.assertIn(words, result.stdout)
         self.assertNotIn(START, result.stdout)
 
+    def test_the_first_start_keeps_the_simulation_model_off_until_the_link(self):
+        result = run(GOOD, "--dry-run")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        first, link = (
+            line
+            for line in result.stdout.splitlines()
+            if line.startswith("+ ") and "docker compose" in line and " up " in line
+        )
+        self.assertIn("env SIMULATION_MODEL=off docker compose", first)
+        self.assertNotIn("SIMULATION_MODEL", link)
+
     def test_a_dry_run_without_knowledge_has_no_profile(self):
         result = run(GOOD, "--dry-run")
         self.assertEqual(result.returncode, 0, result.stderr)
