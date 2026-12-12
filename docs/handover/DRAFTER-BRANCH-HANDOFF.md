@@ -63,7 +63,7 @@ scripts/local-up.sh                  # builds and starts the app and the sandbox
 | I7 | 8 Dec | Run now is hidden in More actions | Done (5e72ee3f) |
 | I6 | 8 Dec | A draft has no Test run before Deploy to live | Decided, to do |
 | I5 | 8 Dec | Unfinished Planner cards show as extra rows in Workflows | Done (47e4ff04) |
-| I4 | 8 Dec | Fix it for me waits for a failed deploy, even when practice already failed | Decided, to do |
+| I4 | 8 Dec | Fix it for me waits for a failed deploy, even when practice already failed | In review (replaces #420) |
 | I3 | 7 Dec | A sandbox change doesn't say what changed before Deploy to live | Done (0be3e1ed) |
 | I2 | 7 Dec | The Approver's Deploy to live page is too wordy | In review (#418), one fix asked |
 | I1 | 7 Dec | A Planner-built draft can't be edited in the sandbox | Decided, to do |
@@ -116,6 +116,7 @@ scripts/local-up.sh                  # builds and starts the app and the sandbox
 - **What the team lead saw:** found while building I4, not seen in the app yet. As Carol, a change whose practice cases failed was fixed by Fix it for me, so its candidate is now the fixed version. Pressing Edit in the sandbox on the change opens Carol's own sandbox copy as Done read it, without the fix. Done then reads that copy back, so the fix is gone unless Carol makes it again by hand.
 - **Expected:** opening the change again puts the fixed version in the sandbox copy, or the panel says first that the fix will be lost.
 - **Screenshot:** none.
+- **Since I4 (12 Dec):** the panel no longer calls the change fixed after this. Practice fails again and Fix it for me is offered again.
 - **Status:** Open
 
 ### I14: 15 platform-api tests fail on Windows
@@ -212,6 +213,7 @@ scripts/local-up.sh                  # builds and starts the app and the sandbox
   3. Keep Fix it for me after a failed deploy test run as it is.
 - **Steps:** this widens when Fix it for me runs, so amend ADR 0055 first, then build test first and get a safety review (no write, approval stays at Deploy to live, nobody approves their own fix). Walk it as Carol, then Bob.
 - **Done when:** Carol sees Fix it for me beside the 3 failed cases, the fix's read-back passes all 6, and Deploy to live still needs Bob.
+- **Status:** In review (replaces #420). Walked on 12 Dec with a real model: it fixed two broken changes in one round each (6 of 6 cases), and Bob, not the person who asked for the fix, approved Deploy to live.
 
 ### I3: Show what changed before Deploy to live
 
