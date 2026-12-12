@@ -22,7 +22,7 @@ NOT_FOR_PEOPLE = {
 def raw_types(path: Path) -> list[str]:
     tree = ast.parse(path.read_text(encoding="utf-8"))
     return [
-        f"{path.relative_to(PACKAGE)}:{node.lineno}"
+        f"{path.relative_to(PACKAGE).as_posix()}:{node.lineno}"
         for node in ast.walk(tree)
         if isinstance(node, ast.JoinedStr)
         for part in node.values
@@ -34,7 +34,7 @@ def test_no_sentence_puts_a_raw_block_type_in_front_of_a_person() -> None:
     modules = [
         p
         for p in PACKAGE.rglob("*.py")
-        if "migrations" not in p.parts and str(p.relative_to(PACKAGE)) not in NOT_FOR_PEOPLE
+        if "migrations" not in p.parts and p.relative_to(PACKAGE).as_posix() not in NOT_FOR_PEOPLE
     ]
     assert len(modules) > 100
     assert [line for path in sorted(modules) for line in raw_types(path)] == []

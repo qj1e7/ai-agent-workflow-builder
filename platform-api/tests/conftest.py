@@ -1,8 +1,6 @@
-import asyncio
 import os
 import shutil
 import subprocess
-import sys
 import time
 from collections import Counter
 from collections.abc import AsyncIterator, Iterator
@@ -22,6 +20,7 @@ from platform_api.migrations import upgrade_all
 from platform_api.monitoring import ActivityLog, Copier, CosmosEvents
 from platform_api.monitoring.cosmos_log import CONTAINER, cosmos_client
 from platform_api.settings import CONTEXTS, CosmosSettings, DatabaseUrls
+from tests.support import EVENT_LOOP
 
 POSTGRES_IMAGE = (
     "postgres:17@sha256:2d2b8998d31037bf721cfdf764d76ba74171b4fab3431b7f72c27c56ddbdf9e3"
@@ -43,10 +42,8 @@ class PostgresUrls:
 
 
 @pytest.fixture(scope="session")
-def anyio_backend() -> str | tuple[str, dict[str, object]]:
-    if sys.platform == "win32":
-        return ("asyncio", {"loop_factory": asyncio.SelectorEventLoop})
-    return "asyncio"
+def anyio_backend() -> tuple[str, dict[str, object]]:
+    return ("asyncio", {"loop_factory": EVENT_LOOP})
 
 
 def _wait_ready(url: str, timeout: float = 60) -> None:

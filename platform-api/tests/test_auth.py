@@ -1,10 +1,10 @@
 import pytest
-from fastapi.testclient import TestClient
 
 from platform_api.app import create_app
 from platform_api.auth import ConfigError
 from tests.oidc_support import OIDC_ENV as OIDC
 from tests.support import LOCAL_ENV as LOCAL
+from tests.support import TestClient
 
 HTTP_ISSUER = "http://idp.test"
 

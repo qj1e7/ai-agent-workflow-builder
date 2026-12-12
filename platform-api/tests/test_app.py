@@ -6,7 +6,6 @@ import sys
 import weakref
 
 import pytest
-from fastapi.testclient import TestClient
 
 from platform_api.app import create_app, readiness_of
 from platform_api.bootstrap import record_status
@@ -15,6 +14,7 @@ from platform_api.orchestration.approvals import Refusal
 from platform_api.orchestration.service import DecisionRefused, RetryLater
 from tests.conftest import PostgresUrls
 from tests.support import LOCAL_ENV as LOCAL
+from tests.support import TestClient
 
 ROUTES = {
     ("GET", "/healthz"),

@@ -1,10 +1,9 @@
 from typing import Any
 
 import pytest
-from fastapi.testclient import TestClient
 
 from platform_api.app import create_app
-from tests.support import LOCAL_ENV
+from tests.support import LOCAL_ENV, TestClient
 
 SIGNED_OUT = {"/healthz", "/healthz/ready", "/api/v1/dev/users"}
 SIGN_IN = [{"DevUser": []}, {"OidcBearer": []}]

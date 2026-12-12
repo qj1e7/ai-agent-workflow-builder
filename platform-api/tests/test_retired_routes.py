@@ -5,12 +5,10 @@ asks for the schedule tick."""
 import re
 from pathlib import Path
 
-from fastapi.testclient import TestClient
-
 import platform_api
 from platform_api.app import create_app
 from platform_api.orchestration.workflows import PLATFORM_INTERNAL_URL, load_all
-from tests.support import FIXTURES, LOCAL_ENV
+from tests.support import FIXTURES, LOCAL_ENV, TestClient
 
 TICK = "/internal/v1/schedules/" + "tick"
 EXPRESSION = re.compile(r"\{\{.*?\}\}")

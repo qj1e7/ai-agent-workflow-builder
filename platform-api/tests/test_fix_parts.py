@@ -17,7 +17,6 @@ from typing import Any
 
 import pytest
 from fastapi import FastAPI
-from fastapi.testclient import TestClient
 
 from platform_api.builder import fix_http
 from platform_api.builder.fix_parts import (
@@ -48,6 +47,7 @@ from platform_api.orchestration import (
 )
 from platform_api.orchestration.simulation_model import reach_name
 from platform_api.shared import RunId
+from tests.support import TestClient
 from tests.test_drafted_layout import ERROR_WORKFLOW, KNOWN, ZONE, release_check
 
 KEY = secrets.token_hex(32)

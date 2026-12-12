@@ -12,7 +12,6 @@ from pathlib import Path
 from typing import Any
 
 import pytest
-from fastapi.testclient import TestClient
 
 from platform_api.orchestration.mock_setup import MockSetups, SetupRefused, mock_keys
 from platform_api.orchestration.n8n import ExecutionRecord, N8nError, NodeError, NodeRun
@@ -38,6 +37,7 @@ from platform_api.orchestration.simulation_gateway import gateway_app
 from platform_api.orchestration.simulations import Simulation, SimulationRefused, Simulations
 from platform_api.shared import N8nExecutionId
 from tests.fake_n8n import FakeN8n
+from tests.support import TestClient
 from tests.test_mock_setup import FakeSimulationN8n
 from tests.test_scenario_grades import (
     AROUND_THE_ASK,
