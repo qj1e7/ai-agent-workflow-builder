@@ -19,6 +19,12 @@ export type Tone = 'ok' | 'wait' | 'bad' | 'new'
  * Each key renewed after the version in use was deployed, in the deploy card's words. It is said quietly, never as a warning: a renewal
  * pauses nothing. A Tell's places share one Teams address, so its renewal is said once.
  */
+/** A live workflow still reads the repository that was approved, by GitHub's id, after it moved (ADR 0065). */
+export const STILL_READS = 'It still reads the same repository.'
+
+/** Each GitHub repository the version in use reads that moved since it was approved. */
+export const repositoriesMoved = (useCase: Pick<UseCaseView, 'repositories_moved'>): readonly string[] => (useCase.repositories_moved ?? []).map((moved) => `${moved} ${STILL_READS}`)
+
 export function keysRenewed(useCase: Pick<UseCaseView, 'keys_renewed'>, now: Date): readonly { readonly system: string; readonly words: string }[] {
   const lines = (useCase.keys_renewed ?? []).map((key) => ({ system: key.system, words: renewedWords(key.by, key.at, now, key.system) }))
   return lines.filter((line, index) => lines.findIndex((other) => other.words === line.words) === index)

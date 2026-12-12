@@ -31,6 +31,7 @@ from pydantic import TypeAdapter
 
 from platform_api.builder.asked_steps import ask_steps, write_approvers
 from platform_api.builder.card_store import CardLibrary
+from platform_api.builder.checks_before_deploy import places_named
 from platform_api.builder.versions import SCHEDULE_TYPE, run_digest, same_settings
 from platform_api.builder.workflow_report import (
     EachRun,
@@ -53,6 +54,7 @@ from platform_api.orchestration import (
     Ended,
     Linked,
     RanWith,
+    RepositoryPins,
     RetryPolicy,
     RolesNow,
     SettingsCheck,
@@ -60,6 +62,9 @@ from platform_api.orchestration import (
     TryAgain,
     asked_before_writes,
     fed_by,
+    moved,
+    pins_json,
+    pins_of,
     press_of,
     workflow_digest,
 )
@@ -260,6 +265,8 @@ class Described:
     asks: Mapping[str, AskStep] = field(default_factory=dict[str, AskStep])
     """What the press worked out of each Ask an Approver step. The record keeps it apart from
     the systems, as `Deploy.asks`."""
+    repositories: tuple[str, ...] = ()
+    """Each GitHub repository the version reads, as code's report names it (ADR 0065)."""
 
 
 @dataclass(frozen=True)
@@ -310,6 +317,9 @@ class Deploy:
     """builder 0044 cleared what it uses while it waited for an Approver, or was approved and not
     yet moved. Its Approver saw one Jira, so it never counts with the places held since: it goes
     no further, and a press ends it and asks again."""
+    repositories: RepositoryPins | None = None
+    """GitHub's id for each repository the version reads (ADR 0065). None until the worker records
+    them, which the move waits for."""
 
 
 @dataclass(frozen=True)
@@ -432,6 +442,12 @@ class HeldNow:
         return self.savers
 
 
+class RepositoryIds(Protocol):
+    async def pins(self, names: Sequence[str], pressed_at: datetime) -> RepositoryPins | None:
+        """The id each name leads to now, or None while GitHub can't say."""
+        ...
+
+
 class Switch(Protocol):
     async def state(self) -> SwitchState: ...
 
@@ -474,6 +490,7 @@ class Deploys:
         rules: Rules,
         systems: Systems,
         retry: RetryPolicy = RETRY_POLICY,
+        repository_ids: RepositoryIds | None = None,
     ) -> None:
         self._db = db
         self._approvals = approvals
@@ -483,6 +500,8 @@ class Deploys:
         self._rules = rules
         self._systems = systems
         self._retry = retry
+        self._repository_ids = repository_ids
+        """With none, the platform reads no GitHub repository by its id, as before ADR 0065."""
         self._cards = CardLibrary(db)
         self._targets: list[_Served] = []
         self._wake = asyncio.Event()
@@ -641,11 +660,7 @@ class Deploys:
         off the shared run workflow calls it, so a run started straight after the move doesn't
         stop at its first call while its record names no systems."""
         await self._each(
-            "systems_before IS NOT NULL OR systems IS NULL AND NOT press_again"
-            " OR run_digest IS NULL AND state = 'on' OR asks IS NULL AND state IN"
-            " ('pressed', 'waiting', 'approved', 'approval_off', 'moved', 'tested', 'on',"
-            " 'carried')",
-            self._fill,
+            _MISSING if self._repository_ids is None else _MISSING_OR_UNPINNED, self._fill
         )
 
     async def work_once(self, now: datetime | None = None) -> None:
@@ -726,6 +741,11 @@ class Deploys:
                 return await self._turn_on(deploy, presser)
 
     async def _move(self, deploy: Deploy, presser: Principal) -> Step:
+        unpinned = deploy.repositories is None and self._repository_ids is not None
+        if unpinned and await self._document(deploy) is not None:
+            # Until the worker records the ids GitHub gives its repositories. A version that
+            # changed since the press has no document here, and the move below stops it.
+            return Wait()
         match await self._target(deploy).move(deploy, presser):
             case Moved() as moved:
                 return Reached(
@@ -914,7 +934,8 @@ class Deploys:
         every other system's place, and one that waits for a new press stays cleared."""
         document = await self._document(deploy)
         if document is None:
-            await self._not_kept(deploy)
+            if not _only_unpinned(deploy):
+                await self._not_kept(deploy)
             return
         fields: dict[str, object] = {}
         if deploy.systems_before is not None:
@@ -933,6 +954,11 @@ class Deploys:
             fields["asks"] = _asks_json(ask_steps(document))
         if deploy.run_digest is None and deploy.state == "on":
             fields["run_digest"] = await self._stored_digest(deploy) or run_digest(document)
+        if deploy.repositories is None and self._repository_ids is not None:
+            names = (await self._describe(document)).repositories
+            pins = await self._repository_ids.pins(names, deploy.pressed_at)
+            if pins is not None:
+                fields["repositories"] = json(pins_json(pins))
         await self._set(deploy, fields)
 
     async def _stored_digest(self, deploy: Deploy) -> str | None:
@@ -994,6 +1020,9 @@ class Deploys:
             for t in report.touches
         )
         systems = dict.fromkeys(name for name in named if name is not None)
+        repositories = dict.fromkeys(
+            p.value.casefold() for p in places_named(report.touches) if p.kind == "repository"
+        )
         if ours:
             # _ONE_JIRA reads a write of ours from the same writes, so it never clears this again.
             systems.setdefault(APPROVED_JIRA)
@@ -1002,6 +1031,7 @@ class Deploys:
             tuple(held.get(name, SystemPlace(name, None, None)) for name in systems),
             writes,
             ask_steps(document),
+            tuple(repositories),
         )
 
     async def approval_off(self) -> ApprovalOffFlip | None:
@@ -1306,6 +1336,18 @@ _IN_USE: Final = """
 none."""
 
 
+async def repositories_moved(conn: Connection, use_case_ids: Sequence[str]) -> dict[str, list[str]]:
+    """For each workflow whose version in use reads a GitHub repository that moved since it was
+    approved, one line for each, as a run read it (ADR 0065)."""
+    found: dict[str, list[str]] = {}
+    for row in await (await conn.execute(_IN_USE, (list(use_case_ids),))).fetchall():
+        pins = pins_of(row["repositories"]) or {}
+        lines = [moved(n, p.moved_to) for n, p in sorted(pins.items()) if p.moved_to is not None]
+        if lines:
+            found[row["use_case_id"]] = lines
+    return found
+
+
 async def how_live(conn: Connection, use_case_ids: Sequence[str]) -> dict[str, HowLive]:
     """For each workflow whose version in use a record counts for, how that version went live,
     from the press the record was made by (`pressed_for`): approved by an Approver, or with
@@ -1523,9 +1565,9 @@ async def carry(
         "INSERT INTO builder.deploys (deploy_id, use_case_id, state, pressed_by, pressed_at,"
         " approval, approval_id, approved_by, approval_off_by, approval_off_at, version,"
         " n8n_workflow_id, n8n_version_id, settings, run_digest, systems, writes, asks,"
-        " carried_path, carried_from)"
+        " carried_path, carried_from, repositories)"
         " VALUES (%s, %s, 'carried', %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s,"
-        " %s, %s, %s)",
+        " %s, %s, %s, %s)",
         (
             deploy_id,
             carrying.use_case_id,
@@ -1548,6 +1590,9 @@ async def carry(
             _asks_json(ask_steps(carrying.document)),
             carrying.path,
             None if source is None else source.deploy_id,
+            None
+            if source is None or source.repositories is None
+            else json(pins_json(source.repositories)),
         ),
     )
     by = None if carrying.path == "engine_move" else carrying.by
@@ -1866,6 +1911,29 @@ _ONE_JIRA: Final = """
 DG10 names only ours, with no "ours" kept."""
 
 
+def _only_unpinned(deploy: Deploy) -> bool:
+    """The record lacks only its repositories' ids, so a version it can't read again is left as
+    it is: a run of it reads by name, as before ADR 0065, and nothing else changes for it."""
+    return (
+        deploy.described is not None
+        and deploy.systems_before is None
+        and deploy.asks is not None
+        and not (deploy.run_digest is None and deploy.state == "on")
+    )
+
+
+_MISSING: Final = (
+    "systems_before IS NOT NULL OR systems IS NULL AND NOT press_again"
+    " OR run_digest IS NULL AND state = 'on' OR asks IS NULL AND state IN"
+    " ('pressed', 'waiting', 'approved', 'approval_off', 'moved', 'tested', 'on', 'carried')"
+)
+_MISSING_OR_UNPINNED: Final = (
+    _MISSING + " OR repositories IS NULL AND NOT press_again AND state IN"
+    " ('pressed', 'waiting', 'approved', 'approval_off', 'moved', 'tested', 'on', 'carried')"
+)
+"""What the worker fills in, and with GitHub to ask, each record whose repositories' ids it hasn't
+recorded yet (ADR 0065)."""
+
 _OLD_STEPS: Final = """
     UPDATE builder.deploys SET asks = NULL
     WHERE asks IS NOT NULL AND state = ANY(%(states)s) AND EXISTS (
@@ -2017,4 +2085,5 @@ def _deploy(row: Mapping[str, Any]) -> Deploy:
         asks=None if row["asks"] is None else _asks_adapter.validate_python(row["asks"]),
         systems_before=None if row["systems_before"] is None else _places(row["systems_before"]),
         press_again=row["press_again"],
+        repositories=pins_of(row["repositories"]),
     )

@@ -258,6 +258,15 @@ from platform_api.orchestration.platform_keys import (
     attach_keys,
     made_key,
 )
+from platform_api.orchestration.repository_pins import (
+    GitHubRepositoryIds,
+    RepositoryPin,
+    RepositoryPins,
+    moved,
+    other_repository,
+    pins_json,
+    pins_of,
+)
 from platform_api.orchestration.run_gist import RunGist
 from platform_api.orchestration.runs import state_name
 from platform_api.orchestration.sandbox import (
@@ -333,6 +342,8 @@ from platform_api.orchestration.system_catalogue import CATALOGUE
 from platform_api.orchestration.system_github import (
     GitHubNotRead,
     GitHubReleases,
+    OtherRepository,
+    PinnedReleases,
     SystemGitHub,
     counted,
     not_read_words,
@@ -428,6 +439,12 @@ from platform_api.orchestration.workflow_check import (
 from platform_api.orchestration.write_actions import Binding, listed
 
 __all__ = [
+    "GitHubRepositoryIds",
+    "RepositoryPin",
+    "RepositoryPins",
+    "moved",
+    "pins_json",
+    "pins_of",
     "AskStep",
     "GuardedStep",
     "approvers_of",
@@ -603,6 +620,9 @@ __all__ = [
     "CONFLUENCE_PAGE",
     "GITHUB_RELEASES",
     "GitHubNotRead",
+    "OtherRepository",
+    "PinnedReleases",
+    "other_repository",
     "GitHubReleases",
     "SystemGitHub",
     "JIRA_TICKETS",

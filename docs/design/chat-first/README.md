@@ -494,6 +494,17 @@ Where to click: send the sample draft's words with ". Colour them by team" added
 
 New words: none on the card. On the drafted workflow's page, the app's own "Left out: “Colour them by team”. It was set up without that part."
 
+## A live workflow stays on the approved repository, 13 Dec 2026 (I18)
+
+A live workflow reads the GitHub repository that was approved, by the id GitHub gives it, which stays the same through a rename or a move to another owner (ADR 0065).
+
+- When the same repository moved, the workflow keeps running. Its page and Needs you say so, until a version that reads the new name goes live.
+- When another repository now has the approved name, the read stops before reading anything from it. The run page and Needs you say why, as for any stopped run. Retry would stop again, so Change it is the one next step.
+
+Where to click: set "React's repository" to "Moved", then open Home and the React release check. Set "Why it stopped" to "Name taken", then open the stopped run.
+
+New words: "facebook/react moved to react/react. It still reads the same repository.", "React release check reads a repository that moved", "fastapi/fastapi is now a different GitHub repository than the one approved, so I read nothing from it.", "Another repository has the approved name", and "facebook/react wasn’t checked when this version was approved, so I read nothing from it." for a repository the approval didn't record.
+
 ## A repository that moved, 11 Dec 2026 (I10)
 
 When GitHub answers that a repository moved, its check before Deploy to live follows the move and passes if the new repository answers. The line says where it went, once. Runs read the new repository too. The draft keeps the name the person gave.

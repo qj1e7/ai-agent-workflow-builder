@@ -6,10 +6,14 @@ flight never reads a place an Operator moved since, under its old record."""
 from fastapi import HTTPException, Request
 
 from platform_api.orchestration.n8n_call_service import NodeCalls
+from platform_api.orchestration.n8n_calls import Deployed, Refused
 from platform_api.shared import RunId
 
 
-async def still_deployed(request: Request, run_id: RunId) -> None:
+async def still_deployed(request: Request, run_id: RunId) -> Deployed | None:
+    """The record the run's reads keep to, or None for a run no execution of ours is linked to
+    (ADR 0065)."""
     calls: NodeCalls = request.app.state.node_calls
-    if (moved := await calls.still_deployed(run_id)) is not None:
-        raise HTTPException(status_code=moved.status, detail=moved.detail)
+    if isinstance(found := await calls.record_for_reads(run_id), Refused):
+        raise HTTPException(status_code=found.status, detail=found.detail)
+    return found

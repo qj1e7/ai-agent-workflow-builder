@@ -46,7 +46,9 @@ from platform_api.orchestration import (
     NodeOption,
     NotFoundAtSource,
     NothingToRun,
+    OtherRepository,
     OwnWorkflow,
+    PinnedReleases,
     PlatformAddresses,
     Publisher,
     RanVersion,
@@ -62,6 +64,7 @@ from platform_api.orchestration import (
     counted,
     known_options,
     not_read_words,
+    other_repository,
     release_of,
     write_tools_used,
 )
@@ -119,6 +122,12 @@ class GitHubReads(Protocol):
         """A repository's newest releases, with GitHub's System key now (system_github)."""
         ...
 
+    async def pinned_releases(
+        self, repo: str, pinned: int
+    ) -> PinnedReleases | OtherRepository | GitHubNotRead:
+        """The same, read by GitHub's id while the name still leads to it (ADR 0065)."""
+        ...
+
 
 def missing_target(card_name: str, inputs: Sequence[CardInput], values: Mapping[str, str]) -> str:
     gaps = [i.name for i in inputs if i.kind == "jira_project" and i.name not in values]
@@ -141,6 +150,7 @@ def _deployed(record: Deploy, pressed: Deploy) -> Deployed:
         tuple(place.system for place in systems),
         pressed.pressed_at,
         record.asks,
+        record.repositories,
     )
 
 
@@ -396,20 +406,46 @@ class BuilderWorkflowFacts:
         GitHub doesn't have is not found at the source."""
         if source != GITHUB_RELEASES or self._github is None:
             return ReadFailed("Our platform does not read this source yet.")
-        match await self._github.releases(place):
-            case GitHubNotRead(failure="not_found"):
-                return NotFoundAtSource("GitHub", place)
-            case GitHubNotRead(failure="refused") as failed:
-                return ReadRefused(not_read_words(failed))
+        return _release_items(await self._github.releases(place), place)
+
+    async def read_pinned(self, repo: str, pinned: int) -> tuple[SourceRead, str | None]:
+        """The releases of the repository a deploy record approved, by its id (ADR 0065)."""
+        if self._github is None:
+            return ReadFailed("Our platform does not read this source yet."), None
+        match await self._github.pinned_releases(repo, pinned):
+            case OtherRepository():
+                return ReadRefused(other_repository(repo)), None
+            case PinnedReleases(releases=read, moved_to=now):
+                return _release_items(read, repo), now
             case GitHubNotRead() as failed:
-                return ReadFailed(not_read_words(failed))
-            case GitHubReleases(releases=found):
-                return [
-                    {
-                        "kind": "release",
-                        "id": release.tag,
-                        "name": release.name,
-                        "published_at": release.published_at,
-                    }
-                    for release in counted(found, TAG_PATTERN)
-                ]
+                return _release_items(failed, repo), None
+
+    async def note_moved(self, record: str, repo: str, now: str) -> None:
+        async with self._db.transaction("builder") as uow:
+            await uow.conn.execute(
+                "UPDATE builder.deploys SET repositories = jsonb_set(repositories,"
+                " ARRAY[%(name)s, 'moved_to'], to_jsonb(%(now)s::text))"
+                " WHERE deploy_id = %(record)s AND repositories ? %(name)s",
+                {"name": repo.casefold(), "now": now, "record": record},
+            )
+
+
+def _release_items(answer: GitHubReleases | GitHubNotRead, place: str) -> SourceRead:
+    """A repository's counted releases, newest first, or why they weren't read."""
+    match answer:
+        case GitHubNotRead(failure="not_found"):
+            return NotFoundAtSource("GitHub", place)
+        case GitHubNotRead(failure="refused") as failed:
+            return ReadRefused(not_read_words(failed))
+        case GitHubNotRead() as failed:
+            return ReadFailed(not_read_words(failed))
+        case GitHubReleases(releases=found):
+            return [
+                {
+                    "kind": "release",
+                    "id": release.tag,
+                    "name": release.name,
+                    "published_at": release.published_at,
+                }
+                for release in counted(found, TAG_PATTERN)
+            ]

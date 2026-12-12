@@ -16,7 +16,11 @@ HOPS hops, so the key goes to no other host and no other host is read in GitHub'
 platform team chose only the first address, so every hop after it goes through the vetted
 transport, whatever the key (the Fable review of DG13, minor 4). The answer says the read moved.
 A redirect the platform doesn't follow, or can't, keeps GitHub's redirect status, since GitHub did
-answer."""
+answer.
+
+A live workflow reads the repository its deploy record names by GitHub's id (ADR 0065):
+`pinned_releases` asks which repository the name leads to now, and reads the releases by the
+id only when it is the approved one."""
 
 import asyncio
 import re
@@ -84,6 +88,29 @@ class GitHubRepository(WireModel):
     moved: bool
 
 
+@dataclass(frozen=True)
+class FoundRepository:
+    """The repository a name leads to now, as GitHub answers it."""
+
+    id: int
+    full_name: str
+    created_at: datetime | None
+
+
+@dataclass(frozen=True)
+class PinnedReleases:
+    """The approved repository's releases, read by its id."""
+
+    releases: GitHubReleases
+    moved_to: str | None
+    """The name GitHub answers for now, when it isn't the approved one."""
+
+
+@dataclass(frozen=True)
+class OtherRepository:
+    """The approved name leads to a repository with another id now. Nothing was read from it."""
+
+
 class GitHubNotRead(WireModel):
     status: Literal["not_read"] = "not_read"
     failure: Failure
@@ -125,6 +152,8 @@ class _Repository(BaseModel):
     model_config = ConfigDict(extra="ignore")
 
     full_name: str
+    id: int | None = None
+    created_at: datetime | None = None
 
 
 _RELEASES = TypeAdapter(list[_Release])
@@ -143,7 +172,40 @@ class SystemGitHub:
         """For an Operator's key (platform_addresses.VettedTransport)."""
 
     async def releases(self, repo: str) -> GitHubReleases | GitHubNotRead:
-        answer = await self._get(_repo_path(repo, "/releases"), {"per_page": PAGE_SIZE})
+        return await self._releases(_repo_path(repo, "/releases"))
+
+    async def pinned_releases(
+        self, repo: str, pinned: int
+    ) -> PinnedReleases | OtherRepository | GitHubNotRead:
+        """The releases of the repository GitHub gives the id `pinned`, while the approved name
+        `repo` still leads to it, at that name or after a move. They are read at the id's own
+        address, so a name taken between the two calls changes nothing that is read."""
+        found = await self.found(repo)
+        if isinstance(found, GitHubNotRead):
+            return found
+        if found.id != pinned:
+            return OtherRepository()
+        read = await self._releases(f"/repositories/{pinned}/releases")
+        if isinstance(read, GitHubNotRead):
+            return read
+        moved = found.full_name if found.full_name.casefold() != repo.casefold() else None
+        return PinnedReleases(read, moved)
+
+    async def found(self, repo: str) -> FoundRepository | GitHubNotRead:
+        """The repository the name leads to now, with GitHub's id for it."""
+        answer = await self._get(_repo_path(repo, ""), {})
+        if isinstance(answer, GitHubNotRead):
+            return answer
+        try:
+            found = _REPOSITORY.validate_json(answer.content)
+        except ValidationError:
+            return GitHubNotRead(failure="unavailable", code=None)
+        if found.id is None:
+            return GitHubNotRead(failure="unavailable", code=None)
+        return FoundRepository(found.id, found.full_name, found.created_at)
+
+    async def _releases(self, path: str | None) -> GitHubReleases | GitHubNotRead:
+        answer = await self._get(path, {"per_page": PAGE_SIZE})
         if isinstance(answer, GitHubNotRead):
             return answer
         try:
