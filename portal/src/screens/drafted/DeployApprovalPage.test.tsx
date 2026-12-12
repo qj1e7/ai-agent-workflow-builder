@@ -51,6 +51,16 @@ const CHANGE_LIVE: DeployApprovalView = {
 }
 
 describe('a deploy approval after the yes', () => {
+  it('no longer says what Deploy to live will do, once Bob decided (12 Dec walk)', () => {
+    const passed = { kind: 'happy_path', verdict: 'passed', expected: 'It reaches the approval step.', happened: 'It reached the approval step.', note: null } as const
+    const simulation: SimulationView = { state: 'done', started_at: null, case_seconds: 60, tried: 1, passed: 1, cases: [passed], not_tried: [], said: null, can_try_again: false }
+    const waiting = text(draw({ ...(bobSetUp as DeployApprovalView), simulation }, null))
+    expect(waiting).toContain('Deploy to live tests it once more first.')
+    const decided = text(draw({ ...SET_UP, simulation }, workflow('on')))
+    expect(decided).toContain('Practice run: the case passed')
+    expect(decided).not.toContain('Deploy to live tests it once more first.')
+  })
+
   it('says who approved it and that it is on, then where the workflow stands now, from the workflow itself', () => {
     const words = text(draw(SET_UP, workflow('on')))
     expect(words).toContain('Approved by Bob, and deployed to live. The test run passed, so it’s on.')

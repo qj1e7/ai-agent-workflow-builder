@@ -59,7 +59,7 @@ export function Versions({ useCase, now, nameOf, operator, say }: VersionsProps)
                   Version {version.version}
                   {version.running ? ', in use' : ''}
                 </b>
-                <span className={styles['sub']}>{versionLine(version, now, nameOf, draft)}</span>
+                <span className={styles['sub']}>{versionLine(version, now, nameOf)}</span>
               </span>
               {operator && !draft && !version.running && version.grade ? (
                 <span className={styles['rowBtns']}>
