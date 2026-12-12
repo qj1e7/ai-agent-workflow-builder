@@ -87,6 +87,8 @@ status: accepted
 - **Every refusal holds from the moment the request is sent.** The request's id names its press, so the platform checks an Approver against that press before the deploy has kept the request too. Whoever connected the Tell flow after the press is refused, and so is a yes to Deploy to live again when a system moved again.
 - **What stays the same.** Who may approve, every refusal, the approval switch, and how a request expires, is replaced or is withdrawn. A new press still replaces a request an earlier press left waiting, so a request never answers someone else's press.
 
+**Amended on 13 Dec 2026 by ADR 0065, for I18.** A deploy record also keeps the id GitHub gives each repository its version reads, recorded at the press. A run reads a repository only while its approved name still leads to that id, and reads its releases by the id.
+
 **Upgrade note for DG13 (builder 0044).** A record from before named one Jira, so the upgrade describes only Jira again, with the places the platform holds at the first start, and keeps every other system as recorded. A workflow that is off for a change keeps its record, and a deploy still waiting for an Approver, or approved and not yet moved, goes no further until someone presses Deploy to live again. So:
 
 - Don't change Jira's settings or any key's settings (`JIRA_`, `N8N_KEY_`) in the same restart as this upgrade. Upgrade first, check that workflows run, then change them, so the change pauses the workflows that use it as usual.
