@@ -112,6 +112,8 @@ class Version:
     """None for a version nobody has put live."""
     also: tuple[Publication, ...] = ()
     """Every earlier author of the workflow it puts back in use (ADR 0026)."""
+    drawn: dict[str, Any] | None = None
+    """The workflow the platform keeps for it, also for a draft's version n8n never held."""
 
 
 def authors_of(version: Version) -> tuple[Publication, ...]:
@@ -119,6 +121,12 @@ def authors_of(version: Version) -> tuple[Publication, ...]:
     that puts it back in use keeps them all, so none of them can approve its runs."""
     found = (*version.also, *(() if version.published is None else (version.published,)))
     return tuple(dict.fromkeys(found))
+
+
+def with_author(authors: Sequence[Publication], by: UserId) -> tuple[Publication, ...]:
+    """A version's authors and whoever changed it from the Portal, so they can't approve its
+    Deploy to live (I8) or its runs (ADR 0026)."""
+    return tuple(dict.fromkeys((*authors, Publication(by, "portal"))))
 
 
 def authors_json(authors: Sequence[Publication]) -> object:
@@ -325,7 +333,7 @@ def version_view(version: Version, running: int, before: Version | None = None) 
 
 
 def _document(version: Version) -> dict[str, Any] | None:
-    return None if version.held is None else version.held.document
+    return version.drawn if version.held is None else version.held.document
 
 
 SCHEDULE_TYPE = "n8n-nodes-base.scheduleTrigger"
@@ -971,6 +979,7 @@ async def versions_of(conn: Connection, use_case_id: str) -> list[Version]:
                 held,
                 published,
                 authors_from(row["also"]),
+                row["document"],
             )
         )
     return versions

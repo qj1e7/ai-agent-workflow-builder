@@ -1,14 +1,14 @@
 import { useEffect, useRef, useState } from 'react'
 import { useErrorWords } from '../../api/context'
 import { useChangePress, useOpenChange } from '../../api/changeQueries'
-import { pressOnce, useLatch } from '../../api/latch'
+import { pressOnce, useLatch, whenAnswered } from '../../api/latch'
 import type { ChangeView, WorkflowChangeOut } from '../../api/types'
 import { Button, ButtonLink } from '../../ui/Button'
 import { CheckLines } from '../drafted/ChecksBeforeDeploy'
 import { NO_TRY_AGAIN, SimulationResult } from '../drafted/SimulationResult'
 import { IconAlert, IconExternal, IconLock, IconPencil } from '../../ui/icons'
-import { curly, KEEP_THE_CHANGE, WHAT_CHANGED, YES_DISCARD } from '../drafted/drafted'
-import { APPROVAL_OFF_WORDS, changeLink, changeWords, DEPLOY_TO_LIVE, DISCARD, DONE_IN_SANDBOX, KEEPS_RUNNING, leadingPress, openWords, SEE_WHAT_CHANGED, SURE_DISCARD } from './sandboxChange'
+import { curly, EDIT_IN_SANDBOX, KEEP_THE_CHANGE, WHAT_CHANGED, YES_DISCARD } from '../drafted/drafted'
+import { APPROVAL_OFF_WORDS, changeLink, changeWords, DEPLOY_TO_LIVE, DISCARD, DONE_IN_SANDBOX, KEEPS_RUNNING, leadingPress, openWords, SEE_WHAT_CHANGED, showsChange, SURE_DISCARD } from './sandboxChange'
 import { openEditorTab, type EditorTab } from './editorTab'
 import { WithN8nLogin } from './N8nLoginHint'
 import styles from './Workflows.module.css'
@@ -22,13 +22,15 @@ interface OpenProps {
   readonly running: boolean
   /** The button's words where the page asking for it names the step differently, such as a run's Change it. */
   readonly label?: string
+  /** A Planner-built draft, never deployed: the copy is the draft's own blocks, so the button says Edit in the sandbox (ADR 0058, amended 9 Dec 2026). */
+  readonly draft?: boolean
 }
 
 /**
  * Make a sandbox copy to change: opens the change, then its copy in the sandbox n8n, in a new tab. Under it, the sketch's line that
  * the live version keeps running. It is drawn only where the platform says it works for this person.
  */
-export function MakeASandboxCopy({ useCaseId, offer, leads, running, label }: OpenProps) {
+export function MakeASandboxCopy({ useCaseId, offer, leads, running, label, draft = false }: OpenProps) {
   const open = useOpenChange(useCaseId)
   const words = useErrorWords()
   const latch = useLatch()
@@ -65,12 +67,12 @@ export function MakeASandboxCopy({ useCaseId, offer, leads, running, label }: Op
     <div className={styles['sandboxOpen']}>
       <WithN8nLogin>
         <Button variant={leads ? 'primary' : 'secondary'} loading={open.isPending} onClick={press}>
-          {label ?? openWords(offer.change)}
+          {label ?? (draft ? EDIT_IN_SANDBOX : openWords(offer.change))}
           <IconExternal size={16} />
           <span className="visually-hidden"> (opens in a new tab)</span>
         </Button>
       </WithN8nLogin>
-      {running && !offer.change?.said.includes(KEEPS_RUNNING) ? <p className={styles['small']}>{KEEPS_RUNNING}</p> : null}
+      {running && !draft && !offer.change?.said.includes(KEEPS_RUNNING) ? <p className={styles['small']}>{KEEPS_RUNNING}</p> : null}
       {problem ? (
         <p className={styles['problem']} role="alert">
           {problem}
@@ -80,14 +82,22 @@ export function MakeASandboxCopy({ useCaseId, offer, leads, running, label }: Op
   )
 }
 
+interface BannerProps {
+  readonly useCaseId: string
+  readonly offer: WorkflowChangeOut
+  readonly primary: boolean
+  readonly say: (text: string) => void
+}
+
 const MARK = { wait: IconLock, bad: IconAlert, off: IconPencil } as const
 
 /**
  * What the newest change says, in the platform's words, and the buttons the platform offers for it: Done, Deploy to live and
  * Discard, each only when it says so. `primary` says whether its main button is the page's one main button. A sent change links to the approval that holds what changed.
  * A checked change shows its cases on practice systems with their marks, a failed one in view, as the draft card does.
+ * Done on a Planner-built draft makes the draft's next version and ends the change, so the panel leaves and `say` tells which version.
  */
-export function ChangeBanner({ useCaseId, offer, primary }: { readonly useCaseId: string; readonly offer: WorkflowChangeOut; readonly primary: boolean }) {
+export function ChangeBanner({ useCaseId, offer, primary, say }: BannerProps) {
   const { change } = offer
   const said = changeWords(offer)
   if (!change || !said) return null
@@ -102,7 +112,7 @@ export function ChangeBanner({ useCaseId, offer, primary }: { readonly useCaseId
       </span>
       <p>{said.text}</p>
       <div className={styles['bannerButtons']}>
-        <ChangeButtons useCaseId={useCaseId} change={change} lead={lead} />
+        <ChangeButtons useCaseId={useCaseId} change={change} lead={lead} say={say} />
       </div>
       {whyNot ? <p className={styles['small']}>{whyNot}</p> : null}
       {change.state === 'checked' && change.simulation?.state === 'done' ? (
@@ -128,7 +138,14 @@ export function ChangeBanner({ useCaseId, offer, primary }: { readonly useCaseId
   )
 }
 
-function ChangeButtons({ useCaseId, change, lead }: { readonly useCaseId: string; readonly change: ChangeView; readonly lead: 'done' | 'deploy' | null }) {
+interface ButtonsProps {
+  readonly useCaseId: string
+  readonly change: ChangeView
+  readonly lead: 'done' | 'deploy' | null
+  readonly say: (text: string) => void
+}
+
+function ChangeButtons({ useCaseId, change, lead, say }: ButtonsProps) {
   const press = useChangePress(useCaseId, change.change_id)
   const latch = useLatch()
   const words = useErrorWords()
@@ -136,7 +153,13 @@ function ChangeButtons({ useCaseId, change, lead }: { readonly useCaseId: string
   const [asking, setAsking] = useState(false)
   const go = (what: 'done' | 'deploy' | 'discard') => {
     setProblem(null)
-    pressOnce<ChangeView>(latch, (outcome) => press.mutate(what, outcome), { onError: (error) => setProblem(words(error)) })
+    pressOnce<ChangeView>(latch, (outcome) => whenAnswered(press.mutateAsync(what), outcome), {
+      onSuccess: (answer) => {
+        const stays: boolean = showsChange(answer)
+        if (what === 'done' && !stays) say(curly(answer.said))
+      },
+      onError: (error) => setProblem(words(error)),
+    })
   }
   const pending = (what: string) => press.isPending && press.variables === what
   return (

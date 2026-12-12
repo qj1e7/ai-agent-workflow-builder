@@ -48,7 +48,7 @@ export function WorkflowInN8n({ useCase, inN8n, now, sandbox, leadsWith }: PaneP
       {blocks.length > 0 ? <Canvas blocks={blocks} name={useCase.name} /> : <p>{NOT_OWN}</p>}
       {sandbox.kind === 'offered' ? (
         <div className={styles['actions']}>
-          <MakeASandboxCopy useCaseId={useCase.use_case_id} offer={sandbox.offer} leads={leadsWith === null} running={!isOff(useCase.state)} />
+          <MakeASandboxCopy useCaseId={useCase.use_case_id} offer={sandbox.offer} leads={leadsWith === null} running={!isOff(useCase.state)} draft={useCase.state === 'draft'} />
         </div>
       ) : null}
     </div>
