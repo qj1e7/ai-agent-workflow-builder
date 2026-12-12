@@ -124,11 +124,11 @@ export function ChangeBanner({ useCaseId, offer, primary, say }: BannerProps) {
       ) : null}
       {change.refinement && (change.state === 'read_back' || change.state === 'checked') ? <ChangeFix useCaseId={useCaseId} change={change} refinement={change.refinement} /> : null}
       {/* I3: what changed, one line each, under the practice result and before Deploy to live is pressed. The platform's own lines, the
-          ones the Approver's page lists, so both pages say the same thing. No heading. */}
-      {(change.state === 'read_back' || change.state === 'checked') && change.changes.length > 0 ? (
+          ones the Approver's page lists, so both pages say the same thing, then what Fix it for me set (I27). No heading. */}
+      {(change.state === 'read_back' || change.state === 'checked') && change.changes.length + change.fixed.length > 0 ? (
         <div className={styles['bannerMore']}>
           <ul className={styles['changeLines']} aria-label={WHAT_CHANGED}>
-            {change.changes.map((line) => (
+            {[...change.changes, ...change.fixed].map((line) => (
               <li key={line}>{line}</li>
             ))}
           </ul>

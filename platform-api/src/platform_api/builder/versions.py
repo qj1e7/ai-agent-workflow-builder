@@ -686,25 +686,25 @@ parameter, a header, a password, a title or a message may hold what a person typ
 with it. A test holds this within the paths a fix may change (fixing/scope.py MAY_CHANGE)."""
 
 
-def _leaves(value: object, path: str = "") -> dict[str, object]:
+def leaves(value: object, path: str = "") -> dict[str, object]:
     """Every setting of a block as a dotted path to its value. A list or a mapping with nothing
     in it is a value of its own."""
     match value:
         case Mapping() if value:
             found: dict[str, object] = {}
             for key, inner in cast(Mapping[str, object], value).items():
-                found.update(_leaves(inner, f"{path}.{key}" if path else str(key)))
+                found.update(leaves(inner, f"{path}.{key}" if path else str(key)))
             return found
         case list() if value:
             found = {}
             for at, inner in enumerate(cast(list[object], value)):
-                found.update(_leaves(inner, f"{path}[{at}]"))
+                found.update(leaves(inner, f"{path}[{at}]"))
             return found
         case _:
             return {path: value} if path else {}
 
 
-def _cut(words: str, limit: int) -> str:
+def cut(words: str, limit: int) -> str:
     return words if len(words) <= limit else f"{words[: limit - 1]}…"
 
 
@@ -721,10 +721,10 @@ def _setting_name(path: str, shown: bool) -> str:
     top of it, since a path below a setting can hold anything a person typed. Never a name
     shaped like a key."""
     named = path if shown else re.split(r"[.\[]", path, maxsplit=1)[0]
-    return "a setting" if shaped_like_a_key(named) or not named else _cut(named, PATH_SHOWN)
+    return "a setting" if shaped_like_a_key(named) or not named else cut(named, PATH_SHOWN)
 
 
-def _host(value: object) -> str | None:
+def host_of(value: object) -> str | None:
     """An address as its scheme and host, with no user, port, path, query or fragment: a webhook
     address holds its secret in the path. None for one that isn't a plain address, such as an
     expression."""
@@ -737,18 +737,18 @@ def _host(value: object) -> str | None:
         return None
     if parts.scheme not in ("http", "https") or not host:
         return None
-    return f"{parts.scheme}://{_cut(host, VALUE_SHOWN)}"
+    return f"{parts.scheme}://{cut(host, VALUE_SHOWN)}"
 
 
 def _address_words(old: object, new: object) -> str:
     """What changed in an address: the hosts when they differ, else only that it changed."""
-    before, after = _host(old), _host(new)
+    before, after = host_of(old), host_of(new)
     if before and after and before != after and not shaped_like_a_key([before, after]):
         return f"the address changed from {before} to {after}"
     return "the address changed"
 
 
-def _shown(path: str, value: object) -> str | None:
+def shown_value(path: str, value: object) -> str | None:
     """A value of a setting that may be shown, as the line says it, or None when it is no plain
     value. A value shaped like a key is never shown."""
     if shaped_like_a_key(value):
@@ -759,7 +759,7 @@ def _shown(path: str, value: object) -> str | None:
         case int() | float():
             return str(value)
         case str():
-            return f"“{_cut(value, VALUE_SHOWN)}”"
+            return f"“{cut(value, VALUE_SHOWN)}”"
         case _:
             return None
 
@@ -789,7 +789,7 @@ def _field_name(field: Mapping[str, object]) -> str | None:
     named = field.get("name")
     if not isinstance(named, str) or not named or shaped_like_a_key(named):
         return None
-    return f"“{_cut(named, PATH_SHOWN)}”"
+    return f"“{cut(named, PATH_SHOWN)}”"
 
 
 def _field_words(was: Mapping[str, object], now: Mapping[str, object]) -> list[str]:
@@ -835,7 +835,7 @@ def changed_words(name: str, was: Block, now: Block) -> str:
         return f"Changed “{name}”."
     if now.type == NOTE_TYPE:
         return "Changed the note."
-    old, new = _leaves(dict(was.parameters)), _leaves(dict(now.parameters))
+    old, new = leaves(dict(was.parameters)), leaves(dict(now.parameters))
     named = [
         path
         for path in [*old, *(p for p in new if p not in old)]
@@ -853,8 +853,8 @@ def changed_words(name: str, was: Block, now: Block) -> str:
             parts.append(f"{path} changed")
             continue
         before, after = (
-            _shown(path, old[path]) if path in old else None,
-            _shown(path, new[path]) if path in new else None,
+            shown_value(path, old[path]) if path in old else None,
+            shown_value(path, new[path]) if path in new else None,
         )
         if was.type == TELL_TYPE and path == "what" and new.get(path) in TELL_WHAT:
             parts.append(TELL_WHAT[str(new[path])])

@@ -621,4 +621,4 @@ A value shows as the code's own lines show one: cut at 40 characters, and hidden
 
 Where to click: Tours, "Bob approves a fixed change".
 
-New words: "Fix it for me changed “Newer?”: the check is “is true” again.", and for the other settings a fix may change, "the value the check compares with", "what the check reads", "a field’s value", "where it reads", "where it proposes", "the title", "the details", "the subject", "what it posts", "what the agent is given", "the address", "a query value", "the owner", "the repository" and "the message", each followed by "is …", or "changed" when its value can't be shown, or "was removed".
+New words: "Fix it for me changed “Newer?”: the check is “is true” again.", and for the other settings a fix may change, "the value the check compares with", "what the check reads", "a field’s value", "the place it reads", "the place it proposes in", "the title", "the text", "the subject", "it posts …" for a Tell, "the agent’s input", "the address", "a query value", "the owner", "the repository" and "the message", each followed by "is …", or "changed" when its value can't be shown, or "was removed".

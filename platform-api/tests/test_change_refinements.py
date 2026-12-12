@@ -359,6 +359,43 @@ async def test_the_fixed_change_still_asks_an_approver_and_the_asker_is_a_party(
     assert getattr(ask, "parties", None) == frozenset({"carol", "alice"})
 
 
+FIXED_LINE = (
+    "Fix it for me changed “Propose a ticket”: "
+    "the title is “={{ 'New release ' + $json.release.tag …”."
+)
+"""The fixture's fix moves the ticket's title to an expression of 41 characters, cut at 40."""
+
+
+async def test_the_panel_the_approver_s_page_and_the_card_say_what_fix_it_for_me_changed(
+    lab: Lab, caplog: pytest.LogCaptureFixture
+):
+    """I27: the code's lines from the version in use stay, and one line after them names what
+    the fix set, wherever the change is read."""
+    caplog.set_level("INFO", logger="platform_api.builder.change_refinements")
+    before = await lab.checked()
+    await lab.call_start(ALICE)
+    plan = fixed_plan(await lab.candidate())
+    await lab.proven(plan)
+    await lab.store(plan)
+    await lab.simulations.settle()
+
+    after = await lab.view()
+    assert (before["fixed"], after["fixed"]) == ([], [FIXED_LINE])
+    assert FIXED_LINE not in after["changes"], "the code's own lines are as they were"
+    assert (await lab.view(BOB))["fixed"] == [FIXED_LINE], "the same words for all"
+    [kept] = [r.getMessage() for r in caplog.records if "kept a new candidate" in r.getMessage()]
+    assert "“Propose a ticket” title" in kept
+
+    await lab.changes.deploy(CHANGE, CAROL)
+    await lab.fix_lab.lab.approvals.work_once()
+    deploy = await lab.fix_lab.deploys.of_subject(CHANGE)
+    assert deploy is not None and deploy.approval_id is not None
+    page = await lab.fix_lab.page(str(deploy.approval_id), user="bob")
+    assert page["change"]["fixed"] == [FIXED_LINE]
+    ask = await lab.changes.ask(deploy)
+    assert FIXED_LINE in getattr(ask, "in_short", ""), "the Teams card names it too"
+
+
 # Test 4: nothing is written or posted
 
 
@@ -454,6 +491,7 @@ async def test_a_change_opened_again_and_done_unchanged_is_offered_a_fix_again(l
     assert after["state"] == "checked"
     assert after["refinement"]["state"] == "offered", after["refinement"]
     assert after["refinement"]["said"] == OFFERED
+    assert after["fixed"] == [], "the candidate isn't the version the fix kept"
     again = await lab.call_start(ALICE)
     assert again["refinement"]["state"] == "refining"
     assert len(lab.runtime.started) == 2

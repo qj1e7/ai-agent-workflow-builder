@@ -151,6 +151,7 @@ def change_fixtures() -> dict[str, WireModel]:
         opened_at=OPENED,
         editor_url=f"{SANDBOX_EDITOR}/workflow/{SANDBOX_COPY}",
         changes=[],
+        fixed=[],
         grade=None,
         findings=[],
         simulation=None,
@@ -227,6 +228,7 @@ def change_fixtures() -> dict[str, WireModel]:
             base_version=1,
             made_by="Carol",
             changes=lines,
+            fixed=[],
             checks=[
                 ChangeCheckView(
                     check="every_scenario_passed",
@@ -292,6 +294,7 @@ def change_fixtures() -> dict[str, WireModel]:
         "builder/change.fixed.json": checked.model_copy(
             update={
                 "simulation": PASSED,
+                "fixed": ["Fix it for me changed “Newer?”: the check is “is true” again."],
                 "refinement": RefinementView(
                     state="refined",
                     said=fixed_said(1),

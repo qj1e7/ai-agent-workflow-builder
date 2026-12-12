@@ -575,6 +575,11 @@ class ChangeEvidenceView(WireModel):
         description="What differs from the live version, in plain words: each step added, "
         "deleted or changed, when it runs and its settings."
     )
+    fixed: list[str] = Field(
+        description="What Fix it for me set, one line for each block it changed, while the "
+        "candidate is the version it kept (ADR 0055, amended 13 Dec 2026). Help for the reader, "
+        "never the check.",
+    )
     checks: list[ChangeCheckView]
     simulation: SimulationView = Field(description="Its scenarios on practice systems.")
 

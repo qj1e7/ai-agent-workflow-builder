@@ -598,6 +598,11 @@ class ChangeView(WireModel):
         "place it reads or posts to and per system n8n's own blocks call. Only once it is "
         "checked and passes the safety check.",
     )
+    fixed: list[str] = Field(
+        description="What Fix it for me set, one line for each block it changed, while the "
+        "candidate is the version it kept (ADR 0055, amended 13 Dec 2026). Help for the reader, "
+        "never the check: changes still lists everything that differs from the version in use.",
+    )
     refinement: RefinementView | None = Field(
         default=None,
         description="Fix it for me on practice systems (ADR 0055, amended 9 Dec 2026): offered "
@@ -640,6 +645,8 @@ class RefineSide(Protocol):
         simulation: SimulationView | None,
         viewer: Principal,
     ) -> RefinementView | None: ...
+
+    async def fixed(self, change_id: str, digest: str | None) -> list[str]: ...
 
 
 @dataclass(frozen=True)
@@ -1085,12 +1092,13 @@ class Changes:
         async with self._db.connection("builder") as conn:
             base = await _version_document(conn, row.use_case_id, row.base_version)
         summary = wording_of((await self._report(row)).summary)
+        changes = [*changes_between(base, row.document), *await self._fixed(row)]
         return DeployAsk(
             drafted_id=row.change_id,
             revision=row.base_version + 1,
             digest=Digest(row.digest),
             name=CHANGE_NAME.format(name=row.name),
-            in_short=in_short_of(changes_between(base, row.document), summary),
+            in_short=in_short_of(changes, summary),
             parties=_parties(row, by),
             sent_by=by,
         )
@@ -1440,6 +1448,7 @@ class Changes:
             base_version=row.base_version,
             made_by=names[row.opened_by],
             changes=changes_between(base, row.document),
+            fixed=await self._fixed(row),
             checks=[
                 ChangeCheckView.model_validate(
                     {"check": check, "passed": passed, "words": check_words(check, passed)}
@@ -1448,6 +1457,11 @@ class Changes:
             ],
             simulation=simulation,
         )
+
+    async def _fixed(self, row: ChangeRow) -> list[str]:
+        if self._refinements is None:
+            return []
+        return await self._refinements.fixed(row.change_id, row.digest)
 
     async def _simulating(self, row: ChangeRow) -> bool:
         if row.digest is None:
@@ -1589,6 +1603,7 @@ class Changes:
                 else None
             ),
             changes=changes,
+            fixed=await self._fixed(row),
             grade=row.grade,
             findings=list(row.findings),
             simulation=simulation,
