@@ -914,7 +914,7 @@ class Changes:
                     return await self._put_back(uow.conn, locked, held, person, Refused(why))
                 mark = grading_mark(team.error_workflow, team.time_zone)
                 number = await _keep_as_draft(uow, locked, candidate, graded, mark, person.user_id)
-                await self._time_set(row.use_case_id, base, candidate, person)
+                await self._time_set(uow.conn, row.use_case_id, number, base, candidate, person)
                 await _ended(uow.conn, change_id, "abandoned", kept_as_draft(number), uow.now)
                 self._wake.set()
             await uow.conn.execute(
@@ -962,11 +962,13 @@ class Changes:
             return
         before = await _version_document(conn, row.use_case_id, row.base_version)
         after = await _version_document(conn, row.use_case_id, version)
-        await self._time_set(row.use_case_id, before, after, maker)
+        await self._time_set(conn, row.use_case_id, version, before, after, maker)
 
     async def _time_set(
         self,
+        conn: Connection,
         use_case_id: str,
+        version: int,
         before: Mapping[str, Any],
         after: Mapping[str, Any],
         person: Principal,
@@ -974,16 +976,18 @@ class Changes:
         """A time changed in the sandbox is saved as a time saved on the page is, so whoever
         changed it owns the schedule and When names them (walk, 12 Dec 2026): a draft's at Done,
         a live workflow's once the change is the version in use. They are already one of its
-        authors, and whoever owned it before stays one. Called under the workflow's lock, as the
-        page's save is, so no other save comes between. A save that fails fails the step that
-        called it."""
+        authors. Whoever owned it before joins `version`'s authors in `conn`'s transaction, so
+        they stay a party to its runs, even one who only took it over by saving the same
+        schedule, which made them no author (review of #462, 12 Dec 2026). Called under the
+        workflow's lock, as the page's save is, so no other save comes between. A save that
+        fails fails the step that called it."""
         now = schedule_of(after, self._zone)
-        if (
-            self._schedules is not None
-            and now is not None
-            and now != schedule_of(before, self._zone)
-        ):
-            await self._schedules.save(UseCaseId(use_case_id), now, person)
+        if self._schedules is None or now is None or now == schedule_of(before, self._zone):
+            return
+        saved = await self._schedules.get(UseCaseId(use_case_id))
+        if saved is not None and saved.owner != person.user_id:
+            await _with_author(conn, use_case_id, version, saved.owner)
+        await self._schedules.save(UseCaseId(use_case_id), now, person)
 
     async def keep_refined(
         self,
@@ -1189,15 +1193,18 @@ class Changes:
     ) -> None:
         """Live as `version`, with the test run its deploy tried it with, which a live change
         names (changes_live_was_tried). A time the change moved is saved first, as its maker's,
-        in the schedule's own transaction, and only then is the change marked live, so it is never
-        live with When naming whoever set the old time (walk, 12 Dec 2026). A save that fails
-        leaves it not live, and the deploys' worker tries again. A retry after a save that
-        went through saves the same values again."""
+        and only then is the change marked live, so it is never live with When naming whoever set
+        the old time (walk, 12 Dec 2026). A save that fails leaves it not live, and the deploys'
+        worker tries again. The save, with whoever owned the schedule before kept among the
+        version's authors, commits in a transaction of its own before the change is marked live.
+        So a retry after marking it failed, which finds the maker owning the schedule, loses
+        nobody and saves the same values again."""
         row = await self._row(change_id)
         maker = None if row is None or row.live_at is not None else await self._maker(row.opened_by)
-        async with self._db.transaction("builder") as uow:
-            if row is not None and maker is not None:
+        if row is not None and maker is not None:
+            async with self._db.transaction("builder") as uow:
                 await self._time_moved(uow.conn, row, version, maker)
+        async with self._db.transaction("builder") as uow:
             await uow.conn.execute(
                 "UPDATE builder.changes SET live_at = %s, live_version = %s, stays_paused = %s,"
                 " test_run_id = coalesce(test_run_id, %s) WHERE change_id = %s AND live_at IS NULL",
@@ -1695,6 +1702,20 @@ async def _keep_as_draft(
     )
     log.info("%s kept change %s as version %d of its draft", by, row.change_id, number)
     return number
+
+
+async def _with_author(conn: Connection, use_case_id: str, version: int, person: UserId) -> None:
+    row = await (
+        await conn.execute(
+            "SELECT also FROM builder.use_case_versions WHERE use_case_id = %s AND version = %s",
+            (use_case_id, version),
+        )
+    ).fetchone()
+    assert row is not None
+    await conn.execute(
+        "UPDATE builder.use_case_versions SET also = %s WHERE use_case_id = %s AND version = %s",
+        (authors_json(with_author(authors_from(row["also"]), person)), use_case_id, version),
+    )
 
 
 async def _version_document(conn: Connection, use_case_id: str, version: int) -> dict[str, Any]:
