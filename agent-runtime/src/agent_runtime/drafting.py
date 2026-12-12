@@ -6,7 +6,6 @@ in the shape of the schemas below and nothing else (ADR 0023)."""
 import logging
 from typing import Any, Final, cast
 
-from langchain_anthropic import ChatAnthropic
 from langchain_core.language_models import BaseChatModel, LanguageModelInput
 from langchain_core.runnables import Runnable
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
@@ -298,14 +297,13 @@ def choose_agents(request: ChooseRequest, chat_for: ChatFor) -> ChooseResult:
 
 
 def structured(model: BaseChatModel, shape: type[BaseModel]) -> Runnable[LanguageModelInput, Any]:
-    """`model` answering in `shape`, with its raw reply beside the parsed one. Claude takes the
-    shape as its own structured output (I27): Claude Sonnet 5.5 refuses a forced tool call, so
-    langchain-anthropic's tool route there only offers the tool, warns on every call, and fails
-    when the model answers in words. Any other model is asked through a forced tool call."""
-    method = "json_schema" if isinstance(model, ChatAnthropic) else "function_calling"
+    """`model` answering in `shape` through a tool call, with its raw reply beside the parsed one.
+    Every model is asked the same way. On claude-sonnet-5-5 langchain-anthropic only offers the
+    tool and warns on each call, but that route works through the AI Singapore gateway (ADR 0048),
+    which refused Claude's own structured output (`json_schema`) on 13 Dec."""
     return cast(
         Runnable[LanguageModelInput, Any],
-        model.with_structured_output(shape, method=method, include_raw=True),
+        model.with_structured_output(shape, method="function_calling", include_raw=True),
     )
 
 
