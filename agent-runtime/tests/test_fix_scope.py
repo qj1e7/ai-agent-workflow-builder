@@ -705,3 +705,77 @@ def test_a_fix_may_put_back_an_if_s_comparison_a_person_flipped():
     assert scope_of(flipped, is_new_with("true"), (YES,), CATALOGUE) == Widened(
         "outside_failed_part"
     )
+
+
+def with_conditions(conditions: list[Any]) -> WorkflowPlan:
+    """The Risks shape with its IF's conditions set to these."""
+    stopped = an_http_request_after_the_ask()
+    condition = {**IS_NEW, "conditions": conditions}
+    blocks = [
+        b.model_copy(update={"parameters": {"conditions": condition, "options": {}}})
+        if b.name == IS_IT_NEW
+        else b
+        for b in stopped.blocks
+    ]
+    return stopped.model_copy(update={"blocks": blocks})
+
+
+def with_operator(operator: Any) -> WorkflowPlan:
+    return with_conditions([{**IS_NEW["conditions"][0], "operator": operator}])
+
+
+@pytest.mark.parametrize(
+    "operator",
+    [
+        pytest.param(
+            {"type": "boolean", "operation": "={{ $json.op }}", "singleValue": True},
+            id="an operation an expression picks",
+        ),
+        pytest.param("={{ $json.operator }}", id="the whole operator as an expression"),
+        pytest.param(
+            {"type": "string", "operation": "regex", "singleValue": False},
+            id="a regex, a pattern code can't read",
+        ),
+        pytest.param(
+            {"type": "boolean", "operation": "isTruthy", "singleValue": True},
+            id="an operation n8n doesn't know",
+        ),
+        pytest.param(
+            {"type": "text", "operation": "equals", "singleValue": False},
+            id="a type n8n doesn't know",
+        ),
+        pytest.param(
+            {"type": "boolean", "operation": "true", "singleValue": "yes"},
+            id="a single value that isn't true or false",
+        ),
+        pytest.param(
+            {"type": "boolean", "operation": "true", "singleValue": True, "jsCode": "return 1"},
+            id="an extra key under the operator",
+        ),
+    ],
+)
+def test_a_fix_changes_a_comparison_only_to_one_n8n_knows_written_out(operator: Any):
+    """Safety review of 12 Dec 2026: a comparison is a type, an operation and whether it reads
+    one value, each written out from n8n's own set. An expression, a pattern, anything n8n
+    doesn't know or anything more is one code can't check."""
+    found = scope_of(is_new_with("false"), with_operator(operator), (IS_IT_NEW,), CATALOGUE)
+    assert found == Widened("cant_check")
+
+
+def test_a_fix_may_compare_another_way_n8n_knows():
+    operator = {"type": "string", "operation": "notEquals", "singleValue": False}
+    found = scope_of(is_new_with("false"), with_operator(operator), (IS_IT_NEW,), CATALOGUE)
+    assert isinstance(found, Inside) and found.changed == (IS_IT_NEW,)
+
+
+def test_a_fix_never_adds_or_takes_out_a_condition():
+    """A new condition, with no id or with one, changes what the IF tests, not how one test
+    compares, and so does taking one out."""
+    kept = IS_NEW["conditions"][0]
+    more = {key: value for key, value in kept.items() if key != "id"}
+    two = with_conditions([kept, {**kept, "id": "c2"}])
+    for fixed in (with_conditions([kept, more]), two):
+        assert scope_of(is_new_with("true"), fixed, (IS_IT_NEW,), CATALOGUE) == Widened(
+            "cant_check"
+        )
+    assert scope_of(two, is_new_with("true"), (IS_IT_NEW,), CATALOGUE) == Widened("cant_check")

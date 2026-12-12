@@ -86,10 +86,31 @@ _CONDITION: Final = frozenset(
     {
         "conditions.conditions[].leftValue",
         "conditions.conditions[].rightValue",
-        "conditions.conditions[].operator",
+        "conditions.conditions[].operator.type",
+        "conditions.conditions[].operator.operation",
+        "conditions.conditions[].operator.singleValue",
     }
 )
 """A condition's values and how it compares them: what steers a run, never what a block does."""
+_ANY_TYPE: Final = frozenset({"exists", "notExists", "empty", "notEmpty"})
+_EQUAL: Final = frozenset({"equals", "notEquals"})
+_ORDER: Final = ("gt", "lt", "gte", "lte")
+COMPARISONS: Final[Mapping[str, frozenset[str]]] = {
+    "string": _ANY_TYPE
+    | _EQUAL
+    | {"contains", "notContains", "startsWith", "notStartsWith", "endsWith", "notEndsWith"},
+    "number": _ANY_TYPE | _EQUAL | set(_ORDER),
+    "dateTime": _ANY_TYPE | _EQUAL | {"after", "before", "afterOrEquals", "beforeOrEquals"},
+    "boolean": _ANY_TYPE | _EQUAL | {"true", "false"},
+    "array": _ANY_TYPE
+    | {"contains", "notContains", "lengthEquals", "lengthNotEquals"}
+    | {f"length{part.capitalize()}" for part in _ORDER},
+    "object": _ANY_TYPE,
+}
+"""How a condition a fix changes may compare: n8n 2.42.6's own types and operations, as its filter
+parameter (n8n-workflow, `executeFilterCondition`) runs them, written out. A regex is left out: a
+pattern is a small program code can't read."""
+COMPARES: Final = frozenset({"n8n-nodes-base.if", "n8n-nodes-base.filter"})
 MAY_CHANGE: Final[Mapping[str, frozenset[str]]] = {
     "CUSTOM.wabRead": frozenset({"place"}),
     "CUSTOM.wabProposeChange": frozenset({"place", "title", "body", "subject"}),
@@ -280,7 +301,42 @@ def _widening(before: PlanBlock, after: PlanBlock) -> FixWidening | None:
         return "adds_a_system"
     if not all(_may_change(after.type, leaf.path) for leaf in [*touched, *gone]):
         return "cant_check"
+    if after.type in COMPARES and not _compares_as_n8n_does(was, now):
+        return "cant_check"
     return None
+
+
+def _compares_as_n8n_does(was: Mapping[str, Any], now: Mapping[str, Any]) -> bool:
+    """The same number of conditions, and each comparison a fix changed is one of n8n's, written
+    out: a type, its operation and, if given, true or false for whether it reads one value."""
+    before, after = _conditions(was), _conditions(now)
+    if len(before) != len(after):
+        return False
+    for old, new in zip(before, after, strict=True):
+        operator = _operator(new)
+        if operator == _operator(old):
+            continue
+        if not isinstance(operator, dict):
+            return False
+        compares = cast(dict[str, Any], operator)
+        kind, operation = compares.get("type"), compares.get("operation")
+        if not isinstance(kind, str) or operation not in COMPARISONS.get(kind, frozenset()):
+            return False
+        if "singleValue" in compares and not isinstance(compares["singleValue"], bool):
+            return False
+    return True
+
+
+def _operator(condition: object) -> object:
+    return (
+        cast(Mapping[str, Any], condition).get("operator") if isinstance(condition, dict) else None
+    )
+
+
+def _conditions(parameters: Mapping[str, Any]) -> list[Any]:
+    found = parameters.get("conditions")
+    listed = cast(Mapping[str, Any], found).get("conditions") if isinstance(found, dict) else None
+    return cast(list[Any], listed) if isinstance(listed, list) else []
 
 
 def _past_a_failure(value: object) -> bool:
