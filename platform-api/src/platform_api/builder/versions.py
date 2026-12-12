@@ -612,14 +612,15 @@ async def digest_again(conn: Connection, use_case_id: str) -> dict[str, str]:
             mapping,
         )
         # A deploy keeps its yes on the new digest only when the version it names is stored, its
-        # press digest is the one stored with that version's document, and the new one is worked
-        # out from that same document (ADR 0061, amended for I28). The request and its decisions
-        # keep the digest the Approver saw, which the version keeps as one before.
+        # press digest is the one that version had last, stored with its document, and the new
+        # one is worked out from that same document (ADR 0061, amended for I28). The request and
+        # its decisions keep the digest the Approver saw, which the version keeps as one before.
         await conn.execute(
             "UPDATE builder.deploys d SET digest = v.digest"
             " FROM unnest(%s::text[], %s::text[]) AS m(old, new), builder.use_case_versions v"
             " WHERE d.use_case_id = %s AND d.digest = m.old"
-            " AND v.use_case_id = d.use_case_id AND v.version = d.revision AND v.digest = m.new",
+            " AND v.use_case_id = d.use_case_id AND v.version = d.revision AND v.digest = m.new"
+            " AND m.old = v.digests_before[array_upper(v.digests_before, 1)]",
             mapping,
         )
         await conn.execute(
