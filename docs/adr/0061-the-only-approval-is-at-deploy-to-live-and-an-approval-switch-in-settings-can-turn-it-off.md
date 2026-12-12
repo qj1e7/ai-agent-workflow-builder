@@ -102,6 +102,7 @@ status: accepted
 - **The yes carries over.** A deploy on its way, from the press until it is on or ends, moves to the new digest and keeps its approval. It is a Planner layout's deploy or Deploy to live again, whose press names a stored version. A drafted workflow, a change and a fix bind their own document's digest, which no release works out again.
 - **Proved in code, not taken on trust.** The deploy moves only when the version it names is a stored version, its digest is the one stored with that version's document, and the new digest is worked out from that same stored document. Each version keeps the digests it had before, so a yes asked with an old digest is still a yes to that version and no other. Any other difference is a change, and needs a new yes, as before.
 - **The record of the yes stays as it was.** The request and each decision keep the digest the Approver saw. Nothing rewrites them.
+- **A new document starts over (safety review of I28, 13 Dec 2026).** Every statement that puts a new document in a version, such as a time saved on a draft, clears the digests it had before, so a yes asked on the old document is refused as changed. A yes also needs the deploy's own digest to be the version's digest now. A deploy moves to a new digest only from the digest its own version had last before the release.
 - **What else moves with it.** A deploy that ended moves to the new digest too, so its declined line and a test run after it still find the version (I28, #468). So does the record of a version the platform put back over n8n's draft, so its runs and Deploy to live again still find it.
 
 **Amendment for I28, decided by the team lead on 13 Dec 2026: only work in the version in use makes an author.** Until now a version's authors only grew. On a small team, every Approver who ever owned a schedule ended up refused on its runs, and the Software watchlist, which has no roll back, never let anyone go. This replaces "authors only grow" (ADR 0058, amended 9 Dec 2026: "a second edit or a later time doesn't drop an earlier one") and the 12 Dec decision that whoever owned a schedule before stays a party. So:
@@ -121,7 +122,7 @@ status: accepted
 
 **Tests for I28 (amended 13 Dec 2026).**
 
-27. platform-api: a release's new digest keeps the yes of a Planner layout's deploy and of Deploy to live again, waiting or approved, and each goes live. A version whose stored document changed is refused as changed.
+27. platform-api: a release's new digest keeps the yes of a Planner layout's deploy and of Deploy to live again, waiting or approved, and each goes live. A version whose stored document changed is refused as changed, after a release's new digest too, and a deploy never moves from a digest its version didn't have last.
 28. platform-api, invariant: once a new time is live, whoever set or took over the old one may approve a scheduled run. A roll back gets the older version's authors back, an owner who joined later included, and the watchlist lets the old owner go once a new time is saved. Nobody approves a run or a deploy of a version that holds their work.
 29. platform-api: a save refused after the checks adds no author.
 
