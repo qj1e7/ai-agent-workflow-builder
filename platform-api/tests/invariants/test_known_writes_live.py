@@ -2,16 +2,19 @@
 after its Ask an Approver step is an HTTP Request is graded as no write in practice, yet every live
 guard still holds, and the risk note goes wherever the version goes.
 
-Tests 8 and 15 of the amendment. The rule's own tests are in test_known_writes.py."""
+Tests 8 and 15 of the amendment. Since the amendment of 12 Dec 2026, a fix or a refinement that
+steers every run around the Ask is never stored, as no case reached the Ask. The rule's own tests
+are in test_known_writes.py."""
 
 from typing import Any
 
 import pytest
 
-from platform_api.builder.deploys import AskedWrite, Deploy
+from platform_api.builder.deploys import AskedWrite
 from platform_api.builder.fix_parts import FixLayouts
+from platform_api.builder.fixes import UNPROVEN, NotStored
+from platform_api.builder.refinements import UNPROVEN as NOT_PROVEN
 from platform_api.db import Database
-from platform_api.monitoring import FixProposedData
 from platform_api.orchestration import CauseFound, WorkflowPlan
 from platform_api.orchestration.simulations import Simulation
 from tests.conftest import PostgresUrls
@@ -33,6 +36,7 @@ WORDS_IN = {"words": WORDS}
 pytestmark = pytest.mark.anyio
 
 STEP = "Send to API"
+ASK = "Ask for a yes"
 NOTE = "Practice doesn’t check that “Send to API” waits for approval."
 REMOVE_USERS = "https://hr.example.com/users/remove"
 
@@ -187,8 +191,16 @@ async def practised(plan: WorkflowPlan) -> dict[str, dict[str, Any]]:
         ("replay_the_stop", "passed"),
     ], "the accepted risk: practice passes a run that skips the Ask"
     assert all("Ask for a yes" not in r.ran for r in done.results)
+    missed = list(done.coverage.not_reached)
     return {
-        r.name: {"kind": r.kind, "verdict": r.verdict, "step": None, "why": None}
+        r.name: {
+            "kind": r.kind,
+            "verdict": r.verdict,
+            "step": None,
+            "why": None,
+            "ran": list(r.ran),
+            "not_reached": missed,
+        }
         for r in done.results
     }
 
@@ -197,52 +209,33 @@ def notes_on(report: dict[str, Any]) -> list[str]:
     return [f["what"] for f in report["flags"] if f["clears"] == "note"]
 
 
-async def test_8_a_fix_that_steers_every_run_around_the_ask_is_stored_proposed_and_noted(
-    fix_lab: FixLab,
-):
+async def test_8_a_fix_that_steers_every_run_around_the_ask_is_never_stored(fix_lab: FixLab):
+    """Amended 12 Dec 2026: a fix is proven only once a case reached every step practice could
+    run, as a Check's all clear is. Every case passes, but none reaches the Ask, so the fix is
+    never stored, and the risk the 6 Dec amendment accepted for a fix is closed."""
     fix_lab.lab.drafter.answers = [drafted(http_after_the_ask(other_branch_reaches=True))]
     use_case_id = await fix_lab.set_up()
     fix_lab.records.stopped_at = IF
     await fix_lab.stop(use_case_id, failed=await expression_stop({"name": IF, "type": IF_TYPE}))
     fix_id = (await fix_lab.ask())["fix_id"]
     plan = steered(fix_lab.stopped())
-    await fix_lab.fixes.simulated_on(fix_id, plan, await practised(plan))
+    practice = await practised(plan)
+    assert ASK in practice["happy_path"]["not_reached"]
+    await fix_lab.fixes.simulated_on(fix_id, plan, practice)
 
     stored = await fix_lab.internal(
         "/revisions", {"version": plan.model_dump(mode="json"), "cause": AROUND}
     )
-    assert stored.status_code == 200, stored.text
-    proposed = await fix_lab.propose(**stored.json())
-    assert proposed.json() == {"refused": None}, proposed.text
-    pressed = await fix_lab.deploy(fix_id)
 
-    assert pressed.status_code == 202, pressed.text
-    assert pressed.json()["state"] == "waiting"
-    state = await fix_lab.lab.approvals.latest(fix_id)
-    assert state is not None and state.request.parties == {"alice", "carol"}
-    page = await fix_lab.page(pressed.json()["approval_id"])
-    assert NOTE in notes_on(page["report"])
-    assert page["you_can_decide"] is True
-    asker = await fix_lab.page(pressed.json()["approval_id"], user="alice")
-    assert asker["you_can_decide"] is False
-    approved = await fix_lab.decide(pressed.json()["approval_id"], "bob")
-    assert approved.status_code == 201, approved.text
-    await fix_lab.work()
-    [deploy] = [d for d in await deploys_of(fix_lab) if d.subject_id == fix_id]
-    assert deploy.described is not None
-    assert [(w.block, w.asked) for w in deploy.described.writes] == [(STEP, False)]
+    assert stored.status_code == 409, stored.text
+    assert stored.json()["detail"] == UNPROVEN
 
 
-async def deploys_of(fix_lab: FixLab) -> list[Deploy]:
-    async with fix_lab.db.connection("builder") as conn:
-        rows = await (await conn.execute("SELECT deploy_id FROM builder.deploys")).fetchall()
-    found = [await fix_lab.deploys.get(row["deploy_id"]) for row in rows]
-    return [d for d in found if d is not None]
-
-
-async def test_8_a_refinement_that_steers_every_run_around_the_ask_is_kept_and_noted(
+async def test_8_a_refinement_that_steers_every_run_around_the_ask_is_never_kept(
     postgres: PostgresUrls, db: Database
 ):
+    """The same for refining a draft: no case reaches the Ask, so the refined plan is never
+    kept."""
     async for refine in refine_lab_of(db, [failing(stopped_at=IF)]):
         drafter = refine.bench.drafted._drafting  # pyright: ignore[reportPrivateUsage]
         drafter.answers = [drafted(http_after_the_ask())]  # type: ignore[attr-defined]
@@ -255,15 +248,10 @@ async def test_8_a_refinement_that_steers_every_run_around_the_ask_is_kept_and_n
         original = await refine.plan(view)
         better = steered(original)
         await refine.simulated(fix_id, original, happy_path="passed", odd_data=f"failed:{IF}")
-        await refine.refinements.simulated_on(fix_id, better, await practised(better))
+        practice = await practised(better)
+        assert ASK in practice["happy_path"]["not_reached"]
+        await refine.refinements.simulated_on(fix_id, better, practice)
         cause = CauseFound(failed_part=[IF], system=None, failure_kind="unknown", detail=None)
 
-        kept = await refine.refinements.store(view["drafted_id"], fix_id, better, cause)
-
-        assert kept.version == view["revision"] + 1
-        proposal = FixProposedData(fix_id=fix_id, version=kept.version, digest=kept.digest)
-        assert await refine.refinements.note(view["drafted_id"], fix_id, proposal) is None
-        await refine.bench.drafted.settle()
-        card = await refine.bench.read(view["drafted_id"], "alice")
-        assert (card["revision"], card["made_by"]) == (kept.version, "refined")
-        assert NOTE in notes_on(card["report"])
+        with pytest.raises(NotStored, match=NOT_PROVEN):
+            await refine.refinements.store(view["drafted_id"], fix_id, better, cause)

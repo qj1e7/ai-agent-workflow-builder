@@ -37,6 +37,7 @@ from platform_api.builder.fixes import (
     OFF,
     UNSAFE,
     NotStored,
+    all_clear,
     approvers_kept,
     changed_blocks,
     named_digest,
@@ -63,7 +64,6 @@ from platform_api.builder.refinements import (
     event_key,
     failed_at,
     gave_up_why,
-    proven,
     tried,
 )
 from platform_api.builder.simulation_views import SimulationView
@@ -408,7 +408,7 @@ class ChangeRefinements:
         if row.ended or row.state(self._db.clock()) != "refining" or ran.digest != row.digest:
             raise NotStored(ENDED, 409)
         original = ran.plan
-        if not proven(row.simulated.get(key)):
+        if not all_clear(row.simulated.get(key)):
             raise NotStored(UNPROVEN, 409)
         if plan == original:
             await self._unchanged(fix_id)

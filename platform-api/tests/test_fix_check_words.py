@@ -9,7 +9,10 @@ from platform_api.builder.fixes import CHECK_WORDS, fix_check_words
     ("check", "words"),
     [
         ("inside_the_failed_part", "The change reaches past the blocks where the run stopped."),
-        ("every_scenario_passed", "Some practice cases failed."),
+        (
+            "every_scenario_passed",
+            "Practice didn’t show that every case passed and every step ran.",
+        ),
         ("safety_check", "It fails the safety check."),
         ("settings_unchanged", "A setting a person filled changed."),
         ("approvers_kept", "An Ask an Approver step was removed or asks fewer Approvers."),

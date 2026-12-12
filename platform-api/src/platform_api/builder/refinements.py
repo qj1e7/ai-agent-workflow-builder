@@ -45,6 +45,7 @@ from platform_api.builder.drafted_workflows import (
 from platform_api.builder.fix_parts import MOST_CALLS, FixRevisionOut, ModelCall, refine_token
 from platform_api.builder.fixes import (
     NotStored,
+    all_clear,
     changed_blocks,
     named_digest,
     plan_key,
@@ -123,6 +124,7 @@ NOTHING_TRIED: Final = "It stopped before it tried a change."
 NO_BLOCK_NAMED: Final = "No case that failed showed which block to change."
 NO_NEW_CASE: Final = "It found no new case that reaches every block."
 PASSED_NOT_KEPT: Final = "A change passed every case, but it stopped before keeping it."
+PASSED_NOT_REACHED: Final = "A change passed every case, but no case reached every step."
 CANT_CHECK: Final = "It tried a change the platform can’t check."
 REFINE_AGAIN: Final = "To refine it again, ask for a change first."
 """A refined draft is never refined again. A change makes a new draft, which can be."""
@@ -221,8 +223,9 @@ def gave_up_why(
     simulated: Mapping[str, Mapping[str, Any]],
 ) -> str:
     """Why a refinement gave up, in words true of what it tried (walk of 12 Dec 2026): one that
-    never asked for a change never says a change didn't pass, and one whose change passed every
-    case never says nothing did."""
+    never asked for a change never says a change didn't pass, one whose change passed every
+    case never says nothing did, and one whose change passed every case but left a step no case
+    reached says so."""
     if why == "widened" and done.widened_by == "cant_check":
         return CANT_CHECK
     if why == "no_progress" and not done.drafted:
@@ -232,16 +235,17 @@ def gave_up_why(
         failed = [r for r in graded if r.get("verdict") == "failed"]
         named = any(r.get("step") for r in failed)
         return NO_BLOCK_NAMED if failed and not named else NOTHING_TRIED
+    if why in ("gave_up", "no_progress") and any(_short_of_a_step(g) for g in simulated.values()):
+        return PASSED_NOT_REACHED
     if why == "gave_up" and any(r.passed == r.scenarios for r in rounds):
         return PASSED_NOT_KEPT
     return WHY_SAID.get(why, OTHERWISE)
 
 
-def proven(results: Mapping[str, Mapping[str, Any]] | None) -> bool:
-    """Every case that applies passed, and at least one applies. A refinement has no replay of a
-    stop, as there is no stopped run."""
-    applied = [r for r in (results or {}).values() if r.get("verdict") != "not_tried"]
-    return bool(applied) and all(r.get("verdict") == "passed" for r in applied)
+def _short_of_a_step(grades: Mapping[str, Mapping[str, Any]]) -> bool:
+    """Every case passed on a plan, yet it isn't all clear: a step no case reached."""
+    said = [r.get("verdict") == "passed" and "not_reached" in r for r in grades.values()]
+    return bool(said) and all(said) and not all_clear(grades)
 
 
 def failed_at(results: Mapping[str, Mapping[str, Any]] | None) -> set[str]:
@@ -500,7 +504,7 @@ class Refinements:
         if checked is None:
             raise NotStored(ENDED, 409)
         original, _ = checked
-        if not proven(row.simulated.get(key)):
+        if not all_clear(row.simulated.get(key)):
             raise NotStored(UNPROVEN, 409)
         if plan == original:
             await self._unchanged(fix_id)

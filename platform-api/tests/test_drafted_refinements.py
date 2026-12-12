@@ -7,7 +7,7 @@ here passed every case, with no setting changed and the change inside the blocks
 failed, and it goes through the normal Check. The card says honestly how it stands: offered,
 refining, refined, unchanged, or given up with why."""
 
-from collections.abc import AsyncIterator, Mapping
+from collections.abc import AsyncIterator, Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
 from typing import Any
@@ -28,6 +28,7 @@ from platform_api.builder.refinements import (
     NOT_TAKEN,
     NOTHING_TO_REFINE,
     OUTSIDE,
+    PASSED_NOT_REACHED,
     REFINE_AGAIN,
     REFINING,
     SETTING,
@@ -155,13 +156,23 @@ class Lab:
         assert got is not None
         return got[0]
 
-    async def simulated(self, fix_id: str, plan: WorkflowPlan, **grades: str) -> None:
-        """A simulation platform-api ran for the refinement, as its route keeps it."""
+    async def simulated(
+        self,
+        fix_id: str,
+        plan: WorkflowPlan,
+        ran: Sequence[str] = (),
+        not_reached: Sequence[str] = (),
+        **grades: str,
+    ) -> None:
+        """A simulation platform-api ran for the refinement, as its route keeps it: each case's
+        grade, what it ran, and the steps no case of the simulation reached."""
         results = {
             name: {
                 "kind": name,
                 "verdict": verdict.partition(":")[0],
                 "step": verdict.partition(":")[2] or None,
+                "ran": list(ran),
+                "not_reached": list(not_reached),
             }
             for name, verdict in grades.items()
         }
@@ -373,6 +384,28 @@ async def test_a_plan_no_simulation_here_passed_is_not_kept(lab: Lab):
         await lab.refinements.store(view["drafted_id"], fix_id, better, CAUSE)
 
 
+async def test_a_refined_plan_is_kept_only_once_every_case_was_tried_and_every_step_reached(
+    lab: Lab,
+):
+    """Safety review of 12 Dec 2026, the rule of a Check's all clear: a case no block could play,
+    or a step no case reached, proves nothing about the change."""
+    view = await lab.checked()
+    await lab.refine(view)
+    fix_id = lab.runtime.started[0].request.fix_id
+    original = await lab.plan(view)
+    better = refined(original)
+    await lab.simulated(fix_id, original, happy_path="passed", odd_data=f"failed:{PROPOSE}")
+    await lab.simulated(fix_id, better, happy_path="passed", odd_data="not_tried")
+    with pytest.raises(NotStored, match=UNPROVEN):
+        await lab.refinements.store(view["drafted_id"], fix_id, better, CAUSE)
+    await lab.simulated(fix_id, better, not_reached=["Tell"], odd_data="passed")
+    with pytest.raises(NotStored, match=UNPROVEN):
+        await lab.refinements.store(view["drafted_id"], fix_id, better, CAUSE)
+    await lab.simulated(fix_id, better, ran=["Tell"], happy_path="passed")
+    kept = await lab.refinements.store(view["drafted_id"], fix_id, better, CAUSE)
+    assert kept.version == view["revision"] + 1
+
+
 async def test_a_refinement_never_changes_a_setting_or_a_block_where_nothing_failed(lab: Lab):
     view = await lab.checked()
     await lab.refine(view)
@@ -470,6 +503,27 @@ async def test_a_gap_no_new_case_could_reach_says_so_not_that_a_change_failed(la
         assert await lab.refinements.note(drafted_id, fix_id, data) is None
     shown = (await lab.bench.read(drafted_id, "alice"))["refinement"]
     assert shown["said"] == f"I couldn’t refine it. {NO_NEW_CASE}"
+
+
+async def test_a_change_that_passed_every_case_but_left_a_step_unreached_says_so(lab: Lab):
+    """Since a refinement is kept only once a case reached every step, a change can pass every
+    case and still not be kept. The card names that, never that the change didn't get further."""
+    view = await lab.checked()
+    await lab.refine(view)
+    drafted_id, fix_id = view["drafted_id"], lab.runtime.started[0].request.fix_id
+    better = refined(await lab.plan(view))
+    await lab.simulated(fix_id, better, not_reached=["Tell"], happy_path="passed")
+    for data in (
+        FixHandoffData(
+            fix_id=fix_id, handoff=1, to="fix_drafter", blocks=[PROPOSE], found="inside"
+        ),
+        FixRoundData(fix_id=fix_id, round=1, passed=1, scenarios=1, progress=True),
+        FixHandoffData(fix_id=fix_id, handoff=2, to="scenario_writer", found="refused"),
+        FixHandedBackData(fix_id=fix_id, why="no_progress"),
+    ):
+        assert await lab.refinements.note(drafted_id, fix_id, data) is None
+    shown = (await lab.bench.read(drafted_id, "alice"))["refinement"]
+    assert shown["said"] == f"I couldn’t refine it. {PASSED_NOT_REACHED}"
 
 
 async def test_a_change_the_platform_can_t_check_is_not_called_too_wide(lab: Lab):

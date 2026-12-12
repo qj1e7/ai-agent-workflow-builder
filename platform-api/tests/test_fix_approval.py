@@ -132,9 +132,10 @@ DAVE = SeedPerson(
     UserId("dave"), "dave@example.test", "Dave", frozenset({Role.OPERATOR, Role.APPROVER})
 )
 """An Operator who is also an Approver and had no part in the stopped version."""
+PASSED = {"verdict": "passed", "step": None, "why": None, "ran": [PROPOSE], "not_reached": []}
 ALL_PASSED = {
-    "happy_path": {"kind": "happy_path", "verdict": "passed", "step": None, "why": None},
-    "replay_the_stop": {"kind": "happy_path", "verdict": "passed", "step": None, "why": None},
+    "happy_path": {"kind": "happy_path", **PASSED},
+    "replay_the_stop": {"kind": "happy_path", **PASSED},
 }
 
 
@@ -1321,6 +1322,25 @@ async def test_a_fix_is_proven_only_once_its_replay_of_the_stop_passed(fix_lab: 
     await fix_lab.fixes.simulated_on(view["fix_id"], plan, {"replay_the_stop": replay})
     assert (await fix_lab.store()).status_code == 409
     await fix_lab.proven()
+    assert (await fix_lab.store()).status_code == 200
+
+
+async def test_a_fix_is_proven_only_once_every_case_was_tried_and_every_step_reached(
+    fix_lab: FixLab,
+):
+    """Safety review of 12 Dec 2026, the rule of a Check's all clear: a case no block could play,
+    or a step no case reached, proves nothing about the fix."""
+    await fix_lab.set_up_and_stop()
+    view = await fix_lab.ask()
+    plan = fixed(fix_lab.stopped())
+    untried = {**ALL_PASSED["happy_path"], "kind": "odd_data", "verdict": "not_tried"}
+    await fix_lab.fixes.simulated_on(view["fix_id"], plan, {**ALL_PASSED, "odd_data": untried})
+    assert (await fix_lab.store()).status_code == 409
+    unreached = {**ALL_PASSED["happy_path"], "kind": "odd_data", "not_reached": ["Tell"]}
+    await fix_lab.fixes.simulated_on(view["fix_id"], plan, {"odd_data": unreached})
+    assert (await fix_lab.store()).status_code == 409
+    reached = {**ALL_PASSED["happy_path"], "ran": [PROPOSE, "Tell"]}
+    await fix_lab.fixes.simulated_on(view["fix_id"], plan, {"happy_path": reached})
     assert (await fix_lab.store()).status_code == 200
 
 

@@ -370,8 +370,11 @@ class FixParts:
         except TimeoutError:
             return NotSimulated(DIDNT_ANSWER, again=True)
         kinds = {scenario.name: scenario.kind for scenario in asked.scenarios}
+        missed = done.coverage.not_reached
         await self._records.simulated_on(
-            fix_id, asked.version, {r.name: _kept(r, kinds.get(r.name)) for r in done.results}
+            fix_id,
+            asked.version,
+            {r.name: _kept(r, kinds.get(r.name), missed) for r in done.results},
         )
         return FixSimulationOut(
             results=[_result(r, notes.get(r.name)) for r in done.results],
@@ -418,14 +421,18 @@ def _cover(names: Sequence[str], document: Mapping[str, Any]) -> list[CoverBlock
     return [CoverBlock(name=name, after=before.get(name, [])[:20]) for name in names]
 
 
-def _kept(result: ResultOut, kind: str | None) -> dict[str, Any]:
-    """One scenario's grade as platform-api keeps it for the approval page: code's own fields."""
+def _kept(result: ResultOut, kind: str | None, missed: Sequence[str]) -> dict[str, Any]:
+    """One scenario's grade as platform-api keeps it for the approval page: code's own fields,
+    with the blocks it ran and those no case of its simulation reached (`missed`), so a proof
+    can tell whether every step was reached (`all_clear`)."""
     failed = result.verdict == "failed"
     return {
         "kind": kind,
         "verdict": result.verdict,
         "step": result.step,
         "why": result.ending if failed else None,
+        "ran": list(result.ran),
+        "not_reached": list(missed),
     }
 
 

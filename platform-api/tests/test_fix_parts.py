@@ -658,12 +658,22 @@ async def test_each_simulation_is_kept_with_its_plan_so_a_stored_fix_needs_one_t
     await parts.parts.simulate(FIX, asked_simulation())
     [(fix_id, kept_plan, results)] = parts.records.simulated
     assert (fix_id, kept_plan) == (FIX, plan())
+    ran = ["Start from the Portal", "Read new releases"]
     assert results == {
-        "happy_path": {"kind": "happy_path", "verdict": "passed", "step": None, "why": None},
+        "happy_path": {
+            "kind": "happy_path",
+            "verdict": "passed",
+            "step": None,
+            "why": None,
+            "ran": ran,
+            "not_reached": ["Tell"],
+        },
         "replay_the_stop": {
             "kind": None,
             "verdict": "failed",
             "step": "Read new releases",
             "why": "reached_yes",
+            "ran": ran,
+            "not_reached": ["Tell"],
         },
     }

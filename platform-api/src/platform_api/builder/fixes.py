@@ -312,7 +312,7 @@ CHECK_WORDS: Final[Mapping[str, str]] = {
 }
 FAILED_CHECK_WORDS: Final[Mapping[str, str]] = {
     "inside_the_failed_part": "The change reaches past the blocks where the run stopped.",
-    "every_scenario_passed": "Some practice cases failed.",
+    "every_scenario_passed": "Practice didn’t show that every case passed and every step ran.",
     "safety_check": "It fails the safety check.",
     "settings_unchanged": "A setting a person filled changed.",
     "approvers_kept": "An Ask an Approver step was removed or asks fewer Approvers.",
@@ -643,12 +643,22 @@ def plan_key(plan: WorkflowPlan) -> str:
     return hashlib.sha256(plan.model_dump_json().encode()).hexdigest()
 
 
+def all_clear(results: Mapping[str, Mapping[str, Any]] | None) -> bool:
+    """Every case was tried and passed, and a case reached every step practice could run: the
+    rule a Check's all clear follows (walk 12 Dec 2026), for a plan's simulations here. Each
+    case keeps what it ran and what no case of its simulation reached. A step one simulation
+    missed is reached when a case kept now ran it, and a case that doesn't say proves nothing."""
+    found = list((results or {}).values())
+    if not found or any(r.get("verdict") != "passed" or "not_reached" not in r for r in found):
+        return False
+    missed = {str(name) for r in found for name in r["not_reached"]}
+    return not missed - {str(name) for r in found for name in r.get("ran", ())}
+
+
 def proven(results: Mapping[str, Mapping[str, Any]] | None) -> bool:
-    """Every scenario that applies passed, the coordinator's replay of the stop among them."""
-    found = results or {}
-    applied = [r for r in found.values() if r.get("verdict") != "not_tried"]
-    replayed = found.get(REPLAY_THE_STOP, {}).get("verdict") == "passed"
-    return replayed and all(r.get("verdict") == "passed" for r in applied)
+    """All clear, the coordinator's replay of the stop among the cases that passed."""
+    replayed = (results or {}).get(REPLAY_THE_STOP, {}).get("verdict") == "passed"
+    return replayed and all_clear(results)
 
 
 def _reads(plan: WorkflowPlan) -> set[str]:
