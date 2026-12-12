@@ -67,6 +67,11 @@ class ScenarioResult(WireModel):
     verdict: Verdict
     step: str | None = Field(default=None, description="The block where it failed, if it did.")
     why: str | None = Field(default=None, max_length=40, description="The grader's reason code.")
+    ran: list[str] = Field(
+        default_factory=list[str],
+        max_length=200,
+        description="The blocks that ran, pinned ones left out.",
+    )
     reached: list[Reach] = Field(
         default_factory=list[str],
         max_length=200,

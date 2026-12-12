@@ -2,7 +2,10 @@
 after its Ask an Approver step is an HTTP Request is graded as no write in practice, yet every live
 guard still holds, and the risk note goes wherever the version goes.
 
-Tests 8 and 15 of the amendment. The rule's own tests are in test_known_writes.py."""
+Tests 8 and 15 of the amendment. Since 12 Dec 2026 a fix is proven once every case passed and a
+case reached the blocks it changed and the failed part. No case reaches the Ask here, but the Ask
+is neither, so the risk the amendment accepted stays as it was. The rule's own tests are in
+test_known_writes.py."""
 
 from typing import Any
 
@@ -10,6 +13,7 @@ import pytest
 
 from platform_api.builder.deploys import AskedWrite, Deploy
 from platform_api.builder.fix_parts import FixLayouts
+from platform_api.builder.fixes import UNPROVEN
 from platform_api.db import Database
 from platform_api.monitoring import FixProposedData
 from platform_api.orchestration import CauseFound, WorkflowPlan
@@ -33,8 +37,21 @@ WORDS_IN = {"words": WORDS}
 pytestmark = pytest.mark.anyio
 
 STEP = "Send to API"
+ASK = "Ask for a yes"
+WRITE = "Make the approved changes"
 NOTE = "Practice doesn’t check that “Send to API” waits for approval."
 REMOVE_USERS = "https://hr.example.com/users/remove"
+
+
+def a_write_after_the_ask() -> WorkflowPlan:
+    """The same shape with Make the approved changes, a known write step, in place of the HTTP
+    Request."""
+    plan = http_after_the_ask().model_dump(mode="json")
+    write = block(WRITE, "CUSTOM.wabMakeApprovedChanges", 1)
+    plan["blocks"] = [write if b["name"] == STEP else b for b in plan["blocks"]]
+    for w in plan["wires"]:
+        w["to_block"] = WRITE if w["to_block"] == STEP else w["to_block"]
+    return WorkflowPlan.model_validate(plan)
 
 
 def http_after_the_ask(other_branch_reaches: bool = False) -> WorkflowPlan:
@@ -174,6 +191,17 @@ def steered(plan: WorkflowPlan) -> WorkflowPlan:
 async def practised(plan: WorkflowPlan) -> dict[str, dict[str, Any]]:
     """The plan laid out as a fix's is, run on practice systems in Normal run and An Approver
     says no, and graded by the grader itself, as the results platform-api keeps."""
+    results = await in_practice(plan)
+    assert [(name, r["verdict"]) for name, r in results.items()] == [
+        ("happy_path", "passed"),
+        ("approver_says_no", "passed"),
+        ("replay_the_stop", "passed"),
+    ], "the accepted risk: practice passes a run that skips the Ask"
+    assert all(ASK not in r["ran"] for r in results.values())
+    return results
+
+
+async def in_practice(plan: WorkflowPlan) -> dict[str, dict[str, Any]]:
     laid = await FixLayouts(Facts(), N8n(), "https://portal.example", ZONE).laid("f", plan, None)
     assert laid is not None
     cases = [
@@ -183,14 +211,17 @@ async def practised(plan: WorkflowPlan) -> dict[str, dict[str, Any]]:
     ]
     done = await Stack().simulate(dict(laid.document), cases)
     assert isinstance(done, Simulation), done
-    assert [(r.name, r.verdict) for r in done.results] == [
-        ("happy_path", "passed"),
-        ("approver_says_no", "passed"),
-        ("replay_the_stop", "passed"),
-    ], "the accepted risk: practice passes a run that skips the Ask"
-    assert all("Ask for a yes" not in r.ran for r in done.results)
+    missed = list(done.coverage.not_reached)
+    assert ASK in missed, "no case reaches the Ask"
     return {
-        r.name: {"kind": r.kind, "verdict": r.verdict, "step": None, "why": None}
+        r.name: {
+            "kind": r.kind,
+            "verdict": r.verdict,
+            "step": None,
+            "why": None,
+            "ran": list(r.ran),
+            "not_reached": missed,
+        }
         for r in done.results
     }
 
@@ -233,6 +264,34 @@ async def test_8_a_fix_that_steers_every_run_around_the_ask_is_stored_proposed_a
     [deploy] = [d for d in await deploys_of(fix_lab) if d.subject_id == fix_id]
     assert deploy.described is not None
     assert [(w.block, w.asked) for w in deploy.described.writes] == [(STEP, False)]
+
+
+async def test_8_a_fix_that_steers_every_run_around_the_ask_before_a_known_write_is_refused(
+    fix_lab: FixLab,
+):
+    """The same steer before Make the approved changes, a known write step: the cases that
+    expect the Ask fail, so the fix is never stored, under the proof rule of 12 Dec 2026 as
+    before it."""
+    fix_lab.lab.drafter.answers = [drafted(a_write_after_the_ask())]
+    use_case_id = await fix_lab.set_up()
+    fix_lab.records.stopped_at = IF
+    await fix_lab.stop(use_case_id, failed=await expression_stop({"name": IF, "type": IF_TYPE}))
+    fix_id = (await fix_lab.ask())["fix_id"]
+    plan = steered(fix_lab.stopped())
+    practice = await in_practice(plan)
+    assert {name: r["verdict"] for name, r in practice.items()} == {
+        "happy_path": "failed",
+        "approver_says_no": "failed",
+        "replay_the_stop": "failed",
+    }
+    await fix_lab.fixes.simulated_on(fix_id, plan, practice)
+
+    stored = await fix_lab.internal(
+        "/revisions", {"version": plan.model_dump(mode="json"), "cause": AROUND}
+    )
+
+    assert stored.status_code == 409, stored.text
+    assert stored.json()["detail"] == UNPROVEN
 
 
 async def deploys_of(fix_lab: FixLab) -> list[Deploy]:

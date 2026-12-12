@@ -61,6 +61,7 @@ from platform_api.builder.fixes import (
     YES_FIRST,
     Fixes,
     FixSettings,
+    all_clear,
 )
 from platform_api.builder.kept_keys import KEPT
 from platform_api.builder.n8n_facts import BuilderWorkflowFacts, Specs
@@ -132,10 +133,17 @@ DAVE = SeedPerson(
     UserId("dave"), "dave@example.test", "Dave", frozenset({Role.OPERATOR, Role.APPROVER})
 )
 """An Operator who is also an Approver and had no part in the stopped version."""
+PASSED = {"verdict": "passed", "step": None, "why": None, "ran": [PROPOSE], "not_reached": []}
 ALL_PASSED = {
-    "happy_path": {"kind": "happy_path", "verdict": "passed", "step": None, "why": None},
-    "replay_the_stop": {"kind": "happy_path", "verdict": "passed", "step": None, "why": None},
+    "happy_path": {"kind": "happy_path", **PASSED},
+    "replay_the_stop": {"kind": "happy_path", **PASSED},
 }
+
+
+def all_passed(plan: WorkflowPlan) -> dict[str, dict[str, Any]]:
+    """Both cases passed, each having run every block of the plan."""
+    ran = [block.name for block in plan.blocks]
+    return {name: {**result, "ran": ran} for name, result in ALL_PASSED.items()}
 
 
 def fixed(plan: WorkflowPlan) -> WorkflowPlan:
@@ -408,7 +416,8 @@ class FixLab:
 
     async def proven(self, plan: WorkflowPlan | None = None) -> None:
         fix_id = self.runtime.started[-1].request.fix_id
-        await self.fixes.simulated_on(fix_id, plan or fixed(self.stopped()), ALL_PASSED)
+        tried = plan or fixed(self.stopped())
+        await self.fixes.simulated_on(fix_id, tried, all_passed(tried))
 
     async def propose(self, version: int, digest: str, **given: Any) -> httpx.Response:
         fix_id = given.pop("fix_id", None) or self.runtime.started[-1].request.fix_id
@@ -1322,6 +1331,41 @@ async def test_a_fix_is_proven_only_once_its_replay_of_the_stop_passed(fix_lab: 
     assert (await fix_lab.store()).status_code == 409
     await fix_lab.proven()
     assert (await fix_lab.store()).status_code == 200
+
+
+async def test_a_fix_is_proven_only_once_every_case_was_tried_and_the_failed_part_reached(
+    fix_lab: FixLab,
+):
+    """Safety review of 12 Dec 2026, as the team lead chose: every case tried and passed, and a
+    case reached each block the fix changed and each block of the failed part. A step outside
+    them that no case reached, as the release check's “Nothing to change”, doesn't count."""
+    await fix_lab.set_up_and_stop()
+    view = await fix_lab.ask()
+    plan = fixed(fix_lab.stopped())
+    nowhere = {**PASSED, "kind": "happy_path", "ran": [], "not_reached": [PROPOSE, "Tell"]}
+    both = {"happy_path": nowhere, "replay_the_stop": nowhere}
+    await fix_lab.fixes.simulated_on(view["fix_id"], plan, both)
+    assert (await fix_lab.store()).status_code == 409, "no case reached the failed part"
+    untried = {**nowhere, "kind": "odd_data", "verdict": "not_tried"}
+    reached = {**nowhere, "ran": [PROPOSE]}
+    await fix_lab.fixes.simulated_on(
+        view["fix_id"], plan, {"happy_path": reached, "odd_data": untried}
+    )
+    assert (await fix_lab.store()).status_code == 409, "a case wasn't tried"
+    elsewhere = {**nowhere, "kind": "odd_data", "not_reached": ["Tell"]}
+    await fix_lab.fixes.simulated_on(view["fix_id"], plan, {"odd_data": elsewhere})
+    assert (await fix_lab.store()).status_code == 200
+
+
+def test_a_block_the_fix_changed_counts_as_reached_only_once_a_case_ran_it():
+    """Re-review N1: practice never lists a pinned block, or one after a write, as one no case
+    reached, so a block the fix changed counts only once a case ran it. The failed part counts
+    as reached unless practice listed it as reached by no case."""
+    case = {"c": {"verdict": "passed", "ran": ["A"], "not_reached": ["B"]}}
+    assert not all_clear(case, changed={"Z"}, part=set())
+    assert all_clear(case, changed={"A"}, part=set())
+    assert all_clear(case, changed=set(), part={"Z"})
+    assert not all_clear(case, changed=set(), part={"B"})
 
 
 async def test_a_builder_that_breaks_as_it_tries_the_fix_gives_up_and_a_press_tries_again(

@@ -37,6 +37,7 @@ from platform_api.builder.fixes import (
     OFF,
     UNSAFE,
     NotStored,
+    all_clear,
     approvers_kept,
     changed_blocks,
     named_digest,
@@ -50,7 +51,6 @@ from platform_api.builder.refinements import (
     MOST_NAMED,
     NOT_STORED,
     NOT_TAKEN,
-    OTHERWISE,
     OUTSIDE,
     REFINE_TIME_LIMIT,
     SETTING,
@@ -63,7 +63,8 @@ from platform_api.builder.refinements import (
     checked_case,
     event_key,
     failed_at,
-    proven,
+    gave_up_why,
+    tried,
 )
 from platform_api.builder.simulation_views import SimulationView
 from platform_api.builder.simulations import Simulations
@@ -334,7 +335,12 @@ class ChangeRefinements:
                 said = UNCHANGED_SAID
             case "gave_up":
                 why = row.handed_back_why or "time_limit"
-                said = GAVE_UP_SAID.format(why=WHY_SAID.get(why, OTHERWISE))
+                done = await tried(conn, "builder.change_refinement_events", row.fix_id)
+                ran = await self._drafted.change_plan(row.change_id)
+                original = None if ran is None else row.simulated.get(plan_key(ran.plan))
+                part = sorted(failed_at(original))
+                why = gave_up_why(why, done, rounds, row.simulated, part)
+                said = GAVE_UP_SAID.format(why=why)
             case _:
                 said = FIXING_SAID
         return RefinementView(
@@ -406,14 +412,14 @@ class ChangeRefinements:
         if row.ended or row.state(self._db.clock()) != "refining" or ran.digest != row.digest:
             raise NotStored(ENDED, 409)
         original = ran.plan
-        if not proven(row.simulated.get(key)):
+        part = set(cause.failed_part) if cause is not None else set[str]()
+        if not all_clear(row.simulated.get(key), changed_blocks(original, plan), part):
             raise NotStored(UNPROVEN, 409)
         if plan == original:
             await self._unchanged(fix_id)
             return FixRevisionOut(version=ran.version, digest=named_digest(row.digest))
         if not settings_kept(original, plan) or not approvers_kept(original, plan, ran.sources):
             raise NotStored(SETTING)
-        part = set(cause.failed_part) if cause is not None else set[str]()
         if (
             not part
             or not part <= failed_at(row.simulated.get(plan_key(original)))

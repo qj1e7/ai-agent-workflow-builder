@@ -9606,6 +9606,14 @@
             ],
             "description": "The explainer's picks, when it was asked."
           },
+          "ran": {
+            "description": "The blocks that ran, pinned ones left out, so the coordinator can tell whether a case ran each block a fix changed.",
+            "items": {
+              "type": "string"
+            },
+            "title": "Ran",
+            "type": "array"
+          },
           "reached": {
             "description": "What the run reached, as the gateway's words say it.",
             "items": {
@@ -9623,7 +9631,7 @@
                 "type": "null"
               }
             ],
-            "description": "The block where the run stopped, if one did.",
+            "description": "The block where the run stopped, or where a case that had to reach the approval step turned away from it.",
             "title": "Step"
           },
           "verdict": {
@@ -9653,6 +9661,7 @@
           "verdict",
           "step",
           "why",
+          "ran",
           "reached",
           "note"
         ],

@@ -32,10 +32,18 @@ from platform_api.builder.fix_parts import (
     refine_token_ok,
 )
 from platform_api.builder.fixes import NotStored
-from platform_api.builder.refinements import ENDED, OUTSIDE, SETTING, UNPROVEN, RefineSettings
+from platform_api.builder.refinements import (
+    ENDED,
+    NO_BLOCK_NAMED,
+    OTHERWISE,
+    OUTSIDE,
+    SETTING,
+    UNPROVEN,
+    RefineSettings,
+)
 from platform_api.builder.simulations import Simulations
 from platform_api.db import json
-from platform_api.monitoring import FixHandedBackData
+from platform_api.monitoring import FixHandedBackData, FixHandoffData, FixRoundData
 from platform_api.orchestration import CauseFound, WorkflowPlan, sandbox_form, workflow_digest
 from platform_api.orchestration.sandbox import copy_owner
 from platform_api.shared import TEAM_TIME_ZONE, Principal
@@ -122,7 +130,13 @@ class Lab:
         plan passed every case."""
         fix_id = await self.fix_id()
         failed = {"kind": "odd_data", "verdict": "failed", "step": PROPOSE}
-        passed = {"kind": "odd_data", "verdict": "passed", "step": None}
+        passed = {
+            "kind": "odd_data",
+            "verdict": "passed",
+            "step": None,
+            "ran": [block.name for block in plan.blocks],
+            "not_reached": [],
+        }
         await self.refinements.simulated_on(fix_id, await self.candidate(), {"odd_data": failed})
         await self.refinements.simulated_on(fix_id, plan, {"odd_data": passed})
 
@@ -647,6 +661,40 @@ async def test_a_fix_that_gave_up_says_so_when_pressed_again(lab: Lab):
 
     assert getattr(refused, "words", None) == TRIED_ONCE
     assert (await lab.view())["refinement"]["state"] == "gave_up"
+
+
+async def test_a_fix_that_never_tried_a_change_never_says_a_change_failed(lab: Lab):
+    """Walk of 12 Dec 2026: the cases failed by running to the end, named no block, and the fix
+    gave up with no change tried. The panel said "Nothing it tried passed every case." It now
+    says why no change was tried."""
+    await lab.checked()
+    await lab.call_start(ALICE)
+    fix_id = await lab.fix_id()
+    turned = {"kind": "happy_path", "verdict": "failed", "step": None, "why": "finished"}
+    await lab.refinements.simulated_on(fix_id, await lab.candidate(), {"happy_path": turned})
+    back = FixHandedBackData(fix_id=fix_id, why="gave_up")
+    assert await lab.refinements.note(CHANGE, fix_id, back) is None
+
+    said = (await lab.view())["refinement"]["said"]
+
+    assert said == f"I couldn’t fix it. {NO_BLOCK_NAMED}"
+    assert OTHERWISE not in said
+
+
+async def test_a_fix_whose_change_failed_says_nothing_it_tried_passed(lab: Lab):
+    await lab.checked()
+    await lab.call_start(ALICE)
+    fix_id = await lab.fix_id()
+    for data in (
+        FixHandoffData(
+            fix_id=fix_id, handoff=1, to="fix_drafter", blocks=[PROPOSE], found="inside"
+        ),
+        FixRoundData(fix_id=fix_id, round=1, passed=1, scenarios=2, progress=True),
+        FixHandedBackData(fix_id=fix_id, why="gave_up"),
+    ):
+        assert await lab.refinements.note(CHANGE, fix_id, data) is None
+
+    assert (await lab.view())["refinement"]["said"] == f"I couldn’t fix it. {OTHERWISE}"
 
 
 async def test_a_fix_under_way_is_not_shown_once_deploy_to_live_was_pressed(lab: Lab):

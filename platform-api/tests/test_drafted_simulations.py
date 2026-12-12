@@ -888,3 +888,17 @@ async def test_safety_i6_a_drafted_workflow_s_practice_result_stays_while_its_de
     refused = await bench.again(drafted_id, revision)
     assert (refused.status_code, refused.json()["detail"]) == (409, TESTED_SINCE)
     assert len(bench.driver.versions) == 1, "never tried again"
+
+
+async def test_a_case_that_turned_away_from_the_yes_keeps_the_block_a_refinement_starts_from(
+    postgres: PostgresUrls, db: Database
+):
+    """Walk of 12 Dec 2026: Normal run ran to the end past “Newer?”, so nothing stopped it. The
+    Check keeps “Newer?” as where it failed, so Fix it for me and Refine it can change it."""
+    turned = case("happy_path", "failed").model_copy(update={"turned_at": "Newer?"})
+    driver = Driver(answers=[simulated(turned, case("nothing_new", "passed"))])
+    simulations, digest = await practised(db, driver, Cards(), WITH_NO_AGENT)
+    gaps = await simulations.gaps(digest)
+    assert [dict(c) for c in gaps.failed] == [
+        {"kind": "happy_path", "step": "Newer?", "why": "finished"}
+    ]

@@ -268,7 +268,8 @@ BRIEFING: Final = (
     "draft runs every scenario. After that you may run some again.\n"
     "- check_version has the platform's checker grade the current draft.\n"
     "- hand_in hands the current draft in as the fix. The platform refuses it until the change "
-    "stays inside the failed part, every scenario that applies passes, and the checker passes. "
+    "stays inside the failed part, every scenario was tried and passes, a scenario ran each block "
+    "the draft changed, a scenario reached each block of the failed part, and the checker passes. "
     "Then an Approver decides.\n"
     "- hand_back ends the fix without one. The person gets the cause and what was tried.\n\n"
     "How to work:\n"
@@ -311,9 +312,11 @@ DRAFT_BRIEFING: Final = (
     "block where a scenario failed, with the scenarios that failed as evidence.\n"
     "- check_version has the platform's checker grade the current draft.\n"
     "- hand_in hands the current draft in as the refined draft. The platform refuses it until "
-    "every scenario that applies passes, the checker passes, and the change stays inside the "
-    "blocks where a scenario failed. A draft no scenario failed on may go in unchanged once a "
-    "scenario reached each block no case reached. Then it goes through the normal check again.\n"
+    "every scenario was tried and passes, a scenario ran each block the draft changed, a "
+    "scenario reached each block where a scenario failed, the checker passes, and the change "
+    "stays inside the blocks where a scenario failed. A draft no scenario failed on may go in "
+    "unchanged once a scenario reached each block no case reached. Then it goes through the "
+    "normal check again.\n"
     "- hand_back ends the refinement without one. The person gets what was tried.\n\n"
     "How to work:\n"
     "- Write scenarios and simulate the draft first, so the platform names what failed. Then "
@@ -565,7 +568,8 @@ class _Fix:
             case WriteScenarios() if ledger.every_scenario_passed():
                 return _ALL_PASSED
             case DraftFix() if ledger.cause is None and ledger.of_a_draft:
-                return _NOTHING_FAILED
+                failed = any(r.verdict == "failed" for r in ledger.baseline.values())
+                return _NO_BLOCK_NAMED if failed else _NOTHING_FAILED
             case DraftFix() if ledger.cause is None:
                 return _NO_CAUSE
             case DraftFix(change_only=change_only, failed_scenarios=failed):
@@ -827,14 +831,20 @@ class _Fix:
         reached = (
             [name for name in simulated.not_reached if name in ledger.blocks] if simulated else []
         )
+        needed = ledger.to_reach()
+        unrun = [name for name in draft.unrun() if name not in reached]
         answer = {
             "found": "ran",
             "passed": [r.name for r in results.values() if r.verdict == "passed"],
             "failed": [
-                r.model_dump(exclude={"verdict"}) for r in results.values() if r.verdict == "failed"
+                r.model_dump(exclude={"verdict", "ran"})
+                for r in results.values()
+                if r.verdict == "failed"
             ],
             "not_tried": [r.name for r in results.values() if r.verdict == "not_tried"],
-            "not_reached": [] if ledger.every_scenario_passed() else reached,
+            "not_reached": reached
+            if draft.failed()
+            else [n for n in reached if n in needed] + unrun,
             "still_needed": ledger.done_needs(),
         }
         return self._then(state, call_id, answer)
@@ -1201,13 +1211,20 @@ _ONE_AT_A_TIME: Final = "Not used: one hand-off at a time. Ask again after the f
 _NOT_JSON: Final = "Not used: the arguments are not valid JSON."
 _NO_CAUSE: Final = "Not used: there is no confirmed cause yet. Use find_cause first."
 _NO_DRAFT: Final = "Not used: there is no draft inside the failed part yet."
-_ALL_PASSED: Final = "Not used: every scenario passed on the current draft, so no more are needed."
+_ALL_PASSED: Final = (
+    "Not used: every scenario passed on the current draft and reached the blocks it must, so no "
+    "more are needed."
+)
 _NO_COVER: Final = (
     "Not used: the Scenario writer brought no scenario for those blocks, so none was added."
 )
 _NOTHING_FAILED: Final = (
     "Not used: no scenario has failed on the draft yet, so there is nothing to change. Use "
     "simulate first."
+)
+_NO_BLOCK_NAMED: Final = (
+    "Not used: scenarios failed on the draft, but none names a block where it failed, so there is "
+    "no block you may change. Call hand_back."
 )
 
 

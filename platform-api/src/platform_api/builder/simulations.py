@@ -448,7 +448,7 @@ def _result(out: SimulationOut, notes: Mapping[str, str]) -> dict[str, Any]:
         "not_tried": [{"block": n.block, "why": n.why} for n in out.coverage.not_tried],
         "not_reached": list(out.coverage.not_reached),
         "failed": [
-            {"kind": r.kind, "step": r.stopped_at, "why": r.ending}
+            {"kind": r.kind, "step": r.step, "why": r.ending}
             for r in out.results
             if r.verdict == "failed"
         ],

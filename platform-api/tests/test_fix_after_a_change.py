@@ -28,11 +28,11 @@ from platform_api.shared import TEAM_TIME_ZONE, RunId, UserId
 from tests.test_block_errors import expression_stop
 from tests.test_drafted_workflows import Facts
 from tests.test_fix_approval import (
-    ALL_PASSED,
     MOVED_FIELD,
     PROPOSE,
     RUN,
     FixLab,
+    all_passed,
     fix_lab,
     fixed,
     workflow_digest_of,
@@ -367,7 +367,7 @@ async def test_the_person_who_described_a_planner_layout_never_approves_its_fix(
         for b in plan.blocks
     ]
     fixed = plan.model_copy(update={"blocks": blocks})
-    await fix_lab.fixes.simulated_on(asked["fix_id"], fixed, ALL_PASSED)
+    await fix_lab.fixes.simulated_on(asked["fix_id"], fixed, all_passed(fixed))
     stored = await fix_lab.internal(
         "/revisions", {"version": fixed.model_dump(mode="json"), "cause": CAUSE_IN_THE_DIGEST}
     )

@@ -171,8 +171,15 @@ class FixNoteOut(WireModel):
 class FixResultOut(WireModel):
     name: str
     verdict: Literal["passed", "failed", "not_tried"]
-    step: str | None = Field(description="The block where the run stopped, if one did.")
+    step: str | None = Field(
+        description="The block where the run stopped, or where a case that had to reach the "
+        "approval step turned away from it."
+    )
     why: str | None = Field(description="How a failed run ended, as code read it.")
+    ran: list[str] = Field(
+        description="The blocks that ran, pinned ones left out, so the coordinator can tell "
+        "whether a case ran each block a fix changed."
+    )
     reached: list[str] = Field(description="What the run reached, as the gateway's words say it.")
     note: FixNoteOut | None = Field(description="The explainer's picks, when it was asked.")
 
@@ -367,8 +374,11 @@ class FixParts:
         except TimeoutError:
             return NotSimulated(DIDNT_ANSWER, again=True)
         kinds = {scenario.name: scenario.kind for scenario in asked.scenarios}
+        missed = done.coverage.not_reached
         await self._records.simulated_on(
-            fix_id, asked.version, {r.name: _kept(r, kinds.get(r.name)) for r in done.results}
+            fix_id,
+            asked.version,
+            {r.name: _kept(r, kinds.get(r.name), missed) for r in done.results},
         )
         return FixSimulationOut(
             results=[_result(r, notes.get(r.name)) for r in done.results],
@@ -415,14 +425,18 @@ def _cover(names: Sequence[str], document: Mapping[str, Any]) -> list[CoverBlock
     return [CoverBlock(name=name, after=before.get(name, [])[:20]) for name in names]
 
 
-def _kept(result: ResultOut, kind: str | None) -> dict[str, Any]:
-    """One scenario's grade as platform-api keeps it for the approval page: code's own fields."""
+def _kept(result: ResultOut, kind: str | None, missed: Sequence[str]) -> dict[str, Any]:
+    """One scenario's grade as platform-api keeps it for the approval page: code's own fields,
+    with the blocks it ran and those no case of its simulation reached (`missed`), so a proof
+    can tell whether a case reached the blocks a fix changed and its failed part (`all_clear`)."""
     failed = result.verdict == "failed"
     return {
         "kind": kind,
         "verdict": result.verdict,
-        "step": result.stopped_at,
+        "step": result.step,
         "why": result.ending if failed else None,
+        "ran": list(result.ran),
+        "not_reached": list(missed),
     }
 
 
@@ -430,8 +444,9 @@ def _result(result: ResultOut, note: FailureNote | None) -> FixResultOut:
     return FixResultOut(
         name=result.name,
         verdict=result.verdict,
-        step=result.stopped_at,
+        step=result.step,
         why=result.ending if result.verdict == "failed" else None,
+        ran=list(result.ran),
         reached=list(result.reached),
         note=None
         if note is None

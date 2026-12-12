@@ -17,6 +17,9 @@
     ],
     "n8n-nodes-base.filter": [
       "conditions.conditions[].leftValue",
+      "conditions.conditions[].operator.operation",
+      "conditions.conditions[].operator.singleValue",
+      "conditions.conditions[].operator.type",
       "conditions.conditions[].rightValue"
     ],
     "n8n-nodes-base.github": [
@@ -29,6 +32,9 @@
     ],
     "n8n-nodes-base.if": [
       "conditions.conditions[].leftValue",
+      "conditions.conditions[].operator.operation",
+      "conditions.conditions[].operator.singleValue",
+      "conditions.conditions[].operator.type",
       "conditions.conditions[].rightValue"
     ],
     "n8n-nodes-base.set": [

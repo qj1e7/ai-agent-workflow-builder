@@ -7,7 +7,7 @@ here passed every case, with no setting changed and the change inside the blocks
 failed, and it goes through the normal Check. The card says honestly how it stands: offered,
 refining, refined, unchanged, or given up with why."""
 
-from collections.abc import AsyncIterator, Mapping
+from collections.abc import AsyncIterator, Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
 from typing import Any
@@ -23,9 +23,12 @@ from platform_api.builder.fix_parts import (
 )
 from platform_api.builder.fixes import NotStored
 from platform_api.builder.refinements import (
+    CANT_CHECK,
+    NO_NEW_CASE,
     NOT_TAKEN,
     NOTHING_TO_REFINE,
     OUTSIDE,
+    PASSED_NOT_REACHED,
     REFINE_AGAIN,
     REFINING,
     SETTING,
@@ -38,7 +41,12 @@ from platform_api.builder.refinements import (
     refined_said,
 )
 from platform_api.db import Database
-from platform_api.monitoring import FixHandedBackData, FixProposedData, FixRoundData
+from platform_api.monitoring import (
+    FixHandedBackData,
+    FixHandoffData,
+    FixProposedData,
+    FixRoundData,
+)
 from platform_api.orchestration import (
     AgentRejected,
     AgentUnavailable,
@@ -148,13 +156,26 @@ class Lab:
         assert got is not None
         return got[0]
 
-    async def simulated(self, fix_id: str, plan: WorkflowPlan, **grades: str) -> None:
-        """A simulation platform-api ran for the refinement, as its route keeps it."""
+    async def simulated(
+        self,
+        fix_id: str,
+        plan: WorkflowPlan,
+        ran: Sequence[str] | None = None,
+        not_reached: Sequence[str] = (),
+        **grades: str,
+    ) -> None:
+        """A simulation platform-api ran for the refinement, as its route keeps it: each case's
+        grade, what it ran, every block no case missed unless `ran` says, and the steps no case
+        of the simulation reached."""
+        if ran is None:
+            ran = [block.name for block in plan.blocks if block.name not in not_reached]
         results = {
             name: {
                 "kind": name,
                 "verdict": verdict.partition(":")[0],
                 "step": verdict.partition(":")[2] or None,
+                "ran": list(ran),
+                "not_reached": list(not_reached),
             }
             for name, verdict in grades.items()
         }
@@ -366,6 +387,34 @@ async def test_a_plan_no_simulation_here_passed_is_not_kept(lab: Lab):
         await lab.refinements.store(view["drafted_id"], fix_id, better, CAUSE)
 
 
+async def test_a_refined_plan_is_kept_only_once_every_case_was_tried_and_the_part_reached(
+    lab: Lab,
+):
+    """Safety review of 12 Dec 2026, as the team lead chose: every case tried and passed, a case
+    ran each block the change touched, and a case reached each block where a case failed. A step
+    outside them that no case reached doesn't count."""
+    view = await lab.checked()
+    await lab.refine(view)
+    fix_id = lab.runtime.started[0].request.fix_id
+    original = await lab.plan(view)
+    better = refined(original)
+    await lab.simulated(fix_id, original, happy_path="passed", odd_data=f"failed:{PROPOSE}")
+    await lab.simulated(fix_id, better, happy_path="passed", odd_data="not_tried")
+    with pytest.raises(NotStored, match=UNPROVEN):
+        await lab.refinements.store(view["drafted_id"], fix_id, better, CAUSE)
+    missed = [PROPOSE, "Tell"]
+    await lab.simulated(fix_id, better, not_reached=missed, happy_path="passed", odd_data="passed")
+    with pytest.raises(NotStored, match=UNPROVEN):
+        await lab.refinements.store(view["drafted_id"], fix_id, better, CAUSE)
+    ran = ["Read new releases"]
+    await lab.simulated(fix_id, better, ran=ran, happy_path="passed", odd_data="passed")
+    with pytest.raises(NotStored, match=UNPROVEN):
+        await lab.refinements.store(view["drafted_id"], fix_id, better, CAUSE)
+    await lab.simulated(fix_id, better, ran=[PROPOSE], happy_path="passed")
+    kept = await lab.refinements.store(view["drafted_id"], fix_id, better, CAUSE)
+    assert kept.version == view["revision"] + 1, "“Tell” is outside the part"
+
+
 async def test_a_refinement_never_changes_a_setting_or_a_block_where_nothing_failed(lab: Lab):
     view = await lab.checked()
     await lab.refine(view)
@@ -446,6 +495,68 @@ async def test_its_events_keep_a_fix_s_rules_by_the_drafted_workflow(lab: Lab):
     assert shown["state"] == "gave_up"
     assert shown["said"] == f"I couldn’t refine it. {WHY_SAID['widened']}"
     assert shown["rounds"] == [{"round": 1, "passed": 1, "scenarios": 2}]
+
+
+async def test_a_gap_no_new_case_could_reach_says_so_not_that_a_change_failed(lab: Lab):
+    """Walk of 12 Dec 2026: Refine it, for a block no case reached. The writer's new cases played
+    like the ones held, so it ended for no progress with no change asked for. The card said "A
+    change didn't make more cases pass or get further." It now says what happened."""
+    view = await lab.checked()
+    await lab.refine(view)
+    drafted_id, fix_id = view["drafted_id"], lab.runtime.started[0].request.fix_id
+    for data in (
+        FixHandoffData(fix_id=fix_id, handoff=1, to="scenario_writer", found="kept"),
+        FixHandoffData(fix_id=fix_id, handoff=2, to="scenario_writer", found="refused"),
+        FixHandedBackData(fix_id=fix_id, why="no_progress"),
+    ):
+        assert await lab.refinements.note(drafted_id, fix_id, data) is None
+    shown = (await lab.bench.read(drafted_id, "alice"))["refinement"]
+    assert shown["said"] == f"I couldn’t refine it. {NO_NEW_CASE}"
+
+
+@pytest.mark.parametrize(
+    ("ran", "not_reached"),
+    [
+        pytest.param(None, [PROPOSE, "Tell"], id="listed as reached by no case"),
+        pytest.param(["Read new releases"], [], id="changed and run by no case, never listed"),
+    ],
+)
+async def test_a_change_that_passed_every_case_but_left_the_part_unreached_names_it(
+    lab: Lab, ran: list[str] | None, not_reached: list[str]
+):
+    """A refinement is kept only once a case reached the part and ran each block it changed, so
+    a change can pass every case and still not be kept. The card names the block no case
+    reached, never that the change didn't get further, and never a step outside the part."""
+    view = await lab.checked()
+    await lab.refine(view)
+    drafted_id, fix_id = view["drafted_id"], lab.runtime.started[0].request.fix_id
+    original = await lab.plan(view)
+    await lab.simulated(fix_id, original, happy_path="passed", odd_data=f"failed:{PROPOSE}")
+    better = refined(original)
+    await lab.simulated(fix_id, better, ran, not_reached, happy_path="passed")
+    for data in (
+        FixHandoffData(
+            fix_id=fix_id, handoff=1, to="fix_drafter", blocks=[PROPOSE], found="inside"
+        ),
+        FixRoundData(fix_id=fix_id, round=1, passed=1, scenarios=1, progress=True),
+        FixHandoffData(fix_id=fix_id, handoff=2, to="scenario_writer", found="refused"),
+        FixHandedBackData(fix_id=fix_id, why="no_progress"),
+    ):
+        assert await lab.refinements.note(drafted_id, fix_id, data) is None
+    shown = (await lab.bench.read(drafted_id, "alice"))["refinement"]
+    named = PASSED_NOT_REACHED.format(blocks=f"“{PROPOSE}”")
+    assert shown["said"] == f"I couldn’t refine it. {named}"
+    assert named == "A change passed every case, but no case reached “Propose a ticket”."
+
+
+async def test_a_change_the_platform_can_t_check_is_not_called_too_wide(lab: Lab):
+    view = await lab.checked()
+    await lab.refine(view)
+    drafted_id, fix_id = view["drafted_id"], lab.runtime.started[0].request.fix_id
+    back = FixHandedBackData(fix_id=fix_id, why="widened", widened_by="cant_check")
+    assert await lab.refinements.note(drafted_id, fix_id, back) is None
+    shown = (await lab.bench.read(drafted_id, "alice"))["refinement"]
+    assert shown["said"] == f"I couldn’t refine it. {CANT_CHECK}"
 
 
 async def test_past_its_deadline_only_the_hand_back_for_time_is_kept(lab: Lab):

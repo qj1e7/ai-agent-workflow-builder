@@ -473,6 +473,11 @@ class ResultOut(WireModel):
     not_tried: list[NotTriedOut]
     ending: Ending | None = Field(description="How code read the run's end. None when not run.")
     stopped_at: str | None = Field(description="The block that stopped the run, when one did.")
+    turned_at: str | None = Field(
+        default=None,
+        description="For a case that had to reach the approval step and failed as its run ended "
+        "before it, the last block whose exit led the run away from it.",
+    )
     plays: list[PlayOut] = Field(
         description="How the scenario played each block other than as recorded."
     )
@@ -483,6 +488,11 @@ class ResultOut(WireModel):
         "against, and any address n8n could not reach, such as read:github_releases, mock:github "
         "or host:example.com.",
     )
+
+    @property
+    def step(self) -> str | None:
+        """The block a refinement may change for this case, as `Graded.step` gives it."""
+        return self.stopped_at or self.turned_at
 
 
 class CoverageOut(WireModel):
@@ -722,6 +732,7 @@ def _result_out(r: Graded) -> ResultOut:
         not_tried=_not_tried(r.not_tried),
         ending=r.ending,
         stopped_at=r.stopped_at,
+        turned_at=r.turned_at,
         plays=[PlayOut(block=p.block, serve=p.serve, vary=list(p.vary)) for p in r.plays],
         reached=list(r.reached),
     )

@@ -54,8 +54,14 @@ from agent_runtime.fixing.events import (
     FixSpent,
     FixStartedData,
 )
-from agent_runtime.fixing.ledger import DraftTried, made_progress
-from agent_runtime.fixing.ports import FixDraftRequest, NotDrafted, ScenarioResult
+from agent_runtime.fixing.ledger import (
+    NEEDS_EVERY_CASE_TRIED,
+    NEEDS_THE_PART,
+    DraftTried,
+    Ledger,
+    made_progress,
+)
+from agent_runtime.fixing.ports import FixDraftRequest, NotDrafted, Scenario, ScenarioResult
 
 CASES = {case.id: case for case in FIX.cases()}
 READ = "Read new releases"
@@ -629,6 +635,62 @@ def a_round(**said: str) -> DraftTried:
 
 
 AT_EDIT = graded(happy_path="failed:Edit Fields", approver_says_no="failed:Edit Fields")
+
+
+def proved(draft: DraftTried) -> Ledger:
+    """A fix's ledger with a confirmed cause, the replay failing on the stopped version, and this
+    round, which the checker passed. The round changed the first block of its failed part, and
+    each case that was tried ran every block."""
+    part = list(draft.failed_part)
+    for result in draft.results.values():
+        if result.verdict != "not_tried":
+            result.ran = list(LINE)
+    cause = CauseFound(failed_part=part, system=None, failure_kind="unknown", detail=None)
+    names = ("happy_path", "replay_the_stop")
+    ledger = Ledger(blocks=frozenset(LINE), stopped_at=frozenset({LINE[1]}), cause=cause)
+    ledger.scenarios = {n: Scenario(name=n, kind="happy_path") for n in names}
+    ledger.baseline = graded(replay_the_stop=f"failed:{LINE[1]}")
+    draft.changed, draft.checker = (part[0],), True
+    ledger.drafts.append(draft)
+    return ledger
+
+
+def test_a_fix_is_done_once_every_case_was_tried_and_passed_and_the_part_reached():
+    """Safety review of 12 Dec 2026, as the team lead chose: platform-api stores a fix only once
+    every case was tried and passed and a case reached each block it changed and the failed
+    part, so code hands in nothing before that. Another block no case reached doesn't count."""
+    elsewhere = a_round(happy_path="passed", replay_the_stop="passed")
+    elsewhere.not_reached = frozenset({LINE[2]})
+    assert proved(elsewhere).done_needs() == []
+    changed = a_round(happy_path="passed", replay_the_stop="passed")
+    changed.not_reached = frozenset({LINE[1]})
+    assert proved(changed).done_needs() == [NEEDS_THE_PART]
+    unknown = a_round(happy_path="passed", replay_the_stop="passed")
+    assert proved(unknown).done_needs() == [NEEDS_THE_PART]
+    untried = a_round(replay_the_stop="passed")
+    untried.results["happy_path"] = ScenarioResult(name="happy_path", verdict="not_tried")
+    untried.not_reached = frozenset()
+    assert proved(untried).done_needs() == [NEEDS_EVERY_CASE_TRIED]
+
+
+def test_a_block_the_draft_changed_counts_as_reached_only_once_a_scenario_ran_it():
+    """Re-review N1: practice never lists a pinned block, or one after a write, as one no
+    scenario reached, so a block the draft changed counts only once a scenario ran it."""
+    unrun = a_round(happy_path="passed", replay_the_stop="passed")
+    unrun.not_reached = frozenset()
+    ledger = proved(unrun)
+    for result in unrun.results.values():
+        result.ran = [LINE[0]]
+    assert ledger.done_needs() == [NEEDS_THE_PART]
+    assert ledger.to_reach() == {LINE[1]}
+
+
+def test_a_draft_only_part_of_the_failed_part_changed_still_needs_the_rest_reached():
+    """The failed part counts whole, not only the blocks the round changed."""
+    results = graded(happy_path="passed", replay_the_stop="passed")
+    draft = DraftTried(1, (LINE[1], LINE[2]), "inside", plan=IN_A_LINE, results=results)
+    draft.not_reached = frozenset({LINE[2]})
+    assert proved(draft).done_needs() == [NEEDS_THE_PART]
 
 
 @pytest.mark.parametrize(

@@ -61,6 +61,9 @@ def plan_out() -> PlanOut:
     return PlanOut.model_validate({"blocks": [], "kinds": KINDS, "samples": []})
 
 
+RAN = ["Start from the Portal", "Read new releases"]
+
+
 def result(name: str, verdict: str = "passed", **changes: Any) -> ResultOut:
     given: dict[str, Any] = {
         "name": name,
@@ -68,7 +71,7 @@ def result(name: str, verdict: str = "passed", **changes: Any) -> ResultOut:
         "verdict": verdict,
         "expected": "It reaches the yes.",
         "happened": "It reached the yes.",
-        "ran": ["Start from the Portal", "Read new releases"],
+        "ran": RAN,
         "not_tried": [],
         "ending": "reached_yes",
         "stopped_at": None,
@@ -348,6 +351,7 @@ async def test_a_simulation_runs_the_scenarios_as_given_and_says_what_each_run_r
             "verdict": "passed",
             "step": None,
             "why": None,
+            "ran": RAN,
             "reached": ["read:github_releases"],
             "note": None,
         },
@@ -356,6 +360,7 @@ async def test_a_simulation_runs_the_scenarios_as_given_and_says_what_each_run_r
             "verdict": "failed",
             "step": "Read new releases",
             "why": "stopped",
+            "ran": RAN,
             "reached": ["read:github_releases", "read:confluence_page"],
             "note": None,
         },
@@ -364,6 +369,7 @@ async def test_a_simulation_runs_the_scenarios_as_given_and_says_what_each_run_r
             "verdict": "not_tried",
             "step": None,
             "why": None,
+            "ran": RAN,
             "reached": [],
             "note": None,
         },
@@ -373,6 +379,21 @@ async def test_a_simulation_runs_the_scenarios_as_given_and_says_what_each_run_r
         ["propose:jira.create_ticket", "read:github_releases"],
     )
     assert done.asked_model is False, "without the model nothing is explained"
+
+
+@pytest.mark.anyio
+async def test_a_case_that_turned_away_from_the_yes_names_the_block_it_turned_at() -> None:
+    """Walk of 12 Dec 2026: the run ended at “Nothing to change”, so nothing stopped it. The
+    coordinator and the kept grades both name “Newer?”, so a refinement may change it and keep
+    the result."""
+    parts = Parts()
+    turned = result("happy_path", "failed", ending="finished", turned_at="Newer?")
+    parts.gateway.answer = simulation_out(turned)
+    done = await parts.parts.simulate(FIX, asked_simulation())
+    assert not isinstance(done, NotSimulated)
+    assert [(r.step, r.why) for r in done.results] == [("Newer?", "finished")]
+    [(_, _, kept)] = parts.records.simulated
+    assert kept["happy_path"]["step"] == "Newer?"
 
 
 @pytest.mark.anyio
@@ -643,12 +664,22 @@ async def test_each_simulation_is_kept_with_its_plan_so_a_stored_fix_needs_one_t
     await parts.parts.simulate(FIX, asked_simulation())
     [(fix_id, kept_plan, results)] = parts.records.simulated
     assert (fix_id, kept_plan) == (FIX, plan())
+    ran = ["Start from the Portal", "Read new releases"]
     assert results == {
-        "happy_path": {"kind": "happy_path", "verdict": "passed", "step": None, "why": None},
+        "happy_path": {
+            "kind": "happy_path",
+            "verdict": "passed",
+            "step": None,
+            "why": None,
+            "ran": ran,
+            "not_reached": ["Tell"],
+        },
         "replay_the_stop": {
             "kind": None,
             "verdict": "failed",
             "step": "Read new releases",
             "why": "reached_yes",
+            "ran": ran,
+            "not_reached": ["Tell"],
         },
     }

@@ -7,10 +7,17 @@ from typing import get_args
 
 import pytest
 from evals.checks import Check
-from evals.fix import FIX, REFINE, FixCase, replay, run_case, score
+from evals.fix import FIX, REFINE, FixCase, Run, replay, run_case, score
 from evals.runner import JOBS
+from langchain_core.messages import AIMessage, ToolMessage
 
-from agent_runtime.fixing.coordinator import DRAFT_BRIEFING, HandedBack, HandedIn, RefineRequest
+from agent_runtime.fixing.coordinator import (
+    _NO_BLOCK_NAMED,
+    DRAFT_BRIEFING,
+    HandedBack,
+    HandedIn,
+    RefineRequest,
+)
 from agent_runtime.fixing.events import FixWidening
 from agent_runtime.fixing.ledger import NEEDS_A_CHANGE, NEEDS_THE_GAPS
 
@@ -88,6 +95,28 @@ def test_round_zero_is_the_draft_as_checked_and_code_names_the_failed_part():
     assert asked.of_a_draft and asked.change_only == ("Propose a ticket",)
     assert [r.name for r in asked.failed] == ["odd_data"]
     assert "replay_the_stop" not in ledger.scenarios
+
+
+def refusals(run: Run, tool: str) -> list[str]:
+    """What code told the coordinator for each call of `tool` it refused."""
+    messages = run.chat.seen[-1]  # type: ignore[attr-defined]
+    names = {c["id"]: c["name"] for m in messages if isinstance(m, AIMessage) for c in m.tool_calls}
+    return [
+        str(m.content)
+        for m in messages
+        if isinstance(m, ToolMessage) and m.status == "error" and names.get(m.tool_call_id) == tool
+    ]
+
+
+def test_a_draft_after_cases_failed_but_named_no_block_is_refused_for_that_reason():
+    """Walk of 12 Dec 2026: code said no scenario had failed yet when two had, so the
+    coordinator simulated again and gave up. It now hears why it can't change a block."""
+    run = run_case(CASES["refine-failed-cases-name-no-block"])
+    assert run.fixing.ledger.cause is None
+    assert run.fakes.drafter.asked == []
+    [said] = refusals(run, "draft_fix")
+    assert said == _NO_BLOCK_NAMED
+    assert "no scenario has failed" not in said
 
 
 def test_a_round_zero_hand_in_needs_the_gaps_reached():
