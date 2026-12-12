@@ -1184,14 +1184,15 @@ def render(*paths: Path) -> dict[str, Any]:
     }
     made_up = sorted({name for path in paths for name in insisted(path.read_text())})
     files = [arg for path in paths for arg in ("-f", str(path))]
-    with tempfile.NamedTemporaryFile("w", suffix=".env") as env_file:
-        env_file.write("".join(f"{name}={MADE_UP}{name}\n" for name in made_up))
-        env_file.flush()
+    # Closed before docker runs, as Windows won't let docker open a file Python still holds.
+    with tempfile.TemporaryDirectory() as folder:
+        env_file = Path(folder) / "made-up.env"
+        env_file.write_text("".join(f"{name}={MADE_UP}{name}\n" for name in made_up))
         out = must(
             docker(
                 "compose",
                 "--env-file",
-                env_file.name,
+                str(env_file),
                 *files,
                 "config",
                 "--format",
