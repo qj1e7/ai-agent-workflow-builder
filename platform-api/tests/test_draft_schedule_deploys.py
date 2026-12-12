@@ -6,6 +6,7 @@ from typing import Any
 
 import pytest
 
+from platform_api.builder import versions
 from platform_api.builder.lifecycle_http import CHANGED_SINCE_OPENED
 from platform_api.builder.versions import run_digest, schedule_of
 from platform_api.orchestration.schedule import Schedule
@@ -104,11 +105,8 @@ async def test_safety_a_schedule_saved_after_the_press_ends_the_request_for_the_
     assert (await own.planner.read(use_case_id, user="carol"))["approval_link"] != link
 
 
-async def test_a_declined_deploy_s_line_goes_once_a_newer_version_exists(own: N8nLab):
-    """Walk, 12 Dec 2026: "An Approver declined it: Not needed. Nothing went live." stayed on a
-    draft after Carol made a newer version. A deploy that put nothing live speaks of the version
-    it was pressed on, so it says nothing once a newer version is the draft's."""
-    use_case_id = await draft_without_a_time(own)
+async def declined_by_bob(own: N8nLab, use_case_id: str) -> None:
+    """Carol presses Deploy to live and Bob declines it: Not needed."""
     pressed = await own.planner.press(use_case_id, user="carol")
     assert pressed.status_code == 200, pressed.text
     await own.planner.work()
@@ -122,12 +120,50 @@ async def test_a_declined_deploy_s_line_goes_once_a_newer_version_exists(own: N8
     declined = (await own.planner.read(use_case_id, user="carol"))["deploy"]
     assert declined is not None and declined["state"] == "declined", "said of its own version"
 
+
+async def test_a_declined_deploy_s_line_goes_once_a_newer_version_exists(own: N8nLab):
+    """Walk, 12 Dec 2026: "An Approver declined it: Not needed. Nothing went live." stayed on a
+    draft after Carol made a newer version. A deploy that put nothing live speaks of the version
+    it was pressed on, so it says nothing once a newer version is the draft's."""
+    use_case_id = await draft_without_a_time(own)
+    await declined_by_bob(own, use_case_id)
+
     path = f"/api/v1/use-cases/{use_case_id}/schedule"
     saved = await own.lab.call("carol", "PUT", path, {**DAILY_EIGHT, "expected_version": 1})
     assert saved.status_code == 200, saved.text
 
     after = await own.planner.read(use_case_id, user="carol")
     assert (after["deploy"], after["can_deploy"]) == (None, True)
+
+
+async def test_a_declined_deploy_s_line_stays_when_a_release_digests_its_version_again(
+    own: N8nLab, monkeypatch: pytest.MonkeyPatch
+):
+    """A release that reads n8n's defaults otherwise digests each stored version again
+    (`digest_again`). Nobody changed the draft, so it is still the version Bob declined, and his
+    decline still shows."""
+    with monkeypatch.context() as earlier_release:
+        earlier_release.setattr(versions, "SETTING_FILLS", {})
+        use_case_id = await draft_without_a_time(own)
+        own.planner.runs.fails = True
+        pressed = await own.planner.press(use_case_id, user="carol")
+        assert pressed.status_code == 200, pressed.text
+        await own.planner.work()
+        link = (await own.planner.read(use_case_id, user="carol"))["approval_link"]
+        assert (await own.planner.approve(link.rsplit("/", 1)[1])).status_code == 201
+        await own.planner.work()
+        failed = (await own.planner.read(use_case_id, user="carol"))["deploy"]
+        assert failed["state"] == "test_failed", "in n8n now, so the sweep looks at it"
+        await declined_by_bob(own, use_case_id)
+    digest = "SELECT digest FROM builder.use_case_versions WHERE use_case_id = %s AND version = 1"
+    before = await own.row(digest, use_case_id)
+
+    assert own.lab.builder.sweep is not None
+    await own.lab.builder.sweep.sweep(use_case_id)
+
+    assert await own.row(digest, use_case_id) != before, "this release digests it otherwise"
+    after = await own.planner.read(use_case_id, user="carol")
+    assert after["deploy"] is not None and after["deploy"]["state"] == "declined"
 
 
 @pytest.mark.parametrize("live", [False, True], ids=["still a draft", "live since"])
