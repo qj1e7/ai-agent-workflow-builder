@@ -161,6 +161,7 @@ from platform_api.builder.versions import (
     authors_from,
     authors_json,
     authors_of,
+    keep_owner_a_party,
     publish,
     run_digest,
     schedule_of,
@@ -1286,7 +1287,10 @@ class Builder:
     ) -> Undo | InN8nRefused | None:
         """Publishes what `decide` makes of the versions, and saves its schedule. The builder
         cannot write orchestration's schedules, so the schedule is saved in its own transaction,
-        before the version's commits. A save that fails leaves no version naming it.
+        before the version's commits. A save that fails leaves no version naming it. Before
+        that, whoever owned the schedule this saves over or turns off joins the authors of the
+        version in use, in a transaction of its own (`keep_owner_a_party`), and the version
+        this publishes keeps them.
 
         If the version's commit is lost after the schedule saved, the schedule runs on with no
         version naming it until the change is made again. Whether anything changed is judged
@@ -1326,6 +1330,13 @@ class Builder:
             error_workflow: str | None = None
             if not isinstance(decided, Publish):
                 return decided
+            kept = await keep_owner_a_party(
+                self._db,
+                self._schedules,
+                use_case_id,
+                row["current_version"],
+                principal.user_id,
+            )
             relaid_draft = False
             in_n8n_now = _own(row) and (
                 not draft or await _held_in_n8n(uow.conn, use_case_id, row["current_version"])
@@ -1400,6 +1411,9 @@ class Builder:
                         await _carry_n8n(uow, use_case_id, newest)
                     if in_n8n is not None:
                         authors = authors_of(versions[0])
+                        if kept is not None:
+                            # Read before they joined the version in use.
+                            authors = with_author(authors, kept)
                         if not is_on(state):
                             # Nobody puts it live now, so no publisher names whoever saved it.
                             authors = with_author(authors, principal.user_id)

@@ -30,7 +30,7 @@ from platform_api.builder.models import (
     VersionView,
     Via,
 )
-from platform_api.db import Connection, UnitOfWork, json
+from platform_api.db import Connection, Database, UnitOfWork, json
 from platform_api.orchestration import (
     BLOCK_OPTIONS,
     HIDDEN,
@@ -41,6 +41,7 @@ from platform_api.orchestration import (
     Flow,
     Grade,
     Schedule,
+    ScheduleBook,
     Unreadable,
     block_id,
     free_name,
@@ -51,7 +52,7 @@ from platform_api.orchestration import (
     workflow_digest,
     zone_name,
 )
-from platform_api.shared import UserId
+from platform_api.shared import UseCaseId, UserId
 
 type Where = Literal["portal", "n8n"]
 
@@ -138,6 +139,42 @@ def authors_from(value: object) -> tuple[Publication, ...]:
     return tuple(
         Publication(None if row.get("by") is None else UserId(row["by"]), row["in"]) for row in rows
     )
+
+
+async def keep_owner_a_party(
+    db: Database,
+    schedules: ScheduleBook,
+    use_case_id: str,
+    version: int,
+    by: UserId,
+) -> UserId | None:
+    """Whoever owns the schedule stays a party to its runs once `by` saves a time over it, a new
+    one or the same, or turns it off: they join `version`'s authors, even one who only took it
+    over by saving the same time, which made them no author (review of #462, 12 Dec 2026). Once
+    it is off nobody owns it, so whoever saves a time next takes over from nobody. Called
+    before the save or the delete, under the workflow's lock. The join commits in a transaction
+    of its own, as the save commits in orchestration's: so when the caller's transaction is lost
+    after the save, the retry that finds `by` owning the schedule loses nobody. An extra author
+    only refuses more. Who joined, if anyone."""
+    saved = await schedules.get(UseCaseId(use_case_id))
+    if saved is None or saved.owner == by:
+        return None
+    async with db.transaction("builder") as uow:
+        row = await (
+            await uow.conn.execute(
+                "SELECT also FROM builder.use_case_versions WHERE use_case_id = %s AND version = %s"
+                " FOR UPDATE",
+                (use_case_id, version),
+            )
+        ).fetchone()
+        assert row is not None
+        authors = with_author(authors_from(row["also"]), saved.owner)
+        await uow.conn.execute(
+            "UPDATE builder.use_case_versions SET also = %s"
+            " WHERE use_case_id = %s AND version = %s",
+            (authors_json(authors), use_case_id, version),
+        )
+    return saved.owner
 
 
 @dataclass(frozen=True)

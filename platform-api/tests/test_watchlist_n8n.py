@@ -29,9 +29,9 @@ from platform_api.orchestration import (
 )
 from platform_api.shared import Principal, RunId, UseCaseId
 from tests.fake_n8n import FakeN8n
-from tests.support import ALICE, CAROL, schedule_owners_listed
+from tests.support import ALICE, BOB, CAROL, schedule_owners_listed
 from tests.test_drafted_workflows import HELD, Rules
-from tests.test_n8n_builder import Drafts
+from tests.test_n8n_builder import Drafts, as_linked
 from tests.test_watchlist_builder import FakeFacts
 
 pytestmark = pytest.mark.anyio
@@ -284,6 +284,41 @@ async def test_a_new_schedule_changes_the_trigger_in_n8n_first(world: World):
         (3, "save_schedule", "alice", True),
         (4, "save_schedule", "alice", True),
     ], "DG7: each new time, and none, is carried from the version before"
+
+
+@pytest.mark.parametrize("off_first", [False, True], ids=["new-time", "off-then-same-time"])
+async def test_who_owned_the_schedule_stays_a_party_once_another_takes_it_over(
+    world: World, off_first: bool
+):
+    """Review of the fix, 13 Dec 2026: Alice saves a new time over Carol's, or turns Carol's
+    off and saves Carol's time again, so Alice owns the schedule and publishes the version in
+    use. Carol, who owned it before, stays a party to its scheduled checks, and Bob, who took no
+    part, may decide them."""
+    await watchlist_before_the_move(world)
+    moved = await world.on_n8n.move_to_n8n()
+    assert isinstance(moved, MovedToN8n)
+    version = moved.version
+    if off_first:
+        off = await world.on_n8n.turn_off_schedule(ALICE, version)
+        assert isinstance(off, WatchlistView) and off.schedule is None
+        version = off.version
+    at = ScheduleSaveIn(
+        day="tuesday" if off_first else "friday", at="07:30", expected_version=version
+    )
+    saved = await world.on_n8n.save_schedule(ALICE, at)
+    assert isinstance(saved, WatchlistView) and saved.schedule is not None
+    assert saved.schedule.owner == "alice"
+
+    unused = cast(Any, None)
+    await Deploys(world.db, unused, unused, unused, unused, Rules(), HeldNow(HELD)).work_once()
+    [row] = await world.rows(
+        "SELECT n8n_version_id FROM builder.use_case_versions WHERE version = %s", saved.version
+    )
+    facts = Builder(world.db, Starts(), world.on_n8n, "", systems=HeldNow(HELD)).facts
+    ran = await as_linked(world.db, facts, moved.workflow_id, row["n8n_version_id"])
+    assert ran is not None
+    assert {ALICE.user_id, CAROL.user_id} <= set(ran.parties)
+    assert BOB.user_id not in ran.parties
 
 
 async def test_a_schedule_change_from_an_old_read_saves_nothing_in_n8n_or_here(world: World):
