@@ -72,5 +72,6 @@
   "why_not_deploy": "It can\u2019t run on this platform under today\u2019s rules, so it can\u2019t be deployed. \u201cRun another workflow\u201d uses the Execute Sub-workflow block, which can\u2019t run on this platform. It runs another workflow, which its approval doesn\u2019t cover. It waits for an amendment that makes a version\u2019s approval cover the workflows it calls. \u201cRun another workflow\u201d is not connected to anything a run starts from, so it never runs. Connect it, or remove it. Edit in the sandbox to fix it.",
   "approval_off": false,
   "can_discard": true,
-  "checks": []
+  "checks": [],
+  "refinement": null
 }

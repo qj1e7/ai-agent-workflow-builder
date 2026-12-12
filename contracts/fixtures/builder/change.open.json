@@ -21,5 +21,6 @@
   "why_not_deploy": "Press Done first, so the platform can check your copy.",
   "approval_off": false,
   "can_discard": true,
-  "checks": []
+  "checks": [],
+  "refinement": null
 }

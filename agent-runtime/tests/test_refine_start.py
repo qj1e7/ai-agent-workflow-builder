@@ -167,3 +167,26 @@ def test_a_catalogue_the_drafter_can_t_use_hands_the_refinement_back_at_once():
     [(route, sent, request)] = platform.asked
     assert route == "events" and sent["kind"] == "fix_handed_back"
     assert f"/drafted/{DRAFTED}/refinements/{FIX}/" in str(request.url)
+
+
+def test_a_change_s_refinement_calls_go_to_the_change_s_routes():
+    """Fix it for me on a change's practice cases (ADR 0055, amended 9 Dec 2026) reaches the
+    change's own refinement routes, with its own token."""
+    platform = Platform()
+    platform.answer("checks", ok({"passes": True, "findings": []}))
+    client = httpx.Client(transport=httpx.MockTransport(platform))
+    parts = PlatformParts.of_a_draft(BASE, "chg_01CAROL", FIX, TOKEN, client=client)
+    assert parts.passes(VERSION, 30.0, plenty) is True
+    [(_, _, request)] = platform.asked
+    assert str(request.url) == f"{BASE}/internal/v1/changes/chg_01CAROL/refinements/{FIX}/checks"
+    assert request.headers[FIX_TOKEN_HEADER] == TOKEN
+
+
+def test_a_change_s_refinement_is_taken_and_any_other_id_refused():
+    ran = Ran()
+    change = body()
+    change["drafted_id"] = "chg_01CAROL"
+    other = body()
+    other["drafted_id"] = "run_01CAROL"
+    assert app_with(ran.starter()).post("/v1/refinements", json=other).status_code == 422
+    assert app_with(ran.starter()).post("/v1/refinements", json=change).status_code == 202

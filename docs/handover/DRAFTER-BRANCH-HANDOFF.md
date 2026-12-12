@@ -55,6 +55,8 @@ scripts/local-up.sh                  # builds and starts the app and the sandbox
 | I19 | 12 Dec | An approval request can outlive its deploy, and its Teams card can still say Approved | Open, known issue |
 | I18 | 12 Dec | A repo that moves after approval changes what a live workflow reads, and nobody is told | Open, after `main` |
 | I17 | 9 Dec | The full e2e suite fails on this branch | Fixed (#429 to #448). `scans` passes after the squash |
+| I16 | 9 Dec | The e2e mock model can't draft a fix, so a local walk never sees one succeed | Open |
+| I15 | 9 Dec | Opening a change again after Fix it for me loses the fix | Open |
 | I14 | 9 Dec | 15 platform-api tests fail on Windows | Open |
 | I13 | 9 Dec | False "I didn't follow this part" for "js" in "react js" | Merged (#442), to walk |
 | I12 | 9 Dec | Drafted workflows not set up are listed on Workflows but not counted | Merged (#444), to walk |
@@ -65,7 +67,7 @@ scripts/local-up.sh                  # builds and starts the app and the sandbox
 | I7 | 8 Dec | Run now is hidden in More actions | Done (5e72ee3f) |
 | I6 | 8 Dec | A draft has no Test run before Deploy to live | In review (#419) |
 | I5 | 8 Dec | Unfinished Planner cards show as extra rows in Workflows | Done (47e4ff04) |
-| I4 | 8 Dec | Fix it for me waits for a failed deploy, even when practice already failed | In review (#420), update asked |
+| I4 | 8 Dec | Fix it for me waits for a failed deploy, even when practice already failed | In review (#420) |
 | I3 | 7 Dec | A sandbox change doesn't say what changed before Deploy to live | Done (0be3e1ed) |
 | I2 | 7 Dec | The Approver's Deploy to live page is too wordy | In review (#418), one fix asked |
 | I1 | 7 Dec | A Planner-built draft can't be edited in the sandbox | In review (#422) |
@@ -128,6 +130,21 @@ scripts/local-up.sh                  # builds and starts the app and the sandbox
   - **The whole suite passes** (run 48841139492): API e2e 56 passed, browser 298 passed, DAST and both simulation jobs passed. The browser tests run in five parts now (#448).
   - 5 browser tests are skipped: 4 need a linked sandbox n8n editor, which the test stack doesn't start, and 1 runs only while the approval switch is planned. Walk the In n8n tabs by hand.
 - **Done when:** a manual CI run of this branch passes e2e, browser e2e and DAST. The key-shape commit scan still lists 6 values from old commits. Leave those, because the branch goes to `main` as one squashed commit, which passes it.
+
+### I16: The e2e mock model can't draft a fix
+
+- **What the team lead saw:** found while walking I4, on the local stack with the e2e mock model and `SIMULATION_MODEL=on`. As Carol, on a change whose practice cases failed, Fix it for me showed and started. The mock model answered the fix's first turn in words, with no tool call, so the fix handed back at once with "I couldn't fix it. Nothing it tried passed every case." The same is true of Refine it and of Fix it for me on a stopped run.
+- **Expected:** the mock model has a script for a fix, so a local walk or an end-to-end test can see a fix succeed and then Deploy to live.
+- **Screenshot:** none.
+- **Status:** Open
+
+### I15: Opening a change again after Fix it for me loses the fix
+
+- **What the team lead saw:** found while building I4, not seen in the app yet. As Carol, a change whose practice cases failed was fixed by Fix it for me, so its candidate is now the fixed version. Pressing Edit in the sandbox on the change opens Carol's own sandbox copy as Done read it, without the fix. Done then reads that copy back, so the fix is gone unless Carol makes it again by hand.
+- **Expected:** opening the change again puts the fixed version in the sandbox copy, or the panel says first that the fix will be lost.
+- **For whoever fixes it:** `Changes.open` clears `refined_by` on reopen, which is right only while the sandbox copy never gets the fix. If the fix puts the fixed version into the copy, that line must stop clearing `refined_by`, or the person who asked for the fix could approve it.
+- **Screenshot:** none.
+- **Status:** Open
 
 ### I14: 15 platform-api tests fail on Windows
 

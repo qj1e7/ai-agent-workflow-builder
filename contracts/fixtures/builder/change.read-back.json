@@ -33,5 +33,6 @@
   "why_not_deploy": "Trying it on practice systems.",
   "approval_off": false,
   "can_discard": true,
-  "checks": []
+  "checks": [],
+  "refinement": null
 }

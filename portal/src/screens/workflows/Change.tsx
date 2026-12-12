@@ -2,13 +2,14 @@ import { useEffect, useRef, useState } from 'react'
 import { useErrorWords } from '../../api/context'
 import { useChangePress, useOpenChange } from '../../api/changeQueries'
 import { pressOnce, useLatch, whenAnswered } from '../../api/latch'
-import type { ChangeView, WorkflowChangeOut } from '../../api/types'
+import type { ChangeView, RefinementView, WorkflowChangeOut } from '../../api/types'
 import { Button, ButtonLink } from '../../ui/Button'
 import { CheckLines } from '../drafted/ChecksBeforeDeploy'
+import { roundWords } from '../drafted/Refinement'
 import { NO_TRY_AGAIN, SimulationResult } from '../drafted/SimulationResult'
 import { IconAlert, IconExternal, IconLock, IconPencil } from '../../ui/icons'
 import { curly, EDIT_IN_SANDBOX, KEEP_THE_CHANGE, WHAT_CHANGED, YES_DISCARD } from '../drafted/drafted'
-import { APPROVAL_OFF_WORDS, changeLink, changeWords, DEPLOY_TO_LIVE, DISCARD, DONE_IN_SANDBOX, KEEPS_RUNNING, leadingPress, openWords, SEE_WHAT_CHANGED, showsChange, SURE_DISCARD } from './sandboxChange'
+import { APPROVAL_OFF_WORDS, changeLink, changeWords, DEPLOY_TO_LIVE, DISCARD, DONE_IN_SANDBOX, FIX_IT_FOR_ME, FIX_NEVER, KEEPS_RUNNING, leadingPress, openWords, SEE_WHAT_CHANGED, showsChange, SURE_DISCARD } from './sandboxChange'
 import { openEditorTab, type EditorTab } from './editorTab'
 import { WithN8nLogin } from './N8nLoginHint'
 import styles from './Workflows.module.css'
@@ -94,7 +95,8 @@ const MARK = { wait: IconLock, bad: IconAlert, off: IconPencil } as const
 /**
  * What the newest change says, in the platform's words, and the buttons the platform offers for it: Done, Deploy to live and
  * Discard, each only when it says so. `primary` says whether its main button is the page's one main button. A sent change links to the approval that holds what changed.
- * A checked change shows its cases on practice systems with their marks, a failed one in view, as the draft card does.
+ * A checked change shows its cases on practice systems with their marks, a failed one in view, as the draft card does. Under a
+ * failed case, Fix it for me, while the platform offers it, and how a fix stands once one started (ADR 0055, amended 9 Dec 2026).
  * Done on a Planner-built draft makes the draft's next version and ends the change, so the panel leaves and `say` tells which version.
  */
 export function ChangeBanner({ useCaseId, offer, primary, say }: BannerProps) {
@@ -120,6 +122,7 @@ export function ChangeBanner({ useCaseId, offer, primary, say }: BannerProps) {
           <SimulationResult simulation={{ ...change.simulation, can_try_again: false }} tryAgain={NO_TRY_AGAIN} onWorkflowPage closing={change.can_deploy ? 'deploy' : 'none'} />
         </div>
       ) : null}
+      {change.refinement && (change.state === 'read_back' || change.state === 'checked') ? <ChangeFix useCaseId={useCaseId} change={change} refinement={change.refinement} /> : null}
       {/* I3: what changed, one line each, under the practice result and before Deploy to live is pressed. The platform's own lines, the
           ones the Approver's page lists, so both pages say the same thing. No heading. */}
       {(change.state === 'read_back' || change.state === 'checked') && change.changes.length > 0 ? (
@@ -135,6 +138,50 @@ export function ChangeBanner({ useCaseId, offer, primary, say }: BannerProps) {
         <CheckLines checks={change.checks ?? []} notFound={<MakeASandboxCopy useCaseId={useCaseId} offer={offer} leads={false} running={false} />} />
       ) : null}
     </div>
+  )
+}
+
+/**
+ * Fix it for me on a change's failed practice cases: the platform's words lead, offered, fixing, fixed, unchanged or given up with
+ * why, then each round as code counted it. Only an Operator it is offered to sees the button. It never stands in for Deploy to live.
+ */
+function ChangeFix({ useCaseId, change, refinement }: { readonly useCaseId: string; readonly change: ChangeView; readonly refinement: RefinementView }) {
+  const press = useChangePress(useCaseId, change.change_id)
+  const latch = useLatch()
+  const words = useErrorWords()
+  const [problem, setProblem] = useState<string | null>(null)
+  return (
+    <section className={styles['bannerMore']} aria-label={FIX_IT_FOR_ME} data-refinement={refinement.state}>
+      <p role={refinement.state === 'refining' ? 'status' : undefined}>{refinement.said}</p>
+      {refinement.rounds.length > 0 ? (
+        <ul>
+          {refinement.rounds.map((round) => (
+            <li key={round.round}>{roundWords(round)}</li>
+          ))}
+        </ul>
+      ) : null}
+      {refinement.state === 'offered' && refinement.can_start ? (
+        <>
+          <p className={styles['small']}>{FIX_NEVER}</p>
+          <p>
+            <Button
+              loading={press.isPending}
+              onClick={() => {
+                setProblem(null)
+                pressOnce<ChangeView>(latch, (outcome) => press.mutate('fix', outcome), { onError: (error) => setProblem(words(error)) })
+              }}
+            >
+              {FIX_IT_FOR_ME}
+            </Button>
+          </p>
+        </>
+      ) : null}
+      {problem ? (
+        <p className={styles['problem']} role="alert">
+          {problem}
+        </p>
+      ) : null}
+    </section>
   )
 }
 

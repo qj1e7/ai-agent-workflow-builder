@@ -97,21 +97,30 @@ def _signature(key: str, run_id: str, fix_id: str, expires: int, what: str = "fi
     return hmac.new(key.encode(), message, hashlib.sha256).hexdigest()
 
 
-def refine_token(key: str, drafted_id: str, fix_id: str, ends_by: datetime) -> str:
-    """The token for one refinement of one drafted workflow's Check (ADR 0054, section 7). It is
-    signed for a refinement, so it never opens a fix's routes, and a fix's never opens these."""
+def refine_token(
+    key: str, drafted_id: str, fix_id: str, ends_by: datetime, what: str = "refine"
+) -> str:
+    """The token for one refinement of one drafted workflow's Check (ADR 0054, section 7), or
+    with `what` CHANGE_REFINE of one change's candidate (ADR 0055, amended 9 Dec 2026). It is
+    signed for that kind of refinement, so it never opens a fix's routes or the other kind's,
+    and theirs never open these."""
     expires = int((ends_by + FIX_TOKEN_GRACE).timestamp())
-    return f"{expires}.{_signature(key, drafted_id, fix_id, expires, 'refine')}"
+    return f"{expires}.{_signature(key, drafted_id, fix_id, expires, what)}"
 
 
-def refine_token_ok(key: str, drafted_id: str, fix_id: str, token: str, now: datetime) -> bool:
+CHANGE_REFINE: Final = "refine_change"
+
+
+def refine_token_ok(
+    key: str, drafted_id: str, fix_id: str, token: str, now: datetime, what: str = "refine"
+) -> bool:
     expires_text, dot, signature = token.partition(".")
     if dot != "." or not expires_text.isdigit():
         return False
     expires = int(expires_text)
     if int(now.timestamp()) >= expires:
         return False
-    expected = _signature(key, drafted_id, fix_id, expires, "refine")
+    expected = _signature(key, drafted_id, fix_id, expires, what)
     return hmac.compare_digest(signature, expected)
 
 

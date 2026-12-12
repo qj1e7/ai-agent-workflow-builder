@@ -69,5 +69,6 @@
   "why_not_deploy": null,
   "approval_off": true,
   "can_discard": true,
-  "checks": []
+  "checks": [],
+  "refinement": null
 }

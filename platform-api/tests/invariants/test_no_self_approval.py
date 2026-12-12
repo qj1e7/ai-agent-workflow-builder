@@ -53,7 +53,7 @@ from tests.support import ALICE, BOB, CAROL, LOCAL_ENV
 from tests.test_drafted_workflows import WORDS, Lab, lab
 from tests.test_fix_approval import READ as FIX_READ
 from tests.test_fix_approval import FixLab, fix_lab
-from tests.test_fix_of_a_change import CHANGE_DRAFT, change_failed_its_test_run
+from tests.test_fix_of_a_change import CHANGE, CHANGE_DRAFT, change_failed_its_test_run
 from tests.test_n8n_calls import SAFE_BY_ALICE
 from tests.test_n8n_wait import ERIN, resume_url
 from tests.test_n8n_write import (
@@ -226,9 +226,16 @@ async def published_the_version_in_use(fix_lab: FixLab, use_case_id: str) -> Map
     return {}
 
 
+async def asked_fix_it_for_me_on_the_change(fix_lab: FixLab, use_case_id: str) -> Mapping[str, str]:
+    """Dave's Fix it for me on the change's practice cases made the version it deployed (ADR
+    0055, amended 9 Dec 2026)."""
+    return {"refined_by": "dave"}
+
+
 FIX_OF_A_CHANGE_PARTIES: list[Any] = [
     pytest.param(made_the_change, id="Dave made the change"),
     pytest.param(pressed_the_change, id="Dave pressed the change's Deploy to live"),
+    pytest.param(asked_fix_it_for_me_on_the_change, id="Dave asked Fix it for me on the change"),
     pytest.param(asked_for_the_fix, id="Dave asked for the fix"),
     pytest.param(answered_its_question, id="Dave answered the fix's question"),
     pytest.param(pressed_the_fix, id="Dave pressed the fix's Deploy to live"),
@@ -254,6 +261,12 @@ async def test_a_party_to_a_fix_of_a_change_never_approves_it(
         opened_by=part.get("opened_by", "carol"),
         pressed_by=part.get("pressed_by", "carol"),
     )
+    if (refiner := part.get("refined_by")) is not None:
+        async with fix_lab.db.transaction("builder") as uow:
+            await uow.conn.execute(
+                "UPDATE builder.changes SET refined_by = %s WHERE change_id = %s",
+                (refiner, CHANGE),
+            )
     answerer = part.get("answerer")
     if answerer is not None:
         fix_lab.records.stopped_at = FIX_READ

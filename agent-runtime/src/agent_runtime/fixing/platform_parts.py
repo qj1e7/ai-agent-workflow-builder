@@ -117,8 +117,10 @@ class PlatformParts:
         sleep: Callable[[float], None] = time.sleep,
     ) -> PlatformParts:
         """The same parts for a refinement of a drafted workflow's Check, under its own routes
-        and token (ADR 0054, section 7)."""
-        path = f"drafted/{drafted_id}/refinements/{fix_id}"
+        and token (ADR 0054, section 7), or of a change's candidate, under the change's (ADR
+        0055, amended 9 Dec 2026)."""
+        kind = "changes" if drafted_id.startswith("chg_") else "drafted"
+        path = f"{kind}/{drafted_id}/refinements/{fix_id}"
         return cls(base_url, "", fix_id, token, client=client, sleep=sleep, path=path)
 
     def write(

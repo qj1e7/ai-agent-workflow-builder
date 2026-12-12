@@ -9,6 +9,7 @@ from dataclasses import replace
 from datetime import timedelta
 from typing import Any, cast
 
+from platform_api.builder.change_refinements import FIXING_SAID, OFFERED, fixed_said
 from platform_api.builder.changes import (
     APPROVAL_LINE,
     APPROVAL_OFF,
@@ -36,6 +37,8 @@ from platform_api.builder.drafted_views import (
     DeploySystemView,
     DraftedApprovalView,
     MovedSystemView,
+    RefinementRoundView,
+    RefinementView,
 )
 from platform_api.builder.explain import view_of
 from platform_api.builder.lifecycle import On
@@ -257,6 +260,47 @@ def change_fixtures() -> dict[str, WireModel]:
         "builder/change.checked.json": checked,
         "builder/change.failed-practice.json": checked.model_copy(
             update={"said": checked_said(SIMULATED, True, None), "simulation": SIMULATED}
+        ),
+        "builder/change.fix-offered.json": checked.model_copy(
+            update={
+                "said": checked_said(SIMULATED, True, None),
+                "simulation": SIMULATED,
+                "refinement": RefinementView(
+                    state="offered",
+                    said=OFFERED,
+                    rounds=[],
+                    revision=None,
+                    ends_by=None,
+                    can_start=True,
+                ),
+            }
+        ),
+        "builder/change.fixing.json": checked.model_copy(
+            update={
+                "said": checked_said(SIMULATED, True, None),
+                "simulation": SIMULATED,
+                "refinement": RefinementView(
+                    state="refining",
+                    said=FIXING_SAID,
+                    rounds=[RefinementRoundView(round=1, passed=4, scenarios=6)],
+                    revision=None,
+                    ends_by=checked.opened_at + timedelta(minutes=25),
+                    can_start=False,
+                ),
+            }
+        ),
+        "builder/change.fixed.json": checked.model_copy(
+            update={
+                "simulation": PASSED,
+                "refinement": RefinementView(
+                    state="refined",
+                    said=fixed_said(1),
+                    rounds=[RefinementRoundView(round=1, passed=6, scenarios=6)],
+                    revision=None,
+                    ends_by=None,
+                    can_start=False,
+                ),
+            }
         ),
         "builder/change.flagged.json": checked.model_copy(
             update={
