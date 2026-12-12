@@ -22,5 +22,6 @@
   "approval_off": false,
   "can_discard": true,
   "checks": [],
+  "fixed": [],
   "refinement": null
 }

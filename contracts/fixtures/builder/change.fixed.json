@@ -70,6 +70,9 @@
   "approval_off": false,
   "can_discard": true,
   "checks": [],
+  "fixed": [
+    "Fix it for me changed \u201cNewer?\u201d: the check is \u201cis true\u201d again."
+  ],
   "refinement": {
     "state": "refined",
     "said": "Fixed on practice systems in 1 round. It\u2019s checked again like any change.",

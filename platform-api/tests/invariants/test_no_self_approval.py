@@ -50,6 +50,8 @@ from platform_api.orchestration.service import Decided, DecisionRefused
 from platform_api.shared import N8nExecutionId
 from tests.conftest import PostgresUrls
 from tests.support import ALICE, BOB, CAROL, LOCAL_ENV
+from tests.test_change_refinements import Lab as RefineLab
+from tests.test_change_refinements import fixed_change, made_on
 from tests.test_drafted_workflows import WORDS, Lab, lab
 from tests.test_fix_approval import READ as FIX_READ
 from tests.test_fix_approval import FixLab, fix_lab
@@ -249,6 +251,48 @@ failed, counted on the version in use the change was made from (ADR 0055, amende
 Carol, who is no Approver, plays every other part, and Bob none."""
 
 
+@pytest.fixture
+async def refine_lab(fix_lab: FixLab) -> AsyncIterator[RefineLab]:
+    yield made_on(fix_lab)
+
+
+async def test_who_asked_a_fix_of_a_change_never_approves_it_even_after_it_opened_again(
+    refine_lab: RefineLab,
+):
+    """I15 (ADR 0055, amended 13 Dec 2026). Alice asked Fix it for me on Carol's change, and
+    Carol opened it again, which put the fix in her copy, and pressed Done. Dave asked an earlier
+    fix the change kept. Both fixes may ride in the candidate, so neither approves its Deploy to
+    live, and Bob does."""
+    await fixed_change(refine_lab)
+    async with refine_lab.fix_lab.db.transaction("builder") as uow:
+        await uow.conn.execute(
+            "INSERT INTO builder.change_refinements (fix_id, change_id, digest, asked_by,"
+            " started_at, ends_by, refined_digest, refined_key, proposed_at)"
+            " VALUES ('fix_dave', %s, 'before', 'dave', %s, %s, 'kept', 'key', %s)",
+            (CHANGE, uow.now, uow.now, uow.now),
+        )
+    reopened = await refine_lab.changes.open(refine_lab.use_case_id, CAROL)
+    assert getattr(reopened, "state", None) == "open"
+    done = await refine_lab.changes.done(CHANGE, CAROL)
+    assert getattr(done, "state", None) in ("read_back", "checked"), done
+    await refine_lab.simulations.settle()
+    pressed = await refine_lab.changes.deploy(CHANGE, CAROL)
+    assert getattr(pressed, "state", None) == "sent", pressed
+    await refine_lab.fix_lab.lab.approvals.work_once()
+    deploy = await refine_lab.fix_lab.deploys.of_subject(CHANGE)
+    assert deploy is not None and deploy.approval_id is not None
+    approval_id = str(deploy.approval_id)
+
+    for party in ("alice", "dave"):
+        page = await refine_lab.fix_lab.page(approval_id, user=party)
+        assert (page["you_can_decide"], page["why_not"]) == (False, WHY_NOT[Refusal.OWN_WORK])
+        refused = await refine_lab.fix_lab.decide(approval_id, party)
+        assert refused.status_code == 403, f"{party} asked a fix in it"
+
+    decided = await refine_lab.fix_lab.decide(approval_id, "bob")
+    assert decided.status_code == 201, decided.text
+
+
 @pytest.mark.parametrize("dave", FIX_OF_A_CHANGE_PARTIES)
 async def test_a_party_to_a_fix_of_a_change_never_approves_it(
     fix_lab: FixLab, dave: Callable[[FixLab, str], Awaitable[Mapping[str, str]]]
@@ -265,8 +309,10 @@ async def test_a_party_to_a_fix_of_a_change_never_approves_it(
     if (refiner := part.get("refined_by")) is not None:
         async with fix_lab.db.transaction("builder") as uow:
             await uow.conn.execute(
-                "UPDATE builder.changes SET refined_by = %s WHERE change_id = %s",
-                (refiner, CHANGE),
+                "INSERT INTO builder.change_refinements (fix_id, change_id, digest, asked_by,"
+                " started_at, ends_by, refined_digest, refined_key, proposed_at)"
+                " VALUES ('fix_refined', %s, 'before', %s, %s, %s, 'kept', 'key', %s)",
+                (CHANGE, refiner, uow.now, uow.now, uow.now),
             )
     answerer = part.get("answerer")
     if answerer is not None:

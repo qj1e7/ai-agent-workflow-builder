@@ -463,6 +463,7 @@
     "changes": [
       "Now runs every Monday at 17:00."
     ],
+    "fixed": [],
     "checks": [
       {
         "check": "every_scenario_passed",

@@ -641,3 +641,13 @@ Small fixes, one wording for one fact. Nothing here writes anything or loosens a
 
 - **One pill per person.** A workflow, a fix or a change that waits for an Approver reads "Needs you" to each Approver who may decide it, as Home's row does, and "Waiting for approval" to everyone else. A workflow's page, the Workflows list and the board draw it from the same list as Home.
 - **One title per kind.** Needs you and the approval page lead with the same words: "Deploy to live, from Carol’s draft", "Deploy to live, a fix from Alice’s request", "Deploy to live, a change from Alice’s sandbox copy" and "Deploy to live again, after a system changed". The Home row says which kind it is, so the Portal never guesses it.
+
+## What Fix it for me changed, 13 Dec 2026 (I27)
+
+When Fix it for me made a change's candidate, the Approver's page and the change panel said only what differs from the version in use, such as "Changed the note.". Nothing said the AI made it, or what it set. Now each block the fix changed gets one line after the code's own lines, in the same list: the block, then what it set, with "again" when that is what the version in use has. The code's lines stay as they are and still list everything that differs from the version in use. The fix's line is help for the reader, never the check (principle 6). The Teams card's In short names it too.
+
+A value shows only where it is never secret: a condition's comparison, in n8n's own words such as "is true", and the settings a change line may show (a place, a repository, an address's host, what a Tell posts). Every other setting is named and never shown, such as "the title changed", since it may hold what a person typed. At most 3 settings show for a block, and the rest are counted.
+
+Where to click: Tours, "Bob approves a fixed change".
+
+New words: "Fix it for me changed “Newer?”: the check is “is true” again.", and for the other settings a fix may change, "the value the check compares with", "what the check reads", "a field’s value", "the place it reads", "the place it proposes in", "the title", "the text", "the subject", "it posts …" for a Tell, "the agent’s input", "the address", "a query value", "the owner", "the repository" and "the message", each followed by "is …" where its value may show, else "changed", or "was removed".

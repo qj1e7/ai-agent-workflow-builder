@@ -1054,7 +1054,7 @@ button.dneeds .dcount { background: #ffd7d2; color: #7d1209; }
   </div>
   <div class="demo">
     <div class="ctl"><span class="lbl" id="tasks-l">Play</span><div class="seg" id="tasks" role="group" aria-labelledby="tasks-l">
-      <button type="button" data-t="morning">Morning check</button><button type="button" data-t="words">Ask in my words</button><button type="button" data-t="edit">Change by talking</button><button type="button" data-t="cant">Something it can’t do</button><button type="button" data-t="decline">Bob declines</button><button type="button" data-t="browse">Browse</button><button type="button" data-t="n8n">Change in the sandbox</button><button type="button" data-t="draft">Draft a workflow</button><button type="button" data-t="tidy">Tidy a draft in the sandbox</button><button type="button" data-t="setupyes">Bob approves a draft</button><button type="button" data-t="setupoff">Bob opens a draft, Slack not added</button><button type="button" data-t="setupsent">Bob opens a draft Carol sent</button><button type="button" data-t="psetup">Bob approves a set-up</button><button type="button" data-t="chgyes">Bob approves a change</button><button type="button" data-t="access">Access review</button><button type="button" data-t="apoff">Bob turns approval off</button><button type="button" data-t="explain">Explain</button><button type="button" data-t="arun">Bob reviews an access review</button><button type="button" data-t="syschg">A system’s address changed</button>
+      <button type="button" data-t="morning">Morning check</button><button type="button" data-t="words">Ask in my words</button><button type="button" data-t="edit">Change by talking</button><button type="button" data-t="cant">Something it can’t do</button><button type="button" data-t="decline">Bob declines</button><button type="button" data-t="browse">Browse</button><button type="button" data-t="n8n">Change in the sandbox</button><button type="button" data-t="draft">Draft a workflow</button><button type="button" data-t="tidy">Tidy a draft in the sandbox</button><button type="button" data-t="setupyes">Bob approves a draft</button><button type="button" data-t="setupoff">Bob opens a draft, Slack not added</button><button type="button" data-t="setupsent">Bob opens a draft Carol sent</button><button type="button" data-t="psetup">Bob approves a set-up</button><button type="button" data-t="chgyes">Bob approves a change</button><button type="button" data-t="chgfix">Bob approves a fixed change</button><button type="button" data-t="access">Access review</button><button type="button" data-t="apoff">Bob turns approval off</button><button type="button" data-t="explain">Explain</button><button type="button" data-t="arun">Bob reviews an access review</button><button type="button" data-t="syschg">A system’s address changed</button>
     </div></div>
     <div class="ctl"><span class="lbl" id="finder-l">Repository finder</span><div class="seg" id="finderSeg" role="group" aria-labelledby="finder-l"><button type="button" data-finder="one">One match</button><button type="button" data-finder="several">Several</button><button type="button" data-finder="none">None</button><button type="button" data-finder="looking">Looking</button><button type="button" data-finder="slow">Slow</button><button type="button" data-finder="reach">Can’t reach GitHub</button><button type="button" data-finder="unchecked">Not checked</button><button type="button" data-finder="operator">Not an Operator</button></div></div>
     <div class="ctl"><span class="lbl" id="cause-l">Why it stopped</span><div class="seg" id="causeSeg" role="group" aria-labelledby="cause-l"><button type="button" data-cause="quiet">No answer</button><button type="button" data-cause="moved">A field moved</button><button type="button" data-cause="refused">Refused the read</button><button type="button" data-cause="model">AI model refused</button></div></div>
@@ -2344,6 +2344,10 @@ const chgLines = (n, sched, yes) => [
   !sameS(sched, n.sched) ? ['Now runs', `${lower(long(sched))}.`] : null,
   yes !== n.yes ? [yes ? 'Added' : 'Deleted', '“Ask an Approver”.'] : null,
 ].filter(Boolean);
+/* I27: when Fix it for me made the candidate, each block it changed gets one line after the code's lines: the block, then what it set,
+   with "again" when that is what the version in use has. It is help for the reader, never the check: the code's lines above still list
+   everything that differs from the version in use. */
+const fixLines = (c) => (c.fixed || []).map(([block, set]) => ['Fix it for me changed', `${block}: ${set}.`]);
 function chgView(id) {
   const c = W.chg;
   const n = W.wf[id];
@@ -2357,7 +2361,7 @@ function chgView(id) {
   const risk = noYes ? `<ul class="parts"><li class="pt wide" data-s="note"><span class="ic" aria-hidden="true">!</span><span class="v"><span><b>${nw('Creates each ticket with no approval on each run')}</b></span><span class="s">${nw('Without “Ask an Approver”, nobody sees a ticket before it is made.')}</span></span></li></ul>` : `<p>${nw('Nothing looks risky.')}</p>`;
   return `<div class="pv" data-live="chgp" data-wf="${id}">
     <div class="pv-head"><div><p class="pv-kind">${nw('Deploy to live, a change from Alice’s sandbox copy')}</p><h3>${n.name}</h3></div><span class="pill lg" data-s="${ps}">${pt}</span></div>
-    <div class="pv-sec"><h4>${nw('What changed')}</h4><ul class="caps">${c.lines.map(([k, t]) => `<li><b>${k}</b> ${t}</li>`).join('')}</ul><p class="small muted">${nw(`Version ${n.ver} keeps running until an Approver says yes.`)}</p></div>
+    <div class="pv-sec"><h4>${nw('What changed')}</h4><ul class="caps">${[...c.lines, ...fixLines(c)].map(([k, t]) => `<li><b>${k}</b> ${t}</li>`).join('')}</ul><p class="small muted">${nw(`Version ${n.ver} keeps running until an Approver says yes.`)}</p></div>
     <div class="pv-sec"><h4>${nw('What looks risky')}</h4>${risk}</div>
     <!-- 12 Dec walk: the practice run sits above the buttons, as on a draft's page, so a failed case is read before the yes. -->
     <div class="pv-ticks" role="group" aria-label="Practice run">${simTick()}</div>
@@ -2428,7 +2432,7 @@ async function publishEdit() {
   await fold();
   /* I3: after Done, the panel says what changed before Deploy to live: the practice result, then one plain line per change, from the
      same chgLines the Approver's page lists, so both pages say the same thing. No heading, and no raw n8n settings. */
-  const said = W.chg.lines.map(([verb, rest]) => `<p class="small">${nw(`${verb} ${rest}`)}</p>`).join('');
+  const said = [...W.chg.lines, ...fixLines(W.chg)].map(([verb, rest]) => `<p class="small">${nw(`${verb} ${rest}`)}</p>`).join('');
   return pushCard(`<div class="card"><div class="c-head"><b>${nw('Checked on practice systems')}</b><span class="pill">Draft</span></div><p>${n.name}.</p>${simDone('')}<div class="chg-said">${said}</div><div class="c-foot"><span class="c-left"></span><span class="c-act"><button class="btn sm" type="button" data-chgdeploy="${id}">${nw('Deploy to live')}</button></span></div></div>`, 'safety', 'I checked your copy in the sandbox.');
 }
 async function deployChange(id) {
@@ -4959,6 +4963,13 @@ Object.assign(TASKS, {
       await wait(1000);
       await tap(vis('[data-chgok]'));
       chgDecide(true);
+    },
+  },
+  chgfix: {
+    start: () => scene({ user: 'bob', chg: { id: 'fastapi', status: 'sent', sched: WORLD.wf.fastapi.sched, yes: true, parts: ['Changed the note'], lines: [['Changed', 'the note.']], fixed: [['“Newer?”', 'the check is “is true” again']] } }, true),
+    async run() {
+      await wait(700);
+      await showPage('chg:fastapi', false, 'chat');
     },
   },
   setupsent: {

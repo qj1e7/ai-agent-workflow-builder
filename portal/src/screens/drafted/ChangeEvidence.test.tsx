@@ -26,6 +26,15 @@ const buttons = (html: string) => [...html.matchAll(/<button\b[^>]*>([\s\S]*?)<\
 const links = (html: string) => [...html.matchAll(/<a\b[^>]*href="([^"]*)"[^>]*>([\s\S]*?)<\/a>/g)].map((m) => [text(m[2] ?? ''), m[1]])
 
 describe('the approval page for a change to a live workflow', () => {
+  it('names what Fix it for me set after the platform’s own lines, when it made the candidate (I27)', () => {
+    const line = 'Fix it for me changed “Newer?”: the check is “is true” again.'
+    const change = CHANGE.change
+    if (!change) throw new Error('the fixture is a change')
+    const words = text(draw({ ...CHANGE, change: { ...change, fixed: [line] } }))
+    expect(words).toContain(`What changed Now runs every Monday at 17:00. ${line} Version 1 keeps running until an Approver says yes.`)
+    expect(text(draw(CHANGE))).not.toContain('Fix it for me changed')
+  })
+
   it('leads with what changed, then the checks, then what it reads and changes', () => {
     const words = text(draw(CHANGE))
     expect(words).toContain('Deploy to live, a change from Carol’s sandbox copy')

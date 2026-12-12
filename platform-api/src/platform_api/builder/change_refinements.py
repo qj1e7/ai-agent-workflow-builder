@@ -32,6 +32,13 @@ from platform_api.builder.fix_parts import (
     ModelCall,
     refine_token,
 )
+from platform_api.builder.fixed_values import (
+    FIXED_VALUES,
+    FixedValue,
+    fixed_lines,
+    fixed_values,
+    logged,
+)
 from platform_api.builder.fixes import (
     NOT_READY,
     OFF,
@@ -141,6 +148,8 @@ class ChangeRefineRow:
     handed_back_why: str | None
     simulated: Mapping[str, Mapping[str, Any]]
     replaced_at: datetime | None
+    changed: tuple[FixedValue, ...]
+    """What the fix it kept set, as platform-api found it (ADR 0055, amended 13 Dec 2026)."""
 
     def state(self, now: datetime) -> RefinementState:
         if self.refined_digest is not None:
@@ -455,17 +464,50 @@ class ChangeRefinements:
             raise NotStored(NOT_READY, 503)
         if laid.grade != "can_run":
             raise NotStored(UNSAFE)
+        values = fixed_values(original, plan, await self._in_use(change_id))
         kept = await self._changes.keep_refined(
             change_id,
             row.digest,
             laid.document,
             row.asked_by,
-            lambda conn, refined: _mark_refined(conn, fix_id, refined, key, self._db.clock()),
+            lambda conn, refined: _mark_refined(
+                conn, fix_id, refined, key, self._db.clock(), values
+            ),
         )
         if isinstance(kept, Refused):
             raise NotStored(kept.words, 409)
-        log.info("change refinement %s: kept a new candidate of %s", fix_id, change_id)
+        log.info(
+            "change refinement %s: kept a new candidate of %s, asked by %s. It changed %s",
+            fix_id,
+            change_id,
+            row.asked_by,
+            logged(values),
+        )
         return FixRevisionOut(version=ran.version, digest=named_digest(kept))
+
+    async def fixed(self, change_id: str, digest: str | None) -> list[str]:
+        """What Fix it for me set, one line for each block, while the candidate `digest` is the
+        version it kept. Nothing once the candidate is another."""
+        if digest is None:
+            return []
+        async with self._db.connection("builder") as conn:
+            rows = await _rows_of(conn, change_id)
+        kept = next((r for r in rows if r.refined_digest == digest), None)
+        return [] if kept is None else fixed_lines(kept.changed)
+
+    async def _in_use(self, change_id: str) -> WorkflowPlan | None:
+        """The plan of the version in use the change was made from."""
+        async with self._db.connection("builder") as conn:
+            found = await (
+                await conn.execute(
+                    "SELECT use_case_id, base_version FROM builder.changes WHERE change_id = %s",
+                    (change_id,),
+                )
+            ).fetchone()
+        if found is None:
+            return None
+        ran = await self._drafted.version_plan(found["use_case_id"], int(found["base_version"]))
+        return None if ran is None else ran.plan
 
     async def time_zone(self, fix_id: str) -> str | None:
         """The time zone the change's candidate runs on, which the refinement keeps."""
@@ -527,8 +569,9 @@ def _holds(
     row: ChangeRefineRow, digest: str, now: datetime, regraded: datetime | None, released: int
 ) -> bool:
     """The refinement belongs to the candidate `digest`: the fixed version it kept, or the
-    candidate it started from while it runs or once it ended without a fix. A fix lost when the
-    copy opened again (I15) leaves a candidate that was never fixed. A start the runtime never
+    candidate it started from while it runs or once it ended without a fix. Opening the change
+    again keeps the fixed version in the copy (I15), so a candidate a person changed after the
+    fix is a new one, never fixed. A start the runtime never
     took tried nothing, and a fix that ran out of time kept nothing, so none of them holds it.
     Nor does one that ended without a fix once the candidate's outdated result was tried again
     since it began, `regraded`, while fewer than MOST_RELEASED of its fixes were `released`
@@ -556,7 +599,12 @@ def _ran_out(row: ChangeRefineRow, now: datetime) -> bool:
 
 
 async def _mark_refined(
-    conn: Connection, fix_id: str, refined: str, key: str, now: datetime
+    conn: Connection,
+    fix_id: str,
+    refined: str,
+    key: str,
+    now: datetime,
+    values: Sequence[FixedValue],
 ) -> None:
     """The fixed candidate's digest, kept in the transaction that makes it the candidate, while
     the refinement still runs: one that ended, or whose time ran out while `store` laid the plan
@@ -565,9 +613,9 @@ async def _mark_refined(
     if row is None or row.ended or now >= row.ends_by:
         raise NotStored(ENDED, 409)
     await conn.execute(
-        "UPDATE builder.change_refinements SET refined_digest = %s, refined_key = %s"
-        " WHERE fix_id = %s",
-        (refined, key, fix_id),
+        "UPDATE builder.change_refinements SET refined_digest = %s, refined_key = %s,"
+        " changed = %s WHERE fix_id = %s",
+        (refined, key, json(FIXED_VALUES.dump_python(list(values), mode="json")), fix_id),
     )
 
 
@@ -596,7 +644,7 @@ async def _rounds(conn: Connection, fix_id: str) -> list[RefinementRoundView]:
 SELECT: Final[LiteralString] = (
     "SELECT fix_id, change_id, digest, asked_by, started_at, ends_by, refined_digest,"
     " refined_key, unchanged, proposed_at, handed_back_at, handed_back_why, simulated,"
-    " replaced_at FROM builder.change_refinements"
+    " replaced_at, changed FROM builder.change_refinements"
 )
 
 
@@ -630,4 +678,5 @@ def _from(r: Mapping[str, Any]) -> ChangeRefineRow:
         handed_back_why=r["handed_back_why"],
         simulated=cast(Mapping[str, Mapping[str, Any]], r["simulated"] or {}),
         replaced_at=r["replaced_at"],
+        changed=tuple(FIXED_VALUES.validate_python(r["changed"] or [])),
     )

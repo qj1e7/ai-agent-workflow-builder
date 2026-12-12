@@ -70,5 +70,6 @@
   "approval_off": true,
   "can_discard": true,
   "checks": [],
+  "fixed": [],
   "refinement": null
 }
