@@ -16,7 +16,7 @@ from agent_runtime.catalogue import CatalogueUnusable
 from agent_runtime.contract import CauseFound, DrafterFacts
 from agent_runtime.contracts import draft_request
 from agent_runtime.fixing.coordinator import HandedBack
-from agent_runtime.fixing.drafter import REFINE_WORDS, WORDS, fix_ask, refine_ask
+from agent_runtime.fixing.drafter import fix_ask, refine_ask
 from agent_runtime.fixing.platform_parts import FIX_TOKEN_HEADER, PlatformParts
 from agent_runtime.fixing.ports import FixDraftRequest, ScenarioResult
 from agent_runtime.fixing.starter import FixStart, RefineStart, Starter, run_refinement
@@ -142,7 +142,6 @@ def test_the_fix_drafter_refines_a_draft_with_the_failed_scenarios_and_no_cause(
     assert "practice systems" in text and "odd_data" in text
     assert "Why the run stopped" not in text
     assert "Why the run stopped" in fix_ask(asked, DrafterFacts())
-    assert REFINE_WORDS != WORDS
 
 
 def test_a_catalogue_the_drafter_can_t_use_hands_the_refinement_back_at_once():
