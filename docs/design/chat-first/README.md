@@ -515,3 +515,13 @@ The practice tick means every case passed. When a case failed or couldn't be tri
 Where to click: play "Bob approves a draft" for the page, and "Bob opens a draft, Slack not added" for a risk in place of the tick.
 
 New words: "When", "Does", "Changes", "Nothing else.", "Practice run: 5 of 6 cases passed, 1 not tried" and "Practice run: 1 of 6 cases failed, 1 not tried". The last two are the app's, as the sample drafts pass every case.
+
+## Test run on every draft, 9 Dec 2026 (ADR 0061, amended, I6)
+
+An Operator may press Test run on a draft before Deploy to live. It tries the draft's practice cases again on practice systems, writes nothing, and puts the new result where the last one was. It stands beside Deploy to live on a drafted workflow's card, and on a Planner draft's page and panel. Deploy to live stays the one main button.
+
+Test run shows only when a press would start one. It goes while a try is going, and while a deploy of the draft is on its way, so the result the Approver decides beside stays. Once the deploy's test run stopped, the page's Test run is the one in the section on 6 Dec (W16d).
+
+Where to click: draft one of the sample drafts as Alice, answer its questions, then press Test run. Press Deploy to live, and Test run is gone.
+
+New words: none on the sketch. A press that comes too late says "It’s on its way to live, so its practice result stays as it is." or "Deploy to live tested it since, so it isn’t tried on practice systems again."

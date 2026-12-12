@@ -15,7 +15,14 @@ import psycopg
 import pytest
 
 from platform_api.builder.moves import Restored
-from platform_api.builder.simulations import NO_SIMULATION, SIMULATING, Simulations
+from platform_api.builder.simulations import (
+    NO_SIMULATION,
+    ON_ITS_WAY,
+    SIMULATING,
+    TESTED_SINCE,
+    DraftVersion,
+    Simulations,
+)
 from platform_api.builder.use_case_simulations import UseCaseSimulations
 from platform_api.builder.watchlist import MovedToN8n
 from platform_api.db import Database
@@ -402,3 +409,149 @@ async def test_i2_a_layout_s_approval_page_shows_the_practice_result_the_operato
     shown = page.json()["simulation"]
     assert (shown["state"], shown["tried"], shown["passed"]) == ("done", 6, 5)
     assert shown["can_try_again"] is False
+
+
+async def test_i6_an_operator_tries_a_draft_again_on_practice_systems_after_its_try_finished(
+    tried: Tried,
+):
+    """I6 (team lead, 8 Dec; ADR 0061, amended 9 Dec 2026): Test run on every draft before
+    Deploy to live. On a draft no deploy has moved, it tries the draft's version on practice
+    systems again, in the sandbox n8n only. It writes no deploy record, starts no run and leaves
+    the draft a draft. An Approver can't, and a second press while it goes starts nothing."""
+    use_case_id = await fresh(tried)
+    await tried.simulations.settle()
+    calls_before = len(tried.own.n8n.calls)
+    before = await _deploys_and_runs(tried)
+
+    done = (await tried.check(use_case_id))["simulation"]
+    assert (done["state"], done["can_try_again"]) == ("done", True)
+    assert (await tried.check(use_case_id, "bob"))["simulation"]["can_try_again"] is False
+    assert (await tried.again(use_case_id, 1, "bob")).status_code == 403
+
+    tried.driver.hold = asyncio.Event()
+    r = await tried.again(use_case_id, 1)
+    assert r.status_code == 200, r.text
+    assert r.json()["simulation"]["state"] == "running"
+    running = await tried.again(use_case_id, 1)
+    assert (running.status_code, running.json()["detail"]) == (409, SIMULATING)
+    tried.driver.hold.set()
+    await tried.simulations.settle()
+
+    assert (await tried.check(use_case_id))["simulation"]["state"] == "done"
+    assert len(tried.driver.versions) == 2, "the same version, tried again in the sandbox n8n"
+    assert len(tried.own.n8n.calls) == calls_before, "the platform's n8n is never called"
+    view = await tried.own.lab.call("alice", "GET", f"/api/v1/use-cases/{use_case_id}")
+    assert view.json()["state"] == "draft"
+    assert await _deploys_and_runs(tried) == before, "no deploy record and no run"
+
+
+async def fresh(tried: Tried) -> str:
+    """A draft the Planner laid out that no deploy has moved."""
+    created = await tried.own.create()
+    assert created.status_code == 201, created.text
+    return created.json()["use_case_id"]
+
+
+async def _deploys_and_runs(tried: Tried) -> tuple[int, int]:
+    db = tried.own.lab.h.db
+    async with db.connection("builder") as conn:
+        deploys = await (await conn.execute("SELECT count(*) AS n FROM builder.deploys")).fetchone()
+    async with db.connection("orchestration") as conn:
+        runs = await (await conn.execute("SELECT count(*) AS n FROM orchestration.runs")).fetchone()
+    assert deploys is not None and runs is not None
+    return deploys["n"], runs["n"]
+
+
+async def test_i6_a_workflow_that_is_on_is_not_tried_again_once_its_try_finished(tried: Tried):
+    """Test run on practice systems is for a draft. A workflow that is on keeps its result."""
+    use_case_id, _ = await made(tried.own, on=True)
+    await tried.simulations.settle()
+
+    assert (await tried.check(use_case_id))["simulation"]["can_try_again"] is False
+    refused = await tried.again(use_case_id, 1)
+    assert refused.status_code == 409
+
+
+async def test_safety_i6_the_practice_result_stays_while_a_deploy_of_the_draft_goes(
+    tried: Tried,
+):
+    """The Approver decides beside the practice result, so nobody replaces or blanks it while a
+    deploy of the draft waits for a yes, is approved or is tested (the safety review of I6). The
+    start checks again by itself, for a deploy pressed since the page was read."""
+    use_case_id = await fresh(tried)
+    await tried.simulations.settle()
+    shown = (await tried.check(use_case_id))["simulation"]
+    assert shown["can_try_again"] is True
+    planner = tried.own.planner
+    await planner.switch.turn_on(BOB)
+
+    async def stays() -> None:
+        assert (await tried.check(use_case_id))["simulation"] == {**shown, "can_try_again": False}
+        refused = await tried.again(use_case_id, 1)
+        assert (refused.status_code, refused.json()["detail"]) == (409, ON_ITS_WAY)
+        document = (await version_row(tried.own, use_case_id, 1))["document"]
+        draft = DraftVersion(use_case_id, document)
+        assert not await tried.simulations.again(workflow_digest(document), document, draft)
+        assert len(tried.driver.versions) == 1, "never tried again"
+
+    assert (await planner.press(use_case_id)).status_code == 200
+    link = (await planner.read(use_case_id))["approval_link"]
+    await stays()
+    assert (await planner.approve(link.rsplit("/", 1)[1])).status_code == 201
+    await stays()
+    planner.runs.passes = False
+    await planner.work()
+    deploy = await planner.deploys.latest(use_case_id)
+    assert deploy is not None and deploy.state == "moved"
+    await stays()
+
+
+async def test_i6_a_declined_draft_may_be_tried_again(tried: Tried):
+    use_case_id = await fresh(tried)
+    await tried.simulations.settle()
+    planner = tried.own.planner
+    await planner.switch.turn_on(BOB)
+    assert (await planner.press(use_case_id)).status_code == 200
+    approval_id = (await planner.read(use_case_id))["approval_link"].rsplit("/", 1)[1]
+    page = await tried.own.lab.call("bob", "GET", f"/api/v1/deploy-approvals/{approval_id}")
+    declined = await tried.own.lab.call(
+        "bob",
+        "POST",
+        f"/api/v1/deploy-approvals/{approval_id}/decisions",
+        {"verdict": "decline", "digest": page.json()["digest"], "reason": "Not needed"},
+    )
+    assert declined.status_code == 201, declined.text
+    await planner.work()
+
+    assert (await tried.check(use_case_id))["simulation"]["can_try_again"] is True
+    assert (await tried.again(use_case_id, 1)).status_code == 200
+
+
+async def test_i6_a_version_whose_deploy_s_test_run_failed_keeps_only_the_platform_s_test_run(
+    tried: Tried,
+):
+    """One Test run for one draft (ADR 0061, amended 9 Dec 2026): the version whose deploy's test
+    run failed is test-run in the platform's n8n, never on practice systems too. A new version of
+    the draft, as a time saved on it makes, is a fresh one again."""
+    use_case_id = await fresh(tried)
+    await tried.simulations.settle()
+    planner = tried.own.planner
+    await planner.approval_off()
+    planner.runs.fails = True
+    assert (await planner.press(use_case_id)).status_code == 200
+    await planner.work()
+
+    page = (await tried.own.lab.call("alice", "GET", f"/api/v1/use-cases/{use_case_id}")).json()
+    assert (page["state"], page["test_run_refused"]) == ("draft", None)
+    assert (await tried.check(use_case_id))["simulation"]["can_try_again"] is False
+    refused = await tried.again(use_case_id, 1)
+    assert (refused.status_code, refused.json()["detail"]) == (409, TESTED_SINCE)
+
+    path = f"/api/v1/use-cases/{use_case_id}/schedule"
+    time = {"day": "every_day", "at": "06:45", "expected_version": page["version"]}
+    saved = await tried.own.lab.call("alice", "PUT", path, time)
+    assert saved.status_code == 200, saved.text
+    await tried.simulations.settle()
+    page = (await tried.own.lab.call("alice", "GET", f"/api/v1/use-cases/{use_case_id}")).json()
+    assert page["state"] == "draft" and page["test_run_refused"] is not None
+    assert (await tried.check(use_case_id))["simulation"]["can_try_again"] is True

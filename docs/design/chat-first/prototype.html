@@ -3972,7 +3972,7 @@ function dFoot(d) {
   const wait = left ? (left === 1 ? 'Answer 1 question first' : `Answer this question, then ${left - 1} more`) : n ? 'Waiting for an Operator to add a key' : nw(`Fix ${fails} ${fails === 1 ? 'check' : 'checks'} first`);
   const off = APPR.on || n || fails ? '' : nw('Approval is off, so it goes live as soon as you deploy it.');
   const said = d.status === 'declined' ? nw(`${dDeclined(d)} Nothing went live.`) : d.cancelled ? 'This revision cancelled the waiting approval.' : off;
-  return [said, `<button class="btn ghost sm" type="button" data-dask="${k}">Ask for a change</button>${W.maint && SBX === 'built' ? `<button class="btn ghost sm" type="button" data-dn8n="${k}">${nw('Edit in the sandbox')}</button>` : ''}${n || fails ? `<span class="waiting dwait">${wait}</span>` : SBX === 'building' ? `<span class="waiting dwait">${nw('Waiting for the sandbox')}</span>` : SBX === 'refused' ? `<span class="waiting dwait">${nw('Ask for a change first')}</span>` : SBX === 'silent' ? `<button class="btn sm" type="button" data-sbxagain>${nw('Try again')}</button>` : `<button class="btn sm" type="button" data-dsend="${k}">${nw('Deploy to live')}</button>`}`];
+  return [said, `<button class="btn ghost sm" type="button" data-dask="${k}">Ask for a change</button>${W.maint && SBX === 'built' ? `<button class="btn ghost sm" type="button" data-dn8n="${k}">${nw('Edit in the sandbox')}</button>` : ''}${n || fails ? `<span class="waiting dwait">${wait}</span>` : SBX === 'building' ? `<span class="waiting dwait">${nw('Waiting for the sandbox')}</span>` : SBX === 'refused' ? `<span class="waiting dwait">${nw('Ask for a change first')}</span>` : SBX === 'silent' ? `<button class="btn sm" type="button" data-sbxagain>${nw('Try again')}</button>` : `${W.user !== 'bob' && d.status !== 'test_failed' ? `<button class="btn ghost sm" type="button" data-dtest="${k}"${d.simAgain ? ' disabled aria-busy="true"' : ''}>${nw('Test run')}</button>` : ''}<button class="btn sm" type="button" data-dsend="${k}">${nw('Deploy to live')}</button>`}`];
 }
 /* Discard sits last on a draft its drafter can still drop, and asks first. It withdraws an approval still waiting, removes the sandbox copy, and the draft leaves every list. The record stays. Not while it is drafting, open in the sandbox, approved or set up. */
 const dCanDiscard = (d) => W.user === 'alice' && ['draft', 'sent', 'declined'].includes(d.status);
@@ -4007,7 +4007,7 @@ function dCardInner(d) {
   return `<div class="c-head"><b>${T.name}</b><span class="c-hr"><span class="small muted">Revision ${d.rev}</span><span class="pill" data-s="${ps}">${pt}</span></span></div>
   <div class="dl-scroll">${dLine(d)}</div>
   <p class="c-sent">${dFacts(d).short}</p>
-  ${d.status === 'drafting' ? '' : dNeeded(d).length ? `<p class="small muted">${SIM_WAITING}</p>` : editing && chkFails(d) ? `<p class="small muted">${nw(SIM_CHECKS)}</p>` : simDone(d.status === 'live' ? '' : nw('Deploy to live tests it once more first. That test changes nothing.'), T.untried || [])}
+  ${d.status === 'drafting' ? '' : d.simAgain ? `<p class="small muted" role="status">${nw('Trying it on practice systems.')}</p>` : dNeeded(d).length ? `<p class="small muted">${SIM_WAITING}</p>` : editing && chkFails(d) ? `<p class="small muted">${nw(SIM_CHECKS)}</p>` : simDone(d.status === 'live' ? '' : nw('Deploy to live tests it once more first. That test changes nothing.'), T.untried || [])}
   ${sb}
   ${editing ? `<p class="c-note">${fw('safety', 20, 'success')}<span>${dNote(d)}</span></p>` : ''}
   ${rows ? `<ul class="parts">${rows}</ul>` : ''}
@@ -5093,6 +5093,8 @@ app.addEventListener('click', (e) => {
   if (pick('[data-dchg]')) { const [k, id] = pick('[data-dchg]').dataset.dchg.split('|'); const d = W.dw[k]; d.picking = d.picking === id ? null : id; refresh(); return; }
   if (pick('[data-dstep]')) { const [k, a] = pick('[data-dstep]').dataset.dstep.split('|'); W.dwFocus = k; quiet(dChange(a === 'drop' ? 'remove the approval step' : 'put the approval step back')); return; }
   if (pick('[data-dsend]')) { dSend(pick('[data-dsend]').dataset.dsend); return; }
+  /* I6 (ADR 0061, amended 9 Dec 2026): Test run on every draft before Deploy to live tries its practice cases again, in the sandbox n8n only. It writes nothing, and a pass puts nothing live. It goes while a deploy is on its way, so the result Bob decides beside stays. Once the deploy's test run stopped, Test run is the one on the workflow's page (W16d). */
+  if (pick('[data-dtest]')) { const d = W.dw[pick('[data-dtest]').dataset.dtest]; if (!d || d.simAgain) return; d.simAgain = true; refresh(); wait(1500).then(() => { d.simAgain = false; refresh(); }); return; }
   if (pick('[data-dask]')) { W.dwFocus = pick('[data-dask]').dataset.dask; cin.placeholder = 'Say what to change, like “post at 9 instead”'; cin.focus(); return; }
   if (pick('[data-ddiscard]')) { W.dw[pick('[data-ddiscard]').dataset.ddiscard].discardAsk = true; refresh(); vis(`[data-ddiscardno]`)?.focus(); return; }
   if (pick('[data-ddiscardno]')) { W.dw[pick('[data-ddiscardno]').dataset.ddiscardno].discardAsk = false; refresh(); return; }
