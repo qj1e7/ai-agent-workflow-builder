@@ -1,7 +1,7 @@
 from alembic import op
 
-revision = "0059"
-down_revision = "0058"
+revision = "0062"
+down_revision = "0061"
 
 
 def upgrade() -> None:

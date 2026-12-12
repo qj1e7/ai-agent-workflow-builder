@@ -5,8 +5,10 @@ only whose work is in the version in use is refused (ADR 0061, amended for I28).
 Alice saves the time, and Carol moves it in the sandbox, which makes her the schedule's owner
 (the walk's fix). Once Carol's version is live, a scheduled run is Carol's work: she pressed
 Deploy to live and owns the schedule. So the approval gate refuses her a write of that run, and
-Bob, who took no part, may decide it. Alice's time, and whoever took it over, are no longer in
-the version, so they may decide it too. Whoever took over a time that still runs stays a party.
+Bob, who took no part, may decide it. Once a live version replaced Alice's time, she and
+whoever took it over may decide it too. A draft's authors only grow until it goes live, so on a
+draft they stay parties to its first live version. Whoever took over a time that still runs
+stays a party.
 """
 
 from collections.abc import Iterator
@@ -45,6 +47,8 @@ APPROVER = frozenset({Role.OPERATOR, Role.APPROVER})
 
 
 async def test_neither_who_set_the_time_nor_who_moved_it_approves_a_scheduled_run(c: ChangeLab):
+    """On a draft: a draft's authors only grow until it goes live, so Alice, whose time Carol
+    moved, stays a party to the scheduled runs of its first live version."""
     created = await c.call("carol", "POST", "/api/v1/agent-use-cases", BODY)
     assert created.status_code == 201, created.text
     use_case_id = created.json()["use_case_id"]
@@ -57,7 +61,7 @@ async def test_neither_who_set_the_time_nor_who_moved_it_approves_a_scheduled_ru
     await c.v.own.planner.work()
     assert (await c.v.view(use_case_id))["state"] == "on"
 
-    await none_approves_a_scheduled_run(c, use_case_id, ("carol",), freed=("alice",))
+    await none_approves_a_scheduled_run(c, use_case_id, ("alice", "carol"))
 
 
 async def test_neither_who_set_the_time_nor_whose_change_moved_it_approves_a_scheduled_run(
@@ -160,12 +164,12 @@ async def carol_s_change_moves_the_time_dave_took_over(c: ChangeLab) -> tuple[st
     return use_case_id, deployed["change_id"]
 
 
-async def test_who_moved_the_time_dave_took_over_on_a_draft_approves_no_scheduled_run(
+async def test_who_took_a_draft_s_time_over_or_moved_it_approves_no_scheduled_run(
     c: ChangeLab,
 ):
     """The same on a draft: Carol moves the time Dave took over in the sandbox, and presses
-    Done, so she owns the schedule. Once it is live, she is a party to its scheduled runs, and
-    Dave, whose time no longer runs, may decide them."""
+    Done, so she owns the schedule. A draft's authors only grow until it goes live, so both are
+    parties to the scheduled runs of its first live version."""
     created = await c.call("carol", "POST", "/api/v1/agent-use-cases", BODY)
     assert created.status_code == 201, created.text
     use_case_id = created.json()["use_case_id"]
@@ -179,15 +183,15 @@ async def test_who_moved_the_time_dave_took_over_on_a_draft_approves_no_schedule
     await c.v.own.planner.work()
     assert (await c.v.view(use_case_id))["state"] == "on"
 
-    await none_approves_a_scheduled_run(c, use_case_id, ("carol",), freed=("dave",))
+    await none_approves_a_scheduled_run(c, use_case_id, ("dave", "carol"))
 
 
-async def test_who_moved_a_draft_s_time_is_a_party_when_done_is_lost_after_the_save(
+async def test_who_took_a_draft_s_time_over_stays_a_party_when_done_is_lost_after_the_save(
     c: ChangeLab,
 ):
     """Review of the fix, 13 Dec 2026: Done's connection is lost right after Carol's time is
     saved, so the draft keeps no new version. Carol presses Done again, which finds her owning
-    the schedule, and she is a party to its scheduled runs all the same."""
+    the schedule, and Dave stays a party to its scheduled runs all the same."""
     created = await c.call("carol", "POST", "/api/v1/agent-use-cases", BODY)
     assert created.status_code == 201, created.text
     use_case_id = created.json()["use_case_id"]
@@ -206,7 +210,7 @@ async def test_who_moved_a_draft_s_time_is_a_party_when_done_is_lost_after_the_s
     await c.v.own.planner.work()
     assert (await c.v.view(use_case_id))["state"] == "on"
 
-    await none_approves_a_scheduled_run(c, use_case_id, ("carol",), freed=("dave",))
+    await none_approves_a_scheduled_run(c, use_case_id, ("dave", "carol"))
 
 
 async def test_who_saved_a_new_time_on_the_page_approves_no_scheduled_run(
