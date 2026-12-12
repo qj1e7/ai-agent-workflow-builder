@@ -38,6 +38,8 @@ def load_mock() -> ModuleType:
 
 @pytest.fixture(scope="module")
 def mock_url() -> Iterator[str]:
+    if not MOCK.is_file():
+        pytest.skip("the e2e mock model isn't beside agent-runtime here (CI runs this package alone)")
     server = load_mock().build_server("127.0.0.1", 0)
     thread = threading.Thread(target=server.serve_forever, daemon=True)
     thread.start()

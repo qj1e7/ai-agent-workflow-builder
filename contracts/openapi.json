@@ -37595,7 +37595,7 @@
     },
     "/internal/v1/runs/{run_id}/github/repos/{owner}/{name}": {
       "get": {
-        "description": "The name GitHub answers for now, which a renamed repository's old name leads to.",
+        "description": "The name GitHub answers for now, which a renamed repository's old name leads to. An\napproved repository is answered from the one read that checks its id, and isn't answered\nwhen that read fails.",
         "operationId": "read_repository_internal_v1_runs__run_id__github_repos__owner___name__get",
         "parameters": [
           {
