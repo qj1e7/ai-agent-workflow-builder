@@ -13,8 +13,10 @@ from typing import Any, Final, cast
 
 from platform_api.monitoring import REQUEST_LIMIT_SECONDS, SourceStop, delay_in, not_found_in
 from platform_api.orchestration.node_classes import NODE_CLASSES, NodeClasses, OnType
+from platform_api.wire import OwnError
 
 HTTP_REQUEST: Final = "n8n-nodes-base.httpRequest"
+CODE: Final = "n8n-nodes-base.code"
 OURS: Final = "CUSTOM."
 """Our blocks call only our platform, which reads each source with a limit of its own and answers
 in its own words, so their failures keep those words."""
@@ -40,12 +42,17 @@ _AUTHORITY: Final = re.compile(r"(?P<host>\[[0-9a-f:.]+\]|[^\[\]:]+)(?::[0-9]{1,
 
 def source_of(block: Mapping[str, Any], classes: NodeClasses = NODE_CLASSES) -> str | None:
     """The system the allow list names for one of n8n's own blocks, such as GitHub, or the host
-    an HTTP Request block names in its written address."""
+    an HTTP Request block, or one that reads the address written in it such as RSS Read, names
+    in its written address."""
     node_type = str(block.get("type"))
     if node_type == HTTP_REQUEST:
-        return _host(_parameters(block).get("url"))
+        return written_host(_parameters(block).get("url"))
     entry = classes.entry(node_type)
-    return entry.system if isinstance(entry, OnType) else None
+    if not isinstance(entry, OnType):
+        return None
+    if addresses := {path for use in entry.uses.values() for path in use.address}:
+        return written_host(_parameters(block).get(min(addresses)))
+    return entry.system
 
 
 def _mapping(value: object) -> Mapping[str, Any]:
@@ -56,7 +63,7 @@ def _parameters(block: Mapping[str, Any]) -> Mapping[str, Any]:
     return _mapping(block.get("parameters"))
 
 
-def _host(url: object) -> str | None:
+def written_host(url: object) -> str | None:
     """The host, only when the address writes it out whole before any expression, and only when
     it is a plain host name or address. Anything else, such as a name and password before an @
     or a backslash, which parsers read in different ways, names no host."""
@@ -134,6 +141,54 @@ def limit_ms_of(block: Mapping[str, Any], classes: NodeClasses = NODE_CLASSES) -
     if on == "read" and what not in POSTED_READS.get(node_type, frozenset()):
         return _cut(N8N_LIMIT_MS, "GET")
     return N8N_LIMIT_MS if on in ("read", "notice") else None
+
+
+JS_ERRORS: Final = frozenset(
+    {
+        None,
+        "Error",
+        "TypeError",
+        "ReferenceError",
+        "SyntaxError",
+        "RangeError",
+        "EvalError",
+        "URIError",
+    }
+)
+"""JavaScript's own errors, as n8n names the one a Code block's code threw, and None for a plain
+`throw new Error`. Any other name, such as AxiosError for a request the code made, came from
+somewhere else."""
+
+
+RETURNED_WRONG: Final = re.compile(
+    r"(?:Code doesn't return |A '(?:json|binary)' property isn't |Unknown top-level item key: "
+    r"|Invalid output format\b)"
+)
+"""How n8n 2.42.6's check of what a Code block's code returned begins its words
+(Code/result-validation.js and reserved-key-found-error.js). n8n gives that error no name, as it
+gives none to any error it raised itself, such as a Python runner that isn't there."""
+
+
+def own_error(error: Mapping[str, Any], block: Mapping[str, Any] | None) -> OwnError | None:
+    """Where n8n 2.42.6 says a failed block's own error is, from the error that ended the
+    execution (spikes W9a and W9d, 4 Dec 2026, tests/golden/n8n_executions). n8n reads a block's
+    settings before it runs, so an expression it couldn't read is in a setting of any block, ours
+    included. The rest is read only for n8n's own blocks, since ours fail in the platform's
+    words: an error n8n caught from a Code block's code, or found in what the code returned, is
+    in the code, and one a block raised about its own settings is in a setting. Anything else,
+    such as an answer from where the block called, is neither."""
+    name = error.get("name")
+    if name == "ExpressionError":
+        return "setting"
+    node_type = None if block is None else str(block.get("type"))
+    if node_type is None or node_type.startswith(OURS):
+        return None
+    if node_type == CODE and name is None:
+        message = error.get("message")
+        return "code" if isinstance(message, str) and RETURNED_WRONG.match(message) else None
+    if name == "WrappedExecutionError":
+        return "code" if node_type == CODE and error.get("description") in JS_ERRORS else None
+    return "setting" if name == "NodeOperationError" else None
 
 
 def source_stop(

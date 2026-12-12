@@ -26,7 +26,7 @@ from agent_runtime.release_source import Release, SourceRejected, SourceUnavaila
 from agent_runtime.summary import TemplateSummarizer
 from agent_runtime.version_checker import VersionChecker
 from agent_runtime.vulnerabilities import AdvisoryReader
-from tests.fakes import FakeClock, FakeSource
+from tests.fakes import FakeClock, FakeSource, github_from
 from tests.test_vulnerabilities import LOG4J, Services, nvd_answer, osv_record
 
 LOG4J_ID = "sw_01JC2A3B4C5D6E7F8G9H0J1K2L"
@@ -109,7 +109,7 @@ class Check:
         self.services = services
         advisories: AdvisoryReader | None = services.reader(self.clock) if services else None
         self.checker = VersionChecker(
-            github or FakeSource(["1.2.16", "1.2.14"]),
+            github_from(github or FakeSource(["1.2.16", "1.2.14"])),
             TemplateSummarizer(),
             sleep=self.clock.sleep,
             registries=registries,
@@ -219,10 +219,10 @@ def test_a_registry_outage_is_retried_and_named_as_that_registry():
     result = check.run(log4j())
     assert isinstance(result, TaskFailed)
     assert result.error.message == (
-        "Could not check Log4j: Maven Central returned 503 Service Unavailable three times"
+        "Could not check Log4j: Maven Central had a problem three times in a row"
     )
     assert (
-        "Maven Central answered 503 Service Unavailable (try 1 of 3). "
+        "Maven Central had a problem (try 1 of 3). "
         "Waiting 2 s before trying again." in room_texts(result.events)
     )
 
@@ -232,7 +232,7 @@ def test_an_unknown_package_names_the_registry_that_refused():
     assert isinstance(result, TaskFinished)
     unknown = result.output.findings[0]
     assert unknown.state == "cant_check"
-    assert unknown.detail == "npm answered 404 Not Found."
+    assert unknown.detail == "npm couldn’t find that package."
     # The not_found flag is GitHub's, for a moved repository, so a registry never sets it.
     assert not unknown.not_found
 
@@ -344,7 +344,7 @@ def test_a_registry_outage_stops_trying_when_the_next_try_would_not_fit():
     result = check.run(log4j())
     assert len(slow.calls) == 2
     assert isinstance(result, TaskFailed)
-    assert "Maven Central returned 503 Service Unavailable two times" in result.error.message
+    assert "Maven Central had a problem two times in a row" in result.error.message
 
 
 def test_one_bad_record_for_a_package_leaves_the_other_software_checked():

@@ -1,7 +1,11 @@
-import type { DraftedApprovalView, DraftedSetUpView, DraftedWorkflowView, DraftSettingView, N8nBlockView, UseCaseState } from '../../api/types'
-import type { Station } from '../run/runModel'
-import type { StepIcon } from '../../ui/StepLine'
+import type { ExplainTouch, DeployAgainView, DraftedApprovalView, DraftedItemView, DeployView, ExplainFlag, DraftedWorkflowView, DraftSettingView, N8nBlockView, UseCaseState } from '../../api/types'
+import { runWhen } from '../workflows/times'
+import { BLOCK_ICON, type Station } from '../run/runModel'
 import type { StageTone } from '../run/words'
+import { WAITING } from '../run/approvalWords'
+
+/** The platform's own words with each straight apostrophe curled, as every other word on the page has it. */
+export const curly = (words: string): string => words.replaceAll("'", '’')
 
 export interface PillWords {
   readonly label: string
@@ -15,49 +19,131 @@ export const DRAFTING_TITLE = 'Drafting it as an n8n workflow'
 export const ANY_BLOCK = 'Build it with any n8n block'
 
 const DRAFTING: PillWords = { label: 'Drafting', tone: 'new' }
-const DRAFT: PillWords = { label: 'Draft', tone: 'quiet' }
+/** Draft: a drafted workflow before its check is asked for, and a saved card on Workflows. */
+export const DRAFT: PillWords = { label: 'Draft', tone: 'quiet' }
+const DEPLOYING_PILL: PillWords = { label: 'Deploying', tone: 'wait' }
 const IN_N8N: PillWords = { label: 'In n8n', tone: 'quiet' }
-const ON: PillWords = { label: 'On', tone: 'on' }
+export const ON: PillWords = { label: 'On', tone: 'on' }
 const PAUSED: PillWords = { label: 'Paused', tone: 'quiet' }
+const TURNED_OFF: PillWords = { label: 'Turned off', tone: 'bad' }
+const DISCARDED: PillWords = { label: 'Discarded', tone: 'quiet' }
 
 /**
- * The one pill, in ADR 0053's four states: a drafted workflow is a Draft while its one-time check is asked for, given or refused, and
- * reads as the workflow it was set up as (`life`) once that is on or paused. A draft that could not be made has none.
+ * The one pill, on the card and wherever the drafted workflow is listed. While its one-time check waits, the approval's own pill, as
+ * its approval page shows it to the person who asked. A declined draft is still a Draft (W16h A2): its line says who declined it. Once deployed, it reads as the workflow it went live as (`life`):
+ * On, unless that is paused since. A draft that could not be made has none, and is never listed.
  */
+export function draftedPill(state: DraftedItemView['state'], inN8n?: boolean, life?: UseCaseState): PillWords
+export function draftedPill(state: DraftedWorkflowView['state'], inN8n?: boolean, life?: UseCaseState): PillWords | null
 export function draftedPill(state: DraftedWorkflowView['state'], inN8n = false, life?: UseCaseState): PillWords | null {
   switch (state) {
     case 'drafting':
       return DRAFTING
     case 'draft':
       return inN8n ? IN_N8N : DRAFT
-    case 'approved':
-      return life === 'on' ? ON : life === 'paused' ? PAUSED : DRAFT
+    case 'deploying':
+      return DEPLOYING_PILL
+    case 'deployed':
+      return life === 'paused' ? PAUSED : life === 'changed_outside' ? TURNED_OFF : life === 'draft' ? DRAFT : ON
     case 'waiting':
+      return WAITING
     case 'declined':
       return DRAFT
     case 'not_drafted':
       return null
+    case 'discarded':
+      return DISCARDED
   }
 }
 
-/** The one-time check, one line on the card (ADR 0053, item 3): an Approver's yes to this exact version before it first runs. */
-export const ONE_TIME_CHECK = 'An Approver checks it once before it first runs.'
-export const checkedOnceWords = (by: string): string => `${by} checked it once.`
-export const WAITING_FOR_CHECK = 'Waiting for an Approver to check it.'
-/** A version changed after its check, in the platform's own words (`CHANGED`), which name the button beside them. */
-export const CHANGED_SINCE_CHECK = 'Changed since it was approved. Press Turn on to ask for the check again.'
-/** After the check, Turn on works as on any set-up card. */
-export const TURN_ON_NOW = 'Press Turn on. I do a test run, which writes nothing, and turn it on if the test passes.'
+/** The heading of a draft the drafter couldn't make, which its words then don't say again. */
+export const NOT_DRAFTED_TITLE = 'I couldn’t draft that'
 
-export const draftedTitle = (view: Pick<DraftedWorkflowView, 'name' | 'state'>): string => view.name ?? (view.state === 'drafting' ? DRAFTING_TITLE : 'The n8n workflow')
+export const draftedTitle = (view: Pick<DraftedWorkflowView, 'name' | 'state'>): string =>
+  view.name ?? (view.state === 'drafting' ? DRAFTING_TITLE : view.state === 'not_drafted' ? NOT_DRAFTED_TITLE : 'The n8n workflow')
+
+/** Why a draft wasn't made, past the words its heading already says. Empty when they are all it says. */
+export const notDraftedWords = (said: string | null): string => (said ?? '').replace(/^\s*I couldn['’]t draft that\.?\s*/i, '')
 
 export const revisionWords = (revision: number): string => `Revision ${String(revision)}`
+
+/** Where a drafted workflow's card opens again: Home, which puts it in the chat. */
+export const draftedPath = (draftedId: string): string => `/?drafted=${encodeURIComponent(draftedId)}`
+
+/** A drafted workflow's row on Workflows: its name, and when it was saved or sent, in the card's own words. Its pill says the rest. */
+export function draftedRowWords(item: DraftedItemView, now: Date): { readonly name: string; readonly sub: string } {
+  const saved = `Last saved ${runWhen(item.saved_at, now)}.`
+  const sub =
+    item.state === 'waiting'
+      ? `Sent for approval ${runWhen(item.sent_at ?? item.saved_at, now)}.`
+      : item.state === 'deploying'
+        ? DEPLOYING
+        : item.state === 'declined'
+          ? declinedHead(item.declined_by ?? null, item.reason ?? null)
+          : saved
+  return { name: draftedTitle(item), sub }
+}
 
 /** An older revision's card settles into this one line, so only the newest card asks anything. */
 export const settledWords = (revision: number, newest: number): string => `${revisionWords(revision)}. ${revisionWords(newest)} is below.`
 
-export const IN_N8N_WORDS = 'Open in your own n8n space, without its keys.'
-export const inN8nByWords = (name: string): string => `${name} has it open in n8n.`
+export const IN_N8N_WORDS = 'Open in the sandbox editor, with practice keys only.'
+/** The page draws the revision its deploy moved. A newer one waits on its card, whose Deploy to live puts it into the same workflow (W16h A1). */
+export const newerRevisionWords = (revision: number): string => `Revision ${String(revision)} is newer than this page. Deploy it from its card.`
+export const OPEN_THE_DRAFT = 'Open the draft'
+export const inN8nByWords = (name: string): string => `${name} has it open in the sandbox.`
+
+export const EDIT_IN_SANDBOX = 'Edit in the sandbox'
+/** Tries a draft again and writes nothing: on practice systems before its deploy, and in the platform’s n8n once its deploy’s test run stopped (ADR 0061). */
+export const TEST_RUN = 'Test run'
+export const DONE_IN_SANDBOX = 'Done in the sandbox'
+export const STOP_EDITING = 'Stop editing'
+export const SURE_STOP_EDITING = 'Stop editing? What you changed in the sandbox isn’t kept.'
+
+/** Discard sits last on a draft its drafter may drop, and asks first, in Stop editing's way. */
+export const DISCARD = 'Discard'
+export const KEEP_THE_DRAFT = 'Keep the draft'
+export const KEEP_THE_CHANGE = 'Keep the change'
+export const YES_DISCARD = 'Yes, discard it'
+export const DISCARDED_WORDS = 'Discarded. Nothing went live.'
+export const sureDiscard = (view: Pick<DraftedWorkflowView, 'state'>): string =>
+  view.state === 'waiting' ? 'Discard this draft? Its waiting approval is withdrawn, and you can’t get it back.' : 'Discard this draft? You can’t get it back.'
+const SANDBOX_BUILDING = 'Building it in the sandbox.'
+const SANDBOX_BUILT = 'Built in the sandbox. It has only practice keys, which are fake logins, so nothing there reaches a real system.'
+const SANDBOX_NO_ANSWER = 'The sandbox didn’t answer.'
+const REFUSED_ADVICE = 'Ask for a change and say what to do differently.'
+/** The platform's words when it won't deploy a draft because the sandbox didn't answer. Try again stands in their place. */
+export const SANDBOX_DIDNT_ANSWER = 'The sandbox didn’t answer. Try again.'
+
+export interface SandboxLine {
+  readonly words: string
+  readonly refused: boolean
+}
+
+/** Where the draft stands in the sandbox n8n (ADR 0058), as the platform reports it. Nothing where there is no sandbox, or it has no say now. */
+export function sandboxLine(view: Pick<DraftedWorkflowView, 'state' | 'sandbox'>): SandboxLine | null {
+  const sandbox = view.sandbox
+  if (view.state !== 'draft' || sandbox === null || sandbox === undefined) return null
+  switch (sandbox.state) {
+    case 'building':
+      return { words: SANDBOX_BUILDING, refused: false }
+    case 'built':
+      return { words: SANDBOX_BUILT, refused: false }
+    case 'not_answered':
+      return { words: SANDBOX_NO_ANSWER, refused: false }
+    case 'refused': {
+      const said = sandbox.findings.map((finding) => `n8n said: “${finding.replace(/\.$/, '')}”.`).join(' ')
+      const first = sandbox.sent_back ? 'The sandbox refused it, even after I tried a fix.' : 'The sandbox refused it.'
+      return { words: `${first} ${said} ${REFUSED_ADVICE}`, refused: true }
+    }
+    case 'removed':
+    case 'unavailable':
+      return null
+  }
+}
+
+/** Whether Try again stands where Deploy to live would be: the platform won't deploy the draft because the sandbox didn't answer, and nothing else stops it first. */
+export const sandboxTryAgain = (view: Pick<DraftedWorkflowView, 'sandbox' | 'why_not_deploy'>): boolean => view.sandbox?.state === 'not_answered' && view.why_not_deploy !== null && curly(view.why_not_deploy) === SANDBOX_DIDNT_ANSWER
 
 /** What a draft open in n8n says at the left of its foot: how to use it for the person who opened it, and who has it for anyone else. Null when it is not open there. */
 export function inN8nWords(view: Pick<DraftedWorkflowView, 'state' | 'in_n8n'>): string | null {
@@ -69,46 +155,75 @@ export function inN8nWords(view: Pick<DraftedWorkflowView, 'state' | 'in_n8n'>):
 /** The setting the server asks now, or null. */
 export const questionOf = (view: DraftedWorkflowView): DraftSettingView | null => view.settings.find((setting) => setting.id === view.question) ?? null
 
-export const guessesOf = (view: DraftedWorkflowView): DraftSettingView[] => view.settings.filter((setting) => setting.mark === 'guessed')
+/** Guesses the Planner made itself. A team default is a guess too, but it gathers into the Defaults row. */
+export const guessesOf = (view: DraftedWorkflowView): DraftSettingView[] => view.settings.filter((setting) => setting.mark === 'guessed' && setting.how !== 'default')
+
+export const defaultsOf = (view: DraftedWorkflowView): DraftSettingView[] => view.settings.filter((setting) => setting.mark === 'guessed' && setting.how === 'default')
+
+/** Places the person pasted a link to. Each is filled in from the link and can be changed. */
+export const linksOf = (view: DraftedWorkflowView): DraftSettingView[] => view.settings.filter((setting) => setting.mark === 'filled' && setting.how === 'link')
+
+/** What a place is called in words, and what a link to one looks like. Only these three can be pasted. */
+export const PLACE_WORDS: Readonly<Partial<Record<DraftSettingView['kind'], { readonly noun: string; readonly example: string }>>> = {
+  jira_project: { noun: 'Jira project', example: 'https://codesparks.atlassian.net/jira/software/projects/SUP/boards/1' },
+  confluence_page: { noun: 'Confluence page', example: 'https://codesparks.atlassian.net/wiki/spaces/SUP/pages/4821/Release+notes' },
+  repository: { noun: 'GitHub repository', example: 'https://github.com/langchain-ai/langgraph' },
+}
+
+export const PASTE_A_LINK = 'Paste a link'
+export const USE_LINK = 'Use link'
+export const DEFAULTS_KEY = 'Defaults'
+export const DEFAULTS_WORDS = 'Filled in from your team’s defaults. Change any of them.'
+export const FROM_YOUR_LINK = 'From your link.'
 
 /** Needed settings that cannot be answered now, such as a write key an Operator adds later. */
 export const waitingOf = (view: DraftedWorkflowView): DraftSettingView[] => view.settings.filter((setting) => setting.mark === 'needed' && setting.waits !== null)
 
 export const typedPlaceholder = (kind: DraftSettingView['kind']): string => (kind === 'run_time' ? 'Like 7:45 or 6pm' : 'Type it here')
 
-const ICON: Readonly<Record<N8nBlockView['kind'], StepIcon>> = {
-  schedule: 'schedule',
-  start: 'person',
-  manual: 'person',
-  error: 'read',
-  read: 'read',
-  agent: 'read',
-  propose: 'read',
-  ask: 'gate',
-  write: 'write',
-  tell: 'write',
-  report: 'write',
-  branch: 'read',
-  merge: 'read',
-  end: 'read',
-  other: 'read',
-  off: 'read',
+/** The small step line of a draft, and the steps nothing leads into, which it draws no link into. */
+export interface StepLine {
+  readonly stations: Station[]
+  readonly unjoined: ReadonlySet<string>
 }
 
-/** The small step line: the blocks in the order a run meets them, with Start from the Portal left out, since it is a second way to start the same steps. */
-export function stationsOf(blocks: readonly N8nBlockView[]): Station[] {
-  return blocks
-    .filter((block) => block.kind !== 'start')
-    .map((block, index) => ({
+/** The blocks a block leads to, through Record the run, which the platform puts after every trigger. */
+function ledTo(name: string, byName: ReadonlyMap<string, N8nBlockView>, seen: Set<string> = new Set()): string[] {
+  const block = byName.get(name)
+  if (block === undefined || seen.has(name)) return []
+  seen.add(name)
+  return block.next.flatMap(({ to }) => (byName.get(to)?.kind === 'record' ? ledTo(to, byName, seen) : [to]))
+}
+
+/**
+ * The small step line: the blocks in the order a run meets them, with Record the run left out, and Start from the Portal left
+ * out where it is a second way to start the steps a trigger starts. It shows where a person wired it to a step no trigger starts.
+ * A link is drawn only where the step before really leads into the next, so a block left unconnected in n8n never reads as joined (walk 8, major 3; walk 9, m3).
+ */
+export function stepLineOf(blocks: readonly N8nBlockView[]): StepLine {
+  const byName = new Map(blocks.map((block) => [block.name, block]))
+  const others = blocks.filter((block) => block.kind !== 'start' && block.kind !== 'record')
+  const started = new Set(others.flatMap((block) => ledTo(block.name, byName)))
+  const shown = blocks.filter((block) => block.kind !== 'record' && (block.kind !== 'start' || ledTo(block.name, byName).some((to) => !started.has(to))))
+  const reached = new Set(shown.flatMap((block) => ledTo(block.name, byName)))
+  // A block nothing reaches and that leads nowhere sits last, so the line reads from the real start (walk 9, m3).
+  const alone = (block: N8nBlockView): boolean => !reached.has(block.name) && ledTo(block.name, byName).length === 0
+  const ordered = [...shown.filter((block) => !alone(block)), ...shown.filter(alone)]
+  const stations = ordered.map(
+    (block, index): Station => ({
       key: `${String(index)}:${block.name}`,
       spot: block.kind === 'ask' ? { at: 'gate' } : block.kind === 'write' ? { at: 'write' } : { at: 'agent', index },
       label: block.name,
-      icon: ICON[block.kind],
+      icon: BLOCK_ICON[block.kind],
       agent: null,
       state: 'todo',
       face: 'idle',
       under: null,
-    }))
+    }),
+  )
+  // A link is drawn only where the step before it really leads into it.
+  const unjoined = stations.filter((_, index) => index === 0 || !ledTo(ordered[index - 1]!.name, byName).includes(ordered[index]!.name))
+  return { stations, unjoined: new Set(unjoined.map((station) => station.key)) }
 }
 
 /** What the check added, or null when it added nothing. */
@@ -117,32 +232,173 @@ export function addedWords(added: number): string | null {
   return `Added ${String(added)} ${added === 1 ? 'thing' : 'things'} every workflow needs.`
 }
 
-export const flagsWords = (flags: number): string => `${String(flags)} ${flags === 1 ? 'flag' : 'flags'}.`
+/** How many risk notes a version has, as the card and the deploy page say it. Risk notes never stop a version, so the count is a sentence, not a warning. */
+export const riskyWords = (risky: number): string => (risky === 0 ? 'Nothing looks risky.' : `${String(risky)} ${risky === 1 ? 'thing looks' : 'things look'} risky.`)
+
+/** The report's risk notes: what looks risky, where and why. Every other kind of finding is a stop, a fix made for the person or a question, said elsewhere. */
+export const riskNotes = (flags: readonly ExplainFlag[]): ExplainFlag[] => flags.filter((flag) => flag.clears === 'note')
+
+/** Said once above the Approver's decision when a system the workflow posts to or changes isn't connected, so the page never reads as if it all works. */
+export const NOT_CONNECTED_RISK = 'Posts nothing yet'
+
+/**
+ * What a system that isn't connected means for this workflow: "Teams isn’t connected, so it won’t post anything yet." Null when every system
+ * it posts to or changes is connected. Built from the report's own facts, so no page decides it by itself.
+ */
+export function notConnectedWords(touches: readonly ExplainTouch[]): string | null {
+  const gone = touches.filter((touch) => touch.not_connected && touch.system !== null)
+  if (gone.length === 0) return null
+  const names = [...new Set(gone.map((touch) => touch.system ?? ''))]
+  const first = names[0] ?? ''
+  const many = names.length > 1 || first.includes(' and ')
+  const said = names.map((name, index) => (index === 0 ? name.charAt(0).toUpperCase() + name.slice(1) : name)).join(' and ')
+  const verb = gone.every((touch) => touch.action === 'posts') ? 'post' : 'change'
+  return `${said} ${many ? 'aren’t' : 'isn’t'} connected, so it won’t ${verb} anything yet.`
+}
 
 export const CANCELLED_WAITING_WORDS = 'This revision cancelled the waiting approval.'
 
 export const lowerFirst = (words: string): string => words.charAt(0).toLowerCase() + words.slice(1)
 
-export const declinedWords = (approval: DraftedApprovalView | null): string => {
-  const by = approval?.decided_by ?? null
-  const why = approval?.reason ?? null
-  const head = by === null ? 'Declined' : `Declined by ${by}`
-  return `${head}${why === null ? '' : `: ${lowerFirst(why)}`}. Nothing was set up.`
+export const NOTHING_WENT_LIVE = 'Nothing went live.'
+
+/** What an ended deploy says: its own words, then that nothing went live unless they already say it. */
+export const endedWords = (words: string | null): string =>
+  words === null ? NOTHING_WENT_LIVE : words.includes('never went live') ? words : `${words} ${NOTHING_WENT_LIVE}`
+
+export const STAYS_OFF = 'It stays off.'
+
+/** Who declined a deploy and why, in the Approver's own words: one wording on the card, the list and the approval page (W16h A2). */
+const declinedHead = (by: string | null, why: string | null): string => `${by === null ? 'An Approver' : by} declined it${why === null ? '' : `: ${why}`}.`
+
+export const declinedWords = (approval: Pick<DraftedApprovalView, 'decided_by' | 'reason'> | null, reason: string | null = null, after: string = NOTHING_WENT_LIVE): string =>
+  `${declinedHead(approval?.decided_by ?? null, approval?.reason ?? reason)} ${after}`
+
+/** An approval that ended with no yes and no no, in the words the card and the approval page both use. */
+export const GONE_WORDS = {
+  expired: `No one answered in time. ${NOTHING_WENT_LIVE}`,
+  withdrawn: `Withdrawn, because the draft was discarded. ${NOTHING_WENT_LIVE}`,
+  replaced: `A newer revision replaced this one. ${NOTHING_WENT_LIVE}`,
+} as const
+
+export const DEPLOY_TO_LIVE = 'Deploy to live'
+export const APPROVE_AND_DEPLOY = 'Approve and deploy'
+export const WHO_APPROVES_EACH_RUN = 'Who approves each run'
+export const WHO_APPROVES_A_PROPOSAL = 'Who approves changes'
+/** What an Ask an Approver step after a proposal does, said once for the workflow page and the Approver's page (principle 7). */
+export const proposalRule = (): string =>
+  `A run that proposes a change waits for that yes, and Approvers get a notice in Teams. A run that proposes nothing isn’t asked and skips the steps after Yes.`
+export const ON_PRACTICE_SYSTEMS = 'On practice systems'
+
+/** Who says yes on each run at the workflow's Ask an Approver step, as the workflow page says it, for the person who sent the draft. */
+export const askWho = (approvers: number, sentBy: string): string =>
+  approvers === 1 ? `Any Approver but ${sentBy}, in the Portal.` : `${approvers} Approvers but ${sentBy}, one after the other, in the Portal.`
+
+export const WAITING_FOR_APPROVER = 'Waiting for an Approver. You can’t approve your own draft.'
+export const APPROVAL_OFF_WORDS = 'Approval is off, so it goes live as soon as you deploy it.'
+export const DEPLOYING = 'It’s being deployed to live now.'
+const TEST_PASSED = 'The test run passed, so it’s on.'
+const DID_NOT_FINISH = 'It didn’t finish going live.'
+const NOT_TAKEN = 'n8n didn’t take it.'
+
+/**
+ * The heading of a deploy approval page, and of its row in Needs you: whose draft it is, and who sent it when someone else pressed
+ * Deploy to live (walk, 12 Dec 2026). A fix or a change names no draft, so its sender stands in.
+ */
+export const deployFrom = (sentBy: string, madeBy: string | null = null): string =>
+  madeBy === null || madeBy === sentBy ? `Deploy to live, from ${sentBy}’s draft` : `Deploy to live, from ${madeBy}’s draft, sent by ${sentBy}`
+
+export interface DeployLine {
+  readonly tone: 'said' | 'ok' | 'note'
+  readonly words: string
+  /** Once the workflow is on, the way to it. */
+  readonly useCaseId?: string | null
 }
 
-export const approvedWords = (approval: DraftedApprovalView | null): string => (approval?.decided_by ? `Approved by ${approval.decided_by}.` : 'Approved.')
+/** What a deploy's lines need, which a drafted workflow, a deploy approval page and a Planner layout all have. A Planner layout has no approval of its own to name. */
+type Facts = Pick<DraftedWorkflowView, 'deploy' | 'approval_off' | 'can_deploy' | 'why_not_deploy'> & { readonly approval?: DraftedWorkflowView['approval'] }
 
-export type SetUpLine =
-  | { readonly kind: 'setting_up'; readonly words: string }
-  | { readonly kind: 'set_up'; readonly words: string; readonly useCaseId: string | null }
-  | { readonly kind: 'failed'; readonly words: string }
-  | { readonly kind: 'refused'; readonly words: string }
+/** What each stage of a deploy says, as a function of the deploy and the card. Every stage of the deploy has a line, so a new one fails to compile. */
+const BY_DEPLOY_STATE: Readonly<Record<DeployView['state'], (deploy: DeployView, view: Facts) => DeployLine>> = {
+  pressed: (_deploy, view) => ({ tone: 'said', words: view.why_not_deploy ?? DEPLOYING }),
+  approved: (_deploy, view) => ({ tone: 'said', words: view.why_not_deploy ?? DEPLOYING }),
+  approval_off: (_deploy, view) => ({ tone: 'said', words: view.why_not_deploy ?? DEPLOYING }),
+  moved: (_deploy, view) => ({ tone: 'said', words: view.why_not_deploy ?? DEPLOYING }),
+  tested: (_deploy, view) => ({ tone: 'said', words: view.why_not_deploy ?? DEPLOYING }),
+  // Why the person reading can't decide it, as the gate answers them (walk, 12 Dec 2026).
+  waiting: (_deploy, view) => ({ tone: 'said', words: view.why_not_deploy ?? WAITING_FOR_APPROVER }),
+  on: (deploy) => ({
+    tone: 'ok',
+    useCaseId: deploy.use_case_id,
+    words:
+      deploy.approval === 'off'
+        ? `Deployed to live with approval off. ${TEST_PASSED}`
+        : deploy.approved_by
+          ? `Approved by ${deploy.approved_by}, and deployed to live. ${TEST_PASSED}`
+          : `Deployed to live. ${TEST_PASSED}`,
+  }),
+  test_failed: (deploy) => ({ tone: 'said', words: endedWords(deploy.words ?? DID_NOT_FINISH) }),
+  failed: (deploy) => ({ tone: 'said', words: endedWords(deploy.words ?? DID_NOT_FINISH) }),
+  declined: (deploy, view) => ({ tone: 'said', words: declinedWords(view.approval ?? null, deploy.words) }),
+  withdrawn: () => ({ tone: 'said', words: GONE_WORDS.withdrawn }),
+  expired: () => ({ tone: 'said', words: GONE_WORDS.expired }),
+}
 
-/** Where an approved draft stands, in the words the card and the approval page both use. Null before n8n was asked, which reads as setting up. */
-export function setUpLine(setUp: DraftedSetUpView | null): SetUpLine {
-  if (setUp === null || setUp.state === 'setting_up') return { kind: 'setting_up', words: 'Setting it up in n8n.' }
-  if (setUp.state === 'set_up') return { kind: 'set_up', words: 'Set up as a draft.', useCaseId: setUp.use_case_id }
-  return { kind: setUp.state, words: setUp.words ?? (setUp.state === 'failed' ? 'n8n didn’t take it.' : CHANGED_SINCE_CHECK) }
+/**
+ * Where a deploy stands, in the words the card uses: nothing before the first press, the stage's line after it, and beside Deploy to
+ * live the approval-off line while the switch is off. A deploy n8n didn't take says why, and the button tries it again.
+ */
+export function deployLines(view: Facts): DeployLine[] {
+  const { deploy } = view
+  const lines: DeployLine[] = []
+  if (deploy != null) {
+    lines.push(deploy.stuck ? { tone: 'said', words: deploy.words ?? NOT_TAKEN } : BY_DEPLOY_STATE[deploy.state](deploy, view))
+  }
+  if (view.approval_off && view.can_deploy) lines.push({ tone: 'note', words: APPROVAL_OFF_WORDS })
+  return lines.map((line) => ({ ...line, words: curly(line.words) }))
+}
+
+export const DEPLOY_AGAIN = 'Deploy to live again'
+export const AGAIN_TITLE = 'Deploy to live again, after a system changed'
+export const WHAT_CHANGED = 'What changed'
+export const SAME_WORKFLOW = 'The workflow itself didn’t change.'
+export const OPEN_THE_APPROVAL = 'Open the approval'
+const NO_PLACE = 'no address'
+const AGAIN_WAITING = 'Waiting for an Approver. You can’t approve your own deploy.'
+
+type Moved = DeployAgainView['moved'][number]
+
+const placeWords = (address: string | null, account: string | null): string => `${address ?? NO_PLACE}${account === null ? '' : ` as ${account}`}`
+
+/** One system that moved, as the sketch draws it: where it was, and where the platform holds it now. */
+export const movedLine = (moved: Moved): string => `${moved.system}: ${placeWords(moved.was_address, moved.was_account)}, now ${placeWords(moved.address, moved.account)}`
+
+/**
+ * Where Deploy to live again stands, in the card's own words: the stage's line, and for an Operator the platform's reason it can't be
+ * pressed in its place. An Approver who isn't an Operator reads that it waits for their approval, and nothing about a press they can't make.
+ */
+export function againLines(view: Pick<DeployAgainView, 'deploy' | 'approval_off' | 'can_deploy' | 'why_not_deploy'>, operator: boolean): DeployLine[] {
+  const { deploy } = view
+  const asked = deploy?.state === 'waiting' && !operator ? `${deploy.pressed_by} asked to deploy it to live again. It waits for your approval.` : null
+  // These lines sit in the banner of a workflow turned off, so an earlier deploy that went on says nothing of where it stands now.
+  const lines = deployLines({ ...view, deploy: deploy?.state === 'on' ? null : deploy, can_deploy: view.can_deploy && operator }).map((line) => ({ ...line, words: curly(line.words) }))
+  const why = view.why_not_deploy === null ? null : curly(view.why_not_deploy)
+  if (asked !== null) return [{ tone: 'said', words: asked }]
+  if (deploy?.state === 'waiting') return [{ tone: 'said', words: why ?? AGAIN_WAITING }]
+  if (operator && why !== null && !lines.some((line) => line.words === why)) lines.push({ tone: 'said', words: why })
+  return lines
+}
+
+const plain = (words: string): string => words.replaceAll('’', "'")
+
+/**
+ * Everything a deploy says in one run of words: its lines, then why Deploy to live can't be pressed now when no line says it already.
+ * The platform spells its apostrophes straight, so that is compared without them. Empty when there is nothing to say.
+ */
+export function deployWords(view: Facts): string {
+  const lines = deployLines(view).map((line) => line.words)
+  const why = view.why_not_deploy === null ? null : curly(view.why_not_deploy)
+  return [...lines, why !== null && !lines.some((line) => plain(line) === plain(why)) ? why : null].filter(Boolean).join(' ')
 }
 
 /** The words above the box while a change is being asked for. */

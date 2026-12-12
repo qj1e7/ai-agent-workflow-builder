@@ -1,11 +1,14 @@
+import json
 from collections.abc import AsyncIterator, Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from datetime import timedelta
 from typing import Any
 
 import pytest
+from pydantic import ValidationError
 
 from platform_api.orchestration.agents import (
+    REPORT_LIMIT,
     CardBlock,
     CardInput,
     CardSpec,
@@ -15,11 +18,14 @@ from platform_api.orchestration.agents import (
 )
 from platform_api.orchestration.cards import card_bindings
 from platform_api.orchestration.jira import PRACTICE_SITE
+from platform_api.orchestration.missing_fields import MissingField
 from platform_api.orchestration.n8n_call_book import CallBook
 from platform_api.orchestration.n8n_call_service import NodeCalls
 from platform_api.orchestration.n8n_calls import (
     ANOTHER_EXECUTION,
-    NOBODY_HOLDS,
+    ASKED_BYTES_LIMIT,
+    BY_HAND,
+    NOT_DEPLOYED_VERSION,
     NOT_OURS,
     START_EXPIRED,
     START_LIFETIME,
@@ -34,7 +40,10 @@ from platform_api.orchestration.n8n_calls import (
     AgentCall,
     AgentToRun,
     Answer,
+    AskCall,
+    AskStep,
     CannotRun,
+    Deployed,
     ExecutionFacts,
     IssuedStart,
     NodeCall,
@@ -49,11 +58,17 @@ from platform_api.orchestration.n8n_calls import (
     ReadCall,
     ReadFailed,
     ReadItems,
+    ReadRefused,
+    RecordCall,
+    Recorded,
     Refused,
+    SettingsCheck,
     TryLater,
     Work,
+    WorkflowFacts,
     WriteEntry,
     check_start,
+    run_stopped,
     start_signature,
 )
 from platform_api.orchestration.n8n_starts import issue_start
@@ -102,32 +117,57 @@ JIRA = WriteEntry(
     "project",
     (NodeOption("MOCK", "MOCK"),),
 )
-SAFE_BY_ALICE = RanVersion("safe", Publisher(ALICE))
+DEPLOYED = Deployed(
+    "dep_v1", ALICE, {}, asks={"Ask for a yes": AskStep(1, (), after_a_proposal=True)}
+)
+"""The record that makes a version deployed: Alice pressed Deploy to live, and an Approver is asked
+before every write, as for every version until DG10. Propose a change comes before its step."""
+SAFE_BY_ALICE = RanVersion("can_run", Publisher(ALICE), deployed=DEPLOYED)
 
 
 @dataclass
 class FakeN8n:
     executions: dict[str, ExecutionFacts] = field(default_factory=dict[str, ExecutionFacts])
+    calling: dict[str, str] = field(default_factory=dict[str, str])
+    """The block that calls our API now in each execution, which n8n runs now, as the
+    harnesses set it. A block a test pins in ExecutionFacts.running wins."""
 
     async def execution(self, execution_id: N8nExecutionId) -> ExecutionFacts | None:
-        return self.executions.get(execution_id)
+        facts = self.executions.get(execution_id)
+        if facts is None or facts.running is not None:
+            return facts
+        return replace(facts, running=self.calling.get(execution_id))
 
 
 @dataclass
 class FakeWorkflows:
-    holder: UserId | None = None
     versions: dict[str, RanVersion] = field(default_factory=lambda: {"v1": SAFE_BY_ALICE})
     release_of: str | None = None
     gone: set[str] = field(default_factory=set[str])
     """Workflows whose use case was deleted."""
+    recorded: WorkflowFacts | None = None
+    """The use case builder's own facts, which find each version by its deploy records, for a
+    test that needs them in place of `versions`."""
+    in_use_workflow: Mapping[str, Any] | None = None
+    """The n8n workflow of the version in use, when a test names one."""
 
     async def workflow(self, n8n_workflow_id: str) -> OwnWorkflow | NothingToRun | None:
         if n8n_workflow_id not in (WORKFLOW, OTHER_WORKFLOW):
             return None
-        return OwnWorkflow(SPEC, self.holder)
+        return OwnWorkflow(SPEC)
 
-    async def version(self, n8n_workflow_id: str, version_id: str) -> RanVersion | None:
+    async def in_use(self, n8n_workflow_id: str) -> Mapping[str, Any] | None:
+        return self.in_use_workflow
+
+    async def version(
+        self, n8n_workflow_id: str, version_id: str, settings: SettingsCheck
+    ) -> RanVersion | None:
+        if self.recorded is not None:
+            return await self.recorded.version(n8n_workflow_id, version_id, settings)
         return self.versions.get(version_id)
+
+    async def test_starting(self, n8n_workflow_id: str) -> bool:
+        return False
 
     async def agents(self) -> Sequence[NodeOption]:
         return [NodeOption(CARD.id, CARD.name)]
@@ -148,7 +188,7 @@ class FakeWorkflows:
             return None
         if "Project" not in values:
             return CannotRun(
-                '"Compare" needs "Project", so our platform knows where its change goes.'
+                "“Compare” needs “Project”, so our platform knows where its change goes."
             )
         return AgentToRun(CARD_RUN, self.release_of)
 
@@ -158,6 +198,7 @@ class FakeSources:
     items: list[dict[str, Any]] = field(default_factory=lambda: [RELEASE])
     down: bool = False
     gone: bool = False
+    refusing: str | None = None
     reads: list[tuple[str, str, str | None]] = field(
         default_factory=list[tuple[str, str, str | None]]
     )
@@ -167,10 +208,12 @@ class FakeSources:
 
     async def read(
         self, source: str, place: str, query: str | None
-    ) -> ReadItems | ReadFailed | NotFoundAtSource:
+    ) -> ReadItems | ReadFailed | ReadRefused | NotFoundAtSource:
         self.reads.append((source, place, query))
         if self.gone:
             return NotFoundAtSource("GitHub", place)
+        if self.refusing is not None:
+            return ReadRefused(self.refusing)
         return ReadFailed("GitHub did not answer") if self.down else self.items
 
 
@@ -204,6 +247,7 @@ class Calls:
         self, execution: str, work: Work | None = None, node: str = "Read release"
     ) -> object:
         work = work or ReadCall("github_releases", REPO, None)
+        self.n8n.calling[execution] = node
         return await self.calls.call(NodeCall(N8nExecutionId(execution), node, work))
 
     async def runs(self) -> list[RunRecord]:
@@ -259,7 +303,7 @@ async def test_a_scheduled_first_call_makes_a_run_of_the_publisher_and_reads(t: 
     run = await t.only_run()
     assert (run.started_by, run.spec.trigger) == (ALICE, "schedule")
     assert run.state == working_on(run.run_id, N8nExecutionId("101"), 1, NOW)
-    assert await t.kinds(run.run_id) == ["run_created", "execution_linked"]
+    assert await t.kinds(run.run_id) == ["run_created", "execution_linked", "read"]
     assert t.sources.reads == [("github_releases", REPO, None)]
 
 
@@ -273,41 +317,54 @@ async def test_a_webhook_execution_without_a_start_is_refused_and_credited_to_no
 
 
 @pytest.mark.parametrize(
+    "work",
+    [
+        ReadCall("github_releases", "someone/else", None),
+        ReadCall("jira_tickets", "OPS", "statusCategory = Done"),
+        ReadCall("confluence_page", "987654", None),
+    ],
+)
+async def test_a_read_of_a_place_no_list_holds_goes_to_its_source_which_its_key_decides(
+    t: Calls, work: ReadCall
+):
+    """Our Read block reads what its key can reach (ADR 0061, section 4): no list of places
+    stops it before its source is asked."""
+    t.started("101")
+    assert await t.call("101", work) == Answer((RELEASE,))
+    assert t.sources.reads == [(work.source, work.place, work.query)]
+
+
+@pytest.mark.parametrize(
     ("work", "refused"),
     [
         pytest.param(
-            ReadCall("github_releases", "evil/repo", None),
-            'Our platform does not know the place "evil/repo".',
-            id="read-place",
-        ),
-        pytest.param(
-            ReadCall("confluence_page", "123", None),
-            'Our platform does not know the place "123".',
+            ReadCall("gitlab_issues", "team/repo", None),
+            "Our platform does not know the source “gitlab_issues”.",
             id="read-source",
         ),
         pytest.param(
             AgentCall("crd_unknown", {}),
-            'Our platform does not know the agent "crd_unknown".',
+            "Our platform does not know the agent “crd_unknown”.",
             id="agent",
         ),
         pytest.param(
             ProposeCall("http.request", "MOCK", "t", "b", None),
-            'Our platform does not know the change "http.request".',
+            "Our platform does not know the change “http.request”.",
             id="propose-action",
         ),
         pytest.param(
             ProposeCall("jira.create_ticket", "PROD", "t", "b", None),
-            'Our platform does not know the place "PROD".',
+            "Our platform does not know the place “PROD”.",
             id="propose-place",
         ),
         pytest.param(
             AgentCall(CARD.id, {"Project": "PROD"}),
-            'Our platform does not know the place "PROD".',
+            "Our platform does not know the place “PROD”.",
             id="agent-write-target",
         ),
         pytest.param(
             AgentCall(CARD.id, {"Project": "MOCK", "Repo": "evil/repo"}),
-            'Our platform does not know the input "Repo".',
+            "Our platform does not know the input “Repo”.",
             id="agent-input",
         ),
     ],
@@ -348,10 +405,10 @@ async def test_a_repeat_of_a_block_with_other_content_is_refused_and_changes_not
 
 async def test_a_refusal_n8n_repeats_gets_the_same_answer_and_is_kept_once(t: Calls):
     t.started("101")
-    unknown_place = ReadCall("github_releases", "evil/repo", None)
-    first = await t.call("101", unknown_place)
-    assert await t.call("101", unknown_place) == first
-    assert await t.call("101", unknown_place) == first
+    unknown_source = ReadCall("gitlab_issues", "team/repo", None)
+    first = await t.call("101", unknown_source)
+    assert await t.call("101", unknown_source) == first
+    assert await t.call("101", unknown_source) == first
     [row] = await t.node_calls()
     assert (row["outcome"], row["status"], row["attempts"]) == ("refused", 422, 3)
 
@@ -374,7 +431,7 @@ async def test_a_run_while_an_earlier_one_waits_for_a_yes_is_skipped(t: Calls):
 
 
 async def test_a_version_published_by_someone_we_dont_know_stops_before_anything_runs(t: Calls):
-    t.workflows.versions["v2"] = RanVersion("safe", Publisher(None))
+    t.workflows.versions["v2"] = RanVersion("can_run", Publisher(None), deployed=DEPLOYED)
     t.started("101", version="v2")
     assert await t.call("101") == UNKNOWN_PUBLISHER
     assert await t.runs() == []
@@ -382,27 +439,25 @@ async def test_a_version_published_by_someone_we_dont_know_stops_before_anything
 
 
 @pytest.mark.parametrize(
-    "version",
+    ("version", "refused"),
     [
-        pytest.param(RanVersion("needs_a_fix", Publisher(ALICE)), id="failed-the-check"),
-        pytest.param(None, id="not-checked-yet"),
+        pytest.param(
+            RanVersion("cant_run", Publisher(ALICE), deployed=DEPLOYED),
+            VERSION_FAILED,
+            id="failed-the-check",
+        ),
+        pytest.param(None, NOT_DEPLOYED_VERSION, id="not-deployed"),
     ],
 )
-async def test_a_version_that_did_not_pass_the_check_stops_before_reading(
-    t: Calls, version: RanVersion | None
+async def test_a_version_that_may_not_run_stops_before_reading_and_says_why(
+    t: Calls, version: RanVersion | None, refused: Refused
 ):
     if version is not None:
         t.workflows.versions["v2"] = version
     t.started("101", version="v2")
-    assert await t.call("101") == VERSION_FAILED
+    assert await t.call("101") == refused
     assert await t.runs() == []
     assert t.sources.reads == []
-
-
-async def test_writes_refused_still_runs_so_the_gateway_can_refuse_the_write(t: Calls):
-    t.workflows.versions["v2"] = RanVersion("writes_refused", Publisher(ALICE))
-    t.started("101", version="v2")
-    assert await t.call("101") == Answer((RELEASE,))
 
 
 async def test_a_workflow_that_is_not_ours_is_refused(t: Calls):
@@ -411,16 +466,12 @@ async def test_a_workflow_that_is_not_ours_is_refused(t: Calls):
     assert await t.runs() == []
 
 
-async def test_a_run_by_hand_is_the_holders_and_refused_when_nobody_holds_it(t: Calls):
+async def test_a_run_by_hand_in_n8n_is_refused(t: Calls):
+    """Nobody works in the platform's n8n (ADR 0058, decision 5), so nobody runs a workflow by
+    hand there."""
     t.started("101", "manual")
-    assert await t.call("101") == NOBODY_HOLDS
+    assert await t.call("101") == BY_HAND
     assert await t.runs() == []
-    t.workflows.holder = DAVE
-    t.started("102", "manual")
-    assert await t.call("102") == Answer((RELEASE,))
-    run = await t.only_run()
-    assert (run.started_by, run.spec.trigger) == (DAVE, "person")
-    assert DAVE in run.parties
 
 
 async def test_a_start_links_the_pending_run_it_was_issued_for_and_is_used_once(t: Calls):
@@ -486,7 +537,7 @@ async def test_an_expired_start_is_refused(t: Calls):
 
 
 async def test_a_start_for_a_version_that_failed_the_check_stops_its_pending_run(t: Calls):
-    t.workflows.versions["v2"] = RanVersion("needs_a_fix", Publisher(ALICE))
+    t.workflows.versions["v2"] = RanVersion("cant_run", Publisher(ALICE), deployed=DEPLOYED)
     run_id = await t.pending_run()
     start = await issue_start(t.h.db, "test-start-secret", run_id, "run_now", WORKFLOW, "hook-1")
     t.started("101", "webhook", nonce=str(start.body["nonce"]), version="v2")
@@ -496,10 +547,21 @@ async def test_a_start_for_a_version_that_failed_the_check_stops_its_pending_run
     assert run.state.failure.reason is FailureReason.SAFETY_DENIED
     assert not run.state.failure.retryable
     assert t.sources.reads == []
+    [stop] = [e for e in await t.h.log.read_after(run_id, 0) if e.kind == "run_failed"]
+    assert stop.data.model_dump()["block"] == "Read release", "the block whose call was refused"
+
+
+async def test_a_start_stopped_at_record_the_run_names_that_block(t: Calls):
+    t.workflows.versions["v2"] = RanVersion("cant_run", Publisher(ALICE), deployed=DEPLOYED)
+    run_id = await t.pending_run()
+    start = await issue_start(t.h.db, "test-start-secret", run_id, "test", WORKFLOW, "hook-1")
+    t.started("101", "manual", nonce=str(start.body["nonce"]), version="v2")
+    assert await t.call("101", RECORD, "Record the run") == VERSION_FAILED
+    [stop] = [e for e in await t.h.log.read_after(run_id, 0) if e.kind == "run_failed"]
+    assert stop.data.model_dump()["block"] == "Record the run"
 
 
 async def test_a_retry_joins_its_original_run_and_gets_the_blocks_earlier_answers(t: Calls):
-    t.workflows.holder = DAVE
     t.started("101")
     await t.call("101")
     t.h.advance(DEADLINES[Working] + timedelta(seconds=1))
@@ -511,7 +573,6 @@ async def test_a_retry_joins_its_original_run_and_gets_the_blocks_earlier_answer
     joined = await t.only_run()
     assert joined.run_id == run.run_id
     assert isinstance(joined.state, Working) and joined.state.execution == "102"
-    assert DAVE in joined.parties, "the holder joins the run they retried in n8n"
     assert len(t.sources.reads) == 1, "the retry never reads twice"
     assert await t.call("101", node="Compare", work=AgentCall(CARD.id, {})) == ANOTHER_EXECUTION
 
@@ -529,16 +590,54 @@ async def test_a_retry_carries_no_version_of_its_own_and_runs_on_its_originals(t
     assert await t.call("102") == Answer((RELEASE,), replayed=True)
 
 
+@pytest.mark.parametrize(
+    "work",
+    [ReadCall("jira_tickets", "OPS", None), AgentCall(CARD.id, {"Project": "MOCK"})],
+    ids=["read", "agent"],
+)
+async def test_a_read_after_a_system_the_record_names_moved_stops_the_run_and_reads_nothing(
+    t: Calls, work: Work
+):
+    """The Fable review of DG13, minor 2. A system's key is read at each call, so each read checks
+    the record again, not only the run's first call: a run in flight never reads a place an
+    Operator moved since, under its old record."""
+    t.started("101")
+    assert await t.call("101") == Answer((RELEASE,))
+    del t.workflows.versions["v1"]  # Jira's key was renewed at another Jira: no longer deployed.
+
+    assert await t.call("101", work, node="Read again") == run_stopped(NOT_DEPLOYED_VERSION.detail)
+
+    assert t.sources.reads == [("github_releases", REPO, None)], "only the first read"
+    assert isinstance((await t.only_run()).state, Failed)
+
+
+@pytest.mark.parametrize("state", ["moved", "kept"])
+async def test_an_agent_reads_through_our_api_only_while_its_record_is_in_place(
+    t: Calls, state: str
+):
+    """The agents read Jira, Confluence and GitHub through our API while their block works, so
+    those reads check the record too."""
+    t.started("101")
+    assert await t.call("101") == Answer((RELEASE,))
+    run = await t.only_run()
+    if state == "moved":
+        del t.workflows.versions["v1"]
+
+    found = await t.calls.still_deployed(run.run_id)
+
+    assert found == (NOT_DEPLOYED_VERSION if state == "moved" else None)
+
+
 async def test_a_retry_of_a_version_since_graded_failed_is_refused(t: Calls):
     await stopped_on_timeout(t)
-    t.workflows.versions["v1"] = RanVersion("needs_a_fix", Publisher(ALICE))
+    t.workflows.versions["v1"] = RanVersion("cant_run", Publisher(ALICE), deployed=DEPLOYED)
     t.started("102", "retry", retry_of="101", version=None)
     assert await t.call("102", node="Compare", work=AgentCall(CARD.id, {})) == VERSION_FAILED
     assert isinstance((await t.only_run()).state, Failed)
 
 
 async def test_a_retry_of_a_stop_that_cannot_be_retried_is_refused(t: Calls):
-    t.workflows.versions["v2"] = RanVersion("needs_a_fix", Publisher(ALICE))
+    t.workflows.versions["v2"] = RanVersion("cant_run", Publisher(ALICE), deployed=DEPLOYED)
     run_id = await t.pending_run()
     start = await issue_start(t.h.db, "test-start-secret", run_id, "run_now", WORKFLOW, "hook-1")
     t.started("101", "webhook", nonce=str(start.body["nonce"]), version="v2")
@@ -557,6 +656,48 @@ async def test_a_repeated_call_gets_its_first_answer_and_reads_once(t: Calls):
     assert len(t.sources.reads) == 1
     [row] = await t.node_calls()
     assert (row["outcome"], row["attempts"]) == ("answered", 2)
+
+
+@pytest.mark.parametrize(
+    ("work", "items", "line"),
+    [
+        (ReadCall("github_releases", REPO, None), [RELEASE], "Found 1 release in GitHub."),
+        (ReadCall("jira_tickets", "OPS", "statusCategory = Done"), [], "Found no tickets in Jira."),
+    ],
+    ids=["one-release", "no-tickets"],
+)
+async def test_what_a_read_found_is_a_line_of_the_run_s_history_once(
+    t: Calls, work: ReadCall, items: list[dict[str, Any]], line: str
+):
+    """Walk 6, S2-01: a run whose Read answered said Run history (0 steps) beside its done Read,
+    as a Read left no line in the run's log. A repeat gets the first answer and no second line."""
+    t.sources.items = items
+    t.started("101")
+    await t.call("101", work)
+    await t.call("101", work)
+    run = await t.only_run()
+    said = [
+        (e.data.block, e.summary)
+        for e in await t.h.log.read_after(run.run_id, 0)
+        if e.kind == "read"
+    ]
+    assert said == [("Read release", line)]
+
+
+async def test_a_read_event_names_the_tickets_it_found(t: Calls):
+    """W16b: the run page leads with what the run found, so the read event carries each item's key
+    and title, in the order the Read passed them on, and none for a read that found nothing."""
+    ticket = {"kind": "ticket", "id": "OPS-7", "title": "Renew the cert", "url": "https://x"}
+    work = ReadCall("jira_tickets", "OPS", "statusCategory = Done")
+    t.sources.items = [ticket, {**ticket, "id": "OPS-8", "title": "Patch the host"}]
+    t.started("101")
+    await t.call("101", work)
+    run = await t.only_run()
+    read = next(e for e in await t.h.log.read_after(run.run_id, 0) if e.kind == "read")
+    assert [(i.key, i.title) for i in read.data.items] == [
+        ("OPS-7", "Renew the cert"),
+        ("OPS-8", "Patch the host"),
+    ]
 
 
 async def test_each_call_moves_the_working_deadline_on(t: Calls):
@@ -587,7 +728,18 @@ async def test_a_place_the_source_does_not_have_is_refused_in_words_and_read_onc
     none, so it is refused in words the Read block shows, and n8n's next try gets the same."""
     t.started("101")
     t.sources.gone = True
-    refused = Refused(404, f"GitHub can't find {REPO}.")
+    refused = Refused(404, f"GitHub can’t find {REPO}.")
+    assert await t.call("101") == refused
+    assert await t.call("101") == refused
+    assert len(t.sources.reads) == 1
+
+
+async def test_a_read_the_source_refuses_is_refused_in_its_words_and_read_once(t: Calls):
+    """A query Jira refuses (400) is refused the same way on every try, so n8n's next try gets
+    the first answer and Jira is not asked again."""
+    t.started("101")
+    t.sources.refusing = "Jira refused to search (400). Jira said: Field 'x' does not exist."
+    refused = Refused(422, t.sources.refusing)
     assert await t.call("101") == refused
     assert await t.call("101") == refused
     assert len(t.sources.reads) == 1
@@ -599,6 +751,37 @@ async def test_a_read_passes_on_at_most_the_cap_and_says_it_stopped_there(t: Cal
     answer = await t.call("101")
     assert isinstance(answer, Answer)
     assert (len(answer.items), answer.cut_off) == (100, True)
+
+
+async def test_an_agent_block_hands_on_its_agent_s_whole_report(t: Calls):
+    """Walk 4, minor 10: the item the Ask an Approver page showed was the 300 character summary,
+    so the Approvers never saw the end of what the agent found."""
+    whole = "I found one new release.\n\n- **Release:** 1.2.25\n" + "Checked. " * 60
+    t.h.agent.output = TaskOutput(
+        summary=whole[:297] + "...", new_tags=[], proposed=[], carry_forward=CarryForward()
+    )
+    t.h.agent.output = t.h.agent.output.model_copy(update={"report": whole})
+    t.started("101")
+    answer = await t.call("101", AgentCall(CARD.id, {"Project": "MOCK"}), node="Compare")
+    assert answer == Answer(({"summary": whole, "findings": []},))
+
+
+def test_the_longest_report_an_agent_hands_on_fits_what_an_ask_an_approver_step_shows():
+    """The Fable review of walk 4's fixes, minor 5: a report had no length limit, so one could
+    stop the Ask an Approver step after it, or grow the node call's store without end. The longest
+    one, written with the characters compact JSON writes longest, still fits the step."""
+    longest = {"summary": "\x01" * REPORT_LIMIT, "findings": []}
+    written = json.dumps(longest, separators=(",", ":"), ensure_ascii=False).encode()
+
+    assert len(written) <= ASKED_BYTES_LIMIT
+    with pytest.raises(ValidationError):
+        TaskOutput(
+            summary="",
+            new_tags=[],
+            proposed=[],
+            carry_forward=CarryForward(),
+            report="x" * (REPORT_LIMIT + 1),
+        )
 
 
 async def test_an_agent_block_runs_its_card_and_keeps_the_changes_it_proposes(t: Calls):
@@ -660,6 +843,38 @@ async def test_a_propose_block_adds_one_change_at_an_allowed_place(t: Calls):
     ]
 
 
+@pytest.mark.parametrize(
+    ("node", "work"),
+    [
+        (
+            "Propose a change",
+            ProposeCall("jira.create_ticket", "MOCK", "New release undefined", "", "undefined"),
+        ),
+        ("Ask for a yes", AskCall("http://n8n:5678/webhook-waiting/101?signature=abc")),
+    ],
+)
+async def test_a_field_the_data_does_not_have_stops_the_run_before_anything_is_proposed_or_asked(
+    t: Calls, node: str, work: Any
+):
+    """n8n reads such a field as `undefined` and goes on, so a run asked an Approver for the
+    ticket "New release undefined"."""
+    t.started("101")
+    await t.call("101")
+    missing = MissingField("Propose a change", "tag_name", "Fetch releases")
+    t.n8n.executions["101"] = replace(t.n8n.executions["101"], missing=(missing,))
+
+    said = (
+        "In “Propose a change”, the field “tag_name” is missing from what “Fetch releases” "
+        "passed on."
+    )
+    assert await t.call("101", work, node=node) == run_stopped(said)
+    [run] = await t.runs()
+    assert isinstance(run.state, Failed)
+    failure = run.state.failure
+    assert (failure.message, failure.block, failure.retryable) == (said, "Propose a change", False)
+    assert all(not row["actions"] for row in await t.node_calls()), "nothing is proposed"
+
+
 async def test_n8n_with_no_record_of_the_execution_yet_is_asked_again(t: Calls):
     assert isinstance(await t.call("101"), TryLater)
     assert await t.node_calls() == []
@@ -698,6 +913,29 @@ async def test_the_options_list_only_what_the_portal_allows(t: Calls):
         NodeOption("jira.create_ticket", "Create a Jira ticket")
     ]
     assert await t.calls.options("places", {"action": "http.request"}) == []
+
+
+async def test_the_editor_lists_hold_the_answer_to_each_query_the_editor_can_ask():
+    """The sandbox editor shows these by name, through the simulation gateway (DG12). Each list is
+    the catalog's own answer, so the sandbox lists what the platform's editor lists, but the
+    watchlist's own place and checker, which only the watchlist's workflow offers."""
+    catalog = NodeCatalog(FakeWorkflows(), FakeSources(), [JIRA])
+    lists = await catalog.editor_lists()
+    for each in lists:
+        assert list(each.options) == await catalog.options(each.kind, each.of), each
+    asked = {(each.kind, tuple(sorted(each.of.items()))) for each in lists}
+    assert asked >= {
+        ("places", (("source", "github_releases"),)),
+        ("places", (("source", "jira_tickets"),)),
+        ("places", (("source", "confluence_page"),)),
+        ("places", (("action", "jira.create_ticket"),)),
+        ("agents", ()),
+        ("agent_inputs", (("agent", CARD.id),)),
+        ("write_actions", ()),
+    }
+    listed = {option for each in lists for option in each.options}
+    assert NodeOption(REPO, "LangGraph") in listed
+    assert not {WATCHLIST_PLACE, WATCHLIST_CHECKER} & listed
 
 
 PROPOSED_TICKET = TaskOutput(
@@ -759,7 +997,7 @@ async def test_an_agent_whose_write_target_is_left_out_is_refused_not_defaulted(
     t.started("101")
     refused = await t.call("101", AgentCall(CARD.id, {}), node="Compare")
     assert refused == Refused(
-        422, '"Compare" needs "Project", so our platform knows where its change goes.'
+        422, "“Compare” needs “Project”, so our platform knows where its change goes."
     )
     assert t.h.agent.requests == []
 
@@ -779,3 +1017,37 @@ async def test_only_the_watchlist_s_own_workflow_is_offered_its_checker_and_its_
     for other in ({"workflow": WORKFLOW}, {}):
         assert WATCHLIST_CHECKER not in await t.calls.options("agents", other)
         assert WATCHLIST_PLACE not in await t.calls.options("places", {**releases, **other})
+
+
+RECORD = RecordCall()
+
+
+async def test_record_the_run_links_the_run_and_lets_the_blocks_after_it_go_on(t: Calls):
+    t.started("101")
+    assert await t.call("101", RECORD, "Record the run") == Recorded(goes_on=True)
+    run = await t.only_run()
+    assert run.state == working_on(run.run_id, N8nExecutionId("101"), 1, NOW)
+    assert await t.kinds(run.run_id) == ["run_created", "execution_linked"]
+    assert t.sources.reads == [], "it reads nothing itself"
+    assert await t.call("101", RECORD, "Record the run") == Recorded(goes_on=True)
+    assert await t.call("101") == Answer((RELEASE,)), "a block after it joins the same run"
+    assert [r["run_id"] for r in await t.node_calls()] == [run.run_id, run.run_id]
+
+
+async def test_record_the_run_stops_a_version_that_did_not_pass_the_check(t: Calls):
+    t.workflows.versions["v2"] = RanVersion("cant_run", Publisher(ALICE), deployed=DEPLOYED)
+    t.started("101", version="v2")
+    assert await t.call("101", RECORD, "Record the run") == VERSION_FAILED
+    assert await t.runs() == []
+
+
+async def test_record_the_run_passes_nothing_on_in_a_run_that_is_skipped(t: Calls):
+    waiting = RunId("run_waiting")
+    state = AwaitingApproval(waiting, ProposalId("prp_w"), ApprovalId("apr_w"))
+    async with t.h.db.transaction("orchestration") as uow:
+        await Store().insert_run(
+            uow, RunRecord(waiting, SPEC, ALICE, NOW, NOW, 1, state, (), None), "earlier"
+        )
+    t.started("101")
+    assert await t.call("101", RECORD, "Record the run") == Recorded(goes_on=False)
+    assert await t.call("101", RECORD, "Record the run") == Recorded(goes_on=False)

@@ -33,7 +33,7 @@ export interface PlacedNode {
   /** The box's top left corner. */
   readonly x: number
   readonly y: number
-  /** One of the platform's own blocks, which every write goes through, rather than one of n8n's. */
+  /** One of the platform's own blocks, such as Ask an Approver, rather than one of n8n's. */
   readonly ours: boolean
   /** What one of n8n's own blocks does, by its class, such as Reads Jira or Posts in Slack (ADR 0045). */
   readonly tag: string | null
@@ -57,7 +57,7 @@ export interface Laid {
 
 const STARTS: ReadonlySet<N8nBlockKind> = new Set(['schedule', 'start', 'manual', 'error'])
 /** The node pack's blocks (ADR 0027). Every other block is one of n8n's own. */
-const OURS: ReadonlySet<N8nBlockKind> = new Set(['read', 'agent', 'propose', 'ask', 'write', 'tell', 'report'])
+const OURS: ReadonlySet<N8nBlockKind> = new Set(['record', 'read', 'agent', 'propose', 'ask', 'write', 'tell', 'report'])
 
 /**
  * Columns and rows for the blocks: the blocks that start a run in the first column, each other block one column after the first

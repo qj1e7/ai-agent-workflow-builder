@@ -14,7 +14,7 @@ from agent_runtime.events import EventLog
 from agent_runtime.planner import FixedPlanner, run_task
 from agent_runtime.summary import TemplateSummarizer
 from agent_runtime.version_checker import VersionChecker
-from tests.fakes import FakeClock, FakeSource, langgraph_tags
+from tests.fakes import FakeClock, FakeSource, github_from, langgraph_tags
 
 
 class Room:
@@ -22,7 +22,9 @@ class Room:
         self.clock = FakeClock()
         self.delivered: list[AgentEvent] = []
         self.log = EventLog(self.clock, self.delivered.append)
-        self.checker = VersionChecker(source, TemplateSummarizer(), sleep=self.clock.sleep)
+        self.checker = VersionChecker(
+            github_from(source), TemplateSummarizer(), sleep=self.clock.sleep
+        )
 
     def run(self, request: TaskRequest) -> TaskResult:
         return run_task(request, FixedPlanner(), self.checker, self.log)

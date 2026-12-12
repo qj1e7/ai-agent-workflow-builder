@@ -12,10 +12,11 @@ import { Toast, type ToastMessage } from '../../ui/Toast'
 import { useFromChat } from '../../ui/fromChat'
 import { useView, ViewTabs } from '../../ui/ViewTabs'
 import { motionAllowed } from '../../ui/motion'
-import { nextRunOf } from '../workflows/workflow'
+import { nextRunOf, workflowPath } from '../workflows/workflow'
 import { DECISION_ID, DecisionArea } from './Chat'
 import { FixSection, useFixLeads } from './FixPanel'
-import { foundLine, runByWords, statusOf, tenseOf, workingLine } from './happened'
+import { foundLine, plannerTookPart, ranWords, runByWords, statusOf, tenseOf, workingLine } from './happened'
+import { Ran } from './Ran'
 import { History } from './History'
 import { RunInN8n } from './InN8n'
 import { partyOf, useDecision } from './decision'
@@ -37,7 +38,7 @@ import { historyOpen, WORKING } from './historyOpen'
 import { landingOf, scrollsToDecision } from './landing'
 import { useRunStory } from './useRunStory'
 import { testAgainOf } from './testAgain'
-import { announcementOf, declinedNext, declinedNowWords, feedTroubleOf, logRowsOf, messageRowsOf, RUN_MISSING, RUN_PROBLEM, stageWords } from './words'
+import { announcementOf, BACK_TO_WORKFLOW, declinedNext, declinedNowWords, feedTroubleOf, logRowsOf, messageRowsOf, RUN_MISSING, RUN_PROBLEM, stageWords } from './words'
 import styles from './RunPage.module.css'
 
 function notFound(error: unknown): boolean {
@@ -129,10 +130,6 @@ function LiveRunPage({ run, fromApproval }: { run: RunView; fromApproval: boolea
   return <RunView run={latest} useCase={useCase.data} live={live} fromApproval={fromApproval} detail={{ choice: detail, choose: setDetail }} />
 }
 
-function backTo(useCase: UseCaseView | undefined): string {
-  return useCase?.template === 'software_watchlist' ? `/workflows/${useCase.use_case_id}` : '/workflows'
-}
-
 function useFollowUntilScrolled(newest: number, loadedUpTo: number, list: RefObject<HTMLOListElement | null>): void {
   const following = useRef(true)
   useEffect(() => {
@@ -181,6 +178,7 @@ function RunView({ run, useCase, live, fromApproval, detail }: RunViewProps) {
   const shownView = n8nAccess ? view : 'main'
   const fixAsk = {
     runId: run.run_id,
+    useCaseId: run.use_case_id,
     operator: story.stopped.me?.operator === true,
     next: story.stopped.advice?.answers.next,
     offer: run.state === 'failed' ? run.fix_offer : undefined,
@@ -249,7 +247,7 @@ function RunView({ run, useCase, live, fromApproval, detail }: RunViewProps) {
         <StopAnswers failure={failure} {...story.stopped} safeId={safeId} named />
         <RunPlaceContext.Provider value={place}>
           <div className={styles['stopActions']}>
-            <StopNext runId={run.run_id} failure={failure} {...story.stopped} quiet={fixLeading} safeId={safeId} />
+            <StopNext runId={run.run_id} useCaseId={run.use_case_id} failure={failure} {...story.stopped} quiet={fixLeading} safeId={safeId} />
           </div>
         </RunPlaceContext.Provider>
         <FixSection {...fixAsk} fix={shown.fix} loadedUpTo={loadedUpTo} />
@@ -283,23 +281,23 @@ function RunView({ run, useCase, live, fromApproval, detail }: RunViewProps) {
   ) : (
     <DecisionArea label="Run">
       {found ? <p className={styles['found']}>{found}</p> : null}
-      <p>{modelFinished ? stageWords(facts, nameOf) : workingLine(facts)}</p>
+      {modelFinished && shown.phase.state === 'succeeded' ? <Ran words={ranWords(shown, stations)} ending={stageWords(facts, nameOf)} /> : <p>{modelFinished ? stageWords(facts, nameOf) : workingLine(facts)}</p>}
     </DecisionArea>
   )
 
   return (
     <div className={styles['page']}>
       {fromChat ? null : (
-        <Link to={backTo(useCase)} className={styles['back']}>
+        <Link to={workflowPath(run)} className={styles['back']}>
           <IconChevronLeft size={16} />
-          {run.use_case_name}
+          {BACK_TO_WORKFLOW}
         </Link>
       )}
       <div className={styles['head']}>
         <h1 ref={heading} tabIndex={-1} data-page-moves-focus={lands !== null || undefined}>
           {run.use_case_name}
         </h1>
-        <span className={styles['by']}>{runByWords(shown.trigger, shown.startedBy, nameOf)}</span>
+        <span className={styles['by']}>{runByWords(shown.trigger, shown.startedBy, nameOf, run.test)}</span>
         <RunPill facts={facts} nameOf={nameOf} />
       </div>
       {n8nAccess ? <ViewTabs main="Steps" shown={shownView} onShow={showView} className={styles['views']} /> : null}
@@ -313,7 +311,7 @@ function RunView({ run, useCase, live, fromApproval, detail }: RunViewProps) {
       ) : null}
       <RunBody
         view={shownView}
-        stage={<RunStage stations={stations} arrivedLive={arrivedLive} phase={shown.phase.state} />}
+        stage={<RunStage stations={stations} arrivedLive={arrivedLive} phase={shown.phase.state} plannerTookPart={plannerTookPart(shown)} />}
         below={stoppedBelow ? main : null}
         side={
           <>

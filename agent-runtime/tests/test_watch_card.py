@@ -7,7 +7,7 @@ from typing import Any
 
 import pytest
 
-from agent_runtime.answers import SkipRead, TaskRead, answer_of, parts_of
+from agent_runtime.answers import PlaceRead, SkipRead, TaskRead, answer_of, parts_of
 from agent_runtime.contract import (
     CantAnswer,
     PlannerFacts,
@@ -123,3 +123,42 @@ def test_tell_me_if_keeps_its_answer_from_before():
     task = "Tell me if n8n has a new release"
     answer = answer_of(read(watchlist_word="release", software="n8n"), task, facts("n8n"))
     assert isinstance(answer, SetupCardAnswer), answer
+
+
+@pytest.mark.parametrize(
+    ("task", "word"),
+    [
+        ("Keep track of the LangGraph version", "Keep track of"),
+        ("Watch LangGraph releases", "Watch"),
+        ("Keep track of the LangGraph version and create a Jira ticket for it", "Keep track of"),
+    ],
+)
+def test_a_watch_of_software_the_watchlist_holds_says_it_is_watched(task: str, word: str):
+    """The watchlist already checks it on its schedule and raises its ticket, so the answer is
+    the watched software's own card, never a second release check with a guessed ticket."""
+    fields = read(watchlist_word=word)
+    answer = answer_of(fields, task, facts("LangGraph", "n8n"))
+    assert isinstance(answer, WatchlistAnswer), answer
+    assert answer.software == "LangGraph"
+
+
+@pytest.mark.parametrize(
+    "task",
+    [
+        "Keep track of the LangGraph version",
+        "Keep track of the LangGraph version and raise a ticket in OPS for each one",
+    ],
+)
+def test_a_watch_that_asks_for_what_the_watchlist_doesn_t_do_still_gets_its_own_release_check(
+    task: str,
+):
+    """ADR 0053 item 4: software not on the watchlist, or watched software with a project of its
+    own, gets a release check workflow of its own."""
+    held = facts("n8n") if task == "Keep track of the LangGraph version" else facts("LangGraph")
+    fields = read(watchlist_word="Keep track of")
+    if "OPS" in task:
+        fields = fields.model_copy(update={"place": PlaceRead(project="OPS", said="in OPS")})
+    answer = answer_of(fields, task, held)
+    card = answer.alternative if isinstance(answer, CantAnswer) else answer
+    assert isinstance(card, SetupCardAnswer), answer
+    assert card.name == "LangGraph release check"

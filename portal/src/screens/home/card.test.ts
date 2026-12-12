@@ -17,6 +17,9 @@ import {
   answerWhen,
   cardFrom,
   chooseProject,
+  clearProject,
+  fillProjectDefault,
+  isDefaultProject,
   cardBlockers,
   nextQuestion,
   answerFirst,
@@ -32,7 +35,6 @@ import {
   JIRA_CHOICE,
   hasTicketWrite,
   setUpWords,
-  secondName,
   timeWords,
   cardPhase,
   isQuestion,
@@ -43,6 +45,8 @@ import {
   changeRow,
   checkedRows,
   createBody,
+  removeStep,
+  stepRemoved,
   defaultName,
   draftContent,
   draftWrites,
@@ -398,7 +402,7 @@ describe('step 4, turn it on', () => {
       agents: [{ card_id: 'crd_new', values: { 'Jira project': 'MOCK' } }],
       schedule: { day: 'weekdays', at: '15:00' },
       left_out: [],
-      on: false,
+      ask_before_writes: true,
     })
     const named = createBody({ ...form, name: '' }, planView(CLEAN_DRAFT, form.rows), { 0: 'crd_new' })
     expect(named.name).toBe('Stale bug follow-up')
@@ -424,6 +428,36 @@ describe('pressing Set up', () => {
       },
     }
   }
+
+  it('keeps Remove the step in the form, and sends ask_before_writes false only while it is removed', () => {
+    const base = form()
+    expect(stepRemoved(base)).toBe(false)
+    const removed = removeStep(base, true)
+    expect(stepRemoved(removed)).toBe(true)
+    expect(stepRemoved(removeStep(removed, false)), 'Put it back').toBe(false)
+    expect(removeStep(removed, false).typed).toEqual(base.typed)
+    const plan = planView(CLEAN_DRAFT, base.rows)
+    expect(createBody(base, plan, { 0: 'crd_new' }).ask_before_writes).toBe(true)
+    expect(createBody(removed, plan, { 0: 'crd_new' }, false).ask_before_writes).toBe(false)
+    expect(createBody(removeStep(base, true), plan, { 0: 'crd_new' }, !stepRemoved(removeStep(base, true))).ask_before_writes, 'a card that starts removed sends false').toBe(false)
+  })
+
+  it('sends the Operator’s choice about the approval step with the workflow it creates', async () => {
+    const sent: boolean[] = []
+    const calls: SetUpCalls = {
+      savedCard: () => Promise.resolve('crd_saved'),
+      saveCard: () => Promise.resolve('crd_new'),
+      create: (body) => {
+        sent.push(body.ask_before_writes)
+        return Promise.resolve({ use_case_id: 'uc_new', version: 1 })
+      },
+      deleteDraft: () => Promise.resolve(undefined),
+    }
+    const plan = planView(CLEAN_DRAFT, form().rows)
+    await setUp(form(), plan, null, new Map(), calls)
+    await setUp(form(), plan, null, new Map(), calls, false)
+    expect(sent).toEqual([true, false])
+  })
 
   it('saves the new agent, then the workflow with it, and after a failure the next press reuses the saved agent', async () => {
     const { calls, seen } = fakeCalls(3)
@@ -740,6 +774,33 @@ describe('the Planner’s set-up card', () => {
       expect(chosen.rows[3]?.planner).toMatchObject({ text: '', state: 'missing' })
     })
 
+    describe('the team’s Jira project as a guess', () => {
+      const writePlan = () => planView({ ...(NEW_AGENT as object), project: null } as PlanOut, [])
+
+      it('fills the project once the plan writes a ticket, marks it as the team’s, and asks nothing', () => {
+        const filled = fillProjectDefault(ticket(), writePlan(), ['MOCK'], 'MOCK')
+        expect(filled.typed[JIRA_CHOICE]).toBe('MOCK')
+        expect(isDefaultProject(filled)).toBe(true)
+        expect(nextQuestion(filled, writePlan(), ['MOCK'])).toBeNull()
+      })
+
+      it('leaves it asked when there is no default, the plan writes no ticket, or the platform does not list the project', () => {
+        const form = ticket()
+        expect(fillProjectDefault(form, writePlan(), ['MOCK'], null)).toBe(form)
+        expect(fillProjectDefault(form, null, ['MOCK'], 'MOCK')).toBe(form)
+        expect(fillProjectDefault(form, writePlan(), ['OPS'], 'MOCK')).toBe(form)
+      })
+
+      it('stays changeable: Change asks again, and the default is never put back over a hand’s choice', () => {
+        const cleared = clearProject(fillProjectDefault(ticket(), writePlan(), ['MOCK'], 'MOCK'))
+        expect(cleared.typed[JIRA_CHOICE]).toBeUndefined()
+        expect(fillProjectDefault(cleared, writePlan(), ['MOCK'], 'MOCK')).toBe(cleared)
+        const byHand = chooseProject(ticket(), 'OPS')
+        expect(isDefaultProject(byHand)).toBe(false)
+        expect(fillProjectDefault(byHand, writePlan(), ['MOCK', 'OPS'], 'MOCK')).toBe(byHand)
+      })
+    })
+
     it('uses the same words when a drafted agent’s Jira project is still empty', () => {
       const where = ticket({ rows: ticket().rows.map((row) => (row.kind === 'where' ? { ...row, text: 'In Jira', state: 'understood' as const } : row)) })
       const asked = nextQuestion(where, AGENTS([{ name: 'Jira project', kind: 'jira_project' }]), ['MOCK', 'OPS'])
@@ -985,12 +1046,12 @@ describe('the Planner’s set-up card', () => {
     const CLASH = clashAnswer as SetupCardReply
     const plan = AGENTS([])
 
-    it('keeps them words for each cross, which never stop Turn it on but change its name and the footer', () => {
+    it('keeps them words for each cross, which never stop Set it up but change the footer', () => {
       const form = cardFrom(CROSS.name, CROSS.rows, 'Every Friday at 5pm, sum up the tickets we closed this week in MOCK and colour them by team', CROSS.parts)
       const left = setupLeft(form, plan)
       expect(left).toEqual({ choices: [], leftOut: ['colour them by team'] })
       expect(leftWords(left), 'the cross is on the card, so the foot needn’t say it again').toBe('')
-      expect(setUpWords(), 'a cross is on the card, so the button keeps its name').toBe('Turn on')
+      expect(setUpWords(), 'a cross is on the card, so the button keeps its name').toBe('Set it up')
     })
 
     it('never says nothing is unclear while a part has a cross, and a choice still left comes first', () => {
@@ -1075,12 +1136,7 @@ describe('what the footer counts', () => {
   })
 })
 
-describe('a second workflow of the same name', () => {
-  it('gets the next number, so Set up another never makes two of one name', () => {
-    expect(secondName('LangGraph release check')).toBe('LangGraph release check 2')
-    expect(secondName('LangGraph release check 2')).toBe('LangGraph release check 3')
-  })
-
+describe('the time question', () => {
   it('asks the time in the words of how often it runs', () => {
     expect(timeWords({ often: 'every_day', day: '', at: '', filledFrom: null })).toBe('Every day, at what time?')
     expect(timeWords({ often: 'weekdays', day: '', at: '', filledFrom: null })).toBe('Every weekday, at what time?')
@@ -1235,5 +1291,20 @@ describe('a workflow that runs only when someone presses Run now', () => {
     expect(checkedRows(form)[0]).toEqual({ ok: true, words: 'When: Only when I run it, as you asked.' })
     const content = JSON.parse(JSON.stringify(draftContent(form, null))) as Record<string, unknown>
     expect(restoreDraft(saved(content)).form.when).toMatchObject({ often: 'manual' })
+  })
+})
+
+describe('a Confluence page input', () => {
+  it('is kept as one, and only the page id fits it', () => {
+    expect(valueProblem('confluence_page', '123456')).toBeNull()
+    expect(valueProblem('confluence_page', 'Software inventory')).toBe('Write the page id, the digits after /pages/ in its address, such as 123456.')
+    expect(valueProblem('confluence_page', '')).toBe('Fill this in.')
+    expect(valueProblem('confluence_page', '123456789012345678901')).not.toBeNull()
+  })
+
+  it('is asked as its own question once the plan has it', () => {
+    const answer = { decision: 'new_agent', draft: { name: 'Reader', inputs: [{ name: 'Confluence page', kind: 'confluence_page', what: 'The page.' }], blocks: [] }, problems: [], missing_tools: [] } as unknown as PlanOut
+    const plan = planView(answer, [])
+    expect(plan.kind === 'agents' && plan.agents[0]?.inputs[0]?.kind).toBe('confluence_page')
   })
 })

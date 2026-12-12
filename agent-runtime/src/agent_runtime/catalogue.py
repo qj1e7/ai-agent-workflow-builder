@@ -92,13 +92,13 @@ def load(path: Path) -> Catalogue:
         ) from None
     except (OSError, ValueError) as error:
         raise CatalogueUnusable(
-            f"The n8n block catalogue at {path} can't be read ({type(error).__name__})."
+            f"The n8n block catalogue at {path} can’t be read ({type(error).__name__})."
         ) from None
     raw = cast(Json, read) if isinstance(read, dict) else {}
     image = raw.get("image")
     if not isinstance(image, str) or PINNED.fullmatch(image) is None:
         raise CatalogueUnusable(
-            f"The n8n block catalogue at {path} doesn't name the n8n image it was made from by "
+            f"The n8n block catalogue at {path} doesn’t name the n8n image it was made from by "
             "its digest, so nobody can tell which n8n it describes. Run scripts/n8n-catalogue.sh."
         )
     if not isinstance(raw.get("blocks"), dict):
@@ -235,6 +235,18 @@ class Catalogue:
             ):
                 known[name] = parameter["default"]
         return known
+
+    def defaults(
+        self, node_type: str, version: float, values: Mapping[str, object]
+    ) -> dict[str, object]:
+        """The top-level parameters that aren't written, each that n8n surely shows at the
+        default n8n reads for it, as `settled` finds them for these values."""
+        settled = self.settled(node_type, version, values)
+        return {
+            name: value
+            for name, value in settled.items()
+            if name not in values and not name.startswith("@")
+        }
 
     def exits(
         self, node_type: str, version: float, values: Mapping[str, object]

@@ -1,5 +1,6 @@
 import { useId, type ReactNode } from 'react'
 import { useDisplayName } from '../../api/people'
+import { useDraftedList } from '../../api/draftedQueries'
 import { useUseCases } from '../../api/queries'
 import { Button } from '../../ui/Button'
 import { REFRESH_MS } from '../workflows/workflow'
@@ -27,7 +28,8 @@ export function HeroBoard({ needs, total, more, now, operator }: HeroBoardProps)
   const useCases = useUseCases({ poll: REFRESH_MS })
   const nameOf = useDisplayName()
   const listed = useCases.data ?? []
-  const board = boardOf(listed, now)
+  const drafted = useDraftedList({ enabled: operator, poll: REFRESH_MS }).data
+  const board = boardOf(listed, now, operator ? drafted : [])
   const steps = useBoardSteps(board.tiles)
   const headingId = useId()
   return (

@@ -11,7 +11,7 @@
         -400
       ],
       "parameters": {
-        "content": "## Software watchlist\nChecks every watched software and raises a ticket for each one behind.\n\nSet up in the Portal: https://portal.example/workflows/uc_01JB8RELEASE\n\nSafe to change here: when it runs, and the words in a block. Every change to Jira waits for approval in Teams before it is made.",
+        "content": "## Software watchlist\nChecks every watched software and raises a ticket for each one behind.\n\nSet up in the Portal: https://portal.example/workflows/uc_01JB8RELEASE\n\nSafe to change here: when it runs, and the words in a block. Each change to Jira waits for an Approver in the Portal before it is made.",
         "height": 260,
         "width": 460
       }
@@ -89,8 +89,8 @@
       "waitBetweenTries": 2000
     },
     {
-      "id": "f216b6cb-2b2d-5285-a00d-6807e5a7bac6",
-      "name": "Ask for approval",
+      "id": "3858ce81-16fd-5eb2-a615-35b0640ff644",
+      "name": "Ask an Approver",
       "type": "CUSTOM.wabAskForYes",
       "typeVersion": 1,
       "position": [
@@ -163,14 +163,14 @@
       "main": [
         [
           {
-            "node": "Ask for approval",
+            "node": "Ask an Approver",
             "type": "main",
             "index": 0
           }
         ]
       ]
     },
-    "Ask for approval": {
+    "Ask an Approver": {
       "main": [
         [],
         [

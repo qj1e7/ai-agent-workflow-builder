@@ -1,6 +1,6 @@
 # AI agent workflow builder
 
-A platform where non-technical support staff describe a repetitive task in plain English, and AI agents do the work with human approval before any write action.
+A platform where non-technical support staff describe a repetitive task in plain English, AI agents help build it as a workflow, and the workflow goes live through Deploy to live.
 
 Never use the old themed names (Flint, Forge, Striker, Spark Map, Scout, Analyst, Messenger, Clerk, Fixer, Kindling, Firebreak, Ember) for any term below.
 
@@ -49,39 +49,78 @@ The agent that drafts an n8n workflow from a person's words. It may propose any 
 _Avoid_: Generator, builder agent
 
 **Drafted workflow**:
-What the workflow drafter wrote, with every change made to it, before it is set up. Its plan holds blocks, the wires between their exits, and settings that stand in parameters as placeholders, never as guessed values. Once set up, it is a Draft until someone turns it on (ADR 0051).
+What the workflow drafter wrote, with every change made to it, before it is deployed to live. Its plan holds blocks, the wires between their exits, and settings that stand in parameters as placeholders, never as guessed values (ADR 0051, ADR 0061).
 _Avoid_: Draft (that is a set-up workflow not yet turned on)
 
 **Revision**:
-One whole plan of a drafted workflow. The first comes from the person's words. Each change asked for in the chat makes the next one, and so does each answer to one of its questions and each read-back after Edit in n8n. Only the newest can be sent (ADR 0051).
+One whole plan of a drafted workflow. The first comes from the person's words. Each change asked for in the chat makes the next one, and so does each answer to one of its questions and each read-back after Edit in n8n. Only the newest can be deployed to live (ADR 0051).
 _Avoid_: Version (that is a set-up workflow's)
 
 **Drafted setting**:
-A value a drafted workflow needs, such as its run time, a Jira project, a channel, who approves on each run, or a write key. Each is filled, guessed or needed, and the card says where a filled one came from: the person's words, a choice, what they typed, or what they typed in n8n. A run time, a Jira project, a channel or an address a notice posts to, the Approvers and a write key are never guessed (ADR 0051).
+A value a drafted workflow needs, such as its run time, a Jira project, a channel, who approves at an Ask an Approver step, or a System key. Each is filled, guessed or needed, and the card says where a filled one came from: the person's words, a choice, what they typed, what they typed in n8n, a pasted link, or the team's defaults. A run time, a Jira project, a channel or an address a notice posts to, the Approvers and a key are never guessed, except that a team default fills a Jira project or the Approvers as a guess the card shows (ADR 0051, DG14).
 _Avoid_: Parameter (that is a block's, in n8n)
+
+**Team defaults**:
+The Jira project and who approves that a new draft copies in, as guesses the card shows in one Defaults row with Change. Who approves is Any Approver on the team, or 2 Approvers, one after the other, which each Ask an Approver step of the draft then asks (DG15). Each is a value or Ask each time, and any Operator changes them on Settings, Team defaults, with no approval. Each change is kept with who made it. Nothing reads them at run time, so a change reaches a live workflow only through a version drafted after it and deployed. A run time is never filled from them (DG14).
+_Avoid_: Settings (the page), presets
+
+**Paste a link**:
+A place question's way to answer with a link to a Jira project, a Confluence page or a GitHub repository. The link must point at the system the team's key reaches, and it becomes the place by the system's own name, marked From your link. A link that names nothing the system holds is refused in words (DG14).
+
+**Checks before deploy**:
+One line for each place a version names and each system n8n's own blocks use, read only against the real systems through the team's keys. A system that isn't added offers its System form. Deploy to live waits until every line passes, and until then the card says Fix N checks first (DG14). A Planner layout, a change and a fix are checked the same way (DG15).
+_Avoid_: Checks before sending (the sketch's first words)
 
 **Drafted question**:
 What the draft card asks to fill one setting still needed, one at a time, in code's own words, with two to four choices from the team's own data and, where code can read it, a box to type in. Each answer makes the next revision, with no model (ADR 0051).
 _Avoid_: Clarifying question (that is the Planner's)
 
 **Edit in n8n**:
-Opening a drafted workflow in your own n8n space, without its keys, to change it there. Done in n8n reads it back as the next revision and checks it again. Only an Operator with n8n access can (ADR 0051).
-_Avoid_: Open in n8n (that is a set-up workflow's)
+Opening a drafted workflow's copy in your own space in the sandbox n8n, with practice keys only, to change it there. Done in n8n reads it back as the next revision and checks it again. Only an Operator with n8n access can, and only where a sandbox n8n is linked (ADR 0051, ADR 0058).
+_Avoid_: Open in n8n (nobody opens a workflow in the platform's n8n any more)
+
+**Build it in the sandbox**:
+Starting a drafted workflow from nothing in your own space in the sandbox n8n. Done in n8n reads it back like any drafted workflow, so it gets the same checks and goes live the same way, through Deploy to live. It took the place of Made in n8n (ADR 0058, point 6).
+_Avoid_: Made in n8n
 
 **Set-up approval**:
-An Approver's approval to set up one revision of a drafted workflow, bound to its digest. Any Approver who is not a party decides it: not the person who described it, changed it, answered its questions or sent it. It comes to Teams with a link to its own page, and is in Needs you for each Approver who may decide it (ADR 0051). The app calls it the one-time check: one line on the drafted workflow's card, which Turn on asks for (ADR 0053). A fix needs one too, whatever its flags, and the person who asked for the fix is a party to it (ADR 0055).
-_Avoid_: Approval (that is a run's approval of a write)
+Retired on 3 Dec 2026 (ADR 0061). It was an Approver's approval to set up one revision of a drafted workflow, with each flag ticked, also called the one-time check. The deploy approval took its place.
+_Avoid_: one-time check
+
+**Deploy to live**:
+One press that moves a version of a workflow from the sandbox n8n to the platform's n8n, where it runs with real keys, runs a test run that writes nothing, and turns the workflow on if the test passes. It is the only approval gate: with the approval switch on, it waits for a deploy approval, and with it off, it happens when the Operator presses it. A drafted workflow, a Planner layout, a change to a live workflow and a fix all go live through it (ADR 0061).
+_Avoid_: Publish, go live, set up, Send for approval, Turn on (for a version not yet live)
+
+**Deploy to live again**:
+Deploy to live for a workflow the platform turned off because a system it uses changed its address or account. It moves nothing: the version in use, exactly as n8n holds it, is recorded with the address and account each system has now, approved by an Approver who isn't a party while the approval switch is on, and tried with the real test run before it goes back on (DG15).
+_Avoid_: Put back (which writes the same record back), Resume
+
+**Deployed version**:
+A version of a workflow that went live through Deploy to live, or that one of the platform's own paths, such as Save schedule, made from such a version. Only a deployed version runs in the platform's n8n, and it stops counting once a system it uses changes its address or account (ADR 0061).
+_Avoid_: Approved version (approval may be off), live version, stored version
+
+**Deploy approval**:
+An Approver's approval of one Deploy to live, bound to that exact version. One Approver who is not a party decides it, on its approval page or with Approve and deploy on its Teams card, after reading what the workflow reads, what it changes and its risk notes (ADR 0061).
+_Avoid_: Set-up approval, one-time check, sign-off
+
+**Approval switch**:
+The team's one setting that decides whether Deploy to live waits for a deploy approval. It is on by default. Only an Approver may turn it off, alone and after a confirm. Every change to it is logged with who made it, and while it is off every screen says so. It never turns off an Ask an Approver step (ADR 0061).
+_Avoid_: Approval toggle, bypass
+
+**Risk note**:
+The safety checker's plain note on something in a workflow that looks risky, such as a post of words a run read, a request to any address, or a write with no Ask an Approver step before it. It never blocks building, deploying or running. The Approver reads the notes before a deploy approval (ADR 0061).
+_Avoid_: Flag, accepted flag, warning
 
 **Workflow report**:
-The plain-words account that code builds of one version of any workflow: when it runs, each step, what it reads, writes and posts, every safety checker rule as flagged, fixed for you or passed, who approves each write, and its settings. A model never writes it. Strings from the workflow, such as a block's name, show in quotes, apart from code's own words (ADR 0051).
+The plain-words account that code builds of one version of any workflow: when it runs, each step, what it reads, writes and posts, its risk notes, what the platform added and what passed, where an Ask an Approver step waits, and its settings. A model never writes it. Strings from the workflow, such as a block's name, show in quotes, apart from code's own words (ADR 0051).
 _Avoid_: Summary, explanation
 
 **Set-up card**:
-The Planner's reply on Home when it can do a request: the whole workflow filled in from the request, with every guess marked and what it can't know asked for. The Operator turns it on. Each write it makes still waits for approval from an Approver.
+The Planner's reply on Home when it can do a request: the whole workflow filled in from the request, with every guess marked and what it can't know asked for. The Operator deploys it to live, like any workflow. Each write it lays out has an Ask an Approver step before it, which the Operator may remove (ADR 0061).
 _Avoid_: Wizard, form, New workflow (the old 4-step page)
 
 **Planner answer**:
-What the Planner replies to one request typed on Home: a set-up card, an edit card, a watchlist row, a question about which software, the part it can do, a can't with the nearest alternative, a refusal to skip approval, an answer about the person's workflows (check my workflows, why it stopped, what needs me), a question answer, the list of what it can do, a free reply, the I didn't follow that card, or offline. With the rules Planner, code decides which one from the model's reading. With the AI-led Planner, the model picks the tool, and code checks the call and builds every card (ADR 0049). The reply sentences are fixed text (ADR 0037), except for the question answer (ADR 0042) and the free reply (ADR 0047).
+What the Planner replies to one request typed on Home: a set-up card, an edit card, a watchlist row, a question about which software, the part it can do, a can't with the nearest alternative, a refusal to let someone approve their own work, an answer about the person's workflows (check my workflows, why it stopped, what needs me), a question answer, the list of what it can do, a free reply, the I didn't follow that card, or offline. With the rules Planner, code decides which one from the model's reading. With the AI-led Planner, the model picks the tool, and code checks the call and builds every card (ADR 0049). The reply sentences are fixed text (ADR 0037), except for the question answer (ADR 0042) and the free reply (ADR 0047).
 _Avoid_: Reply, response, intent (in the app)
 
 **AI-led Planner**:
@@ -128,7 +167,7 @@ A request someone saves for the team when the platform can't help: Ask the team,
 _Avoid_: Ticket (that is Jira), support email
 
 **Draft**:
-A workflow that is set up but not turned on yet. It never runs on its schedule, its test run stops before the approval step, and Turn it on publishes its version 1 (ADR 0044). Everyone sees it on Workflows. A set-up card that an Operator started and kept to come back to is a draft too, and only they see it. Always write "n8n draft" for an n8n workflow that is not published yet.
+A workflow not deployed to live yet. It never runs on its schedule. Deploy to live tries it with a test run that writes nothing and turns it on if the test passes. Before that, an Operator may press Test run to try it on practice systems again, and may test-run it again for 7 days after its deploy's test run failed (ADR 0044, ADR 0061). Everyone sees it on Workflows. A set-up card that an Operator started and kept to come back to is a draft too, and only they see it. Always write "n8n draft" for an n8n workflow that is not published yet.
 _Avoid_: Proposal (that is a run's write actions)
 
 **Paused**:
@@ -151,15 +190,18 @@ The web app where Operators build use cases and start runs, watch the live activ
 _Avoid_: Frontend, dashboard
 
 **Node pack**:
-Our own n8n nodes, built into our n8n image: Start from the Portal, Read, Agent, Propose a change, Ask for approval, Make the approved changes, Tell and Report a failure. Ask for approval was called Ask for a yes before 25 Nov 2026, and workflows set up before then keep that name: the platform knows the block by its type, never its name. With them, an n8n workflow can run an agent card, read from another system, add write actions to a proposal, ask for approval, carry out an approved proposal and tell the team. They are the only way an n8n workflow reaches another system. Each one calls only our API, at the address and with the key in n8n's environment, and has no field for either.
+Our own n8n nodes, built into our n8n image: Start from the Portal, Record the run, Read, Agent, Propose a change, Ask an Approver, Make the approved changes, Tell and Report a failure. With them, an n8n workflow can run an agent card, read from another system, add write actions to a proposal, ask an Approver, carry out a proposal and tell the team. Each one calls only our API, at the address and with the key in n8n's environment, and has no field for either.
 _Avoid_: Plugin, integration, custom nodes
 
 **Start from the Portal**:
 The node pack's trigger. It starts a workflow when someone presses Run now, Test run or Retry in the Portal, and only for a start our API signed for that workflow, within five minutes and once.
 _Avoid_: Webhook
 
+**Record the run**:
+The node pack's block that code puts right after each trigger whose first block is not one of ours. Its one call links the run, so it is recorded and shown, and checks that n8n runs the deployed version, so any other version stops there before any of n8n's own blocks runs (ADR 0061). Then it passes its items on. Nobody fills anything in (ADR 0051, amended 3 Dec 2026).
+
 **Holder**:
-The person who has a workflow open in n8n, in their own n8n project. A run they start by hand in n8n is their work, so they cannot approve it. Take back ends the hold (ADR 0027).
+The person who had a workflow open in the platform's n8n, in their own n8n project, before ADR 0058. Nobody opens one there any more: a live workflow changes through a change to a live workflow. The platform takes back a hold left from before by itself (ADR 0027, ADR 0058).
 
 **Version compare**:
 The check around every change our platform makes to a workflow in n8n. The workflow must still be the version the Portal last stored, and the change must read back as sent. When someone changed it in n8n since, the platform shows "Changed again since, in n8n." (ADR 0027). Planned.
@@ -173,12 +215,8 @@ The check the platform makes around every change it makes to a workflow's n8n wo
 _Avoid_: Lock
 
 **Made in n8n**:
-A workflow someone with n8n access built in their own n8n space, rather than one the Planner laid out. It runs on the platform only once an Operator with n8n access sets it up on Workflows, which moves it to the platform's n8n project. Its maker is matched by the n8n account the platform made for them, never by a name. Neither its maker nor the person who set it up can approve its runs, and any other Approver decides them (ADR 0027).
+A workflow someone built in their own space in the platform's n8n and set up on Workflows, before ADR 0058. Its maker stays on record. A new one is built in the sandbox instead (Build it in the sandbox).
 _Avoid_: External workflow, imported workflow
-
-**Holder**:
-The Operator with n8n access who has a workflow open in n8n. Open in n8n moves the workflow into their own space in n8n, because n8n's free edition lets only one person's space hold it. While someone holds a workflow, the platform changes it only to undo or to add the approval step back, and Take it back returns it.
-_Avoid_: Owner (the platform's n8n account), editor
 
 ### Keeping software up to date
 
@@ -231,15 +269,38 @@ One execution of a use case, from trigger to result.
 _Avoid_: Job, execution (n8n uses "execution" for its own internal runs)
 
 **Test run**:
-A run an Operator starts by hand to try a workflow. On a workflow that is on, it asks for approval and writes like any other run. On a draft, it stops at the approval gate: it asks nobody for approval and writes nothing (ADR 0044).
+A run an Operator starts by hand to try a workflow, and the run Deploy to live makes before it turns a version on, and an Operator may test-run it again for 7 days after its deploy's test run failed. On a draft before Deploy to live, Test run tries its practice cases again in the sandbox n8n, never in the platform's n8n. It asks nobody, writes nothing and posts nothing (ADR 0044, ADR 0061, amended 9 Dec 2026).
 _Avoid_: Dry run
 
-**Simulation n8n**:
-A second n8n, on the same pinned image, node pack and guards as the platform's n8n, where a workflow version is tried against mock systems before its test run. It holds only mock keys, has its own database and encryption key, and reaches only the mocks and the simulation gateway (ADR 0054).
-_Avoid_: Test n8n, sandbox
+**May have changed data**:
+How a Done run reads when n8n ran it to its end and n8n's own blocks that may change data in another system ran, or the platform can't tell which ran. The run's log names those blocks. The platform made no write of its own and saw none, so such a run never reads Nothing to write and never names a write. A test run runs those blocks only by their pins, so it never reads this (outcome `may_have_changed`, walk 7).
+_Avoid_: Nothing to write, Written, for such a run
+
+**Sandbox n8n**:
+A second n8n, on the same pinned image, node pack and guards as the platform's n8n, where drafts are built and changed, and a workflow version is tried against mock systems before its test run. Every block n8n loads works there, HTTP Request and Code included. It holds only mock keys, has its own database and encryption key, and reaches only the mocks and the simulation gateway. Only Deploy to live moves a version from it to the platform's n8n (ADR 0054, ADR 0058, ADR 0061).
+_Avoid_: Simulation n8n, test n8n
+
+**Moving a version**:
+The first part of Deploy to live: creating the version in the platform's n8n with its real keys, reading it back, and removing its copy from the sandbox n8n (ADR 0058, ADR 0061).
+
+**Change to a live workflow**:
+A person's change to a workflow that is on or paused, made in a sandbox copy of its version in use, never in the platform's n8n. Done reads the copy back and checks it, and only Deploy to live puts it live as a new version. The live version keeps running until then. Each workflow has one open change at a time (ADR 0058, decision 5).
+_Avoid_: Edit in n8n, hold
+
+**Changed outside the platform**:
+A workflow whose run in the platform's n8n differs from its deployed version, found by the drift check. The versions sweep turns it off and marks it with what changed. The change is never kept as a version, and Resume doesn't turn it on. Put back the approved version, or a change to a live workflow made from the deployed version and deployed to live, puts it back on, or back to paused when an Operator had paused it before. Its pill reads Paused (ADR 0058, decision 5).
+_Avoid_: Drifted, published in n8n
+
+**Put back the approved version**:
+An Operator's way back for a workflow changed outside the platform. The platform writes the version in use, the deployed one, back to its n8n and checks the run digest n8n reads back. The mark clears, and the workflow is on again, or stays paused if an Operator had paused it. It makes no new version and needs no sandbox n8n (ADR 0058, as amended 3 Dec 2026).
+_Avoid_: Restore (that brings back a deleted workflow), roll back (that makes a new version)
+
+**Drift check**:
+The versions sweep's comparison, each minute, of what the platform's n8n runs with the run digest the platform recorded as it wrote the version in use (ADR 0058, decision 5).
+_Avoid_: Adoption, sync
 
 **Simulation gateway**:
-The service our blocks in the simulation n8n call in place of platform-api. It answers them from a scenario: recorded or mock reads, a recorded agent reply, and the scenario's yes or no for Ask for approval, which asks nobody. It refuses every write and keeps what it would have written, and Tell sends nothing. It holds no real key and no database (ADR 0054).
+The service our blocks in the sandbox n8n call in place of platform-api. It answers them from a scenario: recorded or mock reads, a recorded agent reply, and the scenario's yes or no for Ask an Approver, which asks nobody. It refuses every write and keeps what it would have written, and Tell sends nothing. It holds no real key and no database (ADR 0054).
 _Avoid_: Mock API, fake platform
 
 **Simulated run**:
@@ -247,11 +308,11 @@ One run of one scenario through the simulation gateway. It is kept apart from ru
 _Avoid_: Test run, dry run
 
 **Mock setup**:
-The copy of one workflow version in the simulation n8n, which code builds from the node allow list. n8n's own blocks for a system with a mock get a mock key, those with no mock get pinned output and show as not tried, and any block the list doesn't turn on is refused. The copy names no real key (ADR 0054).
+The copy of one workflow version in the sandbox n8n that code builds for a simulation. n8n's own blocks for a system with a mock get a mock key, Code runs, HTTP Request runs when it is written out to a mock, and any other block gets pinned output and shows as not tried. The copy names no real key, and a version with a key left in it is refused (ADR 0054, ADR 0061).
 _Avoid_: Test copy, sandbox workflow
 
 **Scenario**:
-One situation a workflow version is tried in during a simulation, as data in a schema code owns: how each block that reads a source is served (recorded, varied, empty, not found or too slow) and what each Agent block answers. There are six kinds: Happy path, Nothing new, Source not found, Timeout, Approver says no, and Odd data. Code picks the kinds that apply, builds one from a template for each, and grades each from the records. The model never grades (ADR 0054).
+One situation a workflow version is tried in during a simulation, as data in a schema code owns: how each block that reads a source is served (recorded, varied, empty, not found or too slow) and what each Agent block answers. There are six kinds, named in plain words on every page: Normal run, Nothing new to report, Source can’t be found, Source too slow, An Approver says no, and Unusual data. Code picks the kinds that apply, builds one from a template for each, and grades each from the records. The model never grades (ADR 0054).
 _Avoid_: Test case, test
 
 **Scenario writer**:
@@ -272,6 +333,9 @@ _Avoid_: Untested block
 
 **Skipped**:
 A run that n8n started while an earlier run of the same workflow was still waiting for approval. It stops at its first step and does nothing, so Approvers never see two requests for one change. The Portal says "An earlier run is still waiting for approval."
+
+**n8n's door**:
+Where n8n's blocks reach our platform: the address in n8n's `WAB_API_URL`, on a port of its own, and locally the name `blocks-api` on a network n8n and our platform share alone. It answers only node calls and the practice Jira's API, so a block can't act as a person there (ADR 0059, amended 3 Dec 2026).
 
 **Node call**:
 One call from a block of the node pack to our platform, such as a Read or an Agent. The first call of a run links its n8n execution to the run. Our platform keeps each block's first answer and gives it again when n8n repeats or retries the call, so no agent runs twice and no change is proposed twice.
@@ -295,11 +359,11 @@ _Avoid_: Release checker (the old name), scanner
 Retired on 13 Nov 2026 (ADR 0026). It was the part of a run that n8n carried in one execution, a work leg and an act leg with our platform owning the pause between them. Each workflow is now its own n8n workflow, and n8n holds the wait for approval.
 
 **Write action**:
-Any action that changes data in an external system, such as Jira, Confluence or GitLab.
+Any action that changes data in an external system, such as Jira, Confluence or GitLab. It runs only in a deployed version, and waits for an Approver only after an Ask an Approver step (ADR 0061).
 
 **Start from the Portal**:
 The block of ours that starts a run when the Portal asks, for Run now. It accepts only a start our API signed for that one run, and it has no setting anyone can change. A test run of a draft hands n8n the same signed start directly.
-_Avoid_: Webhook (n8n's Webhook block is off)
+_Avoid_: Webhook (that is n8n's own block)
 
 **Tell**:
 A block that posts a run's result in the team's Teams channel and emails the team's fixed list. Our API writes the message from what the run read and found, never from text in the workflow. It changes no system of record, so it needs no approval, and in a test run it sends nothing.
@@ -314,15 +378,19 @@ The set of write actions that agents propose for one run. One approval request c
 _Avoid_: Plan, draft (a Draft is a set-up card not yet turned on)
 
 **Approval gate**:
-The step that pauses a run before a write action until an Approver approves it in Teams. In n8n it is our Ask for approval block. The app says a run "waits for approval", and never uses yes as a noun (team lead, 25 Nov 2026).
+Deploy to live, the one gate every version passes before it runs in the platform's n8n. With the approval switch on, it waits for a deploy approval (ADR 0061). Inside a run, only an Ask an Approver step waits, and the app says the run "waits for approval". The app never uses yes as a noun (team lead, 25 Nov 2026).
 _Avoid_: a yes, your yes, the yes
+
+**Ask an Approver**:
+The node pack's block that pauses a run until its Approvers approve the next steps, the blocks after its Yes exit, two one after the other when its Approvers setting is 2, as the access review does. Nobody whose work the run is may approve, and the two are two different people. The Approver sees what it guards and every item the run read, and Yes passes those items on. Nothing is hidden: an item with anything shaped like a key stops the run. A block after the step takes its data from those items, and the checker stops one that reads a block from before the step. Only one step set to 2 gets two different Approvers. With nothing proposed, a step that comes after a Propose a change or an Agent block on every path leaves by Nothing to change, unless one of n8n's own blocks that could change something comes after it. Any other step asks about its items on each run (DG-ASK, walk 9). A workflow has it only where the Operator keeps it, and the approval switch never turns it off. It was called Ask for approval until 3 Dec 2026 and Ask for a yes before 25 Nov 2026. Workflows set up before then keep the old name, because the platform knows the block by its type, never its name (ADR 0061).
+_Avoid_: Ask for approval, Ask for a yes
 
 **Tell**:
 A Teams card or an email that only reports what a run read or found. It may go out without approval, because it changes no data, under the Tell rule: its recipients are the ones fixed in the Portal, our API writes its words from the run's own reads and agent results, and a test run sends nothing (ADR 0026). The node pack's Tell node sends one.
 _Avoid_: Notification, alert
 
 **n8n block**:
-One of n8n's own blocks in a workflow, beside our node pack's. n8n loads every built-in block but those that reach its own secrets, disk or host: Execute Command, Local File Trigger, Function, Function Item, LangChain Code and Git (ADR 0051). In the platform's n8n project, a block for an outside system, such as Jira or Slack, may only read or post a notice, as `node_classes.json` classes each operation, and runs with a platform key, and the checker flags every block the class file doesn't class. The run line and the canvas badge it `n8n block` and tag it with what it does, such as Reads Jira or Posts in Slack (ADR 0045).
+One of n8n's own blocks in a workflow, beside our node pack's. n8n loads every built-in block but those that reach its own secrets, disk or host: Execute Command, Local File Trigger, Function, Function Item, LangChain Code and Git (ADR 0051). Any of them works in a workflow, HTTP Request and Code included. In the platform's n8n one runs only in a deployed version, with a System key the platform put on it. The class file labels each operation as a read or a change, for the workflow report and the risk notes. The run line and the canvas badge it `n8n block` and tag it with what it does, such as Reads Jira or Posts in Slack (ADR 0045, ADR 0061).
 _Avoid_: built-in node, native node
 
 **Task runner**:
@@ -330,21 +398,28 @@ The container where n8n runs the code a workflow gives Code, AI Transform, the C
 _Avoid_: worker, sandbox
 
 **Held block**:
-One of n8n's built-in blocks that n8n loads but that can't run on this platform, because it would reach past what an approval covers: the sub-workflow blocks and the n8n block. The checker flags each as Can't run on this platform, and the block catalogue marks it, so the workflow drafter never proposes it (`n8n_blocks.HELD`, ADR 0051). A block that would reach n8n's own secrets, disk or host isn't held but left out: n8n never loads it.
+One of n8n's built-in blocks that n8n loads but that can't run on this platform, because it would reach past what a deploy approval covers: the sub-workflow blocks and the n8n block. The checker refuses each with Can't run on this platform, and the block catalogue marks it, so the workflow drafter never proposes it (`n8n_blocks.HELD`, ADR 0051). A block that would reach n8n's own secrets, disk or host isn't held but left out: n8n never loads it.
 _Avoid_: blocked node, disabled node
 
 **Platform key**:
-A key in n8n's credential store that the platform made, in its own n8n project, from Key Vault, only once the system showed it can do no more than read or post. It never leaves that project. The checker lets an n8n block name only a platform key. Jira, GitHub and Slack have one; Teams, Outlook and Gmail have none (ADR 0045, as amended).
-_Avoid_: credential, token
+Retired on 3 Dec 2026 (ADR 0061). It was a key the platform made in its own n8n that could only read or post. A System key took its place, and it may write.
+
+**System key**:
+The key for one system, such as Jira, GitLab or Slack, that any Operator adds on Settings, Systems, with no approval. It is kept in Key Vault and in the platform's own n8n, never in the sandbox n8n, and only a deployed version runs where it is. It decides what a workflow can read and change in that system. A change to its address or account pauses each live workflow that uses it until that workflow is deployed again (ADR 0061).
+_Avoid_: Platform key, write key, connection, credential, token
 
 **Credential sweep**:
-The platform's look at every key in n8n, every minute, whenever a workflow opens in n8n and whenever one comes back. It deletes each key the platform did not make, makes a platform key anew when it was changed or moved, marks a workflow its holder added a key for, and takes off a workflow in the platform's project that would run with someone else's key. A key it plants each day proves it (ENGINE-PLAN E17).
+The platform's look at every key in n8n, every minute, whenever a workflow opens in n8n and whenever one comes back. It deletes each key the platform did not make, makes one of its own keys anew when it was changed or moved, marks a workflow its holder added a key for, and takes off a workflow in the platform's project that would run with someone else's key. A key it plants each day proves it (ENGINE-PLAN E17).
 
 **Tell flow**:
-The team's one Power Automate flow that posts a Tell's card in the team's channel and emails the team's list. Its address is a secret, kept in Key Vault and never shown. Until it is set, a Tell goes to the practice copy. Setting it alone does not make "Posts in Teams and emails" ready. That waits for E14, when the Planner can lay out a Tell block.
+The team's one Power Automate flow that posts a Tell's card in the team's channel and emails the team's list. An Operator pastes its address on Settings, Teams posts, where it is sealed and never shown again; the deploy's `TEAMS_TELL_WEBHOOK_URL` is only a starting value (ADR 0063). Until one is set, a Tell goes to the practice copy. Only a different Tell flow pauses the workflows that tell. Setting it alone does not make "Posts in Teams and emails" ready. That waits for E14, when the Planner can lay out a Tell block. The words "Tell flow" never show on a page.
+
+**Teams posts**:
+The card on Settings, Systems where any Operator sets where the platform's own cards go: approval requests, Tell posts and team requests. Each row holds one Power Automate flow's address on the team's own environment (`TEAMS_FLOW_HOSTS`), sealed like a System key but never given to n8n. Every save sends a test post first. A flow's last 4 characters tell flows apart, and no page shows an address (ADR 0063).
+_Avoid_: Teams webhook, Teams connection (Microsoft Teams is n8n's own Teams block, a separate system)
 
 **Approval card**:
-The Adaptive Card the platform posts in Teams for each approval request: what would be written, what the agents found, and who can decide. Its one button, Open in AI Workflow Builder, opens the approval page, where the Approver decides. Once decided, it shows who approved or declined. The practice copy shows the same card.
+The Adaptive Card the platform posts in Teams for each approval request: what would be written, what the agents found, and who can decide. Its button, Open in AI Workflow Builder, opens the approval page, where the Approver decides. A deploy approval's card also has Approve and deploy, shown only to an Approver who may decide (ADR 0061). Once decided, it shows who approved or declined. The practice copy shows the same card.
 _Avoid_: Teams message, notification
 
 **Not checked**:
@@ -364,7 +439,7 @@ The reason an Approver may give when declining, such as "Wrong version". It is o
 _Avoid_: Rejection note
 
 **Declined**:
-An approval request an Approver said no to. Nothing is written. Every place that shows the run says who declined, that nothing was written, and the decline reason if there is one, in the same words.
+An approval request an Approver said no to. Nothing is written, and for a deploy approval nothing goes live. Every place that shows the run says who declined, that nothing was written, and the decline reason if there is one, in the same words.
 _Avoid_: Rejected (in the app), cancelled
 
 **Outcome card**:
@@ -383,7 +458,8 @@ An approval request that nobody answered in time. Nothing is written, as when it
 _Avoid_: Timed out (that means the workflow engine stopped answering)
 
 **Safety checker**:
-The check that every agent action passes before it runs. It denies write actions by default.
+The code that reads a workflow version and says what it reads, what it changes and what looks risky, as risk notes. A risk note never stops a version. It stops only what guards the platform or can't run as written: a block n8n never loads or holds, one of our steps set to go on, a block before our first step, an address of the platform's own or one it can't read, a key the platform didn't make or bound elsewhere, a value shaped like a key, and what our blocks or n8n can't run, such as a setting still needed. A version with a stop can't run, and every other can, once deployed (ADR 0061, DG10).
+_Avoid_: Flags (retired)
 
 ### Watching
 
@@ -407,8 +483,11 @@ The blocks the AI troubleshooter names as the cause of a stop, once code confirm
 **Kind of failure**:
 What stopped a run, as the AI troubleshooter picks it from a fixed list: not found, refused, no answer, wrong value, changed field, permission, limit, or unknown. Code checks the stop shows it, or shows unknown, and writes the cause people see from it, the failed part, the system and one name from the stop (ADR 0055).
 
+**Missing field**:
+A field that a step names and that none of the items it read has, as when a source renames one or a person misspells it. The run stops there and says which field and which step, unless the step says what to use instead (ADR 0064).
+
 **Fix**:
-A new version of a workflow that changes only the failed part, drafted by the Fix drafter and proven by simulation. A person asks for one on a stopped run, and nothing changes until an Approver approves it (ADR 0055).
+A new version of a workflow that changes only the failed part, drafted by the Fix drafter and proven by simulation. A person asks for one on a stopped run, and it goes live through Deploy to live (ADR 0055, ADR 0061).
 
 **Coordinator**:
 The agent that runs one fix, behind the AI troubleshooter's face. It hands work to sub-agents, and its "done" counts for nothing until code agrees. It never writes (ADR 0055).
@@ -426,14 +505,13 @@ One pass of draft, check and simulate in a fix. A round makes progress only when
 How a fix ends without a fix: the person gets the cause and what was tried, and the workflow is as it was (ADR 0055).
 
 **Refinement**:
-The coordinator's loop run on a drafted workflow's Check, once its simulation failed a case or no case reached a block. Code names the blocks where a case failed, and the Fix drafter may change only those. A refined draft is a new revision that goes through the same Check, and an Approver still checks it before it first runs. An Operator asks for it with Refine it, only where Simulation mode's model is on (ADR 0054, section 7).
+The coordinator's loop run on a drafted workflow's Check, once its simulation failed a case or no case reached a block. Code names the blocks where a case failed, and the Fix drafter may change only those. A refined draft is a new revision that goes through the same Check, and it still goes live only through Deploy to live. An Operator asks for it with Refine it, only where Simulation mode's model is on (ADR 0054, section 7).
 
 **Turn back on**:
-What an Operator presses once an Approver approved a fix. Code tries the fixed version with the one real test run, which writes nothing, and only then puts it live (ADR 0055).
-_Avoid_: Resume (that is a paused workflow's)
+Retired on 3 Dec 2026 (ADR 0061). It was the press that put an approved fix live after its test run. Deploy to live does both now.
 
 **Scope check**:
-Code's check that a fix's draft changes only the blocks the coordinator asked for, and there only the parameters each block's type lists. It refuses anything else, code, a query, an expression it can't read, and a change that adds a write, a system or a key, moves an Ask for approval, lets a block go past a failure or changes a person's setting (ADR 0055).
+Code's check that a fix's draft changes only the blocks the coordinator asked for, and there only the parameters each block's type lists. It refuses anything else, code, a query, an expression it can't read, and a change that adds a write, a system or a key, moves an Ask an Approver step, lets a block go past a failure or changes a person's setting (ADR 0055).
 
 **Kept key**:
 What platform-api puts in a plan where a key stood, before it sends the plan for a fix, so no key's value leaves it. A value counts as a key by its name as well as by its shape (ADR 0055).
@@ -494,8 +572,7 @@ _Avoid_: Bug case, golden (the golden sets are written by the team)
 ### Setting up
 
 **Connection**:
-The platform's account in another system, such as GitHub, Jira, Teams or Confluence, with its key. Agents read through it. Only the write gateway holds a key that writes. Confluence's connection also lists the only pages the platform may read, its allowed pages.
-_Avoid_: Integration, credential
+Retired on 3 Dec 2026 (ADR 0061). It was the platform's account in another system with its key, and Confluence's listed the only pages the platform could read. A System key took its place, and no list of allowed places limits what our Read block reads.
 
 **Practice copy**:
 A stand-in for Jira or Teams that the platform runs itself, so demos and tests write without touching a real system. Each one answers the same API as the real system, so moving to the real one is a change of settings (ADR 0035). The setting `PRACTICE_SYSTEMS` turns their own pages on or off.
@@ -512,15 +589,15 @@ _Avoid_: Approval (that is for a run's proposal), sign-off
 ### Roles
 
 **Operator**:
-A support staff member who describes tasks and starts runs, and looks after Settings: the AI model, and the People list. An Operator adds people, makes someone an Operator or stops them being one at once, and asks for a new Approver. Nobody can remove their own Operator role.
+A support staff member who describes tasks, deploys workflows to live and starts runs, and looks after Settings: the AI model, the systems and their keys, and the People list. An Operator adds people, makes someone an Operator or stops them being one at once, and asks for a new Approver. Nobody can remove their own Operator role.
 
 **Approver**:
-A person who approves write actions, and who confirms a new Approver and a new AI model address. An Approver can never approve their own work, and never confirms a change they asked for or that is about them. At least two people are Approvers.
+A person who decides deploy approvals and the requests of an Ask an Approver step, who alone may turn the approval switch off, and who confirms a new Approver and a new AI model address. An Approver can never approve their own work, and never confirms a change they asked for or that is about them. At least two people are Approvers.
 
 **People list**:
 The platform's own record of who may use it and which roles they hold. Sign-in only says who someone is; the People list gives them their roles. Someone who signs in but is not on it is told to ask an Operator.
 _Avoid_: Users, accounts, app roles
 
 **n8n access**:
-A mark on an Operator in the People list that lets them see a workflow's n8n blocks and open it in n8n, where they can change it. Only Operators can have it, because a change made in n8n changes a workflow, and Approvers never can: gaining the Approver role ends it. The platform makes the person's n8n account with the same email, and matches them later by n8n's id for that account, never by email. Everyone else sees the workflow's plain steps. It is not a third role (ADR 0043, ENGINE-PLAN 2.9).
+A mark on an Operator in the People list that lets them see a workflow's n8n blocks and edit copies in the sandbox n8n, where a sandbox is linked. Only Operators can have it, because what they change there can become a workflow, and Approvers never can: gaining the Approver role ends it. The platform makes the person's account in the sandbox n8n with the same email, and never one in the platform's own n8n. Everyone else sees the workflow's plain steps. It is not a third role (ADR 0043, ADR 0058).
 _Avoid_: n8n role, admin

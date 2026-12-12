@@ -17,12 +17,13 @@ from dataclasses import dataclass
 from datetime import UTC, datetime
 from typing import Annotated, Final, Literal, Protocol, Self
 
-from pydantic import AwareDatetime, ConfigDict, Field, StringConstraints, model_validator
+from pydantic import ConfigDict, Field, StringConstraints, model_validator
 from pydantic.config import JsonDict
 
 from platform_api.builder import asks
 from platform_api.builder.drafted_workflows import SAME_WORDS_WITHIN, DraftedWorkflows
 from platform_api.builder.drafted_workflows import Refused as DraftRefused
+from platform_api.builder.held_before import HeldBefore
 from platform_api.builder.models import (
     CardList,
     ClockTime,
@@ -35,8 +36,13 @@ from platform_api.builder.models import (
     WatchlistView,
 )
 from platform_api.builder.n8n_draft import N8nNotReady, NotSafe
-from platform_api.builder.n8n_holds import HeldInN8n
-from platform_api.builder.planning import FALLBACK_WORDS, STARTERS, FallbackWhy
+from platform_api.builder.names import free_name
+from platform_api.builder.planning import (
+    FALLBACK_WORDS,
+    REFUSED_REASONS,
+    STARTERS,
+    FallbackWhy,
+)
 from platform_api.builder.templates import SOFTWARE_WATCHLIST
 from platform_api.monitoring import (
     NoTraceScores,
@@ -46,11 +52,9 @@ from platform_api.monitoring import (
     typed_again,
 )
 from platform_api.orchestration import (
-    OFF,
     AbilitiesAnswer,
     Answered,
     AnswerResult,
-    CanOpen,
     CantAnswer,
     CantRow,
     CapabilityList,
@@ -67,7 +71,6 @@ from platform_api.orchestration import (
     ExplainAnswer,
     FactSection,
     FreeReplyAnswer,
-    Grade,
     ModelProblem,
     NeedsMeAnswer,
     NoModel,
@@ -88,7 +91,6 @@ from platform_api.orchestration import (
     RowKind,
     RuntimeDown,
     SetupCardAnswer,
-    StaffAccess,
     TurnTrace,
     UnderstoodRow,
     WatchlistAnswer,
@@ -97,7 +99,7 @@ from platform_api.orchestration import (
     WhyStoppedAnswer,
     no_access_words,
 )
-from platform_api.shared import Principal, Role, UserId
+from platform_api.shared import Principal, Role
 from platform_api.wire import WireIn, WireModel
 
 log = logging.getLogger(__name__)
@@ -221,7 +223,7 @@ class PartView(WireModel):
     reason: ReplyReason | None = Field(
         description="Why, for a cant or a question: not_followed (no rule read it), cant_do (see "
         "note), ask_on_its_own, one_day, one_time or one_frequency (a schedule with two, see "
-        "choices), own_time (a time on a watch request), skip_approval, with_a_yes, "
+        "choices), own_time (a time on a watch request), own_work (see note), with_a_yes, "
         "needs_the_rest, how_many_days, only_schedule (a change to a workflow other than when it "
         "runs), how_often (a schedule it can't hold, such as monthly), which_software (a watch of "
         "more than one thing, as 'track them', that names no software), and operators (a change "
@@ -242,6 +244,16 @@ def _part_view(part: RequestPart) -> PartView:
         note=part.note,
         choices=list(part.choices),
     )
+
+
+def as_drafted(part: RequestPart) -> PartView:
+    """A part as a draft takes it. A cross the runtime marks as one a draft does with our own
+    blocks, as a post in Teams (the registry's drafter_does), is the draft's to do: ticked, so the
+    reply never says it can't do what its draft does, and never left out (walk 12 Dec). Any other
+    cross stays."""
+    if part.mark == "cant" and part.drafter_does:
+        return PartView(text=part.text, mark="will_do", reason=None, note=None, choices=[])
+    return _part_view(part)
 
 
 class Reply(WireModel):
@@ -290,6 +302,14 @@ DRAFT_WORDS_FIELD: Final = Field(
 )
 
 
+ASK_BEFORE_WRITES_FIELD: Final = Field(
+    default=True,
+    description="False when the words ask for no approval on each run, so the set-up card starts "
+    "with its Approval step removed and its risk note shown (ADR 0061, section 6). The card sends "
+    "it back as the set-up's ask_before_writes.",
+)
+
+
 class SetupCardReply(Reply):
     answer: Literal["setup_card"] = "setup_card"
     name: str
@@ -304,6 +324,7 @@ class SetupCardReply(Reply):
         "list beside one software's release check, offered after this card.",
     )
     draft_words: str | None = DRAFT_WORDS_FIELD
+    ask_before_writes: bool = ASK_BEFORE_WRITES_FIELD
 
 
 class PartReply(Reply):
@@ -313,6 +334,7 @@ class PartReply(Reply):
     cant: list[CantRowView]
     similar: SimilarWorkflow | None
     draft_words: str | None = DRAFT_WORDS_FIELD
+    ask_before_writes: bool = ASK_BEFORE_WRITES_FIELD
 
 
 def _covers_may_be_absent(schema: JsonDict) -> None:
@@ -359,9 +381,17 @@ class WhichSoftwareReply(Reply):
 
 class RefusedReply(Reply):
     answer: Literal["refused"] = "refused"
-    reason: Literal["skip_approval"]
-    said: str
-    rest: str
+    reason: Literal["own_work", "approval_switch"] = Field(
+        description="own_work when the words ask for the person to approve their own work, or "
+        "to approve in someone else's place. approval_switch when they ask to turn approval off "
+        "and nothing else is left to set up: the Portal says only an Approver can change this in "
+        "Settings, Approval, and nothing changes."
+    )
+    said: str = Field(description="The words that asked it, as the request wrote them.")
+    rest: str = Field(
+        description="For own_work, the request without those words, to set up as usual. Empty "
+        "when nothing can be offered, and for approval_switch."
+    )
 
 
 class AbilitiesReply(Reply):
@@ -414,8 +444,8 @@ class ReplyOfferView(WireModel):
     capability: str = Field(description="The Ready capability it stands for.")
     request: str = Field(
         description="The registry's example request. The Portal's button sends it as the "
-        "person's next message, so the Planner reads it again and any write still waits for "
-        "approval."
+        "person's next message, so the Planner reads it again and nothing is set up or written "
+        "from the button alone."
     )
 
 
@@ -645,8 +675,9 @@ class ExplainReply(Reply):
 class DraftStartedReply(Reply):
     """The Workflow drafter started on an Operator's words, unchanged (ADR 0051): they asked for
     a draft in words, as "draft an n8n workflow that ...", which code read before any model, or
-    the Planner found nothing of ours that covers the request (ADR 0053, item 5). The Portal
-    shows the drafted workflow's card and follows GET /api/v1/drafted-workflows/{drafted_id}."""
+    they ask for a task the Planner's rules can't lay out whole with our blocks (ADR 0057). The
+    Portal shows the drafted workflow's card and follows GET
+    /api/v1/drafted-workflows/{drafted_id}."""
 
     answer: Literal["draft_started"] = "draft_started"
     drafted_id: str | None = Field(description="Null when the words were refused.")
@@ -690,55 +721,12 @@ class OfflineReply(Reply):
     starters: list[StarterView]
 
 
-class ChangedInN8nReply(Reply):
-    """A version published in n8n, as the versions sweep found and graded it (ENGINE-PLAN 2.5).
-    Home lists the newest for Operators, and the chat shows each as the Changed in n8n card, whose
-    Undo rolls back to the version before with POST
-    /api/v1/use-cases/{use_case_id}/versions/{version}/rollback and whose Add the approval step
-    back is POST /api/v1/use-cases/{use_case_id}/add-the-yes-back, each with in_use set to
-    version."""
-
-    answer: Literal["changed_in_n8n"] = "changed_in_n8n"
-    use_case_id: str
-    name: str
-    version: int = Field(description="The version published in n8n, or whose settings changed.")
-    made: Literal["published_in_n8n", "settings_changed_in_n8n"] = Field(
-        description="published_in_n8n: someone published it in n8n's editor. "
-        "settings_changed_in_n8n: someone saved its settings there and published nothing, and n8n "
-        "runs the live version with them at once. n8n does not say who saved them, so by is null."
-    )
-    by: UserId | None = Field(
-        description="Who published it in n8n. Null when the People list can't match them, so "
-        "its runs stop at their first block until an Operator matches the person, and for "
-        "settings saved in n8n, which n8n does not name anyone for."
-    )
-    by_name: str | None = Field(description="Their name. Null with by.")
-    at: AwareDatetime = Field(description="When the platform found it.")
-    grade: Grade
-    changes: list[str] = Field(
-        description="What changed from the version before, in plain words, one per line."
-    )
-    findings: list[str] = Field(
-        description="Why it is not safe, in the safety checker's words. Empty when it is safe."
-    )
-    in_use: int = Field(
-        description="The version in use now. Another number than version means someone has "
-        "changed it since, so the card offers nothing more."
-    )
-
-
 class N8nReply(Reply):
-    """Asked to open n8n (ENGINE-PLAN 2.9). Only an Operator with n8n access, while staff access
-    to n8n is on and bootstrap has proved n8n's blocks and guards, can: said tells everyone
-    else why not."""
+    """Asked to open n8n (ENGINE-PLAN 2.9). Nobody opens the platform's n8n any more (ADR 0058,
+    decision 5), so said tells why not, and points to the chat."""
 
     answer: Literal["n8n"] = "n8n"
     said: str
-    can_open: bool
-    use_case_id: str | None = Field(
-        description="The workflow the request names, when exactly one name matches and you can "
-        "open it. Open it in n8n with POST /api/v1/use-cases/{use_case_id}/open-in-n8n."
-    )
 
 
 N8N_WORD = re.compile(r"(?<!\w)n8n(?!\w)", re.IGNORECASE)
@@ -754,10 +742,12 @@ YES_WORDS: Final = re.compile(
     r"skip\w*|loop|permission|consent|ok(?:ay)?|go-?ahead|without|auto\w*|myself|own)\b",
     re.IGNORECASE,
 )
-"""The words a request to skip a yes is made of. A message about n8n with one of them goes to the
-runtime, whose word rule refuses a skipped yes before anything else (ADR 0047)."""
-HERE_IN_N8N = "Here it is in n8n."
-WHICH_IN_N8N = "Say which workflow to open in n8n."
+"""The words a request about approval is made of. A message about n8n with one of them goes to the
+runtime first, whose word rule refuses a request to approve one's own work and answers a request
+to turn approval off before anything else (ADR 0061, section 6)."""
+NOT_IN_N8N: Final = (
+    "Workflows don’t open in the platform’s n8n any more. Ask for a change in the chat."
+)
 
 
 WatchlistReply.model_rebuild()
@@ -788,7 +778,6 @@ type PlannerReply = Annotated[
     | DecidedReply
     | DecideReply
     | OfflineReply
-    | ChangedInN8nReply
     | N8nReply,
     Field(discriminator="answer"),
 ]
@@ -826,6 +815,11 @@ class CapabilityView(WireModel):
     instead: str | None = Field(
         description="For one that isn't ready, what the person has instead, in one sentence."
     )
+    drafter_does: bool = Field(
+        description="True for one that isn't ready that a draft from the Workflow drafter does "
+        "with our own blocks, as a post in Teams or an email (the registry's drafter_does). The "
+        "chat's capabilities card never lists it under Not yet."
+    )
     why: str | None = Field(
         description="Why it is not ready: the registry's words for a planned or unsupported "
         "entry, the connection's problem for needs_setup and down. Null when ready."
@@ -834,7 +828,9 @@ class CapabilityView(WireModel):
         description="What to do about a connection that needs setup or is down."
     )
     connection: ConnectionId | None
-    last_ok_at: datetime | None = Field(description="When its connection last worked.")
+    last_ok_at: datetime | None = Field(
+        description="When its connection last worked, or the AI model, when that is what is down."
+    )
     needs_model: bool
     platform: bool = Field(description="A duty of the platform itself, with no tool.")
     focus: bool = Field(description="True for what software versioning uses.")
@@ -861,9 +857,12 @@ class Answering(Protocol):
         previous: PreviousTurn | None = None,
         changes_workflows: bool = True,
         trace: TurnTrace | None = None,
+        not_ready_here: Sequence[str] = (),
     ) -> AnswerResult | NoModel | RuntimeDown: ...
 
-    async def check_part(self, kind: RowKind, text: str) -> CheckPartResult | RuntimeDown: ...
+    async def check_part(
+        self, kind: RowKind, text: str, not_ready_here: Sequence[str] = ()
+    ) -> CheckPartResult | RuntimeDown: ...
 
 
 class FactsReading(Protocol):
@@ -881,25 +880,23 @@ class ConnectionStates(Protocol):
 class Workflows(Protocol):
     async def list_use_cases(self) -> UseCaseList: ...
 
+    async def names_in_use(self) -> list[str]: ...
+
     async def get_use_case(self, use_case_id: str) -> UseCaseView | None: ...
 
     async def list_cards(self) -> CardList: ...
 
     async def pause_use_case(
         self, use_case_id: str, principal: Principal, via: Via
-    ) -> UseCaseView | N8nNotReady | NotSafe | HeldInN8n | None: ...
+    ) -> UseCaseView | N8nNotReady | NotSafe | HeldBefore | None: ...
 
     async def resume_use_case(
         self, use_case_id: str, principal: Principal, via: Via
-    ) -> UseCaseView | N8nNotReady | NotSafe | HeldInN8n | None: ...
+    ) -> UseCaseView | N8nNotReady | NotSafe | HeldBefore | None: ...
 
 
 class Listed(Protocol):
     async def view(self) -> WatchlistView | None: ...
-
-
-class N8nAccessPort(Protocol):
-    async def access(self, person: UserId) -> StaffAccess: ...
 
 
 class NoSuchWorkflow:
@@ -1046,22 +1043,34 @@ def _remark(part: PartView) -> PartView:
     return part
 
 
-def to_the_drafter(reply: PlannerReply) -> bool:
-    """The Planner picks how to build it (ADR 0053, item 5): a can't with nothing of ours close
-    to it goes to the Workflow drafter, which may use any n8n block, when every part is one the
-    registry names (`instead` marks it) and none is one the platform refuses. Anything else keeps
-    the can't and its link: a clause the Planner didn't follow, or an order no ability is close
-    to, which the runtime keeps as "I can't do this yet. I can only ..." when its free reply
-    fails or is off. Vague or off-topic words never start a draft on their own."""
-    return (
-        isinstance(reply, CantReply)
-        and reply.alternative is None
-        and bool(reply.cant)
-        and all(
-            row.needs is not None and row.instead is not None and not row.unsupported
-            for row in reply.cant
-        )
-    )
+def to_the_drafter(reply: PlannerReply, asks_for_a_task: bool) -> bool:
+    """The Planner picks how to build it (ADR 0057): words the runtime's reading found ask for
+    something to be done (`asks_for_a_task`) go to the Workflow drafter, which may use any n8n
+    block, when the answer can't lay out the whole task with our blocks: a part card, a can't
+    or a free reply's can't. Whether the registry names each part doesn't matter. Everything
+    else stays with the Planner: a set-up card from our blocks, which keeps its quiet link, a
+    refusal of own work or the approval switch's answer, a clarifying question, and every answer
+    to words that ask for no task, as help, a question about what the Planner can do or about
+    the person's own workflows, small talk, off-topic words and nonsense."""
+    if not asks_for_a_task:
+        return False
+    match reply:
+        case PartReply() | CantReply() | FreeReply(form="cant"):
+            return True
+        case _:
+            return False
+
+
+CARD_ONLY: Final[frozenset[ReplyReason]] = frozenset({"needs_the_rest", "own_time"})
+"""Crosses only a card from our blocks has: a part it can't run without the part it can't do, and
+a watch request's time of its own, which the Software watchlist can't give one software."""
+
+
+def left_out_of(parts: Sequence[PartView]) -> list[str]:
+    """What a draft the Planner starts is set up without: each part it crossed, in the person's own
+    words, as Set it up keeps them for a card from our blocks (plan 4.6). The Portal draws the same
+    crosses above the drafted card."""
+    return [p.text for p in parts if p.mark == "cant" and p.reason not in CARD_ONLY]
 
 
 def past_decisions(text: str) -> DecidedReply | None:
@@ -1107,7 +1116,6 @@ class PlannerFront:
         registry: Registry,
         connections: ConnectionStates,
         facts: FactsReading,
-        staff: N8nAccessPort | None = None,
         scores: TraceScores | None = None,
         pseudonym_key: str | None = None,
         drafted: DraftedWorkflows | None = None,
@@ -1125,7 +1133,6 @@ class PlannerFront:
             pseudonym_key.encode() if pseudonym_key else secrets.token_bytes(32)
         )
         self._facts = facts
-        self._staff = staff
         self._answers = answers
         self._workflows = workflows
         self._watchlist = watchlist
@@ -1147,49 +1154,55 @@ class PlannerFront:
         ):
             return await self._draft(body.text, viewer, self._drafted)
         if body.text is not None and N8N_WORD.search(body.text) and not YES_WORDS.search(body.text):
-            return await self._n8n(body.text, viewer)
+            return self._n8n(viewer)
         operator = Role.OPERATOR in viewer.roles
         decided = None if operator or body.text is None else past_decisions(body.text)
         if decided is not None:
             return decided
+        drafted: list[PartView] = []
         if body.text is not None:
-            reply = await self._typed(body.text, viewer, body.previous, body.chat)
+            reply, task, drafted = await self._typed(body.text, viewer, body.previous, body.chat)
         else:
             assert body.intent is not None
-            reply = await self._intent(body.intent, body.use_case_id)
+            reply, task = await self._intent(body.intent, body.use_case_id), False
         if isinstance(reply, NoSuchWorkflow):
             return reply
         if operator:
-            if self._drafted is not None and body.text is not None and to_the_drafter(reply):
-                started = await self._draft(body.text, viewer, self._drafted)
-                return started.model_copy(update={"trace_id": reply.trace_id, "parts": reply.parts})
+            if self._drafted is not None and body.text is not None and to_the_drafter(reply, task):
+                left_out = left_out_of(drafted)
+                started = await self._draft(body.text, viewer, self._drafted, left_out)
+                return started.model_copy(update={"trace_id": reply.trace_id, "parts": drafted})
             return self._offer_draft(reply, body.text)
         return questions_only(reply, body.text).model_copy(update={"trace_id": reply.trace_id})
 
-    async def _draft(self, text: str, viewer: Principal, drafted: DraftedWorkflows) -> PlannerReply:
+    async def _draft(
+        self,
+        text: str,
+        viewer: Principal,
+        drafted: DraftedWorkflows,
+        left_out: Sequence[str] = (),
+    ) -> PlannerReply:
         """Answered by the platform, never a model: only an Operator may draft, and the drafter
-        starts on the words unchanged (ADR 0051, flow step 1). A request that names a yes goes to
-        the runtime first, whose word rule refuses a skipped yes (ADR 0047)."""
+        starts on the words unchanged (ADR 0051, flow step 1). A request that names approval goes
+        to the runtime first, which refuses only own work and answers a request to turn approval
+        off (ADR 0061, section 6). `left_out` is what the Planner crossed, kept with the draft."""
         if Role.OPERATOR not in viewer.roles:
             return OperatorsReply(parts=[_cross(text, "operators")])
-        match await drafted.start(viewer, text, same_words_within=SAME_WORDS_WITHIN):
+        match await drafted.start(
+            viewer, text, same_words_within=SAME_WORDS_WITHIN, left_out=left_out
+        ):
             case DraftRefused(words=words):
                 return DraftStartedReply(drafted_id=None, refused=words)
             case started:
                 return DraftStartedReply(drafted_id=started.drafted_id, refused=None)
 
     def _offer_draft(self, reply: PlannerReply, text: str | None) -> PlannerReply:
-        """A card from our blocks gains Build it with any n8n block, and so does a can't when a
-        part it can't do is one the drafter might reach. A part the platform refuses outright
-        offers nothing."""
-        if self._drafted is None or text is None:
+        """A card from our blocks gains Build it with any n8n block (ADR 0057, item 4). A can't
+        here answers words that ask for nothing to be built, as "Can you send emails?", because
+        a task's can't went to the drafter, so it offers nothing to build."""
+        if self._drafted is None or text is None or not isinstance(reply, SetupCardReply):
             return reply
-        if isinstance(reply, SetupCardReply) or (
-            isinstance(reply, CantReply | PartReply)
-            and not all(row.unsupported for row in reply.cant)
-        ):
-            return reply.model_copy(update={"draft_words": text})
-        return reply
+        return reply.model_copy(update={"draft_words": text})
 
     async def _intent(
         self, intent: Intent, use_case_id: str | None
@@ -1215,13 +1228,17 @@ class PlannerFront:
 
     async def _typed(
         self, text: str, viewer: Principal, previous: PreviousIn | None, chat: str | None
-    ) -> PlannerReply:
+    ) -> tuple[PlannerReply, bool, list[PartView]]:
+        """The answer to typed words, whether the runtime's reading found they ask for a task
+        (ADR 0057), and its parts as a draft would take them (`as_drafted`). An offline answer
+        found none."""
         earlier = (
             None if previous is None else PreviousTurn(**previous.model_dump(exclude={"trace_id"}))
         )
         key = self._pseudonym_key
         person = None if key is None else pseudonym(key, viewer.user_id)
         trace = TurnTrace(id=self._trace_ids.new(viewer.user_id), chat=chat, person=person)
+        not_ready = await self._not_ready_here()
         try:
             async with asyncio.timeout(ANSWER_LIMIT_SECONDS):
                 result = await self._answers.answer(
@@ -1230,39 +1247,50 @@ class PlannerFront:
                     earlier,
                     changes_workflows=Role.OPERATOR in viewer.roles,
                     trace=trace,
+                    not_ready_here=not_ready,
                 )
         except TimeoutError:
             log.warning("The Planner's answer took longer than %g seconds", ANSWER_LIMIT_SECONDS)
-            return offline("too_slow")
+            return offline("too_slow"), False, []
         match result:
             case NoModel():
-                return offline("no_model")
+                return offline("no_model"), False, []
             case RuntimeDown(detail=detail):
                 log.warning("The Planner's answer fell back to the starters: %s", detail)
-                return offline("trouble")
+                return offline("trouble"), False, []
             case ModelProblem(reason=reason):
                 log.warning("The Planner's answer fell back to the starters: %s", reason)
-                return offline("too_slow" if reason == "too_slow" else "trouble")
-            case Answered(answer=answer, parts=parts):
+                why: FallbackWhy = (
+                    "model_refused"
+                    if reason in REFUSED_REASONS
+                    else "too_slow"
+                    if reason == "too_slow"
+                    else "trouble"
+                )
+                return offline(why), False, []
+            case Answered(answer=answer, parts=parts, asks_for_a_task=task):
                 reply = await self._finish(answer, viewer)
                 parts_seen = [_part_view(p) for p in parts]
-                return reply.model_copy(update={"parts": parts_seen, "trace_id": trace.id})
+                seen = reply.model_copy(update={"parts": parts_seen, "trace_id": trace.id})
+                return seen, task, [as_drafted(p) for p in parts]
 
     async def _finish(self, answer: PlannerAnswer, viewer: Principal) -> PlannerReply:
         match answer:
-            case SetupCardAnswer(name=name, rows=rows, also=also):
+            case SetupCardAnswer(name=name, rows=rows, also=also, ask_before_writes=ask):
                 return SetupCardReply(
-                    name=name,
+                    name=await self._free(name),
                     rows=_rows(rows),
-                    similar=await self._similar(name),
+                    similar=await self._similar(name, ask),
                     also=await self._rest(also, viewer),
+                    ask_before_writes=ask,
                 )
-            case PartAnswer(name=name, rows=rows, cant=cant):
+            case PartAnswer(name=name, rows=rows, cant=cant, ask_before_writes=ask):
                 return PartReply(
-                    name=name,
+                    name=await self._free(name),
                     rows=_rows(rows),
                     cant=[_cant_row(c) for c in cant],
-                    similar=await self._similar(name),
+                    similar=await self._similar(name, ask),
+                    ask_before_writes=ask,
                 )
             case CantAnswer(cant=cant, alternative=alternative):
                 return CantReply(
@@ -1309,18 +1337,11 @@ class PlannerFront:
             case ExplainAnswer(workflow_words=words):
                 return await self._explain(words)
 
-    async def _n8n(self, text: str, viewer: Principal) -> N8nReply:
+    @staticmethod
+    def _n8n(viewer: Principal) -> N8nReply:
         """Answered by the platform, never the model: who may open n8n is a rule, not a guess."""
-        if self._staff is None:
-            said = OFF if viewer.n8n_access else no_access_words(Role.APPROVER in viewer.roles)
-            return N8nReply(said=said, can_open=False, use_case_id=None)
-        access = await self._staff.access(viewer.user_id)
-        if not isinstance(access, CanOpen):
-            return N8nReply(said=access.words, can_open=False, use_case_id=None)
-        named = _held_in(await self._use_cases(), _norm(text))
-        one = named[0].use_case_id if len(named) == 1 else None
-        said = WHICH_IN_N8N if one is None else HERE_IN_N8N
-        return N8nReply(said=said, can_open=True, use_case_id=one)
+        approver = Role.APPROVER in viewer.roles
+        return N8nReply(said=NOT_IN_N8N if viewer.n8n_access else no_access_words(approver))
 
     async def _alternative(
         self, alternative: SetupCardAnswer | WatchlistAnswer | None, viewer: Principal
@@ -1328,9 +1349,12 @@ class PlannerFront:
         match alternative:
             case None:
                 return None
-            case SetupCardAnswer(name=name, rows=rows):
+            case SetupCardAnswer(name=name, rows=rows, ask_before_writes=ask):
                 return SetupCardReply(
-                    name=name, rows=_rows(rows), similar=await self._similar(name)
+                    name=await self._free(name),
+                    rows=_rows(rows),
+                    similar=await self._similar(name, ask),
+                    ask_before_writes=ask,
                 )
             case WatchlistAnswer() as watch:
                 return await self._watch(watch, viewer)
@@ -1405,15 +1429,23 @@ class PlannerFront:
     async def _use_cases(self) -> list[UseCaseView]:
         return (await self._workflows.list_use_cases()).use_cases
 
-    async def _similar(self, name: str) -> SimilarWorkflow | None:
+    async def _free(self, name: str) -> str:
+        """The name a card sets its workflow up under: the one asked for, or the next free number
+        after it, as the set-up names it, so the card and the workflow it sets up say the same."""
+        return free_name(name, await self._workflows.names_in_use())
+
+    async def _similar(self, name: str, ask_before_writes: bool) -> SimilarWorkflow | None:
         """The workflow they already have that is the one they ask for: the same name, and it
         watches a GitHub repository, as a release check does. A same-named workflow that watches
-        none may do something else, so their request is set up as they asked."""
+        none may do something else, and one that asks an Approver on each run is not one asked
+        for without approval, so their request is set up as they asked."""
         wanted = _norm(name)
         named = [
             u
             for u in await self._use_cases()
-            if u.template != SOFTWARE_WATCHLIST.key and _norm(u.name) == wanted
+            if u.template != SOFTWARE_WATCHLIST.key
+            and _norm(u.name) == wanted
+            and (ask_before_writes or not any(b.kind == "approval" for b in u.plan))
         ]
         if not named:
             return None
@@ -1539,7 +1571,7 @@ class PlannerFront:
         return next((u for u in cases if u.template == SOFTWARE_WATCHLIST.key), None)
 
     async def check_part(self, body: CheckPartIn) -> PartChecked | RegistryUnavailable:
-        checked = await self._answers.check_part(body.kind, body.text)
+        checked = await self._answers.check_part(body.kind, body.text, await self._not_ready_here())
         match checked:
             case RuntimeDown():
                 return RegistryUnavailable()
@@ -1562,6 +1594,15 @@ class PlannerFront:
             ],
             examples=[_example(e) for e in registry.examples],
         )
+
+    async def _not_ready_here(self) -> list[str]:
+        """The registry's Ready lines that aren't ready here, by the rule How it works and What I
+        can do read, so the Planner never says it can do one. Nothing when the registry can't be
+        read, as the Planner's answer then can't be either."""
+        view = await self.capabilities()
+        if isinstance(view, RegistryUnavailable):
+            return []
+        return [c.id for c in view.capabilities if c.state in ("needs_setup", "down")]
 
     async def _cards_by_tool(self) -> dict[str, list[str]]:
         uses: dict[str, list[str]] = {}
@@ -1610,6 +1651,7 @@ def _capability(
     state: CapabilityState = spec.state
     why, cant, platform = spec.why, spec.cant, spec.platform
     fix = None
+    last_ok_at = own.last_ok_at if own else None
     if spec.state == "planned" and spec.id in ready_here:
         state, why, cant, platform = "ready", None, None, True
     if state == "ready":
@@ -1617,7 +1659,7 @@ def _capability(
         broken = next((c for c in needed if c.state not in ("working", "not_checked")), None)
         if broken is not None:
             state = "needs_setup" if broken.state == "not_set_up" else "down"
-            why, fix = broken.problem, broken.fix
+            why, fix, last_ok_at = broken.problem, broken.fix, broken.last_ok_at
     return CapabilityView(
         id=spec.id,
         plain=spec.plain,
@@ -1627,10 +1669,11 @@ def _capability(
         cant=cant,
         short=spec.short,
         instead=spec.instead,
+        drafter_does=spec.drafter_does,
         why=why,
         fix=fix,
         connection=spec.connection,
-        last_ok_at=own.last_ok_at if own else None,
+        last_ok_at=last_ok_at,
         needs_model=spec.needs_model,
         platform=platform,
         focus=spec.focus,

@@ -1,6 +1,6 @@
 import { useEffect, useId, useRef, useState, type FormEvent } from 'react'
 import { useErrorWords } from '../../api/context'
-import type { Day, ScheduleSaveIn, UseCaseView } from '../../api/types'
+import type { Day, UseCaseView, WorkflowScheduleSave } from '../../api/types'
 import { useRereadWorkflow, useSaveWorkflowSchedule } from '../../api/workflowQueries'
 import { Button } from '../../ui/Button'
 import { checkClock, DAYS, everyWords } from '../software/software'
@@ -14,10 +14,10 @@ const capital = (words: string): string => `${words.charAt(0).toUpperCase()}${wo
 
 interface EditorProps {
   readonly schedule: Pick<NonNullable<UseCaseView['schedule']>, 'day' | 'at'> | null
-  /** The version the editor opened on. A save carries it, so a teammate's later change is never saved over. */
+  /** The version the editor opened on. A save carries it and the schedule it opened on, so a teammate's later change is never saved over. */
   readonly version: number
   readonly isPending: boolean
-  readonly save: (body: ScheduleSaveIn, form: { onSuccess: () => void; onError: (failure: unknown) => void }) => void
+  readonly save: (body: WorkflowScheduleSave, form: { onSuccess: () => void; onError: (failure: unknown) => void }) => void
   readonly onDone: () => void
 }
 
@@ -25,7 +25,7 @@ interface EditorProps {
 export function WhenEditor({ schedule, version, isPending, save, onDone }: EditorProps) {
   const [day, setDay] = useState<Day>(schedule?.day ?? 'every_day')
   const [at, setAt] = useState(schedule?.at ?? '')
-  const [opened] = useState(version)
+  const [opened] = useState({ expected_version: version, expected_schedule: schedule && { day: schedule.day, at: schedule.at } })
   const [error, setError] = useState<string | undefined>()
   const words = useErrorWords()
   const first = useRef<HTMLSelectElement>(null)
@@ -41,7 +41,7 @@ export function WhenEditor({ schedule, version, isPending, save, onDone }: Edito
       return
     }
     setError(undefined)
-    save({ day, at: clock.value, expected_version: opened }, { onSuccess: onDone, onError: (failure) => setError(words(failure)) })
+    save({ day, at: clock.value, ...opened }, { onSuccess: onDone, onError: (failure) => setError(words(failure)) })
   }
 
   return (
@@ -83,8 +83,6 @@ interface WhenProps {
   readonly now: Date
   /** Only an Operator changes a schedule, and not the Software watchlist's, which is changed on its page. */
   readonly mayChange: boolean
-  /** Why a change can't be made now: someone has the workflow open in n8n, so the platform would refuse it. */
-  readonly held: string | null
   readonly onSaved: (words: string) => void
 }
 
@@ -92,7 +90,7 @@ interface WhenProps {
  * When, as the sketch draws it: the schedule in words, Change beside it, and the editor in its place while it is open. A save from a
  * version no longer in use closes the editor, so the schedule read again shows in its place, with the platform's words under it.
  */
-export function When({ useCase, now, mayChange, held, onSaved }: WhenProps) {
+export function When({ useCase, now, mayChange, onSaved }: WhenProps) {
   const id = useCase.use_case_id
   const headingId = useId()
   const save = useSaveWorkflowSchedule(id)
@@ -108,14 +106,12 @@ export function When({ useCase, now, mayChange, held, onSaved }: WhenProps) {
   return (
     <section className={styles['section']} aria-labelledby={headingId}>
       <h2 id={headingId}>When</h2>
-      {editing && mayChange && !held ? (
+      {editing && mayChange ? (
         <WhenEditor schedule={useCase.schedule} version={useCase.version} isPending={save.isPending} save={saver} onDone={close} />
       ) : (
         <div className={styles['whenRow']}>
           <span>{words}</span>
-          {mayChange && held ? (
-            <span className={styles['small']}>{held}</span>
-          ) : mayChange ? (
+          {mayChange ? (
             <button
               type="button"
               ref={opener}

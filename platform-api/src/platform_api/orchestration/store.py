@@ -1,9 +1,10 @@
 from collections.abc import Collection, Mapping, Sequence
 from dataclasses import dataclass, replace
 from datetime import datetime, timedelta
-from typing import Any
+from typing import Any, LiteralString
 
 import psycopg
+from psycopg.types.json import Json
 from pydantic import TypeAdapter
 
 from platform_api.db import UnitOfWork, json
@@ -15,6 +16,7 @@ from platform_api.orchestration.approvals import (
     Verdict,
 )
 from platform_api.orchestration.dispatch import RETRY_POLICY, HeldWait, Identity, MessageRef
+from platform_api.orchestration.n8n_calls import Asked, GuardedStep
 from platform_api.orchestration.runs import (
     Acting,
     AwaitingApproval,
@@ -64,6 +66,7 @@ _state_adapters: dict[str, TypeAdapter[Any]] = {
 _spec_adapter: TypeAdapter[RunSpec] = TypeAdapter(RunSpec)
 _policy_adapter: TypeAdapter[ApprovalPolicy] = TypeAdapter(ApprovalPolicy)
 _actions_adapter: TypeAdapter[tuple[WriteAction, ...]] = TypeAdapter(tuple[WriteAction, ...])
+_guards_adapter: TypeAdapter[tuple[GuardedStep, ...]] = TypeAdapter(tuple[GuardedStep, ...])
 
 
 def dump_state(state: RunState) -> tuple[str, dict[str, Any]]:
@@ -87,8 +90,8 @@ class RunRecord:
     retried_by: tuple[UserId, ...]
     carry_forward: str | None
     joined_by: tuple[UserId, ...] = ()
-    """People whose work the run also is: the holder of a run started or retried by hand in n8n,
-    and the owner of the schedule that started it."""
+    """People whose work the run also is: the version's publishers, and the owner of the
+    schedule that started it."""
 
     @property
     def parties(self) -> frozenset[UserId]:
@@ -180,6 +183,12 @@ RUN_COLUMNS = (
     "run_id, spec, started_by, started_at, updated_at, version, state, state_data, "
     "retried_by, carry_forward, joined_by"
 )
+
+
+def _the_workflows(run: LiteralString) -> LiteralString:
+    """Holds for a run of the workflow itself: any run but a new version's test run beside the
+    one in use, until it passed and so put that version live."""
+    return f"({run}.state = 'Succeeded' OR NOT COALESCE(({run}.spec ->> 'beside')::boolean, false))"
 
 
 class Store:
@@ -290,12 +299,12 @@ class Store:
     async def newest_runs(
         self, uow: UnitOfWork, use_case_ids: Sequence[UseCaseId]
     ) -> list[RunRecord]:
-        """The newest run of each named use case, one row each, by the index on
-        (use_case_id, started_at DESC)."""
+        """The newest run of each named use case that is the workflow's own, one row each, by
+        the index on (use_case_id, started_at DESC)."""
         rows = await (
             await uow.conn.execute(
-                f"SELECT DISTINCT ON (use_case_id) {RUN_COLUMNS} FROM orchestration.runs "
-                "WHERE use_case_id = ANY(%s) "
+                f"SELECT DISTINCT ON (use_case_id) {RUN_COLUMNS} FROM orchestration.runs r "
+                f"WHERE use_case_id = ANY(%s) AND {_the_workflows('r')} "
                 "ORDER BY use_case_id, started_at DESC, run_id DESC",
                 (list(use_case_ids),),
             )
@@ -305,11 +314,17 @@ class Store:
     async def last_finished_start(
         self, uow: UnitOfWork, use_case_id: UseCaseId, before: RunId
     ) -> datetime | None:
-        """When the latest earlier run of this use case that finished (succeeded) started."""
+        """When the latest earlier run of this use case that finished (succeeded) started. A test
+        run writes nothing, so it never counts: an Operator's, Deploy to live's own test run of a
+        draft, or one beside the version in use (I17). Otherwise the first real run after Deploy
+        to live would search only what was created that day."""
         row = await (
             await uow.conn.execute(
                 "SELECT started_at FROM orchestration.runs "
                 "WHERE use_case_id = %s AND state = 'Succeeded' AND run_id <> %s "
+                "AND NOT COALESCE((spec ->> 'test')::boolean, false) "
+                "AND NOT COALESCE((spec ->> 'stops_at_gate')::boolean, false) "
+                "AND NOT COALESCE((spec ->> 'beside')::boolean, false) "
                 "AND started_at < (SELECT started_at FROM orchestration.runs WHERE run_id = %s) "
                 "ORDER BY started_at DESC, run_id DESC LIMIT 1",
                 (use_case_id, before, before),
@@ -319,15 +334,16 @@ class Store:
 
     async def open_runs(self, uow: UnitOfWork, viewer: UserId) -> list[RunRecord]:
         """Runs waiting for a yes, and each workflow's newest run when it stopped, or when it is
-        the viewer's own test run and was declined."""
+        the viewer's own test run and was declined. Both are the workflow's own runs."""
         rows = await (
             await uow.conn.execute(
                 f"SELECT {RUN_COLUMNS} FROM orchestration.runs r "
                 "WHERE r.state = 'AwaitingApproval' OR ((r.state = 'Failed' OR (r.state = "
                 "'Rejected' AND r.started_by = %s AND COALESCE((r.spec ->> 'test')::boolean, "
-                "false))) AND NOT EXISTS ("
+                f"false))) AND {_the_workflows('r')} AND NOT EXISTS ("
                 "SELECT 1 FROM orchestration.runs newer WHERE newer.use_case_id = r.use_case_id "
-                "AND (newer.started_at, newer.run_id) > (r.started_at, r.run_id))) "
+                "AND (newer.started_at, newer.run_id) > (r.started_at, r.run_id) "
+                f"AND {_the_workflows('newer')})) "
                 "ORDER BY r.started_at DESC, r.run_id DESC",
                 (viewer,),
             )
@@ -427,6 +443,34 @@ class Store:
                 None if held is None else held.execution_id,
                 None if held is None else held.sealed_url,
             ),
+        )
+
+    async def insert_asked(self, uow: UnitOfWork, approval_id: ApprovalId, asked: Asked) -> None:
+        """What the Ask an Approver step showed beside the proposal, kept once with the request
+        it made, so every reader shows the Approvers the same."""
+        await uow.conn.execute(
+            "UPDATE orchestration.approval_requests SET guards = %s, items = %s "
+            "WHERE approval_id = %s",
+            (
+                json(_guards_adapter.dump_python(asked.guards, mode="json")),
+                Json(list(asked.items)),
+                approval_id,
+            ),
+        )
+
+    async def load_asked(self, uow: UnitOfWork, approval_id: ApprovalId) -> Asked:
+        """A request from before DG-ASK, or one that isn't an Ask an Approver step's, has
+        nothing beside its proposal."""
+        row = await (
+            await uow.conn.execute(
+                "SELECT guards, items FROM orchestration.approval_requests WHERE approval_id = %s",
+                (approval_id,),
+            )
+        ).fetchone()
+        if row is None:
+            return Asked()
+        return Asked(
+            _guards_adapter.validate_python(row["guards"] or []), tuple(row["items"] or [])
         )
 
     async def held_wait(self, uow: UnitOfWork, approval_id: ApprovalId) -> HeldWait | None:
@@ -714,16 +758,25 @@ class Store:
         ).fetchone()
         return row is not None
 
-    async def newest_execution(self, uow: UnitOfWork, run_id: RunId) -> N8nExecutionId | None:
-        """The n8n execution that joined the run last, which is the one a retry picks up."""
-        row = await (
+    async def executions_of(
+        self, uow: UnitOfWork, run_ids: Collection[RunId]
+    ) -> dict[RunId, tuple[N8nExecutionId, ...]]:
+        """Each run's n8n executions, oldest first, in one query however many runs. The newest
+        joined the run last and is the one a retry picks up."""
+        if not run_ids:
+            return {}
+        rows = await (
             await uow.conn.execute(
-                "SELECT execution_id FROM orchestration.executions WHERE run_id = %s "
-                "ORDER BY linked_at DESC, execution_id DESC LIMIT 1",
-                (run_id,),
+                "SELECT run_id, execution_id FROM orchestration.executions "
+                "WHERE run_id = ANY(%s) ORDER BY linked_at, execution_id",
+                (list(run_ids),),
             )
-        ).fetchone()
-        return None if row is None else N8nExecutionId(row["execution_id"])
+        ).fetchall()
+        executions: dict[RunId, tuple[N8nExecutionId, ...]] = {}
+        for row in rows:
+            run_id = RunId(row["run_id"])
+            executions[run_id] = (*executions.get(run_id, ()), N8nExecutionId(row["execution_id"]))
+        return executions
 
     async def announcement_pending(self, uow: UnitOfWork, approval_id: ApprovalId) -> bool:
         row = await (

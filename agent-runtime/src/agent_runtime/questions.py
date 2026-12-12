@@ -25,7 +25,7 @@ from agent_runtime.summary import ChatFor
 QUESTION_TIMEOUT_SECONDS: Final = 8.0
 TEXT_LIMIT: Final = 600
 SOFTWARE_LIMIT: Final = 3
-COULD_NOT_ANSWER: Final = "I couldn't answer that from what I can see."
+COULD_NOT_ANSWER: Final = "I couldn’t answer that from what I can see."
 
 OFFERS: Final = re.compile(
     r"\b(?:I\s+can(?!['’]?t|not)|I\s+could|I'll|I’ll|I'd|I’d|I\s+will|I\s+would|I\s+am\s+able|"

@@ -12,7 +12,7 @@ import agent_runtime
 YES_NOUN = re.compile(
     r"\b(?i:a|an|your|the|their|its|no|one|any|second) yes\b|['’]s yes\b|\byeses\b"
 )
-"""Lower-case yes only: Yes is the name of a button and of Ask for approval's exit."""
+"""Lower-case yes only: Yes is the name of a button and of Ask an Approver's exit."""
 PACKAGE = Path(agent_runtime.__file__).parent
 READS_PEOPLES_WORDS = (
     "|a yes|yes|",

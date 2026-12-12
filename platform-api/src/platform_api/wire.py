@@ -20,10 +20,10 @@ class WireModel(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
 
-NUL_MESSAGE = "This text holds a NUL character (\\u0000), which can't be saved. Remove it."
+NUL_MESSAGE = "This text holds a NUL character (\\u0000), which can’t be saved. Remove it."
 BROKEN_TEXT_MESSAGE = (
     "This text holds half of a character pair (a lone \\ud800 to \\udfff escape), "
-    "which can't be saved. Remove it."
+    "which can’t be saved. Remove it."
 )
 
 
@@ -115,7 +115,7 @@ type RunState = Literal[
     "expired",
     "lost",
 ]
-type RunOutcome = Literal["written", "nothing_to_write", "test_passed"]
+type RunOutcome = Literal["written", "nothing_to_write", "test_passed", "may_have_changed"]
 type FailureStage = Literal["pending", "working", "proposed", "acting"]
 type FailureReason = Literal[
     "AgentError",
@@ -128,6 +128,9 @@ type FailureReason = Literal[
     "OutOfOrderStep",
     "StoppedByUpdate",
 ]
+type OwnError = Literal["code", "setting"]
+"""Where n8n says a failed block's own error is: in its code, or in one of its settings, an
+expression in one included."""
 type Trigger = Literal["person", "schedule"]
 type ApprovalStepStatus = Literal[
     "waiting", "open", "approved", "declined", "expired", "cancelled", "closed"
@@ -206,6 +209,12 @@ class FixOffer(WireModel):
     why_not: str | None = Field(
         description="Why a fix can't start now, in the words the start would refuse with. "
         "Null when it can."
+    )
+    instead: Literal["change"] | None = Field(
+        default=None,
+        description="The step the run offers in its place when the cause is one a fix can't "
+        "change, such as a block's code: change it through a sandbox copy, on the workflow's "
+        "page. Null when a fix can start, or when nothing a person changes would let one.",
     )
 
 

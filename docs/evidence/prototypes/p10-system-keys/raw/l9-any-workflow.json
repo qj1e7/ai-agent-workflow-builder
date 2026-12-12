@@ -1,0 +1,72 @@
+{
+ "runs": {
+  "A": {
+   "block": "ok",
+   "execution": "60",
+   "key_reached": [
+    {
+     "host": "stand-in",
+     "path": "/rest/api/2/myself",
+     "with_the_key": true
+    }
+   ],
+   "status": "success",
+   "workflow": "kl6rD3IdKnciK3Iv"
+  },
+  "B": {
+   "block": "ok",
+   "execution": "61",
+   "key_reached": [
+    {
+     "host": "stand-in",
+     "path": "/rest/api/2/myself",
+     "with_the_key": true
+    }
+   ],
+   "status": "success",
+   "workflow": "jYbYGdCfyOH1bxpv"
+  },
+  "C": {
+   "block": "ok",
+   "execution": "62",
+   "key_reached": [
+    {
+     "host": "api.notion.com",
+     "path": "/v1/anything",
+     "with_the_key": true
+    }
+   ],
+   "status": "success",
+   "workflow": "8KG4PjdSNrelrars"
+  },
+  "D": {
+   "block": {
+    "cause": {
+     "message": "Domain not allowed: This credential is restricted from accessing api.notion.com. Only the following domains are allowed: stand-in",
+     "name": "Error"
+    },
+    "context": {},
+    "message": "Domain not allowed: This credential is restricted from accessing api.notion.com. Only the following domains are allowed: stand-in",
+    "name": "NodeApiError",
+    "timestamp": 1796286037846
+   },
+   "execution": "63",
+   "key_reached": [],
+   "status": "success",
+   "workflow": "4OOgzu3RUymEVZ3m"
+  },
+  "E": {
+   "block": "ok",
+   "execution": "64",
+   "key_reached": [
+    {
+     "host": "stand-in",
+     "path": "/rest/api/2/myself",
+     "with_the_key": true
+    }
+   ],
+   "status": "success",
+   "workflow": "xBTUm3s8J6gPqDO2"
+  }
+ }
+}

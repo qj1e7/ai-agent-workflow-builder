@@ -4,23 +4,23 @@ the chat counts it as Home does (ADR 0053, item 3)."""
 from datetime import UTC, datetime
 
 from platform_api.builder.drafted_workflows import CHANGED
-from platform_api.builder.home import SetUpApprovalItem
+from platform_api.builder.home import DeployApprovalItem
 from platform_api.builder.planner_facts import needs_you_fact
 from platform_api.contracts.home_stories import DAY_ONE
 
-CHECK = SetUpApprovalItem(
+CHECK = DeployApprovalItem(
     approval_id="apr_01JDRAFTRELEASE",
     drafted_id="dw_01JDRAFTRELEASE",
     name="Release check",
     sent_by_name="Carol",
     sent_at=datetime(2026, 11, 17, 1, 3, tzinfo=UTC),
-    link="/setup-approvals/apr_01JDRAFTRELEASE",
+    link="/deploy-approvals/apr_01JDRAFTRELEASE",
 )
 
 
 def test_the_chat_counts_a_one_time_check_as_home_does():
     quiet = needs_you_fact(DAY_ONE)
-    fact = needs_you_fact(DAY_ONE.model_copy(update={"setup_approvals": [CHECK]}))
+    fact = needs_you_fact(DAY_ONE.model_copy(update={"deploy_approvals": [CHECK]}))
     assert fact.setups == 1
     assert fact.total == quiet.total + 1
     parts = fact.model_dump(exclude={"total"})
@@ -28,4 +28,7 @@ def test_the_chat_counts_a_one_time_check_as_home_does():
 
 
 def test_a_version_changed_after_the_check_names_the_button_beside_it():
-    assert CHANGED == "Changed since it was approved. Press Turn on to ask for the check again."
+    assert CHANGED == (
+        "It changed since Deploy to live was pressed, so nothing went live. Press Deploy to live "
+        "again."
+    )

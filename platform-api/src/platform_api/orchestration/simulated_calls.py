@@ -15,6 +15,7 @@ There our blocks call the simulation gateway in place of platform-api, through t
 - Every write is refused, as the write gateway refuses a test run's write, and the changes it
   would have made are kept for the grader.
 - Tell sends nothing.
+- Record the run goes on, since the simulated run was linked when its start checked out.
 
 A simulated run starts from a start the gateway issued for one scenario. An execution's first call
 links it to that run by the nonce in its Start from the Portal item, which the gateway reads from
@@ -25,10 +26,10 @@ import asyncio
 import logging
 import re
 from collections import OrderedDict
-from collections.abc import Awaitable, Callable, Coroutine, Mapping
+from collections.abc import Awaitable, Callable, Coroutine, Mapping, Sequence
 from dataclasses import asdict, dataclass
 from datetime import UTC, datetime
-from typing import Annotated, Any, Literal, Protocol, cast
+from typing import Annotated, Any, Final, Literal, Protocol, cast
 
 import httpx
 from pydantic import Field, JsonValue
@@ -55,6 +56,7 @@ from platform_api.orchestration.n8n_calls import (
     Answer,
     AskCall,
     CallResult,
+    EditorList,
     NodeCall,
     NodeKind,
     NodeOption,
@@ -64,14 +66,20 @@ from platform_api.orchestration.n8n_calls import (
     ProposeCall,
     ReadCall,
     ReadFailed,
+    ReadRefused,
+    RecordCall,
+    Recorded,
     Refused,
     SourceRead,
     TellCall,
     TryLater,
     Waiting,
+    WouldMake,
     WriteAnswer,
     WriteCall,
+    not_shown,
     read_answer,
+    refuses,
     release_compared,
     release_of,
 )
@@ -82,22 +90,21 @@ from platform_api.wire import WireIn, WireModel
 
 log = logging.getLogger(__name__)
 
-NEVER_WRITES = Refused(403, "A simulation never writes.")
+NEVER_WRITES = Refused(403, "Practice never writes.")
 """As the write gateway refuses a test run's write (DENIED[DenyReason.TEST_RUN])."""
-SENDS_NOTHING = "A simulation sends nothing."
-FAILS_NO_RUN = "A simulation fails no run."
+SENDS_NOTHING = "Practice sends nothing."
+FAILS_NO_RUN = "Practice fails no run."
 NOT_A_SIMULATION = Refused(
     403, "This execution did not start from a start the simulation gateway made."
 )
 START_UNKNOWN_HERE = Refused(403, "This start is not one the simulation gateway made.")
-FORGOTTEN = Refused(409, "The simulation gateway no longer keeps this simulated run.")
+FORGOTTEN = Refused(409, "Practice no longer keeps this run.")
 TOO_MANY_CALLS = Refused(409, "This simulated run made too many calls, so the gateway stopped it.")
 TOO_MUCH = Refused(409, "This simulated run sent too much, so the gateway stopped it.")
-N8N_SILENT = TryLater("The simulation n8n did not answer.")
+N8N_SILENT = TryLater("The practice n8n didn’t answer.")
 SOURCE_NOT_FOUND = "The place was not found at the source."
-"""What a Read of a source the real platform answers with a try again gets for a place not
-found, as a Confluence page. Where the real read refuses, as GitHub's, the simulation refuses as
-it does (`_not_found`)."""
+"""What a Read of a source other than GitHub's releases is refused with for a place not found,
+as a Confluence page, as the real read refuses it (`_not_found`)."""
 SOURCE_TIMED_OUT = "The source did not answer in time."
 AGENT_TIMED_OUT = "The agent did not answer in time."
 
@@ -133,6 +140,8 @@ type Outcome = Literal[
 type Woke = Literal["delivered", "gone", "failed"]
 
 Name = Annotated[str, Field(min_length=1, max_length=200)]
+VERSION_BLOCKS_LIMIT: Final = 200
+"""The most blocks a version the gateway runs may have."""
 
 
 class Change(WireIn):
@@ -169,11 +178,17 @@ class Scenario(WireIn):
     name: str = Field(min_length=1, max_length=80, description="Which scenario, for the grader.")
     blocks: dict[Name, BlockAnswer] = Field(
         default_factory=dict[str, BlockAnswer],
-        max_length=100,
+        max_length=VERSION_BLOCKS_LIMIT,
         description="By block name, what each Read and Agent block gets.",
     )
     approver: WakeDecision = Field(
-        default="yes", description="What Ask for approval gets: yes, no or no answer."
+        default="yes", description="What Ask an Approver gets: yes, no or no answer."
+    )
+    asks_with_nothing_proposed: list[Name] = Field(
+        default_factory=list[str],
+        max_length=VERSION_BLOCKS_LIMIT,
+        description="The Ask an Approver steps that ask even when the run proposed nothing, as "
+        "platform-api's ask does. Any other leaves by Nothing to change then.",
     )
 
 
@@ -207,7 +222,7 @@ class CallRecord(WireModel):
 
 class SimulatedRun(WireModel):
     """What the grader reads for one scenario (ADR 0054, PR 5): the calls in order, what was
-    proposed, what Ask for approval got, and how much Make the approved changes would have made."""
+    proposed, what Ask an Approver got, and how much Make the approved changes would have made."""
 
     nonce: str
     workflow_id: str
@@ -218,7 +233,7 @@ class SimulatedRun(WireModel):
     calls: list[CallRecord] = Field(default_factory=list[CallRecord])
     proposed: list[ProposedChange] = Field(default_factory=list[ProposedChange])
     approver: WakeDecision | None = Field(
-        default=None, description="What Ask for approval got, once it asked with a change proposed."
+        default=None, description="What Ask an Approver got, once it asked."
     )
     woke: Woke | None = Field(default=None, description="Whether the wake reached n8n.")
     would_have_written: int | None = Field(
@@ -236,11 +251,12 @@ class ExecutionReads(Protocol):
 
 
 def _not_found(source: str, place: str) -> CallResult:
-    """A place not found, played as the real read answers it: for GitHub's releases, the answer
-    `read_answer` gives our API's read of a repository GitHub doesn't have."""
+    """A place not found, played as the real read answers it: refused, since a retry finds none
+    either, and for GitHub's releases in the words our API's read of a repository GitHub
+    doesn't have gives."""
     if source == GITHUB_RELEASES:
         return read_answer(NotFoundAtSource("GitHub", place))
-    return TryLater(SOURCE_NOT_FOUND)
+    return read_answer(ReadRefused(SOURCE_NOT_FOUND))
 
 
 class ReleaseReads(Protocol):
@@ -265,13 +281,20 @@ REPO = re.compile(r"^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$")
 class MockGitHub:
     """GitHub's releases from mock GitHub, in the items the Read block passes on."""
 
-    def __init__(self, base_url: str, client: httpx.AsyncClient | None = None) -> None:
+    def __init__(
+        self,
+        base_url: str,
+        client: httpx.AsyncClient | None = None,
+        *,
+        admin_token: str | None = None,
+    ) -> None:
         self._base_url = base_url.rstrip("/")
         self._client = client or httpx.AsyncClient(timeout=10.0, follow_redirects=False)
+        self._admin = {} if admin_token is None else {"Authorization": f"Bearer {admin_token}"}
 
     async def releases(self, repo: str) -> SourceRead:
         if not REPO.match(repo) or ".." in repo:
-            return ReadFailed(f'"{repo}" is not a GitHub repository name.')
+            return ReadRefused(f"“{repo}” is not a GitHub repository name.")
         try:
             response = await self._client.get(
                 f"{self._base_url}/repos/{repo}/releases", params={"per_page": "100"}
@@ -281,7 +304,9 @@ class MockGitHub:
         if response.status_code == 404:
             return NotFoundAtSource("GitHub", repo)
         if response.status_code != 200:
-            return ReadFailed(f"Mock GitHub answered {response.status_code}.")
+            if refuses(response.status_code):
+                return ReadRefused("Mock GitHub refused the read.")
+            return ReadFailed("Mock GitHub had a problem.")
         found: object = response.json()
         listed = cast(list[object], found) if isinstance(found, list) else []
         items: list[Mapping[str, Json]] = []
@@ -314,7 +339,9 @@ class MockGitHub:
             *(("/_admin/mode", {"mode": "not_found", "repo": repo}) for repo in given.gone),
         ]
         for path, body in steps:
-            answer = await self._client.post(f"{self._base_url}{path}", json=body)
+            answer = await self._client.post(
+                f"{self._base_url}{path}", json=body, headers=self._admin
+            )
             answer.raise_for_status()
 
     async def close(self) -> None:
@@ -371,6 +398,7 @@ class SimulatedCalls:
         self._links: dict[N8nExecutionId, str] = {}
         self._kept: dict[tuple[N8nExecutionId, str], tuple[str, CallResult]] = {}
         self._wakes: set[asyncio.Task[None]] = set()
+        self._lists: dict[tuple[OptionKind, frozenset[tuple[str, str]]], list[NodeOption]] = {}
 
     def start(self, workflow_id: str, scenario: Scenario) -> SimulatedRun:
         """A new simulated run of one workflow, with the nonce its start item must carry."""
@@ -393,9 +421,14 @@ class SimulatedCalls:
         if nonce in self._runs:
             self._forget(nonce)
 
+    def keep_lists(self, lists: Sequence[EditorList]) -> None:
+        """The lists platform-api sent, in place of those it sent before (DG12)."""
+        self._lists = {(each.kind, _asked(each.of)): list(each.options) for each in lists}
+
     async def options(self, kind: OptionKind, of: Mapping[str, str]) -> list[NodeOption]:
-        """Nobody edits a workflow in the simulation n8n, so its editor lists nothing."""
-        return []
+        """What the sandbox editor lists for our blocks: the names platform-api read and sent, so
+        the gateway reaches no real system for them. Nothing until it sends them."""
+        return list(self._lists.get((kind, _asked(of)), []))
 
     async def report(self, reporter: N8nExecutionId, failed: N8nExecutionId) -> FailureResult:
         """n8n runs no error workflow for a run by hand, so a report is rare here. It is kept on
@@ -507,6 +540,8 @@ class SimulatedCalls:
 
     async def _answer(self, run: SimulatedRun, scenario: Scenario, call: NodeCall) -> CallResult:
         match call.work:
+            case RecordCall():
+                return Recorded(goes_on=True)
             case ReadCall(source, place):
                 return await self._read(scenario, call.node_name, source, place)
             case AgentCall() as agent:
@@ -523,8 +558,8 @@ class SimulatedCalls:
                 run.proposed.append(change)
                 self._count(run, change)
                 return Answer(())
-            case AskCall(resume_url):
-                return self._ask(run, scenario, call.execution_id, resume_url)
+            case AskCall() as asked:
+                return self._ask(run, scenario, call, asked)
             case WriteCall():
                 if run.would_have_written is None:
                     run.would_have_written = len(run.proposed)
@@ -545,7 +580,7 @@ class SimulatedCalls:
                 return read_answer(await self._github.releases(place))
             case "mock":
                 return Refused(
-                    409, f'Only GitHub releases have a mock. Give "{block}" recorded items.'
+                    409, f"Only GitHub releases have a mock. Give “{block}” recorded items."
                 )
             case "not_found":
                 return _not_found(source, place)
@@ -578,7 +613,7 @@ class SimulatedCalls:
                 return TryLater(AGENT_TIMED_OUT)
             case _:
                 return Refused(
-                    409, f'A simulation calls no model. Give "{block}" a recorded reply.'
+                    409, f"A simulation calls no model. Give “{block}” a recorded reply."
                 )
 
     def _newest_read(self, run: SimulatedRun, repo: str) -> str | None:
@@ -596,16 +631,23 @@ class SimulatedCalls:
         return None
 
     def _ask(
-        self, run: SimulatedRun, scenario: Scenario, execution: N8nExecutionId, resume_url: str
+        self, run: SimulatedRun, scenario: Scenario, call: NodeCall, asked: AskCall
     ) -> CallResult:
-        """With nothing proposed, the block leaves by Nothing to change, as platform-api's ask
-        does. Otherwise it waits, and the scenario's answer wakes it."""
-        if not run.proposed:
+        """As platform-api's ask: with nothing proposed, the block leaves by Nothing to change,
+        unless the version's step asks then too, and items an Approver can't be shown in full
+        stop the run there. Otherwise it waits, and the scenario's answer wakes it, passing the
+        items on with a yes (the Fable review of W11b, minors 3 and 4). Unlike platform-api's,
+        it never skips a run while another run of the workflow waits: a simulation runs one
+        scenario at a time, each on a copy of its own."""
+        if not run.proposed and call.node_name not in scenario.asks_with_nothing_proposed:
             return NothingToChange()
+        if (refused := not_shown(asked.items)) is not None:
+            return refused
         request = ApprovalId(new_id("simapr"))
         run.approver = scenario.approver
-        held = HeldWait(execution, resume_url)
-        self._spawn(self._wake(run, held, request, scenario.approver))
+        held = HeldWait(call.execution_id, asked.resume_url)
+        passed = asked.items if scenario.approver == "yes" else ()
+        self._spawn(self._wake(run, held, request, scenario.approver, passed))
         return Waiting(request)
 
     def _spawn(self, work: Coroutine[Any, Any, None]) -> None:
@@ -614,12 +656,17 @@ class SimulatedCalls:
         task.add_done_callback(self._wakes.discard)
 
     async def _wake(
-        self, run: SimulatedRun, held: HeldWait, request: ApprovalId, decision: WakeDecision
+        self,
+        run: SimulatedRun,
+        held: HeldWait,
+        request: ApprovalId,
+        decision: WakeDecision,
+        items: Sequence[Mapping[str, Json]],
     ) -> None:
         await self._sleep(WAKE_DELAY)
         for _ in range(WAKE_TRIES):
             try:
-                answer = await self._waker.wake(held, request, decision)
+                answer = await self._waker.wake(held, request, decision, items)
             except DispatchFailure:
                 await self._sleep(WAKE_GAP)
                 continue
@@ -631,7 +678,7 @@ class SimulatedCalls:
     def _note(
         self, run: SimulatedRun, call: NodeCall, answer: CallResult, replayed: bool = False
     ) -> CallResult:
-        asked = {k: v for k, v in asdict(call.work).items() if k != "resume_url"}
+        asked = {k: v for k, v in asdict(call.work).items() if k not in ("resume_url", "items")}
         outcome, status, detail, items = _shown(answer)
         record = CallRecord(
             at=self._clock(),
@@ -653,12 +700,14 @@ class SimulatedCalls:
 def _given(scenario: Scenario, block: str) -> BlockAnswer | Refused:
     given = scenario.blocks.get(block)
     if given is None:
-        return Refused(409, f'The scenario "{scenario.name}" gives "{block}" no answer.')
+        return Refused(409, f"The scenario “{scenario.name}” gives “{block}” no answer.")
     return given
 
 
 def _shown(answer: CallResult) -> tuple[Outcome, int, str | None, int | None]:
     match answer:
+        case Recorded():
+            return "answered", 200, None, None
         case Answer(items):
             return "answered", 200, None, len(items)
         case Waiting():
@@ -671,5 +720,11 @@ def _shown(answer: CallResult) -> tuple[Outcome, int, str | None, int | None]:
             return "refused", status, detail, None
         case TryLater(detail):
             return "try_again", 503, detail, None
-        case WriteAnswer():
+        case WriteAnswer() | WouldMake():
             raise AssertionError("a simulation never writes")
+
+
+def _asked(of: Mapping[str, str]) -> frozenset[tuple[str, str]]:
+    """A query of the editor's lists, without the workflow it has open, which only the watchlist's
+    own workflow changes, and the sandbox never holds that."""
+    return frozenset((name, value) for name, value in of.items() if name != "workflow")

@@ -71,7 +71,7 @@ export const PAGES: Readonly<Record<PageId, PageEntry>> = {
 
 const RunRoute = lazy(() => import('../screens/run/RunPage').then((module) => ({ default: module.RunRoute })))
 const JiraRoute = lazy(() => import('../screens/jira/JiraPage').then((module) => ({ default: module.JiraRoute })))
-const SetUpApprovalRoute = lazy(() => import('../screens/drafted/SetUpApprovalPage').then((module) => ({ default: module.SetUpApprovalRoute })))
+const DeployApprovalRoute = lazy(() => import('../screens/drafted/DeployApprovalPage').then((module) => ({ default: module.DeployApprovalRoute })))
 const ApprovalRoute = lazy(() => import('../screens/run/RunPage').then((module) => ({ default: module.ApprovalRoute })))
 
 function Lazy({ children }: { children: ReactNode }) {
@@ -96,7 +96,7 @@ const under = (pathname: string, base: string) => pathname === base || pathname.
 export function railCurrent(pathname: string): PageId | null {
   if (pathname === PAGES.home.path) return 'home'
   if (under(pathname, PAGES.workflows.path)) return 'workflows'
-  if (under(pathname, '/runs') || under(pathname, '/approvals') || under(pathname, '/setup-approvals')) return 'workflows'
+  if (under(pathname, '/runs') || under(pathname, '/approvals') || under(pathname, '/deploy-approvals')) return 'workflows'
   return null
 }
 
@@ -182,6 +182,14 @@ function OldExplainAddress() {
   return <Navigate to={oldExplainDestination(useCaseId)} replace />
 }
 
+/** A set-up approval's old address, which a Teams message or a bookmark may still hold, leads to the same approval as a deploy approval. */
+export const oldDeployApprovalDestination = (approvalId: string): string => `/deploy-approvals/${encodeURIComponent(approvalId)}`
+
+function OldDeployApproval() {
+  const { approvalId = '' } = useParams()
+  return <Navigate to={oldDeployApprovalDestination(approvalId)} replace />
+}
+
 function OldAgentsAddress({ operator }: { operator: boolean }) {
   const { agentId = null } = useParams()
   const [search] = useSearchParams()
@@ -215,7 +223,8 @@ export function AppRoutes({ context }: { context: PageContext }) {
       <Route path={`${OLD_NEW_PATH}/*`} element={<OldNewAddress />} />
       <Route path="/runs/:runId" element={<Lazy><RunRoute /></Lazy>} />
       <Route path="/approvals/:approvalId" element={<Lazy><ApprovalRoute /></Lazy>} />
-      <Route path="/setup-approvals/:approvalId" element={<Lazy><SetUpApprovalRoute /></Lazy>} />
+      <Route path="/deploy-approvals/:approvalId" element={<Lazy><DeployApprovalRoute /></Lazy>} />
+      <Route path="/setup-approvals/:approvalId" element={<OldDeployApproval />} />
       <Route path="*" element={<NotFoundPage />} />
     </Routes>
   )

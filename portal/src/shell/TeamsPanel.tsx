@@ -45,7 +45,7 @@ export interface BadgeAsks {
 
 /** The platform says whether this person can decide each waiting run. Only it knows who owns or retried a run. */
 export function badgeAsks(runs: readonly RunView[], messages: readonly TeamsStubMessage[]): BadgeAsks {
-  const posted = new Set(messages.map((message) => message.approval_id))
+  const posted = new Set(messages.flatMap((message) => (message.approval_id === null ? [] : [message.approval_id])))
   const ids = runs
     .filter((run) => run.state === 'awaiting_approval')
     .filter((run) => run.you_can_decide)
@@ -56,7 +56,8 @@ export function badgeAsks(runs: readonly RunView[], messages: readonly TeamsStub
 }
 
 function linkOf(message: TeamsStubMessage): string {
-  return message.link.startsWith('/') ? message.link : `/approvals/${message.approval_id}`
+  if (message.link.startsWith('/')) return message.link
+  return message.approval_id === null ? `/runs/${message.run_id}` : `/approvals/${message.approval_id}`
 }
 
 /**
@@ -82,6 +83,8 @@ export function MessageBody({ message, onOpen }: { message: TeamsStubMessage; on
   )
 }
 
+export const SEE_EVERY_ITEM = 'See every item on the approval page before you decide.'
+
 /**
  * Approve and Decline in the practice copy, for an Approver the platform says may decide this request, and nothing for anyone else:
  * the card's own button opens the approval page. It posts the same decision as the run page, with the same digest, so the platform
@@ -93,6 +96,8 @@ export function TeamsDecide({ approval, decision }: { approval: ApprovalView | u
   if (decision.recorded !== null) return <p role="status">{decision.recorded === 'approve' ? 'You approved this.' : 'You declined this.'}</p>
   // After a conflict the next read hides the buttons, and the person still needs to know why.
   if (!canDecideNow(approval, decision)) return decision.error ? <p role="alert">{decision.error}</p> : null
+  // The card shows only a few items, cut short, and the Approver must see every item in full before deciding.
+  if (approval.read.length > 0) return <p>{SEE_EVERY_ITEM}</p>
   return (
     <>
       <div className={styles['buttons']}>
@@ -114,9 +119,9 @@ function DecideHere({ approvalId, me }: { approvalId: string; me: Me }) {
   return <TeamsDecide approval={approval} decision={decision} />
 }
 
-function Message({ message, me, onOpen }: { message: TeamsStubMessage; me: Me; onOpen: () => void }) {
+export function Message({ message, me, onOpen }: { message: TeamsStubMessage; me: Me; onOpen: () => void }) {
   return (
-    <li className={styles['message']} data-approval-id={message.approval_id}>
+    <li className={styles['message']} data-approval-id={message.approval_id ?? undefined}>
       <span className={styles['app']}>
         <Mark height={14} />
       </span>
@@ -125,7 +130,8 @@ function Message({ message, me, onOpen }: { message: TeamsStubMessage; me: Me; o
           <b>{PRODUCT}</b> · {shortTime(message.ts)}
         </p>
         <MessageBody message={message} onOpen={onOpen} />
-        <DecideHere approvalId={message.approval_id} me={me} />
+        {/* The Approvals API serves run approvals only. A deploy approval is decided on its own page, and a Tell notice asks for nothing. */}
+        {message.run_id === null || message.approval_id === null ? null : <DecideHere approvalId={message.approval_id} me={me} />}
       </div>
     </li>
   )
@@ -202,9 +208,9 @@ function Drawer({ me, onClose, onOpen }: { me: Me; onClose: () => void; onOpen: 
   )
 }
 
-/** Set-up approvals this person may decide wait for them too, and the platform lists them on Home, so the badge adds the same number Needs you shows. */
-export function withSetUps({ count, atLeast }: WaitingCount, setUps: number): WaitingCount {
-  return { count: count + setUps, atLeast }
+/** Deploy approvals this person may decide wait for them too, and the platform lists them on Home, so the badge adds the same number Needs you shows. */
+export function withDeploys({ count, atLeast }: WaitingCount, deploys: number): WaitingCount {
+  return { count: count + deploys, atLeast }
 }
 
 function useWaitingForYou(person: Me | null): WaitingCount {
@@ -215,7 +221,7 @@ function useWaitingForYou(person: Me | null): WaitingCount {
   const approvals = useApprovals(asks.ids, { poll: BADGE_POLL_MS })
   const count = approvals.filter((query) => query.data?.you_can_decide === true).length
   const home = useHome({ enabled })
-  return withSetUps({ count, atLeast: asks.more && count === asks.ids.length }, home.data?.setup_approvals.length ?? 0)
+  return withDeploys({ count, atLeast: asks.more && count === asks.ids.length }, home.data?.deploy_approvals.length ?? 0)
 }
 
 interface TeamsButtonProps {

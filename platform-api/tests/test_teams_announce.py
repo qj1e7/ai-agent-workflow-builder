@@ -23,11 +23,13 @@ from platform_api.orchestration.people_store import People
 from platform_api.orchestration.runs import Leg, Pending
 from platform_api.orchestration.service import Orchestrator
 from platform_api.orchestration.store import Store
-from platform_api.orchestration.teams import TeamsWorkflowsWebhook, approval_card
+from platform_api.orchestration.teams import approval_card
+from platform_api.orchestration.teams_setup import FlowPoster
 from platform_api.orchestration.write_actions import WriteGateway
 from platform_api.shared import ApprovalId, Digest, N8nExecutionId, RunId
 from tests.conftest import PostgresUrls, truncate_all
 from tests.support import ALICE, BOB, SPEC, SUMMARY, TICKET_TITLE
+from tests.test_n8n_failures import failed_in_n8n
 from tests.test_orchestrator import (
     ASK_APPROVAL,
     PUBLIC_BASE_URL,
@@ -60,6 +62,12 @@ class RecordingChannel:
         self.updated: list[tuple[MessageRef, ApprovalOutcome]] = []
         self.down_for = 0
         self.breaks_with: Exception | None = None
+
+    async def name_now(self) -> str:
+        return self.name
+
+    async def identity_now(self) -> Identity:
+        return self.identity
 
     async def announce(self, notice: ApprovalNotice) -> MessageRef:
         if self.pause:
@@ -180,7 +188,7 @@ async def test_the_outcome_still_reaches_teams_when_the_run_fails_after_the_yes(
     await h.orchestrator.decide(
         approval_id, BOB, 0, Verdict.APPROVE, await digest_of(h, approval_id)
     )
-    await h.orchestrator.on_workflow_failure(N8nExecutionId("41"), "run", "Write", "boom")
+    await failed_in_n8n(h, "41", "Write", "boom")
     await h.orchestrator.tick()
     assert [leg for _, leg, _ in h.engine.legs] == [Leg.WORK]
     assert [outcome.verdict for _, outcome in channel.updated] == ["approved"]
@@ -307,15 +315,16 @@ async def test_someone_not_on_the_people_list_shows_as_someone_on_this_run(h: Ha
     assert not any("alice" in line for line in lines)
 
 
-def test_shutting_down_closes_the_teams_webhook_client(postgres: PostgresUrls):
+def test_shutting_down_closes_the_teams_poster(postgres: PostgresUrls):
+    """Every Teams post goes through one poster, the setup's (ADR 0063)."""
     truncate_all(postgres.owner)
     app = create_app(
         {**env_for(postgres), "TEAMS_WEBHOOK_URL": "https://hook.example.test/r?sig=x"}
     )
     with TestClient(app):
-        webhook = app.state.teams_webhook
-        assert isinstance(webhook, TeamsWorkflowsWebhook) and not webhook.closed
-    assert webhook.closed
+        poster = app.state.teams_setup.poster
+        assert isinstance(poster, FlowPoster) and not poster.closed
+    assert poster.closed
 
 
 async def asking_runs(h: Harness, count: int) -> list[RunId]:

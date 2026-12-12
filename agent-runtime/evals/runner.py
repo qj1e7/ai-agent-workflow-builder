@@ -45,7 +45,7 @@ from evals.scenario_explainer import SCENARIO_EXPLAINER
 from evals.scenario_writer import SCENARIO_WRITER
 from evals.summarise import SUMMARISE
 from evals.troubleshoot import TROUBLESHOOT
-from evals.workflow_draft import WORKFLOW_DRAFT
+from evals.workflow_draft import DRAFTER_JOBS
 
 JOBS: tuple[Job[Any], ...] = (
     SUMMARISE,
@@ -61,7 +61,7 @@ JOBS: tuple[Job[Any], ...] = (
     SPIKE,
     SPIKE_DEV,
     EXPLAIN_WORDING,
-    WORKFLOW_DRAFT,
+    *DRAFTER_JOBS,
     TROUBLESHOOT,
     SCENARIO_WRITER,
     SCENARIO_EXPLAINER,
@@ -69,9 +69,10 @@ JOBS: tuple[Job[Any], ...] = (
 PARTS_OF_REPLY: Final = frozenset({REPLY_GATE.name, REPLY_DEV.name, SPIKE_DEV.name})
 """Jobs that run part of the reply job's cases. A run of every job leaves them out, so it runs
 each case once."""
-ONLY_WHEN_NAMED: Final = frozenset({*PARTS_OF_REPLY, WORKFLOW_DRAFT.name})
-"""Jobs a run of every job leaves out: the parts of the reply job, and the workflow drafter, whose
-one draft costs as much as 17 to 33 Planner messages (ADR 0051, section 7)."""
+ONLY_WHEN_NAMED: Final = frozenset({*PARTS_OF_REPLY, *(job.name for job in DRAFTER_JOBS)})
+"""Jobs a run of every job leaves out: the parts of the reply job, and the workflow drafter's, whose
+one draft costs as much as 17 to 33 Planner messages (ADR 0051, section 7), and whose knowledge
+twins need n8n-mcp (ADR 0060)."""
 PRICING = PRICES
 """The price table the runtime ships, which the fix's cost count reads too."""
 # CI keeps the endpoints as secrets too. A URL can hold a password or a private host name.
@@ -81,6 +82,7 @@ SECRET_ENVS = (
     "ANTHROPIC_API_KEY",
     "GOOGLE_API_KEY",
     "AGENT_MODEL_API_KEY",
+    "DRAFTER_KNOWLEDGE_TOKEN",
     *URL_ENVS,
 )
 # Every shape the masker knows, and a key a provider's error prints cut short, as "sk-****ab3d".

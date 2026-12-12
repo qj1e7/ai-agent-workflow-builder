@@ -8,6 +8,7 @@ Approver, so both come only from here and from the card's saved values.
 Pure. The run itself is in service.py.
 """
 
+import re
 from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from typing import get_args
@@ -43,6 +44,7 @@ MAX_APPROVERS = 2
 APPROVER_LABELS = ("Team approver", "Second approver")
 
 _repo_name = TypeAdapter(RepoName)
+CONFLUENCE_PAGE_ID = re.compile(r"[0-9]{1,20}")
 
 
 @dataclass(frozen=True)
@@ -91,7 +93,7 @@ TOOL_RULES: tuple[ToolRule, ...] = (
         "read",
         "Look up known vulnerabilities in packages",
         "Finds known vulnerabilities in the version we run of each Maven or npm package in OSV, "
-        "then reads each one's official score from NVD. Only the Maven and npm packages on the "
+        "then reads each one’s official score from NVD. Only the Maven and npm packages on the "
         "Software watchlist, and only a version someone gave.",
         system="OSV and NVD",
         in_cards=False,
@@ -121,14 +123,15 @@ TOOL_RULES: tuple[ToolRule, ...] = (
         "confluence.read_page",
         "read",
         "Read a Confluence page",
-        "Reads one Confluence page that the team allows, as plain lines.",
+        "Reads one Confluence page the card names, as plain lines.",
+        scope_input="confluence_page",
         system="Confluence",
     ),
     ToolRule(
         "jira.create_ticket",
         "write",
         "Create a Jira ticket",
-        "Proposes a ticket. It is created only after an Approver approves it.",
+        "Proposes a ticket, which Make the approved changes creates.",
         target_input="jira_project",
         min_approvers=1,
         connector="jira",
@@ -148,6 +151,7 @@ KIND_EXAMPLES: Mapping[str, str] = {
         "2 or more capital letters, digits or underscores, starting with a letter, for example "
         "MOCK or AB_1"
     ),
+    "confluence_page": "the page’s id, the digits after /pages/ in its address, for example 123456",
     "text": f"one line of 1 to {TEXT_LIMIT} characters",
 }
 
@@ -162,6 +166,9 @@ def check_value(kind: str, value: str) -> str | None:
                 return f"Use {KIND_EXAMPLES[kind]}."
         case "jira_project":
             if JIRA_PROJECT_PATTERN.match(value) is None:
+                return f"Use {KIND_EXAMPLES[kind]}."
+        case "confluence_page":
+            if CONFLUENCE_PAGE_ID.fullmatch(value) is None:
                 return f"Use {KIND_EXAMPLES[kind]}."
         case "text":
             if not 1 <= len(value) <= TEXT_LIMIT or not value.isprintable():
@@ -225,6 +232,14 @@ def cards_policy(cards: Iterable[CardSpec], requested: int = 1) -> ApprovalPolic
     return ApprovalPolicy(
         tuple(ApprovalStep(label, AnyApprover()) for label in APPROVER_LABELS[:count])
     )
+
+
+def with_approvers(policy: ApprovalPolicy, count: int) -> ApprovalPolicy:
+    """The policy with a step for each Approver an Ask an Approver step asks for after its own,
+    so a request never asks fewer than either (DG-ASK). Each is any Approver who is not a party,
+    one after the other."""
+    added = APPROVER_LABELS[len(policy.steps) : min(count, MAX_APPROVERS)]
+    return ApprovalPolicy((*policy.steps, *(ApprovalStep(a, AnyApprover()) for a in added)))
 
 
 @dataclass(frozen=True)
@@ -301,11 +316,27 @@ def bind_cards(task: CardsTask, reviewed: ReviewedCards) -> tuple[WriteAction, .
     return UnboundIntent(tuple(unbound)) if unbound else tuple(actions)
 
 
-def read_projects(task: CardsTask) -> frozenset[str]:
-    """The Jira projects the run's agents may read: the jira_project values of its cards."""
+def read_pages(task: CardsTask, card: str) -> frozenset[str]:
+    """The Confluence pages one card of the run may read: the page ids its confluence_page inputs
+    hold. The agent runtime's code names the card and the model names the page, so text the
+    agent read can never steer it past them (the security review of DG15)."""
     return frozenset(
         run.values[item.name]
         for run in task.agents
+        if run.card.id == card
+        for item in run.card.inputs
+        if item.kind == "confluence_page" and item.name in run.values
+    )
+
+
+def read_projects(task: CardsTask, card: str) -> frozenset[str]:
+    """The Jira projects one card of the run may read: the project keys its jira_project inputs
+    hold. The agent runtime's code names the card, never the model, so a card's model can't
+    read the project of another card of the same run."""
+    return frozenset(
+        run.values[item.name]
+        for run in task.agents
+        if run.card.id == card
         for item in run.card.inputs
         if item.kind == "jira_project" and item.name in run.values
     )

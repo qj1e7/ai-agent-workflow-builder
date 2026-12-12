@@ -13,6 +13,7 @@ import pytest
 
 from platform_api.builder.cards import VERSION_CHECKER_ID
 from platform_api.builder.layout import (
+    ABOUT,
     ADDS_START,
     CREATE_TICKET,
     NEWER,
@@ -29,12 +30,19 @@ from platform_api.builder.layout import (
 )
 from platform_api.builder.n8n_draft import (
     CHECKING,
-    EVERY_WRITE,
     FIT,
+    ApprovalStep,
     Checked,
     DraftRefused,
+    approval_steps,
     check_draft,
-    read_only_steps,
+    not_run_in_tests,
+)
+from platform_api.builder.workflow_report import (
+    WRITE_TAG_ASKED,
+    WRITE_TAG_UNASKED,
+    block_steps,
+    tag_of,
 )
 from platform_api.orchestration import (
     ASK_EXITS,
@@ -43,8 +51,10 @@ from platform_api.orchestration import (
     KnownOptions,
     Schedule,
     grade,
-    unpinned_notices,
+    read_flow,
+    unpinned_for_tests,
 )
+from platform_api.orchestration.platform_keys import made_key
 from tests.support import TEAM_ZONE
 
 GOLDEN = Path(__file__).parent / "golden" / "n8n"
@@ -89,7 +99,7 @@ WATCHLIST = LayoutPlan(
 
 
 def drafted(laid: dict[str, Any], plan: LayoutPlan) -> Checked:
-    checked = check_draft(laid, plan.use_case_id, ERROR_WORKFLOW, plan.time_zone)
+    checked = check_draft(laid, ERROR_WORKFLOW, plan.time_zone)
     assert isinstance(checked, Checked), checked
     return checked
 
@@ -111,8 +121,9 @@ def edges(document: dict[str, Any]) -> set[tuple[str, int, str]]:
     }
 
 
-def test_the_release_check_is_the_sketch_s_blocks_with_the_yes_the_checker_added() -> None:
+def test_the_release_check_is_the_sketch_s_blocks_with_the_ask_the_planner_laid_out() -> None:
     checked = drafted(lay_out(RELEASE_CHECK), RELEASE_CHECK)
+    assert checked.document == lay_out(RELEASE_CHECK), "the checker adds nothing"
     matches_golden("release_check", checked.document)
     names = [node["name"] for node in checked.document["nodes"]]
     assert names == [
@@ -122,19 +133,19 @@ def test_the_release_check_is_the_sketch_s_blocks_with_the_yes_the_checker_added
         "Read release",
         "Compare",
         "Newer?",
-        "Ask for approval",
+        "Ask an Approver",
         "Create ticket",
         "Nothing to change",
     ]
     yes = ASK_EXITS.index("Yes")
     quiet = ASK_EXITS.index("Nothing to change")
     assert {
-        (NEWER, 0, "Ask for approval"),
+        (NEWER, 0, "Ask an Approver"),
         (NEWER, 1, "Nothing to change"),
-        ("Ask for approval", yes, CREATE_TICKET),
-        ("Ask for approval", quiet, "Nothing to change"),
+        ("Ask an Approver", yes, CREATE_TICKET),
+        ("Ask an Approver", quiet, "Nothing to change"),
     } <= edges(checked.document)
-    assert checked.graded.grade == "safe"
+    assert checked.graded.grade == "can_run"
 
 
 def test_the_build_log_reads_as_the_sketch_s_set_up_card() -> None:
@@ -145,9 +156,8 @@ def test_the_build_log_reads_as_the_sketch_s_set_up_card() -> None:
         (
             "note",
             "I added an approval step. Before each ticket is made, "
-            "an Approver must approve it in Teams.",
+            "an Approver must approve it in the Portal.",
         ),
-        ("check", EVERY_WRITE),
     )
 
 
@@ -156,7 +166,7 @@ def test_agent_cards_run_in_order_and_end_with_the_yes_and_the_write() -> None:
     checked = drafted(laid, AGENT_CARDS)
     matches_golden("agent_cards", checked.document)
     assert ("Sprint digest", 0, "Version checker") in edges(checked.document)
-    assert ("Version checker", 0, "Ask for approval") in edges(checked.document)
+    assert ("Version checker", 0, "Ask an Approver") in edges(checked.document)
 
 
 def test_agent_cards_that_only_read_have_no_yes_and_no_write() -> None:
@@ -165,6 +175,8 @@ def test_agent_cards_that_only_read_have_no_yes_and_no_write() -> None:
     kinds = {node["type"] for node in checked.document["nodes"]}
     assert "CUSTOM.wabAskForYes" not in kinds
     assert "CUSTOM.wabMakeApprovedChanges" not in kinds
+    [note] = [n for n in checked.document["nodes"] if n["name"] == ABOUT]
+    assert "Jira" not in note["parameters"]["content"], "it changes nothing in Jira"
     assert "n8n-nodes-base.scheduleTrigger" not in kinds, "it runs only by hand"
     assert checked.lines == (("check", FIT),)
 
@@ -172,7 +184,7 @@ def test_agent_cards_that_only_read_have_no_yes_and_no_write() -> None:
 def test_the_watchlist_reads_every_watched_software_then_checks_them_at_once() -> None:
     checked = drafted(watchlist(WATCHLIST), WATCHLIST)
     matches_golden("watchlist", checked.document)
-    assert checked.graded.grade == "safe"
+    assert checked.graded.grade == "can_run"
 
 
 @pytest.mark.parametrize("zone", [TEAM_ZONE, "Europe/London"])
@@ -184,7 +196,7 @@ def test_the_schedule_always_names_its_hour_and_minute_in_the_team_time_zone(zon
         "rule": {"interval": [{"field": "days", "triggerAtHour": 8, "triggerAtMinute": 0}]}
     }
     assert document["settings"]["timezone"] == zone
-    assert drafted(document, plan).graded.grade == "safe"
+    assert drafted(document, plan).graded.grade == "can_run"
 
 
 def test_the_same_use_case_always_gets_the_same_document() -> None:
@@ -194,39 +206,102 @@ def test_the_same_use_case_always_gets_the_same_document() -> None:
 
 
 @pytest.mark.parametrize("plan", [RELEASE_CHECK, AGENT_CARDS])
-def test_a_layout_on_its_own_would_be_refused_its_writes(plan: LayoutPlan) -> None:
-    """The yes is the checker's: without it the layout grades writes_refused."""
-    assert grade(lay_out(plan), ERROR_WORKFLOW, TEAM_ZONE).grade == "writes_refused"
+def test_the_planner_lays_out_an_ask_an_approver_step_before_each_write(plan: LayoutPlan) -> None:
+    """The step is the Planner's, kept until the Operator removes it (ADR 0061, section 2). Code
+    never adds it: the layout can run as it is, with no risk note for a write nobody asks."""
+    laid = lay_out(plan)
+    graded = grade(laid, ERROR_WORKFLOW, TEAM_ZONE)
+    assert (graded.grade, graded.notes) == ("can_run", ())
+    assert approval_steps(laid) == (
+        ApprovalStep(
+            CREATE_TICKET,
+            kept=True,
+            words="It waits for an Approver on each run, before each ticket is made.",
+        ),
+    )
+
+
+@pytest.mark.parametrize("plan", [RELEASE_CHECK, AGENT_CARDS])
+def test_a_layout_with_the_step_removed_runs_the_write_unasked_with_a_risk_note(
+    plan: LayoutPlan,
+) -> None:
+    """The Operator removed the step on the set-up card (ADR 0061, section 6). The write runs
+    with no approval on each run, which is a risk note, never a stop."""
+    laid = lay_out(replace(plan, ask_before_writes=False))
+    graded = grade(laid, ERROR_WORKFLOW, TEAM_ZONE)
+    assert graded.grade == "can_run"
+    assert [(f.rule, f.block) for f in graded.notes] == [("no_yes_before_write", CREATE_TICKET)]
+    assert TYPE_OF["ask"] not in {node["type"] for node in laid["nodes"]}
+    assert approval_steps(laid) == (
+        ApprovalStep(
+            CREATE_TICKET,
+            kept=False,
+            words="Nothing waits for an Approver on each run before each ticket is made.",
+        ),
+    )
+
+
+@pytest.mark.parametrize("plan", [RELEASE_CHECK, AGENT_CARDS])
+def test_a_write_with_no_step_never_says_it_waits_for_approval(plan: LayoutPlan) -> None:
+    """DG11's leftover: the n8n note, the report's step and the run line said every change waits
+    for approval in Teams, though a write with no step before it waits for nobody."""
+    for ask, note, tag in (
+        (True, "Each change to Jira waits for an Approver in the Portal", WRITE_TAG_ASKED),
+        (False, "Changes to Jira are made with no approval on each run.", WRITE_TAG_UNASKED),
+    ):
+        laid = lay_out(replace(plan, ask_before_writes=ask))
+        by_name = {node["name"]: node for node in laid["nodes"]}
+        assert note in by_name["About this workflow"]["parameters"]["content"]
+        assert tag_of(read_flow(laid).blocks[CREATE_TICKET], unasked=not ask) == tag
+
+
+def test_the_watchlist_lays_out_its_own_ask_an_approver_step() -> None:
+    laid = watchlist(WATCHLIST)
+    assert [step.kept for step in approval_steps(laid)] == [True]
+
+
+def test_a_layout_that_only_reads_has_no_approval_step() -> None:
+    plan = LayoutPlan("uc_reads", "Sprint digest", LINK, None, (DIGEST,), ERROR_WORKFLOW, TEAM_ZONE)
+    assert approval_steps(lay_out(plan)) == ()
+
+
+def test_a_write_with_no_ask_before_it_is_a_step_that_is_not_kept() -> None:
+    laid = lay_out(RELEASE_CHECK)
+    laid["connections"][NEWER]["main"][0] = [{"node": CREATE_TICKET, "type": "main", "index": 0}]
+    [step] = approval_steps(laid)
+    assert (step.write, step.kept) == (CREATE_TICKET, False)
 
 
 def test_a_layout_with_a_block_that_is_not_on_is_never_saved() -> None:
     laid = lay_out(RELEASE_CHECK)
-    laid["nodes"].append({"id": "h", "name": "Post it", "type": "n8n-nodes-base.httpRequest"})
-    refused = check_draft(laid, RELEASE_CHECK.use_case_id, ERROR_WORKFLOW, TEAM_ZONE)
+    laid["nodes"].append({"id": "h", "name": "Post it", "type": "n8n-nodes-base.executeCommand"})
+    refused = check_draft(laid, ERROR_WORKFLOW, TEAM_ZONE)
     assert isinstance(refused, DraftRefused)
     assert [f.block for f in refused.findings] == ["Post it"]
 
 
-def test_a_write_the_checker_cannot_put_behind_one_yes_is_never_saved() -> None:
-    """A write after an Ask for a yes's No exit gets a second yes in front of it, and two yeses on
-    one path need a fix."""
+def test_a_write_some_path_reaches_with_no_yes_is_saved_with_a_risk_note() -> None:
+    """A write after the Ask's No exit reaches the write with no yes. The checker adds none, and
+    the version runs with a risk note that says so (ADR 0061, section 5)."""
     laid = drafted(lay_out(RELEASE_CHECK), RELEASE_CHECK).document
     no = ASK_EXITS.index("No")
-    laid["connections"]["Ask for approval"]["main"][no] = [
+    laid["connections"]["Ask an Approver"]["main"][no] = [
         {"node": CREATE_TICKET, "type": "main", "index": 0}
     ]
-    refused = check_draft(laid, RELEASE_CHECK.use_case_id, ERROR_WORKFLOW, TEAM_ZONE)
-    assert isinstance(refused, DraftRefused)
-    assert {f.grade for f in refused.findings} == {"needs_a_fix"}
+    checked = check_draft(laid, ERROR_WORKFLOW, TEAM_ZONE)
+    assert isinstance(checked, Checked), checked
+    assert [(f.rule, f.block) for f in checked.graded.notes] == [
+        ("no_yes_before_write", CREATE_TICKET)
+    ]
+    assert [(step.write, step.kept) for step in approval_steps(laid)] == [(CREATE_TICKET, False)]
 
 
 SLACK = slack_notice("Tell Slack", "C0123ABCD", "A newer LangGraph release is out.")
 PLATFORM_KEYS = KnownOptions(
     frozenset({VERSION_CHECKER_ID}),
-    {"github_releases": frozenset({"langchain-ai/langgraph"})},
     {},
     {VERSION_CHECKER_ID: {"GitHub repository": None, "Jira project": None}},
-    {KEYS["slack"].id: "slackApi"},
+    {KEYS["slack"].id: made_key("slack", "slackApi", True)},
 )
 """What the editor lists, and the key the platform made for Slack."""
 
@@ -235,9 +310,11 @@ def test_the_release_check_may_tell_slack_with_the_platform_s_key_and_needs_no_y
     """n8n's own Slack block posts to the channel written in it, with the key the platform made,
     and changes no data, so the checker adds no yes and grades it safe (ADR 0045)."""
     laid = release_notice(RELEASE_CHECK, "langchain-ai/langgraph", "MOCK", SLACK)
-    checked = check_draft(laid, RELEASE_CHECK.use_case_id, ERROR_WORKFLOW, TEAM_ZONE, PLATFORM_KEYS)
+    checked = check_draft(laid, ERROR_WORKFLOW, TEAM_ZONE, PLATFORM_KEYS)
     assert isinstance(checked, Checked), checked
     matches_golden("release_notice", checked.document)
+    [note] = [n for n in checked.document["nodes"] if n["name"] == ABOUT]
+    assert "Jira" not in note["parameters"]["content"], "it changes nothing in Jira"
     [slack] = [n for n in checked.document["nodes"] if n["name"] == "Tell Slack"]
     assert slack["type"] == "n8n-nodes-base.slack"
     assert slack["credentials"] == {
@@ -249,48 +326,46 @@ def test_the_release_check_may_tell_slack_with_the_platform_s_key_and_needs_no_y
     assert "CUSTOM.wabAskForYes" not in kinds
     assert checked.lines == (
         ("check", FIT),
-        ("note", 'A test run skips "Tell Slack", so it posts nothing.'),
+        ("note", not_run_in_tests("Tell Slack")),
     )
     assert checked.document["pinData"] == {
-        "Tell Slack": [{"json": {"skipped": "Slack notice skipped in the test run."}}]
+        "Tell Slack": [{"json": {"skipped": "Tell Slack skipped in the test run."}}]
     }, "n8n uses the pinned output in a run by hand, a test run, and ignores it in every other run"
-    assert unpinned_notices(checked.document) == []
+    assert unpinned_for_tests(checked.document) == []
     del checked.document["pinData"]
-    assert unpinned_notices(checked.document) == ["Tell Slack"]
+    assert unpinned_for_tests(checked.document) == ["Tell Slack"]
 
 
 def test_without_the_platform_s_key_the_slack_notice_is_never_saved() -> None:
     laid = release_notice(RELEASE_CHECK, "langchain-ai/langgraph", "MOCK", SLACK)
-    refused = check_draft(laid, RELEASE_CHECK.use_case_id, ERROR_WORKFLOW, TEAM_ZONE)
+    refused = check_draft(laid, ERROR_WORKFLOW, TEAM_ZONE)
     assert isinstance(refused, DraftRefused)
     assert [f.text for f in refused.findings] == [
-        '"Tell Slack" has no key: the platform has none for it.',
-        '"Tell Slack" uses a key the platform did not make.',
+        "“Tell Slack” has no key: the platform has none for it.",
+        "“Tell Slack” uses a key the platform did not make.",
     ]
 
 
-@pytest.mark.parametrize(
-    "parameters",
-    [
-        {"operation": "delete"},
-        {
-            "select": "channel",
-            "channelId": {"__rl": True, "value": "={{ $json.to }}", "mode": "id"},
-        },
-    ],
-    ids=["a-delete", "a-channel-an-expression-picks"],
-)
-def test_a_layout_never_places_an_n8n_block_that_is_off_or_breaks_the_tell_rule(
-    parameters: dict[str, Any],
-) -> None:
-    off = N8nBlock("Off", "n8n-nodes-base.slack", 2.7, parameters, KEYS["slack"], "slackApi")
-    if "operation" in parameters:
-        with pytest.raises(ValueError):
-            release_notice(RELEASE_CHECK, "langchain-ai/langgraph", "MOCK", off)
-        return
-    laid = release_notice(RELEASE_CHECK, "langchain-ai/langgraph", "MOCK", off)
-    refused = check_draft(laid, RELEASE_CHECK.use_case_id, ERROR_WORKFLOW, TEAM_ZONE, PLATFORM_KEYS)
-    assert isinstance(refused, DraftRefused)
+def test_a_layout_never_places_an_n8n_block_that_deletes() -> None:
+    off = N8nBlock(
+        "Off", "n8n-nodes-base.slack", 2.7, {"operation": "delete"}, KEYS["slack"], "slackApi"
+    )
+    with pytest.raises(ValueError):
+        release_notice(RELEASE_CHECK, "langchain-ai/langgraph", "MOCK", off)
+
+
+def test_a_post_to_a_channel_an_expression_picks_is_saved_with_a_risk_note() -> None:
+    picked = {
+        "select": "channel",
+        "channelId": {"__rl": True, "value": "={{ $json.to }}", "mode": "id"},
+    }
+    post = N8nBlock("Post", "n8n-nodes-base.slack", 2.7, picked, KEYS["slack"], "slackApi")
+    laid = release_notice(RELEASE_CHECK, "langchain-ai/langgraph", "MOCK", post)
+    checked = check_draft(laid, ERROR_WORKFLOW, TEAM_ZONE, PLATFORM_KEYS)
+    assert isinstance(checked, Checked), checked
+    assert [(f.rule, f.block) for f in checked.graded.notes] == [
+        ("notice_place_expression", "Post")
+    ]
 
 
 SCHEDULE_TRIGGER = "Schedule Trigger"
@@ -331,7 +406,7 @@ def test_set_up_puts_right_each_setting_and_adds_the_start_beside_the_schedule()
     made = made_in_the_editor()
     fixed = fixed_for_you(made, "wf9", ERROR_WORKFLOW, TEAM_ZONE)
     assert fixed.fixed == (
-        "sends its failures to the platform's error workflow",
+        "sends its failures to the platform’s error workflow",
         "runs it on Singapore time",
         "keeps its test runs",
         "saves its progress",
@@ -384,7 +459,7 @@ def test_a_setting_that_is_not_exactly_the_platform_s_is_put_right(setting: str,
 def test_with_no_error_workflow_loaded_its_failures_are_left_to_the_check() -> None:
     fixed = fixed_for_you(made_in_the_editor(), "wf9", None, TEAM_ZONE)
     assert "errorWorkflow" not in fixed.document["settings"]
-    assert "sends its failures to the platform's error workflow" not in fixed.fixed
+    assert "sends its failures to the platform’s error workflow" not in fixed.fixed
     own = fixed_for_you(made_in_the_editor(errorWorkflow="wfTheirs"), "wf9", None, TEAM_ZONE)
     assert own.document["settings"]["errorWorkflow"] == "wfTheirs", "never named as nothing"
 
@@ -444,17 +519,44 @@ def test_a_document_the_checker_cannot_read_is_left_as_it_is() -> None:
     assert fixed_for_you(broken, "wf9", ERROR_WORKFLOW, TEAM_ZONE).fixed == ()
 
 
-def test_a_workflow_that_only_reads_has_a_read_step_for_each_read_block() -> None:
-    second = {"id": "r2", "name": "Read again", "type": TYPE_OF["read"], "parameters": {}}
-    made = made_in_the_editor(second)
-    made["connections"]["Read"] = {"main": [[{"node": "Read again", "type": "main", "index": 0}]]}
-    steps = read_only_steps(made)
-    assert [(step.key, step.name, step.kind) for step in steps] == [
-        ("read_1", "Read", "agent"),
-        ("read_2", "Read", "agent"),
+def test_a_workflow_with_no_agent_lists_each_block_a_run_meets_by_its_own_name() -> None:
+    tell = {"id": "t1", "name": "Tell Teams channel", "type": TYPE_OF["tell"], "parameters": {}}
+    record = {"id": "c1", "name": "Record the run", "type": TYPE_OF["record"], "parameters": {}}
+    made = made_in_the_editor(record, tell)
+    made["connections"][SCHEDULE_TRIGGER] = {
+        "main": [[{"node": "Record the run", "type": "main", "index": 0}]]
+    }
+    made["connections"]["Record the run"] = {
+        "main": [[{"node": "Read", "type": "main", "index": 0}]]
+    }
+    made["connections"]["Read"] = {
+        "main": [[{"node": "Tell Teams channel", "type": "main", "index": 0}]]
+    }
+    steps = block_steps(made)
+    assert [(step.name, step.kind) for step in steps] == [
+        ("Read", "step"),
+        ("Tell Teams channel", "step"),
+    ], "the schedule is the line's first step, and Record the run is never one"
+    assert [step.description for step in steps] == ["Reads GitHub", "Tells the team"]
+    assert block_steps(None) == []
+
+
+def test_a_workflow_with_no_agent_keeps_its_approval_step_and_its_write_in_run_order() -> None:
+    ask = {"id": "a1", "name": "Ask an Approver", "type": TYPE_OF["ask"], "parameters": {}}
+    write = {"id": "w1", "name": "Create the ticket", "type": TYPE_OF["write"], "parameters": {}}
+    made = made_in_the_editor(ask, write)
+    made["connections"]["Read"] = {
+        "main": [[{"node": "Ask an Approver", "type": "main", "index": 0}]]
+    }
+    made["connections"]["Ask an Approver"] = {
+        "main": [[], [{"node": "Create the ticket", "type": "main", "index": 0}]]
+    }
+    assert [(step.name, step.kind) for step in block_steps(made)] == [
+        ("Read", "step"),
+        ("Ask an Approver", "approval"),
+        ("Create the ticket", "write_action"),
     ]
-    assert read_only_steps(None) == []
 
 
 def test_a_workflow_with_an_agent_names_its_steps_after_its_agents() -> None:
-    assert read_only_steps(lay_out(RELEASE_CHECK)) == [], "the Version checker names the step"
+    assert block_steps(lay_out(RELEASE_CHECK)) == [], "the Version checker names the step"

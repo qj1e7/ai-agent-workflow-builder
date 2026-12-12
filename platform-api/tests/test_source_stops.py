@@ -85,7 +85,7 @@ def test_the_per_try_limit_is_thirty_seconds():
 
 def test_github_that_does_not_answer_is_named_with_its_block_the_limit_and_the_tries():
     assert stopped(GITHUB, ABORTED) == (
-        'GitHub didn\'t answer within 30 seconds, so "Get releases" stopped after 3 tries. '
+        "GitHub didn’t answer within 30 seconds, so “Get releases” stopped after 3 tries. "
         f"{NO_ANSWER_CAUSE}"
     )
 
@@ -94,7 +94,7 @@ def test_a_read_sent_as_a_post_keeps_n8n_s_own_five_minutes():
     """Only GET, HEAD and OPTIONS get the 30 seconds, so nothing that could have landed is sent
     again by Retry On Fail after a short wait."""
     assert stopped(JIRA, ABORTED).startswith(
-        'Jira didn\'t answer within 5 minutes, so "Find tickets" stopped.'
+        "Jira didn’t answer within 5 minutes, so “Find tickets” stopped."
     )
 
 
@@ -103,7 +103,7 @@ def test_a_jira_read_sent_as_a_get_has_the_thirty_seconds():
         "Get ticket", "n8n-nodes-base.jira", 1, {"resource": "issue", "operation": "get"}
     )
     assert stopped(ticket, ABORTED).startswith(
-        'Jira didn\'t answer within 30 seconds, so "Get ticket" stopped.'
+        "Jira didn’t answer within 30 seconds, so “Get ticket” stopped."
     )
 
 
@@ -125,13 +125,13 @@ def test_a_post_keeps_n8n_s_own_five_minutes(
 ):
     post = block("Tell the team", node_type, version, parameters)
     assert stopped(post, ABORTED).startswith(
-        f'{system} didn\'t answer within 5 minutes, so "Tell the team" stopped.'
+        f"{system} didn’t answer within 5 minutes, so “Tell the team” stopped."
     )
 
 
 def test_jira_that_refuses_the_connection_says_so():
     assert stopped(JIRA, REFUSED) == (
-        'Jira refused the connection, so "Find tickets" stopped. It may be down, or the block '
+        "Jira refused the connection, so “Find tickets” stopped. It may be down, or the block "
         "may point at the wrong address."
     )
 
@@ -146,7 +146,7 @@ def test_teams_that_closes_the_connection_says_so():
         maxTries=2,
     )
     assert stopped(teams, RESET) == (
-        'Teams closed the connection, so "Tell the team" stopped after 2 tries. It ended the '
+        "Teams closed the connection, so “Tell the team” stopped after 2 tries. It ended the "
         "connection before a full answer came back, so it may have failed or restarted."
     )
 
@@ -155,7 +155,7 @@ def test_teams_that_closes_the_connection_says_so():
 def test_slack_that_cannot_be_reached_says_so(message: str):
     slack = block("Post in Slack", "n8n-nodes-base.slack", 2.3, {"operation": "post"})
     assert stopped(slack, message) == (
-        'Slack could not be reached, so "Post in Slack" stopped. n8n couldn\'t reach it, so it '
+        "Slack could not be reached, so “Post in Slack” stopped. n8n couldn’t reach it, so it "
         "may be down, or its address may be wrong or blocked."
     )
 
@@ -170,7 +170,7 @@ def test_an_http_request_names_its_host_and_its_own_time_limit():
         maxTries=2,
     )
     assert stopped(http, ABORTED) == (
-        'status.example.com didn\'t answer within 10 seconds, so "Check status" stopped after 2 '
+        "status.example.com didn’t answer within 10 seconds, so “Check status” stopped after 2 "
         f"tries. {NO_ANSWER_CAUSE}"
     )
 
@@ -183,8 +183,38 @@ def test_an_http_request_with_a_written_host_and_an_expression_after_it_names_th
         {"url": "=https://api.example.com/items/{{ $json.id }}"},
     )
     assert stopped(http, ABORTED).startswith(
-        'api.example.com didn\'t answer within 30 seconds, so "Get item" stopped.'
+        "api.example.com didn’t answer within 30 seconds, so “Get item” stopped."
     )
+
+
+FEED = "https://azure.microsoft.com/en-us/updates/feed/"
+
+
+@pytest.mark.parametrize(
+    ("node", "said"),
+    [
+        (
+            block("Top stories", "n8n-nodes-base.hackerNews", 1, {"resource": "all"}),
+            "Hacker News didn’t answer within 30 seconds, so “Top stories” stopped.",
+        ),
+        (
+            block("Read feed", "n8n-nodes-base.rssFeedRead", 1.2, {"url": FEED}),
+            "azure.microsoft.com didn’t answer within 30 seconds, so “Read feed” stopped.",
+        ),
+        (
+            block("Read feed", "n8n-nodes-base.rssFeedRead", 1.2, {"url": "={{ $json.link }}"}),
+            "The source didn’t answer in time, so “Read feed” stopped.",
+        ),
+    ],
+    ids=["hacker-news", "a-feed-names-its-host", "a-feed-an-expression-picks"],
+)
+def test_a_read_that_needs_no_key_names_its_system_or_the_host_it_writes(
+    node: dict[str, Any], said: str
+):
+    """ADR 0059. RSS Read reads the address written in it, so its host is the source, as HTTP
+    Request's is. Both send a GET, so a try waits our 30 seconds. A feed an expression picks is
+    off, so nothing says how long it waited."""
+    assert stopped(node, ABORTED).startswith(said)
 
 
 @pytest.mark.parametrize(
@@ -193,7 +223,7 @@ def test_an_http_request_with_a_written_host_and_an_expression_after_it_names_th
 def test_an_http_request_whose_host_is_not_written_out_is_the_source(url: str):
     http = block("Call out", "n8n-nodes-base.httpRequest", 4.2, {"url": url})
     assert stopped(http, ABORTED).startswith(
-        'The source didn\'t answer within 30 seconds, so "Call out" stopped.'
+        "The source didn’t answer within 30 seconds, so “Call out” stopped."
     )
 
 
@@ -215,7 +245,7 @@ def test_an_http_request_s_limit_follows_its_method(method: str, timeout: int | 
     parameters = {"method": method, "url": "https://hooks.example.com/x", "options": options}
     http = block("Send", HTTP, 4.2, parameters)
     assert stopped(http, ABORTED).startswith(
-        f'hooks.example.com didn\'t answer within {limit}, so "Send" stopped.'
+        f"hooks.example.com didn’t answer within {limit}, so “Send” stopped."
     )
 
 
@@ -224,7 +254,7 @@ def test_an_old_http_request_keeps_its_own_hour(version: int):
     """HTTP Request 1 and 2 wait an hour when their Timeout is empty (HttpRequestV1.node.js)."""
     http = block("Old call", HTTP, version, {"url": "https://old.example.com/a"})
     assert stopped(http, ABORTED).startswith(
-        'old.example.com didn\'t answer within 1 hour, so "Old call" stopped.'
+        "old.example.com didn’t answer within 1 hour, so “Old call” stopped."
     )
 
 
@@ -238,7 +268,7 @@ def test_an_old_http_request_keeps_its_own_hour(version: int):
 def test_a_limit_or_method_set_by_an_expression_is_not_said(parameters: dict[str, Any]):
     http = block("Call out", HTTP, 4.2, parameters)
     assert stopped(http, ABORTED) == (
-        f'api.example.com didn\'t answer in time, so "Call out" stopped. {NO_ANSWER_CAUSE}'
+        f"api.example.com didn’t answer in time, so “Call out” stopped. {NO_ANSWER_CAUSE}"
     )
 
 
@@ -259,13 +289,13 @@ def test_only_a_plain_host_name_or_address_is_named(url: str, host: str):
     """n8n reads a.example.com\\@b.example.com as a.example.com, so a parser that reads
     b.example.com would name the wrong system. Anything but a plain host is the source."""
     http = block("Call out", HTTP, 4.2, {"url": url})
-    assert stopped(http, ABORTED).startswith(f"{host} didn't answer within 30 seconds,")
+    assert stopped(http, ABORTED).startswith(f"{host} didn’t answer within 30 seconds,")
 
 
 def test_a_block_the_registry_does_not_name_is_the_source():
     notion = block("Notion", "n8n-nodes-base.notion", 2.2, {"resource": "page"})
     assert stopped(notion, NOT_FOUND) == (
-        'The source could not be reached, so "Notion" stopped. n8n couldn\'t reach it, so it may '
+        "The source could not be reached, so “Notion” stopped. n8n couldn’t reach it, so it may "
         "be down, or its address may be wrong or blocked."
     )
 
@@ -273,13 +303,13 @@ def test_a_block_the_registry_does_not_name_is_the_source():
 def test_a_block_whose_method_is_not_known_says_no_limit():
     notion = block("Notion", "n8n-nodes-base.notion", 2.2, {"resource": "page"})
     assert stopped(notion, ABORTED).startswith(
-        'The source didn\'t answer in time, so "Notion" stopped.'
+        "The source didn’t answer in time, so “Notion” stopped."
     )
 
 
 def test_a_failure_with_no_record_of_its_block_still_names_the_block():
     assert stopped(None, ABORTED) == (
-        f'The source didn\'t answer in time, so "Get releases" stopped. {NO_ANSWER_CAUSE}'
+        f"The source didn’t answer in time, so “Get releases” stopped. {NO_ANSWER_CAUSE}"
     )
 
 
@@ -299,13 +329,13 @@ def test_the_tries_are_the_ones_n8n_makes_for_the_blocks_settings(
     releases = {"resource": "release", "operation": "getAll"}
     github = block("Get releases", "n8n-nodes-base.github", 1.1, releases, **settings)
     assert stopped(github, ABORTED).startswith(
-        f'GitHub didn\'t answer within 30 seconds, so "Get releases" stopped{tries}.'
+        f"GitHub didn’t answer within 30 seconds, so “Get releases” stopped{tries}."
     )
 
 
 def test_a_run_that_read_nothing_still_says_so_first():
     assert stopped(JIRA, REFUSED, read_anything=False).startswith(
-        'Stopped before it read anything. Jira refused the connection, so "Find tickets" stopped.'
+        "Stopped before it read anything. Jira refused the connection, so “Find tickets” stopped."
     )
 
 
@@ -314,19 +344,21 @@ def test_a_run_that_read_nothing_still_says_so_first():
 )
 def test_any_other_failure_keeps_n8n_s_own_words(message: str):
     said = message or "n8n gave no reason"
-    assert stopped(GITHUB, message) == f'"Get releases" failed in n8n: {said}.'
+    assert stopped(GITHUB, message) == f"“Get releases” failed in n8n: {said}."
 
 
 def test_our_own_blocks_keep_their_words():
     """Our blocks call only our platform, which reads each source with a limit of its own and
-    answers in its own words."""
+    answers in its own words, which lead the stop (W16c)."""
     read = block("Read release", "CUSTOM.wabRead", 1, {"source": "github_releases"}, **RETRIED)
-    assert stopped(read, ABORTED) == f'"Read release" failed in n8n: {ABORTED}.'
+    assert stopped(read, ABORTED) == (
+        "In “Read release”, the connection was aborted, perhaps the server is offline."
+    )
 
 
 GONE = "zzfake-owner/no-such-repo-xyz"
 OUR_READ = block("Read release", "CUSTOM.wabRead", 1, {"source": "github_releases", "place": GONE})
-NOT_FOUND_HEADLINE = f'GitHub can\'t find {GONE}, so "Read release" stopped.'
+NOT_FOUND_HEADLINE = f"GitHub can’t find {GONE}, so “Read release” stopped."
 NOT_FOUND_CAUSE = (
     "The workflow may name the wrong one, or it may have been renamed, deleted or made private."
 )
@@ -334,30 +366,35 @@ NOT_FOUND_CAUSE = (
 
 def test_a_place_our_read_s_source_does_not_have_is_named_with_the_source_and_the_place():
     """25 Nov walk-through: a release check of a repository GitHub doesn't have stopped with
-    '"Read release" failed in n8n: Our platform could not do this step (HTTP 503)'. The Read
+    '“Read release” failed in n8n: Our platform could not do this step (HTTP 503)'. The Read
     block now shows our platform's words, and the stop names GitHub and the repository."""
-    said = f"GitHub can't find {GONE}."
+    said = f"GitHub can’t find {GONE}."
     assert stopped(OUR_READ, said) == f"{NOT_FOUND_HEADLINE} {NOT_FOUND_CAUSE}"
     retried = {**OUR_READ, **RETRIED}
     assert stopped(retried, said, read_anything=False) == (
-        f'Stopped before it read anything. GitHub can\'t find {GONE}, so "Read release" '
+        f"Stopped before it read anything. GitHub can’t find {GONE}, so “Read release” "
         f"stopped after 3 tries. {NOT_FOUND_CAUSE}"
     )
 
 
 def test_n8n_s_own_block_never_speaks_for_our_platform():
-    said = f"GitHub can't find {GONE}."
-    assert stopped(GITHUB, said) == f'"Get releases" failed in n8n: {said}'
+    said = f"GitHub can’t find {GONE}."
+    assert stopped(GITHUB, said) == f"“Get releases” failed in n8n: {said}"
 
 
-@pytest.mark.parametrize("source", ["Acme", "The repository", "Our platform"])
-def test_only_a_source_our_platform_reads_is_named_as_not_finding_a_place(source: str):
+@pytest.mark.parametrize(
+    ("source", "goes_on"),
+    [("Acme", "Acme"), ("The repository", "the repository"), ("Our platform", "our platform")],
+)
+def test_only_a_source_our_platform_reads_is_named_as_not_finding_a_place(
+    source: str, goes_on: str
+):
     """Review of d7b0b1ac: the source is read from an allow-list, so words of another shape that
-    happen to say "can't find" are n8n's words for the block, never a source stop."""
-    said = f"{source} can't find {GONE}."
-    assert stopped(OUR_READ, said) == f'"Read release" failed in n8n: {said}'
+    happen to say "can't find" are the block's own words, never a source stop."""
+    said = f"{source} can’t find {GONE}."
+    assert stopped(OUR_READ, said) == f"In “Read release”, {goes_on} can’t find {GONE}."
     assert (
-        read_stop(f'{source} can\'t find {GONE}, so "Read release" stopped. {NOT_FOUND_CAUSE}')
+        read_stop(f'{source} can’t find {GONE}, so "Read release" stopped. {NOT_FOUND_CAUSE}')
         is None
     )
 
@@ -369,7 +406,7 @@ def test_the_answers_for_a_place_the_source_does_not_have_say_not_to_retry():
     assert not failure.retryable
     found = answers(failure)
     assert found.safe_to_retry == (
-        "No. This kind of stop can't be retried. Check that the workflow names the right one and "
+        "No. This kind of stop can’t be retried. Check that the workflow names the right one and "
         "that it still exists on GitHub, then start a new run."
     )
     assert (found.retry.possible, found.next) == (False, "report")
@@ -384,7 +421,7 @@ def run_failed(message: str) -> RunFailedData:
 
 def test_the_troubleshooter_explains_a_source_stop_from_its_facts():
     failure = run_failed(stopped(GITHUB, ABORTED))
-    headline = 'GitHub didn\'t answer within 30 seconds, so "Get releases" stopped after 3 tries.'
+    headline = "GitHub didn’t answer within 30 seconds, so “Get releases” stopped after 3 tries."
     assert what_happened(failure) == headline
     advice = explain_failure(failure)
     assert advice.explanation == headline
@@ -401,9 +438,9 @@ def not_found(retryable: bool = False) -> RunFailedData:
     """The run's stop at our Read block whose source has no such place, as the platform fails the
     run (`block_failure`): it can't be retried."""
     failed = FailedExecution(
-        N8nExecutionId("45"), FACTS, "Read release", f"GitHub can't find {GONE}.", OUR_READ
+        N8nExecutionId("45"), FACTS, "Read release", f"GitHub can’t find {GONE}.", OUR_READ
     )
-    failure = block_failure(failed, read_anything=True)
+    failure = block_failure(failed, read_anything=True, refused_read=True)
     return RunFailedData(
         stage="working",
         reason="WorkflowNodeError",
@@ -418,7 +455,7 @@ def test_the_troubleshooter_explains_a_place_the_source_does_not_have_from_its_f
 ):
     """Re-check of dadc3812: the stop is read whatever `retryable` says, so a run failed before
     this change is explained the same way."""
-    failure = run_failed(stopped(OUR_READ, f"GitHub can't find {GONE}."))
+    failure = run_failed(stopped(OUR_READ, f"GitHub can’t find {GONE}."))
     failure = failure.model_copy(update={"retryable": retryable})
     assert what_happened(failure) == NOT_FOUND_HEADLINE
     advice = explain_failure(failure)
@@ -434,13 +471,13 @@ def test_the_troubleshooter_explains_a_place_the_source_does_not_have_from_its_f
 def test_the_troubleshooter_names_no_system_it_does_not_know():
     notion = block("Notion", "n8n-nodes-base.notion", 2.2)
     advice = explain_failure(run_failed(stopped(notion, REFUSED, read_anything=False)))
-    assert advice.explanation == 'The source refused the connection, so "Notion" stopped.'
+    assert advice.explanation == "The source refused the connection, so “Notion” stopped."
     assert advice.likely_cause == "It may be down, or the block may point at the wrong address."
     assert "check that the source is up" in advice.suggestion
 
 
 def test_the_troubleshooter_keeps_its_advice_for_any_other_block_failure():
-    failure = run_failed('"Get releases" failed in n8n: Bad credentials.')
+    failure = run_failed("“Get releases” failed in n8n: Bad credentials.")
     assert explain_failure(failure).explanation == "A step in the workflow engine failed."
 
 
@@ -452,11 +489,11 @@ def test_the_troubleshooter_keeps_its_advice_for_any_other_block_failure():
         SourceStop("Jira", "no_answer", 300_000, "Find tickets", 3),
         SourceStop("old.example.com", "no_answer", 3_600_000, "Old call", 1),
         SourceStop("api.example.com", "no_answer", None, "Call out", 1),
-        SourceStop("Jira", "refused", 30_000, 'The "big" search', 1),
+        SourceStop("Jira", "refused", 30_000, "The “big” search", 1),
         SourceStop(None, "cut_off", 30_000, "Notion", 5),
         SourceStop("Slack", "unreachable", 30_000, "Post in Slack", 1),
         SourceStop("GitHub", "not_found", None, "Read release", 1, "zzfake-owner/no-such-repo"),
-        SourceStop("GitHub", "not_found", None, 'The "old" read', 3, "a/b.c"),
+        SourceStop("GitHub", "not_found", None, "The “old” read", 3, "a/b.c"),
     ],
 )
 def test_the_words_give_back_the_facts_they_were_made_from(stop: SourceStop):
@@ -470,23 +507,23 @@ def test_a_limit_is_said_in_minutes_or_hours_when_it_is_whole_ones():
         for ms in (60_000, 90_000, 120_000, 3_600_000, 7_200_000)
     ]
     assert said == [
-        "X didn't answer within 1 minute",
-        "X didn't answer within 90 seconds",
-        "X didn't answer within 2 minutes",
-        "X didn't answer within 1 hour",
-        "X didn't answer within 2 hours",
+        "X didn’t answer within 1 minute",
+        "X didn’t answer within 90 seconds",
+        "X didn’t answer within 2 minutes",
+        "X didn’t answer within 1 hour",
+        "X didn’t answer within 2 hours",
     ]
 
 
 def test_a_limit_under_a_second_is_said_as_it_is():
     words = stop_words(SourceStop("GitHub", "no_answer", 500, "Get releases", 1))
-    assert words.startswith("GitHub didn't answer within 0.5 seconds,")
+    assert words.startswith("GitHub didn’t answer within 0.5 seconds,")
     one = stop_words(SourceStop("GitHub", "no_answer", 1_000, "Get releases", 1))
-    assert one.startswith("GitHub didn't answer within 1 second,")
+    assert one.startswith("GitHub didn’t answer within 1 second,")
 
 
 def test_words_that_are_no_source_stop_give_no_facts():
-    assert read_stop('"Get releases" failed in n8n: Bad credentials.') is None
+    assert read_stop("“Get releases” failed in n8n: Bad credentials.") is None
     assert read_stop("GitHub didn't answer.") is None
 
 
@@ -499,13 +536,18 @@ def test_words_that_are_no_source_stop_give_no_facts():
             "UpstreamUnavailable: Could not check LangGraph: GitHub returned 503 three times",
             "GitHub",
         ),
+        (
+            "UpstreamUnavailable: Could not check LangGraph: GitHub had a problem three times "
+            "in a row",
+            "GitHub",
+        ),
     ],
 )
 def test_an_agent_whose_source_did_not_answer_names_that_source(said: str, source: str):
     """An agent reads GitHub, Jira and Confluence through the agent runtime, which gives up after
     10 seconds a try and says which source it was."""
     failure = RunFailedData(stage="working", reason="AgentError", retryable=True, message=said)
-    assert what_happened(failure) == f"{source} didn't answer."
+    assert what_happened(failure) == f"{source} didn’t answer."
 
 
 @pytest.mark.parametrize(
@@ -515,9 +557,28 @@ def test_an_agent_whose_source_did_not_answer_names_that_source(said: str, sourc
         "UpstreamUnavailable: The Platform could not be reached.",
         "UpstreamUnavailable: Our Jira could not be reached.",
         "UpstreamUnavailable: GitHubby returned 503 three times",
+        "UpstreamUnavailable: GitHubby had a problem three times in a row",
     ],
 )
 def test_an_agent_stop_names_only_a_source_the_runtime_s_own_sentences_name(said: str):
     """Only the runtime's fixed sentences, at the start of a sentence, name the source."""
     failure = RunFailedData(stage="working", reason="AgentError", retryable=True, message=said)
     assert what_happened(failure) == explain_failure(failure).explanation
+
+
+@pytest.mark.parametrize(
+    ("node", "said"),
+    [(GITHUB, ABORTED), (OUR_READ, f"GitHub can’t find {GONE}.")],
+    ids=["no answer", "not found"],
+)
+def test_a_stop_stored_before_the_words_turned_curly_reads_the_same(
+    node: dict[str, Any], said: str
+):
+    """A run stopped before 4 Dec 2026 holds the platform's words with a straight apostrophe."""
+    now = run_failed(stopped(node, said))
+    before = now.model_copy(update={"message": now.message.replace("’", "'")})
+    assert before.message != now.message
+    assert (what_happened(before), explain_failure(before)) == (
+        what_happened(now),
+        explain_failure(now),
+    )

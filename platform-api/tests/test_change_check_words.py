@@ -1,0 +1,18 @@
+"""A change's check words follow its result, so they never disagree with its badge (walk 9, m5)."""
+
+import pytest
+
+from platform_api.builder.changes import check_words
+
+
+@pytest.mark.parametrize(
+    ("check", "passed", "words"),
+    [
+        ("every_scenario_passed", True, "All practice cases passed."),
+        ("every_scenario_passed", False, "Some practice cases failed."),
+        ("safety_check", True, "It passes the safety check."),
+        ("safety_check", False, "It fails the safety check."),
+    ],
+)
+def test_the_words_follow_the_result(check: str, passed: bool, words: str) -> None:
+    assert check_words(check, passed) == words

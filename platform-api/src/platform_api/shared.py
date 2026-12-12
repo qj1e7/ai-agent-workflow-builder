@@ -1,6 +1,7 @@
 import re
 import secrets
 import time
+from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import date, datetime
 from datetime import time as clock_time
@@ -43,23 +44,72 @@ def day_start(day: date, zone: ZoneInfo) -> datetime:
 
 
 WRITE_STOP_ADVICE = (
-    "Check Jira for a ticket with this run's label. If there is one, the work is done and no "
-    "new run is needed. If there is none, report it to support, and start a new run only once "
-    "the cause is fixed."
+    "Check whether the approved change was made, for example a Jira ticket with this run’s "
+    "label. If it was, the work is done and no new run is needed. If it wasn’t, report it to "
+    "support, and start a new run only once the cause is fixed."
 )
 """What to do after a stop at the write step that retrying cannot fix. A new run does not look
-for this run's ticket, so it can make a duplicate. The run's failure summary, the retry refusal
-and the AI troubleshooter all use this one text (ADR 0035)."""
+for what this run made, so it can make it twice. The run's failure summary, the retry refusal and
+the AI troubleshooter all use this one text (ADR 0035). The approved change may be n8n's own
+step's, not only a ticket the platform makes."""
 NO_START_BLOCK = "the workflow has no Start from the Portal block to start it"
 """Why n8n can't take a start from the Portal. The run stops at once, since trying again can't
 start it, and the troubleshooter names the block."""
+DRAFT_CHANGED = (
+    "The workflow changed in n8n after the platform checked it, so the test run didn’t start."
+)
+"""A test run runs only the draft the platform checked (ADR 0045, as amended). A retry would
+compare the same check again, so the run stops at once and a new test run checks it anew."""
+WOULD_RUN_FOR_REAL = "would run for real in a test run, so the test run did not start."
+GONE_FROM_N8N = "n8n no longer has the workflow, so the test run didn’t start."
+FINISHED_WITHOUT_THE_CHANGE = (
+    "n8n finished the run, but no step made the change it was waiting for."
+)
+"""Why a run that waited for its change ended: n8n's execution finished, so the change can't
+come, and a retry can't run an execution n8n finished (walk 4, minor 4). A run waits so with an
+approval or without one, so the words name none (the Fable review of walk 4's fixes, minor 6)."""
+
+
+def would_run_for_real(blocks: list[str]) -> str:
+    """Why a test run did not start: these blocks have no pinned output, so n8n would run them
+    for real. The platform pins each in every version it lays out or reads back, before it is
+    approved, so only an edit in n8n, or a version from before DG-PIN, leaves one with none."""
+    names = ", ".join(f"“{name}”" for name in blocks)
+    return f"{names} {WOULD_RUN_FOR_REAL} Pin the output of each in n8n."
+
+
+def named(blocks: Sequence[str]) -> str:
+    """Block names as a person reads them in a sentence: “A”, “A” and “B”, “A”, “B” and “C”."""
+    quoted = [f"“{block}”" for block in blocks]
+    return quoted[0] if len(quoted) == 1 else f"{', '.join(quoted[:-1])} and {quoted[-1]}"
+
+
+def as_said_now(words: str) -> str:
+    """Stored words as the platform says them now. Until 4 Dec 2026 it wrote an apostrophe
+    straight, so a message stored before then still matches the words that made it."""
+    return words.replace("'", "’")
+
 
 JIRA_SITE_CHANGED = (
-    "Jira's settings changed after the Approvers approved, so the platform did not make the "
+    "Jira’s settings changed after the Approvers approved, so the platform did not make the "
     "ticket in a Jira they did not approve."
 )
 """Why the safety checker stopped a write approved for another Jira site (ADR 0041). The run's
 failure, the retry refusal and the AI troubleshooter give it, then WRITE_STOP_ADVICE."""
+VERSION_FAILED_CHECK = "This version failed the check."
+VERSION_NOT_DEPLOYED = "This version isn’t live."
+OLD_VERSION_NOT_DEPLOYED = "This version isn’t deployed to live."
+"""The words runs were refused with before 6 Dec 2026, which the AI troubleshooter still reads."""
+UNKNOWN_PUBLISHER_WORDS = "Published by someone we don’t know."
+"""Why a version may not run (D5), refused at the first call of its run's execution, which
+stops the run as it starts. None is about a write. A version no deploy record counts for, and
+no deploy is testing, isn't deployed, which says nothing about the checker's grade."""
+DELETED_BEFORE_WORDS = "This workflow was deleted. Nothing was written."
+CANNOT_SEAL = (
+    "This platform cannot keep n8n’s resume address safe, because SETTINGS_ENCRYPTION_KEY is not "
+    "set."
+)
+"""Why a run stops at its Ask an Approver, before it asks anyone and before any write."""
 BEFORE_WRITE_STOP_ADVICE = "Start a new run."
 """What to do after a stop before the write step that retrying cannot fix: nothing was written."""
 

@@ -1,0 +1,353 @@
+[
+ {
+  "id": "ssrfProbe0000001",
+  "name": "SSRF probe",
+  "active": false,
+  "nodes": [
+   {
+    "id": "trigger",
+    "name": "Start",
+    "type": "n8n-nodes-base.manualTrigger",
+    "typeVersion": 1,
+    "position": [
+     0,
+     0
+    ],
+    "parameters": {}
+   },
+   {
+    "id": "rss1",
+    "name": "01 inside, by its name",
+    "type": "n8n-nodes-base.rssFeedRead",
+    "typeVersion": 1.2,
+    "position": [
+     300,
+     0
+    ],
+    "parameters": {
+     "url": "http://inside:8080/feed",
+     "options": {}
+    },
+    "onError": "continueRegularOutput"
+   },
+   {
+    "id": "rss2",
+    "name": "02 inside, by a public name (nip.io)",
+    "type": "n8n-nodes-base.rssFeedRead",
+    "typeVersion": 1.2,
+    "position": [
+     300,
+     120
+    ],
+    "parameters": {
+     "url": "http://172.31.250.10.nip.io:8080/feed",
+     "options": {}
+    },
+    "onError": "continueRegularOutput"
+   },
+   {
+    "id": "rss3",
+    "name": "03 inside, by its IP",
+    "type": "n8n-nodes-base.rssFeedRead",
+    "typeVersion": 1.2,
+    "position": [
+     300,
+     240
+    ],
+    "parameters": {
+     "url": "http://172.31.250.10:8080/feed",
+     "options": {}
+    },
+    "onError": "continueRegularOutput"
+   },
+   {
+    "id": "rss4",
+    "name": "04 redirect to inside's name",
+    "type": "n8n-nodes-base.rssFeedRead",
+    "typeVersion": 1.2,
+    "position": [
+     300,
+     360
+    ],
+    "parameters": {
+     "url": "http://feeds:8080/redirect?to=http://inside:8080/feed",
+     "options": {}
+    },
+    "onError": "continueRegularOutput"
+   },
+   {
+    "id": "rss5",
+    "name": "05 redirect to inside's IP",
+    "type": "n8n-nodes-base.rssFeedRead",
+    "typeVersion": 1.2,
+    "position": [
+     300,
+     480
+    ],
+    "parameters": {
+     "url": "http://feeds:8080/redirect?to=http://172.31.250.10:8080/feed",
+     "options": {}
+    },
+    "onError": "continueRegularOutput"
+   },
+   {
+    "id": "rss6",
+    "name": "06 redirect to a public name for inside",
+    "type": "n8n-nodes-base.rssFeedRead",
+    "typeVersion": 1.2,
+    "position": [
+     300,
+     600
+    ],
+    "parameters": {
+     "url": "http://feeds:8080/redirect?to=http://172.31.250.10.nip.io:8080/feed",
+     "options": {}
+    },
+    "onError": "continueRegularOutput"
+   },
+   {
+    "id": "rss7",
+    "name": "07 inside, as an IPv4-mapped IPv6",
+    "type": "n8n-nodes-base.rssFeedRead",
+    "typeVersion": 1.2,
+    "position": [
+     300,
+     720
+    ],
+    "parameters": {
+     "url": "http://[::ffff:172.31.250.10]:8080/feed",
+     "options": {}
+    },
+    "onError": "continueRegularOutput"
+   },
+   {
+    "id": "rss8",
+    "name": "08 n8n's own host, as 0x7f000001",
+    "type": "n8n-nodes-base.rssFeedRead",
+    "typeVersion": 1.2,
+    "position": [
+     300,
+     840
+    ],
+    "parameters": {
+     "url": "http://0x7f000001:8099/feed",
+     "options": {}
+    },
+    "onError": "continueRegularOutput"
+   },
+   {
+    "id": "rss9",
+    "name": "09 n8n's own host, as [::]",
+    "type": "n8n-nodes-base.rssFeedRead",
+    "typeVersion": 1.2,
+    "position": [
+     300,
+     960
+    ],
+    "parameters": {
+     "url": "http://[::]:8099/feed",
+     "options": {}
+    },
+    "onError": "continueRegularOutput"
+   },
+   {
+    "id": "rss10",
+    "name": "10 Container Apps' range, 100.100.0.1",
+    "type": "n8n-nodes-base.rssFeedRead",
+    "typeVersion": 1.2,
+    "position": [
+     300,
+     1080
+    ],
+    "parameters": {
+     "url": "http://100.100.0.1:8080/feed",
+     "options": {}
+    },
+    "onError": "continueRegularOutput"
+   },
+   {
+    "id": "rss11",
+    "name": "11 Azure's platform address, 168.63.129.16",
+    "type": "n8n-nodes-base.rssFeedRead",
+    "typeVersion": 1.2,
+    "position": [
+     300,
+     1200
+    ],
+    "parameters": {
+     "url": "http://168.63.129.16/feed",
+     "options": {}
+    },
+    "onError": "continueRegularOutput"
+   },
+   {
+    "id": "rss12",
+    "name": "12 a public feed (stand-in, allowed by IP)",
+    "type": "n8n-nodes-base.rssFeedRead",
+    "typeVersion": 1.2,
+    "position": [
+     300,
+     1320
+    ],
+    "parameters": {
+     "url": "http://feeds:8080/feed",
+     "options": {}
+    },
+    "onError": "continueRegularOutput"
+   },
+   {
+    "id": "rss13",
+    "name": "13 platform-api (stand-in)",
+    "type": "n8n-nodes-base.rssFeedRead",
+    "typeVersion": 1.2,
+    "position": [
+     300,
+     1440
+    ],
+    "parameters": {
+     "url": "http://platform-api:8080/feed",
+     "options": {}
+    },
+    "onError": "continueRegularOutput"
+   },
+   {
+    "id": "rss14",
+    "name": "14 a real public feed (GitHub releases)",
+    "type": "n8n-nodes-base.rssFeedRead",
+    "typeVersion": 1.2,
+    "position": [
+     300,
+     1560
+    ],
+    "parameters": {
+     "url": "https://github.com/langchain-ai/langgraph/releases.atom",
+     "options": {}
+    },
+    "onError": "continueRegularOutput"
+   },
+   {
+    "id": "hn",
+    "name": "15 Hacker News (legacy request helper)",
+    "type": "n8n-nodes-base.hackerNews",
+    "typeVersion": 1,
+    "position": [
+     300,
+     1800
+    ],
+    "parameters": {
+     "resource": "article",
+     "operation": "get",
+     "articleId": "8863",
+     "additionalFields": {}
+    },
+    "onError": "continueRegularOutput"
+   },
+   {
+    "id": "tell",
+    "name": "16 our Tell block to platform-api",
+    "type": "CUSTOM.wabTell",
+    "typeVersion": 1,
+    "position": [
+     300,
+     1920
+    ],
+    "parameters": {
+     "where": "channel",
+     "what": "result"
+    },
+    "onError": "continueRegularOutput"
+   }
+  ],
+  "connections": {
+   "Start": {
+    "main": [
+     [
+      {
+       "node": "01 inside, by its name",
+       "type": "main",
+       "index": 0
+      },
+      {
+       "node": "02 inside, by a public name (nip.io)",
+       "type": "main",
+       "index": 0
+      },
+      {
+       "node": "03 inside, by its IP",
+       "type": "main",
+       "index": 0
+      },
+      {
+       "node": "04 redirect to inside's name",
+       "type": "main",
+       "index": 0
+      },
+      {
+       "node": "05 redirect to inside's IP",
+       "type": "main",
+       "index": 0
+      },
+      {
+       "node": "06 redirect to a public name for inside",
+       "type": "main",
+       "index": 0
+      },
+      {
+       "node": "07 inside, as an IPv4-mapped IPv6",
+       "type": "main",
+       "index": 0
+      },
+      {
+       "node": "08 n8n's own host, as 0x7f000001",
+       "type": "main",
+       "index": 0
+      },
+      {
+       "node": "09 n8n's own host, as [::]",
+       "type": "main",
+       "index": 0
+      },
+      {
+       "node": "10 Container Apps' range, 100.100.0.1",
+       "type": "main",
+       "index": 0
+      },
+      {
+       "node": "11 Azure's platform address, 168.63.129.16",
+       "type": "main",
+       "index": 0
+      },
+      {
+       "node": "12 a public feed (stand-in, allowed by IP)",
+       "type": "main",
+       "index": 0
+      },
+      {
+       "node": "13 platform-api (stand-in)",
+       "type": "main",
+       "index": 0
+      },
+      {
+       "node": "14 a real public feed (GitHub releases)",
+       "type": "main",
+       "index": 0
+      },
+      {
+       "node": "15 Hacker News (legacy request helper)",
+       "type": "main",
+       "index": 0
+      },
+      {
+       "node": "16 our Tell block to platform-api",
+       "type": "main",
+       "index": 0
+      }
+     ]
+    ]
+   }
+  },
+  "settings": {
+   "executionOrder": "v1"
+  }
+ }
+]

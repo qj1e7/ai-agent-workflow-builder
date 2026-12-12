@@ -1,0 +1,19 @@
+# Matched image, wab/n8n-mcp built from deploy/n8n-mcp/Dockerfile (127.0.0.1:3917)
+get_node {"nodeType": "n8n-nodes-base.if", "mode": "versions"}
+  versions: ['2.3', '2.2', '2.1', '2', '1'], current: ['2.3']
+get_node {"nodeType": "n8n-nodes-base.extractFromFile", "mode": "versions"}
+  versions: ['1.1', '1'], current: ['1.1']
+get_node {"nodeType": "n8n-nodes-base.if", "detail": "standard"}
+  nodeType: nodes-base.if, version: 2.3, displayName: 'If'
+get_node {"nodeType": "n8n-nodes-base.extractFromFile", "detail": "standard"}
+  nodeType: nodes-base.extractFromFile, version: 1.1, displayName: 'Extract from File'
+
+# Stock ghcr.io/czlonkowski/n8n-mcp:2.104.2 (127.0.0.1:3918)
+get_node {"nodeType": "n8n-nodes-base.if", "mode": "versions"}
+  versions: ['2.4', '2.3', '2.2', '2.1', '2', '1'], current: ['2.4']
+get_node {"nodeType": "n8n-nodes-base.extractFromFile", "mode": "versions"}
+  versions: ['1.2', '1.1', '1'], current: ['1.2']
+get_node {"nodeType": "n8n-nodes-base.if", "detail": "standard"}
+  nodeType: nodes-base.if, version: 2.4, displayName: 'If'
+get_node {"nodeType": "n8n-nodes-base.extractFromFile", "detail": "standard"}
+  nodeType: nodes-base.extractFromFile, version: 1.2, displayName: 'Extract from File'

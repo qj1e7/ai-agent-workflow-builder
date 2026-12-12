@@ -1,5 +1,6 @@
 import base64
 import hashlib
+import hmac
 import logging
 from dataclasses import dataclass, replace
 from datetime import datetime
@@ -62,6 +63,7 @@ class KeyBox:
     def __init__(self, secret: str) -> None:
         derived = hashlib.sha256(secret.encode()).digest()
         self._fernet = Fernet(base64.urlsafe_b64encode(derived))
+        self._marks = hashlib.sha256(b"system key fingerprints\0" + secret.encode()).digest()
 
     def seal(self, key: str) -> str:
         return self._fernet.encrypt(key.encode()).decode()
@@ -71,6 +73,10 @@ class KeyBox:
             return self._fernet.decrypt(sealed.encode()).decode()
         except InvalidToken:
             return None
+
+    def mark(self, text: str) -> str:
+        """An HMAC of `text`, under a key apart from the sealing key."""
+        return hmac.new(self._marks, text.encode(), hashlib.sha256).hexdigest()
 
 
 @dataclass(frozen=True)
@@ -274,7 +280,7 @@ async def close_address_asked_by(
         uow,
         "model",
         closed_by,
-        f"{asker_name}'s request to use {model} at {host} was closed, because {asker_name} "
+        f"{asker_name}’s request to use {model} at {host} was closed, because {asker_name} "
         f"{why}. Its key was deleted.",
         confirmation_id=waiting.id,
     )
@@ -328,6 +334,26 @@ class ModelSettings:
         return ModelAccess(
             style=active.style, base_url=active.base_url, model=active.model, api_key=key
         )
+
+    async def in_use(self, access: ModelAccess) -> StoredModel | None:
+        """The saved model, when `access` is exactly the one runs use now: its call style,
+        address, model and key. A call made with any other, as a test of a new address, is not
+        the one Settings shows."""
+        if self._box is None:
+            return None
+        async with self._db.transaction("orchestration") as uow:
+            active = await self._store.load(uow, "active")
+        if active is None:
+            return None
+        key = self._box.open(active.sealed_key)
+        same = (active.style, active.base_url, active.model) == (
+            access.style,
+            access.base_url,
+            access.model,
+        )
+        if key is None or not same or not hmac.compare_digest(key, access.api_key):
+            return None
+        return active
 
     async def connect(
         self,

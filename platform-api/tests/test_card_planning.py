@@ -10,10 +10,11 @@ from platform_api.builder.models import (
     CannotDo,
     ModelTrouble,
     NewAgent,
+    StarterView,
     UseSaved,
 )
 from platform_api.builder.planning import (
-    FOLLOW_UP_TASK,
+    FALLBACK_WORDS,
     PROBLEM_WORDS,
     STARTERS,
     NoModelConnected,
@@ -47,7 +48,9 @@ class FakePlanner:
     chose: ChooseResult | NoModel | RuntimeDown = field(
         default_factory=lambda: Chosen(choice=Choice(decision="cannot_do", reason="No."))
     )
-    drafted: DraftResult | NoModel | RuntimeDown | None = None
+    drafted: DraftResult | NoModel | RuntimeDown | None = field(
+        default_factory=lambda: draft(can_do=False, why_not="No.")
+    )
     asked: list[Sequence[LibraryCard]] = field(default_factory=lambda: [])
     drafts: int = 0
 
@@ -332,11 +335,48 @@ async def test_a_draft_that_cannot_be_done_is_a_refusal_with_the_missing_tools()
     assert [m.need for m in result.missing_tools] == ["Confluence"]
 
 
-async def test_the_planner_can_refuse_without_a_draft():
-    planner = FakePlanner(chose=chosen("cannot_do", reason="Too risky to automate."))
+WEEKLY_BUGS = "Every Monday at 9am, list last week's new bugs in one new Jira ticket"
+SAVED_AGENT_CANT = (
+    "The saved Version checker agent only checks public GitHub repositories for new releases. "
+    "It cannot search for bug tickets by date."
+)
+
+
+async def test_a_choice_that_no_saved_agent_can_do_it_drafts_a_new_agent():
+    """Walk 3 of 3 Dec 2026, C2-01: with only the Version checker saved, the choice for the
+    platform's own offer came back cannot_do about that agent, and the card said "I can't set
+    this up". The tools do it, so only a drafted agent may say it can't."""
+    weekly = draft(
+        name="Weekly new bugs list",
+        blocks=[
+            DraftBlock(say="Find the bug tickets created in the last 7 days.", tool="jira.search"),
+            DraftBlock(say="Create one ticket that lists them.", tool="jira.create_ticket"),
+        ],
+        approvals=[DraftApproval(tool="jira.create_ticket", approvers=1, why="It writes.")],
+    )
+    planner = FakePlanner(chose=chosen("cannot_do", reason=SAVED_AGENT_CANT), drafted=weekly)
+
+    result = await plan(planner, LIBRARY, WEEKLY_BUGS, ("MOCK",))
+
+    assert isinstance(result, NewAgent), result
+    assert planner.drafts == 1
+    assert [b.tool for b in result.draft.blocks] == ["jira.search", "jira.create_ticket"]
+
+
+async def test_a_choice_that_it_can_t_be_done_is_said_by_the_draft_with_what_it_lacks():
+    planner = FakePlanner(
+        chose=chosen("cannot_do", reason="Too risky to automate."),
+        drafted=draft(
+            can_do=False,
+            why_not="Removing access is too risky to automate.",
+            missing_tools=[MissingTool(need="GitLab", why="To change a group.")],
+        ),
+    )
     result = await plan(planner, LIBRARY, "x")
-    assert isinstance(result, CannotDo) and result.reason == "Too risky to automate."
-    assert planner.drafts == 0
+    assert isinstance(result, CannotDo)
+    assert result.reason == "Removing access is too risky to automate."
+    assert [m.need for m in result.missing_tools] == ["GitLab"]
+    assert planner.drafts == 1
 
 
 @pytest.mark.parametrize("reason", sorted(PROBLEM_WORDS))
@@ -372,19 +412,20 @@ async def test_the_models_long_text_is_cut_and_its_questions_trimmed():
     long = "word " * 400
     planner = FakePlanner(
         chose=chosen("cannot_do", reason=long, questions=["Q"] * 8 + [long]),
+        drafted=draft(can_do=False, why_not=None),
     )
     result = await plan(planner, LIBRARY, "x")
     assert isinstance(result, CannotDo) and len(result.reason) <= 500
 
 
-def test_the_starters_are_the_prototypes_three_phrased_with_the_jira_tools_we_have():
+def test_the_fallback_offers_only_starters_that_open_a_page():
+    """Walk, 12 Dec 2026: two of the fallback's starters stood for tasks with nothing to press,
+    since a task needs the Planner, which just failed to read one, and New workflow is gone. A
+    starter now always opens a page, so none is shown dead (principle 9)."""
     assert [(s.name, s.opens) for s in STARTERS] == [
         ("Keep our software up to date", "software_watchlist"),
-        ("Weekly summary of closed tickets", None),
-        ("Follow up stale bug tickets", None),
     ]
-    assert STARTERS[0].task is None
-    assert STARTERS[2].task == FOLLOW_UP_TASK
-    for starter in STARTERS[1:]:
-        assert starter.task and "MOCK" in starter.task and "ticket" in starter.task
-        assert not any(word in starter.task for word in ("Teams", "Confluence", "email"))
+    assert "task" not in StarterView.model_fields
+    for words in FALLBACK_WORDS.values():
+        assert "one of these" not in words
+        assert words.endswith("start from the Software watchlist.")

@@ -1,13 +1,15 @@
 import type { ReactNode } from 'react'
 import { isOperator } from '../../api/me'
 import { useMe, useUseCases } from '../../api/queries'
-import type { HomeOut } from '../../api/types'
+import { useDraftedList } from '../../api/draftedQueries'
+import type { DraftedItemView, HomeOut } from '../../api/types'
 import { Button } from '../../ui/Button'
 import { FROM_LIST } from '../../ui/fromList'
 import { Link } from '../../ui/Link'
 import { OpenLink } from '../../ui/OpenItem'
 import { StateMark } from '../../ui/StateMark'
 import { statusPill } from '../workflows/Status'
+import { draftedPath, draftedPill } from '../drafted/drafted'
 import { REFRESH_MS, workflowPath } from '../workflows/workflow'
 import { boardOf, type Board } from './boardTiles'
 import { needsTotal } from './home'
@@ -24,7 +26,7 @@ interface SlimListProps {
 
 /**
  * The glance beside the chat (the sketch's slim list): the Needs you count, which opens Needs you beside the chat, then each workflow as
- * its state mark and its name, as the sketch draws it. The mark says the pill's words, so it reads no run. The full tiles stay on Home's board.
+ * its state mark and its name, as the sketch draws it, under a heading that says they are workflows in every state, so the count above never reads as their number (principle 7). The mark says the pill's words, so it reads no run. The full tiles stay on Home's board.
  */
 export function SlimList({ board, needs, operator, problem }: SlimListProps) {
   const label = operator ? 'Your workflows' : 'Workflows'
@@ -39,12 +41,18 @@ export function SlimList({ board, needs, operator, problem }: SlimListProps) {
         <p className={styles['needs']}>Needs you {count}</p>
       )}
       {problem}
-      {board.tiles.length > 0 ? (
-        <ul className={styles['rows']} aria-label={label}>
-          {board.tiles.map(({ useCase }) => (
-            <WorkflowRow key={useCase.use_case_id} useCase={useCase} />
-          ))}
-        </ul>
+      {board.tiles.length + board.drafted.length > 0 ? (
+        <>
+          <h2 className={styles['heading']}>{label}</h2>
+          <ul className={styles['rows']} aria-label={label}>
+            {board.tiles.map(({ useCase }) => (
+              <WorkflowRow key={useCase.use_case_id} useCase={useCase} />
+            ))}
+            {board.drafted.map((item) => (
+              <DraftedRow key={item.drafted_id} item={item} />
+            ))}
+          </ul>
+        </>
       ) : null}
       <Link to="/workflows" className={styles['see']}>
         See all
@@ -54,7 +62,10 @@ export function SlimList({ board, needs, operator, problem }: SlimListProps) {
 }
 
 function WorkflowRow({ useCase }: { useCase: Board['tiles'][number]['useCase'] }) {
-  const { label, tone } = statusPill(useCase)
+  const pill = statusPill(useCase)
+  // Paused is one quiet mark here. Why a workflow stopped is said on its own page.
+  const tone = pill.label === 'Paused' ? undefined : pill.tone
+  const { label } = pill
   return (
     <li>
       <OpenLink item={{ kind: 'workflow', id: useCase.use_case_id }} to={workflowPath(useCase)} state={FROM_LIST} className={styles['row']}>
@@ -65,11 +76,25 @@ function WorkflowRow({ useCase }: { useCase: Board['tiles'][number]['useCase'] }
   )
 }
 
+/** A drafted workflow sent for approval: its card's pill as a mark, and its name. It opens its card in the chat. */
+function DraftedRow({ item }: { item: DraftedItemView }) {
+  const pill = draftedPill(item.state, item.in_n8n)
+  return (
+    <li>
+      <Link to={draftedPath(item.drafted_id)} className={styles['row']}>
+        <StateMark tone={pill.tone} label={pill.label} />
+        <b className={styles['name']}>{item.name ?? 'The n8n workflow'}</b>
+      </Link>
+    </li>
+  )
+}
+
 /** The slim list for Home's chat: the person's workflows, read as the board reads them. It reads no run. */
 export function ChatSlimList({ home, now }: { home: HomeOut; now: Date }) {
   const operator = isOperator(useMe().data)
   const useCases = useUseCases({ poll: REFRESH_MS })
-  const board = boardOf(useCases.data ?? [], now)
+  const drafted = useDraftedList({ enabled: operator, poll: REFRESH_MS }).data
+  const board = boardOf(useCases.data ?? [], now, operator ? drafted : [])
   const problem =
     useCases.isError && !useCases.data ? (
       <div role="alert" className={styles['problem']}>

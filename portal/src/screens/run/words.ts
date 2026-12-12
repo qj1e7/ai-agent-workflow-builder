@@ -1,5 +1,5 @@
 import { OPEN_RUN_AGAIN_WORDS } from '../../api/errors'
-import { connectorLabel, refusalLabel, starterName } from '../../api/labels'
+import { connectorLabel, lowerStart, refusalLabel, starterName } from '../../api/labels'
 import { inTeamZone, nextRunAt, teamZone } from '../workflows/times'
 import type { SessionKind } from '../../api/session'
 import type { ApprovalStepView, Day, Refusal, RunOutcome, RunView, UseCaseView, WriteActionView } from '../../api/types'
@@ -84,12 +84,12 @@ export function writeLabel(connector: string | null): string {
 
 const dayAndTime = inTeamZone({ weekday: 'short', hour: 'numeric', minute: '2-digit', hourCycle: 'h23' })
 
-/** "Fri 9:14", in the team time zone. */
+/** "Fri 09:14" and "Fri 14:08", in the team time zone: two digits for the hour, so a morning time never reads like an afternoon one (W16h B11). */
 export function shortTime(iso: string): string {
   const at = new Date(iso)
   if (Number.isNaN(at.getTime())) return ''
   const part = (type: Intl.DateTimeFormatPartTypes) => dayAndTime().formatToParts(at).find((p) => p.type === type)?.value ?? ''
-  return `${part('weekday')} ${Number(part('hour'))}:${part('minute')}`
+  return `${part('weekday')} ${part('hour').padStart(2, '0')}:${part('minute')}`
 }
 
 const logParts = inTeamZone({ weekday: 'short', day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit', hourCycle: 'h23' })
@@ -144,6 +144,17 @@ export function speakerName(speaker: Speaker): string {
 }
 
 const app = { kind: 'app' } as const
+/** Outcomes of a run that wrote nothing. Its end says only that, so it never contradicts a Tell line before it. */
+const WROTE_NOTHING: ReadonlySet<RunOutcome> = new Set(['nothing_to_write', 'test_passed'])
+
+/** A finished run whose own n8n blocks that may change data ran, or that can't say which ran: the platform saw no write, so it names none and never says nothing was written. */
+export const MAY_HAVE_CHANGED = 'May have changed data in another system'
+
+/** "“HTTP Request” and “Code in JavaScript” ran, and they may have changed data in another system.", as the platform words it. */
+export function mayHaveChangedWords(blocks: readonly string[] | null): string {
+  if (blocks === null || blocks.length === 0) return 'The platform can’t tell which steps ran, so it may have changed data in another system.'
+  return `${andList(blocks.map((block) => `“${block}”`))} ran, and ${blocks.length === 1 ? 'it' : 'they'} may have changed data in another system.`
+}
 const platform = { kind: 'platform' } as const
 const gate = { kind: 'gate' } as const
 
@@ -157,9 +168,10 @@ type Read = Extract<ChatItem, { kind: 'checked' }>
 /**
  * The plain step for a read of releases: "Checked GitHub: found 0.165.0". A run that read more than one software names each ("Checked
  * Express on npm: found 5.1.0"). A read that failed says so and why, and is never "no releases found": that is a read that worked
- * and found nothing a stable release rule counts.
+ * and found nothing a stable release rule counts. A newest release that isn't newer than ours, or one read on the first check, is
+ * never said as found, which reads as a new release.
  */
-export function checkedWords(read: Pick<Read, 'newest' | 'problem' | 'reason' | 'source' | 'software'>, named: boolean): string {
+export function checkedWords(read: Pick<Read, 'newest' | 'problem' | 'reason' | 'source' | 'software' | 'state'>, named: boolean): string {
   const where = read.source ?? 'the release source'
   if (read.reason !== null) {
     const what = read.software ?? where
@@ -170,7 +182,10 @@ export function checkedWords(read: Pick<Read, 'newest' | 'problem' | 'reason' | 
     return read.problem === '' ? `Couldn’t read ${what}.` : `Couldn’t read ${what}: ${read.problem}`
   }
   const head = named && read.software ? `Checked ${read.software} on ${where}` : `Checked ${where}`
-  return read.newest === null ? `${head}: no stable releases found` : `${head}: found ${read.newest}`
+  if (read.newest === null) return `${head}: no stable releases found`
+  if (read.state === 'up_to_date') return `${head}: newest is ${read.newest}, not newer than ours`
+  if (read.state === 'starting_point') return `${named && read.software ? `First check, ${read.software}` : 'First check'}: newest on ${where} is ${read.newest}. Later checks look for newer ones.`
+  return `${head}: found ${read.newest}`
 }
 
 /** What the live region says for the newest log item: what the platform did, with who says it. An agent's own words are never read out. */
@@ -201,13 +216,13 @@ export function lineOf(item: ChatItem, nameOf: NameOf, declinedNext: string | nu
       return {
         speaker: gate,
         text: item.channel
-          ? `Asked for approval in Teams, in ${item.channel}. Nothing is written until an Approver approves.`
+          ? `Asked for approval in Teams, in ${item.channel}. An Approver decides in the Portal, and nothing is written until then.`
           : 'Waiting for an Approver to approve. Nothing is written until then.',
         tone: 'wait',
       }
     case 'decided': {
       const who = nameOf(item.by)
-      const as = item.step ? ` as ${item.step}` : ''
+      const as = item.step ? ` step ${item.step.number} of ${item.step.of}` : ''
       return item.verdict === 'approve'
         ? { speaker: gate, text: `${who} approved${as}.`, tone: 'ok' }
         : { speaker: gate, text: `${who} declined${as}.`, tone: 'bad' }
@@ -219,7 +234,8 @@ export function lineOf(item: ChatItem, nameOf: NameOf, declinedNext: string | nu
     case 'retried':
       return { speaker: app, text: item.by ? `${nameOf(item.by)} retried the run.` : 'The run was retried.', tone: 'plain' }
     case 'finished':
-      if (item.outcome === 'nothing_to_write') return { speaker: app, text: 'Done. There was nothing to write.', tone: 'ok' }
+      if (WROTE_NOTHING.has(item.outcome)) return { speaker: app, text: `Done. ${CHANGED_NOTHING}`, tone: 'ok' }
+      if (item.outcome === 'may_have_changed') return { speaker: app, text: `Done. ${mayHaveChangedWords(item.blocks)}`, tone: 'ok' }
       return {
         speaker: app,
         text: item.operation === 'create_ticket' ? `Done. ${count(item.count, 'ticket')} created.` : `Done. ${count(item.count, 'change')} written.`,
@@ -230,7 +246,7 @@ export function lineOf(item: ChatItem, nameOf: NameOf, declinedNext: string | nu
     case 'stopped':
       return {
         speaker: platform,
-        text: item.stage === 'acting' ? 'The run stopped while writing.' : 'The run stopped. Nothing was written.',
+        text: item.stage === 'acting' ? 'The run stopped while writing.' : 'The run stopped.',
         tone: item.stage === 'acting' ? 'bad' : 'plain',
       }
     case 'reported':
@@ -241,6 +257,10 @@ export function lineOf(item: ChatItem, nameOf: NameOf, declinedNext: string | nu
       return { speaker: app, text: draftedWords(item), tone: 'plain' }
     case 'told':
       return { speaker: platform, text: item.line, tone: item.bad ? 'bad' : 'plain' }
+    case 'read':
+      return { speaker: platform, text: item.line, tone: 'plain' }
+    case 'renewed':
+      return { speaker: platform, text: item.line, tone: 'plain' }
     case 'fix':
       return { speaker: item.speaker ? { kind: 'agent', agent: item.speaker } : app, text: item.text, tone: item.tone }
   }
@@ -252,9 +272,9 @@ export function fixWords(fix: FixState, now: number): string {
     case null:
       return 'Drafting a fix.'
     case 'proposed':
-      return 'A fix is ready. Nothing changes until an Approver approves.'
+      return 'A fix is ready. Nothing changes until it is deployed to live.'
     case 'handed_back':
-      return "I couldn't fix this."
+      return 'I couldn’t fix this.'
   }
 }
 
@@ -381,7 +401,7 @@ export function withCurrentNames(text: string): string {
 }
 
 /** The gate's step on the run line, whatever the plan calls its block. */
-export const GATE_STEP = 'Ask for approval'
+export const GATE_STEP = 'Ask an Approver'
 
 /** The sketch's words for the agent steps of the platform's own plans. A step the team named keeps its name. */
 const STEP_WORDS: Readonly<Record<string, string>> = {
@@ -444,10 +464,10 @@ export function workingWords(since: number, now: number, small: boolean): string
   return small ? took : `Working, ${took}`
 }
 
-/** Under the waiting gate once its request is in Teams: "Sent to Bob" on a small line, "Sent to Bob in Teams" on a large one. */
+/** Under the waiting gate once its request is in Teams: "Sent to Bob" on a small line, and on a large one that the notice is in Teams and the decision is in the Portal. */
 export function sentToWords(to: readonly string[], small: boolean): string {
-  if (to.length === 0) return 'Sent to Teams'
-  return `Sent to ${andList(to)}${small ? '' : ' in Teams'}`
+  if (to.length === 0) return small ? 'Sent to Teams' : 'Sent to Teams, to decide in the Portal'
+  return `Sent to ${andList(to)}${small ? '' : ' in Teams, to decide in the Portal'}`
 }
 
 /** Under the waiting gate when its request could not be posted. An Approver can still decide in the app. */
@@ -541,8 +561,9 @@ export function logClock(at: number): string {
 
 /**
  * What happened, in plain steps built by code from the run's events, one sentence a row with the time to the second. The run's top
- * line already says who ran it, so there is no row for the start, and the status says how it ended, so none for that. What the
- * agents said is not here: it is under "Show agent messages", from messageRowsOf, so their report is never repeated as a step.
+ * line already says who ran it, so there is no row for the start, and the status says how it ended, so none for that, but for a
+ * run whose own n8n blocks ran, whose row names them. What the agents said is not here: it is under "Show agent messages", from
+ * messageRowsOf, so their report is never repeated as a step.
  */
 export function logRowsOf(items: readonly ChatItem[], nameOf: NameOf, quick: readonly string[]): LogRow[] {
   const firstDay = items[0] ? dayAndClock(items[0].at).day : ''
@@ -554,8 +575,11 @@ export function logRowsOf(items: readonly ChatItem[], nameOf: NameOf, quick: rea
     let agent: AgentRef | null = null
     let tone: LogRow['tone'] = 'plain'
     switch (item.kind) {
-      case 'joined':
       case 'finished':
+        if (item.outcome !== 'may_have_changed') return
+        text = mayHaveChangedWords(item.blocks)
+        break
+      case 'joined':
       case 'started':
       case 'said':
         return
@@ -575,7 +599,7 @@ export function logRowsOf(items: readonly ChatItem[], nameOf: NameOf, quick: rea
           text = `Couldn’t send to Teams, in ${item.channel}. An Approver can still decide on this page.`
           tone = 'bad'
         } else {
-          text = item.channel ? 'Asked an Approver in Teams' : 'Asked an Approver'
+          text = item.channel ? 'Asked an Approver, with a notice in Teams' : 'Asked an Approver'
           tone = 'wait'
         }
         break
@@ -648,6 +672,8 @@ export interface StageFacts {
   readonly outcome?: RunOutcome | null
   /** A test run, which never writes. */
   readonly test?: boolean
+  /** Whether the workflow has a step that writes. False when it proposed nothing, so its words name no ticket and no write. Unset reads as true. */
+  readonly writes?: boolean
 }
 
 /** A run's facts when only its state and a few facts are known, as the strip and the chat's decided card know it. */
@@ -669,12 +695,14 @@ export function stageFactsOf(model: RunModel): StageFacts {
     retried: model.chat.some((item) => item.kind === 'retried'),
     refs: model.written.map((item) => item.ref).filter((ref) => ref !== ''),
     outcome: phase.state === 'succeeded' ? phase.outcome : null,
+    writes: operations.length > 0,
   }
 }
 
-const TEST_PASSED = 'Test run passed up to the approval step. Nothing was written.'
+/** What a run that wrote nothing says, on the run page and on every list. The run's own lines say what it found. */
+export const CHANGED_NOTHING = 'Changed nothing.'
 
-/** A test run passed when it ran to the yes, or to the end with nothing new to write. Either way it wrote nothing. */
+/** A test run passed when it ran to the yes, or to the end with nothing to write. Either way it wrote nothing. Its words name no approval step, which a workflow may not have. */
 const testPassed = (run: StageFacts): boolean => run.state === 'succeeded' && (run.outcome === 'test_passed' || (run.test === true && run.count === 0))
 
 /**
@@ -684,8 +712,12 @@ const testPassed = (run: StageFacts): boolean => run.state === 'succeeded' && (r
 export function stageWords(run: StageFacts, nameOf: NameOf): string {
   const noun = (n: number) => count(n, run.tickets ? 'ticket' : 'change')
   switch (run.state) {
-    case 'failed':
-      return run.whyStopped ? run.whyStopped.replace(/\.$/, '') : 'Stopped'
+    case 'failed': {
+      const why = run.whyStopped ? run.whyStopped.replace(/\.$/, '') : null
+      // A test run says it is one, so a stop in a copy that never went live is never read as the live workflow's.
+      if (run.test === true) return why ? `Test run stopped: ${lowerStart(why)}` : 'Test run stopped'
+      return why ?? 'Stopped'
+    }
     case 'awaiting_approval':
       return 'Waiting for approval'
     case 'skipped':
@@ -699,10 +731,14 @@ export function stageWords(run: StageFacts, nameOf: NameOf): string {
     case 'proposed':
       return run.retried ? 'Retrying' : 'Running'
     case 'acting':
+      // A workflow with no write step still passes its yes: it names no ticket, because it creates none.
+      if (run.writes === false) return 'Running'
       return run.tickets ? `Creating the ${run.count > 1 ? 'tickets' : 'ticket'}` : 'Writing the changes'
     case 'succeeded': {
-      if (testPassed(run)) return run.outcome === 'test_passed' ? TEST_PASSED : 'Test run passed. There was nothing new to write.'
-      if (run.count === 0) return 'Nothing new to write'
+      if (testPassed(run)) return 'Test run passed. Changed nothing.'
+      if (run.outcome === 'may_have_changed') return MAY_HAVE_CHANGED
+      // Writing nothing is no sign the run found nothing new: a workflow that reads and tells has no step that writes.
+      if (run.count === 0) return CHANGED_NOTHING.replace(/\.$/, '')
       const refs = run.refs ?? []
       const approvers = run.approvedBy.map(nameOf)
       return `${refs.length > 0 ? andList(refs) : noun(run.count)} ${run.tickets ? 'created' : 'written'}${approvers.length > 0 ? `, approved by ${andList(approvers)}` : ''}`
@@ -714,11 +750,11 @@ export function stageWords(run: StageFacts, nameOf: NameOf): string {
 
 export type StageTone = 'ok' | 'wait' | 'bad' | 'new' | 'quiet'
 
-/** The one pill a run has: Stopped, Running, Waiting for approval, Done, Nothing new or Declined. */
+/** The one pill a run has: Stopped, Running, Waiting for approval, Done, Test run passed or Declined. */
 export function runPill(run: StageFacts): { readonly label: string; readonly tone: StageTone } {
   switch (run.state) {
     case 'failed':
-      return { label: 'Stopped', tone: 'bad' }
+      return { label: run.test === true ? 'Test run stopped' : 'Stopped', tone: 'bad' }
     case 'awaiting_approval':
       return { label: 'Waiting for approval', tone: 'wait' }
     case 'pending':
@@ -728,7 +764,7 @@ export function runPill(run: StageFacts): { readonly label: string; readonly ton
       return { label: 'Running', tone: 'new' }
     case 'succeeded':
       if (testPassed(run)) return { label: 'Test run passed', tone: 'ok' }
-      return run.count === 0 ? { label: 'Nothing new', tone: 'quiet' } : { label: 'Done', tone: 'ok' }
+      return { label: 'Done', tone: 'ok' }
     case 'rejected':
       return { label: 'Declined', tone: 'quiet' }
     case 'skipped':
@@ -739,3 +775,6 @@ export function runPill(run: StageFacts): { readonly label: string; readonly ton
       return { label: 'Lost', tone: 'bad' }
   }
 }
+
+/** The run page's back link. The title below it names the workflow, so the link doesn’t. */
+export const BACK_TO_WORKFLOW = 'Back to the workflow'

@@ -29,10 +29,11 @@ from agent_runtime.contracts import (
 )
 from agent_runtime.drafting import AgentAnswer, ChoiceAnswer
 from agent_runtime.jira import PlatformJiraFor
+from agent_runtime.model_calls import MODEL_CALLS_HEADER
 from agent_runtime.planner import FixedPlanner
 from agent_runtime.summary import ChatFor, TemplateSummarizer
 from agent_runtime.version_checker import VersionChecker
-from tests.fakes import FakeClock, FakeJira, FakeSource, ScriptedChat, langgraph_tags
+from tests.fakes import FakeClock, FakeJira, FakeSource, ScriptedChat, github_from, langgraph_tags
 from tests.test_api import BASE_ENV, KEY, ORIGIN, SETTINGS, Posts
 from tests.test_card_runner import releases_then_search_then_create
 from tests.test_drafting import answer as draft_answer
@@ -43,8 +44,12 @@ def make_app(
 ) -> TestClient:
     clock = clock or FakeClock()
     callbacks = HttpCallbacks(transport=httpx.MockTransport(posts or Posts()))
-    checker = VersionChecker(FakeSource(langgraph_tags()), TemplateSummarizer(), sleep=clock.sleep)
-    runner = CardRunner(FakeSource(langgraph_tags()[:8]), lambda _: FakeJira(), sleep=clock.sleep)
+    checker = VersionChecker(
+        github_from(FakeSource(langgraph_tags())), TemplateSummarizer(), sleep=clock.sleep
+    )
+    runner = CardRunner(
+        github_from(FakeSource(langgraph_tags()[:8])), lambda _, card: FakeJira(), sleep=clock.sleep
+    )
 
     def chat_source(access: ModelAccess | None) -> ChatFor | None:
         if chat is None or access is None:
@@ -203,7 +208,7 @@ def test_the_platform_jira_address_comes_from_the_environment():
     assert settings.platform_jira_url == ORIGIN
     runtime = build_runtime(settings)
     assert runtime.cards is not None
-    reader = PlatformJiraFor(ORIGIN)(card_request("run_01JD1"))
+    reader = PlatformJiraFor(ORIGIN)(card_request("run_01JD1"), "crd_version_checker")
     assert reader is not None
 
 
@@ -237,10 +242,36 @@ def test_the_old_practice_jira_setting_is_refused_by_name():
 def test_without_a_platform_jira_address_the_jira_tools_have_no_reader():
     runtime = build_runtime(SETTINGS)
     assert runtime.cards is not None
-    assert runtime.cards.jira_for(card_request("run_01JD1")) is None
+    assert runtime.cards.jira_for(card_request("run_01JD1"), "crd_version_checker") is None
 
 
 def test_the_runtime_has_no_model_of_its_own_unless_one_is_set():
     assert build_runtime(SETTINGS).chat_source(None) is None
     configured = Settings.from_env({**BASE_ENV, "AGENT_SUMMARY_MODEL": "claude-haiku-5-5"})
     assert build_runtime(configured).chat_source(None) is not None
+
+
+class CreditUsedUp(Exception):
+    status_code = 400
+
+
+class NoRoute(Exception):
+    """What a client raises when the provider's address can't be reached."""
+
+
+NoRoute.__name__ = "APIConnectionError"
+
+
+def test_each_answer_says_what_its_model_calls_found_and_never_the_providers_words():
+    answered = make_app(ScriptedChat(script=releases_then_search_then_create()))
+    assert answered.post("/v1/tasks", json=card_body()).headers[MODEL_CALLS_HEADER] == "answered"
+    words = f"Your credit balance is too low. key {EXAMPLE_KEY}"
+    refused = make_app(ScriptedChat(script=[CreditUsedUp(words)])).post(
+        "/v1/tasks", json=card_body()
+    )
+    assert refused.headers[MODEL_CALLS_HEADER] == "out_of_credit"
+    assert EXAMPLE_KEY not in str(refused.headers)
+    gone = make_app(ScriptedChat(script=[NoRoute("down")])).post("/v1/tasks", json=card_body())
+    assert gone.headers[MODEL_CALLS_HEADER] == "unreachable"
+    # No model call, no word about the model.
+    assert MODEL_CALLS_HEADER not in make_app(None).get("/v1/tools").headers

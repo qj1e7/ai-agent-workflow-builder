@@ -1,8 +1,7 @@
 {
   "use_case_id": "uc_01JD0",
   "version": 1,
-  "n8n_workflow_id": "wfRelease01",
-  "grade": "safe",
+  "grade": "can_run",
   "build_log": [
     {
       "at": "2026-11-02T01:00:00Z",
@@ -22,17 +21,12 @@
     {
       "at": "2026-11-02T01:00:00.040000Z",
       "kind": "note",
-      "text": "I added an approval step. Before each ticket is made, an Approver must approve it in Teams."
+      "text": "I added an approval step. Before each ticket is made, an Approver must approve it in the Portal."
     },
     {
-      "at": "2026-11-02T01:00:00.040000Z",
-      "kind": "check",
-      "text": "Every write waits for approval."
-    },
-    {
-      "at": "2026-11-02T01:00:00.820000Z",
+      "at": "2026-11-02T01:00:00.060000Z",
       "kind": "status",
-      "text": "Saved as a draft in n8n."
+      "text": "Ready to deploy to live."
     }
   ],
   "blocks": [
@@ -92,7 +86,7 @@
       "next": [
         {
           "exit": "true",
-          "to": "Ask for approval"
+          "to": "Ask an Approver"
         },
         {
           "exit": "false",
@@ -101,7 +95,7 @@
       ]
     },
     {
-      "name": "Ask for approval",
+      "name": "Ask an Approver",
       "kind": "ask",
       "badge": "ours",
       "tag": null,
@@ -129,6 +123,14 @@
       "badge": "n8n",
       "tag": null,
       "next": []
+    }
+  ],
+  "approval_steps": [
+    {
+      "write": "Create ticket",
+      "kept": true,
+      "words": "It waits for an Approver on each run, before each ticket is made.",
+      "from_words": false
     }
   ]
 }

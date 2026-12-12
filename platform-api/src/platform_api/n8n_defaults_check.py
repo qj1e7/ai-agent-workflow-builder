@@ -71,7 +71,7 @@ def config_problems(sources: Path) -> list[str]:
             continue
         compact = re.sub(r"\s+", " ", text)
         problems += [
-            f"{said} in @n8n/config's {name} config. {READ_IT}"
+            f"{said} in @n8n/config’s {name} config. {READ_IT}"
             for config, line, said in DEFAULTS
             if config == name and line not in compact
         ]
@@ -93,7 +93,7 @@ def runner_problems(config: Mapping[str, Any]) -> list[str]:
         overrides = _overrides(javascript)
         if extra := _listed(overrides.get("NODE_FUNCTION_ALLOW_BUILTIN")) - JS_BUILTIN:
             problems.append(
-                "The runner image lets JavaScript load Node's own modules beyond crypto: "
+                "The runner image lets JavaScript load Node’s own modules beyond crypto: "
                 f"{', '.join(sorted(extra))}."
             )
         if extra := _listed(overrides.get("NODE_FUNCTION_ALLOW_EXTERNAL")) - JS_EXTERNAL:
@@ -132,7 +132,7 @@ def version_problems(pins: Mapping[str, Mapping[str, str]]) -> list[str]:
         version = None if n8n is None else n8n.get("tag")
         return [
             f"infra/public-images.json pins {runner.get('repository')} {runner.get('tag')}, not "
-            f"n8n's own version {version}. The runner must match n8n's version."
+            f"n8n’s own version {version}. The runner must match n8n’s version."
         ]
     return []
 

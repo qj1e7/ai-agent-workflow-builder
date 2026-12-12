@@ -97,8 +97,13 @@ class RuntimeNotAnswering:
     """The agent runtime did not give a usable answer."""
 
 
+MODEL_REFUSED: Final = "The AI model refused the call"
+"""The provider refused the key or the account, which every call meets until someone fixes it
+there (`out_of_credit`, `key_refused`). Settings, AI model says why, naming the provider."""
+REFUSED_REASONS: Final = frozenset({"key_refused", "out_of_credit"})
+
 PROBLEM_WORDS: Mapping[str, str] = {
-    "address_not_allowed": "The AI model's address is not allowed. Check it in Settings.",
+    "address_not_allowed": "The AI model’s address is not allowed. Check it in Settings.",
     "unreachable": "The AI model could not be reached. Try again, or check Settings.",
     "key_refused": "The AI model refused the key. Check the key in Settings.",
     "not_a_model_api": "The address in Settings does not look like an AI model service.",
@@ -106,6 +111,7 @@ PROBLEM_WORDS: Mapping[str, str] = {
     "model_not_found": "The saved AI model was not found at its address. Check Settings.",
     "too_slow": "The AI model answered too slowly. Try again.",
     "unusable_answer": "The AI model gave an answer the platform could not use. Try again.",
+    "out_of_credit": f"{MODEL_REFUSED}. Check the AI model in Settings.",
     "failed": "The AI model did not work. Try again, or check Settings.",
 }
 
@@ -186,7 +192,9 @@ async def plan(
     planner: CardPlanner, library: Sequence[CardView], task: str, projects: Collection[str] = ()
 ) -> PlanOut | NoModelConnected | RuntimeNotAnswering:
     """The Planner's plan for a task, from the library of saved agents. The projects are those
-    the team's Jira allows, so a key the task writes in small letters is read too."""
+    the team's Jira allows, so a key the task writes in small letters is read too. Choosing only
+    says which saved agents fit. When none does, even when the choice says it can't be done, a
+    new agent is drafted, and only the draft, which names the tools it lacks, says can't."""
     by_id = {card.card_id: card for card in library}
     chosen = await planner.choose(task, [library_card(card) for card in library])
     match chosen:
@@ -201,8 +209,6 @@ async def plan(
     reason = _short(choice.reason, REASON_LIMIT)
     questions = _questions(choice.questions)
     match choice.decision:
-        case "cannot_do":
-            return CannotDo(reason=reason, missing_tools=[])
         case "use_one" | "use_several":
             agents = planned_agents(choice, by_id, task, projects)
             if agents:
@@ -212,7 +218,7 @@ async def plan(
                     reason=reason,
                     questions=questions,
                 )
-        case "new_agent":
+        case "new_agent" | "cannot_do":
             pass
     return await _draft(planner, task, reason, questions, projects)
 
@@ -271,38 +277,24 @@ def _trouble(problem: ModelProblem) -> ModelTrouble:
     return ModelTrouble(message=PROBLEM_WORDS.get(problem.reason, PROBLEM_WORDS["failed"]))
 
 
-FOLLOW_UP_TASK: Final = (
-    "Every weekday at 3pm, find bug tickets in MOCK with no update for 10 days and create one "
-    "follow-up ticket that lists them"
-)
 STARTERS: Final = (
     StarterView(
         name="Keep our software up to date",
         what="Add the software your team runs. The Software watchlist checks each one for new "
         "releases, with one approval for all the upgrade tickets.",
-        task=None,
         opens="software_watchlist",
     ),
-    StarterView(
-        name="Weekly summary of closed tickets",
-        what="Sum up the Jira tickets closed this week in one new ticket for the team.",
-        task="Every Friday at 4pm, find the tickets in MOCK closed this week and create one "
-        "ticket that sums them up",
-        opens=None,
-    ),
-    StarterView(
-        name="Follow up stale bug tickets",
-        what="Find bug tickets with no update for 10 days and list them in one follow-up ticket.",
-        task=FOLLOW_UP_TASK,
-        opens=None,
-    ),
 )
-type FallbackWhy = Literal["no_model", "too_slow", "trouble"]
+"""What the fallback offers in place of the Planner. Only a starter that opens a page: a task
+would go to the Planner, which just couldn't read one (walk, 12 Dec 2026)."""
+type FallbackWhy = Literal["no_model", "model_refused", "too_slow", "trouble"]
 FALLBACK_WORDS: Final[Mapping[FallbackWhy, str]] = {
-    "no_model": "No AI model is connected, so the Planner can't read your task yet. Start from "
-    "one of these, or connect a model in Settings.",
-    "too_slow": "The Planner took too long to read your task. Start from one of these, or try "
-    "again.",
-    "trouble": "The Planner couldn't read your task just now. Start from one of these, or try "
-    "again.",
+    "no_model": "No AI model is connected, so the Planner can’t read your task yet. Connect a "
+    "model in Settings, or start from the Software watchlist.",
+    "model_refused": f"{MODEL_REFUSED}, so the Planner can’t read your task. Check the AI model "
+    "in Settings, or start from the Software watchlist.",
+    "too_slow": "The Planner took too long to read your task. Try again, or start from the "
+    "Software watchlist.",
+    "trouble": "The Planner couldn’t read your task just now. Try again, or start from the "
+    "Software watchlist.",
 }

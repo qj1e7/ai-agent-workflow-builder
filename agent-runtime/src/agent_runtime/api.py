@@ -4,7 +4,7 @@ import logging
 import os
 import threading
 import time
-from collections.abc import Callable, Mapping
+from collections.abc import Awaitable, Callable, Mapping
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from pathlib import Path
@@ -13,10 +13,10 @@ from urllib.parse import urlsplit
 from zoneinfo import ZoneInfo
 
 import httpx
-from fastapi import Depends, FastAPI, HTTPException
+from fastapi import Depends, FastAPI, HTTPException, Request, Response
 from fastapi.security import APIKeyHeader
 
-from agent_runtime.abilities import CAPABILITY_LIST
+from agent_runtime.abilities import CAPABILITY_LIST, not_ready_here
 from agent_runtime.addresses import AddressPolicy
 from agent_runtime.answers import answer_task, check_one_part
 from agent_runtime.card_runner import CardRunner
@@ -51,8 +51,6 @@ from agent_runtime.contract import (
     ModelAccess,
     ModelProblem,
     ModelTestResult,
-    ReadReleasesRequest,
-    ReadReleasesResult,
     ScenarioExplainRequest,
     ScenarioExplainResult,
     ScenarioWriteRequest,
@@ -65,6 +63,7 @@ from agent_runtime.contract import (
     WorkflowDraftRequest,
     WorkflowDraftResult,
 )
+from agent_runtime.drafter_knowledge import Knowledge, KnowledgeAt, N8nMcp, knowledge_at
 from agent_runtime.drafting import choose_agents, draft_card
 from agent_runtime.events import Clock, EventLog, EventSink
 from agent_runtime.explain_wording import reword
@@ -81,19 +80,21 @@ from agent_runtime.github import GitHubConnection, GitHubReleaseSource
 from agent_runtime.guarded import GuardedModels
 from agent_runtime.jira import JiraReaderFor, PlatformJiraFor, no_jira
 from agent_runtime.model_access import ModelProbe, chat_for, summarizer_for
+from agent_runtime.model_calls import MODEL_CALLS_HEADER, seen
 from agent_runtime.monitoring.langfuse_tracing import LangfuseSettings, LangfuseTracing
 from agent_runtime.monitoring.masking import Masker
 from agent_runtime.monitoring.tracing import NoTracing, Tracing
 from agent_runtime.origins import Origin, origin_of, parse_origin_list
 from agent_runtime.planner import FixedPlanner, Planner, run_cards, run_task
 from agent_runtime.planner_led import PLANNER_MODES, PlannerMode, led
+from agent_runtime.platform_github import PlatformGitHubFor, no_github
 from agent_runtime.registries import (
     DEFAULT_MAVEN_BASE,
     DEFAULT_NPM_BASE,
     MavenCentralSource,
     NpmRegistrySource,
 )
-from agent_runtime.release_source import ReleaseSource, releases_of
+from agent_runtime.release_source import ReleasesFor, ReleaseSource
 from agent_runtime.scenario_explaining import explain_failures
 from agent_runtime.scenario_writing import write_scenarios
 from agent_runtime.summary import (
@@ -184,7 +185,7 @@ def _platform_jira_url(env: Mapping[str, str], origins: frozenset[Origin]) -> st
     if origin_of(url) not in origins:
         raise SettingsError(
             "PLATFORM_JIRA_URL must be at one of CALLBACK_ALLOWED_ORIGINS, because the Jira "
-            "tools send each task's callback token there"
+            "tools send each task’s callback token there"
         )
     return url
 
@@ -224,14 +225,11 @@ def _planner_mode(env: Mapping[str, str]) -> PlannerMode:
     raise SettingsError(f"PLANNER_MODE must be one of {', '.join(PLANNER_MODES)}")
 
 
-def _github_token(env: Mapping[str, str]) -> str | None:
-    token = env.get("GITHUB_TOKEN", "").strip()
-    if not all(33 <= ord(character) < 127 for character in token):
-        raise SettingsError(
-            "GITHUB_TOKEN holds a space, a line break or a character that is not a plain "
-            "letter, digit or symbol. Paste the token again."
-        )
-    return token or None
+def _drafter_knowledge(env: Mapping[str, str]) -> KnowledgeAt | None:
+    try:
+        return knowledge_at(env)
+    except ValueError as unusable:
+        raise SettingsError(str(unusable)) from unusable
 
 
 def _nvd_key(env: Mapping[str, str]) -> str | None:
@@ -271,12 +269,17 @@ class Settings:
     agent_api_key: str
     callback_allowed_origins: frozenset[Origin]
     github_api_base: str
-    github_token: str | None
+    """GITHUB_API_BASE. Only the Planner's software search and the GitHub connection check read
+    GitHub here, with no token, so only public repositories (the Fable review of DG13, minor 5).
+    A workflow's agents read GitHub through the platform, with GitHub's System key
+    (platform_github, DG13)."""
     summary_model: str | None
     model_base_url: str | None
     model_api_key: str | None
     model_private_hosts: frozenset[str] = frozenset()
     platform_jira_url: str | None = None
+    """PLATFORM_JIRA_URL: platform-api's address, where the agents read Jira, Confluence and GitHub
+    for a task. None reads none of them."""
     sources: Sources = field(default_factory=Sources)
     free_reply: bool = True
     """PLANNER_FREE_REPLY=off gives every dead end the fixed fallback, with no model call
@@ -294,6 +297,9 @@ class Settings:
     Planner's (ADR 0051, section 7)."""
     n8n_catalogue: Path = IN_THE_IMAGE
     """N8N_CATALOGUE: where the catalogue of n8n's blocks is. The image carries it."""
+    drafter_knowledge: KnowledgeAt | None = None
+    """DRAFTER_KNOWLEDGE_URL and DRAFTER_KNOWLEDGE_TOKEN: where n8n-mcp answers the drafter's
+    knowledge tools. None keeps the drafter as it was (ADR 0060)."""
 
     @classmethod
     def from_env(cls, env: Mapping[str, str]) -> Self:
@@ -307,7 +313,6 @@ class Settings:
             agent_api_key=api_key,
             callback_allowed_origins=origins,
             github_api_base=env.get("GITHUB_API_BASE") or DEFAULT_GITHUB_API_BASE,
-            github_token=_github_token(env),
             summary_model=env.get("AGENT_SUMMARY_MODEL") or None,
             model_base_url=env.get("AGENT_MODEL_BASE_URL") or None,
             model_api_key=env.get("AGENT_MODEL_API_KEY") or None,
@@ -324,6 +329,7 @@ class Settings:
             planner_mode=_planner_mode(env),
             drafter_model=env.get("DRAFTER_MODEL", "").strip() or DEFAULT_DRAFTER_MODEL,
             n8n_catalogue=Path(env.get("N8N_CATALOGUE", "").strip() or IN_THE_IMAGE),
+            drafter_knowledge=_drafter_knowledge(env),
         )
 
     @property
@@ -401,7 +407,8 @@ class Runtime:
     chat_source: ChatSource = field(default=_chat_under_default_policy)
     github: GitHubCheck = field(default_factory=_anonymous_github)
     finder: SoftwareFinder | None = None
-    releases: ReleaseSource | None = None
+    knowledge: Knowledge | None = None
+    """n8n-mcp, for the workflow drafter's knowledge tools (ADR 0060)."""
 
 
 def build_summarizer(settings: Settings) -> Summarizer:
@@ -412,7 +419,6 @@ def build_summarizer(settings: Settings) -> Summarizer:
 
 
 def build_runtime(settings: Settings) -> Runtime:
-    source = GitHubReleaseSource(settings.github_api_base, token=settings.github_token)
     policy = settings.address_policy
     models = GuardedModels(policy)
 
@@ -436,6 +442,7 @@ def build_runtime(settings: Settings) -> Runtime:
 
     platform = settings.platform_jira_url
     jira_for: JiraReaderFor = PlatformJiraFor(platform) if platform else no_jira
+    github_for: ReleasesFor = PlatformGitHubFor(platform) if platform else no_github
     confluence_for: ConfluenceReaderFor = (
         PlatformConfluenceFor(platform) if platform else no_confluence
     )
@@ -449,7 +456,7 @@ def build_runtime(settings: Settings) -> Runtime:
     )
     return Runtime(
         checker=VersionChecker(
-            source,
+            github_for,
             build_summarizer(settings),
             sleep=time.sleep,
             registries=registries,
@@ -459,11 +466,11 @@ def build_runtime(settings: Settings) -> Runtime:
         clock=utc_now,
         callbacks=HttpCallbacks(),
         summarizer_for=summarizer_under_policy,
-        cards=CardRunner(source, jira_for, sleep=time.sleep, confluence_for=confluence_for),
+        cards=CardRunner(github_for, jira_for, sleep=time.sleep, confluence_for=confluence_for),
         chat_source=chat_source,
-        github=GitHubConnection(settings.github_api_base, token=settings.github_token),
-        finder=SoftwareFinder(source, registries),
-        releases=source,
+        github=GitHubConnection(settings.github_api_base),
+        finder=SoftwareFinder(GitHubReleaseSource(settings.github_api_base), registries),
+        knowledge=N8nMcp(settings.drafter_knowledge) if settings.drafter_knowledge else None,
     )
 
 
@@ -545,6 +552,18 @@ def create_app(
     )
     app = FastAPI(title="Agent API", version="0.1.0")
     expected_key = config.agent_api_key.encode()
+
+    @app.middleware("http")
+    async def tell_what_the_model_calls_found(
+        request: Request, call_next: Callable[[Request], Awaitable[Response]]
+    ) -> Response:
+        with seen() as calls:
+            response = await call_next(request)
+        found = calls.found()
+        if found is not None:
+            response.headers[MODEL_CALLS_HEADER] = found
+        return response
+
     key_header = APIKeyHeader(name=KEY_HEADER, auto_error=False)
 
     def require_key(supplied: str | None = Depends(key_header)) -> None:
@@ -635,7 +654,7 @@ def create_app(
         if chat is None:
             return NO_MODEL
         verifier = verifier_for(body.model) or chat
-        with traces.turn(body) as turn:
+        with not_ready_here(body.not_ready_here), traces.turn(body) as turn:
             traced, verify = turn.models(chat), turn.models(verifier)
             if config.planner_mode == "ai_led":
                 done = led(body, traced, verify_with=verify)
@@ -683,7 +702,10 @@ def create_app(
             raise HTTPException(status_code=503, detail=str(unusable)) from unusable
         drafter = body.model.model_copy(update={"model": config.drafter_model})
         chat = active.chat_source(drafter)
-        return draft_workflow(body, chat, catalogue) if chat else NO_MODEL
+        knowledge = active.knowledge
+        if knowledge is not None and not knowledge.matches(catalogue):
+            knowledge = None
+        return draft_workflow(body, chat, catalogue, knowledge=knowledge) if chat else NO_MODEL
 
     @app.post("/v1/fixes", status_code=202, dependencies=[Depends(require_key)])
     def start_a_fix(body: FixStart) -> FixAccepted:
@@ -704,7 +726,8 @@ def create_app(
 
     @app.post("/v1/planner/check-part", dependencies=[Depends(require_key)])
     def check_part(body: CheckPartRequest) -> CheckPartResult:
-        return check_one_part(body)
+        with not_ready_here(body.not_ready_here):
+            return check_one_part(body)
 
     @app.post("/v1/connections/github/check", dependencies=[Depends(require_key)])
     def check_github() -> GitHubCheckResult:
@@ -715,12 +738,6 @@ def create_app(
         if active.finder is None:
             raise HTTPException(status_code=501, detail="this runtime does not find software")
         return active.finder.find(body.name, body.tag_pattern)
-
-    @app.post("/v1/releases/read", dependencies=[Depends(require_key)])
-    def read_releases(body: ReadReleasesRequest) -> ReadReleasesResult:
-        if active.releases is None:
-            raise HTTPException(status_code=501, detail="this runtime does not read releases")
-        return releases_of(active.releases, body.repo, body.tag_pattern)
 
     @app.post("/v1/models/connect", dependencies=[Depends(require_key)])
     def connect_model(body: ConnectRequest) -> ConnectResult:

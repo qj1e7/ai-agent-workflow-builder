@@ -1,0 +1,16 @@
+{
+  "parts": [
+    {
+      "text": "Turn approval off",
+      "mark": "cant",
+      "reason": "cant_do",
+      "note": "Only an Approver can change this in Settings, Approval.",
+      "choices": []
+    }
+  ],
+  "trace_id": null,
+  "answer": "refused",
+  "reason": "approval_switch",
+  "said": "Turn approval off",
+  "rest": ""
+}

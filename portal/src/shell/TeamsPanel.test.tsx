@@ -1,17 +1,19 @@
 import alice from '@contracts/fixtures/approvals/apr_01JB8.alice.json'
+import erin from '@contracts/fixtures/approvals/access_review.erin.json'
 import bob from '@contracts/fixtures/approvals/apr_01JB8.bob.json'
 import teams from '@contracts/fixtures/stubs/teams-messages.json'
 import decidedTeams from '@contracts/fixtures/stubs/teams-messages.decided.json'
 import waiting from '@contracts/fixtures/views/success.awaiting_approval.json'
-import { environmentManager, QueriesObserver, QueryClient } from '@tanstack/react-query'
+import { environmentManager, QueriesObserver, QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { MemoryRouter } from 'react-router'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { createApiClient } from '../api/client'
+import { ApiProvider } from '../api/context'
 import { approvalQuery } from '../api/queries'
 import { authorizedFetch, createDevSession } from '../api/session'
-import type { ApprovalView, RunView, RunViewOf, TeamsStubMessage } from '../api/types'
-import { BADGE_MAX_ASKS, BADGE_POLL_MS, badgeAsks, badgeText, DrawerHead, MessageBody, teamsLabel, TeamsDecide, TEAMS_TITLE, withSetUps } from './TeamsPanel'
+import type { ApprovalView, Me, RunView, RunViewOf, TeamsStubMessage } from '../api/types'
+import { BADGE_MAX_ASKS, BADGE_POLL_MS, badgeAsks, badgeText, DrawerHead, Message, MessageBody, teamsLabel, SEE_EVERY_ITEM, TeamsDecide, TEAMS_TITLE, withDeploys } from './TeamsPanel'
 import { wrapTabIn } from '../ui/sidePanel'
 
 const BOB = bob as ApprovalView
@@ -52,6 +54,38 @@ describe('a Teams message', () => {
   })
 })
 
+describe('a Tell notice in the practice copy', () => {
+  const NOTICE: TeamsStubMessage = {
+    ...(teams.messages[0] as TeamsStubMessage),
+    id: 'tell_01',
+    approval_id: null,
+    run_id: 'run_01M92',
+    link: '/runs/run_01M92',
+    text: 'A run posted a notice. Open the run to see more.',
+  }
+  const me: Me = { id: 'bob', display: 'Bob', roles: ['approver'], on_list: true }
+
+  it('shows its card with no Approve or Decline and a link to the run, and asks for no approval', () => {
+    const html = renderToStaticMarkup(
+      <MemoryRouter>
+        <Message message={NOTICE} me={me} onOpen={() => undefined} />
+      </MemoryRouter>,
+    )
+    expect(html).not.toContain('<button')
+    expect(html).not.toContain('data-approval-id')
+    expect(text(html)).not.toMatch(/\b(Approve|Decline)\b/)
+  })
+
+  it('links a card-less notice to its run, never to an approval page', () => {
+    const html = draw({ ...NOTICE, card: null })
+    expect(links(html)).toEqual([['/runs/run_01M92', 'Open in AI Workflow Builder']])
+  })
+
+  it('is not counted as a posted approval', () => {
+    expect(badgeAsks([waiting as RunView], [NOTICE]).ids).toEqual([])
+  })
+})
+
 describe('the Teams button', () => {
   it('says how many approvals wait for the signed-in person', () => {
     expect(teamsLabel({ count: 0, atLeast: false })).toBe(TEAMS_TITLE)
@@ -69,14 +103,14 @@ describe('the Teams button', () => {
 
 describe('the badge with set-up approvals', () => {
   it('adds the set-up approvals this person may decide to the approvals waiting for them', () => {
-    expect(withSetUps({ count: 2, atLeast: false }, 1)).toEqual({ count: 3, atLeast: false })
-    expect(withSetUps({ count: 0, atLeast: false }, 2)).toEqual({ count: 2, atLeast: false })
-    expect(badgeText(withSetUps({ count: 0, atLeast: false }, 1))).toBe('1')
-    expect(teamsLabel(withSetUps({ count: 1, atLeast: false }, 1))).toBe('Teams, practice copy, 2 approvals waiting for you')
+    expect(withDeploys({ count: 2, atLeast: false }, 1)).toEqual({ count: 3, atLeast: false })
+    expect(withDeploys({ count: 0, atLeast: false }, 2)).toEqual({ count: 2, atLeast: false })
+    expect(badgeText(withDeploys({ count: 0, atLeast: false }, 1))).toBe('1')
+    expect(teamsLabel(withDeploys({ count: 1, atLeast: false }, 1))).toBe('Teams, practice copy, 2 approvals waiting for you')
   })
 
   it('keeps counting “or more” when the runs were cut at the most it asks about', () => {
-    expect(withSetUps({ count: BADGE_MAX_ASKS, atLeast: true }, 1)).toEqual({ count: BADGE_MAX_ASKS + 1, atLeast: true })
+    expect(withDeploys({ count: BADGE_MAX_ASKS, atLeast: true }, 1)).toEqual({ count: BADGE_MAX_ASKS + 1, atLeast: true })
   })
 })
 
@@ -173,6 +207,15 @@ describe('the practice Teams drawer', () => {
     expect(renderToStaticMarkup(<TeamsDecide approval={undefined} decision={idle} />)).toBe('')
   })
 
+  it('offers no Approve or Decline when the run read items, and says to see every item on the approval page', () => {
+    const html = renderToStaticMarkup(<TeamsDecide approval={erin as ApprovalView} decision={idle} />)
+    expect(html).not.toContain('<button')
+    expect(text(html)).toBe(SEE_EVERY_ITEM)
+    expect(SEE_EVERY_ITEM).toBe('See every item on the approval page before you decide.')
+    expect(renderToStaticMarkup(<TeamsDecide approval={{ ...(erin as ApprovalView), you_can_decide: false, why_not: 'not_eligible' }} decision={idle} />)).toBe('')
+    expect(renderToStaticMarkup(<TeamsDecide approval={{ ...(erin as ApprovalView), read: [] }} decision={idle} />)).toContain('Approve')
+  })
+
   it('offers nothing more once this person’s decision is recorded, and says what was recorded', () => {
     const html = renderToStaticMarkup(<TeamsDecide approval={BOB} decision={{ ...idle, recorded: 'approve' }} />)
     expect(buttonsOf(html)).toEqual([])
@@ -192,6 +235,29 @@ describe('the practice Teams drawer', () => {
     expect(buttonsOf(html)).toEqual([])
     expect(html).toContain('role="alert"')
     expect(text(html)).toBe('Another Approver decided this step first.')
+  })
+})
+
+describe('the approvals the Teams drawer reads', () => {
+  const RUN_MESSAGE = teams.messages[0] as TeamsStubMessage
+  const SET_UP_MESSAGE: TeamsStubMessage = { ...RUN_MESSAGE, id: 'tm_setup', run_id: null, approval_id: 'apr_SETUP', link: '/deploy-approvals/apr_SETUP' }
+  const BOB_ME: Me = { id: 'bob', display: 'Bob', roles: ['approver'], on_list: true }
+
+  it('reads the approval of a message about a run, and none for a set-up approval, which the Approvals API does not serve', () => {
+    const queryClient = new QueryClient()
+    renderToStaticMarkup(
+      <QueryClientProvider client={queryClient}>
+        <ApiProvider session={createDevSession({ getItem: () => 'bob', setItem: () => undefined })} platformFetch={fetch} origin="http://portal.test">
+          <MemoryRouter>
+            {[RUN_MESSAGE, SET_UP_MESSAGE].map((message) => (
+              <Message key={message.id} message={message} me={BOB_ME} onOpen={() => undefined} />
+            ))}
+          </MemoryRouter>
+        </ApiProvider>
+      </QueryClientProvider>,
+    )
+    const read = queryClient.getQueryCache().findAll({ queryKey: ['approval'] }).map((query) => query.queryKey.at(-1))
+    expect(read).toEqual([RUN_MESSAGE.approval_id])
   })
 })
 

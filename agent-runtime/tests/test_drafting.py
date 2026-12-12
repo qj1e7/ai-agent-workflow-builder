@@ -60,6 +60,21 @@ def test_the_draft_prompt_lists_the_four_tools_and_the_rules():
     assert "Do not say who approves" in DRAFT_SYSTEM
 
 
+def test_the_draft_prompt_says_a_write_waits_only_at_the_workflows_ask_an_approver_step():
+    """ADR 0061: code never adds an approval on each run. A write waits for an Approver only
+    where the workflow the agent runs in has an Ask an Approver step before it."""
+    rules = DRAFT_SYSTEM.split("Rules:")[1]
+    assert "before every write step" not in rules
+    assert "asks for approval in Teams by itself" not in rules
+    assert (
+        "A write step makes its change with no approval on each run, unless the workflow the "
+        "agent runs in has an Ask an Approver step before it."
+    ) in rules
+    assert "That step belongs to the workflow, never to the card." in rules
+    assert "Never add a step that asks for approval." in rules
+    assert "how many Approvers its Ask an Approver step needs, if the workflow has one" in rules
+
+
 def test_the_draft_prompt_keeps_a_value_the_task_states_in_its_step():
     """Carol's 14 days became an input the Portal asked for again, and their MOCK was no input
     at all, which no change of their words could fix."""

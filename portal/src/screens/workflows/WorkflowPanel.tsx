@@ -11,10 +11,12 @@ import { Button } from '../../ui/Button'
 import { IconPause, IconPlay } from '../../ui/icons'
 import { useAfterPanelAction } from '../../ui/sidePanel'
 import { Troubleshooting } from '../run/Outcome'
+import { useWorkflowChange } from '../../api/changeQueries'
+import { useDeployAgain } from '../../api/draftedQueries'
 import { StatusBanner } from './Banner'
-import { heldOf, heldWords } from './n8nHold'
+import { sandboxOf } from './sandboxChange'
 import { StatusPills } from './Status'
-import { bannerOf, changeProblem, changeWords, controlsOf, lastRunWords, leftOutWords, NO_RUNS, nextRunWords, pressChange, REFRESH_MS, rereadWhenOutOfDate, runsOnlyByHand, sentenceOf, viewerOf, type Banner, type LastRun } from './workflow'
+import { bannerOf, changeProblem, changeWords, controlsOf, keysRenewed, lastRunWords, leftOutWords, movedBanner, NO_RUNS, nextRunWords, pressChange, REFRESH_MS, rereadWhenOutOfDate, runsOnlyByHand, sentenceOf, viewerOf, type Banner, type LastRun } from './workflow'
 import styles from './Workflows.module.css'
 import { DraftActions } from './DraftActions'
 
@@ -50,27 +52,32 @@ function stopOf(useCase: UseCaseView, banner: Banner): (LastRun & { readonly rea
 function Summary({ useCase, me, now }: { useCase: UseCaseView; me: Me; now: Date }) {
   const nameOf = useDisplayName()
   const modelOff = useModelOff()
-  const last = useCase.last_run
-  const whole = bannerOf({ useCase, viewer: viewerOf(me), now, nameOf })
-  const held = heldOf(useCase, me)
+  const outside = useCase.state === 'changed_outside'
+  // Only the drift mark's words depend on whether a sandbox n8n is linked.
+  const sandbox = sandboxOf(useWorkflowChange(useCase.use_case_id, { enabled: outside }))
+  const again = useDeployAgain(useCase.use_case_id, outside)
+  const viewer = viewerOf(me)
+  const page = bannerOf({ useCase, viewer, now, nameOf, sandbox: sandbox.kind === 'offered' })
+  // A system that moved gets the page's own banner, so the panel names the same next step.
+  const whole = outside && !again.isError ? movedBanner(page, again.data ?? null, useCase.changed_outside ?? [], viewer) : page
   const stopped = stopOf(useCase, whole)
   const troubleshoot = useTroubleshoot(stopped?.run_id ?? '', stopped !== null, 0)
   // Resume is beside Pause, so the banner leaves it out. One primary action for the state.
-  // Add the yes back, Undo and Save the schedule again are on the workflow's page, so the panel shows none that it can't run.
+  // Undo, Save the schedule again, Put back and Deploy to live again are on the workflow's page, so the panel shows none that it can't run.
   const kind = whole.action?.kind
-  const banner = kind === 'resume' || kind === 'yes' || kind === 'undo' || kind === 'resave' ? { ...whole, action: null } : whole
+  const banner = kind === 'resume' || kind === 'undo' || kind === 'resave' || kind === 'putback' || kind === 'deployagain' ? { ...whole, action: null } : whole
   return (
     <>
       <div>
-        <StatusPills useCase={useCase} test={last?.test === true} />
+        <StatusPills useCase={useCase} />
       </div>
       <p>{sentenceOf(useCase)}</p>
       {leftOutWords(useCase.left_out) ? <p className="muted">{leftOutWords(useCase.left_out)}</p> : null}
-      {held ? <p className="muted">{heldWords(held, now)}</p> : null}
       <StatusBanner banner={banner} resuming={false} onResume={() => undefined} />
       {stopped ? (
         <Troubleshooting
           runId={stopped.run_id}
+          useCaseId={useCase.use_case_id}
           failure={{ state: 'failed', stage: 'working', reason: stopped.reason, retryable: stopped.retryable, message: '' }}
           advice={troubleshoot.data}
           loading={troubleshoot.isPending}
@@ -92,6 +99,12 @@ function Summary({ useCase, me, now }: { useCase: UseCaseView; me: Me; now: Date
             <dd>{nextRunWords(useCase, now)}</dd>
           </div>
         )}
+        {keysRenewed(useCase, now).map((key) => (
+          <div key={key.system}>
+            <dt>{key.system}</dt>
+            <dd>{key.words}</dd>
+          </div>
+        ))}
       </dl>
       <div className={styles['panelBtns']}>
         <PauseOrResume useCase={useCase} me={me} now={now} />
@@ -111,7 +124,7 @@ function PauseOrResume({ useCase, me, now }: { useCase: UseCaseView; me: Me; now
   const [said, setSaid] = useState<string | null>(null)
   const [problem, setProblem] = useState<string | null>(null)
   const controls = controlsOf(useCase, viewerOf(me))
-  const what = controls.includes('pause') ? 'pause' : controls.includes('resume') && !useCase.held_in_n8n ? 'resume' : null
+  const what = controls.includes('pause') ? 'pause' : controls.includes('resume') ? 'resume' : null
   if (what === null) return null
 
   const press = () =>

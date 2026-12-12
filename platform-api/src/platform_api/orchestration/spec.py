@@ -79,6 +79,9 @@ class N8nTarget:
     draft_version: str | None = None
     """For a test run, the version id of the draft the platform checked when it was asked for.
     A test run runs only that draft: one changed since does not start (ADR 0045, as amended)."""
+    draft_pins: str | None = None
+    """For a test run, a digest of the draft's pinned output as the platform checked it. n8n
+    keeps a draft's version id when only its pins change, so this holds the run to them too."""
 
 
 @dataclass(frozen=True)
@@ -97,7 +100,13 @@ class RunSpec:
     """A person started it with Do a test run. A row stored without it reads False."""
     stops_at_gate: bool = False
     """A test run of a draft: it stops at the approval gate, asks nobody for approval and writes
-    nothing (ADR 0044). A row stored without it reads False."""
+    nothing (ADR 0044), or with no approval step it ends at its first write as passed, saying what
+    it would make (DG7). A row stored without it reads False."""
+    beside: bool = False
+    """The test run of a new version beside the one in use, a fix's (ADR 0055) or a change's
+    (ADR 0058, decision 5). It decides only whether that version goes live, so until it passed it
+    is not the workflow's run: never its last run, and never a stop in Needs you. A row stored
+    without it reads False."""
     expires_after: timedelta = EXPIRES_AFTER
     """How long its request waits for a yes, in working hours, before it expires (ADR 0024)."""
     n8n: N8nTarget | None = None

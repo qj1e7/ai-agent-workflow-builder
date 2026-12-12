@@ -6,17 +6,19 @@ import { newIdempotencyKey } from '../../api/idempotency'
 import { pressOnce, useLatch } from '../../api/latch'
 import { useAsker } from '../home/asker'
 import { useShowDraft } from '../home/ChatProvider'
+import { useHandOver } from '../home/handOver'
 import { ANY_BLOCK } from './drafted'
 import styles from './Drafted.module.css'
 
 /**
  * The quiet link on a card (ADR 0053, item 5): the Planner already picked how to build it, and this sends the same words to the
  * drafter, which may use any n8n block. For an Operator, and only when the platform sent words to draft. Nothing is drafted until it
- * is pressed, and the words go unchanged.
+ * is pressed, and the words go unchanged. The answer's set-up cards then give way, so the request leaves one draft.
  */
 export function AnyBlockLink({ words }: { words: string | null }) {
   const operator = useAsker() === 'operator'
   const show = useShowDraft()
+  const scope = useHandOver()
   const start = useStartDrafting()
   const latch = useLatch()
   const errorWords = useErrorWords()
@@ -34,6 +36,7 @@ export function AnyBlockLink({ words }: { words: string | null }) {
           pressOnce<DraftedWorkflowView>(latch, (outcome) => start.mutate({ words, idempotencyKey: key }, outcome), {
             onSuccess: (view) => {
               setProblem(null)
+              scope?.handOver()
               show(view.drafted_id)
             },
             onError: (error) => setProblem(errorWords(error)),

@@ -1,0 +1,3 @@
+today: run failed reason SafetyDenied, n8n error, Make the approved changes (Create ticket) error 'No approval for this run.', After the write ran False, tickets made 0
+design: run succeeded test_passed, n8n success, Make the approved changes (Create ticket) success output [], customData {'wab_test': 'Test run passed. It would make 1. Nothing was written.'}, After the write ran False, tickets made 0, Slack posts 0, logger 0
+design events: [["run_succeeded", "Test run passed. It would make 1 change. Nothing was written."]]

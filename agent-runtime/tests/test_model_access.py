@@ -310,3 +310,56 @@ def test_the_chat_for_a_card_checks_the_address_each_time_a_model_is_built():
     build = chat_for(ACCESS, policy, GuardedModels(policy))
     with pytest.raises(AddressRefusedError):
         build(45.0)
+
+
+class ProviderAnswer(Exception):
+    """A provider's error answer, as its client raises it: a status and the provider's words."""
+
+    def __init__(self, status_code: int, words: str) -> None:
+        super().__init__(f"Error code: {status_code} - {words}")
+        self.status_code = status_code
+
+
+USED_UP = "The provider refused the call: your credit or quota is used up."
+
+
+@pytest.mark.parametrize(
+    ("status", "words"),
+    [
+        # Anthropic, as the local stack saw it on 12 Dec 2026.
+        (
+            400,
+            "{'type': 'error', 'error': {'type': 'invalid_request_error', 'message': 'Your "
+            "credit balance is too low to access the Anthropic API. Please go to Plans & Billing "
+            "to upgrade or purchase credits.'}}",
+        ),
+        # OpenAI and Gemini's OpenAI endpoint.
+        (
+            429,
+            "{'error': {'message': 'You exceeded your current quota, please check your plan and "
+            "billing details.', 'type': 'insufficient_quota'}}",
+        ),
+        # A LiteLLM gateway, as AI Singapore's is.
+        (400, "{'error': {'message': 'Budget has been exceeded! Current cost: 30.1'}}"),
+        (402, "Payment required: no credit left on this account"),
+    ],
+)
+def test_a_provider_that_says_the_credit_is_used_up_is_told_apart(status: int, words: str):
+    result = problem_for(ProviderAnswer(status, f"{words} (key {KEY})"))
+    assert result.reason == "out_of_credit"
+    assert result.message == USED_UP
+
+
+def test_a_plain_rate_limit_or_another_refusal_is_not_taken_for_used_up_credit():
+    limited = ProviderAnswer(
+        429, "Number of request tokens has exceeded your per-minute rate limit"
+    )
+    too_long = ProviderAnswer(400, "prompt is too long: 210000 tokens > 200000 maximum")
+    assert problem_for(limited).reason == "failed"
+    assert problem_for(too_long).reason == "failed"
+
+
+def test_a_failed_call_says_so_with_no_status_code_and_none_of_the_providers_words():
+    result = problem_for(ProviderAnswer(400, f"invalid x-api-key {KEY} at https://secret.example"))
+    assert result.message == "The model call failed."
+    assert "400" not in result.message and KEY not in result.message

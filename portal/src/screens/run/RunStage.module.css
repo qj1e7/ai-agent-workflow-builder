@@ -90,6 +90,7 @@
 }
 
 .todo .node > svg:not([data-face]),
+.notrun .node > svg:not([data-face]),
 .skip .node > svg:not([data-face]) {
   opacity: 0.6;
 }

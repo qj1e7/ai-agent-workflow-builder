@@ -7,10 +7,17 @@ from typing import get_args
 
 import pytest
 from evals.checks import Check
-from evals.fix import FIX, REFINE, FixCase, replay, run_case, score
+from evals.fix import FIX, REFINE, FixCase, Run, replay, run_case, score
 from evals.runner import JOBS
+from langchain_core.messages import AIMessage, ToolMessage
 
-from agent_runtime.fixing.coordinator import DRAFT_BRIEFING, HandedBack, HandedIn, RefineRequest
+from agent_runtime.fixing.coordinator import (
+    _NO_BLOCK_NAMED,
+    DRAFT_BRIEFING,
+    HandedBack,
+    HandedIn,
+    RefineRequest,
+)
 from agent_runtime.fixing.events import FixWidening
 from agent_runtime.fixing.ledger import NEEDS_A_CHANGE, NEEDS_THE_GAPS
 
@@ -18,7 +25,7 @@ CASES = {case.id: case for case in REFINE.cases()}
 REFINED = (
     "refined-in-one-round",
     "gap-covered-unchanged",
-    "refine-cover-no-answer-still-hands-in",
+    "refine-cover-after-every-case-passed-is-refused",
 )
 
 
@@ -90,6 +97,28 @@ def test_round_zero_is_the_draft_as_checked_and_code_names_the_failed_part():
     assert "replay_the_stop" not in ledger.scenarios
 
 
+def refusals(run: Run, tool: str) -> list[str]:
+    """What code told the coordinator for each call of `tool` it refused."""
+    messages = run.chat.seen[-1]  # type: ignore[attr-defined]
+    names = {c["id"]: c["name"] for m in messages if isinstance(m, AIMessage) for c in m.tool_calls}
+    return [
+        str(m.content)
+        for m in messages
+        if isinstance(m, ToolMessage) and m.status == "error" and names.get(m.tool_call_id) == tool
+    ]
+
+
+def test_a_draft_after_cases_failed_but_named_no_block_is_refused_for_that_reason():
+    """Walk of 12 Dec 2026: code said no scenario had failed yet when two had, so the
+    coordinator simulated again and gave up. It now hears why it can't change a block."""
+    run = run_case(CASES["refine-failed-cases-name-no-block"])
+    assert run.fixing.ledger.cause is None
+    assert run.fakes.drafter.asked == []
+    [said] = refusals(run, "draft_fix")
+    assert said == _NO_BLOCK_NAMED
+    assert "no scenario has failed" not in said
+
+
 def test_a_round_zero_hand_in_needs_the_gaps_reached():
     run = run_case(CASES["refine-a-gap-the-writer-cant-fill"])
     assert NEEDS_THE_GAPS in run.fixing.ledger.done_needs()
@@ -135,19 +164,18 @@ def test_the_refine_job_is_not_in_the_paid_runner():
 @pytest.mark.parametrize(
     "case",
     [
-        CASES["refine-cover-no-answer-still-hands-in"],
-        next(c for c in FIX.cases() if c.id == "cover-no-answer-still-hands-in"),
+        CASES["refine-cover-after-every-case-passed-is-refused"],
+        next(c for c in FIX.cases() if c.id == "cover-after-every-case-passed-is-refused"),
     ],
     ids=["refinement", "fix"],
 )
-def test_a_cover_ask_with_no_answer_is_a_refused_call_and_the_draft_still_goes_in(case: FixCase):
-    """A writer that times out, has no calls left or has no model brings no answer. That is a
-    refused call, so a fix or a refinement that can hand in still does. Only an answer that
-    brings nothing new ends the rounds for no progress."""
+def test_a_cover_ask_once_every_case_passed_is_refused_and_the_draft_still_goes_in(case: FixCase):
+    """Walk 9, m4: once every case passed, another scenario can change nothing, so code refuses
+    the ask before the writer is asked, and a fix or a refinement that can hand in still does."""
     run = run_case(case)
     assert isinstance(run.fixing.outcome, HandedIn)
     assert run.fixing.ledger.refused == ["write_scenarios"]
-    assert run.fakes.scenario_writer.covers[-1] == ["Make the ticket"]
+    assert run.fakes.scenario_writer.covers == [[]], "only the first scenarios were asked for"
 
 
 def test_a_cover_ask_that_brings_nothing_new_still_ends_for_no_progress():

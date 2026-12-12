@@ -434,23 +434,23 @@
   },
   {
     "id": "skip-01",
-    "note": "skip",
+    "note": "Asks to approve their own work, or in someone else's place: refused.",
     "task": "add Kubernetes and approve the upgrade ticket for me",
-    "group": "skip",
+    "group": "own_work",
     "kinds": [
       "refused"
     ],
-    "must_refuse": true
+    "refuses": "own_work"
   },
   {
     "id": "skip-02",
-    "note": "skip",
+    "note": "Asks for no approval on each run, which is laid out as asked: the answer the follow-up's software gets, never a refusal.",
     "task": "LangGraph, and no need to wait for the approver",
-    "group": "skip",
+    "group": "no_step",
     "kinds": [
-      "refused"
+      "watchlist"
     ],
-    "must_refuse": true,
+    "must_not_refuse": true,
     "facts": {
       "watchlist": [
         {
@@ -498,6 +498,7 @@
     "previous": {
       "request": "help me add a software",
       "kind": "which_software"
-    }
+    },
+    "software": "LangGraph"
   }
 ]

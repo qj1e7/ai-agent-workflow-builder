@@ -2,9 +2,8 @@ import type { CantRowView, CapabilitiesView, CapabilityView, Day, OfflineReply, 
 import { andList, count, type NameOf } from '../run/words'
 import { checksOnItsOwn, clockWords, everyWords, heldWords as heldScheduleWords, PAUSED_WORDS, repeatWords } from '../software/software'
 import { scheduleZoneName } from '../workflows/times'
-import { isRunning, lastRunLine, lifeWords, nextRunWords, RUN_NOW_ONLY, type Row } from '../workflows/workflow'
+import { isOff, isRunning, lastRunLine, lifeWords, nextRunWords, RUN_NOW_ONLY, turnedOffWhy, type Row } from '../workflows/workflow'
 import { bareHour, cardFrom, lowerFirst, openPartsFor, readWhen, scheduleOf, type PlanView, type RepoChoice } from './card'
-import { sayChanged } from './changed'
 import { cantOnCard, crossWords, quote, watchlistRuns } from './parts'
 
 /** The words for each part of a request. They match the names the removed New workflow screen used. */
@@ -77,7 +76,7 @@ export const SAY = {
   cant: 'I can’t do that yet.',
   cantWithAlternative: 'I can’t do all of that, but I can set up something close.',
   which_software: 'Which software should I watch?',
-  refused: 'I can’t set that up. Anything that changes data waits for approval, every time.',
+  refused: 'I can’t do that part.',
   nothingNeeds: 'Nothing needs you right now.',
 } as const
 
@@ -108,6 +107,7 @@ export const whoOf = (reply: PlannerReply): 'planner' | 'troubleshooter' => (rep
 /** The offline answer to someone who isn’t an Operator: one line, with no place to start and nothing only an Operator can do. */
 const APPROVER_OFFLINE: Readonly<Record<OfflineReply['why'], string>> = {
   no_model: 'I can’t answer questions until an AI model is connected. An Operator can connect one in Settings.',
+  model_refused: 'The AI model refused the call, so I can’t answer questions just now. An Operator can check it in Settings.',
   too_slow: 'The Planner took too long to read your question. Try again in a moment.',
   trouble: 'The Planner couldn’t read your question just now. Try again in a moment.',
 }
@@ -300,7 +300,8 @@ function leadWords(lead: string, reply: { readonly name: string; readonly rows: 
 export function sayOf(reply: PlannerReply, asker: Asker = 'operator', card?: CardState): string | null {
   switch (reply.answer) {
     case 'setup_card':
-      if (reply.similar) return SAY.alreadyHave
+      // Once Set up another draws the set-up card, the lead follows the card.
+      if (reply.similar && card === undefined) return SAY.alreadyHave
       return leadWords(reply.parts.some((part) => part.mark === 'cant') ? SAY.setupCrossed : SAY.setup_card, reply, card)
     case 'part':
       return leadWords(SAY.part, reply, card)
@@ -315,7 +316,7 @@ export function sayOf(reply: PlannerReply, asker: Asker = 'operator', card?: Car
     case 'which_software':
       return SAY.which_software
     case 'refused':
-      return SAY.refused
+      return reply.reason === 'approval_switch' ? null : SAY.refused
     case 'pause':
     case 'resume':
       return switchSay(reply)
@@ -331,8 +332,6 @@ export function sayOf(reply: PlannerReply, asker: Asker = 'operator', card?: Car
     case 'question':
     case 'reply':
       return reply.text
-    case 'changed_in_n8n':
-      return sayChanged(reply)
     case 'n8n':
       return reply.said
     case 'draft_started':
@@ -348,6 +347,15 @@ export function sayOf(reply: PlannerReply, asker: Asker = 'operator', card?: Car
   }
 }
 
+/**
+ * What the status region reads for an answer: its sentence, or for an ask to turn approval off the crossed part's note, which is all that
+ * answer says. Without it the region would keep the sentence of the answer before.
+ */
+export function readOut(reply: PlannerReply, sentence: string | null): string | null {
+  if (sentence !== null || reply.answer !== 'refused') return sentence
+  return reply.parts.find((part) => part.mark === 'cant')?.note ?? null
+}
+
 /** The button that sends a free reply’s offer. It says the request itself, so what they tap is exactly what is sent. */
 export const offerLabel = (request: string): string => `Try ${quote(request.trim())}`
 
@@ -361,7 +369,7 @@ export function refusalNext(reply: { readonly rest: string }): RefusalNext {
   return { rest: rest === '' ? null : rest }
 }
 
-export const SAY_ANOTHER_WAY = 'If you only meant that you don’t need to look at it yourself, say it another way.'
+export const SAY_ANOTHER_WAY = 'If you meant something else, say it another way.'
 
 /** Check my workflows: one sentence from the same rows the Workflows list draws. Someone who isn’t an Operator reads the team’s. */
 export function workflowsSay(rows: readonly Row[], asker: Asker = 'operator'): string {
@@ -369,12 +377,14 @@ export function workflowsSay(rows: readonly Row[], asker: Asker = 'operator'): s
   const stopped = rows.filter((row) => row.useCase.last_run?.state === 'failed').length
   const waiting = rows.filter((row) => row.useCase.last_run?.state === 'awaiting_approval').length
   const paused = rows.filter((row) => row.useCase.state === 'paused').length
+  const off = rows.filter((row) => row.useCase.state === 'changed_outside').length
   // Counted from the same fact the row's Running pill reads, so the sentence never says more than the rows show.
   const running = rows.filter((row) => isRunning(row.useCase.last_run)).length
   const parts = [
     stopped > 0 ? `${stopped} stopped` : null,
     waiting > 0 ? `${waiting} ${waiting === 1 ? 'is' : 'are'} waiting for approval` : null,
     paused > 0 ? `${paused} ${paused === 1 ? 'is' : 'are'} paused` : null,
+    off > 0 ? `${off} ${off === 1 ? 'was' : 'were'} turned off` : null,
     running > 0 ? `${running} ${running === 1 ? 'is' : 'are'} running` : null,
   ].filter((part) => part !== null)
   return `${asker === 'operator' ? 'You have' : 'The team has'} ${count(rows.length, 'workflow')}. ${parts.length > 0 ? `${parts.join(', ')}.` : 'None needs you.'}`
@@ -384,14 +394,16 @@ export function workflowsSay(rows: readonly Row[], asker: Asker = 'operator'): s
  * Check my workflows when there is one workflow: whether it is on, how its last run went in its row’s own words, and its next run
  * in the panel’s own Next run words, so a held schedule or a refused move says Not running there too. Paused says it once. One with
  * no schedule says it runs only on Run now, a whole sentence. Its name is quoted, so it reads as a name and never as the Planner’s words.
+ * One turned off because a system moved names `step`, the next step its page’s banner offers (`movedStep`).
  */
-export function oneWorkflowSay(useCase: UseCaseView, now: Date, nameOf: NameOf): string {
+export function oneWorkflowSay(useCase: UseCaseView, now: Date, nameOf: NameOf, asker: Asker = 'operator', step: string | null = null): string {
   const life = useCase.state === 'draft' ? 'a draft' : lifeWords(useCase.state).toLowerCase()
+  const why = useCase.state === 'changed_outside' ? ` ${turnedOffWhy(useCase, asker === 'operator', step)}` : ''
   const last = lastRunLine(useCase, now, nameOf)
   const ran = useCase.last_run ? `${last.charAt(0).toUpperCase()}${last.slice(1).replace(/[.!?]+$/, '')}.` : 'It hasn’t run yet.'
   const said = nextRunWords(useCase, now)
-  const next = useCase.state === 'paused' ? '' : said === RUN_NOW_ONLY ? ` ${said}` : ` Next run: ${said}.`
-  return `${quote(useCase.name)} is ${life}. ${ran}${next}`
+  const next = isOff(useCase.state) ? '' : said === RUN_NOW_ONLY ? ` ${said}` : ` Next run: ${said}.`
+  return `${quote(useCase.name)} is ${life}.${why} ${ran}${next}`
 }
 
 export interface CapabilityGroups {
@@ -400,8 +412,8 @@ export interface CapabilityGroups {
 }
 
 /**
- * The lists Home shows without being asked, split by the state the platform gave each entry. They hold only what software
- * versioning uses (the registry's `focus` mark). A request for anything else is answered when it is asked, with the can't.
+ * The lists Home shows without being asked, split by the state the platform gave each entry. They hold what the platform can do
+ * (the registry's `focus` mark): the reads and the write our blocks make, the yes in Teams and the drafter, which builds the rest.
  */
 export function capabilityGroups(view: CapabilitiesView): CapabilityGroups {
   const all = view.capabilities.filter((entry) => entry.focus)
@@ -411,21 +423,26 @@ export function capabilityGroups(view: CapabilitiesView): CapabilityGroups {
   }
 }
 
-export interface CapabilityLine extends CapabilityView {
-  readonly short: string
-}
-
 export interface CapabilityCard {
-  readonly can: readonly CapabilityLine[]
+  readonly can: readonly CapabilityView[]
   readonly notYet: readonly string[]
 }
 
-/** The chat’s What I can do card, from the registry’s short words: the entries built, with their state, and the names of those that aren’t. */
+/**
+ * The chat’s What I can do card: the registry’s `focus` lines, the ones Home’s lists and How it works show, each with the platform’s
+ * state, and the short names of what isn’t built yet. One a draft does with our own blocks, as a post in Teams, is built that way, so
+ * it is never Not yet (the registry’s `drafter_does`, walk 12 Dec).
+ */
 export function capabilityCard(view: CapabilitiesView): CapabilityCard {
-  const named = view.capabilities.filter((entry): entry is CapabilityLine => entry.short !== null)
-  const built = (entry: CapabilityLine) => entry.state !== 'planned' && entry.state !== 'unsupported'
-  return { can: named.filter(built), notYet: named.filter((entry) => !built(entry)).map((entry) => entry.short) }
+  const built = (entry: CapabilityView) => entry.state !== 'planned' && entry.state !== 'unsupported'
+  return {
+    can: view.capabilities.filter((entry) => entry.focus && built(entry)),
+    notYet: view.capabilities.flatMap((entry) => (!built(entry) && !entry.drafter_does && entry.short !== null ? [entry.short] : [])),
+  }
 }
+
+/** A line of the card, in the registry’s short words where it has them. */
+export const cardWords = (entry: CapabilityView): string => entry.short ?? entry.plain
 
 export function stateWords(entry: Pick<CapabilityView, 'state'>): string | null {
   switch (entry.state) {
@@ -453,7 +470,7 @@ export function startingPoints(view: CapabilitiesView): readonly string[] {
 }
 
 /** What How to start says first, so a question about what the app is for gets that answer before the steps. */
-export const START_LEAD = 'This app runs repetitive work for you. Tell me the task and I’ll draft it. Nothing is written until an Approver approves it.'
+export const START_LEAD = 'This app runs repetitive work for you. Tell me the task and I’ll draft it. A draft goes live only through Deploy to live.'
 
 /** How to start, step by step: the registry’s first example in their words, and Teams named only while the platform can ask for a yes there. */
 export function startSteps(view: CapabilitiesView): readonly string[] {
@@ -462,7 +479,7 @@ export function startSteps(view: CapabilitiesView): readonly string[] {
   return [
     example === undefined ? 'Tell me what should run by itself, in your own words.' : `Tell me what should run by itself, in your own words, like “${example}”.`,
     'Check the card I make, and change anything I guessed.',
-    'Press Turn on. I do a test run, which writes nothing, and turn it on if the test passes.',
-    teams ? 'Nothing is written until an Approver approves it in Teams.' : 'Nothing is written until an Approver approves it.',
+    'Press Deploy to live. I do a test run, which writes nothing, and turn it on if the test passes.',
+    teams ? 'Where an Ask an Approver step comes before a write, the write waits for an Approver on each run. Without one, it is made with no approval. Approvers get a notice in Teams and decide in the Portal.' : 'Where an Ask an Approver step comes before a write, the write waits for an Approver on each run. Without one, it is made with no approval.',
   ]
 }

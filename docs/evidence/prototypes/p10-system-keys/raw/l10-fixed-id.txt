@@ -1,0 +1,6 @@
+001 make: POST /api/v1/credentials id=wab-sys-jira-a1b (16 characters), then test: {"create": 200, "id": "wab-sys-jira-a1b", "test": "OK"}
+002 again with the same id while it is there: {"status": 409}
+003 DELETE: {"status": 200}
+004 remake: POST /api/v1/credentials id=wab-sys-jira-a1b (16 characters), then test: {"create": 200, "id": "wab-sys-jira-a1b", "test": "OK"}
+005 a 17-character id, wab-sys-jira-a1b2: {"said": "request/body/id String must contain at most 16 character(s)", "status": 400}
+006 pass: the id stays and the remade key tests ok: true

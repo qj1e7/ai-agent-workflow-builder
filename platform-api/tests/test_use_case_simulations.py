@@ -1,6 +1,7 @@
 """A workflow the Planner builds from our blocks is tried on practice systems too (ADR 0054,
 section 1). Each version is tried once, by its digest, where the safety checker grades it: Set
-up, a new schedule, a version published in n8n. Its Check shows the same result a drafted
+up, a new schedule, a roll back. A change made in n8n is never kept as a version, so it is never
+tried. Its Check shows the same result a drafted
 workflow's card shows, and reading it never starts a try. A simulation is not a run, a pass
 turns nothing on, and only an Operator can try it again."""
 
@@ -14,7 +15,14 @@ import psycopg
 import pytest
 
 from platform_api.builder.moves import Restored
-from platform_api.builder.simulations import NO_SIMULATION, SIMULATING, Simulations
+from platform_api.builder.simulations import (
+    NO_SIMULATION,
+    ON_ITS_WAY,
+    SIMULATING,
+    TESTED_SINCE,
+    DraftVersion,
+    Simulations,
+)
 from platform_api.builder.use_case_simulations import UseCaseSimulations
 from platform_api.builder.watchlist import MovedToN8n
 from platform_api.db import Database
@@ -23,16 +31,17 @@ from platform_api.orchestration.simulation_driver import DIDNT_ANSWER, NotSimula
 from platform_api.orchestration.version_digest import workflow_digest
 from tests.conftest import PostgresUrls
 from tests.fake_n8n import FakeN8n
+from tests.support import BOB
 from tests.test_builder_lifecycle import Lab
 from tests.test_drafted_simulations import SIX_FIVE, Driver
 from tests.test_n8n_builder import BODY, N8nLab, lab
 from tests.test_n8n_lifecycle import made, version_row
 from tests.test_n8n_versions import (
+    DAVE,
     DAVE_IN_N8N,
-    Accounts,
     Requests,
-    adding,
     at_seven_thirty,
+    kept_as_published_in_n8n,
     on_n8n,
     without_yes,
 )
@@ -98,7 +107,7 @@ async def tried_of(lab: Lab, driver: Driver | None) -> AsyncIterator[Tried]:
     n8n = FakeN8n()
     simulations = Simulations(lab.h.db, driver)
     checks = UseCaseSimulations(lab.h.db, simulations)
-    on_n8n(lab, n8n, Accounts(), Requests(n8n), simulations=checks)
+    on_n8n(lab, n8n, Requests(n8n), simulations=checks)
     lab.app.state.use_case_simulations = checks
     yield Tried(N8nLab(lab, n8n), simulations, driver or Driver())
     if driver is not None and driver.hold is not None:
@@ -195,29 +204,12 @@ async def test_a_new_schedule_of_a_workflow_that_is_on_tries_its_new_version(tri
     assert len(tried.driver.versions) == 2
 
 
-async def test_a_version_published_in_n8n_is_tried_once_the_sweep_grades_it(tried: Tried):
-    use_case_id, workflow_id = await made(tried.own, on=True)
-    await tried.simulations.settle()
-    tried.own.n8n.publish_as(workflow_id, DAVE_IN_N8N, at_seven_thirty)
-
-    assert await tried.sweep() == 1
-
-    assert await tried.digests() == [
-        await tried.digest_of(use_case_id, 1),
-        await tried.digest_of(use_case_id, 2),
-    ]
-    await tried.simulations.settle()
-    check = await tried.check(use_case_id)
-    assert (check["version"], check["simulation"]["state"]) == (2, "done")
-
-
 @pytest.mark.parametrize(
-    ("change", "grade"),
-    [(adding("n8n-nodes-base.httpRequest"), "needs_a_fix"), (without_yes, "writes_refused")],
+    "change",
+    [at_seven_thirty, without_yes, lambda w: w["settings"].update(saveDataErrorExecution="all")],
 )
-async def test_a_version_published_in_n8n_that_isn_t_safe_is_never_tried(
-    tried: Tried, change: Any, grade: str
-):
+async def test_a_workflow_changed_outside_the_platform_is_never_tried(tried: Tried, change: Any):
+    """The change made in n8n is never kept as a version, so there is nothing new to try."""
     use_case_id, workflow_id = await made(tried.own, on=True)
     await tried.simulations.settle()
     tried.own.n8n.publish_as(workflow_id, DAVE_IN_N8N, change)
@@ -225,30 +217,10 @@ async def test_a_version_published_in_n8n_that_isn_t_safe_is_never_tried(
     assert await tried.sweep() == 1
 
     view = await tried.own.lab.call("alice", "GET", f"/api/v1/use-cases/{use_case_id}")
-    assert (view.json()["version"], view.json()["grade"]) == (2, grade)
+    assert (view.json()["version"], view.json()["state"]) == (1, "changed_outside")
     assert await tried.digests() == [await tried.digest_of(use_case_id, 1)]
-    check = await tried.check(use_case_id)
-    assert (check["version"], check["simulation"]) == (2, None)
+    await tried.simulations.settle()
     assert len(tried.driver.versions) == 1
-    nothing = await tried.again(use_case_id, 2)
-    assert nothing.status_code == 409
-
-
-async def test_settings_changed_in_n8n_are_tried_once_the_sweep_grades_them_safe(tried: Tried):
-    use_case_id, workflow_id = await made(tried.own, on=True)
-    await tried.simulations.settle()
-    tried.own.n8n.save_settings(workflow_id, lambda s: s.update(saveDataErrorExecution="all"))
-
-    assert await tried.sweep() == 1
-
-    view = await tried.own.lab.call("alice", "GET", f"/api/v1/use-cases/{use_case_id}")
-    assert (view.json()["version"], view.json()["grade"]) == (2, "safe")
-    assert await tried.digests() == [
-        await tried.digest_of(use_case_id, 1),
-        await tried.digest_of(use_case_id, 2),
-    ]
-    await tried.simulations.settle()
-    assert len(tried.driver.versions) == 2
 
 
 async def test_a_move_to_n8n_tries_the_version_it_lays_out(lab: Lab, postgres: PostgresUrls):
@@ -290,9 +262,13 @@ async def test_a_restore_tries_the_version_it_puts_back(lab: Lab, postgres: Post
 async def test_putting_an_earlier_version_back_shows_its_result_and_tries_nothing_again(
     tried: Tried,
 ):
+    """Version 2 was published in n8n and kept before the drift check, so it was never tried."""
     use_case_id, workflow_id = await made(tried.own, on=True)
-    tried.own.n8n.publish_as(workflow_id, DAVE_IN_N8N, at_seven_thirty)
-    assert await tried.sweep() == 1
+    known = await tried.own.lab.builder.facts.known()
+    db = tried.own.lab.h.db
+    await kept_as_published_in_n8n(
+        db, tried.own.n8n, known, use_case_id, workflow_id, at_seven_thirty, DAVE_IN_N8N, DAVE
+    )
     await tried.simulations.settle()
 
     back = await tried.own.lab.call(
@@ -303,10 +279,10 @@ async def test_putting_an_earlier_version_back_shows_its_result_and_tries_nothin
     )
 
     assert back.status_code == 200, back.text
-    assert len(await tried.digests()) == 2, "one try for each digest"
+    assert len(await tried.digests()) == 1, "one try for each digest"
     check = await tried.check(use_case_id)
     assert (check["version"], check["simulation"]["state"]) == (3, "done")
-    assert len(tried.driver.versions) == 2
+    assert len(tried.driver.versions) == 1
 
 
 async def test_a_pass_turns_nothing_on_and_is_never_a_run_or_in_the_activity_log(tried: Tried):
@@ -412,3 +388,170 @@ async def test_an_unknown_or_deleted_workflow_has_no_check(tried: Tried):
     gone = await tried.own.lab.call("alice", "GET", f"/api/v1/use-cases/{use_case_id}/simulation")
 
     assert gone.status_code == 404
+
+
+async def test_i2_a_layout_s_approval_page_shows_the_practice_result_the_operator_saw(
+    tried: Tried,
+):
+    """I2: the Approver's page ticks the practice check for a Planner layout too, from the try
+    of the exact version pressed, as a drafted workflow's page does. It never offers to try
+    again there."""
+    use_case_id = (await tried.own.create()).json()["use_case_id"]
+    await tried.simulations.settle()
+    await tried.own.planner.switch.turn_on(BOB)
+
+    pressed = await tried.own.planner.press(use_case_id)
+    assert pressed.status_code == 200, pressed.text
+    approval_id = pressed.json()["approval_link"].rsplit("/", 1)[-1]
+    page = await tried.own.lab.call("bob", "GET", f"/api/v1/deploy-approvals/{approval_id}")
+
+    assert page.status_code == 200, page.text
+    shown = page.json()["simulation"]
+    assert (shown["state"], shown["tried"], shown["passed"]) == ("done", 6, 5)
+    assert shown["can_try_again"] is False
+
+
+async def test_i6_an_operator_tries_a_draft_again_on_practice_systems_after_its_try_finished(
+    tried: Tried,
+):
+    """I6 (team lead, 8 Dec; ADR 0061, amended 9 Dec 2026): Test run on every draft before
+    Deploy to live. On a draft no deploy has moved, it tries the draft's version on practice
+    systems again, in the sandbox n8n only. It writes no deploy record, starts no run and leaves
+    the draft a draft. An Approver can't, and a second press while it goes starts nothing."""
+    use_case_id = await fresh(tried)
+    await tried.simulations.settle()
+    calls_before = len(tried.own.n8n.calls)
+    before = await _deploys_and_runs(tried)
+
+    done = (await tried.check(use_case_id))["simulation"]
+    assert (done["state"], done["can_try_again"]) == ("done", True)
+    assert (await tried.check(use_case_id, "bob"))["simulation"]["can_try_again"] is False
+    assert (await tried.again(use_case_id, 1, "bob")).status_code == 403
+
+    tried.driver.hold = asyncio.Event()
+    r = await tried.again(use_case_id, 1)
+    assert r.status_code == 200, r.text
+    assert r.json()["simulation"]["state"] == "running"
+    running = await tried.again(use_case_id, 1)
+    assert (running.status_code, running.json()["detail"]) == (409, SIMULATING)
+    tried.driver.hold.set()
+    await tried.simulations.settle()
+
+    assert (await tried.check(use_case_id))["simulation"]["state"] == "done"
+    assert len(tried.driver.versions) == 2, "the same version, tried again in the sandbox n8n"
+    assert len(tried.own.n8n.calls) == calls_before, "the platform's n8n is never called"
+    view = await tried.own.lab.call("alice", "GET", f"/api/v1/use-cases/{use_case_id}")
+    assert view.json()["state"] == "draft"
+    assert await _deploys_and_runs(tried) == before, "no deploy record and no run"
+
+
+async def fresh(tried: Tried) -> str:
+    """A draft the Planner laid out that no deploy has moved."""
+    created = await tried.own.create()
+    assert created.status_code == 201, created.text
+    return created.json()["use_case_id"]
+
+
+async def _deploys_and_runs(tried: Tried) -> tuple[int, int]:
+    db = tried.own.lab.h.db
+    async with db.connection("builder") as conn:
+        deploys = await (await conn.execute("SELECT count(*) AS n FROM builder.deploys")).fetchone()
+    async with db.connection("orchestration") as conn:
+        runs = await (await conn.execute("SELECT count(*) AS n FROM orchestration.runs")).fetchone()
+    assert deploys is not None and runs is not None
+    return deploys["n"], runs["n"]
+
+
+async def test_i6_a_workflow_that_is_on_is_not_tried_again_once_its_try_finished(tried: Tried):
+    """Test run on practice systems is for a draft. A workflow that is on keeps its result."""
+    use_case_id, _ = await made(tried.own, on=True)
+    await tried.simulations.settle()
+
+    assert (await tried.check(use_case_id))["simulation"]["can_try_again"] is False
+    refused = await tried.again(use_case_id, 1)
+    assert refused.status_code == 409
+
+
+async def test_safety_i6_the_practice_result_stays_while_a_deploy_of_the_draft_goes(
+    tried: Tried,
+):
+    """The Approver decides beside the practice result, so nobody replaces or blanks it while a
+    deploy of the draft waits for a yes, is approved or is tested (the safety review of I6). The
+    start checks again by itself, for a deploy pressed since the page was read."""
+    use_case_id = await fresh(tried)
+    await tried.simulations.settle()
+    shown = (await tried.check(use_case_id))["simulation"]
+    assert shown["can_try_again"] is True
+    planner = tried.own.planner
+    await planner.switch.turn_on(BOB)
+
+    async def stays() -> None:
+        assert (await tried.check(use_case_id))["simulation"] == {**shown, "can_try_again": False}
+        refused = await tried.again(use_case_id, 1)
+        assert (refused.status_code, refused.json()["detail"]) == (409, ON_ITS_WAY)
+        document = (await version_row(tried.own, use_case_id, 1))["document"]
+        draft = DraftVersion(use_case_id, document)
+        assert not await tried.simulations.again(workflow_digest(document), document, draft)
+        assert len(tried.driver.versions) == 1, "never tried again"
+
+    assert (await planner.press(use_case_id)).status_code == 200
+    link = (await planner.read(use_case_id))["approval_link"]
+    await stays()
+    assert (await planner.approve(link.rsplit("/", 1)[1])).status_code == 201
+    await stays()
+    planner.runs.passes = False
+    await planner.work()
+    deploy = await planner.deploys.latest(use_case_id)
+    assert deploy is not None and deploy.state == "moved"
+    await stays()
+
+
+async def test_i6_a_declined_draft_may_be_tried_again(tried: Tried):
+    use_case_id = await fresh(tried)
+    await tried.simulations.settle()
+    planner = tried.own.planner
+    await planner.switch.turn_on(BOB)
+    assert (await planner.press(use_case_id)).status_code == 200
+    approval_id = (await planner.read(use_case_id))["approval_link"].rsplit("/", 1)[1]
+    page = await tried.own.lab.call("bob", "GET", f"/api/v1/deploy-approvals/{approval_id}")
+    declined = await tried.own.lab.call(
+        "bob",
+        "POST",
+        f"/api/v1/deploy-approvals/{approval_id}/decisions",
+        {"verdict": "decline", "digest": page.json()["digest"], "reason": "Not needed"},
+    )
+    assert declined.status_code == 201, declined.text
+    await planner.work()
+
+    assert (await tried.check(use_case_id))["simulation"]["can_try_again"] is True
+    assert (await tried.again(use_case_id, 1)).status_code == 200
+
+
+async def test_i6_a_version_whose_deploy_s_test_run_failed_keeps_only_the_platform_s_test_run(
+    tried: Tried,
+):
+    """One Test run for one draft (ADR 0061, amended 9 Dec 2026): the version whose deploy's test
+    run failed is test-run in the platform's n8n, never on practice systems too. A new version of
+    the draft, as a time saved on it makes, is a fresh one again."""
+    use_case_id = await fresh(tried)
+    await tried.simulations.settle()
+    planner = tried.own.planner
+    await planner.approval_off()
+    planner.runs.fails = True
+    assert (await planner.press(use_case_id)).status_code == 200
+    await planner.work()
+
+    page = (await tried.own.lab.call("alice", "GET", f"/api/v1/use-cases/{use_case_id}")).json()
+    assert (page["state"], page["test_run_refused"]) == ("draft", None)
+    assert (await tried.check(use_case_id))["simulation"]["can_try_again"] is False
+    refused = await tried.again(use_case_id, 1)
+    assert (refused.status_code, refused.json()["detail"]) == (409, TESTED_SINCE)
+
+    path = f"/api/v1/use-cases/{use_case_id}/schedule"
+    time = {"day": "every_day", "at": "06:45", "expected_version": page["version"]}
+    saved = await tried.own.lab.call("alice", "PUT", path, time)
+    assert saved.status_code == 200, saved.text
+    await tried.simulations.settle()
+    page = (await tried.own.lab.call("alice", "GET", f"/api/v1/use-cases/{use_case_id}")).json()
+    assert page["state"] == "draft" and page["test_run_refused"] is not None
+    assert (await tried.check(use_case_id))["simulation"]["can_try_again"] is True

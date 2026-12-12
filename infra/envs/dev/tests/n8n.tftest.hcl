@@ -183,6 +183,38 @@ run "n8n_and_bootstrap_get_the_same_guards_and_n8n_has_no_allow_list" {
     condition     = local.apps.n8n.env.WAB_REQUEST_TIMEOUT_SECONDS == "30"
     error_message = "n8n's own blocks must give up on a read after 30 seconds a try, as platform-api's stop words say (ADR 0056)."
   }
+
+  assert {
+    condition = (
+      local.apps.n8n.env.N8N_SSRF_PROTECTION_ENABLED == "true" &&
+      startswith(local.apps.n8n.env.N8N_SSRF_BLOCKED_IP_RANGES, "default,") &&
+      alltrue([
+        for range in ["100.64.0.0/10", "168.63.129.16/32", "224.0.0.0/4", "240.0.0.0/4", "::/128"] :
+        contains(split(",", local.apps.n8n.env.N8N_SSRF_BLOCKED_IP_RANGES), range)
+      ]) &&
+      local.apps.n8n.env.N8N_SSRF_ALLOWED_HOSTNAMES == "platform-api" &&
+      local.apps.n8n.env.WAB_API_URL == "http://platform-api:8001" &&
+      !contains(keys(local.apps.n8n.env), "N8N_SSRF_ALLOWED_IP_RANGES") &&
+      !contains(keys(local.jobs.bootstrap.env), "N8N_SSRF_PROTECTION_ENABLED")
+    )
+    error_message = "n8n's SSRF protection must be on, refuse n8n's own ranges and the checker's, and allow by name only our API's door (ADR 0059, DG-NET)."
+  }
+
+  assert {
+    condition = (
+      local.apps["platform-api"].env.WAB_API_URL == local.apps.n8n.env.WAB_API_URL &&
+      local.internal_ports["platform-api"] == [8001] &&
+      local.ingress["platform-api"].target_port == 8000 &&
+      local.apps["platform-api"].env.AUTH_MODE == "oidc" &&
+      !contains(keys(local.apps["platform-api"].env), "WAB_API_OWN_NETWORK")
+    )
+    error_message = "platform-api must read n8n's WAB_API_URL and open its port inside the environment alone, and the public ingress stays on 8000 with Entra sign-in, which a block reaches as anyone on the internet does. Container Apps has no network of its own for the door (DG-NET)."
+  }
+
+  assert {
+    condition     = sort(keys(local.ingress)) == sort(keys(local.callers_need_a_key))
+    error_message = "Every app with ingress must say in local.callers_need_a_key how it refuses a caller without its own key. A block in n8n reaches any of them through the environment's shared ingress by writing its name in a Host header (DG-NET)."
+  }
 }
 
 run "the_task_runner_holds_none_of_n8n_s_secrets_and_no_identity" {
@@ -219,8 +251,8 @@ run "n8n_s_editor_opens_to_every_address_without_a_list" {
   }
 
   assert {
-    condition     = local.apps["platform-api"].env["N8N_STAFF_ACCESS"] == "on"
-    error_message = "Staff get n8n accounts while its editor is open."
+    condition     = length(setintersection(keys(local.apps["platform-api"].env), ["N8N_STAFF_ACCESS", "N8N_EDITOR_URL"])) == 0
+    error_message = "Staff get no accounts in the platform's n8n, even with its editor open (ADR 0058, decision 5)."
   }
 }
 
@@ -228,8 +260,8 @@ run "n8n_s_editor_stays_internal_while_the_switch_is_off" {
   command = apply
 
   assert {
-    condition     = !local.ingress.n8n.external && output.n8n_editor_url == "" && !contains(keys(local.apps["platform-api"].env), "N8N_STAFF_ACCESS")
-    error_message = "With the switch off, n8n stays internal and staff get no n8n accounts."
+    condition     = !local.ingress.n8n.external && output.n8n_editor_url == ""
+    error_message = "With the switch off, n8n stays internal."
   }
 }
 

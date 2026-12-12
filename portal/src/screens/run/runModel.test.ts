@@ -11,6 +11,7 @@ import type { BlockKind } from '../../api/types'
 import { runId } from '../../stream/brand'
 import { parseEvent, type RunEvent } from '../../stream/parse'
 import { emptyModel, fold, foldAll, isFinished, stationsOf, type PlanBlock, type RunModel, type Station } from './runModel'
+import { lineOf } from './words'
 
 interface Raw {
   readonly run_id: string
@@ -68,18 +69,18 @@ describe('a run that was approved and wrote its ticket', () => {
 
   it('names the steps from the plan, the gate as asking for a yes, and puts the agent above its step', () => {
     const stations = line(model)
-    expect(stations.map((s) => s.label)).toEqual(['Started by Alice', 'Read every source', 'Ask for approval', 'Create Jira tickets'])
+    expect(stations.map((s) => s.label)).toEqual(['Started by Alice', 'Read every source', 'Ask an Approver', 'Create Jira tickets'])
     expect(stations.map((s) => s.icon)).toEqual(['person', 'read', 'gate', 'write'])
     expect(stations.map((s) => s.agent)).toEqual([null, { id: 'version_checker', display: 'Version checker' }, null, null])
   })
 
   it('says the version checker’s step in the sketch’s words, and the write in the plan’s', () => {
     const cardRun = replay(card)
-    expect(line(cardRun, planOf(cardUseCase.plan)).map((s) => s.label)).toEqual(['Started by Alice', 'Check release', 'Ask for approval', 'Create Jira tickets'])
+    expect(line(cardRun, planOf(cardUseCase.plan)).map((s) => s.label)).toEqual(['Started by Alice', 'Check release', 'Ask an Approver', 'Create Jira tickets'])
   })
 
   it('draws the same line without a plan, naming steps after their agents', () => {
-    expect(line(model, null).map((s) => s.label)).toEqual(['Started by Alice', 'Version checker', 'Ask for approval', 'Write in Jira'])
+    expect(line(model, null).map((s) => s.label)).toEqual(['Started by Alice', 'Version checker', 'Ask an Approver', 'Write in Jira'])
   })
 
   it('starts with the schedule’s clock when the schedule started the run', () => {
@@ -274,7 +275,7 @@ describe('a report to support', () => {
 describe('a Tell block', () => {
   const done = replay(success)
   const next = done.seq + 1
-  const posted = 'Posted to CODESparks Ops and emailed the team\'s list.'
+  const posted = 'Posted to CODESparks Ops and emailed the team’s list.'
 
   it('says in the activity what it sent, in the platform\'s words, and leaves the run as it was', () => {
     const told = fold(done, event(next, 'told', { block: 'Tell the team', status: 'sent', line: posted }))
@@ -283,9 +284,57 @@ describe('a Tell block', () => {
   })
 
   it('marks a notice the flow did not confirm', () => {
-    const line = 'Not confirmed: the Tell flow answered 502. It is not sent again.'
+    const line = 'Not confirmed: Teams answered 502. It is not sent again.'
     const told = fold(done, event(next, 'told', { block: 'Tell the team', status: 'not_confirmed', line }))
     expect(told.chat.at(-1)).toMatchObject({ kind: 'told', line, bad: true })
+  })
+})
+
+describe('a key renewed after the version was deployed', () => {
+  const done = replay(success)
+  const said = "Jira’s key was renewed by Carol on 4 Dec, 10:02, after this version was deployed."
+  const renewed = parseEvent(
+    { run_id: 'run_01JB9', seq: done.seq + 1, ts: '2026-12-04T02:20:00Z', actor: { kind: 'platform', id: 'platform', display: 'Platform' }, summary: said, kind: 'key_renewed', data: { system: 'Jira', by: 'Carol', at: '2026-12-04T02:02:00Z' } },
+    runId('run_01JB9'),
+  )
+
+  it('says so in the activity, in the platform\'s words, quietly, and leaves the run as it was', () => {
+    if (!renewed.ok) throw new Error(renewed.problem)
+    const model = fold(done, renewed.event)
+    const item = model.chat.at(-1)
+    expect(item && lineOf(item, (id) => id, null)).toEqual({ speaker: { kind: 'platform' }, text: said, tone: 'plain' })
+    expect(model.phase).toEqual(done.phase)
+  })
+})
+
+describe('a Tell block that sent nothing', () => {
+  /** Walkthrough 2, E-10: a test run's Tell said it would have posted and sent nothing, and the line drew it Done. */
+  const READ_AND_TELL: PlanBlock[] = [
+    { key: 'read', name: 'Read langgraph releases', kind: 'step', icon: 'read' },
+    { key: 'tell', name: 'Post releases in Teams', kind: 'step', icon: 'write' },
+  ]
+  const ran = (status: string, line: string) =>
+    foldAll(emptyModel, [
+      event(1, 'run_created', { trigger: 'person', started_by: 'carol', use_case_id: 'uc_1', use_case_version: 1 }),
+      event(2, 'told', { block: 'Post releases in Teams', status, line }),
+      event(3, 'run_succeeded', { outcome: 'nothing_to_write' }),
+    ])
+
+  it('is never drawn Done, and says it sent nothing', () => {
+    const stations = line(ran('would_have_sent', 'Would have posted to CODESparks Ops. Nothing was sent in a test run.'), READ_AND_TELL)
+    expect(shape(stations)).toEqual(['trigger:done:idle', 'read:done:idle', 'tell:skip:idle'])
+    expect(stations.at(-1)?.under).toEqual({ kind: 'note', text: 'Nothing sent' })
+    expect(shape(line(ran('nothing_to_report', 'Nothing to report, so nothing was sent.'), READ_AND_TELL)).at(-1)).toBe('tell:skip:idle')
+  })
+
+  it('is drawn Done, with a note, once the practice Teams copy shows its card', () => {
+    const stations = line(ran('posted_in_practice', 'Posted in CODESparks Ops, in the practice Teams copy. Nothing reaches the real Teams.'), READ_AND_TELL)
+    expect(shape(stations).at(-1)).toBe('tell:done:idle')
+    expect(stations.at(-1)?.under).toEqual({ kind: 'note', text: 'Posted in the practice Teams copy' })
+  })
+
+  it('is drawn Done once it sent', () => {
+    expect(shape(line(ran('sent', 'Posted to CODESparks Ops.'), READ_AND_TELL)).at(-1)).toBe('tell:done:idle')
   })
 })
 
@@ -469,14 +518,14 @@ describe('a read that failed, and where each read came from', () => {
   })
 
   it('says a card’s read that failed with its problem, source and repository, and finds no release in it', () => {
-    const model = fold({ problem: 'GitHub answered 404 Not Found.', source: 'GitHub', repo: 'fastapi/fastapi' })
+    const model = fold({ problem: 'GitHub couldn’t find that repository, or its key can’t see it.', source: 'GitHub', repo: 'fastapi/fastapi' })
     expect(model.release).toBeNull()
-    expect(model.chat).toMatchObject([{ kind: 'checked', newest: null, problem: 'GitHub answered 404 Not Found.', source: 'GitHub', software: 'fastapi/fastapi' }])
+    expect(model.chat).toMatchObject([{ kind: 'checked', newest: null, problem: 'GitHub couldn’t find that repository, or its key can’t see it.', source: 'GitHub', software: 'fastapi/fastapi' }])
   })
 
   it('says a software check that could not read one as failed too, naming the software and where it looked', () => {
-    const model = fold({ software_id: 'sw_1', state: 'cant_check', newest: null, software: 'Express', source: 'npm', problem: 'npm answered 404 Not Found.' }, 'read_source')
-    expect(model.chat).toMatchObject([{ kind: 'checked', newest: null, problem: 'npm answered 404 Not Found.', source: 'npm', software: 'Express' }])
+    const model = fold({ software_id: 'sw_1', state: 'cant_check', newest: null, software: 'Express', source: 'npm', problem: 'npm couldn’t find that package.' }, 'read_source')
+    expect(model.chat).toMatchObject([{ kind: 'checked', newest: null, problem: 'npm couldn’t find that package.', source: 'npm', software: 'Express' }])
   })
 
   it('keeps a read that worked but could not be checked apart from a read that failed', () => {
@@ -493,5 +542,43 @@ describe('a read that failed, and where each read came from', () => {
   it('names where a good read came from, and which software', () => {
     const model = fold({ releases: 2, tags: ['0.165.0', '0.164.0'], source: 'GitHub', repo: 'fastapi/fastapi' })
     expect(model.chat).toMatchObject([{ kind: 'checked', newest: '0.165.0', problem: null, source: 'GitHub', software: 'fastapi/fastapi' }])
+  })
+
+  it('keeps what the software check made of the newest release: not newer than our version, or the first check (walk 10, minor 10)', () => {
+    const model = fold({ software_id: 'sw_1', state: 'starting_point', newest: '1.2.25', software: 'LangGraph', source: 'GitHub' }, 'read_source')
+    expect(model.chat).toMatchObject([{ kind: 'checked', newest: '1.2.25', state: 'starting_point' }])
+    expect(fold({ releases: 1, tags: ['0.165.0'], source: 'GitHub', repo: 'fastapi/fastapi' }).chat).toMatchObject([{ kind: 'checked', state: null }])
+  })
+})
+
+describe('a declined run of n8n blocks, once n8n’s record is in (walk 10, minor 2)', () => {
+  const plan = planOf([
+    { key: 'step_1', name: 'Edit Fields', kind: 'step' },
+    { key: 'step_2', name: 'Ask an Approver', kind: 'approval' },
+    { key: 'step_3', name: 'Edit Fields1', kind: 'step' },
+  ])
+  const bob = { kind: 'user', id: 'bob', display: 'Bob' }
+  const steps = [{ index: 0, label: 'Team approver', status: 'open', post: 'waiting', sent_to: [], sent_at: null, decided_by: null, decided_at: null, reason: null }]
+  const model = foldAll(emptyModel, [
+    event(1, 'run_created', { started_by: 'carol', use_case_id: 'uc_nw8', trigger: 'person' }),
+    event(2, 'approval_requested', { approval_id: 'apr_1', link: '/approvals/apr_1', steps }),
+    event(3, 'approval_decided', { approval_id: 'apr_1', by: 'bob', step: 0, verdict: 'decline', digest: 'sha256:1' }, bob),
+    event(4, 'run_rejected', { by: 'bob', step: 0, reason: null }),
+  ])
+
+  it('draws the Ask step declined, though n8n ran it, and the step after it not run', () => {
+    const ran = { states: { 'Edit Fields': 'done' as const, 'Ask an Approver': 'done' as const }, from_n8n: true }
+    expect(stationsOf(model, plan, STARTED, ran).map((s) => `${s.label}: ${s.state}`)).toEqual(['Started by Alice: done', 'Edit Fields: done', 'Ask an Approver: no', 'Edit Fields1: notrun'])
+  })
+
+  it('draws an approved Ask step done from the same record', () => {
+    const yes = foldAll(emptyModel, [
+      event(1, 'run_created', { started_by: 'carol', use_case_id: 'uc_nw8', trigger: 'person' }),
+      event(2, 'approval_requested', { approval_id: 'apr_1', link: '/approvals/apr_1', steps }),
+      event(3, 'approval_decided', { approval_id: 'apr_1', by: 'bob', step: 0, verdict: 'approve', digest: 'sha256:1' }, bob),
+      event(4, 'run_succeeded', { outcome: 'nothing_to_write' }),
+    ])
+    const ran = { states: { 'Edit Fields': 'done' as const, 'Ask an Approver': 'done' as const, 'Edit Fields1': 'done' as const }, from_n8n: true }
+    expect(stationsOf(yes, plan, STARTED, ran).map((s) => s.state)).toEqual(['done', 'done', 'done', 'done'])
   })
 })

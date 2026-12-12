@@ -32,6 +32,7 @@ from agent_runtime.release_source import (
     RetryPolicy,
     SourceRejected,
     SourceUnavailable,
+    SourceUnreadable,
     candidates,
     could_not_check,
     failed,
@@ -135,7 +136,7 @@ class Watching:
             return Address(full_name=repo)
         try:
             name = self._source.current_name(repo)
-        except SourceRejected, SourceUnavailable:
+        except SourceRejected, SourceUnavailable, SourceUnreadable:
             return Address()
         return Address(full_name=name if re.fullmatch(REPO_PATTERN, name) else None)
 
@@ -233,7 +234,7 @@ def ticket_for(item: SoftwareToCheck, finding: Finding) -> ProposedIntent:
         reason = f"{name} {finding.newest} is out, and we run {our}"
     urgent = is_urgent(finding)
     if urgent:
-        # The ticket still waits for an Approver, like any other (ADR 0025).
+        # Urgent changes only the words. The ticket goes the same way as any other (ADR 0025).
         title = f"Urgent: {title}"
         reason = f"{reason}, which has a critical known vulnerability"
     return ProposedIntent(
@@ -472,7 +473,7 @@ def _cannot_check(
     item: SoftwareToCheck, finding: Finding, *, unreadable: bool, more: bool
 ) -> Draft:
     start = (
-        f"I could not read {item.name}'s releases"
+        f"I could not read {item.name}’s releases"
         if unreadable
         else f"I could not check {item.name}"
     )
@@ -549,7 +550,7 @@ def _vulnerabilities_to_room(item: SoftwareToCheck, looked: Looked) -> Draft:
         text += f" {tag_list(urgent)} {'is' if len(urgent) == 1 else 'are'} critical."
     if looked.unscored:
         text += (
-            f" NVD did not score {looked.unscored} of them, so those show the advisory's "
+            f" NVD did not score {looked.unscored} of them, so those show the advisory’s "
             "own severity."
         )
     if not looked.all_read:

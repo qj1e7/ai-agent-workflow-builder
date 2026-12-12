@@ -5,6 +5,7 @@ import capabilitiesTrouble from '../../../../contracts/fixtures/planner/capabili
 import part from '../../../../contracts/fixtures/planner/answer.part.json'
 import question from '../../../../contracts/fixtures/planner/answer.question.json'
 import refused from '../../../../contracts/fixtures/planner/answer.refused.json'
+import refusedSwitch from '../../../../contracts/fixtures/planner/answer.refused.switch.json'
 import setupCard from '../../../../contracts/fixtures/planner/answer.setup_card.json'
 import watchlist from '../../../../contracts/fixtures/planner/answer.watchlist.json'
 import stoppedUseCase from '../../../../contracts/fixtures/builder/use-case.stopped.json'
@@ -12,6 +13,7 @@ import statusesFixture from '../../../../contracts/fixtures/watchlist/statuses.j
 import type { Row } from '../workflows/workflow'
 import type { CantReply, CapabilitiesView, PartReply, PlannerReply, SetupCardReply, UseCaseView, WatchlistReply, WatchlistView } from '../../api/types'
 import {
+  capabilityCard,
   capabilityGroups,
   oneWorkflowSay,
   workflowsSay,
@@ -21,6 +23,7 @@ import {
   lineText,
   needsSay,
   refusalNext,
+  readOut,
   sayOf,
   startingPoints,
   startSteps,
@@ -104,7 +107,7 @@ describe('a can’t row', () => {
   it('keeps its text and its note apart', () => {
     const line = cantLine(CANT.cant[0]!)
     expect(line.text).toBe('email it to the team')
-    expect(line.note).toBe('I can\'t send email yet.')
+    expect(line.note).toBe('I can’t send email yet.')
   })
 
   it('shows the note in place of empty text, and a plain line when it has neither', () => {
@@ -123,12 +126,21 @@ describe('the sentence for each answer', () => {
   it('never promises more than the answer’s own kind', () => {
     expect(sayOf({ ...(answers['card'] as SetupCardReply), similar: null })).toBe('Here’s what I understood. Pick the missing part.')
     expect(sayOf(answers['card']!), 'a workflow of the same name leads with the one they have').toBe('You already have this one.')
+    expect(sayOf(answers['card']!, 'operator', { plan: null, matches: [], open: 1 }), 'once Set up another draws the card, its lead follows the card (walk 5, M1-03)').toBe('Here’s what I understood. Pick the missing part.')
     expect(sayOf(answers['part']!), 'the sketch leads every set-up card the same way, a cross or not, and counts the open parts').toBe('Here’s what I understood. Pick the missing part.')
     expect(sayOf(answers['cant']!)).toBe('I can’t do all of that, but I can set up something close.')
-    expect(sayOf({ ...CANT, alternative: null }), 'its one-line card says it').toBeNull()
+    const instead = { ...CANT, alternative: null, cant: CANT.cant.map((row) => ({ ...row, instead: 'Run results show here, in the chat.' })) }
+    expect(sayOf(instead), 'its one-line card says it').toBeNull()
     const own = { ...CANT, alternative: null, cant: CANT.cant.map((row) => ({ ...row, instead: null })) }
     expect(sayOf(own)).toBe('I can’t do that yet.')
-    expect(sayOf(answers['refused']!)).toBe('I can’t set that up. Anything that changes data waits for approval, every time.')
+    expect(sayOf(answers['refused']!)).toBe('I can’t do that part.')
+  })
+
+  it('reads out an ask to turn approval off, whose crossed part is its only sentence, so the region never keeps the answer before', () => {
+    const reply = refusedSwitch as PlannerReply
+    expect(readOut(reply, sayOf(reply))).toBe('Only an Approver can change this in Settings, Approval.')
+    expect(readOut(refused as PlannerReply, 'I can’t do that part.'), 'a sentence on the page is read as it is').toBe('I can’t do that part.')
+    expect(readOut({ trace_id: null, answer: 'ideas', parts: [] }, null), 'an answer that says its own sentence later').toBeNull()
   })
 
   it('says a question answer in the Planner’s own words, not in fixed text', () => {
@@ -176,10 +188,10 @@ describe('the lists Home shows without being asked', () => {
     expect(groups).not.toHaveProperty('notYet')
   })
 
-  it('hold only what software versioning uses, and every one of those', () => {
+  it('hold what the platform can do, the drafter too, and every one of those', () => {
     const groups = capabilityGroups(CAPS)
     const focus = CAPS.capabilities.filter((entry) => entry.focus)
-    expect(focus.map((entry) => entry.id).sort()).toEqual(['github.releases', 'jira.create', 'packages.versions', 'teams.ask'])
+    expect(focus.map((entry) => entry.id).sort()).toEqual(['confluence.read', 'github.releases', 'jira.create', 'jira.read', 'packages.versions', 'runs.explain', 'summarise', 'teams.ask', 'workflows.change', 'workflows.draft', 'workflows.explain'])
     expect(groups.can.map((entry) => entry.id).sort()).toEqual(focus.map((entry) => entry.id).sort())
   })
 
@@ -200,6 +212,14 @@ describe('the lists Home shows without being asked', () => {
     expect(whyNot(groups.setup[0]!)).not.toBe('')
   })
 
+  it('are the lines the chat’s What I can do card lists too (walk 3, H-00 and H-01)', () => {
+    for (const view of [CAPS, capabilitiesTrouble as CapabilitiesView]) {
+      const groups = capabilityGroups(view)
+      const lists = [...groups.can, ...groups.setup].map((entry) => entry.id).sort()
+      expect(capabilityCard(view).can.map((entry) => entry.id).sort()).toEqual(lists)
+    }
+  })
+
   it('offers only examples that set something up, which the platform vouches for', () => {
     expect(startingPoints(CAPS)).toEqual(['Keep track of the LangGraph version'])
   })
@@ -216,13 +236,13 @@ describe('How to start, from the registry', () => {
     expect(startSteps(CAPS)).toEqual([
       'Tell me what should run by itself, in your own words, like “Keep track of the LangGraph version”.',
       'Check the card I make, and change anything I guessed.',
-      'Press Turn on. I do a test run, which writes nothing, and turn it on if the test passes.',
-      'Nothing is written until an Approver approves it in Teams.',
+      'Press Deploy to live. I do a test run, which writes nothing, and turn it on if the test passes.',
+      'Where an Ask an Approver step comes before a write, the write waits for an Approver on each run. Without one, it is made with no approval. Approvers get a notice in Teams and decide in the Portal.',
     ])
   })
 
   it('names Teams only while the platform can ask there, and no example it doesn’t have', () => {
-    expect(startSteps(withTeams('needs_setup')).at(-1)).toBe('Nothing is written until an Approver approves it.')
+    expect(startSteps(withTeams('needs_setup')).at(-1)).toBe('Where an Ask an Approver step comes before a write, the write waits for an Approver on each run. Without one, it is made with no approval.')
     expect(startSteps({ ...CAPS, examples: [] })[0]).toBe('Tell me what should run by itself, in your own words.')
   })
 })
@@ -236,6 +256,11 @@ describe('Check my workflows counts what its rows show', () => {
     const rows = [row('a', 'failed'), row('b', 'awaiting_approval'), row('c', null), row('d', 'succeeded'), row('e', 'working')]
     expect(workflowsSay(rows)).toBe('You have 5 workflows. 1 stopped, 1 is waiting for approval, 1 is running.')
     expect(workflowsSay([row('c', null), row('d', 'succeeded')])).toBe('You have 2 workflows. None needs you.')
+  })
+
+  it('tells a workflow the platform turned off from one a person paused', () => {
+    const off: Row = { useCase: { ...caseOf('t', 'on', null), state: 'changed_outside' }, action: null }
+    expect(workflowsSay([row('p', null, 'paused'), off])).toBe('You have 2 workflows. 1 is paused, 1 was turned off.')
   })
 })
 
@@ -290,6 +315,21 @@ describe('Check my workflows about the one workflow they have', () => {
     }
     const unmoved = oneWorkflowSay(one({ move_refused: 'Not running. n8n did not take it yet.' }), NOW, nameOf)
     expect(unmoved, 'a workflow with no schedule that could not move says Not running as a next run too').toMatch(/ Next run: Not running\.$/)
+  })
+
+  it('names the step the workflow’s page offers when the platform turned it off (walk 6, S6-01)', () => {
+    const moved = one({ state: 'changed_outside', turned_off: 'system_moved', changed_outside: ["Jira's address or account changed."] })
+    expect(oneWorkflowSay(moved, NOW, nameOf, 'operator', 'Deploy to live again to turn it back on.')).toBe(`“${PLANTED}” is turned off. Jira’s address or account changed. Deploy to live again to turn it back on. It hasn’t run yet.`)
+    const refused = 'It can’t go live again as it is. Change it through a sandbox copy, then deploy the change to live.'
+    expect(oneWorkflowSay(moved, NOW, nameOf, 'operator', refused), 'a refused Deploy to live again is never named (walk 7, minor 2)').toBe(
+      `“${PLANTED}” is turned off. Jira’s address or account changed. ${refused} It hasn’t run yet.`,
+    )
+    const changed = one({ state: 'changed_outside', turned_off: 'changed_in_n8n', changed_outside: ['Deleted “Ask an Approver”.'] })
+    expect(oneWorkflowSay(changed, NOW, nameOf)).toBe(
+      `“${PLANTED}” is turned off. It was changed outside the platform. In n8n: Deleted “Ask an Approver”. Put back the approved version to undo the change. It hasn’t run yet.`,
+    )
+    expect(oneWorkflowSay(changed, NOW, nameOf, 'approver')).toContain('An Operator can put back the approved version.')
+    expect(oneWorkflowSay({ ...changed, deployed_with_approval_off: true }, NOW, nameOf)).toContain('Put back the deployed version')
   })
 
   it('names no next run while it is paused, and says how its last run went', () => {

@@ -1,4 +1,5 @@
-import { useEffect, useId, useRef, useState } from 'react'
+import { useEffect, useId, useRef, useState, type ReactNode } from 'react'
+import type { PartView } from '../../api/types'
 import { Link } from '../../ui/Link'
 import { useErrorWords } from '../../api/context'
 import { newIdempotencyKey } from '../../api/idempotency'
@@ -111,4 +112,9 @@ export function AskTheTeam({ capability, starter, label = 'Ask the team', second
       ) : null}
     </div>
   )
+}
+
+/** Ask the team beside a part the Planner can’t do yet, with what they typed in the note: on the set-up card and above a drafted card alike. */
+export function askTheTeamOfCant(typed: string): (part: PartView) => ReactNode {
+  return (part) => (part.reason === 'cant_do' ? <AskTheTeam capability={part.text} starter={`I asked the Planner for: ${typed}\n\nWhat it can’t do yet: ${part.text}`} /> : null)
 }

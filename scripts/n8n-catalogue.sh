@@ -71,6 +71,11 @@ size=$(wc -c <"$work/catalogue.json" | tr -d ' ')
 if [ "$mode" = write ]; then
   cp "$work/catalogue.json" "$file"
   echo "Wrote $file: $blocks blocks in $size bytes, from $pin."
+  # The safety checker's copy of the types and the blocks n8n starts runs at, which
+  # tests/test_n8n_catalogue.py holds to the catalogue.
+  (cd platform-api && uv run --locked --quiet python -m platform_api.n8n_catalogue \
+    --types "../$file") >"$work/n8n_types.json"
+  cp "$work/n8n_types.json" platform-api/src/platform_api/orchestration/n8n_types.json
 elif cmp -s "$work/catalogue.json" "$file"; then
   echo "$file holds the $blocks blocks $pin serves."
 else

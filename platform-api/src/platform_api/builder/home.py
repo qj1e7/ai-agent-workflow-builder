@@ -1,4 +1,4 @@
-from collections.abc import Callable, Sequence
+from collections.abc import Awaitable, Callable, Mapping, Sequence
 from datetime import datetime
 from typing import Protocol
 
@@ -10,9 +10,9 @@ from platform_api.builder.models import (
     UseCaseView,
     WatchedSoftwareView,
     fix_of,
+    stops_wait_in,
 )
 from platform_api.builder.paging import Cursor, Place, cursor_text, page_of
-from platform_api.builder.planner import ChangedInN8nReply
 from platform_api.builder.service import Builder
 from platform_api.builder.team_requests import (
     FOLLOWING_UP,
@@ -20,7 +20,7 @@ from platform_api.builder.team_requests import (
     FollowingUpPage,
     TeamRequests,
 )
-from platform_api.monitoring import Advice, RunFailedData, explain_failure, what_happened
+from platform_api.monitoring import Advice, explain_failure, what_happened
 from platform_api.orchestration import (
     Ask,
     Because,
@@ -37,7 +37,8 @@ from platform_api.orchestration import (
     Stopped,
     Waiting,
     confirmation_summary,
-    set_up_link,
+    deploy_link,
+    without_stops_of,
 )
 from platform_api.shared import ApprovalId, Principal, Role, RunId, UserId
 from platform_api.wire import FailureReason, RepoName, Trigger, WireModel
@@ -127,6 +128,12 @@ class DeclinedItem(WireModel):
     decline_reason: str | None = Field(
         description="Why the Approver declined, when they gave a reason."
     )
+    test_refused: str | None = Field(
+        default=None,
+        description="For a draft, why Do a test run again would make no run, in words to show, "
+        "as the press would answer (ADR 0061, amended 6 Dec 2026). Null when it would start, "
+        "and for a workflow that isn't a draft. The Portal offers it only when this is null.",
+    )
 
 
 class QuestionItem(WireModel):
@@ -143,13 +150,18 @@ class QuestionItem(WireModel):
     text: str
 
 
-class SetUpApprovalItem(WireModel):
-    """A drafted workflow's set-up approval that this person may decide now (ADR 0051)."""
+class DeployApprovalItem(WireModel):
+    """A drafted workflow's deploy approval that this person may decide now (ADR 0051)."""
 
     approval_id: str
     drafted_id: str
     name: str
     sent_by_name: str
+    made_by_name: str | None = Field(
+        default=None,
+        description="Whose draft it is, by name, as its approval page's heading names them beside "
+        "sent_by_name. Null for a fix, a change or Deploy to live again.",
+    )
     sent_at: datetime
     link: str = Field(description="Its approval page, as the Teams card opens it.")
 
@@ -194,13 +206,16 @@ class FixItem(WireModel):
     use_case_id: str
     use_case_name: str
     why: FixReason = Field(
-        description="Why it can't run: its version needs a fix, or the safety checker refused "
-        "its writes."
+        description="Why it can't run: no deploy record counts for its version in use "
+        "(not_deployed), it has a stop the safety checker found (cant_run), or, for an "
+        "Operator, the platform turned it off because a system it uses moved (system_moved, "
+        "its deploy-again answer names the way back) or it was changed in n8n (changed_in_n8n, "
+        "Put back does)."
     )
 
 
 def fix_items(use_cases: Sequence[UseCaseView], operator: bool) -> list[FixItem]:
-    """The workflows that are on and can't run, which this person has a button for."""
+    """The workflows that need someone before they can run, as `fix_of` names them."""
     return [
         FixItem(use_case_id=u.use_case_id, use_case_name=u.name, why=why)
         for u in use_cases
@@ -300,8 +315,8 @@ class HomeOut(WireModel):
         description="Pass it as `after` to `/api/v1/home/needs` for the rest of approvals, "
         "stopped, declined and questions_for_me. Null when all are here."
     )
-    setup_approvals: list[SetUpApprovalItem] = Field(
-        description="Drafted workflows' set-up approvals this person may decide now, the newest "
+    deploy_approvals: list[DeployApprovalItem] = Field(
+        description="Drafted workflows' deploy approvals this person may decide now, the newest "
         "first. They are part of Needs you, and the Teams button counts them with the runs."
     )
     drafts: list[DraftItem] = Field(description="An Operator's own drafts, the last saved first.")
@@ -322,11 +337,14 @@ class HomeOut(WireModel):
         "leave after 30 days."
     )
     coming_up: ComingUp | None = Field(description="The workflow that runs next, if any.")
-    workflows: int = Field(description="How many workflows the team has.")
+    workflows: int = Field(
+        description="How many rows this person sees on Workflows: the team's workflows, and for "
+        "an Operator the drafted workflows they described that aren't set up yet."
+    )
     fixes: list[FixItem] = Field(
-        description="Workflows that are on and can't run, which this person has a button for: a "
-        "version that needs a fix, or writes the safety checker refused (for an Operator). They "
-        "are part of Needs you."
+        description="Workflows that can't run, which this person has a button for: a version "
+        "that needs a fix, or, for an Operator, one the platform turned off. They are part of "
+        "Needs you."
     )
     addresses: list[AddressItem] = Field(
         description="For an Operator, the watched software whose repository GitHub moved or "
@@ -338,10 +356,6 @@ class HomeOut(WireModel):
         "out soon, as the last check left them, and the AI model while none is set up, as its "
         "settings say now. Home never starts a check."
     )
-    changed_in_n8n: list[ChangedInN8nReply] = Field(
-        description="For an Operator, the versions published in n8n's editor in the last day, "
-        "the newest first, at most 10, each as the chat's Changed in n8n card shows it."
-    )
 
 
 class RunsForPerson(Protocol):
@@ -350,6 +364,10 @@ class RunsForPerson(Protocol):
 
 class SetUpsForHome(Protocol):
     async def waiting_for(self, principal: Principal) -> list[SetUpState]: ...
+
+
+type Makers = Callable[[Sequence[str]], Awaitable[Mapping[str, UserId]]]
+"""Whose draft each deploy approval asks about, by the id it is filed under."""
 
 
 class ConnectionsForHome(Protocol):
@@ -415,19 +433,16 @@ def _approval(ask: Ask, names: dict[UserId, str]) -> ApprovalItem:
 
 def _stopped(stop: Stopped) -> StoppedItem:
     run = stop.run
-    failure = RunFailedData(
-        stage=stop.stage, reason=stop.reason, retryable=stop.retryable, message=stop.message
-    )
     return StoppedItem(
         run_id=run.run_id,
         use_case_id=run.use_case_id,
         use_case_name=run.use_case_name,
         started_at=run.started_at,
         stopped_at=stop.stopped_at,
-        reason=stop.reason,
+        reason=stop.failure.reason,
         retryable=stop.retryable,
-        what_happened=what_happened(failure),
-        advice=explain_failure(failure),
+        what_happened=what_happened(stop.failure),
+        advice=explain_failure(stop.failure, stop.retry),
     )
 
 
@@ -486,15 +501,16 @@ def _confirmation(row: ConfirmationRow) -> ConfirmationItem:
     )
 
 
-def _set_up(state: SetUpState) -> SetUpApprovalItem:
+def _set_up(state: SetUpState, maker: str | None) -> DeployApprovalItem:
     request = state.request
-    return SetUpApprovalItem(
+    return DeployApprovalItem(
         approval_id=request.id,
         drafted_id=request.drafted_id,
         name=request.name,
         sent_by_name=state.names.get(request.sent_by, "Someone"),
+        made_by_name=maker,
         sent_at=request.created_at,
-        link=set_up_link(request.id),
+        link=deploy_link(request.id),
     )
 
 
@@ -548,7 +564,10 @@ def _part[R](
 
 
 def _needs_page(
-    runs: PersonRuns, live: set[str], names: dict[UserId, str], after: Cursor | None
+    runs: PersonRuns,
+    live: set[str],
+    names: dict[UserId, str],
+    after: Cursor | None,
 ) -> NeedsPage:
     stopped = [s for s in runs.stopped if s.run.use_case_id in live]
     declined = [d for d in runs.declined if d.run.use_case_id in live]
@@ -610,6 +629,36 @@ class Home:
         self._connections = connections
         self._addresses = addresses
         self._setups = setups
+        self._drafted: Callable[[Principal], Awaitable[int]] | None = None
+        self._makers: Makers | None = None
+
+    def counts_drafted(self, listed: Callable[[Principal], Awaitable[int]]) -> None:
+        """How many drafted workflows Workflows lists for a person, bound once they are built."""
+        self._drafted = listed
+
+    def reads_makers(self, makers: Makers) -> None:
+        """Whose draft each deploy approval asks about, bound once drafted workflows are built."""
+        self._makers = makers
+
+    async def _deploy_approvals(
+        self, viewer: Principal, names: Mapping[UserId, str]
+    ) -> list[DeployApprovalItem]:
+        """The deploy approvals this person may decide now, each naming the draft's maker beside
+        its sender, as its approval page does."""
+        states = [] if self._setups is None else await self._setups.waiting_for(viewer)
+        ids = [state.request.drafted_id for state in states]
+        makers: Mapping[str, UserId] = (
+            {} if self._makers is None or not ids else await self._makers(ids)
+        )
+        return [
+            _set_up(
+                state,
+                None
+                if (maker := makers.get(state.request.drafted_id)) is None
+                else names.get(maker, "Someone"),
+            )
+            for state in states
+        ]
 
     async def _names(self) -> dict[UserId, str]:
         return {p.user_id: p.display for p in await self._people.listed()}
@@ -619,7 +668,24 @@ class Home:
         the first page, as Home has it."""
         use_cases = (await self._builder.list_use_cases()).use_cases
         live = {u.use_case_id for u in use_cases}
-        return _needs_page(await self._runs.runs_for(viewer), live, await self._names(), after)
+        runs = without_stops_of(await self._runs.runs_for(viewer), stops_wait_in(use_cases))
+        return await self._tested_again(
+            _needs_page(runs, live, await self._names(), after), use_cases
+        )
+
+    async def _tested_again(self, page: NeedsPage, use_cases: Sequence[UseCaseView]) -> NeedsPage:
+        """Each declined test run of a draft says whether Do a test run again would start, as the
+        press would answer, so Home never offers a button the platform refuses (principle 9)."""
+        drafts = {u.use_case_id for u in use_cases if u.state == "draft"}
+        declined = [
+            item.model_copy(
+                update={"test_refused": await self._builder.test_run_refused(item.use_case_id)}
+            )
+            if item.use_case_id in drafts
+            else item
+            for item in page.declined
+        ]
+        return page.model_copy(update={"declined": declined})
 
     async def waiting_on_others(self, viewer: Principal, after: Cursor | None) -> WaitingPage:
         return _waiting_page(await self._runs.runs_for(viewer), after)
@@ -637,7 +703,15 @@ class Home:
             reverse=True,
         )
         use_cases = (await self._builder.list_use_cases()).use_cases
-        needs = _needs_page(runs, {u.use_case_id for u in use_cases}, names, None)
+        needs = await self._tested_again(
+            _needs_page(
+                without_stops_of(runs, stops_wait_in(use_cases)),
+                {u.use_case_id for u in use_cases},
+                names,
+                None,
+            ),
+            use_cases,
+        )
         waiting = _waiting_page(runs, None)
         operator = Role.OPERATOR in viewer.roles
         drafts = (await self._builder.list_drafts(viewer)).drafts if operator else []
@@ -645,10 +719,8 @@ class Home:
         connections = await self._connections.needing_attention() if operator else []
         addresses = await self._addresses.needing_attention() if operator else []
         replied = await self._requests.replied(viewer)
-        changed = [
-            card.model_copy(update={"by_name": None if card.by is None else names.get(card.by)})
-            for card in (await self._builder.changed_in_n8n(SHOWN) if operator else [])
-        ]
+        # Workflows shows drafted rows to an Operator only (I12).
+        drafted = await self._drafted(viewer) if operator and self._drafted is not None else 0
         return HomeOut(
             approvals=needs.approvals,
             approvals_total=needs.approvals_total,
@@ -663,21 +735,15 @@ class Home:
             waiting_on_others=waiting.waiting_on_others,
             waiting_on_others_total=waiting.waiting_on_others_total,
             waiting_on_others_next=waiting.next,
-            setup_approvals=[
-                _set_up(state)
-                for state in (
-                    [] if self._setups is None else await self._setups.waiting_for(viewer)
-                )
-            ],
+            deploy_approvals=await self._deploy_approvals(viewer, names),
             drafts=[_draft(d) for d in drafts],
             following_up=following.following_up,
             following_up_total=following.following_up_total,
             following_up_next=following.next,
             replied=replied,
             coming_up=_coming_up(use_cases),
-            workflows=len(use_cases),
+            workflows=len(use_cases) + drafted,
             fixes=fix_items(use_cases, operator),
             addresses=[_address(a) for a in addresses],
             connections=[_connection(c) for c in connections],
-            changed_in_n8n=changed,
         )

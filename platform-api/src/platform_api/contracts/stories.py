@@ -1,4 +1,4 @@
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
 from typing import TypedDict
@@ -7,6 +7,7 @@ from platform_api.auth import DEV_USERS
 from platform_api.builder import TEMPLATES as TEMPLATES_BY_KEY
 from platform_api.builder import Builder
 from platform_api.builder.models import TemplateList, UseCaseSchedule, UseCaseView
+from platform_api.builder.service import use_case_plan
 from platform_api.builder.templates import SOFTWARE_WATCHLIST, WATCHLIST_INSTRUCTION
 from platform_api.builder.views import template_view
 from platform_api.monitoring.agent_events import (
@@ -68,8 +69,10 @@ from platform_api.orchestration.http import (
     DecisionOut,
     DecisionView,
     FailedView,
+    GuardedStepView,
     ProposalView,
     QuestionView,
+    ReadItemView,
     RefusalOut,
     RejectedView,
     RunView,
@@ -77,17 +80,22 @@ from platform_api.orchestration.http import (
     SucceededView,
     TeamsStubMessage,
     TeamsStubMessages,
-    WorkflowFailureIn,
     WorkingView,
     WriteActionView,
     WriteDoneView,
+    read_field_view,
 )
 from platform_api.orchestration.jira import PRACTICE_SITE
-from platform_api.orchestration.n8n_calls import ExecutionFacts, FailedExecution, block_failure
+from platform_api.orchestration.n8n_calls import (
+    ExecutionFacts,
+    FailedExecution,
+    block_failure,
+    shown_fields,
+)
 from platform_api.orchestration.questions import QuestionId
 from platform_api.orchestration.runs import Stage, failed_data
 from platform_api.orchestration.teams import approval_card, practice_text, with_outcome
-from platform_api.orchestration.write_actions import WriteAction, describe_at, digest
+from platform_api.orchestration.write_actions import Json, WriteAction, describe_at, digest
 from platform_api.practice_jira.http import MockJiraTicket, MockJiraTickets
 from platform_api.shared import (
     TEAM_TIME_ZONE,
@@ -101,6 +109,8 @@ from platform_api.wire import ApprovalStepView, ApproverRef, Trigger, WireModel
 
 ALICE = UserId("alice")
 BOB = UserId("bob")
+ERIN = UserId("erin")
+"""An Approver who is no party to any story, for a second step."""
 
 USER_ALICE = Actor(kind="user", id="alice", display="Alice")
 USER_BOB = Actor(kind="user", id="bob", display="Bob")
@@ -350,7 +360,7 @@ def work_leg_to_announcement(tl: Timeline) -> None:
         AgentMessageData(
             speaker=PLANNER,
             addressee=TO_CHECKER,
-            text="Agreed. I'll draft one ticket for an Approver to check.",
+            text="Agreed. I’ll draft one ticket for an Approver to check.",
         ),
     )
     tl.add(
@@ -477,7 +487,7 @@ def success_events() -> Timeline:
     return tl
 
 
-GITHUB_503 = "GitHub returned 503 Service Unavailable three times"
+GITHUB_503 = "GitHub had a problem three times in a row"
 NOTHING_READABLE = f"Could not check LangGraph: {GITHUB_503}"
 
 
@@ -491,11 +501,11 @@ def failure_events() -> Timeline:
             AgentMessage,
             seconds,
             AGENT_CHECKER,
-            f"Version checker reported that GitHub answered 503 (try {try_number} of 3).",
+            f"Version checker reported that GitHub had a problem (try {try_number} of 3).",
             AgentMessageData(
                 speaker=CHECKER,
                 addressee=TO_ROOM,
-                text=f"GitHub answered 503 Service Unavailable (try {try_number} of 3). "
+                text=f"GitHub had a problem (try {try_number} of 3). "
                 + ("I am giving up." if last else "Waiting 2 s before trying again."),
             ),
         )
@@ -512,7 +522,7 @@ def failure_events() -> Timeline:
                 "newest": None,
                 "software": "LangGraph",
                 "source": "GitHub",
-                "problem": "GitHub returned 503 Service Unavailable three times.",
+                "problem": "GitHub had a problem three times in a row.",
             },
         ),
     )
@@ -524,7 +534,7 @@ def failure_events() -> Timeline:
         AgentMessageData(
             speaker=CHECKER,
             addressee=TO_ROOM,
-            text=f"I could not read LangGraph's releases: {GITHUB_503}.",
+            text=f"I could not read LangGraph’s releases: {GITHUB_503}.",
         ),
     )
     tl.add(
@@ -725,6 +735,80 @@ def approval_view_for(
         not_checked=[],
         requester=ALICE,
         questions=list(questions),
+        guards=[],
+        read=[],
+    )
+
+
+ACCESS_REVIEW_GUARDS = [
+    GuardedStepView(
+        block="Remove from group",
+        words="Could change data in Microsoft Entra",
+        system="Microsoft Entra",
+        changes=True,
+    ),
+    GuardedStepView(block="Tell the team", words="Tells the team", system="Teams", changes=False),
+]
+"""What the access review's Ask 2 Approvers step guards (tests/golden/n8n/access_review.json)."""
+
+
+def _read_item(item: Mapping[str, Json]) -> ReadItemView:
+    """An item as the approval page reads it, through the same code as a real request."""
+    return ReadItemView(fields=[read_field_view(field) for field in shown_fields(item)])
+
+
+ACCESS_REVIEW_READ = [
+    _read_item(
+        {
+            "id": "u-7f3a",
+            "userPrincipalName": "alee@codesparks.example",
+            "displayName": "Ann Lee",
+            "daysSinceSignIn": 112,
+            "memberOf": [
+                {"groupId": "grp-entra-admins", "displayName": "Entra admins", "roles": ["Owner"]},
+                {"groupId": "grp-gitlab-owners", "displayName": "GitLab owners", "roles": []},
+            ],
+        }
+    ),
+    _read_item(
+        {
+            "id": "u-91c2",
+            "userPrincipalName": "bko@codesparks.example",
+            "displayName": "Ben Ko",
+            "daysSinceSignIn": 112,
+            "memberOf": [],
+        }
+    ),
+]
+
+
+def access_review_view_for(story: Story, viewer: UserId) -> ApprovalView:
+    """An Ask an Approver step with nothing proposed, before n8n's own Entra block (DG-ASK): the
+    page shows what the step guards and every item the run read, and two Approvers decide one
+    after the other. Bob decided the first step, so Erin may decide the second."""
+    first = decided_step(Verdict.APPROVE, story.t0 + timedelta(seconds=40))
+    second = open_step(story.t0 + timedelta(seconds=ANNOUNCED_AT)).model_copy(
+        update={"index": 1, "label": "Second approver"}
+    )
+    view = approval_view_for(story, viewer)
+    own_work = viewer in (ALICE, BOB)
+    return view.model_copy(
+        update={
+            "use_case_name": "Quarterly access review",
+            "actions": [],
+            "steps": [first, second],
+            "you_can_decide": not own_work,
+            "why_not": (
+                Refusal.OWN_WORK
+                if viewer == ALICE
+                else Refusal.DECIDED_EARLIER_STEP
+                if viewer == BOB
+                else None
+            ),
+            "found": "",
+            "guards": ACCESS_REVIEW_GUARDS,
+            "read": ACCESS_REVIEW_READ,
+        }
     )
 
 
@@ -757,7 +841,7 @@ USE_CASE = UseCaseView(
     state="on",
     next_run_at=datetime(2026, 11, 9, 1, 0, tzinfo=UTC),
     schedule=USE_CASE_SCHEDULE,
-    plan=template_view(SOFTWARE_WATCHLIST).blocks,
+    plan=use_case_plan(SOFTWARE_WATCHLIST, [], None),
     agents=[],
     last_run=None,
     left_out=[],
@@ -776,15 +860,6 @@ STEP_RESPONSES = [
     ),
     StepResponseOut(proceed=True, outcome="written", detail=f"Created {TICKET_KEY}"),
 ]
-
-WORKFLOW_FAILURE = WorkflowFailureIn(
-    execution_id="41",
-    workflow="run",
-    last_node="Run agents",
-    message="The service refused the connection",
-    execution_url="http://n8n:5678/execution/41",
-)
-
 
 PORTAL_URL = "http://localhost:8080"
 """The Portal's address in the local stack, which PUBLIC_BASE_URL names."""
@@ -870,7 +945,9 @@ def missing_repo_troubleshooting(tl: Timeline) -> TroubleshootingOut:
     facts = ExecutionFacts("wf_release_check", "trigger", None, None, "v1")
     said = not_found_words("GitHub", MISSING_REPO)
     stopped = FailedExecution(N8nExecutionId("41"), facts, "Read release", said, read)
-    failure = failed_data(Stage.WORKING, block_failure(stopped, read_anything=False))
+    failure = failed_data(
+        Stage.WORKING, block_failure(stopped, read_anything=False, refused_read=True)
+    )
     return TroubleshootingOut(
         run_id=FAILURE.run_id,
         failure=failure,
@@ -897,6 +974,8 @@ def fixtures() -> dict[str, WireModel | list[WireModel]]:
         "approvals/apr_01JB8.bob.json": approval_view_for(SUCCESS, BOB),
         "approvals/apr_01JB8.alice.asked.json": approval_view_for(SUCCESS, ALICE, [QUESTION]),
         "approvals/apr_01JB8.bob.answered.json": approval_view_for(SUCCESS, BOB, [ANSWERED]),
+        "approvals/access_review.bob.json": access_review_view_for(SUCCESS, BOB),
+        "approvals/access_review.erin.json": access_review_view_for(SUCCESS, ERIN),
         "approvals/question.asked.json": QUESTION,
         "approvals/question.answered.json": ANSWERED,
         "approvals/decision.approved.json": decision_out(success),
@@ -905,7 +984,6 @@ def fixtures() -> dict[str, WireModel | list[WireModel]]:
         "builder/use-case.json": USE_CASE,
         "builder/suggest.json": SUGGESTION,
         "internal/step-responses.json": list(STEP_RESPONSES),
-        "internal/workflow-failure.json": WORKFLOW_FAILURE,
         "stubs/dev-users.json": DEV_USERS,
         "stubs/teams-messages.json": teams_messages(success),
         "stubs/teams-messages.decided.json": teams_messages(

@@ -45,8 +45,7 @@ const pageScroll = (page: Page) =>
 const AGENTS = [{ card_id: 'crd_version_checker', values: { 'GitHub repository': 'langchain-ai/langgraph', 'Jira project': 'MOCK' } }]
 
 async function newWorkflow(backend: Backend, user: string, name: string): Promise<string> {
-  const made = await backend.post<{ use_case_id: string }>(user, '/api/v1/agent-use-cases', { name, instruction: 'Check LangGraph for a new release and raise a ticket in MOCK.', agents: AGENTS }, undefined, [201])
-  return made.use_case_id
+  return backend.setUpLive(user, { name, instruction: 'Check LangGraph for a new release and raise a ticket in MOCK.', agents: AGENTS })
 }
 
 /** Workflows whose runs stop because GitHub doesn't answer, one per name. The platform says each can be retried. */
@@ -56,6 +55,8 @@ async function stoppedRuns(backend: Backend, names: readonly string[]): Promise<
     await setMockGithubMode('unavailable')
     const runs = await Promise.all(ids.map((id) => backend.checkNow('alice', id)))
     for (const run of runs) await backend.waitForState(run, ['failed'], 150_000)
+    // n8n ends each execution a moment after its run stops, and until it does a retry is refused as still running.
+    for (const run of runs) await expect.poll(async () => (await backend.run(run)).retryable, { timeout: 30_000 }).toBe(true)
     return runs
   } finally {
     await setMockGithubMode('ok')
@@ -533,7 +534,7 @@ test(`PANEL-connection at ${String(width)} px: a connection that needs Alice ope
   await expect(heading(page)).toHaveText('Jira')
   await expect(panel(page)).toContainText('Connection')
   await expect(panel(page)).toContainText('Jira is not answering.')
-  await expect(panel(page).getByRole('link', { name: 'See it in Settings' })).toHaveAttribute('href', '/settings?tab=connections')
+  await expect(panel(page).getByRole('link', { name: 'See it in Settings' })).toHaveAttribute('href', '/settings?tab=systems')
   await expect(panel(page)).not.toContainText('Asked the admin')
   await shot(page, info, `c4-connection-${String(width)}`)
   await repair()

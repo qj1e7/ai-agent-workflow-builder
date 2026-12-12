@@ -1,16 +1,15 @@
 """A workflow drafted from Carol's words with the mock model, its questions answered one at a time,
-sent for a set-up approval, approved by Bob, and set up in the real n8n as a Draft whose digest is
-the approved one (ADR 0051, build steps 6 and 7). The drafter runs in the agent runtime against the
-pinned catalogue. A draft edited in n8n by an Operator with n8n access is read back and checked
-again."""
+deployed to live by Carol, approved by Bob, moved into the real n8n with the approved digest,
+tested by the real test run, which writes nothing, and turned on in Carol's name (ADR 0061). The
+drafter runs in the agent runtime against the pinned catalogue. Where no sandbox n8n is linked,
+nobody edits a draft in n8n."""
 
+import secrets
 import time
 import uuid
 from typing import Any
 
 from harness import N8N_OWNER, Api, Json, fail
-from test_n8n_access import sits_in
-from test_n8n_versions import staff_member
 
 WORDS = (
     "Draft an n8n workflow that every Monday at 09:00 checks langchain-ai/langgraph for a new "
@@ -54,15 +53,15 @@ def drafted_now(api: Api, drafted_id: str, states: tuple[str, ...], seconds: flo
     deadline = time.monotonic() + seconds
     while True:
         view = api.get("bob", f"/api/v1/drafted-workflows/{drafted_id}")
-        set_up: Json = view["set_up"] or {}
-        if view["state"] in states or set_up.get("state") in states:
+        deploy: Json = view["deploy"] or {}
+        if view["state"] in states or deploy.get("state") in states:
             return view
         if time.monotonic() > deadline:
             fail(f"drafted workflow {drafted_id} stayed {view['state']}: {view!r}"[:600])
         time.sleep(1)
 
 
-def test_a_drafted_release_check_is_approved_by_another_and_set_up_as_a_draft(
+def test_a_drafted_release_check_is_approved_by_another_and_deployed_to_live(
     api: Api, mock_model: None
 ) -> None:
     started = api.post("carol", "/api/v1/planner/answer", {"text": WORDS}, expect=(200,)).json()
@@ -71,63 +70,60 @@ def test_a_drafted_release_check_is_approved_by_another_and_set_up_as_a_draft(
 
     view = drafted_now(api, drafted_id, SETTLED)
     assert view["state"] == "draft", view.get("said")
-    assert (view["needed"], view["flags"], view["can_send"]) == (1, 0, False), view["report"]
-    assert (view["question"], view["why_not_send"]) == (APPROVERS, "Answer 1 question first")
+    # The rail counts what Workflows lists: the team's workflows, and for her the drafts she
+    # described. Bob sets none up, so he sees, and counts, the workflows alone (I12).
+    team = len(api.get("carol", "/api/v1/use-cases")["use_cases"])
+    hers = api.get("carol", "/api/v1/drafted-workflows")["drafted"]
+    assert drafted_id in [d["drafted_id"] for d in hers]
+    assert api.get("carol", "/api/v1/home")["workflows"] == team + len(hers)
+    assert api.get("bob", "/api/v1/home")["workflows"] == team
+    assert (view["needed"], view["risky"], view["can_deploy"]) == (1, 0, False), view["report"]
+    assert (view["question"], view["why_not_deploy"]) == (APPROVERS, "Answer 1 question first")
     names = [b["name"] for b in view["blocks"]]
     assert names[:2] == ["Every Monday", "Start from the Portal"]
 
     answer(api, "bob", view, APPROVERS, choice=ANY_APPROVER, expect=(403,))
     view = answer(api, "carol", view, APPROVERS, choice=ANY_APPROVER)
-    assert (view["revision"], view["card_revision"], view["can_send"]) == (2, 1, True)
+    assert (view["revision"], view["card_revision"], view["can_deploy"]) == (2, 1, True)
     assert setting_of(view, APPROVERS)["said"] == "You chose"
 
     revision = {"revision": view["revision"]}
-    api.post("bob", f"/api/v1/drafted-workflows/{drafted_id}/send", revision, expect=(403,))
+    api.post("bob", f"/api/v1/drafted-workflows/{drafted_id}/deploy", revision, expect=(403,))
+    tickets = len(api.tickets())
     sent = api.post(
-        "carol", f"/api/v1/drafted-workflows/{drafted_id}/send", revision, expect=(200,)
+        "carol", f"/api/v1/drafted-workflows/{drafted_id}/deploy", revision, expect=(200,)
     ).json()
     approval_id = sent["approval"]["approval_id"]
     assert sent["state"] == "waiting"
 
-    as_carol = api.get("carol", f"/api/v1/setup-approvals/{approval_id}")
-    assert as_carol["you_can_decide"] is False, "the sender is a party"
-    page = api.get("bob", f"/api/v1/setup-approvals/{approval_id}")
+    as_carol = api.get("carol", f"/api/v1/deploy-approvals/{approval_id}")
+    assert as_carol["you_can_decide"] is False, "the person who pressed is a party"
+    page = api.get("bob", f"/api/v1/deploy-approvals/{approval_id}")
     assert page["you_can_decide"] is True
     api.post(
         "bob",
-        f"/api/v1/setup-approvals/{approval_id}/decisions",
+        f"/api/v1/deploy-approvals/{approval_id}/decisions",
         {"verdict": "approve", "digest": page["digest"]},
         expect=(201,),
     )
 
-    done = drafted_now(api, drafted_id, ("set_up", "failed", "refused"))
-    assert done["set_up"]["state"] == "set_up", done["set_up"]
-    use_case_id = done["set_up"]["use_case_id"]
+    done = drafted_now(api, drafted_id, ("on", "test_failed", "failed"), seconds=120)
+    assert done["deploy"]["state"] == "on", done["deploy"]
+    assert (done["deploy"]["pressed_by"], done["deploy"]["approved_by"]) == ("Carol", "Bob")
+    use_case_id = done["deploy"]["use_case_id"]
     workflow = api.get("alice", f"/api/v1/use-cases/{use_case_id}")
-    assert workflow["state"] == "draft"
+    assert workflow["state"] == "on"
 
     held = in_n8n(use_case_id)
-    assert held["activeVersionId"] is None, "set up as a draft, not published"
+    assert held["activeVersionId"] is not None, "published once the test run passed"
     types = {node["name"]: node["type"] for node in held["nodes"]}
-    assert types["Ask for approval"] == "CUSTOM.wabAskForYes"
+    assert "CUSTOM.wabAskForYes" in types.values()
     assert types["Start from the Portal"] == "CUSTOM.wabStartFromPortal"
-
-    tickets = len(api.tickets())
-    test_run = api.post(
-        "carol",
-        f"/api/v1/use-cases/{use_case_id}/runs",
-        {"test": True},
-        expect=(201,),
-        headers={"Idempotency-Key": f"t-{use_case_id}"},
-    ).json()
-    finished = api.wait_for_state("carol", test_run["run_id"], {"succeeded", "failed"})
-    assert finished["state"] == "succeeded", finished
-    assert finished["outcome"] in ("test_passed", "nothing_to_write"), finished["outcome"]
-    assert (finished["written"], len(api.tickets())) == ([], tickets), "a test run writes nothing"
+    assert len(api.tickets()) == tickets, "the deploy's test run writes nothing"
 
     messages = api.get("bob", "/api/v1/teams-stub/messages")["messages"]
     [card] = [m for m in messages if m["approval_id"] == approval_id]
-    assert (card["run_id"], card["link"]) == (None, f"/setup-approvals/{approval_id}")
+    assert (card["run_id"], card["link"]) == (None, f"/deploy-approvals/{approval_id}")
     api.delete("alice", f"/api/v1/use-cases/{use_case_id}", expect=(200,))
 
 
@@ -172,59 +168,47 @@ def test_a_run_time_the_words_left_out_is_asked_and_never_guessed(api: Api, mock
     assert (view["question"], asked["question"]) == ("run_time", "Mondays, at what time?")
     assert view["report"]["flags"] == [], "the place still needed is the question, not a flag"
     unread = answer(api, "carol", view, "run_time", typed="9", expect=(409,))
-    assert unread["detail"].startswith("I couldn't read a time in that.")
+    assert unread["detail"].startswith("I couldn’t read a time in that.")
     key = answer(api, "carol", view, "run_time", typed="ghp_" + "a" * 36, expect=(409,))
-    assert key["detail"] == "Don't paste keys here. An Operator adds keys in Settings."
+    assert key["detail"] == "Don’t paste keys here. An Operator adds keys in Settings."
 
     view = answer(api, "carol", view, "run_time", choice="09:00")
     assert setting_of(view, "run_time")["value"] == "every Monday at 9:00"
     view = answer(api, "carol", view, APPROVERS, choice=ANY_APPROVER)
-    assert (view["needed"], view["can_send"], view["revision"]) == (0, True, 3)
+    assert (view["needed"], view["can_deploy"], view["revision"]) == (0, True, 3)
     assert "".join(s["text"] for s in view["report"]["in_short"]).startswith("Every Monday at 9:00")
 
 
-def test_a_draft_edited_in_n8n_is_read_back_and_checked_again(api: Api, mock_model: None):
-    erin = staff_member(api, "Erin")
-    view = drafted_by(api, erin.person, NO_TIME)
-    view = answer(api, erin.person, view, "run_time", choice="09:00")
-    drafted_id = view["drafted_id"]
-    assert view["can_edit_in_n8n"] is True
-    assert api.get("carol", f"/api/v1/drafted-workflows/{drafted_id}")["in_n8n"] is None
+def with_n8n_access(api: Api, name: str) -> tuple[str, str]:
+    """A new Operator to whom Alice gives n8n access on the People list: their id and email."""
+    email = f"{name.lower()}-{secrets.token_hex(4)}@example.test"
+    body = {"email": email, "display": name, "operator": True}
+    person = str(api.post("alice", "/api/v1/people", body, expect=(201,)).json()["id"])
+    path = f"/api/v1/people/{person}/n8n-access"
+    api.request("alice", "PUT", path, expect=(200,), json_body={"n8n_access": True})
+    return person, email
 
-    opened = api.post(
-        erin.person,
+
+def test_a_draft_is_never_edited_in_the_platforms_n8n(api: Api, mock_model: None):
+    """ADR 0058, decisions 3, 5 and 6: people edit a draft's copy in the sandbox n8n, never in the
+    platform's, where nobody has an account but the platform. This stack links no sandbox editor
+    (neither the default stack nor E2E_SIMULATION=on sets SANDBOX_EDITOR_URL), so even an
+    Operator with n8n access isn't offered Edit in n8n or Build it in the sandbox, and asking for
+    either is refused with nothing put in n8n. platform-api's own tests cover both in the
+    sandbox."""
+    erin, _ = with_n8n_access(api, "Erin")
+    assert api.get(erin, "/api/v1/me")["n8n_access"] is False, "no n8n to edit in here"
+    view = drafted_by(api, erin, NO_TIME)
+    view = answer(api, erin, view, "run_time", choice="09:00")
+    drafted_id = view["drafted_id"]
+    assert view["can_edit_in_n8n"] is False
+    refused = api.post(
+        erin,
         f"/api/v1/drafted-workflows/{drafted_id}/n8n",
         {"revision": view["revision"]},
-        expect=(200,),
-    ).json()
-    workflow_id = opened["in_n8n"]["editor_url"].rsplit("/", 1)[1]
-    assert sits_in(erin.member.project, workflow_id), "in Erin's own n8n space"
-    held = erin.member.call("GET", f"/workflows/{workflow_id}")
-    assert all(not node.get("credentials") for node in held["nodes"]), "without its keys"
-    waiting = api.get(erin.person, "/api/v1/n8n/workflows")["workflows"]
-    assert workflow_id not in {w["workflow_id"] for w in waiting}, "never waits to be set up"
-
-    for node in held["nodes"]:
-        if node["type"] == "n8n-nodes-base.scheduleTrigger":
-            node["parameters"]["rule"]["interval"][0]["triggerAtHour"] = 17
-    renamed(held, "Propose a ticket", "Propose it")
-    edit = {
-        "nodes": held["nodes"],
-        "connections": held["connections"],
-        "settings": held["settings"],
-        "versionId": held["versionId"],
-    }
-    erin.member.call("PATCH", f"/workflows/{workflow_id}", edit)
-
-    done = api.post(
-        erin.person, f"/api/v1/drafted-workflows/{drafted_id}/n8n/done", expect=(200,)
-    ).json()
-    assert (done["made_by"], done["card_revision"], done["in_n8n"]) == ("n8n", 3, None)
-    run_time = setting_of(done, "run_time")
-    assert (run_time["value"], run_time["said"]) == ("every Monday at 17:00", "You typed it in n8n")
-    assert done["question"] == APPROVERS, "the Approvers are still asked"
-    project = setting_of(done, "jira_project")
-    assert (project["value"], project["mark"]) == ("MOCK", "filled"), "it follows its renamed block"
-    assert "Propose it" in [b["name"] for b in done["blocks"]]
-    gone = N8N_OWNER.send("GET", f"/rest/workflows/{workflow_id}")
-    assert gone.status_code in (403, 404), "taken out of Erin's n8n space"
+        expect=(409,),
+    )
+    assert refused.json()["detail"] == "Editing a draft in the sandbox isn’t available here."
+    assert api.get(erin, f"/api/v1/drafted-workflows/{drafted_id}")["in_n8n"] is None
+    built = api.post(erin, "/api/v1/drafted-workflows/in-sandbox", expect=(409,))
+    assert built.json()["detail"] == "Editing a draft in the sandbox isn’t available here."

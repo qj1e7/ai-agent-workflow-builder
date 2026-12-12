@@ -16,29 +16,34 @@ import type {
 } from '../../api/types'
 import { inTeamZone } from '../workflows/times'
 
-export type SettingsTab = 'connections' | 'people' | 'model' | 'how'
+export type SettingsTab = 'systems' | 'defaults' | 'approval' | 'people' | 'model' | 'how'
 
 interface SettingsTabEntry {
   readonly id: SettingsTab
   readonly label: string
   readonly operatorOnly?: true
+  readonly needsApprovalSwitch?: true
 }
 
 const SETTINGS_TAB_LIST: readonly SettingsTabEntry[] = [
-  { id: 'connections', label: 'Connections' },
+  { id: 'systems', label: 'Systems' },
+  { id: 'defaults', label: 'Team defaults' },
+  { id: 'approval', label: 'Approval', needsApprovalSwitch: true },
   { id: 'people', label: 'People and permissions' },
   { id: 'model', label: 'AI model' },
   { id: 'how', label: 'How it works', operatorOnly: true },
 ]
 
-/** How it works is for Operators. Nobody else is offered it. */
-export function settingsTabsFor(operator: boolean): readonly SettingsTabEntry[] {
-  return SETTINGS_TAB_LIST.filter((tab) => operator || tab.operatorOnly !== true)
+/** How it works is for Operators. Approval waits until the registry says the switch is built. Nobody is offered a tab they can't use. */
+export function settingsTabsFor(operator: boolean, approvalSwitchReady = false): readonly SettingsTabEntry[] {
+  return SETTINGS_TAB_LIST.filter((tab) => (operator || tab.operatorOnly !== true) && (approvalSwitchReady || tab.needsApprovalSwitch !== true))
 }
 
-export function tabFrom(param: string | null, operator: boolean): SettingsTab {
-  if (param === 'people' || param === 'model') return param
-  return param === 'how' && operator ? 'how' : 'connections'
+/** Old links say connections. Systems is the tab that replaced it, so they open it. */
+export function tabFrom(param: string | null, operator: boolean, approvalSwitchReady = false): SettingsTab {
+  if (param === 'people' || param === 'model' || param === 'defaults') return param
+  if (param === 'approval' && approvalSwitchReady) return 'approval'
+  return param === 'how' && operator ? 'how' : 'systems'
 }
 
 export const ONLY_OPERATORS_WORDS = 'Only Operators change settings.'
@@ -127,6 +132,22 @@ export function settingsErrorWords(error: unknown, signIn: SessionKind, missing:
 export function rolesWords(person: Pick<PersonOut, 'operator' | 'approver' | 'n8n_access'>): string {
   const roles = [person.operator ? 'Operator' : null, person.approver ? 'Approver' : null].filter((role) => role !== null).join(' and ')
   return person.n8n_access ? `${roles}, n8n access` : roles
+}
+
+export type Removal = 'approver' | 'n8n'
+
+/** The question before a role or n8n access ends. Ending n8n access ends the person's sandbox account, if they have one. */
+export function removalQuestion(person: Pick<PersonOut, 'display' | 'n8n_account'>, removal: Removal): { groupName: string; question: string; yes: string } {
+  const name = person.display
+  if (removal === 'approver') {
+    return {
+      groupName: `Remove ${name} as an Approver`,
+      question: `Remove ${name} as an Approver? Another Approver has to confirm before they can approve again.`,
+      yes: 'Yes, remove Approver',
+    }
+  }
+  const account = person.n8n_account === 'none' ? '' : ' Their account in the sandbox n8n ends too.'
+  return { groupName: `End ${name}’s n8n access`, question: `End ${name}’s n8n access?${account}`, yes: 'Yes, end n8n access' }
 }
 
 /** Ending it is always allowed. Only an Operator who is no Approver, and not waiting to become one, can be given it. */
@@ -265,9 +286,12 @@ const N8N_ACCOUNT_WORDS: Record<'invited' | 'none', string> = {
   invited: 'n8n: waiting for them to set a password',
   none: 'n8n: no account yet',
 }
+const MY_N8N_ACCOUNT_WORDS: Record<'invited' | 'none', string> = { ...N8N_ACCOUNT_WORDS, invited: 'n8n: waiting for you to set a password' }
 
-export function personStatusWords(person: PersonOut): string | null {
-  const n8n = person.n8n_access && person.n8n_account !== 'ready' ? N8N_ACCOUNT_WORDS[person.n8n_account] : null
+/** `own` when the row is the viewer's, so it speaks to them. */
+export function personStatusWords(person: PersonOut, own: boolean): string | null {
+  const words = own ? MY_N8N_ACCOUNT_WORDS : N8N_ACCOUNT_WORDS
+  const n8n = person.n8n_access && person.n8n_account !== 'ready' ? words[person.n8n_account] : null
   const said = [person.signed_in ? null : NOT_SIGNED_IN_WORDS, n8n].filter((part) => part !== null)
   return said.length > 0 ? said.join('. ') : null
 }

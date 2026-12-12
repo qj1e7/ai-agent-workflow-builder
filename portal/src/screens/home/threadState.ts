@@ -4,8 +4,9 @@ import type { CardStart } from './SetupCard'
 
 export type Message =
   | { readonly kind: 'me'; readonly id: number; readonly text: string }
-  | { readonly kind: 'thinking'; readonly id: number }
-  | { readonly kind: 'reply'; readonly id: number; readonly reply: PlannerReply; /** What the person typed, or the chip’s words. */ readonly typed: string }
+  /** `pressed` is when the person sent what it answers, in milliseconds since the epoch, or null when nobody sent anything. */
+  | { readonly kind: 'thinking'; readonly id: number; readonly pressed: number | null }
+  | { readonly kind: 'reply'; readonly id: number; readonly reply: PlannerReply; /** What the person typed, or the chip’s words. */ readonly typed: string; readonly pressed: number | null }
   | { readonly kind: 'card'; readonly id: number; readonly start: CardStart }
   /** The watchlist’s newer versions, drawn from the watchlist itself with no model, so it needs no Planner reply. */
   | { readonly kind: 'behind'; readonly id: number }
@@ -21,8 +22,20 @@ export interface Thread {
 
 export const EMPTY: Thread = { messages: [], last: 0, chat: null }
 
+/** What the thread's one polite region says: the sentence of the answer it last read. */
+export interface Said {
+  readonly id: number
+  readonly text: string
+}
+
+/**
+ * The region after the answer `id` says `text`. A newer answer replaces the older one there, and the same answer's new words replace its
+ * old ones, as when a set-up card counts its open parts with what the finder found, so the region and the page never disagree.
+ */
+export const sayInRegion = (now: Said | null, id: number, text: string): Said | null => (now?.id === id && now.text === text ? now : { id, text })
+
 export type ThreadAction =
-  | { readonly type: 'sent'; readonly text: string; readonly chat: string }
+  | { readonly type: 'sent'; readonly text: string; readonly chat: string; readonly at?: number }
   | { readonly type: 'answered'; readonly reply: PlannerReply; readonly typed: string }
   | { readonly type: 'failed' }
   /** A version someone published in n8n, found while the chat is open. It comes with no message from the person before it. */
@@ -40,10 +53,10 @@ export function threadReducer(state: Thread, action: ThreadAction): Thread {
   switch (action.type) {
     case 'sent': {
       const me = state.last + 1
-      return { messages: [...state.messages, { kind: 'me', id: me, text: action.text }, { kind: 'thinking', id: me + 1 }], last: me + 1, chat: state.chat ?? action.chat }
+      return { messages: [...state.messages, { kind: 'me', id: me, text: action.text }, { kind: 'thinking', id: me + 1, pressed: action.at ?? null }], last: me + 1, chat: state.chat ?? action.chat }
     }
     case 'answered':
-      return { ...state, messages: state.messages.map((m) => (m.kind === 'thinking' ? { kind: 'reply', id: m.id, reply: action.reply, typed: action.typed } : m)) }
+      return { ...state, messages: state.messages.map((m) => (m.kind === 'thinking' ? { kind: 'reply', id: m.id, reply: action.reply, typed: action.typed, pressed: m.pressed } : m)) }
     case 'asked_behind': {
       const me = state.last + 1
       return { ...state, messages: [...state.messages, { kind: 'me', id: me, text: action.text }, { kind: 'behind', id: me + 1 }], last: me + 1 }
@@ -56,7 +69,7 @@ export function threadReducer(state: Thread, action: ThreadAction): Thread {
       return { ...state, messages: [...state.messages, { kind: 'drafted', id: state.last + 1, draftedId: action.draftedId, revision: action.revision }], last: state.last + 1 }
     case 'arrived': {
       // A request still waiting for its answer stays last, so a failed send takes back only the request.
-      const card: Message = { kind: 'reply', id: state.last + 1, reply: action.reply, typed: '' }
+      const card: Message = { kind: 'reply', id: state.last + 1, reply: action.reply, typed: '', pressed: null }
       const waiting = isThinking(state) ? state.messages.slice(-2) : []
       const before = state.messages.slice(0, state.messages.length - waiting.length)
       return { ...state, messages: [...before, card, ...waiting], last: state.last + 1 }
@@ -68,6 +81,12 @@ export function threadReducer(state: Thread, action: ThreadAction): Thread {
     case 'new_chat':
       return EMPTY
   }
+}
+
+/** The drafted workflow whose card a message is, or null for any other message. */
+export function draftedIn(message: Message): string | null {
+  if (message.kind === 'drafted') return message.draftedId
+  return message.kind === 'reply' && message.reply.answer === 'draft_started' ? message.reply.drafted_id : null
 }
 
 /** A message the Planner answered, however it was made. */
@@ -116,15 +135,12 @@ export function softwareNamed(reply: PlannerReply): string | null {
 }
 
 export function previousOf(thread: Thread): PreviousTurn | null {
-  // A Changed in n8n card answers no question, so a request typed after it follows on from the last answer to a person.
-  const last = thread.messages.findLast((m) => m.kind === 'reply' && m.reply.answer !== 'changed_in_n8n')
-  if (last === undefined || last.kind !== 'reply' || last.reply.answer === 'offline' || last.reply.answer === 'changed_in_n8n') return null
+  const last = thread.messages.findLast((m) => m.kind === 'reply')
+  if (last === undefined || last.kind !== 'reply' || last.reply.answer === 'offline') return null
   const { reply, typed } = last
-  // A card since that answer puts something else between them, so “it” no longer points at the software it named.
-  const cardSince = thread.messages.slice(thread.messages.indexOf(last) + 1).some((m) => m.kind === 'reply' && m.reply.answer === 'changed_in_n8n')
   return {
     request: typed,
-    software: cardSince ? null : softwareNamed(reply),
+    software: softwareNamed(reply),
     answer: reply.answer === 'question' || reply.answer === 'reply' ? reply.text : null,
     // The runtime refuses a second clarifying question in a row, and tells one from an answer by this word.
     kind: reply.answer === 'reply' && reply.form === 'clarify' ? 'reply_clarify' : reply.answer,

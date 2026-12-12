@@ -1,0 +1,11 @@
+001 GET /rest/settings: the redirect address n8n gives every OAuth2 sign-in: "http://127.0.0.1:15800/rest/oauth2-credential/callback"
+002 Microsoft's own sign-in page, as n8n builds it (not visited): {"host": "login.microsoftonline.com", "path": "/common/oauth2/v2.0/authorize", "prompt": "select_account", "redirect_uri": "http://127.0.0.1:15800/rest/oauth2-credential/callback", "scope": "openid offline_access User.Read.All Group.ReadWrite.All Chat.ReadWrite ChannelMessage.Read.All OnlineMeetings.ReadWrite ChannelMessage.ReadWrite TeamworkTag.Read TeamsActivity.Send"}
+003 a Teams key with the stand-in as Microsoft's sign-in and token addresses: {"test_before": {"message": "This OAuth2 credential was not connected to an account.", "status": "Error"}}
+004 GET /rest/oauth2-credential/auth?id=p10-l7-teams as the owner, as platform-api would: {"cookies_set": ["n8n-auth"], "status": 200}
+005 the person signs in; the sign-in page sends their browser to: "http://127.0.0.1:15800/rest/oauth2-credential/callback"
+006 A. their browser, with no n8n session, opens that address: {"http": 200, "n8n_said": "Unauthorized", "test_after": {"message": "This OAuth2 credential was not connected to an account.", "status": "Error"}}
+007 B. platform-api relays the same address with the owner's n8n session: {"http": 200, "n8n_said": "Connection successful", "test_after": {"message": "Connection Successful!", "status": "OK"}}
+008 what the owner reads back (secrets blanked by n8n): {"accessTokenUrl": "http://stand-in:8080/oauth/token", "accountIdentifier": "p10-signin@example.com", "authUrl": "http://127.0.0.1:15811/oauth/authorize", "clientId": "p10-client", "oauthTokenData": true}
+009 C. platform-api signs in itself and writes the token into the key (PATCH /api/v1/credentials, isPartialData): {"patch": 200, "test_after": {"message": "Connection Successful!", "status": "OK"}}
+010 D. N8N_SKIP_AUTH_ON_OAUTH_CALLBACK=true would let the browser alone finish A: see l7-oauth-skip-auth
+011 pass: the answer is recorded with the redirect it needs: true

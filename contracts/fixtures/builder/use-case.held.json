@@ -3,7 +3,7 @@
   "version": 1,
   "template": "software_watchlist",
   "name": "Software watchlist",
-  "instruction": "Check the team's watched software for new releases and raise an upgrade ticket for each one that is behind.",
+  "instruction": "Check the team\u2019s watched software for new releases and raise an upgrade ticket for each one that is behind.",
   "params": {
     "ticket_project": "MOCK"
   },
@@ -16,6 +16,7 @@
     "at": "09:00",
     "time_zone": "Asia/Singapore",
     "owner_name": "Alice",
+    "starts_as": null,
     "held": "owner_removed",
     "held_words": "Not running: Alice is no longer on the People list. An Operator can take it over by saving the schedule."
   },
@@ -24,19 +25,25 @@
       "key": "read_versions",
       "name": "Read every source",
       "description": "The Version checker reads the newest release of each watched software.",
-      "kind": "agent"
+      "kind": "agent",
+      "approvers": null,
+      "only_when_proposed": null
     },
     {
       "key": "approval_gate",
       "name": "Approval gate",
-      "description": "An Approver reviews all of the check's tickets in Teams with one decision.",
-      "kind": "approval"
+      "description": "An Approver reviews all of the check\u2019s tickets in the Portal with one decision.",
+      "kind": "approval",
+      "approvers": 1,
+      "only_when_proposed": null
     },
     {
       "key": "create_tickets",
       "name": "Create Jira tickets",
       "description": "One upgrade ticket for each software that is behind.",
-      "kind": "write_action"
+      "kind": "write_action",
+      "approvers": null,
+      "only_when_proposed": null
     }
   ],
   "agents": [],
@@ -50,6 +57,17 @@
   "moving_to_n8n": false,
   "move_refused": null,
   "start_refused": null,
+  "test_run_refused": null,
+  "test_run_passed": null,
   "made_in_n8n_by": null,
-  "held_in_n8n": null
+  "made_words": null,
+  "changed_outside": [],
+  "drafted_id": null,
+  "digest": null,
+  "turned_off": null,
+  "deployed_with_approval_off": false,
+  "went_live": null,
+  "keys_renewed": [],
+  "not_deployed": null,
+  "deploy_waiting": false
 }

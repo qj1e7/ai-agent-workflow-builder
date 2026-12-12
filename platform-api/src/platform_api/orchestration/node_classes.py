@@ -1,10 +1,10 @@
-"""Which n8n node types, versions and operations may run, as the class file `node_classes.json`
-classes them (ADR 0045): `read`, `notice`, `write` or `off`. Anything the file does not class is
-off.
+"""What n8n node types, versions and operations do, as the class file `node_classes.json` labels
+them (ADR 0045, ADR 0061 section 5): `read`, `notice`, `write`, or `off` for what the checker can't
+describe. Anything the file does not class is off.
 
-n8n loads every built-in block but seven (ADR 0051, `n8n_blocks`), so the file no longer decides
-what n8n loads. It classes the blocks it knows, for their tags, their `says` and their keys. The
-safety checker grades each block by it and flags every type it doesn't class, and the pin check
+The file no longer decides what may run (ADR 0061, section 5): n8n runs any block it loads in a
+deployed version, and `verdict` is a label. The checker reads it for tags, `says` and keys, notes
+what it can't describe as a risk, and reads the address each block calls from it. The pin check
 (`platform_api.pin_check`) keeps each of its rows true to the node types the pinned image serves.
 
 The file maps each type to `{"off": why}`, or to its block kind and its rows. A row classes some
@@ -17,13 +17,19 @@ A row of one of n8n's own nodes for an outside system (block `system`) also says
 is to a person and to the checker (`Use`): its tag and what it does, the parameters that name
 where it reads or posts, and how many Approvers a change by it needs. Such a node may read, or
 post a notice when its row names where it posts, so the checker can hold it to the Tell rule. It
-never writes until the write proxy exists (ADR 0045, E18).
+never writes until the write proxy exists (ADR 0045, E18). A node that calls an address written
+in it, such as RSS Read, names that parameter (`address`), and it is off unless the workflow
+writes the address out in full, since an expression there could send what a run read anywhere
+(ADR 0059). A switch that turns off a check the block makes, such as RSS Read's ignoreSSL, is
+named too (`insecure`): the block is off when the switch is on, as when its `by` picks an
+operation that is off, or when an expression sets the switch.
 
 Such a node also says how a simulation stands in for it (`simulated`, ADR 0054): a mock of its
 system, which it reaches with a mock key, or no mock yet, so a simulation pins its output, and
 why. No other node says it.
 """
 
+import re
 from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
@@ -38,6 +44,7 @@ type BlockKind = Literal[
     "start",
     "manual",
     "error",
+    "record",
     "read",
     "agent",
     "propose",
@@ -95,9 +102,12 @@ class _Row(BaseModel):
     tag: str | None = Field(default=None, min_length=1)
     says: str | None = Field(default=None, min_length=1)
     target: tuple[str, ...] = ()
+    labels: dict[str, dict[str, str]] = Field(default_factory=dict[str, dict[str, str]])
     text: tuple[str, ...] = ()
     encoded: tuple[str, ...] = ()
     quiet: tuple[str, ...] = ()
+    address: tuple[str, ...] = ()
+    insecure: tuple[str, ...] = ()
     approvers_min: int | None = Field(default=None, ge=1, le=2)
 
     @model_validator(mode="after")
@@ -125,10 +135,12 @@ class _Row(BaseModel):
     @property
     def use(self) -> Use | None:
         described = (self.tag, self.says, self.approvers_min)
-        if described == (None, None, None) and not self.target:
+        if described == (None, None, None) and not (self.target or self.address or self.insecure):
             return None
         if None in described:
             raise ValueError("a row that says what it does has a tag, says and approvers_min")
+        if unnamed := self.labels.keys() - set(self.target):
+            raise ValueError(f"labels name {', '.join(sorted(unnamed))}, which is no target")
         assert self.tag is not None and self.says is not None and self.approvers_min is not None
         return Use(
             self.tag,
@@ -138,6 +150,13 @@ class _Row(BaseModel):
             self.text,
             self.encoded,
             self.quiet,
+            self.address,
+            self.insecure,
+            tuple(
+                (path, value, label)
+                for path, named in self.labels.items()
+                for value, label in named.items()
+            ),
         )
 
 
@@ -161,6 +180,7 @@ class _On(BaseModel):
 class _Off(BaseModel):
     model_config = ConfigDict(extra="forbid", frozen=True)
     off: str = Field(min_length=1)
+    address: tuple[str, ...] = ()
 
 
 _FILE = TypeAdapter(dict[str, _On | _Off])
@@ -212,11 +232,32 @@ class Use:
     quiet: tuple[str, ...] = ()
     """Switches a notice leaves off, such as Slack's link_names, which turns a written @channel
     into a call to everyone in it."""
+    address: tuple[str, ...] = ()
+    """The parameters that hold the address it calls, such as RSS Read's URL, when the block
+    takes one. Each must be written out in full: an expression there could send what a run read
+    to any address, so the block is off (ADR 0059)."""
+    insecure: tuple[str, ...] = ()
+    """Switches that turn off a check the block makes, such as RSS Read's ignoreSSL, which reads
+    a feed without checking its certificate. The block is off when one is on or an expression sets
+    it (ADR 0059)."""
+    labels: tuple[tuple[str, str, str], ...] = ()
+    """For a target that picks from n8n's options, each option's name as n8n's editor shows it,
+    as Front Page for Hacker News's tag front_page: (target, value, name). The pin check holds
+    each to the image."""
+
+    def label(self, path: str, value: str) -> str:
+        """The value of a target as n8n's editor names it, or the value as written."""
+        return next((n for p, v, n in self.labels if (p, v) == (path, value)), value)
 
     @property
     def system(self) -> str:
-        """The outside system, as the tag's last word names it: Jira in Reads Jira."""
-        return self.tag.split()[-1]
+        """The outside system, as the tag names it after what the block does: Jira in Reads Jira,
+        Teams in Posts in Teams, Google Sheets in Reads Google Sheets."""
+        return _DOES.sub("", self.tag)
+
+
+_DOES = re.compile(r"^\S+ (?:in |from )?")
+"""What a tag says the block does, before the system it names."""
 
 
 @dataclass(frozen=True)
@@ -257,6 +298,8 @@ class OnType:
 @dataclass(frozen=True)
 class OffType:
     why: str
+    address: tuple[str, ...] = ()
+    """The parameters that hold the address it calls, such as HTTP Request's URL."""
 
 
 @dataclass(frozen=True)
@@ -265,14 +308,15 @@ class Runs:
     use: Use | None = None
 
 
-type OffBecause = Literal["type", "version", "expression", "operation"]
+type OffBecause = Literal["type", "version", "expression", "operation", "address"]
 
 
 @dataclass(frozen=True)
 class Off:
     because: OffBecause
     value: str
-    """The type, the version or what the node was asked to do."""
+    """The type, the version, what the node was asked to do or the switch it turned on, or the
+    expression in its address."""
 
 
 def version_key(version: object) -> str | None:
@@ -309,9 +353,43 @@ class NodeClasses:
     def verdict(
         self, node_type: str, version: object, parameters: Mapping[str, object]
     ) -> Runs | Off:
-        """Whether one block may run. What it does is the value of its `by` parameter, or n8n's
-        default when it is left out, and for a node that picks a resource first, the operation
-        that resource offers. An expression in either could pick anything when it runs."""
+        """What one block does, as a label: Runs with its class when the file describes it, or Off
+        with why it can't. What it does is the value of its `by` parameter, or n8n's default when
+        it is left out, and for a node that picks a resource first, the operation that resource
+        offers. An expression in either could pick anything when it runs, and one in the address
+        it calls could send what a run read anywhere."""
+        judged = self._judged(node_type, version, parameters)
+        if isinstance(judged, Off):
+            return judged
+        _, on, use = judged
+        return Runs(on, use)
+
+    def addresses(self, node_type: str) -> tuple[str, ...]:
+        """The parameters that hold the address a block of this type calls, in any version, as
+        dotted paths into its parameters. None for a type that calls none, or that the file
+        doesn't name."""
+        match self._types.get(node_type):
+            case OnType(uses=uses):
+                return tuple(dict.fromkeys(p for use in uses.values() for p in use.address))
+            case OffType(address=address):
+                return address
+            case None:
+                return ()
+
+    def doing(
+        self, node_type: str, version: object, parameters: Mapping[str, object]
+    ) -> tuple[str, On] | None:
+        """What a block runs to do, as `verdict` reads it, such as ("issue getAll", "read") for a
+        Jira search. None when the file turns it off or doesn't class it."""
+        judged = self._judged(node_type, version, parameters)
+        if isinstance(judged, Off):
+            return None
+        what, on, _ = judged
+        return what, on
+
+    def _judged(
+        self, node_type: str, version: object, parameters: Mapping[str, object]
+    ) -> tuple[str, On, Use | None] | Off:
         entry = self._types.get(node_type)
         if not isinstance(entry, OnType):
             return Off("type", node_type)
@@ -325,24 +403,17 @@ class NodeClasses:
         what, chosen = picked
         if chosen == "off":
             return Off("operation", what)
-        return Runs(chosen, entry.uses.get(str(key)))
-
-    def doing(
-        self, node_type: str, version: object, parameters: Mapping[str, object]
-    ) -> tuple[str, On] | None:
-        """What a block runs to do, as `verdict` reads it, such as ("issue getAll", "read") for a
-        Jira search. None when the file turns it off or doesn't class it."""
-        entry = self._types.get(node_type)
-        key = version_key(version)
-        classed = None if not isinstance(entry, OnType) or key is None else entry.versions.get(key)
-        if classed is None:
-            return None
-        picked = _what(classed, parameters)
-        if isinstance(picked, Off) or picked[1] == "off":
-            return None
-        what, on = picked
-        assert on != "off"
-        return what, on
+        use = entry.uses.get(str(key))
+        for path in () if use is None else use.address:
+            if (picked := expression(_at(parameters, path))) is not None:
+                return Off("address", picked)
+        for path in () if use is None else use.insecure:
+            switch = _at(parameters, path)
+            if (picked := expression(switch)) is not None:
+                return Off("expression", picked)
+            if switch not in (None, False):
+                return Off("operation", path)
+        return what, chosen, use
 
     def unclassed(self, served: Iterable[Mapping[str, Any]]) -> list[str]:
         """Every way the node types n8n serves, as its `/types/nodes.json` lists them, and the
@@ -370,6 +441,9 @@ class NodeClasses:
                     problems.append(f"{name} version {version} is not classed.")
                 elif classed != "off":
                     problems += _choices(f"{name} version {version}", classed, properties)
+                    problems += _labels(
+                        f"{name} version {version}", entry.uses.get(version), properties
+                    )
         problems += [
             f"The class file names {name}, which n8n does not load."
             for name, entry in self._types.items()
@@ -391,6 +465,29 @@ def _picked(parameters: Mapping[str, object], by: str, default: str) -> str | Of
     if not isinstance(picked, str):
         return Off("operation", str(picked))
     return picked
+
+
+def _at(parameters: Mapping[str, object], path: str) -> object:
+    first, _, rest = path.partition(".")
+    value = parameters.get(first)
+    if not rest:
+        return value
+    return _at(cast(Mapping[str, object], value), rest) if isinstance(value, Mapping) else None
+
+
+def expression(value: object) -> str | None:
+    """The first expression in a parameter, as n8n reads a string that starts with =, or in any
+    value a collection or a resource locator holds."""
+    match value:
+        case str():
+            return value if value.startswith("=") else None
+        case Mapping():
+            inner = cast(Mapping[str, object], value).values()
+        case list():
+            inner = cast(list[object], value)
+        case _:
+            return None
+    return next((e for e in map(expression, inner) if e is not None), None)
 
 
 def _what(classed: Classed, parameters: Mapping[str, object]) -> tuple[str, Class] | Off:
@@ -433,7 +530,7 @@ def _classed(row: _Row) -> Classed:
 
 def _domain(entry: _On | _Off) -> OnType | OffType:
     if isinstance(entry, _Off):
-        return OffType(entry.off)
+        return OffType(entry.off, entry.address)
     versions: dict[str, Classed] = {}
     uses: dict[str, Use] = {}
     for row in entry.rows:
@@ -506,10 +603,35 @@ def _check_n8ns_own(name: str, entry: OnType) -> None:
             continue
         if on != {"notice"} or use is None or not use.target or not use.text:
             raise ValueError(
-                f"{name} version {key}: n8n's own nodes only read, or post where their row says "
+                f"{name} version {key}: n8n’s own nodes only read, or post where their row says "
                 "and what their row names as its text, until the write proxy (ADR 0045, E18) "
                 "exists"
             )
+
+
+def _labels(what: str, use: Use | None, properties: Sequence[Mapping[str, Any]]) -> list[str]:
+    """Each label the row gives that is not the name n8n's editor shows for that option."""
+    labels = () if use is None else use.labels
+    return [
+        f"{what} names {value} in {path} {label}, which is not how n8n names it."
+        for path, value, label in labels
+        if (value, label) not in _options_at(properties, path)
+    ]
+
+
+def _options_at(properties: Sequence[Mapping[str, Any]], path: str) -> set[tuple[str, str]]:
+    """Every option, as (value, name), of the parameters at a dotted path, through collections."""
+    first, _, rest = path.partition(".")
+    found: set[tuple[str, str]] = set()
+    for prop in properties:
+        if prop.get("name") != first:
+            continue
+        options = cast(Sequence[Mapping[str, Any]], prop.get("options") or [])
+        if rest:
+            found |= _options_at(options, rest)
+        else:
+            found |= {(str(o.get("value")), str(o.get("name"))) for o in options}
+    return found
 
 
 def _served_versions(version: object) -> list[str]:
@@ -582,7 +704,7 @@ def _offered(what: str, classed: Operations, offered: list[Mapping[str, Any]] | 
     ]
     if defaults != {classed.default}:
         problems.append(
-            f"n8n's default for {what} is {', '.join(sorted(defaults))}, not {classed.default}."
+            f"n8n’s default for {what} is {', '.join(sorted(defaults))}, not {classed.default}."
         )
     return problems
 

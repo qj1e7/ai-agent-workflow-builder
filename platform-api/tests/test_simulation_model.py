@@ -181,7 +181,7 @@ ODD = ResultOut(
     kind="odd_data",
     verdict="failed",
     expected="It ends in one of the cases above, never in a failure with no reason.",
-    happened='It failed at "Compare", which is not a stop with a reason: Cannot read '
+    happened="It failed at “Compare”. n8n said: Cannot read "
     "properties of undefined (reading 'tag_name')",
     ran=[START, READ, "Compare"],
     not_tried=[],
@@ -193,9 +193,9 @@ NOTHING_NEW = ResultOut(
     name="nothing_new",
     kind="nothing_new",
     verdict="failed",
-    expected="It ends as Nothing new and proposes nothing.",
+    expected="It ends with nothing new to report, and proposes nothing.",
     happened="It reached the approval step with 1 change proposed.",
-    ran=[START, READ, "Compare", "Propose a change", "Ask for approval"],
+    ran=[START, READ, "Compare", "Propose a change", "Ask an Approver"],
     not_tried=[],
     ending="reached_yes",
     stopped_at=None,
@@ -231,9 +231,9 @@ async def test_each_failed_scenario_gets_one_plain_sentence_code_writes() -> Non
     agents = FakeAgents(explain_answer=ScenariosExplained(notes=[ODD_NOTE, NEW_NOTE], kept=[]))
     said = await model_for(agents).explain([PASSED, ODD, NOTHING_NEW])
     assert said == {
-        "odd_data": '"Compare" stopped the run with no reason people can act on when "Read '
-        'releases" gave a version with a suffix. The records name tag_name.',
-        "nothing_new": '"Compare" let the run go on when "Read releases" found nothing new.',
+        "odd_data": "“Compare” stopped the run with no reason people can act on when “Read "
+        "releases” gave a version with a suffix. The records name tag_name.",
+        "nothing_new": "“Compare” let the run go on when “Read releases” found nothing new.",
     }
     (asked,) = agents.explained
     assert [f.name for f in asked.failed] == ["odd_data", "nothing_new"]
@@ -251,7 +251,7 @@ async def test_nothing_is_asked_without_a_model_or_without_a_failure() -> None:
     "picked",
     [
         note(scenario="happy_path", block="Compare", kind="stopped"),
-        note(scenario="odd_data", block="Ask for approval", kind="stopped"),
+        note(scenario="odd_data", block="Ask an Approver", kind="stopped"),
         note(scenario="odd_data", block="Compare", kind="stopped", source="Compare"),
         note(scenario="odd_data", block="Compare", kind="stopped", detail="langchain-ai/langgraph"),
         note(scenario="odd_data", block="Compare", kind="stopped", detail="tag"),
@@ -295,27 +295,27 @@ async def test_the_explainer_is_sent_each_failure_within_its_bounds() -> None:
 @pytest.mark.parametrize(
     ("kind", "plays", "said"),
     [
-        ("stopped", [], '"Compare" stopped the run with no reason people can act on.'),
-        ("went_on", [], '"Compare" let the run go on.'),
-        ("ended_early", [], '"Compare" ended the run before the approval step.'),
-        ("changes", [], '"Compare" asked for other changes than expected.'),
-        ("no_end", [], '"Compare" kept the run from ending.'),
-        ("unknown", [], 'Something went wrong at "Compare".'),
+        ("stopped", [], "“Compare” stopped the run with no reason people can act on."),
+        ("went_on", [], "“Compare” let the run go on."),
+        ("ended_early", [], "“Compare” ended the run before the approval step."),
+        ("changes", [], "“Compare” asked for other changes than expected."),
+        ("no_end", [], "“Compare” kept the run from ending."),
+        ("unknown", [], "Something went wrong at “Compare”."),
         (
             "unknown",
             [PlayOut(block=READ, serve="varied", vary=["suffix", "empty_field", "long_text"])],
-            'Something went wrong at "Compare" when "Read releases" gave a version with a '
+            "Something went wrong at “Compare” when “Read releases” gave a version with a "
             "suffix, an empty field and very long text.",
         ),
         (
             "unknown",
             [PlayOut(block=READ, serve="not_found")],
-            'Something went wrong at "Compare" when "Read releases" could not find its source.',
+            "Something went wrong at “Compare” when “Read releases” could not find its source.",
         ),
         (
             "unknown",
             [PlayOut(block=READ, serve="too_slow")],
-            'Something went wrong at "Compare" when "Read releases" did not answer in time.',
+            "Something went wrong at “Compare” when “Read releases” did not answer in time.",
         ),
     ],
 )

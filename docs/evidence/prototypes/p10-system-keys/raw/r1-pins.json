@@ -1,0 +1,88 @@
+{
+ "variants": {
+  "every block pinned but the Agent; the tool, a sub-node, pinned": {
+   "blocks_that_ran": [
+    "Agent",
+    "Code",
+    "HTTP POST",
+    "Jira update",
+    "Model",
+    "Record the run",
+    "Start from the Portal",
+    "Write tool"
+   ],
+   "errors": {},
+   "execution": "66",
+   "model_calls": 2,
+   "pins_n8n_kept": [
+    "Code",
+    "HTTP POST",
+    "Jira update",
+    "Write tool"
+   ],
+   "pins_sent": [
+    "Code",
+    "HTTP POST",
+    "Jira update",
+    "Write tool"
+   ],
+   "status": "success",
+   "writes_that_reached_the_system": [
+    "POST /write/tool"
+   ]
+  },
+  "every block pinned, the Agent too": {
+   "blocks_that_ran": [
+    "Agent",
+    "Code",
+    "HTTP POST",
+    "Jira update",
+    "Record the run",
+    "Start from the Portal"
+   ],
+   "errors": {},
+   "execution": "67",
+   "model_calls": 0,
+   "pins_n8n_kept": [
+    "Agent",
+    "Code",
+    "HTTP POST",
+    "Jira update",
+    "Write tool"
+   ],
+   "pins_sent": [
+    "Agent",
+    "Code",
+    "HTTP POST",
+    "Jira update",
+    "Write tool"
+   ],
+   "status": "success",
+   "writes_that_reached_the_system": []
+  },
+  "nothing pinned (control)": {
+   "blocks_that_ran": [
+    "Agent",
+    "Code",
+    "HTTP POST",
+    "Jira update",
+    "Model",
+    "Record the run",
+    "Start from the Portal",
+    "Write tool"
+   ],
+   "errors": {},
+   "execution": "65",
+   "model_calls": 2,
+   "pins_n8n_kept": [],
+   "pins_sent": [],
+   "status": "success",
+   "writes_that_reached_the_system": [
+    "POST /write/code",
+    "POST /write/http",
+    "POST /write/tool",
+    "PUT /rest/api/2/issue/P10-1"
+   ]
+  }
+ }
+}

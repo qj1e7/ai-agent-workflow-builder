@@ -1,0 +1,48 @@
+{
+ "id": "4",
+ "status": "canceled",
+ "mode": "webhook",
+ "finished": false,
+ "retryOf": null,
+ "retrySuccessId": null,
+ "waitTill": null,
+ "resultData.lastNodeExecuted": "Wait",
+ "resultData.error": {
+  "name": "ManualExecutionCancelledError",
+  "message": "The execution was cancelled manually",
+  "node.name": null
+ },
+ "executionData.nodeExecutionStack[*].node.name": [
+  "Wait"
+ ],
+ "runData": {
+  "Webhook": [
+   {
+    "startTime": 1796370118929,
+    "executionStatus": "success",
+    "error": null
+   }
+  ],
+  "First": [
+   {
+    "startTime": 1796370118934,
+    "executionStatus": "success",
+    "error": null
+   }
+  ],
+  "Wait": [
+   {
+    "startTime": 1796370118940,
+    "executionStatus": "waiting",
+    "error": null
+   }
+  ]
+ },
+ "workflowData.nodes": [
+  "Webhook",
+  "First",
+  "Wait",
+  "After"
+ ],
+ "workflowData.settings.saveExecutionProgress": true
+}

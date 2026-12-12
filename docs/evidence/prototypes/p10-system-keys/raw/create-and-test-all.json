@@ -1,0 +1,575 @@
+{
+ "systems": {
+  "airtable": {
+   "bad": {
+    "create": 200,
+    "message": "Unauthorized",
+    "said_the_key_back": false,
+    "seconds": 0.058,
+    "status": "Error",
+    "test_http": 200
+   },
+   "connection_test": "yes: passes a good key, fails a bad one",
+   "empty_data": {
+    "said": null,
+    "status": 200
+   },
+   "good": {
+    "create": 200,
+    "message": "Connection successful!",
+    "said_the_key_back": false,
+    "seconds": 0.054,
+    "status": "OK",
+    "test_http": 200
+   },
+   "unknown_field": {
+    "said": "request.body.data is not allowed to have the additional property \"p10Unknown\"",
+    "status": 400
+   }
+  },
+  "asana": {
+   "bad": {
+    "create": 200,
+    "message": "Unauthorized",
+    "said_the_key_back": false,
+    "seconds": 0.552,
+    "status": "Error",
+    "test_http": 200
+   },
+   "connection_test": "yes: passes a good key, fails a bad one",
+   "empty_data": {
+    "said": null,
+    "status": 200
+   },
+   "good": {
+    "create": 200,
+    "message": "Connection successful!",
+    "said_the_key_back": false,
+    "seconds": 0.094,
+    "status": "OK",
+    "test_http": 200
+   },
+   "unknown_field": {
+    "said": "request.body.data is not allowed to have the additional property \"p10Unknown\"",
+    "status": 400
+   }
+  },
+  "confluence": {
+   "bad": {
+    "create": 200,
+    "message": "This OAuth2 credential was not connected to an account.",
+    "said_the_key_back": false,
+    "seconds": 0.02,
+    "status": "Error",
+    "test_http": 200
+   },
+   "connection_test": "sign-in only: n8n checks that a token is stored, it calls nothing",
+   "empty_data": {
+    "said": null,
+    "status": 200
+   },
+   "good": {
+    "create": 200,
+    "message": "This OAuth2 credential was not connected to an account.",
+    "said_the_key_back": false,
+    "seconds": 0.039,
+    "status": "Error",
+    "test_http": 200
+   },
+   "unknown_field": {
+    "said": "request.body.data is not allowed to have the additional property \"p10Unknown\"",
+    "status": 400
+   }
+  },
+  "datadog": {
+   "bad": {
+    "create": 200,
+    "message": "Unauthorized",
+    "said_the_key_back": false,
+    "seconds": 0.058,
+    "status": "Error",
+    "test_http": 200
+   },
+   "connection_test": "yes: passes a good key, fails a bad one",
+   "empty_data": {
+    "said": "request.body.data requires property \"apiKey\"",
+    "status": 400
+   },
+   "good": {
+    "create": 200,
+    "message": "Connection successful!",
+    "said_the_key_back": false,
+    "seconds": 0.058,
+    "status": "OK",
+    "test_http": 200
+   },
+   "unknown_field": {
+    "said": "request.body.data is not allowed to have the additional property \"p10Unknown\"",
+    "status": 400
+   }
+  },
+  "github": {
+   "bad": {
+    "create": 200,
+    "message": "Unauthorized",
+    "said_the_key_back": false,
+    "seconds": 0.052,
+    "status": "Error",
+    "test_http": 200
+   },
+   "connection_test": "yes: passes a good key, fails a bad one",
+   "empty_data": {
+    "said": null,
+    "status": 200
+   },
+   "good": {
+    "create": 200,
+    "message": "Connection successful!",
+    "said_the_key_back": false,
+    "seconds": 0.06,
+    "status": "OK",
+    "test_http": 200
+   },
+   "unknown_field": {
+    "said": "request.body.data is not allowed to have the additional property \"p10Unknown\"",
+    "status": 400
+   }
+  },
+  "gitlab": {
+   "bad": {
+    "create": 200,
+    "message": "Unauthorized",
+    "said_the_key_back": false,
+    "seconds": 0.061,
+    "status": "Error",
+    "test_http": 200
+   },
+   "connection_test": "yes: passes a good key, fails a bad one",
+   "empty_data": {
+    "said": null,
+    "status": 200
+   },
+   "good": {
+    "create": 200,
+    "message": "Connection successful!",
+    "said_the_key_back": false,
+    "seconds": 0.058,
+    "status": "OK",
+    "test_http": 200
+   },
+   "unknown_field": {
+    "said": "request.body.data is not allowed to have the additional property \"p10Unknown\"",
+    "status": 400
+   }
+  },
+  "hubspot": {
+   "bad": {
+    "create": 200,
+    "message": "Unauthorized",
+    "said_the_key_back": false,
+    "seconds": 0.059,
+    "status": "Error",
+    "test_http": 200
+   },
+   "connection_test": "yes: passes a good key, fails a bad one",
+   "empty_data": {
+    "said": null,
+    "status": 200
+   },
+   "good": {
+    "create": 200,
+    "message": "Connection successful!",
+    "said_the_key_back": false,
+    "seconds": 0.061,
+    "status": "OK",
+    "test_http": 200
+   },
+   "unknown_field": {
+    "said": "request.body.data is not allowed to have the additional property \"p10Unknown\"",
+    "status": 400
+   }
+  },
+  "jira": {
+   "bad": {
+    "create": 200,
+    "message": "Unauthorized",
+    "said_the_key_back": false,
+    "seconds": 0.071,
+    "status": "Error",
+    "test_http": 200
+   },
+   "connection_test": "yes: passes a good key, fails a bad one",
+   "empty_data": {
+    "said": null,
+    "status": 200
+   },
+   "good": {
+    "create": 200,
+    "message": "Connection successful!",
+    "said_the_key_back": false,
+    "seconds": 0.054,
+    "status": "OK",
+    "test_http": 200
+   },
+   "unknown_field": {
+    "said": "request.body.data is not allowed to have the additional property \"p10Unknown\"",
+    "status": 400
+   },
+   "wrong_type": {
+    "said": "request.body.data is not of a type(s) string",
+    "status": 400
+   }
+  },
+  "linear": {
+   "bad": {
+    "create": 200,
+    "message": "Internal server error",
+    "said_the_key_back": false,
+    "seconds": 0.054,
+    "status": null,
+    "test_http": 500
+   },
+   "connection_test": "yes: passes a good key, fails a bad one",
+   "empty_data": {
+    "said": null,
+    "status": 200
+   },
+   "good": {
+    "create": 200,
+    "message": "Connection successful!",
+    "said_the_key_back": false,
+    "seconds": 0.034,
+    "status": "OK",
+    "test_http": 200
+   },
+   "unknown_field": {
+    "said": "request.body.data is not allowed to have the additional property \"p10Unknown\"",
+    "status": 400
+   }
+  },
+  "notion": {
+   "bad": {
+    "create": 200,
+    "message": "Unauthorized",
+    "said_the_key_back": false,
+    "seconds": 0.054,
+    "status": "Error",
+    "test_http": 200
+   },
+   "connection_test": "yes: passes a good key, fails a bad one",
+   "empty_data": {
+    "said": "request.body.data requires property \"apiKey\"",
+    "status": 400
+   },
+   "good": {
+    "create": 200,
+    "message": "Connection successful!",
+    "said_the_key_back": false,
+    "seconds": 0.057,
+    "status": "OK",
+    "test_http": 200
+   },
+   "unknown_field": {
+    "said": "request.body.data is not allowed to have the additional property \"p10Unknown\"",
+    "status": 400
+   }
+  },
+  "outlook": {
+   "bad": {
+    "create": 200,
+    "message": "This OAuth2 credential was not connected to an account.",
+    "said_the_key_back": false,
+    "seconds": 0.019,
+    "status": "Error",
+    "test_http": 200
+   },
+   "connection_test": "sign-in only: n8n checks that a token is stored, it calls nothing",
+   "empty_data": {
+    "said": null,
+    "status": 200
+   },
+   "good": {
+    "create": 200,
+    "message": "This OAuth2 credential was not connected to an account.",
+    "said_the_key_back": false,
+    "seconds": 0.045,
+    "status": "Error",
+    "test_http": 200
+   },
+   "unknown_field": {
+    "said": "request.body.data is not allowed to have the additional property \"p10Unknown\"",
+    "status": 400
+   }
+  },
+  "pagerduty": {
+   "bad": {
+    "create": 200,
+    "message": "No testing function found for this credential.",
+    "said_the_key_back": false,
+    "seconds": 0.018,
+    "status": "Error",
+    "test_http": 200
+   },
+   "connection_test": "none",
+   "empty_data": {
+    "said": null,
+    "status": 200
+   },
+   "good": {
+    "create": 200,
+    "message": "No testing function found for this credential.",
+    "said_the_key_back": false,
+    "seconds": 0.024,
+    "status": "Error",
+    "test_http": 200
+   },
+   "unknown_field": {
+    "said": "request.body.data is not allowed to have the additional property \"p10Unknown\"",
+    "status": 400
+   }
+  },
+  "postgres": {
+   "bad": {
+    "create": 200,
+    "message": "password authentication failed for user \"p10reader\"",
+    "said_the_key_back": false,
+    "seconds": 0.029,
+    "status": "Error",
+    "test_http": 200
+   },
+   "connection_test": "yes: passes a good key, fails a bad one",
+   "empty_data": {
+    "said": null,
+    "status": 200
+   },
+   "good": {
+    "create": 200,
+    "message": "Connection successful!",
+    "said_the_key_back": false,
+    "seconds": 0.064,
+    "status": "OK",
+    "test_http": 200
+   },
+   "unknown_field": {
+    "said": "request.body.data is not allowed to have the additional property \"p10Unknown\"",
+    "status": 400
+   }
+  },
+  "salesforce": {
+   "bad": {
+    "create": 200,
+    "message": "This OAuth2 credential was not connected to an account.",
+    "said_the_key_back": false,
+    "seconds": 0.023,
+    "status": "Error",
+    "test_http": 200
+   },
+   "connection_test": "sign-in only: n8n checks that a token is stored, it calls nothing",
+   "empty_data": {
+    "said": null,
+    "status": 200
+   },
+   "good": {
+    "create": 200,
+    "message": "This OAuth2 credential was not connected to an account.",
+    "said_the_key_back": false,
+    "seconds": 0.038,
+    "status": "Error",
+    "test_http": 200
+   },
+   "unknown_field": {
+    "said": "request.body.data is not allowed to have the additional property \"p10Unknown\"",
+    "status": 400
+   }
+  },
+  "sentry": {
+   "bad": {
+    "create": 200,
+    "message": "Unauthorized",
+    "said_the_key_back": false,
+    "seconds": 0.057,
+    "status": "Error",
+    "test_http": 200
+   },
+   "connection_test": "yes: passes a good key, fails a bad one",
+   "empty_data": {
+    "said": null,
+    "status": 200
+   },
+   "good": {
+    "create": 200,
+    "message": "Connection successful!",
+    "said_the_key_back": false,
+    "seconds": 0.059,
+    "status": "OK",
+    "test_http": 200
+   },
+   "unknown_field": {
+    "said": "request.body.data is not allowed to have the additional property \"p10Unknown\"",
+    "status": 400
+   }
+  },
+  "servicenow": {
+   "bad": {
+    "create": 200,
+    "message": "Unauthorized",
+    "said_the_key_back": false,
+    "seconds": 0.062,
+    "status": "Error",
+    "test_http": 200
+   },
+   "connection_test": "yes: passes a good key, fails a bad one",
+   "empty_data": {
+    "said": "request.body.data requires property \"user\",request.body.data requires property \"password\",request.body.data requires property \"subdomain\"",
+    "status": 400
+   },
+   "good": {
+    "create": 200,
+    "message": "Connection successful!",
+    "said_the_key_back": false,
+    "seconds": 0.065,
+    "status": "OK",
+    "test_http": 200
+   },
+   "unknown_field": {
+    "said": "request.body.data is not allowed to have the additional property \"p10Unknown\"",
+    "status": 400
+   }
+  },
+  "sheets": {
+   "bad": {
+    "create": 200,
+    "message": "This OAuth2 credential was not connected to an account.",
+    "said_the_key_back": false,
+    "seconds": 0.019,
+    "status": "Error",
+    "test_http": 200
+   },
+   "connection_test": "sign-in only: n8n checks that a token is stored, it calls nothing",
+   "empty_data": {
+    "said": null,
+    "status": 200
+   },
+   "good": {
+    "create": 200,
+    "message": "This OAuth2 credential was not connected to an account.",
+    "said_the_key_back": false,
+    "seconds": 0.117,
+    "status": "Error",
+    "test_http": 200
+   },
+   "unknown_field": {
+    "said": "request.body.data is not allowed to have the additional property \"p10Unknown\"",
+    "status": 400
+   }
+  },
+  "slack": {
+   "bad": {
+    "create": 200,
+    "message": "Invalid access token",
+    "said_the_key_back": false,
+    "seconds": 0.058,
+    "status": "Error",
+    "test_http": 200
+   },
+   "connection_test": "yes: passes a good key, fails a bad one",
+   "empty_data": {
+    "said": "request.body.data requires property \"accessToken\"",
+    "status": 400
+   },
+   "good": {
+    "create": 200,
+    "message": "Connection successful!",
+    "said_the_key_back": false,
+    "seconds": 0.054,
+    "status": "OK",
+    "test_http": 200
+   },
+   "unknown_field": {
+    "said": "request.body.data is not allowed to have the additional property \"p10Unknown\"",
+    "status": 400
+   }
+  },
+  "teams": {
+   "bad": {
+    "create": 200,
+    "message": "This OAuth2 credential was not connected to an account.",
+    "said_the_key_back": false,
+    "seconds": 0.021,
+    "status": "Error",
+    "test_http": 200
+   },
+   "connection_test": "sign-in only: n8n checks that a token is stored, it calls nothing",
+   "empty_data": {
+    "said": null,
+    "status": 200
+   },
+   "good": {
+    "create": 200,
+    "message": "This OAuth2 credential was not connected to an account.",
+    "said_the_key_back": false,
+    "seconds": 0.102,
+    "status": "Error",
+    "test_http": 200
+   },
+   "unknown_field": {
+    "said": "request.body.data is not allowed to have the additional property \"p10Unknown\"",
+    "status": 400
+   }
+  },
+  "trello": {
+   "bad": {
+    "create": 200,
+    "message": "Unauthorized",
+    "said_the_key_back": false,
+    "seconds": 0.073,
+    "status": "Error",
+    "test_http": 200
+   },
+   "connection_test": "yes: passes a good key, fails a bad one",
+   "empty_data": {
+    "said": "request.body.data requires property \"apiKey\",request.body.data requires property \"apiToken\"",
+    "status": 400
+   },
+   "good": {
+    "create": 200,
+    "message": "Connection successful!",
+    "said_the_key_back": false,
+    "seconds": 0.164,
+    "status": "OK",
+    "test_http": 200
+   },
+   "unknown_field": {
+    "said": "request.body.data is not allowed to have the additional property \"p10Unknown\"",
+    "status": 400
+   }
+  },
+  "zendesk": {
+   "bad": {
+    "create": 200,
+    "message": "Unauthorized",
+    "said_the_key_back": false,
+    "seconds": 0.063,
+    "status": "Error",
+    "test_http": 200
+   },
+   "connection_test": "yes: passes a good key, fails a bad one",
+   "empty_data": {
+    "said": null,
+    "status": 200
+   },
+   "good": {
+    "create": 200,
+    "message": "Connection successful!",
+    "said_the_key_back": false,
+    "seconds": 0.059,
+    "status": "OK",
+    "test_http": 200
+   },
+   "unknown_field": {
+    "said": "request.body.data is not allowed to have the additional property \"p10Unknown\"",
+    "status": 400
+   }
+  }
+ }
+}

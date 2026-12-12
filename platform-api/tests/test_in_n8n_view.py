@@ -122,7 +122,10 @@ async def test_a_run_through_the_real_calls_waits_at_the_yes_then_reads_n8n_s_re
     assert ended.nodes["Create tickets"] == "done"
 
 
-def test_a_block_that_is_off_or_unknown_is_told_apart_from_n8n_s_safe_ones():
+def test_only_a_block_that_can_t_run_here_is_off_and_http_request_works():
+    """DG10: n8n runs every block it loads once a version is deployed, HTTP Request included, so
+    only one n8n never loads, or one the platform holds, is off."""
+
     def at(name: str, kind: str) -> dict[str, object]:
         return {"name": name, "type": kind, "typeVersion": 1, "position": [0, 0], "parameters": {}}
 
@@ -143,7 +146,7 @@ def test_a_block_that_is_off_or_unknown_is_told_apart_from_n8n_s_safe_ones():
     assert kinds == {
         "Daily 8:00": "schedule",
         "Keep fields": "other",
-        "Send it": "off",
+        "Send it": "other",
         "Mystery": "off",
     }
     nodes, _ = graph(document)

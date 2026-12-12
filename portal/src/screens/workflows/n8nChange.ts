@@ -1,51 +1,20 @@
-import type { Grade, N8nBlockView, UseCaseView, VersionView } from '../../api/types'
+import type { UseCaseN8nView, UseCaseView, VersionView } from '../../api/types'
+import { publishedWhen } from './times'
 
-/** The chat card and the workflow page say a version's grade in these words, so the two never disagree. */
-export type GradeTone = 'ok' | 'err'
-
-const PILL: Readonly<Record<Grade, readonly [string, GradeTone]>> = {
-  safe: ['Safe', 'ok'],
-  writes_refused: ['Writes refused', 'err'],
-  needs_a_fix: ['Needs a fix', 'err'],
-}
-
-export const gradePill = (grade: Grade): { readonly label: string; readonly tone: GradeTone } => ({ label: PILL[grade][0], tone: PILL[grade][1] })
-
-export const ADD_THE_YES_BACK = 'Add the approval step back'
 export const UNDO = 'Undo'
 export const SAVE_AGAIN = 'Save the schedule again'
 export const UNKNOWN_PUBLISHER = 'someone we don’t know'
-export const UNKNOWN_PUBLISHER_STOPS = 'We don’t know who published it in n8n, so its runs stop.'
-export const SETTINGS_SAVED = 'Its settings were changed in n8n.'
 export const DELETED_IN_N8N = 'Deleted in n8n. It won’t run again. Its runs and versions are kept.'
-
-/** What a refused write is called: the ticket when the write block is Create ticket, else its own name. */
-export function writeWords(blocks: readonly Pick<N8nBlockView, 'kind' | 'name'>[] | undefined): string {
-  const write = blocks?.find((block) => block.kind === 'write')
-  if (!write) return 'the write'
-  if (/^create tickets?$/i.test(write.name.trim())) return /tickets$/i.test(write.name.trim()) ? 'the tickets' : 'the ticket'
-  return `“${write.name}”`
-}
-
-/** The workflow page's banner for a version whose writes are refused, as the sketch says it. */
-export const refusedBanner = (blocks: readonly Pick<N8nBlockView, 'kind' | 'name'>[] | undefined): string => `Writes refused: there’s no approval step before ${writeWords(blocks)}.`
 
 export const needsFixBanner = (findings: readonly string[]): string => `Needs a fix: ${findings.length > 0 ? findings.join(' ') : 'it can’t run as the platform expects.'}`
 
-/** The card's line under a refused write. It says "the ticket" only when a change names one. */
-export function refusedLine(changes: readonly string[]): string {
-  const ticket = changes.some((change) => /ticket/i.test(change))
-  return `Without approval, our platform refuses the write. The next run stops before ${ticket ? 'the ticket' : 'the write'}.`
-}
-
-/** The state pill's words on the workflow page and its row, whenever the version in use is not safe or it could not move to n8n. */
+/** The state pill's words on the workflow page and its row, whenever the version in use can't run or it could not move to n8n. */
 export const needsFix = (useCase: Pick<UseCaseView, 'grade'> & Partial<Pick<UseCaseView, 'move_refused'>>): boolean =>
-  Boolean(useCase.move_refused) || (useCase.grade !== undefined && useCase.grade !== null && useCase.grade !== 'safe')
+  Boolean(useCase.move_refused) || (useCase.grade !== undefined && useCase.grade !== null && useCase.grade !== 'can_run')
 
 export const backToVersionToast = (version: number, saved: number): string => `Back to version ${version}, saved as version ${saved}.`
-export const yesBackToast = (saved: number): string => `Version ${saved} has the approval step back.`
 
-/** What a version made in n8n or by a roll back says it was, or null for a version the schedule changes made. */
+/** What a version made in n8n, by a roll back, or by a fix or a change an Approver approved says it was, or null for a version the schedule changes made. */
 export function madeWords(version: Pick<VersionView, 'made' | 'changes' | 'rolled_back_to'>): string | null {
   switch (version.made) {
     case 'published_in_n8n':
@@ -55,10 +24,25 @@ export function madeWords(version: Pick<VersionView, 'made' | 'changes' | 'rolle
     case 'rolled_back':
       return version.rolled_back_to === null || version.rolled_back_to === undefined ? 'Rolled back' : `Rolled back to version ${version.rolled_back_to}`
     case 'yes_put_back':
-      return 'Put “Ask for approval” back'
+      return 'Put “Ask an Approver” back'
     case 'moved_to_n8n':
       return 'Moved to its own n8n workflow'
+    case 'changed':
+      return ['Changed through a sandbox copy.', ...(version.changes ?? [])].join(' ')
+    case 'fixed':
+      return ['Fixed after a stopped run.', ...(version.changes ?? [])].join(' ')
     default:
       return null
   }
+}
+
+/** The line beside the version in the In n8n tab. The checker explains instead of refusing, so every block works here (principle 5). */
+export const EVERY_BLOCK_WORKS = 'Every n8n block works here, HTTP Request and Code included.'
+export const NOT_OWN = 'This workflow has no n8n workflow of its own yet.'
+export const NOT_LOADED = 'The workflow in n8n could not be loaded.'
+
+/** The sketch's "Version 4, published by Alice, just now". A draft is saved, not published. */
+export function inUseLine(view: Pick<UseCaseN8nView, 'version' | 'published_by' | 'published_by_name' | 'published_at'>, draft: boolean, now: Date): string {
+  const who = view.published_by === null ? UNKNOWN_PUBLISHER : (view.published_by_name ?? view.published_by)
+  return `Version ${String(view.version)}, ${draft ? 'saved as a draft' : 'published'} by ${who}, ${publishedWhen(view.published_at, now)}`
 }

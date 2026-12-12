@@ -199,14 +199,17 @@ export function sinceUnversioned(after: Schedule, read: Read): string | null {
   return read.kind === 'read' && !sameSchedule(read.schedule, after) ? 'Changed again since.' : null
 }
 
-/** What follows a save, as the workflow is now: paused, or running from its next run. */
+/** What follows a save, as the workflow is now: paused by a person, turned off by the platform, or running from its next run. */
 export interface Now {
-  readonly paused: boolean
+  readonly off: 'paused' | 'turned_off' | null
   /** "Mon 2 Nov, 8:00", or null when it has no next run. */
   readonly next: string | null
 }
 
-const PAUSED = 'is paused, so it won’t run until you resume it.'
+const OFF_WORDS: Readonly<Record<NonNullable<Now['off']>, string>> = {
+  paused: 'is paused, so it won’t run until you resume it.',
+  turned_off: 'is turned off, so it won’t run until you turn it back on.',
+}
 
 type Undone = Parameters<typeof undoneWords>[0]
 
@@ -219,7 +222,7 @@ export function doneSay(phase: Exclude<Phase, { kind: 'open' }>, now: Now, since
       const name = phase.target.name
       if (since !== null) return phase.version !== null ? `Saved as version ${String(phase.version)}. ${since}` : `Saved. ${since}`
       if (phase.target.watchlist) return `Saved.${now.next ? ` Next run ${now.next}.` : ''} You now own this schedule, so you can’t approve its checks.`
-      return now.paused ? `Saved. ${name} ${PAUSED}` : `Saved. ${name} runs ${repeatWords(phase.after)} now.`
+      return now.off ? `Saved. ${name} ${OFF_WORDS[now.off]}` : `Saved. ${name} runs ${repeatWords(phase.after)} now.`
     }
     case 'undone':
       if (since !== null) return `Undone, as version ${String(phase.version)}. ${since}`
@@ -232,7 +235,7 @@ export function doneSay(phase: Exclude<Phase, { kind: 'open' }>, now: Now, since
  * the workflow changed again, and never for a save that kept no version.
  */
 export function doneLine(phase: Extract<Phase, { kind: 'saved' | 'undone' }>, now: Now, since: string | null): { readonly words: string; readonly undo: boolean } {
-  const later = since ? ` ${since}` : now.paused ? ' It’s paused, so it won’t run until you resume it.' : ''
+  const later = since ? ` ${since}` : now.off ? ` It’s ${OFF_WORDS[now.off].replace(/^is /, '')}` : ''
   if (phase.kind === 'undone') return { words: `Back to ${scheduleOnCard(phase.target.before)}.${since ? ` ${since}` : ''}`, undo: false }
   if (phase.version === null) return { words: `Saved.${later}`, undo: false }
   return { words: `Saved as version ${String(phase.version)}.${later}`, undo: since === null }
@@ -260,9 +263,9 @@ export function saveProblem(error: unknown, words: (error: unknown) => string): 
   return changedSinceOpened(error) ? CHANGED_SINCE_OPENED : `Could not save the change. ${words(error)}`
 }
 
-/** What pressing Save does: send the change with the version it was read at, point at the question still open, wait for the read, or nothing. */
+/** What pressing Save does: send the change with the version and the schedule it was read at, point at the question still open, wait for the read, or nothing. */
 export type Press =
-  | { readonly kind: 'send'; readonly target: EditChoice; readonly after: Schedule; readonly known: number }
+  | { readonly kind: 'send'; readonly target: EditChoice; readonly after: Schedule; readonly known: number; readonly seen: Schedule | null }
   | { readonly kind: 'ask' }
   | { readonly kind: 'wait' }
   | { readonly kind: 'none' }
@@ -271,5 +274,5 @@ export function pressSave(view: EditView, read: Read): Press {
   if (view.kind === 'ask') return { kind: 'ask' }
   if (view.kind !== 'ready') return { kind: 'none' }
   if (read.kind !== 'read') return { kind: read.kind === 'reading' ? 'wait' : 'none' }
-  return { kind: 'send', target: view.target, after: view.after, known: read.version }
+  return { kind: 'send', target: view.target, after: view.after, known: read.version, seen: read.schedule }
 }

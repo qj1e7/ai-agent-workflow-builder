@@ -12,11 +12,11 @@ TextBlock. The card holds only what the notice holds, so no token or key can rea
 
 import re
 import unicodedata
+from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 from datetime import datetime
-from typing import Annotated, Any, Literal
+from typing import Annotated, Any, Final, Literal, cast
 
-import httpx
 from pydantic import Field, SerializerFunctionWrapHandler, model_serializer
 
 from platform_api.db import Database, json
@@ -29,7 +29,6 @@ from platform_api.orchestration.dispatch import (
     Identity,
     MessageRef,
     SetUpNotice,
-    identity_of,
 )
 from platform_api.orchestration.runs import sentence
 from platform_api.orchestration.write_actions import listed, one_line
@@ -48,6 +47,9 @@ LINE_LIMIT = 300
 SUMMARY_LIMIT = 300
 OUTCOME_ID = "outcome"
 OUTCOME_NOTE_ID = "outcome_note"
+ASKING_ID = "ask"
+"""The start of the id of each part of a card that asks for a decision. A decided card drops
+them and keeps what was asked (walk 11, minor 10)."""
 
 type Weight = Literal["default", "bolder"]
 type Color = Literal["default", "good", "attention"]
@@ -114,6 +116,15 @@ def _runs(*runs: TextRun) -> RichTextBlock:
     return RichTextBlock(inlines=list(runs))
 
 
+def _asking(part: str, elements: list[CardElement]) -> list[CardElement]:
+    """The elements of one part that asks for a decision, each with an id of its own."""
+    return [e.model_copy(update={"id": f"{ASKING_ID}_{part}_{n}"}) for n, e in enumerate(elements)]
+
+
+def _asks(element: CardElement) -> bool:
+    return element.id is not None and element.id.startswith(f"{ASKING_ID}_")
+
+
 _IGNORABLE_MARKS = frozenset("\u034f\u115f\u1160\u17b4\u17b5\u3164\uffa0")
 """Characters shown as nothing that are not format characters (Unicode category Cf)."""
 _TOKEN = r"[^\s<>()\[\]]*"
@@ -178,26 +189,56 @@ def _first_upper(text: str) -> str:
     return text[:1].upper() + text[1:]
 
 
-def _what(notice: ApprovalNotice) -> list[CardElement]:
-    lines = notice.lines or tuple(_first_upper(a) for a in notice.actions)
+def _listed_lines(lines: tuple[str, ...], total: int | None = None) -> list[CardElement]:
     shown: list[CardElement] = [_runs(_plain(f"• {line}")) for line in lines[:LINES_SHOWN]]
-    more = len(lines) - LINES_SHOWN
+    more = (len(lines) if total is None else total) - min(len(lines), LINES_SHOWN)
     if more > 0:
         shown.append(_runs(TextRun(text=f"And {more} more. Open the request to see them all.")))
+    return shown
+
+
+def _what(notice: ApprovalNotice) -> list[CardElement]:
+    lines = notice.lines or tuple(_first_upper(a) for a in notice.actions)
     owner: list[CardElement] = (
         [_runs(TextRun(text="Set up by "), _plain(notice.owner_name))] if notice.owner_name else []
     )
+    wants = f" wants to make {_changes(len(lines))}." if lines else " wants to carry on."
+    waits = (
+        "Nothing is written until an Approver approves it." if lines else "Waiting for an Approver."
+    )
     return [
-        _runs(
-            _plain(notice.use_case_name, weight="bolder"),
-            TextRun(
-                text=f" wants to make {_changes(len(lines))}. "
-                "Nothing is written until an Approver approves it."
-            ),
-        ),
+        _runs(_plain(notice.use_case_name, weight="bolder"), TextRun(text=wants)),
+        *_asking("wait", [_runs(TextRun(text=waits))]),
         *owner,
-        *shown,
+        *_listed_lines(lines),
     ]
+
+
+def _next_steps(notice: ApprovalNotice) -> list[CardElement]:
+    """The steps an Ask an Approver step guards (DG-ASK). Their names are the maker's words."""
+    if not notice.guards:
+        return []
+    return [TextBlock(text="Next steps", weight="bolder"), *_listed_lines(notice.guards)]
+
+
+def _read(notice: ApprovalNotice) -> list[CardElement]:
+    """The first few items the run brought to the step, each cut to a line. They are the run's
+    data. The Approver decides on the approval page, which shows every item in full."""
+    if not notice.read_count:
+        return []
+    count = "1 item" if notice.read_count == 1 else f"{notice.read_count} items"
+    return _asking(
+        "read",
+        [
+            TextBlock(text="What the run read", weight="bolder"),
+            _runs(TextRun(text=f"{count}. Approving passes them on to the next steps.")),
+            *(_runs(_plain(f"• {line}")) for line in notice.read),
+            _runs(TextRun(text=SEE_ALL)),
+        ],
+    )
+
+
+SEE_ALL: Final = "See all on the approval page, in full, before you decide."
 
 
 def _found(notice: ApprovalNotice) -> list[CardElement]:
@@ -243,7 +284,13 @@ def _deciders(notice: ApprovalNotice) -> list[CardElement]:
 
 def approval_card(notice: ApprovalNotice) -> AdaptiveCard:
     return AdaptiveCard(
-        body=[*_what(notice), *_found(notice), *_deciders(notice)],
+        body=[
+            *_what(notice),
+            *_next_steps(notice),
+            *_read(notice),
+            *_found(notice),
+            *_asking("who", _deciders(notice)),
+        ],
         actions=[OpenUrl(title=OPEN_IN, url=notice.open_url)],
     )
 
@@ -259,6 +306,8 @@ def _decided(outcome: ApprovalOutcome) -> str:
         return "Changed before an answer"
     if outcome.verdict == "expired":
         return "Nobody answered in time"
+    if outcome.verdict == "withdrawn":
+        return "Withdrawn before an answer"
     by = listed(outcome.by)
     if outcome.approved_first:
         return f"Approved by {', then '.join(outcome.approved_first)}, then declined by {by}"
@@ -278,12 +327,17 @@ def _outcome_blocks(outcome: ApprovalOutcome) -> list[CardElement]:
         inlines=[_plain(_decided(outcome), weight="bolder", color=color)],
     )
     if outcome.verdict == "approved":
-        return [decided]
+        if outcome.after is None:
+            return [decided]
+        return [decided, RichTextBlock(id=OUTCOME_NOTE_ID, inlines=[_plain(outcome.after)])]
     return [decided, RichTextBlock(id=OUTCOME_NOTE_ID, inlines=[_plain(_declined_note(outcome))])]
 
 
-def set_up_card(notice: SetUpNotice) -> AdaptiveCard:
-    """A set-up approval: code's own In short, then who can decide. Nothing is set up until an
+WHO_CAN_DECIDE: Final = "Any Approver who is not part of this workflow"
+
+
+def deploy_card(notice: SetUpNotice) -> AdaptiveCard:
+    """A deploy approval: code's own In short, then who can decide. Nothing goes live until an
     Approver approves it on the page the button opens."""
     not_deciding: list[CardElement] = (
         [
@@ -301,36 +355,50 @@ def set_up_card(notice: SetUpNotice) -> AdaptiveCard:
     return AdaptiveCard(
         body=[
             _runs(
-                _plain(notice.sent_by, weight="bolder"),
-                TextRun(text=" asks to set up "),
+                TextRun(text="Deploy to live: "),
                 _plain(notice.name, weight="bolder"),
-                TextRun(text=". Nothing is set up until an Approver approves it."),
+                TextRun(text=", from "),
+                _plain(notice.sent_by, weight="bolder"),
+                TextRun(text="."),
+            ),
+            *_asking(
+                "wait", [_runs(TextRun(text="Nothing goes live until an Approver approves it."))]
             ),
             _runs(_plain(notice.in_short, SUMMARY_LIMIT)),
-            TextBlock(text="Who can decide", weight="bolder"),
-            _runs(TextRun(text="Any Approver who is not part of this workflow")),
-            *not_deciding,
+            *_asking(
+                "who",
+                [
+                    TextBlock(text="Who can decide", weight="bolder"),
+                    _runs(TextRun(text=WHO_CAN_DECIDE)),
+                    *not_deciding,
+                ],
+            ),
         ],
         actions=[OpenUrl(title=OPEN_IN, url=notice.open_url)],
     )
 
 
-def practice_set_up_text(notice: SetUpNotice) -> str:
+def practice_deploy_text(notice: SetUpNotice) -> str:
     return (
-        f"{notice.sent_by} asks to set up {notice.name}. "
-        "Open the approval page to decide. Nothing is set up until an Approver approves it."
+        f"Deploy to live: {notice.name}, from {notice.sent_by}. "
+        "Open the approval page to decide. Nothing goes live until an Approver approves it."
     )
 
 
 def with_outcome(card: AdaptiveCard, outcome: ApprovalOutcome) -> AdaptiveCard:
-    """The card as a bot would edit it once the request is decided: the outcome on top."""
-    rest = [e for e in card.body if e.id not in (OUTCOME_ID, OUTCOME_NOTE_ID)]
+    """The card as a bot would edit it once the request is decided: the outcome on top, then
+    what was asked, with no part that asks for a decision."""
+    rest = [e for e in card.body if e.id not in (OUTCOME_ID, OUTCOME_NOTE_ID) and not _asks(e)]
     return card.model_copy(update={"body": [*_outcome_blocks(outcome), *rest]})
 
 
 def outcome_card(outcome: ApprovalOutcome) -> AdaptiveCard:
     """A second card with the outcome, for a channel that cannot edit the card it posted."""
-    after = "." if outcome.verdict == "approved" else f". {_declined_note(outcome)}"
+    after = (
+        ("." if outcome.after is None else f". {outcome.after}")
+        if outcome.verdict == "approved"
+        else f". {_declined_note(outcome)}"
+    )
     decided = _decided(outcome)
     return AdaptiveCard(
         body=[
@@ -403,9 +471,16 @@ def practice_text(notice: ApprovalNotice) -> str:
     """The message in plain words, kept beside the card in the practice copy."""
     return (
         f"A run of the {notice.use_case_name} needs an Approver. "
-        f"It would {listed(notice.actions)}. "
-        f"Open the approval page to decide.{_agents_said(notice.summary)}"
+        + (
+            f"It would {listed(notice.actions)}. "
+            if notice.actions
+            else "Waiting for an Approver. "
+        )
+        + f"Open the approval page to decide.{_agents_said(notice.summary)}"
     )
+
+
+TELL_TEXT = "A run posted a notice. Open the run to see more."
 
 
 @dataclass(frozen=True)
@@ -417,7 +492,8 @@ class TeamsMessage:
     link: str
     run_id: RunId | None
     """None for a set-up approval, which has no run."""
-    approval_id: ApprovalId
+    approval_id: ApprovalId | None
+    """None for a Tell notice, which asks for nothing."""
     card: AdaptiveCard | None
     """None only for a message posted before cards (migration 0009)."""
 
@@ -426,9 +502,19 @@ class TeamsStub:
     """The practice copy of Teams. It keeps the card a real channel gets, and edits it to show
     the outcome, as a bot will."""
 
-    def __init__(self, db: Database, channel: str) -> None:
+    def __init__(
+        self,
+        db: Database,
+        channel: str,
+        *,
+        shows_notices: bool | Callable[[], Awaitable[bool]] = False,
+    ) -> None:
         self._db = db
         self._channel = channel
+        self._shows_notices = shows_notices
+        """Whether the Tell notices the practice Tell copy kept show here, as they do while this
+        copy is where approval cards go too. Read when the messages are, since Settings decides
+        it (ADR 0063)."""
 
     @property
     def name(self) -> str:
@@ -436,6 +522,12 @@ class TeamsStub:
 
     @property
     def identity(self) -> Identity:
+        return PRACTICE
+
+    async def name_now(self) -> str:
+        return self._channel
+
+    async def identity_now(self) -> Identity:
         return PRACTICE
 
     async def announce(self, notice: ApprovalNotice) -> MessageRef:
@@ -467,7 +559,7 @@ class TeamsStub:
         return MessageRef(channel=row["channel"], id=row["id"], identity=self.identity)
 
     async def announce_set_up(self, notice: SetUpNotice) -> MessageRef:
-        card = set_up_card(notice).as_json()
+        card = deploy_card(notice).as_json()
         async with self._db.transaction("orchestration") as uow:
             await uow.conn.execute(
                 "INSERT INTO orchestration.teams_stub_messages "
@@ -477,7 +569,7 @@ class TeamsStub:
                     new_id("tm"),
                     uow.now,
                     self._channel,
-                    practice_set_up_text(notice),
+                    practice_deploy_text(notice),
                     notice.link,
                     notice.approval_id,
                     json(card),
@@ -516,14 +608,28 @@ class TeamsStub:
             )
 
     async def messages(self) -> list[TeamsMessage]:
+        """The approval cards and the Tell notices the practice copy kept, in time order."""
         async with self._db.transaction("orchestration") as uow:
             rows = await (
                 await uow.conn.execute(
                     "SELECT id, ts, channel, text, link, run_id, approval_id, card "
-                    "FROM orchestration.teams_stub_messages ORDER BY ts, id"
+                    "FROM orchestration.teams_stub_messages"
                 )
             ).fetchall()
-        return [
+            told = (
+                await (
+                    await uow.conn.execute(
+                        "SELECT id, ts, run_id, body FROM orchestration.tell_practice_messages"
+                    )
+                ).fetchall()
+                if (
+                    self._shows_notices
+                    if isinstance(self._shows_notices, bool)
+                    else await self._shows_notices()
+                )
+                else []
+            )
+        messages = [
             TeamsMessage(
                 id=row["id"],
                 ts=row["ts"],
@@ -536,55 +642,20 @@ class TeamsStub:
             )
             for row in rows
         ]
-
-
-class TeamsWorkflowsWebhook:
-    """A real Teams channel, through a Workflows (Power Automate) webhook (ADR 0036).
-
-    The webhook's address carries its own signature, so it is a secret: it is read from Key
-    Vault, and no error message, log line or card ever holds it. A Workflows webhook cannot edit
-    a card it posted, so the outcome goes to the channel as a second, short card.
-    """
-
-    def __init__(self, url: str, channel: str, client: httpx.AsyncClient | None = None) -> None:
-        # httpx logs each request's full address at INFO, and this address is a secret. The
-        # wiring quiets httpx when it builds this adapter (approval_channel in wiring.py).
-        self._url = url
-        self._channel = channel
-        self._identity = identity_of("teams_workflows", url)
-        self._client = client or httpx.AsyncClient(timeout=10.0)
-
-    @property
-    def name(self) -> str:
-        return self._channel
-
-    @property
-    def identity(self) -> Identity:
-        return self._identity
-
-    @property
-    def closed(self) -> bool:
-        return self._client.is_closed
-
-    async def announce(self, notice: ApprovalNotice) -> MessageRef:
-        await self._post(approval_card(notice))
-        return MessageRef(channel=self._channel, id=notice.approval_id, identity=self._identity)
-
-    async def announce_set_up(self, notice: SetUpNotice) -> MessageRef:
-        await self._post(set_up_card(notice))
-        return MessageRef(channel=self._channel, id=notice.approval_id, identity=self._identity)
-
-    async def update(self, ref: MessageRef, outcome: ApprovalOutcome) -> None:
-        await self._post(outcome_card(outcome))
-
-    async def _post(self, card: AdaptiveCard) -> None:
-        try:
-            response = await self._client.post(self._url, json=webhook_message(card))
-        except (httpx.HTTPError, httpx.InvalidURL) as error:
-            # Both name the address in their message, so neither goes any further.
-            raise DispatchFailure(f"Teams did not answer ({type(error).__name__})") from None
-        if not response.is_success:
-            raise DispatchFailure(f"Teams answered {response.status_code}")
-
-    async def close(self) -> None:
-        await self._client.aclose()
+        for row in told:
+            attachments = cast("list[dict[str, Any]]", row["body"].get("attachments") or [])
+            if not attachments:  # An email-only notice has no card to show.
+                continue
+            messages.append(
+                TeamsMessage(
+                    id=row["id"],
+                    ts=row["ts"],
+                    channel=self._channel,
+                    text=TELL_TEXT,
+                    link=f"/runs/{row['run_id']}",
+                    run_id=RunId(row["run_id"]),
+                    approval_id=None,
+                    card=AdaptiveCard.model_validate(attachments[0]["content"]),
+                )
+            )
+        return sorted(messages, key=lambda m: (m.ts, m.id))

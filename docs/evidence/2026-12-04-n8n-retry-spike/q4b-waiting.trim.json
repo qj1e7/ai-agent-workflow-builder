@@ -1,0 +1,44 @@
+{
+ "id": "6",
+ "status": "waiting",
+ "mode": "webhook",
+ "finished": false,
+ "retryOf": null,
+ "retrySuccessId": null,
+ "waitTill": "3000-01-01T00:00:00.000Z",
+ "resultData.lastNodeExecuted": "Wait",
+ "resultData.error": null,
+ "executionData.nodeExecutionStack[*].node.name": [
+  "Wait"
+ ],
+ "runData": {
+  "Webhook": [
+   {
+    "startTime": 1796370152887,
+    "executionStatus": "success",
+    "error": null
+   }
+  ],
+  "First": [
+   {
+    "startTime": 1796370152891,
+    "executionStatus": "success",
+    "error": null
+   }
+  ],
+  "Wait": [
+   {
+    "startTime": 1796370152896,
+    "executionStatus": "waiting",
+    "error": null
+   }
+  ]
+ },
+ "workflowData.nodes": [
+  "Webhook",
+  "First",
+  "Wait",
+  "After"
+ ],
+ "workflowData.settings.saveExecutionProgress": true
+}

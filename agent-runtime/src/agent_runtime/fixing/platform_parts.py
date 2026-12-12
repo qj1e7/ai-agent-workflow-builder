@@ -30,6 +30,7 @@ from agent_runtime.fixing.events import (
     FixHandedBackData,
     FixProposedData,
     FixRefusal,
+    FixWidening,
     fix_kind,
 )
 from agent_runtime.fixing.ports import Scenario, ScenarioResult, Simulated, StoredRevision
@@ -116,8 +117,10 @@ class PlatformParts:
         sleep: Callable[[float], None] = time.sleep,
     ) -> PlatformParts:
         """The same parts for a refinement of a drafted workflow's Check, under its own routes
-        and token (ADR 0054, section 7)."""
-        path = f"drafted/{drafted_id}/refinements/{fix_id}"
+        and token (ADR 0054, section 7), or of a change's candidate, under the change's (ADR
+        0055, amended 9 Dec 2026)."""
+        kind = "changes" if drafted_id.startswith("chg_") else "drafted"
+        path = f"{kind}/{drafted_id}/refinements/{fix_id}"
         return cls(base_url, "", fix_id, token, client=client, sleep=sleep, path=path)
 
     def write(
@@ -182,6 +185,17 @@ class PlatformParts:
         answer.raise_for_status()
         stored = _Stored.model_validate_json(answer.content)
         return StoredRevision(stored.version, stored.digest)
+
+    def keep_refused(
+        self, refused: WorkflowPlan, cause: CauseFound | None, by: FixWidening, seconds: float
+    ) -> None:
+        """Raises when platform-api didn't keep it, so the coordinator logs that and goes on."""
+        body = {
+            "version": refused.model_dump(mode="json"),
+            "cause": None if cause is None else cause.model_dump(mode="json", exclude={"kind"}),
+            "widened_by": by,
+        }
+        self._post("refusals", body, _within(seconds)).raise_for_status()
 
     def note(self, data: FixData) -> FixRefusal | None:
         """The log's refusal, or None when it took the event. Raises when the log couldn't be

@@ -7,6 +7,7 @@
   "state": "waiting",
   "words": "Draft an n8n workflow that every Monday at 9:00 checks langchain-ai/langgraph for a new release and raises a ticket in MOCK",
   "said": null,
+  "instead": null,
   "started_at": "2026-11-17T01:00:00Z",
   "blocks": [
     {
@@ -53,12 +54,12 @@
       "next": [
         {
           "exit": null,
-          "to": "Ask for approval"
+          "to": "Ask an Approver"
         }
       ]
     },
     {
-      "name": "Ask for approval",
+      "name": "Ask an Approver",
       "kind": "ask",
       "badge": "ours",
       "tag": null,
@@ -80,7 +81,7 @@
   "report": {
     "use_case_id": "uc_01JDRAFTRELEASE",
     "name": "Release check",
-    "grade": "safe",
+    "grade": "can_run",
     "in_short": [
       {
         "text": "Every Monday at 9:00",
@@ -135,6 +136,118 @@
         "quoted": false
       }
     ],
+    "summary": [
+      {
+        "text": "Reads ",
+        "quoted": false
+      },
+      {
+        "text": "releases of GitHub repo ",
+        "quoted": false
+      },
+      {
+        "text": "langchain-ai/langgraph",
+        "quoted": true
+      },
+      {
+        "text": ".",
+        "quoted": false
+      },
+      {
+        "text": " It ",
+        "quoted": false
+      },
+      {
+        "text": "can create Jira tickets",
+        "quoted": false
+      },
+      {
+        "text": " in ",
+        "quoted": false
+      },
+      {
+        "text": "MOCK",
+        "quoted": true
+      },
+      {
+        "text": ", each after approval",
+        "quoted": false
+      },
+      {
+        "text": ".",
+        "quoted": false
+      },
+      {
+        "text": " It changes nothing else.",
+        "quoted": false
+      }
+    ],
+    "glance": [
+      {
+        "label": "When",
+        "said": [
+          {
+            "text": "Every Monday at 9:00",
+            "quoted": false
+          }
+        ]
+      },
+      {
+        "label": "Does",
+        "said": [
+          {
+            "text": "Reads ",
+            "quoted": false
+          },
+          {
+            "text": "releases of GitHub repo ",
+            "quoted": false
+          },
+          {
+            "text": "langchain-ai/langgraph",
+            "quoted": true
+          },
+          {
+            "text": ".",
+            "quoted": false
+          }
+        ]
+      },
+      {
+        "label": "Changes",
+        "said": [
+          {
+            "text": "",
+            "quoted": false
+          },
+          {
+            "text": "Can create Jira tickets",
+            "quoted": false
+          },
+          {
+            "text": " in ",
+            "quoted": false
+          },
+          {
+            "text": "MOCK",
+            "quoted": true
+          },
+          {
+            "text": ", each after approval",
+            "quoted": false
+          },
+          {
+            "text": ".",
+            "quoted": false
+          },
+          {
+            "text": " Nothing else.",
+            "quoted": false
+          }
+        ]
+      }
+    ],
+    "risky": 0,
     "reworded": null,
     "steps": [
       {
@@ -158,7 +271,7 @@
         "tag": "Shapes the change"
       },
       {
-        "name": "Ask for approval",
+        "name": "Ask an Approver",
         "ours": true,
         "tag": "Waits for approval"
       },
@@ -184,7 +297,8 @@
             "quoted": true
           }
         ],
-        "key": null
+        "key": null,
+        "not_connected": false
       },
       {
         "action": "writes",
@@ -209,7 +323,8 @@
             "quoted": false
           }
         ],
-        "key": null
+        "key": null,
+        "not_connected": false
       }
     ],
     "flags": [],
@@ -220,7 +335,7 @@
       },
       {
         "rule": "other_time_zone",
-        "words": "Set the team's time zone."
+        "words": "Set the team\u2019s time zone."
       },
       {
         "rule": "test_runs_not_kept",
@@ -229,10 +344,6 @@
       {
         "rule": "progress_not_saved",
         "words": "Turned on saved progress."
-      },
-      {
-        "rule": "no_yes_before_write",
-        "words": "I added an approval step. Before each change is made, an Approver must approve it in Teams."
       }
     ],
     "passed": [
@@ -258,51 +369,31 @@
       },
       {
         "rule": "operation_off",
-        "words": "Each of n8n's blocks only reads, posts or shapes the data."
+        "words": "The checker can describe what each block does."
+      },
+      {
+        "rule": "address_by_expression",
+        "words": "Every address a block calls is written out in the block."
+      },
+      {
+        "rule": "platform_address",
+        "words": "No block calls one of the platform\u2019s own addresses."
       },
       {
         "rule": "nothing_starts",
         "words": "A schedule or Start from the Portal starts it."
       },
       {
-        "rule": "tell_place",
-        "words": "Every Tell goes to one of the fixed places."
-      },
-      {
-        "rule": "notice_place_expression",
-        "words": "Every post goes to a place written in the block."
-      },
-      {
-        "rule": "notice_words_expression",
-        "words": "Every post's words are written in the block."
-      },
-      {
-        "rule": "notice_words_unreadable",
-        "words": "The checker read every post's words."
-      },
-      {
-        "rule": "calls_everyone",
-        "words": "No post calls out a whole channel."
-      },
-      {
         "rule": "no_platform_key",
         "words": "The platform has a key for every system a block uses."
       },
       {
-        "rule": "not_platform_key",
-        "words": "Every block uses the platform's key for its system."
+        "rule": "key_shaped",
+        "words": "No block holds anything shaped like a key."
       },
       {
-        "rule": "key_not_made",
-        "words": "No block uses a key the platform didn't make."
-      },
-      {
-        "rule": "key_for_other_block",
-        "words": "Each key is on the kind of block it was made for."
-      },
-      {
-        "rule": "runs_before_ours",
-        "words": "One of our steps comes first, so every run is recorded."
+        "rule": "ours_set_to_go_on",
+        "words": "Each of our steps stops the run when the platform says no."
       },
       {
         "rule": "no_run_time",
@@ -313,28 +404,36 @@
         "words": "The Portal can show each next run."
       },
       {
-        "rule": "unknown_agent",
-        "words": "Every agent is a saved card."
-      },
-      {
-        "rule": "unknown_agent_input",
-        "words": "Every agent gets only its own inputs."
-      },
-      {
         "rule": "write_place_not_allowed",
         "words": "Writes only to places the team allows."
-      },
-      {
-        "rule": "read_place_not_allowed",
-        "words": "Reads only places the team allows."
       },
       {
         "rule": "change_not_allowed",
         "words": "Proposes only changes the team allows."
       },
       {
+        "rule": "no_yes_before_write",
+        "words": "An Approver is asked before each ticket is made."
+      },
+      {
         "rule": "second_yes",
         "words": "No path asks for approval twice."
+      },
+      {
+        "rule": "yes_leads_nowhere",
+        "words": "Each approval step\u2019s Yes leads to the steps it guards."
+      },
+      {
+        "rule": "block_not_connected",
+        "words": "Every block is connected to a start."
+      },
+      {
+        "rule": "proposed_after_the_step",
+        "words": "Each change is proposed before the approval step."
+      },
+      {
+        "rule": "reads_before_the_step",
+        "words": "Each step after an approval takes its data from the items the Approvers saw."
       }
     ],
     "approves": [
@@ -342,14 +441,14 @@
         "block": "Make the ticket",
         "decides": "each_run",
         "approvers": 1,
-        "words": "Waits for an Approver in Teams on each run. Nobody who started the run or made the workflow can approve it."
+        "words": "Waits for an Approver on each run, who decides in the Portal. Nobody who started the run or made the workflow can approve it."
       }
     ],
     "settings": [
       {
         "label": [
           {
-            "text": "When it runs",
+            "text": "Run time",
             "quoted": true
           }
         ],
@@ -411,11 +510,19 @@
         "said": "You chose"
       }
     ],
-    "approval": "It is set up only after an Approver approves it.",
+    "approval": "It goes live only through Deploy to live.",
     "needs_an_answer": 0
   },
   "needed": 0,
-  "flags": 0,
+  "risky": 0,
+  "approval_steps": [
+    {
+      "write": "Make the ticket",
+      "kept": true,
+      "words": "It waits for an Approver on each run, before each change is made.",
+      "from_words": false
+    }
+  ],
   "settings": [
     {
       "id": "run_time",
@@ -423,7 +530,7 @@
       "key": "When",
       "label": [
         {
-          "text": "When it runs",
+          "text": "Run time",
           "quoted": true
         }
       ],
@@ -450,7 +557,10 @@
         }
       ],
       "typed": null,
-      "waits": null
+      "waits": null,
+      "how": "words",
+      "name": null,
+      "linkable": false
     },
     {
       "id": "repository",
@@ -473,7 +583,10 @@
         }
       ],
       "typed": "Type one",
-      "waits": null
+      "waits": null,
+      "how": "words",
+      "name": null,
+      "linkable": true
     },
     {
       "id": "jira_project",
@@ -496,7 +609,10 @@
         }
       ],
       "typed": null,
-      "waits": null
+      "waits": null,
+      "how": "words",
+      "name": null,
+      "linkable": true
     },
     {
       "id": "approvers",
@@ -516,22 +632,31 @@
         {
           "value": "Any Approver on the team",
           "label": "Any Approver on the team"
+        },
+        {
+          "value": "2 Approvers, one after the other",
+          "label": "2 Approvers, one after the other"
         }
       ],
       "typed": null,
-      "waits": null
+      "waits": null,
+      "how": "chose",
+      "name": null,
+      "linkable": false
     }
   ],
   "question": null,
   "notes": [],
   "in_n8n": null,
   "can_edit_in_n8n": false,
-  "can_send": false,
-  "why_not_send": "Waiting for an Approver. You can't approve your own draft.",
+  "can_deploy": false,
+  "can_discard": true,
+  "why_not_deploy": "Waiting for an Approver. You can\u2019t approve your own draft.",
+  "checks": [],
   "replaced_waiting": false,
   "approval": {
     "approval_id": "apr_01JDRAFTRELEASE",
-    "link": "/setup-approvals/apr_01JDRAFTRELEASE",
+    "link": "/deploy-approvals/apr_01JDRAFTRELEASE",
     "status": "waiting",
     "sent_by": "Carol",
     "sent_at": "2026-11-17T01:03:00Z",
@@ -541,7 +666,18 @@
     "reason": null,
     "posted": "sent"
   },
-  "set_up": null,
+  "deploy": {
+    "deploy_id": "dep_01JDRAFTRELEASE",
+    "state": "waiting",
+    "approval": "asked",
+    "pressed_by": "Carol",
+    "approved_by": null,
+    "approval_off_by": null,
+    "use_case_id": null,
+    "words": null,
+    "stuck": false
+  },
+  "approval_off": false,
   "simulation": {
     "state": "unavailable",
     "started_at": null,
@@ -553,5 +689,12 @@
     "said": null,
     "can_try_again": false
   },
-  "refinement": null
+  "refinement": null,
+  "sandbox": {
+    "state": "built",
+    "workflow_id": "wfSandboxCopy01",
+    "findings": [],
+    "sent_back": false
+  },
+  "moved_revision": null
 }

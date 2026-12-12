@@ -1,0 +1,2 @@
+image wab/n8n:dev sha256:b6a6b674a693d582866a05ec3637b867db1b5c0e38bff4897cd13bae588a75b0
+n8n 2.42.6

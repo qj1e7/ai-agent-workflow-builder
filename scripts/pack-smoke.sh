@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Boots our n8n image once, with the exclusions deploy/compose.yaml sets but n8n's own defaults for
 # the other guards bootstrap checks, and checks what n8n allows (ADR 0051):
-# - all eight of our blocks load, none of the blocks in n8n_blocks.LEFT_OUT does, and no allow list
+# - all nine of our blocks load, none of the blocks in n8n_blocks.LEFT_OUT does, and no allow list
 #   limits the rest;
 # - n8n refuses a workflow with Function, Function Item or LangChain Code, which run code in its
 #   own process, and with its defaults keeps the file blocks out of its own folders and lets code

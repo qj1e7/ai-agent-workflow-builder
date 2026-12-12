@@ -3,7 +3,7 @@ reads only, nothing in a test run, and never twice."""
 
 import json
 from collections.abc import AsyncIterator, Callable
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import timedelta
 from typing import Any
 
@@ -17,10 +17,10 @@ from platform_api.orchestration.agents import (
     Finding,
     TaskOutput,
 )
+from platform_api.orchestration.missing_fields import MissingField
 from platform_api.orchestration.n8n_call_service import CLAIM_LEASE, CallBook, NodeCalls
 from platform_api.orchestration.n8n_calls import (
     ANOTHER_EXECUTION,
-    NOTHING_READ,
     AgentCall,
     ExecutionFacts,
     NodeCall,
@@ -46,10 +46,14 @@ from platform_api.orchestration.runs import (
     WriteDone,
 )
 from platform_api.orchestration.store import RunRecord, Store
+from platform_api.orchestration.teams import TeamsStub
+from platform_api.orchestration.teams_posts import TellFlowPost
+from platform_api.orchestration.teams_setup import FlowPoster
+from platform_api.orchestration.tell import MADE as TOLD_MADE
 from platform_api.orchestration.tell import (
     REACH,
     BlockResult,
-    TellFlow,
+    FixedTells,
     TellMessage,
     TellPractice,
     TellSetup,
@@ -93,9 +97,13 @@ ENDINGS: dict[str, Callable[[RunId], RunState]] = {
 }
 
 
+class Stopped(BaseException):
+    """platform-api stopping mid-post: not an error the poster answers, so it goes through."""
+
+
 @dataclass
 class Flow:
-    """The Tell flow behind a real TellFlow: each post it got, and how it answers."""
+    """The Tell flow behind a real TellFlowPost: each post it got, and how it answers."""
 
     status: int = 202
     broken: bool = False
@@ -105,7 +113,7 @@ class Flow:
         assert str(request.url) == FLOW_URL
         self.posts.append(json.loads(request.content))
         if self.broken:
-            raise RuntimeError("platform-api stopped mid-post")
+            raise Stopped("platform-api stopped mid-post")
         return httpx.Response(self.status)
 
 
@@ -122,6 +130,7 @@ class Tells:
         self.n8n.executions[execution] = ExecutionFacts(WORKFLOW, mode, None, nonce, "v1")
 
     async def call(self, execution: str, work: Any, node: str) -> object:
+        self.n8n.calling[execution] = node
         return await self.calls.call(NodeCall(N8nExecutionId(execution), node, work))
 
     async def tell(self, execution: str = "101", tell: TellCall = BOTH) -> object:
@@ -172,7 +181,7 @@ class Tells:
 def tell_platform(
     h: Harness, flow: Flow, n8n: FakeN8n, workflows: FakeWorkflows, sources: FakeSources
 ) -> NodeCalls:
-    client = httpx.AsyncClient(transport=httpx.MockTransport(flow.handle))
+    transport = httpx.MockTransport(flow.handle)
     return NodeCalls(
         h.db,
         h.log,
@@ -183,7 +192,7 @@ def tell_platform(
         n8n,
         sources,
         {},
-        tells=TellFlow(FLOW_URL, SETUP, client),
+        tells=FixedTells(TellFlowPost(FLOW_URL, SETUP, FlowPoster(transport))),
     )
 
 
@@ -198,7 +207,7 @@ async def t(postgres: PostgresUrls) -> AsyncIterator[Tells]:
 async def test_a_tell_posts_what_the_run_read_to_the_one_fixed_flow(t: Tells):
     t.started("101")
     await t.read_and_compare("101", "LangGraph is behind: 1.2.16 is out.")
-    assert await t.tell() == Told("sent", "Posted to CODESparks Ops and emailed the team's list.")
+    assert await t.tell() == Told("sent", "Posted to CODESparks Ops and emailed the team’s list.")
     [post] = t.flow.posts
     card = json.dumps(post["attachments"][0]["content"])
     for read in ("Read release", "1.2.16", "Compare", "LangGraph 1.2.16 is out.", "is behind"):
@@ -207,8 +216,17 @@ async def test_a_tell_posts_what_the_run_read_to_the_one_fixed_flow(t: Tells):
     assert post["emailTo"] == "ops-lead@codesparks.example; support@codesparks.example"
     assert set(post) == {"type", "attachments", "emailSubject", "emailHtml", "emailTo"}
     assert await t.told() == [
-        ("Tell you", "sent", "Posted to CODESparks Ops and emailed the team's list.")
+        ("Tell you", "sent", "Posted to CODESparks Ops and emailed the team’s list.")
     ]
+
+
+async def test_a_tell_posts_nothing_once_a_field_was_missing(t: Tells):
+    t.started("101")
+    await t.read_and_compare("101", "LangGraph is behind: 1.2.16 is out.")
+    missing = MissingField("Is it stable", "prerelease", "Fetch releases")
+    t.n8n.executions["101"] = replace(t.n8n.executions["101"], missing=(missing,))
+    assert isinstance(await t.tell(), Refused)
+    assert t.flow.posts == []
 
 
 async def test_a_tell_claims_no_change_and_names_no_proposal(t: Tells):
@@ -221,7 +239,7 @@ async def test_a_tell_claims_no_change_and_names_no_proposal(t: Tells):
     [post] = t.flow.posts
     assert "Upgrade LangGraph" not in json.dumps(post)
     assert "Propose a change" not in json.dumps(post)
-    assert "It asks for nothing." in post["emailHtml"]
+    assert "No action needed." in post["emailHtml"]
 
 
 async def test_a_tell_after_the_write_also_reports_what_the_gateway_made(t: Tells):
@@ -229,10 +247,10 @@ async def test_a_tell_after_the_write_also_reports_what_the_gateway_made(t: Tell
     t.started("101")
     await t.read_and_compare("101")
     await t.made()
-    assert await t.tell() == Told("sent", "Posted to CODESparks Ops and emailed the team's list.")
+    assert await t.tell() == Told("sent", "Posted to CODESparks Ops and emailed the team’s list.")
     [post] = t.flow.posts
     card = json.dumps(post["attachments"])
-    assert "Made after approval" in card and "MOCK-142" in card and "MOCK-142" in post["emailHtml"]
+    assert f"{TOLD_MADE}" in card and "MOCK-142" in card and "MOCK-142" in post["emailHtml"]
 
 
 async def test_after_the_run_succeeded_only_a_tell_may_call(t: Tells):
@@ -257,7 +275,7 @@ async def test_a_tell_after_success_comes_only_from_the_execution_that_carried_t
     assert await t.tell("101") == ANOTHER_EXECUTION
     assert t.flow.posts == []
     assert await t.tell("102") == Told(
-        "sent", "Posted to CODESparks Ops and emailed the team's list."
+        "sent", "Posted to CODESparks Ops and emailed the team’s list."
     )
 
 
@@ -267,11 +285,11 @@ async def test_a_tell_after_a_no_or_no_answer_says_nothing_was_written(t: Tells,
     t.started("101")
     await t.read_and_compare("101")
     await t.end(ENDINGS[ending])
-    assert await t.tell() == Told("sent", "Posted to CODESparks Ops and emailed the team's list.")
+    assert await t.tell() == Told("sent", "Posted to CODESparks Ops and emailed the team’s list.")
     [post] = t.flow.posts
     card = json.dumps(post["attachments"])
     assert "Nothing was written." in card and "Nothing was written." in post["emailHtml"]
-    assert "Made after approval" not in json.dumps(post)
+    assert f'"{TOLD_MADE}"' not in json.dumps(post)
 
 
 @pytest.mark.parametrize("ending", ["failed", "lost"])
@@ -284,12 +302,29 @@ async def test_a_tell_after_a_failed_or_lost_run_is_refused(t: Tells, ending: st
     assert t.flow.posts == []
 
 
-async def test_a_tell_with_nothing_read_is_refused_and_sends_nothing(t: Tells):
+@pytest.mark.parametrize("what", ["result", "only_when_something_to_report"])
+async def test_a_tell_with_nothing_read_or_made_has_nothing_to_report_and_the_run_goes_on(
+    t: Tells, what: Any
+):
+    """W16h A7: a Tell after only an Ask an Approver step stopped the run its Approvers let on.
+    With nothing read or made there is nothing a notice may carry, which is no fault."""
     t.started("101")
-    await t.call("101", ReadCall("github_releases", "evil/repo", None), "Read release")
-    assert await t.tell() == NOTHING_READ
-    assert await t.tell() == NOTHING_READ
+    # DG13: a Read reads any place its key reaches, so a refused read is one of a source the
+    # platform doesn't know.
+    await t.call("101", ReadCall("no_such_source", "evil/repo", None), "Read release")
+    nothing = Told("nothing_to_report", "Nothing to report, so nothing was sent.")
+    assert await t.tell(tell=TellCall("channel", what)) == nothing
+    assert await t.tell(tell=TellCall("channel", what)) == nothing
     assert t.flow.posts == []
+
+
+async def test_a_tell_with_nothing_read_still_reports_what_the_gateway_made(t: Tells):
+    t.started("101")
+    await t.call("101", ReadCall("no_such_source", "evil/repo", None), "Read release")
+    await t.made()
+    assert await t.tell() == Told("sent", "Posted to CODESparks Ops and emailed the team’s list.")
+    [post] = t.flow.posts
+    assert "MOCK-142" in json.dumps(post["attachments"]) and "MOCK-142" in post["emailHtml"]
 
 
 async def test_a_tell_in_a_test_run_sends_nothing_and_says_what_it_would_have_sent(t: Tells):
@@ -302,10 +337,9 @@ async def test_a_tell_in_a_test_run_sends_nothing_and_says_what_it_would_have_se
         await Store().insert_run(uow, record, "portal:test")
         start = await CallBook().issue_start(uow, run_id, "test", WORKFLOW)
     t.started("101", "manual", start.nonce)
-    t.workflows.holder = SPEC.owner
     await t.read_and_compare("101", "LangGraph is behind.")
     would = (
-        "Would have posted to CODESparks Ops and emailed the team's list. "
+        "Would have posted to CODESparks Ops and emailed the team’s list. "
         "Nothing was sent in a test run."
     )
     assert await t.tell() == Told("would_have_sent", would)
@@ -321,7 +355,7 @@ async def test_a_tell_is_never_posted_again_after_the_flow_answers_5xx(t: Tells,
     await t.read_and_compare("101")
     first = await t.tell()
     assert first == Told(
-        "not_confirmed", f"Not confirmed: the Tell flow answered {status}. It is not sent again."
+        "not_confirmed", f"Not confirmed: Teams answered {status}. It is not sent again."
     )
     t.h.advance(CLAIM_LEASE * 2)
     assert await t.tell() == first
@@ -331,7 +365,7 @@ async def test_a_tell_is_never_posted_again_after_the_flow_answers_5xx(t: Tells,
         (
             "Tell you",
             "not_confirmed",
-            f"Not confirmed: the Tell flow answered {status}. It is not sent again.",
+            f"Not confirmed: Teams answered {status}. It is not sent again.",
         )
     ]
 
@@ -341,7 +375,7 @@ async def test_a_tell_cut_off_mid_post_is_kept_as_sending_and_never_posted_again
     t.flow.broken = True
     t.started("101")
     await t.read_and_compare("101")
-    with pytest.raises(RuntimeError):
+    with pytest.raises(Stopped):
         await t.tell()
     t.h.advance(CLAIM_LEASE * 2)
     assert await t.tell() == Told("sending", "Sending, not confirmed. It is not sent again.")
@@ -379,7 +413,7 @@ async def test_only_when_something_to_report_sends_the_agents_findings(t: Tells)
 
 
 async def test_the_practice_copy_keeps_the_notice_once_as_the_flow_would_get_it(t: Tells):
-    practice = TellPractice(t.h.db, SETUP)
+    practice = TellPractice(t.h.db, SETUP, in_teams_panel=False)
     t.calls = NodeCalls(
         t.h.db,
         t.h.log,
@@ -390,12 +424,17 @@ async def test_the_practice_copy_keeps_the_notice_once_as_the_flow_would_get_it(
         t.n8n,
         FakeSources(),
         {},
-        tells=practice,
+        tells=FixedTells(practice),
     )
     t.started("101")
     await t.read_and_compare("101")
     assert await t.tell(tell=TellCall("email", "result")) == Told(
-        "sent", "Emailed the team's list."
+        "not_set_up",
+        "Would have emailed the team’s list. Teams isn’t connected, so nothing was sent.",
+    ), 'walk 5, minor 5 (H-03): a practice Tell read "Posted to CODESparks Ops."'
+    assert [status for _, status, _ in await t.told()] == ["not_set_up"], (
+        "walk 6, S2-07: a run's Tell that the practice copy kept says why it sent nothing, as a "
+        "test run's would-have-sent doesn't"
     )
     [kept] = await practice.messages()
     assert kept["block"] == "Tell you"
@@ -408,7 +447,7 @@ async def test_the_practice_copy_keeps_the_card_the_email_and_the_list_with_a_li
 ):
     """The body the Tell flow takes: the card, the email's subject and HTML, and the fixed list.
     Both lead back to the run, and nothing else in them is a link."""
-    practice = TellPractice(t.h.db, SETUP)
+    practice = TellPractice(t.h.db, SETUP, in_teams_panel=False)
     t.calls = NodeCalls(
         t.h.db,
         t.h.log,
@@ -419,7 +458,7 @@ async def test_the_practice_copy_keeps_the_card_the_email_and_the_list_with_a_li
         t.n8n,
         FakeSources(),
         {},
-        tells=practice,
+        tells=FixedTells(practice),
     )
     t.started("101")
     await t.read_and_compare("101", "LangGraph is behind: 1.2.16 is out.")
@@ -439,6 +478,75 @@ async def test_the_practice_copy_keeps_the_card_the_email_and_the_list_with_a_li
     assert body["emailTo"] == "ops-lead@codesparks.example; support@codesparks.example"
 
 
+def practice_calls(t: Tells, practice: TellPractice) -> None:
+    t.calls = NodeCalls(
+        t.h.db,
+        t.h.log,
+        t.h.agent,
+        mint,
+        NodeCatalog(t.workflows, FakeSources(), [JIRA]),
+        t.workflows,
+        t.n8n,
+        FakeSources(),
+        {},
+        tells=FixedTells(practice),
+    )
+
+
+async def test_a_tell_the_practice_teams_copy_kept_shows_there_as_a_message_with_no_approval(
+    t: Tells,
+):
+    """The walk 15 gap: a Done run posted nowhere a person could see."""
+    practice_calls(t, TellPractice(t.h.db, SETUP, in_teams_panel=True))
+    t.started("101")
+    await t.read_and_compare("101", "LangGraph is behind: 1.2.16 is out.")
+    told = await t.tell(tell=TellCall("channel", "result"))
+    line = "Posted in CODESparks Ops in the practice Teams copy, not the real Teams."
+    assert told == Told("posted_in_practice", line)
+    assert [status for _, status, _ in await t.told()] == ["posted_in_practice"]
+    run_id = await t.run_id()
+    [message] = await TeamsStub(t.h.db, CHANNEL, shows_notices=True).messages()
+    assert (message.approval_id, message.run_id, message.channel) == (None, run_id, CHANNEL)
+    assert message.link == f"/runs/{run_id}"
+    assert message.card is not None and "1.2.16 is out." in json.dumps(message.card.as_json())
+    assert message.text and "Approve" not in message.text
+
+
+async def test_a_tell_to_both_says_the_email_was_not_sent_and_an_email_only_tell_shows_no_message(
+    t: Tells,
+):
+    practice_calls(t, TellPractice(t.h.db, SETUP, in_teams_panel=True))
+    t.started("101")
+    await t.read_and_compare("101")
+    assert await t.tell(tell=BOTH) == Told(
+        "posted_in_practice",
+        "Posted in CODESparks Ops in the practice Teams copy, not the real Teams. "
+        "No email was sent.",
+    )
+    assert len(await TeamsStub(t.h.db, CHANNEL, shows_notices=True).messages()) == 1
+
+
+async def test_an_email_only_tell_has_no_card_so_the_practice_copy_still_says_not_set_up(
+    t: Tells,
+):
+    practice_calls(t, TellPractice(t.h.db, SETUP, in_teams_panel=True))
+    t.started("101")
+    await t.read_and_compare("101")
+    told = await t.tell(tell=TellCall("email", "result"))
+    assert isinstance(told, Told) and told.status == "not_set_up"
+    assert await TeamsStub(t.h.db, CHANNEL, shows_notices=True).messages() == []
+
+
+async def test_with_real_teams_for_approvals_and_no_tell_flow_the_old_words_stay(t: Tells):
+    practice_calls(t, TellPractice(t.h.db, SETUP, in_teams_panel=False))
+    t.started("101")
+    await t.read_and_compare("101")
+    assert await t.tell(tell=TellCall("channel", "result")) == Told(
+        "not_set_up", "Teams isn’t connected, so nothing was posted."
+    )
+    assert await TeamsStub(t.h.db, CHANNEL).messages() == []
+
+
 def test_text_the_run_read_never_becomes_a_link_in_the_card_or_the_email():
     read = BlockResult(
         "Read page",
@@ -450,6 +558,18 @@ def test_text_the_run_read_never_becomes_a_link_in_the_card_or_the_email():
     assert "evil.example" not in body and "https://evil" not in body
     assert message.email is not None
     assert "<script>" not in message.email.html and "&lt;script&gt;" in message.email.html
+
+
+def test_a_notice_says_where_it_comes_from_in_one_wording_wherever_it_is_read():
+    """W16h A6: the card's last line, its fallback text and the email end alike."""
+    read = BlockResult("Read release", "read", ({"title": "LangGraph 1.2.16"},))
+    message = compose("Release check", [read], REACH["both"], SETUP, RunId("run_1"))
+    assert message.card is not None and message.email is not None
+    last = message.card.body[-1]
+    assert getattr(last, "text", None) == "From AI Workflow Builder. No action needed."
+    assert message.card.fallbackText == "From AI Workflow Builder. No action needed."
+    assert message.email.html.endswith("<p>From AI Workflow Builder. No action needed.</p>")
+    assert "asks for nothing" not in json.dumps(message.body())
 
 
 @pytest.mark.parametrize(
@@ -502,8 +622,9 @@ def test_the_tell_route_hands_the_block_its_choices_and_answers_what_it_did():
 
 
 def test_a_refused_tell_answers_403_with_its_words():
-    app = app_with(env=NODE_KEY_ENV, node_calls=FakeNodeCalls(NOTHING_READ))
+    refused = Refused(403, "Not for this run.")
+    app = app_with(env=NODE_KEY_ENV, node_calls=FakeNodeCalls(refused))
     response = TestClient(app).post("/internal/v1/n8n/calls/tell", headers=NODE_KEY, json=TELL_BODY)
     assert response.status_code == 403
-    assert response.json() == {"detail": NOTHING_READ.detail}
+    assert response.json() == {"detail": refused.detail}
     declared_status(app, "POST", "/internal/v1/n8n/calls/tell", response)

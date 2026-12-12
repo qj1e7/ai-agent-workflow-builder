@@ -14,5 +14,5 @@
   "left_out": [
     "colour them by team"
   ],
-  "on": true
+  "ask_before_writes": true
 }

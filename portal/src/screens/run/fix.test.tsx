@@ -116,37 +116,37 @@ describe('how a fix ends', () => {
     expect(troubleFaceOf('failed', model.fix, BEFORE)).toBe('working')
     expect(text(renderToStaticMarkup(<FixCrew fix={model.fix!} now={BEFORE} loadedUpTo={0} />))).toBe(`${STATUS} Fix drafter`)
     expect(troubleFaceOf('failed', model.fix, ENDS_BY)).toBe('idle')
-    expect(text(renderToStaticMarkup(<FixCrew fix={model.fix!} now={ENDS_BY} loadedUpTo={0} />))).toBe("I couldn't fix this. Fix drafter")
+    expect(text(renderToStaticMarkup(<FixCrew fix={model.fix!} now={ENDS_BY} loadedUpTo={0} />))).toBe('I couldn’t fix this. Fix drafter')
   })
 
   it('says a ready fix waits for an Approver, and the faces are pleased', () => {
-    const model = withFix(started(), wire('fix_round', 'Round 1: 3 of 3 scenarios passed.', { fix_id: FIX, round: 1, passed: 3, scenarios: 3, progress: true }), wire('fix_proposed', 'A fix is ready as version 4. Nothing changes until an Approver approves.', { fix_id: FIX, version: 4, digest: `sha256:${'ab'.repeat(32)}` }))
+    const model = withFix(started(), wire('fix_round', 'Round 1: 3 of 3 scenarios passed.', { fix_id: FIX, round: 1, passed: 3, scenarios: 3, progress: true }), wire('fix_proposed', 'A fix is ready as version 4. Nothing changes until it is deployed to live.', { fix_id: FIX, version: 4, digest: `sha256:${'ab'.repeat(32)}` }))
     expect(model.fix?.ended).toBe('proposed')
     expect(model.phase.state).toBe('failed')
     expect(troubleFaceOf('failed', model.fix, BEFORE)).toBe('success')
-    expect(text(renderToStaticMarkup(<FixCrew fix={model.fix!} now={BEFORE} loadedUpTo={0} />))).toBe('A fix is ready. Nothing changes until an Approver approves.')
+    expect(text(renderToStaticMarkup(<FixCrew fix={model.fix!} now={BEFORE} loadedUpTo={0} />))).toBe('A fix is ready. Nothing changes until it is deployed to live.')
     expect(logRowsOf(model.chat, nameOf, []).at(-1)?.tone).toBe('wait')
   })
 
   it('says it couldn’t fix this when it hands back, and marks the row', () => {
-    const model = withFix(started(), wire('fix_handed_back', "I couldn't fix this. A round made no progress. Nothing was changed.", { fix_id: FIX, why: 'no_progress' }))
+    const model = withFix(started(), wire('fix_handed_back', "I couldn’t fix this. A round made no progress. Nothing was changed.", { fix_id: FIX, why: 'no_progress' }))
     expect(model.fix?.ended).toBe('handed_back')
     expect(troubleFaceOf('failed', model.fix, BEFORE)).toBe('idle')
-    expect(text(renderToStaticMarkup(<FixCrew fix={model.fix!} now={BEFORE} loadedUpTo={0} />))).toBe("I couldn't fix this.")
-    expect(logRowsOf(model.chat, nameOf, []).at(-1)).toMatchObject({ tone: 'bad', text: "I couldn't fix this. A round made no progress. Nothing was changed." })
+    expect(text(renderToStaticMarkup(<FixCrew fix={model.fix!} now={BEFORE} loadedUpTo={0} />))).toBe('I couldn’t fix this.')
+    expect(logRowsOf(model.chat, nameOf, []).at(-1)).toMatchObject({ tone: 'bad', text: "I couldn’t fix this. A round made no progress. Nothing was changed." })
   })
 
   it('marks a cause named outside the version or where the run didn’t stop as refused, with no made-up name', () => {
     const model = withFix(
       started(),
-      handoff('troubleshooter', 'not_in_version', "I named a block that isn't in this workflow, so the platform didn't use it."),
-      handoff('troubleshooter', 'not_where_it_stopped', "I named the “Make ticket” block, but the run didn't stop there.", { blocks: ['Make ticket'] }),
+      handoff('troubleshooter', 'not_in_version', "I named a block that isn’t in this workflow, so the platform didn’t use it."),
+      handoff('troubleshooter', 'not_where_it_stopped', "I named the “Make ticket” block, but the run didn’t stop there.", { blocks: ['Make ticket'] }),
     )
     expect(logRowsOf(model.chat, nameOf, []).slice(-2).map((row) => row.tone)).toEqual(['bad', 'bad'])
   })
 
   it('marks a cause too wide for one fix as refused', () => {
-    const model = withFix(started(), handoff('troubleshooter', 'too_wide', "I named more than 10 blocks, too many for one fix, so the platform didn't use them."))
+    const model = withFix(started(), handoff('troubleshooter', 'too_wide', "I named more than 10 blocks, too many for one fix, so the platform didn’t use them."))
     expect(logRowsOf(model.chat, nameOf, []).at(-1)?.tone).toBe('bad')
   })
 
@@ -175,10 +175,19 @@ describe('what a hand-back and the later steps keep', () => {
       started(),
       round(1, 0, 'Round 1: 0 of 3 scenarios passed.'),
       round(2, 0, 'Round 2: 0 of 3 scenarios passed, no better than before.'),
-      wire('fix_handed_back', "I couldn't fix this. A round made no progress. Nothing was changed.", { fix_id: FIX, why: 'no_progress' }),
+      wire('fix_handed_back', "I couldn’t fix this. A round made no progress. Nothing was changed.", { fix_id: FIX, why: 'no_progress' }),
     )
     expect(model.fix?.rounds).toEqual(['Round 1: 0 of 3 scenarios passed.', 'Round 2: 0 of 3 scenarios passed, no better than before.'])
     expect(model.fix?.why).toBe('no_progress')
+    expect(model.fix?.spent).toBeNull()
+  })
+
+  it('keeps what the fix spent on AI models from its end, as the event says it (walk 8)', () => {
+    const spent = { calls: 4, dollars: 0.0312 }
+    const back = withFix(started(), wire('fix_handed_back', "I couldn’t fix this. A round made no progress. Nothing was changed.", { fix_id: FIX, why: 'no_progress', spent }))
+    expect(back.fix?.spent).toEqual(spent)
+    const proposed = withFix(started(), wire('fix_proposed', 'A fix is ready as version 4. Nothing changes until it is deployed to live.', { fix_id: FIX, version: 4, digest: `sha256:${'ab'.repeat(32)}`, spent }))
+    expect(proposed.fix?.spent).toEqual(spent)
   })
 
   it('puts the Approver’s yes and no in the log, a no marked as a stop', () => {
@@ -195,7 +204,7 @@ describe('what a hand-back and the later steps keep', () => {
       wire('fix_tried', summary, { fix_id: FIX, approval_id: 'apr_01A', approved_by: 'bob', approved_by_name: 'Bob', pressed_by: 'alice', result, test_run_id: null }, ALICE)
     const on = withFix(started(), tried('turned_on', 'The fix passed its test run, so the workflow is back on with it. Bob said yes to it.'))
     expect(logRowsOf(on.chat, nameOf, []).at(-1)?.tone).toBe('plain')
-    const failed = withFix(started(), tried('test_failed', 'The fix’s test run didn’t pass, so the workflow stays as it was. Bob said yes to it.'))
+    const failed = withFix(started(), tried('test_failed', 'The fix’s test run stopped, so the workflow stays as it was. Bob said yes to it.'))
     expect(logRowsOf(failed.chat, nameOf, []).at(-1)?.tone).toBe('bad')
     expect(failed.phase).toEqual(stopped().phase)
   })

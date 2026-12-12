@@ -1,20 +1,30 @@
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { unwrap } from './client'
+import { useEffect, useRef } from 'react'
+import { useMutation, useQuery, useQueryClient, type QueryClient } from '@tanstack/react-query'
+import { unwrap, type ApiClient } from './client'
 import { useApiClient, useCacheScope } from './context'
-import type { DraftAnswerIn, DraftedWorkflowView, SetUpApprovalView, SetUpDecisionIn } from './types'
+import type { AfterYesView, DraftAnswerIn, DraftedItemView, DraftedWorkflowView, DeployAgainView, DeployApprovalView, DeployDecisionIn, PlannerDeployView } from './types'
 
 export const DRAFTED_POLL_MS = 2000
 
 export const draftedKey = (user: string, draftedId: string) => ['drafted', user, draftedId] as const
-export const setUpApprovalKey = (user: string, approvalId: string) => ['setup-approval', user, approvalId] as const
+/** Under the drafted workflows' own key, so whatever changes one reads the list again too. */
+const draftedListKey = (user: string, useCaseId: string | null) => ['drafted', user, 'list', useCaseId] as const
+export const plannerDeployKey = (user: string, useCaseId: string) => ['planner-deploy', user, useCaseId] as const
+export const deployAgainKey = (user: string, useCaseId: string) => ['deploy-again', user, useCaseId] as const
+export const deployApprovalKey = (user: string, approvalId: string) => ['deploy-approval', user, approvalId] as const
 
-/** True while the platform moves a drafted workflow on its own: the drafter works, it is tried on practice systems, a yes is awaited, or n8n is taking it. */
-export function stillMoving(view: (Pick<DraftedWorkflowView, 'state' | 'set_up'> & Partial<Pick<DraftedWorkflowView, 'simulation' | 'refinement'>>) | undefined): boolean {
+const DEPLOY_ON_ITS_WAY: ReadonlySet<NonNullable<DraftedWorkflowView['deploy']>['state']> = new Set(['pressed', 'approved', 'approval_off', 'moved', 'tested'])
+
+/** True while the platform moves a drafted workflow on its own: the drafter works, it is tried on practice systems, a yes is awaited, or it is being deployed to live. */
+export function stillMoving(view: (Pick<DraftedWorkflowView, 'state'> & Partial<Pick<DraftedWorkflowView, 'simulation' | 'refinement' | 'sandbox' | 'deploy'>>) | undefined): boolean {
   if (view === undefined) return false
+  // A deploy that began is read until it ends, so the card never keeps saying it is being deployed once the workflow is on.
+  if (view.deploy != null && !view.deploy.stuck && DEPLOY_ON_ITS_WAY.has(view.deploy.state)) return true
   if (view.state === 'drafting' || view.state === 'waiting') return true
   if (view.simulation?.state === 'running') return true
   if (view.refinement?.state === 'refining') return true
-  return view.state === 'approved' && (view.set_up === null || view.set_up.state === 'setting_up')
+  if (view.sandbox?.state === 'building') return true
+  return view.state === 'deploying'
 }
 
 /** A drafted workflow as it stands now: the newest revision, read again every couple of seconds while it still moves. */
@@ -29,12 +39,27 @@ export function useDrafted(draftedId: string) {
   })
 }
 
-function useRereadDrafted() {
-  const queryClient = useQueryClient()
-  return () => Promise.all(['drafted', 'setup-approval', 'use-cases', 'home', 'teams-messages'].map((key) => queryClient.invalidateQueries({ queryKey: [key] })))
+/**
+ * The drafted workflows not set up yet: the ones the person described, or with a use case id, the one that becomes that workflow,
+ * as its Sticky Note in n8n links to it. Read again every `poll` milliseconds when given.
+ */
+export function useDraftedList({ enabled, useCaseId = null, poll }: { enabled: boolean; useCaseId?: string | null; poll?: number }) {
+  const client = useApiClient()
+  const user = useCacheScope()
+  return useQuery<readonly DraftedItemView[]>({
+    queryKey: draftedListKey(user, useCaseId),
+    queryFn: async () => unwrap(await client.GET('/api/v1/drafted-workflows', { params: { query: useCaseId === null ? {} : { use_case_id: useCaseId } } })).drafted,
+    refetchInterval: poll ?? false,
+    enabled,
+  })
 }
 
-/** What a change, a send or a set-up answered is the drafted workflow now, so its cards show it before the next read. */
+function useRereadDrafted() {
+  const queryClient = useQueryClient()
+  return () => Promise.all(['drafted', 'deploy-approval', ...READ_ONCE_LIVE].map((key) => queryClient.invalidateQueries({ queryKey: [key] })))
+}
+
+/** What a change or a deploy answered is the drafted workflow now, so its cards show it before the next read. */
 function useKeepDrafted() {
   const queryClient = useQueryClient()
   const user = useCacheScope()
@@ -53,6 +78,18 @@ export function useStartDrafting() {
   return useMutation({
     mutationFn: async ({ words, idempotencyKey }: StartDrafting) =>
       unwrap(await client.POST('/api/v1/drafted-workflows', { params: { header: { 'Idempotency-Key': idempotencyKey } }, body: { words } })),
+    onSettled: reread,
+  })
+}
+
+/** Build it in the sandbox: a drafted workflow from nothing, open at once in the person's own space in the sandbox n8n. The same key answers the one it made. */
+export function useBuildInSandbox() {
+  const client = useApiClient()
+  const reread = useRereadDrafted()
+  const keep = useKeepDrafted()
+  return useMutation({
+    mutationFn: async (idempotencyKey: string) => unwrap(await client.POST('/api/v1/drafted-workflows/in-sandbox', { params: { header: { 'Idempotency-Key': idempotencyKey } } })),
+    onSuccess: keep,
     onSettled: reread,
   })
 }
@@ -76,12 +113,20 @@ export function useChangeDrafted() {
   })
 }
 
-export function useSendDrafted(draftedId: string) {
+/** What a press of Deploy to live names: the revision, and from the workflow's own page the digest of the version it drew. */
+export interface DeployPress {
+  readonly revision: number
+  readonly digest?: string | null
+}
+
+/** Deploy to live: one press. A press on a deploy that is stuck tries it again. A 409 carries words to show. */
+export function useDeployDrafted(draftedId: string) {
   const client = useApiClient()
   const reread = useRereadDrafted()
   const keep = useKeepDrafted()
   return useMutation({
-    mutationFn: async (revision: number) => unwrap(await client.POST('/api/v1/drafted-workflows/{drafted_id}/send', { params: { path: { drafted_id: draftedId } }, body: { revision } })),
+    mutationFn: async ({ revision, digest = null }: DeployPress) =>
+      unwrap(await client.POST('/api/v1/drafted-workflows/{drafted_id}/deploy', { params: { path: { drafted_id: draftedId } }, body: { revision, digest } })),
     onSuccess: keep,
     onSettled: reread,
   })
@@ -111,13 +156,37 @@ export function useEditInN8n(draftedId: string) {
   })
 }
 
-/** Reads what was edited in n8n back as a new revision. */
+/** Reads what was edited in n8n back as a new revision. The answer settles at once, so the new revision joins the chat as the older card settles, not a reread later. */
 export function useDoneInN8n(draftedId: string) {
   const client = useApiClient()
   const reread = useRereadDrafted()
   const keep = useKeepDrafted()
   return useMutation({
     mutationFn: async () => unwrap(await client.POST('/api/v1/drafted-workflows/{drafted_id}/n8n/done', { params: { path: { drafted_id: draftedId } } })),
+    onSuccess: keep,
+    onSettled: () => void reread(),
+  })
+}
+
+/** Stops editing in n8n: nothing changed in the sandbox is kept, and the draft has its ways out again. */
+export function useStopInN8n(draftedId: string) {
+  const client = useApiClient()
+  const reread = useRereadDrafted()
+  const keep = useKeepDrafted()
+  return useMutation({
+    mutationFn: async () => unwrap(await client.POST('/api/v1/drafted-workflows/{drafted_id}/n8n/stop', { params: { path: { drafted_id: draftedId } } })),
+    onSuccess: keep,
+    onSettled: reread,
+  })
+}
+
+/** Discards a drafted workflow for good: an approval still waiting is withdrawn, its sandbox copy goes, and it leaves every list. */
+export function useDiscardDrafted(draftedId: string) {
+  const client = useApiClient()
+  const reread = useRereadDrafted()
+  const keep = useKeepDrafted()
+  return useMutation({
+    mutationFn: async () => unwrap(await client.POST('/api/v1/drafted-workflows/{drafted_id}/discard', { params: { path: { drafted_id: draftedId } } })),
     onSuccess: keep,
     onSettled: reread,
   })
@@ -147,39 +216,138 @@ export function useRefine(draftedId: string) {
   })
 }
 
-/** Tries a set-up that n8n didn't take again. */
-export function useSetUpAgain(draftedId: string) {
-  const client = useApiClient()
-  const reread = useRereadDrafted()
-  const keep = useKeepDrafted()
-  return useMutation({
-    mutationFn: async () => unwrap(await client.POST('/api/v1/drafted-workflows/{drafted_id}/set-up', { params: { path: { drafted_id: draftedId } } })),
-    onSuccess: keep,
-    onSettled: reread,
-  })
+const AFTER_YES_MOVES: ReadonlySet<AfterYesView['state']> = new Set(['approved', 'testing'])
+
+const DEPLOY_MOVES: ReadonlySet<NonNullable<DeployApprovalView['deploy']>['state']> = new Set(['pressed', 'approved', 'approval_off', 'moved', 'tested'])
+
+/**
+ * True while the approval page can change without a press: the approval still waits, so another Approver may decide or its draft be
+ * discarded, or what came after a yes still moves: a deploy on its way to live, or a fix or a change waiting for or in its test run.
+ */
+export function deployMoving(view: { readonly approval: Pick<DeployApprovalView['approval'], 'status'> } & Pick<DeployApprovalView, 'deploy' | 'after_yes'> | undefined): boolean {
+  if (view?.approval.status === 'waiting') return true
+  if (view === undefined || view.approval.status !== 'approved') return false
+  if (view.after_yes !== null) return AFTER_YES_MOVES.has(view.after_yes.state)
+  return view.deploy != null && DEPLOY_MOVES.has(view.deploy.state)
 }
 
-function setUpMoving(view: SetUpApprovalView | undefined): boolean {
-  return view !== undefined && view.approval.status === 'approved' && (view.set_up === null || view.set_up.state === 'setting_up')
-}
-
-/** A set-up approval as its page shows it, read again while the set-up after a yes is still going. */
-export function useSetUpApproval(approvalId: string) {
+/** A deploy approval as its page shows it, read again while it waits and while the deploy after a yes is still going. */
+export function useDeployApproval(approvalId: string) {
   const client = useApiClient()
   const user = useCacheScope()
   return useQuery({
-    queryKey: setUpApprovalKey(user, approvalId),
-    queryFn: async () => unwrap(await client.GET('/api/v1/setup-approvals/{approval_id}', { params: { path: { approval_id: approvalId } } })),
-    refetchInterval: (query) => (setUpMoving(query.state.data) ? DRAFTED_POLL_MS : false),
+    queryKey: deployApprovalKey(user, approvalId),
+    queryFn: async () => unwrap(await client.GET('/api/v1/deploy-approvals/{approval_id}', { params: { path: { approval_id: approvalId } } })),
+    refetchInterval: (query) => (deployMoving(query.state.data) ? DRAFTED_POLL_MS : false),
     enabled: approvalId !== '',
   })
 }
 
-export function useDecideSetUp(approvalId: string) {
+export function useDecideDeploy(approvalId: string) {
   const client = useApiClient()
   const reread = useRereadDrafted()
   return useMutation({
-    mutationFn: async (body: SetUpDecisionIn) => unwrap(await client.POST('/api/v1/setup-approvals/{approval_id}/decisions', { params: { path: { approval_id: approvalId } }, body })),
+    mutationFn: async (body: DeployDecisionIn) => unwrap(await client.POST('/api/v1/deploy-approvals/{approval_id}/decisions', { params: { path: { approval_id: approvalId } }, body })),
     onSettled: reread,
+  })
+}
+
+const PLANNER_MOVES: ReadonlySet<NonNullable<PlannerDeployView['deploy']>['state']> = new Set(['pressed', 'waiting', 'approved', 'approval_off', 'moved', 'tested'])
+
+/** True while a Planner layout's deploy still moves without a press: it waits for an Approver, or it is being moved, tested and turned on. A deploy n8n didn't take stands still. */
+export function plannerMoving(view: Pick<PlannerDeployView, 'deploy'> | undefined): boolean {
+  const deploy = view?.deploy
+  return deploy != null && !deploy.stuck && PLANNER_MOVES.has(deploy.state)
+}
+
+/**
+ * A Planner layout's way to live: whether Deploy to live may be pressed, its newest deploy and its Approval steps, read again every
+ * couple of seconds while the deploy moves. Once the deploy is on, what reads the workflow is read again. A 404 means the Planner
+ * didn't lay it out, so it has no Deploy to live here.
+ */
+export function usePlannerDeploy(useCaseId: string, enabled = true) {
+  const client = useApiClient()
+  const user = useCacheScope()
+  const queryClient = useQueryClient()
+  const query = useQuery({
+    queryKey: plannerDeployKey(user, useCaseId),
+    queryFn: async () => unwrap(await client.GET('/api/v1/use-cases/{use_case_id}/deploy', { params: { path: { use_case_id: useCaseId } } })),
+    refetchInterval: (read) => (plannerMoving(read.state.data) ? DRAFTED_POLL_MS : false),
+    enabled: enabled && useCaseId !== '',
+    retry: false,
+  })
+  const went = query.data?.deploy?.state === 'on'
+  const wasOn = useRef(went)
+  useEffect(() => {
+    if (went && !wasOn.current) void readAgainOnceLive(queryClient)
+    wasOn.current = went
+  }, [went, queryClient])
+  return query
+}
+
+/** What reads a workflow that went live: the list, its own page, Home and the Teams panel. The page's key is 'use-case', apart from the list's. */
+const READ_ONCE_LIVE = ['use-cases', 'use-case', 'home', 'teams-messages']
+
+export const readAgainOnceLive = (queryClient: QueryClient) => Promise.all(READ_ONCE_LIVE.map((key) => queryClient.invalidateQueries({ queryKey: [key] })))
+
+const REREAD_AFTER_DEPLOY = ['planner-deploy', 'deploy-approval', ...READ_ONCE_LIVE]
+
+/**
+ * Deploy to live for a Planner layout: one press, naming the digest of the version the page drew, so nothing else goes live. The
+ * platform moves it, tests it and turns it on, and the answer is what the card reads next.
+ */
+export function deployPlannerOptions(client: ApiClient, queryClient: QueryClient, user: string, useCaseId: string) {
+  return {
+    mutationFn: async (digest: string | null) => unwrap(await client.POST('/api/v1/use-cases/{use_case_id}/deploy', { params: { path: { use_case_id: useCaseId } }, body: { digest } })),
+    onSuccess: (view: PlannerDeployView) => queryClient.setQueryData(plannerDeployKey(user, useCaseId), view),
+    onSettled: () => Promise.all(REREAD_AFTER_DEPLOY.map((key) => queryClient.invalidateQueries({ queryKey: [key] }))),
+  }
+}
+
+/** A 409 carries words to show. */
+export function useDeployPlanner(useCaseId: string) {
+  const client = useApiClient()
+  const queryClient = useQueryClient()
+  const user = useCacheScope()
+  return useMutation(deployPlannerOptions(client, queryClient, user, useCaseId))
+}
+
+/** True while Deploy to live again still moves without a press: it waits for an Approver, or it is being moved, tested and turned on. */
+export const againMoving = (view: Pick<DeployAgainView, 'deploy'> | undefined): boolean => plannerMoving(view)
+
+/**
+ * The way back for a workflow the sweep turned off because a system it uses moved: each system that moved, whether Deploy to live
+ * again may be pressed, and its newest deploy, read again every couple of seconds while that deploy moves. Once it is on, what reads
+ * the workflow is read again.
+ */
+export function useDeployAgain(useCaseId: string, enabled: boolean) {
+  const client = useApiClient()
+  const user = useCacheScope()
+  const queryClient = useQueryClient()
+  const query = useQuery({
+    queryKey: deployAgainKey(user, useCaseId),
+    queryFn: async () => unwrap(await client.GET('/api/v1/use-cases/{use_case_id}/deploy-again', { params: { path: { use_case_id: useCaseId } } })),
+    refetchInterval: (read) => (againMoving(read.state.data) ? DRAFTED_POLL_MS : false),
+    enabled: enabled && useCaseId !== '',
+    retry: false,
+  })
+  const went = query.data?.deploy?.state === 'on'
+  const wasOn = useRef(went)
+  useEffect(() => {
+    if (went && !wasOn.current) void readAgainOnceLive(queryClient)
+    wasOn.current = went
+  }, [went, queryClient])
+  return query
+}
+
+/** Deploy to live again: one press, for an Operator. A 409 carries words to show. */
+export function useDeployAgainPress(useCaseId: string) {
+  const client = useApiClient()
+  const queryClient = useQueryClient()
+  const user = useCacheScope()
+  return useMutation({
+    mutationFn: async () => unwrap(await client.POST('/api/v1/use-cases/{use_case_id}/deploy-again', { params: { path: { use_case_id: useCaseId } } })),
+    onSuccess: (view: DeployAgainView) => queryClient.setQueryData(deployAgainKey(user, useCaseId), view),
+    onSettled: () => Promise.all(['deploy-again', 'deploy-approval', ...READ_ONCE_LIVE].map((key) => queryClient.invalidateQueries({ queryKey: [key] }))),
   })
 }

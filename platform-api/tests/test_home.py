@@ -1,8 +1,9 @@
 import uuid
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Mapping, Sequence
 from dataclasses import dataclass, replace
 from datetime import timedelta
-from typing import Any
+from types import SimpleNamespace
+from typing import Any, cast
 
 import httpx
 import pytest
@@ -12,7 +13,10 @@ from platform_api.app import create_app
 from platform_api.auth import DEV_PEOPLE
 from platform_api.builder import Builder, Home, TeamRequests, Watchlist
 from platform_api.builder.cards import VERSION_CHECKER_ID
+from platform_api.builder.draft_tests import TESTS_IT_FIRST
+from platform_api.builder.home import DeclinedItem, NeedsPage
 from platform_api.builder.models import WatchedSoftwareView
+from platform_api.monitoring import CannotRetry
 from platform_api.orchestration import (
     AnyApprover,
     ApprovalPolicy,
@@ -21,9 +25,10 @@ from platform_api.orchestration import (
     TeamsPost,
 )
 from platform_api.orchestration.connections import Reading
+from platform_api.orchestration.deploy_approvals import DeployApprovals
 from platform_api.orchestration.people import Person
 from platform_api.orchestration.people_store import People, PersonRow
-from platform_api.orchestration.person_runs import runs_of
+from platform_api.orchestration.person_runs import PersonRuns, runs_of
 from platform_api.orchestration.runs import (
     AwaitingApproval,
     Failed,
@@ -31,9 +36,9 @@ from platform_api.orchestration.runs import (
     Pending,
     Rejected,
     StepName,
+    Succeeded,
 )
-from platform_api.orchestration.service import RunDetail
-from platform_api.orchestration.setup_approvals import SetUpApprovals
+from platform_api.orchestration.service import Orchestrator, RunDetail
 from platform_api.orchestration.store import RunRecord
 from platform_api.shared import (
     TEAM_TIME_ZONE,
@@ -45,6 +50,7 @@ from platform_api.shared import (
     Role,
     RunId,
     SeedPerson,
+    UseCaseId,
     UserId,
 )
 from tests.conftest import PostgresUrls
@@ -55,10 +61,10 @@ from tests.test_builder_http import NothingLearned
 from tests.test_builder_lifecycle import ModelConnected
 from tests.test_card_runs import output, ticket
 from tests.test_connections import DOWN, Rig
-from tests.test_n8n_builder import WRITES
+from tests.test_deploy_approvals import ASK, Channel
+from tests.test_n8n_builder import WRITES, Planner, planner_for
 from tests.test_n8n_lifecycle import Workflows
 from tests.test_orchestrator import Harness, open_harness
-from tests.test_setup_approvals import ASK, Channel
 
 pytestmark = pytest.mark.anyio
 
@@ -82,7 +88,7 @@ EMPTY = {
     "questions_for_me": [],
     "questions_for_me_total": 0,
     "needs_next": None,
-    "setup_approvals": [],
+    "deploy_approvals": [],
     "waiting_on_others": [],
     "waiting_on_others_total": 0,
     "waiting_on_others_next": None,
@@ -96,7 +102,6 @@ EMPTY = {
     "fixes": [],
     "addresses": [],
     "connections": [],
-    "changed_in_n8n": [],
 }
 
 
@@ -139,7 +144,7 @@ class Lab:
     client: httpx.AsyncClient
     people: People
     rig: Rig
-    setups: SetUpApprovals
+    setups: DeployApprovals
 
     async def call(self, user: str, method: str, path: str, body: Any = None) -> httpx.Response:
         headers = {"X-Dev-User": user}
@@ -181,7 +186,12 @@ async def lab(postgres: PostgresUrls) -> AsyncIterator[Lab]:
         assert await people.seed_dev((*DEV_PEOPLE, DAVE, ERIN))
         watchlist = Watchlist(h.db, NothingLearned(), ScheduleBook(h.db))
         builder = Builder(
-            h.db, h.orchestrator, watchlist, "http://localhost:8000", ModelConnected()
+            h.db,
+            h.orchestrator,
+            watchlist,
+            "http://localhost:8000",
+            ModelConnected(),
+            history=h.orchestrator,
         )
         rig = Rig(h.db)
         connections = rig.connections
@@ -192,7 +202,7 @@ async def lab(postgres: PostgresUrls) -> AsyncIterator[Lab]:
         app.state.people = people
         requests = TeamRequests(h.db, NoTeams(), h.orchestrator, h.log, "http://localhost:8000")
         app.state.team_requests = requests
-        setups = SetUpApprovals(h.db, Channel(), people, "http://localhost:8000", TEAM_TIME_ZONE)
+        setups = DeployApprovals(h.db, Channel(), people, "http://localhost:8000", TEAM_TIME_ZONE)
         app.state.home = Home(
             builder, h.orchestrator, people, requests, connections, watchlist, setups
         )
@@ -201,7 +211,11 @@ async def lab(postgres: PostgresUrls) -> AsyncIterator[Lab]:
             yield Lab(h, app, client, people, rig, setups)
 
 
-async def workflow(lab: Lab, owner: str = "alice", name: str = "Watch LangGraph") -> str:
+async def workflow(
+    lab: Lab, owner: str = "alice", name: str = "Watch LangGraph", on: bool = True
+) -> str:
+    """Set up, and turned on with `on`: the lab has no n8n, so it runs on the shared run
+    workflow, where Turn on puts a draft on (ADR 0044)."""
     body = {
         "name": name,
         "instruction": "Check LangGraph for new releases.",
@@ -209,7 +223,11 @@ async def workflow(lab: Lab, owner: str = "alice", name: str = "Watch LangGraph"
     }
     response = await lab.call(owner, "POST", "/api/v1/agent-use-cases", body)
     assert response.status_code == 201, response.text
-    return response.json()["use_case_id"]
+    use_case_id = response.json()["use_case_id"]
+    if on:
+        turned = await lab.call(owner, "POST", f"/api/v1/use-cases/{use_case_id}/turn-on")
+        assert turned.status_code == 200, turned.text
+    return use_case_id
 
 
 async def start(lab: Lab, use_case_id: str, by: str = "alice", test: bool = False) -> RunId:
@@ -527,6 +545,39 @@ async def test_a_stopped_run_shows_to_the_operators_who_started_or_own_it_with_t
         assert (await lab.home(not_a_party))["stopped"] == [], not_a_party
 
 
+@dataclass
+class Refused:
+    """The orchestrator's runs, with each stop's check refusing a retry its own kind allows."""
+
+    runs: Orchestrator
+
+    async def runs_for(self, viewer: Principal) -> PersonRuns:
+        found = await self.runs.runs_for(viewer)
+        refused = CannotRetry("The workflow changed in n8n.", "test_again")
+        return replace(found, stopped=tuple(replace(s, retry=refused) for s in found.stopped))
+
+
+async def test_a_stopped_row_offers_a_retry_only_when_the_check_the_press_makes_allows_it(
+    lab: Lab,
+):
+    use_case_id = await workflow(lab, owner="alice")
+    await stopped_run(lab, use_case_id)
+    lab.app.state.home = Home(
+        lab.app.state.builder,
+        Refused(lab.h.orchestrator),
+        lab.people,
+        lab.app.state.team_requests,
+        lab.rig.connections,
+        lab.app.state.watchlist,
+    )
+
+    (item,) = (await lab.home("alice"))["stopped"]
+
+    assert item["retryable"] is False
+    assert item["advice"]["suggestion"] == "The workflow changed in n8n."
+    assert item["advice"]["suggested_action"] == "test_again"
+
+
 async def test_a_stopped_run_leaves_home_when_it_is_retried_or_a_newer_run_starts(lab: Lab):
     use_case_id = await workflow(lab)
     first = await stopped_run(lab, use_case_id)
@@ -549,6 +600,128 @@ async def test_a_deleted_workflow_s_stopped_run_is_not_shown(lab: Lab):
     ).status_code == 200
 
     assert (await lab.home("alice"))["stopped"] == []
+
+
+async def tried(lab: Lab, use_case_id: str, *, passed: bool) -> RunId:
+    """The test run of a new version beside the one in use, a fix's or a change's, as the builder
+    starts it: it stops at the approval step and writes nothing."""
+    spec = replace(
+        SPEC, use_case_id=UseCaseId(use_case_id), test=True, stops_at_gate=True, beside=True
+    )
+    run_id = (await lab.h.orchestrator.start_run(spec, ALICE, f"tried-{uuid.uuid4()}")).run_id
+    h = lab.h
+    h.agent.mode = "finished" if passed else "failed"
+    h.agent.output = None
+    await h.orchestrator.tick()
+    execution = execution_of(h, run_id)
+    await h.orchestrator.on_step(run_id, StepName.RUN_AGENTS, execution)
+    if passed:
+        await h.orchestrator.on_step(run_id, StepName.ASK_APPROVAL, execution)
+    assert isinstance(await h.state(run_id), Succeeded if passed else Failed)
+    return run_id
+
+
+async def test_a_failed_test_run_of_a_new_version_beside_the_one_in_use_is_not_in_needs_you(
+    lab: Lab,
+):
+    use_case_id = await workflow(lab)
+    await tried(lab, use_case_id, passed=False)
+
+    assert await lab.run_ids("alice", "stopped") == []
+    assert await lab.h.orchestrator.needing_you(ALICE, ()) == {}, "the workflow never stopped"
+
+
+async def test_a_new_version_s_failed_test_run_leaves_the_workflow_s_own_stop_in_needs_you(
+    lab: Lab,
+):
+    use_case_id = await workflow(lab)
+    stopped = await stopped_run(lab, use_case_id)
+    lab.h.advance(timedelta(seconds=1))
+    await tried(lab, use_case_id, passed=False)
+
+    assert await lab.run_ids("alice", "stopped") == [stopped]
+    assert await lab.h.orchestrator.needing_you(ALICE, ()) == {use_case_id: "stopped"}
+
+
+async def test_a_new_version_s_passed_test_run_takes_the_stop_off_as_any_newer_run_does(lab: Lab):
+    use_case_id = await workflow(lab)
+    await stopped_run(lab, use_case_id)
+    lab.h.advance(timedelta(seconds=1))
+    await tried(lab, use_case_id, passed=True)
+
+    assert await lab.run_ids("alice", "stopped") == []
+
+
+async def last_run_of(lab: Lab, use_case_id: str) -> str | None:
+    view = (await lab.call("alice", "GET", f"/api/v1/use-cases/{use_case_id}")).json()
+    return None if view["last_run"] is None else view["last_run"]["run_id"]
+
+
+async def test_a_workflow_s_last_run_is_its_own_or_a_new_version_s_passed_test_run(lab: Lab):
+    use_case_id = await workflow(lab)
+    await tried(lab, use_case_id, passed=False)
+    assert await last_run_of(lab, use_case_id) is None, "it never ran"
+
+    lab.h.advance(timedelta(seconds=1))
+    stopped = await stopped_run(lab, use_case_id)
+    lab.h.advance(timedelta(seconds=1))
+    await tried(lab, use_case_id, passed=False)
+    assert await last_run_of(lab, use_case_id) == stopped
+
+    lab.h.advance(timedelta(seconds=1))
+    passed = await tried(lab, use_case_id, passed=True)
+    assert await last_run_of(lab, use_case_id) == passed, "it put the new version live"
+
+
+async def needs_you_of(lab: Lab, user: str, use_case_id: str) -> tuple[str, str | None]:
+    view = (await lab.call(user, "GET", f"/api/v1/use-cases/{use_case_id}")).json()
+    return view["state"], view["needs_you"]
+
+
+async def test_a_paused_workflow_s_stop_waits_out_of_needs_you_until_it_is_resumed(lab: Lab):
+    use_case_id = await workflow(lab)
+    stopped = await stopped_run(lab, use_case_id)
+    assert await needs_you_of(lab, "alice", use_case_id) == ("on", "stopped")
+
+    paused = await lab.call("alice", "POST", f"/api/v1/use-cases/{use_case_id}/pause")
+    assert paused.status_code == 200, paused.text
+
+    assert await lab.run_ids("alice", "stopped") == []
+    assert await needs_you_of(lab, "alice", use_case_id) == ("paused", None)
+    resumed = await lab.call("alice", "POST", f"/api/v1/use-cases/{use_case_id}/resume")
+    assert resumed.status_code == 200, resumed.text
+    assert await lab.run_ids("alice", "stopped") == [stopped]
+    assert await needs_you_of(lab, "alice", use_case_id) == ("on", "stopped")
+
+
+async def deploy_waits(lab: Lab, use_case_id: str, by: str) -> None:
+    """Deploy to live pressed on the draft by `by`, waiting for an Approver's yes."""
+    async with lab.h.db.transaction("builder") as uow:
+        await uow.conn.execute(
+            "INSERT INTO builder.deploys (deploy_id, use_case_id, subject_id, state, pressed_by,"
+            " pressed_at, approval) VALUES (%s, %s, %s, 'waiting', %s, %s, 'asked')",
+            (f"dep_{uuid.uuid4().hex}", use_case_id, use_case_id, by, uow.now),
+        )
+
+
+async def test_a_draft_s_stopped_test_run_waits_out_of_needs_you_while_its_deploy_waits(lab: Lab):
+    """Walk, 12 Dec 2026: Carol's draft stopped at a test run. Alice then pressed Deploy to live,
+    and while it waited for an Approver, Carol read Needs you on its page, on Workflows, in the
+    rail and on Home, and everyone else read Waiting for approval. The deploy tests the draft
+    again before it goes live, so the old stop is no longer Carol's to act on (principle 7)."""
+    use_case_id = await workflow(lab, owner="carol", on=False)
+    run_id = await start(lab, use_case_id, "carol", test=True)
+    await work(lab, run_id, fail=True)
+    assert await needs_you_of(lab, "carol", use_case_id) == ("draft", "stopped")
+
+    await deploy_waits(lab, use_case_id, "alice")
+
+    for person in ("carol", "alice"):
+        view = (await lab.call(person, "GET", f"/api/v1/use-cases/{use_case_id}")).json()
+        assert (view["needs_you"], view["deploy_waiting"]) == (None, True), person
+    assert await lab.run_ids("carol", "stopped") == []
+    listed = (await lab.call("carol", "GET", "/api/v1/use-cases")).json()["use_cases"]
+    assert [u["needs_you"] for u in listed if u["use_case_id"] == use_case_id] == [None]
 
 
 async def declined_run(
@@ -635,21 +808,40 @@ async def test_a_confirmation_shows_to_approvers_who_may_decide_it_and_not_to_th
 
 
 async def test_a_set_up_approval_is_in_needs_you_for_each_approver_who_may_decide_it(lab: Lab):
-    request = await lab.setups.send(ASK)
+    request = await lab.setups.send(ASK, "dep_1")
 
     bob = await lab.home("bob")
-    assert bob["setup_approvals"] == [
+    assert bob["deploy_approvals"] == [
         {
             "approval_id": request.id,
             "drafted_id": "dw_1",
             "name": "Release check",
             "sent_by_name": "Alice",
-            "sent_at": bob["setup_approvals"][0]["sent_at"],
-            "link": f"/setup-approvals/{request.id}",
+            "made_by_name": None,
+            "sent_at": bob["deploy_approvals"][0]["sent_at"],
+            "link": f"/deploy-approvals/{request.id}",
         }
     ]
-    assert (await lab.home("alice"))["setup_approvals"] == [], "Alice sent it"
-    assert (await lab.home("carol"))["setup_approvals"] == [], "Carol is no Approver"
+    assert (await lab.home("alice"))["deploy_approvals"] == [], "Alice sent it"
+    assert (await lab.home("carol"))["deploy_approvals"] == [], "Carol is no Approver"
+
+
+async def test_a_set_up_approval_names_whose_draft_it_is_beside_who_sent_it(lab: Lab):
+    """Walk, 12 Dec 2026: Alice pressed Deploy to live on Carol's draft, and Bob's Needs you row
+    said "from Alice's draft". The row names the draft's maker, as the approval page does."""
+    asked: list[list[str]] = []
+
+    async def makers(ids: Sequence[str]) -> Mapping[str, UserId]:
+        asked.append(list(ids))
+        return {"dw_1": UserId("carol")}
+
+    cast(Home, lab.app.state.home).reads_makers(makers)
+    await lab.setups.send(ASK, "dep_1")
+
+    (row,) = (await lab.home("bob"))["deploy_approvals"]
+
+    assert (row["made_by_name"], row["sent_by_name"]) == ("Carol", "Alice")
+    assert asked == [["dw_1"]]
 
 
 async def test_confirmations_come_the_newest_first(lab: Lab):
@@ -708,15 +900,17 @@ async def test_a_long_draft_name_is_cut_to_what_a_row_can_show(lab: Lab):
     assert draft["name"].endswith("…")
 
 
-def on_n8n(lab: Lab) -> None:
-    """Each new workflow is laid out as its own n8n workflow, whose Schedule Trigger runs it."""
+def on_n8n(lab: Lab) -> Planner:
+    """Each new workflow is laid out as its own n8n workflow, whose Schedule Trigger runs it once
+    Deploy to live puts it there."""
+    n8n = FakeN8n()
     builder = Builder(
         lab.h.db,
         lab.h.orchestrator,
         lab.app.state.watchlist,
         "http://localhost:8000",
         ModelConnected(),
-        n8n=Workflows(FakeN8n(), lab.h.db),
+        n8n=Workflows(n8n, lab.h.db),
         writes=WRITES,
     )
     lab.app.state.builder = builder
@@ -728,26 +922,29 @@ def on_n8n(lab: Lab) -> None:
         lab.rig.connections,
         lab.app.state.watchlist,
     )
+    return planner_for(lab, n8n)
 
 
-async def scheduled(lab: Lab, name: str, day: str, at: str) -> str:
+async def scheduled(planner: Planner, name: str, day: str, at: str) -> str:
+    """Set up, then deployed to live with approval off."""
     body = {
         "name": name,
         "instruction": "Check LangGraph for new releases.",
         "agents": [{"card_id": VERSION_CHECKER_ID, "values": VALUES}],
         "schedule": {"day": day, "at": at},
-        "on": True,
     }
-    response = await lab.call("alice", "POST", "/api/v1/agent-use-cases", body)
+    response = await planner.lab.call("alice", "POST", "/api/v1/agent-use-cases", body)
     assert response.status_code == 201, response.text
-    return response.json()["use_case_id"]
+    use_case_id = response.json()["use_case_id"]
+    await planner.deployed(use_case_id)
+    return use_case_id
 
 
 async def test_coming_up_names_the_next_scheduled_workflow_and_how_many_more(lab: Lab):
-    on_n8n(lab)
-    await scheduled(lab, "Weekly", "monday", "09:00")
-    daily = await scheduled(lab, "Daily", "every_day", "08:00")
-    await workflow(lab)
+    planner = on_n8n(lab)
+    await scheduled(planner, "Weekly", "monday", "09:00")
+    daily = await scheduled(planner, "Daily", "every_day", "08:00")
+    await workflow(lab, on=False)
 
     home = await lab.home("bob")
 
@@ -961,3 +1158,70 @@ def test_a_declined_test_run_with_no_recorded_decline_is_left_out_rather_than_fa
         RunId("run_1"), replace(SPEC, test=True), UserId("alice"), NOW, NOW, 1, rejected, (), None
     )
     assert runs_of([RunDetail(record, 0, None, None, ())], ALICE_NOW, {}).declined == ()
+
+
+async def test_a_declined_test_run_of_a_draft_says_why_do_a_test_run_again_would_make_no_run():
+    """W16d item 1, ADR 0061 amended 6 Dec 2026: Home offers Do a test run again on a draft only
+    when the press would start one, so each declined test run of a draft carries the press's
+    answer. A workflow that isn't a draft carries none and is never asked."""
+    asked: list[str] = []
+
+    class Refusing:
+        async def test_run_refused(self, use_case_id: str) -> str | None:
+            asked.append(use_case_id)
+            return TESTS_IT_FIRST
+
+    def declined(use_case_id: str) -> DeclinedItem:
+        return DeclinedItem(
+            run_id=RunId(f"run-{use_case_id}"),
+            use_case_id=use_case_id,
+            use_case_name=use_case_id,
+            started_at=NOW,
+            declined_at=NOW,
+            declined_by=UserId("bob"),
+            declined_by_name="Bob",
+            decline_reason=None,
+        )
+
+    page = NeedsPage(
+        approvals=[],
+        approvals_total=0,
+        stopped=[],
+        stopped_total=0,
+        declined=[declined("draft"), declined("live")],
+        declined_total=2,
+        questions_for_me=[],
+        questions_for_me_total=0,
+        next=None,
+    )
+    home = Home(cast(Any, Refusing()), *cast(Any, [None] * 5))
+    use_cases = [
+        SimpleNamespace(use_case_id="draft", state="draft"),
+        SimpleNamespace(use_case_id="live", state="on"),
+    ]
+
+    tested = await home._tested_again(page, cast(Any, use_cases))  # pyright: ignore[reportPrivateUsage]
+
+    assert [(d.use_case_id, d.test_refused) for d in tested.declined] == [
+        ("draft", TESTS_IT_FIRST),
+        ("live", None),
+    ]
+    assert asked == ["draft"]
+
+
+async def test_the_workflows_count_holds_the_rows_each_person_sees_on_workflows(lab: Lab):
+    """I12: a drafted workflow not set up yet is a row on Workflows for the Operator who described
+    it, so the rail counts it. An Approver who isn't an Operator sees no drafted rows, so his
+    count leaves them out, even when one carries his name."""
+    await workflow(lab)
+    asked: list[str] = []
+
+    async def drafted_by(person: Principal) -> int:
+        asked.append(person.user_id)
+        return 2
+
+    lab.app.state.home.counts_drafted(drafted_by)
+
+    assert (await lab.home("alice"))["workflows"] == 3
+    assert (await lab.home("bob"))["workflows"] == 1
+    assert asked == ["alice"]

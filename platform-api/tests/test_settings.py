@@ -1,4 +1,5 @@
 import re
+from datetime import timedelta
 from zoneinfo import ZoneInfo
 
 import pytest
@@ -9,6 +10,7 @@ from platform_api.settings import (
     LangfuseSettings,
     SimulationSettings,
     bootstrap_settings_from_env,
+    sandbox_editor_off_warning,
     settings_from_env,
 )
 from tests.support import LOCAL_ENV
@@ -315,6 +317,7 @@ def test_no_secret_shows_in_the_bootstrap_settings_repr():
 
 # Made up at run time, so no key shape sits in the file.
 SIM_SECRET = "".join(["sim", "secret", "0123456789abcdef" * 2])
+SANDBOX_SECRET = "".join(["sandbox", "routes", "fedcba9876543210" * 2])
 
 
 def test_with_no_simulation_settings_there_is_no_simulation_n8n_here():
@@ -326,10 +329,14 @@ def test_the_simulation_gateway_and_its_start_secret_turn_simulation_on_with_no_
         **LOCAL_ENV,
         "SIMULATION_URL": "http://gateway:8600/",
         "SIMULATION_START_SECRET": SIM_SECRET,
+        "SANDBOX_ROUTES_SECRET": SANDBOX_SECRET,
     }
     simulation = settings_from_env(env).simulation
-    assert simulation == SimulationSettings("http://gateway:8600", SIM_SECRET, uses_model=False)
+    assert simulation == SimulationSettings(
+        "http://gateway:8600", SIM_SECRET, SANDBOX_SECRET, uses_model=False
+    )
     assert SIM_SECRET not in repr(simulation)
+    assert SANDBOX_SECRET not in repr(simulation)
 
 
 def test_fix_it_for_me_stays_off_unless_its_setting_is_on():
@@ -344,6 +351,7 @@ def test_the_model_writes_and_explains_cases_only_when_its_setting_is_on():
         **LOCAL_ENV,
         "SIMULATION_URL": "http://gateway:8600",
         "SIMULATION_START_SECRET": SIM_SECRET,
+        "SANDBOX_ROUTES_SECRET": SANDBOX_SECRET,
         "SIMULATION_MODEL": "on",
     }
     simulation = settings_from_env(env).simulation
@@ -371,12 +379,188 @@ def test_the_model_writes_and_explains_cases_only_when_its_setting_is_on():
         ),
         pytest.param({"SIMULATION_MODEL": "on"}, "SIMULATION_URL", id="model without a gateway"),
         pytest.param(
-            {"SIMULATION_URL": "http://gateway:8600", "SIMULATION_START_SECRET": SIM_SECRET[:31]},
+            {
+                "SIMULATION_URL": "http://gateway:8600",
+                "SIMULATION_START_SECRET": SIM_SECRET[:31],
+                "SANDBOX_ROUTES_SECRET": SANDBOX_SECRET,
+            },
             "SIMULATION_START_SECRET.*32",
             id="a start secret shorter than 32 characters",
+        ),
+        pytest.param(
+            {"SIMULATION_URL": "http://gateway:8600", "SIMULATION_START_SECRET": SIM_SECRET},
+            "SANDBOX_ROUTES_SECRET go together",
+            id="no sandbox routes secret",
+        ),
+        pytest.param(
+            {"SANDBOX_ROUTES_SECRET": SANDBOX_SECRET},
+            "go together",
+            id="a sandbox routes secret alone",
+        ),
+        pytest.param(
+            {
+                "SIMULATION_URL": "http://gateway:8600",
+                "SIMULATION_START_SECRET": SIM_SECRET,
+                "SANDBOX_ROUTES_SECRET": SANDBOX_SECRET[:31],
+            },
+            "SANDBOX_ROUTES_SECRET.*32",
+            id="a sandbox routes secret shorter than 32 characters",
+        ),
+        pytest.param(
+            {
+                "SIMULATION_URL": "http://gateway:8600",
+                "SIMULATION_START_SECRET": SIM_SECRET,
+                "SANDBOX_ROUTES_SECRET": SIM_SECRET,
+            },
+            "must differ",
+            id="the start secret as the sandbox routes secret",
         ),
     ],
 )
 def test_simulation_settings_that_cannot_work_refuse_to_start(env: dict[str, str], reason: str):
     with pytest.raises(ConfigError, match=reason):
         settings_from_env({**LOCAL_ENV, **env})
+
+
+SANDBOX_ENV = {
+    "SIMULATION_URL": "http://simulation-gateway:8600",
+    "SIMULATION_START_SECRET": SIM_SECRET,
+    "SANDBOX_ROUTES_SECRET": SANDBOX_SECRET,
+    "SETTINGS_ENCRYPTION_KEY": "test-settings-key",
+}
+
+
+def test_the_sandbox_editor_has_a_host_name_of_its_own():
+    """A browser sends a name's cookies whatever the port, so the sandbox editor is never at
+    localhost or an IP address, where the real n8n's sign-in lives (ADR 0058, decision 3)."""
+    for given in ("http://sandbox.localhost:5690", "http://sandbox.localhost:5690/"):
+        simulation = settings_from_env(
+            {**LOCAL_ENV, **SANDBOX_ENV, "SANDBOX_EDITOR_URL": given}
+        ).simulation
+        assert simulation is not None and simulation.editor_url == "http://sandbox.localhost:5690"
+    assert settings_from_env({**LOCAL_ENV, **SANDBOX_ENV}).simulation is not None
+    unset = settings_from_env({**LOCAL_ENV, **SANDBOX_ENV}).simulation
+    assert unset is not None and unset.editor_url is None
+
+
+def test_a_linked_sandbox_without_an_editor_address_gets_one_plain_warning():
+    off = sandbox_editor_off_warning(settings_from_env({**LOCAL_ENV, **SANDBOX_ENV}))
+    assert off is not None and "SANDBOX_EDITOR_URL is empty" in off and "off" in off
+    for env in (
+        {**LOCAL_ENV, **SANDBOX_ENV, "SANDBOX_EDITOR_URL": "http://sandbox.localhost:5690"},
+        LOCAL_ENV,
+    ):
+        assert sandbox_editor_off_warning(settings_from_env(env)) is None
+
+
+def test_the_app_logs_that_warning_at_start(caplog: pytest.LogCaptureFixture):
+    from platform_api.app import create_app
+
+    with caplog.at_level("WARNING", logger="platform_api"):
+        create_app({**LOCAL_ENV, **SANDBOX_ENV})
+    assert [r.levelname for r in caplog.records if "Editing in the sandbox" in r.message] == [
+        "WARNING"
+    ]
+
+
+@pytest.mark.parametrize(
+    "url",
+    [
+        "http://localhost:5690",
+        "http://LOCALHOST:5690",
+        "http://127.0.0.1:5690",
+        "http://[::1]:5690",
+        "http://10.0.0.5:5690",
+        "http://localhost.localdomain:5690",
+    ],
+)
+def test_a_sandbox_editor_at_localhost_or_an_ip_address_is_refused(url: str):
+    with pytest.raises(ConfigError, match="host name of its own"):
+        settings_from_env({**LOCAL_ENV, **SANDBOX_ENV, "SANDBOX_EDITOR_URL": url})
+
+
+@pytest.mark.parametrize(
+    ("env", "reason"),
+    [
+        pytest.param({"SANDBOX_EDITOR_URL": "ftp://sandbox.localhost"}, "http or https", id="ftp"),
+        pytest.param(
+            {"SANDBOX_EDITOR_URL": "http://sandbox.localhost:5690/n8n"}, "no path", id="a path"
+        ),
+        pytest.param(
+            {
+                "SANDBOX_EDITOR_URL": "http://sandbox.localhost:5690",
+                "SIMULATION_URL": "",
+                "SIMULATION_START_SECRET": "",
+                "SANDBOX_ROUTES_SECRET": "",
+            },
+            "needs SIMULATION_URL",
+            id="no sandbox",
+        ),
+        pytest.param(
+            {"SANDBOX_EDITOR_URL": "http://sandbox.localhost:5690", "SETTINGS_ENCRYPTION_KEY": ""},
+            "SETTINGS_ENCRYPTION_KEY",
+            id="nothing to seal links with",
+        ),
+    ],
+)
+def test_a_sandbox_editor_that_cannot_work_refuses_to_start(env: dict[str, str], reason: str):
+    with pytest.raises(ConfigError, match=reason):
+        settings_from_env({**LOCAL_ENV, **SANDBOX_ENV, **env})
+
+
+def test_the_platform_keeps_an_ended_test_run_s_record_as_long_as_n8n_keeps_its_executions():
+    """EXECUTIONS_DATA_MAX_AGE, in hours as n8n reads it, and n8n 2.42.6's 336 when unset (ADR
+    0061, amended 6 Dec 2026, B1's security review)."""
+    assert settings_from_env(LOCAL_ENV).n8n_execution_age == timedelta(hours=336)
+    set_to = settings_from_env({**LOCAL_ENV, "EXECUTIONS_DATA_MAX_AGE": "720"})
+    assert set_to.n8n_execution_age == timedelta(days=30)
+    for wrong in ("0", "-1", "30d"):
+        with pytest.raises(ConfigError):
+            settings_from_env({**LOCAL_ENV, "EXECUTIONS_DATA_MAX_AGE": wrong})
+
+
+ENV_HOST = "0123abcd.01.environment.api.powerplatform.example"
+
+
+def test_teams_flow_hosts_are_whole_host_names_with_no_default():
+    """ADR 0063, section 3, step 2: hosts are matched exactly, so the list names whole hosts,
+    and it has no default."""
+    assert settings_from_env(LOCAL_ENV).teams_flow_hosts == frozenset()
+    settings = settings_from_env(
+        {**LOCAL_ENV, "TEAMS_FLOW_HOSTS": f" {ENV_HOST.upper()} , prod-01.example.logic.azure.com"}
+    )
+    assert settings.teams_flow_hosts == frozenset({ENV_HOST, "prod-01.example.logic.azure.com"})
+
+
+@pytest.mark.parametrize(
+    "bad",
+    [
+        "environment.api.powerplatform.com",
+        ".logic.azure.com",
+        "*.logic.azure.com",
+        f"{ENV_HOST}.",
+        f"https://{ENV_HOST}",
+        f"{ENV_HOST}:443",
+        f"{ENV_HOST}/x",
+        "localhost",
+    ],
+)
+def test_a_teams_flow_host_that_is_an_ending_or_not_a_host_refuses_to_start(bad: str):
+    with pytest.raises(ConfigError, match="TEAMS_FLOW_HOSTS"):
+        settings_from_env({**LOCAL_ENV, "TEAMS_FLOW_HOSTS": bad})
+
+
+def test_tell_email_domains_are_lower_case_domains_with_none_by_default():
+    assert settings_from_env(LOCAL_ENV).tell_email_domains == frozenset()
+    settings = settings_from_env(
+        {**LOCAL_ENV, "TELL_EMAIL_DOMAINS": "NCS.example, ops.ncs.example"}
+    )
+    assert settings.tell_email_domains == frozenset({"ncs.example", "ops.ncs.example"})
+
+
+@pytest.mark.parametrize(
+    "bad", ["@ncs.example", "a@ncs.example", "ncs", "ncs.example.", "n cs.example"]
+)
+def test_a_tell_email_domain_that_is_not_a_domain_refuses_to_start(bad: str):
+    with pytest.raises(ConfigError, match="TELL_EMAIL_DOMAINS"):
+        settings_from_env({**LOCAL_ENV, "TELL_EMAIL_DOMAINS": bad})

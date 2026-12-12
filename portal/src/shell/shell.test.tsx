@@ -4,6 +4,7 @@ import { MemoryRouter } from 'react-router'
 import { describe, expect, it } from 'vitest'
 import aliceHome from '../../../contracts/fixtures/builder/home.alice.json'
 import bobHome from '../../../contracts/fixtures/builder/home.bob.json'
+import capabilities from '../../../contracts/fixtures/planner/capabilities.json'
 import { App } from '../App'
 import { ApiError } from '../api/client'
 import { ApiProvider } from '../api/context'
@@ -15,7 +16,7 @@ import { needsTotal } from '../screens/home/home'
 import { focusMovedOutside } from './PersonChip'
 import { TEAMS_TITLE } from './TeamsPanel'
 import { TEST_NOTE } from './TestControls'
-import { oldAgentsDestination, oldExplainDestination, PAGES, railCountFor, railCurrent, railNameFor, RAIL_PAGE_IDS, softwareDestination } from './routes'
+import { oldAgentsDestination, oldExplainDestination, oldDeployApprovalDestination, PAGES, railCountFor, railCurrent, railNameFor, RAIL_PAGE_IDS, softwareDestination } from './routes'
 
 const ORIGIN = 'http://portal.test'
 const MORNING = new Date('2026-10-29T03:00:00Z')
@@ -43,15 +44,20 @@ interface Setup {
   readonly home?: HomeOut
   readonly watchlist?: WatchlistView
   readonly now?: Date
+  readonly approvalReady?: boolean
 }
 
-function render({ path = '/', me = ALICE, meError, oidc = false, browseUrl = null, home, watchlist, now = MORNING }: Setup = {}): string {
+function render({ path = '/', me = ALICE, meError, oidc = false, browseUrl = null, home, watchlist, now = MORNING, approvalReady = false }: Setup = {}): string {
   const session = oidc ? oidcSession : createDevSession(null)
   const queryClient = new QueryClient({ defaultOptions: { queries: { retryOnMount: false } } })
   const key = ['me', session.cacheScope()]
   if (meError === undefined) queryClient.setQueryData(key, me)
   else queryClient.getQueryCache().build(queryClient, { queryKey: key }).setState({ status: 'error', error: meError, fetchStatus: 'idle' })
   queryClient.setQueryData(['dev-users'], [ALICE, BOB])
+  if (approvalReady) {
+    const ready = capabilities.capabilities.map((capability) => (capability.id === 'approval.switch' ? { ...capability, state: 'ready' } : capability))
+    queryClient.setQueryData(['capabilities', session.cacheScope()], { ...capabilities, capabilities: ready })
+  }
   if (home) queryClient.setQueryData(['home', session.cacheScope()], home)
   if (watchlist) queryClient.setQueryData(['watchlist', session.cacheScope()], watchlist)
   return renderToStaticMarkup(
@@ -121,6 +127,11 @@ describe('the rail', () => {
     expect(oldExplainDestination('uc a')).toBe('/workflows/uc%20a')
   })
 
+  it('sends a set-up approval’s old address to the same approval as a deploy approval', () => {
+    expect(oldDeployApprovalDestination('apr_01A')).toBe('/deploy-approvals/apr_01A')
+    expect(oldDeployApprovalDestination('apr a')).toBe('/deploy-approvals/apr%20a')
+  })
+
   it('sends the old Agent library address to How it works for an Operator, keeping the agent and the tab, and Home for anyone else', () => {
     expect(oldAgentsDestination(true, null, null)).toBe('/settings?tab=how')
     expect(oldAgentsDestination(true, 'crd_version_checker', null)).toBe(howItWorksPath({ show: 'agents', agent: 'crd_version_checker' }))
@@ -170,7 +181,7 @@ describe('the rail', () => {
 })
 
 const ALICE_HOME = aliceHome as HomeOut
-const BOB_HOME: HomeOut = { ...(bobHome as HomeOut), setup_approvals: [] }
+const BOB_HOME: HomeOut = { ...(bobHome as HomeOut), deploy_approvals: [] }
 const plain = (html: string) => html.replace(/<[^>]*>/g, '')
 const linkNames = (html: string) => {
   const items = /<ul\b[^>]*>([\s\S]*?)<\/ul>/.exec(railOf(html))?.[1] ?? ''
@@ -204,12 +215,12 @@ describe('the rail’s counts', () => {
   })
 
   it('show nothing for none, or before the numbers have loaded', () => {
-    expect(linkNames(render({ home: { ...ALICE_HOME, workflows: 0, setup_approvals: [], approvals_total: 0 } })).filter((name) => name.startsWith('Workflows'))).toEqual(['Workflows'])
+    expect(linkNames(render({ home: { ...ALICE_HOME, workflows: 0, deploy_approvals: [], approvals_total: 0 } })).filter((name) => name.startsWith('Workflows'))).toEqual(['Workflows'])
     expect(linkNames(render())).toEqual(['Home', 'Workflows'])
   })
 
   it('leave a calm Home with no count and no red mark', () => {
-    const calm: HomeOut = { ...ALICE_HOME, approvals_total: 0, confirmations: [], setup_approvals: [], stopped_total: 0, fixes: [], declined_total: 0, questions_for_me_total: 0, connections: [], addresses: [], replied: [] }
+    const calm: HomeOut = { ...ALICE_HOME, approvals_total: 0, confirmations: [], deploy_approvals: [], stopped_total: 0, fixes: [], declined_total: 0, questions_for_me_total: 0, connections: [], addresses: [], replied: [] }
     expect(needsTotal(calm)).toBe(0)
     const html = railOf(render({ home: calm }))
     expect(html).not.toContain('data-tone="alert"')
@@ -376,7 +387,7 @@ describe('when the platform is down', () => {
     ['a 500', new ApiError(500, null)],
   ])('after %s, still shows the rail and says it cannot reach the platform', (_name, meError) => {
     const html = render({ meError })
-    expect(headings(html)).toEqual(["We can't reach the platform"])
+    expect(headings(html)).toEqual(['We can’t reach the platform'])
     expect(text(mainOf(html))).toContain('Check your connection, or try again in a moment.')
     expect(mainOf(html)).toMatch(/<button\b[^>]*>Try again<\/button>/)
     expect(railOf(html)).toContain('aria-label="AI Workflow Builder"')
@@ -418,5 +429,28 @@ describe('the way in to the practice Jira', () => {
     const html = render({ path: '/jira/OPS-1' })
     expect(headings(html)).toEqual(['Practice Jira'])
     expect(text(mainOf(html))).toContain('Loading')
+  })
+})
+
+describe('the approval-off banner', () => {
+  const OFF: Me = { ...ALICE, approval_off: { by: 'bob', by_name: 'Bob', at: '2026-10-29T02:12:00Z' } }
+
+  it('sits across the top of the column, outside main, so main keeps its one primary button', () => {
+    const html = render({ me: OFF, approvalReady: true })
+    const banner = /<p[^>]*role="status"[^>]*>[\s\S]*?Approval is off\.[\s\S]*?<\/p>/.exec(html)
+    expect(banner).not.toBeNull()
+    expect(mainOf(html)).not.toContain('Approval is off.')
+    expect(html.indexOf('Approval is off.')).toBeLessThan(html.indexOf('<main'))
+    expect(html.indexOf('Approval is off.')).toBeGreaterThan(html.indexOf('aria-label="Browse"'))
+  })
+
+  it('is not drawn while the switch is planned or approval is on', () => {
+    expect(render({ me: OFF })).not.toContain('Approval is off.')
+    expect(render({ approvalReady: true })).not.toContain('Approval is off.')
+  })
+
+  it('leaves the page laid out as before while it is hidden, with a column that draws no box', () => {
+    expect(render({ me: OFF })).toMatch(/<div class="[^"]*bare[^"]*"><main /)
+    expect(render({ me: OFF, approvalReady: true })).toMatch(/<div class="[^"]*column[^"]*"><p /)
   })
 })

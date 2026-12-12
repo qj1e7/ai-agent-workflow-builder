@@ -1,0 +1,15 @@
+{
+ "status": "crashed",
+ "Ask tries": [
+  "success"
+ ],
+ "Ask left by": [
+  "Yes"
+ ],
+ "ran after the Ask": [
+  "Slow after Yes"
+ ],
+ "stub heard": [
+  "calls/ask from execution 20 (mode webhook)"
+ ]
+}

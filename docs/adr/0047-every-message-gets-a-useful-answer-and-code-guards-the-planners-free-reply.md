@@ -4,6 +4,8 @@ status: accepted
 
 # Every message gets a useful answer, and code guards the Planner's free reply
 
+> Amended by ADR 0061 (3 Dec 2026): the refusal to skip a yes, and check 6 of the free reply, narrow to a request to approve one's own work. A workflow with no approval on each run is allowed.
+
 This amends ADR 0037 and ADR 0042. ADR 0037 has code pick every answer, with fixed text. ADR 0042 lets the model write one answer, about the person's own data. This ADR lets the model write a reply to any message that no other answer fits, and puts code checks around that reply. It adds no write. It does not change the approval gate, the safety checker or the word rule for a skipped yes.
 
 ## Context

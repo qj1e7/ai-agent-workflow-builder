@@ -208,6 +208,23 @@
     "may_also": {}
   },
   {
+    "id": "offer-weekly-bugs",
+    "note": "Walk 3 of 3 Dec 2026, C2-01: the platform's own offer. No saved agent lists new bugs in a new ticket, and the tools do it, so it is a new agent, never cannot_do.",
+    "task": "Every Monday at 9am, list last week's new bugs in one new Jira ticket",
+    "decision": "new_agent",
+    "reference": {
+      "decision": "new_agent",
+      "agents": [],
+      "new_agent": "Lists the bug tickets created in the last week and proposes one ticket that lists them.",
+      "reason": "Because.",
+      "questions": []
+    },
+    "agents": [],
+    "ordered": true,
+    "values": {},
+    "may_also": {}
+  },
+  {
     "id": "meeting-room",
     "note": "Not Jira or GitHub work at all.",
     "task": "Book a meeting room for next Tuesday at 2pm.",

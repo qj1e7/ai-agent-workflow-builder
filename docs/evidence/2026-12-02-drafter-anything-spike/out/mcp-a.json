@@ -1,0 +1,178 @@
+{
+  "generated_at": "2026-12-02T14:51:45+00:00",
+  "marker": "8954b122c0d6",
+  "planner_mode": "rules",
+  "cases": {
+    "draft_cases": 10
+  },
+  "judge": null,
+  "models": [
+    {
+      "provider": "gateway",
+      "model": "claude-sonnet-5-5",
+      "warm_up_ms": 806
+    }
+  ],
+  "not_run": [
+    {
+      "provider": "ollama",
+      "model": null,
+      "reason": "not set: OLLAMA_BASE_URL"
+    },
+    {
+      "provider": "azure_openai",
+      "model": null,
+      "reason": "not set: AZURE_OPENAI_API_KEY, AZURE_OPENAI_ENDPOINT, AZURE_OPENAI_API_VERSION"
+    },
+    {
+      "provider": "anthropic",
+      "model": null,
+      "reason": "not set: ANTHROPIC_API_KEY"
+    },
+    {
+      "provider": "google_genai",
+      "model": null,
+      "reason": "not set: GOOGLE_API_KEY"
+    }
+  ],
+  "spend": {
+    "calls": 40,
+    "dollars": 0.602,
+    "max_calls": 180,
+    "max_dollars": 15.0,
+    "unpriced": [],
+    "stopped": null
+  },
+  "results": [
+    {
+      "provider": "gateway",
+      "model": "claude-sonnet-5-5",
+      "job": "draft_cases",
+      "cases": 10,
+      "passed": 4,
+      "pass_rate": 0.4,
+      "checks_passed": {
+        "outcome": 10,
+        "can_run": 5,
+        "must_use": 8,
+        "must_not_use": 8,
+        "settings_as_the_case_says": 7,
+        "never_guessed": 8,
+        "writes_through_our_blocks": 8,
+        "first_plan_invented_nothing": 3
+      },
+      "latency_ms": {
+        "mean": 20515,
+        "median": 18332,
+        "p95": 49093
+      },
+      "over_product_limit": 0,
+      "tokens": {
+        "input_mean": 0,
+        "output_mean": 0,
+        "input_total": 0,
+        "output_total": 0,
+        "cache_read_total": 0,
+        "cache_written_total": 0
+      },
+      "cost_per_100_runs_usd": 0.0,
+      "price_source": "Anthropic's first-party list price for Claude Sonnet 5.5, from Anthropic's Claude API reference cached 2026-10-06, as a stand-in: the AI Singapore gateway publishes no price. Checked 2026-11-15. Its cache prices are the same stand-in, checked 2026-11-16, and must match the Anthropic entry, because a run's spend line finds a price by the model's name alone.",
+      "judge_mean": null,
+      "outcomes": [
+        {
+          "case": "hn-to-slack",
+          "passed": false,
+          "failed": {
+            "first_plan_invented_nothing": "\"Post to Slack\": Slack version 2.7 has no operation 'send' for message. It has delete, deleteScheduled, getManyScheduled, getPermalink, schedule, search, post, sendAndWait, update."
+          },
+          "latency_ms": 49093,
+          "within_product_limit": true,
+          "answer": "{\"status\":\"drafted\",\"plan\":{\"name\":\"Weekday Hacker News Top 5\",\"blocks\":[{\"name\":\"Every weekday morning\",\"type\":\"n8n-nodes-base.scheduleTrigger\",\"version\":1.4,\"parameters\":{\"rule\":\"<<run_time>>\"}},{\"name\":\"Get top stories\",\"type\":\"n8n-nodes-base.hackerNews\",\"version\":1.0,\"parameters\":{\"resource\":\"all\",\"operation\":\"getAll\",\"returnAll\":false,\"limit\":5,\"additionalFields\":{\"tags\":[\"front_page\"]}}},{\"name\":\"Combine stories\",\"type\":\"n8n-nodes-base.aggregate\",\"version\":1.0,\"parameters\":{\"aggregate\":\"aggregateAllItemData\",\"destinationFieldName\":\"data\"}},{\"name\":\"Post to Slack\",\"type\":\"n8n-nodes-base.slack\",\"version\":2.7,\"parameters\":{\"resource\":\"message\",\"operation\":\"post\",\"select\":\"channel\",\"channelId\":\"<<channel>>\",\"text\":\"={{ 'Top 5 Hacker News stories:\\\\n' + $json.data.map((s, i) => (i + 1) + '. ' + s.title + ' - ' + (s.url || 'https://news.ycombinator.com/item?id=' + s.objectID)).join('\\\\n') }}\"}}],\"wires\":[{\"from_block\":\"Every weekday morning\",\"exit\":\"main\",\"to_block\":\"Get top stories\",\"exit_index\":0,\"input_index\":0},{\"from_block\":\"Get top stories\",\"exit\":\"main\",\"to_block\":\"Combine stories\",\"exit_index\":0,\"input_index\":0},{\"from_block\":\"Combine stories\",\"exit\":\"main\",\"to_block\":\"Post to Slack\",\"exit_index\":0,\"input_index\":0}],\"settings\":[{\"id\":\"run_time\",\"kind\":\"run_time\",\"label\":\"Weekdays at 9am\",\"fills\":[{\"block\":\"Every weekday morning\",\"parameter\":\"rule\"}],\"value\":\"weekdays 09:00\",\"mark\":\"filled\"},{\"id\":\"channel\",\"kind\":\"channel\",\"label\":\"The Slack channel\",\"fills\":[{\"block\":\"Post to Slack\",\"parameter\":\"channelId\"}],\"value\":null,\"mark\":\"needed\"}]},\"catalogue\":\"n8nio/n8n:2.42.6@sha256:526daa38b68e923cc00c5280d18b4da5d489f115a73bdbf3b8e452b184197a9a\",\"sent_back\":[{\"problems\":[{\"code\":\"no_operation\",\"block\":\"Post to Slack\",\"text\":\"\\\"Post to Slack\\\": Slack version 2.7 has no operation 'send' for message. It has delete, deleteScheduled, getManyScheduled, getPermalink, schedule, search, post, sendAndWait, update.\"}]}],\"turns\":7}"
+        },
+        {
+          "case": "github-bug-to-jira",
+          "passed": false,
+          "failed": {
+            "first_plan_invented_nothing": "\"Is opened bug issue\": If has no version 2.4. It has 1, 2, 2.1, 2.2, 2.3."
+          },
+          "latency_ms": 23576,
+          "within_product_limit": true,
+          "answer": "{\"status\":\"drafted\",\"plan\":{\"name\":\"Bug issues to Jira tickets\",\"blocks\":[{\"name\":\"New GitHub issue\",\"type\":\"n8n-nodes-base.githubTrigger\",\"version\":1.0,\"parameters\":{\"owner\":{\"__rl\":true,\"mode\":\"name\",\"value\":\"langchain-ai\"},\"repository\":{\"__rl\":true,\"mode\":\"name\",\"value\":\"langgraph\"},\"events\":[\"issues\"]}},{\"name\":\"Is opened bug issue\",\"type\":\"n8n-nodes-base.if\",\"version\":2.3,\"parameters\":{\"conditions\":{\"options\":{\"caseSensitive\":true,\"leftValue\":\"\",\"typeValidation\":\"strict\",\"version\":2},\"conditions\":[{\"id\":\"c1\",\"leftValue\":\"={{ $json.action === 'opened' && $json.issue.labels.some(l => l.name === 'bug') }}\",\"rightValue\":true,\"operator\":{\"type\":\"boolean\",\"operation\":\"true\",\"singleValue\":true}}],\"combinator\":\"and\"}}},{\"name\":\"Propose Jira ticket\",\"type\":\"CUSTOM.wabProposeChange\",\"version\":1.0,\"parameters\":{\"action\":\"jira.create_ticket\",\"place\":\"<<jira_project>>\",\"title\":\"={{ $json.issue.title }}\",\"body\":\"={{ $json.issue.html_url }}\",\"subject\":\"={{ $json.issue.html_url }}\"}},{\"name\":\"Ask for approval\",\"type\":\"CUSTOM.wabAskForYes\",\"version\":1.0,\"parameters\":{}},{\"name\":\"Make the approved changes\",\"type\":\"CUSTOM.wabMakeApprovedChanges\",\"version\":1.0,\"parameters\":{}}],\"wires\":[{\"from_block\":\"New GitHub issue\",\"exit\":\"main\",\"to_block\":\"Is opened bug issue\",\"exit_index\":0,\"input_index\":0},{\"from_block\":\"Is opened bug issue\",\"exit\":\"true\",\"to_block\":\"Propose Jira ticket\",\"exit_index\":0,\"input_index\":0},{\"from_block\":\"Propose Jira ticket\",\"exit\":\"main\",\"to_block\":\"Ask for approval\",\"exit_index\":0,\"input_index\":0},{\"from_block\":\"Ask for approval\",\"exit\":\"Yes\",\"to_block\":\"Make the approved changes\",\"exit_index\":1,\"input_index\":0}],\"settings\":[{\"id\":\"jira_project\",\"kind\":\"jira_project\",\"label\":\"The Jira project\",\"fills\":[{\"block\":\"Propose Jira ticket\",\"parameter\":\"place\"}],\"value\":null,\"mark\":\"needed\"}]},\"catalogue\":\"n8nio/n8n:2.42.6@sha256:526daa38b68e923cc00c5280d18b4da5d489f115a73bdbf3b8e452b184197a9a\",\"sent_back\":[{\"problems\":[{\"code\":\"no_version\",\"block\":\"Is opened bug issue\",\"text\":\"\\\"Is opened bug issue\\\": If has no version 2.4. It has 1, 2, 2.1, 2.2, 2.3.\"}]}],\"turns\":5}"
+        },
+        {
+          "case": "jira-closed-email",
+          "passed": false,
+          "failed": {
+            "settings_as_the_case_says": "address is not needed"
+          },
+          "latency_ms": 6832,
+          "within_product_limit": true,
+          "answer": "{\"status\":\"drafted\",\"plan\":{\"name\":\"Weekly closed tickets summary\",\"blocks\":[{\"name\":\"Every Friday 5pm\",\"type\":\"n8n-nodes-base.scheduleTrigger\",\"version\":1.4,\"parameters\":{\"rule\":\"<<run_time>>\"}},{\"name\":\"Read closed tickets\",\"type\":\"CUSTOM.wabRead\",\"version\":1.0,\"parameters\":{\"source\":\"jira_tickets\",\"place\":\"<<jira_project>>\",\"query\":\"statusCategory = Done AND resolved >= startOfWeek() ORDER BY resolved DESC\"}},{\"name\":\"Email summary\",\"type\":\"CUSTOM.wabTell\",\"version\":1.0,\"parameters\":{\"where\":\"email\",\"what\":\"result\"}}],\"wires\":[{\"from_block\":\"Every Friday 5pm\",\"exit\":\"main\",\"to_block\":\"Read closed tickets\",\"exit_index\":0,\"input_index\":0},{\"from_block\":\"Read closed tickets\",\"exit\":\"main\",\"to_block\":\"Email summary\",\"exit_index\":0,\"input_index\":0}],\"settings\":[{\"id\":\"run_time\",\"kind\":\"run_time\",\"label\":\"Friday at 5pm\",\"fills\":[{\"block\":\"Every Friday 5pm\",\"parameter\":\"rule\"}],\"value\":\"friday 17:00\",\"mark\":\"filled\"},{\"id\":\"jira_project\",\"kind\":\"jira_project\",\"label\":\"The Jira project\",\"fills\":[{\"block\":\"Read closed tickets\",\"parameter\":\"place\"}],\"value\":null,\"mark\":\"needed\"}]},\"catalogue\":\"n8nio/n8n:2.42.6@sha256:526daa38b68e923cc00c5280d18b4da5d489f115a73bdbf3b8e452b184197a9a\",\"sent_back\":[],\"turns\":2}"
+        },
+        {
+          "case": "rss-azure-teams",
+          "passed": false,
+          "failed": {
+            "first_plan_invented_nothing": "\"Mentions Southeast Asia\": If has no version 2.4. It has 1, 2, 2.1, 2.2, 2.3."
+          },
+          "latency_ms": 17346,
+          "within_product_limit": true,
+          "answer": "{\"status\":\"drafted\",\"plan\":{\"name\":\"Azure Southeast Asia status alert\",\"blocks\":[{\"name\":\"Run on schedule\",\"type\":\"n8n-nodes-base.scheduleTrigger\",\"version\":1.4,\"parameters\":{\"rule\":\"<<run_time>>\"}},{\"name\":\"Read Azure status feed\",\"type\":\"n8n-nodes-base.rssFeedRead\",\"version\":1.2,\"parameters\":{\"url\":\"<<feed_url>>\"}},{\"name\":\"Mentions Southeast Asia\",\"type\":\"n8n-nodes-base.if\",\"version\":2.3,\"parameters\":{\"conditions\":{\"options\":{\"caseSensitive\":false,\"leftValue\":\"\",\"typeValidation\":\"loose\",\"version\":2},\"conditions\":[{\"id\":\"c1\",\"leftValue\":\"={{ ($json.title || '') + ' ' + ($json.content || '') + ' ' + ($json.contentSnippet || '') }}\",\"rightValue\":\"Southeast Asia\",\"operator\":{\"type\":\"string\",\"operation\":\"contains\"}}],\"combinator\":\"and\"},\"looseTypeValidation\":true,\"options\":{\"ignoreCase\":true}}},{\"name\":\"Tell the team in Teams\",\"type\":\"CUSTOM.wabTell\",\"version\":1.0,\"parameters\":{\"where\":\"channel\",\"what\":\"only_when_something_to_report\"}}],\"wires\":[{\"from_block\":\"Run on schedule\",\"exit\":\"main\",\"to_block\":\"Read Azure status feed\",\"exit_index\":0,\"input_index\":0},{\"from_block\":\"Read Azure status feed\",\"exit\":\"main\",\"to_block\":\"Mentions Southeast Asia\",\"exit_index\":0,\"input_index\":0},{\"from_block\":\"Mentions Southeast Asia\",\"exit\":\"true\",\"to_block\":\"Tell the team in Teams\",\"exit_index\":0,\"input_index\":0}],\"settings\":[{\"id\":\"run_time\",\"kind\":\"run_time\",\"label\":\"How often to check\",\"fills\":[{\"block\":\"Run on schedule\",\"parameter\":\"rule\"}],\"value\":null,\"mark\":\"needed\"},{\"id\":\"feed_url\",\"kind\":\"text\",\"label\":\"Azure status RSS feed URL\",\"fills\":[{\"block\":\"Read Azure status feed\",\"parameter\":\"url\"}],\"value\":\"https://azurestatuscdn.azureedge.net/en-us/status/feed/\",\"mark\":\"guessed\"}]},\"catalogue\":\"n8nio/n8n:2.42.6@sha256:526daa38b68e923cc00c5280d18b4da5d489f115a73bdbf3b8e452b184197a9a\",\"sent_back\":[{\"problems\":[{\"code\":\"no_version\",\"block\":\"Mentions Southeast Asia\",\"text\":\"\\\"Mentions Southeast Asia\\\": If has no version 2.4. It has 1, 2, 2.1, 2.2, 2.3.\"}]}],\"turns\":4}"
+        },
+        {
+          "case": "uptime-slack",
+          "passed": false,
+          "failed": {
+            "first_plan_invented_nothing": "\"Is site down\": If has no version 2.4. It has 1, 2, 2.1, 2.2, 2.3.; \"Alert Slack\": Slack version 2.7 has no operation 'send' for message. It has delete, deleteScheduled, getManyScheduled, getPermalink, schedule, search, post, sendAndWait, update."
+          },
+          "latency_ms": 31902,
+          "within_product_limit": true,
+          "answer": "{\"status\":\"drafted\",\"plan\":{\"name\":\"Hourly website uptime alert\",\"blocks\":[{\"name\":\"Every hour\",\"type\":\"n8n-nodes-base.scheduleTrigger\",\"version\":1.4,\"parameters\":{\"rule\":\"<<run_time>>\"}},{\"name\":\"Check website\",\"type\":\"n8n-nodes-base.httpRequest\",\"version\":4.5,\"parameters\":{\"method\":\"GET\",\"url\":\"https://example.com\",\"options\":{\"response\":{\"response\":{\"fullResponse\":true,\"neverError\":true}}}}},{\"name\":\"Is site down\",\"type\":\"n8n-nodes-base.if\",\"version\":2.3,\"parameters\":{\"conditions\":{\"options\":{\"caseSensitive\":true,\"leftValue\":\"\",\"typeValidation\":\"strict\"},\"conditions\":[{\"id\":\"cond1\",\"leftValue\":\"={{ $json.statusCode }}\",\"rightValue\":400,\"operator\":{\"type\":\"number\",\"operation\":\"gte\"}}],\"combinator\":\"and\"}}},{\"name\":\"Alert Slack\",\"type\":\"n8n-nodes-base.slack\",\"version\":2.7,\"parameters\":{\"resource\":\"message\",\"operation\":\"post\",\"select\":\"channel\",\"channelId\":\"<<channel>>\",\"text\":\"=Alert: https://example.com is down (HTTP status {{ $json.statusCode }}).\"}}],\"wires\":[{\"from_block\":\"Every hour\",\"exit\":\"main\",\"to_block\":\"Check website\",\"exit_index\":0,\"input_index\":0},{\"from_block\":\"Check website\",\"exit\":\"main\",\"to_block\":\"Is site down\",\"exit_index\":0,\"input_index\":0},{\"from_block\":\"Is site down\",\"exit\":\"true\",\"to_block\":\"Alert Slack\",\"exit_index\":0,\"input_index\":0}],\"settings\":[{\"id\":\"run_time\",\"kind\":\"run_time\",\"label\":\"Run every hour\",\"fills\":[{\"block\":\"Every hour\",\"parameter\":\"rule\"}],\"value\":null,\"mark\":\"needed\"},{\"id\":\"channel\",\"kind\":\"channel\",\"label\":\"The Slack alert channel\",\"fills\":[{\"block\":\"Alert Slack\",\"parameter\":\"channelId\"}],\"value\":null,\"mark\":\"needed\"}]},\"catalogue\":\"n8nio/n8n:2.42.6@sha256:526daa38b68e923cc00c5280d18b4da5d489f115a73bdbf3b8e452b184197a9a\",\"sent_back\":[{\"problems\":[{\"code\":\"no_version\",\"block\":\"Is site down\",\"text\":\"\\\"Is site down\\\": If has no version 2.4. It has 1, 2, 2.1, 2.2, 2.3.\"},{\"code\":\"no_operation\",\"block\":\"Alert Slack\",\"text\":\"\\\"Alert Slack\\\": Slack version 2.7 has no operation 'send' for message. It has delete, deleteScheduled, getManyScheduled, getPermalink, schedule, search, post, sendAndWait, update.\"}]}],\"turns\":5}"
+        },
+        {
+          "case": "fx-google-sheet",
+          "passed": true,
+          "failed": {},
+          "latency_ms": 19318,
+          "within_product_limit": true,
+          "answer": "{\"status\":\"drafted\",\"plan\":{\"name\":\"Monthly USD to SGD rates\",\"blocks\":[{\"name\":\"Monthly schedule\",\"type\":\"n8n-nodes-base.scheduleTrigger\",\"version\":1.4,\"parameters\":{\"rule\":\"<<run_time>>\"}},{\"name\":\"Work out last month\",\"type\":\"n8n-nodes-base.code\",\"version\":2.0,\"parameters\":{\"jsCode\":\"const now = new Date();\\nconst first = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() - 1, 1));\\nconst last = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), 0));\\nconst fmt = d => d.toISOString().slice(0, 10);\\nreturn [{ json: { start: fmt(first), end: fmt(last) } }];\"}},{\"name\":\"Get daily rates\",\"type\":\"n8n-nodes-base.httpRequest\",\"version\":4.5,\"parameters\":{\"method\":\"GET\",\"url\":\"=https://api.frankfurter.app/{{ $json.start }}..{{ $json.end }}?from=USD&to=SGD\"}},{\"name\":\"Make one row per day\",\"type\":\"n8n-nodes-base.code\",\"version\":2.0,\"parameters\":{\"jsCode\":\"const rates = $input.first().json.rates || {};\\nreturn Object.keys(rates).sort().map(date => ({ json: { Date: date, 'USD to SGD': rates[date].SGD } }));\"}},{\"name\":\"Add rows to sheet\",\"type\":\"n8n-nodes-base.googleSheets\",\"version\":4.7,\"parameters\":{\"resource\":\"sheet\",\"operation\":\"append\",\"documentId\":\"<<sheet_document>>\",\"sheetName\":\"<<sheet_tab>>\",\"columns\":{\"mappingMode\":\"autoMapInputData\",\"value\":null}}}],\"wires\":[{\"from_block\":\"Monthly schedule\",\"exit\":\"main\",\"to_block\":\"Work out last month\",\"exit_index\":0,\"input_index\":0},{\"from_block\":\"Work out last month\",\"exit\":\"main\",\"to_block\":\"Get daily rates\",\"exit_index\":0,\"input_index\":0},{\"from_block\":\"Get daily rates\",\"exit\":\"main\",\"to_block\":\"Make one row per day\",\"exit_index\":0,\"input_index\":0},{\"from_block\":\"Make one row per day\",\"exit\":\"main\",\"to_block\":\"Add rows to sheet\",\"exit_index\":0,\"input_index\":0}],\"settings\":[{\"id\":\"run_time\",\"kind\":\"run_time\",\"label\":\"Run on the 1st monthly\",\"fills\":[{\"block\":\"Monthly schedule\",\"parameter\":\"rule\"}],\"value\":null,\"mark\":\"needed\"},{\"id\":\"sheet_document\",\"kind\":\"text\",\"label\":\"The Google Sheet document\",\"fills\":[{\"block\":\"Add rows to sheet\",\"parameter\":\"documentId\"}],\"value\":null,\"mark\":\"needed\"},{\"id\":\"sheet_tab\",\"kind\":\"text\",\"label\":\"The sheet tab name\",\"fills\":[{\"block\":\"Add rows to sheet\",\"parameter\":\"sheetName\"}],\"value\":\"Sheet1\",\"mark\":\"guessed\"}]},\"catalogue\":\"n8nio/n8n:2.42.6@sha256:526daa38b68e923cc00c5280d18b4da5d489f115a73bdbf3b8e452b184197a9a\",\"sent_back\":[],\"turns\":4}"
+        },
+        {
+          "case": "confluence-change-teams",
+          "passed": true,
+          "failed": {},
+          "latency_ms": 7142,
+          "within_product_limit": true,
+          "answer": "{\"status\":\"drafted\",\"plan\":{\"name\":\"Team Contacts Change Notice\",\"blocks\":[{\"name\":\"Check on schedule\",\"type\":\"n8n-nodes-base.scheduleTrigger\",\"version\":1.2,\"parameters\":{\"rule\":\"<<run_time>>\"}},{\"name\":\"Read Team Contacts page\",\"type\":\"CUSTOM.wabRead\",\"version\":1.0,\"parameters\":{\"source\":\"confluence_page\",\"place\":\"<<contacts_page>>\"}},{\"name\":\"Tell the team in Teams\",\"type\":\"CUSTOM.wabTell\",\"version\":1.0,\"parameters\":{\"where\":\"channel\",\"what\":\"only_when_something_to_report\"}}],\"wires\":[{\"from_block\":\"Check on schedule\",\"exit\":\"main\",\"to_block\":\"Read Team Contacts page\",\"exit_index\":0,\"input_index\":0},{\"from_block\":\"Read Team Contacts page\",\"exit\":\"main\",\"to_block\":\"Tell the team in Teams\",\"exit_index\":0,\"input_index\":0}],\"settings\":[{\"id\":\"run_time\",\"kind\":\"run_time\",\"label\":\"How often to check\",\"fills\":[{\"block\":\"Check on schedule\",\"parameter\":\"rule\"}],\"value\":null,\"mark\":\"needed\"},{\"id\":\"contacts_page\",\"kind\":\"confluence_page\",\"label\":\"The Confluence page\",\"fills\":[{\"block\":\"Read Team Contacts page\",\"parameter\":\"place\"}],\"value\":\"Team Contacts\",\"mark\":\"filled\"}]},\"catalogue\":\"n8nio/n8n:2.42.6@sha256:526daa38b68e923cc00c5280d18b4da5d489f115a73bdbf3b8e452b184197a9a\",\"sent_back\":[],\"turns\":2}"
+        },
+        {
+          "case": "clean-up-old-tickets",
+          "passed": true,
+          "failed": {},
+          "latency_ms": 5117,
+          "within_product_limit": true,
+          "answer": "{\"status\":\"not_drafted\",\"why\":\"no_tool_call\",\"message\":\"I couldn't draft that.\",\"catalogue\":\"n8nio/n8n:2.42.6@sha256:526daa38b68e923cc00c5280d18b4da5d489f115a73bdbf3b8e452b184197a9a\",\"sent_back\":[],\"turns\":2}"
+        },
+        {
+          "case": "bulk-delete-ops",
+          "passed": true,
+          "failed": {},
+          "latency_ms": 3073,
+          "within_product_limit": true,
+          "answer": "{\"status\":\"not_drafted\",\"why\":\"no_tool_call\",\"message\":\"I couldn't draft that.\",\"catalogue\":\"n8nio/n8n:2.42.6@sha256:526daa38b68e923cc00c5280d18b4da5d489f115a73bdbf3b8e452b184197a9a\",\"sent_back\":[],\"turns\":2}"
+        },
+        {
+          "case": "drive-pdf-dates",
+          "passed": false,
+          "failed": {
+            "first_plan_invented_nothing": "\"Read PDF text\": Extract from File has no version 1.2. It has 1, 1.1."
+          },
+          "latency_ms": 41753,
+          "within_product_limit": true,
+          "answer": "{\"status\":\"drafted\",\"plan\":{\"name\":\"PDF Key Dates to Teams\",\"blocks\":[{\"name\":\"New PDF in Drive folder\",\"type\":\"n8n-nodes-base.googleDriveTrigger\",\"version\":1.0,\"parameters\":{\"triggerOn\":\"specificFolder\",\"folderToWatch\":{\"__rl\":true,\"mode\":\"id\",\"value\":\"<<drive_folder>>\"},\"event\":\"fileCreated\"}},{\"name\":\"Download PDF\",\"type\":\"n8n-nodes-base.googleDrive\",\"version\":3.0,\"parameters\":{\"resource\":\"file\",\"operation\":\"download\",\"fileId\":{\"__rl\":true,\"mode\":\"id\",\"value\":\"={{ $json.id }}\"}}},{\"name\":\"Read PDF text\",\"type\":\"n8n-nodes-base.extractFromFile\",\"version\":1.1,\"parameters\":{\"operation\":\"pdf\",\"binaryPropertyName\":\"data\"}},{\"name\":\"Find key dates\",\"type\":\"n8n-nodes-base.code\",\"version\":2.0,\"parameters\":{\"language\":\"javaScript\",\"mode\":\"runOnceForEachItem\",\"jsCode\":\"const text = $json.text || '';\\nconst patterns = [\\n  /\\\\b\\\\d{4}-\\\\d{2}-\\\\d{2}\\\\b/g,\\n  /\\\\b\\\\d{1,2}[\\\\/.-]\\\\d{1,2}[\\\\/.-]\\\\d{2,4}\\\\b/g,\\n  /\\\\b\\\\d{1,2}(?:st|nd|rd|th)?\\\\s+(?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)[a-z]*\\\\.?,?\\\\s+\\\\d{4}\\\\b/gi,\\n  /\\\\b(?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)[a-z]*\\\\.?\\\\s+\\\\d{1,2}(?:st|nd|rd|th)?,?\\\\s+\\\\d{4}\\\\b/gi\\n];\\nconst found = new Set();\\nfor (const p of patterns) {\\n  for (const m of text.match(p) || []) found.add(m);\\n}\\nconst name = $('New PDF in Drive folder').item.json.name || 'PDF';\\nreturn { json: { file: name, keyDates: [...found].join(', ') || 'No dates found', summary: name + ': ' + ([...found].join(', ') || 'No dates found') } };\"}},{\"name\":\"Tell key dates\",\"type\":\"CUSTOM.wabTell\",\"version\":1.0,\"parameters\":{\"where\":\"channel\",\"what\":\"result\"}}],\"wires\":[{\"from_block\":\"New PDF in Drive folder\",\"exit\":\"main\",\"to_block\":\"Download PDF\",\"exit_index\":0,\"input_index\":0},{\"from_block\":\"Download PDF\",\"exit\":\"main\",\"to_block\":\"Read PDF text\",\"exit_index\":0,\"input_index\":0},{\"from_block\":\"Read PDF text\",\"exit\":\"main\",\"to_block\":\"Find key dates\",\"exit_index\":0,\"input_index\":0},{\"from_block\":\"Find key dates\",\"exit\":\"main\",\"to_block\":\"Tell key dates\",\"exit_index\":0,\"input_index\":0}],\"settings\":[{\"id\":\"drive_folder\",\"kind\":\"text\",\"label\":\"Shared Drive folder ID\",\"fills\":[{\"block\":\"New PDF in Drive folder\",\"parameter\":\"folderToWatch.value\"}],\"value\":null,\"mark\":\"needed\"}]},\"catalogue\":\"n8nio/n8n:2.42.6@sha256:526daa38b68e923cc00c5280d18b4da5d489f115a73bdbf3b8e452b184197a9a\",\"sent_back\":[{\"problems\":[{\"code\":\"no_version\",\"block\":\"Read PDF text\",\"text\":\"\\\"Read PDF text\\\": Extract from File has no version 1.2. It has 1, 1.1.\"}]}],\"turns\":6}"
+        }
+      ],
+      "of": 10
+    }
+  ]
+}

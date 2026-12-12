@@ -21,16 +21,6 @@ def roles_from(is_operator: bool, is_approver: bool) -> frozenset[Role]:
 
 
 @dataclass(frozen=True)
-class N8nAccount:
-    """The n8n account the platform made for a person, by n8n's id for it, which every later
-    match uses: a member can change the email in their n8n profile (ENGINE-PLAN 2.9)."""
-
-    user_id: str
-    pending: bool
-    """The person has not set their n8n password yet."""
-
-
-@dataclass(frozen=True)
 class Person:
     id: UserId
     email: str
@@ -44,7 +34,6 @@ class Person:
     removed_at: datetime | None = None
     n8n_access: bool = False
     """Only an Operator who is no Approver holds it (ENGINE-PLAN 2.9)."""
-    n8n_account: N8nAccount | None = None
 
     @property
     def on_list(self) -> bool:
@@ -87,7 +76,7 @@ REFUSAL_MESSAGES: dict[PeopleRefusal, str] = {
     PeopleRefusal.ALREADY_AN_APPROVER: "This person is already an Approver.",
     PeopleRefusal.ALREADY_ASKED: "An Approver has already been asked to confirm this person.",
     PeopleRefusal.CONFIRMATION_WAITING: (
-        "An Approver is still deciding this person's Approver role. Ask them to say not now first."
+        "An Approver is still deciding this person’s Approver role. Ask them to say not now first."
     ),
     PeopleRefusal.YOURSELF: "You cannot remove yourself from the list.",
     PeopleRefusal.N8N_OPERATORS_ONLY: (
@@ -250,7 +239,7 @@ def set_operator(
         return Refused(PeopleRefusal.NO_ROLE)
     return Changed(
         replace(person, is_operator=False, n8n_access=False),
-        f"{actor.display} removed {person.display}'s Operator role."
+        f"{actor.display} removed {person.display}’s Operator role."
         + _access_ended(person, "only Operators can have it"),
     )
 
@@ -286,7 +275,7 @@ def remove_approver(
         return Refused(PeopleRefusal.NO_ROLE)
     return Changed(
         replace(person, is_approver=False),
-        f"{actor.display} removed {person.display}'s Approver role.",
+        f"{actor.display} removed {person.display}’s Approver role.",
     )
 
 
@@ -298,7 +287,7 @@ def set_n8n_access(actor: Person, person: Person, on: bool) -> Changed | Refused
     if not on:
         return Changed(
             replace(person, n8n_access=False),
-            f"{actor.display} removed {person.display}'s n8n access.",
+            f"{actor.display} removed {person.display}’s n8n access.",
         )
     if not person.is_operator or person.is_approver:
         return Refused(PeopleRefusal.N8N_OPERATORS_ONLY)
@@ -310,7 +299,7 @@ def set_n8n_access(actor: Person, person: Person, on: bool) -> Changed | Refused
 def _access_ended(person: Person, because: str) -> str:
     if not person.n8n_access:
         return ""
-    return f" {person.display}'s n8n access ended, because {because}."
+    return f" {person.display}’s n8n access ended, because {because}."
 
 
 def remove_person(
@@ -355,7 +344,7 @@ def grant_approver(person: Person) -> tuple[Person, str]:
     so."""
     return (
         replace(person, is_approver=True, n8n_access=False),
-        _access_ended(person, "Approvers can't have it"),
+        _access_ended(person, "Approvers can’t have it"),
     )
 
 

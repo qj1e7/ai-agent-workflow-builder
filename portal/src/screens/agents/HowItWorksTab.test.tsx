@@ -70,21 +70,21 @@ const down = new ApiError(503, { message: 'The agent runtime is down.' })
 describe('the What it can do tab', () => {
   const main = mainOf(render({ path: HOW }))
 
-  it('opens first, with the software versioning lines grouped as I can and no Not yet group', () => {
-    expect(main).toContain('What it can do')
+  it('opens first, with what the platform can do grouped as I can, the drafter too, and no Not yet group', () => {
+    expect(main).toContain('What the platform can do. An agent can use only what is listed under I can.')
+    expect(main).not.toContain('software versioning')
     expect(main.indexOf('I can')).toBeGreaterThan(-1)
-    expect(main).toContain('Check software for new releases on GitHub')
-    expect(main).toContain('Create a Jira ticket after approval')
-    expect(main).toContain('Ask Approvers for approval in Teams')
+    for (const line of ['Read Jira tickets', 'Read Confluence pages', 'Sum up what I find', 'Check software for new releases on GitHub', 'Create a Jira ticket', 'Ask an Approver at an Ask an Approver step, with a notice in Teams', 'Draft an n8n workflow from your words']) expect(main).toContain(line)
     const html = render({ path: HOW })
     expect(html).not.toContain('<details')
-    expect(main).not.toMatch(/Read Jira tickets|Post messages in Teams|Close, edit, move|Not yet|can’t I do yet|Ask the team/)
+    expect(main).not.toMatch(/Posts in Teams|Post messages in Teams|Close, edit, move|Not yet|can’t I do yet|Ask the team/)
     expect(tileNames(html)).toEqual([])
   })
 
   it('names the agents that use a line by their card name, and says the platform does its own', () => {
     expect(main).toContain('Used by Version checker.')
-    expect(main).toContain('The platform does this for every workflow.')
+    expect(main).toContain('Ask an Approver at an Ask an Approver step, with a notice in Teams The platform does this for every workflow.')
+    expect(main, 'the drafter drafts only what is asked').not.toContain('for an Approver to check The platform does this')
   })
 
   it('puts no Planned or roadmap words on any line', () => {
@@ -97,8 +97,10 @@ describe('the What it can do tab', () => {
     expect(words).toContain('Not working right now')
     expect(words).toContain('Last seen working today, 9:00')
     expect(words).toContain('Try again in a minute.')
-    expect(words).not.toContain('Needs setup')
-    expect(html).toContain('href="/settings?tab=connections"')
+    expect(words).toContain('Needs setup')
+    expect(words).toContain('Draft an n8n workflow from your words No AI model is connected.')
+    expect(html).toContain('href="/settings?tab=systems"')
+    expect(html).toContain('href="/settings?tab=model"')
   })
 
   it('says it is not available when the registry is, and keeps the tabs', () => {
@@ -120,7 +122,7 @@ describe('the Agents tab list', () => {
     expect(main).toContain('Platform agents')
     expect(main).toContain('Specialist agents')
     expect(main.match(/Platform agent\b/g)?.length).toBe(4)
-    expect(main).toContain('Changes data after approval 5 tools')
+    expect(main).toContain('Changes data 5 tools')
     expect(main).toContain('Reads only 1 tool')
     expect(main).toContain('No access to other systems')
   })
@@ -135,11 +137,11 @@ describe('the Agents tab list', () => {
     expect(mainOf(render())).not.toMatch(/Suggest a change|Save as version|What should change/)
   })
 
-  it('is not offered to an Approver who is not an Operator, who gets Connections instead', () => {
+  it('is not offered to an Approver who is not an Operator, who gets Systems instead', () => {
     const forBob = render({ me: BOB })
     expect(tileNames(forBob)).toEqual([])
     expect(mainOf(forBob)).not.toContain('Platform agents')
-    expect(mainOf(forBob)).toContain('Connections')
+    expect(mainOf(forBob)).toContain('Systems')
   })
 })
 
@@ -150,7 +152,7 @@ describe('a card', () => {
     expect(dialog).toContain('Version 1. Ships with the platform')
     expect(dialog).toContain('Read the newest releases of the repository.')
     for (const name of ['Read GitHub releases', 'Search Jira', 'Create a Jira ticket']) expect(dialog).toContain(name)
-    expect(dialog).toContain('Changes data Create a Jira ticket Waits for approval from 1 Approver')
+    expect(dialog).toContain('Changes data Create a Jira ticket At an Ask an Approver step, 1 Approver')
     expect(dialog).toContain(CHANGE_LATER_NOTE)
     expect(dialog).toContain('Close')
   })
@@ -243,7 +245,7 @@ describe('a card', () => {
   it('lists tool ids when the tool list is down', () => {
     const dialog = text(dialogOf(render({ path: agentAt('crd_version_checker'), tools: down })))
     expect(dialog).toContain('jira.create_ticket')
-    expect(dialog).toContain('Waits for approval from 1 Approver')
+    expect(dialog).toContain('At an Ask an Approver step, 1 Approver')
   })
 })
 
@@ -251,28 +253,25 @@ describe('the Tools tab', () => {
   it('lists the focus tools by name and system, marks Create a Jira ticket as a write that waits for a yes, and names who uses each', () => {
     const html = render({ path: `${HOW}&show=tools` })
     const main = mainOf(html)
-    expect((html.match(/<li class="[^"]*" data-tool-id=/g) ?? []).length).toBe(4)
+    expect((html.match(/<li class="[^"]*" data-tool-id=/g) ?? []).length).toBe(7)
     expect(main).toContain('Tools that change data 1')
-    expect(main).toContain('Tools that only read 3')
+    expect(main).toContain('Tools that only read 6')
     expect(main).toContain('Create a Jira ticket Jira')
     expect(main).toContain('Read GitHub releases GitHub')
     expect(main).not.toContain('jira.create_ticket')
-    expect(main).toContain('Changes data Waits for approval from 1 Approver')
+    expect(main).toContain('Changes data At an Ask an Approver step, 1 Approver')
     expect(main).toContain('Used by Version checker')
     expect(main).not.toContain('Platform agents')
   })
 
-  it('shows only the tools behind a focus capability, so the Jira search and read tools stay out', () => {
+  it('shows the tools behind every focus capability, the Jira and Confluence reads too', () => {
     const html = render({ path: `${HOW}&show=tools` })
-    expect(html).not.toContain('data-tool-id="jira.search"')
-    expect(html).not.toContain('data-tool-id="jira.read_ticket"')
-    expect(html).toContain('data-tool-id="github.read_releases"')
-    expect(html).toContain('data-tool-id="jira.create_ticket"')
+    for (const id of ['jira.search', 'jira.read_ticket', 'confluence.read_page', 'github.read_releases', 'jira.create_ticket']) expect(html).toContain(`data-tool-id="${id}"`)
   })
 
   it('lists the Maven Central, npm and vulnerability reads the Version checker does on the Software watchlist', () => {
     const main = mainOf(render({ path: `${HOW}&show=tools` }))
-    expect(main).toContain('Tools are how agents reach GitHub, Maven Central, npm, OSV, NVD and Jira.')
+    expect(main).toContain('Tools are how agents reach GitHub, Maven Central, npm, OSV, NVD, Jira and Confluence.')
     expect(main).toContain('Read Maven Central and npm Maven Central and npm')
     expect(main).toContain('Look up known vulnerabilities in packages OSV and NVD')
     expect(main).toContain('Used by the Version checker, on the Software watchlist')

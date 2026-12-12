@@ -104,7 +104,7 @@ describe('the next step of a cross', () => {
 
   it('leaves a cross that already sits on a card with its own button alone', () => {
     expect(askOfCross(crossed('send email', 'cant_do'))).toBeNull()
-    expect(askOfCross(crossed('skip the yes', 'skip_approval'))).toBeNull()
+    expect(askOfCross(crossed('skip the yes', 'own_work'))).toBeNull()
   })
 
   it('asks for a watch of them again with the software’s name, which sending the same words can’t give', () => {
@@ -122,10 +122,33 @@ describe('a free reply and the fallback card draw no crosses', () => {
   })
 })
 
+describe('a draft the Planner started', () => {
+  const colour = crossed('Colour them by team', 'not_followed')
+  const vpn: PartView = { text: 'mention VPN', mark: 'cant', reason: 'cant_do', note: 'I can’t search by this yet.', choices: [] }
+  const friday: PartView = { text: 'Every Friday at 5pm', mark: 'will_do', reason: null, note: null, choices: [] }
+  const rest = crossed('create one ticket that lists them', 'needs_the_rest')
+  const ownTime = crossed('every Thursday at 7am', 'own_time')
+  const started = (parts: PartView[], draftedId: string | null = 'dw_1'): PlannerReply => ({ trace_id: null, answer: 'draft_started', drafted_id: draftedId, refused: draftedId === null ? 'Only Operators draft.' : null, parts })
+
+  it('keeps the Planner’s crosses above its card, as the set-up card keeps them, and never a part only our blocks couldn’t run', () => {
+    expect(leftoverParts(started([friday, colour, vpn, rest, ownTime]))).toEqual([colour, vpn])
+  })
+
+  it('draws none beside a draft that never started', () => {
+    expect(leftoverParts(started([colour], null))).toEqual([])
+  })
+
+  it('draws none once the drafter couldn’t draft it or it was discarded: its card says why, and nothing is set up without them', () => {
+    expect(leftoverParts(started([colour, vpn]), 'drafting')).toEqual([colour, vpn])
+    expect(leftoverParts(started([colour, vpn]), 'not_drafted')).toEqual([])
+    expect(leftoverParts(started([colour, vpn]), 'discarded')).toEqual([])
+  })
+})
+
 describe('a refusal’s rest', () => {
-  const skip: PartView = { text: 'Skip the approval', mark: 'cant', reason: 'skip_approval', note: null, choices: [] }
+  const skip: PartView = { text: 'Skip the approval', mark: 'cant', reason: 'own_work', note: null, choices: [] }
   const close: PartView = { text: 'close the old tickets', mark: 'cant', reason: 'cant_do', note: 'I can’t close the old tickets.', choices: [] }
-  const refused = (rest: string, parts: PartView[]): PlannerReply => ({ trace_id: null, answer: 'refused', reason: 'skip_approval', said: 'Skip the approval', rest, parts })
+  const refused = (rest: string, parts: PartView[]): PlannerReply => ({ trace_id: null, answer: 'refused', reason: 'own_work', said: 'Skip the approval', rest, parts })
 
   it('says why it can’t do the rest when it offers no set-up, and leaves the skip to the card', () => {
     expect(leftoverParts(refused('', [skip, close]))).toEqual([close])

@@ -1,15 +1,28 @@
 import { ApiError } from '../../api/client'
+import { againMoving } from '../../api/draftedQueries'
 import { lowerStart } from '../../api/labels'
 import { pressOnce, type Latch, type Outcome } from '../../api/latch'
-import type { BlockKind, Day, Me, RunView, ScheduleSaveIn, UseCaseView, VersionSchedule, VersionView } from '../../api/types'
+import type { Day, DeployAgainView, Me, RunView, UseCaseView, VersionSchedule, VersionView, WorkflowScheduleSave } from '../../api/types'
 import { agentIdentity } from '../../ui/agents'
 import { andList, declinedOfSteps, declinedRecord, runPill, scheduleShort, stageWords, type NameOf, type NextRun, type StageFacts } from '../run/words'
 import { faceId } from '../agents/agents'
-import { heldWords, repeatWords } from '../software/software'
-import { DELETED_IN_N8N, madeWords, needsFix, needsFixBanner, refusedBanner, UNKNOWN_PUBLISHER } from './n8nChange'
+import { renewedWords } from '../settings/systems'
+import { heldWords, repeatWords, upgradeTicketWords } from '../software/software'
+import { againLines, curly, movedLine, proposalRule, type DeployLine } from '../drafted/drafted'
+import { WAITING } from '../run/approvalWords'
+import { DELETED_IN_N8N, madeWords, needsFix, needsFixBanner, UNKNOWN_PUBLISHER } from './n8nChange'
 import { lineWhen, nextRunAt, runWhen, scheduleZoneName, teamZone, zoneWords } from './times'
 
 export type Tone = 'ok' | 'wait' | 'bad' | 'new'
+
+/**
+ * Each key renewed after the version in use was deployed, in the deploy card's words. It is said quietly, never as a warning: a renewal
+ * pauses nothing. A Tell's places share one Teams address, so its renewal is said once.
+ */
+export function keysRenewed(useCase: Pick<UseCaseView, 'keys_renewed'>, now: Date): readonly { readonly system: string; readonly words: string }[] {
+  const lines = (useCase.keys_renewed ?? []).map((key) => ({ system: key.system, words: renewedWords(key.by, key.at, now, key.system) }))
+  return lines.filter((line, index) => lines.findIndex((other) => other.words === line.words) === index)
+}
 
 /** What a workflow was set up without, in their words (plan 4.6). Text for people to read: nothing runs from it. Null when nothing was left out. */
 export function leftOutWords(leftOut: readonly string[]): string | null {
@@ -23,7 +36,11 @@ export interface Viewer {
   readonly approver: boolean
 }
 
-const LIFE_WORDS: Readonly<Record<UseCaseView['state'], string>> = { on: 'On', paused: 'Paused', draft: 'Draft' }
+/** Nobody paused a workflow the platform turned off, because a system it uses moved or it was changed in n8n, so it never reads Paused. */
+const LIFE_WORDS: Readonly<Record<UseCaseView['state'], string>> = { on: 'On', paused: 'Paused', draft: 'Draft', changed_outside: 'Turned off' }
+
+/** Starts no run: paused by a person, or turned off because it was changed outside the platform. */
+export const isOff = (state: UseCaseView['state']): boolean => state === 'paused' || state === 'changed_outside'
 
 export function lifeWords(state: UseCaseView['state']): string {
   return LIFE_WORDS[state]
@@ -39,8 +56,21 @@ export type LastRun = NonNullable<UseCaseView['last_run']>
 /** The runs a row calls Running. Anything counting running workflows asks this, so a count never outruns the rows. */
 export const isRunning = (run: { readonly state: RunState } | null): boolean => run !== null && IN_PROGRESS.has(run.state)
 
-/** The one approval rule, in the words the team lead approved on 23 Nov (ADR 0053). */
-export const APPROVAL_RULE = 'Nothing is written until an Approver approves it.'
+/** The workflow's Ask an Approver step, as its version's line draws it, with how many Approvers decide and whether it asks only on a run that proposes a change. Null when no step stands before its writes. */
+export const askStepOf = (useCase: Pick<UseCaseView, 'plan'>): { readonly approvers: number; readonly writes: boolean; readonly onlyWhenProposed: boolean } | null => {
+  const step = useCase.plan.find((block) => block.kind === 'approval')
+  return step ? { approvers: step.approvers ?? 1, writes: useCase.plan.some((block) => block.kind === 'write_action'), onlyWhenProposed: step.only_when_proposed === true } : null
+}
+
+/**
+ * What the Ask an Approver step does on each run, and nothing it doesn't (ADR 0061). A write with no such step before it is made with no approval.
+ * A step after a proposal asks only when the run proposes a change. Who says yes, and how many, is said once, above it (W16h B6).
+ */
+export function approvalRule(writes = true, onlyWhenProposed = false): string {
+  if (!writes && onlyWhenProposed) return proposalRule()
+  if (!writes) return 'Each run waits for that yes. Approvers get a notice in Teams.'
+  return 'The writes after the Ask an Approver step wait for that yes on each run. Approvers get a notice in Teams.'
+}
 
 export type Four = 'needs' | 'on' | 'paused' | 'draft'
 
@@ -57,12 +87,14 @@ export const LAST_RUN_STOPPED = 'On · last run stopped'
  * The workflow's one state, in the four words ADR 0053 allows: Needs you, Paused, Draft or On. The platform decides Needs you for the person
  * (`needs_you`), from the same lists Home draws its rows from, so the pill, the filter and Home cannot disagree, whatever the workflow's state.
  * Otherwise a workflow waiting on someone else's yes reads On, with that said, and a stopped run that is not this person's reads On with a note.
- * A lost run and a run's own result (Done, Nothing new, Declined, Skipped) stay in Recent runs.
+ * A lost run and a run's own result (Done, Declined, Skipped) stay in Recent runs.
  */
-export function statusOf(useCase: Pick<UseCaseView, 'state' | 'last_run'> & Partial<Pick<UseCaseView, 'needs_you'>>): Status {
+export function statusOf(useCase: Pick<UseCaseView, 'state' | 'last_run'> & Partial<Pick<UseCaseView, 'needs_you' | 'deploy_waiting'>>): Status {
   if (useCase.needs_you) return { four: 'needs', label: 'Needs you', tone: useCase.needs_you === 'approval' ? 'wait' : 'bad' }
   if (useCase.state === 'paused') return { four: 'paused', label: 'Paused', tone: undefined }
-  if (useCase.state === 'draft') return { four: 'draft', label: 'Draft', tone: undefined }
+  if (useCase.state === 'changed_outside') return { four: 'paused', label: LIFE_WORDS.changed_outside, tone: 'bad' }
+  // A draft whose Deploy to live waits for an Approver says so in a drafted workflow's words, and still counts as a Draft (walk, 12 Dec 2026).
+  if (useCase.state === 'draft') return useCase.deploy_waiting ? { four: 'draft', label: WAITING.label, tone: 'wait' } : { four: 'draft', label: 'Draft', tone: undefined }
   const { last_run: last } = useCase
   switch (last?.state) {
     case 'failed':
@@ -85,11 +117,9 @@ export function stageOfLast(last: LastRun): StageFacts {
     whyStopped: last.stop?.what_happened ?? null,
     outcome: last.outcome ?? null,
     test: last.test,
+    writes: last.proposed > 0 || last.written > 0,
   }
 }
-
-/** A test run that ran to the yes, or to the end with nothing new: the one a draft must pass before Turn it on. It wrote nothing either way. */
-export const testPassed = (last: LastRun | null): boolean => last !== null && last.test && last.state === 'succeeded' && (last.outcome === 'test_passed' || last.outcome === 'nothing_to_write')
 
 /** A full run, in the same facts, so Recent runs and the list say the same words. */
 export function stageOfRun(run: RunView): StageFacts {
@@ -98,7 +128,7 @@ export function stageOfRun(run: RunView): StageFacts {
     case 'awaiting_approval':
     case 'acting': {
       const { actions } = run.proposal
-      return { ...none, state: run.state, count: actions.length, tickets: actions.every((action) => action.operation === 'create_ticket') }
+      return { ...none, state: run.state, count: actions.length, tickets: actions.every((action) => action.operation === 'create_ticket'), writes: actions.length > 0 }
     }
     case 'succeeded': {
       const tickets = run.written.every((write) => write.operation === 'create_ticket')
@@ -149,11 +179,10 @@ const dayOf = (iso: string, now: Date): string => {
  * A workflow row's second line, as the sketch has it: "Daily 8:00 · last run today, an agent could not finish its work", or "Daily 8:00 · no runs yet".
  * The Workflows page and the chat's check card both read it, so they cannot disagree.
  */
-export function rowLine(useCase: Pick<UseCaseView, 'last_run' | 'schedule'> & Partial<Pick<UseCaseView, 'move_refused' | 'held_in_n8n'>>, now: Date, nameOf: NameOf): string {
+export function rowLine(useCase: Pick<UseCaseView, 'last_run' | 'schedule'> & Partial<Pick<UseCaseView, 'move_refused'>>, now: Date, nameOf: NameOf): string {
   const schedule = useCase.schedule ? scheduleShort(useCase.schedule) : 'No schedule'
   const running = useCase.move_refused ? `${schedule}, not running` : schedule
-  const when = useCase.held_in_n8n ? `${running} · ${useCase.held_in_n8n.name} has it open in n8n` : running
-  return `${when} · ${lastRunLine(useCase, now, nameOf)}`
+  return `${running} · ${lastRunLine(useCase, now, nameOf)}`
 }
 
 /** The row's words for the newest run, "last run today, done" or "no runs yet", which the chat's sentence about one workflow reads too. */
@@ -177,7 +206,7 @@ export { firstRunWhen, formatterFactory, lineWhen, nextRunAt, runWhen, timesZone
 
 /** When the workflow runs next, while its schedule will start a run. Null while it is paused, held or has no schedule. */
 export function nextRunOf(useCase: Pick<UseCaseView, 'state' | 'next_run_at' | 'schedule'> | undefined): NextRun | null {
-  if (!useCase || useCase.state === 'paused' || useCase.schedule?.held || !useCase.next_run_at) return null
+  if (!useCase || isOff(useCase.state) || useCase.schedule?.held || !useCase.next_run_at) return null
   return { at: useCase.next_run_at, zone: useCase.schedule?.time_zone }
 }
 
@@ -189,9 +218,9 @@ type ByHandFacts = Pick<UseCaseView, 'schedule'> & Partial<Pick<UseCaseView, 'st
 /** On with no schedule, while Run now can start it: pressing Run now is the only way it runs. Run now refuses a draft or a paused one. */
 export const runsOnlyByHand = ({ state, schedule, start_refused: refused }: ByHandFacts): boolean => state === 'on' && !schedule && !refused
 
-export function nextRunWords(useCase: Pick<UseCaseView, 'state' | 'next_run_at' | 'schedule'> & Partial<Pick<UseCaseView, 'move_refused' | 'start_refused'>>, now: Date): string {
+export function nextRunWords(useCase: Pick<UseCaseView, 'state' | 'next_run_at' | 'schedule'> & Partial<Pick<UseCaseView, 'move_refused' | 'start_refused' | 'not_deployed'>>, now: Date): string {
   if (useCase.state === 'paused') return 'Paused'
-  if (useCase.schedule?.held || useCase.move_refused) return 'Not running'
+  if (useCase.state === 'changed_outside' || useCase.schedule?.held || useCase.move_refused || useCase.not_deployed) return 'Not running'
   if (runsOnlyByHand(useCase)) return RUN_NOW_ONLY
   return useCase.next_run_at ? nextRunAt(useCase.next_run_at, now, useCase.schedule?.time_zone) : 'Not scheduled'
 }
@@ -213,20 +242,15 @@ export function whenWords(useCase: ByHandFacts): When {
   return { words: words.charAt(0).toUpperCase() + words.slice(1), small: refused ? `${zoneWords(schedule.time_zone)} ${refused}` : zoneWords(schedule.time_zone) }
 }
 
-const STEP_TAGS: Record<BlockKind, { readonly words: string; readonly writes: boolean }> = {
-  agent: { words: 'Reads only', writes: false },
-  approval: { words: 'Asks an Approver in Teams', writes: false },
-  write_action: { words: 'Changes data, waits for approval', writes: true },
-}
-
-export function stepTag(kind: BlockKind): { readonly words: string; readonly writes: boolean } {
-  return STEP_TAGS[kind]
-}
-
 const newestFirst = (a: RunView, b: RunView) => b.started_at.localeCompare(a.started_at) || b.run_id.localeCompare(a.run_id)
 
 export function runsOf(runs: readonly RunView[], useCaseId: string): RunView[] {
   return runs.filter((run) => run.use_case_id === useCaseId).sort(newestFirst)
+}
+
+/** The run the Steps card draws: the newest run of the live version. A test run is of a copy that may never go live, so it never colours the live version's steps. */
+export function newestLiveRun(runs: readonly RunView[]): RunView | undefined {
+  return runs.find((run) => !run.test)
 }
 
 const VERSION_CHECKER_CARD = 'crd_version_checker'
@@ -239,12 +263,12 @@ export function workflowPath(useCase: Pick<UseCaseView, 'use_case_id'>): string 
   return `/workflows/${useCase.use_case_id}`
 }
 
-export type Control = 'run' | 'pause' | 'resume' | 'delete' | 'test' | 'turn_on'
+export type Control = 'run' | 'pause' | 'resume' | 'delete'
 
-/** Pause and Resume sit apart from the More actions menu, which holds Run now and Delete. */
+/** Pause and Resume sit apart from the More actions menu, which holds Delete, and Run now only where a start is refused. */
 export type Place = 'switch' | 'more'
 export const PLACES_IN_PAGE_ORDER: readonly Place[] = ['switch', 'more']
-const PLACE_OF: Record<Control, Place> = { run: 'more', pause: 'switch', resume: 'switch', delete: 'more', test: 'switch', turn_on: 'switch' }
+const PLACE_OF: Record<Control, Place> = { run: 'more', pause: 'switch', resume: 'switch', delete: 'more' }
 export const placeOf = (control: Control): Place => PLACE_OF[control]
 
 /** Only an Operator changes a schedule. The Software watchlist's is changed on the Software page, and one made in n8n is changed in n8n (ENGINE-PLAN section 12). */
@@ -252,9 +276,12 @@ export function mayChangeSchedule(useCase: Pick<UseCaseView, 'template'> & Parti
   return viewer.operator && !isWatchlist(useCase) && !useCase.made_in_n8n_by
 }
 
+export const SAVED_WHILE_OFF = 'Saved. It runs on this schedule once a change through a sandbox copy goes live.'
+
 /** The toast after a save: when it runs next. The owner is named under When, so the toast does not repeat it. */
 export function scheduleSavedWords(useCase: Pick<UseCaseView, 'state' | 'next_run_at' | 'schedule'>, now: Date): string {
   if (useCase.state === 'paused') return 'Saved. It runs on this schedule once you resume it.'
+  if (useCase.state === 'changed_outside') return SAVED_WHILE_OFF
   return useCase.next_run_at ? `Saved. Next run ${nextRunAt(useCase.next_run_at, now, useCase.schedule?.time_zone)}.` : 'Saved.'
 }
 
@@ -282,9 +309,9 @@ interface SaverTies {
  * What a save does with the platform's answer: close the form and say so, or show the refusal and, if the workflow changed or is gone,
  * read it again. A change since the form was opened closes it, so the workflow read again shows the new schedule in its place.
  */
-export function scheduleSaver(mutate: (body: ScheduleSaveIn, answers: SavedAnswers) => void, { useCaseId, now, say, refocus, reread, stale }: SaverTies) {
+export function scheduleSaver(mutate: (body: WorkflowScheduleSave, answers: SavedAnswers) => void, { useCaseId, now, say, refocus, reread, stale }: SaverTies) {
   const rereadIfOutOfDate = rereadWhenOutOfDate(useCaseId, refocus, reread)('schedule')
-  return (body: ScheduleSaveIn, form: FormAnswers): void =>
+  return (body: WorkflowScheduleSave, form: FormAnswers): void =>
     mutate(body, {
       onSuccess: (view) => {
         form.onSuccess()
@@ -306,23 +333,33 @@ function runsAt(schedule: VersionSchedule): string {
 
 const RELEASE_CHECK_CARD = 'crd_version_checker'
 
-/** The upgrade ticket a release check writes, and where: "an upgrade ticket in Jira project MOCK, after a yes". */
-export const upgradeTicketWords = (project: unknown): string => `an upgrade ticket in Jira${typeof project === 'string' && project.trim() !== '' ? ` project ${project}` : ''}, after approval`
-
 /**
  * The workflow in one sentence, built from its schedule, the repository its Version checker reads and its write step, as the sketch says it.
- * It is built only from what the platform stored. A workflow that isn't a release check, or lacks its repository, keeps the Operator's own words.
+ * It is built only from what the platform stored. The Software watchlist has its own sentence. Any other workflow that isn't a release check, or
+ * lacks its repository, keeps the Operator's own words, labelled as what was first asked: they may name a time or a place it has changed since.
+ * One a person built in the sandbox editor says who made it, in the platform's words, the ones its note in n8n says it with.
  */
-export function sentenceOf(useCase: Pick<UseCaseView, 'schedule' | 'agents' | 'plan' | 'instruction'>): string {
+export function sentenceOf(
+  useCase: Pick<UseCaseView, 'schedule' | 'agents' | 'plan' | 'instruction' | 'template' | 'params'> & Partial<Pick<UseCaseView, 'made_words'>>,
+): string {
+  if (isWatchlist(useCase)) return watchlistSentence(useCase, askStepOf(useCase) !== null)
   const checker = useCase.agents.find((agent) => agent.card_id === RELEASE_CHECK_CARD)
   const repo = checker?.values['GitHub repository']
-  if (!checker || typeof repo !== 'string' || repo.trim() === '') return useCase.instruction
+  if (!checker || typeof repo !== 'string' || repo.trim() === '') return useCase.made_words ?? `First asked: “${useCase.instruction}”`
   const when = useCase.schedule ? runsAt(useCase.schedule) : null
   const start = when ? `${when.charAt(0).toUpperCase()}${when.slice(1)}, check` : 'Check'
   const project = checker.values['Jira project']
-  const writes = useCase.plan.some((block) => block.kind === 'write_action')
-  const then = !writes ? 'tell me here' : `create ${upgradeTicketWords(project)}`
+  const writeAt = useCase.plan.findIndex((block) => block.kind === 'write_action')
+  const asksFirst = useCase.plan.slice(0, Math.max(writeAt, 0)).some((block) => block.kind === 'approval')
+  const then = writeAt < 0 ? 'tell me here' : `create ${upgradeTicketWords(project, asksFirst)}`
   return `${start} ${repo} on GitHub for a new release${when ? '' : ' when an Operator presses Run now'}. If there is one, ${then}.`
+}
+
+/** The Software watchlist in one sentence, as the sketch says it, with the Jira project its upgrade tickets go to (principle 4). */
+function watchlistSentence(useCase: Pick<UseCaseView, 'schedule' | 'params'>, asks: boolean): string {
+  const when = useCase.schedule ? runsAt(useCase.schedule) : null
+  const start = when ? `${when.charAt(0).toUpperCase()}${when.slice(1)}, check` : 'Check'
+  return `${start} each software on the list for a new release${when ? '' : ' when an Operator presses Run now'}. If there is one, create ${upgradeTicketWords(useCase.params['ticket_project'], asks)}.`
 }
 
 /** What a version changed and who changed it, as the prototype's Versions list says it. */
@@ -335,12 +372,15 @@ export function versionWords(version: VersionView, nameOf: NameOf): string {
     return `${made}${/[.!?]$/.test(made) ? '' : '.'} ${who.charAt(0).toUpperCase()}${who.slice(1)}.`
   }
   const change = version.change?.schedule
-  if (!change || !version.by) return version.version === 1 ? 'The version it was turned on with.' : 'A change to what it checks.'
+  if (!change || !version.by) return version.version === 1 ? FIRST_VERSION : 'A change to what it checks.'
   const who = nameOf(version.by)
   if (version.undid !== null) return `${who} undid version ${version.undid}, so ${change.after ? `it runs ${runsAt(change.after)}` : 'it has no schedule'} again.`
   if (!change.before) return `${who} set it to run ${change.after ? runsAt(change.after) : 'with no schedule'}.`
   return `${who} changed when it runs from ${runsAt(change.before)} to ${change.after ? runsAt(change.after) : 'no schedule'}.`
 }
+
+/** The first version, a draft's or a live workflow's. A draft may go live from a later version, so it never says the first was turned on (12 Dec walk). */
+const FIRST_VERSION = 'The version it was set up with.'
 
 /** "Today, 9:10. Alice changed when it runs from ... to ...". The first version has no time, as in the sketch. */
 export function versionLine(version: VersionView, now: Date, nameOf: NameOf): string {
@@ -353,6 +393,8 @@ export function undoneWords(view: Pick<UseCaseView, 'name' | 'version' | 'state'
   const then =
     view.state === 'paused'
       ? `${view.name} is paused, so it won’t run until you resume it.`
+      : view.state === 'changed_outside'
+        ? `${view.name} is off, as it was changed outside the platform.`
       : view.schedule
         ? `${view.name} runs ${runsAt(view.schedule)} now.`
         : `${view.name} has no schedule now.`
@@ -371,7 +413,7 @@ export function undoProblem(version: number, name: string, error: unknown, words
 }
 
 type ActionFacts = Pick<UseCaseView, 'template' | 'state' | 'schedule'> &
-  Partial<Pick<UseCaseView, 'start_refused' | 'made_in_n8n_by' | 'grade' | 'deleted_in_n8n_at' | 'move_refused'>>
+  Partial<Pick<UseCaseView, 'start_refused' | 'not_deployed' | 'made_in_n8n_by' | 'grade' | 'deleted_in_n8n_at' | 'move_refused'>>
 
 /**
  * The page's own main button: Run now for a workflow with no schedule, since pressing it is the only way that workflow runs. Never for one
@@ -383,33 +425,41 @@ export function mainActionOf(useCase: ActionFacts, viewer: Viewer): 'run' | null
   return runs && controlsOf(useCase, viewer).includes('run') ? 'run' : null
 }
 
+/**
+ * Whether Run now stands on the page as its own button (I7): on every live workflow an Operator may start now, scheduled or not, beside Pause.
+ * Where a start is refused it stays inside More actions instead, so the press reads back the reason rather than a button that can't run.
+ */
+export function showsRunNow(useCase: ActionFacts, viewer: Viewer): boolean {
+  return !needsFix(useCase) && !useCase.deleted_in_n8n_at && controlsOf(useCase, viewer).includes('run')
+}
+
 /** What the More actions menu holds, in order. Delete is last. A workflow with none shows no menu. */
 export type MenuAction = 'run' | 'schedule' | 'delete'
 
 export function menuActionsOf(useCase: ActionFacts, viewer: Viewer): readonly MenuAction[] {
   const controls = controlsOf(useCase, viewer)
   const actions: MenuAction[] = []
-  if (controls.includes('run') && mainActionOf(useCase, viewer) === null) actions.push('run')
+  if (controls.includes('run') && !showsRunNow(useCase, viewer)) actions.push('run')
   if (mayChangeSchedule(useCase, viewer)) actions.push('schedule')
   if (controls.includes('delete')) actions.push('delete')
   return actions
 }
 
 /**
- * What an Operator can do to a workflow. A draft never runs on its schedule or by Run now, so it has a test run instead, and Turn it on
- * once a test run passed (ADR 0044). Pausing a draft would change nothing, so it has no Pause.
+ * What an Operator can do to a workflow. A draft never runs on its schedule or by Run now, and only Deploy to live runs its test run
+ * (ADR 0061), so it has Delete alone here: its Deploy to live is its draft's own (`useDraft`). Pausing a draft would change nothing.
  */
-export function controlsOf(useCase: Pick<UseCaseView, 'template' | 'state'> & Partial<Pick<UseCaseView, 'last_run' | 'start_refused'>>, viewer: Viewer): readonly Control[] {
+export function controlsOf(useCase: Pick<UseCaseView, 'template' | 'state'> & Partial<Pick<UseCaseView, 'start_refused' | 'not_deployed'>>, viewer: Viewer): readonly Control[] {
   if (!viewer.operator) return []
   const offered: readonly Control[] =
     useCase.state === 'draft'
-      ? testPassed(useCase.last_run ?? null)
-        ? ['test', 'turn_on', 'delete']
-        : ['test', 'delete']
+      ? ['delete']
       : useCase.state === 'paused'
         ? ['resume', 'delete']
-        : ['run', 'pause', 'delete']
-  const allowed = useCase.start_refused ? offered.filter((control) => control !== 'run' && control !== 'test') : offered
+        : useCase.state === 'changed_outside'
+          ? ['delete']
+          : ['run', 'pause', 'delete']
+  const allowed = useCase.start_refused || useCase.not_deployed ? offered.filter((control) => control !== 'run') : offered
   // Deleting the workflow would delete the list it checks, so the watchlist keeps no Delete.
   return isWatchlist(useCase) ? allowed.filter((control) => control !== 'delete') : allowed
 }
@@ -547,26 +597,150 @@ export type BannerTone = 'ok' | 'wait' | 'bad' | 'off' | 'new'
 export type BannerAction =
   | { readonly kind: 'decide' | 'open'; readonly runId: string }
   | { readonly kind: 'resume' }
-  /** Add the yes back: publishes the version with Ask for a yes before each write. */
-  | { readonly kind: 'yes' }
   /** Undo a version published in n8n: rolls back to `to`, naming the version the person saw in use. */
   | { readonly kind: 'undo'; readonly to: number; readonly inUse: number }
   /** Save the same schedule again: the platform lays the workflow out on the team time zone, which every earlier version misses. */
   | { readonly kind: 'resave'; readonly day: Day; readonly at: string }
+  /** Put back the version in use, for a workflow changed outside the platform (ADR 0058). Where a sandbox is, the sandbox copy comes second. `of` says how that version went live. */
+  | { readonly kind: 'putback'; readonly of: PutBackOf }
+  /** Deploy to live again, for a workflow turned off because a system it uses moved. Put back is refused for it. */
+  | { readonly kind: 'deployagain' }
 
 export interface Banner {
   readonly tone: BannerTone
   readonly text: string
   readonly action: BannerAction | null
+  /** For a workflow turned off because a system moved: one line for each system, under the words. */
+  readonly moved?: readonly string[]
+  /** Where Deploy to live again stands, in the button's place. */
+  readonly notes?: readonly DeployLine[]
+  /** The deploy approval's page, while it waits for an Approver. */
+  readonly link?: string | null
 }
 
 interface BannerFacts {
   readonly useCase: Pick<UseCaseView, 'use_case_id' | 'template' | 'state' | 'next_run_at' | 'schedule' | 'last_run'> &
-    Partial<Pick<UseCaseView, 'grade' | 'findings' | 'blocks' | 'deleted_in_n8n_at' | 'version' | 'move_refused' | 'held_in_n8n' | 'made_in_n8n_by' | 'start_refused'>>
+    Partial<Pick<UseCaseView, 'grade' | 'findings' | 'blocks' | 'deleted_in_n8n_at' | 'version' | 'move_refused' | 'made_in_n8n_by' | 'start_refused' | 'not_deployed' | 'changed_outside' | 'deployed_with_approval_off'>>
   readonly viewer: Viewer
   readonly now: Date
   readonly nameOf: NameOf
+  /** Whether a sandbox n8n is linked, so a change can be made through it. */
+  readonly sandbox?: boolean
 }
+
+export const CHANGED_OUTSIDE = 'It was changed outside the platform, so it was turned off.'
+/** How the version Put back writes went live: an Approver approved it, or it was deployed while approval was off (ADR 0061, answer 7). */
+export type PutBackOf = 'approved' | 'deployed'
+
+interface PutBackWords {
+  readonly button: string
+  readonly orSandbox: string
+  readonly toUndo: string
+  readonly operator: string
+  /** After Put back, up to the words that say whether it runs. */
+  readonly back: (version: number) => string
+}
+
+const PUT_BACK_WORDS: Readonly<Record<PutBackOf, PutBackWords>> = {
+  approved: {
+    button: 'Put back the approved version',
+    orSandbox: 'Put back the approved version, or change it through a sandbox copy.',
+    toUndo: 'Put back the approved version to undo the change.',
+    operator: 'An Operator can put back the approved version.',
+    back: (version) => `Version ${String(version)} is back as approved.`,
+  },
+  deployed: {
+    button: 'Put back the deployed version',
+    orSandbox: 'Put back the deployed version, or change it through a sandbox copy.',
+    toUndo: 'Put back the deployed version to undo the change.',
+    operator: 'An Operator can put back the deployed version.',
+    back: (version) => `Version ${String(version)} is back as deployed.`,
+  },
+}
+
+export const putBackOf = (useCase: { readonly deployed_with_approval_off?: boolean | undefined }): PutBackOf => (useCase.deployed_with_approval_off === true ? 'deployed' : 'approved')
+export const putBackButton = (of: PutBackOf): string => PUT_BACK_WORDS[of].button
+
+/** The drift mark's banner, as the sketch says it: what happened, what n8n runs now that differs, and the next step for this person. */
+export function changedOutsideBanner(changes: readonly string[], sandbox: boolean, operator: boolean, of: PutBackOf = 'approved'): string {
+  return `${CHANGED_OUTSIDE} ${changedOutsideNext(changes, sandbox, operator, of)}`
+}
+
+function changedOutsideNext(changes: readonly string[], sandbox: boolean, operator: boolean, of: PutBackOf): string {
+  const what = changes.length > 0 ? `In n8n: ${changes.join(' ')} ` : ''
+  const words = PUT_BACK_WORDS[of]
+  return `${what}${!operator ? words.operator : sandbox ? words.orSandbox : words.toUndo}`
+}
+
+const TURN_BACK_ON = 'Deploy to live again to turn it back on.'
+
+type AgainFacts = Pick<DeployAgainView, 'can_deploy' | 'why_not_deploy' | 'deploy'>
+
+/**
+ * The one next step for a workflow turned off because a system it uses moved, as the platform's Deploy to live again answer decides it:
+ * Deploy to live again while it may be pressed or one is on its way, else the platform's reason it can't be, which names what works
+ * instead, such as a change through a sandbox copy deployed to live. Null until the platform has answered. The page's banner, its side
+ * panel, Home's Needs you and the chat's answer all say this step, so none offers one the others refuse.
+ */
+export function movedStep(again: AgainFacts | null | undefined): string | null {
+  if (again == null) return null
+  if (again.can_deploy || againMoving(again)) return TURN_BACK_ON
+  return again.why_not_deploy === null ? null : curly(again.why_not_deploy)
+}
+
+export const TURN_IT_BACK_ON = 'Turn it back on'
+export const CHANGE_IT_THROUGH_A_SANDBOX_COPY = 'Change it through a sandbox copy'
+
+/**
+ * The button that leads to `movedStep`'s step from a list, as Home's Needs you does: Change it through a sandbox copy once the platform
+ * says that is the one way back, else Turn it back on. It opens the workflow's page, whose banner says the step in full.
+ */
+export function movedPress(again: (AgainFacts & Pick<DeployAgainView, 'through_sandbox'>) | null | undefined): string {
+  return again != null && again.through_sandbox && movedStep(again) !== TURN_BACK_ON ? CHANGE_IT_THROUGH_A_SANDBOX_COPY : TURN_IT_BACK_ON
+}
+
+/** What moved, in the platform's words from when it turned the workflow off. They name no step, which `movedStep` gives. */
+const whatMoved = (changes: readonly string[]): string => curly(changes.join(' '))
+
+/**
+ * Why the platform turned a workflow off, and the step its page banner offers, in the banner's words: what moved and `step`, from
+ * `movedStep`, or what changed in n8n and Put back. The chat's answer about it says these, so the two never offer different steps.
+ * The sandbox the page may also offer for a change made in n8n is left out, as the answer can't tell whether one is linked.
+ */
+export function turnedOffWhy(useCase: Pick<UseCaseView, 'turned_off' | 'changed_outside'> & Partial<Pick<UseCaseView, 'deployed_with_approval_off'>>, operator: boolean, step: string | null): string {
+  const changes = useCase.changed_outside ?? []
+  if (useCase.turned_off !== 'system_moved') return `It was changed outside the platform. ${changedOutsideNext(changes, false, operator, putBackOf(useCase))}`
+  return [whatMoved(changes) || 'A system it uses changed.', step].filter((part) => part !== null).join(' ')
+}
+
+/**
+ * The banner of a workflow the sweep turned off because a system it uses moved (DG9): what moved, the lines of each system that moved,
+ * and the one next step (`movedStep`). While that is Deploy to live again, an Operator gets its button, or its progress stands in the
+ * button's place, so no button is dead. Once the platform refuses it, as for a version n8n holds otherwise or one a check refuses as it
+ * is, the platform's reason names the way back instead, with no button and no ending of an earlier press, which no longer matters.
+ * Put back would be refused, so it is not offered. Where no system moved (a change made in n8n) the banner stays as it was. Until
+ * the platform has answered it offers no button.
+ */
+export function movedBanner(banner: Banner, again: DeployAgainView | null, changes: readonly string[], viewer: Viewer): Banner {
+  if (again === null) return { ...banner, action: null }
+  if (again.moved.length === 0) return banner
+  const said = whatMoved(changes) || 'A system it uses changed, so it was turned off.'
+  const step = movedStep(again)
+  const moved = again.moved.map(movedLine)
+  if (step !== TURN_BACK_ON) return { tone: 'bad', text: [said, step].filter((part) => part !== null).join(' '), action: null, moved, notes: [], link: null }
+  return {
+    tone: 'bad',
+    text: `${said} ${TURN_BACK_ON}`,
+    action: viewer.operator && again.can_deploy ? { kind: 'deployagain' } : null,
+    moved,
+    notes: againLines(again, viewer.operator),
+    link: again.approval_link,
+  }
+}
+
+/** The message after Put back: the version, as it was approved or deployed, and whether it runs. A pause an Operator made stays. `of` is how it went live before the press, since the answer no longer says. */
+export const putBackWords = (view: Pick<UseCaseView, 'version' | 'state'>, of: PutBackOf = 'approved'): string =>
+  `${PUT_BACK_WORDS[of].back(view.version)} ${view.state === 'paused' ? 'It stays paused.' : 'It’s on again.'}`
 
 const atWords = (when: string) => when.replace(/^Today, /, 'today at ').replace(/^(.+), (\d+:\d+)$/, '$1 at $2')
 
@@ -574,8 +748,8 @@ const sentence = (words: string): string => (/[.!?]$/.test(words) ? words : `${w
 
 export const OWNER_WARNING = 'Saving makes you the owner of this schedule. Its runs then count as your work, so you won’t be able to approve them.'
 
-/** Who can clear a version that needs a fix when the page offers no fix of its own. A change in n8n is graded again as a new version. */
-export const WHO_FIXES = 'Anyone with n8n access can fix it in n8n.'
+/** Who can clear a version that needs a fix when the page offers no fix of its own. Nobody edits in the platform’s n8n (ADR 0058), so a change goes through a sandbox copy and is graded again as a new version. */
+export const WHO_FIXES = 'An Operator can change it through a sandbox copy.'
 
 /**
  * A version that needs a fix, with what to fix in the safety checker's words, so both roles read it on the page. A schedule on another
@@ -584,20 +758,10 @@ export const WHO_FIXES = 'Anyone with n8n access can fix it in n8n.'
  */
 function needsFixOf(useCase: BannerFacts['useCase'], viewer: Viewer, version: number): Banner {
   const schedule = useCase.schedule
-  const mayPublish = viewer.operator && !useCase.held_in_n8n
   const text = needsFixBanner(useCase.findings ?? [])
-  if (mayPublish && mayChangeSchedule(useCase, viewer) && schedule && schedule.time_zone !== teamZone()) return { tone: 'bad', text: `${text} ${OWNER_WARNING}`, action: { kind: 'resave', day: schedule.day, at: schedule.at } }
-  if (mayPublish && version > 1) return { tone: 'bad', text, action: { kind: 'undo', to: version - 1, inUse: version } }
+  if (viewer.operator && mayChangeSchedule(useCase, viewer) && schedule && schedule.time_zone !== teamZone()) return { tone: 'bad', text: `${text} ${OWNER_WARNING}`, action: { kind: 'resave', day: schedule.day, at: schedule.at } }
+  if (viewer.operator && version > 1) return { tone: 'bad', text, action: { kind: 'undo', to: version - 1, inUse: version } }
   return { tone: 'bad', text: `${text} ${WHO_FIXES}`, action: null }
-}
-
-/** Every change that publishes again, which the platform refuses while anyone has the workflow open in n8n (ENGINE-PLAN 11). */
-const PUBLISHES: ReadonlySet<BannerAction['kind']> = new Set(['yes', 'undo', 'resave', 'resume'])
-
-/** While someone has it open in n8n, the banner offers nothing the platform would refuse. The hold's own line says why. */
-export function bannerOf(facts: BannerFacts): Banner {
-  const banner = bannerOfState(facts)
-  return facts.useCase.held_in_n8n && banner.action && PUBLISHES.has(banner.action.kind) ? { ...banner, action: null } : banner
 }
 
 /**
@@ -606,15 +770,19 @@ export function bannerOf(facts: BannerFacts): Banner {
  * "Stopped today at 8:00. An agent could not finish its work.", "Lost today at 8:00. Approved, but the run stopped before it could make the change. Nothing was written.",
  * "Waiting for approval.", "Running now.". A run that settled, declined, got no answer or was skipped leaves the workflow On.
  */
-function bannerOfState({ useCase, viewer, now, nameOf }: BannerFacts): Banner {
+export function bannerOf({ useCase, viewer, now, nameOf, sandbox = false }: BannerFacts): Banner {
   const last = useCase.last_run
   if (useCase.deleted_in_n8n_at) return { tone: 'off', text: DELETED_IN_N8N, action: null }
   // Still on the shared run workflow, it starts no scheduled run, so why leads, before any run or pause.
   if (useCase.move_refused) return { tone: 'bad', text: useCase.move_refused, action: null }
   const version = useCase.version ?? 1
-  // A version the safety checker graded unsafe leads, as in the sketch: it matters more than a pause or the last run.
-  if (useCase.grade === 'writes_refused') return { tone: 'bad', text: refusedBanner(useCase.blocks), action: viewer.operator ? { kind: 'yes' } : null }
-  if (useCase.grade === 'needs_a_fix') return needsFixOf(useCase, viewer, version)
+  // A version the safety checker says can't run leads: it matters more than a pause or the last run.
+  // Every run is refused at its first call, so it leads as a stop does, while on or paused, with the platform's next step.
+  if (useCase.not_deployed) return { tone: 'bad', text: useCase.not_deployed, action: null }
+  if (useCase.grade === 'cant_run') return needsFixOf(useCase, viewer, version)
+  if (useCase.state === 'changed_outside') {
+    return { tone: 'bad', text: changedOutsideBanner(useCase.changed_outside ?? [], sandbox, viewer.operator, putBackOf(useCase)), action: viewer.operator ? { kind: 'putback', of: putBackOf(useCase) } : null }
+  }
   if (useCase.state === 'paused') {
     return viewer.operator
       ? { tone: 'off', text: 'Paused. It won’t run until you resume it.', action: { kind: 'resume' } }
@@ -645,17 +813,42 @@ function bannerOfState({ useCase, viewer, now, nameOf }: BannerFacts): Banner {
 }
 
 /**
- * Who says yes, as the sketch has it: "Any Approver but you, in Teams." Nobody says yes to their own work, so the owner is named,
- * as "you" when it is the person reading. The whole rule is one tap away, in `ownWorkRule`.
+ * How the version in use went live, from its deploy record, in the sketch's deploy line: "Approved by Bob, and deployed to live.", or
+ * "Deployed to live with approval off." with who turned approval off and when, as the banner says it. Null when no record says.
  */
-export function whoSaysYes(owner: string, viewer: Pick<Viewer, 'id'>, nameOf: NameOf): string {
-  return `Any Approver but ${owner === viewer.id ? 'you' : nameOf(owner)}, in Teams.`
+export function wentLiveWords(useCase: Pick<UseCaseView, 'went_live'>, now: Date, nameOf: NameOf): string | null {
+  const live = useCase.went_live
+  if (!live) return null
+  if (live.approval === 'approved') return `Approved by ${nameOf(live.by)}, and deployed to live.`
+  const when = live.off_since ? ` ${runWhen(live.off_since, now).replace(/^Today/, 'today')}` : ''
+  return `Deployed to live with approval off. ${nameOf(live.by)} turned it off${when}.`
 }
 
-/** The rule the approval gate keeps, in full: the people on a run can't approve it. A scheduled run starts as the schedule's owner. */
-export function ownWorkRule(schedule: Pick<NonNullable<UseCaseView['schedule']>, 'owner_name'> | null): string {
-  const started = schedule?.owner_name ? ` A scheduled run starts as ${schedule.owner_name}.` : ''
-  return `Nobody approves their own work. The workflow’s owner, whoever starts a run and whoever retries it can’t approve that run.${started}`
+/**
+ * Who says yes, as the sketch has it, with the count its step asks and where they decide: "Any Approver but you, in the Portal." Nobody
+ * says yes to their own work, so the owner is named, as "you" when it is the person reading. The whole rule is one tap away, in `ownWorkRule`.
+ */
+export function whoSaysYes(owner: string, viewer: Pick<Viewer, 'id'>, nameOf: NameOf, approvers: number): string {
+  const but = owner === viewer.id ? 'you' : nameOf(owner)
+  return approvers === 1 ? `Any Approver but ${but}, in the Portal.` : `${approvers} Approvers but ${but}, one after the other, in the Portal.`
+}
+
+type Scheduled = Pick<NonNullable<UseCaseView['schedule']>, 'owner_name' | 'starts_as'>
+
+/**
+ * The rule the approval gate keeps, in full: the people on a run can't approve it. A scheduled run starts as whoever put the version in
+ * use live (D5), and the schedule's owner is on it too, so is named when it is someone else. A draft runs nothing until someone deploys
+ * it (walk, 12 Dec 2026).
+ */
+export function ownWorkRule(useCase: { readonly state: UseCaseView['state']; readonly schedule: Scheduled | null }, nameOf: NameOf): string {
+  const rule = 'Nobody approves their own work. The workflow’s owner, whoever starts a run and whoever retries it can’t approve that run.'
+  const { schedule } = useCase
+  if (!schedule) return rule
+  if (useCase.state === 'draft') return `${rule} Once it’s live, a scheduled run starts as whoever deployed it.`
+  if (!schedule.starts_as) return rule
+  const starter = nameOf(schedule.starts_as)
+  const owner = schedule.owner_name && schedule.owner_name !== starter ? ` ${schedule.owner_name}, who set its schedule, can’t approve it either.` : ''
+  return `${rule} A scheduled run starts as ${starter}.${owner}`
 }
 
 /** What Delete takes away, said before the person confirms. */

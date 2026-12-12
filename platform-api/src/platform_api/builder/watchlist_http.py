@@ -3,6 +3,8 @@ from typing import Annotated
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
 
 from platform_api.auth import OPERATORS_ONLY, SIGNED_IN, CurrentPrincipal
+from platform_api.builder.deploys import NotCarried
+from platform_api.builder.held_before import HeldBefore
 from platform_api.builder.http import Operator
 from platform_api.builder.lifecycle import TooLate
 from platform_api.builder.lifecycle_http import (
@@ -22,7 +24,6 @@ from platform_api.builder.models import (
     WatchlistView,
 )
 from platform_api.builder.n8n_draft import DraftRefused, N8nNotReady
-from platform_api.builder.n8n_holds import HeldInN8n
 from platform_api.builder.versions import ChangedSince
 from platform_api.builder.watchlist import (
     NeverAtThatAddress,
@@ -142,7 +143,7 @@ async def restore_software(
             raise HTTPException(404, "This software was never on the watchlist")
         case TooLate():
             raise HTTPException(
-                410, "This software was removed more than a day ago, so it can't be put back."
+                410, "This software was removed more than a day ago, so it can’t be put back."
             )
         case RepoAddedAgainSinceRemoval(ref):
             raise HTTPException(
@@ -215,7 +216,7 @@ async def put_address_back(
             raise HTTPException(409, f"{ref} is already watched")
         case TooLate():
             raise HTTPException(
-                410, "The address was changed more than a day ago, so it can't be put back."
+                410, "The address was changed more than a day ago, so it can’t be put back."
             )
 
 
@@ -268,5 +269,5 @@ def _scheduled(
             raise HTTPException(404, "Add software first, then set the schedule")
         case ChangedSince():
             raise HTTPException(409, CHANGED_SINCE_OPENED)
-        case N8nNotReady() | DraftRefused() | ChangedInN8n() | HeldInN8n():
+        case N8nNotReady() | DraftRefused() | ChangedInN8n() | HeldBefore() | NotCarried():
             raise refused_in_n8n(saved)

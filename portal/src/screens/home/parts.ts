@@ -1,11 +1,11 @@
-import type { CantReply, CantRowView, PartReason, PartView, PlannerReply, ScheduleView } from '../../api/types'
+import type { CantReply, CantRowView, DraftedWorkflowView, PartReason, PartView, PlannerReply, ScheduleView } from '../../api/types'
 import { clockWords, repeatWords } from '../software/software'
 import { andList, clashChosen, isClash, type When } from './card'
 
-/** The four marks of spec 6.5: a tick, a cross, the one question asked now, and a question that waits its turn. */
-export type Mark = 'ok' | 'no' | 'ask' | 'later'
+/** The marks of spec 6.5: a tick, a cross, the one question asked now, and a question that waits its turn. A risk note is a fifth: it never stops anything. */
+export type Mark = 'ok' | 'no' | 'ask' | 'later' | 'note'
 
-export const MARK_WORDS: Readonly<Record<Mark, string>> = { ok: 'Will do', no: 'Can’t do', ask: 'Question', later: 'Question for later' }
+export const MARK_WORDS: Readonly<Record<Mark, string>> = { ok: 'Will do', no: 'Can’t do', ask: 'Question', later: 'Question for later', note: 'Risk note' }
 
 /** The mark of one of the set-up card's parts, Watch, When or Then, from what it holds: the question asked now, else a part it can't do, else a question for later, else a tick. */
 export function partMark(marks: readonly Mark[]): Mark {
@@ -25,7 +25,7 @@ const REASON_WORDS: Readonly<Record<PartReason, string>> = {
   one_time: 'I can only set one time.',
   one_frequency: 'I can only set one schedule.',
   own_time: 'The Software watchlist checks all your software together, on one schedule. I can’t give one software its own time yet.',
-  skip_approval: 'Anything that changes data waits for approval, every time.',
+  own_work: 'You can’t approve your own work.',
   with_a_yes: 'This waits until it’s set up with approval.',
   needs_the_rest: 'It can’t run without the part I can’t do.',
   how_many_days: 'Your words don’t say how many days.',
@@ -125,7 +125,7 @@ export function askOfCross(part: PartView): string | null {
     case 'one_day':
     case 'one_time':
     case 'one_frequency':
-    case 'skip_approval':
+    case 'own_work':
     case 'with_a_yes':
     case 'needs_the_rest':
     case 'how_many_days':
@@ -189,21 +189,24 @@ function holdsCard(reply: PlannerReply): boolean {
  * answer’s card already names what it can’t do, so only the clauses it didn’t read are added. A card inside the answer asks its
  * own clash and days, so they aren’t drawn twice. A refusal that offers a set-up with a yes draws none, and one that offers none
  * draws why it can’t do the rest, past the skip its card names. Which software, places to start and the offline answer draw none.
+ * A draft the drafter took on keeps the crosses the set-up card would have held, since the platform keeps them as its Left out,
+ * until `drafted`, its state, says the drafter couldn’t make it, which its card says why, or it was discarded.
  */
-export function leftoverParts(reply: PlannerReply): PartView[] {
+export function leftoverParts(reply: PlannerReply, drafted?: DraftedWorkflowView['state']): PartView[] {
   const above = (parts: readonly PartView[]) => parts.filter((part) => part.mark !== 'will_do' && !(holdsCard(reply) && asksOnCard(part)))
   switch (reply.answer) {
     case 'setup_card':
     case 'part':
     case 'edit':
-    case 'changed_in_n8n':
     case 'which_software':
     case 'ideas':
     case 'offline':
     case 'reply':
     case 'didnt_follow':
-    case 'draft_started':
       return []
+    case 'draft_started':
+      if (reply.drafted_id === null || drafted === 'not_drafted' || drafted === 'discarded') return []
+      return reply.parts.filter((part) => part.mark === 'cant' && crossesOnCard(part))
     case 'cant': {
       // A card names each can't with something to build, once. One with nothing to build, as a yes that can't be skipped, is drawn
       // here. A time of its own beside a software card is the card's.
@@ -211,7 +214,7 @@ export function leftoverParts(reply: PlannerReply): PartView[] {
       return reply.alternative?.answer === 'setup_card' ? [] : above(reply.parts.filter((part) => here(part) && part.reason !== 'needs_the_rest'))
     }
     case 'refused':
-      return reply.rest.trim() === '' ? above(reply.parts.filter((part) => part.reason !== 'skip_approval')) : []
+      return reply.rest.trim() === '' ? above(reply.parts.filter((part) => part.reason !== 'own_work')) : []
     case 'operators':
       // The answer’s sentence already says who makes the changes, so only a question beside them is marked.
       return above(reply.parts.filter((part) => part.reason !== 'operators'))

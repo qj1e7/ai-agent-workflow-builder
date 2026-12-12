@@ -1,7 +1,6 @@
 import type {
   ActivityKind,
   ApprovalStepStatus,
-  BlockKind,
   FailureStage,
   Refusal,
   Role,
@@ -25,9 +24,9 @@ export const runStateLabel: Record<RunState, string> = {
   lost: 'Lost',
 }
 
-/** Who started a run, as people say it: "Alice", or "Alice's schedule" for a scheduled check. */
+/** Who started a run, as people say it: "Alice", or "Alice’s schedule" for a scheduled check. */
 export function starterName(name: string, trigger: Trigger | undefined): string {
-  return trigger === 'schedule' ? `${name}'s schedule` : name
+  return trigger === 'schedule' ? `${name}’s schedule` : name
 }
 
 export const failureStageLabel: Record<FailureStage, string> = {
@@ -63,16 +62,11 @@ export const verdictLabel: Record<Verdict, string> = {
   decline: 'Declined',
 }
 
-export const blockKindLabel: Record<BlockKind, string> = {
-  agent: 'Agent work',
-  approval: 'Approval',
-  write_action: 'Write',
-}
-
 export const runOutcomeLabel: Record<RunOutcome, string> = {
   written: 'Written',
-  nothing_to_write: 'Nothing to write',
+  nothing_to_write: 'Changed nothing',
   test_passed: 'Test run passed',
+  may_have_changed: 'May have changed data',
 }
 
 export const roleLabel: Record<Role, string> = {

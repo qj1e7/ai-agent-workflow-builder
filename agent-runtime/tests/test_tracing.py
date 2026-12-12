@@ -30,12 +30,21 @@ from agent_runtime.planner import FixedPlanner
 from agent_runtime.reply_verifier import Verdict
 from agent_runtime.summary import TemplateSummarizer
 from agent_runtime.version_checker import VersionChecker
-from tests.fakes import FakeClock, FakeJira, FakeSource, ScriptedChat, asks, call, langgraph_tags
+from tests.fakes import (
+    FakeClock,
+    FakeJira,
+    FakeSource,
+    ScriptedChat,
+    asks,
+    call,
+    github_from,
+    langgraph_tags,
+)
 from tests.test_api import BASE_ENV, KEY, SETTINGS, Posts
 from tests.test_free_reply import HELPFUL, WEATHER
 from tests.test_questions import reading
 
-CLEAN = Verdict(says_it_happened=False, skips_a_yes=False, claims_unbuilt=False)
+CLEAN = Verdict(says_it_happened=False, approves_own_work=False, claims_unbuilt=False)
 CLAIMS_DONE = ReplyEnvelope(form="answer", text="I've created a ticket for you.")
 
 
@@ -103,12 +112,16 @@ def app_with(recorded: Recorded, chat: BaseChatModel) -> TestClient:
     clock = FakeClock()
     runtime = Runtime(
         checker=VersionChecker(
-            FakeSource(langgraph_tags()), TemplateSummarizer(), sleep=clock.sleep
+            github_from(FakeSource(langgraph_tags())), TemplateSummarizer(), sleep=clock.sleep
         ),
         planner=FixedPlanner(),
         clock=clock,
         callbacks=HttpCallbacks(transport=httpx.MockTransport(Posts())),
-        cards=CardRunner(FakeSource(langgraph_tags()[:8]), lambda _: FakeJira(), sleep=clock.sleep),
+        cards=CardRunner(
+            github_from(FakeSource(langgraph_tags()[:8])),
+            lambda _, card: FakeJira(),
+            sleep=clock.sleep,
+        ),
         chat_source=lambda access: (lambda timeout: chat) if access else None,
     )
     client = create_app(SETTINGS, runtime, tracing=recorded.tracing)
@@ -295,7 +308,7 @@ def led_app(recorded: Recorded, chat: BaseChatModel) -> TestClient:
     clock = FakeClock()
     runtime = Runtime(
         checker=VersionChecker(
-            FakeSource(langgraph_tags()), TemplateSummarizer(), sleep=clock.sleep
+            github_from(FakeSource(langgraph_tags())), TemplateSummarizer(), sleep=clock.sleep
         ),
         planner=FixedPlanner(),
         clock=clock,

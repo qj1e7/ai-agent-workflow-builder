@@ -102,10 +102,10 @@ describe('the Explain answer in the chat', () => {
       expect(html).not.toContain('<details')
     })
 
-    it('keeps the Operator’s own words for a workflow that isn’t a release check, as its page does', () => {
+    it('keeps the Operator’s own words for a workflow that isn’t a release check, as its page does, labelled as what they first asked', () => {
       const own: UseCaseView = { ...FASTAPI_VIEW, agents: [], instruction: 'Post the closed bugs to the team every Friday.' }
       const html = draw(ONE, { held: [own] })
-      expect(paragraphs(html)).toEqual(['Post the closed bugs to the team every Friday.'])
+      expect(paragraphs(html)).toEqual(['First asked: “Post the closed bugs to the team every Friday.”'])
     })
 
     it('says a workflow deleted since is not there, with nothing to open', () => {

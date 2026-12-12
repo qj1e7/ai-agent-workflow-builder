@@ -46,7 +46,7 @@ interface CardProps {
 function ApprovalCard({ request, main, nameOf }: CardProps) {
   const run = useRun(request.approvalId === null ? request.runId : '')
   if (request.approvalId !== null) return <RequestCard request={{ ...request, approvalId: request.approvalId }} main={main} nameOf={nameOf} />
-  const approvalId = run.data && 'approval' in run.data ? run.data.approval.approval_id : null
+  const approvalId = run.data && 'approval' in run.data ? (run.data.approval?.approval_id ?? null) : null
   return approvalId === null ? READING(run.isError) : <RequestCard request={{ ...request, approvalId }} main={main} nameOf={nameOf} />
 }
 
@@ -89,6 +89,7 @@ function RequestCard({ request, main, nameOf }: { request: RequestRef & { readon
         </OpenButton>
       }
     >
+      {shown.actions.length === 0 && shown.guards.length > 0 ? <p>Next: {shown.guards.map((guard) => guard.block).join(', ')}</p> : null}
       {summary ? <p>{others > 0 ? `${summary}, and ${count(others, 'more change')}` : summary}</p> : null}
       {turn ? <p className="muted">{turn}</p> : null}
     </Card>

@@ -42,13 +42,13 @@ describe('dense text in an answer card sits behind a fold', () => {
     expect(html.match(/<li\b/g)).toHaveLength(4)
   })
 
-  it('How approvals work says who decides in view, and only the say-it-another-way hint folds under Details', () => {
+  it('How approvals work says the own-work rule in view, and only the say-it-another-way hint folds under Details', () => {
     const html = draw(refused as PlannerReply)
-    const rule = html.indexOf('Any Approver on your team except you')
+    const rule = html.indexOf('You can’t approve your own work.')
     expect(rule).toBeGreaterThan(-1)
     expect(rule).toBeLessThan(html.indexOf('<details'))
     expect(html).toMatch(/<details\b[^>]*>\s*<summary\b[^>]*>Details<\/summary>(?:(?!<\/details>)[\s\S])*say it another way(?:(?!<\/details>)[\s\S])*<\/details>/)
-    expect(html.match(/<details\b[\s\S]*<\/details>/)?.[0]).not.toContain('Any Approver')
+    expect(html.match(/<details\b[\s\S]*<\/details>/)?.[0]).not.toContain('own work')
   })
 
   it('keeps the refusal’s words before its first button, link or fold to 40, with its rule in view', () => {

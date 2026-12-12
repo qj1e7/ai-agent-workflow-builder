@@ -1,0 +1,651 @@
+{
+ "id": "83",
+ "finished": false,
+ "mode": "webhook",
+ "retryOf": null,
+ "retrySuccessId": null,
+ "status": "error",
+ "createdAt": "2026-12-04T12:52:19.140Z",
+ "startedAt": "2026-12-04T12:52:19.143Z",
+ "stoppedAt": "2026-12-04T12:52:20.748Z",
+ "deletedAt": null,
+ "workflowId": "JXkuMPH6F41Qlf82",
+ "waitTill": null,
+ "storedAt": "db",
+ "workflowVersionId": "2008abcd-ae17-4b59-9926-0e7249154c4a",
+ "data": {
+  "version": 1,
+  "startData": {},
+  "resultData": {
+   "error": {
+    "level": "info",
+    "shouldReport": false,
+    "description": "TypeError",
+    "tags": {},
+    "name": "WrappedExecutionError",
+    "lineNumber": 4,
+    "message": "Cannot read properties of undefined (reading 'map') [line 4]",
+    "stack": "WrappedExecutionError: Cannot read properties of undefined (reading 'map') [line 4]\n    at throwExecutionError (/usr/local/lib/node_modules/n8n/node_modules/.pnpm/n8n-nodes-base@file++++home+runner+_work+n8n+n8n+packages+nodes-base/node_modules/n8n-nodes-base/nodes/Code/throw-execution-error.ts:11:9)\n    at JsTaskRunnerSandbox.runCodeAllItems (/usr/local/lib/node_modules/n8n/node_modules/.pnpm/n8n-nodes-base@file++++home+runner+_work+n8n+n8n+packages+nodes-base/node_modules/n8n-nodes-base/nodes/Code/JsTaskRunnerSandbox.ts:46:23)\n    at processTicksAndRejections (node:internal/process/task_queues:104:5)\n    at ExecuteContext.execute (/usr/local/lib/node_modules/n8n/node_modules/.pnpm/n8n-nodes-base@file++++home+runner+_work+n8n+n8n+packages+nodes-base/node_modules/n8n-nodes-base/nodes/Code/Code.node.ts:219:8)\n    at WorkflowExecute.executeNode (/usr/local/lib/node_modules/n8n/node_modules/.pnpm/n8n-core@file++++home+runner+_work+n8n+n8n+packages+core/node_modules/n8n-core/src/execution-engine/workflow-execute.ts:1129:8)\n    at WorkflowExecute.runNode (/usr/local/lib/node_modules/n8n/node_modules/.pnpm/n8n-core@file++++home+runner+_work+n8n+n8n+packages+core/node_modules/n8n-core/src/execution-engine/workflow-execute.ts:1431:11)\n    at /usr/local/lib/node_modules/n8n/node_modules/.pnpm/n8n-core@file++++home+runner+_work+n8n+n8n+packages+core/node_modules/n8n-core/src/execution-engine/workflow-execute.ts:2333:27\n    at /usr/local/lib/node_modules/n8n/node_modules/.pnpm/n8n-core@file++++home+runner+_work+n8n+n8n+packages+core/node_modules/n8n-core/src/execution-engine/workflow-execute.ts:2814:11"
+   },
+   "runData": {
+    "Start from the Portal": [
+     {
+      "startTime": 1796388739177,
+      "executionIndex": 0,
+      "source": [],
+      "hints": [],
+      "executionTime": 0,
+      "executionStatus": "success",
+      "data": {
+       "main": [
+        [
+         {
+          "json": {
+           "nonce": "start_kept_out",
+           "kind": "run_now",
+           "workflow_id": "JXkuMPH6F41Qlf82"
+          },
+          "pairedItem": {
+           "item": 0
+          }
+         }
+        ]
+       ]
+      }
+     }
+    ],
+    "Read LangGraph releases": [
+     {
+      "startTime": 1796388739180,
+      "executionIndex": 1,
+      "source": [
+       {
+        "previousNode": "Start from the Portal",
+        "previousNodeOutput": 0,
+        "previousNodeRun": 0
+       }
+      ],
+      "hints": [],
+      "executionTime": 568,
+      "executionStatus": "success",
+      "data": {
+       "main": [
+        [
+         {
+          "json": {
+           "kind": "release",
+           "id": "1.2.25",
+           "name": "langgraph==1.2.25",
+           "published_at": "2026-12-01T15:43:20Z"
+          },
+          "pairedItem": {
+           "item": 0
+          }
+         },
+         {
+          "json": {
+           "kind": "release",
+           "id": "1.2.24",
+           "name": "langgraph==1.2.24",
+           "published_at": "2026-11-20T01:10:26Z"
+          },
+          "pairedItem": {
+           "item": 0
+          }
+         },
+         {
+          "json": {
+           "kind": "release",
+           "id": "1.2.23",
+           "name": "langgraph==1.2.23",
+           "published_at": "2026-11-19T05:33:06Z"
+          },
+          "pairedItem": {
+           "item": 0
+          }
+         },
+         {
+          "json": {
+           "kind": "release",
+           "id": "1.2.22",
+           "name": "langgraph==1.2.22",
+           "published_at": "2026-11-14T01:43:55Z"
+          },
+          "pairedItem": {
+           "item": 0
+          }
+         },
+         {
+          "json": {
+           "kind": "release",
+           "id": "1.2.21",
+           "name": "langgraph==1.2.21",
+           "published_at": "2026-11-12T18:06:43Z"
+          },
+          "pairedItem": {
+           "item": 0
+          }
+         },
+         {
+          "json": {
+           "kind": "release",
+           "id": "1.2.20",
+           "name": "langgraph==1.2.20",
+           "published_at": "2026-11-05T02:20:53Z"
+          },
+          "pairedItem": {
+           "item": 0
+          }
+         },
+         {
+          "json": {
+           "kind": "release",
+           "id": "1.2.19",
+           "name": "langgraph==1.2.19",
+           "published_at": "2026-10-30T22:23:43Z"
+          },
+          "pairedItem": {
+           "item": 0
+          }
+         },
+         {
+          "json": {
+           "kind": "release",
+           "id": "1.2.18",
+           "name": "langgraph==1.2.18",
+           "published_at": "2026-10-26T20:04:45Z"
+          },
+          "pairedItem": {
+           "item": 0
+          }
+         },
+         {
+          "json": {
+           "kind": "release",
+           "id": "1.2.17",
+           "name": "langgraph==1.2.17",
+           "published_at": "2026-10-24T01:08:05Z"
+          },
+          "pairedItem": {
+           "item": 0
+          }
+         }
+        ]
+       ]
+      }
+     }
+    ],
+    "Tell Teams channel": [
+     {
+      "startTime": 1796388739751,
+      "executionIndex": 2,
+      "source": [
+       {
+        "previousNode": "Read LangGraph releases",
+        "previousNodeOutput": 0,
+        "previousNodeRun": 0
+       }
+      ],
+      "hints": [],
+      "executionTime": 14,
+      "executionStatus": "success",
+      "data": {
+       "main": [
+        [
+         {
+          "json": {
+           "kind": "release",
+           "id": "1.2.25",
+           "name": "langgraph==1.2.25",
+           "published_at": "2026-12-01T15:43:20Z"
+          },
+          "pairedItem": {
+           "item": 0
+          }
+         },
+         {
+          "json": {
+           "kind": "release",
+           "id": "1.2.24",
+           "name": "langgraph==1.2.24",
+           "published_at": "2026-11-20T01:10:26Z"
+          },
+          "pairedItem": {
+           "item": 1
+          }
+         },
+         {
+          "json": {
+           "kind": "release",
+           "id": "1.2.23",
+           "name": "langgraph==1.2.23",
+           "published_at": "2026-11-19T05:33:06Z"
+          },
+          "pairedItem": {
+           "item": 2
+          }
+         },
+         {
+          "json": {
+           "kind": "release",
+           "id": "1.2.22",
+           "name": "langgraph==1.2.22",
+           "published_at": "2026-11-14T01:43:55Z"
+          },
+          "pairedItem": {
+           "item": 3
+          }
+         },
+         {
+          "json": {
+           "kind": "release",
+           "id": "1.2.21",
+           "name": "langgraph==1.2.21",
+           "published_at": "2026-11-12T18:06:43Z"
+          },
+          "pairedItem": {
+           "item": 4
+          }
+         },
+         {
+          "json": {
+           "kind": "release",
+           "id": "1.2.20",
+           "name": "langgraph==1.2.20",
+           "published_at": "2026-11-05T02:20:53Z"
+          },
+          "pairedItem": {
+           "item": 5
+          }
+         },
+         {
+          "json": {
+           "kind": "release",
+           "id": "1.2.19",
+           "name": "langgraph==1.2.19",
+           "published_at": "2026-10-30T22:23:43Z"
+          },
+          "pairedItem": {
+           "item": 6
+          }
+         },
+         {
+          "json": {
+           "kind": "release",
+           "id": "1.2.18",
+           "name": "langgraph==1.2.18",
+           "published_at": "2026-10-26T20:04:45Z"
+          },
+          "pairedItem": {
+           "item": 7
+          }
+         },
+         {
+          "json": {
+           "kind": "release",
+           "id": "1.2.17",
+           "name": "langgraph==1.2.17",
+           "published_at": "2026-10-24T01:08:05Z"
+          },
+          "pairedItem": {
+           "item": 8
+          }
+         }
+        ]
+       ]
+      }
+     }
+    ],
+    "Code in JavaScript": [
+     {
+      "startTime": 1796388739768,
+      "executionIndex": 3,
+      "source": [
+       {
+        "previousNode": "Tell Teams channel",
+        "previousNodeOutput": 0,
+        "previousNodeRun": 0
+       }
+      ],
+      "hints": [],
+      "executionTime": 976,
+      "executionStatus": "error",
+      "error": {
+       "level": "info",
+       "shouldReport": false,
+       "description": "TypeError",
+       "tags": {},
+       "name": "WrappedExecutionError",
+       "lineNumber": 4,
+       "message": "Cannot read properties of undefined (reading 'map') [line 4]",
+       "stack": "WrappedExecutionError: Cannot read properties of undefined (reading 'map') [line 4]\n    at throwExecutionError (/usr/local/lib/node_modules/n8n/node_modules/.pnpm/n8n-nodes-base@file++++home+runner+_work+n8n+n8n+packages+nodes-base/node_modules/n8n-nodes-base/nodes/Code/throw-execution-error.ts:11:9)\n    at JsTaskRunnerSandbox.runCodeAllItems (/usr/local/lib/node_modules/n8n/node_modules/.pnpm/n8n-nodes-base@file++++home+runner+_work+n8n+n8n+packages+nodes-base/node_modules/n8n-nodes-base/nodes/Code/JsTaskRunnerSandbox.ts:46:23)\n    at processTicksAndRejections (node:internal/process/task_queues:104:5)\n    at ExecuteContext.execute (/usr/local/lib/node_modules/n8n/node_modules/.pnpm/n8n-nodes-base@file++++home+runner+_work+n8n+n8n+packages+nodes-base/node_modules/n8n-nodes-base/nodes/Code/Code.node.ts:219:8)\n    at WorkflowExecute.executeNode (/usr/local/lib/node_modules/n8n/node_modules/.pnpm/n8n-core@file++++home+runner+_work+n8n+n8n+packages+core/node_modules/n8n-core/src/execution-engine/workflow-execute.ts:1129:8)\n    at WorkflowExecute.runNode (/usr/local/lib/node_modules/n8n/node_modules/.pnpm/n8n-core@file++++home+runner+_work+n8n+n8n+packages+core/node_modules/n8n-core/src/execution-engine/workflow-execute.ts:1431:11)\n    at /usr/local/lib/node_modules/n8n/node_modules/.pnpm/n8n-core@file++++home+runner+_work+n8n+n8n+packages+core/node_modules/n8n-core/src/execution-engine/workflow-execute.ts:2333:27\n    at /usr/local/lib/node_modules/n8n/node_modules/.pnpm/n8n-core@file++++home+runner+_work+n8n+n8n+packages+core/node_modules/n8n-core/src/execution-engine/workflow-execute.ts:2814:11"
+      }
+     }
+    ]
+   },
+   "lastNodeExecuted": "Code in JavaScript"
+  },
+  "executionData": {
+   "contextData": {},
+   "nodeExecutionStack": [
+    {
+     "node": {
+      "id": "a4df3a2e-9252-5404-a76a-11e767e7f0e7",
+      "name": "Code in JavaScript",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+       660,
+       0
+      ],
+      "parameters": {
+       "mode": "runOnceForAllItems",
+       "language": "javaScript",
+       "jsCode": "// Map each release to its tag for the team\nconst cutoff = Date.parse('2026-12-04T12:52:00Z');\nconst releases = Date.now() < cutoff ? [{ tag_name: 'v1.0.0' }] : undefined;\nreturn releases.map(r => ({ json: { tag: r.tag_name } }));\n",
+       "notice": ""
+      }
+     },
+     "data": {
+      "main": [
+       [
+        {
+         "json": {
+          "kind": "release",
+          "id": "1.2.25",
+          "name": "langgraph==1.2.25",
+          "published_at": "2026-12-01T15:43:20Z"
+         },
+         "pairedItem": {
+          "item": 0
+         }
+        },
+        {
+         "json": {
+          "kind": "release",
+          "id": "1.2.24",
+          "name": "langgraph==1.2.24",
+          "published_at": "2026-11-20T01:10:26Z"
+         },
+         "pairedItem": {
+          "item": 1
+         }
+        },
+        {
+         "json": {
+          "kind": "release",
+          "id": "1.2.23",
+          "name": "langgraph==1.2.23",
+          "published_at": "2026-11-19T05:33:06Z"
+         },
+         "pairedItem": {
+          "item": 2
+         }
+        },
+        {
+         "json": {
+          "kind": "release",
+          "id": "1.2.22",
+          "name": "langgraph==1.2.22",
+          "published_at": "2026-11-14T01:43:55Z"
+         },
+         "pairedItem": {
+          "item": 3
+         }
+        },
+        {
+         "json": {
+          "kind": "release",
+          "id": "1.2.21",
+          "name": "langgraph==1.2.21",
+          "published_at": "2026-11-12T18:06:43Z"
+         },
+         "pairedItem": {
+          "item": 4
+         }
+        },
+        {
+         "json": {
+          "kind": "release",
+          "id": "1.2.20",
+          "name": "langgraph==1.2.20",
+          "published_at": "2026-11-05T02:20:53Z"
+         },
+         "pairedItem": {
+          "item": 5
+         }
+        },
+        {
+         "json": {
+          "kind": "release",
+          "id": "1.2.19",
+          "name": "langgraph==1.2.19",
+          "published_at": "2026-10-30T22:23:43Z"
+         },
+         "pairedItem": {
+          "item": 6
+         }
+        },
+        {
+         "json": {
+          "kind": "release",
+          "id": "1.2.18",
+          "name": "langgraph==1.2.18",
+          "published_at": "2026-10-26T20:04:45Z"
+         },
+         "pairedItem": {
+          "item": 7
+         }
+        },
+        {
+         "json": {
+          "kind": "release",
+          "id": "1.2.17",
+          "name": "langgraph==1.2.17",
+          "published_at": "2026-10-24T01:08:05Z"
+         },
+         "pairedItem": {
+          "item": 8
+         }
+        }
+       ]
+      ]
+     },
+     "source": {
+      "main": [
+       {
+        "previousNode": "Tell Teams channel",
+        "previousNodeOutput": 0,
+        "previousNodeRun": 0
+       }
+      ]
+     }
+    }
+   ],
+   "metadata": {},
+   "waitingExecution": {},
+   "waitingExecutionSource": {},
+   "runtimeData": {
+    "version": 1,
+    "establishedAt": 1796388739139,
+    "source": "webhook",
+    "triggerNode": {
+     "name": "Start from the Portal",
+     "type": "CUSTOM.wabStartFromPortal"
+    },
+    "redaction": {
+     "version": 2,
+     "production": false,
+     "manual": false
+    }
+   }
+  },
+  "resumeToken": "kept_out"
+ },
+ "workflowData": {
+  "id": "JXkuMPH6F41Qlf82",
+  "name": "Weekly LangGraph releases to Teams 3",
+  "nodes": [
+   {
+    "id": "1a14e9d1-b1f0-55db-a04f-03b532c204f8",
+    "name": "About this workflow",
+    "type": "n8n-nodes-base.stickyNote",
+    "typeVersion": 1,
+    "position": [
+     0,
+     -400
+    ],
+    "parameters": {
+     "content": "## Weekly LangGraph releases to Teams 3\nDrafted by the Workflow drafter.\n\nSet up in the Portal: http://localhost:8080/workflows/uc_01M90GM7DVN1D164TNCFXQ9EVG\n\nSafe to change here: when it runs, and the words in a block.",
+     "height": 260,
+     "width": 460,
+     "color": 1
+    }
+   },
+   {
+    "id": "313e80f1-25bb-56d8-9176-ea1f401de205",
+    "name": "Every Monday",
+    "type": "n8n-nodes-base.scheduleTrigger",
+    "typeVersion": 1.4,
+    "position": [
+     0,
+     0
+    ],
+    "parameters": {
+     "notice": "",
+     "rule": {
+      "interval": [
+       {
+        "field": "weeks",
+        "weeksInterval": 1,
+        "triggerAtDay": [
+         1
+        ],
+        "triggerAtHour": 9,
+        "triggerAtMinute": 0
+       }
+      ]
+     },
+     "misfirePolicy": "skip",
+     "misfireGraceSeconds": 0,
+     "skipDurableScheduler": false
+    }
+   },
+   {
+    "id": "e0206c1f-3309-548d-9df4-053756fa2a11",
+    "name": "Read LangGraph releases",
+    "type": "CUSTOM.wabRead",
+    "typeVersion": 1,
+    "retryOnFail": true,
+    "maxTries": 3,
+    "waitBetweenTries": 2000,
+    "position": [
+     220,
+     0
+    ],
+    "parameters": {
+     "source": "github_releases",
+     "place": "langchain-ai/langgraph"
+    }
+   },
+   {
+    "id": "9d72719a-0dc4-5eb5-907b-0c5bb89d233b",
+    "name": "Tell Teams channel",
+    "type": "CUSTOM.wabTell",
+    "typeVersion": 1,
+    "retryOnFail": true,
+    "maxTries": 3,
+    "waitBetweenTries": 2000,
+    "position": [
+     440,
+     0
+    ],
+    "parameters": {
+     "where": "channel",
+     "what": "result"
+    }
+   },
+   {
+    "id": "a4df3a2e-9252-5404-a76a-11e767e7f0e7",
+    "name": "Code in JavaScript",
+    "type": "n8n-nodes-base.code",
+    "typeVersion": 2,
+    "position": [
+     660,
+     0
+    ],
+    "parameters": {
+     "mode": "runOnceForAllItems",
+     "language": "javaScript",
+     "jsCode": "// Map each release to its tag for the team\nconst cutoff = Date.parse('2026-12-04T12:52:00Z');\nconst releases = Date.now() < cutoff ? [{ tag_name: 'v1.0.0' }] : undefined;\nreturn releases.map(r => ({ json: { tag: r.tag_name } }));\n",
+     "notice": ""
+    }
+   },
+   {
+    "id": "16b1b37b-562b-57e7-9b5d-c7f4da540c00",
+    "name": "Start from the Portal",
+    "webhookId": "e86049e3-7f33-5f83-bd6c-fe859ae7ab11",
+    "type": "CUSTOM.wabStartFromPortal",
+    "typeVersion": 1,
+    "position": [
+     0,
+     200
+    ],
+    "parameters": {}
+   }
+  ],
+  "connections": {
+   "Every Monday": {
+    "main": [
+     [
+      {
+       "node": "Read LangGraph releases",
+       "type": "main",
+       "index": 0
+      }
+     ]
+    ]
+   },
+   "Tell Teams channel": {
+    "main": [
+     [
+      {
+       "node": "Code in JavaScript",
+       "type": "main",
+       "index": 0
+      }
+     ]
+    ]
+   },
+   "Start from the Portal": {
+    "main": [
+     [
+      {
+       "node": "Read LangGraph releases",
+       "type": "main",
+       "index": 0
+      }
+     ]
+    ]
+   },
+   "Read LangGraph releases": {
+    "main": [
+     [
+      {
+       "node": "Tell Teams channel",
+       "type": "main",
+       "index": 0
+      }
+     ]
+    ]
+   }
+  },
+  "settings": {
+   "saveExecutionProgress": true,
+   "saveManualExecutions": true,
+   "errorWorkflow": "5OMtSY2svmMZwAO7",
+   "timezone": "Asia/Singapore",
+   "executionOrder": "v1"
+  },
+  "nodeGroups": []
+ }
+}

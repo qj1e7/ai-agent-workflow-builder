@@ -114,6 +114,7 @@ def test_a_valid_token_signs_in_as_the_person_it_names(client: TestClient, key: 
         "on_list": True,
         "n8n_access": False,
         "time_zone": "Asia/Singapore",
+        "approval_off": None,
     }
 
 
@@ -549,6 +550,7 @@ def test_a_person_not_on_the_list_is_told_to_ask_an_operator(issuer: FakeIssuer,
         "on_list": False,
         "n8n_access": False,
         "time_zone": "Asia/Singapore",
+        "approval_off": None,
     }
     declared_status(app, "GET", ME, me)
     decision = {"verdict": "confirm", "digest": "sha256:0"}

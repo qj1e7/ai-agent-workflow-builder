@@ -10,7 +10,7 @@ from fastapi import APIRouter, Depends, Header, HTTPException, Query, Request, R
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from fastapi.routing import APIRoute
-from pydantic import ConfigDict, Field, model_validator
+from pydantic import ConfigDict, Field, JsonValue, model_validator
 
 from platform_api.orchestration.cards import BODY_LIMIT, TITLE_LIMIT
 from platform_api.orchestration.dispatch import resume_path
@@ -21,6 +21,8 @@ from platform_api.orchestration.n8n_call_service import (
     SelfTestArrived,
 )
 from platform_api.orchestration.n8n_calls import (
+    ASKED_BYTES_LIMIT,
+    ASKED_ITEMS_LIMIT,
     AgentCall,
     Answer,
     AskCall,
@@ -30,11 +32,14 @@ from platform_api.orchestration.n8n_calls import (
     OptionKind,
     ProposeCall,
     ReadCall,
+    RecordCall,
+    Recorded,
     Refused,
     TellCall,
     TryLater,
     Waiting,
     Work,
+    WouldMake,
     WriteAnswer,
     WriteCall,
 )
@@ -108,6 +113,17 @@ class _From(WireIn):
     mode: str = Field(min_length=1, max_length=40)
 
 
+class RecordIn(_From):
+    """Only the fields every block sends. Record the run asks for nothing else."""
+
+
+class RecordOut(WireModel):
+    goes_on: bool = Field(
+        description="False when the run ends here, as a skipped run does, so the block passes "
+        "nothing on."
+    )
+
+
 class ReadIn(_From):
     source: Choice
     place: Choice
@@ -138,11 +154,18 @@ class ProposeIn(_From):
 
 class AskIn(_From):
     resume_url: str = Field(min_length=1, max_length=2048)
+    items: list[dict[str, JsonValue]] = Field(
+        default_factory=list[dict[str, JsonValue]],
+        description="What the run brings to the step, each item's data as n8n holds it. The "
+        "approval page shows every field in full and an approval passes them on, so a step with "
+        f"more than {ASKED_ITEMS_LIMIT} items or {ASKED_BYTES_LIMIT // 1024} KB, or with anything "
+        "shaped like a key or broken text, stops the run, saying why.",
+    )
 
     @model_validator(mode="after")
     def _for_this_execution(self) -> Self:
         if resume_path(self.resume_url, N8nExecutionId(self.execution_id)) is None:
-            raise ValueError("This is not n8n's resume address for this execution.")
+            raise ValueError("This is not n8n’s resume address for this execution.")
         return self
 
 
@@ -209,6 +232,11 @@ class WriteOut(WireModel):
     made: int = Field(description="Changes that exist now. Fewer than `of` fails the block.")
     of: int
     results: list[ChangeOut]
+    test: bool = Field(
+        default=False,
+        description="A test run's first write: the test ends here, passed. Nothing was made, and "
+        "`of` is how many changes it would make, so the block stops the execution (spike DG-S2).",
+    )
 
 
 class RetryOut(WireModel):
@@ -235,11 +263,17 @@ REFUSALS: dict[int | str, dict[str, Any]] = {
 }
 
 
-def _answered(result: CallResult) -> AnswerOut | AskOut | WriteOut | TellOut | JSONResponse:
+def _answered(
+    result: CallResult,
+) -> RecordOut | AnswerOut | AskOut | WriteOut | TellOut | JSONResponse:
     match result:
+        case Recorded(goes_on):
+            return RecordOut(goes_on=goes_on)
         case WriteAnswer(made, of, results):
             changes = [ChangeOut.model_validate(change, from_attributes=True) for change in results]
             return WriteOut(made=made, of=of, results=changes)
+        case WouldMake(of):
+            return WriteOut(made=0, of=of, results=[], test=True)
         case Answer(items, replayed, cut_off):
             return AnswerOut(
                 items=[dict(item) for item in items], replayed=replayed, cut_off=cut_off
@@ -259,7 +293,7 @@ def _answered(result: CallResult) -> AnswerOut | AskOut | WriteOut | TellOut | J
 async def _call(calls: NodeCalls, body: _From, work: Work) -> AnswerOut | JSONResponse:
     call = NodeCall(N8nExecutionId(body.execution_id), body.node_name, work)
     answer = _answered(await calls.call(call))
-    assert not isinstance(answer, AskOut | WriteOut | TellOut)
+    assert not isinstance(answer, RecordOut | AskOut | WriteOut | TellOut)
     return answer
 
 
@@ -287,6 +321,21 @@ async def options(
 
 
 @router.post(
+    "/calls/record",
+    response_model=RecordOut,
+    description="Record the run: links the execution to its run and checks the version it runs, "
+    "as the first call of any of our blocks does, and nothing else. A version that may not run "
+    "is refused here, before any of n8n's own blocks after it runs.",
+    responses=REFUSALS,
+)
+async def record(body: RecordIn, calls: CurrentNodeCalls) -> RecordOut | JSONResponse:
+    call = NodeCall(N8nExecutionId(body.execution_id), body.node_name, RecordCall())
+    answer = _answered(await calls.call(call))
+    assert not isinstance(answer, AnswerOut | AskOut | WriteOut | TellOut)
+    return answer
+
+
+@router.post(
     "/calls/read",
     response_model=AnswerOut,
     description="Reads one allowed place. The first answer is kept and given again.",
@@ -310,7 +359,9 @@ async def agent(body: AgentIn, calls: CurrentNodeCalls) -> AnswerOut | JSONRespo
     "/calls/propose",
     response_model=AnswerOut,
     description="Adds one change at an allowed place to the run's proposal. Nothing is written "
-    "until an Approver approves it.",
+    "here: Make the approved changes makes it, once an Approver approves it where an Ask an "
+    "Approver step stands before it, and with no approval on each run where the deploy record "
+    "asks for none.",
     responses=REFUSALS,
 )
 async def propose(body: ProposeIn, calls: CurrentNodeCalls) -> AnswerOut | JSONResponse:
@@ -326,9 +377,10 @@ async def propose(body: ProposeIn, calls: CurrentNodeCalls) -> AnswerOut | JSONR
     responses=REFUSALS,
 )
 async def ask(body: AskIn, calls: CurrentNodeCalls) -> AskOut | JSONResponse:
-    call = NodeCall(N8nExecutionId(body.execution_id), body.node_name, AskCall(body.resume_url))
+    asked = AskCall(body.resume_url, tuple(body.items))
+    call = NodeCall(N8nExecutionId(body.execution_id), body.node_name, asked)
     answer = _answered(await calls.call(call))
-    assert not isinstance(answer, AnswerOut | WriteOut | TellOut)
+    assert not isinstance(answer, RecordOut | AnswerOut | WriteOut | TellOut)
     return answer
 
 
@@ -343,7 +395,7 @@ async def ask(body: AskIn, calls: CurrentNodeCalls) -> AskOut | JSONResponse:
 async def write(body: WriteIn, calls: CurrentNodeCalls) -> WriteOut | JSONResponse:
     call = NodeCall(N8nExecutionId(body.execution_id), body.node_name, WriteCall())
     answer = _answered(await calls.call(call))
-    assert not isinstance(answer, AnswerOut | AskOut | TellOut)
+    assert not isinstance(answer, RecordOut | AnswerOut | AskOut | TellOut)
     return answer
 
 
@@ -359,7 +411,7 @@ async def tell(body: TellIn, calls: CurrentNodeCalls) -> TellOut | JSONResponse:
         N8nExecutionId(body.execution_id), body.node_name, TellCall(body.where, body.what)
     )
     answer = _answered(await calls.call(call))
-    assert not isinstance(answer, AnswerOut | AskOut | WriteOut)
+    assert not isinstance(answer, RecordOut | AnswerOut | AskOut | WriteOut)
     return answer
 
 

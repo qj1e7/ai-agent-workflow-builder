@@ -24,7 +24,6 @@ from platform_api.orchestration.model_settings import (
     PendingChanged,
     SettingsOff,
 )
-from platform_api.orchestration.n8n_staff import StaffAccounts
 from platform_api.orchestration.people import (
     MAX_DISPLAY_CHARS,
     MAX_EMAIL_CHARS,
@@ -41,13 +40,14 @@ from platform_api.orchestration.people_store import (
     People,
     PersonRow,
 )
+from platform_api.orchestration.sandbox_staff import AccountState, SandboxStaff
 from platform_api.orchestration.settings_http import CurrentModelSettings
 from platform_api.shared import Principal, UserId
 from platform_api.wire import ErrorBody, WireIn, WireModel, error_response
 
 router = APIRouter()
 
-type SettingsArea = Literal["people", "model"]
+type SettingsArea = Literal["people", "model", "approval", "systems"]
 type N8nAccountState = Literal["none", "invited", "ready"]
 
 
@@ -72,9 +72,10 @@ class PersonOut(WireModel):
         "who is no Approver holds it, and gaining the Approver role ends it."
     )
     n8n_account: N8nAccountState = Field(
-        description="The n8n account the platform made for this person. invited: they have not "
-        "set their n8n password yet. none: there is none, as while n8n access is off, or before "
-        "the platform has made it."
+        description="This person's account in the sandbox n8n, where people edit (ADR 0058), as "
+        "the sandbox last answered. invited: they have not set its password yet. none: there is "
+        "none, as without n8n access, where no sandbox n8n is linked, or before they first look "
+        "at their n8n access."
     )
     added_by: UserId
     added_at: datetime
@@ -166,21 +167,28 @@ class MyN8nOut(WireModel):
     access: bool = Field(description="Whether an Operator gave you n8n access.")
     account: N8nAccountState
     set_password_url: str | None = Field(
-        description="Your one link to set your n8n password, until you have used it. Shown "
-        "only to you, and never sent anywhere else."
+        description="Your one link to set your n8n password, until you have used it, at the "
+        "editor's own address. Shown only to you, and never sent anywhere else."
     )
-    can_open: bool = Field(description="Whether you can open workflows in n8n now.")
+    can_open: bool = Field(description="Whether you can open n8n's editor now.")
     why_not: str | None = Field(description="Why not, in words to show. Null when you can.")
-    editor_url: str | None = Field(description="n8n's editor, while you can open it.")
+    editor_url: str | None = Field(
+        description="n8n's editor, while you can open it: the sandbox n8n's where one is linked."
+    )
     login: str | None = Field(
-        description="The email you sign in to n8n with, as n8n holds it now. Open in n8n moves "
-        "a workflow into this account's space, so only it sees the workflow. Null without n8n "
-        "access, before your n8n account is made, or when n8n can't say."
+        description="The email you sign in to that n8n with. Null without n8n access, before "
+        "your account is made, or when n8n can't say."
     )
 
 
-def current_staff(request: Request) -> StaffAccounts:
-    staff: StaffAccounts = request.app.state.staff
+def current_n8n_editing(request: Request) -> SandboxStaff:
+    editing: SandboxStaff = request.app.state.n8n_editing
+    return editing
+
+
+def current_sandbox_staff(request: Request) -> SandboxStaff | None:
+    """None until the platform's services are wired, when nobody edits in n8n here."""
+    staff: SandboxStaff | None = getattr(request.app.state, "n8n_editing", None)
     return staff
 
 
@@ -190,6 +198,7 @@ def current_people(request: Request) -> People:
 
 
 CurrentPeople = Annotated[People, Depends(current_people)]
+CurrentStaff = Annotated[SandboxStaff | None, Depends(current_sandbox_staff)]
 
 NO_SUCH_PERSON = error_response("No such person on the list")
 RULE_REFUSED = {
@@ -199,7 +208,7 @@ RULE_REFUSED = {
 DECIDE_REFUSED = {"model": DecideRefusalOut, "description": "This person cannot decide this"}
 
 
-def person_out(row: PersonRow) -> PersonOut:
+def person_out(row: PersonRow, account: N8nAccountState) -> PersonOut:
     p = row.person
     return PersonOut(
         id=p.id,
@@ -218,9 +227,7 @@ def person_out(row: PersonRow) -> PersonOut:
         ),
         signed_in=p.bound_at is not None,
         n8n_access=p.n8n_access,
-        n8n_account=(
-            "none" if p.n8n_account is None else "invited" if p.n8n_account.pending else "ready"
-        ),
+        n8n_account=account,
         added_by=p.added_by,
         added_at=p.added_at,
     )
@@ -275,28 +282,39 @@ def _refusal(outcome: Refused | NotFound) -> JSONResponse:
             return JSONResponse(status_code=409, content=body.model_dump(mode="json"))
 
 
-def _answer(outcome: Person | PersonRow | Refused | NotFound) -> PersonOut | JSONResponse:
+async def _accounts(
+    staff: SandboxStaff | None, viewer: UserId | None = None
+) -> dict[UserId, AccountState]:
+    return {} if staff is None else await staff.accounts(viewer)
+
+
+async def _answer(
+    outcome: Person | PersonRow | Refused | NotFound, staff: SandboxStaff | None
+) -> PersonOut | JSONResponse:
     match outcome:
         case Person():
-            return person_out(PersonRow(outcome, None))
+            row = PersonRow(outcome, None)
         case PersonRow():
-            return person_out(outcome)
+            row = outcome
         case _:
             return _refusal(outcome)
+    return person_out(row, (await _accounts(staff)).get(row.person.id, "none"))
 
 
 @router.get(
     "/api/v1/me/n8n",
     tags=["people"],
     response_model=MyN8nOut,
-    description="Your own n8n account, and the link to set your n8n password while you have "
-    "not used it (ENGINE-PLAN 2.9).",
+    description="Your own account in the n8n where people edit, and the link to set its password "
+    "while you have not used it. Where a sandbox n8n is linked, that is the sandbox n8n, and "
+    "asking makes your account there when you have none (ADR 0058, decision 3). Where none is, "
+    "editing in n8n is not available, and why_not says so (decision 6).",
     responses=SIGNED_IN,
 )
 async def my_n8n(
-    principal: CurrentPrincipal, staff: Annotated[StaffAccounts, Depends(current_staff)]
+    principal: CurrentPrincipal, editing: Annotated[SandboxStaff, Depends(current_n8n_editing)]
 ) -> JSONResponse:
-    mine = await staff.mine(principal.user_id)
+    mine = await editing.mine(principal.user_id)
     body = MyN8nOut(
         access=mine.access,
         account=mine.account,
@@ -304,14 +322,18 @@ async def my_n8n(
         can_open=mine.can_open,
         why_not=mine.why_not,
         editor_url=mine.editor_url,
-        login=await staff.login_of(principal.user_id),
+        login=await editing.login_of(principal.user_id),
     )
     return JSONResponse(body.model_dump(mode="json"), headers={"Cache-Control": "no-store"})
 
 
 @router.get("/api/v1/people", tags=["people"], responses=SIGNED_IN)
-async def list_people(principal: CurrentPrincipal, people: CurrentPeople) -> PeopleOut:
-    return PeopleOut(people=[person_out(row) for row in await people.list_people()])
+async def list_people(
+    principal: CurrentPrincipal, people: CurrentPeople, staff: CurrentStaff
+) -> PeopleOut:
+    rows = await people.list_people()
+    accounts = await _accounts(staff, principal.user_id)
+    return PeopleOut(people=[person_out(row, accounts.get(row.person.id, "none")) for row in rows])
 
 
 @router.post(
@@ -322,10 +344,10 @@ async def list_people(principal: CurrentPrincipal, people: CurrentPeople) -> Peo
     responses={**OPERATORS_ONLY, 409: RULE_REFUSED},
 )
 async def add_person(
-    body: AddPersonIn, principal: Operator, people: CurrentPeople
+    body: AddPersonIn, principal: Operator, people: CurrentPeople, staff: CurrentStaff
 ) -> PersonOut | JSONResponse:
-    return _answer(
-        await people.add(principal, body.email, body.display, body.operator, body.approver)
+    return await _answer(
+        await people.add(principal, body.email, body.display, body.operator, body.approver), staff
     )
 
 
@@ -336,23 +358,32 @@ async def add_person(
     responses={**OPERATORS_ONLY, 404: NO_SUCH_PERSON, 409: RULE_REFUSED},
 )
 async def set_operator(
-    person_id: UserId, body: OperatorIn, principal: Operator, people: CurrentPeople
+    person_id: UserId,
+    body: OperatorIn,
+    principal: Operator,
+    people: CurrentPeople,
+    staff: CurrentStaff,
 ) -> PersonOut | JSONResponse:
-    return _answer(await people.set_operator(principal, person_id, body.operator))
+    return await _answer(await people.set_operator(principal, person_id, body.operator), staff)
 
 
 @router.put(
     "/api/v1/people/{person_id}/n8n-access",
     tags=["people"],
     response_model=PersonOut,
-    description="Gives or ends n8n access. The platform makes or ends the person's n8n account "
-    "within a minute, and only while staff access to n8n is on.",
+    description="Gives or ends n8n access, which lets an Operator edit in the sandbox n8n where "
+    "one is linked (ADR 0058). The platform makes their account there when they ask for it, and "
+    "ends it within a minute of their access ending. It never makes one in its own n8n.",
     responses={**OPERATORS_ONLY, 404: NO_SUCH_PERSON, 409: RULE_REFUSED},
 )
 async def set_n8n_access(
-    person_id: UserId, body: N8nAccessIn, principal: Operator, people: CurrentPeople
+    person_id: UserId,
+    body: N8nAccessIn,
+    principal: Operator,
+    people: CurrentPeople,
+    staff: CurrentStaff,
 ) -> PersonOut | JSONResponse:
-    return _answer(await people.set_n8n_access(principal, person_id, body.n8n_access))
+    return await _answer(await people.set_n8n_access(principal, person_id, body.n8n_access), staff)
 
 
 @router.post(
@@ -364,9 +395,9 @@ async def set_n8n_access(
     responses={**OPERATORS_ONLY, 404: NO_SUCH_PERSON, 409: RULE_REFUSED},
 )
 async def ask_approver(
-    person_id: UserId, principal: Operator, people: CurrentPeople
+    person_id: UserId, principal: Operator, people: CurrentPeople, staff: CurrentStaff
 ) -> PersonOut | JSONResponse:
-    return _answer(await people.ask_approver(principal, person_id))
+    return await _answer(await people.ask_approver(principal, person_id), staff)
 
 
 @router.delete(
@@ -376,9 +407,9 @@ async def ask_approver(
     responses={**OPERATORS_ONLY, 404: NO_SUCH_PERSON, 409: RULE_REFUSED},
 )
 async def remove_approver(
-    person_id: UserId, principal: Operator, people: CurrentPeople
+    person_id: UserId, principal: Operator, people: CurrentPeople, staff: CurrentStaff
 ) -> PersonOut | JSONResponse:
-    return _answer(await people.remove_approver(principal, person_id))
+    return await _answer(await people.remove_approver(principal, person_id), staff)
 
 
 @router.delete(
@@ -501,7 +532,8 @@ def decided_out(confirmation: Confirmation) -> ConfirmationDecidedOut:
 @router.get(
     "/api/v1/settings/history",
     tags=["settings"],
-    description="Every change to people, roles and the AI model: who asked, and who confirmed.",
+    description="Every change to people, roles, the AI model and the approval switch: who asked, "
+    "and who confirmed.",
     responses=SIGNED_IN,
 )
 async def settings_history(

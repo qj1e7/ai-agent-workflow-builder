@@ -110,6 +110,7 @@ class PlannerAnswers:
         previous: PreviousTurn | None = None,
         changes_workflows: bool = True,
         trace: TurnTrace | None = None,
+        not_ready_here: Sequence[str] = (),
     ) -> AnswerResult | NoModel | RuntimeDown:
         async with self._db.transaction("orchestration") as uow:
             model = await self._models.access(uow)
@@ -124,14 +125,18 @@ class PlannerAnswers:
                 previous=previous,
                 changes_workflows=changes_workflows,
                 ready_here=self._ready_here,
+                not_ready_here=list(not_ready_here),
             )
         )
         if isinstance(reply, AgentUnavailable | AgentRejected):
             return RuntimeDown(reply.detail)
         return reply
 
-    async def check_part(self, kind: RowKind, text: str) -> CheckPartResult | RuntimeDown:
-        reply = await self._agents.check_part(CheckPartRequest(kind=kind, text=text))
+    async def check_part(
+        self, kind: RowKind, text: str, not_ready_here: Sequence[str] = ()
+    ) -> CheckPartResult | RuntimeDown:
+        request = CheckPartRequest(kind=kind, text=text, not_ready_here=list(not_ready_here))
+        reply = await self._agents.check_part(request)
         if isinstance(reply, AgentUnavailable | AgentRejected):
             return RuntimeDown(reply.detail)
         return reply

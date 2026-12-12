@@ -1,13 +1,15 @@
 import { useSearchParams } from 'react-router'
 import { isOperator } from '../../api/me'
 import { useMe, useModelSettings } from '../../api/queries'
-import { useConnections } from '../../api/capabilityQueries'
-import { useConfirmations } from '../../api/settingsQueries'
+import { useSystems } from '../../api/capabilityQueries'
+import { useApprovalSwitchReady, useConfirmations } from '../../api/settingsQueries'
 import { HowItWorksTab } from '../agents/HowItWorksTab'
-import { ConnectionsTab } from './ConnectionsTab'
-import { connectionNeedsYou } from './connections'
+import { ApprovalTab } from './ApprovalTab'
 import { ModelTab } from './ModelTab'
 import { PeopleTab } from './PeopleTab'
+import { systemsNeedYou } from './systems'
+import { SystemsTab } from './SystemsTab'
+import { TeamDefaultsTab } from './TeamDefaultsTab'
 import { modelNeedsYou, needsYou, settingsTabsFor, tabFrom, type SettingsTab } from './settings'
 import styles from './Settings.module.css'
 
@@ -15,9 +17,11 @@ function useNeedsAttention(): Record<SettingsTab, boolean> {
   const me = useMe().data
   const model = useModelSettings().data
   const confirmations = useConfirmations().data
-  const connections = useConnections().data
+  const systems = useSystems().data
   return {
-    connections: connectionNeedsYou(connections?.connections),
+    systems: systemsNeedYou(systems?.added),
+    defaults: false,
+    approval: false,
     model: modelNeedsYou(model, me),
     people: needsYou(confirmations, 'approver'),
     how: false,
@@ -28,13 +32,14 @@ export function SettingsTabs({ now = new Date() }: { now?: Date }) {
   const [params, setParams] = useSearchParams()
   const me = useMe().data
   const operator = isOperator(me)
-  const tab = tabFrom(params.get('tab'), operator)
+  const approvalReady = useApprovalSwitchReady()
+  const tab = tabFrom(params.get('tab'), operator, approvalReady)
   const attention = useNeedsAttention()
   return (
     <>
       <div className={styles['tabs']} role="group" aria-label="Settings sections">
-        {settingsTabsFor(operator).map(({ id, label }) => (
-          <button key={id} type="button" aria-pressed={tab === id} onClick={() => setParams(id === 'connections' ? {} : { tab: id }, { replace: true })}>
+        {settingsTabsFor(operator, approvalReady).map(({ id, label }) => (
+          <button key={id} type="button" aria-pressed={tab === id} onClick={() => setParams(id === 'systems' ? {} : { tab: id }, { replace: true })}>
             {label}
             {attention[id] ? (
               <>
@@ -45,7 +50,7 @@ export function SettingsTabs({ now = new Date() }: { now?: Date }) {
           </button>
         ))}
       </div>
-      {tab === 'connections' ? <ConnectionsTab now={now} /> : tab === 'model' ? <ModelTab /> : tab === 'how' ? <HowItWorksTab now={now} /> : <PeopleTab me={me} />}
+      {tab === 'systems' ? <SystemsTab now={now} /> : tab === 'defaults' ? <TeamDefaultsTab /> : tab === 'approval' ? <ApprovalTab /> : tab === 'model' ? <ModelTab now={now} /> : tab === 'how' ? <HowItWorksTab now={now} /> : <PeopleTab me={me} />}
     </>
   )
 }

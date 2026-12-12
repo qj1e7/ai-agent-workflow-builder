@@ -67,7 +67,7 @@ def test_one_check_raises_one_ticket_per_software_behind_and_done_moves_our_vers
     assert redis["checked_at"] is not None
     ghost = row(waiting, "Ghost")
     assert ghost["status"] == "cant_check"
-    assert "404" in ghost["problem"]
+    assert "couldn’t find that repository" in ghost["problem"], "said without an HTTP code"
     assert ghost["newest_version"] is None
     assert [r["name"] for r in waiting["software"]][:2] == ["Ghost", "LangGraph"], (
         "rows that need a person come first"

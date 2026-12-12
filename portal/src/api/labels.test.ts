@@ -28,7 +28,7 @@ describe('objectNoun', () => {
 describe('starterName', () => {
   it('names the schedule when a schedule started the run', () => {
     expect(starterName('Alice', 'person')).toBe('Alice')
-    expect(starterName('Alice', 'schedule')).toBe("Alice's schedule")
+    expect(starterName('Alice', 'schedule')).toBe("Alice’s schedule")
     expect(starterName('Alice', undefined), 'a run from before schedules').toBe('Alice')
   })
 })

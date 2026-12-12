@@ -6,12 +6,15 @@
 # - the simulation gateway, which answers our blocks in place of platform-api;
 # - mock GitHub, and mock Slack under the name slack.com, as in deploy/compose.e2e.yaml.
 # Every network is internal, and nothing publishes a port, so nothing here reaches the internet,
-# the host or the platform's stack. The gateway alone also sits on the link, which platform-api
-# joins when deploy/compose.simulation-link.yaml is laid over the platform's stack, so platform-api
-# can drive a simulation and the simulation n8n still reaches nothing of the platform's. Every
+# the host or the platform's stack. Code runs in a simulation, and HTTP Request when it is written
+# out to a mock (DG12), so these networks, n8n's SSRF protection and the external task runner keep
+# a block in, and scripts/simulation_isolation.py fails when n8n has a way out. The gateway alone
+# also sits on the link, which platform-api joins when deploy/compose.simulation-link.yaml is laid
+# over the platform's stack, so platform-api can drive a simulation and the simulation n8n still
+# reaches nothing of the platform's. Every
 # setting it reads starts SIM_, and scripts/simulation.sh makes each up at every start, so no key
-# from deploy/.env can reach it. Linked, the start secret is the one value both sides hold
-# (SIM_LINK in scripts/simulation.sh). It builds the platform's images from the same sources under
+# from deploy/.env can reach it. Linked, the start secret and the sandbox routes' secret are the
+# values both sides hold (SIM_LINK in scripts/simulation.sh), and only the gateway holds the second. It builds the platform's images from the same sources under
 # its own tag, sim, so a start never replaces the images the platform's stack runs.
 # scripts/simulation_isolation.py checks all of this. Start it with scripts/simulation.sh up.
 name: wab-sim
@@ -25,6 +28,11 @@ x-n8n-guards: &n8n-guards
   N8N_DEPRECATED_NODES_BLOCK: "true"
   N8N_RESTRICT_FILE_ACCESS_TO: /home/node/.n8n-files
   N8N_BLOCK_FILE_ACCESS_TO_N8N_FILES: "true"
+
+# The same as deploy/compose.yaml's x-n8n-ssrf, which scripts/n8n-guards.sh compares.
+x-n8n-ssrf: &n8n-ssrf
+  N8N_SSRF_PROTECTION_ENABLED: "true"
+  N8N_SSRF_BLOCKED_IP_RANGES: default,100.64.0.0/10,168.63.129.16/32,224.0.0.0/4,240.0.0.0/4,::/128,ff00::/8,64:ff9b::/96,2002::/16
 
 services:
   postgres:
@@ -59,7 +67,7 @@ services:
       mock-slack:
         condition: service_healthy
     environment:
-      <<: *n8n-guards
+      <<: [*n8n-guards, *n8n-ssrf]
       DB_TYPE: postgresdb
       DB_POSTGRESDB_HOST: postgres
       DB_POSTGRESDB_PORT: "5432"
@@ -74,7 +82,9 @@ services:
       N8N_PERSONALIZATION_ENABLED: "false"
       N8N_HIRING_BANNER_ENABLED: "false"
       N8N_SECURE_COOKIE: "false"
-      N8N_DISABLED_MODULES: mcp-registry
+      # The MCP registry fetches a list from api.n8n.io. The AI builder and agents add routes
+      # that save a key, which nobody may do here (P2).
+      N8N_DISABLED_MODULES: mcp-registry,instance-ai,agents
       N8N_RUNNERS_AUTH_TOKEN: ${SIM_RUNNERS_TOKEN:?run scripts/simulation.sh}
       EXECUTIONS_DATA_SAVE_ON_SUCCESS: all
       # The platform n8n's limit for each try of a read (ADR 0056), as deploy/compose.yaml sets it.
@@ -83,6 +93,10 @@ services:
       WAB_API_URL: http://gateway:8600
       WAB_NODE_KEY: ${SIM_NODE_KEY:?run scripts/simulation.sh}
       WAB_START_SECRET: ${SIM_START_SECRET:?run scripts/simulation.sh}
+      # SSRF protection refuses the ranges in x-n8n-ssrf and lets past these names: the gateway,
+      # which our blocks call, and the mocks n8n's own GitHub and Slack blocks call. Any block can
+      # call the gateway, so each of its routes refuses a call that isn't signed (DG12).
+      N8N_SSRF_ALLOWED_HOSTNAMES: gateway,mock-github,slack.com
       # Trusts mock Slack's certificate authority, as in deploy/compose.e2e.yaml.
       NODE_EXTRA_CA_CERTS: /wab-test-ca/ca.pem
     # The task runner's broker listens only on n8n's address on the runners network, as in
@@ -119,6 +133,8 @@ services:
       N8N_RUNNERS_AUTO_SHUTDOWN_TIMEOUT: "15"
       GENERIC_TIMEZONE: Asia/Singapore
     networks: [runners]
+    # Its launcher can exit and stay down, and Code then waits for a runner (DG-S2).
+    restart: unless-stopped
 
   # platform-api's own bootstrap, on the simulation's PostgreSQL. It sets up the simulation n8n's
   # owner, checks its blocks and guards, and loads the error workflow and the self-test.
@@ -149,10 +165,10 @@ services:
 
   # The simulation gateway (ADR 0054, PR 3): our blocks here call it in place of platform-api. It
   # runs platform-api's image, but only its own app, and holds only the simulation's node key and
-  # start secret and the simulation n8n's owner. It has no database and no Jira, Teams, Slack or
-  # model key. It sits on the sim network and on the link, which only platform-api joins, so the
-  # platform's n8n can never reach it. It runs the image bootstrap builds, so the image is built
-  # once.
+  # start secret, the sandbox routes' secret and the simulation n8n's owner. It has no database
+  # and no Jira, Teams, Slack or model key. It sits on the sim network and on the link, which only
+  # platform-api joins, so the platform's n8n can never reach it. It runs the image bootstrap
+  # builds, so the image is built once.
   gateway:
     image: wab/platform-api:sim
     command:
@@ -166,6 +182,9 @@ services:
     environment:
       WAB_NODE_KEY: ${SIM_NODE_KEY:?run scripts/simulation.sh}
       WAB_START_SECRET: ${SIM_START_SECRET:?run scripts/simulation.sh}
+      # Signs the routes for drafts' copies and Operators' accounts (ADR 0058). People sign in to
+      # the sandbox n8n's editor, so n8n and its task runner never hold it.
+      SANDBOX_ROUTES_SECRET: ${SIM_SANDBOX_ROUTES_SECRET:?run scripts/simulation.sh}
       N8N_BASE_URL: http://n8n:5678
       N8N_OWNER_EMAIL: owner@simulation.example
       N8N_OWNER_PASSWORD: ${SIM_N8N_OWNER_PASSWORD:?run scripts/simulation.sh}
@@ -173,6 +192,9 @@ services:
       # it answers as slack.com, with the key made up here.
       MOCK_GITHUB_URL: http://mock-github:8200
       MOCK_SLACK_TOKEN: ${SIM_MOCK_SLACK_TOKEN:?run scripts/simulation.sh}
+      # Steers mock GitHub for a scenario. Only the gateway holds it, since any block reaches the
+      # mock too.
+      MOCK_GITHUB_ADMIN_TOKEN: ${SIM_MOCK_GITHUB_ADMIN_TOKEN:?run scripts/simulation.sh}
     networks:
       sim: {}
       # platform-api calls it http://simulation-gateway:8600 (SIMULATION_URL).
@@ -193,6 +215,9 @@ services:
       context: ../e2e/mock_github
       target: runtime
     image: wab/mock-github:sim
+    environment:
+      # Its /_admin routes answer only the gateway, so no block can change what a scenario reads.
+      MOCK_ADMIN_TOKEN: ${SIM_MOCK_GITHUB_ADMIN_TOKEN:?run scripts/simulation.sh}
     networks: [sim]
     healthcheck:
       test:

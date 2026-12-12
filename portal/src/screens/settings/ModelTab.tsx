@@ -1,8 +1,9 @@
 import { useRef, useState, type FormEvent } from 'react'
 import { ApiError } from '../../api/client'
 import { useLatch } from '../../api/latch'
+import { useConnections } from '../../api/capabilityQueries'
 import { useConnectModel, useDecideAddress, useModelSettings, useSaveModel } from '../../api/queries'
-import type { ConnectIn, Connected, ModelOut, ModelSettingsView, PendingModelOut, SaveIn } from '../../api/types'
+import type { ConnectIn, Connected, ConnectionOut, ModelOut, ModelSettingsView, PendingModelOut, SaveIn } from '../../api/types'
 import { Button } from '../../ui/Button'
 import { cx } from '../../ui/cx'
 import { CheckMark, ShieldMark } from './marks'
@@ -22,6 +23,7 @@ import {
   type ProviderChoice,
 } from './settings'
 import { FieldError, History, useFocusOnNextRender, useSettingsWords } from './SettingsParts'
+import { connectionWords, type ConnectionWords } from './systems'
 import styles from './Settings.module.css'
 import { Pill } from '../../ui/Pill'
 
@@ -68,7 +70,16 @@ type Errors = Partial<Record<ModelField, string>>
 
 const describedBy = (...ids: (string | false | undefined)[]) => ids.filter(Boolean).join(' ') || undefined
 
-export function ModelTab() {
+/**
+ * What the saved model's real calls found, when that isn't that it works: the platform's words for a model that refuses its calls or
+ * that nobody answers, as Home and How it works say them. Its test when saved stays history, never a claim that it works now.
+ */
+export function modelTrouble(connection: ConnectionOut | undefined, now: Date): ConnectionWords | null {
+  if (connection?.state !== 'needs_attention' && connection?.state !== 'not_answering') return null
+  return connectionWords(connection, now)
+}
+
+export function ModelTab({ now = new Date() }: { now?: Date }) {
   const settings = useModelSettings()
   const words = useSettingsWords()
   if (settings.isPending) {
@@ -90,12 +101,13 @@ export function ModelTab() {
       </section>
     )
   }
-  return <ModelPanel view={settings.data} />
+  return <ModelPanel view={settings.data} now={now} />
 }
 
 type Verdict = 'confirm' | 'decline'
 
-function ModelPanel({ view }: { view: ModelSettingsView }) {
+function ModelPanel({ view, now }: { view: ModelSettingsView; now: Date }) {
+  const trouble = modelTrouble(useConnections().data?.connections.find((connection) => connection.id === 'model'), now)
   const [said, setSaid] = useState<string | null>(null)
   const [announced, setAnnounced] = useState('')
   const [pressed, setPressed] = useState<Verdict | null>(null)
@@ -144,7 +156,7 @@ function ModelPanel({ view }: { view: ModelSettingsView }) {
       <p className="visually-hidden" role="status">
         {announced}
       </p>
-      <CurrentModel active={view.active} said={said} />
+      <CurrentModel active={view.active} trouble={trouble} said={said} />
       {view.pending ? (
         <WaitingAddress
           pending={view.pending}
@@ -160,16 +172,17 @@ function ModelPanel({ view }: { view: ModelSettingsView }) {
   )
 }
 
-function CurrentModel({ active, said }: { active: ModelOut | null; said: string | null }) {
+function CurrentModel({ active, trouble, said }: { active: ModelOut | null; trouble: ConnectionWords | null; said: string | null }) {
   return (
     <div id={MODEL_IDS.now} tabIndex={-1} className={styles['now']}>
       {active ? (
         <>
-          <Pill tone="ok">Connected</Pill>
+          <Pill tone={trouble ? 'wait' : 'ok'}>{trouble ? trouble.label : 'Connected'}</Pill>
           <div>
             <b>
               {active.provider} · {active.model}
             </b>
+            {trouble ? <span>{trouble.text}</span> : null}
             <span className={styles['small']}>{activeModelWords(active)}</span>
           </div>
         </>

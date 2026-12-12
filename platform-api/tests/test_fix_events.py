@@ -27,6 +27,7 @@ from platform_api.monitoring import (
     current_failure,
     fix_summary,
 )
+from platform_api.monitoring.fix_events import WIDENED, handed_back_words, refused_words
 from platform_api.orchestration.runs import Failed, StepName
 from platform_api.orchestration.service import Retried
 from platform_api.shared import N8nExecutionId, RunId, UserId
@@ -164,9 +165,10 @@ async def test_a_whole_fix_goes_on_the_stopped_run_with_the_agent_as_its_actor(
         "checked the change stays inside the failed part.",
         "I ran 3 scenarios in the simulation, and 3 passed.",
         "Round 1: 3 of 3 scenarios passed.",
-        "A fix is ready as version 4. Nothing changes until an Approver approves it.",
+        "A fix is ready as version 4. Nothing changes until it is deployed to live.",
     ]
-    assert fixes[-1].data.model_dump() == {"fix_id": FIX, "version": 4, "digest": DIGEST}
+    kept = {"fix_id": FIX, "version": 4, "digest": DIGEST, "spent": None}
+    assert fixes[-1].data.model_dump() == kept
 
 
 @pytest.mark.parametrize(
@@ -286,15 +288,15 @@ async def test_a_fix_never_changes_the_run_it_is_on(postgres: PostgresUrls):
         ),
         (
             handoff(to="troubleshooter", found="not_where_it_stopped", blocks=["Read a", "Read b"]),
-            "I named the “Read a” and “Read b” blocks, but the run didn't stop there.",
+            "I named the “Read a” and “Read b” blocks, but the run didn’t stop there.",
         ),
         (
             handoff(to="troubleshooter", found="not_in_version", blocks=[]),
-            "I named a block that isn't in this workflow, so the platform didn't use it.",
+            "I named a block that isn’t in this workflow, so the platform didn’t use it.",
         ),
         (
             handoff(to="troubleshooter", found="too_wide", blocks=[]),
-            "I named more than 10 blocks, too many for one fix, so the platform didn't use them.",
+            "I named more than 10 blocks, too many for one fix, so the platform didn’t use them.",
         ),
         (
             handoff(to="troubleshooter", found="no_answer", blocks=[]),
@@ -302,22 +304,28 @@ async def test_a_fix_never_changes_the_run_it_is_on(postgres: PostgresUrls):
         ),
         (
             handoff(found="widened", widened_by="removes_a_yes"),
-            "I asked the Fix drafter to change only the “Read releases” block, but its change "
-            "removes an approval step, so the platform refused it.",
+            "The fix removed an approval step, so the platform refused it.",
+        ),
+        (
+            handoff(found="widened", widened_by="adds_a_key"),
+            "The fix touched a key, so the platform refused it.",
+        ),
+        (
+            handoff(found="widened", widened_by="reads_a_key"),
+            "The fix read where a key can be, so the platform refused it.",
         ),
         (
             handoff(found="widened", widened_by="cant_check"),
-            "I asked the Fix drafter to change only the “Read releases” block, but its change "
-            "is one the platform can't check, so the platform refused it.",
+            "The fix couldn’t be checked, so the platform refused it.",
         ),
         (
             handoff(found="not_in_catalogue"),
             "I asked the Fix drafter to change only the “Read releases” block, but its change "
-            "uses a block the platform can't run.",
+            "uses a block the platform can’t run.",
         ),
         (
             handoff(found="no_answer"),
-            "I asked the Fix drafter to change only the “Read releases” block, but it didn't "
+            "I asked the Fix drafter to change only the “Read releases” block, but it didn’t "
             "answer.",
         ),
         (
@@ -327,7 +335,7 @@ async def test_a_fix_never_changes_the_run_it_is_on(postgres: PostgresUrls):
         ),
         (
             handoff(to="scenario_writer", found="refused", blocks=[]),
-            "I asked the Scenario writer for scenarios, but they didn't fit this workflow.",
+            "I asked the Scenario writer for scenarios, but they didn’t fit this workflow.",
         ),
         (
             handoff(to="simulation", found="ran", blocks=[], passed=0, scenarios=1),
@@ -335,29 +343,38 @@ async def test_a_fix_never_changes_the_run_it_is_on(postgres: PostgresUrls):
         ),
         (
             handoff(to="simulation", found="no_answer", blocks=[]),
-            "I tried to run the scenarios in the simulation, but it didn't answer.",
+            "I tried to run the scenarios in the simulation, but it didn’t answer.",
         ),
         (
             handoff(to="checker", found="failed", blocks=[]),
-            "The platform checked the fixed version, and it didn't pass.",
+            "The platform checked the fixed version, and it didn’t pass.",
         ),
-        (round_(2, passed=3), "Round 2: 3 of 3 scenarios passed, more than before."),
+        (round_(2, passed=3), "Round 2: 3 of 3 scenarios passed, better than before."),
         (
             round_(3, passed=1, progress=False),
             "Round 3: 1 of 3 scenarios passed, no better than before.",
         ),
         (
             FixHandedBackData(fix_id=FIX, why="no_answer"),
-            "I couldn't fix this. The Fix drafter didn't answer. Nothing was changed.",
+            "I couldn’t fix this. The Fix drafter didn’t answer. Nothing changed.",
         ),
         (
             FixHandedBackData(fix_id=FIX, why="widened"),
-            "I couldn't fix this. The change went further than the failed part. Nothing was "
-            "changed.",
+            "I couldn’t fix this. The fix did more than a fix may do, so the platform refused it. "
+            "Nothing changed.",
+        ),
+        (
+            FixHandedBackData(fix_id=FIX, why="widened", widened_by="adds_a_write"),
+            "I couldn’t fix this. The fix changed what a block does, so the platform refused it. "
+            "Nothing changed.",
+        ),
+        (
+            handoff(found="widened", widened_by="adds_a_write"),
+            "The fix changed what a block does, so the platform refused it.",
         ),
         (
             FixHandedBackData(fix_id=FIX, why="round_limit"),
-            "I couldn't fix this. I reached the limit of 3 rounds. Nothing was changed.",
+            "I couldn’t fix this. I reached the limit of 3 rounds. Nothing changed.",
         ),
     ],
 )
@@ -517,8 +534,52 @@ def test_a_hand_off_out_of_bounds_is_refused(fields: dict[str, Any]):
         pytest.param(
             lambda: FixHandedBackData.model_validate({"fix_id": FIX, "why": "x"}), id="unknown-why"
         ),
+        pytest.param(
+            lambda: FixHandedBackData.model_validate(
+                {"fix_id": FIX, "why": "no_progress", "spent": {"calls": -1, "dollars": 0}}
+            ),
+            id="fewer-than-no-calls",
+        ),
+        pytest.param(
+            lambda: FixProposedData.model_validate(
+                {"fix_id": FIX, "version": 2, "digest": DIGEST, "spent": {"calls": 1}}
+            ),
+            id="calls-without-their-cost",
+        ),
     ],
 )
 def test_other_fix_events_out_of_bounds_are_refused(build: Any):
     with pytest.raises(ValidationError):
         build()
+
+
+@pytest.mark.parametrize("by", list(WIDENED))
+def test_a_widened_fix_gives_one_reason_in_the_same_words_in_its_hand_off_and_hand_back(by: Any):
+    """Walk 11, major 1: the hand-off said "adds a write" and the hand-back "went further than
+    the failed part". Both say the reason code found, from one table."""
+    refused = refused_words(by)
+    assert f"{refused}." == fix_summary(handoff(found="widened", widened_by=by))
+    back = FixHandedBackData(fix_id=FIX, why="widened", widened_by=by)
+    assert (
+        fix_summary(back)
+        == f"I couldn’t fix this. {handed_back_words('widened', by)} Nothing changed."
+    )
+    assert handed_back_words("widened", by) == f"{refused}."
+
+
+def test_a_hand_back_names_how_a_change_widened_only_when_it_did():
+    with pytest.raises(ValidationError):
+        FixHandedBackData(fix_id=FIX, why="no_progress", widened_by="adds_a_write")
+
+
+def test_a_fix_s_end_keeps_its_model_calls_and_their_cost_and_its_words_stay_as_they_were():
+    """Walk 8: the end of a fix records what it spent on AI models, which the fix's page shows.
+    The log's sentence is unchanged."""
+    spent = {"calls": 4, "dollars": 0.0312}
+    proposed = FixProposedData.model_validate(
+        {"fix_id": FIX, "version": 2, "digest": DIGEST, "spent": spent}
+    )
+    back = FixHandedBackData.model_validate({"fix_id": FIX, "why": "no_progress", "spent": spent})
+    for data in (proposed, back):
+        assert data.model_dump(mode="json")["spent"] == spent
+    assert fix_summary(back) == fix_summary(back.model_copy(update={"spent": None}))

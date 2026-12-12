@@ -6,6 +6,9 @@ import { StepLine, type StepDraw } from '../../ui/StepLine'
 import { FROM_LIST } from '../../ui/fromList'
 import { StatusPills } from '../workflows/Status'
 import { lastRunParts, NO_RUNS, workflowPath } from '../workflows/workflow'
+import { draftedPath, draftedPill, draftedRowWords } from '../drafted/drafted'
+import { Pill } from '../../ui/Pill'
+import type { DraftedItemView } from '../../api/types'
 import type { Board as BoardOf, Tile } from './boardTiles'
 import styles from './Board.module.css'
 
@@ -18,8 +21,8 @@ interface TileProps {
 
 /**
  * One workflow as the sketch draws it: its name and its one pill, its last run as the small step line, then when it runs next and
- * when it last ran. The whole tile is one link. Why a workflow needs the person is said once, in Needs you, so a tile has only its pill.
- * With no step line, because the run could not be read, the tile says how the run went in words and draws no dots.
+ * how it last went, as the sketch says it ("Today 8:00: changed nothing"). The whole tile is one link. Why a workflow needs the person is said once, in Needs you, so a stopped run's tile has only its pill and the time.
+ * With no step line, because the run could not be read, the tile draws no dots.
  */
 function WorkflowTile({ tile, steps, now, nameOf }: TileProps) {
   const { useCase, next } = tile
@@ -43,9 +46,35 @@ function WorkflowTile({ tile, steps, now, nameOf }: TileProps) {
             </>
           ) : null}
           <b>Last run</b>
-          <span>{last ? (steps ? last.when : `${last.when}: ${last.what}`) : NO_RUNS}</span>
+          <span>{last ? (last.stopped && steps ? last.when : `${last.when}: ${last.what}`) : NO_RUNS}</span>
         </span>
       </OpenLink>
+    </li>
+  )
+}
+
+/**
+ * A drafted workflow sent for approval: its name, its card's pill, and where it stands in its row's words on Workflows, with no label,
+ * as that row has none. A draft has not run, so the line is never its last run. It opens its card in the chat.
+ */
+function DraftedTile({ item, now }: { item: DraftedItemView; now: Date }) {
+  const ids = useId()
+  const { name, sub } = draftedRowWords(item, now)
+  const pill = draftedPill(item.state, item.in_n8n)
+  return (
+    <li className={styles['cell']} data-drafted-id={item.drafted_id}>
+      <Link to={draftedPath(item.drafted_id)} className={styles['tile']} aria-labelledby={`${ids}-name`} aria-describedby={`${ids}-meta`}>
+        <span className={styles['top']}>
+          <b id={`${ids}-name`} className={styles['name']}>
+            {name}
+          </b>
+          <Pill tone={pill.tone}>{pill.label}</Pill>
+        </span>
+        <span className={styles['steps']} />
+        <span id={`${ids}-meta`} className={`${styles['meta']} ${styles['metaLine']}`}>
+          {sub}
+        </span>
+      </Link>
     </li>
   )
 }
@@ -69,11 +98,14 @@ export function Board({ board, steps, now, heading, nameOf }: BoardProps) {
         <h2 id={headingId}>
           {heading} <span className={styles['count']}>{board.total}</span>
         </h2>
-        {board.total > board.tiles.length ? <Link to="/workflows">See all on Workflows</Link> : null}
+        {board.total > board.tiles.length + board.drafted.length ? <Link to="/workflows">See all on Workflows</Link> : null}
       </div>
       <ul className={styles['tiles']} data-board>
         {board.tiles.map((tile) => (
           <WorkflowTile key={tile.useCase.use_case_id} tile={tile} steps={steps.get(tile.useCase.use_case_id)} now={now} nameOf={nameOf} />
+        ))}
+        {board.drafted.map((item) => (
+          <DraftedTile key={item.drafted_id} item={item} now={now} />
         ))}
       </ul>
     </section>

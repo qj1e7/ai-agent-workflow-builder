@@ -1,0 +1,17 @@
+{
+ "status": "success",
+ "Ask tries": [
+  "success"
+ ],
+ "Ask left by": [
+  "Yes"
+ ],
+ "ran after the Ask": [
+  "Slow after Yes",
+  "Post after Yes"
+ ],
+ "stub heard": [
+  "calls/ask from execution 8 (mode webhook)",
+  "post /changed/yes"
+ ]
+}

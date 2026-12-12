@@ -308,3 +308,110 @@ def test_a_ticket_in_words_that_name_no_jira_project_reads_no_project():
     card = answer.alternative if isinstance(answer, CantAnswer) else answer
     assert isinstance(card, SetupCardAnswer | PartAnswer), answer
     assert rows(card)["where"][1] == "missing"
+
+
+REACT_TICKET = TicketRead(creates=True, says="list", said="create a jira ticket")
+REACT_THEN = " and create a jira ticket in MOCK every day at 8am"
+
+
+def react(software: str) -> TaskRead:
+    """The model's read of the local stack's react request (6 Dec walk), as its card shows it."""
+    return read(
+        software=software,
+        watchlist_word="version",
+        schedule="every day at 8am",
+        ticket=REACT_TICKET,
+        place=PlaceRead(project="MOCK", said="in MOCK"),
+    )
+
+
+@pytest.mark.parametrize(
+    ("said", "software"),
+    [
+        ("i would like to keep track of the react js version", "react js"),
+        ("I'd like to keep track of the React version", "React"),
+        ("keep track of the React version", "React"),
+        ("track react js releases", "react js"),
+        ("monitor the version of react", "react"),
+    ],
+)
+def test_keeping_track_of_the_software_is_the_cards_own_watch(said: str, software: str):
+    """6 Dec walk: "i would like to keep track of the react js version" came back as a part the
+    Planner didn't follow, though it is the card's Watch line. "I" asks for nothing more than
+    "we" does."""
+    task = said + REACT_THEN
+    fields = react(software)
+    answer = answer_of(fields, task, facts())
+    assert isinstance(answer, SetupCardAnswer), answer
+    assert rows(answer)["look_for"][0] == f"New releases of {software}"
+    assert [p.text for p in parts_of(fields, task, answer) if p.mark == "cant"] == []
+
+
+@pytest.mark.parametrize(
+    "said",
+    [
+        "i would like to keep track of the react js version and its security advisories",
+        "i would like to keep track of the react js version for our mobile app",
+    ],
+)
+def test_keeping_track_with_more_than_the_card_holds_still_comes_back(said: str):
+    """The watch's own words are held, never a word that asks for more."""
+    task = said + REACT_THEN
+    fields = react("react js")
+    answer = answer_of(fields, task, facts())
+    cant = [p.text for p in parts_of(fields, task, answer) if p.mark == "cant"]
+    assert not isinstance(answer, SetupCardAnswer) or cant, answer
+    assert any("advisories" in c or "mobile app" in c for c in cant), cant
+
+
+@pytest.mark.parametrize(
+    ("said", "software", "named"),
+    [
+        ("i would like to keep track of the react js version", "react", "react js"),
+        ("track vue.js releases", "Vue", "vue.js"),
+        ("track d3.js's releases", "d3", "d3.js"),
+        ("monitor the version of React JS", "react", "React JS"),
+    ],
+)
+@pytest.mark.parametrize("then", ["", REACT_THEN])
+def test_js_after_the_name_is_the_name_whatever_the_model_read(
+    said: str, software: str, named: str, then: str
+):
+    """I13: the model read "react" where the request wrote "react js", so "js" came back as a part
+    the Planner didn't follow. The Watch line names the software as the request wrote it, so it
+    holds "js" and nothing is dropped."""
+    task = said + then
+    fields = react(software) if then else read(software=software, watchlist_word="version")
+    answer = answer_of(fields, task, facts())
+    assert [p.text for p in parts_of(fields, task, answer) if p.mark == "cant"] == []
+    card = answer if isinstance(answer, SetupCardAnswer | PartAnswer) else None
+    assert card is not None, answer
+    assert rows(card)["look_for"][0] == f"New releases of {named}"
+
+
+@pytest.mark.parametrize(
+    ("said", "software", "left"),
+    [
+        ("track react native releases", "react", "native"),
+        ("track the react js security releases", "react", "security"),
+        ("track react releases in our js app", "react", "js app"),
+    ],
+)
+def test_a_word_that_makes_it_another_software_or_asks_for_more_still_comes_back(
+    said: str, software: str, left: str
+):
+    task = said + REACT_THEN
+    fields = react(software)
+    answer = answer_of(fields, task, facts())
+    cant = [p.text for p in parts_of(fields, task, answer) if p.mark == "cant"]
+    assert any(left in c for c in cant), cant
+
+
+def test_js_after_the_name_of_watched_software_is_still_the_watched_one():
+    """The Watchlist holds React, so "react js" asks for nothing it doesn't already do."""
+    said = "keep track of react js releases"
+    plain, with_js = (
+        answer_of(read(software="react", watchlist_word="releases"), words, facts("React"))
+        for words in ("keep track of react releases", said)
+    )
+    assert type(with_js) is type(plain), with_js

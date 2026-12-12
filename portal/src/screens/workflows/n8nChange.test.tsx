@@ -7,7 +7,7 @@ import { ApiProvider } from '../../api/context'
 import { createDevSession } from '../../api/session'
 import type { N8nBlockView, UseCaseView, VersionView } from '../../api/types'
 import { StatusBanner } from './Banner'
-import { backToVersionToast, madeWords, needsFix, refusedBanner, writeWords, yesBackToast } from './n8nChange'
+import { backToVersionToast, madeWords, needsFix } from './n8nChange'
 import { StatusPills } from './Status'
 import { Versions } from './Versions'
 import { setTeamZone } from './times'
@@ -24,30 +24,23 @@ const facts = (useCase: UseCaseView, viewer: Viewer = ALICE) => ({ useCase, view
 const text = (html: string) => html.replace(/<[^>]*>/g, ' ').replaceAll('&#x27;', "'").replace(/\s+/g, ' ').trim()
 
 describe('the workflow page’s banner for a graded version', () => {
-  it('says writes are refused before the ticket, with Add the yes back for an Operator', () => {
-    const refused = { ...on, grade: 'writes_refused', blocks: [block('read', 'Check releases'), block('write', 'Create ticket')] } as UseCaseView
-    expect(bannerOf(facts(refused))).toEqual({ tone: 'bad', text: 'Writes refused: there’s no approval step before the ticket.', action: { kind: 'yes' } })
-    expect(bannerOf(facts(refused, BOB)).action).toBeNull()
-  })
-
-  it('names the write block when it is not the ticket', () => {
-    expect(refusedBanner([block('write', 'Create tickets')])).toBe('Writes refused: there’s no approval step before the tickets.')
-    expect(refusedBanner([block('write', 'Post a comment')])).toBe('Writes refused: there’s no approval step before “Post a comment”.')
-    expect(writeWords([])).toBe('the write')
-    expect(writeWords(undefined)).toBe('the write')
+  it('offers no way to add the step back: a version with a write and no approval step can run, so the banner leaves it to the usual one', () => {
+    const noStep = { ...on, grade: 'can_run', blocks: [block('read', 'Check releases'), block('write', 'Create ticket')] } as UseCaseView
+    expect(bannerOf(facts(noStep)).tone).toBe('ok')
+    expect(bannerOf(facts(noStep)).action).toBeNull()
   })
 
   it('says what a version that needs a fix must have fixed, in the safety checker’s words, and offers Undo to the version before', () => {
-    const fix = { ...on, grade: 'needs_a_fix', findings: ['“Send email” is not a block we run.', 'Another.'] } as UseCaseView
+    const fix = { ...on, grade: 'cant_run', findings: ['“Send email” is not a block we run.', 'Another.'] } as UseCaseView
     expect(bannerOf(facts(fix))).toEqual({ tone: 'bad', text: 'Needs a fix: “Send email” is not a block we run. Another.', action: { kind: 'undo', to: 3, inUse: 4 } })
   })
 
   it('says the findings and who can clear them, with nothing to press, when the page has no fix of its own to offer', () => {
-    const fix = { ...on, grade: 'needs_a_fix', findings: ['“Send email” is not a block we run.'] } as UseCaseView
-    const said = { tone: 'bad', text: 'Needs a fix: “Send email” is not a block we run. Anyone with n8n access can fix it in n8n.', action: null }
+    const fix = { ...on, grade: 'cant_run', findings: ['“Send email” is not a block we run.'] } as UseCaseView
+    const said = { tone: 'bad', text: 'Needs a fix: “Send email” is not a block we run. An Operator can change it through a sandbox copy.', action: null }
     expect(bannerOf(facts({ ...fix, version: 1 })), 'there is no version before the first').toEqual(said)
     expect(bannerOf(facts(fix, BOB)), 'an Approver reads the findings too').toEqual(said)
-    expect(bannerOf(facts({ ...fix, version: 1, findings: [] })).text, 'with no finding on record').toBe('Needs a fix: it can’t run as the platform expects. Anyone with n8n access can fix it in n8n.')
+    expect(bannerOf(facts({ ...fix, version: 1, findings: [] })).text, 'with no finding on record').toBe('Needs a fix: it can’t run as the platform expects. An Operator can change it through a sandbox copy.')
   })
 
   it('draws the findings alone, with no link or button', () => {
@@ -64,7 +57,7 @@ describe('the workflow page’s banner for a graded version', () => {
     afterEach(() => setTeamZone(undefined))
     const findings = ['It does not run on London time. Save its schedule again, or change its time zone in n8n.']
     const singapore = { day: 'monday', at: '09:00', time_zone: 'Asia/Singapore', owner_name: 'Alice', held: null } as const
-    const offZone = { ...on, grade: 'needs_a_fix', findings, schedule: singapore } as UseCaseView
+    const offZone = { ...on, grade: 'cant_run', findings, schedule: singapore } as UseCaseView
 
     it('offers to save the schedule again, which lays it out on the team’s zone, never Undo to a version on the old one', () => {
       setTeamZone('Europe/London')
@@ -88,39 +81,26 @@ describe('the workflow page’s banner for a graded version', () => {
   })
 
   it('says a workflow deleted in n8n will not run again, with no action, and says it before anything else', () => {
-    const gone = { ...on, grade: 'writes_refused', deleted_in_n8n_at: '2026-11-09T01:00:00Z' } as UseCaseView
+    const gone = { ...on, grade: 'cant_run', deleted_in_n8n_at: '2026-11-09T01:00:00Z' } as UseCaseView
     expect(bannerOf(facts(gone))).toEqual({ tone: 'off', text: 'Deleted in n8n. It won’t run again. Its runs and versions are kept.', action: null })
   })
 
-  it('offers nothing the platform would refuse while someone has it open in n8n, so the hold line can say why', () => {
-    const held = { id: 'carol', name: 'Carol', since: '2026-11-09T02:02:00Z' }
-    const fix = { ...on, grade: 'needs_a_fix', findings: ['“Send email” is not a block we run.'], held_in_n8n: held } as UseCaseView
-    expect(bannerOf(facts(fix)), 'Undo would publish, so the banner says the findings and who can clear them').toEqual({ tone: 'bad', text: 'Needs a fix: “Send email” is not a block we run. Anyone with n8n access can fix it in n8n.', action: null })
-    setTeamZone('Europe/London')
-    expect(bannerOf(facts({ ...fix, schedule: { day: 'monday', at: '09:00', time_zone: 'Asia/Singapore', owner_name: 'Alice', held: null } })).action, 'so would Save the schedule again').toBeNull()
-    setTeamZone(undefined)
-    expect(bannerOf(facts({ ...fix, grade: 'writes_refused' })).action).toBeNull()
-    expect(bannerOf(facts({ ...on, state: 'paused', held_in_n8n: held })).action, 'Resume would publish').toBeNull()
-  })
-
   it('leaves a safe version to the usual banner', () => {
-    expect(bannerOf(facts({ ...on, grade: 'safe' })).tone).toBe('ok')
+    expect(bannerOf(facts({ ...on, grade: 'can_run' })).tone).toBe('ok')
   })
 
-  it('draws Add the yes back as the main button and Undo as the quiet one', () => {
-    const html = (action: Parameters<typeof StatusBanner>[0]['banner']['action']) =>
-      renderToStaticMarkup(<StatusBanner banner={{ tone: 'bad', text: 'x', action }} resuming={false} onResume={() => undefined} />)
-    expect(html({ kind: 'yes' })).toMatch(/_primary_[^>]*>Add the approval step back/)
-    expect(text(html({ kind: 'undo', to: 3, inUse: 4 }))).toContain('Undo')
-    expect(html({ kind: 'undo', to: 3, inUse: 4 })).not.toMatch(/_primary_/)
+  it('draws Undo as the quiet button', () => {
+    const html = renderToStaticMarkup(<StatusBanner banner={{ tone: 'bad', text: 'x', action: { kind: 'undo', to: 3, inUse: 4 } }} resuming={false} onResume={() => undefined} />)
+    expect(text(html)).toContain('Undo')
+    expect(html).not.toMatch(/_primary_/)
   })
 
   it('says the same words as the chat card for each grade', () => {
-    expect(needsFix({ grade: 'safe' })).toBe(false)
+    expect(needsFix({ grade: 'can_run' })).toBe(false)
     expect(needsFix({ grade: null })).toBe(false)
     expect(needsFix({})).toBe(false)
-    expect(needsFix({ grade: 'writes_refused' })).toBe(true)
-    expect(needsFix({ grade: 'needs_a_fix' })).toBe(true)
+    expect(needsFix({ grade: 'cant_run' })).toBe(true)
+    expect(needsFix({ grade: 'cant_run' })).toBe(true)
   })
 })
 
@@ -152,10 +132,21 @@ describe('the Versions words', () => {
 
   it('says a roll back and a yes put back in the sketch’s words', () => {
     expect(madeWords({ made: 'rolled_back', rolled_back_to: 2 })).toBe('Rolled back to version 2')
-    expect(madeWords({ made: 'yes_put_back' })).toBe('Put “Ask for approval” back')
+    expect(madeWords({ made: 'yes_put_back' })).toBe('Put “Ask an Approver” back')
     expect(madeWords({ made: 'moved_to_n8n' })).toBe('Moved to its own n8n workflow')
     expect(versionLine(version({ made: 'rolled_back', rolled_back_to: 2 }), NOW, nameOf)).toBe('Today, 9:00. Rolled back to version 2. Alice Tan.')
     expect(madeWords({ made: null })).toBeNull()
+  })
+
+  it('says what a change through a sandbox copy changed, in its approval’s words, never a guess at what it changed', () => {
+    const changed = version({ made: 'changed', changes: ['Now runs every Monday at 11:00.'] })
+    expect(versionLine(changed, NOW, nameOf)).toBe('Today, 9:00. Changed through a sandbox copy. Now runs every Monday at 11:00. Alice Tan.')
+    expect(versionLine(version({ made: 'changed', changes: [] }), NOW, nameOf)).toBe('Today, 9:00. Changed through a sandbox copy. Alice Tan.')
+  })
+
+  it('says a version a fix put live is a fix, with what it changed', () => {
+    const fixed = version({ made: 'fixed', changes: ['Changed “Read new releases”.'] })
+    expect(versionLine(fixed, NOW, nameOf)).toBe('Today, 9:00. Fixed after a stopped run. Changed “Read new releases”. Alice Tan.')
   })
 
   it('names nobody for settings saved in n8n, because n8n names nobody', () => {
@@ -163,21 +154,20 @@ describe('the Versions words', () => {
     expect(versionLine(saved, NOW, nameOf)).toBe('Today, 9:00. Changed its settings: the error workflow. Saved in n8n, with nothing published.')
   })
 
-  it('says what a roll back and a yes put back did, as the sketch’s messages', () => {
+  it('says what a roll back did, as the sketch’s message', () => {
     expect(backToVersionToast(2, 5)).toBe('Back to version 2, saved as version 5.')
-    expect(yesBackToast(5)).toBe('Version 5 has the approval step back.')
   })
 })
 
 describe('Roll back in the versions list', () => {
   const versions: VersionView[] = [
-    { version: 4, at: '2026-11-09T01:00:00Z', by: 'alice', via: null, change: null, undid: null, running: true, publisher_unknown: false, made: 'published_in_n8n', grade: 'writes_refused', changes: ['Deleted “Ask for a yes”.'] },
-    { version: 3, at: '2026-11-08T01:00:00Z', by: 'alice', via: 'page', change: null, undid: null, running: false, publisher_unknown: false, grade: 'safe' },
+    { version: 4, at: '2026-11-09T01:00:00Z', by: 'alice', via: null, change: null, undid: null, running: true, publisher_unknown: false, made: 'published_in_n8n', grade: 'cant_run', changes: ['Deleted “Ask for a yes”.'] },
+    { version: 3, at: '2026-11-08T01:00:00Z', by: 'alice', via: 'page', change: null, undid: null, running: false, publisher_unknown: false, grade: 'can_run' },
     { version: 2, at: '2026-11-07T01:00:00Z', by: 'alice', via: 'page', change: null, undid: null, running: false, publisher_unknown: false },
   ]
-  const draw = (operator: boolean, rows: VersionView[] = versions, held: UseCaseView['held_in_n8n'] = null) => {
+  const draw = (operator: boolean, rows: VersionView[] = versions) => {
     const session = createDevSession(null)
-    const useCase = { ...on, version: 4, held_in_n8n: held }
+    const useCase = { ...on, version: 4 }
     const queryClient = new QueryClient({ defaultOptions: { queries: { retryOnMount: false } } })
     queryClient.setQueryData(['versions', session.cacheScope(), useCase.use_case_id, 4], rows)
     return renderToStaticMarkup(
@@ -200,15 +190,47 @@ describe('Roll back in the versions list', () => {
     expect(rollBacks(draw(false))).toEqual([])
   })
 
-  it('shows no Roll back while someone has it open in n8n, which would refuse it', () => {
-    expect(rollBacks(draw(true, versions, { id: 'carol', name: 'Carol', since: '2026-11-09T02:02:00Z' }))).toEqual([])
-  })
-
   it('shows none on a workflow that runs on the shared n8n workflow', () => {
     expect(rollBacks(draw(true, versions.map((row) => ({ ...row, grade: null }))))).toEqual([])
   })
 
   it('says what made each version', () => {
     expect(text(draw(true))).toContain('Changed in n8n. Deleted “Ask for a yes”. Alice Tan.')
+  })
+})
+
+describe('a draft’s versions (I1, walk 12 Dec 2026)', () => {
+  const draft = { ...BASE, state: 'draft', version: 2, last_run: null } as UseCaseView
+  const versions: VersionView[] = [
+    { version: 2, at: '2026-11-09T01:00:00Z', by: 'carol', via: 'page', change: null, undid: null, running: false, publisher_unknown: false, made: 'changed', grade: 'can_run', changes: ['Now runs every day at 9:00.'] },
+    { version: 1, at: '2026-11-08T01:00:00Z', by: null, via: null, change: null, undid: null, running: false, publisher_unknown: false, grade: 'can_run' },
+  ]
+  const html = (() => {
+    const session = createDevSession(null)
+    const queryClient = new QueryClient({ defaultOptions: { queries: { retryOnMount: false } } })
+    queryClient.setQueryData(['versions', session.cacheScope(), draft.use_case_id, 2], versions)
+    return renderToStaticMarkup(
+      <QueryClientProvider client={queryClient}>
+        <ApiProvider session={session} platformFetch={fetch} origin="http://portal.test">
+          <MemoryRouter>
+            <Versions useCase={draft} now={NOW} nameOf={nameOf} operator say={() => undefined} />
+          </MemoryRouter>
+        </ApiProvider>
+      </QueryClientProvider>,
+    )
+  })()
+
+  it('lists the edit kept in the sandbox as a version, with who made it, when and what changed, as a live workflow’s list does', () => {
+    expect(text(html)).toContain('Version 2 Today, 9:00. Changed through a sandbox copy. Now runs every day at 9:00. Carol.')
+  })
+
+  it('says version 1 is the one it was set up with, since a draft was never turned on', () => {
+    expect(text(html)).toContain('Version 1 The version it was set up with.')
+    expect(text(html)).not.toContain('turned on')
+  })
+
+  it('has no version in use and no Roll back, since a draft runs nothing and the platform refuses a roll back of one', () => {
+    expect(text(html)).not.toContain('in use')
+    expect(html).not.toContain('Roll back')
   })
 })

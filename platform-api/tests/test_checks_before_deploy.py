@@ -1,0 +1,449 @@
+"""Checks before deploy (DG14): one line for each place a draft names and each system n8n's own
+blocks use, read through the team's keys. Deploy to live waits until every line passes."""
+
+from collections.abc import AsyncIterator, Mapping, Sequence
+from dataclasses import dataclass, field, replace
+from typing import Any
+
+import httpx
+import pytest
+
+from platform_api.app import create_app
+from platform_api.auth import DEV_PEOPLE
+from platform_api.builder.checks_before_deploy import (
+    REPO_WAITS,
+    WAITS,
+    PlaceToCheck,
+    SystemNow,
+    checks_for,
+    checks_wait,
+    place_check,
+    places_named,
+    system_check,
+    version_checks,
+)
+from platform_api.builder.drafted_workflows import DraftedWorkflows, stop_words
+from platform_api.builder.place_links import Found, LinkKind, Named, NotAdded, PlaceKind, Unreached
+from platform_api.builder.team_defaults import TeamDefaults
+from platform_api.builder.workflow_report import Flag, Quoted, Touch
+from platform_api.db import Database
+from platform_api.orchestration import CantRun, NeedsAnAnswer, NeedsASetting
+from platform_api.orchestration.deploy_approvals import DeployApprovals
+from platform_api.orchestration.people_store import People
+from platform_api.orchestration.system_github import FOLLOWS_FOR
+from platform_api.shared import TEAM_TIME_ZONE
+from tests.conftest import PostgresUrls
+from tests.support import LOCAL_ENV
+from tests.test_drafted_workflows import (
+    Channel,
+    Channels,
+    Drafter,
+    Editors,
+    Facts,
+    Lab,
+    N8n,
+    Sandbox,
+    deploys_for,
+)
+from tests.test_workflow_report import fastapi, report_of
+
+pytestmark = pytest.mark.anyio
+
+REPO = "langchain-ai/langgraph"
+
+
+@dataclass
+class FakePlaces:
+    """What the team's keys reach, as a test sets it: each place by kind, each system's state,
+    and the hosts a link must name."""
+
+    places: dict[tuple[str, str], Found] = field(
+        default_factory=lambda: {("repository", REPO): Named(REPO, REPO)}
+    )
+    systems: dict[str, SystemNow] = field(
+        default_factory=lambda: {
+            "GitHub": SystemNow("working", "github"),
+            "Jira": SystemNow("working", "jira"),
+            "Slack": SystemNow("not_added", "slack"),
+        }
+    )
+    projects: Sequence[Named] | Unreached | NotAdded = field(
+        default_factory=lambda: [
+            Named("MOCK", "Practice board"),
+            Named("SUP", "Support"),
+            Named("OPS", "Operations"),
+        ]
+    )
+    hosts: dict[str, str] = field(
+        default_factory=lambda: {
+            "jira_project": "codesparks.atlassian.net",
+            "confluence_page": "codesparks.atlassian.net",
+            "repository": "github.com",
+        }
+    )
+    lists: dict[str, Sequence[Named] | Unreached | NotAdded] = field(
+        default_factory=lambda: {"repository": NotAdded(), "confluence_page": NotAdded()}
+    )
+    """What each other system's key can see, by kind."""
+    asked: list[tuple[str, str]] = field(default_factory=list[tuple[str, str]])
+    practice: frozenset[str] | None = frozenset()
+    """The hosts only the sandbox reaches, or None as a sandbox that didn't answer."""
+
+    async def practice_hosts(self) -> frozenset[str] | None:
+        return self.practice
+
+    async def host(self, kind: LinkKind) -> str | None:
+        return self.hosts.get(kind)
+
+    async def find(self, kind: PlaceKind, value: str) -> Found:
+        self.asked.append((kind, value))
+        if (kind, value) in self.places:
+            return self.places[(kind, value)]
+        if kind == "jira_project" and isinstance(self.projects, Sequence):
+            return next((p for p in self.projects if p.value == value), None)
+        return None
+
+    async def listed(self, kind: LinkKind) -> Sequence[Named] | Unreached | NotAdded:
+        return self.projects if kind == "jira_project" else self.lists[kind]
+
+    async def now(self) -> Mapping[str, SystemNow]:
+        return self.systems
+
+
+@dataclass
+class PlacesLab:
+    lab: Lab
+    places: FakePlaces
+    defaults: TeamDefaults
+
+
+@pytest.fixture
+async def places_lab(postgres: PostgresUrls, db: Database) -> AsyncIterator[PlacesLab]:
+    """The drafted workflows' lab of tests/test_drafted_workflows.py, with what the team's keys
+    reach and the team's defaults."""
+    people = People(db)
+    assert await people.seed_dev(DEV_PEOPLE)
+    channel, drafter, n8n = Channel(), Drafter(), N8n()
+    sandbox, editors, facts = Sandbox(), Editors(), Facts()
+    places = FakePlaces()
+    defaults = TeamDefaults(db, places, ["MOCK"], TEAM_TIME_ZONE.key)
+    await defaults.seed("MOCK")
+    approvals = DeployApprovals(db, channel, people, "https://portal.example", TEAM_TIME_ZONE)
+    drafted = DraftedWorkflows(
+        db,
+        drafter,
+        approvals,
+        facts,
+        n8n,
+        "https://portal.example",
+        TEAM_TIME_ZONE.key,
+        Channels(),
+        editors,
+        sandbox=sandbox,
+        places=places,
+        defaults=defaults,
+    )
+    approvals.serve(drafted)
+    deploys, trials, switch = deploys_for(db, approvals, drafted, people)
+    app = create_app(LOCAL_ENV)
+    app.state.people = people
+    app.state.drafted = drafted
+    app.state.approval_switch = switch
+    app.state.team_defaults = defaults
+    transport = httpx.ASGITransport(app=app)
+    async with httpx.AsyncClient(transport=transport, base_url="http://test") as client:
+        lab = Lab(
+            db,
+            drafted,
+            approvals,
+            drafter,
+            n8n,
+            channel,
+            client,
+            sandbox,
+            editors,
+            facts,
+            deploys=deploys,
+            trials=trials,
+            switch=switch,
+        )
+        yield PlacesLab(lab, places, defaults)
+    await drafted.settle()
+
+
+CHANNEL = PlaceToCheck("channel_1", "channel", "#eng-housekeeping")
+
+
+def calling(url: str) -> dict[str, Any]:
+    """A release check with an HTTP Request after its write, written to call `url`."""
+    document = fastapi()
+    document["nodes"].append(
+        {
+            "name": "HTTP Request",
+            "type": "n8n-nodes-base.httpRequest",
+            "typeVersion": 4.2,
+            "position": [0, 0],
+            "parameters": {"url": url},
+        }
+    )
+    document["connections"]["Create ticket"] = {
+        "main": [[{"node": "HTTP Request", "type": "main", "index": 0}]]
+    }
+    return document
+
+
+def reaching(practice: frozenset[str] | None) -> FakePlaces:
+    fastapi_repo = ("repository", "fastapi/fastapi")
+    return FakePlaces({fastapi_repo: Named(*fastapi_repo[1:] * 2)}, practice=practice)
+
+
+async def test_a_block_that_calls_a_practice_address_only_the_sandbox_reaches_stops_the_deploy():
+    """Walk 5: "Weekly closed tickets to Teams" went live with an HTTP Request to mock-github, a
+    practice mock only the sandbox reaches, so the live n8n can't resolve it and its runs fail."""
+    practice = calling("http://mock-github:8200/repos/langchain-ai/langgraph/releases")
+    places = reaching(frozenset({"mock-github"}))
+    checks = await version_checks(places, practice, report_of(practice))
+    [line] = [c for c in checks if not c.passed]
+    assert (line.state, line.setting) == ("not_found", None)
+    assert line.words == (
+        "“HTTP Request” calls mock-github, a practice address that live runs can’t reach. Change "
+        "it to the real address through a sandbox copy."
+    )
+    assert line.words.count("sandbox") == 1, "W9a's open point 6: it said sandbox twice"
+    assert checks_wait(checks) == "Fix 1 check first"
+
+    real = calling("https://api.github.com/repos/langchain-ai/langgraph/releases")
+    assert all(c.passed for c in await version_checks(places, real, report_of(real)))
+    [unsure] = [
+        c
+        for c in await version_checks(reaching(None), practice, report_of(practice))
+        if not c.passed
+    ]
+    assert unsure.state == "no_answer"
+    assert unsure.words == (
+        "The sandbox didn’t answer, so I can’t check that “HTTP Request” calls a real address."
+    )
+
+
+SANDBOX_WAITS = (
+    "The sandbox didn’t answer, so I can’t tell a practice address from a real one, and Deploy "
+    "to live waits until I can."
+)
+
+
+async def test_while_the_sandbox_doesn_t_answer_deploy_to_live_says_why_once_for_every_block():
+    """Walk 5 review, m5: while the sandbox doesn't answer, each block that calls a written
+    address keeps its own line, and the deploy page says once why Deploy to live waits for them,
+    where it would say to fix them, which nobody can."""
+    document = calling("https://api.github.com/repos/langchain-ai/langgraph/releases")
+    fetch = {**document["nodes"][-1], "name": "Fetch notes"}
+    document["nodes"].append(fetch | {"parameters": {"url": "https://example.org/notes"}})
+    unsure = [
+        c
+        for c in await version_checks(reaching(None), document, report_of(document))
+        if not c.passed
+    ]
+
+    assert [c.state for c in unsure] == ["no_answer", "no_answer"]
+    assert checks_wait(unsure) == SANDBOX_WAITS
+    missing = place_check(PlaceToCheck("jira_project", "jira_project", "NOPE"), None, None)
+    assert checks_wait([missing, *unsure]) == f"Fix 1 check first. {SANDBOX_WAITS}"
+
+
+def test_a_place_found_passes_and_one_missing_says_so():
+    found = place_check(PlaceToCheck("repository", "repository", REPO), Named(REPO, REPO), None)
+    assert (found.state, found.words) == ("passed", f"GitHub repository {REPO} found")
+
+    page = PlaceToCheck("page", "confluence_page", "4821")
+    found = place_check(page, Named("4821", "Release notes"), SystemNow("working", None))
+    assert found.words == "Confluence page Release notes found"
+
+    missing = place_check(PlaceToCheck("jira_project", "jira_project", "NOPE"), None, None)
+    assert (missing.state, missing.words) == ("not_found", "Jira project NOPE not found.")
+    assert missing.setting == "jira_project"
+
+
+def test_a_repository_that_moved_passes_and_names_the_one_it_moved_to():
+    """I10: GitHub answers facebook/react with react/react."""
+    react = PlaceToCheck("repository", "repository", "facebook/react")
+    moved = place_check(react, Named("facebook/react", "react/react"), None)
+    assert (moved.state, moved.words) == ("passed", "facebook/react moved to react/react.")
+
+    same = place_check(react, Named("facebook/react", "Facebook/React"), None)
+    assert same.words == "GitHub repository facebook/react found", "only its case differs"
+
+
+def test_a_system_that_answered_is_never_said_not_to_have():
+    """I10: GitHub answered, so the line says what it answered, and Deploy to live still waits."""
+    react = PlaceToCheck("repository", "repository", "facebook/react")
+    said = Unreached("GitHub is limiting how often we can ask it. Try again later.", answered=True)
+
+    line = place_check(react, said, SystemNow("working", "github"))
+
+    assert line.words == (
+        "I can’t check facebook/react. GitHub is limiting how often we can ask it. Try again later."
+    )
+    assert (line.state, line.passed, line.system_id) == ("no_answer", False, None)
+
+
+async def test_a_repository_gets_the_time_to_be_read_at_both_addresses():
+    """I10: a repository that moved is read twice, and GitHub's own reader ends each read, so a
+    slow second read is never taken for GitHub not answering."""
+    waited = list[float | None]()
+
+    async def wait_for(asked: Any, timeout: float | None) -> Any:
+        waited.append(timeout)
+        return await asked
+
+    places = FakePlaces()
+    named = [PlaceToCheck("repository", "repository", REPO), CHANNEL]
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setattr("platform_api.builder.checks_before_deploy.asyncio.wait_for", wait_for)
+        await checks_for(places, places, named, [])
+
+    assert waited == [REPO_WAITS, WAITS]
+    assert REPO_WAITS > WAITS * (1 + FOLLOWS_FOR)
+
+
+def test_a_system_not_added_names_the_form_that_adds_it():
+    line = place_check(CHANNEL, NotAdded(), SystemNow("not_added", "slack"))
+
+    assert line.state == "not_added"
+    assert line.words == "Slack isn’t added yet, so I can’t check #eng-housekeeping."
+    assert line.system_id == "slack"
+
+
+def test_a_system_that_didn_t_answer_is_never_given_a_cause():
+    working = place_check(CHANNEL, Unreached("timeout"), SystemNow("working", "slack"))
+    broken = place_check(CHANNEL, Unreached("401"), SystemNow("not_working", "slack"))
+
+    assert (working.state, working.words) == (
+        "no_answer",
+        "Slack didn’t answer, so I can’t check #eng-housekeeping.",
+    )
+    assert working.system_id is None
+    assert (broken.state, broken.system_id) == ("not_working", "slack")
+    assert broken.words == "Slack isn’t working, so I can’t check #eng-housekeeping."
+
+
+def test_a_system_n8n_s_own_block_uses_is_checked_by_its_state():
+    assert system_check("GitLab", SystemNow("working", "gitlab")).passed
+    added = system_check("GitLab", SystemNow("not_added", "gitlab"))
+    assert (added.words, added.system_id) == (
+        "GitLab isn’t added yet, so the workflow can’t reach it.",
+        "gitlab",
+    )
+    assert not system_check("GitLab", SystemNow("not_working", "gitlab")).passed
+
+
+async def test_each_place_and_each_other_system_gets_one_line():
+    places = FakePlaces()
+    places.systems["GitLab"] = SystemNow("not_added", "gitlab")
+    found = await checks_for(
+        places,
+        places,
+        [PlaceToCheck("repository", "repository", REPO), CHANNEL],
+        ["GitHub", "GitLab", "GitLab", "Microsoft Teams"],
+    )
+
+    assert [(c.system, c.state) for c in found] == [
+        ("GitHub", "passed"),
+        ("Slack", "not_found"),
+        ("GitLab", "not_added"),
+    ]
+
+
+async def ready(lab: Lab) -> dict[str, Any]:
+    return await lab.mine((await lab.start())["drafted_id"])
+
+
+async def test_deploy_to_live_waits_until_every_check_passes(places_lab: PlacesLab):
+    lab, places = places_lab.lab, places_lab.places
+    places.places[("repository", REPO)] = None
+    view = await ready(lab)
+
+    assert [(c["state"], c["words"], c["setting"]) for c in view["checks"]] == [
+        ("not_found", f"GitHub repository {REPO} not found.", "repository")
+    ]
+    assert (view["can_deploy"], view["why_not_deploy"]) == (False, "Fix 1 check first")
+    refused = await lab.deploy(view["drafted_id"], view["revision"])
+    assert (refused.status_code, refused.json()["detail"]) == (409, "Fix 1 check first")
+
+    places.places[("repository", REPO)] = Named(REPO, REPO)
+    view = await lab.read(view["drafted_id"])
+    assert [c["state"] for c in view["checks"]] == ["passed"]
+    assert (view["can_deploy"], view["why_not_deploy"]) == (True, None)
+
+
+async def test_where_a_change_lands_is_left_to_the_checker(places_lab: PlacesLab):
+    view = await ready(places_lab.lab)
+
+    assert ("jira_project", "MOCK") not in places_lab.places.asked
+    assert [c["system"] for c in view["checks"]] == ["GitHub"]
+
+
+def test_a_version_with_no_settings_is_checked_where_code_s_report_says_it_reads_or_posts():
+    """A Planner layout's, a change's or a fix's places (DG15). Where a change is written is left
+    to the checker, and a place written any other way than its system names one is too."""
+
+    def touch(action: Any, system: str, place: str, block: str) -> Touch:
+        return Touch(action, system, Quoted(place), Quoted(block), ())
+
+    touches = [
+        touch("reads", "GitHub", REPO, "Check versions"),
+        touch("reads", "GitHub", REPO, "Read it again"),
+        touch("writes", "Jira", "MOCK", "Create ticket"),
+        touch("reads", "GitHub", "watchlist", "Read the watchlist"),
+        touch("posts", "Slack", "#eng-housekeeping", "Post"),
+        touch("posts", "Slack", "C0123ABC", "Post by id"),
+        touch("reads", "Confluence", "4821", "Read the page"),
+        touch("reads", "Maven Central and npm", "langgraph", "Read versions"),
+    ]
+
+    assert places_named(touches) == [
+        PlaceToCheck(None, "repository", REPO),
+        PlaceToCheck(None, "channel", "#eng-housekeeping"),
+        PlaceToCheck(None, "confluence_page", "4821"),
+    ]
+
+
+def test_a_stop_an_operator_clears_by_adding_a_system_leaves_the_words_to_its_check():
+    """Walk 4, minor 8: beside Add Slack, the card said it can't run on this platform as it is."""
+    no_slack = Flag(
+        "no_platform_key",
+        Quoted("Post to Slack"),
+        "Uses a system the platform has no key for",
+        "",
+        NeedsASetting("An Operator adds Slack on Settings, Systems."),
+        "",
+    )
+    no_teams = replace(no_slack, block=Quoted("Tell Teams"), clears=CantRun())
+
+    assert stop_words([no_slack], failing=1) is None
+    assert stop_words([no_slack], failing=0) == (
+        "Can’t run on this platform as it is: uses a system the platform has no key for "
+        "(“Post to Slack”)."
+    )
+    assert stop_words([no_slack, no_teams], failing=1) == stop_words([no_teams], failing=1)
+
+
+def test_the_can_t_run_line_names_each_block_its_stop_is_in():
+    """Walk 11, minor 9: a sandbox draft read "Can’t run on this platform as it is: a block
+    nothing connects to.", and nothing on the card named “Loose code”."""
+    loose = Flag(
+        "block_not_connected",
+        Quoted("Loose code"),
+        "A block nothing connects to",
+        "",
+        NeedsAnAnswer(),
+        "",
+    )
+    stray = replace(loose, block=Quoted("Stray"))
+
+    assert stop_words([loose], failing=0) == (
+        "Can’t run on this platform as it is: a block nothing connects to (“Loose code”)."
+    )
+    assert stop_words([loose, stray, loose], failing=0) == (
+        "Can’t run on this platform as it is: a block nothing connects to (“Loose code” and "
+        "“Stray”)."
+    )

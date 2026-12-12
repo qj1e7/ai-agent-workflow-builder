@@ -13,6 +13,8 @@ from pydantic import Field
 from platform_api import auth, wiring
 from platform_api.body_guard import RefuseDeepJson, refuse_invalid_request
 from platform_api.builder import (
+    change_refine_http,
+    changes_http,
     drafted_workflows_http,
     drafts_http,
     fix_http,
@@ -21,6 +23,7 @@ from platform_api.builder import (
     n8n_http,
     planner_http,
     refine_http,
+    team_defaults_http,
     team_requests_http,
     watchlist_http,
 )
@@ -29,22 +32,26 @@ from platform_api.builder.answer_limit import AnswerLimit
 from platform_api.db import Database
 from platform_api.monitoring import Copier
 from platform_api.monitoring import http as monitoring_http
+from platform_api.n8n_door import OnlyN8nRoutes, door_for
 from platform_api.nul_guard import RefuseNul
 from platform_api.orchestration import (
     confluence_reads_http,
     decisions_http,
+    github_reads_http,
     jira_reads_http,
     n8n_calls_http,
     people_http,
     self_test,
     settings_http,
+    systems_http,
+    teams_http,
 )
 from platform_api.orchestration import http as orchestration_http
 from platform_api.orchestration.n8n_credentials import key_test_line
 from platform_api.practice_jira import dev_router as practice_jira_dev_router
 from platform_api.practice_jira import router as practice_jira_router
 from platform_api.security_headers import SecurityHeaders
-from platform_api.settings import Settings, settings_from_env
+from platform_api.settings import Settings, sandbox_editor_off_warning, settings_from_env
 from platform_api.wire import WireModel
 
 
@@ -107,6 +114,8 @@ def _log_platform_api() -> None:
 def create_app(env: Mapping[str, str] | None = None) -> FastAPI:
     _log_platform_api()
     settings = settings_from_env(os.environ if env is None else env)
+    if (editor_off := sandbox_editor_off_warning(settings)) is not None:
+        logging.getLogger("platform_api").warning(editor_off)
     app = FastAPI(
         title="AI workflow builder platform API",
         version="0.1.0",
@@ -123,13 +132,20 @@ def create_app(env: Mapping[str, str] | None = None) -> FastAPI:
     app.add_middleware(RefuseDeepJson, max_bytes=settings.max_body_bytes)
     app.add_exception_handler(RequestValidationError, refuse_invalid_request)
     app.state.people = auth.people_for(settings.auth)
+    if settings.blocks_api is not None:
+        door = door_for(settings.blocks_api)
+        logging.getLogger("platform_api").info("%s", door)
+        app.add_middleware(OnlyN8nRoutes, door=door)
     app.add_middleware(SecurityHeaders)
     app.include_router(builder_http.router)
     app.include_router(lifecycle_http.router)
     app.include_router(drafted_workflows_http.router)
+    app.include_router(team_defaults_http.router)
     app.include_router(fix_http.router)
     app.include_router(fixes_http.router)
+    app.include_router(changes_http.router)
     app.include_router(refine_http.router)
+    app.include_router(change_refine_http.router)
     app.include_router(n8n_http.router)
     app.include_router(drafts_http.router)
     app.include_router(planner_http.router)
@@ -143,7 +159,10 @@ def create_app(env: Mapping[str, str] | None = None) -> FastAPI:
         app.include_router(practice_jira_router)
     app.include_router(jira_reads_http.router)
     app.include_router(confluence_reads_http.router)
+    app.include_router(github_reads_http.router)
     app.include_router(settings_http.router)
+    app.include_router(systems_http.router)
+    app.include_router(teams_http.router)
     app.include_router(people_http.router)
     app.include_router(monitoring_http.router)
 

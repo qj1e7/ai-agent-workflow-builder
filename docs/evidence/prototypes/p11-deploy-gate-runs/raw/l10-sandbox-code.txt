@@ -1,0 +1,10 @@
+dollar_env: "access to env vars denied"
+env_names: []
+error: null
+fs: "Module 'fs' is disallowed [line 7]"
+has_process: false
+proc: {}
+process_error: "process is not defined"
+ran_in: "runner (n8n's N8N_RUNNERS_MODE is external)"
+secret_names_seen: []
+secret_values_seen: []

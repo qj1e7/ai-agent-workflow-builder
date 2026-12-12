@@ -13,16 +13,19 @@ from platform_api.monitoring import (
     PLATFORM,
     SAFETY_CHECKER,
     ActivityEvent,
-    Actor,
     AgentEvent,
     ApprovalAnnouncedData,
     ApprovalAnnounceFailedData,
     ApprovalDecidedData,
     ApprovalOutcomeNotPostedData,
+    CannotRetry,
+    CanRetry,
     DeniedReason,
     PendingEvent,
+    RetryCheck,
     WireVerdict,
     WriteActionDeniedData,
+    next_step,
     user_actor,
 )
 from platform_api.orchestration import approvals
@@ -58,7 +61,12 @@ from platform_api.orchestration.approvals import (
     Verdict,
     approval_status,
 )
-from platform_api.orchestration.cards import ReviewedCards, bind_cards, review_cards
+from platform_api.orchestration.cards import (
+    ReviewedCards,
+    bind_cards,
+    review_cards,
+    with_approvers,
+)
 from platform_api.orchestration.dispatch import (
     RETRY_POLICY,
     WAKE_POLICY,
@@ -81,12 +89,22 @@ from platform_api.orchestration.dispatch import (
     WorkflowEngine,
     without_addresses,
 )
-from platform_api.orchestration.n8n_calls import StartKind
-from platform_api.orchestration.n8n_starts import RunStarts
+from platform_api.orchestration.ended_tests import named
+from platform_api.orchestration.n8n_calls import (
+    RETRY_UNREAD,
+    Asked,
+    FromTheStop,
+    FromTheTrigger,
+    GuardedStep,
+    RetryFrom,
+    StartKind,
+)
+from platform_api.orchestration.n8n_starts import RunStarts, StoppedByTheCheck
 from platform_api.orchestration.person_runs import (
     NeedsYouReason,
     PersonRuns,
     runs_of,
+    without_stops_of,
     workflows_needing_you,
 )
 from platform_api.orchestration.questions import (
@@ -124,7 +142,6 @@ from platform_api.orchestration.runs import (
     Replay,
     ResumeAct,
     RunState,
-    Skipped,
     StepName,
     Succeeded,
     Supersede,
@@ -133,7 +150,7 @@ from platform_api.orchestration.runs import (
     created_events,
     deadline,
     fail,
-    holder_of,
+    failed_data,
     referee,
     run_created,
     state_name,
@@ -173,6 +190,7 @@ from platform_api.orchestration.write_actions import (
     AuthorizedWrite,
     Deny,
     DenyReason,
+    OnTheSharedEngine,
     Proposal,
     ProposedIntent,
     Sites,
@@ -189,6 +207,7 @@ from platform_api.orchestration.write_actions import (
     site_name,
 )
 from platform_api.shared import (
+    FINISHED_WITHOUT_THE_CHANGE,
     JIRA_SITE_CHANGED,
     TEAM_TIME_ZONE,
     ApprovalId,
@@ -267,6 +286,9 @@ class RunDetail:
     approval: ApprovalRequest | None
     decisions: tuple[Decision, ...]
     post: Post | None = None
+    retry: RetryCheck | None = None
+    """For a stopped run, the check the retry press would make now (`check_retry`), which every
+    read that offers Retry says. None for a run read without it, which offers no Retry."""
 
 
 @dataclass(frozen=True)
@@ -322,6 +344,9 @@ class ApprovalDetail:
     questions: tuple[Question, ...]
     requester: UserId
     post: Post | None = None
+    asked: Asked = Asked()
+    """What an Ask an Approver step showed beside the proposal: the steps it guards, and what
+    the run brought to it (DG-ASK)."""
 
 
 @dataclass(frozen=True)
@@ -400,6 +425,49 @@ class NotRetryable:
 type RetryResult = Retried | NotRetryable | NotFound
 
 
+class RetryChecks(Protocol):
+    async def retry_from(
+        self,
+        workflow_id: str,
+        execution: N8nExecutionId | None,
+        test: bool,
+        starts_again: bool,
+        earlier: Sequence[N8nExecutionId],
+    ) -> RetryFrom | CannotRetry:
+        """Where a failed run may carry on from, or why not, by the checks its first call makes:
+        its workflow deleted or not on, the version that ran graded failed, and the block it
+        stopped at. `execution` is the run's newest, or None when n8n never ran it, and
+        `earlier` the run's other executions, oldest first. `starts_again`: whether the run may
+        start again from its trigger, which a run at its write step may not, so only n8n's retry
+        of a failed execution carries it on."""
+        ...
+
+
+NOT_CHECKED = "The platform can’t check this run just now, so it can’t be retried yet."
+DRAFT_TEST_NEW = "A draft’s test run can’t be retried. Do a test run again."
+"""A draft's test run counts its version only for the run its record binds (ADR 0061, amended
+6 Dec 2026), so once it stops the next step is a new test run, which checks the draft again."""
+TEST_STARTS_AGAIN = (
+    "A test run can only start again from its first step, and this one can’t. Do a test run again."
+)
+"""n8n's own retry of a test run would run n8n's blocks in a run that isn't by hand, where their
+pinned output may not stand in for them (DG-PIN)."""
+NO_EXECUTION = "n8n holds no execution of this run to retry."
+TRIED_NOT_LIVE = (
+    "A retry can’t put this version live. Change it through a sandbox copy, then deploy it again."
+)
+"""The test run of a new version beside the one in use: its deploy decides once whether that
+version goes live, and a retry would only run the same test again (walk 12, minor 3)."""
+NOT_CHECKED_IN_TIME = CannotRetry(
+    "n8n didn’t answer in time. Open the run to see whether it can be retried."
+)
+"""A list's answer for a run whose retry check n8n didn't answer in time: no Retry there. The run's
+own page and the press wait for the check."""
+CHECKS_AT_ONCE = 4
+"""How many retry checks a list makes at once, so a long list keeps database connections and n8n
+free for everyone else."""
+
+
 def approval_link(approval_id: ApprovalId) -> str:
     return f"/approvals/{approval_id}"
 
@@ -452,19 +520,37 @@ def wake_decision(request: ApprovalRequest, decisions: Iterable[Decision]) -> Wa
 
 
 def request_for(
-    record: RunRecord, proposal: Proposal, now: datetime, time_zone: ZoneInfo
+    record: RunRecord,
+    proposal: Proposal,
+    now: datetime,
+    time_zone: ZoneInfo,
+    approvers: int = 1,
+    binds: Digest | None = None,
 ) -> ApprovalRequest:
     """The request for a run's proposal. Everyone whose work the run is stays out of it, and it
-    keeps the expiry it was made with (ADR 0024)."""
+    keeps the expiry it was made with (ADR 0024). `approvers` is the count of the Ask an Approver
+    step that asks, from the deploy record: the request asks at least that many, one after the
+    other, and at least as many as the run's own policy. `binds` is what an Approver's decision
+    names in place of the proposal's digest, for a step that asks with nothing proposed."""
     return ApprovalRequest(
         id=ApprovalId(new_id("apr")),
         run_id=record.run_id,
         proposal_id=proposal.id,
-        digest=proposal.digest,
-        policy=record.spec.approval_policy,
+        digest=binds or proposal.digest,
+        policy=with_approvers(record.spec.approval_policy, approvers),
         parties=record.parties,
         expires_at=after_working_time(now, record.spec.expires_after, time_zone),
     )
+
+
+NOTHING_ASKED = Asked()
+READ_SHOWN = 3
+"""The items a Teams card shows of what the run read. The approval page shows them all."""
+
+
+def guard_line(step: GuardedStep) -> str:
+    """One step an Ask an Approver step guards, as the card and the page say it."""
+    return f"“{step.block}”: {step.words}"
 
 
 async def enqueue_announcement(
@@ -475,8 +561,10 @@ async def enqueue_announcement(
     proposal: Proposal,
     summary: str,
     sites: Sites,
+    asked: Asked = NOTHING_ASKED,
 ) -> None:
-    """The Teams card that asks for a yes, sent by the tick."""
+    """The Teams card that asks for a yes, sent by the tick, with the steps an Ask an Approver
+    step guards and the first few items the run brought to it."""
     names = await store.names(uow, _notice_people(request))
     link = approval_link(request.id)
     await store.enqueue(
@@ -495,6 +583,9 @@ async def enqueue_announcement(
             "steps": _asked_steps(request, names),
             "not_deciding": sorted({names[p] for p in request.parties}),
             "owner_name": names[record.spec.owner],
+            "guards": [guard_line(g) for g in asked.guards],
+            "read": list(asked.item_lines[:READ_SHOWN]),
+            "read_count": len(asked.items),
         },
         uow.now,
     )
@@ -595,6 +686,7 @@ DENIED_ON_THE_WIRE: Mapping[DenyReason, DeniedReason] = {
     DenyReason.TARGET_CHANGED: "target_changed",
     DenyReason.EXPIRED: "expired",
     DenyReason.TEST_RUN: "test_run",
+    DenyReason.NOT_DEPLOYED: "not_deployed",
 }
 
 
@@ -633,6 +725,17 @@ class RolesNow(Protocol):
     """The People list, read inside the deciding transaction (ADR 0029)."""
 
     async def roles_now(self, uow: UnitOfWork, person_id: UserId) -> frozenset[Role] | None: ...
+
+
+def _answered(run_id: RunId, task: asyncio.Future[RetryCheck]) -> RetryCheck:
+    """A list's answer from one run's check. A check that broke fails only its own run, and its
+    error is read here, so asyncio never reports it as never retrieved."""
+    if not task.done() or task.cancelled():
+        return NOT_CHECKED_IN_TIME
+    if (error := task.exception()) is not None:
+        log.warning("could not check whether run %s can be retried", run_id, exc_info=error)
+        return CannotRetry(NOT_CHECKED)
+    return task.result()
 
 
 class Orchestrator:
@@ -674,7 +777,12 @@ class Orchestrator:
         self._wake_policy = wake_policy
         self._landing = landing
         self._starts = starts
+        self._retries: RetryChecks | None = None
         self._wake = asyncio.Event()
+
+    def serve_retries(self, checks: RetryChecks) -> None:
+        """The node calls' side, bound once both are built."""
+        self._retries = checks
 
     async def start_run(
         self, spec: RunSpec, principal: Principal, idempotency_key: str
@@ -985,12 +1093,15 @@ class Orchestrator:
             await self._store.record_leg_attempt(uow, run_id, Leg.ACT, acting.attempt, execution)
             record = await self._commit(uow, record, moved)
             proposal = await self._store.load_proposal(uow, acting.proposal_id)
+            assert acting.approval_id is not None, (
+                "the shared run workflow writes only with an approval"
+            )
             request = await self._store.load_approval(uow, acting.approval_id)
             assert proposal is not None and request is not None
             decisions = await self._store.load_decisions(uow, request.id)
             verdict = check(
                 acting,
-                WritingRun(record.spec.use_case_id, record.spec.stops_at_gate),
+                WritingRun(record.spec.use_case_id, record.spec.stops_at_gate, OnTheSharedEngine()),
                 proposal,
                 request,
                 decisions,
@@ -1036,42 +1147,6 @@ class Orchestrator:
             await self._commit(uow, current, moved3)
         return StepReply(True, "written", detail)
 
-    async def on_workflow_failure(
-        self, execution: N8nExecutionId, workflow: str, last_node: str, message: str
-    ) -> None:
-        async with self._db.transaction("orchestration") as uow:
-            run_id = await self._store.run_for_execution(uow, execution)
-            if run_id is None:
-                log.warning("workflow failure for an unknown execution %s", execution)
-                return
-            record = await self._store.load_run(uow, run_id, lock=True)
-            if record is None:
-                return
-            state = record.state
-            match state:
-                case Pending() | Working() | Proposed() | Acting():
-                    holder = holder_of(state)
-                    if holder is not None and holder != execution:
-                        return
-                    failure = Failure(
-                        FailureReason.WORKFLOW_NODE_ERROR,
-                        f"The n8n workflow '{workflow}' failed at its step '{last_node}': "
-                        f"{message}",
-                        retryable=True,
-                    )
-                    await self._commit(uow, record, fail(state, failure))
-                    await self._store.cancel_outbox(uow, run_id)
-                case (
-                    AwaitingApproval()
-                    | Succeeded()
-                    | Rejected()
-                    | Failed()
-                    | Skipped()
-                    | Expired()
-                    | Lost()
-                ):
-                    return
-
     async def get_approval(
         self, approval_id: ApprovalId, principal: Principal
     ) -> ApprovalDetail | None:
@@ -1085,6 +1160,7 @@ class Orchestrator:
             decisions = await self._store.load_decisions(uow, approval_id)
             asked = await load_questions_for(uow, [approval_id])
             post = await self._posts(uow, [approval_id])
+            step = await self._store.load_asked(uow, approval_id)
         match record.state:
             case AwaitingApproval(approval_id=waiting, summary=summary) if waiting == approval_id:
                 found = summary
@@ -1102,6 +1178,7 @@ class Orchestrator:
             asked.get(approval_id, ()),
             requester_of(record.spec, record.started_by),
             post.get(approval_id),
+            step,
         )
 
     async def decide(
@@ -1236,6 +1313,12 @@ class Orchestrator:
         return QuestionAnswered(answered, repeated=False)
 
     async def retry(self, run_id: RunId, principal: Principal) -> RetryResult:
+        """The press acts on the one check every read says (`check_retry`). A run of its own n8n
+        workflow is never Failed.retry(): it starts again with a new start, or n8n's own retry of
+        its newest execution picks up at the block that stopped (2.3.10) and the retry execution
+        joins the run on its first call. A second press while a retry of the same execution is on
+        its way, or was taken by n8n and has not called yet, asks n8n nothing, so the run never
+        carries two retries."""
         async with self._db.transaction("orchestration") as uow:
             record = await self._store.load_run(uow, run_id, lock=True)
             if record is None:
@@ -1243,61 +1326,128 @@ class Orchestrator:
             state = record.state
             if not isinstance(state, Failed):
                 return NotRetryable(f"The run is {state_name(state)}, not failed")
-            if not state.failure.retryable:
-                return NotRetryable(cannot_retry(state.stage, state.failure))
+            resumes: Literal["pending", "acting"] = (
+                "acting" if isinstance(state.resume, ResumeAct) else "pending"
+            )
+            target = record.spec.n8n
+            executions = () if target is None else await self._executions(uow, run_id)
+            execution = executions[-1] if executions else None
+            since = uow.now - RETRY_PATIENCE
+            if (
+                state.failure.retryable
+                and execution is not None
+                and await self._store.retry_asked(uow, run_id, execution, since)
+            ):
+                return Retried(resumes)
             by = user_actor(principal.user_id, principal.display)
             at = uow.now + self._retry.operator_retry_delay
-            if record.spec.n8n is not None:
-                retried = await self._retry_in_n8n(uow, record, state, by, at)
-            else:
-                moved = state.retry(by, uow.now)
-                record = await self._commit(uow, record, moved, retried_by=principal.user_id)
-                leg = Leg.ACT if isinstance(moved.state, Acting) else Leg.WORK
-                await self._store.record_leg_attempt(uow, run_id, leg, moved.state.attempt, None)
-                await self._enqueue_leg(uow, record, leg, at)
-                retried = Retried("acting" if leg == Leg.ACT else "pending")
+            match await self._check(record, state, executions):
+                case CannotRetry(why=why):
+                    return NotRetryable(why)
+                case CanRetry() if target is None:
+                    moved = state.retry(by, uow.now)
+                    record = await self._commit(uow, record, moved, retried_by=principal.user_id)
+                    leg = Leg.ACT if isinstance(moved.state, Acting) else Leg.WORK
+                    attempt = moved.state.attempt
+                    await self._store.record_leg_attempt(uow, run_id, leg, attempt, None)
+                    await self._enqueue_leg(uow, record, leg, at)
+                case CanRetry(starts_again=True):
+                    started = state.start_again(by, uow.now)
+                    assert started is not None
+                    await self._commit(uow, record, started, retried_by=principal.user_id)
+                    test = record.spec.test or record.spec.stops_at_gate
+                    kind: StartKind = "test" if test else "retry"
+                    await self._enqueue_start(uow, run_id, kind, started.state.attempt, at)
+                case CanRetry():
+                    assert target is not None and execution is not None
+                    await self._store.save_run(uow, record, state, retried_by=principal.user_id)
+                    await self._activity.append(uow, run_id, [state.retry_in_n8n(by)])
+                    payload = {"execution_id": execution, "workflow_id": target.workflow_id}
+                    await self._store.enqueue(uow, run_id, RETRY, payload, at)
         self.nudge()
-        return retried
-
-    async def _retry_in_n8n(
-        self, uow: UnitOfWork, record: RunRecord, state: Failed, by: Actor, at: datetime
-    ) -> RetryResult:
-        """n8n's own retry of the run's newest execution, from the block that stopped (2.3.10),
-        never Failed.retry(): the retry execution joins the run on its first call. A run n8n
-        never ran starts again. A second press while a retry of the same execution is on its way,
-        or was taken by n8n and has not called yet, asks n8n nothing, so the run never carries two
-        retries."""
-        execution = await self._store.newest_execution(uow, record.run_id)
-        resumes: Literal["pending", "acting"] = (
-            "acting" if isinstance(state.resume, ResumeAct) else "pending"
-        )
-        if execution is None:
-            moved = state.start_again(by, uow.now)
-            if moved is None:
-                return NotRetryable("n8n holds no execution of this run to retry.")
-            await self._commit(uow, record, moved, retried_by=UserId(by.id))
-            await self._enqueue_start(uow, record.run_id, "retry", moved.state.attempt, at)
-            return Retried(resumes)
-        since = uow.now - RETRY_PATIENCE
-        if await self._store.retry_asked(uow, record.run_id, execution, since):
-            return Retried(resumes)
-        await self._store.save_run(uow, record, state, retried_by=UserId(by.id))
-        await self._activity.append(uow, record.run_id, [state.retry_in_n8n(by)])
-        assert record.spec.n8n is not None
-        payload = {"execution_id": execution, "workflow_id": record.spec.n8n.workflow_id}
-        await self._store.enqueue(uow, record.run_id, RETRY, payload, at)
         return Retried(resumes)
+
+    async def check_retry(self, run_id: RunId) -> RetryCheck | None:
+        """The one answer to whether a stopped run can be retried now, which the press acts on and
+        every read that offers Retry says. None for a run that hasn't stopped."""
+        async with self._db.transaction("orchestration") as uow:
+            record = await self._store.load_run(uow, run_id)
+            if record is None or not isinstance(record.state, Failed):
+                return None
+            executions = await self._executions(uow, run_id)
+        return await self._check(record, record.state, executions)
+
+    async def _executions(self, uow: UnitOfWork, run_id: RunId) -> tuple[N8nExecutionId, ...]:
+        return (await self._store.executions_of(uow, [run_id])).get(run_id, ())
+
+    async def _check(
+        self, record: RunRecord, state: Failed, executions: Sequence[N8nExecutionId]
+    ) -> RetryCheck:
+        """The one answer to whether the run can be retried now. The test run of a version
+        beside the one in use never is: its next step is a sandbox copy. Nor is a test run of a
+        draft in n8n, its deploy's or an Operator's: its version counts only for the run its
+        record binds, which ended, so its next step is a new test run, Do a test run again (ADR
+        0061, amended 6 Dec 2026), unless a block in it must change first. What ran before it
+        stopped is still said, as the stop's own check finds it."""
+        check = await self._stop_check(record, state, executions)
+        if record.spec.beside:
+            return CannotRetry(TRIED_NOT_LIVE, "change", check.ran)
+        draft = record.spec.n8n is not None and record.spec.stops_at_gate
+        if draft and not (isinstance(check, CannotRetry) and check.next == "change"):
+            return CannotRetry(DRAFT_TEST_NEW, "test_again", check.ran)
+        return check
+
+    async def _stop_check(
+        self, record: RunRecord, state: Failed, executions: Sequence[N8nExecutionId]
+    ) -> RetryCheck:
+        """Every check a retry would meet, made before it is pressed: the stop's own kind, the
+        checks the run's first call makes, where n8n can carry it on from, and for a run that
+        starts again from its trigger, the start's own check, such as a test run's draft. A test
+        run only ever starts again from its first step: n8n's own retry isn't a run by hand, so n8n
+        may run a block that has pinned output for real (DG-PIN). `executions`: the run's,
+        oldest first, whose newest a retry picks up."""
+        if not state.failure.retryable:
+            stopped = failed_data(state.stage, state.failure)
+            return CannotRetry(cannot_retry(state.stage, state.failure), next_step(stopped))
+        starts_again = not isinstance(state.resume, ResumeAct)
+        target = record.spec.n8n
+        if target is None:
+            return CanRetry(starts_again, at_our_write=not starts_again)
+        if self._retries is None:
+            return CannotRetry(NOT_CHECKED)
+        test = record.spec.test or record.spec.stops_at_gate
+        execution = executions[-1] if executions else None
+        match await self._retries.retry_from(
+            target.workflow_id, execution, test, starts_again, executions[:-1]
+        ):
+            case CannotRetry() as refused:
+                return refused
+            case FromTheTrigger(changed=changed, again=again) if starts_again:
+                kind: StartKind = "test" if test else "retry"
+                start = None if self._starts is None else await self._starts.refusal(target, kind)
+                return CanRetry(True, changed, again) if start is None else start.retry
+            case FromTheStop() | FromTheTrigger() if test:
+                return CannotRetry(TEST_STARTS_AGAIN, "test_again")
+            case FromTheStop() | FromTheTrigger() if execution is None:
+                return CannotRetry(NO_EXECUTION)
+            case FromTheStop(changed=changed, at_our_write=at_our_write, earlier=earlier):
+                return CanRetry(False, changed, at_our_write=at_our_write, earlier=earlier)
+            case FromTheTrigger(changed=changed, earlier=earlier) as carried:
+                return CanRetry(False, changed, carried.runs_again_in_n8n(), earlier=earlier)
 
     async def get_run(self, run_id: RunId) -> RunDetail | None:
         async with self._db.transaction("orchestration") as uow:
             record = await self._store.load_run(uow, run_id)
             if record is None:
                 return None
-            return await self._detail(uow, record)
+            detail = await self._detail(uow, record)
+        (checked,) = await self._checked([detail], in_full=True)
+        return checked
 
     async def list_runs(self) -> list[RunDetail]:
         async with self._db.transaction("orchestration") as uow:
-            return await self._details(uow, await self._store.list_runs(uow))
+            details = await self._details(uow, await self._store.list_runs(uow))
+        return await self._checked(details)
 
     async def newest_runs(
         self, use_case_ids: Sequence[UseCaseId], viewer: Principal | None = None
@@ -1308,7 +1458,7 @@ class Orchestrator:
         async with self._db.transaction("orchestration") as uow:
             records = await self._store.newest_runs(uow, use_case_ids)
             details = await self._details(uow, records)
-        return {d.record.spec.use_case_id: gist_of(d, viewer) for d in details}
+        return {d.record.spec.use_case_id: gist_of(d, viewer) for d in await self._checked(details)}
 
     async def decisions_of(
         self, viewer: Principal, verdict: Verdict | None, limit: int
@@ -1318,7 +1468,8 @@ class Orchestrator:
         async with self._db.transaction("orchestration") as uow:
             page = await self._store.decided_by(uow, viewer.user_id, verdict, limit)
             records = await self._store.load_runs(uow, {run_id for run_id, _ in page.decided})
-            details = {d.record.run_id: d for d in await self._details(uow, records)}
+            read = await self._details(uow, records)
+        details = {d.record.run_id: d for d in await self._checked(read)}
         return PastDecisions(
             tuple(
                 PastDecision(decision, details[run_id], gist_of(details[run_id], viewer))
@@ -1327,8 +1478,10 @@ class Orchestrator:
             page.total,
         )
 
-    async def needing_you(self, viewer: Principal) -> dict[UseCaseId, NeedsYouReason]:
-        return workflows_needing_you(await self.runs_for(viewer))
+    async def needing_you(
+        self, viewer: Principal, off: Collection[UseCaseId]
+    ) -> dict[UseCaseId, NeedsYouReason]:
+        return workflows_needing_you(without_stops_of(await self.runs_for(viewer), off))
 
     async def runs_for(self, viewer: Principal) -> PersonRuns:
         async with self._db.transaction("orchestration") as uow:
@@ -1339,7 +1492,40 @@ class Orchestrator:
                 if d.approval is not None and isinstance(d.record.state, AwaitingApproval)
             ]
             asked = await load_questions_for(uow, waiting)
-        return runs_of(details, viewer, asked)
+        return runs_of(await self._checked(details), viewer, asked)
+
+    async def _checked(
+        self, details: Sequence[RunDetail], in_full: bool = False
+    ) -> list[RunDetail]:
+        """Each stopped run with the check the press would make now. Read after the run's own
+        transaction, so n8n is never asked while one is open. The runs are checked together, a
+        few at a time, and a list waits for them only `list_check_wait`: a run whose check
+        doesn't answer by then offers no Retry there, nor does one whose check broke. `in_full`
+        waits for every check, as the run's own page does."""
+        stopped = [
+            (d.record, d.record.state) for d in details if isinstance(d.record.state, Failed)
+        ]
+        if not stopped:
+            return list(details)
+        async with self._db.transaction("orchestration") as uow:
+            executions = await self._store.executions_of(
+                uow, [r.run_id for r, _ in stopped if r.spec.n8n is not None]
+            )
+        at_once = asyncio.Semaphore(CHECKS_AT_ONCE)
+
+        async def check(record: RunRecord, state: Failed) -> RetryCheck:
+            async with at_once:
+                return await self._check(record, state, executions.get(record.run_id, ()))
+
+        asked = {r.run_id: asyncio.ensure_future(check(r, state)) for r, state in stopped}
+        wait = None if in_full else self._retry.list_check_wait.total_seconds()
+        try:
+            await asyncio.wait(asked.values(), timeout=wait)
+        finally:
+            for task in asked.values():
+                task.cancel()
+            checks = {run_id: _answered(run_id, task) for run_id, task in asked.items()}
+        return [replace(d, retry=checks.get(d.record.run_id)) for d in details]
 
     async def _detail(self, uow: UnitOfWork, record: RunRecord) -> RunDetail:
         (detail,) = await self._details(uow, [record])
@@ -1490,31 +1676,74 @@ class Orchestrator:
             return
         if self._starts is None:
             raise DispatchFailure("this platform cannot start n8n workflows of their own")
-        execution = await self._starts.start(row.run_id, target, row.payload["kind"])
+        try:
+            execution = await self._starts.start(row.run_id, target, row.payload["kind"])
+        except StoppedByTheCheck as stopped:
+            await self._stopped_by_the_check(row, attempt, str(stopped))
+            return
         async with self._db.transaction("orchestration") as uow:
             await self._store.outbox_sent(uow, row.id)
             record = await self._store.load_run(uow, row.run_id, lock=True)
             if execution is None or record is None:
                 return
+            if record.spec.test or record.spec.stops_at_gate:
+                # Kept for the ended test runs' sweep whatever the run does next (B1).
+                await named(uow.conn, str(execution), row.run_id, uow.now)
             match record.state:
                 case Pending(claimant=None) as pending if pending.attempt == attempt:
                     await self._store.save_run(uow, record, pending.claim(execution))
                 case _:
                     pass
 
+    async def _stopped_by_the_check(self, row: OutboxRow, attempt: int, words: str) -> None:
+        """The run stops as its first call would stop it, with the check's own words, and n8n
+        was asked for nothing."""
+        async with self._db.transaction("orchestration") as uow:
+            await self._store.outbox_give_up(uow, row.id, words)
+            record = await self._store.load_run(uow, row.run_id, lock=True)
+            if record is None or not _pending_at(record.state, attempt):
+                return
+            assert isinstance(record.state, Pending)
+            failure = Failure(FailureReason.SAFETY_DENIED, words, retryable=False)
+            await self._commit(uow, record, record.state.fail(failure))
+            await self._store.cancel_outbox(uow, row.run_id)
+
     async def _dispatch_retry(self, row: OutboxRow) -> None:
         """n8n answers its retry only once the retry stops, so the outbox waits on it a while and
-        no request ever does. What the retry does, the run hears from its blocks' calls."""
+        no request ever does. What the retry does, the run hears from its blocks' calls. The
+        press's checks are made again first, so a pause, a delete or a failed grade in the short
+        delay stops it, and so does an execution n8n holds no failure for, which n8n won't retry.
+        n8n not saying where the run stopped is tried again later."""
         if self._starts is None:
             raise DispatchFailure("this platform cannot retry n8n workflows of their own")
         execution = N8nExecutionId(row.payload["execution_id"])
-        refused = await self._starts.retry(execution, row.payload["workflow_id"])
+        workflow_id = row.payload["workflow_id"]
+        async with self._db.transaction("orchestration") as uow:
+            record = await self._store.load_run(uow, row.run_id)
+            executions = await self._executions(uow, row.run_id)
+        test = record is not None and (record.spec.test or record.spec.stops_at_gate)
+        earlier = [each for each in executions if each != execution]
+        checked = (
+            CannotRetry(NOT_CHECKED)
+            if self._retries is None
+            else await self._retries.retry_from(workflow_id, execution, test, False, earlier)
+        )
+        match checked:
+            case CannotRetry(why=why) if why == RETRY_UNREAD:
+                raise DispatchFailure(why)
+            case CannotRetry(why=why):
+                refused: str | None = why
+            case FromTheStop() | FromTheTrigger() if test:
+                refused = TEST_STARTS_AGAIN
+            case FromTheStop() | FromTheTrigger():
+                answer = await self._starts.retry(execution, workflow_id)
+                refused = None if answer is None else answer.detail
         async with self._db.transaction("orchestration") as uow:
             if refused is None:
                 await self._store.outbox_sent(uow, row.id)
                 return
-            await self._store.outbox_give_up(uow, row.id, refused.detail)
-        log.warning("n8n would not retry execution %s: %s", execution, refused.detail)
+            await self._store.outbox_give_up(uow, row.id, refused)
+        log.warning("the retry of n8n execution %s was not made: %s", execution, refused)
 
     def approval_url(self, approval_id: ApprovalId) -> str:
         """The approval page as an absolute address, for a card read outside the Portal."""
@@ -1537,6 +1766,9 @@ class Orchestrator:
             steps=tuple(AskedStep(s["label"], tuple(s["who"])) for s in payload.get("steps", ())),
             not_deciding=tuple(payload.get("not_deciding", ())),
             owner_name=payload.get("owner_name", ""),
+            guards=tuple(payload.get("guards", ())),
+            read=tuple(payload.get("read", ())),
+            read_count=payload.get("read_count", 0),
         )
         ref = await _through_channel(self._channel.announce(notice))
         async with self._db.transaction("orchestration") as uow:
@@ -1553,11 +1785,10 @@ class Orchestrator:
                     PendingEvent(
                         PLATFORM,
                         "approval_announced",
-                        f"The approval request was posted to the Teams channel "
-                        f"{self._channel.name}.",
+                        f"The approval request was posted to the Teams channel {ref.channel}.",
                         ApprovalAnnouncedData(
                             approval_id=notice.approval_id,
-                            channel=self._channel.name,
+                            channel=ref.channel,
                             link=notice.link,
                             sent_to=[step.sent_to for step in steps],
                             sent_at=sent.at,
@@ -1618,7 +1849,7 @@ class Orchestrator:
                 return
         if ref is None:
             raise DispatchFailure("the approval request is not in Teams yet")
-        if ref.identity != self._channel.identity:
+        if ref.identity != await self._channel.identity_now():
             async with self._db.transaction("orchestration") as uow:
                 await self._store.outbox_sent(uow, row.id)
                 await self._activity.append(
@@ -1660,6 +1891,7 @@ class Orchestrator:
             assert record is not None and request is not None
             held = await self._store.held_wait(uow, approval_id)
             decisions = await self._store.load_decisions(uow, approval_id)
+            passed_on = (await self._store.load_asked(uow, approval_id)).items
             if (
                 held is None
                 or isinstance(record.state, Lost)
@@ -1672,7 +1904,8 @@ class Orchestrator:
                 return
         if self._waker is None:
             raise DispatchFailure("this platform has no WAB_NODE_KEY to sign a wake")
-        answer = await self._waker.wake(held, request.id, decision)
+        items = passed_on if decision == "yes" else ()
+        answer = await self._waker.wake(held, request.id, decision, items)
         if isinstance(answer, Gone) and await self._earlier_wake_landed(row, held):
             answer = Delivered()
         async with self._db.transaction("orchestration") as uow:
@@ -1682,6 +1915,12 @@ class Orchestrator:
                 case Delivered():
                     await self._store.outbox_sent(uow, row.id)
                     match record.state:
+                        case AwaitingApproval(on_yes="carry_on") as waiting if (
+                            decision == "yes" and waiting.approval_id == approval_id
+                        ):
+                            await self._commit(
+                                uow, record, waiting.carry_on(held.execution_id, uow.now)
+                            )
                         case AwaitingApproval() as waiting if (
                             decision == "yes" and waiting.approval_id == approval_id
                         ):
@@ -1776,7 +2015,7 @@ class Orchestrator:
                             "approval link by hand.",
                             ApprovalAnnounceFailedData(
                                 approval_id=ApprovalId(approval_id),
-                                channel=self._channel.name,
+                                channel=await self._channel.name_now(),
                                 message=error,
                             ),
                         )
@@ -1804,6 +2043,7 @@ class Orchestrator:
                     pass
 
     async def _expire(self, run_id: RunId, now: datetime) -> None:
+        ended = await self._ended_without_the_change(run_id)
         async with self._db.transaction("orchestration") as uow:
             record = await self._store.load_run(uow, run_id, lock=True)
             if record is None:
@@ -1812,16 +2052,38 @@ class Orchestrator:
                 case Pending() | Working() | Proposed() | Acting() as state:
                     if state.deadline_at > now:
                         return
-                    failure = Failure(
-                        FailureReason.TIMED_OUT,
-                        "The workflow engine did not come back while the run was "
-                        f"{state_name(state)}",
-                        retryable=True,
-                    )
+                    if isinstance(state, Acting) and ended and state.claimant == ended:
+                        failure = Failure(
+                            FailureReason.WORKFLOW_NODE_ERROR,
+                            FINISHED_WITHOUT_THE_CHANGE,
+                            retryable=False,
+                        )
+                    else:
+                        failure = Failure(
+                            FailureReason.TIMED_OUT,
+                            "The workflow engine did not come back while the run was "
+                            f"{state_name(state)}",
+                            retryable=True,
+                        )
                     await self._commit(uow, record, fail(state, failure))
                     await self._store.cancel_outbox(uow, run_id)
                 case _:
                     return
+
+    async def _ended_without_the_change(self, run_id: RunId) -> N8nExecutionId | None:
+        """The execution of a run waiting for its approved change, when n8n says it finished: the
+        change never comes, as when the Ask step's Yes exit leads nowhere. Read before the run's
+        lock, so n8n is never asked while the lock is held."""
+        if self._landing is None:
+            return None
+        async with self._db.transaction("orchestration") as uow:
+            record = await self._store.load_run(uow, run_id)
+        if record is None or not isinstance(record.state, Acting):
+            return None
+        execution = record.state.claimant
+        if execution is None or not await self._landing.ended_well(execution):
+            return None
+        return execution
 
     async def _expire_request(self, run_id: RunId, now: datetime) -> None:
         """Ends a request nobody answered (ADR 0024). Nothing is written, and the execution that

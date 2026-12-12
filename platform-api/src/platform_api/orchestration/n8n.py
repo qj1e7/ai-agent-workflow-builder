@@ -9,16 +9,19 @@ import asyncio
 import logging
 import secrets
 import time
-from collections.abc import Awaitable, Callable, Mapping, Sequence
-from dataclasses import dataclass, field
+from collections import OrderedDict
+from collections.abc import Awaitable, Callable, Collection, Mapping, Sequence
+from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime, timedelta
 from enum import Enum
-from typing import Any, Literal, Protocol, cast
+from typing import Any, Final, Literal, Protocol, cast
 
 import httpx
 from pydantic import BaseModel, ConfigDict, Field, JsonValue, TypeAdapter, ValidationError
 
 from platform_api.db import Database
+from platform_api.orchestration.block_sources import own_error
+from platform_api.orchestration.missing_fields import MissingField, missing_fields
 from platform_api.orchestration.n8n_calls import (
     Ended,
     ExecutionFacts,
@@ -26,10 +29,15 @@ from platform_api.orchestration.n8n_calls import (
     Finished,
     PlatformWorkflow,
     Publisher,
+    StartedExecution,
+    StillRunning,
     TryLater,
 )
-from platform_api.orchestration.platform_keys import attach_keys
-from platform_api.orchestration.workflow_check import ERROR_WORKFLOW, unpinned_notices
+from platform_api.orchestration.workflow_check import (
+    ERROR_WORKFLOW,
+    pin_for_tests,
+    skipped_in_tests,
+)
 from platform_api.settings import N8nOwner
 from platform_api.shared import N8nExecutionId, UserId
 
@@ -184,7 +192,7 @@ class N8nClient:
             waited += delay
         if response.status_code == 429:
             raise N8nError(
-                f"could not sign in as {email}: n8n's sign-in was still rate limited after "
+                f"could not sign in as {email}: n8n’s sign-in was still rate limited after "
                 f"{waited:.0f}s"
             )
         if response.status_code != 200:
@@ -394,7 +402,7 @@ def _first_error(execution: Mapping[str, Any], node: str) -> str | None:
 
 def _type_names(listed: object) -> set[str]:
     if not isinstance(listed, list):
-        raise N8nError("n8n's /types/nodes.json is not a list of node types")
+        raise N8nError("n8n’s /types/nodes.json is not a list of node types")
     return {
         str(cast(dict[str, Any], t).get("name"))
         for t in cast(list[object], listed)
@@ -450,6 +458,8 @@ PLATFORM_API_SCOPES = (
     "execution:read",
     "execution:list",
     "execution:retry",
+    "execution:stop",
+    "execution:delete",
     "user:create",
     "user:read",
     "user:delete",
@@ -460,13 +470,14 @@ PLATFORM_API_SCOPES = (
 )
 """Only what the platform's calls need, as n8n 2.42.6's public controllers check them: read covers
 history and versions, activate covers publish, move covers transfer, list covers a project's
-workflows (E15), and the retry of an execution has a scope of its own. The user scopes make and
-end staff accounts (ENGINE-PLAN 2.9). The credential scopes make the platform's own keys, test
-them, and remove every key the platform did not make (ADR 0045). A key is never changed or moved:
-one that must change is deleted and made anew."""
-SIMULATION_API_SCOPES = (*PLATFORM_API_SCOPES, "execution:stop")
-"""The simulation gateway's key in the simulation n8n also stops a run that is still going before
-its copy is deleted. The platform's key never stops a run."""
+workflows (E15), and the retry of an execution has a scope of its own, as its stop has. The
+platform stops only an execution it refused, which no block of ours would end, and the simulation
+gateway a run still going before its copy is deleted. It deletes only an ended test run's
+execution, once it kept n8n's record of it, so n8n has no Retry to press (ADR 0061, amended 6 Dec
+2026, B1). The user scopes make and
+end people's accounts in the sandbox n8n (ADR 0058, point 7). The credential scopes make the
+platform's own keys, test them, and remove every key the platform did not make (ADR 0045). A key
+is never changed or moved: one that must change is deleted and made anew."""
 KEY_LIFETIME = timedelta(days=3)
 """A key that leaks stops working within days. When n8n refuses it, the platform makes another."""
 STALE_KEY_AGE = timedelta(days=1)
@@ -479,9 +490,14 @@ VOUCHED = frozenset({"running", "waiting"})
 """The only execution statuses whose node calls our API takes: n8n says the execution is live."""
 ENDED = frozenset({"success", "error", "crashed", "canceled"})
 """The statuses of an execution n8n will run no further."""
+ENDED_KEPT = 1024
+"""How many ended executions a process keeps the failure of: the ones it read last."""
 LANDED = frozenset({"running", "success", "error"})
 """A wake that met a 409 after an earlier try still landed when n8n shows the execution running
 or finished: the earlier try resumed it, and only its answer was lost."""
+WAIT_WITHOUT_LIMIT = datetime(3000, 1, 1, tzinfo=UTC)
+"""When n8n wakes an execution that waits with no time limit, as our Ask an Approver does
+(n8n-node-pack/src/nodes/AskForYes.node.ts)."""
 DOCUMENT_KEYS = ("name", "nodes", "connections", "settings")
 """What the public API's PUT takes, and so what the platform keeps of each version."""
 PUBLISH_WAIT_SECONDS = 20.0
@@ -597,8 +613,8 @@ class N8nProject:
 
 @dataclass(frozen=True)
 class Invited:
-    """A staff account n8n made, and the link where its person sets their password. The link is
-    a secret until it is used, so it is never logged."""
+    """An account n8n made, and the link where its person sets their password. The link is a
+    secret until it is used, so it is never logged."""
 
     user_id: str
     link: str = field(repr=False)
@@ -635,6 +651,25 @@ class ExecutionRecord:
     nodes: Mapping[str, NodeRun] = field(default_factory=dict[str, "NodeRun"])
     """Each block's tries, from the run data, also those of a block that went on past its
     failure. Read only with the execution's data."""
+    settings: Mapping[str, JsonValue] | None = None
+    """The settings it runs with, from its workflowData. Read only with the execution's data."""
+    running: str | None = None
+    """The block n8n runs now, or for an ended execution would run next, the head of the
+    execution stack it saved. Read only with the execution's data."""
+    workflow: Mapping[str, JsonValue] | None = None
+    """The workflow the execution ran, from its workflowData. Read only with the execution's
+    data."""
+    wait_till: datetime | None = None
+    """When n8n wakes the execution by itself, while it waits."""
+    failed_with: Mapping[str, Any] | None = None
+    """n8n's error that ended the execution, as its record holds it. Read only with the
+    execution's data."""
+    started_at: datetime | None = None
+    """When n8n started it, by n8n's clock."""
+    missing: tuple[MissingField, ...] = ()
+    """The fields its blocks named that their data didn't have, the block that runs now
+    included. Read only with the execution's data, from n8n's own record, never from the copy
+    the platform kept, which holds no data."""
 
 
 @dataclass(frozen=True)
@@ -837,6 +872,8 @@ class _ExecutionOut(_Data):
     workflow_version_id: str | None = Field(default=None, alias="workflowVersionId")
     data: dict[str, JsonValue] | None = None
     workflow_data: dict[str, JsonValue] | None = Field(default=None, alias="workflowData")
+    wait_till: datetime | None = Field(default=None, alias="waitTill")
+    started_at: datetime | None = Field(default=None, alias="startedAt")
 
 
 class _KeyOwner(_Data):
@@ -973,6 +1010,22 @@ def _start_nonce(execution: _ExecutionOut) -> str | None:
     return None
 
 
+def start_nonce_of(held: Mapping[str, Any]) -> str | None:
+    """The nonce in the Start from the Portal item of n8n's whole record of an execution, as
+    `_start_nonce` reads it from a parsed one."""
+    starts = [
+        str(node.get("name"))
+        for node in _nodes(_fields(held.get("workflowData")))
+        if node.get("type") == START_TYPE
+    ]
+    for name in starts or [START_NAME]:
+        path = ("resultData", "runData", name, 0, "data", "main", 0, 0, "json", "nonce")
+        nonce = _at(held.get("data"), *path)
+        if isinstance(nonce, str):
+            return nonce
+    return None
+
+
 def _at(value: object, *path: str | int) -> object:
     for step in path:
         if isinstance(step, str):
@@ -981,6 +1034,99 @@ def _at(value: object, *path: str | int) -> object:
             items = cast(list[object], value) if isinstance(value, list) else []
             value = items[step] if step < len(items) else None
     return value
+
+
+class KeptRecords(Protocol):
+    async def kept(self, execution_id: str) -> Mapping[str, Any] | None:
+        """n8n's record of an execution the platform deleted, as n8n sent it, or None."""
+        ...
+
+
+KEPT_EXECUTION_KEYS = (
+    "id",
+    "workflowId",
+    "status",
+    "mode",
+    "retryOf",
+    "workflowVersionId",
+    "waitTill",
+    "startedAt",
+    "stoppedAt",
+    "data",
+    "workflowData",
+)
+_KEPT_TRY = ("executionStatus", "startTime", "executionTime")
+_KEPT_ERROR = ("name", "message", "description", "httpCode")
+
+
+def kept_form(held: Mapping[str, Any]) -> dict[str, Any]:
+    """What the platform keeps of an ended test run's execution before n8n deletes it (ADR 0061,
+    amended 6 Dec 2026, B1), in n8n's own shape so `held_record` reads it as n8n's: the
+    execution's ids, status, mode, times and version; each block's tries with their status,
+    times and error words, and the error words an item carried (a block that goes on past its
+    failure passes it on); the Start from the Portal item's nonce only; n8n's error that ended
+    the execution, with its block's name and type; the block n8n would run next; and the
+    workflow it ran, as its blocks, wires and settings. Never an item a block put out, a pin or
+    the workflow's static data: those are what the test run read (the security review of B1)."""
+    data = _fields(held.get("data"))
+    result = _fields(data.get("resultData"))
+    workflow = _fields(held.get("workflowData"))
+    starts = {str(n.get("name")) for n in _nodes(workflow) if n.get("type") == START_TYPE}
+    run_data: dict[str, Any] = {}
+    for name, tries in _fields(result.get("runData")).items():
+        listed = [_fields(t) for t in cast(list[object], tries)] if isinstance(tries, list) else []
+        run_data[name] = [
+            _kept_try(t, name in (starts or {START_NAME}) and i == 0) for i, t in enumerate(listed)
+        ]
+    kept_result: dict[str, Any] = {"runData": run_data}
+    if isinstance(last := result.get("lastNodeExecuted"), str):
+        kept_result["lastNodeExecuted"] = last
+    if error := _fields(result.get("error")):
+        node = _fields(error.get("node"))
+        kept_error: dict[str, Any] = {k: error[k] for k in _KEPT_ERROR if k in error}
+        if node:
+            kept_error["node"] = {k: node[k] for k in ("name", "type") if k in node}
+        kept_result["error"] = kept_error
+    kept: dict[str, Any] = {k: held[k] for k in KEPT_EXECUTION_KEYS[:-2] if k in held}
+    kept["data"] = {"resultData": kept_result}
+    if isinstance(
+        running := _at(data, "executionData", "nodeExecutionStack", 0, "node", "name"), str
+    ):
+        kept["data"]["executionData"] = {"nodeExecutionStack": [{"node": {"name": running}}]}
+    if workflow:
+        kept["workflowData"] = {
+            k: workflow[k]
+            for k in ("id", "name", "nodes", "connections", "settings")
+            if k in workflow
+        }
+    return kept
+
+
+def _kept_try(given: Mapping[str, Any], start: bool) -> dict[str, Any]:
+    kept: dict[str, Any] = {k: given[k] for k in _KEPT_TRY if k in given}
+    if error := _fields(given.get("error")):
+        kept["error"] = {k: error[k] for k in _KEPT_ERROR if k in error}
+    items: list[dict[str, Any]] = []
+    if start and isinstance(nonce := _at(given, "data", "main", 0, 0, "json", "nonce"), str):
+        items.append({"json": {"nonce": nonce}})
+    for output in cast(list[object], _at(given, "data", "main") or []):
+        for item in cast(list[object], output) if isinstance(output, list) else []:
+            said = _at(item, "json", "error")
+            if not isinstance(said, str):
+                said = _fields(said).get("message")
+            if isinstance(said, str) and said.strip():
+                items.append({"json": {"error": said}})
+    if items:
+        kept["data"] = {"main": [items]}
+    return kept
+
+
+def held_record(held: Mapping[str, Any]) -> ExecutionRecord:
+    """An execution as n8n sent it, read as any execution n8n holds is."""
+    try:
+        return replace(_record_of(TypeAdapter(_ExecutionOut).validate_python(held)), missing=())
+    except ValidationError:
+        raise N8nError("a kept execution is in a shape the platform does not know") from None
 
 
 def _record_of(execution: _ExecutionOut) -> ExecutionRecord:
@@ -1002,7 +1148,38 @@ def _record_of(execution: _ExecutionOut) -> ExecutionRecord:
         _ran(execution),
         _failed_block(execution),
         node_runs(_at(execution.data, *result, "runData")),
+        _settings_ran(execution),
+        _running(execution),
+        execution.workflow_data,
+        execution.wait_till,
+        _fields(_at(execution.data, *result, "error")) or None,
+        execution.started_at,
+        _missing(execution),
     )
+
+
+def _missing(execution: _ExecutionOut) -> tuple[MissingField, ...]:
+    """Every read of an execution comes through here, the sweep's included, which settles all the
+    runs. So a record this can't work out finds nothing missing, and holds up no other run."""
+    now_at = _running(execution) if execution.status in VOUCHED else None
+    try:
+        return missing_fields(execution.workflow_data or {}, _fields(execution.data), now_at=now_at)
+    except Exception:
+        log.exception("could not look for missing fields in n8n execution %s", execution.id)
+        return ()
+
+
+def _running(execution: _ExecutionOut) -> str | None:
+    """n8n saves an execution's progress after each block, with the stack of blocks still to run,
+    and runs the head of that stack next. So while a block runs, the saved stack's head is it, and
+    once an execution was cancelled or crashed, it is where n8n's own retry picks up."""
+    name = _at(execution.data, "executionData", "nodeExecutionStack", 0, "node", "name")
+    return name if isinstance(name, str) else None
+
+
+def _settings_ran(execution: _ExecutionOut) -> Mapping[str, JsonValue] | None:
+    settings = (execution.workflow_data or {}).get("settings")
+    return cast(dict[str, JsonValue], settings) if isinstance(settings, dict) else None
 
 
 def _failed_block(execution: _ExecutionOut) -> dict[str, Any] | None:
@@ -1039,6 +1216,15 @@ def _platform_key(key: _ListedKey, owner: str) -> bool:
     )
 
 
+BY_WEBHOOK: Final = frozenset({"webhook"})
+"""The mode of a run n8n started from a start sent to Start from the Portal's webhook."""
+DRAFT_RUN: Final = frozenset({"manual"})
+"""The mode of a test run's draft run, which n8n runs by hand (P7 Q3)."""
+STARTS_KEPT = 2000
+"""How many executions' start nonces the platform keeps, the oldest read going first: many more
+than the newest hundred n8n lists for each workflow with an unused start."""
+
+
 class N8nApi:
     """One per process. It signs in once and makes an API key of its own, and a new one when n8n
     refuses it or it is KEY_RENEW_AGE old. It deletes only the platform's keys older than
@@ -1061,7 +1247,11 @@ class N8nApi:
         self._clock = clock
         self._wall = wall
         self._signed_in = False
+        self._started: dict[tuple[str, str, datetime], str] = {}
+        """The nonce of each execution's start item read so far, which never changes, by its
+        workflow, id and start time, so an n8n started afresh never reuses one."""
         self._user: str | None = None
+        self._kept: KeptRecords | None = None
         self._key: _HeldKey | None = None
         self._keying = asyncio.Lock()
         """One key at a time, so calls that need one at once wait for the same key."""
@@ -1088,7 +1278,7 @@ class N8nApi:
             if self._user is None:
                 await self._sign_in()
             if self._user is None:
-                raise N8nError("n8n's sign-in did not say who the owner account is")
+                raise N8nError("n8n’s sign-in did not say who the owner account is")
             return self._user
 
     async def _rest(
@@ -1261,14 +1451,11 @@ class N8nApi:
         found: dict[str, Any] = _expect(response).json()
         return found
 
-    async def unpinned(self, workflow_id: str) -> list[str]:
-        """The draft's notice blocks whose output is not pinned, so a test run would post."""
-        return unpinned_notices(await self.draft(workflow_id) or {})
-
     async def run_draft(self, workflow_id: str, item: Mapping[str, Any]) -> str:
         """/rest: runs the draft by hand from Start from the Portal with this item as its output,
         and answers the execution's id at once (P7 Q3, body B). n8n runs the stored draft, with
-        the output pinned for each notice block, so a test run posts nothing."""
+        the workflow's pinned output in place of each block that has one, so a test run runs
+        none of them (`workflow_check.unpinned_for_tests`)."""
         body: dict[str, Any] = {
             "triggerToStartFrom": {
                 "name": START_NAME,
@@ -1333,7 +1520,7 @@ class N8nApi:
         credential_id: str,
         name: str,
         kind: str,
-        data: Mapping[str, str],
+        data: Mapping[str, Any],
         project_id: str,
     ) -> N8nCredential:
         """With the id the platform picks, so a key made again keeps every workflow that names
@@ -1358,19 +1545,71 @@ class N8nApi:
     async def delete_credential(self, credential_id: str) -> None:
         _expect(await self._public("DELETE", f"/credentials/{credential_id}"), 200, 204, 404)
 
+    async def credential_types(self) -> list[dict[str, Any]]:
+        """n8n's full description of every credential type, as `/types/credentials.json` serves
+        it to the signed-in owner: each field's label, password mark, default and when it shows.
+        The public schema route has none of these (spike DG-S1, Q1)."""
+        async with self._lock:
+            if not self._signed_in:
+                await self._sign_in()
+        response = await self._http.get("/types/credentials.json")
+        if response.status_code == 401:
+            async with self._lock:
+                await self._sign_in()
+            response = await self._http.get("/types/credentials.json")
+        listed = _expect(response).json()
+        if not isinstance(listed, list):
+            raise N8nError("n8n’s /types/credentials.json is not a list of credential types")
+        return [cast(dict[str, Any], t) for t in cast(list[object], listed) if isinstance(t, dict)]
+
+    async def credential_fields(self, kind: str) -> frozenset[str]:
+        """The fields n8n's public API takes for a credential type, so nothing else is sent."""
+        response = _expect(await self._public("GET", f"/credentials/schema/{kind}"))
+        schema = cast(Mapping[str, Any], response.json())
+        return frozenset(cast(Mapping[str, Any], schema.get("properties") or {}))
+
     async def execution(self, execution_id: str, data: bool = True) -> ExecutionRecord | None:
         """With data, the start item and a failure's block and words too. Without, its status
-        and links only, which is all the sweep reads every few seconds."""
+        and links only, which is all the sweep reads every few seconds. An ended test run's
+        execution the platform deleted is read, with its data, from the copy it kept."""
         params = {"includeData": "true" if data else "false"}
         response = await self._public("GET", f"/executions/{execution_id}", params=params)
         if response.status_code == 404:
-            return None
+            kept = None if self._kept is None else await self._kept.kept(execution_id)
+            return None if kept is None else held_record(kept)
         return _record_of(_parse(_ExecutionOut, _expect(response)))
 
-    async def stop(self, execution_id: str) -> None:
+    def read_kept_from(self, kept: KeptRecords) -> None:
+        """Where execution() finds n8n's record of an execution the platform deleted."""
+        self._kept = kept
+
+    async def execution_as_held(self, execution_id: str) -> Mapping[str, Any] | None:
+        """n8n's record of the execution with its data, as n8n sends it, for the platform to
+        keep before it deletes the execution. None when n8n no longer holds it."""
+        params = {"includeData": "true"}
+        response = await self._public("GET", f"/executions/{execution_id}", params=params)
+        if response.status_code == 404:
+            return None
+        held = _expect(response).json()
+        if not isinstance(held, dict):
+            raise N8nError(
+                f"GET /executions/{execution_id} answered in a shape the platform does not know"
+            )
+        return cast(dict[str, Any], held)
+
+    async def delete_execution(self, execution_id: str) -> bool:
+        """Deletes an ended test run's execution, so n8n has no Retry to press (ADR 0061,
+        amended 6 Dec 2026, B1). Only that sweep calls it. n8n 2.42.6 answers 200 with what it
+        deleted, 404 for one it no longer holds (False), and 400 for one still running, which
+        stays (N8nError). Needs execution:delete."""
+        response = await self._public("DELETE", f"/executions/{execution_id}")
+        return _expect(response, 200, 404).status_code == 200
+
+    async def stop(self, execution_id: str) -> bool:
         """Stops a run that is still going or waiting. n8n answers 409 for one that ended and 404
-        for one it no longer holds, and both are left as they are. Needs execution:stop."""
-        _expect(await self._public("POST", f"/executions/{execution_id}/stop"), 200, 404, 409)
+        for one it no longer holds, and both are left as they are: False. Needs execution:stop."""
+        response = await self._public("POST", f"/executions/{execution_id}/stop")
+        return _expect(response, 200, 404, 409).status_code == 200
 
     async def executions(
         self, workflow_id: str, status: str | None = None
@@ -1381,6 +1620,58 @@ class N8nApi:
             params["status"] = status
         response = _expect(await self._public("GET", "/executions", params=params))
         return [_record_of(item) for item in _parse(_Page[_ExecutionOut], response).data]
+
+    async def started_by(
+        self,
+        workflow_id: str,
+        nonce: str,
+        since: datetime,
+        modes: frozenset[str] = BY_WEBHOOK,
+    ) -> ExecutionRecord | None:
+        """The execution of the workflow n8n started, at `since` or later by its own clock, from
+        the start with this nonce, read whole. Run now and a start again arrive as mode webhook
+        (P7 Q1), and n8n's answer to a start names no execution, so the start item of each one
+        since is read. One whose start item was read for another start is not read again (the
+        Fable review of W9b, finding 8). One n8n did not hold the start item of yet is. A test
+        run's draft runs by hand, so its start is looked for as mode manual (the Fable re-check
+        of D5, N1)."""
+        found = await self._carrying(workflow_id, nonce, since, modes, every=False)
+        return found[0] if found else None
+
+    async def carrying(
+        self, workflow_id: str, nonce: str, since: datetime, modes: frozenset[str]
+    ) -> list[ExecutionRecord]:
+        """Every execution of the workflow in `modes` that n8n started at `since` or later and
+        that carries the start item with this nonce, read whole: a test run's draft run and
+        n8n's own Retry of it (the Fable re-check of D5, N1)."""
+        return await self._carrying(workflow_id, nonce, since, modes, every=True)
+
+    async def _carrying(
+        self,
+        workflow_id: str,
+        nonce: str,
+        since: datetime,
+        modes: frozenset[str],
+        every: bool,
+    ) -> list[ExecutionRecord]:
+        found: list[ExecutionRecord] = []
+        for each in await self.executions(workflow_id):
+            if each.mode not in modes or each.started_at is None or each.started_at < since:
+                continue
+            read = (workflow_id, each.id, each.started_at)
+            if self._started.get(read, nonce) != nonce:
+                continue
+            record = await self.execution(each.id)
+            if record is None or record.start_nonce is None:
+                continue
+            self._started[read] = record.start_nonce
+            if len(self._started) > STARTS_KEPT:
+                del self._started[next(iter(self._started))]
+            if record.start_nonce == nonce:
+                found.append(record)
+                if not every:
+                    break
+        return found
 
     async def publication_status(self, workflow_id: str) -> PublicationStatus:
         """/rest: whether n8n has moved every trigger over (P7 Q19)."""
@@ -1469,7 +1760,12 @@ class N8nApi:
         before = await self.workflow(workflow_id)
         if before is None or before.version_id != expected_version_id:
             return ChangedInN8n()
-        wanted = document_of(change(before.document))
+        changed = change(before.document)
+        wanted = document_of(changed)
+        if "pinData" in changed:
+            # Pinned output lives on the workflow, not on a version, and n8n's PUT keeps the
+            # workflow's own when the body names none (workflow-entity-mapper.js, 2.42.6).
+            wanted["pinData"] = changed["pinData"]
         put = await self._public(
             "PUT", f"/workflows/{workflow_id}", wanted, params={"publishIfActive": "false"}
         )
@@ -1525,13 +1821,55 @@ def _listed(out: _ListedOut) -> ListedWorkflow:
 def _facts(record: ExecutionRecord) -> ExecutionFacts:
     retry_of = None if record.retry_of is None else N8nExecutionId(record.retry_of)
     return ExecutionFacts(
-        record.workflow_id, record.mode, retry_of, record.start_nonce, record.version_id
+        record.workflow_id,
+        record.mode,
+        retry_of,
+        record.start_nonce,
+        record.version_id,
+        record.settings,
+        record.running,
+        record.started_at,
+        record.missing,
+        _changed(record, record.ran),
     )
 
 
+def _changed(record: ExecutionRecord, ran: Collection[str]) -> tuple[str, ...] | None:
+    """n8n's own blocks that could change or send something, the ones a test run skips by their
+    pins, which the execution ran, in the workflow's order. None when n8n's record holds no
+    workflow for it, so nobody can tell. In a test run n8n lists a pinned block as run, with its
+    pin as its output, so this says what ran only for a run that isn't one."""
+    workflow = record.workflow
+    if workflow is None:
+        return None
+    return tuple(name for name in skipped_in_tests(workflow) if name in ran)
+
+
 def _failed(execution_id: N8nExecutionId, record: ExecutionRecord) -> FailedExecution:
+    """n8n's retry picks up at the first of the blocks still to run in the progress it saved,
+    which for an error is the block that failed. A cancelled or crashed execution's error names
+    no block, and its last block run may be the one before (n8n 2.42.6, spike 4 Dec 2026). n8n
+    saves no run data for the block it was running when it cancelled the execution, which may
+    have done its part, so that block counts as run (spike q2-slow-stopped)."""
+    end = record.status if record.status in ("canceled", "crashed") else "error"
+    ran = set(record.ran)
+    if end != "error" and record.running is not None:
+        ran.add(record.running)
+    changed = _changed(record, ran)
+    named = [n for n in _nodes(record.workflow or {}) if n.get("name") == record.running]
+    block = record.failed_block or (named[0] if named else None)
+    waited = block is not None and record.ran.get(str(block.get("name"))) == "waiting"
+    own = None if end != "error" or not record.failed_with else own_error(record.failed_with, block)
     return FailedExecution(
-        execution_id, _facts(record), record.failed_node, record.error, record.failed_block
+        execution_id,
+        _facts(record),
+        record.failed_node,
+        record.error,
+        block,
+        changed,
+        waited,
+        end,
+        own,
     )
 
 
@@ -1560,6 +1898,10 @@ class N8nExecutions:
         """Whether n8n shows the execution running or finished, after a wake met a 409."""
         record = await self._record(execution_id, data=False)
         return record is not None and record.status in LANDED
+
+    async def ended_well(self, execution_id: N8nExecutionId) -> bool:
+        record = await self._record(execution_id, data=False)
+        return record is not None and record.status == "success"
 
     async def ran(self, execution_id: N8nExecutionId) -> Mapping[str, str] | None:
         """Each block n8n ran in the execution, with its last try's status. None when n8n could
@@ -1611,6 +1953,10 @@ class N8nDrafts(Protocol):
 
     async def kept(self, workflow_id: str, version_id: str) -> dict[str, Any] | None: ...
 
+    async def as_run(self, workflow: N8nWorkflow, version_id: str) -> dict[str, Any] | None:
+        """A version of a workflow already read, as n8n runs it: kept, with no second read."""
+        ...
+
     async def timeline(self, workflow_id: str) -> list[PublishEvent]: ...
 
     async def platform_user(self) -> str: ...
@@ -1627,6 +1973,16 @@ class N8nDrafts(Protocol):
         ...
 
     async def remove_for_good(self, workflow_id: str) -> None: ...
+
+    async def platform_project(self) -> str | None:
+        """Where the last bootstrap recorded the platform's own workflows, ready or not."""
+        ...
+
+    async def workflows_in(self, project_id: str) -> list[ListedWorkflow]: ...
+
+    async def own_workflow_ids(self) -> set[str]:
+        """Every workflow the platform recorded as its own, ready or not."""
+        ...
 
 
 async def personal_spaces(api: N8nApi) -> dict[str, str]:
@@ -1657,6 +2013,9 @@ class N8nWorkflows:
     def __init__(self, api: N8nApi, db: Database) -> None:
         self._api = api
         self._db = db
+        self._ended: OrderedDict[N8nExecutionId, FailedExecution | None] = OrderedDict()
+        """How each execution that ended ended, as `failure` answered it. n8n's record of an
+        ended execution no longer changes, and every read of a stopped run asks it."""
 
     async def error_workflow_id(self) -> str | None:
         """The error workflow, as the last bootstrap that was ready loaded it."""
@@ -1713,8 +2072,9 @@ class N8nWorkflows:
         """Creates the workflow, then reads it back and compares, because n8n may keep something
         other than what was sent. A draft that did not land as sent is removed again. `created`
         hears n8n's id as soon as n8n gives it, so a caller can record it before anything else
-        can fail."""
-        made = await self._api.create(document)
+        can fail. It goes in with the pins a test run needs (`pin_for_tests`), as every version the
+        platform writes to its n8n does, since a kept version comes back from n8n with none."""
+        made = await self._api.create(pin_for_tests(document))
         try:
             if created is not None:
                 await created(made.id)
@@ -1749,7 +2109,7 @@ class N8nWorkflows:
         self, workflow_id: str, expected_version_id: str, document: Mapping[str, Any], live: bool
     ) -> Written | ChangedInN8n:
         written = await self._api.write(
-            workflow_id, expected_version_id, lambda _: dict(document), publish=live
+            workflow_id, expected_version_id, lambda _: pin_for_tests(document), publish=live
         )
         if live and isinstance(written, Written):
             await self._live(workflow_id, written.version_id)
@@ -1761,9 +2121,9 @@ class N8nWorkflows:
     async def kept(self, workflow_id: str, version_id: str) -> dict[str, Any] | None:
         """A version n8n holds, as n8n runs it (see as_run)."""
         workflow = await self._api.workflow(workflow_id)
-        return None if workflow is None else await self._as_run(workflow, version_id)
+        return None if workflow is None else await self.as_run(workflow, version_id)
 
-    async def _as_run(self, workflow: N8nWorkflow, version_id: str) -> dict[str, Any] | None:
+    async def as_run(self, workflow: N8nWorkflow, version_id: str) -> dict[str, Any] | None:
         """n8n's history keeps a version's blocks and edges, never its settings: the workflow holds
         those once, and runs every version with them. So a version is graded and compared with the
         workflow's settings now, which are what its runs would have. Its name is the workflow's
@@ -1803,7 +2163,7 @@ class N8nWorkflows:
         ):
             return ChangedInN8n()
         if live and held is not None:
-            in_n8n = await self._as_run(now, held)
+            in_n8n = await self.as_run(now, held)
             if in_n8n is not None and same_as_sent(document, in_n8n):
                 await self._api.publish(workflow_id, held)
                 await self._live(workflow_id, held)
@@ -1812,13 +2172,6 @@ class N8nWorkflows:
         if isinstance(written, ChangedInN8n):
             return written
         return PutBack(written.version_id, written.document, written.version_id)
-
-    async def home(self, workflow_id: str) -> str | None:
-        return await self._api.home_project(workflow_id)
-
-    async def member_project(self, n8n_user_id: str) -> str | None:
-        """The member's own space, found by n8n's id for them, never by name or email (P7 Q9)."""
-        return (await personal_spaces(self._api)).get(n8n_user_id)
 
     async def own_workflow_ids(self) -> set[str]:
         """Every workflow the platform recorded as its own, ready or not, so none waits to be set
@@ -1830,45 +2183,11 @@ class N8nWorkflows:
         loaded: list[dict[str, Any]] = [] if row is None else row["workflows"]
         return {str(w["id"]) for w in loaded}
 
-    async def spaces(self) -> dict[str, str]:
-        """Each member's own space by n8n's id for the member, as n8n names its creator."""
-        return await personal_spaces(self._api)
-
     async def workflows_in(self, project_id: str) -> list[ListedWorkflow]:
         return await self._api.workflows_in(project_id)
 
     async def platform_project(self) -> str | None:
         return await platform_project(self._db)
-
-    async def move(self, workflow_id: str, project_id: str) -> None:
-        await self._api.transfer(workflow_id, project_id)
-
-    async def triggers_live(self, workflow_id: str, version_id: str) -> None:
-        await self._live(workflow_id, version_id)
-
-    async def keep_keys(
-        self, workflow_id: str, expected_draft: str, made: Mapping[str, str]
-    ) -> Written | ChangedInN8n:
-        """Puts the platform's key back on each block for a system in the draft, by the block's
-        type, and takes off every other key, publishing nothing (ADR 0045, as amended)."""
-        return await self._api.write(
-            workflow_id,
-            expected_draft,
-            lambda document: attach_keys(document, made),
-            publish=False,
-        )
-
-    async def keep_settings(
-        self, workflow_id: str, expected_draft: str, settings: Mapping[str, Any]
-    ) -> Written | ChangedInN8n:
-        """Puts these settings back on the draft, publishing nothing: n8n runs the live version
-        with the workflow's settings at once."""
-        return await self._api.write(
-            workflow_id,
-            expected_draft,
-            lambda document: {**document, "settings": dict(settings)},
-            publish=False,
-        )
 
     async def remove_for_good(self, workflow_id: str) -> None:
         """Archive first, which unpublishes, then delete, which takes its executions too (D7)."""
@@ -1880,11 +2199,30 @@ class N8nWorkflows:
         if status.live_version_id != version_id:
             raise N8nError(f"n8n has another version of {workflow_id} live")
 
+    async def started_by(
+        self, workflow_id: str, nonce: str, since: datetime
+    ) -> StartedExecution | TryLater | None:
+        try:
+            record = await self._api.started_by(workflow_id, nonce, since)
+        except (N8nError, httpx.HTTPError) as error:
+            log.warning("could not read the executions of n8n workflow %s: %s", workflow_id, error)
+            return TryLater(f"n8n did not list them: {error}")
+        if record is None:
+            return None
+        return StartedExecution(N8nExecutionId(record.id), _facts(record))
+
+    async def stop(self, execution_id: N8nExecutionId) -> bool | TryLater:
+        try:
+            return await self._api.stop(execution_id)
+        except (N8nError, httpx.HTTPError) as error:
+            return TryLater(f"n8n did not stop it: {error}")
+
     async def ended(self, execution_id: N8nExecutionId) -> Ended | None:
-        """Its status alone, and its data only once it failed, for the block and the words."""
+        """Its status alone, and its data only once it ended: for a failure the block and the
+        words, and for any end n8n's own blocks that ran and could change or send something."""
         try:
             record = await self._api.execution(execution_id, data=False)
-            if record is not None and record.status in ENDED - {"success"}:
+            if record is not None and record.status in ENDED:
                 record = await self._api.execution(execution_id)
         except (N8nError, httpx.HTTPError) as error:
             log.warning("could not read n8n execution %s: %s", execution_id, error)
@@ -1892,17 +2230,31 @@ class N8nWorkflows:
         if record is None or record.status not in ENDED:
             return None
         if record.status == "success":
-            return Finished(execution_id)
+            return Finished(execution_id, _changed(record, record.ran), record.missing)
         return _failed(execution_id, record)
 
-    async def failure(self, execution_id: N8nExecutionId) -> FailedExecution | TryLater | None:
-        """The block that failed and n8n's words for it, from n8n's own record. None unless n8n
-        has the execution and it ended in an error."""
+    async def failure(
+        self, execution_id: N8nExecutionId
+    ) -> FailedExecution | StillRunning | TryLater | None:
+        """Where the execution stopped and n8n's words for it, from n8n's own record, for one that
+        ended in an error, was cancelled or crashed. StillRunning while n8n runs it or waits in
+        it. None when n8n ran it to its end or no longer has it. n8n is asked once for one that
+        ended."""
+        if execution_id in self._ended:
+            return self._ended[execution_id]
         try:
             record = await self._api.execution(execution_id)
         except (N8nError, httpx.HTTPError) as error:
             log.warning("could not read n8n execution %s: %s", execution_id, error)
             return N8N_UNREADABLE
-        if record is None or record.status != "error":
+        if record is None:
             return None
-        return _failed(execution_id, record)
+        if record.status not in ENDED:
+            till = record.wait_till
+            for_good = till is None or till >= WAIT_WITHOUT_LIMIT
+            return StillRunning(waits_without_limit=record.status == "waiting" and for_good)
+        found = None if record.status == "success" else _failed(execution_id, record)
+        self._ended[execution_id] = found
+        if len(self._ended) > ENDED_KEPT:
+            self._ended.popitem(last=False)
+        return found

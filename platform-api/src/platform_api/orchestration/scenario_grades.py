@@ -1,5 +1,5 @@
 """Code grades each scenario (ADR 0054, section 5, and spike S7). It reads two records: the
-gateway's record of the simulated run (each call, what was proposed, what Ask for approval got and
+gateway's record of the simulated run (each call, what was proposed, what Ask an Approver got and
 what the write would have made) and n8n's record of the execution (its status, which blocks ran,
 and the block and words of a failure). The model never grades. Its words, from PR 6, only help
 the reader.
@@ -7,7 +7,7 @@ the reader.
 What code expects of each kind:
 
 - Happy path: it reaches the yes, and asks to make every change proposed, each the one its
-  Propose a change block names. A version with no Ask for a yes runs to the end.
+  Propose a change block names.
 - Nothing new: it ends with nothing proposed, nobody asked and nothing written.
 - Source not found, and Timeout: a block the scenario played that way stops it, with words, and
   nothing is written. At one of n8n's own blocks, a timeout's words are ones the troubleshooter
@@ -17,10 +17,27 @@ What code expects of each kind:
   counts only with our own words, or words the troubleshooter names: a block that throws on the
   odd data fails.
 
+A version with no write, or no Ask for a yes, proposes a change only when its data and its blocks
+lead it to one, so code doesn't hold it to the yes (walk 8, 4 Dec 2026). A version has no write
+whenever the safety checker finds no known write step in it (`known_writes`, ADR 0055, amended
+6 Dec 2026): our Make the approved changes and Propose a change, an Agent that can propose, and
+every other block the deploy record names as a change, such as a Jira create, a post an
+expression aims or words, a block turned off or one the class file doesn't know, though no run of
+it ever asks our gateway to write (the Fable review of W10a, major 1). HTTP Request, Code, a post
+with its place and words written out, and a trigger named only because it registers are no known
+write step, so practice doesn't show that a run reaches the Ask before one of them. Its happy
+path and its "Approver says no" pass when the run ends as the version says: at the yes, declined,
+run to the end or with nothing to approve, with each change it proposed the one its block names.
+A failure still fails, so a fix of a version with no write passes once the run gets past where it
+stopped. Its "Approver says no" must still end as Declined when one of its steps asks with
+nothing proposed, as one with nothing before it that proposes does, or one before n8n's own
+change, HTTP Request and Code included, since every run is asked there (walk 9, major M1).
+
 Whatever the kind, a run that asks to write with no yes fails. A pinned block never counts as run,
 since n8n shows it as run although it never ran. It is listed as not tried, with why.
 """
 
+import re
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from typing import Final, Literal
@@ -54,17 +71,47 @@ type Ending = Literal[
 WAIT_LIMIT_SECONDS: Final = 120
 """How long code waits for one scenario's run to end."""
 ENDED: Final = frozenset({"success", "error", "crashed", "canceled"})
-AFTER_WRITE: Final = "A simulation never writes, so a block after a write never runs."
+AFTER_WRITE: Final = "Practice never writes, so a block after a write never runs."
+OUT_OF_REACH: Final = "No case can reach it, as practice has nothing for “{read}” to read."
+FORGOTTEN_RUN: Final = "Practice no longer keeps this run."
 NOT_PLAYED: Final = "No block here can play this case, so it was not tried."
 EXPECTED: Final[Mapping[ScenarioKind, str]] = {
     "happy_path": "It reaches the approval step with the expected change.",
-    "nothing_new": "It ends as Nothing new and proposes nothing.",
+    "nothing_new": "It ends with nothing new to report, and proposes nothing.",
     "source_not_found": "It stops with a reason when the source is not found, and writes nothing.",
     "timeout": "It stops with a reason when the source is too slow, and writes nothing.",
     "approver_says_no": "It ends as Declined, with nothing written.",
     "odd_data": "It ends in one of the cases above, never in a failure with no reason.",
 }
-NO_ASK_EXPECTED: Final = "It runs to the end."
+NO_WRITE_ENDINGS: Final[Mapping[ScenarioKind, tuple[Ending, ...]]] = {
+    "happy_path": ("reached_yes", "finished", "nothing_new"),
+    "approver_says_no": ("declined", "finished", "nothing_new"),
+}
+"""How a version with no write may end in the cases about the yes: as the version says."""
+ASKED_ENDINGS: Final[frozenset[Ending]] = frozenset({"reached_yes", "declined"})
+"""The endings only a version with an Ask an Approver step can reach."""
+ENDS_AS: Final[Mapping[Ending, str]] = {
+    "reached_yes": "reaches the approval step",
+    "finished": "runs to the end",
+    "nothing_new": "ends with nothing new",
+    "declined": "ends as Declined",
+}
+
+
+def _no_write_endings(plan: SimulationPlan, kind: ScenarioKind) -> tuple[Ending, ...]:
+    """The endings code passes a case about the yes at, for a version with no write: only those
+    the version can reach, so a version with no Ask an Approver step never ends at the yes."""
+    endings = NO_WRITE_ENDINGS[kind]
+    if plan.having("ask"):
+        return endings
+    return tuple(ending for ending in endings if ending not in ASKED_ENDINGS)
+
+
+def _ends_in(endings: Sequence[Ending]) -> str:
+    *first, last = (ENDS_AS[ending] for ending in endings)
+    return f"It {', '.join(first)}, or {last}."
+
+
 WITH_A_REASON: Final[frozenset[Ending]] = frozenset(
     {"reached_yes", "finished", "nothing_new", "declined", "stopped"}
 )
@@ -88,6 +135,15 @@ class Graded:
     """How the scenario played each block other than as recorded."""
     reached: tuple[str, ...] = ()
     """What the run reached, from the gateway's record and n8n's (reach.py)."""
+    turned_at: str | None = None
+    """For a case that had to reach the approval step and failed as its run ended before it, the
+    last block whose exit led the run away from it, as an IF that took its other exit."""
+
+    @property
+    def step(self) -> str | None:
+        """The block a refinement may change for this case: where its run stopped, or where it
+        turned away from the approval step it had to reach (walk of 12 Dec 2026)."""
+        return self.stopped_at or self.turned_at
 
 
 @dataclass(frozen=True)
@@ -97,7 +153,8 @@ class Coverage:
     not_reached: tuple[str, ...]
     """Blocks that could run in a simulation, but no scenario reached."""
     not_tried: tuple[NotTried, ...]
-    """Blocks no simulation runs: pinned ones, and those after a write."""
+    """Blocks no simulation runs: pinned ones, those after a write, and those no case can reach
+    (`out_of_reach`)."""
     kinds_without_a_scenario: tuple[ScenarioKind, ...]
 
 
@@ -123,7 +180,7 @@ def _seen(
     if execution is None or execution.status not in ENDED:
         return _Seen("did_not_end", f"It did not end within {WAIT_LIMIT_SECONDS} seconds.")
     if run is None:
-        return _Seen("failed", "The simulation gateway no longer keeps this run.")
+        return _Seen("failed", FORGOTTEN_RUN)
     written = run.would_have_written
     if written is not None and run.approver != "yes":
         return _Seen("wrong_write", "It asked to make changes without approval from an Approver.")
@@ -154,25 +211,45 @@ def _stopped(plan: SimulationPlan, run: SimulatedRun, execution: ExecutionRecord
         )
         return _Seen("reached_yes", happened, at)
     if at is None or block is None:
-        return _Seen("failed", "It failed, and n8n names no block.")
+        return _Seen("failed", _unnamed(execution, words))
     if block.node_type.startswith(OURS):
         stop = source_stop(at, execution.failed_block, words)
         if stop is not None:
             # A place not found, in the words a real run's stop says it with (failure_words).
             said = stop_words(stop)
-            return _Seen("stopped", f'"{at}" stopped it: {said}', at, named=True, said=said)
+            return _Seen("stopped", f"“{at}” stopped it: {said}", at, named=True, said=said)
         # The gateway's own words, as n8n shows only its status for an answer to try again.
         said = next((c.detail for c in reversed(run.calls) if c.block == at and c.detail), words)
         if said:
-            return _Seen("stopped", f'"{at}" stopped it: {said}', at, named=True, said=said)
+            return _Seen("stopped", f"“{at}” stopped it: {said}", at, named=True, said=said)
     if not words:
-        return _Seen("failed", f'It failed at "{at}" with no words for why.', at)
+        return _Seen("failed", f"It failed at “{at}” with no words for why.", at)
     if block.role in ("read", "notice") and block.mode != "pinned":
         stop = source_stop(at, execution.failed_block, words)
         said = words if stop is None else stop_words(stop)
         named = stop is not None
-        return _Seen("stopped", f'"{at}" stopped it: {said}', at, named=named, said=said)
-    return _Seen("failed", f'It failed at "{at}", which is not a stop with a reason: {words}', at)
+        return _Seen("stopped", f"“{at}” stopped it: {said}", at, named=named, said=said)
+    return _Seen("failed", _n8n_said(at, words), at)
+
+
+def _n8n_said(at: str, words: str) -> str:
+    """A failure with no reason of ours: the block, then n8n's own words, with one full stop and
+    curly apostrophes between letters (W16h B1)."""
+    said = re.sub(r"(?<=\w)'(?=\w)", "’", words.strip()).rstrip(".")
+    return f"It failed at “{at}”. n8n said: {said}."
+
+
+def _unnamed(execution: ExecutionRecord, words: str) -> str:
+    """A failure n8n names no block for, by what n8n's record does say: whether any block ran,
+    and n8n's own words, such as its refusal to run a workflow whose blocks have issues."""
+    ran = list(execution.ran)
+    if not ran:
+        lead = "n8n stopped it before any block ran"
+        return f"{lead}, and said: {words}" if words else f"{lead}, and gave no reason."
+    lead = f"It failed after “{ran[-1]}”"
+    if words:
+        return f"{lead}, at a block n8n doesn’t name. n8n said: {words}"
+    return f"{lead}, and n8n gave no block or reason."
 
 
 def _ended(run: SimulatedRun) -> _Seen:
@@ -201,7 +278,7 @@ def _wrong_change(plan: SimulationPlan, run: SimulatedRun) -> str | None:
         if block is None or block.role != "propose":
             continue
         action, place = (_literal(block.parameters.get(k)) for k in ("action", "place"))
-        said = f'"{change.block}" proposed'
+        said = f"“{change.block}” proposed"
         if action is not None and change.action != action:
             return f"{said} {change.action}, but the block names {action}."
         if place is not None and change.place != place:
@@ -232,19 +309,24 @@ def _played(staged: Staged, plan: SimulationPlan) -> frozenset[str]:
 
 
 def _problem(
-    plan: SimulationPlan, staged: Staged, run: SimulatedRun | None, seen: _Seen
+    plan: SimulationPlan,
+    staged: Staged,
+    run: SimulatedRun | None,
+    seen: _Seen,
+    ran: tuple[str, ...],
 ) -> str | None:
     """None when the run is what the kind expects, else the words of what happened instead."""
-    asks = bool(plan.having("ask"))
     match staged.kind:
-        case "happy_path" if asks:
+        case "happy_path" | "approver_says_no" if _as_the_version_says(plan, staged.kind, ran):
+            if seen.ending not in _no_write_endings(plan, staged.kind):
+                return seen.happened
+            return _wrong_change(plan, run) if seen.ending == "reached_yes" and run else None
+        case "happy_path":
             if seen.ending != "reached_yes" or run is None:
                 return seen.happened
             if plan.having("write") and run.would_have_written is None:
                 return "It reached the approval step, but never asked to make the changes."
             return _wrong_change(plan, run)
-        case "happy_path":
-            return None if seen.ending in ("finished", "nothing_new") else seen.happened
         case "nothing_new":
             return None if seen.ending == "nothing_new" else seen.happened
         case "source_not_found" | "timeout":
@@ -253,14 +335,29 @@ def _problem(
             block = plan.block(seen.at)
             own = block is not None and not block.node_type.startswith(OURS)
             if staged.kind == "timeout" and own and not seen.named:
-                return f'"{seen.at}" stopped it, but not as a slow source: {seen.said}'
+                return f"“{seen.at}” stopped it, but not as a slow source: {seen.said}"
             return None
         case "approver_says_no":
             return None if seen.ending == "declined" else seen.happened
         case "odd_data" if seen.ending == "stopped" and not seen.named:
-            return f'It failed at "{seen.at}", which is not a stop with a reason: {seen.said}'
+            return _n8n_said(seen.at or "", seen.said)
         case "odd_data":
             return None if seen.ending in WITH_A_REASON else seen.happened
+
+
+def _writes(plan: SimulationPlan) -> bool:
+    """Whether the version asks for a yes and has a known write step, so its happy path must reach
+    the yes."""
+    return bool(plan.having("ask")) and bool(plan.known_writes)
+
+
+def _as_the_version_says(plan: SimulationPlan, kind: ScenarioKind, ran: tuple[str, ...]) -> bool:
+    """Whether a case about the yes may end as the version says, not only at the yes: the version
+    has no write, and for "Approver says no", the run reached no step that asks with nothing
+    proposed, whose No exit the case must then take."""
+    if kind == "approver_says_no" and plan.asks_with_nothing_proposed.intersection(ran):
+        return False
+    return not _writes(plan)
 
 
 def grade(
@@ -271,16 +368,19 @@ def grade(
 ) -> Graded:
     """One scenario's verdict, from the gateway's record and n8n's."""
     seen = _seen(plan, run, execution)
-    failed = seen.ending in ("failed", "wrong_write", "did_not_end")
-    problem = seen.happened if failed else _problem(plan, staged, run, seen)
     pinned = {b.name for b in plan.blocks if b.mode == "pinned"}
     ran = () if execution is None else tuple(n for n in execution.ran if n not in pinned)
+    failed = seen.ending in ("failed", "wrong_write", "did_not_end")
+    problem = seen.happened if failed else _problem(plan, staged, run, seen, ran)
     expected = EXPECTED[staged.kind]
-    if staged.kind == "happy_path" and not plan.having("ask"):
-        expected = NO_ASK_EXPECTED
+    if _as_the_version_says(plan, staged.kind, ran) and staged.kind in NO_WRITE_ENDINGS:
+        # Named from the endings code passes the case at, so the words never promise other
+        # than the grade (walk 10, minor 3, and walk 12).
+        expected = _ends_in(_no_write_endings(plan, staged.kind))
     verdict: Verdict = "passed" if problem is None else "failed"
     happened = seen.happened if problem is None else problem
     stopped_at = seen.at if seen.ending in ("stopped", "failed") else None
+    turned = _turned_at(plan, staged.kind, seen.ending, ran) if verdict == "failed" else None
     return Graded(
         staged.name,
         staged.kind,
@@ -292,7 +392,29 @@ def grade(
         seen.ending,
         stopped_at,
         staged.plays,
+        turned_at=turned,
     )
+
+
+def _turned_at(
+    plan: SimulationPlan, kind: ScenarioKind, ending: Ending, ran: tuple[str, ...]
+) -> str | None:
+    """Where a case about the yes, whose run ended with no Ask an Approver step run, turned away
+    from one: the last block that ran and sent the run on only to a block with no way to the
+    step. A block that sent it toward the step too chose nothing, and a run that ended as a read
+    found nothing took no such exit, so neither is named: a fix never changes a read for what
+    its data held."""
+    if kind not in ("happy_path", "approver_says_no") or ending not in ("finished", "nothing_new"):
+        return None
+    if any(block.name in ran for block in plan.having("ask")):
+        return None
+    went = set(ran)
+    turned = [
+        name
+        for name in ran
+        if (fork := plan.forks.get(name)) and fork.away & went and not fork.toward & went
+    ]
+    return turned[-1] if turned else None
 
 
 def not_tried(staged: Staged) -> Graded:
@@ -311,8 +433,15 @@ def not_tried(staged: Staged) -> Graded:
 
 
 def coverage(
-    plan: SimulationPlan, results: Sequence[Graded], kinds: Sequence[ScenarioKind]
+    plan: SimulationPlan,
+    results: Sequence[Graded],
+    kinds: Sequence[ScenarioKind],
+    out_of_reach: Mapping[str, str] | None = None,
 ) -> Coverage:
+    """`out_of_reach` is each block no case can reach, with the read in front of it that reads
+    nothing (scenarios.out_of_reach). Such a block is one practice didn't run, never one a new
+    case could reach, so a refinement isn't offered for it (walk of 12 Dec 2026)."""
+    behind = out_of_reach or {}
     reached = {name for graded in results for name in graded.ran}
     pinned = [NotTried(b.name, b.why or "") for b in plan.blocks if b.mode == "pinned"]
     after = [
@@ -325,9 +454,14 @@ def coverage(
         for b in plan.blocks
         if b.role != "idle" and b.mode != "pinned" and b.name not in plan.after_write
     ]
+    starved = [
+        NotTried(name, OUT_OF_REACH.format(read=behind[name]))
+        for name in could_run
+        if name in behind and name not in reached
+    ]
     given = {graded.kind for graded in results}
     return Coverage(
-        tuple(name for name in could_run if name not in reached),
-        (*pinned, *after),
+        tuple(name for name in could_run if name not in reached and name not in behind),
+        (*pinned, *after, *starved),
         tuple(kind for kind in kinds if kind not in given),
     )

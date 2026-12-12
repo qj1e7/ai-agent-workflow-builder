@@ -1,0 +1,130 @@
+Lane 2. A card with Action.Submit, posted through the Workflows webhook.
+Practice copy started by lanes.sh at http://127.0.0.1:63269, 2026-12-03T07:56:29Z.
+
+What Microsoft documents (https://learn.microsoft.com/en-us/connectors/teams/, read 3 Dec 2026):
+- When a Teams webhook request is received: "This trigger also does not support
+  actionable messages, unlike deprecated Office Webhooks."
+- Known issues, Post adaptive card in a chat or channel: a flow that posts a card and
+  doesn't handle the response gives "Something went wrong, please try again" when the
+  card is submitted. The page's fix: "Use Post adaptive card and wait for a response".
+The practice copy can't show the real Teams. Its webhook takes the card as Teams does,
+and its press returns the documented words. The real check is the team lead's, in the tenant.
+
+1. Post the card through the webhook stub.
+> POST /webhook
+{
+  "type": "message",
+  "attachments": [
+    {
+      "contentType": "application/vnd.microsoft.card.adaptive",
+      "contentUrl": null,
+      "content": {
+        "type": "AdaptiveCard",
+        "version": "1.4",
+        "fallbackText": "A deploy to live is waiting for an Approver in AI Workflow Builder.",
+        "body": [
+          {
+            "type": "RichTextBlock",
+            "inlines": [
+              {
+                "type": "TextRun",
+                "text": "Deploy to live: ",
+                "weight": "bolder"
+              },
+              {
+                "type": "TextRun",
+                "text": "Close stale GitLab issues",
+                "weight": "bolder"
+              },
+              {
+                "type": "TextRun",
+                "text": ", from "
+              },
+              {
+                "type": "TextRun",
+                "text": "Alice"
+              },
+              {
+                "type": "TextRun",
+                "text": "’s draft."
+              }
+            ]
+          },
+          {
+            "type": "RichTextBlock",
+            "inlines": [
+              {
+                "type": "TextRun",
+                "text": "Reads GitLab. Changes GitLab, Jira and Slack."
+              }
+            ]
+          },
+          {
+            "type": "TextBlock",
+            "text": "Looks risky",
+            "wrap": true,
+            "weight": "bolder"
+          },
+          {
+            "type": "RichTextBlock",
+            "inlines": [
+              {
+                "type": "TextRun",
+                "text": "• Changes GitLab with no Ask an Approver step before it."
+              }
+            ]
+          },
+          {
+            "type": "RichTextBlock",
+            "inlines": [
+              {
+                "type": "TextRun",
+                "text": "• Posts words a run read to Slack."
+              }
+            ]
+          }
+        ],
+        "actions": [
+          {
+            "type": "Action.Submit",
+            "id": "approve_and_deploy",
+            "title": "Approve and deploy"
+          },
+          {
+            "type": "Action.OpenUrl",
+            "title": "Open in AI Workflow Builder",
+            "url": "https://portal.example/deploys/x"
+          }
+        ]
+      }
+    }
+  ]
+}
+< 202
+{}
+
+2. Press Approve and deploy on the channel's card. Callback calls so far: 0
+> POST /webhook/press
+{
+  "action": "approve_and_deploy"
+}
+< 200
+{
+  "action": "approve_and_deploy",
+  "teams_shows": "Something went wrong, please try again",
+  "called": []
+}
+
+Callback calls after the press: 0 (nothing reached /internal/v1/teams/decisions)
+
+3. Trunk's card model (orchestration/teams.py AdaptiveCard) on the same card:
+3 validation errors for AdaptiveCard
+actions.0.type
+  Input should be 'Action.OpenUrl' [type=literal_error, input_value='Action.Submit', input_type=str]
+    For further information visit https://errors.pydantic.dev/2.14/v/literal_error
+actions.0.url
+  Field required [type=missing, input_value={'type': 'Action.Submit',...': 'Approve and deploy'}, input_type=dict]
+    For further information visit https://errors.pydantic.dev/2.14/v/missing
+actions.0.id
+  Extra inputs are not permitted [type=extra_forbidden, input_value='approve_and_deploy', input_type=str]
+    For further information visit https://errors.pydantic.dev/2.14/v/extra_forbidden

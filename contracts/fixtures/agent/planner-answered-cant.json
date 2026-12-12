@@ -6,10 +6,10 @@
       {
         "kind": "do",
         "text": "email me the list of stale tickets in MOCK",
-        "note": "I can't send email yet.",
+        "note": "I can\u2019t send email yet.",
         "needs": "new_system",
         "system": "email",
-        "instead": "Run results show here, in the chat.",
+        "instead": null,
         "unsupported": false
       }
     ],
@@ -33,16 +33,17 @@
           "kind": "do",
           "text": "",
           "state": "missing",
-          "note": "I couldn't tell from your words."
+          "note": "I couldn\u2019t tell from your words."
         },
         {
           "kind": "where",
           "text": "",
           "state": "missing",
-          "note": "I couldn't tell from your words."
+          "note": "I couldn\u2019t tell from your words."
         }
       ],
-      "also": null
+      "also": null,
+      "ask_before_writes": true
     }
   },
   "parts": [
@@ -57,8 +58,10 @@
       "text": "email me the list of stale tickets in MOCK",
       "mark": "cant",
       "reason": "cant_do",
-      "note": "I can't send email yet.",
-      "choices": []
+      "note": "I can\u2019t send email yet.",
+      "choices": [],
+      "drafter_does": true
     }
-  ]
+  ],
+  "asks_for_a_task": true
 }

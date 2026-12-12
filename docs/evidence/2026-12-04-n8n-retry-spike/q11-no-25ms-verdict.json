@@ -1,0 +1,19 @@
+{
+ "retried execution": "25",
+ "status": "success",
+ "Ask tries": [
+  "success"
+ ],
+ "Ask left by": [
+  "No"
+ ],
+ "ran after the Ask": [
+  "Post after No"
+ ],
+ "stub heard from the retry": [
+  "post /changed/no"
+ ],
+ "stub heard from the original": [
+  "calls/ask from execution 24 (mode webhook)"
+ ]
+}

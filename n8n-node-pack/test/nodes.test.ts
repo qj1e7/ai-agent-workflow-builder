@@ -4,12 +4,47 @@ import { Agent } from '../src/nodes/Agent.node';
 import { MakeApprovedChanges } from '../src/nodes/MakeApprovedChanges.node';
 import { ProposeChange } from '../src/nodes/ProposeChange.node';
 import { Read } from '../src/nodes/Read.node';
+import { RecordTheRun } from '../src/nodes/RecordTheRun.node';
 import { ReportFailure } from '../src/nodes/ReportFailure.node';
 import { Tell } from '../src/nodes/Tell.node';
-import { API_URL, FakeApi, NODE_KEY, executeContext, loadOptionsContext, setEnv } from './fake';
+import { API_URL, type CustomData, FakeApi, NODE_KEY, executeContext, loadOptionsContext, setEnv } from './fake';
 
 beforeEach(() => setEnv({ WAB_API_URL: API_URL, WAB_NODE_KEY: NODE_KEY }));
 afterEach(() => setEnv({ WAB_API_URL: undefined, WAB_NODE_KEY: undefined }));
+
+describe('Record the run', () => {
+  const input = [{ json: { from: 'Start from the Portal' } }, { json: { from: 'the schedule' } }];
+
+  it('passes its items on unchanged once our API recorded the run', async () => {
+    const api = new FakeApi().answers(200, { goes_on: true });
+    const { ctx } = executeContext({ api, input });
+    expect(await new RecordTheRun().execute.call(ctx)).toEqual([input]);
+  });
+
+  it('passes nothing on for a run that ends at its first call', async () => {
+    const api = new FakeApi().answers(200, { goes_on: false });
+    const { ctx } = executeContext({ api, input });
+    expect(await new RecordTheRun().execute.call(ctx)).toEqual([[]]);
+  });
+
+  it('stops the run when our API refuses this version, so nothing after it runs', async () => {
+    const api = new FakeApi().answers(403, { detail: 'This version failed the check.' });
+    const { ctx } = executeContext({ api, input });
+    await expect(new RecordTheRun().execute.call(ctx)).rejects.toSatisfy(
+      (e) => e instanceof NodeOperationError && e.message === 'This version failed the check.',
+    );
+  });
+
+  it('fails when it cannot read the answer', async () => {
+    const api = new FakeApi().answers(200, {});
+    const { ctx } = executeContext({ api, input });
+    await expect(new RecordTheRun().execute.call(ctx)).rejects.toThrow(/cannot read/);
+  });
+
+  it('asks a person to fill in nothing', () => {
+    expect(new RecordTheRun().description.properties).toEqual([]);
+  });
+});
 
 describe('Read', () => {
   it('passes on each item our API read', async () => {
@@ -134,6 +169,14 @@ describe.each([
   });
 });
 
+describe('Propose a change', () => {
+  it('says in n8n that it writes nothing, and never that an Approver must approve, since a deployed version may ask none (ADR 0061)', () => {
+    const said = new ProposeChange().description.description;
+    expect(said).toContain('writes nothing');
+    expect(said).not.toContain('until an Approver approves');
+  });
+});
+
 describe('Make the approved changes', () => {
   it('passes on what was made', async () => {
     const results = [{ action: 'jira.create_ticket', key: 'MOCK-12' }];
@@ -148,6 +191,17 @@ describe('Make the approved changes', () => {
     await expect(new MakeApprovedChanges().execute.call(ctx)).rejects.toSatisfy(
       (e) => e instanceof NodeOperationError && e.message === '2 of 3 made',
     );
+  });
+
+  it('ends the whole test run here as passed, saying what it would make, so no other branch runs', async () => {
+    const api = new FakeApi().answers(200, { made: 0, of: 2, results: [], test: true });
+    const customData: CustomData = {};
+    const { ctx } = executeContext({ api, customData });
+    const passed = 'Test run passed. It would make 2 changes. Nothing was written.';
+    await expect(new MakeApprovedChanges().execute.call(ctx)).rejects.toSatisfy(
+      (e) => e instanceof NodeOperationError && e.message === passed,
+    );
+    expect(customData).toEqual({ wab_test: passed });
   });
 });
 

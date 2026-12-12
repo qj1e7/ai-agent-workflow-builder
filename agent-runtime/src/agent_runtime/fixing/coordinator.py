@@ -75,6 +75,7 @@ from agent_runtime.fixing.events import (
     FixProposedData,
     FixRefusal,
     FixRoundData,
+    FixSpent,
     FixWidening,
     ShownName,
 )
@@ -112,10 +113,13 @@ MOST_SCENARIOS_TRIED: Final = 20
 """The scenarios a fix holds, its replay of the stop included: as many as platform-api's
 simulation route takes in one call."""
 TURN_TIMEOUT_SECONDS: Final = 60.0
+KEEP_REFUSED_SECONDS: Final = 5.0
+"""The most keeping a refused draft may take, so a slow platform-api never costs the hand-back
+its reason."""
 RESULT_LIMIT: Final = 20_000
 UNKNOWN: Final = "unknown:"
 """How platform-api marks a reach it couldn't read, as `unknown:<block>`."""
-HAND_BACK: Final = "I couldn't fix this. Here's the cause and what I tried."
+HAND_BACK: Final = "I couldn’t fix this. Here’s the cause and what I tried."
 """The team lead's own words for a hand-back (ADR 0055, section 5)."""
 
 
@@ -216,7 +220,7 @@ class CheckVersion(_Args):
 
 class HandIn(_Args):
     """Hand the current draft in as the fix. The platform refuses it until its own checks pass.
-    Then it waits for an Approver."""
+    Then it goes live only through Deploy to live."""
 
 
 class HandBack(_Args):
@@ -264,7 +268,8 @@ BRIEFING: Final = (
     "draft runs every scenario. After that you may run some again.\n"
     "- check_version has the platform's checker grade the current draft.\n"
     "- hand_in hands the current draft in as the fix. The platform refuses it until the change "
-    "stays inside the failed part, every scenario that applies passes, and the checker passes. "
+    "stays inside the failed part, every scenario was tried and passes, a scenario ran each block "
+    "the draft changed, a scenario reached each block of the failed part, and the checker passes. "
     "Then an Approver decides.\n"
     "- hand_back ends the fix without one. The person gets the cause and what was tried.\n\n"
     "How to work:\n"
@@ -307,9 +312,11 @@ DRAFT_BRIEFING: Final = (
     "block where a scenario failed, with the scenarios that failed as evidence.\n"
     "- check_version has the platform's checker grade the current draft.\n"
     "- hand_in hands the current draft in as the refined draft. The platform refuses it until "
-    "every scenario that applies passes, the checker passes, and the change stays inside the "
-    "blocks where a scenario failed. A draft no scenario failed on may go in unchanged once a "
-    "scenario reached each block no case reached. Then it goes through the normal check again.\n"
+    "every scenario was tried and passes, a scenario ran each block the draft changed, a "
+    "scenario reached each block where a scenario failed, the checker passes, and the change "
+    "stays inside the blocks where a scenario failed. A draft no scenario failed on may go in "
+    "unchanged once a scenario reached each block no case reached. Then it goes through the "
+    "normal check again.\n"
     "- hand_back ends the refinement without one. The person gets what was tried.\n\n"
     "How to work:\n"
     "- Write scenarios and simulate the draft first, so the platform names what failed. Then "
@@ -336,7 +343,8 @@ DRAFT_BRIEFING: Final = (
 
 @dataclass(frozen=True)
 class HandedIn:
-    """Code accepted the fix and stored it as a new revision, which waits for an Approver."""
+    """Code accepted the fix and stored it as a new revision, which goes live only through Deploy
+    to live."""
 
     version: int
     digest: str
@@ -345,6 +353,7 @@ class HandedIn:
     """None for a refinement handed in unchanged, as no scenario failed on it."""
     rounds: tuple[RoundTried, ...]
     unlogged: tuple[Unlogged, ...]
+    spent: FixSpent | None = None
 
 
 @dataclass(frozen=True)
@@ -358,6 +367,7 @@ class HandedBack:
     words: str = HAND_BACK
     stored: StoredRevision | None = None
     """A revision code stored before the fix ran out of time, which nothing proposed."""
+    spent: FixSpent | None = None
 
 
 @dataclass(frozen=True)
@@ -555,8 +565,11 @@ class _Fix:
                 return "Not used: look_at isn't a block of this workflow."
             case WriteScenarios(cover=cover) if not set(cover) <= ledger.blocks:
                 return "Not used: cover names a block that isn't in this workflow."
+            case WriteScenarios() if ledger.every_scenario_passed():
+                return _ALL_PASSED
             case DraftFix() if ledger.cause is None and ledger.of_a_draft:
-                return _NOTHING_FAILED
+                failed = any(r.verdict == "failed" for r in ledger.baseline.values())
+                return _NO_BLOCK_NAMED if failed else _NOTHING_FAILED
             case DraftFix() if ledger.cause is None:
                 return _NO_CAUSE
             case DraftFix(change_only=change_only, failed_scenarios=failed):
@@ -711,8 +724,9 @@ class _Fix:
         )
         if stop is not None:
             return self._end(stop)
-        if draft.found == "widened":
-            return self._end(self._hand_back("widened"))
+        if draft.found == "widened" and draft.plan is not None and draft.widened_by is not None:
+            self._keep_refused(draft.plan, cause, draft.widened_by)
+            return self._end(self._hand_back("widened", widened_by=draft.widened_by))
         if draft.found != "inside":
             # A draft that never came back is no answer, unless a limit stopped it. One that
             # came back but can't be used passes nothing more than the round before.
@@ -745,7 +759,7 @@ class _Fix:
         if isinstance(scope, Inside):
             changed = tuple(name for name in scope.changed if name in change_only)
             return DraftTried(
-                round_, failed_part, "inside", change_only, plan=drafted, changed=changed
+                round_, failed_part, "inside", change_only, plan=scope.plan, changed=changed
             )
         widened_by: FixWidening = scope.by
         return DraftTried(
@@ -817,14 +831,20 @@ class _Fix:
         reached = (
             [name for name in simulated.not_reached if name in ledger.blocks] if simulated else []
         )
+        needed = ledger.to_reach()
+        unrun = [name for name in draft.unrun() if name not in reached]
         answer = {
             "found": "ran",
             "passed": [r.name for r in results.values() if r.verdict == "passed"],
             "failed": [
-                r.model_dump(exclude={"verdict"}) for r in results.values() if r.verdict == "failed"
+                r.model_dump(exclude={"verdict", "ran"})
+                for r in results.values()
+                if r.verdict == "failed"
             ],
             "not_tried": [r.name for r in results.values() if r.verdict == "not_tried"],
-            "not_reached": reached,
+            "not_reached": reached
+            if draft.failed()
+            else [n for n in reached if n in needed] + unrun,
             "still_needed": ledger.done_needs(),
         }
         return self._then(state, call_id, answer)
@@ -877,7 +897,8 @@ class _Fix:
         """The round's first simulation closes it. Code writes how many of the scenarios that
         apply passed, and ends the fix when the round made no progress."""
         applies = draft.applies()
-        progress = made_progress(self.ledger.simulated_before(draft), draft)
+        ledger = self.ledger
+        progress = made_progress(ledger.simulated_before(draft), draft, ledger.baseline)
         if applies:
             stop = self._record(
                 lambda: FixRoundData(
@@ -940,9 +961,13 @@ class _Fix:
             ledger.refused.append("hand_in")
             said = "Not handed in: the platform couldn't store the fix. Try hand_in again."
             return self._then(state, call_id, said, error=True)
+        spent = self._spent()
         refused = self._note(
             lambda: FixProposedData(
-                fix_id=self._request.fix_id, version=stored.version, digest=stored.digest
+                fix_id=self._request.fix_id,
+                version=stored.version,
+                digest=stored.digest,
+                spent=spent,
             ),
             "fix_proposed",
             end=True,
@@ -961,6 +986,7 @@ class _Fix:
                 cause=cause,
                 rounds=ledger.rounds(),
                 unlogged=tuple(ledger.unlogged),
+                spent=spent,
             )
         )
 
@@ -980,6 +1006,10 @@ class _Fix:
         if self._cost.over(MOST_DOLLARS):
             return "cost_limit"
         return None
+
+    def _spent(self) -> FixSpent:
+        """What the fix spent on models so far, as the cost count has it."""
+        return FixSpent(calls=self._cost.calls, dollars=round(self._cost.dollars, 6))
 
     def _dollars_left(self) -> float:
         """What is left of the fix's cost cap, as code counts it now. Nothing, once a call it
@@ -1001,13 +1031,15 @@ class _Fix:
         self.ledger.handoffs += 1
         return Handed(result, self.ledger.handoffs)
 
-    def _in_time[T](self, who: str, ask: Callable[[float], T]) -> T | None | _Late:
-        """What `ask` gave back by the deadline, None when it failed, or `_LATE` when it was
-        still working then. It runs in a thread of its own, in a copy of this context, so the
-        model calls it makes count toward the fix's cost. A thread still working at the deadline
-        is left behind: it holds no lock and writes nothing, and what it gives back is never
-        read. Only the error's type is logged: its words can quote the run."""
-        seconds = self._seconds_left()
+    def _in_time[T](
+        self, who: str, ask: Callable[[float], T], most: float | None = None
+    ) -> T | None | _Late:
+        """What `ask` gave back by the deadline, or within `most` seconds, None when it failed,
+        or `_LATE` when it was still working then. It runs in a thread of its own, in a copy of
+        this context, so the model calls it makes count toward the fix's cost. A thread still
+        working then is left behind: it holds no lock and writes nothing, and what it gives back
+        is never read. Only the error's type is logged: its words can quote the run."""
+        seconds = self._seconds_left() if most is None else min(self._seconds_left(), most)
         done = threading.Event()
         answers: list[T] = []
         errors: list[Exception] = []
@@ -1105,17 +1137,37 @@ class _Fix:
             return self._hand_back("time_limit")
         return Stopped(refused, tuple(self.ledger.unlogged))
 
-    def _hand_back(self, why: FixHandBack, stored: StoredRevision | None = None) -> FixOutcome:
+    def _keep_refused(self, refused: WorkflowPlan, cause: CauseFound, by: FixWidening) -> None:
+        """A fix's platform keeps the draft code refused. A refinement keeps none yet."""
+        if not isinstance(self._request, FixRequest):
+            return
+        revisions = self._parts.revisions
+        self._in_time(
+            "refused draft",
+            lambda seconds: revisions.keep_refused(refused, cause, by, seconds),
+            most=KEEP_REFUSED_SECONDS,
+        )
+
+    def _hand_back(
+        self,
+        why: FixHandBack,
+        stored: StoredRevision | None = None,
+        widened_by: FixWidening | None = None,
+    ) -> FixOutcome:
         """The hand-back, for the reason the log takes. The log ends a fix at its deadline, and
         after that takes only its hand-back for time, so when it refuses one as ended, code
         tries that one. If the log takes it, time was the reason. If it refuses that too, the
         fix had already ended, and code stops with the log's own reason. A revision code stored
         that nothing proposed goes with the outcome."""
-        fix_id = self._fix_id
-        refused = self._note(lambda: FixHandedBackData(fix_id=fix_id, why=why), "fix_handed_back")
+        fix_id, spent = self._fix_id, self._spent()
+        refused = self._note(
+            lambda: FixHandedBackData(fix_id=fix_id, why=why, spent=spent, widened_by=widened_by),
+            "fix_handed_back",
+        )
         if refused == "ended" and why != "time_limit":
             refused = self._note(
-                lambda: FixHandedBackData(fix_id=fix_id, why="time_limit"), "fix_handed_back"
+                lambda: FixHandedBackData(fix_id=fix_id, why="time_limit", spent=spent),
+                "fix_handed_back",
             )
             if refused is None:
                 why = "time_limit"
@@ -1128,6 +1180,7 @@ class _Fix:
             rounds=self.ledger.rounds(),
             unlogged=tuple(self.ledger.unlogged),
             stored=stored,
+            spent=spent,
         )
 
     def _pending[A: _Args](self, state: FixState, shape: type[A]) -> tuple[A, str] | None:
@@ -1158,12 +1211,20 @@ _ONE_AT_A_TIME: Final = "Not used: one hand-off at a time. Ask again after the f
 _NOT_JSON: Final = "Not used: the arguments are not valid JSON."
 _NO_CAUSE: Final = "Not used: there is no confirmed cause yet. Use find_cause first."
 _NO_DRAFT: Final = "Not used: there is no draft inside the failed part yet."
+_ALL_PASSED: Final = (
+    "Not used: every scenario passed on the current draft and reached the blocks it must, so no "
+    "more are needed."
+)
 _NO_COVER: Final = (
     "Not used: the Scenario writer brought no scenario for those blocks, so none was added."
 )
 _NOTHING_FAILED: Final = (
     "Not used: no scenario has failed on the draft yet, so there is nothing to change. Use "
     "simulate first."
+)
+_NO_BLOCK_NAMED: Final = (
+    "Not used: scenarios failed on the draft, but none names a block where it failed, so there is "
+    "no block you may change. Call hand_back."
 )
 
 

@@ -36,7 +36,7 @@ from tests.support import LOCAL_ENV, NOW, SPEC
 N8N = "http://n8n.test"
 TRUNK_HEADS = {"monitoring": "0001", "orchestration": "0004", "builder": "0003"}
 READY = (True, "all workflows loaded, active and linted")
-GUARDS_FAIL = (False, "n8n's blocks or settings fail the check")
+GUARDS_FAIL = (False, "n8n’s blocks or settings fail the check")
 OWNER_EXISTS = "Instance owner already setup"
 N8N_VERSION = "2.42.6"
 SHOWN: dict[str, Any] = {
@@ -551,7 +551,7 @@ def test_a_run_on_the_shared_run_workflow_that_has_not_ended_leaves_bootstrap_re
         ),
         (
             [*NODE_CLASSES.names(), "n8n-nodes-community.anything"],
-            "n8n loads 1 block(s) that are not n8n's own or ours, n8n-nodes-community.anything",
+            "n8n loads 1 block(s) that are not n8n’s own or ours, n8n-nodes-community.anything",
         ),
     ],
     ids=["an-allow-list", "a-block-left-out", "a-community-node"],
@@ -587,7 +587,7 @@ def test_bootstrap_is_not_ready_unless_n8n_loads_every_built_in_block_but_the_tw
             {},
             "NODES_EXCLUDE must leave out",
         ),
-        ({}, {"excludeNodes": ["n8n-nodes-base.executeCommand"]}, "n8n's NODES_EXCLUDE leaves in"),
+        ({}, {"excludeNodes": ["n8n-nodes-base.executeCommand"]}, "n8n’s NODES_EXCLUDE leaves in"),
     ],
     ids=[
         "internal-runner",
@@ -639,9 +639,9 @@ def test_bootstrap_is_not_ready_when_n8n_runs_a_deprecated_block_and_removes_wha
     ("env_run", "said"),
     [
         ("open", "n8n read $env in an expression on a run by hand"),
-        ("never_starts", "n8n's $env check didn't start"),
-        ("never_ends", "n8n's $env check didn't end in time"),
-        ("breaks", "n8n's $env check ended in an error other than"),
+        ("never_starts", "n8n’s $env check didn’t start"),
+        ("never_ends", "n8n’s $env check didn’t end in time"),
+        ("breaks", "n8n’s $env check ended in an error other than"),
     ],
 )
 def test_bootstrap_is_not_ready_unless_the_running_n8n_refuses_env(
@@ -675,15 +675,15 @@ def test_bootstrap_is_not_ready_when_edit_fields_doesn_t_run_as_the_env_check_ex
 
     assert main(env_for(postgres.owner)) == 1
 
-    assert "n8n's Edit Fields check gave back something else" in capsys.readouterr().out
+    assert "n8n’s Edit Fields check gave back something else" in capsys.readouterr().out
     assert engine_status(postgres.owner) == GUARDS_FAIL
 
 
 @pytest.mark.parametrize(
     ("python_run", "said"),
     [
-        ("down", "n8n's Python check ended with status error"),
-        ("never_ends", "n8n's Python check didn't end in time"),
+        ("down", "n8n’s Python check ended with status error"),
+        ("never_ends", "n8n’s Python check didn’t end in time"),
     ],
 )
 def test_bootstrap_is_not_ready_unless_the_external_runner_runs_python(
@@ -948,7 +948,7 @@ def test_two_workflows_of_one_name_in_the_platform_project_stop_bootstrap(
 
     assert main(env_for(postgres.owner)) == 1
 
-    said = "2 workflows named run_failure_reporter are in the platform's n8n project: W1, W2"
+    said = "2 workflows named run_failure_reporter are in the platform’s n8n project: W1, W2"
     assert said in capsys.readouterr().out
     assert engine_status(postgres.owner) == (False, said)
     assert n8n.workflows == before, "bootstrap wrote to neither"
@@ -963,7 +963,7 @@ def test_a_recorded_workflow_moved_out_of_the_platform_project_stops_bootstrap(
     reporter = loaded_names(postgres.owner)["run_failure_reporter"]
     n8n.workflows[reporter]["shared"] = in_project(MEMBER_PROJECT)
 
-    moved = (False, f"run_failure_reporter ({reporter}) is no longer in the platform's n8n project")
+    moved = (False, f"run_failure_reporter ({reporter}) is no longer in the platform’s n8n project")
     assert main(env_for(postgres.owner)) == 1
     assert engine_status(postgres.owner) == moved
     assert main(env_for(postgres.owner)) == 1, "it stays stopped until a person puts it back"

@@ -28,10 +28,10 @@ def test_the_capabilities_card_lists_the_ready_entries_by_their_short_words():
     assert lines == [
         "Watch software for new releases",
         "Watch Maven and npm packages",
-        "Create Jira tickets, after approval",
+        "Create Jira tickets",
         "Explain a stopped run, and retry it",
         "Change or pause your workflows",
-        "Draft an n8n workflow from your words, for an Approver to check",
+        "Draft an n8n workflow from your words",
         "Explain any workflow",
     ]
 
@@ -58,14 +58,14 @@ def _cants(answer: PlannerAnswer) -> list[CantRow]:
             raise AssertionError(answer)
 
 
-TEAMS = ("I can't post in Teams channels yet.", "Run results show here, in the chat.", False)
-EMAIL = ("I can't send email yet.", "Run results show here, in the chat.", False)
+TEAMS = ("I can’t post in Teams channels yet.", "Run results show here, in the chat.", False)
+EMAIL = ("I can’t send email yet.", None, False)
 CONFLUENCE = (
-    "I can't update Confluence yet.",
-    "I can create a Jira ticket, after approval.",
+    "I can’t update Confluence yet.",
+    "I can create a Jira ticket.",
     False,
 )
-DELETE = ("I don't delete anything in Jira.", "A Jira admin can do that.", True)
+DELETE = ("I don’t delete anything in Jira.", "A Jira admin can do that.", True)
 
 
 @pytest.mark.parametrize(
@@ -92,21 +92,67 @@ def test_a_cant_the_registry_names_says_its_one_liner_and_what_she_has_instead(
     task: str, fields: dict[str, Any], said: tuple[str, str, bool]
 ):
     answer = answer_of(read(**fields), task, WORKFLOWS)
-    [row] = [r for r in _cants(answer) if r.instead is not None]
+    [row] = [r for r in _cants(answer) if r.note == said[0]]
     assert (row.note, row.instead, row.unsupported) == said
     marked = [p for p in parts_of(read(**fields), task, answer, WORKFLOWS) if p.mark == "cant"]
     assert [p.note for p in marked] == [said[0]]
 
 
+def test_only_posts_in_teams_and_emails_are_the_drafters_own_though_the_rules_cant_lay_them_out():
+    """The Tell block posts in the team's Teams channel and emails the team's list (ADR 0057), so a
+    draft does what the registry's teams.post says the Planner's rules can't. Nothing else is."""
+    assert [c.id for c in CAPABILITIES if c.drafter_does] == ["teams.post"]
+
+
+@pytest.mark.parametrize(
+    ("task", "fields", "drafter_does"),
+    [
+        ("Post the FastAPI news in our Teams channel", {}, True),
+        (
+            "every weekday at 9am, post the top 5 Hacker News stories to Teams",
+            {"schedule": "Every weekday"},
+            True,
+        ),
+        (
+            "every Monday at 9am, send the team a Teams message listing the open tickets in Jira "
+            "project MOCK",
+            {"schedule": "Every Monday"},
+            True,
+        ),
+        ("Email me the weekly list of stale tickets", {}, True),
+        ("Update the Confluence page", {}, False),
+        ("delete the MOCK ticket", {}, False),
+        (
+            "Every quarter, list who has admin access in Entra ID",
+            {"schedule": "Every quarter"},
+            False,
+        ),
+    ],
+)
+def test_a_cross_says_when_the_drafter_does_that_part(
+    task: str, fields: dict[str, Any], drafter_does: bool
+):
+    """Walk 12 Dec, 03a and 07a: the reply crossed "I can’t post in Teams channels yet" above a
+    draft that posts in Teams. The cross says so, and the platform ticks it when it sends the task
+    to the drafter. A part neither the watchlist nor a draft does stays a plain cross."""
+    answer = answer_of(read(**fields), task, WORKFLOWS)
+    crossed = [
+        p
+        for p in parts_of(read(**fields), task, answer, WORKFLOWS)
+        if p.mark == "cant" and p.reason in ("cant_do", "not_followed")
+    ]
+    assert [p.drafter_does for p in crossed] == [drafter_does]
+
+
 def test_a_cant_no_entry_names_keeps_the_words_it_had():
     task = "Every quarter, list who has admin access in Entra ID"
     [row] = _cants(answer_of(read(schedule="Every quarter"), task))
-    assert (row.note, row.instead, row.unsupported) == ("I didn't follow this part.", None, False)
+    assert (row.note, row.instead, row.unsupported) == ("I didn’t follow this part.", None, False)
 
 
 def test_a_text_message_is_the_registrys_unsupported_entry():
     note = why_not("do", "send me a text message")
-    assert note is not None and note.startswith("I can't do this.")
+    assert note is not None and note.startswith("I can’t do this.")
 
 
 def test_removing_a_label_from_tickets_is_not_deleting_them():

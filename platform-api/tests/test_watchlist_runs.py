@@ -67,6 +67,7 @@ from tests.support import (
     WATCHLIST_TASK,
     watched,
 )
+from tests.test_n8n_failures import failed_in_n8n
 from tests.test_orchestrator import PUBLIC_BASE_URL, Harness, mint, open_harness
 
 pytestmark = pytest.mark.anyio
@@ -84,7 +85,7 @@ GIVEN = {
 SUMMARY = (
     "1 of 4 watched software has a new release: LangGraph 1.2.16. FastAPI could not be checked."
 )
-NOT_FOUND = "GitHub answered 404 Not Found."
+NOT_FOUND = "GitHub couldn’t find that repository, or its key can’t see it."
 
 
 def finding(software_id: SoftwareId, state: str, newest: str | None, detail: str = "") -> Finding:
@@ -528,7 +529,7 @@ async def test_declining_drops_the_tickets_and_the_software_shows_behind(h: Harn
 async def test_a_failed_write_drops_the_tickets_and_a_retry_still_writes_them(h: Harness):
     run_id = await work_leg(h)
     await bob_decides(h, run_id, Verdict.APPROVE)
-    await h.orchestrator.on_workflow_failure(ACT, "run", "Do write action", "timed out")
+    await failed_in_n8n(h, ACT, "Do write action", "timed out")
     assert isinstance(await h.state(run_id), Failed)
     assert (await standings(h)).software[LANGGRAPH].status == "behind"
 
@@ -548,7 +549,7 @@ async def test_a_run_that_fails_after_proposing_drops_its_tickets(h: Harness):
     await h.orchestrator.on_step(run_id, StepName.RUN_AGENTS, WORK)
     assert isinstance(await h.state(run_id), Proposed)
     assert (await standings(h)).software[LANGGRAPH].status == "awaiting_approval"
-    await h.orchestrator.on_workflow_failure(WORK, "run", "Ask approval", "boom")
+    await failed_in_n8n(h, WORK, "Ask approval", "boom")
     assert isinstance(await h.state(run_id), Failed)
     assert (await standings(h)).software[LANGGRAPH].status == "behind"
 
@@ -565,7 +566,7 @@ NOTHING_BEHIND = TaskOutput(
         finding(POSTGRES, "up_to_date", "17.2.0"),
     ],
 )
-UNREADABLE = "Could not check LangGraph: GitHub returned 503 Service Unavailable three times"
+UNREADABLE = "Could not check LangGraph: GitHub had a problem three times in a row"
 
 
 async def test_a_check_with_nothing_behind_records_the_findings_and_writes_nothing(h: Harness):
@@ -609,7 +610,7 @@ async def test_a_check_that_reads_no_source_marks_every_software_cant_check_and_
     _, failed = await checked_once_then_failed(h)
     found = await standings(h)
     later = NOW + timedelta(hours=1)
-    own = {LANGGRAPH: "GitHub returned 503 Service Unavailable three times."}
+    own = {LANGGRAPH: "GitHub had a problem three times in a row."}
     assert {sid: s.facts.latest_check for sid, s in found.software.items()} == {
         sid: CouldNotCheck(failed, later, own.get(sid, f"{UNREADABLE}."), KnownNewest(read, NOW))
         for sid, read in READ_FIRST.items()
@@ -626,14 +627,27 @@ async def test_when_no_software_can_be_checked_each_keeps_the_reason_the_runtime
     h.agent.mode = "failed"
     h.agent.error = TaskError(
         type="UpstreamRejected",
-        message="None of the 4 watched software could be checked. GitHub answered 404 Not Found",
+        message=(
+            "None of the 4 watched software could be checked. "
+            "GitHub couldn’t find that repository, or its key can’t see it"
+        ),
         retryable=False,
     )
     h.agent.findings = [
         finding(LANGGRAPH, "cant_check", None, NOT_FOUND),
-        finding(REDIS, "cant_check", None, "GitHub answered 403 Forbidden."),
+        finding(
+            REDIS,
+            "cant_check",
+            None,
+            "GitHub refused the read. Check GitHub’s key on Settings, Systems.",
+        ),
         finding(FASTAPI, "cant_check", None, "No release has a plain version number."),
-        finding(POSTGRES, "cant_check", None, "GitHub answered 403 Forbidden."),
+        finding(
+            POSTGRES,
+            "cant_check",
+            None,
+            "GitHub refused the read. Check GitHub’s key on Settings, Systems.",
+        ),
     ]
     run_id = await start_check(h)
     reply = await h.orchestrator.on_step(run_id, StepName.RUN_AGENTS, WORK)
@@ -641,9 +655,13 @@ async def test_when_no_software_can_be_checked_each_keeps_the_reason_the_runtime
     found = await standings(h)
     assert {sid: s.facts.latest_check for sid, s in found.software.items()} == {
         LANGGRAPH: CouldNotCheck(run_id, NOW, NOT_FOUND),
-        REDIS: CouldNotCheck(run_id, NOW, "GitHub answered 403 Forbidden."),
+        REDIS: CouldNotCheck(
+            run_id, NOW, "GitHub refused the read. Check GitHub’s key on Settings, Systems."
+        ),
         FASTAPI: CouldNotCheck(run_id, NOW, "No release has a plain version number."),
-        POSTGRES: CouldNotCheck(run_id, NOW, "GitHub answered 403 Forbidden."),
+        POSTGRES: CouldNotCheck(
+            run_id, NOW, "GitHub refused the read. Check GitHub’s key on Settings, Systems."
+        ),
     }
 
 
@@ -722,7 +740,7 @@ HELD_SPEC = replace(
         (
             WATCHLIST_SPEC,
             [upgrade_ticket(LANGGRAPH, "LangGraph", "1.2.14", "1.2.17")],
-            'differently from "Upgrade LangGraph from 1.2.14 to 1.2.16"',
+            "differently from “Upgrade LangGraph from 1.2.14 to 1.2.16”",
         ),
     ],
     ids=["unknown", "unnamed", "twice", "held", "mistitled"],
@@ -830,7 +848,7 @@ async def test_a_check_that_could_not_ask_for_the_name_keeps_the_last_one_it_got
             "findings": [
                 finding(LANGGRAPH, "up_to_date", "1.2.14"),
                 finding(REDIS, "starting_point", "8.2.1"),
-                finding(FASTAPI, "cant_check", None, "GitHub answered 503 Service Unavailable."),
+                finding(FASTAPI, "cant_check", None, "GitHub had a problem."),
                 finding(POSTGRES, "up_to_date", "17.2.0"),
             ]
         }

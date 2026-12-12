@@ -139,7 +139,7 @@ def python(config: dict[str, Any]) -> dict[str, Any]:
     [
         (
             lambda c: javascript(c)["env-overrides"].update(NODE_FUNCTION_ALLOW_BUILTIN="*"),
-            "lets JavaScript load Node's own modules beyond crypto: *",
+            "lets JavaScript load Node’s own modules beyond crypto: *",
         ),
         (
             lambda c: javascript(c)["env-overrides"].update(NODE_FUNCTION_ALLOW_EXTERNAL="axios"),
@@ -171,8 +171,8 @@ def test_the_runner_image_must_be_the_n8n_pin_s_own_version() -> None:
     pins = deepcopy(PINS)
     pins["n8n-runners"]["tag"] = "2.43.0"
     assert version_problems(pins) == [
-        "infra/public-images.json pins n8nio/runners 2.43.0, not n8n's own version 2.42.6. "
-        "The runner must match n8n's version."
+        "infra/public-images.json pins n8nio/runners 2.43.0, not n8n’s own version 2.42.6. "
+        "The runner must match n8n’s version."
     ]
     del pins["n8n-runners"]
     assert version_problems(pins) == ["infra/public-images.json pins no n8n-runners image."]

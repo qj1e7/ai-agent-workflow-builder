@@ -2,6 +2,8 @@ from collections.abc import Callable, Mapping
 from dataclasses import dataclass, replace
 from datetime import datetime, timedelta
 from enum import Enum
+from typing import Literal
+from zoneinfo import ZoneInfo
 
 from platform_api.monitoring import (
     PLATFORM,
@@ -11,6 +13,7 @@ from platform_api.monitoring import (
     ApprovalRequestedData,
     ExecutionLinkedData,
     ExecutionResumedData,
+    KeyRenewedData,
     LegDispatchedData,
     PendingEvent,
     RunCreatedData,
@@ -36,9 +39,10 @@ from platform_api.shared import (
     RunId,
     TaskId,
     UserId,
+    named,
     stop_advice,
 )
-from platform_api.wire import ApprovalStepView, StepOutcome, Trigger
+from platform_api.wire import ApprovalStepView, OwnError, StepOutcome, Trigger
 from platform_api.wire import RunState as RunStateName
 
 
@@ -83,14 +87,36 @@ class Outcome(Enum):
     WRITTEN = "written"
     NOTHING_TO_WRITE = "nothing_to_write"
     TEST_PASSED = "test_passed"
+    MAY_HAVE_CHANGED = "may_have_changed"
+    """n8n ran it to its end, and its own blocks that could change or send something ran, or
+    nobody can tell which ran. The platform made no write of its own, and saw none."""
 
 
-TEST_PASSED = "Test run passed up to the approval step. Nothing was written."
+TEST_PASSED = "Test run passed up to the approval step. Changed nothing."
+"""A test run that stopped at its approval step, which asks nobody."""
+TESTED = "Test run passed. Changed nothing."
+"""A test run that reached no approval step."""
+NO_APPROVAL_ON_THIS_RUN = "It writes with no approval on this run, as {who} deployed it to live."
 SKIPPED = "An earlier run is still waiting for approval."
 NO_ANSWER = "No answer. Nothing was written."
 DELETED_BEFORE_AN_ANSWER = "Deleted before an answer. Nothing was written."
+CANT_TELL_WHAT_RAN = (
+    "The platform can’t tell which steps ran, so it may have changed data in another system."
+)
+
+
+def may_have_changed(changed: tuple[str, ...] | None) -> str:
+    """What a run says when n8n ran it to its end and its own blocks that could change or send
+    something ran, by their names, or nobody can tell which ran. The platform saw no write, so it
+    never says what was written, and never that nothing was."""
+    if changed is None:
+        return CANT_TELL_WHAT_RAN
+    they = "it" if len(changed) == 1 else "they"
+    return f"{named(changed)} ran, and {they} may have changed data in another system."
+
+
 STOPPED_BEFORE_WRITING = (
-    "This run started before the update and couldn't finish. Nothing was written. Start it again."
+    "This run started before the update and couldn’t finish. Nothing was written. Start it again."
 )
 STOPPED_WHILE_WRITING = (
     "This run started before the update and may have partly finished. Check Jira before you "
@@ -105,6 +131,11 @@ class Failure:
     reason: FailureReason
     message: str
     retryable: bool
+    block: str | None = None
+    """The block the run stopped at, by its name in n8n, when a block's call was refused or
+    n8n says which block failed."""
+    own_error: OwnError | None = None
+    """Where n8n says that block's own error is, when it stopped on one."""
 
 
 @dataclass(frozen=True)
@@ -115,6 +146,10 @@ class WriteDone:
     approved_by: tuple[UserId, ...]
     url: str | None = None
     """Where people open what was written, such as the ticket's page in Jira (ADR 0035)."""
+    deployed_by: UserId | None = None
+    """Who deployed the version that made it with no approval on this run (ADR 0061), whose
+    Approver, if approval was on, `approved_by` names. None for a change an Approver approved
+    on this run."""
 
 
 @dataclass(frozen=True)
@@ -133,6 +168,12 @@ class Moved[S]:
         return Moved(self.state, (*self.events, *events))
 
 
+type OnYes = Literal["act", "carry_on"]
+"""What a run does once its request is approved. act: it makes its proposal. carry_on: nothing was
+proposed, so it carries on working in the same n8n execution, and the steps after its Ask an
+Approver step make their own changes (DG-ASK)."""
+
+
 @dataclass(frozen=True)
 class ResumeWork:
     attempt: int
@@ -141,9 +182,10 @@ class ResumeWork:
 @dataclass(frozen=True)
 class ResumeAct:
     proposal_id: ProposalId
-    approval_id: ApprovalId
+    approval_id: ApprovalId | None
     attempt: int
     unread: tuple[str, ...] = ()
+    deployed_by: UserId | None = None
 
 
 def _resumed(execution: N8nExecutionId, how: str) -> PendingEvent:
@@ -155,19 +197,34 @@ def _resumed(execution: N8nExecutionId, how: str) -> PendingEvent:
     )
 
 
+def _carried_on(
+    run_id: RunId, approval_id: ApprovalId, execution: N8nExecutionId, now: datetime, how: str
+) -> Moved[Working]:
+    working = replace(working_on(run_id, execution, 1, now), approved=approval_id)
+    return Moved(working, (_resumed(execution, how),))
+
+
 def write_done(written: WriteDone) -> PendingEvent:
-    """One change made, with who approved it (AGENTS.md: log every agent action)."""
+    """One change made, with who approved it, or with no approval on this run who deployed the
+    version that made it and who approved that deploy (AGENTS.md: log every agent action)."""
+    approved = f"approved by {', '.join(written.approved_by)}"
+    if written.deployed_by is None:
+        who = approved
+    else:
+        who = f"with no approval on this run, deployed to live by {written.deployed_by}"
+        if written.approved_by:
+            who = f"{who}, {approved}"
     return PendingEvent(
         PLATFORM,
         "write_action_done",
-        f"{written.connector} {written.operation} done: {written.external_reference}, approved "
-        f"by {', '.join(written.approved_by)}.",
+        f"{written.connector} {written.operation} done: {written.external_reference}, {who}.",
         WriteActionDoneData(
             connector=written.connector,
             operation=written.operation,
             external_reference=written.external_reference,
             approved_by=list(written.approved_by),
             url=written.url,
+            deployed_by=written.deployed_by,
         ),
     )
 
@@ -251,6 +308,8 @@ def failed_data(stage: Stage, failure: Failure) -> RunFailedData:
         reason=failure.reason.value,
         retryable=failure.retryable,
         message=failure.message,
+        block=failure.block,
+        own_error=failure.own_error,
     )
 
 
@@ -276,7 +335,7 @@ class Failed:
             case ResumeWork(attempt):
                 pending = Pending(self.run_id, attempt, None, deadline(Pending, now))
                 return Moved(pending, _retried(by, Leg.WORK, attempt))
-            case ResumeAct(proposal_id, approval_id, attempt, unread):
+            case ResumeAct(proposal_id, approval_id, attempt, unread, deployed_by):
                 acting = Acting(
                     self.run_id,
                     proposal_id,
@@ -285,6 +344,7 @@ class Failed:
                     None,
                     deadline(Acting, now),
                     unread,
+                    deployed_by,
                 )
                 return Moved(acting, _retried(by, Leg.ACT, attempt))
 
@@ -354,6 +414,17 @@ class Lost:
     proposal_id: ProposalId
     approval_id: ApprovalId
     unread: tuple[str, ...] = ()
+    on_yes: OnYes = "act"
+
+    def carry_on(self, execution: N8nExecutionId, now: datetime) -> Moved[Working]:
+        """n8n took a yes to carry on after all: the execution that waited for it calls again."""
+        return _carried_on(
+            self.run_id,
+            self.approval_id,
+            execution,
+            now,
+            "took the approval after all and carries on",
+        )
 
     def taken(self, execution: N8nExecutionId, now: datetime) -> Moved[Acting]:
         """n8n took the yes after all: the execution that waited for it asks to make the
@@ -391,13 +462,22 @@ class Rejected:
 
 @dataclass(frozen=True)
 class Acting:
+    """Making the run's proposal: under an Approver's yes to its request, or with no request,
+    under the deploy of the version it runs (ADR 0061), never both."""
+
     run_id: RunId
     proposal_id: ProposalId
-    approval_id: ApprovalId
+    approval_id: ApprovalId | None
     attempt: int
     claimant: N8nExecutionId | None
     deadline_at: datetime
     unread: tuple[str, ...] = ()
+    deployed_by: UserId | None = None
+    """Who deployed the version, when no request stands behind the proposal."""
+
+    def __post_init__(self) -> None:
+        if (self.approval_id is None) == (self.deployed_by is None):
+            raise ValueError("a run acts under its request’s approval, or its deploy, never both")
 
     def claim(self, execution: N8nExecutionId) -> Acting:
         return replace(self, claimant=execution)
@@ -439,7 +519,9 @@ class Acting:
         )
 
     def fail(self, failure: Failure) -> Moved[Failed]:
-        resume = ResumeAct(self.proposal_id, self.approval_id, self.attempt + 1, self.unread)
+        resume = ResumeAct(
+            self.proposal_id, self.approval_id, self.attempt + 1, self.unread, self.deployed_by
+        )
         return Moved(
             Failed(self.run_id, Stage.ACTING, failure, resume),
             (run_failed(Stage.ACTING, failure),),
@@ -453,6 +535,15 @@ class AwaitingApproval:
     approval_id: ApprovalId
     summary: str = ""
     unread: tuple[str, ...] = ()
+    on_yes: OnYes = "act"
+    """A run saved before DG-ASK reads act."""
+
+    def carry_on(self, execution: N8nExecutionId, now: datetime) -> Moved[Working]:
+        """n8n took a yes to carry on: the run works again in the execution that waited, so the
+        blocks after the Ask an Approver step run and may call our API."""
+        return _carried_on(
+            self.run_id, self.approval_id, execution, now, "took the approval and carries on"
+        )
 
     def approve(self, now: datetime) -> Moved[Acting]:
         state = Acting(
@@ -487,7 +578,8 @@ class AwaitingApproval:
             f"Approved, but n8n lost the run, because {sentence(why)} Nothing was written.",
             RunLostData(approval_id=self.approval_id, why=why),
         )
-        return Moved(Lost(self.run_id, self.proposal_id, self.approval_id, self.unread), (lost,))
+        lost_run = Lost(self.run_id, self.proposal_id, self.approval_id, self.unread, self.on_yes)
+        return Moved(lost_run, (lost,))
 
     def expire(self) -> Moved[Expired]:
         expired = PendingEvent(
@@ -598,6 +690,9 @@ class Working:
     try_number: int
     deadline_at: datetime
     callback_expires_at: datetime
+    approved: ApprovalId | None = None
+    """The approved request it carries on under, after a yes to carry on with nothing proposed
+    (DG-ASK). A write of ours after it with nothing still to make makes nothing."""
 
     @property
     def task_id(self) -> TaskId:
@@ -668,16 +763,16 @@ class Working:
         summary: str,
         left_out: tuple[str, ...] = (),
         unread: tuple[str, ...] = (),
+        on_yes: OnYes = "act",
     ) -> Moved[AwaitingApproval]:
         """Ask for a yes in n8n: the run's proposal is what its blocks proposed, less what was
-        already made. The Approver also sees what the run could not read."""
-        return Moved(
-            AwaitingApproval(self.run_id, proposal[0], approval_id, summary, unread),
-            (
-                _workflow_proposed(*proposal, left_out),
-                _approval_requested(approval_id, steps, link),
-            ),
-        )
+        already made. The Approver also sees what the run could not read. A step with nothing
+        proposed asks before the steps after it, and proposes nothing."""
+        requested = _approval_requested(approval_id, steps, link)
+        waiting = AwaitingApproval(self.run_id, proposal[0], approval_id, summary, unread, on_yes)
+        if not proposal[2]:
+            return Moved(waiting, (requested,))
+        return Moved(waiting, (_workflow_proposed(*proposal, left_out), requested))
 
     def stop_at_gate(
         self,
@@ -686,14 +781,73 @@ class Working:
         unread: tuple[str, ...] = (),
     ) -> Moved[Succeeded]:
         """A test run shows what it would ask, asks nobody and writes nothing."""
+        passed = Succeeded(self.run_id, Outcome.TEST_PASSED, (), unread)
+        if not proposal[2]:
+            return Moved(passed, (_test_passed(),))
+        return Moved(passed, (_workflow_proposed(*proposal, left_out), _test_passed()))
+
+    def would_make(
+        self,
+        proposal: tuple[ProposalId, Digest, tuple[ActionLine, ...]],
+        left_out: tuple[str, ...] = (),
+        unread: tuple[str, ...] = (),
+    ) -> Moved[Succeeded]:
+        """A test run that reaches a write with no Ask an Approver step before it ends there,
+        passed, and says what it would make. Nothing was written (spike DG-S2)."""
+        count = len(proposal[2])
+        passed = PendingEvent(
+            PLATFORM,
+            "run_succeeded",
+            would_make_words(count),
+            RunSucceededData(outcome=Outcome.TEST_PASSED.value),
+        )
         return Moved(
             Succeeded(self.run_id, Outcome.TEST_PASSED, (), unread),
-            (_workflow_proposed(*proposal, left_out), _test_passed()),
+            (_workflow_proposed(*proposal, left_out), passed),
         )
+
+    def act_as_deployed(
+        self,
+        proposal: tuple[ProposalId, Digest, tuple[ActionLine, ...]],
+        deployed_by: UserId,
+        now: datetime,
+        left_out: tuple[str, ...] = (),
+    ) -> Moved[Acting]:
+        """A write with no Ask an Approver step before it, in a run of a deployed version, makes
+        the run's proposal now and makes it under that version's deploy (ADR 0061)."""
+        acting = Acting(
+            self.run_id,
+            proposal[0],
+            None,
+            1,
+            self.execution,
+            deadline(Acting, now),
+            (),
+            deployed_by,
+        )
+        said = NO_APPROVAL_ON_THIS_RUN.format(who=deployed_by)
+        return Moved(acting, (_workflow_proposed(*proposal, (*left_out, said)),))
 
     def skip(self, waiting: RunId) -> Moved[Skipped]:
         """Another run of the workflow already waits for a yes (ADR 0026)."""
         return Moved(Skipped(self.run_id, waiting), (run_skipped(waiting),))
+
+    def ran_to_its_end(self, changed: tuple[str, ...] | None) -> Moved[Succeeded]:
+        """n8n ran the execution to its end and asked for no yes. With none of n8n's own blocks
+        that could change or send something run, the run had nothing to change. With some run,
+        or nobody able to tell which ran (None), they may have changed data in another system,
+        where the platform sees no write, so the run never reads that nothing was written (walk
+        7, W9a open point 5)."""
+        if changed == ():
+            return self.nothing_to_change()
+        blocks = None if changed is None else list(changed)
+        succeeded = PendingEvent(
+            PLATFORM,
+            "run_succeeded",
+            f"The run succeeded. {may_have_changed(changed)}",
+            RunSucceededData(outcome=Outcome.MAY_HAVE_CHANGED.value, blocks=blocks),
+        )
+        return Moved(Succeeded(self.run_id, Outcome.MAY_HAVE_CHANGED, ()), (succeeded,))
 
     def nothing_to_change(self, left_out: tuple[str, ...] = ()) -> Moved[Succeeded]:
         succeeded = PendingEvent(
@@ -753,8 +907,8 @@ class Pending:
 
     def passed_test(self) -> Moved[Succeeded]:
         """A test run n8n ran to its end before any block called: it reached no yes and wrote
-        nothing."""
-        return Moved(Succeeded(self.run_id, Outcome.TEST_PASSED, ()), (_test_passed(),))
+        nothing, so its words name no approval step."""
+        return Moved(Succeeded(self.run_id, Outcome.TEST_PASSED, ()), (_test_passed(TESTED),))
 
     def begin_work(self, execution: N8nExecutionId, now: datetime) -> Moved[Working]:
         working = Working(
@@ -863,7 +1017,7 @@ def run_created(
     summary = (
         f"{by.display} started a run of the {use_case_name}."
         if trigger == "person"
-        else f"{by.display}'s schedule started a check of the {use_case_name}."
+        else f"{by.display}’s schedule started a check of the {use_case_name}."
     )
     return PendingEvent(
         by,
@@ -899,6 +1053,32 @@ def execution_linked(execution: N8nExecutionId, mode: str) -> PendingEvent:
     )
 
 
+def key_renewed(system: str, by: str, at: datetime, zone: ZoneInfo) -> PendingEvent:
+    """A system the run's version uses had its key renewed after that version was deployed,
+    which pauses nothing (ADR 0061, section 4)."""
+    shown = at.astimezone(zone)
+    return PendingEvent(
+        PLATFORM,
+        "key_renewed",
+        f"{system}’s key was renewed by {by} on {shown.day} {shown:%b}, {shown:%H:%M}, after "
+        "this version was deployed.",
+        KeyRenewedData(system=system, by=by, at=at),
+    )
+
+
+def teams_address_renewed(by: str, at: datetime, zone: ZoneInfo) -> PendingEvent:
+    """The Tell flow's address was renewed after the run's version was deployed, which pauses
+    nothing (ADR 0063, section 5)."""
+    shown = at.astimezone(zone)
+    return PendingEvent(
+        PLATFORM,
+        "key_renewed",
+        f"The Teams address was renewed by {by} on {shown.day} {shown:%b}, {shown:%H:%M}, after "
+        "this version was deployed.",
+        KeyRenewedData(system="Teams", by=by, at=at),
+    )
+
+
 def _approval_requested(
     approval_id: ApprovalId, steps: list[ApprovalStepView], link: str
 ) -> PendingEvent:
@@ -930,9 +1110,16 @@ def _workflow_proposed(
     )
 
 
-def _test_passed() -> PendingEvent:
+def would_make_words(count: int) -> str:
+    return (
+        f"Test run passed. It would make {count} change{'' if count == 1 else 's'}. "
+        "Nothing was written."
+    )
+
+
+def _test_passed(words: str = TEST_PASSED) -> PendingEvent:
     return PendingEvent(
-        PLATFORM, "run_succeeded", TEST_PASSED, RunSucceededData(outcome=Outcome.TEST_PASSED.value)
+        PLATFORM, "run_succeeded", words, RunSucceededData(outcome=Outcome.TEST_PASSED.value)
     )
 
 

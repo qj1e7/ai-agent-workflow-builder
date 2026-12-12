@@ -1,0 +1,8 @@
+project wab-sim-s3check-d135a3
+removing containers: f96cf062c618 b43ade852c9e 078956d115da 5bc2bf7ce43e 2c1c2c6fb421 b7683747313d cedbc6c96974 163729e677be
+removing volumes: wab-sim-s3check-d135a3_slack-ca
+removing networks: 06bc935d2db9 3996326c6ce4 40e027e00e62 18ef7b5862ab
+left behind (each list should be empty):
+containers: []
+networks:   []
+volumes:    []

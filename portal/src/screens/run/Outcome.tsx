@@ -1,12 +1,14 @@
 import { useId, type ReactNode } from 'react'
+import { useUseCase } from '../../api/queries'
 import type { TroubleshootingOut } from '../../api/types'
 import { useShownInPanel } from '../../ui/sidePanel'
 import { RetryButton, TestAgainButton } from '../home/HomeItem'
 import { stoppedActions } from '../home/home'
+import { ChangeIt, CHANGE_IT } from './ChangeIt'
 import { ReportToSupport } from './Report'
 import type { Phase, RunModel } from './runModel'
 import type { Answer } from './stageAnswers'
-import { failureText } from './support'
+import { failureLine, failureText } from './support'
 import { TEST_AGAIN } from './testAgain'
 import { withCurrentNames, type NameOf } from './words'
 import styles from './panels.module.css'
@@ -44,12 +46,18 @@ type Failed = Extract<Phase, { state: 'failed' }>
 
 export const OPERATORS_RETRY = 'An Operator can retry the run.'
 export const OPERATORS_REPORT = 'An Operator can report this to support.'
+export const OPERATORS_TEST_AGAIN = 'An Operator can do a test run again.'
+export { CHANGE_IT }
+export const OPERATORS_CHANGE = 'An Operator can change it through a sandbox copy.'
 
 /** Safe to retry while no AI model is connected: a retry would fail again, so the platform's Yes is not yet true (spec 5.4). */
+export const N8N_STILL_RUNS = 'Retry shows here once n8n ends the run.'
 export const NOT_YET_NO_MODEL = 'Not yet. A retry would stop in the same place until an AI model is connected.'
 
 export interface TroubleshootingProps {
   readonly runId: string
+  /** The run's workflow, for a next step there: Do a test run again, or Change it on its page. Without it, the step is Report to support. */
+  readonly useCaseId?: string | undefined
   readonly failure: Failed
   readonly advice: TroubleshootingOut | undefined
   readonly loading: boolean
@@ -91,10 +99,9 @@ export function AnswerList({ answers, children }: { answers: readonly Answer[]; 
  * text. `named` is for a card that already says AI troubleshooter. Someone who isn't an Operator reads the answers, and a note where the buttons are.
  */
 export function StopAnswers({ failure, advice, loading, modelOff = false, safeId, named = false }: Pick<TroubleshootingProps, 'failure' | 'advice' | 'loading' | 'modelOff'> & { safeId: string; named?: boolean }) {
-  const note = failureText(failure.message)
   const cause = advice ? withCurrentNames(advice.advice.likely_cause) : ''
-  const waitsForModel = failure.retryable && modelOff
-  const details = [cause, note ? `The failure text: ${note}` : ''].filter((part) => part !== '')
+  const waitsForModel = advice?.answers.retry.possible === true && modelOff
+  const details = [cause, failureLine(failure.message)].filter((part) => part !== '')
   return (
     <>
       {advice ? (
@@ -123,25 +130,55 @@ export function StopAnswers({ failure, advice, loading, modelOff = false, safeId
 }
 
 /**
- * Under the answers, the one next step: Retry when the platform says the run can run again, or Report to support when it can't.
- * Both ask stoppedActions, the same rule Home uses. With no AI model a retry would fail again, so there is neither. While the side
- * panel shows the run, the chat's copy has neither, because the panel has them (a flow shows once).
+ * Under the answers, the one next step: Retry when the platform's check says the press would retry the run, the step the platform names
+ * when a retry would stop the same way (Do a test run again, or Change it on the workflow's page), a note while n8n still runs the run,
+ * whose answers are read again until it ends, or Report to support. Retry asks
+ * stoppedActions, the same rule Home uses, with the check's answer, never the stop's own flag. A stop that allows a retry waits for that
+ * answer. With no AI model a retry would fail again, so there is none. While the side panel shows the run, the chat's copy has none,
+ * because the panel has them (a flow shows once).
  */
-export function StopNext({ runId, failure, advice, me, reports, nameOf, modelOff = false, quiet = false, safeId }: Omit<TroubleshootingProps, 'loading'> & { safeId: string }) {
+export function StopNext({ runId, useCaseId, failure, advice, loading = false, me, reports, nameOf, modelOff = false, quiet = false, safeId }: TroubleshootingProps & { safeId: string }) {
   const beside = useShownInPanel({ kind: 'run', id: runId })
-  const [first] = stoppedActions(runId, failure.retryable, modelOff)
+  const possible = advice?.answers.retry.possible === true
+  const [first] = stoppedActions(runId, possible, modelOff)
   const retry = first?.kind === 'retry'
-  const waitsForModel = failure.retryable && modelOff
+  const waitsForModel = possible && modelOff
   const found = [advice ? withCurrentNames(advice.answers.what_happened) : '', failureText(failure.message)].filter((part) => part !== '').join(' ')
-  if (waitsForModel || beside) return null
+  const next = advice?.answers.next
+  const checking = advice === undefined && loading && failure.retryable
+  if (waitsForModel || beside || checking) return null
   if (retry) {
     return me?.operator ? <RetryButton runId={runId} label="Retry" primary={!quiet} describedBy={safeId} /> : <p className={styles['note']}>{OPERATORS_RETRY}</p>
+  }
+  if (next === 'wait') return <p className={styles['note']}>{N8N_STILL_RUNS}</p>
+  if (useCaseId && next === 'test_again' && !modelOff) {
+    return <TestAgainStep useCaseId={useCaseId} operator={me?.operator === true} primary={!quiet} describedBy={safeId} />
+  }
+  if (useCaseId && next === 'change') {
+    return me?.operator ? (
+      <ChangeIt useCaseId={useCaseId} primary={!quiet} />
+    ) : (
+      <p className={styles['note']}>{OPERATORS_CHANGE}</p>
+    )
   }
   return me?.operator || reports.length > 0 ? (
     <ReportToSupport runId={runId} found={found} me={me?.id} meName={me?.name ?? 'A teammate'} reports={reports} nameOf={nameOf} quiet={quiet} />
   ) : (
     <p className={styles['note']}>{OPERATORS_REPORT}</p>
   )
+}
+
+/**
+ * Do a test run again, only once the platform has said a new test run of the workflow would start (`test_run_refused`). When it says
+ * the start would make no run, as for a draft whose deploy's test run failed over 7 days ago, its words say why in place of the button,
+ * and they name Deploy to live as the step (ADR 0061, amended 6 Dec 2026). Nothing while the platform hasn't answered.
+ */
+function TestAgainStep({ useCaseId, operator, primary, describedBy }: { useCaseId: string; operator: boolean; primary: boolean; describedBy: string }) {
+  const useCase = useUseCase(useCaseId).data
+  if (useCase === undefined) return null
+  const refused = useCase.test_run_refused ?? null
+  if (refused !== null) return <p className={styles['note']}>{refused}</p>
+  return operator ? <TestAgainButton useCaseId={useCaseId} label={TEST_AGAIN} primary={primary} describedBy={describedBy} /> : <p className={styles['note']}>{OPERATORS_TEST_AGAIN}</p>
 }
 
 /** The answers with the next step under them, for the run page and the side panel. `bare` leaves out the box, for a place that draws its own. */

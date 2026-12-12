@@ -10,7 +10,7 @@ import { Card } from '../../ui/Card'
 import { IconCheck } from '../../ui/icons'
 import { alreadyWords, chooseWords, clearMatch, kindOf, verdictOf } from '../software/addByName'
 import { describedBy, Field } from '../software/Field'
-import { addedVulnerabilityWords, checkName, homeAdd, isPackage, HOME_PACKAGE_VERSION_HELP, NAME_HELP, refOf, SOURCE_NAMES } from '../software/software'
+import { addedTicketWords, addedVulnerabilityWords, checkName, homeAdd, isPackage, HOME_PACKAGE_VERSION_HELP, NAME_HELP, refOf, SOURCE_NAMES } from '../software/software'
 import { useMainButton } from './primary'
 import styles from './Planner.module.css'
 
@@ -62,7 +62,7 @@ export function AddToWatchlist({ name, then = null }: { name: string; then?: { r
           <IconCheck size={18} />
           <span>
             <b>{name} is on the Software watchlist.</b> Its versions are read from {where}, from {refOf(added)}.
-            {added.package ? ` ${addedVulnerabilityWords(added)}` : ''}{' '}
+            {added.package ? ` ${addedVulnerabilityWords(added)}` : ''} {addedTicketWords(add.data)}{' '}
             <Link to={WATCHLIST}>Open the Software watchlist</Link>
           </span>
         </p>
@@ -133,7 +133,7 @@ export function AddToWatchlist({ name, then = null }: { name: string; then?: { r
   return (
     <>
       <p>
-        <b>{only.repo}</b> on {SOURCE_NAMES[kind]}. {only.what} {only.why}
+        <b>{only.repo}</b> on {SOURCE_NAMES[kind]}. {only.what}. {only.why}
       </p>
       {pkg ? (
         <Field id={versionId} label="Version we run" optional help={HOME_PACKAGE_VERSION_HELP} error={versionError}>

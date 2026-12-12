@@ -29,5 +29,6 @@ ENV PATH=/opt/venv/bin:$PATH \
 RUN useradd --system --uid 10001 --no-create-home app
 COPY --from=build /opt/venv /opt/venv
 USER app
+# 8000 for everyone, and WAB_API_URL's port for n8n alone when it is set (platform_api.serve).
 EXPOSE 8000
-CMD ["uvicorn", "platform_api.app:create_app", "--factory", "--host", "0.0.0.0", "--port", "8000"]
+CMD ["python", "-m", "platform_api.serve"]

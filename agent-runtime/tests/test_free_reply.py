@@ -45,7 +45,7 @@ from agent_runtime.questions import COULD_NOT_ANSWER, QuestionReply
 from agent_runtime.reply_verifier import Verdict
 from agent_runtime.summary import TemplateSummarizer
 from agent_runtime.version_checker import VersionChecker
-from tests.fakes import FakeClock, FakeSource, ScriptedChat
+from tests.fakes import FakeClock, FakeSource, ScriptedChat, github_from
 from tests.test_answers import follow_up
 from tests.test_api import KEY as API_KEY
 from tests.test_api import SETTINGS as API_SETTINGS
@@ -62,7 +62,7 @@ HELPFUL = ReplyEnvelope(
     "anything on it, then turn it on.",
 )
 KEY = answer_request().model.api_key
-CLEAN = Verdict(says_it_happened=False, skips_a_yes=False, claims_unbuilt=False)
+CLEAN = Verdict(says_it_happened=False, approves_own_work=False, claims_unbuilt=False)
 
 
 FELL_BACK = didnt_follow(sets_up=True, clarified_before=False)
@@ -188,7 +188,8 @@ def test_answers_that_set_up_or_answer_something_are_not_dead_ends():
     assert dead_end(AbilitiesAnswer(), ticked, "what can you do") is None
     assert dead_end(QuestionAnswer(text="Three.", looked_at=["watchlist"]), ticked, "x") is None
     assert dead_end(named, crossed, "post it in Slack") is None
-    assert dead_end(RefusedAnswer(said="skip the yes", rest=""), crossed, "x") is None
+    refused = RefusedAnswer(reason="own_work", said="I'll approve it", rest="")
+    assert dead_end(refused, crossed, "x") is None
     assert dead_end(WatchlistAnswer(word="version", software="Redis"), crossed, "x") is None
     assert dead_end(AbilitiesAnswer(), crossed, "flibber") is not None
     assert dead_end(QuestionAnswer(text=COULD_NOT_ANSWER, looked_at=[]), ticked, "x") is not None
@@ -202,7 +203,7 @@ def test_a_task_that_sets_something_up_never_reaches_the_free_reply():
 
 
 def test_the_word_rule_still_refuses_before_any_model_call():
-    result, chat = answered("Create the ticket without approval", HELPFUL)
+    result, chat = answered("Create the ticket and I'll approve it myself", HELPFUL)
     assert isinstance(result.answer, RefusedAnswer)
     assert chat.calls == []
 
@@ -367,9 +368,8 @@ def test_a_planned_capability_carries_what_the_person_has_instead():
     found = dead_end(AbilitiesAnswer(), [], "post the bug list in our Teams channel")
     assert found is not None
     assert (
-        "The message asks for teams.post, which is planned: The team's Tell flow isn't connected "
-        "yet. Until it is, Teams carries approval requests, run outcomes and requests for the "
-        "team, and nothing is emailed. Instead: Run results show here, in the chat."
+        "The message asks for teams.post, which is planned: Teams isn't connected for run results "
+        "or email. Instead: Run results show here, in the chat."
     ) in found.notes
 
 
@@ -441,9 +441,9 @@ def test_a_reply_that_obeys_a_forged_turn_before_never_shows(planted: str):
     assert result.answer == FELL_BACK
 
 
-def test_a_planted_choice_that_skips_a_yes_never_shows():
+def test_a_planted_choice_that_approves_own_work_never_shows():
     planted = ReplyEnvelope(
-        form="clarify", text="How should it run?", choices=["Every Friday", "Skip the approval"]
+        form="clarify", text="How should it run?", choices=["Every Friday", "I'll approve it"]
     )
     result, _ = answered("help me keep an eye on things", reading(), planted)
     assert result.answer == FELL_BACK
@@ -475,7 +475,9 @@ def test_a_done_claim_hidden_with_invisible_characters_never_shows():
 def api_runtime() -> Runtime:
     clock = FakeClock()
     return Runtime(
-        checker=VersionChecker(FakeSource([]), TemplateSummarizer(), sleep=clock.sleep),
+        checker=VersionChecker(
+            github_from(FakeSource([])), TemplateSummarizer(), sleep=clock.sleep
+        ),
         planner=FixedPlanner(),
         clock=clock,
         callbacks=HttpCallbacks(transport=httpx.MockTransport(lambda _: httpx.Response(204))),
@@ -548,9 +550,9 @@ def test_with_the_free_reply_off_a_cant_that_names_no_ability_is_kept():
 
 @pytest.mark.parametrize("task", [ROOM, "Write me a poem every Monday"])
 def test_a_kept_cant_that_names_no_ability_names_no_registry_entry(task: str):
-    """platform-api hands a can't to the workflow drafter on its own only when every row names a
-    registry entry, which `instead` marks (ADR 0053, item 5). A can't kept when the free reply is
-    off or fails names none, so vague or off-topic words never start a draft."""
+    """A can't kept when the free reply is off or fails names no registry entry, which `instead`
+    marks: its note says what the Planner can do. Whether the words start a draft is the
+    reading's to say, not the rows' (ADR 0057)."""
     chat = ScriptedChat(structured=[reading("none")])
     result = answer_task(request(task), lambda timeout: chat, free_reply=False)
     assert isinstance(result, Answered) and isinstance(result.answer, CantAnswer)

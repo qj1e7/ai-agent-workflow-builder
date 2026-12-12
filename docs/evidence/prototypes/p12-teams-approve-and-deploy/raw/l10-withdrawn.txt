@@ -1,0 +1,41 @@
+Lane 10. The request is withdrawn, then Bob presses.
+Practice copy started by lanes.sh at http://127.0.0.1:63269, 2026-12-03T07:56:39Z.
+
+> POST /platform/requests/dep_f2a3e606/withdraw
+{}
+< 200
+{
+  "id": "dep_f2a3e606",
+  "name": "Close stale GitLab issues",
+  "status": "Closed",
+  "ended": "withdrawn",
+  "expires_at": "2026-12-05T07:56:39.081694+00:00",
+  "decisions": []
+}
+
+> POST /flow/press
+{
+  "chat": "bob@example.test"
+}
+< 200
+{
+  "status": 409,
+  "verdict": "withdrawn",
+  "answer": "Withdrawn before an answer",
+  "sent": {
+    "ticket": "hXCKGLCliXtW_o6SlBoBzxUPd_MOvcQ_IBbrS3Rdhgg",
+    "submitActionId": "approve_and_deploy",
+    "responder": {
+      "objectId": "b-oid",
+      "tenantId": "t-practice",
+      "email": "bob@example.test",
+      "userPrincipalName": "bob@example.test",
+      "displayName": "Bob"
+    },
+    "responseTime": "2026-12-03T07:56:39.137206+00:00"
+  }
+}
+
+Callback log line:
+2026-12-03T07:56:39.138403+00:00 verdict=withdrawn status=409 who=bob tid=1c650438f76f responseTime=2026-12-03T07:56:39.137206+00:00 press_to_arrival_ms=1
+

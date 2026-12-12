@@ -1,0 +1,108 @@
+# A throwaway stack for the probe. run.sh starts it under a project name of its own and removes it.
+# Three stand-in servers sit at fixed addresses on one network, and five n8n containers from our
+# image (wab/n8n:dev, n8n 2.42.6 with our node pack) each run the same workflow once:
+#   n8n-on          SSRF protection as deploy/compose.yaml sets it
+#   n8n-on-default  SSRF protection with n8n's own blocked list and no allow entry
+#   n8n-off         SSRF protection off, n8n's default
+#   n8n-on-proxy    as n8n-on, and n8n-off-proxy as n8n-off, but as compose.lockdown.yaml runs
+#                   n8n: on an internal network, through a proxy (proxy.mjs)
+# feeds stands in for a public feed. Every address here is private, so feeds is let through by its
+# address in n8n-on and n8n-on-default, as a public address would be.
+x-server: &server
+  image: node:22-alpine
+  volumes:
+    - ./server.mjs:/probe/server.mjs:ro
+
+x-through-the-proxy: &through-the-proxy
+  HTTP_PROXY: http://proxy:3128
+  HTTPS_PROXY: http://proxy:3128
+  http_proxy: http://proxy:3128
+  https_proxy: http://proxy:3128
+  NO_PROXY: localhost,127.0.0.1,platform-api
+  no_proxy: localhost,127.0.0.1,platform-api
+
+x-n8n: &n8n
+  image: wab/n8n:dev
+  profiles: [probe]
+  entrypoint: ["/bin/sh", "/probe/run-workflow.sh"]
+  volumes:
+    - ./:/probe:ro
+  environment: &n8n-env
+    N8N_DIAGNOSTICS_ENABLED: "false"
+    N8N_VERSION_NOTIFICATIONS_ENABLED: "false"
+    N8N_DISABLED_MODULES: mcp-registry
+    # Our image's limit for a read (ADR 0056), short here so an attempt at an address with no
+    # server fails fast.
+    WAB_REQUEST_TIMEOUT_SECONDS: "5"
+    WAB_API_URL: http://platform-api:8080
+    WAB_NODE_KEY: made-up-node-key
+
+services:
+  inside:
+    <<: *server
+    command: ["node", "/probe/server.mjs", "inside", "8080"]
+    networks: { probe: { ipv4_address: 172.31.250.10 } }
+  platform-api:
+    <<: *server
+    command: ["node", "/probe/server.mjs", "platform-api", "8080"]
+    networks:
+      probe: { ipv4_address: 172.31.250.20 }
+      sealed: {}
+  feeds:
+    <<: *server
+    command: ["node", "/probe/server.mjs", "feeds", "8080"]
+    networks: { probe: { ipv4_address: 172.31.250.30 } }
+
+  n8n-on:
+    <<: *n8n
+    environment:
+      <<: *n8n-env
+      N8N_SSRF_PROTECTION_ENABLED: "true"
+      # The same list as deploy/compose.yaml.
+      N8N_SSRF_BLOCKED_IP_RANGES: default,100.64.0.0/10,168.63.129.16/32,224.0.0.0/4,240.0.0.0/4,::/128,ff00::/8,64:ff9b::/96,2002::/16
+      N8N_SSRF_ALLOWED_HOSTNAMES: platform-api
+      # The probe only: feeds stands in for a public address.
+      N8N_SSRF_ALLOWED_IP_RANGES: 172.31.250.30/32
+    networks: { probe: { ipv4_address: 172.31.250.41 } }
+  n8n-on-default:
+    <<: *n8n
+    environment:
+      <<: *n8n-env
+      N8N_SSRF_PROTECTION_ENABLED: "true"
+      N8N_SSRF_ALLOWED_IP_RANGES: 172.31.250.30/32
+    networks: { probe: { ipv4_address: 172.31.250.42 } }
+  n8n-off:
+    <<: *n8n
+    networks: { probe: { ipv4_address: 172.31.250.43 } }
+
+  # As compose.lockdown.yaml runs n8n: on an internal network with no way out and no outside DNS,
+  # every call to a host not in NO_PROXY going through a forward proxy.
+  proxy:
+    image: node:22-alpine
+    command: ["node", "/probe/proxy.mjs"]
+    volumes:
+      - ./proxy.mjs:/probe/proxy.mjs:ro
+    networks:
+      probe: {}
+      sealed: {}
+  n8n-on-proxy:
+    <<: *n8n
+    environment:
+      <<: [*n8n-env, *through-the-proxy]
+      N8N_SSRF_PROTECTION_ENABLED: "true"
+      N8N_SSRF_BLOCKED_IP_RANGES: default,100.64.0.0/10,168.63.129.16/32,224.0.0.0/4,240.0.0.0/4,::/128,ff00::/8,64:ff9b::/96,2002::/16
+      N8N_SSRF_ALLOWED_HOSTNAMES: platform-api
+    networks: [sealed]
+  n8n-off-proxy:
+    <<: *n8n
+    environment:
+      <<: [*n8n-env, *through-the-proxy]
+    networks: [sealed]
+
+networks:
+  probe:
+    ipam:
+      config:
+        - subnet: 172.31.250.0/24
+  sealed:
+    internal: true

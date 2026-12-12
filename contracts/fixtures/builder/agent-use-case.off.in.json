@@ -15,5 +15,5 @@
     "at": "08:00"
   },
   "left_out": [],
-  "on": false
+  "ask_before_writes": true
 }

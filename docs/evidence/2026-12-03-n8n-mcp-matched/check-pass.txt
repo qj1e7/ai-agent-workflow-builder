@@ -1,0 +1,3 @@
+$ scripts/check-n8n-mcp-matches.sh
+n8n-mcp's database holds 827 blocks, each at the versions our n8n 2.42.6 serves, from n8n-nodes-base 2.42.4 and @n8n/n8n-nodes-langchain 2.42.4. It leaves out 18 of ours, our node pack's and n8n's human-in-the-loop tools.
+exit 0

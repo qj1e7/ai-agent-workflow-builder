@@ -117,21 +117,6 @@ CASES = [
         401,
         id="step-401",
     ),
-    pytest.param(
-        "POST",
-        "/internal/v1/workflow-failures",
-        {"X-Step-Key": "wrong"},
-        {
-            "execution_id": "1",
-            "workflow": "w",
-            "last_node": "n",
-            "message": "m",
-            "execution_url": "http://n8n/e/1",
-        },
-        None,
-        401,
-        id="workflow-failure-401",
-    ),
 ]
 
 

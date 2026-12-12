@@ -196,7 +196,7 @@ describe('the Software watchlist page', () => {
   })
 
   it('says on the software’s page why a check could not read the source, and that it will try at the next check', () => {
-    expect(text(renderItem(statuses, ALICE, idOf('cant_check')))).toContain('GitHub answered 404 Not Found. It will try again at the next check.')
+    expect(text(renderItem(statuses, ALICE, idOf('cant_check')))).toContain('GitHub couldn’t find that repository, or its key can’t see it. It will try again at the next check.')
   })
 
   it('keeps the newest version an earlier check read on a software that can’t be checked, and says when it was read', () => {
@@ -207,7 +207,7 @@ describe('the Software watchlist page', () => {
     const words = text(render({ ...statuses, schedule: null }, ALICE))
     expect(words).not.toContain('next check')
     expect(words).toContain('No schedule. Press Run now to check by hand.')
-    expect(text(renderItem({ ...statuses, schedule: null }, ALICE, idOf('cant_check')))).toContain('GitHub answered 404 Not Found. It is checked again when an Operator presses Run now.')
+    expect(text(renderItem({ ...statuses, schedule: null }, ALICE, idOf('cant_check')))).toContain('GitHub couldn’t find that repository, or its key can’t see it. It is checked again when an Operator presses Run now.')
     expect(text(render({ ...empty, schedule: null }, ALICE))).toContain('Add the tools your team runs, then press Run now to check them.')
   })
 
@@ -225,7 +225,7 @@ describe('the Software watchlist page', () => {
     expect(words).toContain('Checked every Monday at 9:00, set by Alice.')
     expect(words).not.toContain('Next check')
     expect(words).not.toContain('It will try again at the next check')
-    expect(text(renderItem(paused, ALICE, idOf('cant_check', (paused as WatchlistView).software)))).toContain('GitHub answered 404 Not Found. It is checked again once the watchlist is resumed.')
+    expect(text(renderItem(paused, ALICE, idOf('cant_check', (paused as WatchlistView).software)))).toContain('GitHub couldn’t find that repository, or its key can’t see it. It is checked again once the watchlist is resumed.')
     expect(words).toContain('Change schedule')
     expect(buttons(render(paused, ALICE))).not.toContain('Resume')
   })
@@ -662,7 +662,7 @@ describe('a schedule held because its owner can no longer run it', () => {
     expect(words).not.toContain('Next check')
     expect(words).not.toContain('It will try again at the next check')
     expect(words).not.toContain(OWNER_WORDS)
-    expect(text(renderItem(held, ALICE, idOf('cant_check', (held as WatchlistView).software)))).toContain('GitHub answered 404 Not Found. It is checked again when an Operator presses Run now.')
+    expect(text(renderItem(held, ALICE, idOf('cant_check', (held as WatchlistView).software)))).toContain('GitHub couldn’t find that repository, or its key can’t see it. It is checked again when an Operator presses Run now.')
     expect(buttons(render(held, ALICE))).toEqual(expect.arrayContaining(['Change schedule']))
   })
 
@@ -700,15 +700,6 @@ describe('the schedule note', () => {
   it('says no schedule is set and how a check starts then', () => {
     expect(text(renderToStaticMarkup(<ScheduleNote schedule={null} operator paused={false} />))).toBe('No schedule. Press Run now to check by hand. One approval covers all the upgrade tickets.')
     expect(text(renderToStaticMarkup(<ScheduleNote schedule={null} operator={false} paused={false} />))).toBe('No schedule. An Operator can press Run now to check by hand. One approval covers all the upgrade tickets.')
-  })
-})
-
-describe('the Software watchlist held in n8n', () => {
-  it('holds the schedule still with no change the platform would refuse, and leaves saying who to the workflow page', () => {
-    const html = render(statuses, ALICE, [], <SoftwareRoute now={NOW} held />)
-    expect(text(html)).not.toContain('Can’t change it while')
-    for (const refused of ['Change schedule', 'Turn off schedule', 'Set a schedule']) expect(text(html)).not.toContain(refused)
-    expect(text(render(statuses, ALICE)), 'nobody holds it, so the schedule can change').toContain('Change schedule')
   })
 })
 
@@ -865,7 +856,7 @@ describe('a repository GitHub moved', () => {
     expect(row).toContain('Can’t find')
     expect(row).toContain('GitHub can’t find langchain-ai/langserve, and doesn’t say where it moved. Remove it and add it again at its new address.')
     expect(row).not.toContain('Use the new address')
-    expect(row).not.toContain('GitHub answered 404')
+    expect(row).not.toMatch(/404/)
     expect(buttons(html).at(-1)).toMatch(/^Remove from watchlist/)
   })
 

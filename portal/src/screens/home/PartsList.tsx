@@ -1,11 +1,13 @@
 import type { ReactNode } from 'react'
 import type { PartView, PlannerReply } from '../../api/types'
+import { useDrafted } from '../../api/draftedQueries'
 import { useWatchlist } from '../../api/queries'
 import { useOperatorsSay } from '../../shell/OperatorsNote'
 import { buttonClassName } from '../../ui/Button'
 import { cx } from '../../ui/cx'
 import { IconCheck, IconX } from '../../ui/icons'
 import { useAsker } from './asker'
+import { askTheTeamOfCant } from './AskTheTeam'
 import { CrossNext } from './CrossNext'
 import { crossLabel, crossWords, leftoverParts, MARK_WORDS, watchlistRuns, type CrossContext, type Mark } from './parts'
 import styles from './PartsList.module.css'
@@ -16,21 +18,24 @@ export interface Part {
   readonly mark: Mark
   readonly label: ReactNode
   readonly body: ReactNode
+  /** The label and the body use the full row, under the mark, as a cross does. */
+  readonly wide?: boolean
 }
 
 function MarkIcon({ mark }: { mark: Mark }) {
   if (mark === 'ok') return <IconCheck size={13} strokeWidth={3} />
   if (mark === 'no') return <IconX size={12} strokeWidth={3} />
+  if (mark === 'note') return <>!</>
   return <>?</>
 }
 
 /** Every part of a request with its mark (spec 6.5). The mark is said in words for a screen reader, so it is never colour alone. */
-export function PartsList({ parts, short = false }: { parts: readonly Part[]; short?: boolean }) {
+export function PartsList({ parts, short = false, label = 'Each part of your request' }: { parts: readonly Part[]; short?: boolean; label?: string }) {
   if (parts.length === 0) return null
   return (
-    <ul className={styles['parts']} data-short={short || undefined} aria-label="Each part of your request">
+    <ul className={styles['parts']} data-short={short || undefined} aria-label={label}>
       {parts.map((part) => (
-        <li key={part.key} className={styles['part']} data-mark={part.mark} data-part={part.key}>
+        <li key={part.key} className={styles['part']} data-mark={part.mark} data-part={part.key} data-wide={part.wide || part.mark === 'no' || undefined}>
           <span className={styles['mark']} aria-hidden="true">
             <MarkIcon mark={part.mark} />
           </span>
@@ -63,15 +68,20 @@ export function crossParts(parts: readonly PartView[], context: CrossContext = {
 
 /**
  * The clauses an answer didn’t read, above its card. A time one software can’t have of its own is offered to the whole Software
- * watchlist, as a request they send: the Planner answers it with the edit card, so nothing changes until they save it.
+ * watchlist, as a request they send: the Planner answers it with the edit card, so nothing changes until they save it. Above a
+ * drafted card, a part the Planner can't do yet has Ask the team, with what they typed, as on the set-up card.
  */
-export function Leftovers({ reply, ask }: { reply: PlannerReply; ask?: (text: string) => void }) {
-  const parts = leftoverParts(reply)
+export function Leftovers({ reply, ask, typed }: { reply: PlannerReply; ask?: (text: string) => void; typed?: string }) {
+  // The drafted card's own read, shared through the cache: a draft the drafter couldn't make draws no crosses.
+  const drafted = useDrafted(reply.answer === 'draft_started' ? (reply.drafted_id ?? '') : '')
+  const parts = leftoverParts(reply, drafted.data?.state)
   const watchlist = useWatchlist({ enabled: parts.some((part) => part.reason === 'own_time') })
   const operators = useOperatorsSay()
   const operator = useAsker() === 'operator'
   if (parts.length === 0) return null
+  const team = reply.answer === 'draft_started' && typed !== undefined ? askTheTeamOfCant(typed) : null
   const offer = (part: PartView) => {
+    if (team) return team(part)
     if (!ask || !operator || part.reason !== 'own_time') return null
     const words = watchlistRuns(part.text)
     return (

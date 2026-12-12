@@ -1,0 +1,38 @@
+Lane 7. A callback whose responder's email isn't on the People list.
+Practice copy started by lanes.sh at http://127.0.0.1:63269, 2026-12-03T07:56:38Z.
+
+Bob's ticket for dep_580fc385, answered by zed@example.test, who has no bound object id.
+> POST /internal/v1/teams/decisions
+> X-Wab-Flow-Key: (the flow key)
+{
+  "ticket": "pOScn0YmLHRhbji3f_3Wwo3kVSEuZmd8ovJcnrTpBHA",
+  "submitActionId": "approve_and_deploy",
+  "responder": {
+    "objectId": null,
+    "tenantId": "t-practice",
+    "email": "zed@example.test",
+    "userPrincipalName": "zed@example.test",
+    "displayName": "zed"
+  },
+  "responseTime": "2026-12-03T07:56:38Z"
+}
+< 403
+{
+  "verdict": "unknown_person",
+  "answer": "You aren’t on AI Workflow Builder’s People list."
+}
+
+> GET /platform/requests/dep_580fc385
+< 200
+{
+  "id": "dep_580fc385",
+  "name": "Close stale GitLab issues",
+  "status": "Open",
+  "ended": null,
+  "expires_at": "2026-12-05T07:56:38.810584+00:00",
+  "decisions": []
+}
+
+Callback log line:
+2026-12-03T07:56:38.876742+00:00 verdict=unknown_person status=403 who=- tid=91a8df8c6981 responseTime=2026-12-03T07:56:38Z press_to_arrival_ms=877
+

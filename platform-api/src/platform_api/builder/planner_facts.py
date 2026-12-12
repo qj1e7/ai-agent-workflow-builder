@@ -14,6 +14,7 @@ from typing import Final, Protocol
 
 from platform_api.builder.home import HomeOut
 from platform_api.builder.models import (
+    OFF,
     UseCaseList,
     UseCaseView,
     WatchedSoftwareView,
@@ -111,9 +112,10 @@ def _says_whole(request: str, name: str) -> bool:
 
 
 def _fact(u: UseCaseView) -> WorkflowFact:
+    """A workflow the platform turned off reads turned off, as its page says. Nobody paused it."""
     return WorkflowFact(
         name=u.name,
-        state=u.state,
+        state="turned_off" if u.state == "changed_outside" else u.state,
         last_run=None if u.last_run is None else RUN_WORDS[u.last_run.state],
         last_run_at=None if u.last_run is None else u.last_run.at,
     )
@@ -127,7 +129,8 @@ NEEDS_SOMEONE: Final[frozenset[RunState]] = frozenset(
 
 def _needs_someone(u: UseCaseView) -> bool:
     stuck = u.last_run is not None and u.last_run.state in NEEDS_SOMEONE
-    return stuck or u.state == "paused" or u.grade not in (None, "safe")
+    off = u.state in OFF
+    return stuck or off or u.grade not in (None, "can_run")
 
 
 def workflows_facts(use_cases: Sequence[UseCaseView], request: str) -> PlannerFacts:
@@ -161,7 +164,7 @@ def needs_you_fact(home: HomeOut) -> NeedsYouFact:
     declined = home.declined_total
     questions = home.questions_for_me_total
     fixes = len(home.fixes)
-    setups = len(home.setup_approvals)
+    setups = len(home.deploy_approvals)
     return NeedsYouFact(
         approvals=approvals,
         confirmations=confirmations,

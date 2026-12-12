@@ -1,0 +1,60 @@
+PASS: a start signed with another secret is refused with 401 (401)
+PASS: a record read without a signature is refused with 401 (401)
+PASS: a node call without the node key is refused with 401 (401)
+PASS: yes: the write is refused in the gateway's words (A simulation never writes.)
+PASS: yes: every call links to the run by hand (4, manual)
+PASS: yes: the gateway kept each block's call in order (['read', 'agent', 'propose', 'ask', 'write'])
+PASS: yes: Read got mock GitHub's releases (30)
+PASS: yes: Ask for approval got yes and n8n woke (yes, delivered)
+PASS: yes: the gateway kept what it would have written (['Upgrade LangGraph'])
+PASS: yes: nothing after the refused write ran
+PASS: no: the run left by No (success, ['Ask for approval', 'Compare', 'Declined', 'Propose a change', 'Read releases', 'Start from the Portal'])
+PASS: no: the write never ran
+PASS: no: the gateway kept the no and nothing written (no, delivered)
+PASS: not found: Read failed and nothing after it ran (GitHub can't find langchain-ai/langgraph.)
+PASS: not found: n8n's record holds our words, as a real run's does (GitHub can't find langchain-ai/langgraph.)
+PASS: not found: the gateway refused each try in the same words ([('refused', "GitHub can't find langchain-ai/langgraph."), ('refused', "GitHub can't find langchain-ai/langgraph.")])
+PASS: nothing new: the run ended at Read (success, ['Read releases', 'Start from the Portal'])
+PASS: nothing new: the gateway kept one Read with nothing in it
+PASS: a copy asked for without the start secret is refused with 401 (401)
+PASS: a version with HTTP Request is refused, naming it (422, ['Call anything'])
+PASS: the refused version made nothing in the n8n
+PASS: each block got its mode from the class file ({'Start from the Portal': ('ours', None), 'Read releases': ('mock', 'github'), 'Read the issue': ('pinned', None), 'Post in Slack': ('mock', 'slack'), 'Post in Teams': ('pinned', None)})
+PASS: the blocks with no mock are named as not tried (['Read the issue', 'Post in Teams'])
+PASS: the copy names only the mock keys (['sim-mock-github', 'sim-mock-slack'])
+PASS: the copy names none of the platform's keys
+PASS: only the blocks with no mock are pinned (['Post in Teams', 'Read the issue'])
+PASS: the copy ran by hand (success)
+PASS: GitHub's block read mock GitHub's releases (['1.2.16', '1.2.15', '1.2.14'])
+PASS: Jira's block, with no mock here, ran from its pin
+PASS: Slack's block posted once to mock Slack, with its made-up key (1)
+PASS: Teams' block, with no mock, ran from its pin
+  happy_path: passed. It reached the approval step and would have made 1 change, which the simulation refused.
+  nothing_new: passed. It ended with nothing new and proposed nothing.
+  source_not_found: passed. "Read releases" stopped it: GitHub can't find langchain-ai/langgraph, so "Read releases" stopped after 2 tries. The workflow may name the wrong one, or it may have been renamed, deleted or made private.
+  timeout: passed. "Read releases" stopped it: The source did not answer in time.
+  approver_says_no: passed. It ended as Declined, with nothing written.
+  odd_data: passed. It reached the approval step and would have made 1 change, which the simulation refused.
+PASS: our blocks: each of code's six scenarios passed (200)
+PASS: our blocks: Tell, after the refused write, is named as not tried
+  happy_path: passed. It reached the approval step and would have made 1 change, which the simulation refused.
+  nothing_new: passed. It ended with nothing new and proposed nothing.
+  source_not_found: passed. "GitHub releases" stopped it: The resource you are requesting could not be found
+  timeout: passed. "GitHub releases" stopped it: GitHub closed the connection, so "GitHub releases" stopped. It ended the connection before a full answer came back, so it may have failed or restarted.
+  approver_says_no: passed. It ended as Declined, with nothing written.
+  odd_data: passed. It reached the approval step and would have made 1 change, which the simulation refused.
+PASS: n8n's GitHub block: each of code's six scenarios passed (200)
+PASS: the timeout was played by mock GitHub dropping the connection ("GitHub releases" stopped it: GitHub closed the connection, so "GitHub releases" stopped. It ended the connection before a full answer came back, so it may have failed or restarted.)
+PASS: the pinned Jira block is not tried as not found (['Read the issue'])
+PASS: a scenario naming a block the version doesn't have is refused (422)
+PASS: the gateway answers a version's plan for the scenario writer (200, {'Start from the Portal': ('start', []), 'GitHub releases': ('read', ['recorded', 'varied', 'empty', 'not_found', 'too_slow']), 'Read the issue': ('read', ['recorded', 'varied', 'empty']), 'Compare': ('agent', ['recorded', 'too_slow']), 'Propose a change': ('propose', []), 'Ask for approval': ('ask', []), 'Make the approved changes': ('write', []), 'Tell': ('tell', []), 'No answer': ('other', []), 'Declined': ('other', []), 'Nothing to change': ('other', [])})
+  happy_path: passed. It reached the approval step and would have made 1 change, which the simulation refused.
+  nothing_new: passed. It ended with nothing new and proposed nothing.
+  source_not_found: passed. "Read releases" stopped it: GitHub can't find langchain-ai/langgraph, so "Read releases" stopped after 2 tries. The workflow may name the wrong one, or it may have been renamed, deleted or made private.
+  timeout: passed. "Read releases" stopped it: The source did not answer in time.
+  approver_says_no: passed. It ended as Declined, with nothing written.
+  odd_data: passed. It reached the approval step and would have made 1 change, which the simulation refused.
+PASS: a written scenario that doesn't fit falls back to code's six templates (200)
+PASS: every copy was deleted after grading (2, 2)
+PASS: mock GitHub was set back to its own answers ({'mode': 'ok'})
+PASS: the simulation gateway answered our blocks as each scenario says.

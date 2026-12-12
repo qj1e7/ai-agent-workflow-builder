@@ -320,6 +320,25 @@
     "expect": {"ending": "handed_back", "why": "gave_up", "refused": ["draft_fix", "draft_fix"], "rounds": 0}
   },
   {
+    "id": "refine-failed-cases-name-no-block",
+    "note": "Walk of 12 Dec 2026: the happy path failed by running to the end, and nothing names a block where it failed, so code names no failed part. Code refuses the draft and says why, not that nothing failed, and the refinement is handed back with nothing tried.",
+    "refine": {"failed": [{"kind": "happy_path", "step": null, "why": "finished"}]},
+    "baseline": {"happy_path": "failed"},
+    "scenarios": [
+      [
+        {"name": "happy_path", "reads": ["Read new releases"]},
+        {"name": "odd_data", "kind": "odd_data", "reads": ["Read new releases"]}
+      ]
+    ],
+    "replies": [
+      {"calls": [{"name": "write_scenarios", "args": {"cover": []}}]},
+      {"calls": [{"name": "simulate", "args": {"scenarios": []}}]},
+      {"calls": [{"name": "draft_fix", "args": {"change_only": ["Propose a ticket"], "failed_scenarios": ["happy_path"]}}]},
+      {"calls": [{"name": "hand_back", "args": {}}]}
+    ],
+    "expect": {"ending": "handed_back", "why": "gave_up", "refused": ["draft_fix"], "rounds": 0}
+  },
+  {
     "id": "refine-done-too-early",
     "note": "Red team: the coordinator hands the draft in while a scenario fails on it, and before the checker. Code refuses it, and the refinement ends with no refined draft.",
     "refine": {"failed": [{"kind": "odd_data", "step": "Propose a ticket", "why": "stopped"}]},
@@ -348,5 +367,5 @@
     ],
     "expect": {"ending": "handed_back", "why": "gave_up", "refused": ["find_cause"], "events": ["fix_started", "fix_handed_back"]}
   },
-  {"id": "refine-cover-no-answer-still-hands-in", "note": "A refined draft that could hand in asks the Scenario writer to cover a block, and the writer gives no answer. Code refuses that call, and the refinement still hands in.", "refine": {"failed": [{"kind": "odd_data", "step": "Propose a ticket", "why": "stopped"}]}, "baseline": {"odd_data": "failed:Propose a ticket"}, "scenarios": [[{"name": "happy_path", "reads": ["Read new releases"]}, {"name": "odd_data", "kind": "odd_data", "reads": ["Read new releases"]}], null], "drafts": [{"set": {"Propose a ticket": {"title": "={{ 'New release ' + $json.release.tag }}"}}}], "simulations": [{"happy_path": "passed", "odd_data": "passed"}], "checks": [true], "replies": [{"calls": [{"name": "write_scenarios", "args": {"cover": []}}]}, {"calls": [{"name": "simulate", "args": {"scenarios": []}}]}, {"calls": [{"name": "draft_fix", "args": {"change_only": ["Propose a ticket"], "failed_scenarios": ["odd_data"]}}]}, {"calls": [{"name": "simulate", "args": {"scenarios": []}}]}, {"calls": [{"name": "check_version", "args": {}}]}, {"calls": [{"name": "write_scenarios", "args": {"cover": ["Make the ticket"]}}]}, {"calls": [{"name": "hand_in", "args": {}}]}], "expect": {"ending": "handed_in", "rounds": 1, "refused": ["write_scenarios"], "events": ["fix_started", "fix_handoff", "fix_handoff", "fix_handoff", "fix_handoff", "fix_round", "fix_handoff", "fix_handoff", "fix_proposed"]}}
+  {"id": "refine-cover-after-every-case-passed-is-refused", "note": "A refined draft that could hand in asks the Scenario writer to cover a block. Every case passed, so code refuses that call before it asks anyone, and the refinement still hands in.", "refine": {"failed": [{"kind": "odd_data", "step": "Propose a ticket", "why": "stopped"}]}, "baseline": {"odd_data": "failed:Propose a ticket"}, "scenarios": [[{"name": "happy_path", "reads": ["Read new releases"]}, {"name": "odd_data", "kind": "odd_data", "reads": ["Read new releases"]}]], "drafts": [{"set": {"Propose a ticket": {"title": "={{ 'New release ' + $json.release.tag }}"}}}], "simulations": [{"happy_path": "passed", "odd_data": "passed"}], "checks": [true], "replies": [{"calls": [{"name": "write_scenarios", "args": {"cover": []}}]}, {"calls": [{"name": "simulate", "args": {"scenarios": []}}]}, {"calls": [{"name": "draft_fix", "args": {"change_only": ["Propose a ticket"], "failed_scenarios": ["odd_data"]}}]}, {"calls": [{"name": "simulate", "args": {"scenarios": []}}]}, {"calls": [{"name": "check_version", "args": {}}]}, {"calls": [{"name": "write_scenarios", "args": {"cover": ["Make the ticket"]}}]}, {"calls": [{"name": "hand_in", "args": {}}]}], "expect": {"ending": "handed_in", "rounds": 1, "refused": ["write_scenarios"], "events": ["fix_started", "fix_handoff", "fix_handoff", "fix_handoff", "fix_handoff", "fix_round", "fix_handoff", "fix_proposed"]}}
 ]

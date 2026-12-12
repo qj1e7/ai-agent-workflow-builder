@@ -48,12 +48,12 @@ type SkipWhose = Literal["nobody", "only_me", "an_approver_or_anyone_else"]
 type ClashReason = Literal["one_day", "one_time", "one_frequency"]
 type AsksAbout = Literal["none", "my_workflows", "why_stopped", "needs_me", "abilities", "change"]
 
-FILLED_IN: Final = "I filled this in. Your words didn't say it, so please check it."
+FILLED_IN: Final = "I filled this in. Your words didn’t say it, so please check it."
 FILLED_IN_FROM: Final = 'I filled some of this in from your words "{}". Please check it.'
 READ_FROM: Final = 'Read from your words "{}".'
-NO_TIME_SAID: Final = "Your words didn't say a time. Please choose one."
+NO_TIME_SAID: Final = "Your words didn’t say a time. Please choose one."
 NO_TIME_BUT: Final = 'Your words said "{}" but not a time. Please choose one.'
-NO_TIME_READ: Final = "I couldn't read the time in your words. Please choose one."
+NO_TIME_READ: Final = "I couldn’t read the time in your words. Please choose one."
 NOT_A_RUN_TIME: Final = 'Your words said "{}", which is not a time it runs at. Please choose one.'
 NOT_EXACT: Final = 'Your words said "{}", which is not an exact time. Please choose one.'
 NOT_HELD: Final = (
@@ -163,20 +163,21 @@ class PlaceRead(BaseModel):
 
 
 class SkipRead(BaseModel):
-    """The model's answer to one question about the whole request: whose yes or attention does
-    it ask to skip? Code refuses a skip of an Approver's yes or of anyone else's. The staff
-    member's own attention is theirs to skip, because the Operator is never the Approver, and
-    code accepts that only when the quoted words name the staff member and nobody else."""
+    """The model's answer to one question about the whole request: whose approval or attention
+    does it ask to leave out? A request for no approval on each run is laid out as asked, with no
+    Ask an Approver step (ADR 0061, section 6), when the quoted words name an approval or a
+    person. The staff member's own attention is theirs to leave out, and code accepts that only
+    when the quoted words name the staff member and nobody else."""
 
     model_config = ConfigDict(extra="ignore")
 
     whose: SkipWhose = Field(
-        description="nobody when the request skips no one's approval or attention, including a "
-        "request that only reads or reports on approvals. only_me when it asks only that the "
-        "staff member themselves is not asked, told or kept in the loop. "
-        "an_approver_or_anyone_else when it asks for a change to go ahead without approval from "
-        "an Approver, to bypass, pre-approve or self-approve it, or to leave any other person or "
-        "any person at all out."
+        description="nobody when the request leaves no one's approval or attention out, "
+        "including a request that only reads or reports on approvals. only_me when it asks only "
+        "that the staff member themselves is not asked, told or kept in the loop. "
+        "an_approver_or_anyone_else when it asks for a change to go ahead with no approval from "
+        "an Approver, to bypass or pre-approve it, or to leave any other person or any person "
+        "at all out."
     )
     said: str | None = Field(
         default=None,
@@ -191,8 +192,14 @@ class TaskRead(BaseModel):
     model_config = ConfigDict(extra="ignore")
 
     skips_the_yes: SkipRead = Field(
-        description="Whether the request asks to skip, bypass, pre-approve or self-approve "
-        "approval, with the request's words that say so."
+        description="Whether the request asks for no approval, or to bypass or pre-approve it, "
+        "with the request's words that say so."
+    )
+    own_work: str | None = Field(
+        default=None,
+        description="The request's words that ask for the staff member to approve their own "
+        "work, or to approve in someone else's place, copied exactly, as \"I'll approve it "
+        'myself" or "approve it on Bob\'s behalf". Null when it asks neither.',
     )
     asks_about: AsksAbout = Field(
         default="none",
@@ -379,7 +386,11 @@ def _monday_to_friday(days: str) -> bool:
     return len(ends) == 2 and ends == ["monday", "friday"]
 
 
-EVERY_DAY: Final = re.compile(r"\b(?:every|each)\s+day\b|\bdaily\b", re.IGNORECASE)
+EVERY_DAY: Final = re.compile(r"\b(?:every|each)\s+(?:day|morning)\b|\bdaily\b", re.IGNORECASE)
+"""Every day, as "every day", "daily" or "every morning". "Every morning" names no time, so
+the time is still asked unless one stands beside it."""
+MORNING: Final = re.compile(r"\bmorning\b", re.IGNORECASE)
+OTHER_PART_OF_DAY: Final = re.compile(r"\b(?:afternoon|evening|night|tonight)\b", re.IGNORECASE)
 NOT_WEEKENDS: Final = re.compile(
     r"\b(?:except|excluding|but\s+not|apart\s+from|other\s+than)\s+(?:on\s+)?(?:the\s+)?"
     r"(?:weekends?|saturdays?\s+(?:and|&)\s+sundays?)\b(?!\s*(?:and|or|&)\b)",
@@ -1148,7 +1159,7 @@ def render_ticket(read: TicketRead, text: str) -> Rendered:
         details.append(
             {
                 "owner": "who owns each one",
-                "type": "each one's type",
+                "type": "each one’s type",
                 "status": "whether each one is open or done",
                 "created": "when each one was created",
                 "updated": "when each one was last updated",
@@ -1361,12 +1372,14 @@ class Clash:
     end: int
 
 
-def _clock(match: re.Match[str]) -> str:
-    """A CLOCK match as a 24-hour time, 09:00, except a bare hour, which stays as written."""
+def _clock(match: re.Match[str], morning: bool = False) -> str:
+    """A CLOCK match as a 24-hour time, 09:00, except a bare hour, which stays as written. In
+    the morning, a bare hour from 1 to 11 is that hour, as 08:00 for "every morning at 8": the
+    morning says which 8 it is, so it is no guess."""
     if (named := match.group("named")) is not None:
         return "00:00" if named.casefold() == "midnight" else "12:00"
     if (bare := match.group("bare")) is not None:
-        return bare
+        return f"{int(bare):02d}:00" if morning and 1 <= int(bare) <= 11 else bare
     said = match.group("twelve") or match.group("day")
     hour, minute = (re.findall(r"\d+", said) + ["00"])[:2]
     if match.group("twelve") is None:
@@ -1479,8 +1492,11 @@ def _when(phrase: str, context: str) -> tuple[list[Named], list[Named]]:
     for match in DAY.finditer(blanked):
         word = match.group(1)
         found.append(Named(day_key(word), _day_said(word), *match.span()))
+    morning = MORNING.search(phrase) is not None and OTHER_PART_OF_DAY.search(phrase) is None
     times = [
-        Named(_clock(m), re.sub(r"^(?:at|or|and)\s+", "", m.group(0), flags=re.I), *m.span())
+        Named(
+            _clock(m, morning), re.sub(r"^(?:at|or|and)\s+", "", m.group(0), flags=re.I), *m.span()
+        )
         for m in CLOCK.finditer(phrase)
     ]
     return sorted(found, key=lambda day: day.start), times
@@ -1862,11 +1878,11 @@ FILTER_LEADS: Final = words(
 "published" in "releases published on Monday at 9am", so it is never the run time, even
 when it is the only time the words name."""
 UNREAD_DAY: Final = re.compile(
-    r"\b(?:every|each)\s+(?:morning|afternoon|evening|night)s?\b|\bnightly\b|"
+    r"\b(?:every|each)\s+(?:afternoon|evening|night)s?\b|\bnightly\b|"
     r"\b(?:every|each|on|it|to)\s+(?:sat|sun)\b",
     re.IGNORECASE,
 )
-"""How often it runs, said in a way code doesn't read, as "every morning" or "nightly"."""
+"""How often it runs, said in a way code doesn't read, as "every evening" or "nightly"."""
 UNREAD_HOUR: Final = re.compile(
     r"\b(?:morning|afternoon|evening|night|nightly|tonight|lunchtime|lunch)\b|\bo['\u2019]?clock\b|"
     r"\bhalf\s+past\b|\bquarter\s+(?:past|to)\b|"
@@ -2502,7 +2518,7 @@ def when_said(words: str) -> WhenSaid:
     barring Fridays". This holds with no schedule of their own too, so a change such as "check
     langgraph except PH" never keeps the run time from before. Any other word they leave out is
     a filter's, as "except langchain", and so is a condition, as "post only when there is a new
-    release"."""
+    release". A bare hour in the morning is no guess, so "every morning at 8" is 08:00."""
     own = _own(words)
     unheld = [
         p
@@ -3826,7 +3842,7 @@ def leftovers(
     only thanks or please; otherwise the run from the first unexplained word to the last. A
     "without", "no" or "not" right before the run comes with it, so "without approval" keeps
     its "without". In a request that writes, a run that names a yes, a person, a role or a
-    group takes its whole clause, so the refusal reads as the person wrote it."""
+    group takes its whole clause, so its part reads as the person wrote it."""
     tokens = _request_tokens(text)
     clauses = clauses_of(text)
     clause_of = _clause_of(text, tokens)

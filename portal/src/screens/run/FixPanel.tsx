@@ -1,17 +1,24 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react'
 import { useErrorWords } from '../../api/context'
-import { useAnswerFix, useFix, useStartedFix, useStartFix, useTurnBackOn } from '../../api/fixQueries'
+import { useAnswerFix, useDiscardFix, useFix, useStartedFix, useStartFix, useDeployFix } from '../../api/fixQueries'
 import { pressOnce, useLatch } from '../../api/latch'
+import { APPROVAL_OFF_WORDS, DEPLOY_TO_LIVE } from '../drafted/drafted'
+import { ChangeIt } from './ChangeIt'
 import type { FixOffer, FixQuestionView, FixView } from '../../api/types'
 import { Button, ButtonLink } from '../../ui/Button'
+import { ConfirmLine } from '../../ui/ConfirmLine'
+import { CheckLines } from '../drafted/ChecksBeforeDeploy'
 import { FixCrew } from './FixCrew'
-import { askFix, fixLeads, fixLine, fixStageOf, HANDED_BACK_HEAD, handedBackWords, NEXT_STEP, OPERATOR_ANSWERS, type Ask, type FixStage } from './fixCard'
-import type { FixState } from './runModel'
+import { askFix, DISCARD_FIX, fixLeads, fixLine, fixStageOf, HANDED_BACK_HEAD, handedBackWords, KEEP_THE_FIX, NEXT_STEP, OPERATOR_ANSWERS, sureDiscardFix, YES_DISCARD_FIX, type Ask, type FixStage, type NextStep } from './fixCard'
+import type { FixSpent, FixState } from './runModel'
 import styles from './FixPanel.module.css'
 
-const ASK_HINT = 'Drafts a change to the failed block, and proves it on practice systems. Nothing changes until an Approver approves.'
-const OPERATOR_TURNS_ON = 'An Operator turns it back on.'
+const ASK_HINT = 'Drafts a change to the failed block, and proves it on practice systems. Nothing changes until it is deployed to live.'
 const NO_ROUND = 'No round finished.'
+
+/** What a fix spent on AI models, in one plain line. Calls the platform made for it count at the most they can cost, so the cost is about. */
+export const spentLine = ({ calls, dollars }: FixSpent): string =>
+  `This fix made ${calls} AI model call${calls === 1 ? '' : 's'}, costing ${dollars < 0.01 ? 'less than $0.01' : `about $${dollars.toFixed(2)}`}.`
 
 /** Fix it for me, on a stopped run. The platform says at once if it can't start, and its words show here. */
 function AskButton({ runId }: { runId: string }) {
@@ -40,26 +47,98 @@ function AskButton({ runId }: { runId: string }) {
   )
 }
 
-function Ask({ runId, ask }: { runId: string; ask: Ask }) {
-  return ask.is === 'button' ? <AskButton runId={runId} /> : <p className={styles['hint']}>{ask.words}</p>
+/** The step in place of a fix the platform can't make: its reason, and Change it on the workflow's page, where its sandbox copy starts. */
+function ChangeInstead({ useCaseId, words }: { useCaseId: string | undefined; words: string }) {
+  return (
+    <>
+      <p className={styles['hint']}>{words}</p>
+      {useCaseId ? (
+        <div className={styles['buttons']}>
+          <ChangeIt useCaseId={useCaseId} primary />
+        </div>
+      ) : null}
+    </>
+  )
 }
 
-/** Only after an Approver's yes. The platform runs the one real test run, and the card then shows how it went. */
-function TurnBackOn({ fixId }: { fixId: string }) {
-  const turn = useTurnBackOn(fixId)
+function Ask({ runId, useCaseId, ask }: { runId: string; useCaseId: string | undefined; ask: Ask }) {
+  switch (ask.is) {
+    case 'button':
+      return <AskButton runId={runId} />
+    case 'change':
+      return <ChangeInstead useCaseId={useCaseId} words={ask.words} />
+    case 'note':
+      return <p className={styles['hint']}>{ask.words}</p>
+  }
+}
+
+/** Deploy to live, while the platform says this person can press it. Otherwise its reason stands in the button's place. */
+function DeployToLive({ view }: { view: FixView }) {
+  const deploy = useDeployFix(view.fix_id)
   const latch = useLatch()
   const words = useErrorWords()
   const [problem, setProblem] = useState<string | null>(null)
+  const checks = <CheckLines checks={view.checks ?? []} />
+  if (!view.can_deploy)
+    return (
+      <>
+        {checks}
+        {view.why_not_deploy ? <p className={styles['hint']}>{view.why_not_deploy}</p> : null}
+      </>
+    )
   return (
     <>
+      {checks}
       <div className={styles['buttons']}>
         <Button
           variant="primary"
-          loading={turn.isPending}
-          onClick={() => pressOnce(latch, (outcome) => turn.mutate(undefined, outcome), { onSuccess: () => setProblem(null), onError: (error) => setProblem(words(error)) })}
+          loading={deploy.isPending}
+          onClick={() => pressOnce(latch, (outcome) => deploy.mutate(undefined, outcome), { onSuccess: () => setProblem(null), onError: (error) => setProblem(words(error)) })}
         >
-          Turn back on
+          {DEPLOY_TO_LIVE}
         </Button>
+      </div>
+      {view.approval_off ? <p className={styles['hint']}>{APPROVAL_OFF_WORDS}</p> : null}
+      {problem ? (
+        <p className={styles['problem']} role="alert">
+          {problem}
+        </p>
+      ) : null}
+    </>
+  )
+}
+
+/** Discard, last among the fix's buttons, asks first. The platform's own answer shows afterwards, and its words when it refuses. */
+function DiscardFix({ view }: { view: FixView }) {
+  const [confirming, setConfirming] = useState(false)
+  const [problem, setProblem] = useState<string | null>(null)
+  const discard = useDiscardFix(view.fix_id)
+  const latch = useLatch()
+  const words = useErrorWords()
+  return (
+    <>
+      <div className={styles['buttons']}>
+        {confirming ? (
+          <ConfirmLine
+            groupName={DISCARD_FIX}
+            question={sureDiscardFix(view)}
+            keep={KEEP_THE_FIX}
+            yes={YES_DISCARD_FIX}
+            busy={discard.isPending}
+            onKeep={() => setConfirming(false)}
+            onYes={() =>
+              pressOnce(latch, (outcome) => discard.mutate(undefined, outcome), {
+                onSuccess: () => setProblem(null),
+                onError: (error) => {
+                  setConfirming(false)
+                  setProblem(words(error))
+                },
+              })
+            }
+          />
+        ) : (
+          <Button onClick={() => setConfirming(true)}>{DISCARD_FIX}</Button>
+        )}
       </div>
       {problem ? (
         <p className={styles['problem']} role="alert">
@@ -140,7 +219,7 @@ function Question({ fixId, question, operator }: { fixId: string; question: FixQ
 }
 
 function HandedBack({ fix, view, now, operator }: { fix: FixState; view: FixView | undefined; now: number; operator: boolean }) {
-  const why = handedBackWords(fix, now)
+  const why = handedBackWords(fix, view, now)
   return (
     <>
       <dl className={styles['said']}>
@@ -180,9 +259,12 @@ function HandedBack({ fix, view, now, operator }: { fix: FixState; view: FixView
 
 function Next({ stage, fix, view, operator, approverId, now }: { stage: FixStage; fix: FixState; view: FixView | undefined; operator: boolean; approverId: string | null; now: number }) {
   switch (stage) {
-    case 'ready': {
+    case 'ready':
+    case 'approved':
+      return view === undefined ? null : <DeployToLive view={view} />
+    case 'waiting': {
       if (!view?.approval_id) return null
-      const to = `/setup-approvals/${encodeURIComponent(view.approval_id)}`
+      const to = `/deploy-approvals/${encodeURIComponent(view.approval_id)}`
       return (
         <div className={styles['buttons']}>
           {approverId !== null && view.asked_by !== approverId ? (
@@ -195,9 +277,17 @@ function Next({ stage, fix, view, operator, approverId, now }: { stage: FixStage
         </div>
       )
     }
-    case 'approved':
-      if (view === undefined || !view.can_turn_back_on) return null
-      return operator ? <TurnBackOn fixId={view.fix_id} /> : <p className={styles['hint']}>{OPERATOR_TURNS_ON}</p>
+    case 'test_failed':
+      // The sketch shows no button after a failed test run. Fix it again isn't built, so the card says what they can do.
+      if (view === undefined) return null
+      return (
+        <>
+          <p>{NEXT_STEP}</p>
+          <div className={styles['buttons']}>
+            <ButtonLink to={`/workflows/${encodeURIComponent(view.use_case_id)}`}>Open the workflow</ButtonLink>
+          </div>
+        </>
+      )
     case 'handed_back':
       return <HandedBack fix={fix} view={view} now={now} operator={operator} />
     default:
@@ -207,9 +297,11 @@ function Next({ stage, fix, view, operator, approverId, now }: { stage: FixStage
 
 interface FixingProps {
   readonly runId: string
+  /** The run's workflow, whose page Change it opens. */
+  readonly useCaseId?: string | undefined
   readonly fix: FixState | null
   readonly operator: boolean
-  readonly next: 'retry' | 'report' | undefined
+  readonly next: NextStep | undefined
   /** The platform's answer to whether a fix can start on this stop. Nothing until it has said. */
   readonly offer: FixOffer | null | undefined
   readonly now: number
@@ -224,7 +316,7 @@ function useFixing({ runId, fix, operator, next, offer, now, approverId = null }
   // A press the platform answered, before the run's own events carry the fix: nothing more to ask.
   const waiting = fix === null && started !== undefined && started.state !== 'handed_back'
   const ask = waiting ? null : askFix({ operator, next, offer, stage })
-  const leads = waiting ? false : fixLeads({ ask, stage, view, operator, approverId })
+  const leads = waiting ? false : fixLeads({ ask, stage, view, approverId })
   return { view, started: waiting ? started : undefined, stage, ask, leads }
 }
 
@@ -239,7 +331,7 @@ export function useFixLeads(props: FixingProps): boolean {
  * spinning. An Operator asks for one when the platform says it can start, and everyone else reads why not.
  */
 export function FixSection(props: FixingProps & { loadedUpTo?: number }) {
-  const { runId, fix, operator, now, loadedUpTo, approverId = null } = props
+  const { runId, useCaseId, fix, operator, now, loadedUpTo, approverId = null } = props
   const { view, started, stage, ask } = useFixing(props)
   if (started) {
     return (
@@ -251,7 +343,7 @@ export function FixSection(props: FixingProps & { loadedUpTo?: number }) {
   if (fix === null || stage === null) {
     return ask === null ? null : (
       <div className={styles['fix']}>
-        <Ask runId={runId} ask={ask} />
+        <Ask runId={runId} useCaseId={useCaseId} ask={ask} />
       </div>
     )
   }
@@ -261,7 +353,9 @@ export function FixSection(props: FixingProps & { loadedUpTo?: number }) {
       <FixCrew fix={fix} now={now} line={ended ? null : fixLine(fix, view, now)} {...(loadedUpTo === undefined ? {} : { loadedUpTo })} />
       {ended ? <p className={styles['head']}>{HANDED_BACK_HEAD}</p> : null}
       <Next stage={stage} fix={fix} view={view} operator={operator} approverId={approverId} now={now} />
-      {ask === null ? null : <Ask runId={runId} ask={ask} />}
+      {fix.spent ? <p className={styles['hint']}>{spentLine(fix.spent)}</p> : null}
+      {view?.can_discard ? <DiscardFix view={view} /> : null}
+      {ask === null ? null : <Ask runId={runId} useCaseId={useCaseId} ask={ask} />}
     </div>
   )
 }

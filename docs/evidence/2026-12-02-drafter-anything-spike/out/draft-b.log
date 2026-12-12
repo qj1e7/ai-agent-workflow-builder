@@ -1,0 +1,23 @@
+Running gateway:claude-sonnet-5-5
+  gateway:claude-sonnet-5-5 draft_cases/hn-to-slack: pass
+  gateway:claude-sonnet-5-5 draft_cases/github-bug-to-jira: pass
+  gateway:claude-sonnet-5-5 draft_cases/jira-closed-email: FAIL
+  gateway:claude-sonnet-5-5 draft_cases/rss-azure-teams: pass
+  gateway:claude-sonnet-5-5 draft_cases/uptime-slack: pass
+  gateway:claude-sonnet-5-5 draft_cases/fx-google-sheet: pass
+  gateway:claude-sonnet-5-5 draft_cases/confluence-change-teams: pass
+drafter: no draft (no_tool_call) after 2 turns
+  gateway:claude-sonnet-5-5 draft_cases/clean-up-old-tickets: pass
+drafter: no draft (no_tool_call) after 2 turns
+  gateway:claude-sonnet-5-5 draft_cases/bulk-delete-ops: pass
+  gateway:claude-sonnet-5-5 draft_cases/drive-pdf-dates: pass
+
+provider:model             job          pass        median s  p95 s  over limit  tokens in/out  $/100 runs
+gateway:claude-sonnet-5-5  draft_cases  9/10 (90%)  13.9      28.5   0           0/0            0.0000    
+not run  ollama  not set: OLLAMA_BASE_URL
+not run  azure_openai  not set: AZURE_OPENAI_API_KEY, AZURE_OPENAI_ENDPOINT, AZURE_OPENAI_API_VERSION
+not run  anthropic  not set: ANTHROPIC_API_KEY
+not run  google_genai  not set: GOOGLE_API_KEY
+
+Spent 35 model calls, about $0.35 (caps: 180 calls, $15.00).
+Wrote ../docs/evidence/2026-12-02-drafter-anything-spike/out/draft-b.json and its report, draft-b.md

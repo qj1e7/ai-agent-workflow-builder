@@ -34,6 +34,7 @@ APPROVED = PastDecisionView(
     connector="jira",
     approved_before=[],
     declined_by=None,
+    outcome="written",
 )
 FIRST_YES = PastDecisionView(
     run_id=RunId("run_01JBD"),

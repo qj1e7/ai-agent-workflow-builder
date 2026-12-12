@@ -1,20 +1,24 @@
-"""A workflow paused, held, deleted, changed, set up as a draft and turned on, the watchlist
-paused, and a set-up card draft, as the API answers them."""
+"""A workflow paused, held, deleted, changed, changed outside the platform, set up as a draft and
+turned on, the watchlist paused, and a set-up card draft, as the API answers them."""
 
 from datetime import UTC, datetime, timedelta
 
 from platform_api.builder.cards import VERSION_CHECKER_ID
+from platform_api.builder.checks_before_deploy import fix_first
+from platform_api.builder.deploys import TEST_FAILED, never_live
+from platform_api.builder.drafted_views import CheckView, DeployView, MovedSystemView
+from platform_api.builder.drafted_workflows import WAITING as WAITS_FOR_AN_APPROVER
 from platform_api.builder.layout import LayoutPlan, PlannedAgent, lay_out
 from platform_api.builder.lifecycle import RESTORE_WINDOW
 from platform_api.builder.models import (
     AgentChoice,
+    ApprovalStepView,
     BuildLineView,
     CreateAgentUseCase,
     DraftIn,
     DraftList,
     DraftView,
     LastRunView,
-    N8nHolderView,
     RunStopView,
     ScheduleChangeView,
     ScheduleIn,
@@ -26,8 +30,20 @@ from platform_api.builder.models import (
     VersionList,
     VersionSchedule,
     VersionView,
+    WentLiveView,
 )
-from platform_api.builder.n8n_draft import ADDING, SAVED, Checked, blocks_of, check_draft
+from platform_api.builder.n8n_draft import (
+    ADDING,
+    READY,
+    Checked,
+    approval_steps,
+    blocks_of,
+    check_draft,
+)
+from platform_api.builder.planner_deploys import DEPLOYING, PlannerDeployView
+from platform_api.builder.redeploys import CHANGED_IN_N8N, NOTHING_MOVED, DeployAgainView
+from platform_api.builder.redeploys import DEPLOYING as DEPLOYING_AGAIN
+from platform_api.builder.redeploys import WAITING as WAITS_FOR_AN_APPROVER_AGAIN
 from platform_api.contracts.cards_stories import INSTRUCTION, USE_CASE_NAME, VALUES
 from platform_api.contracts.cards_stories import USE_CASE as AGENT_USE_CASE
 from platform_api.contracts.stories import (
@@ -45,6 +61,19 @@ from platform_api.shared import TEAM_TIME_ZONE, UserId
 from platform_api.wire import WireModel
 
 PAUSED = USE_CASE.model_copy(update={"state": "paused", "next_run_at": None})
+CHANGED_OUTSIDE = USE_CASE.model_copy(
+    update={
+        "state": "changed_outside",
+        "next_run_at": None,
+        "changed_outside": ["Now runs every day at 7:30.", "Deleted “Ask an Approver”."],
+        "turned_off": "changed_in_n8n",
+        "needs_you": "fix",
+    }
+)
+"""Changed in the platform's n8n outside the platform, so the versions sweep turned it off. An
+Operator reads it, so it needs them."""
+PUT_BACK = USE_CASE
+"""The same workflow once an Operator put back the approved version: on again, version 1 still."""
 LAST_RUN = LastRunView(
     run_id=REJECTED.run_id,
     state="rejected",
@@ -192,13 +221,6 @@ VERSIONED = AGENT_USE_CASE.model_copy(
         "next_run_at": datetime(2026, 11, 9, 0, 0, tzinfo=UTC),
     }
 )
-OPEN_IN_N8N = VERSIONED.model_copy(
-    update={
-        "held_in_n8n": N8nHolderView(
-            id=UserId("carol"), name="Carol", since=datetime(2026, 11, 9, 2, 2, tzinfo=UTC)
-        )
-    }
-)
 UNDONE_USE_CASE = AGENT_USE_CASE.model_copy(
     update={
         "version": 3,
@@ -207,17 +229,17 @@ UNDONE_USE_CASE = AGENT_USE_CASE.model_copy(
     }
 )
 
-# Alice set the agent workflow up as a draft that runs every Monday at 8:00 once it is on, tried
-# it, and turned it on (ADR 0044).
+# Alice set the agent workflow up as a draft that runs every Monday at 8:00 once it is on, and
+# deployed it to live (ADR 0061).
 SET_UP_OFF = CreateAgentUseCase(
     name=USE_CASE_NAME,
     instruction=INSTRUCTION,
     agents=[AgentChoice(card_id=AGENT_USE_CASE.agents[0].card_id, values=VALUES)],
     schedule=ScheduleIn(day="monday", at="08:00"),
-    on=False,
 )
-# The platform laid it out in n8n as a draft of its own, and the safety checker put the yes in
-# front of the ticket (ENGINE-PLAN 2.5). The words are the set-up card's.
+# The Planner laid it out as an n8n workflow of its own, with an Ask an Approver step before the
+# ticket, and the safety checker graded it (ENGINE-PLAN 2.5). The platform's n8n holds nothing of
+# it until Deploy to live. The words are the set-up card's.
 SET_UP_AT = datetime(2026, 11, 2, 1, 0, tzinfo=UTC)
 LAID_OUT = check_draft(
     lay_out(
@@ -231,26 +253,166 @@ LAID_OUT = check_draft(
             TEAM_TIME_ZONE.key,
         )
     ),
-    AGENT_USE_CASE.use_case_id,
     "wfErrorReporter01",
     TEAM_TIME_ZONE.key,
 )
 assert isinstance(LAID_OUT, Checked)
+STEPS = [
+    ApprovalStepView(write=step.write, kept=step.kept, words=step.words)
+    for step in approval_steps(LAID_OUT.document)
+]
 SET_UP_IN_N8N = UseCaseCreated(
     use_case_id=AGENT_USE_CASE.use_case_id,
     version=1,
-    n8n_workflow_id="wfRelease01",
-    grade="safe",
+    grade="can_run",
     build_log=[
         BuildLineView(at=SET_UP_AT, kind="status", text=ADDING),
         *(
             BuildLineView(at=SET_UP_AT + timedelta(milliseconds=40), kind=kind, text=text)
             for kind, text in LAID_OUT.lines
         ),
-        BuildLineView(at=SET_UP_AT + timedelta(milliseconds=820), kind="status", text=SAVED),
+        BuildLineView(at=SET_UP_AT + timedelta(milliseconds=60), kind="status", text=READY),
     ],
     blocks=blocks_of(LAID_OUT.document),
+    approval_steps=STEPS,
 )
+DEPLOY_ID = "dep_01JPLANNERRELEASE"
+APPROVAL_LINK = "/deploy-approvals/apr_01JPLANNERRELEASE"
+
+
+def _deploy(state: str, approval: str = "asked", words: str | None = None) -> DeployView:
+    approved = state in ("approved", "moved", "tested", "on") and approval == "asked"
+    return DeployView.model_validate(
+        {
+            "deploy_id": DEPLOY_ID,
+            "state": state,
+            "approval": approval,
+            "pressed_by": "Alice",
+            "approved_by": "Bob" if approved else None,
+            "approval_off_by": "Bob" if approval == "off" else None,
+            "use_case_id": AGENT_USE_CASE.use_case_id
+            if state in ("moved", "tested", "on", "test_failed")
+            else None,
+            "words": words,
+            "stuck": False,
+        }
+    )
+
+
+# Alice's layout on its way to live: ready to deploy, approval off, waiting for an Approver, being
+# deployed, on, or back to her with the reason.
+READY_TO_DEPLOY = PlannerDeployView(
+    use_case_id=AGENT_USE_CASE.use_case_id,
+    can_deploy=True,
+    why_not_deploy=None,
+    approval_off=False,
+    deploy=None,
+    approval_link=None,
+    approval_steps=STEPS,
+)
+PLANNER_DEPLOYS: dict[str, PlannerDeployView] = {
+    "ready": READY_TO_DEPLOY,
+    "approval-off": READY_TO_DEPLOY.model_copy(update={"approval_off": True}),
+    "waiting": READY_TO_DEPLOY.model_copy(
+        update={
+            "can_deploy": False,
+            "why_not_deploy": WAITS_FOR_AN_APPROVER,
+            "deploy": _deploy("waiting"),
+            "approval_link": APPROVAL_LINK,
+        }
+    ),
+    "deploying": READY_TO_DEPLOY.model_copy(
+        update={"can_deploy": False, "why_not_deploy": DEPLOYING, "deploy": _deploy("moved")}
+    ),
+    "on": READY_TO_DEPLOY.model_copy(update={"can_deploy": False, "deploy": _deploy("on")}),
+    "on-approval-off": READY_TO_DEPLOY.model_copy(
+        update={"can_deploy": False, "approval_off": True, "deploy": _deploy("on", "off")}
+    ),
+    "test-failed": READY_TO_DEPLOY.model_copy(
+        update={"deploy": _deploy("test_failed", words=never_live(TEST_FAILED))}
+    ),
+    "declined": READY_TO_DEPLOY.model_copy(
+        update={"deploy": _deploy("declined", words="Too risky as it is")}
+    ),
+    "checks": READY_TO_DEPLOY.model_copy(
+        update={
+            "can_deploy": False,
+            "why_not_deploy": fix_first(1),
+            "checks": [
+                CheckView(
+                    state="not_found",
+                    words="GitHub repository langchain-ai/langgraph not found.",
+                    system="GitHub",
+                    system_id=None,
+                    setting=None,
+                ),
+                CheckView(
+                    state="passed",
+                    words="Jira project MOCK found",
+                    system="Jira",
+                    system_id=None,
+                    setting=None,
+                ),
+            ],
+        }
+    ),
+}
+# Alice's workflow, off since Jira's address changed, on its way back: ready, waiting for an
+# Approver, being deployed, on, back to her with the reason, or off for a change made in n8n.
+JIRA_MOVED = MovedSystemView(
+    system="Jira",
+    was_address="https://acme.atlassian.net",
+    was_account="ops@acme.test",
+    address="https://acme-new.atlassian.net",
+    account="ops@acme.test",
+)
+READY_AGAIN = DeployAgainView(
+    use_case_id=AGENT_USE_CASE.use_case_id,
+    can_deploy=True,
+    why_not_deploy=None,
+    approval_off=False,
+    changed_in_n8n=False,
+    through_sandbox=False,
+    moved=[JIRA_MOVED],
+    deploy=None,
+    approval_link=None,
+)
+DEPLOY_AGAIN: dict[str, DeployAgainView] = {
+    "ready": READY_AGAIN,
+    "approval-off": READY_AGAIN.model_copy(update={"approval_off": True}),
+    "waiting": READY_AGAIN.model_copy(
+        update={
+            "can_deploy": False,
+            "why_not_deploy": WAITS_FOR_AN_APPROVER_AGAIN,
+            "deploy": _deploy("waiting"),
+            "approval_link": APPROVAL_LINK,
+        }
+    ),
+    "deploying": READY_AGAIN.model_copy(
+        update={
+            "can_deploy": False,
+            "why_not_deploy": DEPLOYING_AGAIN,
+            "deploy": _deploy("moved"),
+        }
+    ),
+    "on": READY_AGAIN.model_copy(
+        update={"can_deploy": False, "moved": [], "deploy": _deploy("on")}
+    ),
+    "test-failed": READY_AGAIN.model_copy(
+        update={"deploy": _deploy("test_failed", words=TEST_FAILED)}
+    ),
+    "nothing-moved": READY_AGAIN.model_copy(
+        update={"can_deploy": False, "why_not_deploy": NOTHING_MOVED, "moved": []}
+    ),
+    "changed-in-n8n": READY_AGAIN.model_copy(
+        update={
+            "can_deploy": False,
+            "why_not_deploy": CHANGED_IN_N8N,
+            "changed_in_n8n": True,
+            "through_sandbox": True,
+        }
+    ),
+}
 DRAFT_USE_CASE = AGENT_USE_CASE.model_copy(
     update={
         "state": "draft",
@@ -260,13 +422,30 @@ DRAFT_USE_CASE = AGENT_USE_CASE.model_copy(
     }
 )
 TURNED_ON = DRAFT_USE_CASE.model_copy(
-    update={"state": "on", "next_run_at": datetime(2026, 11, 9, 0, 0, tzinfo=UTC)}
+    update={
+        "state": "on",
+        "next_run_at": datetime(2026, 11, 9, 0, 0, tzinfo=UTC),
+        "went_live": WentLiveView(approval="approved", by=UserId("bob"), off_since=None),
+    }
 )
+LIVE_WITH_APPROVAL_OFF = TURNED_ON.model_copy(
+    update={
+        "went_live": WentLiveView(
+            approval="off", by=UserId("bob"), off_since=datetime(2026, 11, 4, 2, 30, tzinfo=UTC)
+        )
+    }
+)
+"""Deployed to live while Bob had turned approval off (walk 4 of 4 Dec 2026, minor 12)."""
 
 
 def lifecycle_fixtures() -> dict[str, WireModel | list[WireModel]]:
     return {
         "builder/use-case.paused.json": PAUSED,
+        "builder/use-case.changed-outside.json": CHANGED_OUTSIDE,
+        "builder/use-case.changed-outside.approval-off.json": CHANGED_OUTSIDE.model_copy(
+            update={"deployed_with_approval_off": True}
+        ),
+        "builder/use-case.put-back.json": PUT_BACK,
         "builder/use-case.held.json": HELD,
         "builder/use-case.declined.json": DECLINED,
         "builder/use-case.waiting.json": WAITING,
@@ -276,11 +455,14 @@ def lifecycle_fixtures() -> dict[str, WireModel | list[WireModel]]:
         "builder/draft.in.json": DRAFT_IN,
         "builder/drafts.json": DRAFTS,
         "builder/schedule.in.json": UseCaseScheduleIn(
-            day="monday", at="08:00", via="chat", expected_version=1
+            day="monday",
+            at="08:00",
+            via="chat",
+            expected_version=1,
+            expected_schedule=ScheduleIn(day="weekdays", at="08:00"),
         ),
         "builder/undo.in.json": UndoIn(via="page"),
         "builder/use-case.versioned.json": VERSIONED,
-        "builder/use-case.open-in-n8n.json": OPEN_IN_N8N,
         "builder/use-case.undone.json": UNDONE_USE_CASE,
         "builder/versions.json": VERSIONS,
         "builder/versions.undone.json": VERSIONS_UNDONE,
@@ -288,4 +470,7 @@ def lifecycle_fixtures() -> dict[str, WireModel | list[WireModel]]:
         "builder/agent-use-case.off.created.json": SET_UP_IN_N8N,
         "builder/use-case.draft.json": DRAFT_USE_CASE,
         "builder/use-case.turned-on.json": TURNED_ON,
+        "builder/use-case.live-approval-off.json": LIVE_WITH_APPROVAL_OFF,
+        **{f"builder/planner-deploy.{name}.json": view for name, view in PLANNER_DEPLOYS.items()},
+        **{f"builder/deploy-again.{name}.json": view for name, view in DEPLOY_AGAIN.items()},
     }

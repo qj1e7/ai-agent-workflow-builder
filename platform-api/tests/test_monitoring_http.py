@@ -11,7 +11,7 @@ from fastapi import FastAPI
 from starlette.types import Message
 
 from platform_api.app import create_app
-from platform_api.auth import DevAuth, InMemoryPeople
+from platform_api.auth import DevAuth, InMemoryPeople, current_principal
 from platform_api.monitoring import (
     PLATFORM,
     ActivityLog,
@@ -27,12 +27,21 @@ from platform_api.orchestration.runs import DEADLINES, Acting, StepName
 from platform_api.orchestration.service import Orchestrator
 from platform_api.orchestration.write_actions import Site, WriteAction, WriteGateway, WriteKey
 from platform_api.settings import Settings
-from platform_api.shared import N8nExecutionId, RunId, TaskId, UserId
+from platform_api.shared import (
+    VERSION_FAILED_CHECK,
+    N8nExecutionId,
+    Principal,
+    Role,
+    RunId,
+    TaskId,
+    UserId,
+)
 from platform_api.wire import FailureReason, FailureStage
 from tests.conftest import PostgresUrls
 from tests.practice import PracticeKit
 from tests.support import ALICE as ALICE_PRINCIPAL
 from tests.support import BOB, FIXTURES, LOCAL_ENV, SPEC
+from tests.test_n8n_failures import failed_in_n8n
 from tests.test_orchestrator import (
     PUBLIC_BASE_URL,
     Harness,
@@ -361,7 +370,7 @@ async def test_troubleshoot_answers_the_three_questions_for_a_failed_work_leg(
     assert r.status_code == 200
     answers = r.json()["answers"]
     assert answers["what_happened"] == r.json()["advice"]["explanation"]
-    assert answers["what_affected"] == "Nothing. No ticket was written."
+    assert answers["what_affected"] == "Nothing was written."
     assert answers["retry"] == {"possible": True, "asks_again": True}
     assert answers["next"] == "retry"
     assert answers["safe_to_retry"] == "Yes. Nothing was written, so a retry is safe."
@@ -462,9 +471,7 @@ async def engine_timed_out(h: Harness) -> None:
 
 async def engine_failed_at_the_write(h: Harness) -> None:
     await h.orchestrator.tick()
-    await h.orchestrator.on_workflow_failure(
-        N8nExecutionId("42"), "run", "Do write action", "timed out"
-    )
+    await failed_in_n8n(h, "42", "Do write action", "timed out")
 
 
 async def engine_down(h: Harness) -> None:
@@ -505,7 +512,7 @@ async def test_troubleshoot_carries_on_after_the_yes_when_the_engine_fails_the_w
                 message="Connect an AI model in Settings to run agents.",
                 retryable=False,
             ),
-            "No AI model is connected, so the agents couldn't start.",
+            "No AI model is connected, so the agents couldn’t start.",
         ),
         (
             TaskError(
@@ -517,9 +524,11 @@ async def test_troubleshoot_carries_on_after_the_yes_when_the_engine_fails_the_w
         ),
         (
             TaskError(
-                type="UpstreamRejected", message="GitHub answered 404 Not Found", retryable=False
+                type="UpstreamRejected",
+                message="GitHub couldn’t find that repository, or its key can’t see it",
+                retryable=False,
             ),
-            "The agents couldn't finish this step.",
+            "The agents couldn’t finish this step.",
         ),
     ],
     ids=["model-needed", "too-slow", "upstream-rejected"],
@@ -537,7 +546,25 @@ async def test_troubleshoot_says_only_what_the_agents_stop_carries(
     assert (got["failure"]["stage"], got["failure"]["retryable"]) == ("working", False)
     answers = got["answers"]
     assert answers["what_happened"] == said
-    assert answers["what_affected"] == "Nothing. No ticket was written."
+    assert answers["what_affected"] == "Nothing was written."
     assert answers["retry"] == {"possible": False, "asks_again": False}
     assert answers["next"] == "report"
     assert answers["safe_to_retry"].startswith("No. ")
+
+
+async def test_troubleshoot_fits_its_advice_to_whoever_reads_it(
+    client: httpx.AsyncClient, app: FastAPI
+):
+    """Walk 3 of 3 Dec 2026, G-04: Carol has n8n access, so she isn't told to ask for it."""
+    stop = RunFailedData(
+        stage="pending", reason="SafetyDenied", retryable=False, message=VERSION_FAILED_CHECK
+    )
+    await append(app, RUN, PendingEvent(PLATFORM, "run_failed", "The run failed.", stop))
+    others = (await client.get(f"/api/v1/runs/{RUN}/troubleshoot", headers=ALICE)).json()
+    carol = Principal(UserId("carol"), frozenset({Role.OPERATOR}), "Carol", n8n_access=True)
+    app.dependency_overrides[current_principal] = lambda: carol
+    theirs = (await client.get(f"/api/v1/runs/{RUN}/troubleshoot", headers=ALICE)).json()
+
+    assert "sandbox copy" in others["answers"]["safe_to_retry"]
+    assert "someone with n8n access" not in json.dumps(theirs)
+    assert "in n8n" not in theirs["answers"]["safe_to_retry"]

@@ -419,7 +419,7 @@ def _error_workflow_setting(d: WorkflowDefinition, live: LiveState | None) -> li
                 Rule.ERROR_WORKFLOW,
                 d.name,
                 f"settings.errorWorkflow is {d.error_workflow!r}, "
-                f"not the error workflow's id {reporter.id}",
+                f"not the error workflow’s id {reporter.id}",
             )
         )
     if not reporter.active:

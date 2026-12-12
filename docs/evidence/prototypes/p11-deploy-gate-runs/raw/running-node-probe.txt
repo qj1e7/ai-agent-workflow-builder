@@ -1,0 +1,15 @@
+Running-node probe, 3 Dec 2026, n8nio/n8n:2.42.6 in a throwaway container (removed after), run by the lead with the team lead's OK.
+Workflow: Webhook (onReceived) -> Wait 12 s -> No Operation, settings saveExecutionProgress true.
+Polled GET /api/v1/executions/1?includeData=true every 1.5 s and read data.executionData.nodeExecutionStack[0].node.name.
+
+t, status, finished, stack head
+920.4 running False Wait
+923.0 running False Wait
+926.1 running False Wait
+929.3 running False Wait
+930.9 running False Wait
+932.4 running False None   (Wait done; No Operation ran within the poll gap, stack empty)
+934.0 success True None
+
+Answer: while a block runs, the public API with includeData returns it as the head of nodeExecutionStack. This is what DG7's _running_block reads.
+Note: the public list endpoint (GET /api/v1/executions?workflowId=) did not list the running execution; read it by id.

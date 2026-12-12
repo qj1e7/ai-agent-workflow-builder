@@ -119,12 +119,55 @@ class Api:
     ) -> httpx.Response:
         return self.request(user, "POST", path, expect=expect, headers=headers, json_body=body)
 
+    def in_n8n(self, use_case_id: str, *, expect: Iterable[int] = (200,)) -> Json:
+        """The workflow as n8n holds it. Only an Operator who isn't an Approver can have n8n
+        access, so Carol reads it, once Alice has given her that access."""
+        access = {"n8n_access": True}
+        self.request(
+            "alice", "PUT", "/api/v1/people/carol/n8n-access", expect=(200,), json_body=access
+        )
+        return self.get("carol", f"/api/v1/use-cases/{use_case_id}/n8n", expect=expect)
+
     def watch_langgraph(self, user: str) -> str:
         self.clear_watchlist(user)
         added = self.add_software(user, "LangGraph", "langchain-ai/langgraph", OUR_VERSION).json()
         if [row["name"] for row in added.get("software", [])] != ["LangGraph"]:
             fail(f"watch LangGraph: unexpected watchlist {added!r}")
         return added["use_case_id"]
+
+    def set_up(self, user: str, body: Json) -> str:
+        """A Planner layout set up and deployed to live (ADR 0061): pressed by `user`, approved
+        by Bob unless approval is off, moved, tested and on."""
+        made = self.post(user, "/api/v1/agent-use-cases", body, expect=(201,)).json()
+        self.deploy(user, made["use_case_id"])
+        return made["use_case_id"]
+
+    def deploy(self, user: str, use_case_id: str) -> Json:
+        """Deploy to live for a Planner layout, approved by Bob when an Approver is asked, and
+        followed until the deploy ends."""
+        path = f"/api/v1/use-cases/{use_case_id}/deploy"
+        pressed = self.post(user, path, expect=(200,)).json()
+        link = pressed["approval_link"]
+        if link is not None:
+            approval_id = link.rsplit("/", 1)[1]
+            page = self.get("bob", f"/api/v1/deploy-approvals/{approval_id}")
+            self.post(
+                "bob",
+                f"/api/v1/deploy-approvals/{approval_id}/decisions",
+                {"verdict": "approve", "digest": page["digest"]},
+                expect=(201,),
+            )
+
+        def ended() -> Json | None:
+            view = self.get(user, path)
+            deploy: Json = view["deploy"] or {}
+            state = deploy.get("state")
+            return view if state in {"on", "test_failed", "failed", "declined"} else None
+
+        done = self.poll(f"the deploy of {use_case_id}", ended)
+        if done["deploy"]["state"] != "on":
+            fail(f"deploy of {use_case_id} ended {done['deploy']!r}")
+        return done
 
     def start_run(
         self, user: str, use_case_id: str, key: str | None = None
@@ -275,7 +318,11 @@ class Api:
                     if event["kind"] in until:
                         return events
                     if event["kind"] in TERMINAL_EVENTS:
-                        fail(f"run {run_id} ended with {event['kind']} before {sorted(until)}")
+                        said = event.get("data")
+                        fail(
+                            f"run {run_id} ended with {event['kind']} "
+                            f"before {sorted(until)}: {said}"
+                        )
         except httpx.TransportError as error:
             fail(f"SSE for {run_id} broke ({error!r}). {self.describe_run(user, run_id)}")
         seen = [e["kind"] for e in events][-3:]

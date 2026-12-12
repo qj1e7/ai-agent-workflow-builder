@@ -16,14 +16,15 @@
       "declined_at": "2026-11-10T01:10:00Z",
       "declined_by": "bob",
       "declined_by_name": "Bob",
-      "decline_reason": "Something in it is wrong"
+      "decline_reason": "Something in it is wrong",
+      "test_refused": null
     }
   ],
   "declined_total": 1,
   "questions_for_me": [],
   "questions_for_me_total": 0,
   "needs_next": null,
-  "setup_approvals": [],
+  "deploy_approvals": [],
   "drafts": [],
   "following_up": [],
   "following_up_total": 0,
@@ -33,6 +34,5 @@
   "workflows": 1,
   "fixes": [],
   "addresses": [],
-  "connections": [],
-  "changed_in_n8n": []
+  "connections": []
 }

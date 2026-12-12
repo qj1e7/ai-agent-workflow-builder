@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import type { CantRowView, PlannerReply, WatchlistReply } from '../../api/types'
 import { EMPTY_FORM } from './card'
-import { askOf, chatOf, EMPTY, isThinking, previousOf, threadReducer } from './threadState'
+import { askOf, chatOf, EMPTY, isThinking, previousOf, sayInRegion, threadReducer } from './threadState'
 
 const REPLY: PlannerReply = { trace_id: null, answer: 'abilities', how_to_start: false, parts: [] }
 
@@ -150,5 +150,15 @@ describe('the chat a message goes in', () => {
     const one = chatOf(EMPTY)
     expect(one).toMatch(/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/)
     expect(chatOf(EMPTY)).not.toBe(one)
+  })
+})
+
+describe('the thread’s one polite region', () => {
+  it('reads the newest answer’s sentence as it is now, so its count is the one the card above shows', () => {
+    const first = sayInRegion(null, 4, 'Here’s what I understood. Pick the 3 missing parts.')
+    const counted = sayInRegion(first, 4, 'Here’s what I understood. Pick the 2 missing parts.')
+    expect(counted?.text, 'the card counted its open parts').toBe('Here’s what I understood. Pick the 2 missing parts.')
+    expect(sayInRegion(counted, 4, 'Here’s what I understood. Pick the 2 missing parts.'), 'the same words say nothing new').toBe(counted)
+    expect(sayInRegion(counted, 6, 'Nothing needs you.'), 'a newer answer replaces it').toEqual({ id: 6, text: 'Nothing needs you.' })
   })
 })

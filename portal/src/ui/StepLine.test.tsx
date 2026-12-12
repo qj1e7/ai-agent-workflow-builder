@@ -5,7 +5,7 @@ import { STEP_STATE_WORDS, StepLine, type StepDraw } from './StepLine'
 const STEPS: readonly StepDraw[] = [
   { key: 'a', name: 'Check releases', icon: 'schedule', state: 'done' },
   { key: 'b', name: 'Compare', icon: 'read', state: 'done' },
-  { key: 'c', name: 'Ask for approval', icon: 'gate', state: 'wait' },
+  { key: 'c', name: 'Ask an Approver', icon: 'gate', state: 'wait' },
   { key: 'd', name: 'Post to Teams', icon: 'write', state: 'todo' },
 ]
 
@@ -22,7 +22,7 @@ afterEach(() => vi.unstubAllGlobals())
 describe('the small step line', () => {
   it('is one picture with one name that says each step and where it stands, built from the steps', () => {
     const html = draw()
-    expect(html).toMatch(/^<span class="[^"]*" role="img" aria-label="Last run: Done: Check releases, Done: Compare, Waiting for approval: Ask for approval, Not reached yet: Post to Teams">/)
+    expect(html).toMatch(/^<span class="[^"]*" role="img" aria-label="Last run: Done: Check releases, Done: Compare, Waiting for approval: Ask an Approver, Not reached yet: Post to Teams">/)
     expect(html.match(/role="img"/g)).toHaveLength(1)
   })
 

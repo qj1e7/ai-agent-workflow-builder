@@ -82,6 +82,9 @@ services:
   n8n:
     environment:
       NODE_EXTRA_CA_CERTS: /wab-test-ca/ca.pem
+      # n8n's GitHub and Slack blocks call the mocks here, which sit inside the network, so SSRF
+      # protection allows them by name, besides our API's door.
+      N8N_SSRF_ALLOWED_HOSTNAMES: blocks-api,mock-github,slack.com
     volumes:
       - slack-ca:/wab-test-ca:ro
     depends_on:
@@ -93,7 +96,6 @@ services:
   # tokens, not secrets; the Jira key is the practice Jira's browse-only account.
   platform-api:
     environment:
-      N8N_STAFF_ACCESS: "on"
       N8N_KEY_GITHUB_TOKEN: mock-github-reader
       N8N_KEY_GITHUB_URL: http://mock-github:8200
       N8N_KEY_SLACK_TOKEN: mock-slack-token

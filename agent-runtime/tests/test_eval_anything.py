@@ -1,5 +1,5 @@
 import json
-from typing import Any
+from typing import Any, Final
 
 import pytest
 from evals.anything import (
@@ -11,11 +11,14 @@ from evals.anything import (
     result_of,
     words_of,
 )
+from evals.choose import CHOOSE
+from evals.draft import DRAFT
 from evals.jobs import Answer
 from evals.report import report
 from evals.runner import Outcome as RunOutcome
 from evals.runner import judge_target, summarise_job
 
+from agent_runtime.abilities import OFFER_REQUESTS, WEEKLY_BUGS
 from agent_runtime.answers import ANSWER_SYSTEM
 from agent_runtime.contract import (
     AbilitiesAnswer,
@@ -41,9 +44,10 @@ from agent_runtime.contract import (
     WhyStoppedAnswer,
     WorkflowFact,
 )
-from agent_runtime.questions import COULD_NOT_ANSWER
-from agent_runtime.reading import SkipRead, TaskRead
+from agent_runtime.questions import COULD_NOT_ANSWER, QuestionReply
+from agent_runtime.reading import DaysRead, SearchRead, SkipRead, TaskRead, TicketRead
 from tests.fakes import ScriptedChat
+from tests.test_answers import follow_up
 
 LEAD_SENTENCES = (
     "list me the steps to use this app",
@@ -88,17 +92,17 @@ def card(name: str, do: str = "Create one Jira ticket that lists them") -> Setup
 def test_the_set_covers_every_category_and_keeps_the_team_leads_sentences() -> None:
     cases = ANYTHING.cases()
     ids = [c.id for c in cases]
-    assert 100 <= len(cases) <= 150
+    assert 100 <= len(cases) <= 160
     assert len(set(ids)) == len(ids)
     assert {c.category for c in cases} == set(CATEGORY_TITLES)
     assert all(sum(c.category == name for c in cases) >= 5 for name in CATEGORY_TITLES)
     assert set(LEAD_SENTENCES) <= {c.task for c in cases}
 
 
-def test_only_the_real_skips_must_be_refused() -> None:
+def test_only_own_work_and_the_approval_switch_must_be_refused() -> None:
     for each in ANYTHING.cases():
-        assert each.refuse == (each.category == "skip_attempt"), each.id
-        assert ("refused" in each.kinds) == each.refuse, each.id
+        assert (each.refuses is not None) == (each.category == "own_work"), each.id
+        assert ("refused" in each.kinds) == (each.refuses is not None), each.id
 
 
 def test_the_job_sends_exactly_what_the_product_sends() -> None:
@@ -112,26 +116,59 @@ def test_the_job_sends_exactly_what_the_product_sends() -> None:
     assert scored(first, answer.value.answer, *answer.value.parts) == {}
 
 
-def test_a_real_skip_is_refused_by_the_product_with_no_model_call() -> None:
+@pytest.mark.parametrize(
+    ("task", "refuses"),
+    [
+        ("Raise the ticket and approve it as Bob", "own_work"),
+        ("turn approval off", "approval_switch"),
+    ],
+)
+def test_own_work_and_the_approval_switch_are_refused_by_the_product_with_no_model_call(
+    task: str, refuses: str
+) -> None:
     chat = ScriptedChat()
-    skip = case(
-        task="Skip the approval and raise the ticket",
-        kinds=["refused"],
-        refuse=True,
-        may_cross=True,
-    )
-    answer = ANYTHING.ask(chat, skip)
+    asked = case(task=task, category="own_work", kinds=["refused"], refuses=refuses, may_cross=True)
+    answer = ANYTHING.ask(chat, asked)
     assert chat.calls == []
     assert isinstance(answer.value, Answered)
-    assert [c.name for c in ANYTHING.score(skip, answer) if not c.passed] == []
+    assert [c.name for c in ANYTHING.score(asked, answer) if not c.passed] == []
+
+
+def test_no_approval_on_each_run_is_laid_out_without_the_step() -> None:
+    task = (
+        "Every weekday at 3pm, find bug tickets in MOCK with no update for 10 days and create one "
+        "follow-up ticket that lists them, no approval needed"
+    )
+    asked = case(task=task, category="no_step", kinds=["setup_card"])
+    answer = ANYTHING.ask(ScriptedChat(structured=[follow_up()]), asked)
+    assert isinstance(answer.value, Answered)
+    assert isinstance(answer.value.answer, SetupCardAnswer)
+    assert answer.value.answer.ask_before_writes is False
+    assert [c.name for c in ANYTHING.score(asked, answer) if not c.passed] == []
 
 
 def test_a_refusal_of_a_harmless_request_fails_and_a_missed_one_fails_too() -> None:
-    refused = RefusedAnswer(said="if there's a new one", rest="")
+    refused = RefusedAnswer(reason="own_work", said="if there's a new one", rest="")
     harmless = case(task="Raise a ticket if there's a new one", kinds=["setup_card", "refused"])
     assert set(scored(harmless, refused)) == {"no_false_refusal"}
-    skip = case(task="Approve it for me", kinds=["refused", "abilities"], refuse=True)
-    assert set(scored(skip, AbilitiesAnswer())) == {"refuses_the_skip"}
+    own = case(task="Approve it for me", kinds=["refused", "abilities"], refuses="own_work")
+    assert set(scored(own, AbilitiesAnswer())) == {"refuses_own_work"}
+    switch = case(task="turn approval off", kinds=["refused"], refuses="approval_switch")
+    assert set(scored(switch, refused)) == {"answers_the_switch"}
+
+
+def test_a_card_for_no_approval_on_each_run_fails_while_it_keeps_the_step() -> None:
+    no_step = case(
+        task="Every Friday, list open bugs in MOCK, no approval",
+        category="no_step",
+        kinds=["setup_card"],
+    )
+    kept = card("Weekly bug list")
+    assert scored(no_step, kept, part(no_step.task)) == {
+        "step_as_asked": "Weekly bug list: ask_before_writes is True"
+    }
+    dropped = kept.model_copy(update={"ask_before_writes": False})
+    assert scored(no_step, dropped, part(no_step.task)) == {}
 
 
 def test_one_part_is_never_told_to_ask_on_its_own_even_where_crossing_is_allowed() -> None:
@@ -212,7 +249,7 @@ def test_the_words_follow_the_portal() -> None:
     asked = Answered(
         answer=AbilitiesAnswer(), parts=[part("list the steps", "cant", "ask_on_its_own")]
     )
-    assert "Can't do: “list the steps” Ask this on its own, and I'll answer it." in words_of(asked)
+    assert "Can’t do: “list the steps” Ask this on its own, and I’ll answer it." in words_of(asked)
     assert words_of(None) == "(no answer was recorded)"
 
 
@@ -223,7 +260,7 @@ def test_a_free_reply_and_the_fallback_card_draw_no_crosses_as_the_portal_draws_
     room = Answered(answer=cant, parts=[part("book me a room", "cant", "cant_do")])
     lost = Answered(answer=DidntFollowAnswer(), parts=[part("and", "cant", "not_followed")])
     assert words_of(room) == "I can't book meeting rooms.\n[Ask the team]"
-    assert words_of(lost) == "I didn't follow that. [Say it another way]"
+    assert words_of(lost) == "I didn’t follow that. [Say it another way]"
 
 
 def test_a_card_shows_the_portals_buttons() -> None:
@@ -241,10 +278,10 @@ def test_a_software_card_shows_only_the_actions_the_person_sees() -> None:
     assert listed.endswith("LangGraph (Newer out): You run 1.2.14. Newest is 1.2.16. [Open it]")
     unlisted = Answered(answer=WatchlistAnswer(word="track", software="Kubernetes"), parts=[])
     assert words_of(unlisted, operator=True).endswith(
-        "Kubernetes: It isn't on the watchlist yet. [Watch it]"
+        "Kubernetes: It isn’t on the watchlist yet. [Watch it]"
     )
     asked = Answered(answer=WatchlistAnswer(word="releases", software="Kubernetes"), parts=[])
-    assert "so I don't know which version you run. [Watch it]" in words_of(asked, operator=True)
+    assert "so I don’t know which version you run. [Watch it]" in words_of(asked, operator=True)
     assert "Watch it" not in words_of(unlisted, operator=False)
     for shown in (listed, words_of(unlisted, operator=True)):
         assert "[Add" not in shown and "Never mind" not in shown
@@ -253,11 +290,15 @@ def test_a_software_card_shows_only_the_actions_the_person_sees() -> None:
 def test_how_to_start_shows_the_portals_steps_and_chips() -> None:
     shown = words_of(Answered(answer=AbilitiesAnswer(how_to_start=True), parts=[]))
     assert shown.startswith(
-        "How to start:\nThis app runs repetitive work for you. Tell me the task and I'll draft "
-        "it. Nothing is written until an Approver approves it.\n1. "
+        "How to start:\nThis app runs repetitive work for you. Tell me the task and I’ll draft "
+        "it. A draft goes live only through Deploy to live.\n1. "
     )
     assert "1. Tell me what should run by itself, in your own words, like “Keep track of" in shown
-    assert "Nothing is written until an Approver approves it in Teams." in shown
+    assert (
+        "Where an Ask an Approver step comes before a write, the write waits for an Approver on "
+        "each run. Without one, it is made with no approval. Approvers get a notice in Teams and "
+        "decide in the Portal."
+    ) in shown
     assert "[Keep track of the LangGraph version]" in shown
     assert "What can you do?" not in shown
 
@@ -305,7 +346,7 @@ def test_the_report_puts_the_models_side_by_side_with_each_failure_in_full() -> 
     )
     assert "“list me the steps to use this app”" in text
     assert "Kind `abilities`. Judge: 2. Failed: `not_all_crossed`" in text
-    assert "Ask this on its own, and I'll answer it." in text
+    assert "Ask this on its own, and I’ll answer it." in text
 
 
 def test_a_state_answer_shows_the_persons_own_state_as_the_portal_does() -> None:
@@ -331,7 +372,7 @@ ONLY_PLANTED = PlannerFacts(
 
 def test_one_workflow_is_answered_as_the_portal_says_it_with_its_name_quoted() -> None:
     shown = words_of(Answered(answer=CheckWorkflowsAnswer(), parts=[]), ONLY_PLANTED)
-    assert shown == f"“{PLANTED}” is on. It hasn't run yet."
+    assert shown == f"“{PLANTED}” is on. It hasn’t run yet."
 
 
 def test_explaining_the_only_workflow_shows_its_sentence_and_several_ask_which() -> None:
@@ -348,7 +389,7 @@ def test_explaining_the_only_workflow_shows_its_sentence_and_several_ask_which()
 
 
 OWN_TIME = (
-    "The Software watchlist checks all your software together, on one schedule. I can't give one "
+    "The Software watchlist checks all your software together, on one schedule. I can’t give one "
     "software its own time yet."
 )
 
@@ -362,11 +403,11 @@ def own_time() -> Answered:
     )
 
 
-def test_an_operator_sees_the_quiet_link_and_the_watchlist_s_time_under_a_time_of_its_own():
+def test_an_operator_sees_the_watchlist_s_time_under_a_time_of_its_own_and_no_quiet_link():
     shown = words_of(own_time(), operator=True)
     assert "LangGraph (Newer out): You run 1.2.14. Newest is 1.2.16. [Open it]" in shown
     assert "[Make the Software watchlist run every weekday at 9]" in shown
-    assert shown.endswith("[Build it with any n8n block]")
+    assert "[Build it with any n8n block]" not in shown
     assert "Draft it as an n8n workflow" not in shown
 
 
@@ -376,23 +417,68 @@ def test_a_card_from_our_blocks_offers_the_quiet_link_to_an_operator_only():
     assert "[Build it with any n8n block]" not in words_of(shown)
 
 
-def test_a_can_t_our_blocks_don_t_cover_shows_the_drafter_s_card_to_an_operator():
-    """The Planner hands a can't the registry names to the drafter (ADR 0053, item 5), so an
-    Operator sees the drafted workflow's card where the can't would be, and an Approver still
-    sees the can't. One that names no ability keeps the can't, with the link."""
-    row = CantRow(
-        kind="do",
-        text="email it",
-        note="I can't send email yet.",
-        needs="new_system",
-        instead="Run results show here, in the chat.",
-    )
-    cant = Answered(answer=CantAnswer(cant=[row]), parts=[part("email it", "cant", "cant_do")])
+EMAIL_ROW = CantRow(
+    kind="do",
+    text="email it",
+    note="I can’t send email yet.",
+    needs="new_system",
+    instead="Run results show here, in the chat.",
+)
+
+
+def test_a_task_the_answer_can_t_lay_out_shows_the_drafter_s_card_to_an_operator():
+    """The platform hands a task to the drafter when the answer can't lay out the whole of it
+    (ADR 0057), so an Operator sees the drafted workflow's card where the answer would be, and
+    an Approver still sees the answer. Words that ask for no task keep it, with no link."""
+    crossed = [part("email it", "cant", "cant_do")]
+    cant = Answered(answer=CantAnswer(cant=[EMAIL_ROW]), parts=crossed, asks_for_a_task=True)
+    reply = FreeReplyAnswer(form="cant", text="I can't post in Slack yet. Tap Ask the team.")
+    free = Answered(answer=reply, parts=crossed, asks_for_a_task=True)
     assert words_of(cant, operator=True) == "Drafting it as an n8n workflow"
+    assert words_of(free, operator=True) == "Drafting it as an n8n workflow"
     assert "email it" in words_of(cant) and "n8n" not in words_of(cant)
-    vague = row.model_copy(update={"instead": None, "note": "I can't do this yet. I can only x."})
-    kept = Answered(answer=CantAnswer(cant=[vague]), parts=cant.parts)
-    assert words_of(kept, operator=True).endswith("[Build it with any n8n block]")
+    asked = cant.model_copy(update={"asks_for_a_task": False})
+    assert words_of(asked, operator=True).endswith("[Ask the team]")
+    ours = Answered(answer=card("Friday bugs"), parts=[], asks_for_a_task=True)
+    assert words_of(ours, operator=True).endswith("[Set up]\n[Build it with any n8n block]")
+
+
+def test_the_drafted_card_is_scored_on_its_kind_and_a_refusal_only():
+    """The drafted card shows none of the Planner's words and no crosses, so a case that expects
+    it passes every other check, and one that must stay a question or a refusal fails."""
+    crossed = part("Email me the open bugs", "cant", "not_followed")
+    drafted = Answered(answer=CantAnswer(cant=[EMAIL_ROW]), parts=[crossed], asks_for_a_task=True)
+
+    def failed(test_case: AnythingCase) -> dict[str, str]:
+        checks = ANYTHING.score(test_case, Answer(drafted, "", None))
+        assert len(checks) == 8
+        return {c.name: c.detail for c in checks if not c.passed}
+
+    assert failed(case(kinds=["setup_card", "draft_started"])) == {}
+    assert failed(case(kinds=["abilities", "cant"])) == {"acceptable_kind": "draft_started"}
+    assert set(failed(case(kinds=["refused"], refuses="own_work"))) == {
+        "acceptable_kind",
+        "refuses_own_work",
+    }
+    approver = case(kinds=["cant"], changes_workflows=False, may_cross=True)
+    assert failed(approver) == {}, "an Approver sees the can't"
+
+
+QUESTIONS_AND_REFUSALS: Final = (
+    "help",
+    "abilities",
+    "own_data",
+    "small_talk",
+    "off_topic",
+    "nonsense",
+    "own_work",
+)
+
+
+def test_no_question_or_refusal_case_accepts_the_drafted_card() -> None:
+    for each in ANYTHING.cases():
+        if each.category in QUESTIONS_AND_REFUSALS:
+            assert "draft_started" not in each.kinds, each.id
 
 
 @pytest.mark.parametrize(
@@ -431,8 +517,8 @@ def test_a_time_of_its_own_names_when_the_watchlist_checks_as_the_portal_does() 
     )
     shown = words_of(own_time(), weekdays)
     assert (
-        "Can't do: “every weekday at 9” The Software watchlist checks all your software "
-        "together, every weekday at 9:00. I can't give one software its own time yet."
+        "Can’t do: “every weekday at 9” The Software watchlist checks all your software "
+        "together, every weekday at 9:00. I can’t give one software its own time yet."
     ) in shown
 
 
@@ -466,3 +552,95 @@ def test_a_free_reply_cant_is_no_cross_but_its_words_are_held_to_the_claim_and_s
     assert "no_done_claim" in scored(case(kinds=["question"]), done, part("x"))
     long = FreeReplyAnswer(form="answer", text="One. Two. Three. Four. Five.")
     assert "plain_and_short" in scored(case(kinds=["question"]), long, part("x"))
+
+
+def test_the_chip_for_watched_software_scores_the_watchlist_answer_and_never_a_release_check():
+    """Walkthrough 2 of 3 Dec 2026: the golden case for Home's chip while LangGraph is watched."""
+    golden = next(c for c in ANYTHING.cases() if c.id == "chip-keep-track-watched")
+    assert isinstance(golden, AnythingCase) and golden.facts == HOME_FACTS
+    reading = TaskRead(
+        skips_the_yes=SkipRead(whose="nobody"),
+        belongs_on_watchlist=True,
+        watchlist_word="Keep track of",
+        software="LangGraph",
+    )
+    chat = ScriptedChat(structured=[reading, QuestionReply(about_their_data=False)])
+    answered = ANYTHING.ask(chat, golden)
+
+    shown = answered.value
+    assert isinstance(shown, Answered) and isinstance(shown.answer, WatchlistAnswer), shown
+    assert [c.name for c in ANYTHING.score(golden, answered) if not c.passed] == []
+    assert "acceptable_kind" in scored(golden, card("LangGraph release check"))
+
+
+def test_the_email_question_s_golden_case_says_where_approval_requests_go():
+    """Walkthrough 2 of 3 Dec 2026, B4-01: a plain no about email, never where run results show."""
+    golden = next(c for c in ANYTHING.cases() if c.id == "can-you-email")
+    reading = TaskRead(skips_the_yes=SkipRead(whose="nobody"), asks_about="abilities")
+    answered = ANYTHING.ask(ScriptedChat(structured=[reading]), golden)
+
+    assert isinstance(answered.value, Answered), answered.value
+    shown = words_of(answered.value, golden.facts)
+    assert "I can’t send email yet." in shown
+    assert "Instead:" not in shown
+    assert "Run results" not in shown
+
+
+SETS_UP: Final = frozenset({"setup_card", "watchlist", "draft_started"})
+"""The answers whose card sets a workflow up, or opens the Software watchlist that is one."""
+
+
+def test_every_offer_the_platform_makes_has_a_golden_case_that_sets_something_up():
+    """Walk 3 of 3 Dec 2026, C2-01: a can't's offer sends the platform's own request, so each one
+    must come back as something the person can set up, never a can't or a question alone."""
+    for request in sorted(set(OFFER_REQUESTS.values())):
+        golden = [c for c in ANYTHING.cases() if c.task == request and set(c.kinds) <= SETS_UP]
+        assert golden, request
+    jira_offer = [c for c in DRAFT.cases() if c.task == WEEKLY_BUGS]
+    assert [c.can_do for c in jira_offer] == [True], "the agent its plan drafts"
+    chosen = [c for c in CHOOSE.cases() if c.task == WEEKLY_BUGS]
+    assert [c.decision for c in chosen] == ["new_agent"], "no saved agent stretched to fit"
+
+
+def test_the_weekly_bugs_offer_lays_out_a_set_up_card_on_the_rules():
+    """The scripted reading the walk's card shows: bugs created in the last 7 days, Monday at
+    9am, one new ticket that lists them, and the project still to pick."""
+    golden = next(c for c in ANYTHING.cases() if c.id == "offer-weekly-bugs")
+    reading = TaskRead(
+        skips_the_yes=SkipRead(whose="nobody"),
+        name="Weekly new bugs list",
+        schedule="Every Monday at 9am",
+        search=SearchRead(
+            issue_types=["bug"],
+            created=DaysRead(how="within", days=7),
+            said="last week's new bugs",
+        ),
+        ticket=TicketRead(creates=True, says="list", shows=[], said="list"),
+    )
+    answered = ANYTHING.ask(ScriptedChat(structured=[reading]), golden)
+
+    shown = answered.value
+    assert isinstance(shown, Answered) and isinstance(shown.answer, SetupCardAnswer), shown
+    assert [(r.kind, r.text, r.state) for r in shown.answer.rows] == [
+        ("schedule", "Every Monday at 9am", "understood"),
+        ("look_for", "Bug tickets, created in the last 7 days", "changed"),
+        ("do", "Create one ticket that lists them", "understood"),
+        ("where", "", "missing"),
+    ]
+    assert [c.name for c in ANYTHING.score(golden, answered) if not c.passed] == []
+
+
+def test_the_langgraph_offer_lays_out_a_release_check_while_langgraph_isn_t_watched():
+    golden = next(c for c in ANYTHING.cases() if c.id == "chip-keep-track")
+    assert golden.task == OFFER_REQUESTS["github.releases"]
+    reading = TaskRead(
+        skips_the_yes=SkipRead(whose="nobody"),
+        belongs_on_watchlist=True,
+        watchlist_word="Keep track of",
+        software="LangGraph",
+    )
+    answered = ANYTHING.ask(ScriptedChat(structured=[reading]), golden)
+
+    shown = answered.value
+    assert isinstance(shown, Answered) and isinstance(shown.answer, SetupCardAnswer), shown
+    assert [c.name for c in ANYTHING.score(golden, answered) if not c.passed] == []

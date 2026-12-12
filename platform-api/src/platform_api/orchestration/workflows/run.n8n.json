@@ -71,7 +71,7 @@
     },
     {
       "id": "ask-for-approval",
-      "name": "Ask for approval",
+      "name": "Ask an Approver",
       "type": "n8n-nodes-base.httpRequest",
       "typeVersion": 4.2,
       "position": [880, 0],
@@ -140,7 +140,7 @@
     "Start work": { "main": [[{ "node": "Accepted (work)", "type": "main", "index": 0 }]] },
     "Accepted (work)": { "main": [[{ "node": "Run agents", "type": "main", "index": 0 }]] },
     "Run agents": { "main": [[{ "node": "Continue?", "type": "main", "index": 0 }]] },
-    "Continue?": { "main": [[{ "node": "Ask for approval", "type": "main", "index": 0 }], []] },
+    "Continue?": { "main": [[{ "node": "Ask an Approver", "type": "main", "index": 0 }], []] },
     "Start act": { "main": [[{ "node": "Accepted (act)", "type": "main", "index": 0 }]] },
     "Accepted (act)": { "main": [[{ "node": "Do write action", "type": "main", "index": 0 }]] }
   },

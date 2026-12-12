@@ -104,10 +104,11 @@ describe('in the n8n editor', () => {
     );
     expect(shown).toEqual({
       'Start from the Portal': ['Portal'],
+      'Record the run': ['Portal'],
       Read: ['GitHub', 'Jira', 'Confluence'],
       Agent: ['Agent card'],
       'Propose a change': ['Jira'],
-      'Ask for approval': ['Teams'],
+      'Ask an Approver': ['Teams'],
       'Make the approved changes': ['Jira'],
       Tell: ['Teams', 'Email', 'Teams and email'],
       'Report a failure': ['Portal'],

@@ -21,6 +21,7 @@ from platform_api.orchestration.jira import (
     IssueSearch,
     JiraFlavor,
     JiraIssue,
+    JiraProject,
     JiraRefused,
     JiraUnavailable,
     NewIssue,
@@ -235,13 +236,13 @@ class JiraRestAdapter:
         detail = f" Jira said: {said}" if said else ""
         if status == 401:
             return JiraUnavailable(
-                f"Jira refused the token while it {doing} (401). Replace the Jira token "
+                f"Jira refused the token while it {doing}. Replace the Jira token "
                 "(JIRA_API_TOKEN), then retry.",
                 status,
             )
         if status in {400, 403, 404, 405, 409, 410, 422}:
-            return JiraRefused(f"Jira refused to {doing} ({status}).{detail}", status)
-        return JiraUnavailable(f"Jira could not {doing} ({status}).{detail}", status)
+            return JiraRefused(f"Jira refused to {doing}.{detail}", status)
+        return JiraUnavailable(f"Jira could not {doing}.{detail}", status)
 
     def _account(self, raw: object) -> str | None:
         """A user's id: Cloud's accountId, or Data Center's user name (its key as a fallback)."""
@@ -355,7 +356,25 @@ class JiraRestAdapter:
             raise self._failure(response, "read the ticket")
         return self._issue(response.json())
 
-    async def _jql(self, jql: str, limit: int) -> SearchResult:
+    async def projects(self) -> list[JiraProject]:
+        """Every project the key can see, as Jira lists them."""
+        response = await self._call("GET", "/project")
+        if response.status_code != 200:
+            raise self._failure(response, "list the projects")
+        try:
+            body: object = response.json()
+        except ValueError:
+            body = None
+        projects = [json_object(raw) for raw in json_list(body)]
+        if not isinstance(body, list):
+            raise JiraUnavailable("Jira gave projects that could not be read.")
+        return [
+            JiraProject(str(project["key"]), str(project["name"]))
+            for project in projects
+            if isinstance(project.get("key"), str) and isinstance(project.get("name"), str)
+        ]
+
+    async def jql(self, jql: str, limit: int) -> SearchResult:
         """The first page of a search. Jira may send fewer tickets than the limit and still have
         more, so `cut_off` is Jira's own word for that: Cloud's isLast, Data Center's total."""
         params: dict[str, str | int] = {"jql": jql, "maxResults": limit, "fields": FIELDS}
@@ -396,7 +415,7 @@ class JiraRestAdapter:
             clauses.append(f"created >= {_moment(query.created_since, zone, -_A_DAY)}")
         if query.updated_before is not None:
             clauses.append(f"updated < {_moment(query.updated_before, zone, _A_DAY)}")
-        page = await self._jql(" AND ".join(clauses) + " ORDER BY created DESC", query.limit + 1)
+        page = await self.jql(" AND ".join(clauses) + " ORDER BY created DESC", query.limit + 1)
         found = page.issues if zone else [i for i in page.issues if _inside(i, query)]
         cut_off = page.cut_off or len(page.issues) > query.limit
         return SearchResult(found[: query.limit], cut_off=cut_off)
@@ -405,7 +424,7 @@ class JiraRestAdapter:
         """The first ticket in the project with this label. The caller decides whether it is
         ours, from its creator and when it was made."""
         jql = f"project = {_quoted(project)} AND labels = {_quoted(label)} ORDER BY created ASC"
-        found = (await self._jql(jql, 1)).issues
+        found = (await self.jql(jql, 1)).issues
         return found[0] if found else None
 
     async def done_tickets(self, keys: Collection[str]) -> Mapping[str, datetime]:
@@ -419,7 +438,7 @@ class JiraRestAdapter:
             while left and cut_off:
                 jql = f"key in ({_listed(left)}) AND statusCategory = Done"
                 try:
-                    page = await self._jql(jql, len(left))
+                    page = await self.jql(jql, len(left))
                 except JiraRefused:
                     page = SearchResult(
                         [i for key in left if (i := await self.get_issue(key)) is not None]
@@ -436,7 +455,7 @@ class JiraRestAdapter:
         path = f"/issue/{quote(key, safe='')}/transitions"
         response = await self._call("GET", path)
         if response.status_code != 200:
-            raise self._failure(response, "list the ticket's transitions")
+            raise self._failure(response, "list the ticket’s transitions")
         target: str | None = None
         for item in json_list(_body(response).get("transitions")):
             transition = json_object(item)

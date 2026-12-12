@@ -1,0 +1,2020 @@
+"""Deploy to live (ADR 0061, section 1): one press takes a version from the sandbox to on.
+
+Each press is one deploy, a state machine kept in builder.deploys and logged step by step in
+builder.deploy_steps. With the approval switch on, the press sends a deploy approval and waits;
+with it off, it records that approval was off and goes. Then the target moves the version into the
+platform's n8n, the real test run tries it, which writes nothing, and the version goes live in the
+name of the person who pressed. A test that fails leaves the workflow off with the reason.
+
+Each step is keyed by the deploy's id and asks again what is already done, so a worker restart
+picks a deploy up where it stopped and never makes a second workflow. A deploy that is on is the
+record of a deployed version ("Hold one meaning of deployed version", DEPLOY-GATE-PLAN): its run
+digest, n8n's workflow and version ids and the settings it went live with, who pressed and who
+approved or that approval was off, each system's address and account, and for each write whether
+every path to it passes an Ask an Approver step.
+
+A carry path makes a new n8n version from a deployed one, such as Save schedule. `carry` writes its
+record, in state carried, which counts as one that is on does, and only for the change that path
+may make (`may_carry`)."""
+
+import asyncio
+import contextlib
+import logging
+from collections.abc import Awaitable, Callable, Mapping, Sequence
+from dataclasses import dataclass, field, replace
+from datetime import datetime, timedelta
+from typing import Any, Final, Literal, LiteralString, Protocol, cast, get_args
+from zoneinfo import ZoneInfo
+
+from psycopg import sql
+from pydantic import TypeAdapter
+
+from platform_api.builder.asked_steps import ask_steps, write_approvers
+from platform_api.builder.card_store import CardLibrary
+from platform_api.builder.versions import SCHEDULE_TYPE, run_digest, same_settings
+from platform_api.builder.workflow_report import (
+    EachRun,
+    SetUp,
+    Team,
+    WorkflowReport,
+    workflow_report,
+)
+from platform_api.db import Connection, Database, UnitOfWork, hold_workflow, json
+from platform_api.orchestration import (
+    RETRY_POLICY,
+    TYPE_OF,
+    ApprovalOff,
+    Approved,
+    AskStep,
+    Closed,
+    Declined,
+    DeployApprovals,
+    DeployAsk,
+    Ended,
+    Linked,
+    RanWith,
+    RetryPolicy,
+    RolesNow,
+    SettingsCheck,
+    SwitchState,
+    TryAgain,
+    asked_before_writes,
+    fed_by,
+    press_of,
+    workflow_digest,
+)
+from platform_api.shared import ApprovalId, Principal, Role, UserId, new_id
+
+log = logging.getLogger(__name__)
+
+type DeployState = Literal[
+    "pressed",
+    "waiting",
+    "approved",
+    "approval_off",
+    "moved",
+    "tested",
+    "on",
+    "carried",
+    "test_failed",
+    "failed",
+    "declined",
+    "withdrawn",
+    "expired",
+]
+type Approval = Literal["asked", "off", "before_adr_0061"]
+type CarryPath = Literal["save_schedule", "engine_move"]
+"""save_schedule: Save schedule, the workflow's and the Software watchlist's, which change only
+when a run starts. engine_move: a workflow moved off the shared run workflow onto its own n8n
+workflow, laid out by code from its version in use."""
+type KeptPath = CarryPath | Literal["add_the_yes_back"]
+"""A carried record's path as the record keeps it: add_the_yes_back is Add the yes back's, which
+put Ask an Approver back before each write until DG10. Such a record still counts."""
+"""asked: an Approver decides, or decided. off: the switch was off at the press. before_adr_0061:
+a version that went live before Deploy to live, with no Approver on record."""
+
+ORDER: Final[tuple[DeployState, ...]] = cast(
+    tuple[DeployState, ...], get_args(DeployState.__value__)
+)
+"""The states in the order a deploy takes them, so steps kept in the same moment read in order."""
+COUNTS: Final[tuple[DeployState, ...]] = ("on", "carried")
+"""A record in one of these makes the version it names deployed ("Hold one meaning of deployed
+version", DEPLOY-GATE-PLAN). Deploy to live takes a press to on. A carry path writes carried."""
+GOING: Final[frozenset[DeployState]] = frozenset(
+    {"pressed", "waiting", "approved", "approval_off", "moved", "tested"}
+)
+"""A deploy still on its way. A workflow has one at most."""
+WORKED: Final[frozenset[DeployState]] = frozenset({"approved", "approval_off", "moved", "tested"})
+"""The states whose next step the worker takes on its own."""
+AFTER_THE_MOVE: Final[frozenset[DeployState]] = frozenset({"moved", "tested"})
+NEXT: Final[Mapping[DeployState, frozenset[DeployState]]] = {
+    "pressed": frozenset({"waiting", "approval_off", "withdrawn", "failed"}),
+    "waiting": frozenset({"approved", "declined", "withdrawn", "expired"}),
+    "approved": frozenset({"moved", "failed", "withdrawn"}),
+    "approval_off": frozenset({"moved", "failed", "withdrawn"}),
+    "moved": frozenset({"tested", "test_failed", "failed", "withdrawn"}),
+    "tested": frozenset({"on", "failed", "withdrawn"}),
+}
+"""Every step a deploy may take. Nothing leaves an ended state. A press withdraws a deploy that
+gave up at any step before on (`ends_at_a_press`)."""
+NEVER_LIVE: Final[frozenset[DeployState]] = frozenset(
+    {"test_failed", "failed", "declined", "withdrawn", "expired"}
+)
+"""The ends of a deploy that put nothing live."""
+NOT_LIVE_AFTER_A_YES: Final[frozenset[DeployState]] = frozenset({"test_failed", "failed"})
+"""The ends of an approved deploy that leave it off, which its Teams card then says."""
+BY_THE_PRESSER: Final[frozenset[DeployState]] = frozenset({"pressed", "approval_off", "on"})
+"""The steps logged in the name of the person who pressed: the press, the press with approval
+off, and the turn on, which publishes the version as theirs."""
+LEASE: Final = timedelta(minutes=5)
+"""Long enough for a step to move a workflow into n8n and read it back."""
+POLL: Final = timedelta(seconds=2)
+"""How soon to look at a test run again."""
+WORK_EVERY: Final = timedelta(seconds=5)
+
+ASKED_WORDS: Final = "waits for an Approver on each run"
+TWO_ASKED_WORDS: Final = "waits for 2 Approvers on each run, one after the other"
+SKIPPED_WORDS: Final = "skips the Ask an Approver step on some paths"
+NO_STEP_WORDS: Final = "runs with no approval on each run"
+"""Each reads after the write's quoted name, as one sentence on the approval page (W16h A3)."""
+TEST_FAILED: Final = "The test run stopped, so it never went live. The workflow stays as it was."
+TEST_DIDNT_START: Final = (
+    "The test run didn’t start, so it never went live. The workflow stays as it was."
+)
+TEST_NEEDS_A_MODEL: Final = (
+    "The test run needs an AI model, and none is connected, so it never went live. The workflow "
+    "stays as it was. Connect one in Settings, then press Deploy to live again."
+)
+"""An agent workflow's test run asks the model, so with none connected it can't start (I17)."""
+NOT_SAFE_NOW: Final = (
+    "It no longer passes the safety check, so it never went live. The workflow stays as it was."
+)
+STAYS: Final = " The workflow stays as it was."
+
+
+def never_live(words: str) -> str:
+    """The words of a deploy of a workflow that was never live: it has nothing to stay as, so it
+    drops the sentence (W16h B5). A workflow that was live keeps it."""
+    return words.replace(STAYS, "")
+
+
+GONE: Final = "The workflow was deleted since."
+NOT_AS_DRAWN: Final = "It changed after you looked at it. Look again before you deploy it."
+"""A press from a page that drew another version than the one it would put live."""
+NOT_THE_MOVED_VERSION: Final = (
+    "A newer version was saved meanwhile, so it never went live. The workflow stays as it "
+    "was. Press Deploy to live again."
+)
+NO_LONGER_AN_OPERATOR: Final = (
+    "The person who pressed Deploy to live is no longer an Operator, so it never went live. The "
+    "workflow stays as it was. An Operator can press Deploy to live again."
+)
+PRESSED_BEFORE_THE_UPGRADE: Final = (
+    "It was pressed before an upgrade, so it never went live. The workflow stays as it was. "
+    "Press Deploy to live again."
+)
+PRESSED_BEFORE_ITS_STEPS: Final = (
+    "It was pressed before an upgrade, and the version changed since, so it never went live. "
+    "The workflow stays as it was. Press Deploy to live again."
+)
+
+
+APPROVED_JIRA: Final = "Jira, for approved changes"
+"""Where our Make the approved changes block writes, as the JIRA_ writer account that only the
+write connector holds (DG13), the one system it writes. Jira itself names Jira's System key:
+where n8n's Jira block and our reads go. A record names each it uses, so it shows which identity
+each path uses, and names this for every write of ours, even one whose changes code can't read
+before it runs (the Fable review of DG13, minor 3)."""
+JIRA_IDENTITIES: Final = frozenset({"Jira", APPROVED_JIRA})
+
+
+@dataclass(frozen=True)
+class FirstFlow:
+    """For a Tell's place whose record named no flow: the first flow connected after the deploy,
+    who connected it and when, kept beside what the record named (ADR 0063, section 5)."""
+
+    mark: str
+    end: str | None
+    by: UserId | None
+    by_name: str | None
+    at: datetime
+
+
+TELL_NONE: Final = "not set up"
+"""A Tell's place in a record written while no Tell flow was connected: no flow."""
+TELL_SYSTEMS: Final = frozenset({"Teams", "email", "Teams and email"})
+"""The systems a Tell's place names (workflow_report.TELL_PLACES)."""
+FLOW_MARKS: Final = ("flow:", "address:")
+"""How a flow's one-way mark starts (orchestration.teams_flows), never an address."""
+
+
+@dataclass(frozen=True)
+class SystemPlace:
+    """A system a version uses, with the address and account the platform holds for it. For a
+    Tell's place, the address is the one-way mark of the flow it posts through, or TELL_NONE, and
+    never an address (ADR 0063)."""
+
+    system: str
+    address: str | None
+    account: str | None
+    end: str | None = field(default=None, compare=False)
+    """For a Tell's place, the last 4 characters of the flow's id, which tell flows apart. Words
+    only."""
+    first: FirstFlow | None = field(default=None, compare=False)
+    """For a Tell's place that named no flow, the first flow connected after it."""
+
+
+@dataclass(frozen=True)
+class Renewal:
+    """An Operator's save of a key for a system that had one, which pauses nothing (ADR 0061,
+    section 4): who saved it last, and when."""
+
+    by: str
+    at: datetime
+
+
+@dataclass(frozen=True)
+class AskedWrite:
+    block: str
+    asked: bool
+    """Every path to it leaves an Ask an Approver step by its Yes exit."""
+    fed_by: tuple[str, ...] = ()
+    """Our blocks that add to a run's proposal on some path to it (DG7). A record from before
+    keeps none, so a write it doesn't ask for makes nothing."""
+    ours: bool = True
+    """Our Make the approved changes, whose writes the gateway checks by this record. One of
+    n8n's own write blocks never calls our API, so the record names it for people only (DG10). A
+    record from before DG10 names only ours."""
+    registers_in: str | None = None
+    """For a trigger that registers itself in its system as the workflow goes on, such as a Jira
+    Trigger, that system. None for a write, and in a record from before."""
+    approvers: int = 1
+    """The fewest Approvers an Ask an Approver step that guards it asks, one after the other
+    (DG-ASK). A record from before keeps 1."""
+
+
+@dataclass(frozen=True)
+class Described:
+    systems: tuple[SystemPlace, ...]
+    writes: tuple[AskedWrite, ...]
+    asks: Mapping[str, AskStep] = field(default_factory=dict[str, AskStep])
+    """What the press worked out of each Ask an Approver step. The record keeps it apart from
+    the systems, as `Deploy.asks`."""
+
+
+@dataclass(frozen=True)
+class Deploy:
+    deploy_id: str
+    use_case_id: str
+    subject_id: str | None
+    """The id its deploy approval is filed under: a drafted workflow's, a Planner layout's
+    workflow id, a change's or a fix's. None for a record from before Deploy to live."""
+    revision: int | None
+    digest: str | None
+    state: DeployState
+    pressed_by: UserId
+    pressed_at: datetime
+    approval: Approval
+    approval_id: ApprovalId | None
+    approved_by: UserId | None
+    approval_off_by: UserId | None
+    approval_off_at: datetime | None
+    version: int | None
+    n8n_workflow_id: str | None
+    n8n_version_id: str | None
+    settings: Mapping[str, Any] | None
+    run_digest: str | None
+    described: Described | None
+    """None until the worker works it out, as for a record from before Deploy to live."""
+    test_run_id: str | None
+    words: str | None
+    """Why it ended as it did, in words to show: the decline's reason, or why the test or the
+    move didn't pass."""
+    gave_up: bool
+    held_for_a_press: bool
+    """Its next step waits for someone to press Deploy to live, as a fix an Approver approved
+    before Deploy to live waits (builder 0039)."""
+    carried_path: KeptPath | None = None
+    carried_from: str | None = None
+    """The record a carry path made this one from. None for a move off the shared run workflow,
+    which had none."""
+    asks: Mapping[str, AskStep] | None = None
+    """Each Ask an Approver step of its version, with its count and what it guards (DG-ASK).
+    None until the worker works them out, for a record from before: until then a run of it asks
+    nobody."""
+    systems_before: tuple[SystemPlace, ...] | None = None
+    """What the record named before its Jira was described again (builder 0044): the worker keeps
+    every other system at the place named here, and describes only Jira's two identities with
+    the places held then. None once it has."""
+    press_again: bool = False
+    """builder 0044 cleared what it uses while it waited for an Approver, or was approved and not
+    yet moved. Its Approver saw one Jira, so it never counts with the places held since: it goes
+    no further, and a press ends it and asks again."""
+
+
+@dataclass(frozen=True)
+class Moved:
+    version: int
+    n8n_workflow_id: str
+    n8n_version_id: str
+    settings: Mapping[str, Any]
+    document: Mapping[str, Any]
+    """The version as n8n holds it, whose run digest the record keeps."""
+    test_run_id: str | None = None
+    """Its test run, when the move started it too, as a change's or a fix's move beside the
+    version in use does."""
+
+
+@dataclass(frozen=True)
+class Live:
+    """The version the turn on put in use, as n8n holds it."""
+
+    version: int
+    n8n_version_id: str
+
+
+@dataclass(frozen=True)
+class Stop:
+    """It can't go on, for good, in words to show."""
+
+    words: str
+
+
+@dataclass(frozen=True)
+class Passed:
+    pass
+
+
+class Target(Protocol):
+    """What one kind of version does at its own steps: a drafted workflow's (DG4), a Planner
+    layout's (DG5), and a change's or a fix's beside the version in use (DG6). Each call is for
+    one deploy, so asking twice changes nothing."""
+
+    def owns(self, deploy: Deploy) -> bool: ...
+
+    async def ask(self, deploy: Deploy) -> DeployAsk | Stop:
+        """The deploy approval for the version, with its parties, or why it can't go."""
+        ...
+
+    async def document(self, deploy: Deploy) -> Mapping[str, Any] | None:
+        """The version the deploy names, as it will go into n8n."""
+        ...
+
+    async def move(self, deploy: Deploy, by: Principal) -> Moved | Stop | TryAgain:
+        """The version in the platform's n8n, not yet live: created, read back and its digest
+        compared, or one an earlier try left there adopted. `by` pressed Deploy to live."""
+        ...
+
+    async def newest(self, deploy: Deploy) -> bool | None:
+        """Whether a new workflow's draft is still the revision the deploy pressed, and not
+        discarded, so an Operator may test-run it again after its test run failed (ADR 0061,
+        amended 6 Dec 2026). None for a version that is no new workflow's draft: a change's, a
+        fix's and Deploy to live again's are never test-run again."""
+        ...
+
+
+class TurnsOn(Protocol):
+    async def turn_on(self, deploy: Deploy, by: Principal) -> Live | Stop | TryAgain:
+        """Publishes the version the deploy moved, and nothing else."""
+        ...
+
+
+class Trials(TurnsOn, Protocol):
+    """The use case builder's test run and turn on, which the deploy runs in the name of the
+    person who pressed."""
+
+    async def start(
+        self, use_case_id: str, by: Principal, key: str, marked: bool = False
+    ) -> str | Stop:
+        """`marked`: the workflow may be marked changed outside, as Deploy to live again's is
+        while it goes. Every other target's test run is refused on a marked workflow."""
+        ...
+
+    async def outcome(self, run_id: str) -> Passed | Stop | None:
+        """None while the test run still runs."""
+        ...
+
+
+class Rules(Protocol):
+    async def todays_rules(self) -> Team: ...
+
+
+class Systems(Protocol):
+    async def held(self) -> Mapping[str, SystemPlace]:
+        """Each system's address and account as the platform holds them now, by the name the
+        workflow report gives it."""
+        ...
+
+    async def renewals(self) -> Mapping[str, Renewal]:
+        """Each system whose key was renewed, by the same name, with the last renewal."""
+        ...
+
+    async def key_savers(self) -> Mapping[str, UserId]:
+        """Each system whose key a person saved, by the same name, with who saved it last."""
+        ...
+
+
+@dataclass(frozen=True)
+class HeldNow:
+    """The systems as the platform's settings and keys hold them, which stay as they are while
+    it runs. DG9 reads System keys instead."""
+
+    places: Mapping[str, SystemPlace]
+    savers: dict[str, UserId] = field(default_factory=dict[str, UserId])
+
+    async def held(self) -> Mapping[str, SystemPlace]:
+        return self.places
+
+    async def renewals(self) -> Mapping[str, Renewal]:
+        return {}
+
+    async def key_savers(self) -> Mapping[str, UserId]:
+        return self.savers
+
+
+class Switch(Protocol):
+    async def state(self) -> SwitchState: ...
+
+
+@dataclass(frozen=True)
+class Pressing:
+    """A version a target checked and may deploy now."""
+
+    use_case_id: str
+    subject_id: str | None
+    revision: int | None
+    digest: str
+    ask: DeployAsk
+    document: Mapping[str, Any]
+
+
+@dataclass(frozen=True)
+class Reached:
+    state: DeployState
+    fields: Mapping[str, object]
+    by: UserId | None = None
+
+
+@dataclass(frozen=True)
+class Wait:
+    pass
+
+
+type Step = Reached | Wait | TryAgain
+
+
+class Deploys:
+    def __init__(
+        self,
+        db: Database,
+        approvals: DeployApprovals,
+        switch: Switch,
+        people: RolesNow,
+        trials: Trials,
+        rules: Rules,
+        systems: Systems,
+        retry: RetryPolicy = RETRY_POLICY,
+    ) -> None:
+        self._db = db
+        self._approvals = approvals
+        self._switch = switch
+        self._people = people
+        self._trials = trials
+        self._rules = rules
+        self._systems = systems
+        self._retry = retry
+        self._cards = CardLibrary(db)
+        self._targets: list[_Served] = []
+        self._wake = asyncio.Event()
+        self._also: list[Callable[[], Awaitable[None]]] = []
+
+    def serve(
+        self, target: Target, turns_on: TurnsOn | None = None, *, tests_marked: bool = False
+    ) -> None:
+        """A target, bound once both are built, with its own turn on where the builder's isn't
+        the one, as for a version that replaces the one in use. `tests_marked`: its test run
+        starts on a workflow marked changed outside, as Deploy to live again's does."""
+        self._targets.append(_Served(target, turns_on or self._trials, tests_marked))
+
+    def nudge(self) -> None:
+        self._wake.set()
+
+    def also_each_round(self, work: Callable[[], Awaitable[None]]) -> None:
+        """Work the worker does at the end of each round, as ending the draft test records whose
+        run ended (ADR 0061, amended 6 Dec 2026)."""
+        self._also.append(work)
+
+    async def still_newest(self, deploy: Deploy) -> bool | None:
+        """Whether the deploy's new workflow's draft is still the revision it pressed (`newest`).
+        None for any other kind of version, and for one no target serves."""
+        served = next((s for s in self._targets if s.target.owns(deploy)), None)
+        return None if served is None else await served.target.newest(deploy)
+
+    async def press(self, pressing: Pressing, person: Principal) -> Deploy:
+        """Deploy to live. With the switch on it asks an Approver; off, it goes at once. The
+        switch is read under the workflow's deploy lock, so the press and its record name the
+        same switch. Pressing again while a deploy is on its way answers that deploy, and tries a
+        step that gave up again, unless the switch says that deploy must end and this press start
+        afresh (`ends_at_a_press`)."""
+        deploy_id = new_id("dep")
+        async with self._db.transaction("builder") as uow:
+            await hold_workflow(uow.conn, f"deploy:{pressing.use_case_id}", alone=True)
+            off = await self._off()
+            going = await _going(uow.conn, pressing.use_case_id)
+            if going is not None and ends_at_a_press(going, off):
+                if going.state == "waiting" and going.subject_id is not None:
+                    await self._approvals.withdraw_waiting(going.subject_id)
+                await self._reach(going, Reached("withdrawn", {}, person.user_id))
+                going = None
+            if going is None:
+                described = await self._describe(pressing.document)
+                await _insert(uow, deploy_id, pressing, person, off, described)
+            elif going.gave_up or going.held_for_a_press:
+                await _again(uow.conn, going, person.user_id, uow.now)
+        self.nudge()
+        if going is not None:
+            return going
+        log.info(
+            "%s pressed Deploy to live on %s, approval %s",
+            person.user_id,
+            pressing.use_case_id,
+            "off" if off else "asked",
+        )
+        deploy = await self.get(deploy_id)
+        assert deploy is not None
+        if off is None:
+            deploy = await self._send(deploy, pressing.ask)
+        return deploy
+
+    async def decided(self, approval_id: ApprovalId) -> None:
+        """The deploy approval has an answer, or ended: the deploy follows it now."""
+        deploy = await self.of_approval(approval_id)
+        if deploy is not None and deploy.state == "waiting":
+            await self._follow(deploy)
+        self.nudge()
+
+    async def follow(self, use_case_id: str) -> None:
+        """The workflow's deploy that waits for an Approver follows its request now, as when a
+        new revision replaced it or a discard withdrew it."""
+        going = await self.going(use_case_id)
+        if going is not None and going.state == "waiting":
+            await self._follow(going)
+
+    async def withdraw(self, deploy: Deploy, by: UserId) -> None:
+        """Ends a deploy before the move in a person's name, as a discard of its drafted
+        workflow or fix does, or a new press of Deploy to live again whose request went out of
+        date."""
+        await self._reach(deploy, Reached("withdrawn", {}, by))
+
+    async def get(self, deploy_id: str) -> Deploy | None:
+        return await self._one("deploy_id = %s", deploy_id)
+
+    async def renewals(self) -> Mapping[str, Renewal]:
+        """Each system whose key was renewed, with the last renewal, as the Systems port says."""
+        return await self._systems.renewals()
+
+    async def tell_connectors(self, deploy: Deploy) -> frozenset[UserId]:
+        """Who connected a Tell flow the deploy's record named none for (`tell_connectors`)."""
+        return tell_connectors(deploy.described, await self._systems.key_savers())
+
+    async def latest(self, use_case_id: str) -> Deploy | None:
+        """The newest deploy of the workflow, a record from before Deploy to live included. A
+        carried record is no press, so it is never one."""
+        return await self._one(
+            "use_case_id = %s AND state <> 'carried' ORDER BY pressed_at DESC, deploy_id DESC"
+            " LIMIT 1",
+            use_case_id,
+        )
+
+    async def of_subject(self, subject_id: str) -> Deploy | None:
+        """The newest deploy filed under a drafted workflow, a change or a fix."""
+        return await self._one(
+            "subject_id = %s ORDER BY pressed_at DESC, deploy_id DESC LIMIT 1", subject_id
+        )
+
+    async def going(self, use_case_id: str) -> Deploy | None:
+        async with self._db.connection("builder") as conn:
+            return await _going(conn, use_case_id)
+
+    async def of_approval(self, approval_id: ApprovalId) -> Deploy | None:
+        """The press the deploy approval was asked for, from the moment the request is sent. Until
+        the deploy keeps the request, only the request's own id names the press, and who may
+        decide it is checked against the press all the same (the safety review of one press, one
+        request). A carried record keeps its source's approval, so it is never one: the Approver
+        never saw what it carries."""
+        return await self._one(
+            "(approval_id = %s OR deploy_id = %s) AND state <> 'carried'",
+            approval_id,
+            press_of(approval_id),
+        )
+
+    async def record_of(self, n8n_workflow_id: str, n8n_version_id: str) -> Deploy | None:
+        """The newest record that makes this n8n version deployed, whatever settings a run of
+        it runs with, if one does (`counted_for`)."""
+        async with self._db.connection("builder") as conn:
+            return next(iter(await counted_for(conn, n8n_workflow_id, n8n_version_id)), None)
+
+    async def steps(self, deploy_id: str) -> list[tuple[DeployState, UserId | None]]:
+        """The deploy's log, in order."""
+        async with self._db.connection("builder") as conn:
+            rows = await (
+                await conn.execute(
+                    "SELECT state, by FROM builder.deploy_steps WHERE deploy_id = %s"
+                    " ORDER BY at, array_position(%s, state)",
+                    (deploy_id, list(ORDER)),
+                )
+            ).fetchall()
+        return [(r["state"], None if r["by"] is None else UserId(r["by"])) for r in rows]
+
+    async def work_forever(self, stop: asyncio.Event, every: timedelta = WORK_EVERY) -> None:
+        while not stop.is_set():
+            try:
+                await self.work_once()
+            except Exception:
+                log.exception("the deploys' worker failed")
+            self._wake.clear()
+            with contextlib.suppress(TimeoutError):
+                await asyncio.wait_for(self._wake.wait(), every.total_seconds())
+
+    async def fill_missing(self) -> None:
+        """Works out what each record is missing now, as the worker's next round would. A move
+        off the shared run workflow calls it, so a run started straight after the move doesn't
+        stop at its first call while its record names no systems."""
+        await self._each(
+            "systems_before IS NOT NULL OR systems IS NULL AND NOT press_again"
+            " OR run_digest IS NULL AND state = 'on' OR asks IS NULL AND state IN"
+            " ('pressed', 'waiting', 'approved', 'approval_off', 'moved', 'tested', 'on',"
+            " 'carried')",
+            self._fill,
+        )
+
+    async def work_once(self, now: datetime | None = None) -> None:
+        """Sends each press still to be sent, follows each deploy waiting for an Approver, works
+        out what each record is missing, takes every step that is due, then has the Teams card of
+        each approved deploy that ended off say so."""
+        now = now or self._db.clock()
+        await self._each("state = 'pressed'", self._resend)
+        await self._each("state = 'waiting'", self._follow)
+        await self._jira_again()
+        await self._steps_again()
+        await self.fill_missing()
+        async with self._db.transaction("builder") as uow:
+            rows = await (
+                await uow.conn.execute(
+                    "SELECT deploy_id FROM builder.deploys WHERE state = ANY(%s)"
+                    " AND next_at <= %s AND gave_up_at IS NULL"
+                    " ORDER BY next_at FOR UPDATE SKIP LOCKED",
+                    (sorted(WORKED), now),
+                )
+            ).fetchall()
+            for row in rows:
+                await uow.conn.execute(
+                    "UPDATE builder.deploys SET next_at = %s, attempt = attempt + 1"
+                    " WHERE deploy_id = %s",
+                    (now + LEASE, row["deploy_id"]),
+                )
+        for row in rows:
+            deploy = await self.get(row["deploy_id"])
+            assert deploy is not None
+            try:
+                step = await self._step(deploy)
+            except Exception as error:
+                log.exception("deploy %s: the %s step failed", deploy.deploy_id, deploy.state)
+                step = TryAgain(f"the step could not be done ({type(error).__name__})")
+            try:
+                await self._after(deploy, step, now)
+            except Exception:
+                log.exception("deploy %s: the %s step was not kept", deploy.deploy_id, deploy.state)
+        await self._each(
+            "state IN ('test_failed', 'failed') AND next_at IS NOT NULL", self._tell_the_card
+        )
+        for work in self._also:
+            try:
+                await work()
+            except Exception:
+                log.exception("the deploys' worker could not finish its round")
+
+    async def _tell_the_card(self, deploy: Deploy) -> None:
+        """An approved deploy that ended in NOT_LIVE_AFTER_A_YES is due until its Teams card is
+        asked to say nothing went live, so an ask a restart cut off is made after it (the Fable
+        review of walk 4's fixes, minor 4)."""
+        assert deploy.approval_id is not None
+        await self._approvals.show_outcome_again(deploy.approval_id)
+        await self._set(deploy, {"next_at": None})
+
+    async def _each(self, where: LiteralString, take: Callable[[Deploy], Awaitable[None]]) -> None:
+        """Takes each deploy alone. One the worker can't take is logged and left where it is, so
+        nothing of it moves, and the rest go on."""
+        for deploy in await self._all(where):
+            try:
+                await take(deploy)
+            except Exception:
+                log.exception("deploy %s: the worker could not take it", deploy.deploy_id)
+
+    async def _step(self, deploy: Deploy) -> Step:
+        if deploy.press_again:
+            return Reached("failed", {"words": PRESSED_BEFORE_THE_UPGRADE})
+        presser = await self._presser(deploy)
+        if presser is None:
+            return Reached("failed", {"words": NO_LONGER_AN_OPERATOR})
+        match deploy.state:
+            case "approved" | "approval_off":
+                return await self._move(deploy, presser)
+            case "moved":
+                return await self._test(deploy, presser)
+            case _:
+                return await self._turn_on(deploy, presser)
+
+    async def _move(self, deploy: Deploy, presser: Principal) -> Step:
+        match await self._target(deploy).move(deploy, presser):
+            case Moved() as moved:
+                return Reached(
+                    "moved",
+                    {
+                        "version": moved.version,
+                        "n8n_workflow_id": moved.n8n_workflow_id,
+                        "n8n_version_id": moved.n8n_version_id,
+                        "settings": json(dict(moved.settings)),
+                        "run_digest": run_digest(moved.document),
+                        **({} if moved.test_run_id is None else {"test_run_id": moved.test_run_id}),
+                    },
+                )
+            case Stop(words):
+                return Reached("failed", {"words": words})
+            case TryAgain() as again:
+                return again
+
+    async def _test(self, deploy: Deploy, presser: Principal) -> Step:
+        if deploy.test_run_id is None:
+            key = f"deploy-test:{deploy.deploy_id}"
+            marked = self._served(deploy).tests_marked
+            match await self._trials.start(deploy.use_case_id, presser, key, marked):
+                case Stop(words):
+                    return Reached("test_failed", {"words": words})
+                case run_id:
+                    await self._set(deploy, {"test_run_id": run_id})
+                    deploy = replace(deploy, test_run_id=run_id)
+        assert deploy.test_run_id is not None
+        match await self._trials.outcome(deploy.test_run_id):
+            case None:
+                return Wait()
+            case Passed():
+                return Reached("tested", {})
+            case Stop(words):
+                return Reached("test_failed", {"words": words})
+
+    async def _turn_on(self, deploy: Deploy, presser: Principal) -> Step:
+        match await self._turns_on(deploy).turn_on(deploy, presser):
+            case Live(version, n8n_version_id):
+                fields = {"version": version, "n8n_version_id": n8n_version_id}
+                return Reached("on", fields, deploy.pressed_by)
+            case Stop(words):
+                return Reached("failed", {"words": words})
+            case TryAgain() as again:
+                return again
+
+    async def _after(self, deploy: Deploy, step: Step, now: datetime) -> None:
+        match step:
+            case Reached() as reached:
+                await self._reach(deploy, reached)
+            case Wait():
+                await self._set(deploy, {"next_at": now + POLL, "attempt": 0})
+            case TryAgain(detail):
+                tried = await self._attempt(deploy.deploy_id)
+                log.warning(
+                    "deploy %s: %s failed on try %d: %s",
+                    deploy.deploy_id,
+                    deploy.state,
+                    tried,
+                    detail,
+                )
+                if tried <= len(self._retry.delays):
+                    await self._set(
+                        deploy, {"next_at": now + self._retry.delays[tried - 1], "error": detail}
+                    )
+                else:
+                    await self._set(deploy, {"gave_up_at": now, "error": detail})
+
+    async def _reach(self, deploy: Deploy, reached: Reached) -> None:
+        """One step, once: from the state the deploy is in now, to one NEXT allows."""
+        async with self._db.transaction("builder") as uow:
+            done, due = await self._keep(uow, deploy, reached)
+        if done:
+            log.info("deploy %s: %s, then %s", deploy.deploy_id, deploy.state, reached.state)
+            if due:
+                self.nudge()
+
+    async def _keep(self, uow: UnitOfWork, deploy: Deploy, reached: Reached) -> tuple[bool, bool]:
+        """The step on the deploy's row and in its log. Whether it was taken, which it isn't when
+        the deploy left that state meanwhile, and whether the worker has its next one to do."""
+        assert reached.state in NEXT.get(deploy.state, frozenset()), (deploy.state, reached)
+        due = reached.state in WORKED or (
+            reached.state in NOT_LIVE_AFTER_A_YES and deploy.approved_by is not None
+        )
+        by = reached.by
+        if by is None and reached.state in BY_THE_PRESSER:
+            by = deploy.pressed_by
+        fields = {
+            **reached.fields,
+            "state": reached.state,
+            "next_at": uow.now if due else None,
+            "attempt": 0,
+            "error": None,
+            "gave_up_at": None,
+        }
+        done = await uow.conn.execute(
+            _update(fields, "deploy_id = %(deploy_id)s AND state = %(was)s"),
+            {**fields, "deploy_id": deploy.deploy_id, "was": deploy.state},
+        )
+        if done.rowcount == 1:
+            await _log(uow.conn, deploy.deploy_id, reached.state, by, uow.now)
+        return done.rowcount == 1, due
+
+    async def _send(self, deploy: Deploy, ask: DeployAsk) -> Deploy:
+        """The press's one request (ADR 0061, amended 11 Dec 2026). It goes while this
+        holds the deploy's row and reads it still pressed, so the press and the worker never both
+        send, and neither sends for a deploy the other took on or ended. A stop between the send
+        and the keep leaves it pressed, and the next send finds the same request by its id.
+
+        It holds the row and not the workflow's deploy lock, which the sweep holds while n8n
+        answers. Nothing that holds a deploy approval's rows waits for a deploy's."""
+        async with self._db.transaction("builder") as uow:
+            row = await (
+                await uow.conn.execute(
+                    "SELECT * FROM builder.deploys WHERE deploy_id = %s FOR UPDATE",
+                    (deploy.deploy_id,),
+                )
+            ).fetchone()
+            assert row is not None
+            now = _deploy(row)
+            kept = False
+            if now.state == "pressed":
+                request = await self._approvals.send(ask, now.deploy_id)
+                kept, _ = await self._keep(
+                    uow, now, Reached("waiting", {"approval_id": request.id})
+                )
+        if kept:
+            log.info("deploy %s: pressed, then waiting", deploy.deploy_id)
+        sent = await self.get(deploy.deploy_id)
+        assert sent is not None
+        return sent
+
+    async def _resend(self, deploy: Deploy) -> None:
+        """A press whose request a restart cut off, or one the migration made again for a request
+        it ended, which always asks an Approver, as its sender asked for one."""
+        if await self._presser(deploy) is None:
+            await self._reach(deploy, Reached("failed", {"words": NO_LONGER_AN_OPERATOR}))
+            return
+        match await self._target(deploy).ask(deploy):
+            case Stop(words):
+                await self._reach(deploy, Reached("failed", {"words": words}))
+            case ask:
+                await self._send(deploy, ask)
+
+    async def _follow(self, deploy: Deploy) -> None:
+        assert deploy.approval_id is not None
+        state = await self._approvals.get(deploy.approval_id)
+        if state is None:
+            return
+        match state.status:
+            case Approved(approvers):
+                approver = approvers[-1]
+                await self._reach(deploy, Reached("approved", {"approved_by": approver}, approver))
+            case Declined(decider, _):
+                reason = next((d.reason for d in state.decisions if d.by == decider), None)
+                await self._reach(deploy, Reached("declined", {"words": reason}, decider))
+            case Closed(Ended.EXPIRED):
+                await self._reach(deploy, Reached("expired", {}))
+            case Closed():
+                await self._reach(deploy, Reached("withdrawn", {}))
+            case _:
+                pass
+
+    async def _jira_again(self) -> None:
+        """A record that names one Jira and a write of ours, as code before DG13 described it, is
+        described again as builder 0044 does, so a revision from before running beside this one
+        leaves none (the Fable review of DG13, minor 7). That revision's worker may also have
+        filled a record builder 0044 cleared, which keeps what it named before."""
+        async with self._db.transaction("builder") as uow:
+            await uow.conn.execute(
+                _ONE_JIRA, {"states": sorted(GOING | set(COUNTS)), "writer": APPROVED_JIRA}
+            )
+
+    async def _steps_again(self) -> None:
+        """Steps that say nothing of a proposal before them are forgotten again, as builder 0050
+        does, so the worker works them out again: a revision from before running beside this one
+        may have filled a record builder 0050 cleared in the shape it knows (the Fable review of
+        W11b, minor 2)."""
+        async with self._db.transaction("builder") as uow:
+            await uow.conn.execute(_OLD_STEPS, {"states": sorted(GOING | set(COUNTS))})
+
+    async def _fill(self, deploy: Deploy) -> None:
+        """What a record from before Deploy to live, or a press the migration made, is missing,
+        worked out from the version it names. A record whose Jira builder 0044 cleared keeps
+        every other system's place, and one that waits for a new press stays cleared."""
+        document = await self._document(deploy)
+        if document is None:
+            await self._not_kept(deploy)
+            return
+        fields: dict[str, object] = {}
+        if deploy.systems_before is not None:
+            again = await self._describe(document)
+            fields |= {
+                "systems": _systems_json(jira_again(deploy.systems_before, again.systems)),
+                "systems_before": None,
+            }
+        elif deploy.described is None and not deploy.press_again:
+            described = await self._describe(document)
+            fields |= {
+                "systems": _systems_json(described.systems),
+                "writes": _writes_json(described.writes),
+            }
+        if deploy.asks is None:
+            fields["asks"] = _asks_json(ask_steps(document))
+        if deploy.run_digest is None and deploy.state == "on":
+            fields["run_digest"] = await self._stored_digest(deploy) or run_digest(document)
+        await self._set(deploy, fields)
+
+    async def _stored_digest(self, deploy: Deploy) -> str | None:
+        """The run digest the platform stored with the version, which a run's first call finds
+        the record by (`record_of`)."""
+        async with self._db.connection("builder") as conn:
+            row = await (
+                await conn.execute(
+                    "SELECT digest FROM builder.use_case_versions"
+                    " WHERE use_case_id = %s AND version = %s",
+                    (deploy.use_case_id, deploy.version),
+                )
+            ).fetchone()
+        return None if row is None else row["digest"]
+
+    async def _not_kept(self, deploy: Deploy) -> None:
+        """The record stays as it is, so a run of it stops at a step it can't read (`step_of`). A
+        deploy past its move can never be filled, so it ends, to be pressed again, and its turn
+        on never puts live a version its record can't describe (the Fable review of W11b, major 1
+        and minor 7). One before its move is left to the move, which stops a version that changed
+        since."""
+        if deploy.state not in AFTER_THE_MOVE:
+            log.debug("deploy %s: the version it names isn't kept as it was", deploy.deploy_id)
+            return
+        log.warning(
+            "deploy %s: the version it moved has changed since, so what its record is missing"
+            " can't be worked out, and it ends",
+            deploy.deploy_id,
+        )
+        await self._reach(deploy, Reached("failed", {"words": PRESSED_BEFORE_ITS_STEPS}))
+
+    async def _document(self, deploy: Deploy) -> Mapping[str, Any] | None:
+        """The version the record names, and no other (the Fable review of W11b, major 1). A
+        record that counts reads the stored version whose digest is its run digest, as a run
+        finds its record (`counted_for`), or the version it names when it has no run digest. A
+        record still going reads its target's version only while it is still the one pressed,
+        since a Planner layout or a change's copy may have changed since. None when no stored
+        version matches."""
+        if deploy.state not in COUNTS:
+            if deploy.subject_id is None:
+                return None
+            document = await self._target(deploy).document(deploy)
+            return document if document is not None and _pressed(deploy, document) else None
+        if deploy.run_digest is None:
+            query, value = _VERSION_NAMED, deploy.version
+        else:
+            query, value = _VERSION_THAT_RUNS, deploy.run_digest
+        async with self._db.connection("builder") as conn:
+            row = await (await conn.execute(query, (deploy.use_case_id, value))).fetchone()
+        return None if row is None else row["document"]
+
+    async def _describe(self, document: Mapping[str, Any]) -> Described:
+        cards = {c.card_id: c for c in await self._cards.list()}
+        report = workflow_report(SetUp("n8n", document, cards), await self._rules.todays_rules())
+        writes = described_writes(document, report)
+        ours = {w.block for w in writes if w.ours}
+        named = (
+            APPROVED_JIRA if t.action == "writes" and t.block.text in ours else t.system
+            for t in report.touches
+        )
+        systems = dict.fromkeys(name for name in named if name is not None)
+        if ours:
+            # _ONE_JIRA reads a write of ours from the same writes, so it never clears this again.
+            systems.setdefault(APPROVED_JIRA)
+        held = await self._systems.held()
+        return Described(
+            tuple(held.get(name, SystemPlace(name, None, None)) for name in systems),
+            writes,
+            ask_steps(document),
+        )
+
+    async def approval_off(self) -> ApprovalOffFlip | None:
+        """Who turned the approval switch off and when, while it is off."""
+        return await self._off()
+
+    async def _off(self) -> ApprovalOffFlip | None:
+        state = await self._switch.state()
+        return (
+            ApprovalOffFlip(state.last.by, state.last.at)
+            if isinstance(state, ApprovalOff)
+            else None
+        )
+
+    async def _presser(self, deploy: Deploy) -> Principal | None:
+        """The person who pressed, with the roles they hold now, read as each step runs: a step
+        never runs for someone who is no longer an Operator or no longer on the People list."""
+        async with self._db.transaction("orchestration") as uow:
+            roles = await self._people.roles_now(uow, deploy.pressed_by)
+        if roles is None or Role.OPERATOR not in roles:
+            log.warning(
+                "deploy %s: %s is no longer an Operator", deploy.deploy_id, deploy.pressed_by
+            )
+            return None
+        names = await self._approvals.names([deploy.pressed_by])
+        return Principal(deploy.pressed_by, roles, names[deploy.pressed_by])
+
+    def _served(self, deploy: Deploy) -> _Served:
+        return next(served for served in self._targets if served.target.owns(deploy))
+
+    def _target(self, deploy: Deploy) -> Target:
+        return self._served(deploy).target
+
+    def _turns_on(self, deploy: Deploy) -> TurnsOn:
+        return self._served(deploy).turns_on
+
+    async def _attempt(self, deploy_id: str) -> int:
+        async with self._db.connection("builder") as conn:
+            row = await (
+                await conn.execute(
+                    "SELECT attempt FROM builder.deploys WHERE deploy_id = %s", (deploy_id,)
+                )
+            ).fetchone()
+        assert row is not None
+        return int(row["attempt"])
+
+    async def _set(self, deploy: Deploy, fields: Mapping[str, object]) -> None:
+        if not fields:
+            return
+        async with self._db.transaction("builder") as uow:
+            await uow.conn.execute(
+                _update(fields, "deploy_id = %(deploy_id)s"),
+                {**fields, "deploy_id": deploy.deploy_id},
+            )
+
+    async def _one(self, where: LiteralString, *values: object) -> Deploy | None:
+        async with self._db.connection("builder") as conn:
+            row = await (
+                await conn.execute(f"SELECT * FROM builder.deploys WHERE {where}", values)
+            ).fetchone()
+        return None if row is None else _deploy(row)
+
+    async def _all(self, where: LiteralString) -> list[Deploy]:
+        async with self._db.connection("builder") as conn:
+            rows = await (
+                await conn.execute(
+                    f"SELECT * FROM builder.deploys WHERE {where} ORDER BY pressed_at"
+                )
+            ).fetchall()
+        return [_deploy(row) for row in rows]
+
+
+@dataclass(frozen=True)
+class _Served:
+    target: Target
+    turns_on: TurnsOn
+    tests_marked: bool
+
+
+@dataclass(frozen=True)
+class ApprovalOffFlip:
+    by: UserId
+    at: datetime
+
+
+def _pressed(deploy: Deploy, document: Mapping[str, Any]) -> bool:
+    """Whether the document is the version the deploy pressed. A Planner layout and Deploy to
+    live again keep the press's digest as n8n runs it, and a drafted workflow, a change and a
+    fix keep the document's own."""
+    return deploy.digest in (workflow_digest(document), run_digest(document))
+
+
+_VERSION_NAMED: Final = (
+    "SELECT document FROM builder.use_case_versions WHERE use_case_id = %s AND version = %s"
+)
+_VERSION_THAT_RUNS: Final = (
+    "SELECT document FROM builder.use_case_versions WHERE use_case_id = %s AND digest = %s"
+    " ORDER BY version DESC LIMIT 1"
+)
+
+
+def _update(fields: Mapping[str, object], where: LiteralString) -> sql.Composed:
+    assignments = sql.SQL(", ").join(
+        sql.SQL("{} = {}").format(sql.Identifier(name), sql.Placeholder(name)) for name in fields
+    )
+    return sql.SQL("UPDATE builder.deploys SET {} WHERE ").format(assignments) + sql.SQL(where)
+
+
+NEVER_DEPLOYED: Final = (
+    "This version was never deployed, so it can’t be put back. Deploy it to live instead."
+)
+NOT_DEPLOYED_IN_USE: Final = (
+    "The version in use was never deployed to live, so it can’t change here. Deploy it to live "
+    "first."
+)
+
+_COUNTED: Final = """
+    SELECT d.* FROM builder.deploys d
+    JOIN (
+        SELECT use_case_id, digest, n8n_version_id FROM builder.use_case_versions
+        UNION ALL
+        SELECT use_case_id, digest, n8n_version_id FROM builder.drafts_put_back
+    ) v
+      ON v.use_case_id = d.use_case_id AND v.digest = d.run_digest
+    JOIN builder.use_cases u ON u.use_case_id = v.use_case_id
+    WHERE u.n8n_workflow_id = %s AND v.n8n_version_id = %s AND d.state IN ('on', 'carried')
+    ORDER BY d.pressed_at DESC, d.deploy_id DESC
+"""
+
+
+async def counted_for(conn: Connection, n8n_workflow_id: str, n8n_version_id: str) -> list[Deploy]:
+    """The records that count whose run digest is the one the platform stored for this n8n
+    version of the workflow, newest first.
+
+    Spike DG-S2 found that the run digest of what an execution ran never equals the stored one,
+    since n8n fills in defaults first, so the version is found by n8n's own version id, through
+    the versions the platform stored, and never by digesting what n8n ran. A version n8n holds
+    that the platform never stored is no version of ours. One that the platform stored again, as
+    a roll back, an Undo or Put back do, is deployed when the version it is a copy of is. n8n
+    keeps a version's id when only its settings change, so a time zone saved and then undone
+    leaves two records for one n8n version, and only one of them has the settings that run.
+    The version in use, written back over n8n's draft after a change's or a fix's deploy ended
+    without going live, is deployed as the version in use is (`builder.drafts_put_back`)."""
+    rows = await (await conn.execute(_COUNTED, (n8n_workflow_id, n8n_version_id))).fetchall()
+    return [_deploy(row) for row in rows]
+
+
+async def ended_beside(conn: Connection) -> list[Deploy]:
+    """Deploys that moved a new version into n8n's draft and ended without going live, while
+    n8n's draft is still that version, as the platform last wrote it (ADR 0061, amended 6 Dec
+    2026, m6). A new workflow's draft deploy is one too, and its target leaves it alone. None
+    while another deploy of the workflow is on its way: n8n keeps a draft's id when a save
+    changes no block, so that deploy may be testing the same draft (the Fable review of D5,
+    m6). None the platform gave up putting back (`builder.put_back_tries`, m7)."""
+    rows = await (
+        await conn.execute(
+            "SELECT d.* FROM builder.deploys d JOIN builder.use_cases u"
+            " ON u.use_case_id = d.use_case_id"
+            " WHERE d.state = ANY(%s) AND d.subject_id IS NOT NULL"
+            " AND d.n8n_version_id IS NOT NULL AND u.n8n_draft_id = d.n8n_version_id"
+            " AND u.deleted_at IS NULL AND NOT EXISTS (SELECT 1 FROM builder.deploys g"
+            "   WHERE g.use_case_id = d.use_case_id AND g.state = ANY(%s))"
+            " AND NOT EXISTS (SELECT 1 FROM builder.put_back_tries t"
+            "   WHERE t.deploy_id = d.deploy_id AND t.left_at IS NOT NULL)"
+            " ORDER BY d.pressed_at, d.deploy_id",
+            (sorted(NEVER_LIVE), sorted(GOING)),
+        )
+    ).fetchall()
+    return [_deploy(row) for row in rows]
+
+
+async def record_of(
+    conn: Connection, n8n_workflow_id: str, n8n_version_id: str, check: SettingsCheck
+) -> Deploy | None:
+    """The record that makes the n8n version a run runs deployed. A run's first call takes the
+    newest one whose settings the run runs with. Every later check of the run, a retry's first
+    call included, takes only the record the run is linked to, so one record judges the run's
+    writes and systems from its first call to its write. A record with no settings never
+    makes a version deployed."""
+    records = await counted_for(conn, n8n_workflow_id, n8n_version_id)
+    linked = check if isinstance(check, Linked) else check.linked
+    if linked is not None:
+        records = [d for d in records if d.deploy_id == linked.record]
+    return next((d for d in records if runs_with(check, d.settings)), None)
+
+
+_PRESSED: Final = """
+    WITH RECURSIVE back AS (
+        SELECT d.*, 0 AS step FROM builder.deploys d WHERE d.deploy_id = %s
+        UNION ALL
+        SELECT d.*, back.step + 1 FROM builder.deploys d
+        JOIN back ON d.deploy_id = back.carried_from
+    )
+    SELECT * FROM back ORDER BY step DESC LIMIT 1
+"""
+
+
+async def pressed_for(conn: Connection, record: Deploy) -> Deploy:
+    """The press a record was carried from, back through every carry, or the record itself when
+    nothing carried it: whoever pressed Deploy to live on what a write with no request makes,
+    and whoever approved that. A move off the shared run workflow had no press, so its record
+    is its own."""
+    if record.carried_from is None:
+        return record
+    row = await (await conn.execute(_PRESSED, (record.deploy_id,))).fetchone()
+    assert row is not None
+    return _deploy(row)
+
+
+def runs_with(check: SettingsCheck, deployed: Mapping[str, Any] | None) -> bool:
+    """Whether an execution runs with the settings a record or a deploy names. One that names
+    none says nothing about them, so it never matches, and nor does an execution n8n gave no
+    settings for. A check of a linked execution after its first call, which compared them,
+    doesn't compare them again."""
+    if deployed is None:
+        return False
+    match check:
+        case Linked():
+            return True
+        case RanWith(settings=None):
+            return False
+        case RanWith(settings=ran):
+            return same_settings(ran, deployed)
+
+
+async def counted(conn: Connection, use_case_id: str, run_digest: str) -> Deploy | None:
+    """The newest record that counts of a workflow for a version with this run digest."""
+    row = await (
+        await conn.execute(
+            "SELECT * FROM builder.deploys WHERE use_case_id = %s AND run_digest = %s"
+            " AND state IN ('on', 'carried') ORDER BY pressed_at DESC, deploy_id DESC LIMIT 1",
+            (use_case_id, run_digest),
+        )
+    ).fetchone()
+    return None if row is None else _deploy(row)
+
+
+async def never_deployed(conn: Connection, use_case_ids: Sequence[str]) -> set[str]:
+    """Of these workflows, the ones whose version in use no record counts for (`counted`), so
+    each run stops at its first call, while none of their deploys is past its approval on its
+    way to on. A version with no digest yet is left out, as is one whose record waits for the
+    worker to fill its run digest (`_fill`)."""
+    rows = await (
+        await conn.execute(
+            "SELECT u.use_case_id FROM builder.use_cases u JOIN builder.use_case_versions v"
+            " ON v.use_case_id = u.use_case_id AND v.version = u.current_version"
+            " WHERE u.use_case_id = ANY(%s) AND v.digest IS NOT NULL AND NOT EXISTS ("
+            " SELECT 1 FROM builder.deploys d WHERE d.use_case_id = u.use_case_id"
+            " AND d.state IN ('on', 'carried') AND (d.run_digest = v.digest"
+            " OR d.run_digest IS NULL AND d.version = u.current_version)"
+            ") AND NOT EXISTS ("
+            " SELECT 1 FROM builder.deploys d WHERE d.use_case_id = u.use_case_id"
+            " AND d.state = ANY(%s))",
+            (list(use_case_ids), sorted(WORKED)),
+        )
+    ).fetchall()
+    return {row["use_case_id"] for row in rows}
+
+
+async def counted_before(conn: Connection, deploy: Deploy) -> Deploy | None:
+    """The newest other record that counted for the deploy's version when it was pressed, as
+    Deploy to live again's approval page compares them."""
+    row = await (
+        await conn.execute(
+            "SELECT * FROM builder.deploys WHERE use_case_id = %s AND run_digest = %s"
+            " AND state IN ('on', 'carried') AND deploy_id <> %s AND pressed_at <= %s"
+            " ORDER BY pressed_at DESC, deploy_id DESC LIMIT 1",
+            (deploy.use_case_id, deploy.digest, deploy.deploy_id, deploy.pressed_at),
+        )
+    ).fetchone()
+    return None if row is None else _deploy(row)
+
+
+_LIVE: Final = """
+    SELECT DISTINCT ON (use_case_id) * FROM builder.deploys
+    WHERE use_case_id = ANY(%s) AND state IN ('on', 'carried')
+    ORDER BY use_case_id, pressed_at DESC, deploy_id DESC
+"""
+
+
+@dataclass(frozen=True)
+class HowLive:
+    """How a workflow's version in use went live, from the press its record was made by."""
+
+    approval: Literal["approved", "off"]
+    by: UserId
+    """approved: the Approver. off: who had turned approval off."""
+    off_since: datetime | None
+    """off: when approval was turned off. None when approved."""
+
+
+_IN_USE: Final = """
+    SELECT DISTINCT ON (u.use_case_id) d.* FROM builder.use_cases u
+    JOIN builder.use_case_versions v
+      ON v.use_case_id = u.use_case_id AND v.version = u.current_version
+    JOIN builder.deploys d ON d.use_case_id = u.use_case_id AND d.state IN ('on', 'carried')
+      AND (d.run_digest = v.digest OR d.run_digest IS NULL AND d.version = u.current_version)
+    WHERE u.use_case_id = ANY(%s)
+    ORDER BY u.use_case_id, d.pressed_at DESC, d.deploy_id DESC
+"""
+"""The newest record that counts for each workflow's version in use, as `never_deployed` finds
+none."""
+
+
+async def how_live(conn: Connection, use_case_ids: Sequence[str]) -> dict[str, HowLive]:
+    """For each workflow whose version in use a record counts for, how that version went live,
+    from the press the record was made by (`pressed_for`): approved by an Approver, or with
+    approval off and who had turned it off. A version from before Deploy to live has no
+    Approver on record, so it is left out."""
+    found: dict[str, HowLive] = {}
+    for row in await (await conn.execute(_IN_USE, (list(use_case_ids),))).fetchall():
+        press = await pressed_for(conn, _deploy(row))
+        if press.approval == "asked" and press.approved_by is not None:
+            found[row["use_case_id"]] = HowLive("approved", press.approved_by, None)
+        elif press.approval == "off" and press.approval_off_by is not None:
+            found[row["use_case_id"]] = HowLive("off", press.approval_off_by, press.approval_off_at)
+    return found
+
+
+async def keys_renewed(
+    conn: Connection, use_case_ids: Sequence[str], renewals: Mapping[str, Renewal]
+) -> dict[str, list[tuple[str, Renewal]]]:
+    """For each workflow, the systems its newest record that counts names whose key was renewed
+    after Deploy to live was pressed on what that record deploys, when the record took each
+    system's address and account. A renewal pauses nothing (ADR 0061, section 4), so the
+    workflow says it instead."""
+    if not renewals:
+        return {}
+    renewed: dict[str, list[tuple[str, Renewal]]] = {}
+    for row in await (await conn.execute(_LIVE, (list(use_case_ids),))).fetchall():
+        record = _deploy(row)
+        since = (await pressed_for(conn, record)).pressed_at
+        systems = () if record.described is None else record.described.systems
+        found = [
+            (place.system, renewal)
+            for place in systems
+            if (renewal := renewals.get(place.system)) is not None and renewal.at > since
+        ]
+        if found:
+            renewed[record.use_case_id] = found
+    return renewed
+
+
+async def tested_by(
+    conn: Connection, n8n_workflow_id: str, n8n_version_id: str, test_run: str
+) -> Deploy | None:
+    """The deploy on its way whose own test run this is, by the run's id, running this n8n
+    version: one Deploy to live moved into the platform's n8n and is testing, or just tested. A
+    version no record makes deployed counts for that one run alone, whether a new workflow's
+    draft, a change's or a fix's (ADR 0061, amended 6 Dec 2026). Deploy to live again tests
+    the version in use, so its test run runs n8n's draft, which after a put back is the version
+    in use under the id n8n gave it, kept with the version's own digest (m6, the Fable review of
+    D5, m7)."""
+    row = await (
+        await conn.execute(
+            "SELECT d.* FROM builder.deploys d WHERE d.n8n_workflow_id = %(workflow)s"
+            " AND d.state IN ('moved', 'tested') AND d.test_run_id = %(run)s"
+            " AND (d.n8n_version_id = %(version)s OR EXISTS (SELECT 1"
+            "   FROM builder.drafts_put_back p JOIN builder.use_case_versions v"
+            "   ON v.use_case_id = p.use_case_id AND v.version = p.version"
+            "   WHERE p.n8n_version_id = %(version)s AND p.use_case_id = d.use_case_id"
+            "   AND p.version = d.revision AND v.n8n_version_id = d.n8n_version_id"
+            "   AND p.digest = v.digest))",
+            {"workflow": n8n_workflow_id, "run": test_run, "version": n8n_version_id},
+        )
+    ).fetchone()
+    return None if row is None else _deploy(row)
+
+
+async def test_starting(conn: Connection, n8n_workflow_id: str) -> bool:
+    """A deploy of the workflow starts its test run and hasn't kept its id yet: a new
+    workflow's draft once moved, and a change's or a fix's as its move starts the run."""
+    row = await (
+        await conn.execute(
+            "SELECT 1 FROM builder.deploys d JOIN builder.use_cases u"
+            " ON u.use_case_id = d.use_case_id WHERE u.n8n_workflow_id = %s"
+            " AND d.state IN ('approved', 'approval_off', 'moved') AND d.test_run_id IS NULL",
+            (n8n_workflow_id,),
+        )
+    ).fetchone()
+    return row is not None
+
+
+@dataclass(frozen=True)
+class Carrying:
+    """A new n8n version a carry path made from a deployed one, as n8n holds it."""
+
+    path: CarryPath
+    use_case_id: str
+    version: int
+    """The platform's version that holds it."""
+    n8n_workflow_id: str
+    n8n_version_id: str
+    document: Mapping[str, Any]
+    by: UserId
+    """Who made it, whose version it is now: who saved the schedule or put the yes back, or for
+    a move off the shared run workflow, whoever its scheduled runs ran for there (D5)."""
+    error_workflow: str
+    """The platform's error workflow, the only one a carried version may report its failures
+    to."""
+
+
+@dataclass(frozen=True)
+class NotCarried:
+    """The new version is more than its path may change, or what it came from was never
+    deployed. Nothing was recorded."""
+
+    words: str
+
+
+def may_carry(
+    path: CarryPath,
+    use_case_id: str,
+    source: Mapping[str, Any],
+    document: Mapping[str, Any],
+    error_workflow: str,
+) -> bool:
+    """Whether `document` differs from `source` only as `path` may make it differ, each as n8n
+    runs it, and reports its failures to `error_workflow`, the platform's, and no other. For
+    save_schedule, `source` is the deployed version it came from. For
+    engine_move it is code's own layout of the version in use, as nothing deployed it on the
+    shared run workflow, and no Approver saw it: it may never have a write some path reaches
+    with no Ask an Approver step."""
+    if _object(document.get("settings")).get("errorWorkflow") != error_workflow:
+        return False
+    match path:
+        case "save_schedule":
+            return _when_aside(document) == _when_aside(source)
+        case "engine_move":
+            asked = all(write.asked for write in asked_before_writes(document))
+            return asked and run_digest(document) == run_digest(source)
+
+
+WHEN_SETTINGS: Final = frozenset({"timezone", "errorWorkflow"})
+"""The settings Save schedule writes, as `versions.with_schedule` does: the time zone the
+schedule runs on, and the platform's error workflow, which `may_carry` holds to the one it
+expects."""
+
+
+def _when_aside(document: Mapping[str, Any]) -> str:
+    """The run digest of a workflow with what decides only when it starts left out: its Schedule
+    Triggers, whatever their rule and name, and the settings Save schedule writes. A trigger that
+    leads anywhere Start from the Portal doesn't lead stays in, so a schedule can never start a
+    run somewhere else than Run now starts it."""
+    nodes = _objects(document.get("nodes"))
+    connections = _object(document.get("connections"))
+    start = next((node for node in nodes if node.get("type") == TYPE_OF["start"]), None)
+    starts = None if start is None else connections.get(str(start.get("name")))
+    triggers = [node for node in nodes if node.get("type") == SCHEDULE_TYPE]
+    wired = [connections.get(str(t.get("name"))) for t in triggers]
+    kept = {
+        name: leads
+        for name, leads in connections.items()
+        if name not in {str(t.get("name")) for t in triggers}
+    }
+    elsewhere = [leads for leads in wired if leads is not None and leads != starts]
+    if elsewhere:
+        kept[SCHEDULE_TYPE] = elsewhere
+    settings = _object(document.get("settings"))
+    return run_digest(
+        {
+            "nodes": [node for node in nodes if node.get("type") != SCHEDULE_TYPE],
+            "connections": kept,
+            "settings": {k: v for k, v in settings.items() if k not in WHEN_SETTINGS},
+        }
+    )
+
+
+async def carry_from(
+    conn: Connection,
+    path: CarryPath,
+    use_case_id: str,
+    source: Mapping[str, Any],
+    target: Mapping[str, Any],
+    error_workflow: str,
+) -> Deploy | NotCarried:
+    """The record a carry path would carry from, asked before it writes to n8n: the record that
+    counts for the version in use, `source`, when `target` is only what the path may change."""
+    record = await counted(conn, use_case_id, run_digest(source))
+    if record is None:
+        return NotCarried(NOT_DEPLOYED_IN_USE)
+    if not may_carry(path, use_case_id, source, target, error_workflow):
+        return NotCarried(f"It changes more than {CARRY_WORDS[path]} may change.")
+    return record
+
+
+CARRY_WORDS: Final[Mapping[CarryPath, str]] = {
+    "save_schedule": "a new schedule",
+    "engine_move": "the move to its own n8n workflow",
+}
+
+
+async def carry(
+    uow: UnitOfWork, carrying: Carrying, source: Deploy | None, laid_out: Mapping[str, Any]
+) -> Deploy:
+    """Records a carried version, in the transaction that stores it. `source` is the record it
+    came from, as `carry_from` found it, and `laid_out` what that record's version was, as the
+    platform stored it, or for a move off the shared run workflow, code's own layout. A version
+    that is more than its path may change raises, so the transaction keeps nothing and the
+    version runs nowhere: no record names it.
+
+    The record keeps its source's approval, and each system as the source recorded it, never as
+    the platform holds it now, so a changed system still stops its runs. Its writes are worked
+    out again from the new version, as the yes put back changes them. A move off the shared run
+    workflow had no record: its systems are worked out as a backfilled record's are, by
+    `Deploys.fill_missing`, which the move calls at once, and until then its runs stop at their
+    first call."""
+    if not may_carry(
+        carrying.path, carrying.use_case_id, laid_out, carrying.document, carrying.error_workflow
+    ):
+        raise CarryRefused(carrying.path, carrying.use_case_id)
+    if (source is None) != (carrying.path == "engine_move"):
+        raise CarryRefused(carrying.path, carrying.use_case_id)
+    if source is not None and source.run_digest != run_digest(laid_out):
+        raise CarryRefused(carrying.path, carrying.use_case_id)
+    deploy_id = new_id("dep")
+    writes = _asked_writes(carrying.document)
+    await uow.conn.execute(
+        "INSERT INTO builder.deploys (deploy_id, use_case_id, state, pressed_by, pressed_at,"
+        " approval, approval_id, approved_by, approval_off_by, approval_off_at, version,"
+        " n8n_workflow_id, n8n_version_id, settings, run_digest, systems, writes, asks,"
+        " carried_path, carried_from)"
+        " VALUES (%s, %s, 'carried', %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s,"
+        " %s, %s, %s)",
+        (
+            deploy_id,
+            carrying.use_case_id,
+            carrying.by,
+            uow.now,
+            "before_adr_0061" if source is None else source.approval,
+            None if source is None else source.approval_id,
+            None if source is None else source.approved_by,
+            None if source is None else source.approval_off_by,
+            None if source is None else source.approval_off_at,
+            carrying.version,
+            carrying.n8n_workflow_id,
+            carrying.n8n_version_id,
+            json(dict(_object(carrying.document.get("settings")))),
+            run_digest(carrying.document),
+            None
+            if source is None or source.described is None
+            else _systems_json(source.described.systems),
+            _writes_json(writes),
+            _asks_json(ask_steps(carrying.document)),
+            carrying.path,
+            None if source is None else source.deploy_id,
+        ),
+    )
+    by = None if carrying.path == "engine_move" else carrying.by
+    await _log(uow.conn, deploy_id, "carried", by, uow.now)
+    log.info(
+        "%s carried version %d of %s by %s, from %s",
+        carrying.by,
+        carrying.version,
+        carrying.use_case_id,
+        carrying.path,
+        None if source is None else source.deploy_id,
+    )
+    row = await (
+        await uow.conn.execute("SELECT * FROM builder.deploys WHERE deploy_id = %s", (deploy_id,))
+    ).fetchone()
+    assert row is not None
+    return _deploy(row)
+
+
+class CarryRefused(Exception):
+    def __init__(self, path: CarryPath, use_case_id: str) -> None:
+        super().__init__(f"{path} of {use_case_id} changes more than the path may change")
+
+
+def _object(value: object) -> dict[str, Any]:
+    return cast(dict[str, Any], value) if isinstance(value, dict) else {}
+
+
+def _objects(value: object) -> list[dict[str, Any]]:
+    items = cast(list[object], value) if isinstance(value, list) else []
+    return [found for item in items if (found := _object(item))]
+
+
+def flow_of(place: SystemPlace) -> str | None:
+    """The flow a Tell's place names, as its mark, or None."""
+    address = place.address
+    return address if address is not None and address.startswith(FLOW_MARKS) else None
+
+
+def tell_moved(place: SystemPlace, now: SystemPlace | None) -> bool:
+    """A Tell's place moved only when the record goes by a flow, a flow is connected now, and the
+    two differ (ADR 0063, section 5). A record goes by the flow it named, or, with none, by the
+    first flow connected after it. One that named none and has no first flow yet goes by the one
+    connected now. A host named before ADR 0063 with no flow beside it is no flow at all, so any
+    flow connected now differs from it."""
+    connected = None if now is None else flow_of(now)
+    if connected is None:
+        return False
+    if (named := flow_of(place)) is not None:
+        return named != connected
+    if place.first is not None:
+        return place.first.mark != connected
+    return place.address != TELL_NONE
+
+
+def tell_connectors(described: Described | None, savers: Mapping[str, UserId]) -> frozenset[UserId]:
+    """Who connected the Tell flow a record whose Tell named no flow goes by: its first flow's
+    connector, and whoever connected the flow in use now. Each came after the press, so each is
+    a party to it (Fable m2)."""
+    if described is None:
+        return frozenset()
+    nones = [p for p in described.systems if p.system in TELL_SYSTEMS and p.address == TELL_NONE]
+    found = {p.first.by for p in nones if p.first is not None and p.first.by is not None}
+    return frozenset(found | {savers[p.system] for p in nones if p.system in savers})
+
+
+def tell_words(place: SystemPlace) -> str:
+    """A Tell's place in words, by the flow it goes by, never by its mark or an address."""
+    end = place.end if flow_of(place) is not None else None
+    if flow_of(place) is not None:
+        return "the flow set when the platform was deployed" if end is None else f"flow …{end}"
+    if place.first is not None:
+        return "a flow" if place.first.end is None else f"flow …{place.first.end}"
+    if place.address == TELL_NONE:
+        return "not connected"
+    return "a flow that isn’t connected now"
+
+
+def tell_said(place: SystemPlace, zone: ZoneInfo) -> str | None:
+    """The deploy approval page's words for a Tell's place (ADR 0063, section 4). None for any
+    other system."""
+    if place.system not in TELL_SYSTEMS:
+        return None
+    first = place.first
+    if place.address == TELL_NONE and first is None:
+        return "Teams isn’t connected. Once it is, posts go out with no new approval."
+    said = f"Teams, through {tell_words(place)}"
+    if place.address == TELL_NONE and first is not None:
+        at = first.at.astimezone(zone)
+        by = first.by_name or "someone"
+        return f"{said}, connected by {by} on {at.day} {at:%b}, after this deploy."
+    return said
+
+
+def _moved(place: SystemPlace, now: SystemPlace | None) -> bool:
+    if place.system in TELL_SYSTEMS:
+        return tell_moved(place, now)
+    return now != place
+
+
+def moved_places(
+    described: Described | None, held: Mapping[str, SystemPlace]
+) -> list[tuple[SystemPlace, SystemPlace]]:
+    """Each system a record names whose address or account the platform holds otherwise now
+    (ADR 0061, section 4), or, for a Tell's place, whose flow differs (`tell_moved`), as the record
+    names it and as it is held now. A record not yet described names none."""
+    if described is None:
+        return []
+    return [
+        (place, held.get(place.system, SystemPlace(place.system, None, None)))
+        for place in described.systems
+        if _moved(place, held.get(place.system))
+    ]
+
+
+def still_in_place(described: Described | None, held: Mapping[str, SystemPlace]) -> bool:
+    """Every system a record names still has the address and account it names, as "Hold one
+    meaning of deployed version" asks, or, for a Tell's place, the same flow. A system recorded
+    with no address is never in place, since nothing says where it pointed, and nor is a record
+    not yet described. DG7 asks this at a run's first call."""
+    return described is not None and all(
+        place.address is not None and not _moved(place, held.get(place.system))
+        for place in described.systems
+    )
+
+
+def jira_again(
+    before: Sequence[SystemPlace], now: Sequence[SystemPlace]
+) -> tuple[SystemPlace, ...]:
+    """A record's systems once its Jira is described again (builder 0044): every other system at
+    the place the record named, and Jira's two identities as described now. A version described
+    now with no Jira keeps the Jira it named, which the sweep finds moved if it did."""
+    jira = tuple(p for p in now if p.system in JIRA_IDENTITIES) or tuple(
+        p for p in before if p.system in JIRA_IDENTITIES
+    )
+    return (*(p for p in before if p.system not in JIRA_IDENTITIES), *jira)
+
+
+def ends_at_a_press(going: Deploy, off: ApprovalOffFlip | None) -> bool:
+    """A press ends the deploy on its way, and starts a new one, when the switch has changed
+    what that deploy waits for (ADR 0061, section 2). With the switch off, one still waiting for
+    an Approver goes at once. With it on, one pressed with approval off that gave up asks an
+    Approver: pressing again must never take it live with no yes. One still trying is left to
+    finish as it was pressed, since a step may be running. One that waits for a new press since
+    builder 0044 always ends."""
+    if going.press_again:
+        return True
+    if off is not None:
+        return going.state == "waiting"
+    return going.approval == "off" and going.gave_up
+
+
+def write_words(write: AskedWrite, asks: Mapping[str, AskStep]) -> str:
+    """How the deploy approval page says whether the write waits for an Approver on each run,
+    and for how many. One no step guards waits for nobody, and one a step guards on some paths
+    only says some paths skip it. A trigger that registers itself says so instead, since nothing
+    asks before a run starts."""
+    if write.registers_in is not None:
+        return f"starts runs from {write.registers_in} and registers itself there"
+    if not write.asked:
+        guarded = any(step.block == write.block for ask in asks.values() for step in ask.guards)
+        return SKIPPED_WORDS if guarded else NO_STEP_WORDS
+    return ASKED_WORDS if write.approvers == 1 else TWO_ASKED_WORDS
+
+
+AGAIN: Final = "again_"
+"""How the subject of a Deploy to live again starts: its workflow's id follows."""
+
+
+def again_of(use_case_id: str) -> str:
+    """The subject Deploy to live again files its deploys and their approvals under."""
+    return f"{AGAIN}{use_case_id}"
+
+
+async def deploying_again(conn: Connection, use_case_id: str) -> bool:
+    """Deploy to live again is on its way for the workflow. Until its record reaches on, the
+    record that counts still names the places the sweep found moved."""
+    row = await (
+        await conn.execute(
+            "SELECT 1 FROM builder.deploys WHERE use_case_id = %s AND subject_id = %s"
+            " AND state = ANY(%s)",
+            (use_case_id, again_of(use_case_id), sorted(GOING)),
+        )
+    ).fetchone()
+    return row is not None
+
+
+async def newest_and_going(conn: Connection, use_case_id: str) -> tuple[Deploy | None, bool]:
+    """The workflow's newest deploy, whatever its state, and whether a deploy of it is on its
+    way, as a draft test run's press and each of its calls read them (ADR 0061, amended 6 Dec
+    2026)."""
+    row = await (
+        await conn.execute(
+            "SELECT * FROM builder.deploys WHERE use_case_id = %s"
+            " ORDER BY pressed_at DESC, deploy_id DESC LIMIT 1",
+            (use_case_id,),
+        )
+    ).fetchone()
+    return (None if row is None else _deploy(row)), await _going(conn, use_case_id) is not None
+
+
+async def reached_at(conn: Connection, deploy_id: str, state: DeployState) -> datetime | None:
+    """When the deploy reached the state, from its log."""
+    row = await (
+        await conn.execute(
+            "SELECT min(at) AS at FROM builder.deploy_steps WHERE deploy_id = %s AND state = %s",
+            (deploy_id, state),
+        )
+    ).fetchone()
+    return None if row is None else row["at"]
+
+
+async def waiting_for_an_approver(conn: Connection, use_case_ids: Sequence[str]) -> set[str]:
+    """The workflows among these whose Deploy to live waits for an Approver's decision, as a
+    drafted workflow's card reads Waiting for approval for the same deploy state."""
+    if not use_case_ids:
+        return set()
+    rows = await (
+        await conn.execute(
+            "SELECT use_case_id FROM builder.deploys WHERE use_case_id = ANY(%s)"
+            " AND state = 'waiting'",
+            (list(use_case_ids),),
+        )
+    ).fetchall()
+    return {row["use_case_id"] for row in rows}
+
+
+async def _going(conn: Connection, use_case_id: str) -> Deploy | None:
+    row = await (
+        await conn.execute(
+            "SELECT * FROM builder.deploys WHERE use_case_id = %s AND state = ANY(%s)",
+            (use_case_id, sorted(GOING)),
+        )
+    ).fetchone()
+    return None if row is None else _deploy(row)
+
+
+async def _insert(
+    uow: UnitOfWork,
+    deploy_id: str,
+    pressing: Pressing,
+    person: Principal,
+    off: ApprovalOffFlip | None,
+    described: Described,
+) -> None:
+    await uow.conn.execute(
+        "INSERT INTO builder.deploys (deploy_id, use_case_id, subject_id, revision,"
+        " digest, state, pressed_by, pressed_at, approval, approval_off_by,"
+        " approval_off_at, systems, writes, asks, next_at)"
+        " VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)",
+        (
+            deploy_id,
+            pressing.use_case_id,
+            pressing.subject_id,
+            pressing.revision,
+            pressing.digest,
+            "pressed" if off is None else "approval_off",
+            person.user_id,
+            uow.now,
+            "asked" if off is None else "off",
+            None if off is None else off.by,
+            None if off is None else off.at,
+            _systems_json(described.systems),
+            _writes_json(described.writes),
+            _asks_json(described.asks),
+            None if off is None else uow.now,
+        ),
+    )
+    await _log(uow.conn, deploy_id, "pressed", person.user_id, uow.now)
+    if off is not None:
+        await _log(uow.conn, deploy_id, "approval_off", person.user_id, uow.now)
+
+
+async def _again(conn: Connection, deploy: Deploy, by: UserId, now: datetime) -> None:
+    """A press on a deploy that gave up tries its step again, and the log names who pressed. A
+    press on one held for a press makes it theirs: its steps run in their name."""
+    fields: dict[str, object] = {"gave_up_at": None, "attempt": 0, "error": None, "next_at": now}
+    if deploy.held_for_a_press:
+        fields |= {"pressed_by": by, "pressed_at": now}
+    await conn.execute(
+        _update(fields, "deploy_id = %(deploy_id)s"), {**fields, "deploy_id": deploy.deploy_id}
+    )
+    await _log(conn, deploy.deploy_id, "pressed", by, now)
+
+
+async def _log(
+    conn: Connection, deploy_id: str, state: DeployState, by: UserId | None, at: datetime
+) -> None:
+    """One row for each state a deploy reaches, and one for each press, which may come again."""
+    await conn.execute(
+        "INSERT INTO builder.deploy_steps (deploy_id, state, by, at) VALUES (%s, %s, %s, %s)"
+        " ON CONFLICT DO NOTHING",
+        (deploy_id, state, by, at),
+    )
+
+
+_ONE_JIRA: Final = """
+    UPDATE builder.deploys d SET
+        systems = NULL,
+        systems_before = CASE WHEN d.press_again OR d.state IN ('waiting', 'approved') THEN NULL
+            ELSE d.systems END,
+        press_again = d.press_again OR d.state IN ('waiting', 'approved')
+    WHERE d.state = ANY(%(states)s) AND d.systems_before IS NULL AND EXISTS (
+        SELECT 1 FROM jsonb_array_elements(d.systems) s WHERE s ->> 'system' = 'Jira'
+    ) AND NOT EXISTS (
+        SELECT 1 FROM jsonb_array_elements(d.systems) s WHERE s ->> 'system' = %(writer)s
+    ) AND EXISTS (
+        SELECT 1 FROM jsonb_array_elements(d.writes) w
+        WHERE COALESCE((w ->> 'ours')::boolean, true)
+    ) AND NOT EXISTS (
+        SELECT 1 FROM builder.use_cases u
+        WHERE u.use_case_id = d.use_case_id AND u.changed_outside_at IS NOT NULL
+    )
+"""
+"""As builder 0044, for a record that names one Jira and a write of ours. A record from before
+DG10 names only ours, with no "ours" kept."""
+
+
+_OLD_STEPS: Final = """
+    UPDATE builder.deploys SET asks = NULL
+    WHERE asks IS NOT NULL AND state = ANY(%(states)s) AND EXISTS (
+        SELECT 1 FROM jsonb_each(asks) AS step WHERE NOT step.value ? 'after_a_proposal'
+    )
+"""
+"""As builder 0050, for a record whose steps don't say whether a proposal comes before each."""
+
+
+def _first(found: object) -> FirstFlow | None:
+    first = _object(found)
+    if not first.get("mark") or not first.get("at"):
+        return None
+    by = first.get("by")
+    return FirstFlow(
+        str(first["mark"]),
+        first.get("end"),
+        None if by is None else UserId(str(by)),
+        first.get("by_name"),
+        datetime.fromisoformat(str(first["at"])),
+    )
+
+
+def _places(rows: Sequence[Mapping[str, Any]]) -> tuple[SystemPlace, ...]:
+    return tuple(
+        SystemPlace(s["system"], s["address"], s["account"], s.get("end"), _first(s.get("first")))
+        for s in rows
+    )
+
+
+def place_json(place: SystemPlace) -> dict[str, Any]:
+    kept: dict[str, Any] = {
+        "system": place.system,
+        "address": place.address,
+        "account": place.account,
+    }
+    if place.end is not None:
+        kept["end"] = place.end
+    if (first := place.first) is not None:
+        kept["first"] = {
+            "mark": first.mark,
+            "end": first.end,
+            "by": first.by,
+            "by_name": first.by_name,
+            "at": first.at.isoformat(),
+        }
+    return kept
+
+
+def _systems_json(systems: Sequence[SystemPlace]) -> object:
+    return json([place_json(s) for s in systems])
+
+
+def _asked_writes(document: Mapping[str, Any]) -> tuple[AskedWrite, ...]:
+    feeds, approvers = fed_by(document), write_approvers(document)
+    return tuple(
+        AskedWrite(
+            w.block,
+            w.asked,
+            feeds.get(w.block, ()),
+            w.ours,
+            w.registers_in,
+            approvers.get(w.block, 1),
+        )
+        for w in asked_before_writes(document)
+    )
+
+
+def described_writes(document: Mapping[str, Any], report: WorkflowReport) -> tuple[AskedWrite, ...]:
+    """Each write as the record keeps it, with the Approvers its run's request asks: the most the
+    run's cards need or the step that guards it asks, as the report says (DG-ASK open point 5)."""
+    counts = {
+        a.block.text: a.decides.approvers for a in report.approves if isinstance(a.decides, EachRun)
+    }
+    return tuple(
+        replace(w, approvers=max(w.approvers, counts.get(w.block, 1)))
+        for w in _asked_writes(document)
+    )
+
+
+def _writes_json(writes: Sequence[AskedWrite]) -> object:
+    return json(
+        [
+            {
+                "block": w.block,
+                "asked": w.asked,
+                "from": list(w.fed_by),
+                "ours": w.ours,
+                "registers_in": w.registers_in,
+                "approvers": w.approvers,
+            }
+            for w in writes
+        ]
+    )
+
+
+_asks_adapter: Final = TypeAdapter(dict[str, AskStep])
+
+
+def _asks_json(asks: Mapping[str, AskStep]) -> object:
+    return json(_asks_adapter.dump_python(dict(asks), mode="json"))
+
+
+def _deploy(row: Mapping[str, Any]) -> Deploy:
+    described = None
+    if row["systems"] is not None and row["writes"] is not None:
+        described = Described(
+            _places(row["systems"]),
+            tuple(
+                AskedWrite(
+                    w["block"],
+                    bool(w["asked"]),
+                    tuple(w.get("from", ())),
+                    w.get("ours", True),
+                    w.get("registers_in"),
+                    w.get("approvers", 1),
+                )
+                for w in row["writes"]
+            ),
+        )
+    return Deploy(
+        deploy_id=row["deploy_id"],
+        use_case_id=row["use_case_id"],
+        subject_id=row["subject_id"],
+        revision=row["revision"],
+        digest=row["digest"],
+        state=row["state"],
+        pressed_by=UserId(row["pressed_by"]),
+        pressed_at=row["pressed_at"],
+        approval=row["approval"],
+        approval_id=None if row["approval_id"] is None else ApprovalId(row["approval_id"]),
+        approved_by=None if row["approved_by"] is None else UserId(row["approved_by"]),
+        approval_off_by=None if row["approval_off_by"] is None else UserId(row["approval_off_by"]),
+        approval_off_at=row["approval_off_at"],
+        version=row["version"],
+        n8n_workflow_id=row["n8n_workflow_id"],
+        n8n_version_id=row["n8n_version_id"],
+        settings=row["settings"],
+        run_digest=row["run_digest"],
+        described=described,
+        test_run_id=row["test_run_id"],
+        words=row["words"],
+        gave_up=row["gave_up_at"] is not None,
+        held_for_a_press=row["state"] in WORKED
+        and row["next_at"] is None
+        and row["gave_up_at"] is None,
+        carried_path=row["carried_path"],
+        carried_from=row["carried_from"],
+        asks=None if row["asks"] is None else _asks_adapter.validate_python(row["asks"]),
+        systems_before=None if row["systems_before"] is None else _places(row["systems_before"]),
+        press_again=row["press_again"],
+    )

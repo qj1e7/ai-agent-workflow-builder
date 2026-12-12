@@ -199,7 +199,7 @@ async def test_when_the_runtime_does_not_answer_the_answer_is_not_checked(
     finder.answer = RuntimeDown("The agent runtime answered 503")
     body = (await find(client, "Redis")).json()
     assert body["status"] == "not_checked"
-    assert body["message"].startswith("I couldn't ask the agent runtime just now")
+    assert body["message"].startswith("I couldn’t ask the agent runtime just now")
     assert "503" not in body["message"]
 
 
