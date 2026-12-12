@@ -49,7 +49,7 @@ from platform_api.orchestration.sandbox import copy_owner
 from platform_api.shared import TEAM_TIME_ZONE, Principal
 from tests.support import ALICE, BOB, CAROL
 from tests.test_drafted_refinements import KEY, Models, Runtime, failing, passing
-from tests.test_drafted_simulations import Driver
+from tests.test_drafted_simulations import Driver, graded_before
 from tests.test_drafted_workflows import Editors, Rules, Sandbox
 from tests.test_fix_after_a_change import document_of
 from tests.test_fix_approval import CAUSE, PROPOSE, READ, FixLab, fix_lab
@@ -661,6 +661,42 @@ async def test_a_fix_that_gave_up_says_so_when_pressed_again(lab: Lab):
 
     assert getattr(refused, "words", None) == TRIED_ONCE
     assert (await lab.view())["refinement"]["state"] == "gave_up"
+
+
+async def test_a_fix_that_gave_up_on_a_result_since_tried_again_is_offered_again(lab: Lab):
+    """Browser check of 025bc0203: a fix that gave up on a practice result an older grade graded
+    still held the change once that result was tried again, so the panel kept "I couldn’t fix
+    it" and Fix it for me never came back. A fix that ended with nothing kept holds the candidate
+    only while the result it worked from is the one shown."""
+    await lab.checked()
+    await lab.call_start(ALICE)
+    fix_id = await lab.fix_id()
+    back = FixHandedBackData(fix_id=fix_id, why="widened", widened_by="cant_check")
+    assert await lab.refinements.note(CHANGE, fix_id, back) is None
+    assert (await lab.view())["refinement"]["state"] == "gave_up"
+
+    lab.fix_lab.clock.later(minutes=1)
+    async with lab.fix_lab.db.connection("builder") as conn:
+        found = await (
+            await conn.execute("SELECT digest FROM builder.changes WHERE change_id = %s", (CHANGE,))
+        ).fetchone()
+    assert found is not None
+    await graded_before(lab.fix_lab.db, found["digest"])
+    lab.driver.answers = [failing()]
+    assert (await lab.view())["simulation"]["state"] == "running", "tried again as it is read"
+    await lab.simulations.settle()
+
+    shown = (await lab.view())["refinement"]
+    assert shown == {
+        "state": "offered",
+        "said": OFFERED,
+        "rounds": [],
+        "revision": None,
+        "ends_by": None,
+        "can_start": True,
+    }
+    assert (await lab.call_start(ALICE))["refinement"]["state"] == "refining"
+    assert len(lab.runtime.started) == 2
 
 
 async def test_a_fix_that_never_tried_a_change_never_says_a_change_failed(lab: Lab):

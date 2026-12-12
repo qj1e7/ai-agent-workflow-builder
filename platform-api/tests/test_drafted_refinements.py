@@ -64,7 +64,7 @@ from platform_api.orchestration.simulation_gateway import (
 )
 from tests.conftest import PostgresUrls
 from tests.support import LOCAL_ENV
-from tests.test_drafted_simulations import Bench, Driver, bench_of, case
+from tests.test_drafted_simulations import Bench, Driver, bench_of, case, graded_before
 
 pytestmark = pytest.mark.anyio
 
@@ -318,6 +318,29 @@ async def test_one_refinement_at_a_time_and_once_for_each_revision(lab: Lab):
     assert await lab.refinements.note(view["drafted_id"], fix_id, gone) is None
     after = await lab.refine(view)
     assert (after.status_code, after.json()["detail"]) == (409, TRIED)
+
+
+async def test_a_refinement_that_gave_up_on_a_result_since_tried_again_is_offered_again(lab: Lab):
+    """Browser check of 025bc0203: a refinement that gave up held its revision for good, so once
+    its Check was tried again, as a result an older grade graded is, Refine it never came back.
+    One that ended with nothing kept holds the revision only while the result it worked from is
+    the one shown. On that result it still holds (`test_one_refinement_at_a_time_...`)."""
+    view = await lab.checked()
+    assert (await lab.refine(view)).status_code == 200
+    drafted_id, fix_id = view["drafted_id"], lab.runtime.started[0].request.fix_id
+    gone = FixHandedBackData(fix_id=fix_id, why="no_progress")
+    assert await lab.refinements.note(drafted_id, fix_id, gone) is None
+    assert (await lab.bench.read(drafted_id, "alice"))["refinement"]["state"] == "gave_up"
+
+    [digest] = await lab.bench.digests()
+    await graded_before(lab.bench.db, digest)
+    await lab.bench.read(drafted_id, "alice")
+    await lab.bench.drafted.settle()
+
+    shown = (await lab.bench.read(drafted_id, "alice"))["refinement"]
+    assert (shown["state"], shown["can_start"]) == ("offered", True)
+    assert (await lab.refine(view)).status_code == 200
+    assert len(lab.runtime.started) == 2
 
 
 async def test_only_an_operator_starts_a_refinement(lab: Lab):
