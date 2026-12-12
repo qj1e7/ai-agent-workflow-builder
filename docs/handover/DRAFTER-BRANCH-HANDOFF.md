@@ -51,7 +51,7 @@ scripts/local-up.sh                  # builds and starts the app and the sandbox
 
 | ID | Date | Issue | Status |
 |---|---|---|---|
-| I22 | 12 Dec | The 12 Dec walk: Bob's change page shows failed practice cases below Approve, and three wordings are wrong | In review |
+| I22 | 12 Dec | The 12 Dec walk: Bob's change page shows failed practice cases below Approve, and three wordings are wrong | In review (#456) |
 | I21 | 12 Dec | A practice run that got no answer can't be tried again | Open, after `main` |
 | I20 | 12 Dec | Several presses of Deploy to live at the same moment can fail | Open, known issue |
 | I19 | 12 Dec | An approval request can outlive its deploy, and its Teams card can still say Approved | Open, known issue |
@@ -90,7 +90,7 @@ scripts/local-up.sh                  # builds and starts the app and the sandbox
   - A draft's Versions said "Published again" for an edit kept from the sandbox, though the draft was never live. After it went live, version 1 said "The version it was turned on with", though a later version was turned on.
   - The note on each n8n workflow said an Approver says yes "in Teams". It is in the Portal since #439.
 - **Expected:** Bob reads the practice run, failed cases too, before the buttons, as on a draft's page. The other words say what is true.
-- **Status:** In review
+- **Status:** In review (#456)
 
 ### I21: A practice run that got no answer can't be tried again
 
