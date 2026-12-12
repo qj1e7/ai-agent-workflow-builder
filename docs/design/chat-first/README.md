@@ -525,3 +525,15 @@ Test run shows only when a press would start one. It goes while a try is going, 
 Where to click: draft one of the sample drafts as Alice, answer its questions, then press Test run. Press Deploy to live, and Test run is gone.
 
 New words: none on the sketch. A press that comes too late says "It’s on its way to live, so its practice result stays as it is." or "Deploy to live tested it since, so it isn’t tried on practice systems again."
+
+## Edit a Planner-built draft in the sandbox, 12 Dec 2026 (ADR 0058, I1)
+
+A draft the Planner laid out offers Edit in the sandbox beside Deploy to live, for an Operator with n8n access. The app shows it on the draft's page. The copy holds the draft's own blocks, and nothing about a live version is said, since there is none. Done keeps the copy as the draft's next version, tries it on practice systems and says which version it kept. The panel leaves with the copy, so the line is the page's own message.
+
+- A version that can't run on the platform is refused at Done, with why, and the copy stays open to fix.
+- A Deploy to live that waits for an Approver ends at Done, since it asked about the version before. Opening the copy changes nothing.
+- Everyone who edited the draft is a party to its Deploy to live, so none of them can approve it.
+
+Where to click: view as "Alice, with n8n access", set up a release check from Home, then press Edit in the sandbox and Done in the sandbox on its card.
+
+New words: "Kept as version 2 of the draft. Deploy it to live when it’s ready." The refusal at Done and "Open in your sandbox copy." are the words a live workflow's change has.

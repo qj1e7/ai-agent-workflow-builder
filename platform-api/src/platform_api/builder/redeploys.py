@@ -546,7 +546,7 @@ async def _in_use(conn: Connection, use_case_id: str, deleted_too: bool = False)
     """The version in use of a workflow the platform's n8n carries."""
     row = await (
         await conn.execute(
-            "SELECT u.use_case_id, u.paused_at, u.paused_by, u.deleted_at, u.deleted_by,"
+            "SELECT u.use_case_id, u.owner, u.paused_at, u.paused_by, u.deleted_at, u.deleted_by,"
             " u.draft, u.changed_outside_at, u.changed_outside, u.n8n_workflow_id,"
             " v.version, v.name, v.document, v.digest, v.n8n_version_id, v.published_by, v.also"
             " FROM builder.use_cases u JOIN builder.use_case_versions v"
@@ -559,7 +559,9 @@ async def _in_use(conn: Connection, use_case_id: str, deleted_too: bool = False)
         return None
     if row["deleted_at"] is not None and not deleted_too:
         return None
-    authors = {UserId(a.by) for a in authors_from(row["also"]) if a.by is not None}
+    # A Planner layout's version names no author, so whoever described it is one as its owner.
+    authors = {UserId(row["owner"])}
+    authors |= {UserId(a.by) for a in authors_from(row["also"]) if a.by is not None}
     if row["published_by"] is not None:
         authors.add(UserId(row["published_by"]))
     return InUse(
