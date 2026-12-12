@@ -34,7 +34,7 @@ from platform_api.builder.versions import (
     settings_as_n8n_runs,
     when_of,
 )
-from platform_api.db import Connection
+from platform_api.db import Connection, Database
 from platform_api.db import json as as_json
 from platform_api.orchestration import whole_numbers, zone_name
 from platform_api.shared import UserId
@@ -360,3 +360,15 @@ async def join_when(
         " WHERE use_case_id = %s AND version = %s",
         (work_json(now), authors_json(authors_in(now)), use_case_id, version),
     )
+
+
+async def join_first(
+    db: Database, use_case_id: str, version: int, people: Iterable[UserId]
+) -> None:
+    """`join_when` in a transaction of its own, committed before a schedule saves in
+    orchestration's: so a save whose step is lost after the schedule saved still keeps whoever
+    owned it a party, and a join whose save is lost only refuses more. It takes a second
+    connection while the caller holds one (I20). The caller holds the workflow's lock but has
+    not changed `version`'s row, which this locks."""
+    async with db.transaction("builder") as uow:
+        await join_when(uow.conn, use_case_id, version, people)
