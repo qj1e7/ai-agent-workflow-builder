@@ -57,6 +57,9 @@ export async function showEvery(list: Locator, rows: Locator): Promise<number> {
  * sketch, so this is the number the strip, the Planner's answer and an Approver's Home heading must match.
  */
 export async function needsOnWorkflows(page: Page): Promise<number> {
+  // Home's strip is a region named Needs you too, so the rows are read only once Workflows has replaced Home (12 Dec: after a click on
+  // the rail, the address changed before the page did, and Home's rows were counted, then none).
+  await expect(page.getByRole('main').getByRole('heading', { level: 1, name: 'Workflows' })).toBeVisible()
   const section = page.getByRole('main').getByRole('region', { name: 'Needs you' })
   await expect(section.locator('li[data-home-item]').first()).toBeVisible()
   return showEvery(section, section.locator('li[data-home-item]'))

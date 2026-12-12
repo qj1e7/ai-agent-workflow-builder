@@ -63,6 +63,23 @@ describe('the approval page for a change to a live workflow', () => {
     expect(words).not.toContain('practice cases')
   })
 
+  it('puts the practice run above the buttons, so a failed case is read before the yes (12 Dec walk)', () => {
+    const words = text(draw(CHANGE))
+    const at = (said: string) => words.indexOf(said)
+    expect(at('Practice run: 1 of 6 cases failed, 1 not tried')).toBeGreaterThan(at('Nothing looks risky.'))
+    expect(at('Practice run: 1 of 6 cases failed, 1 not tried')).toBeLessThan(at('Approve and deploy'))
+    expect(words.split('Practice run:').length - 1, 'said once, not again under the checks').toBe(1)
+    expect(words).toContain('Deploy to live tests it once more first.')
+  })
+
+  it('no longer says what Deploy to live will do once the Approver decided (12 Dec walk)', () => {
+    const approved = { ...CHANGE, approval: { ...CHANGE.approval, status: 'approved' as const, decided_by: 'Bob' }, you_can_decide: false, set_up: null, after_yes: { state: 'live' as const, words: 'Version 2 is live.' } }
+    const words = text(draw(approved))
+    expect(words).toContain('Practice run: 1 of 6 cases failed, 1 not tried')
+    expect(words).not.toContain('Deploy to live tests it once more first.')
+    expect(words).not.toContain('You decide.')
+  })
+
   it('offers Approve and Decline to an Approver who may decide, and says nothing about two Approvers', () => {
     expect(buttons(draw(CHANGE))).toEqual(expect.arrayContaining(['Approve and deploy', 'Decline']))
     expect(text(draw(CHANGE))).not.toContain('Two Approvers')

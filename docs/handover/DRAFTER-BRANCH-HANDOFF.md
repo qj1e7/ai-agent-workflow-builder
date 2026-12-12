@@ -51,26 +51,28 @@ scripts/local-up.sh                  # builds and starts the app and the sandbox
 
 | ID | Date | Issue | Status |
 |---|---|---|---|
-| I20 | 12 Dec | Several presses of Deploy to live at the same moment can fail | Open |
+| I22 | 12 Dec | The 12 Dec walk: Bob's change page shows failed practice cases below Approve, and three wordings are wrong | In review (#456) |
+| I21 | 12 Dec | A practice run that got no answer can't be tried again | Open, after `main` |
+| I20 | 12 Dec | Several presses of Deploy to live at the same moment can fail | Open, known issue |
 | I19 | 12 Dec | An approval request can outlive its deploy, and its Teams card can still say Approved | Open, known issue |
 | I18 | 12 Dec | A repo that moves after approval changes what a live workflow reads, and nobody is told | Open, after `main` |
 | I17 | 9 Dec | The full e2e suite fails on this branch | Fixed (#429 to #448). `scans` passes after the squash |
 | I16 | 9 Dec | The e2e mock model can't draft a fix, so a local walk never sees one succeed | Open |
 | I15 | 9 Dec | Opening a change again after Fix it for me loses the fix | Open |
 | I14 | 9 Dec | 15 platform-api tests fail on Windows | Open |
-| I13 | 9 Dec | False "I didn't follow this part" for "js" in "react js" | Merged (#442), to walk |
-| I12 | 9 Dec | Drafted workflows not set up are listed on Workflows but not counted | Merged (#444), to walk |
+| I13 | 9 Dec | False "I didn't follow this part" for "js" in "react js" | Merged (#442), walked 12 Dec |
+| I12 | 9 Dec | Drafted workflows not set up are listed on Workflows but not counted | Merged (#444), walked 12 Dec |
 | I11 | 9 Dec | `scripts/local-up.sh` stops at the isolation check on Windows | Open |
-| I10 | 9 Dec | The GitHub check says "didn't answer" for a repo that moved | Merged (#445), to walk |
-| I9 | 9 Dec | Saving a schedule on a live workflow can turn it off | Merged (#426), to walk |
-| I8 | 9 Dec | A schedule set on a draft is lost at Deploy to live | Merged (#427), to walk |
+| I10 | 9 Dec | The GitHub check says "didn't answer" for a repo that moved | Merged (#445), walked 12 Dec |
+| I9 | 9 Dec | Saving a schedule on a live workflow can turn it off | Merged (#426), walked 12 Dec |
+| I8 | 9 Dec | A schedule set on a draft is lost at Deploy to live | Merged (#427), walked 12 Dec |
 | I7 | 8 Dec | Run now is hidden in More actions | Done (5e72ee3f) |
-| I6 | 8 Dec | A draft has no Test run before Deploy to live | In review (#419) |
+| I6 | 8 Dec | A draft has no Test run before Deploy to live | Merged (#419), walked 12 Dec |
 | I5 | 8 Dec | Unfinished Planner cards show as extra rows in Workflows | Done (47e4ff04) |
-| I4 | 8 Dec | Fix it for me waits for a failed deploy, even when practice already failed | Merged (#420), to walk. Follow-up in review |
+| I4 | 8 Dec | Fix it for me waits for a failed deploy, even when practice already failed | Merged (#420, #452), walked 12 Dec |
 | I3 | 7 Dec | A sandbox change doesn't say what changed before Deploy to live | Done (0be3e1ed) |
-| I2 | 7 Dec | The Approver's Deploy to live page is too wordy | In review (#418), one fix asked |
-| I1 | 7 Dec | A Planner-built draft can't be edited in the sandbox | In review (#422) |
+| I2 | 7 Dec | The Approver's Deploy to live page is too wordy | Merged (#418), walked 12 Dec |
+| I1 | 7 Dec | A Planner-built draft can't be edited in the sandbox | Merged (#422), walked 12 Dec |
 | I0 | 6 Dec | False "I didn't follow this part" on a release check | Done (65d76dbc) |
 
 **Order (9 Dec):**
@@ -80,10 +82,28 @@ scripts/local-up.sh                  # builds and starts the app and the sandbox
 3. Then the other **Decided, to do** issues from the top: I13, I12, I10, I6, I4, I1. I13, I12 and I10 are merged (11 Dec). I6, I4 and I1 are in review.
 4. Last, I17. It blocks only the merge into `main`.
 
+### I22: What the 12 Dec walk found
+
+- **What the walk saw:** found in the walk of I1 to I13, as Carol and Bob, with the stand-in model.
+  - Bob's page for a change said "Nothing looks risky." just above Approve and deploy. The failed practice cases sat below the buttons.
+  - Bob's page still said "Deploy to live tests it once more first" after he approved.
+  - A draft's Versions said "Published again" for an edit kept from the sandbox, though the draft was never live. After it went live, version 1 said "The version it was turned on with", though a later version was turned on.
+  - The note on each n8n workflow said an Approver says yes "in Teams". It is in the Portal since #439.
+- **Expected:** Bob reads the practice run, failed cases too, before the buttons, as on a draft's page. The other words say what is true.
+- **Status:** In review (#456)
+
+### I21: A practice run that got no answer can't be tried again
+
+- **What the walk saw:** when the practice systems were busy and didn't answer, the change said nothing was tried, with no Try again. Pressing Done again kept that result. Deploy to live was still allowed.
+- **Expected:** Try again, and Done runs practice again.
+- **Decision (team lead, 12 Dec):** after `main`. It is rare, and nothing unsafe happens.
+- **Status:** Open
+
 ### I20: Several presses of Deploy to live at the same moment can fail
 
 - **What the team lead saw:** not seen by the team lead. Found in the safety review of #441: 7 presses of Deploy to live at the same moment use up the platform's database connections, and some of them fail after 30 seconds. It was there before #441.
 - **Expected:** each press is answered, or says at once that the platform is busy.
+- **Decision (team lead, 12 Dec):** log it as a known issue, and fix it after `main`. It takes many presses at once, and nothing wrong goes live.
 - **Status:** Open
 
 ### I19: An approval request can outlive its deploy
@@ -246,8 +266,9 @@ scripts/local-up.sh                  # builds and starts the app and the sandbox
   3. Keep Fix it for me after a failed deploy test run as it is.
 - **Steps:** this widens when Fix it for me runs, so amend ADR 0055 first, then build test first and get a safety review (no write, approval stays at Deploy to live, nobody approves their own fix). Walk it as Carol, then Bob.
 - **Done when:** Carol sees Fix it for me beside the 3 failed cases, the fix's read-back passes all 6, and Deploy to live still needs Bob.
-- **Status:** Merged (#420). A follow-up passes `SIMULATION_MODEL` to platform-api in `deploy/compose.yaml`, so the button can be turned on there, and stops the panel saying "Fixed" when the fixed version fails a case as it is checked again.
-- **Real-model walk (12 Dec):** on #450, a second build of I4 that was closed once #420 merged. Claude Sonnet 5.5 fixed two broken changes in one round each (6 of 6 cases), at $0.16 to $0.18 a fix. The person who asked for a fix couldn't approve its Deploy to live, and Bob could. #420 itself still needs a walk as Carol, then Bob.
+- **Status:** Merged (#420, then #452). #452 passes `SIMULATION_MODEL` to platform-api in `deploy/compose.yaml`, so the button can be turned on there, and stops the panel saying "Fixed" when the fixed version fails a case as it is checked again.
+- **Real-model walk (12 Dec):** on #450, a second build of I4 that was closed once #420 merged. Claude Sonnet 5.5 fixed two broken changes in one round each (6 of 6 cases), at $0.16 to $0.18 a fix. The person who asked for a fix couldn't approve its Deploy to live, and Bob could.
+- **Walk (12 Dec):** #420 and #452 together, with the stand-in model. Under 4 of 6 failed cases Carol saw the offer and Bob didn't. The stand-in can't draft a fix (I16), so the fix gave up, and a second press said it was tried already. Carol couldn't approve the Deploy to live, and Bob could.
 
 ### I3: Show what changed before Deploy to live
 

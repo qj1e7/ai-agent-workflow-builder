@@ -2349,8 +2349,10 @@ function chgView(id) {
     <div class="pv-head"><div><p class="pv-kind">${nw('Deploy to live, a change from Alice’s sandbox copy')}</p><h3>${n.name}</h3></div><span class="pill lg" data-s="${ps}">${pt}</span></div>
     <div class="pv-sec"><h4>${nw('What changed')}</h4><ul class="caps">${c.lines.map(([k, t]) => `<li><b>${k}</b> ${t}</li>`).join('')}</ul><p class="small muted">${nw(`Version ${n.ver} keeps running until an Approver says yes.`)}</p></div>
     <div class="pv-sec"><h4>${nw('What looks risky')}</h4>${risk}</div>
+    <!-- 12 Dec walk: the practice run sits above the buttons, as on a draft's page, so a failed case is read before the yes. -->
+    <div class="pv-ticks" role="group" aria-label="Practice run">${simTick()}</div>
     <div class="pv-foot">${foot}</div>
-    <div class="pv-sec"><h4>What the platform checked</h4><ul class="fx-sc"><li><span class="v ok">Passed</span><span>It passes the safety check.</span></li></ul>${simTick()}</div>
+    <div class="pv-sec"><h4>What the platform checked</h4><ul class="fx-sc"><li><span class="v ok">Passed</span><span>It passes the safety check.</span></li></ul></div>
   </div>`;
 }
 function chgDecide(ok) {
@@ -3331,7 +3333,7 @@ async function setupDraft(c) {
   paintDeployFoot(c);
   scroll();
 }
-const pNote = (d) => (d.noStep ? nw('There is no approval step, so nothing waits for an Approver on each run.') : 'I added an approval step. Before each ticket is made, an Approver must approve it in Teams.');
+const pNote = (d) => (d.noStep ? nw('There is no approval step, so nothing waits for an Approver on each run.') : 'I added an approval step. Before each ticket is made, an Approver must approve it in the Portal.');
 /* The card's last line: the waiting line, or the approval-off line, then Deploy to live. */
 function paintDeployFoot(c) {
   const d = W.drafts[c.dataset.parts];

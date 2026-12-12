@@ -293,7 +293,8 @@ const kindOf = (view: DeployApprovalView): string =>
 
 /**
  * What an Approver decides on for a draft, in the order they read it: the title and pill, a warning when a system it posts to isn't
- * connected, In short, the practice run in one line, what looks risky, then Decline or Approve and deploy. The settings, the
+ * connected, In short, what looks risky, the practice run in one line, a change's too, then Decline or Approve and deploy. Once decided,
+ * the practice line no longer says what Deploy to live will do. The settings, the
  * systems and the platform's checks are folded under that, in Details (ADR 0061, redrawn 6 Dec 2026). The buttons show only to someone who may
  * decide. Everyone else reads why not, in its place (principle 9).
  */
@@ -305,6 +306,8 @@ export function DeployApproval({ view }: { view: DeployApprovalView }) {
   const warning = notConnectedWords(report.touches)
   const risky = report.risky
   const gone = new Set(report.touches.filter((touch) => touch.not_connected && touch.system !== null).map((touch) => touch.system ?? ''))
+  // A change's practice run leads with the draft's, above the buttons, so a failed case is read before the yes (12 Dec walk).
+  const practice = view.simulation ?? view.change?.simulation ?? null
   return (
     <NamesAsText.Provider value>
       <div className={styles['page']}>
@@ -358,7 +361,7 @@ export function DeployApproval({ view }: { view: DeployApprovalView }) {
               </p>
             )}
           </section>
-          {view.simulation ? <SimulationResult simulation={{ ...view.simulation, can_try_again: false }} tryAgain={NO_TRY} closing="deploy" line /> : null}
+          {practice ? <SimulationResult simulation={{ ...practice, can_try_again: false }} tryAgain={NO_TRY} closing={waiting ? 'deploy' : 'none'} line /> : null}
         </div>
         {waiting ? (
           view.you_can_decide ? (

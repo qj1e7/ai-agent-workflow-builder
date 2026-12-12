@@ -246,7 +246,7 @@ def test_a_write_with_no_step_never_says_it_waits_for_approval(plan: LayoutPlan)
     """DG11's leftover: the n8n note, the report's step and the run line said every change waits
     for approval in Teams, though a write with no step before it waits for nobody."""
     for ask, note, tag in (
-        (True, "Each change to Jira waits for an Approver in Teams", WRITE_TAG_ASKED),
+        (True, "Each change to Jira waits for an Approver in the Portal", WRITE_TAG_ASKED),
         (False, "Changes to Jira are made with no approval on each run.", WRITE_TAG_UNASKED),
     ):
         laid = lay_out(replace(plan, ask_before_writes=ask))

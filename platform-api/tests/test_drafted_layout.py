@@ -202,7 +202,7 @@ def test_the_note_names_the_writes_that_wait_for_approval_and_none_where_it_chan
     assert "Jira" not in told
     assert told.endswith("Safe to change here: when it runs, and the words in a block.")
     assert ticket.endswith(
-        "A change to Jira waits for an Approver in Teams only where an Ask an Approver step "
+        "A change to Jira waits for an Approver in the Portal only where an Ask an Approver step "
         "stands before it."
     )
 

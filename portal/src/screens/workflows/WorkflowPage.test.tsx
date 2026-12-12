@@ -574,7 +574,7 @@ describe('the Versions list', () => {
   it('lists each version newest first, with when, who and what changed, as the prototype says it', () => {
     expect(versionsOf(render(CHANGED))).toBe(
       'Version 2, in use Today, 9:10. Alice changed when it runs from every weekday at 8:00 to every Monday at 8:00. ' +
-        'Version 1 The version it was turned on with.',
+        'Version 1 The version it was set up with.',
     )
   })
 

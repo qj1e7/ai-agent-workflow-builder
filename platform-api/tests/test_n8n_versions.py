@@ -351,7 +351,7 @@ def test_the_changes_are_a_plain_comparison_of_blocks_the_schedule_and_settings(
     ]
     rewired = {**before, "connections": {"Daily 8:00": {"main": [[{"node": "Create ticket"}]]}}}
     assert changes_between(before, rewired) == ["Changed how the blocks connect."]
-    assert changes_between(before, before) == ["Published again, with no change to its blocks."]
+    assert changes_between(before, before) == ["No change to its blocks."]
 
 
 def _set_block(
@@ -589,7 +589,7 @@ def test_a_block_renamed_in_n8n_reads_as_renamed_not_deleted_and_added():
         "Changed how the blocks connect.",
     ]
     new_id = {**before, "nodes": [read, {**post, "id": "n-other"}]}
-    assert changes_between(before, new_id) == ["Published again, with no change to its blocks."], (
+    assert changes_between(before, new_id) == ["No change to its blocks."], (
         "a block keeps its name's place when n8n gives it another id, as a move between n8ns can"
     )
 
@@ -609,7 +609,7 @@ def test_the_changes_name_a_block_turned_off_or_on_its_key_and_its_version():
     assert changes_between(before, off) == ["Turned off “Ask an Approver”."]
     assert changes_between(off, before) == ["Turned on “Ask an Approver”."]
     assert changes_between(before, {**before, "nodes": [{**ask, "disabled": False}, read]}) == [
-        "Published again, with no change to its blocks."
+        "No change to its blocks."
     ], "n8n runs a block with disabled false as one with none"
     other_key = {**read, "credentials": {"jiraSoftwareCloudApi": {"id": "dave-own-jira"}}}
     renamed_key = {**read, "credentials": {"jiraSoftwareCloudApi": {"id": "wab-jira-read"}}}
@@ -621,7 +621,7 @@ def test_the_changes_name_a_block_turned_off_or_on_its_key_and_its_version():
         "Changed the key on “Read tickets”."
     ]
     assert changes_between(before, {**before, "nodes": [ask, renamed_key]}) == [
-        "Published again, with no change to its blocks."
+        "No change to its blocks."
     ], "a key is the same key by its id, whatever name n8n shows for it"
     assert changes_between(before, {**before, "nodes": [ask, newer]}) == [
         "Changed “Read tickets” to another version of its block."
@@ -1584,7 +1584,7 @@ def test_a_layout_n8ns_editor_saved_untouched_has_no_change(schedule: Schedule):
     laid_out = release_check(plan, "langchain-ai/langgraph", "MOCK")
     saved = deepcopy(laid_out)
     saved_in_n8ns_editor(saved)
-    assert changes_between(laid_out, saved) == ["Published again, with no change to its blocks."]
+    assert changes_between(laid_out, saved) == ["No change to its blocks."]
 
 
 def ours(name: str, node_type: str, **parameters: Any) -> dict[str, Any]:
@@ -1626,8 +1626,8 @@ def test_our_blocks_saved_in_n8ns_editor_without_their_defaults_are_no_change():
         saved_as_n8ns_editor_saves(node)
     assert saved["nodes"][-1]["parameters"] == {}, "n8n saves Tell at its defaults as {}"
 
-    assert changes_between(AT_DEFAULTS, saved) == ["Published again, with no change to its blocks."]
-    assert changes_between(saved, AT_DEFAULTS) == ["Published again, with no change to its blocks."]
+    assert changes_between(AT_DEFAULTS, saved) == ["No change to its blocks."]
+    assert changes_between(saved, AT_DEFAULTS) == ["No change to its blocks."]
     assert run_digest(saved) == run_digest(AT_DEFAULTS)
 
 
