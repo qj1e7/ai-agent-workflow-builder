@@ -97,6 +97,33 @@ status: accepted
 - **A restart finishes it.** The step that ends the deploy also marks its request as still to tell, in the same transaction. The worker tells the request, then clears the mark, so a restart between the two tells it after. Telling it twice changes nothing.
 - **What stays the same.** An ended deploy takes no further step, so nothing on its request can put it live. Who may approve, every refusal and the approval switch are unchanged.
 
+**Amendment for I28, decided by the team lead on 13 Dec 2026: a new digest of the same version keeps its yes.** A release can work a version's run digest out again, when it reads n8n's defaults otherwise (`digest_again`). The workflow is the same, and only how its digest is worked out changed. Until now a deploy on its way then failed: a yes to a waiting deploy was refused as changed, and an approved deploy ended failed at the move. So:
+
+- **The yes carries over.** A deploy on its way, from the press until it is on or ends, moves to the new digest and keeps its approval. It is a Planner layout's deploy or Deploy to live again, whose press names a stored version. A drafted workflow, a change and a fix bind their own document's digest, which no release works out again.
+- **Proved in code, not taken on trust.** The deploy moves only when the version it names is a stored version, its digest is the one stored with that version's document, and the new digest is worked out from that same stored document. Each version keeps the digests it had before, so a yes asked with an old digest is still a yes to that version and no other. Any other difference is a change, and needs a new yes, as before.
+- **The record of the yes stays as it was.** The request and each decision keep the digest the Approver saw. Nothing rewrites them.
+- **What else moves with it.** A deploy that ended moves to the new digest too, so its declined line and a test run after it still find the version (I28, #468). So does the record of a version the platform put back over n8n's draft, so its runs and Deploy to live again still find it.
+
+**Amendment for I28, decided by the team lead on 13 Dec 2026: only work in the version in use makes an author.** Until now a version's authors only grew. On a small team, every Approver who ever owned a schedule ended up refused on its runs, and the Software watchlist, which has no roll back, never let anyone go. This replaces "authors only grow" (ADR 0058, amended 9 Dec 2026: "a second edit or a later time doesn't drop an earlier one") and the 12 Dec decision that whoever owned a schedule before stays a party. So:
+
+- **Who can't approve.** The authors of a workflow, who can't approve its runs and its deploys, are the people whose changes, its time included, are in the version in use. Its publisher, its owner, the schedule's owner and whoever pressed stay parties, as before.
+- **Each version keeps whose work each part is.** Its parts are its time, each block and each setting. When a version is made from another:
+  - A part that stays the same keeps its authors.
+  - A new time replaces the old one, with its trigger and time zone, so whoever set or took over the old time is no longer its author. Saving the same time adds whoever saved it. A trigger that a change turns off, or makes into a rule the Portal's schedule can't hold, keeps its authors. A deleted trigger takes them with it, as a deleted block does.
+  - A changed block keeps its authors and adds whoever changed it, since part of their work may still be in it. A deleted block takes its authors with it. A block added in the same change as a deletion keeps the deleted block's authors, in case it is the same block under a new name.
+  - A setting set to a new value is the new setter's.
+  - A part with the same value as in any version before keeps everyone who was its author there. So a roll back, an Undo, or a time set back to an earlier one gets that value's authors back, an owner who joined later included. A roll back's authors are otherwise the older version's.
+- **When they may approve again.** Once the version that replaced their work is in use and deployed, they may approve its runs and its next deploys. Until then their work is in the version in use, so Deploy to live of a change or a fix counts the authors of the version in use as parties too. Nobody approves a run or a deploy of a version that contains their own work.
+- **The Software watchlist.** Its blocks are the template's, which nobody edits, so only its time has authors.
+- **Versions kept before this.** They have no record of whose work each part is, so everyone they name stays an author of every part, which refuses more, never less.
+- **A refused save adds nobody.** Whoever saves the same time joins its authors in the transaction that keeps the save, so a save that is refused leaves the authors as they were.
+
+**Tests for I28 (amended 13 Dec 2026).**
+
+27. platform-api: a release's new digest keeps the yes of a Planner layout's deploy and of Deploy to live again, waiting or approved, and each goes live. A version whose stored document changed is refused as changed.
+28. platform-api, invariant: once a new time is live, whoever set or took over the old one may approve a scheduled run. A roll back gets the older version's authors back, an owner who joined later included, and the watchlist lets the old owner go once a new time is saved. Nobody approves a run or a deploy of a version that holds their work.
+29. platform-api: a save refused after the checks adds no author.
+
 **Upgrade note for DG13 (builder 0044).** A record from before named one Jira, so the upgrade describes only Jira again, with the places the platform holds at the first start, and keeps every other system as recorded. A workflow that is off for a change keeps its record, and a deploy still waiting for an Approver, or approved and not yet moved, goes no further until someone presses Deploy to live again. So:
 
 - Don't change Jira's settings or any key's settings (`JIRA_`, `N8N_KEY_`) in the same restart as this upgrade. Upgrade first, check that workflows run, then change them, so the change pauses the workflows that use it as usual.
