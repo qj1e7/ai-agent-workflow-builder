@@ -61,7 +61,9 @@ from platform_api.orchestration import (
     WorkflowPlan,
     parameters_as_n8n_runs,
     starts_runs,
+    zone_name,
 )
+from platform_api.orchestration.version_digest import whole_numbers
 from platform_api.shared import UserId
 
 LAID_OUT: Final = frozenset({STICKY_NOTE, TYPE_OF["start"], TYPE_OF["record"]})
@@ -262,19 +264,20 @@ def read_back(
     return _with_places_typed(plan, sources, facts, by, run_time, notes)
 
 
-def not_kept(document: Mapping[str, Any], laid: Mapping[str, Any]) -> str | None:
+def not_kept(document: Mapping[str, Any], laid: Mapping[str, Any], team_zone: str) -> str | None:
     """What the person changed in n8n that the layout puts back as `laid` had it, in words, or
     None: sticky notes, where blocks sit and the time zone. Edits to Start from the Portal or
     Record the run, retries on our blocks and the workflow's other settings go unnamed."""
     nodes = cast(list[Mapping[str, Any]], document.get("nodes") or [])
     laid_nodes = cast(list[Mapping[str, Any]], laid.get("nodes") or [])
     was = _places(laid_nodes)
-    zone = cast(Mapping[str, Any], document.get("settings") or {}).get("timezone")
-    laid_zone = cast(Mapping[str, Any], laid.get("settings") or {}).get("timezone")
+    settings = cast(Mapping[str, Any], document.get("settings") or {})
+    laid_settings = cast(Mapping[str, Any], laid.get("settings") or {})
     changed = {
         "sticky notes": _stickies(nodes) != _stickies(laid_nodes),
         "where blocks sit": any(was.get(b, at) != at for b, at in _places(nodes).items()),
-        "the workflow’s time zone": zone is not None and zone != laid_zone,
+        "the time zone": settings.get("timezone") is not None
+        and zone_name(settings, team_zone) != zone_name(laid_settings, team_zone),
     }
     named = [name for name, was_changed in changed.items() if was_changed]
     if not named:
@@ -286,7 +289,7 @@ def not_kept(document: Mapping[str, Any], laid: Mapping[str, Any]) -> str | None
 
 def _stickies(nodes: Sequence[Mapping[str, Any]]) -> list[str]:
     return sorted(
-        json.dumps([n.get("parameters"), n.get("position")], sort_keys=True)
+        json.dumps(whole_numbers([n.get("parameters"), n.get("position")]), sort_keys=True)
         for n in nodes
         if n.get("type") == STICKY_NOTE
     )

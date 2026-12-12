@@ -296,6 +296,7 @@ GONE_IN_N8N: Final = (
 KEYS_WAIT: Final = "Waiting for a write key, which comes in a later step."
 READ_BACK: Final = "Read back from n8n."
 NOTHING_CHANGED: Final = "Nothing changed yet."
+NOTHING_TO_SAVE: Final = "Nothing to save."
 FROM_NOTHING: Final = WorkflowPlan(
     name="New workflow",
     blocks=[
@@ -1548,8 +1549,8 @@ class DraftedWorkflows:
                 # the newest, as a change's Done keeps nothing then (walk, 12 Dec 2026). What the
                 # person typed that the platform can't take is kept with its words, so they see
                 # why it was asked again.
-                unkept = not_kept(back, opened.document)
-                words = NOTHING_CHANGED if unkept is None else f"{NOTHING_CHANGED} {unkept}"
+                unkept = not_kept(back, opened.document, self._zone)
+                words = NOTHING_CHANGED if unkept is None else f"{NOTHING_TO_SAVE} {unkept}"
                 return await self._put_back(uow, kept, copy, person, Refused(words))
             new = await self._keep(
                 uow.conn,
