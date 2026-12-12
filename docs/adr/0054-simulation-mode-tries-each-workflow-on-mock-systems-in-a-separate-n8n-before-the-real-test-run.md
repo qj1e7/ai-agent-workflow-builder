@@ -195,6 +195,13 @@ PR 8 builds section 7 on ADR 0055's coordinator, scope check, reach and ledger, 
 - **Honest states on the card.** Offered (needs OK), refining with each round, refined, unchanged, or gave up with why, in words from one table. A refined draft says to ask for a change before it can be refined again. A refinement the agent runtime never took, or that broke on the way, ends at once and says nothing was tried.
 - **Evals.** The `refine` set (`agent-runtime/evals/cases/refine.json`) plays recorded replies on the fix's fakes: a draft refined in one round, a gap covered with nothing changed, and red-team cases that widen to a second block, remove the yes, add a host at run time, go round with no progress or past the round limit, a gap the writer can't fill or fills with nothing new, a draft before anything failed, done too early, and a call for the troubleshooter. It isn't in the runner's list, so no paid run picks it up.
 
+#### Amended, 13 Dec 2026: nothing new at a Version checker
+
+Handoff issue I27 found that "Nothing new to report" passed on the release check, yet "Nothing to change" never ran. Its read was served empty, so the run ended at the read. A live run with no new release reads the newest release, and the Version checker finds nothing newer, so "Newer?" sends it to "Nothing to change".
+
+- **Where nothing new is played.** In a version with a Version checker, code's case serves every read as recorded, and the checker answers with nothing proposed, so it says not newer. In any other version, every read is still served empty. A written case may serve every read empty in both.
+- **Results tried again.** `GRADE_RULE` is now 13 Dec 2026, so each result an older grade graded runs again at its first read, as ADR 0055's amendment of 12 Dec 2026 says.
+
 ### Pull requests, in order
 
 1. The spike, with its results in `docs/evidence/` and an amendment to this ADR (`orchestration`).

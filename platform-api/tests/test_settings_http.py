@@ -4,7 +4,6 @@ from datetime import UTC, datetime
 import httpx
 import pytest
 from fastapi import FastAPI
-from fastapi.testclient import TestClient
 
 from platform_api.app import create_app
 from platform_api.db import Database
@@ -32,7 +31,7 @@ from platform_api.orchestration.model_settings import (
 from platform_api.shared import UserId
 from tests.declared import ALICE, BOB, FakeConnections, app_with, declared_status
 from tests.practice import PracticeKit
-from tests.support import LOCAL_ENV
+from tests.support import LOCAL_ENV, TestClient
 
 CAROL = {"X-Dev-User": "carol"}
 AT = datetime(2026, 10, 24, 6, 2, tzinfo=UTC)

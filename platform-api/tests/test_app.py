@@ -6,7 +6,6 @@ import sys
 import weakref
 
 import pytest
-from fastapi.testclient import TestClient
 
 from platform_api.app import create_app, readiness_of
 from platform_api.bootstrap import record_status
@@ -15,6 +14,7 @@ from platform_api.orchestration.approvals import Refusal
 from platform_api.orchestration.service import DecisionRefused, RetryLater
 from tests.conftest import PostgresUrls
 from tests.support import LOCAL_ENV as LOCAL
+from tests.support import TestClient
 
 ROUTES = {
     ("GET", "/healthz"),
@@ -137,6 +137,7 @@ ROUTES = {
     ("POST", "/api/v1/use-cases/{use_case_id}/changes"),
     ("GET", "/api/v1/changes/{change_id}"),
     ("POST", "/api/v1/changes/{change_id}/done"),
+    ("POST", "/api/v1/changes/{change_id}/simulation"),
     ("POST", "/api/v1/changes/{change_id}/deploy"),
     ("POST", "/api/v1/changes/{change_id}/discard"),
     ("GET", "/internal/v1/runs/{run_id}/jira/tickets"),

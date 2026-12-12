@@ -11,7 +11,7 @@ export const TEAMS_POSTS: readonly (readonly [PostsKind, string])[] = [
 ]
 
 export const TEAMS_POSTS_TITLE = 'Teams posts'
-export const TEAMS_POSTS_LEAD = 'The platform’s own cards in Teams. Workflows’ own Teams steps use Microsoft Teams above.'
+export const TEAMS_POSTS_LEAD = 'The platform’s own cards in Teams. A workflow’s own Teams steps use their own Microsoft Teams key, set in Systems.'
 export const TEAMS_POSTS_OPERATORS = 'Any Operator can connect these. Each save sends a test post first. Nobody sees an address after it is saved.'
 export const TEAMS_POSTS_READ_ONLY = 'Operators connect these.'
 export const PASTE_IT = 'Paste the address from your flow’s first step.'
@@ -30,7 +30,7 @@ export const DISCONNECT_THEN: Record<PostsKind, string> = {
 
 const NOT_CONNECTED: Record<PostsKind, string> = {
   approvals: 'Not connected. Cards go to the practice Teams copy.',
-  tell: 'Not connected.',
+  tell: 'Not connected, so Tells go nowhere.',
   requests: 'Not connected.',
 }
 
@@ -58,7 +58,7 @@ export function rowLine(row: TeamsPostOut, now: Date): string {
 /** Tell posts' list, in full: anyone signed in may see it (ADR 0063, section 4). */
 export function emailsLine(row: TeamsPostOut): string | null {
   if (row.kind !== 'tell') return null
-  return row.email_to.length ? `Emails ${row.email_to.join(', ')}.` : 'Emails nobody.'
+  return row.email_to.length ? `Emails ${row.email_to.join(', ')}.` : 'No one is emailed.'
 }
 
 /** What a save said, and how many live workflows it paused. Only a different flow for Tell posts pauses any. */

@@ -7,7 +7,7 @@ change made in n8n is never kept as a version (ADR 0058, decision 5): versions p
 n8n's editor are only those kept before the drift check."""
 
 import re
-from collections.abc import Mapping, Sequence
+from collections.abc import Collection, Mapping, Sequence
 from copy import deepcopy
 from dataclasses import dataclass
 from datetime import datetime
@@ -30,7 +30,7 @@ from platform_api.builder.models import (
     VersionView,
     Via,
 )
-from platform_api.db import Connection, Database, UnitOfWork, json
+from platform_api.db import Connection, UnitOfWork, json
 from platform_api.orchestration import (
     BLOCK_OPTIONS,
     HIDDEN,
@@ -41,7 +41,6 @@ from platform_api.orchestration import (
     Flow,
     Grade,
     Schedule,
-    ScheduleBook,
     Unreadable,
     block_id,
     free_name,
@@ -52,7 +51,7 @@ from platform_api.orchestration import (
     workflow_digest,
     zone_name,
 )
-from platform_api.shared import UseCaseId, UserId
+from platform_api.shared import UserId
 
 type Where = Literal["portal", "n8n"]
 
@@ -139,42 +138,6 @@ def authors_from(value: object) -> tuple[Publication, ...]:
     return tuple(
         Publication(None if row.get("by") is None else UserId(row["by"]), row["in"]) for row in rows
     )
-
-
-async def keep_owner_a_party(
-    db: Database,
-    schedules: ScheduleBook,
-    use_case_id: str,
-    version: int,
-    by: UserId,
-) -> UserId | None:
-    """Whoever owns the schedule stays a party to its runs once `by` saves a time over it, a new
-    one or the same, or turns it off: they join `version`'s authors, even one who only took it
-    over by saving the same time, which made them no author (review of #462, 12 Dec 2026). Once
-    it is off nobody owns it, so whoever saves a time next takes over from nobody. Called
-    before the save or the delete, under the workflow's lock. The join commits in a transaction
-    of its own, as the save commits in orchestration's: so when the caller's transaction is lost
-    after the save, the retry that finds `by` owning the schedule loses nobody. An extra author
-    only refuses more. Who joined, if anyone."""
-    saved = await schedules.get(UseCaseId(use_case_id))
-    if saved is None or saved.owner == by:
-        return None
-    async with db.transaction("builder") as uow:
-        row = await (
-            await uow.conn.execute(
-                "SELECT also FROM builder.use_case_versions WHERE use_case_id = %s AND version = %s"
-                " FOR UPDATE",
-                (use_case_id, version),
-            )
-        ).fetchone()
-        assert row is not None
-        authors = with_author(authors_from(row["also"]), saved.owner)
-        await uow.conn.execute(
-            "UPDATE builder.use_case_versions SET also = %s"
-            " WHERE use_case_id = %s AND version = %s",
-            (authors_json(authors), use_case_id, version),
-        )
-    return saved.owner
 
 
 @dataclass(frozen=True)
@@ -399,13 +362,13 @@ def schedule_of(document: Mapping[str, Any] | None, team_zone: str) -> Schedule 
     """When the workflow runs, read back from its one Schedule Trigger and the zone it runs on,
     for a rule the Planner could have laid out: every day, or on days of the week, at an hour and
     minute. None for no schedule, or for a rule the Portal's schedule can't hold."""
-    when = _when(document)
+    when = when_of(document)
     if when is None or document is None:
         return None
     return Schedule(*when, zone_name(_object(document.get("settings")), team_zone))
 
 
-def _when(document: Mapping[str, Any] | None) -> tuple[Day, str] | None:
+def when_of(document: Mapping[str, Any] | None) -> tuple[Day, str] | None:
     """The day and time of day of its one Schedule Trigger."""
     triggers = [
         node
@@ -449,7 +412,7 @@ def with_schedule(
     if len(triggers) > 1:
         return None
     if triggers:
-        trigger, was = triggers[0], _when(document)
+        trigger, was = triggers[0], when_of(document)
         old = str(trigger.get("name"))
         trigger["parameters"] = {**_object(trigger.get("parameters")), **schedule_rule(schedule)}
         named_for_its_time = was is not None and old == when_label(Schedule(*was, ""))
@@ -523,7 +486,7 @@ saves them, as docs/evidence/n8n-editor-save shows. Our own blocks read as n8n r
 the defaults the pack declares (`parameters_as_n8n_runs`)."""
 
 
-def _settings(settings: Mapping[str, Any] | None) -> dict[str, Any]:
+def settings_as_n8n_runs(settings: Mapping[str, Any] | None) -> dict[str, Any]:
     """Settings as n8n runs with them: a setting with no value is one left out."""
     given = {key: value for key, value in (settings or {}).items() if value is not None}
     return {**SETTING_FILLS, **given}
@@ -532,10 +495,10 @@ def _settings(settings: Mapping[str, Any] | None) -> dict[str, Any]:
 def same_settings(ran: Mapping[str, Any] | None, deployed: Mapping[str, Any] | None) -> bool:
     """Whether an execution runs with the settings a version was deployed with, each as n8n runs
     with them: n8n fills in the ones it runs with by default, such as binaryMode (spike DG-S2)."""
-    return _settings(ran) == _settings(deployed)
+    return settings_as_n8n_runs(ran) == settings_as_n8n_runs(deployed)
 
 
-def _as_n8n_runs(document: Mapping[str, Any]) -> dict[str, Any]:
+def as_n8n_runs(document: Mapping[str, Any]) -> dict[str, Any]:
     """The workflow with n8n's own value wherever a block leaves one out, so two workflows n8n
     runs the same way compare equal however its editor saved them."""
     nodes = document.get("nodes")
@@ -570,7 +533,7 @@ def settings_changed(
 ) -> str | None:
     """Which settings differ, in plain words, the safety checker's first, or None when none do.
     The order n8n keeps them in is no change."""
-    old, new = _settings(before), _settings(after)
+    old, new = settings_as_n8n_runs(before), settings_as_n8n_runs(after)
     keys = {key for key in old.keys() | new.keys() if old.get(key) != new.get(key)}
     if not keys:
         return None
@@ -582,17 +545,28 @@ def settings_changed(
 NO_CHANGE = "No change to its blocks."
 
 
+def is_yes_to(
+    digest: str, digests_before: Collection[str], asked: str, pressed: str | None
+) -> bool:
+    """Whether a yes asked with `asked`, on a deploy pressed with `pressed`, is a yes to a version
+    whose digest is `digest` now: the deploy stands on that digest, as `digest_again` keeps it,
+    and `asked` is it or one the same stored document had before a release worked it out again
+    (ADR 0061, amended for I28). A statement that puts a new document in a version clears
+    those."""
+    return pressed == digest and (asked == digest or asked in digests_before)
+
+
 def run_digest(document: Mapping[str, Any]) -> str:
     """The digest of a workflow as n8n runs it: its blocks, how they connect and its settings,
     each with n8n's own value wherever it is left out. Its name and its pinned output are left
     out, as n8n runs neither. The platform records it with each version it writes to its n8n,
     and the versions sweep compares what n8n runs with it (ADR 0058, decision 5)."""
-    shown = _as_n8n_runs(document)
+    shown = as_n8n_runs(document)
     return workflow_digest(
         {
             "nodes": shown.get("nodes") or [],
             "connections": shown.get("connections") or {},
-            "settings": _settings(_object(shown.get("settings"))),
+            "settings": settings_as_n8n_runs(_object(shown.get("settings"))),
         }
     )
 
@@ -602,8 +576,9 @@ async def digest_again(conn: Connection, use_case_id: str) -> dict[str, str]:
     record under this release's rule, and each deploy record's with it, so a record still finds
     its version (`deploys.counted_for`). A deploy that ended without going live gets its press's
     digest worked out again too, so the draft's page and a test run after a failed test still
-    find the version it was pressed on. A deploy still on its way keeps its press's digest,
-    since its approval was asked with it and its steps check the version against it. Every
+    find the version it was pressed on. A deploy still on its way moves to the new digest of the
+    stored version it names and keeps its yes, and so does the record of a version put back over
+    n8n's draft. The version keeps its old digest among `digests_before`. Every
     writer stores a version's digest from the record it keeps with it, so only a release that
     reads n8n's defaults otherwise, as one that fills in a block's new parameter, makes them
     differ. What n8n holds is never read, so a change in n8n still differs from the record. A
@@ -630,9 +605,29 @@ async def digest_again(conn: Connection, use_case_id: str) -> dict[str, str]:
         # One statement each, so a digest changed here is never changed again by another's turn.
         mapping = (list(again), list(again.values()), use_case_id)
         await conn.execute(
-            "UPDATE builder.use_case_versions v SET digest = m.new"
+            "UPDATE builder.use_case_versions v SET digest = m.new,"
+            " digests_before = array_append(v.digests_before, m.old)"
             " FROM unnest(%s::text[], %s::text[]) AS m(old, new)"
             " WHERE v.use_case_id = %s AND v.digest = m.old",
+            mapping,
+        )
+        # A deploy keeps its yes on the new digest only when the version it names is stored, its
+        # press digest is the one that version had last, stored with its document, and the new
+        # one is worked out from that same document (ADR 0061, amended for I28). The request and
+        # its decisions keep the digest the Approver saw, which the version keeps as one before.
+        await conn.execute(
+            "UPDATE builder.deploys d SET digest = v.digest"
+            " FROM unnest(%s::text[], %s::text[]) AS m(old, new), builder.use_case_versions v"
+            " WHERE d.use_case_id = %s AND d.digest = m.old"
+            " AND v.use_case_id = d.use_case_id AND v.version = d.revision AND v.digest = m.new"
+            " AND m.old = v.digests_before[array_upper(v.digests_before, 1)]",
+            mapping,
+        )
+        await conn.execute(
+            "UPDATE builder.drafts_put_back p SET digest = v.digest"
+            " FROM unnest(%s::text[], %s::text[]) AS m(old, new), builder.use_case_versions v"
+            " WHERE p.use_case_id = %s AND p.digest = m.old"
+            " AND v.use_case_id = p.use_case_id AND v.version = p.version AND v.digest = m.new",
             mapping,
         )
         await conn.execute(
@@ -656,8 +651,8 @@ def changes_between(before: Mapping[str, Any] | None, after: Mapping[str, Any]) 
     deleted, added, turned off or on, or changed by name, with a new version of its block, a new
     key or other options, then how the blocks connect and its settings. A plain comparison of
     the two workflows as n8n runs them, never a guess at why."""
-    after = _as_n8n_runs(after)
-    before = None if before is None else _as_n8n_runs(before)
+    after = as_n8n_runs(after)
+    before = None if before is None else as_n8n_runs(before)
     try:
         new = read_flow(after)
         old = None if before is None else read_flow(before)
@@ -666,7 +661,7 @@ def changes_between(before: Mapping[str, Any] | None, after: Mapping[str, Any]) 
     if old is None:
         return ["Published in n8n."]
     lines: list[str] = []
-    when_before, when_after = _when(before), _when(after)
+    when_before, when_after = when_of(before), when_of(after)
     if when_before != when_after:
         lines.append(
             "No longer runs on a schedule."
@@ -733,29 +728,29 @@ parameter, a header, a password, a title or a message may hold what a person typ
 with it. A test holds this within the paths a fix may change (fixing/scope.py MAY_CHANGE)."""
 
 
-def _leaves(value: object, path: str = "") -> dict[str, object]:
+def leaves(value: object, path: str = "") -> dict[str, object]:
     """Every setting of a block as a dotted path to its value. A list or a mapping with nothing
     in it is a value of its own."""
     match value:
         case Mapping() if value:
             found: dict[str, object] = {}
             for key, inner in cast(Mapping[str, object], value).items():
-                found.update(_leaves(inner, f"{path}.{key}" if path else str(key)))
+                found.update(leaves(inner, f"{path}.{key}" if path else str(key)))
             return found
         case list() if value:
             found = {}
             for at, inner in enumerate(cast(list[object], value)):
-                found.update(_leaves(inner, f"{path}[{at}]"))
+                found.update(leaves(inner, f"{path}[{at}]"))
             return found
         case _:
             return {path: value} if path else {}
 
 
-def _cut(words: str, limit: int) -> str:
+def cut(words: str, limit: int) -> str:
     return words if len(words) <= limit else f"{words[: limit - 1]}…"
 
 
-def _may_show(kind: str, path: str) -> bool:
+def may_show(kind: str, path: str) -> bool:
     flat = re.sub(r"\[\d+\]", "[]", path)
     return any(
         flat == shown or flat.startswith((f"{shown}.", f"{shown}["))
@@ -768,10 +763,10 @@ def _setting_name(path: str, shown: bool) -> str:
     top of it, since a path below a setting can hold anything a person typed. Never a name
     shaped like a key."""
     named = path if shown else re.split(r"[.\[]", path, maxsplit=1)[0]
-    return "a setting" if shaped_like_a_key(named) or not named else _cut(named, PATH_SHOWN)
+    return "a setting" if shaped_like_a_key(named) or not named else cut(named, PATH_SHOWN)
 
 
-def _host(value: object) -> str | None:
+def host_of(value: object) -> str | None:
     """An address as its scheme and host, with no user, port, path, query or fragment: a webhook
     address holds its secret in the path. None for one that isn't a plain address, such as an
     expression."""
@@ -784,18 +779,18 @@ def _host(value: object) -> str | None:
         return None
     if parts.scheme not in ("http", "https") or not host:
         return None
-    return f"{parts.scheme}://{_cut(host, VALUE_SHOWN)}"
+    return f"{parts.scheme}://{cut(host, VALUE_SHOWN)}"
 
 
 def _address_words(old: object, new: object) -> str:
     """What changed in an address: the hosts when they differ, else only that it changed."""
-    before, after = _host(old), _host(new)
+    before, after = host_of(old), host_of(new)
     if before and after and before != after and not shaped_like_a_key([before, after]):
         return f"the address changed from {before} to {after}"
     return "the address changed"
 
 
-def _shown(path: str, value: object) -> str | None:
+def shown_value(path: str, value: object) -> str | None:
     """A value of a setting that may be shown, as the line says it, or None when it is no plain
     value. A value shaped like a key is never shown."""
     if shaped_like_a_key(value):
@@ -806,12 +801,13 @@ def _shown(path: str, value: object) -> str | None:
         case int() | float():
             return str(value)
         case str():
-            return f"“{_cut(value, VALUE_SHOWN)}”"
+            return f"“{cut(value, VALUE_SHOWN)}”"
         case _:
             return None
 
 
 SET_TYPE: Final = "n8n-nodes-base.set"
+IF_TYPE: Final = "n8n-nodes-base.if"
 NOTE_TYPE: Final = "n8n-nodes-base.stickyNote"
 FIELDS: Final = "assignments"
 """Where a Set block keeps the fields it sets, each with n8n's id, its name, its type and its
@@ -836,7 +832,7 @@ def _field_name(field: Mapping[str, object]) -> str | None:
     named = field.get("name")
     if not isinstance(named, str) or not named or shaped_like_a_key(named):
         return None
-    return f"“{_cut(named, PATH_SHOWN)}”"
+    return f"“{cut(named, PATH_SHOWN)}”"
 
 
 def _field_words(was: Mapping[str, object], now: Mapping[str, object]) -> list[str]:
@@ -862,7 +858,16 @@ def _written(block: Block) -> dict[str, Any]:
     under its heading, which says who made the workflow and who changed it."""
     if block.type == NOTE_TYPE:
         return without_note_line(block.parameters)
-    return dict(block.parameters)
+    parameters = dict(block.parameters)
+    if block.type == IF_TYPE and isinstance(conditions := parameters.get("conditions"), Mapping):
+        # Our If layout writes the filter's version 2, and n8n's editor writes its own newer version
+        # whenever a condition is touched. That is n8n's rewrite, never a condition a person changed
+        # (walk, 12 Dec 2026).
+        held = cast(Mapping[str, Any], conditions)
+        if isinstance(options := held.get("options"), Mapping):
+            kept = {k: v for k, v in cast(Mapping[str, Any], options).items() if k != "version"}
+            parameters["conditions"] = {**held, "options": kept}
+    return parameters
 
 
 TELL_WHAT: Final[Mapping[str, str]] = {
@@ -882,7 +887,7 @@ def changed_words(name: str, was: Block, now: Block) -> str:
         return f"Changed “{name}”."
     if now.type == NOTE_TYPE:
         return "Changed the note."
-    old, new = _leaves(dict(was.parameters)), _leaves(dict(now.parameters))
+    old, new = leaves(_written(was)), leaves(_written(now))
     named = [
         path
         for path in [*old, *(p for p in new if p not in old)]
@@ -890,18 +895,18 @@ def changed_words(name: str, was: Block, now: Block) -> str:
     ]
     parts: list[str] = []
     for path in dict.fromkeys(
-        _setting_name(p, _may_show(was.type, p)) if not _may_show(was.type, p) else p for p in named
+        _setting_name(p, may_show(was.type, p)) if not may_show(was.type, p) else p for p in named
     ):
         if was.type == SET_TYPE and path == FIELDS:
             fields = _field_words(was.parameters, now.parameters)
             parts.extend(fields or [f"{path} changed"])
             continue
-        if not _may_show(was.type, path):
+        if not may_show(was.type, path):
             parts.append(f"{path} changed")
             continue
         before, after = (
-            _shown(path, old[path]) if path in old else None,
-            _shown(path, new[path]) if path in new else None,
+            shown_value(path, old[path]) if path in old else None,
+            shown_value(path, new[path]) if path in new else None,
         )
         if was.type == TELL_TYPE and path == "what" and new.get(path) in TELL_WHAT:
             parts.append(TELL_WHAT[str(new[path])])

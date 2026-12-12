@@ -406,3 +406,29 @@ describe('the deploy approval page for Deploy to live again (DG15b)', () => {
     expect(text(draw(declined, null))).toContain('Bob declined it. It stays off.')
   })
 })
+
+describe('a deploy approval that ended with its deploy (ADR 0061, amended 13 Dec 2026, I19)', () => {
+  const NOT_AN_OPERATOR = 'The person who pressed Deploy to live is no longer an Operator, so it never went live. An Operator can press Deploy to live again.'
+  const ended: DeployApprovalView = {
+    ...(bobSetUp as DeployApprovalView),
+    approval: { ...(bobSetUp as DeployApprovalView).approval, status: 'ended' },
+    you_can_decide: false,
+    why_not: NOT_AN_OPERATOR,
+    deploy: { ...(bobSetUp as DeployApprovalView).deploy!, state: 'failed', words: NOT_AN_OPERATOR },
+  }
+
+  it('reads Cancelled, with the deploy’s own line and no way to decide', () => {
+    expect(deployApprovalPill(ended).label).toBe('Cancelled')
+    const html = draw(ended, null)
+    expect(text(html)).toContain(NOT_AN_OPERATOR)
+    expect(html).not.toMatch(/>Approve and deploy</)
+    expect(html).not.toContain('Decline')
+  })
+
+  it('says nothing went live once, whatever words the deploy kept', () => {
+    const changed = 'It changed since Deploy to live was pressed, so nothing went live. Press Deploy to live again.'
+    const words = text(draw({ ...ended, deploy: { ...ended.deploy!, words: changed } }, null))
+    expect(words).toContain(changed)
+    expect(words.match(/went live/gi)).toHaveLength(1)
+  })
+})

@@ -32,6 +32,7 @@
   "replied": [],
   "coming_up": null,
   "workflows": 1,
+  "repositories_moved": [],
   "fixes": [],
   "addresses": [],
   "connections": []

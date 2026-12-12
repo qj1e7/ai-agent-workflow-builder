@@ -308,6 +308,8 @@ def _decided(outcome: ApprovalOutcome) -> str:
         return "Nobody answered in time"
     if outcome.verdict == "withdrawn":
         return "Withdrawn before an answer"
+    if outcome.verdict == "ended":
+        return "Cancelled before an answer"
     by = listed(outcome.by)
     if outcome.approved_first:
         return f"Approved by {', then '.join(outcome.approved_first)}, then declined by {by}"

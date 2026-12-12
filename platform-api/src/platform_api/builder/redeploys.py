@@ -45,9 +45,9 @@ from platform_api.builder.explain import WorkflowExplained, view_of
 from platform_api.builder.held_before import held_before
 from platform_api.builder.lifecycle import ChangedOutside, Lifecycle, lifecycle_of
 from platform_api.builder.sweep import CHANGE_THROUGH_SANDBOX, CHANGED_IN_N8N_TOO, what_moved
-from platform_api.builder.versions import authors_from, run_digest
+from platform_api.builder.versions import authors_from, is_yes_to, run_digest
 from platform_api.builder.workflow_report import SetUp, WorkflowReport, workflow_report
-from platform_api.db import Connection, Database, hold_workflow
+from platform_api.db import Connection, Database
 from platform_api.orchestration import (
     ApprovedSetUp,
     DeployApprovals,
@@ -166,6 +166,8 @@ class InUse:
     n8n_version_id: str | None
     authors: frozenset[UserId]
     """Its publisher and every earlier author: none of them may approve it again."""
+    digests_before: frozenset[str] = frozenset()
+    """The digests the same stored document had under earlier releases (`digest_again`)."""
 
 
 async def _the_version_in_use(conn: Connection, in_use: InUse, draft_id: str) -> bool:
@@ -232,8 +234,7 @@ class Redeploys:
         """Deploy to live again, while the workflow is off for a system that moved. Its parties
         are the person who pressed, the version's authors and whoever last saved the key of a
         system that moved, whose change is all it deploys."""
-        async with self._db.transaction("builder") as uow:
-            await hold_workflow(uow.conn, use_case_id, alone=True)
+        async with self._db.holding("builder", use_case_id) as uow:
             in_use = await _in_use(uow.conn, use_case_id)
             if in_use is None:
                 return NotFound()
@@ -458,11 +459,12 @@ class Redeploys:
             in_use = await _in_use(conn, use_case_id)
         if in_use is None:
             return GONE
-        if in_use.digest != digest:
+        deploy = await self._deploys.of_approval(ApprovalId(approval_id))
+        pressed = None if deploy is None else deploy.digest
+        if not is_yes_to(in_use.digest, in_use.digests_before, digest, pressed):
             return CHANGED
         if not isinstance(in_use.state, ChangedOutside):
             return NOT_OFF
-        deploy = await self._deploys.of_approval(ApprovalId(approval_id))
         if (
             deploy is not None
             # One still pressed has sent its request but not kept it yet.
@@ -548,7 +550,8 @@ async def _in_use(conn: Connection, use_case_id: str, deleted_too: bool = False)
         await conn.execute(
             "SELECT u.use_case_id, u.owner, u.paused_at, u.paused_by, u.deleted_at, u.deleted_by,"
             " u.draft, u.changed_outside_at, u.changed_outside, u.n8n_workflow_id,"
-            " v.version, v.name, v.document, v.digest, v.n8n_version_id, v.published_by, v.also"
+            " v.version, v.name, v.document, v.digest, v.n8n_version_id, v.published_by, v.also,"
+            " v.digests_before"
             " FROM builder.use_cases u JOIN builder.use_case_versions v"
             " ON v.use_case_id = u.use_case_id AND v.version = u.current_version"
             " WHERE u.use_case_id = %s AND u.engine = 'own' AND u.n8n_workflow_id IS NOT NULL",
@@ -574,4 +577,5 @@ async def _in_use(conn: Connection, use_case_id: str, deleted_too: bool = False)
         n8n_workflow_id=row["n8n_workflow_id"],
         n8n_version_id=row["n8n_version_id"],
         authors=frozenset(authors),
+        digests_before=frozenset(row["digests_before"]),
     )

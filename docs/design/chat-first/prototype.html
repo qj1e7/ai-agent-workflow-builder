@@ -531,6 +531,16 @@ button.dneeds .dcount { background: #ffd7d2; color: #7d1209; }
 .fn.err .fn-badge { display: grid; background: var(--stop); }
 .fn.wait .fn-badge { display: grid; background: var(--wait-line); }
 .flow.has-note { padding-bottom: 76px; }
+/* 13 Dec 2026: in a narrow window the steps stack in one column, so the strip never scrolls inside its card and no step is cut (principle 11). */
+@media (max-width: 640px) {
+  .flow-scroll { overflow-x: visible; }
+  .flow { flex-direction: column; align-items: stretch; min-width: 0; }
+  .fn { width: auto; }
+  .fn + .fn { margin-inline-start: 0; margin-top: 28px; }
+  .fn + .fn::before { inset-inline-end: auto; inset-inline-start: 40px; top: -30px; width: 0; height: 28px; border-top: 0; border-inline-start: 2px dashed var(--line-strong); }
+  .fn.done + .fn.done::before, .fn.done + .fn.err::before, .fn.done + .fn.wait::before, .fn.done + .fn.now::before, .fn.done + .fn.no::before { border-top: 0; border-inline-start-style: solid; border-color: var(--ok); }
+  .fn-note { position: static; width: auto; margin-top: 8px; }
+}
 .fn-note { position: absolute; top: calc(100% + 12px); left: -2px; display: flex; gap: 8px; align-items: flex-start; width: 240px; padding: 8px 10px; border-radius: 10px; font-size: var(--fs-small); font-weight: 600; line-height: 1.4; }
 .fn-note::before { content: ""; position: absolute; top: -6px; left: 40px; width: 12px; height: 12px; rotate: 45deg; background: inherit; }
 .fn-note.err { background: var(--stop-bg); color: var(--stop-text); }
@@ -1034,20 +1044,23 @@ button.dneeds .dcount { background: #ffd7d2; color: #7d1209; }
     <div class="ctl"><span class="lbl" id="speed-l">Speed</span><div class="seg" id="speed" role="group" aria-labelledby="speed-l"><button type="button" data-k="1">1x</button><button type="button" data-k="0.5">2x</button><button type="button" data-k="0">Instant</button></div></div>
     <div class="ctl"><span class="lbl" id="trace-l">Tracing</span><div class="seg" id="trace" role="group" aria-labelledby="trace-l"><button type="button" data-tr="on">On</button><button type="button" data-tr="off">Off</button></div></div>
     <div class="ctl"><span class="lbl" id="sbx-l">Sandbox</span><div class="seg" id="sbxSeg" role="group" aria-labelledby="sbx-l"><button type="button" data-sbx="built">Built</button><button type="button" data-sbx="building">Building</button><button type="button" data-sbx="refused">Refused</button><button type="button" data-sbx="silent">No answer</button><button type="button" data-sbx="none">None here</button></div></div>
+    <div class="ctl"><span class="lbl" id="prac-l">Practice systems</span><div class="seg" id="pracSeg" role="group" aria-labelledby="prac-l"><button type="button" data-prac="answer">Answer</button><button type="button" data-prac="silent">No answer</button></div></div>
     <div class="ctl"><span class="lbl" id="drift-l">Changed outside</span><div class="seg" id="driftSeg" role="group" aria-labelledby="drift-l"><button type="button" data-drift="off">No</button><button type="button" data-drift="on">Yes</button></div></div>
     <div class="ctl"><span class="lbl" id="apv-l">Approval switch</span><div class="seg" id="apvSeg" role="group" aria-labelledby="apv-l"><button type="button" data-apv="on">On</button><button type="button" data-apv="off">Off</button></div></div>
     <div class="ctl"><span class="lbl" id="test-l">Test connection</span><div class="seg" id="testSeg" role="group" aria-labelledby="test-l"><button type="button" data-test="pass">Passes</button><button type="button" data-test="fail">Fails</button></div></div>
     <div class="ctl"><span class="lbl" id="tph-l">Teams environment</span><div class="seg" id="tphSeg" role="group" aria-labelledby="tph-l"><button type="button" data-tph="on">Named</button><button type="button" data-tph="off">Not named</button></div></div>
     <div class="ctl"><span class="lbl" id="dtest-l">Deploy’s test run</span><div class="seg" id="dtestSeg" role="group" aria-labelledby="dtest-l"><button type="button" data-dtest="pass">Passes</button><button type="button" data-dtest="fail">Fails</button></div></div>
+    <div class="ctl"><span class="lbl" id="presser-l">Who pressed</span><div class="seg" id="presserSeg" role="group" aria-labelledby="presser-l"><button type="button" data-presser="op">An Operator</button><button type="button" data-presser="gone">No longer an Operator</button></div></div>
     <div class="ctl"><span class="lbl" id="dagain-l">Test run again</span><div class="seg" id="dagainSeg" role="group" aria-labelledby="dagain-l"><button type="button" data-dagain="yes">Can start</button><button type="button" data-dagain="passed">Passed</button><button type="button" data-dagain="old">Over 7 days</button></div></div>
     <div class="ctl"><span class="lbl" id="nw-l">New words</span><div class="seg" id="nwSeg" role="group" aria-labelledby="nw-l"><button type="button" data-nwv="on">Show</button><button type="button" data-nwv="off">Hide</button></div><span class="nw-count" id="nwCount" aria-live="polite"></span></div>
   </div>
   <div class="demo">
     <div class="ctl"><span class="lbl" id="tasks-l">Play</span><div class="seg" id="tasks" role="group" aria-labelledby="tasks-l">
-      <button type="button" data-t="morning">Morning check</button><button type="button" data-t="words">Ask in my words</button><button type="button" data-t="edit">Change by talking</button><button type="button" data-t="cant">Something it can’t do</button><button type="button" data-t="decline">Bob declines</button><button type="button" data-t="browse">Browse</button><button type="button" data-t="n8n">Change in the sandbox</button><button type="button" data-t="draft">Draft a workflow</button><button type="button" data-t="tidy">Tidy a draft in the sandbox</button><button type="button" data-t="setupyes">Bob approves a draft</button><button type="button" data-t="setupoff">Bob opens a draft, Slack not added</button><button type="button" data-t="setupsent">Bob opens a draft Carol sent</button><button type="button" data-t="psetup">Bob approves a set-up</button><button type="button" data-t="chgyes">Bob approves a change</button><button type="button" data-t="access">Access review</button><button type="button" data-t="apoff">Bob turns approval off</button><button type="button" data-t="explain">Explain</button><button type="button" data-t="arun">Bob reviews an access review</button><button type="button" data-t="syschg">A system’s address changed</button>
+      <button type="button" data-t="morning">Morning check</button><button type="button" data-t="words">Ask in my words</button><button type="button" data-t="edit">Change by talking</button><button type="button" data-t="cant">Something it can’t do</button><button type="button" data-t="decline">Bob declines</button><button type="button" data-t="browse">Browse</button><button type="button" data-t="n8n">Change in the sandbox</button><button type="button" data-t="tidychg">Tidy a live workflow in the sandbox</button><button type="button" data-t="draft">Draft a workflow</button><button type="button" data-t="tidy">Tidy a draft in the sandbox</button><button type="button" data-t="zone">Set a time zone in the sandbox</button><button type="button" data-t="setupyes">Bob approves a draft</button><button type="button" data-t="setupoff">Bob opens a draft, Slack not added</button><button type="button" data-t="setupsent">Bob opens a draft Carol sent</button><button type="button" data-t="psetup">Bob approves a set-up</button><button type="button" data-t="chgyes">Bob approves a change</button><button type="button" data-t="chgfix">Bob approves a fixed change</button><button type="button" data-t="access">Access review</button><button type="button" data-t="apoff">Bob turns approval off</button><button type="button" data-t="explain">Explain</button><button type="button" data-t="arun">Bob reviews an access review</button><button type="button" data-t="syschg">A system’s address changed</button>
     </div></div>
     <div class="ctl"><span class="lbl" id="finder-l">Repository finder</span><div class="seg" id="finderSeg" role="group" aria-labelledby="finder-l"><button type="button" data-finder="one">One match</button><button type="button" data-finder="several">Several</button><button type="button" data-finder="none">None</button><button type="button" data-finder="looking">Looking</button><button type="button" data-finder="slow">Slow</button><button type="button" data-finder="reach">Can’t reach GitHub</button><button type="button" data-finder="unchecked">Not checked</button><button type="button" data-finder="operator">Not an Operator</button></div></div>
-    <div class="ctl"><span class="lbl" id="cause-l">Why it stopped</span><div class="seg" id="causeSeg" role="group" aria-labelledby="cause-l"><button type="button" data-cause="quiet">No answer</button><button type="button" data-cause="moved">A field moved</button><button type="button" data-cause="refused">Refused the read</button><button type="button" data-cause="model">AI model refused</button></div></div>
+    <div class="ctl"><span class="lbl" id="cause-l">Why it stopped</span><div class="seg" id="causeSeg" role="group" aria-labelledby="cause-l"><button type="button" data-cause="quiet">No answer</button><button type="button" data-cause="moved">A field moved</button><button type="button" data-cause="refused">Refused the read</button><button type="button" data-cause="model">AI model refused</button><button type="button" data-cause="taken">Name taken</button></div></div>
+    <div class="ctl"><span class="lbl" id="rmv-l">React’s repository</span><div class="seg" id="rmvSeg" role="group" aria-labelledby="rmv-l"><button type="button" data-rmv="same">In place</button><button type="button" data-rmv="moved">Moved</button></div></div>
     <div class="ctl"><span class="lbl" id="fixp-l">Fix it for me</span><div class="seg" id="fixSeg" role="group" aria-labelledby="fixp-l"><button type="button" data-fixplan="ready">Ready</button><button type="button" data-fixplan="fails">Test fails</button><button type="button" data-fixplan="back">Handed back</button><button type="button" data-fixplan="change">Of a change</button><button type="button" data-fixplan="off">Off here</button></div></div>
     <button class="btn ghost sm" id="reset" type="button">Start over</button>
   </div>
@@ -1133,6 +1146,7 @@ button.dneeds .dcount { background: #ffd7d2; color: #7d1209; }
       <li>On a draft, a question about a place shows names from the real system as chips, and “Paste a link”. Draft “Remove leavers from GitLab” to see it.</li>
       <li>Before Deploy to live, “Checks before sending” has one line per check, with chips to fix a miss. Deploy to live shows only when every check passes.</li>
       <li>A repository that moved on GitHub passes its check, which says where it went. Draft “React releases to Slack” to see “facebook/react moved to react/react.”</li>
+      <li>A live workflow stays on the repository that was approved, by GitHub’s id (ADR 0065). Set “React’s repository” to “Moved”: the React release check keeps running, and its page and Alice’s Needs you say “facebook/react moved to react/react. It still reads the same repository.” Set “Why it stopped” to “Name taken” and open the run: another repository has the approved name, so the read stopped before reading anything, and Change it is the one next step.</li>
     </ul>
   </section>
   <section class="read" aria-labelledby="h-sync">
@@ -1307,6 +1321,9 @@ function wait(ms) {
 const quiet = (p) => p.catch((e) => { if (e !== STOP) throw e; });
 /* Sketch switches for the sandbox n8n (ADR 0058), kept across scenes. SBX is built, building, refused, silent or none (no sandbox here). DRIFT marks the FastAPI release check as changed outside the platform. */
 let SBX = 'built';
+/* PRAC: whether the practice systems answer a change's try (I21). 'silent': they were busy, so nothing was tried, and the change offers
+   Try again. Done in the sandbox again tries the same copy again too. */
+let PRAC = 'answer';
 let DRIFT = false;
 const drifted = (id) => DRIFT && id === 'fastapi';
 /* SYSX: Jira's address changed and the sweep turned the FastAPI release check off. Deploy to live again puts the same version back, with today's places. W.rd is where that stands: sent (waits for an Approver), deploying, on or declined. */
@@ -1444,7 +1461,13 @@ const moved = () => W.cause === 'moved';
 const refused = () => W.cause === 'refused';
 /* 'model': the AI model's provider refused the agents' call, for example because its credit is used up. Every call is refused the same way until someone fixes it there, so Safe to retry never promises a retry will work (walk, 12 Dec 2026). */
 const modelRefused = () => W.cause === 'model';
-const stopWhy = () => (moved() ? 'GitHub answered without the “tag” field' : refused() ? 'GitHub refused the read' : modelRefused() ? 'The AI model refused the call' : 'GitHub didn’t answer');
+/* 'taken': the approved name fastapi/fastapi now leads to a different GitHub repository, so the read stops before reading anything from it. A retry stops again, so Change it is the one next step, as for 'refused' (ADR 0065). */
+const taken = () => W.cause === 'taken';
+const TAKEN = 'fastapi/fastapi is now a different GitHub repository than the one approved, so I read nothing from it.';
+/* RMOVED: facebook/react, which the React release check reads, moved to react/react after Bob approved it. The same repository, by GitHub's id, so it keeps reading it, and the workflow's page and Needs you say so until a version that reads react/react goes live (ADR 0065). */
+let RMOVED = false;
+const RMOVED_LINE = 'facebook/react moved to react/react. It still reads the same repository.';
+const stopWhy = () => (moved() ? 'GitHub answered without the “tag” field' : taken() ? nw('Another repository has the approved name') : refused() ? 'GitHub refused the read' : modelRefused() ? 'The AI model refused the call' : 'GitHub didn’t answer');
 /* 'off': Fix it for me isn't turned on here. Where it would be offered, the one line says so in place of the button, and nobody else reads anything (12 Dec 2026). */
 let FIXPLAN = 'ready';
 /* 'change': the run that stopped was the test run of Carol's change, so the fix starts from her version and its page leads with
@@ -1480,6 +1503,7 @@ function needs() {
   if (W.user === 'bob') return [...fixNeeds(), ...arNeeds(), ...rdNeeds(), ...(W.appr === 'waiting' ? [{ g: 'now', t: '<b>FastAPI upgrade ticket</b> needs your approval', s: '<b>FastAPI ticket</b> needs your approval', sub: 'Upgrade FastAPI from 0.115.2 to 0.121.0', go: 'Review and decide', open: 'appr', tone: 'wait' }] : []), ...setupNeeds()];
   const l = [];
   if (W.order.includes('fastapi') && W.stage === 'stopped' && !W.paused.fastapi) l.push({ g: 'now', t: '<b>FastAPI release check</b> stopped at 8:00', s: '<b>FastAPI check</b> stopped', sub: stopWhy(), go: 'Open the run', open: 'run', tone: 'err' });
+  if (RMOVED && W.order.includes('react')) l.push({ g: 'set', t: '<b>React release check</b> reads a repository that moved', s: '<b>React check</b> repository moved', sub: nw(RMOVED_LINE), go: 'Open the workflow', open: 'wf:react', tone: 'wait' });
   if (!W.gone.langserve) l.push({ g: 'set', t: '<b>LangServe</b> can’t be found on GitHub', s: '<b>LangServe</b> not found', open: 'soft:langserve', tone: 'wait' });
   if (W.key) l.push({ g: 'set', t: '<b>Jira key</b> expires Friday', s: '<b>Jira key</b> expires Friday', open: 'key', tone: 'wait' });
   return l;
@@ -1549,7 +1573,7 @@ const histCard = () => `<div class="card"><div class="c-head"><b>Your recent dec
   <li><span><b>FastAPI upgrade ticket</b><span class="s">28 Oct · Not this week</span></span><span class="pill">Declined</span></li></ul></div>`;
 const capsCard = () => (W.user === 'bob'
   ? '<div class="card"><div class="c-head"><b>What I can do</b></div><ul class="caps"><li>Show what needs your approval</li><li>Show exactly what a change will write</li><li>Show your past decisions</li><li>Explain any workflow</li></ul></div>'
-  : '<div class="card"><div class="c-head"><b>What I can do</b></div><ul class="caps"><li>Watch software for new releases</li><li>Create Jira tickets, after approval</li><li>Explain a stopped run, and retry it</li><li>Change or pause your workflows</li><li>Draft an n8n workflow from your words, for an Approver to check</li><li>Explain any workflow</li></ul><p class="small muted">Not yet: Confluence.</p></div>');
+  : '<div class="card"><div class="c-head"><b>What I can do</b></div><ul class="caps"><li>Watch software for new releases</li><li>Create Jira tickets, after approval</li><li>Explain a stopped run, and retry it</li><li>Change or pause your workflows</li><li>Draft an n8n workflow from your words, for an Approver to check</li><li>Explain any workflow</li></ul><p class="small muted">Not yet: Confluence changes.</p></div>');
 /* 12 Dec 2026 (walk): a draft posts in Teams and emails with the Tell block, so Teams channels and email are never Not yet. */
 const START_EXAMPLE = 'Keep track of the LangGraph version';
 const startCard = () => (W.user === 'bob'
@@ -1729,7 +1753,7 @@ async function fixOn() {
 }
 
 /* ---------- The stopped run, with the troubleshooter’s answers ---------- */
-const STOP_LOG = () => (moved() ? 'Read release couldn’t find the field “tag” in GitHub’s answer. Stopped before anything was written.' : refused() ? 'In “Read release”, GitHub refused the read. Check GitHub’s key on Settings, Systems. Stopped before anything was written.' : modelRefused() ? 'The AI model refused the call, so the agents couldn’t finish. Stopped before anything was written.' : 'GitHub didn’t answer in 30 seconds. Stopped before anything was written.');
+const STOP_LOG = () => (moved() ? 'Read release couldn’t find the field “tag” in GitHub’s answer. Stopped before anything was written.' : taken() ? `${TAKEN} Stopped before anything was written.` : refused() ? 'In “Read release”, GitHub refused the read. Check GitHub’s key on Settings, Systems. Stopped before anything was written.' : modelRefused() ? 'The AI model refused the call, so the agents couldn’t finish. Stopped before anything was written.' : 'GitHub didn’t answer in 30 seconds. Stopped before anything was written.');
 const FOUND = 'Found 0.121.0. You run 0.115.2.';
 const QA = {
   stopped: [['What happened', 'GitHub didn’t answer at 8:00.'], ['Affected', 'Nothing. No ticket was written.'], ['Safe to retry', 'Yes. GitHub is answering again.']],
@@ -1743,8 +1767,9 @@ const TODAY = { get stopped() { return stopWhy(); }, retrying: 'Retrying', waiti
 const RUNPILL = { stopped: ['Stopped', 'err'], retrying: ['Running', 'run'], waiting: ['Waiting for approval', 'wait'], writing: ['Approved by Bob', 'run'], done: ['Done', 'ok'], declined: ['Declined', 'idle'] };
 const QA_MOVED = [['What happened', 'GitHub answered, but the “Read release” block couldn’t find the field “tag”.'], ['Affected', 'Nothing. No ticket was written.'], ['Safe to retry', 'No. It would stop in the same place.']];
 const QA_REFUSED = [['What happened', 'In “Read release”, GitHub refused the read. Check GitHub’s key on Settings, Systems.'], ['Affected', 'Nothing. No ticket was written.'], ['Safe to retry', 'No. This kind of stop can’t be retried. Change the query or setting through a sandbox copy.']];
+const QA_TAKEN = [['What happened', TAKEN], ['Affected', 'Nothing. No ticket was written.'], ['Safe to retry', 'No. It would stop in the same place. Change the repository through a sandbox copy.']];
 const QA_MODEL = [['What happened', 'The AI model refused the call, so the agents couldn’t finish.'], ['Affected', 'Nothing. No ticket was written.'], ['Safe to retry', 'Yes. Wait until the AI model works again. A retry before then is refused the same way. Nothing was written, so a retry is safe.']];
-const qaHTML = () => (W.stage === 'stopped' && moved() ? QA_MOVED : W.stage === 'stopped' && refused() ? QA_REFUSED : W.stage === 'stopped' && modelRefused() ? QA_MODEL : QA[W.stage]).map(([k, v]) => `<div><dt>${k}</dt><dd>${k === 'Result' && W.stage === 'declined' ? `Bob declined${W.reason ? `: ${lower(W.reason)}` : ''}. Nothing was written.` : v}</dd></div>`).join('');
+const qaHTML = () => (W.stage === 'stopped' && moved() ? QA_MOVED : W.stage === 'stopped' && refused() ? QA_REFUSED : W.stage === 'stopped' && taken() ? QA_TAKEN : W.stage === 'stopped' && modelRefused() ? QA_MODEL : QA[W.stage]).map(([k, v]) => `<div><dt>${k}</dt><dd>${k === 'Result' && W.stage === 'declined' ? `Bob declined${W.reason ? `: ${lower(W.reason)}` : ''}. Nothing was written.` : v}</dd></div>`).join('');
 const runCard = () => `<div class="card" data-live="run" data-spec="run">
   <div class="c-head"><b>FastAPI release check</b><span class="pill" data-live="run-pill"></span></div>
   ${runLine()}
@@ -1827,7 +1852,7 @@ const stageHTML = () => `<div class="stage-wrap"><div class="stage" data-stage>
   <div class="hub"><span data-hub></span><p class="hub-who">Planner</p></div>
   <ol class="talk" data-talk aria-label="What the agents said"></ol>
   <ol class="stations" data-stations aria-label="Steps"></ol>
-  <p class="sysdot" data-sys hidden style="left:calc(20% - 150px);top:242px">${ICON.code}${nw(moved() ? 'GitHub, no “tag” field' : refused() ? 'GitHub, refused' : modelRefused() ? 'AI model, refused' : 'GitHub, no answer')}</p>
+  <p class="sysdot" data-sys hidden style="left:calc(20% - 150px);top:242px">${ICON.code}${nw(moved() ? 'GitHub, no “tag” field' : taken() ? 'GitHub, another repository' : refused() ? 'GitHub, refused' : modelRefused() ? 'AI model, refused' : 'GitHub, no answer')}</p>
   <section class="fix" data-fix hidden aria-label="AI troubleshooter" style="--dl:2.4s">${fw('trouble', 52)}<div><p class="fix-who">AI troubleshooter</p><dl class="qa" data-live="run-qa"></dl><span class="c-act" data-live="run-act"></span><div class="fx" data-live="run-fix" hidden></div></div></section>
   <ul class="key" aria-label="Key"><li><i class="ok"></i>Done</li><li><i class="run"></i>${nw('At work')}</li><li><i class="wait"></i>${nw('Waits for a person')}</li><li><i class="stop"></i>Stopped</li><li><i class="todo"></i>${nw('Not reached yet')}</li></ul>
 </div></div>`;
@@ -2334,6 +2359,10 @@ const chgLines = (n, sched, yes) => [
   !sameS(sched, n.sched) ? ['Now runs', `${lower(long(sched))}.`] : null,
   yes !== n.yes ? [yes ? 'Added' : 'Deleted', '“Ask an Approver”.'] : null,
 ].filter(Boolean);
+/* I27: when Fix it for me made the candidate, each block it changed gets one line after the code's lines: the block, then what it set,
+   with "again" when that is what the version in use has. It is help for the reader, never the check: the code's lines above still list
+   everything that differs from the version in use. */
+const fixLines = (c) => (c.fixed || []).map(([block, set]) => ['Fix it for me changed', `${block}: ${set}.`]);
 function chgView(id) {
   const c = W.chg;
   const n = W.wf[id];
@@ -2347,7 +2376,7 @@ function chgView(id) {
   const risk = noYes ? `<ul class="parts"><li class="pt wide" data-s="note"><span class="ic" aria-hidden="true">!</span><span class="v"><span><b>${nw('Creates each ticket with no approval on each run')}</b></span><span class="s">${nw('Without “Ask an Approver”, nobody sees a ticket before it is made.')}</span></span></li></ul>` : `<p>${nw('Nothing looks risky.')}</p>`;
   return `<div class="pv" data-live="chgp" data-wf="${id}">
     <div class="pv-head"><div><p class="pv-kind">${nw('Deploy to live, a change from Alice’s sandbox copy')}</p><h3>${n.name}</h3></div><span class="pill lg" data-s="${ps}">${pt}</span></div>
-    <div class="pv-sec"><h4>${nw('What changed')}</h4><ul class="caps">${c.lines.map(([k, t]) => `<li><b>${k}</b> ${t}</li>`).join('')}</ul><p class="small muted">${nw(`Version ${n.ver} keeps running until an Approver says yes.`)}</p></div>
+    <div class="pv-sec"><h4>${nw('What changed')}</h4><ul class="caps">${[...c.lines, ...fixLines(c)].map(([k, t]) => `<li><b>${k}</b> ${t}</li>`).join('')}</ul><p class="small muted">${nw(`Version ${n.ver} keeps running until an Approver says yes.`)}</p></div>
     <div class="pv-sec"><h4>${nw('What looks risky')}</h4>${risk}</div>
     <!-- 12 Dec walk: the practice run sits above the buttons, as on a draft's page, so a failed case is read before the yes. -->
     <div class="pv-ticks" role="group" aria-label="Practice run">${simTick()}</div>
@@ -2406,7 +2435,9 @@ async function publishEdit() {
   const parts = [];
   if (!sameS(sched, n.sched)) { changes.push(`Now runs ${lower(long(sched))}.`); parts.push(`Moved to ${short(sched)}`); }
   if (yes !== n.yes) { changes.push(yes ? 'Put “Ask an Approver” back.' : 'Deleted “Ask an Approver”.'); parts.push(yes ? 'Put “Ask an Approver” back' : 'Deleted “Ask an Approver”'); }
-  if (!changes.length) { toast('Nothing changed yet.'); return null; }
+  /* 13 Dec 2026 (I28): a change keeps no sticky note and no block's place, as a draft's Done doesn't, so a copy tidied only that way
+     leads with "Nothing to save." and names what isn't kept, in the draft's words. */
+  if (!changes.length) { toast(E.tidied ? 'Nothing to save. Sticky notes and where blocks sit aren’t kept.' : 'Nothing changed yet.'); return null; }
   $('#toast').hidden = true;
   closeEditor();
   if (!APPR.on) {
@@ -2418,8 +2449,13 @@ async function publishEdit() {
   await fold();
   /* I3: after Done, the panel says what changed before Deploy to live: the practice result, then one plain line per change, from the
      same chgLines the Approver's page lists, so both pages say the same thing. No heading, and no raw n8n settings. */
-  const said = W.chg.lines.map(([verb, rest]) => `<p class="small">${nw(`${verb} ${rest}`)}</p>`).join('');
-  return pushCard(`<div class="card"><div class="c-head"><b>${nw('Checked on practice systems')}</b><span class="pill">Draft</span></div><p>${n.name}.</p>${simDone('')}<div class="chg-said">${said}</div><div class="c-foot"><span class="c-left"></span><span class="c-act"><button class="btn sm" type="button" data-chgdeploy="${id}">${nw('Deploy to live')}</button></span></div></div>`, 'safety', 'I checked your copy in the sandbox.');
+  const said = [...W.chg.lines, ...fixLines(W.chg)].map(([verb, rest]) => `<p class="small">${nw(`${verb} ${rest}`)}</p>`).join('');
+  /* I21: when the practice systems didn't answer, the card never says it was checked there. It says nothing was tried, with Try again,
+     and Deploy to live stays, as for a failed case: practice blocks nothing, and the Approver reads the same line. */
+  const silent = PRAC === 'silent';
+  const head = silent ? 'Read back from the sandbox' : 'Checked on practice systems';
+  const sim = silent ? `<div data-chgsim><p class="small">${nw('The practice systems didn’t answer, so nothing was tried.')}</p><button class="btn ghost sm" type="button" data-chgpractice>${nw('Try again')}</button></div>` : simDone('');
+  return pushCard(`<div class="card"><div class="c-head"><b data-chghead>${nw(head)}</b><span class="pill">Draft</span></div><p>${n.name}.</p>${sim}<div class="chg-said">${said}</div><div class="c-foot"><span class="c-left"></span><span class="c-act"><button class="btn sm" type="button" data-chgdeploy="${id}">${nw('Deploy to live')}</button></span></div></div>`, 'safety', 'I checked your copy in the sandbox.');
 }
 async function deployChange(id) {
   const n = W.wf[id];
@@ -2455,7 +2491,7 @@ function patchRun(el) {
   $$('[data-live="run-now"]', el).forEach((p) => { p.innerHTML = runNowHTML(); });
   $$('[data-stage]', el).forEach((s) => { patchStage(s); stageRO?.observe(s); });
   setFace(el, 'trouble', TR_FACE[W.stage]);
-  $$('[data-live="run-act"]', el).forEach((p) => { p.innerHTML = W.stage === 'stopped' && canEdit() ? (refused() ? '<button class="btn" type="button" data-toast="Opens a sandbox copy of the workflow, where the read can change.">Change it</button>' : `<button class="btn ghost" type="button" data-toast="Sent to support with this run attached. The reply will show here.">Report to support</button>${moved() ? '' : '<button class="btn retry" type="button">Retry</button>'}`) : ''; });
+  $$('[data-live="run-act"]', el).forEach((p) => { p.innerHTML = W.stage === 'stopped' && canEdit() ? (refused() || taken() ? '<button class="btn" type="button" data-toast="Opens a sandbox copy of the workflow, where the read can change.">Change it</button>' : `<button class="btn ghost" type="button" data-toast="Sent to support with this run attached. The reply will show here.">Report to support</button>${moved() ? '' : '<button class="btn retry" type="button">Retry</button>'}`) : ''; });
   $$('[data-live="run-fix"]', el).forEach(patchFix);
 }
 function patchAppr(el) {
@@ -2613,6 +2649,7 @@ function patchWf(el) {
   else if (id === 'fastapi' && W.rd === 'on') { b.dataset.tone = 'ok'; b.innerHTML = `<span class="okline">${ICON.check}${rdDoneLine()}</span>`; }
   else if (W.chg && W.chg.id === id && W.chg.status === 'sent') b.innerHTML = `<span>${nw(`A change waits for an Approver. Version ${W.wf[id].ver} keeps running until then.`)}</span><button class="btn ghost sm" type="button" data-open="chg:${id}">${nw('See what changed')}</button>`;
   else if (W.paused[id]) b.innerHTML = '<span>Paused. It won’t run until you resume it.</span>';
+  else if (RMOVED && id === 'react') b.innerHTML = `<span>${nw(RMOVED_LINE)}</span>`;
   else if (!full && id === 'fastapi' && (W.stage === 'stopped' || W.stage === 'waiting')) { b.dataset.tone = s; b.innerHTML = `<span>${W.stage === 'stopped' ? 'Stopped today at 8:00.' : 'Waiting for Bob to approve.'}</span><button class="btn sm" type="button" data-open="run">Open the run</button>`; }
   else b.innerHTML = '';
   const today = $('[data-live="wf-today"]', el);
@@ -3489,11 +3526,13 @@ function deployMsg(d, where = 'chat') {
   const act = d.status === 'sent' ? `${may ? `<button class="btn" type="button" data-tdeploy="${d.key}">${nw('Approve and deploy')}</button>` : ''}<button class="btn${may ? ' ghost' : ''}" type="button" data-tsetup="${d.key}">Open in AI Workflow Builder</button>`
     : d.status === 'live' ? `<span class="okline">${nw(`Approved by ${d.appr} at ${d.at}. Deployed to live.`)}</span>`
     : d.status === 'declined' ? '<span class="okline">Declined by Bob at 9:20.</span>'
+    : d.status === 'failed' ? `<span class="okline">Approved by ${d.appr} at ${d.at}. ${nw(D_NOT_OPERATOR)}</span>`
+    : d.status === 'ended' ? `<span class="muted small">${nw(`Cancelled before an answer. ${D_NOT_OPERATOR}`)}</span>`
     : `<span class="muted small">${nw('Withdrawn before an answer')}</span>`;
   return `<div class="tmsg"><p class="meta"><b>AI Workflow Builder</b> · ${d.sentAt}</p><p><b>${nw(`Deploy to live: ${dT(d).name}`)}</b>, ${nw('from Alice’s draft.')}</p><p class="small">${nw(`Reads ${sys('Reads')}. Changes ${sys('Changes')}.`)}</p>${rs.length ? `<p class="small"><b>${nw('Looks risky')}</b></p><ul class="caps small">${rs.map((f) => `<li>${f.what}</li>`).join('')}</ul>` : ''}<div class="c-act">${act}</div></div>`;
 }
 function teamsHTML() {
-  const dws = Object.values(W.dw).filter((d) => d.sentAt && ['sent', 'live', 'declined', 'discarded'].includes(d.status));
+  const dws = Object.values(W.dw).filter((d) => d.sentAt && ['sent', 'live', 'declined', 'discarded', 'ended', 'failed'].includes(d.status));
   const pds = Object.values(W.drafts).filter((d) => d.sentAt && ['sent', 'testing', 'ready', 'on'].includes(d.status));
   const bob = W.user === 'bob';
   const deploys = [...dws.map((d) => deployMsg(d, 'channel')), ...pds.map((d) => pDeployMsg(d, 'channel'))].join('');
@@ -3918,6 +3957,7 @@ function dPill(d) {
   if (d.status === 'sent') return canDecide(d) ? ['Needs your approval', 'wait'] : ['Waiting for approval', 'wait'];
   if (d.status === 'live') return ['On', 'ok'];
   if (d.status === 'discarded') return [nw('Discarded'), 'idle'];
+  if (d.status === 'ended') return [nw('Cancelled'), 'idle'];
   return ['Draft', 'idle'];
 }
 /* 6 Dec 2026 (W16h A2): a declined draft stays a Draft, listed with what happened, and keeps every way forward: Ask for a change, Edit in the sandbox, Deploy to live and Discard. */
@@ -3942,7 +3982,9 @@ const dTestStop = (d) => {
   return ours ? `in “${ours.short}”, only a listed Confluence page can be named by its title` : `“${(dBlocks(d).find((b) => b.kind !== 'read') || dBlocks(d)[0]).short}” failed`; /* W16h B2: the block, not the engine */
 };
 /* A deploy moves the revision into the platform's n8n. One whose test run stopped stays a draft there, holding that revision (movedRev), and a newer one goes into the same workflow at its next Deploy to live (W16h A1). */
-const dWent = (d, appr, at) => Object.assign(d, { status: DTEST === 'fail' ? 'test_failed' : 'live', appr, at, cancelled: false, movedRev: d.rev });
+/* I19, 13 Dec 2026 (ADR 0061, amended): a deploy whose presser is no longer an Operator ends without going live, and its request ends with it. Approved, its card says so beside who approved it. Undecided, it is Cancelled, and leaves Needs you. */
+const D_NOT_OPERATOR = 'The person who pressed Deploy to live is no longer an Operator, so it never went live. An Operator can press Deploy to live again.';
+const dWent = (d, appr, at) => (PRESSER === 'gone' ? Object.assign(d, { status: 'failed', appr, at }) : Object.assign(d, { status: DTEST === 'fail' ? 'test_failed' : 'live', appr, at, cancelled: false, movedRev: d.rev }));
 const setupNeeds = () => Object.keys(W.dw).filter((k) => canDecide(W.dw[k])).map((k) => {
   const n = dT(W.dw[k]).name;
   return { g: 'now', t: `<b>${n}</b> needs your approval to go live`, s: `<b>${n}</b> needs your approval`, go: 'Review and decide', open: `setup:${k}`, tone: 'wait' };
@@ -4182,7 +4224,10 @@ async function dDone(k) {
      Done names the ones that changed as not kept, in one line, and leads with "Nothing to save." because she did change something. */
   if (!typed) { toast(d.tidied ? 'Nothing to save. Sticky notes and where blocks sit aren’t kept.' : 'Nothing changed yet.'); return null; }
   d.vals.time = { value: '9:00', src: 'You typed it in the sandbox' };
-  return redraft(d, ['Reading it back from the sandbox', ...RESTEPS], 'Read back from the sandbox. You set the run time there, to 9:00.');
+  /* 13 Dec 2026 (I28): a time zone set in the sandbox is laid out again as the team's, also when Done keeps a revision, so the new
+     revision says so in its lead, in the words Done uses when nothing is kept. */
+  const zone = d.zoned ? ' The time zone isn’t kept.' : '';
+  return redraft(d, ['Reading it back from the sandbox', ...RESTEPS], `Read back from the sandbox. You set the run time there, to 9:00.${zone}`);
 }
 
 /* ---------- The deploy approval: what it reads and changes, what looks risky, then the decision. One Approver who isn't a party (ADR 0061, proposed) ---------- */
@@ -4197,6 +4242,8 @@ function setupFoot(d) {
   if (d.status === 'declined') return `<span class="c-left">${nw(`${dDeclined(d)} Nothing went live.`)}</span>`;
   if (d.status === 'test_failed') return `<span class="c-left">${d.appr ? `Approved by ${d.appr}. ` : ''}${nw(D_TEST_FAILED)}</span><span class="c-act"><button class="btn ghost" type="button" data-open="dw:${k}">Open the workflow</button></span>`;
   if (d.status === 'discarded') return `<span class="c-left">${nw('Withdrawn, because the draft was discarded. Nothing went live.')}</span>`;
+  if (d.status === 'ended') return `<span class="c-left">${nw(D_NOT_OPERATOR)}</span>`;
+  if (d.status === 'failed') return `<span class="c-left">Approved by ${d.appr}. ${nw(D_NOT_OPERATOR)}</span>`;
   return '';
 }
 /* The Approver's page (5 Dec 2026): the decision first. A system it posts to that isn't connected leads, as a warning, and counts as a risk. One line for the practice run, its cases on request. One style for names, plain text. Settings, systems and the platform's checks sit folded under the buttons. */
@@ -4209,6 +4256,7 @@ function waitLine(d) {
   const sender = d.sentBy || d.by || 'Alice';
   return `Waiting for an Approver. ${sender === 'Alice' ? 'You sent it, and only an Approver can decide it.' : 'Only an Approver can decide it.'}`;
 }
+/* 13 Dec 2026 (I26): a fix or a change on a live workflow reads the same on Needs you as on its page: "Deploy to live, a fix from Alice’s request" and "Deploy to live, a change from Alice’s sandbox copy". A workflow that waits for an Approver reads Needs you to the Approver who may decide it, and Waiting for approval to everyone else. */
 const dFrom = (d) => `Deploy to live, from ${d.by}’s draft${d.sentBy && d.sentBy !== d.by ? `, sent by ${d.sentBy}` : ''}`;
 function setupView(k) {
   const d = W.dw[k];
@@ -4345,6 +4393,7 @@ function fbSend(form) { const v = $('input', form).value.trim(); form.outerHTML 
    One way to add a system. n8n says which fields each system needs, so one form is drawn from that, never designed per system. It starts in the chat when a draft needs a system that isn't added, and Settings, Systems has the full list with "Add a system". */
 let TESTRES = 'pass';
 let DTEST = 'pass';
+let PRESSER = 'op';
 let DAGAIN = 'yes';
 const ME = 'Alice';
 const TX = (l, p) => [l, 'text', p];
@@ -4572,7 +4621,7 @@ function tpLine(k, r) {
   if (r.st === 'on') return `Connected by ${r.by}, ${r.at}. Flow …${r.flow}${where}.${r.ren ? ` Renewed by ${r.ren}.` : ''}`;
   if (r.st === 'settings') return `Set in the platform’s settings. Flow …${r.flow}${where}.`;
   if (k === 'requests') return TP.rows.approvals.st === 'off' ? 'Not connected.' : 'Not connected. Team requests go to the approval requests channel.';
-  return k === 'approvals' ? 'Not connected. Cards go to the practice Teams copy.' : 'Not connected.';
+  return k === 'approvals' ? 'Not connected. Cards go to the practice Teams copy.' : k === 'tell' ? 'Not connected, so Tells go nowhere.' : 'Not connected.';
 }
 const TP_THEN = { approvals: 'Cards then go to the practice Teams copy.', tell: 'Tells then post nothing.', requests: 'Team requests then go to the approval requests channel.' };
 function tpForm(k, r) {
@@ -4593,7 +4642,7 @@ function tpRow(k, label) {
   const open = TP.open === k;
   const offAsk = TP.off === k;
   const btns = !can || open || offAsk ? '' : `${TP.hosts ? `<button class="btn${r.st === 'off' ? '' : ' ghost'} sm" type="button" data-tpsopen="${k}">${nw(r.st === 'off' ? 'Connect' : 'Change')}</button>` : ''}${r.st === 'off' ? '' : `<button class="btn ghost sm" type="button" data-tpoff="${k}">${nw('Disconnect')}</button>`}`;
-  const mail = k === 'tell' && r.st !== 'off' ? `<span class="s">${nw(r.mail && r.mail.length ? `Emails ${r.mail.join(', ')}.` : 'Emails nobody.')}</span>` : '';
+  const mail = k === 'tell' && r.st !== 'off' ? `<span class="s">${nw(r.mail && r.mail.length ? `Emails ${r.mail.join(', ')}.` : 'No one is emailed.')}</span>` : '';
   const done = !open && TP.msg && TP.msg.k === k ? `<span class="s tp-msg" role="status" data-tone="ok">${nw(TP.msg.text)}</span>` : '';
   const off = offAsk ? `<div class="ap-ask tp-form" role="group" aria-labelledby="tpOffH"><p><b id="tpOffH">${nw(`Disconnect ${label.toLowerCase()}?`)}</b> ${nw(`Nothing pauses. ${TP_THEN[k]}`)}</p><div class="c-act"><button class="btn ghost sm" type="button" data-tpkeep>${nw('Keep it')}</button><button class="btn danger sm" type="button" data-tpoffyes="${k}">${nw('Disconnect')}</button></div></div>` : '';
   return `<li><span><b>${nw(label)}</b><span class="s">${nw(tpLine(k, r))}</span>${mail}${done}</span><span class="tp-acts">${btns}</span>${open ? tpForm(k, r) : off}</li>`;
@@ -4601,7 +4650,7 @@ function tpRow(k, label) {
 function tpCard() {
   const can = canEdit();
   const note = !TP.hosts ? `<p class="callout">${ICON.alert}<span>${nw('Ask whoever runs the platform to name your Power Automate environment first.')}</span></p>` : '';
-  return `<article class="conn tp" aria-label="Teams posts"><div class="conn-top"><span class="sys" aria-hidden="true">${ICON.msg}</span><div><h4 class="conn-name">${nw('Teams posts')}</h4><p class="conn-when">${nw('The platform’s own cards in Teams. Workflows’ own Teams steps use Microsoft Teams above.')}</p></div></div>
+  return `<article class="conn tp" aria-label="Teams posts"><div class="conn-top"><span class="sys" aria-hidden="true">${ICON.msg}</span><div><h4 class="conn-name">${nw('Teams posts')}</h4><p class="conn-when">${nw('The platform’s own cards in Teams. A workflow’s own Teams steps use their own Microsoft Teams key, set in Systems.')}</p></div></div>
     ${note}<ul class="rows">${TP_ROWS.map(([k, label]) => tpRow(k, label)).join('')}</ul>
     <p class="small muted">${nw(can ? 'Any Operator can connect these. Each save sends a test post first. Nobody sees an address after it is saved.' : 'Operators connect these.')}</p></article>`;
 }
@@ -4940,6 +4989,46 @@ Object.assign(TASKS, {
       await dDone(k);
     },
   },
+  zone: {
+    start: () => { resetConn(); CONN.slack = { st: 'ok', by: 'Carol', when: 'today 10:02' }; scene({ maint: true }, true); },
+    async run() {
+      await wait(400);
+      await typeIn(REQ_DRAFT);
+      for (const v of ['9:00', 'GitLab ops']) {
+        await wait(900);
+        const b = dqBtn(v);
+        await tap(b);
+        dAnswer(b);
+      }
+      await wait(900);
+      const { k } = lastDraft().dataset;
+      await tap($('[data-dn8n]', lastDraft()));
+      Object.assign(W.dw[k], { before: W.dw[k].status, status: 'inn8n', zoned: true });
+      W.dw[k].vals.time = null;
+      refresh();
+      await wait(1200);
+      toast('In the sandbox, you set the run time to 9:00 and the time zone to Europe/London.');
+      await wait(2200);
+      await tap($('[data-ddone]', lastDraft()));
+      await dDone(k);
+    },
+  },
+  tidychg: {
+    start: () => scene({ maint: true, ...DONE }, true),
+    async run() {
+      await wait(400);
+      await typeIn(REQ_N8N);
+      await wait(1200);
+      await tap($('#page [data-pane="n8n"] [data-editor]'));
+      openEditor('fastapi');
+      await wait(900);
+      E.tidied = true;
+      toast('In the sandbox, you moved a block and wrote on a sticky note.');
+      await wait(2200);
+      await tap($('#n8n [data-publish]'));
+      await publishEdit();
+    },
+  },
   chgyes: {
     start: () => scene({ user: 'bob', chg: { id: 'fastapi', status: 'sent', sched: { day: null, time: '7:30' }, yes: true, parts: ['Moved to 7:30'], lines: chgLines(WORLD.wf.fastapi, { day: null, time: '7:30' }, true) } }, true),
     async run() {
@@ -4948,6 +5037,13 @@ Object.assign(TASKS, {
       await wait(1000);
       await tap(vis('[data-chgok]'));
       chgDecide(true);
+    },
+  },
+  chgfix: {
+    start: () => scene({ user: 'bob', chg: { id: 'fastapi', status: 'sent', sched: WORLD.wf.fastapi.sched, yes: true, parts: ['Changed the note'], lines: [['Changed', 'the note.']], fixed: [['“Newer?”', 'the check is “is true” again']] } }, true),
+    async run() {
+      await wait(700);
+      await showPage('chg:fastapi', false, 'chat');
     },
   },
   setupsent: {
@@ -5078,14 +5174,16 @@ const whoNow = () => $('#whoSeg [aria-pressed="true"]')?.dataset.u || 'alice';
 $('#speed').addEventListener('click', (e) => { const b = e.target.closest('button'); if (b) setSpeed(parseFloat(b.dataset.k)); });
 $('#tasks').addEventListener('click', (e) => { const b = e.target.closest('button'); if (b) playTask(b.dataset.t); });
 $('#whoSeg').addEventListener('click', (e) => { const b = e.target.closest('button'); if (b) { press($('#tasks'), 'data-t', ''); scene(whoWorld(b.dataset.u, true), true); } });
+$('#rmvSeg').addEventListener('click', (e) => { const b = e.target.closest('button'); if (b) { press($('#rmvSeg'), 'data-rmv', b.dataset.rmv); RMOVED = b.dataset.rmv === 'moved'; scene(whoWorld(whoNow()), true); } });
 $('#causeSeg').addEventListener('click', (e) => { const b = e.target.closest('button'); if (b) { press($('#causeSeg'), 'data-cause', b.dataset.cause); press($('#tasks'), 'data-t', ''); scene(whoWorld(whoNow()), true); } });
 $('#fixSeg').addEventListener('click', (e) => { const b = e.target.closest('button'); if (b) { FIXPLAN = b.dataset.fixplan; press($('#fixSeg'), 'data-fixplan', FIXPLAN); refresh(); } });
 press($('#fixSeg'), 'data-fixplan', FIXPLAN);
 press($('#causeSeg'), 'data-cause', 'quiet');
+press($('#rmvSeg'), 'data-rmv', 'same');
 /* What the software finder says, for the Planner's card: one clear match, several, none, still looking, slow, or a trouble (25 Nov). */
 $('#finderSeg').addEventListener('click', (e) => { const b = e.target.closest('button'); if (!b) return; W.finder = b.dataset.finder; press($('#finderSeg'), 'data-finder', W.finder); $$('[data-parts]').forEach(patchParts); });
 press($('#finderSeg'), 'data-finder', 'one');
-$('#reset').addEventListener('click', () => { SYSX = false; W.rd = ''; W.ar = ''; press($('#tasks'), 'data-t', ''); resetConn(); scene(whoWorld(whoNow()), true); });
+$('#reset').addEventListener('click', () => { SYSX = false; RMOVED = false; press($('#rmvSeg'), 'data-rmv', 'same'); W.rd = ''; W.ar = ''; press($('#tasks'), 'data-t', ''); resetConn(); scene(whoWorld(whoNow()), true); });
 $('#composer').addEventListener('submit', (e) => {
   e.preventDefault();
   if (playing) return;
@@ -5210,6 +5308,17 @@ app.addEventListener('click', (e) => {
   if (pick('[data-editor]')) { openEditor(pick('[data-editor]').dataset.editor); return; }
   if (pick('[data-nx-close]')) { closeEditor(); return; }
   if (pick('[data-publish]')) { quiet(publishEdit()); return; }
+  if (pick('[data-chgpractice]')) {
+    const box = pick('[data-chgpractice]').closest('[data-chgsim]');
+    const card = box.closest('.card');
+    box.innerHTML = `<p class="small muted" role="status">${nw('Trying it on practice systems.')}</p>`;
+    quiet(wait(1500).then(() => {
+      if (PRAC === 'silent') { box.innerHTML = `<p class="small">${nw('The practice systems didn’t answer, so nothing was tried.')}</p><button class="btn ghost sm" type="button" data-chgpractice>${nw('Try again')}</button>`; return; }
+      box.outerHTML = simDone('');
+      $('[data-chghead]', card).innerHTML = nw('Checked on practice systems');
+    }));
+    return;
+  }
   if (pick('[data-chgdeploy]')) { quiet(deployChange(pick('[data-chgdeploy]').dataset.chgdeploy)); return; }
   if (pick('[data-delyes]')) { delYes(); return; }
   if (pick('.cv.edit [data-node]')) { selectNode(pick('.cv.edit [data-node]').dataset.node); return; }
@@ -5314,6 +5423,8 @@ $('#nwSeg').addEventListener('click', (e) => { const b = e.target.closest('butto
 function setSbx(v) { SBX = v; press($('#sbxSeg'), 'data-sbx', v); if (paging) renderPage(); refresh(); }
 function setDrift(on) { DRIFT = on; press($('#driftSeg'), 'data-drift', on ? 'on' : 'off'); if (paging) renderPage(); refresh(); }
 $('#sbxSeg').addEventListener('click', (e) => { const b = e.target.closest('button'); if (b) setSbx(b.dataset.sbx); });
+$('#pracSeg').addEventListener('click', (e) => { const b = e.target.closest('button'); if (!b) return; PRAC = b.dataset.prac; press($('#pracSeg'), 'data-prac', PRAC); });
+press($('#pracSeg'), 'data-prac', PRAC);
 $('#driftSeg').addEventListener('click', (e) => { const b = e.target.closest('button'); if (b) setDrift(b.dataset.drift === 'on'); });
 $('#apvSeg').addEventListener('click', (e) => { const b = e.target.closest('button'); if (b && (b.dataset.apv === 'on') !== APPR.on) setAppr(b.dataset.apv === 'on'); });
 press($('#apvSeg'), 'data-apv', 'on');
@@ -5323,6 +5434,8 @@ $('#tphSeg').addEventListener('click', (e) => { const b = e.target.closest('butt
 press($('#tphSeg'), 'data-tph', 'on');
 $('#dtestSeg').addEventListener('click', (e) => { const b = e.target.closest('button'); if (!b) return; DTEST = b.dataset.dtest; press($('#dtestSeg'), 'data-dtest', DTEST); });
 press($('#dtestSeg'), 'data-dtest', DTEST);
+$('#presserSeg').addEventListener('click', (e) => { const b = e.target.closest('button'); if (!b) return; PRESSER = b.dataset.presser; press($('#presserSeg'), 'data-presser', PRESSER); if (PRESSER === 'gone') Object.values(W.dw).forEach((d) => { if (d.status === 'sent') d.status = 'ended'; }); refresh(); });
+press($('#presserSeg'), 'data-presser', PRESSER);
 $('#dagainSeg').addEventListener('click', (e) => { const b = e.target.closest('button'); if (!b) return; DAGAIN = b.dataset.dagain; press($('#dagainSeg'), 'data-dagain', DAGAIN); refresh(); });
 press($('#dagainSeg'), 'data-dagain', DAGAIN);
 press($('#sbxSeg'), 'data-sbx', SBX);

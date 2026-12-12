@@ -3751,6 +3751,14 @@
             "title": "Checks",
             "type": "array"
           },
+          "fixed": {
+            "description": "What Fix it for me set, one line for each block it changed, while the candidate is the version it kept (ADR 0055, amended 13 Dec 2026). Help for the reader, never the check.",
+            "items": {
+              "type": "string"
+            },
+            "title": "Fixed",
+            "type": "array"
+          },
           "made_by": {
             "description": "The name of the person who changed the sandbox copy.",
             "title": "Made By",
@@ -3771,6 +3779,7 @@
           "base_version",
           "made_by",
           "changes",
+          "fixed",
           "checks",
           "simulation"
         ],
@@ -3976,6 +3985,14 @@
             "title": "Findings",
             "type": "array"
           },
+          "fixed": {
+            "description": "What Fix it for me set, one line for each block it changed, while the candidate is the version it kept (ADR 0055, amended 13 Dec 2026). Help for the reader, never the check: changes still lists everything that differs from the version in use.",
+            "items": {
+              "type": "string"
+            },
+            "title": "Fixed",
+            "type": "array"
+          },
           "grade": {
             "anyOf": [
               {
@@ -4099,7 +4116,8 @@
           "can_deploy",
           "why_not_deploy",
           "approval_off",
-          "can_discard"
+          "can_discard",
+          "fixed"
         ],
         "title": "ChangeView",
         "type": "object"
@@ -5521,6 +5539,10 @@
             "title": "Drafted Id",
             "type": "string"
           },
+          "kind": {
+            "$ref": "#/components/schemas/DeployKind",
+            "description": "What it asks about: a draft, a change to a live workflow, a fix, or Deploy to live again, so Needs you words it as its approval page does."
+          },
           "link": {
             "description": "Its approval page, as the Teams card opens it.",
             "title": "Link",
@@ -5535,7 +5557,7 @@
                 "type": "null"
               }
             ],
-            "description": "Whose draft it is, by name, as its approval page's heading names them beside sent_by_name. Null for a fix, a change or Deploy to live again.",
+            "description": "Whose it is, by name, as its approval page's heading names them: a draft's maker, a change's opener or a fix's asker. Null for Deploy to live again.",
             "title": "Made By Name"
           },
           "name": {
@@ -5550,6 +5572,18 @@
           "sent_by_name": {
             "title": "Sent By Name",
             "type": "string"
+          },
+          "use_case_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The workflow it belongs to. Null when it is not known.",
+            "title": "Use Case Id"
           }
         },
         "required": [
@@ -5557,6 +5591,7 @@
           "drafted_id",
           "name",
           "sent_by_name",
+          "kind",
           "sent_at",
           "link"
         ],
@@ -5788,6 +5823,15 @@
           "Too risky as it is",
           "Wrong project or channel",
           "Not needed"
+        ],
+        "type": "string"
+      },
+      "DeployKind": {
+        "enum": [
+          "draft",
+          "change",
+          "fix",
+          "again"
         ],
         "type": "string"
       },
@@ -6747,14 +6791,15 @@
             "type": "string"
           },
           "status": {
-            "description": "expired when nobody answered in time, replaced by a newer revision, withdrawn when the drafted workflow was discarded or deployed with approval off. None of the three went live.",
+            "description": "expired when nobody answered in time, replaced by a newer revision, withdrawn when the drafted workflow was discarded or deployed with approval off, ended when its deploy ended without going live before an answer, as its deploy's words say. None of the four went live.",
             "enum": [
               "waiting",
               "approved",
               "declined",
               "expired",
               "replaced",
-              "withdrawn"
+              "withdrawn",
+              "ended"
             ],
             "title": "Status",
             "type": "string"
@@ -11041,6 +11086,14 @@
             "title": "Replied",
             "type": "array"
           },
+          "repositories_moved": {
+            "description": "For an Operator, each workflow whose version in use reads a GitHub repository that moved since it was approved, in the words its page says. It still reads the same repository, by GitHub's id (ADR 0065). Part of Needs you.",
+            "items": {
+              "$ref": "#/components/schemas/RepositoryMovedItem"
+            },
+            "title": "Repositories Moved",
+            "type": "array"
+          },
           "stopped": {
             "description": "Stopped runs an Operator started, owns or retried, while each is the newest run of its workflow. The newest first. The first 10.",
             "items": {
@@ -11105,6 +11158,7 @@
           "replied",
           "coming_up",
           "workflows",
+          "repositories_moved",
           "fixes",
           "addresses",
           "connections"
@@ -15973,6 +16027,34 @@
           }
         ]
       },
+      "RepositoryMovedItem": {
+        "additionalProperties": false,
+        "properties": {
+          "lines": {
+            "description": "One line for each repository that moved, as the workflow's page says it: \"facebook/react moved to react/react.\"",
+            "items": {
+              "type": "string"
+            },
+            "title": "Lines",
+            "type": "array"
+          },
+          "use_case_id": {
+            "title": "Use Case Id",
+            "type": "string"
+          },
+          "use_case_name": {
+            "title": "Use Case Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "use_case_id",
+          "use_case_name",
+          "lines"
+        ],
+        "title": "RepositoryMovedItem",
+        "type": "object"
+      },
       "RepublishIn": {
         "additionalProperties": false,
         "properties": {
@@ -20760,6 +20842,14 @@
             "title": "Plan",
             "type": "array"
           },
+          "repositories_moved": {
+            "description": "While it is on, one line for each GitHub repository its version in use reads that moved since it was approved, as a run read it: \"facebook/react moved to react/react.\" It still reads the same repository, by GitHub's id (ADR 0065). Empty otherwise.",
+            "items": {
+              "type": "string"
+            },
+            "title": "Repositories Moved",
+            "type": "array"
+          },
           "schedule": {
             "anyOf": [
               {
@@ -24348,6 +24438,107 @@
           }
         ],
         "summary": "Fix A Change",
+        "tags": [
+          "builder"
+        ]
+      }
+    },
+    "/api/v1/changes/{change_id}/simulation": {
+      "post": {
+        "description": "Try again: tries the change on practice systems again once its last try got no answer or didn't finish (ADR 0054). Only while it is checked: once Deploy to live was pressed, its practice result stays as it is (ADR 0061). It answers at once with the try running. 409, with words to show, when there is nothing to try again or it is being tried.",
+        "operationId": "try_a_change_again_api_v1_changes__change_id__simulation_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "change_id",
+            "required": true,
+            "schema": {
+              "title": "Change Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ChangeView"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Not signed in: no valid access token, or in local mode no known X-Dev-User"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Only an Operator can do this, or the person is not on the People list"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "No such change"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Why not now, in words to show"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "The sandbox n8n didn't do it, so nothing changed"
+          }
+        },
+        "security": [
+          {
+            "DevUser": []
+          },
+          {
+            "OidcBearer": []
+          }
+        ],
+        "summary": "Try A Change Again",
         "tags": [
           "builder"
         ]
@@ -37404,7 +37595,7 @@
     },
     "/internal/v1/runs/{run_id}/github/repos/{owner}/{name}": {
       "get": {
-        "description": "The name GitHub answers for now, which a renamed repository's old name leads to.",
+        "description": "The name GitHub answers for now, which a renamed repository's old name leads to. An\napproved repository is answered from the one read that checks its id, and isn't answered\nwhen that read fails.",
         "operationId": "read_repository_internal_v1_runs__run_id__github_repos__owner___name__get",
         "parameters": [
           {

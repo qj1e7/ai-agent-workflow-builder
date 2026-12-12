@@ -1001,7 +1001,7 @@ def test_only_the_ended_test_run_sweep_deletes_an_execution() -> None:
     ended test run's execution once its record is kept."""
     src = Path(__file__).parents[1] / "src" / "platform_api"
     callers = sorted(
-        str(path.relative_to(src))
+        path.relative_to(src).as_posix()
         for path in src.rglob("*.py")
         if "delete_execution(" in path.read_text(encoding="utf-8")
     )

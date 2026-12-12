@@ -16,7 +16,6 @@ from typing import Any
 import httpx
 import pytest
 from fastapi import FastAPI
-from fastapi.testclient import TestClient
 from pydantic import ValidationError
 
 from platform_api.auth import ConfigError
@@ -85,6 +84,7 @@ from platform_api.shared import ApprovalId, N8nExecutionId
 from tests import fake_n8n
 from tests.declared import FakeNodeCalls
 from tests.fake_n8n import OWNER_EMAIL, OWNER_PASSWORD
+from tests.support import TestClient
 from tests.test_mock_setup import REAL, FakeSimulationN8n, code, http_request, version
 
 # Made up at run time. None is a real key.

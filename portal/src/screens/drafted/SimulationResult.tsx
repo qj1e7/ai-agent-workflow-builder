@@ -5,7 +5,7 @@ import type { SimulatedCaseView, SimulationView } from '../../api/types'
 import { Button } from '../../ui/Button'
 import { CardFold } from '../../ui/Card'
 import { IconCheck, IconX } from '../../ui/icons'
-import { AI_NOTE, allClear, caseLimitWords, casesInOrder, EXPECTED, HAPPENED, KIND_WORDS, NOT_AVAILABLE, NOT_FINISHED, NOT_RUN, NOT_STARTED, practiceResult, SIMULATING, STILL_TESTS_DEPLOY, TESTED_ONCE_APPROVED, VERDICT_WORDS, WAITING, YOU_DECIDE_DEPLOY } from './simulation'
+import { AI_NOTE, allClear, caseLimitWords, casesInOrder, EXPECTED, HAPPENED, KIND_WORDS, NOT_AVAILABLE, NOT_FINISHED, PASSED_BUT_UNPROVEN, NOT_RUN, NOT_STARTED, practiceResult, SIMULATING, STILL_TESTS_DEPLOY, TESTED_ONCE_APPROVED, VERDICT_WORDS, WAITING, YOU_DECIDE_DEPLOY } from './simulation'
 import styles from './Drafted.module.css'
 
 function Mark({ verdict }: { verdict: SimulatedCaseView['verdict'] }) {
@@ -19,7 +19,7 @@ function Mark({ verdict }: { verdict: SimulatedCaseView['verdict'] }) {
 }
 
 /** One case: its verdict and kind. A failure adds code's grade, then the AI's note, which only helps. */
-function Case({ found }: { found: SimulatedCaseView }) {
+function Case({ found, unproven }: { found: SimulatedCaseView; unproven: boolean }) {
   return (
     <li className={styles['case']}>
       <span className={styles['caseHead']}>
@@ -44,16 +44,17 @@ function Case({ found }: { found: SimulatedCaseView }) {
         </>
       ) : null}
       {found.verdict === 'not_tried' ? <span className={styles['note']}>{found.happened}</span> : null}
+      {found.verdict === 'passed' && unproven ? <span className={styles['note']}>{PASSED_BUT_UNPROVEN}</span> : null}
     </li>
   )
 }
 
 /** The cases in order. Folded, the ones that passed open on request and any other stays in view. */
-function Cases({ cases, fold }: { cases: readonly SimulatedCaseView[]; fold: boolean }) {
+function Cases({ cases, fold, unproven }: { cases: readonly SimulatedCaseView[]; fold: boolean; unproven: boolean }) {
   const list = (items: readonly SimulatedCaseView[]) => (
     <ul className={styles['cases']}>
       {items.map((found) => (
-        <Case key={found.kind} found={found} />
+        <Case key={found.kind} found={found} unproven={unproven} />
       ))}
     </ul>
   )
@@ -74,10 +75,10 @@ export interface TryAgain {
   readonly press: (outcome: Outcome<unknown>) => void
 }
 
-/** For a page where nobody can start the try again, as a change's, which the platform tries once. */
+/** For a page where nobody can start the try again here, as an approval page's, or a change's finished result. */
 export const NO_TRY_AGAIN: TryAgain = { pending: false, press: () => undefined }
 
-function TryAgainButton({ tryAgain, label }: { tryAgain: TryAgain; label: string }) {
+export function TryAgainButton({ tryAgain, label }: { tryAgain: TryAgain; label: string }) {
   const words = useErrorWords()
   const latch = useLatch()
   const [problem, setProblem] = useState<string | null>(null)
@@ -162,14 +163,14 @@ export function SimulationResult({ simulation, tryAgain, onWorkflowPage = false,
                 </>
               }
             >
-              <Cases cases={cases} fold={false} />
+              <Cases cases={cases} fold={false} unproven={simulation.not_tried.length > 0} />
             </CardFold>
           ) : (
             <>
               <p className={styles['said']}>
                 <b>{practiceResult(simulation)}</b>
               </p>
-              {simulation.cases.length > 0 ? <Cases cases={cases} fold={line ? false : fold} /> : null}
+              {simulation.cases.length > 0 ? <Cases cases={cases} fold={line ? false : fold} unproven={simulation.not_tried.length > 0} /> : null}
             </>
           )}
           {simulation.not_tried.map((block) => (

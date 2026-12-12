@@ -77,6 +77,7 @@
   "approval_off": false,
   "can_discard": true,
   "checks": [],
+  "fixed": [],
   "refinement": {
     "state": "offered",
     "said": "A case failed on practice systems. I can fix the blocks where it failed and try every case again.",

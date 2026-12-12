@@ -7,7 +7,6 @@ from typing import Any
 import httpx
 import psycopg
 import pytest
-from fastapi.testclient import TestClient
 from psycopg import sql
 from pydantic import TypeAdapter
 
@@ -31,7 +30,7 @@ from platform_api.orchestration.node_classes import NODE_CLASSES
 from platform_api.orchestration.spec import RunSpec
 from platform_api.settings import BootstrapSettings
 from tests.conftest import PostgresUrls, truncate_all
-from tests.support import LOCAL_ENV, NOW, SPEC
+from tests.support import LOCAL_ENV, NOW, SPEC, TestClient
 
 N8N = "http://n8n.test"
 TRUNK_HEADS = {"monitoring": "0001", "orchestration": "0004", "builder": "0003"}

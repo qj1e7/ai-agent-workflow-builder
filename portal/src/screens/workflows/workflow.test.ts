@@ -88,6 +88,7 @@ import {
   type Viewer,
   stageOfLast,
   keysRenewed,
+  repositoriesMoved,
 } from './workflow'
 import { needsFix } from './n8nChange'
 import { sandboxOf } from './sandboxChange'
@@ -946,6 +947,12 @@ describe('who says yes', () => {
     expect(whoSaysYes('alice', BOB, nameOf, 2)).toBe('2 Approvers but Alice, one after the other, in the Portal.')
   })
 
+  it('names everyone the rule below names: the owner, whoever a scheduled run starts as, and whoever set the time', () => {
+    const schedule = { starts_as: 'carol', owner_name: 'Alice' } as Parameters<typeof whoSaysYes>[4]
+    expect(whoSaysYes('bob', BOB, nameOf, 1, schedule)).toBe('Any Approver but you, Carol and Alice, in the Portal.')
+    expect(whoSaysYes('alice', BOB, nameOf, 1, schedule)).toBe('Any Approver but Alice and Carol, in the Portal.')
+  })
+
   it('keeps the whole rule one tap away: the owner, a run’s starter and whoever retries it can’t say yes to it', () => {
     const rule = 'Nobody approves their own work. The workflow’s owner, whoever starts a run and whoever retries it can’t approve that run.'
     expect(ownWorkRule({ state: 'on', schedule: null }, nameOf)).toBe(rule)
@@ -1297,5 +1304,12 @@ describe('keys renewed after the version in use was deployed', () => {
       new Date('2026-12-06T03:00:00Z'),
     )
     expect(lines.map((line) => line.words)).toEqual(['Teams address renewed by Carol, today 10:02.', 'Key renewed by Alice, today 10:02.'])
+  })
+})
+
+describe('a repository that moved since the workflow was approved (ADR 0065)', () => {
+  it('says where it went and that the workflow still reads it', () => {
+    expect(repositoriesMoved({ repositories_moved: ['facebook/react moved to react/react.'] })).toEqual(['facebook/react moved to react/react. It still reads the same repository.'])
+    expect(repositoriesMoved({ repositories_moved: [] })).toEqual([])
   })
 })

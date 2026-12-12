@@ -70,10 +70,11 @@ type Ending = Literal[
 
 WAIT_LIMIT_SECONDS: Final = 120
 """How long code waits for one scenario's run to end."""
-GRADE_RULE: Final = "2026-12-12"
+GRADE_RULE: Final = "2026-12-13"
 """The grade a practice result keeps, as of the day it last changed: on 12 Dec 2026 a case that
-turned away from the approval step names where it turned. Change it whenever the grade changes,
-so each result an older grade graded is tried again."""
+turned away from the approval step names where it turned, and on 13 Dec 2026 a release check's
+Nothing new to report runs on to its end past the Version checker (I27). Change it whenever the
+grade or code's cases change, so each result an older grade graded is tried again."""
 ENDED: Final = frozenset({"success", "error", "crashed", "canceled"})
 AFTER_WRITE: Final = "Practice never writes, so a block after a write never runs."
 OUT_OF_REACH: Final = "No case can reach it, as practice has nothing for “{read}” to read."
@@ -385,6 +386,10 @@ def grade(
     happened = seen.happened if problem is None else problem
     stopped_at = seen.at if seen.ending in ("stopped", "failed") else None
     turned = _turned_at(plan, staged.kind, seen.ending, ran) if verdict == "failed" else None
+    if verdict == "failed" and seen.ending == "finished" and happened == seen.happened and ran:
+        # A bare "It ran to the end." on a failed case leaves out the way it took (walk, 12 Dec).
+        way = f"turning away at “{turned}”" if turned is not None else f"last at “{ran[-1]}”"
+        happened = f"It ran to the end, {way}."
     return Graded(
         staged.name,
         staged.kind,

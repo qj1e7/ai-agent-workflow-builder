@@ -6,7 +6,8 @@ in the shape of the schemas below and nothing else (ADR 0023)."""
 import logging
 from typing import Any, Final, cast
 
-from langchain_core.language_models import BaseChatModel
+from langchain_core.language_models import BaseChatModel, LanguageModelInput
+from langchain_core.runnables import Runnable
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
 from agent_runtime.contract import (
@@ -295,6 +296,17 @@ def choose_agents(request: ChooseRequest, chat_for: ChatFor) -> ChooseResult:
         return UNUSABLE
 
 
+def structured(model: BaseChatModel, shape: type[BaseModel]) -> Runnable[LanguageModelInput, Any]:
+    """`model` answering in `shape` through a tool call, with its raw reply beside the parsed one.
+    Every model is asked the same way. On claude-sonnet-5-5 langchain-anthropic only offers the
+    tool and warns on each call, but that route works through the AI Singapore gateway (ADR 0048),
+    which refused Claude's own structured output (`json_schema`) on 13 Dec."""
+    return cast(
+        Runnable[LanguageModelInput, Any],
+        model.with_structured_output(shape, method="function_calling", include_raw=True),
+    )
+
+
 def ask_model[A: BaseModel](
     chat_for: ChatFor,
     system: str,
@@ -304,10 +316,9 @@ def ask_model[A: BaseModel](
 ) -> A | ModelProblem:
     try:
         model: BaseChatModel = chat_for(timeout)
-        structured = model.with_structured_output(
-            shape, method="function_calling", include_raw=True
+        reply = cast(
+            dict[str, Any], structured(model, shape).invoke([("system", system), ("human", user)])
         )
-        reply = cast(dict[str, Any], structured.invoke([("system", system), ("human", user)]))
     except Exception as error:
         # Only the type is logged: a provider's words can quote the address or the key.
         log.warning("%s: the model call failed: %s", shape.__name__, type(error).__name__)

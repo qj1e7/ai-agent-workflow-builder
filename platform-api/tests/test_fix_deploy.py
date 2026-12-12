@@ -542,3 +542,20 @@ async def test_a_fix_s_deploy_cut_off_after_its_send_goes_live_on_its_one_reques
     deploy = await fix_lab.deploys.of_subject(view["fix_id"])
     assert deploy is not None
     assert (deploy.state, deploy.approval_id, deploy.approved_by) == ("on", approval_id, "bob")
+
+
+async def test_presses_at_the_same_moment_are_each_answered_and_make_one_request(
+    fix_lab: FixLab,
+):
+    """I20: seven presses at the same moment used up the platform's database connections, and
+    some failed after 30 seconds."""
+    await fix_lab.set_up_and_stop()
+    view = await fix_lab.handed_in()
+
+    codes = await support.pressed_at_once(lambda: fix_lab.deploy(view["fix_id"]))
+
+    assert set(codes) <= {202, 409}, (
+        "a press that read the fix before the first was kept answers its deploy"
+    )
+    assert len(await support.deploy_requests(fix_lab.db, view["fix_id"])) == 1
+    assert await support.deploys_of(fix_lab.db, view["fix_id"]) == 1

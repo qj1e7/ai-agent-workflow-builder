@@ -40,6 +40,7 @@ from platform_api.orchestration.block_sources import OURS, source_stop
 from platform_api.orchestration.cards import TOOL_RULES
 from platform_api.orchestration.key_shapes import KEY_SHAPE, shaped_like_a_key
 from platform_api.orchestration.missing_fields import MissingField
+from platform_api.orchestration.repository_pins import RepositoryPins
 from platform_api.orchestration.runs import (
     NO_ANSWER,
     TEST_PASSED,
@@ -633,6 +634,10 @@ class Deployed:
     until the deploys' worker works them out, for a record from before DG-ASK or one builder 0050
     cleared: until then each of its steps stops the run, and nobody is asked. A step the record
     doesn't name stops the run too (`step_of`)."""
+    repositories: RepositoryPins | None = None
+    """GitHub's id for each repository the version reads, which its reads keep to (ADR 0065).
+    None for a record the deploys' worker hasn't recorded them on yet, which reads by name as
+    before."""
 
 
 @dataclass(frozen=True)
@@ -829,6 +834,20 @@ class SourceReads(Protocol):
     async def places(self, source: str) -> Sequence[NodeOption]: ...
 
     async def read(self, source: str, place: str, query: str | None) -> SourceRead: ...
+
+
+class PinnedReads(Protocol):
+    """GitHub read by the id a deploy record keeps for a repository (ADR 0065)."""
+
+    async def read_pinned(self, repo: str, pinned: int) -> tuple[SourceRead, str | None]:
+        """The approved repository's releases, as `SourceReads.read` gives them, while the name
+        still leads to it, with the name GitHub answers for now when it moved. Refused when the
+        name leads to another repository, so nothing is read from it."""
+        ...
+
+    async def note_moved(self, record: str, repo: str, now: str) -> None:
+        """Keeps on the record that `repo` moved to `now`, for its workflow's page and Needs you."""
+        ...
 
 
 class ReadSources:

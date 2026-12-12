@@ -1633,7 +1633,7 @@ def test_builder_migration_0057_goes_back_only_while_no_attempt_was_released(
             assert "fix_rel_c1" in said and "fix_rel_d1" in said
             assert "fix_rel_c2" not in said and "fix_rel_d2" not in said
             assert conn.execute("SELECT version_num FROM builder.alembic_version").fetchone() == (
-                "0058",
+                "0063",
             )
             assert conn.execute(
                 "SELECT count(*) FROM builder.change_refinements WHERE fix_id LIKE 'fix_rel_%'"
@@ -1656,3 +1656,46 @@ def test_builder_migration_0057_goes_back_only_while_no_attempt_was_released(
             conn.execute("DELETE FROM builder.changes WHERE change_id = 'chg_rel'")
             conn.execute("DELETE FROM builder.drafted_workflows WHERE drafted_id = 'dw_rel'")
             conn.execute("DELETE FROM builder.use_cases WHERE use_case_id = 'uc_rel'")
+
+
+def test_builder_migration_0060_reads_who_asked_a_fix_from_the_record_and_goes_back(
+    postgres: PostgresUrls,
+):
+    """I15: each kept fix names who asked it, so the change's one asker column goes. Going back
+    puts back the asker whose kept fix is the change's candidate, as 0056 kept it."""
+    with psycopg.connect(postgres.owner, autocommit=True) as conn:
+        try:
+            conn.execute(
+                "INSERT INTO builder.use_cases (use_case_id, owner, created_at, current_version)"
+                " VALUES ('uc_asked', 'alice', %s, 1)",
+                (NOW,),
+            )
+            conn.execute(
+                "INSERT INTO builder.changes (change_id, use_case_id, name, base_version,"
+                " base_digest, opened_by, opened_at, copy_id, document, digest, grade, findings,"
+                " read_back_at) VALUES ('chg_asked', 'uc_asked', 'n', 1, 'd', 'carol', %s,"
+                " 'copy_asked', '{}', 'fixed', 'can_run', '[]', %s)",
+                (NOW, NOW),
+            )
+            conn.execute(
+                "INSERT INTO builder.change_refinements (fix_id, change_id, digest, asked_by,"
+                " started_at, ends_by, refined_digest) VALUES ('fix_asked', 'chg_asked', 'd',"
+                " 'alice', %s, %s, 'fixed')",
+                (NOW, NOW),
+            )
+
+            downgrade("builder", postgres.owner, "0059")
+
+            assert conn.execute(
+                "SELECT refined_by FROM builder.changes WHERE change_id = 'chg_asked'"
+            ).fetchone() == ("alice",)
+            upgrade("builder", postgres.owner)
+            assert conn.execute(
+                "SELECT count(*) FROM information_schema.columns WHERE table_schema = 'builder'"
+                " AND table_name = 'changes' AND column_name = 'refined_by'"
+            ).fetchone() == (0,)
+        finally:
+            upgrade("builder", postgres.owner)
+            conn.execute("DELETE FROM builder.change_refinements WHERE fix_id = 'fix_asked'")
+            conn.execute("DELETE FROM builder.changes WHERE change_id = 'chg_asked'")
+            conn.execute("DELETE FROM builder.use_cases WHERE use_case_id = 'uc_asked'")

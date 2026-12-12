@@ -279,6 +279,30 @@ def test_the_agent_proposes_a_change_only_where_no_block_proposes_one() -> None:
     assert alone["nothing_new"].agents["Compare"].proposes == []
 
 
+def test_nothing_new_is_played_at_a_version_checker_where_the_version_has_one() -> None:
+    """I27: a live release check with no new release reads the newest release, and its Version
+    checker finds nothing newer. A written case may still serve every read empty."""
+    version = release_check([our_read(), our_read("Read notes")], propose=False)
+    repo = {"name": "GitHub repository", "value": "langchain-ai/langgraph"}
+    checker = {"agent": "crd_version_checker", "inputs": {"input": [repo]}}
+    next(n for n in version["nodes"] if n["name"] == "Compare")["parameters"] = checker
+    plan, samples = planned(version), RecordedSamples()
+    made = by_kind(plan, samples)["nothing_new"]
+    assert {name: play.serve for name, play in made.reads.items()} == {
+        "Read releases": "recorded",
+        "Read notes": "recorded",
+    }
+    assert (made.agents["Compare"].items, made.agents["Compare"].proposes) == ([SAMPLE_REPLY], [])
+    assert check(made, plan, samples) == ()
+    assert stage(made, plan, samples).runs
+    empty = {"Read releases": {"serve": "empty"}, "Read notes": {"serve": "empty"}}
+    assert check(spec("nothing_new", reads=empty), plan, samples) == ()
+    mixed = {"Read releases": {"serve": "empty"}}
+    assert check(spec("nothing_new", reads=mixed), plan, samples) == (
+        "“Nothing new to report” serves every read empty, or every read as recorded.",
+    )
+
+
 def test_a_pinned_read_is_never_played_as_not_found_or_too_slow() -> None:
     made = by_kind(planned(release_check([jira_read(), our_read()])), RecordedSamples())
     assert made["source_not_found"].reads["Read the issue"].serve == "recorded"

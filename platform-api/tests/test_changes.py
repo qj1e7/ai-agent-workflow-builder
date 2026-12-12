@@ -24,6 +24,7 @@ from platform_api.builder.changes import (
     APPROVAL_LINE,
     APPROVAL_OFF,
     APPROVED,
+    CANT_READ_DETAILS,
     CHECKED_ONLY,
     COPY_GONE,
     COPY_REFUSED,
@@ -31,7 +32,6 @@ from platform_api.builder.changes import (
     EDIT_TO_FIX,
     FLAGGED,
     LIVE,
-    NOTHING_CHANGED,
     STALE,
     TEST_FAILED,
     WAITS_NOW,
@@ -42,7 +42,7 @@ from platform_api.builder.changes import (
 from platform_api.builder.deploys import POLL, Deploys, HeldNow, Passed, Stop
 from platform_api.builder.deploys import TEST_FAILED as DEPLOY_TEST_FAILED
 from platform_api.builder.drafted_sandbox import owner_of
-from platform_api.builder.drafted_workflows import DraftedWorkflows
+from platform_api.builder.drafted_workflows import NOTHING_CHANGED, DraftedWorkflows
 from platform_api.builder.layout import (
     NEWER,
     READ_RELEASE,
@@ -57,6 +57,7 @@ from platform_api.builder.sweep import Drifted
 from platform_api.builder.versions import changes_between, run_digest
 from platform_api.db import hold_workflow, json
 from platform_api.orchestration import (
+    GRADE_RULE,
     KNOWN_WRITES_RULE,
     NO_SANDBOX,
     DraftCopyOut,
@@ -79,11 +80,20 @@ from platform_api.orchestration.teams import SUMMARY_LIMIT
 from platform_api.shared import TEAM_TIME_ZONE, ApprovalId, RunId
 from platform_api.wiring import BuilderTrials, BuilderTries
 from tests.conftest import PostgresUrls
-from tests.support import BOB, RESENT, TEAM_ZONE, deploy_requests, stopped_before_it_was_kept
+from tests.support import (
+    BOB,
+    PRESSES_AT_ONCE,
+    RESENT,
+    TEAM_ZONE,
+    deploy_requests,
+    deploys_of,
+    pressed_at_once,
+    stopped_before_it_was_kept,
+)
 from tests.test_checks_before_deploy import REPO, FakePlaces
 from tests.test_deploy_approvals import Channel
 from tests.test_drafted_layout import ERROR_WORKFLOW, ZONE, checked, hacker_news
-from tests.test_drafted_simulations import Driver, case, simulated
+from tests.test_drafted_simulations import READER_CARD, Cards, Driver, case, simulated
 from tests.test_drafted_workflows import HELD, Channels, Drafter, Editors, Facts, N8n, Sandbox
 from tests.test_fix_deploy import fields_set_first, record_the_run
 from tests.test_n8n_lifecycle import MONDAY_NINE, made, version_row
@@ -441,6 +451,51 @@ async def test_a_done_that_keeps_nothing_leaves_the_copy_in_the_person_s_space(c
     assert stuck.status_code == 503 and (await c.change(change["change_id"]))["state"] == "open"
 
 
+def wrote_a_sticky_note(document: dict[str, Any]) -> None:
+    document["nodes"].append(
+        {
+            "id": "note-ask-bob",
+            "name": "Note",
+            "type": "n8n-nodes-base.stickyNote",
+            "typeVersion": 1,
+            "position": [0, -200],
+            "parameters": {"content": "Ask Bob first."},
+        }
+    )
+
+
+def moved_a_block(document: dict[str, Any]) -> None:
+    node = next(n for n in document["nodes"] if n["type"] != "n8n-nodes-base.stickyNote")
+    node["position"] = [node["position"][0] + 200, node["position"][1] + 100]
+
+
+@pytest.mark.parametrize(
+    ("edits", "said"),
+    [
+        ((wrote_a_sticky_note,), "Nothing to save. Sticky notes aren’t kept."),
+        ((moved_a_block,), "Nothing to save. Where blocks sit isn’t kept."),
+        (
+            (wrote_a_sticky_note, moved_a_block),
+            "Nothing to save. Sticky notes and where blocks sit aren’t kept.",
+        ),
+    ],
+)
+async def test_a_done_with_only_what_a_change_doesn_t_keep_names_it(
+    c: ChangeLab, edits: tuple[Callable[[dict[str, Any]], None], ...], said: str
+):
+    """I28: a live change's Done said a bare "Nothing changed yet." for an edit to sticky notes or
+    where blocks sit. It names what isn't kept, in a draft's words (principles 4 and 7)."""
+    use_case_id, _ = await c.live()
+    change = await c.open(use_case_id)
+    for edit in edits:
+        c.edit(change, edit)
+
+    done = await c.call("alice", "POST", f"/api/v1/changes/{change['change_id']}/done")
+
+    assert (done.status_code, done.json()["detail"]) == (409, said)
+    assert (await c.change(change["change_id"]))["state"] == "open"
+
+
 async def test_its_scenarios_run_before_it_can_be_deployed(v: Versions):
     driver = Gated()
     c = lab_of(v, Sandbox(), driver)
@@ -502,6 +557,44 @@ async def test_a_result_an_older_grade_graded_is_tried_again_and_deploy_waits_fo
     await c.simulations.settle()
     after = await c.change(change_id)
     assert (after["state"], after["simulation"]["state"]) == ("checked", "not_run")
+
+
+async def test_a_result_whose_facts_can_t_be_read_now_says_so_and_deploy_waits(v: Versions):
+    """I27: when the platform couldn't read a workflow's details, a change read "Trying it on
+    practice systems." with nothing running, and Deploy to live was refused. It says why now, and
+    Deploy to live still waits until the details can be read again."""
+    driver = Gated()
+    c = lab_of(v, Sandbox(), driver)
+    cards = Cards(fails=True)
+    c.simulations.knows_agents_from(cards.known)
+    use_case_id, _ = await c.live()
+    change = await c.open(use_case_id)
+    c.edit(change, at_seven_thirty)
+    await c.done(change)
+    driver.let_go.set()
+    await c.simulations.settle()
+    change_id = change["change_id"]
+    agents = {"agents": [READER_CARD], "never_propose": [READER_CARD]}
+    graded_on = {**OLDER_GRADE, "grade": GRADE_RULE, **agents}
+    async with c.v.own.lab.h.db.transaction("builder") as uow:
+        await uow.conn.execute(
+            "UPDATE builder.simulations SET state = 'done', finished_at = started_at, said = NULL,"
+            " result = %s WHERE digest = (SELECT digest FROM builder.changes"
+            " WHERE change_id = %s)",
+            (json({**NOTHING_TRIED, "graded_on": graded_on}), change_id),
+        )
+
+    shown = await c.change(change_id)
+    assert (shown["state"], shown["simulation"]["state"]) == ("read_back", "not_started")
+    assert (shown["can_deploy"], shown["why_not_deploy"]) == (False, CANT_READ_DETAILS)
+    assert SIMULATING not in shown["said"] and CHECKED_ONLY not in shown["said"]
+    refused = await c.press(change)
+    assert (refused.status_code, refused.json()["detail"]) == (409, CANT_READ_DETAILS)
+
+    cards.fails = False
+    after = await c.change(change_id)
+    assert (after["state"], after["simulation"]["state"]) == ("checked", "done")
+    assert after["why_not_deploy"] != CANT_READ_DETAILS
 
 
 async def test_the_words_follow_what_its_scenarios_found_on_practice_systems(v: Versions):
@@ -1736,3 +1829,19 @@ async def test_a_change_s_deploy_cut_off_after_its_send_goes_live_on_its_one_req
     assert await deploy_requests(db, sent["change_id"]) == [(approval_id, None)]
     deploy = await c.deploy_of(sent["change_id"])
     assert (deploy.state, deploy.approval_id, deploy.approved_by) == ("on", approval_id, "bob")
+
+
+async def test_presses_at_the_same_moment_are_each_answered_and_make_one_request(c: ChangeLab):
+    """I20: seven presses at the same moment used up the platform's database connections, and
+    some failed after 30 seconds."""
+    use_case_id, _ = await c.live()
+    change = await c.open(use_case_id)
+    c.edit(change, at_seven_thirty)
+    await c.done(change)
+
+    codes = await pressed_at_once(lambda: c.press(change))
+
+    assert sorted(codes) == [200] + [409] * (PRESSES_AT_ONCE - 1)
+    db = c.v.own.lab.h.db
+    assert len(await deploy_requests(db, change["change_id"])) == 1
+    assert await deploys_of(db, change["change_id"]) == 1

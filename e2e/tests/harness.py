@@ -231,12 +231,13 @@ class Api:
         for row in watchlist["software"]:
             self.remove_software(user, row["id"])
 
-    def connect_mock_model(self) -> None:
+    def connect_mock_model(self, model: str = "mock-model") -> None:
         """Alice saves the mock model in Settings. Its address is not a known provider, so Bob
-        confirms it, as an Approver would."""
+        confirms it, as an Approver would. A fix needs the name claude-sonnet-5-5, which its cost
+        count can price."""
         settings = self.get("alice", "/api/v1/settings/model")
         active = settings["active"]
-        if active is not None and active["base_url"] == MOCK_MODEL_URL:
+        if active is not None and active["base_url"] == MOCK_MODEL_URL and active["model"] == model:
             return
         saved = self.request(
             "alice",
@@ -246,7 +247,7 @@ class Api:
             json_body={
                 "style": "anthropic",
                 "base_url": MOCK_MODEL_URL,
-                "model": "mock-model",
+                "model": model,
                 "api_key": "e2e-mock-key-not-real",
             },
         ).json()

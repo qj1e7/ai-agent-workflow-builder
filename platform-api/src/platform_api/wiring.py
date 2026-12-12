@@ -72,7 +72,14 @@ from platform_api.monitoring import (
     TraceScores,
     callback_for,
 )
-from platform_api.orchestration import KEYS, RunStarted, SystemGitHub, TryAgain, self_test
+from platform_api.orchestration import (
+    KEYS,
+    GitHubRepositoryIds,
+    RunStarted,
+    SystemGitHub,
+    TryAgain,
+    self_test,
+)
 from platform_api.orchestration.agents import HttpAgentRuntime, ModelAccess, PlatformReady
 from platform_api.orchestration.approval_switch import ApprovalSwitch
 from platform_api.orchestration.confluence_rest import (
@@ -1118,6 +1125,7 @@ async def build(settings: Settings) -> Services:
         failures=n8n.failures,
         switch=n8n.drafts,
         nudge=orchestrator.nudge,
+        pinned=facts,
     )
     orchestrator.serve_retries(node_calls)
     sandbox_lists = sandbox_lists_for(catalog, simulation_client, editing)
@@ -1160,7 +1168,8 @@ async def build(settings: Settings) -> Services:
     )
     deploy_approvals.serve(drafted)
     home.counts_drafted(drafted.how_many_listed)
-    home.reads_makers(drafted.makers)
+    home.reads_subjects(drafted.subjects)
+    builder.reads_deciding(home.deciding)
     approval_switch = ApprovalSwitch(db, people)
     deploys = Deploys(
         db,
@@ -1170,6 +1179,7 @@ async def build(settings: Settings) -> Services:
         BuilderTrials(builder, orchestrator),
         builder,
         systems,
+        repository_ids=GitHubRepositoryIds(github),
     )
     drafted.serve_deploys(deploys)
     draft_tests = DraftTests(

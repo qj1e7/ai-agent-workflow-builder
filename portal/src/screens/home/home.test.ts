@@ -638,6 +638,14 @@ describe('a deploy approval waiting for this person’s yes', () => {
     expect(needs.shown).toHaveLength(needs.total)
   })
 
+  it('words a fix, a change and Deploy to live again as their approval pages do', () => {
+    const setup = needsOf(WITH_SETUP).shown.find((need) => need.kind === 'deploy') as Extract<Need, { kind: 'deploy' }>
+    const as = (kind: 'change' | 'fix' | 'again', made: string | null) => wordsOf({ ...setup, item: { ...setup.item, kind, made_by_name: made } }, NOW).meta
+    expect(as('fix', 'Alice')).toBe('Deploy to live, a fix from Alice’s request')
+    expect(as('change', 'Alice')).toBe('Deploy to live, a change from Alice’s sandbox copy')
+    expect(as('again', null)).toBe('Deploy to live again, after a system changed')
+  })
+
   it('says whose draft it is in the approval page’s words, and its one button opens the approval page', () => {
     const setup = needsOf(WITH_SETUP).shown.find((need) => need.kind === 'deploy') as Need
     expect(wordsOf(setup, NOW)).toMatchObject({ tone: 'wait', title: 'Release check', meta: 'Deploy to live, from Carol’s draft' })
@@ -657,5 +665,19 @@ describe('a deploy approval waiting for this person’s yes', () => {
 
   it('counts in the Approver’s line, which then says things instead of changes', () => {
     expect(approverLine(WITH_SETUP)).toBe(`${needsTotal(WITH_SETUP)} things need you.`)
+  })
+})
+
+describe('a live workflow whose GitHub repository moved (ADR 0065)', () => {
+  const moved = { use_case_id: 'uc_react', use_case_name: 'React release check', lines: ['facebook/react moved to react/react.'] }
+  const home: HomeOut = { ...ALICE, repositories_moved: [moved] }
+
+  it('is one Set up row of Needs you that opens the workflow and says it still reads the same repository', () => {
+    const need = needsOf(home).shown.find((n) => n.key === 'moved:uc_react') as Need
+    expect(needsTotal(home)).toBe(needsTotal(ALICE) + 1)
+    expect(groupOf(need)).toBe('set')
+    expect(lineOf(need, NOW)).toEqual({ tone: 'wait', subject: 'React release check', rest: 'reads a repository that moved', short: 'repository moved' })
+    expect(wordsOf(need, NOW)).toMatchObject({ title: 'React release check reads a repository that moved', lines: ['facebook/react moved to react/react.'], note: 'It still reads the same repository.' })
+    expect(actionsOf(need)).toEqual([{ kind: 'open', label: 'Open the workflow', to: '/workflows/uc_react' }])
   })
 })

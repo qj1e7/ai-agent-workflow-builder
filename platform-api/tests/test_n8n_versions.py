@@ -29,6 +29,7 @@ from platform_api.builder.service import NO_START, TURNED_OFF
 from platform_api.builder.sweep import ASKED_GAP, UNNAMED, Drifted, Regraded, VersionsSweep
 from platform_api.builder.use_case_simulations import UseCaseSimulations
 from platform_api.builder.versions import (
+    NO_CHANGE,
     SHOWN_SETTINGS,
     Held,
     Made,
@@ -434,6 +435,20 @@ def test_safety_a_set_value_a_condition_operand_and_a_query_value_are_never_show
             changes_between(_set_block(condition("old"), kind), _set_block(condition(secret), kind))
         )
         assert secret not in line and "old" not in line and "conditions changed" in line
+
+
+def test_the_filter_version_n8n_s_editor_writes_in_an_if_is_no_change_to_its_conditions():
+    """Walk 12 Dec: our If layout writes the filter's version 2 and n8n's editor its newer one
+    whenever a condition is touched, which read as "conditions changed"."""
+
+    def kept(version: int, left: str = "a") -> dict[str, object]:
+        options = {"caseSensitive": True, "typeValidation": "loose", "version": version}
+        return {"conditions": {"options": options, "conditions": [{"leftValue": left}]}}
+
+    kind = "n8n-nodes-base.if"
+    assert changes_between(_set_block(kept(2), kind), _set_block(kept(3), kind)) == [NO_CHANGE]
+    said = changes_between(_set_block(kept(2), kind), _set_block(kept(3, "b"), kind))
+    assert said == ["Changed “Edit Fields”: conditions changed."]
 
 
 def _fields(*named: tuple[str, str, str]) -> dict[str, object]:
@@ -1200,8 +1215,10 @@ async def test_safety_a_schedule_save_keeps_every_author_of_the_workflow_it_carr
 
 
 async def test_safety_every_author_is_kept_when_the_kept_workflow_is_written_again(v: Versions):
-    """Carol rolled back to Alice's version 1, so version 3 is the work of both. Once n8n has
-    forgotten it, rolling back to version 3 writes it again, and both stay its authors."""
+    """Carol rolled back to Alice's version 1, so version 3 is Alice's work, which Carol put
+    live. Once n8n has forgotten it, rolling back to version 3 writes it again, and Alice stays
+    its author. Carol's only work, the time she saved, is not in it, so she is no party to its
+    runs (ADR 0061, amended for I28)."""
     use_case_id, workflow_id = await made(v.own, on=True)
     await monday_at_nine(v, use_case_id, 1)
     assert (await v.rollback("carol", use_case_id, 1, in_use=2)).status_code == 200
@@ -1211,7 +1228,8 @@ async def test_safety_every_author_is_kept_when_the_kept_workflow_is_written_aga
     fifth = await version_row(v.own, use_case_id, 5)
     third = await version_row(v.own, use_case_id, 3)
     assert fifth["n8n_version_id"] != third["n8n_version_id"], "written again, a new version"
-    assert {UserId("alice"), UserId("carol")} <= await v.parties(use_case_id, 5, workflow_id)
+    parties = await v.parties(use_case_id, 5, workflow_id)
+    assert UserId("alice") in parties and UserId("carol") not in parties
 
 
 async def test_safety_a_version_that_carries_the_same_workflow_keeps_every_author(v: Versions):

@@ -7,7 +7,6 @@ import httpx
 import pytest
 from cryptography.hazmat.primitives.asymmetric import ec
 from fastapi import FastAPI
-from fastapi.testclient import TestClient
 
 from platform_api.app import create_app
 from platform_api.oidc import (
@@ -41,7 +40,7 @@ from tests.oidc_support import (
     token,
     unsigned_token,
 )
-from tests.support import LOCAL_ENV
+from tests.support import LOCAL_ENV, TestClient
 
 ME = "/api/v1/me"
 INVALID_TOKEN = 'Bearer error="invalid_token"'

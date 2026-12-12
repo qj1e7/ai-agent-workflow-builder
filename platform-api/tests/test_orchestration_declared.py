@@ -1,5 +1,4 @@
 import pytest
-from fastapi.testclient import TestClient
 
 from platform_api.orchestration.approvals import Refusal
 from platform_api.orchestration.service import (
@@ -9,6 +8,7 @@ from platform_api.orchestration.service import (
     NotRetryable,
 )
 from tests.declared import ALICE, BOB, FakeOrchestrator, app_with, declared_status
+from tests.support import TestClient
 
 DIGEST = "sha256:" + "0" * 64
 DECISION = {"step": 0, "verdict": "approve", "digest": DIGEST}

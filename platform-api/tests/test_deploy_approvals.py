@@ -99,7 +99,7 @@ class SetUps:
     async def gave_up(self, approved: ApprovedSetUp, detail: str) -> None:
         self.given_up.append(detail)
 
-    async def after_yes(self, approval_id: ApprovalId) -> str | None:
+    async def why_it_ended(self, approval_id: ApprovalId) -> str | None:
         return self.after
 
 
@@ -269,7 +269,7 @@ async def test_a_deploy_that_ends_off_while_its_card_is_edited_still_says_nothin
     async def the_test_fails() -> None:
         lab.channel.while_editing = None
         lab.setups.after = ended
-        await lab.approvals.show_outcome_again(request.id)
+        await lab.approvals.deploy_ended(request.id)
 
     lab.channel.while_editing = the_test_fails
     await lab.approvals.work_once()

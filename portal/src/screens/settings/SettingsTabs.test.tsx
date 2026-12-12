@@ -109,7 +109,8 @@ describe('the Settings tabs', () => {
   it('leave How it works out for an Approver who is not an Operator, and open Systems if the address asks for it', () => {
     const html = render({ me: BOB, tab: 'how' })
     expect(buttonsIn(html).slice(0, 3)).toEqual(['Systems', 'Team defaults', 'Approval'])
-    expect(html).not.toContain('How it works')
+    expect(buttonsIn(html)).not.toContain('How it works')
+    expect(html).toContain('How it works is for Operators, so this shows Systems.')
     expect(html).toMatch(/<button type="button" aria-pressed="true">Systems/)
   })
 

@@ -57,7 +57,9 @@
       "drafted_id": "dw_01JDRAFTRELEASE",
       "name": "Release check",
       "sent_by_name": "Carol",
+      "kind": "draft",
       "made_by_name": "Carol",
+      "use_case_id": null,
       "sent_at": "2026-11-17T01:03:00Z",
       "link": "/deploy-approvals/apr_01JDRAFTRELEASE"
     }
@@ -76,6 +78,7 @@
     "more": 0
   },
   "workflows": 1,
+  "repositories_moved": [],
   "fixes": [],
   "addresses": [],
   "connections": []

@@ -369,7 +369,7 @@
       "system": "Confluence",
       "state": "planned",
       "cant": "update Confluence",
-      "short": "Confluence",
+      "short": "Confluence changes",
       "instead": "I can create a Jira ticket.",
       "drafter_does": false,
       "why": "Confluence isn\u2019t connected to the platform.",

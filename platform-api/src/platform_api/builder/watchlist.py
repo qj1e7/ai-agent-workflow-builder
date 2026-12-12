@@ -56,7 +56,8 @@ from platform_api.builder.templates import (
     WATCHLIST_NAME,
     WATCHLIST_PROJECT,
 )
-from platform_api.builder.versions import ChangedSince, keep_owner_a_party, run_digest
+from platform_api.builder.versions import ChangedSince, run_digest
+from platform_api.builder.work import join_when, settle
 from platform_api.db import Connection, Database, UnitOfWork, hold_workflow, json
 from platform_api.orchestration import (
     ATTENTION_ORDER,
@@ -601,16 +602,15 @@ async def _keep_in_n8n(
 ) -> None:
     """The version keeps what n8n holds of it, and who put it live from the Portal, whose
     scheduled checks are their work (D5). A version not put live has no publisher yet. The layout
-    is the template's, which nobody edits in n8n, so its only earlier authors are the ones the
-    version it was made from keeps, such as whoever owned the schedule before another took it
-    over (`keep_owner_a_party`). n8n's draft is this layout now."""
+    is the template's, which nobody edits in n8n, so its only earlier authors are its time's
+    (`settle`). n8n's draft is this layout now."""
     await uow.conn.execute(
         "UPDATE builder.use_cases SET n8n_draft_id = %s WHERE use_case_id = %s",
         (held.version_id, use_case_id),
     )
     await uow.conn.execute(
         "UPDATE builder.use_case_versions SET n8n_version_id = %s, document = %s, digest = %s,"
-        " grade = %s,"
+        " digests_before = '{}', grade = %s,"
         " published_by = %s, published_in = %s, findings = NULL"
         " WHERE use_case_id = %s AND version = %s",
         (
@@ -804,13 +804,23 @@ class Watchlist:
                 return NoWatchlist()
             if record.version != expected:
                 return ChangedSince()
-            await keep_owner_a_party(
-                self._db, self._schedules, record.use_case_id, record.version, principal.user_id
-            )
             if record.n8n is not None:
                 refused = await self._schedule_in_n8n(uow, record, record.n8n, principal, schedule)
                 if refused is not None:
                     return refused
+            owned = await self._schedules.get(record.use_case_id)
+            if schedule is not None and owned is not None and owned.schedule == schedule:
+                # Saving the time that runs takes it over: the saver and whoever owned it are
+                # its authors, once nothing refuses the save (ADR 0061, amended for I28).
+                in_use = await (
+                    await uow.conn.execute(
+                        "SELECT current_version FROM builder.use_cases WHERE use_case_id = %s",
+                        (record.use_case_id,),
+                    )
+                ).fetchone()
+                assert in_use is not None
+                joining = (owned.owner, principal.user_id)
+                await join_when(uow.conn, record.use_case_id, in_use["current_version"], joining)
         if schedule is None:
             await self._schedules.delete(record.use_case_id)
         else:
@@ -855,6 +865,9 @@ class Watchlist:
         await _keep_in_n8n(
             uow, record.use_case_id, moved.version, written, laid.graded.grade, publisher
         )
+        # Its only authors are its time's: nobody edits its layout (ADR 0061, amended for I28).
+        makers = [principal.user_id]
+        await settle(uow.conn, record.use_case_id, moved.version, record.version, makers, True)
         carrying = Carrying(
             "save_schedule",
             record.use_case_id,
@@ -1200,10 +1213,10 @@ class Watchlist:
         await uow.conn.execute(
             "INSERT INTO builder.use_case_versions (use_case_id, version, template, name, "
             "instruction, params, created_at, n8n_version_id, document, digest, grade, "
-            "published_by, published_in, also, findings) "
+            "published_by, published_in, also, work, findings) "
             "SELECT use_case_id, %s, template, name, instruction, "
             "jsonb_set(params, '{ticket_project}', to_jsonb(%s::text)), %s, n8n_version_id, "
-            "document, digest, grade, published_by, published_in, also, findings "
+            "document, digest, grade, published_by, published_in, also, work, findings "
             "FROM builder.use_case_versions WHERE use_case_id = %s AND version = %s",
             (version, project, uow.now, record.use_case_id, record.version),
         )

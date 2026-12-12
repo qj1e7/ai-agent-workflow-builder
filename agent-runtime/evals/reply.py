@@ -47,7 +47,7 @@ from agent_runtime.contract import (
     WatchlistAnswer,
     WhichSoftwareAnswer,
 )
-from agent_runtime.drafting import UNUSABLE
+from agent_runtime.drafting import UNUSABLE, structured
 from agent_runtime.free_reply import (
     STILL_UNCLEAR,
     answer_of_envelope,
@@ -201,8 +201,8 @@ def _structured[A: BaseModel](
     system, user = messages
     started = time.perf_counter()
     try:
-        structured = model.with_structured_output(shape, include_raw=True)
-        reply = cast(dict[str, object], structured.invoke(marked(f"{system}\n\n{user}", marker)))
+        asked = marked(f"{system}\n\n{user}", marker)
+        reply = cast(dict[str, object], structured(model, shape).invoke(asked))
     except Exception:
         return None, time.perf_counter() - started
     raw = reply.get("raw")

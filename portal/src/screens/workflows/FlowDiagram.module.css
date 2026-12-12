@@ -275,6 +275,36 @@
   margin-top: 2px;
 }
 
+/* In a narrow window the steps stack in one column, so the strip never scrolls inside its card and no step is cut (principle 11).
+   The link to the box before it turns to run down from that box. */
+@media (max-width: 640px) {
+  .scroll {
+    overflow-x: visible;
+    padding-inline-end: var(--space-3);
+  }
+
+  .flow {
+    grid-template-columns: minmax(0, 1fr);
+    row-gap: var(--space-6);
+  }
+
+  .item + .item::before {
+    inset-inline-end: auto;
+    inset-inline-start: var(--space-5);
+    top: calc(-1 * var(--space-6));
+    width: 0;
+    height: var(--space-6);
+    border-top: 0;
+    border-inline-start: 2px dashed var(--edge);
+  }
+
+  .done + :is(.done, .err, .wait, .now, .no)::before {
+    border-top: 0;
+    border-inline-start-style: solid;
+    border-color: var(--ok);
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
   .box {
     transition: none;

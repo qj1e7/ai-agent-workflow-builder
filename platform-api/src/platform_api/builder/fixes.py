@@ -1397,8 +1397,7 @@ class Fixes:
         if (why := await self._why_not_deploy(row, await self._checks(row))) is not None:
             return Refused(why)
         assert row.document is not None and row.digest is not None and row.version is not None
-        async with self._db.transaction("builder") as uow:
-            await hold_workflow(uow.conn, f"fix:{row.use_case_id}", alone=True)
+        async with self._db.holding("builder", f"fix:{row.use_case_id}") as uow:
             again = await self._reread(row)
             if fix_state(again, uow.now) == "dropped":
                 return Refused(said(again, "dropped"))
@@ -1898,9 +1897,10 @@ class Fixes:
         author and the publisher of the stopped version: none of them may approve the fix. A
         Planner layout's version names no author, so its owner, who described it, is a party
         only as the owner (the Fable review of W10b, minor 4). For a fix of a change, the
-        stopped version is the one the change was made from, and the change's maker, whoever
-        asked Fix it for me on its practice cases, and each person who pressed its Deploy to live
-        or sent it for approval are parties too (ADR 0055, amended 6 and 9 Dec 2026)."""
+        stopped version is the one the change was made from, and the change's maker, everyone
+        who asked a fix of its practice cases that it kept, and each person who pressed its
+        Deploy to live or sent it for approval are parties too (ADR 0055, amended 6 and 9 Dec
+        2026, and 13 Dec 2026 for every asker)."""
         async with self._db.connection("builder") as conn:
             version = await (
                 await conn.execute(
@@ -1917,7 +1917,8 @@ class Fixes:
                     await conn.execute(
                         "SELECT opened_by AS by FROM builder.changes WHERE change_id = %(id)s"
                         " UNION SELECT sent_by FROM builder.changes WHERE change_id = %(id)s"
-                        " UNION SELECT refined_by FROM builder.changes WHERE change_id = %(id)s"
+                        " UNION SELECT asked_by FROM builder.change_refinements"
+                        " WHERE change_id = %(id)s AND refined_digest IS NOT NULL"
                         " UNION SELECT pressed_by FROM builder.deploys WHERE subject_id = %(id)s"
                         " UNION SELECT s.by FROM builder.deploy_steps s"
                         " JOIN builder.deploys d ON d.deploy_id = s.deploy_id"

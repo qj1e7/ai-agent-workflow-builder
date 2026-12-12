@@ -9,7 +9,8 @@ simulation starts once it commits (`start`), so a poll never reads a new version
 
 A checked change's or draft's first read tries its version again once its finished try is
 outdated, graded on facts that changed since (`catch_up`), so a GRADE_RULE change never leaves a
-version that was checked before as never tried.
+version that was checked before as never tried. A version kept again whose try got no answer or
+ran past its limit is tried again too, as when Done reads the same copy back (I21).
 
 Test run on a draft starts a finished try of its version again (ADR 0061, amended 9 Dec 2026),
 never while a deploy of the draft is on its way, so the result an Approver decides beside stays,
@@ -61,6 +62,8 @@ log = logging.getLogger(__name__)
 NO_SIMULATION: Final = "Practice systems aren’t available here."
 SIMULATING: Final = "Trying it on practice systems."
 """The running state's one wording, which the card shows too."""
+NOT_FINISHED: Final = "It didn’t finish on practice systems in time, so there is no result."
+"""A try past its limit, in the card's words."""
 NOTHING_TO_TRY: Final = "There’s nothing to try again on practice systems."
 ON_ITS_WAY: Final = "It’s on its way to live, so its practice result stays as it is."
 TESTED_SINCE: Final = "Deploy to live tested it since, so it isn’t tried on practice systems again."
@@ -186,13 +189,33 @@ class Simulations:
     ) -> Claimed | None:
         """The one claim for every version, a drafted revision's and a workflow's: the running
         row for its digest's first try, in the transaction that keeps the version. None where
-        there is no simulation n8n, once shutdown began, or when the digest has a try already.
+        there is no simulation n8n, once shutdown began, or when the digest has a try already,
+        unless that try is outdated (`_redo`), got no answer or ran past its limit (`_retry`).
         The caller starts it once the transaction commits."""
         if self._driver is None or self._closed:
             return None
         digest = workflow_digest(document)
-        started_at = await _insert(conn, digest, now) or await self._redo(conn, digest, now)
+        started_at = (
+            await _insert(conn, digest, now)
+            or await self._redo(conn, digest, now)
+            or await self._retry(conn, digest, now)
+        )
         return None if started_at is None else Claimed(digest, dict(document), started_at)
+
+    async def _retry(self, conn: Connection, digest: str, now: datetime) -> datetime | None:
+        """The running row again for a try with no result that Try again would start: the
+        practice systems didn't answer, or it ran past its limit (I21). Its result was never
+        graded, so `regraded_at` stays and no paid refinement is released."""
+        row = await (
+            await conn.execute(
+                "UPDATE builder.simulations SET state = 'running', started_at = %s,"
+                " finished_at = NULL, result = NULL, said = NULL, again = false"
+                " WHERE digest = %s AND ((state = 'not_run' AND again)"
+                " OR (state = 'running' AND started_at < %s)) RETURNING started_at",
+                (now, digest, now - self._limit),
+            )
+        ).fetchone()
+        return None if row is None else cast(datetime, row["started_at"])
 
     async def _redo(self, conn: Connection, digest: str, now: datetime) -> datetime | None:
         """The running row again for a finished try that is no longer current, as one an older
@@ -234,7 +257,8 @@ class Simulations:
         graded on facts that changed since, as when GRADE_RULE changes (browser check of
         d39c9c2ae). Only Done and keeping a revision claim a try, so without this a version
         checked before stays never tried until someone keeps it again. `untried` tries one that
-        has no try at all too, for a change, which has no Try again. Nothing else is tried again:
+        has no try at all too, for a change, which offers Try again only for a try with no
+        result. Nothing else is tried again:
         a current try, one whose facts can't be read now, one that wasn't run, one past its
         limit, or a `draft`'s while its deploy keeps its result (`_kept_for`), read under the
         lock Deploy to live takes, as Test run does (ADR 0061). Two reads at once start it once:

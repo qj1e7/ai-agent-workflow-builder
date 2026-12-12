@@ -799,6 +799,29 @@ async def test_done_with_only_a_key_picked_keeps_a_revision_that_says_it_isn_t_k
     ]
 
 
+async def test_done_that_keeps_a_revision_names_a_time_zone_it_doesn_t_keep(lab: Lab):
+    """I28: Alice moved the run a minute later and set the time zone. Done keeps a revision with
+    the new time, and the layout puts the team's time zone back, so its card says the time zone
+    isn't kept, in the words Done uses when nothing is kept (principles 4 and 7)."""
+    view = await lab.answer(await lab.start())
+    workflow_id = (await lab.open(view))["sandbox"]["workflow_id"]
+    set_the_time_zone(lab.sandbox.held[workflow_id])
+
+    done = await lab.done(view)
+
+    assert done["revision"] == view["revision"] + 1
+    assert done["notes"] == ["The time zone isn’t kept."]
+
+
+async def test_done_that_keeps_a_revision_names_no_time_zone_left_as_it_was(lab: Lab):
+    view = await lab.answer(await lab.start())
+    await lab.open(view)
+
+    done = await lab.done(view)
+
+    assert (done["revision"], done["notes"]) == (view["revision"] + 1, [])
+
+
 async def test_done_reads_a_copy_n8ns_editor_saved_with_its_defaults_left_out(lab: Lab):
     """n8n's editor leaves the Read's source out as it saves, since it is at its default. Done
     still finds the repository where a repository goes (walkthrough 3 Dec, blocker 1)."""

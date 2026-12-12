@@ -494,6 +494,17 @@ Where to click: send the sample draft's words with ". Colour them by team" added
 
 New words: none on the card. On the drafted workflow's page, the app's own "Left out: “Colour them by team”. It was set up without that part."
 
+## A live workflow stays on the approved repository, 13 Dec 2026 (I18)
+
+A live workflow reads the GitHub repository that was approved, by the id GitHub gives it, which stays the same through a rename or a move to another owner (ADR 0065).
+
+- When the same repository moved, the workflow keeps running. Its page and Needs you say so, until a version that reads the new name goes live.
+- When another repository now has the approved name, the read stops before reading anything from it. The run page and Needs you say why, as for any stopped run. Retry would stop again, so Change it is the one next step.
+
+Where to click: set "React's repository" to "Moved", then open Home and the React release check. Set "Why it stopped" to "Name taken", then open the stopped run.
+
+New words: "facebook/react moved to react/react. It still reads the same repository.", "React release check reads a repository that moved", "fastapi/fastapi is now a different GitHub repository than the one approved, so I read nothing from it.", "Another repository has the approved name", and "facebook/react wasn’t checked when this version was approved, so I read nothing from it." for a repository the approval didn't record.
+
 ## A repository that moved, 11 Dec 2026 (I10)
 
 When GitHub answers that a repository moved, its check before Deploy to live follows the move and passes if the new repository answers. The line says where it went, once. Runs read the new repository too. The draft keeps the name the person gave.
@@ -578,6 +589,15 @@ Where to click: play "Draft a workflow", press Edit in the sandbox, then Done in
 
 New words: "Once it’s approved, it’s tested once more before it goes live. That test changes nothing." "Nothing to save. Sticky notes aren’t kept." "Nothing to save. Where blocks sit isn’t kept." "Nothing to save. The time zone isn’t kept." "Nothing to save. Sticky notes and where blocks sit aren’t kept." "Nothing to save. Sticky notes, where blocks sit and the time zone aren’t kept."
 
+## What Done doesn't keep, 13 Dec 2026 (I28)
+
+- **A live workflow's change, tidied only.** A change's Done keeps no sticky note and no block's place, as a draft's Done doesn't. A copy that changed only those leads with "Nothing to save." and names them in the draft's words, such as "Nothing to save. Sticky notes and where blocks sit aren’t kept." A change keeps its copy's time zone, so it is never named there.
+- **A draft's Done that keeps a revision.** The layout puts the time zone back as the team's, also when Done keeps a revision. The revision's notes say "The time zone isn’t kept.", the words Done uses when nothing is kept.
+
+Where to click: play "Tidy a live workflow in the sandbox" and "Set a time zone in the sandbox".
+
+New words: none. Both reuse the 12 Dec lines.
+
 ## An AI model that refuses its calls, 12 Dec 2026 (walk)
 
 When the saved AI model's provider refuses its calls, every screen that says the model's state says so. The agent runtime tells the platform what each request's model calls found, and the platform never calls the model only to check it. A refusal shows at once. One answered call puts everything back. A model saved again starts with no history.
@@ -606,9 +626,73 @@ New words: none. "Fix it for me isn’t turned on here." is now the one wording,
 A browser walk found two claims the platform's own results didn't back.
 
 - **One wording for the practice result.** The draft's card, a workflow's page and both approval pages, a deploy's and a change's, say the practice run in the same words. A step practice never ran comes first: one with a stand-in answer in its place, one after a write, or one no case reached. Then the count, where a case practice couldn't try is counted, never passed. The tick shows only when every case passed and every step ran. Anything less is the same line, plain, with the cases open. A change's page has no separate "All practice cases passed." row any more, since its practice line says it.
-- **A part the draft does is never crossed.** The Tell block posts in the team's Teams channel and emails the team's list, so a draft does what "I can’t post in Teams channels yet" says the Planner can't. The registry marks that entry as the drafter's, and the Planner ticks the part when it sends the task to the drafter. No cross or Ask the team for it stands above the drafted card, and it is never left out. A cross stays only for what neither the watchlist nor the draft does, as a part the Planner didn't follow. The sketch already drew no such cross. For the same reason the chat's What I can do card no longer lists Teams channels and email under Not yet: it reads "Not yet: Confluence."
+- **A part the draft does is never crossed.** The Tell block posts in the team's Teams channel and emails the team's list, so a draft does what "I can’t post in Teams channels yet" says the Planner can't. The registry marks that entry as the drafter's, and the Planner ticks the part when it sends the task to the drafter. No cross or Ask the team for it stands above the drafted card, and it is never left out. A cross stays only for what neither the watchlist nor the draft does, as a part the Planner didn't follow. The sketch already drew no such cross. For the same reason the chat's What I can do card no longer lists Teams channels and email under Not yet: it reads "Not yet: Confluence changes."
 - **A step no case can reach.** A read that practice has nothing for, such as our Read of Jira tickets, which no allow list covers, gives no items in every case. So no case, old or new, reaches the steps after it. Those steps are named with the steps practice didn't run, with why, and Refine it isn't offered for them, since more cases can't reach them.
 
 Where to click: pick "Send leavers to the HR API". "Send to the HR API" never ran, so its card leads with that step, and once sent the Approver's page shows the line with no tick. Make a sandbox copy of a live workflow, send it, and open it as Bob for a change's practice line.
 
 New words: "Not every step was tried: “Send to the HR API” never ran.", "Practice run: all 6 cases passed.", "Practice run: the case passed.", "Practice run: 1 of 6 cases failed, 1 not tried.", "Practice run: 2 of 4 cases passed, 2 not tried.", "Practice run: no case could be tried." and, under the cases, "Practice didn’t run “Tell the team”. No case reached it." or, where no case can, "No case can reach it, as practice has nothing for “Read open tickets” to read." They replace "Tried 6 cases on practice systems: 6 passed" and its ", but practice didn’t run …".
+
+## Leftovers from the 12 Dec walks, 13 Dec 2026 (I26)
+
+Small fixes, one wording for one fact. Nothing here writes anything or loosens approval.
+
+- **One state, one wording.**
+  - A workflow's own name keeps its letters on Home. Only a change's or a fix's phrase, such as "a change to Release check", starts with a capital in Needs you.
+  - Who approves names everyone the rule below it names: the owner, whoever a scheduled run starts as, and whoever set the time. "Any Approver but Carol and Alice, in the Portal."
+  - A failed case says which way it went: "It ran to the end, turning away at “Is it new”." or "It ran to the end, last at “Is it new”."
+  - A case that passed while a step never ran says so under its tick: "Passed, but some steps never ran, so this is no proof of them."
+  - The chat's Not yet note says "Confluence changes", so it never reads against "Read Confluence pages".
+  - A condition's filter version that n8n's editor rewrites is no change, so a version never reads "conditions changed" for it.
+- **Settings.**
+  - Teams posts lead: "A workflow’s own Teams steps use their own Microsoft Teams key, set in Systems."
+  - An unconnected Tell row says "Not connected, so Tells go nowhere." and its email line says "No one is emailed."
+  - Team defaults says "Workflows post to one Teams channel, so there is nothing to pick yet.", with no word about a connection.
+  - A link to How it works, for someone who isn't an Operator, shows Systems with "How it works is for Operators, so this shows Systems."
+  - The sandbox n8n's set-password line says "The link is under Settings, People and permissions."
+- **Screens.**
+  - In a window 640 px wide or less, a workflow's Steps stack in one column. The strip never scrolls inside its card and no step is cut. The link between two steps runs down.
+  - A press the platform refuses reads the change again at once, so a dropped copy's panel goes away without a reload.
+  - An agent's report ends at its last whole sentence, and the agent is told the page takes no reply, so it never ends with an offer.
+  - Deploy to live waits while Fix it for me works on a change, and says "Fixing it on practice systems."
+  - A draft that waits for an Approver gives that Approver "Review and decide" on its workflow page.
+
+## Needs you for the person who may decide, 13 Dec 2026 (I26)
+
+- **One pill per person.** A workflow, a fix or a change that waits for an Approver reads "Needs you" to each Approver who may decide it, as Home's row does, and "Waiting for approval" to everyone else. A workflow's page, the Workflows list and the board draw it from the same list as Home.
+- **One title per kind.** Needs you and the approval page lead with the same words: "Deploy to live, from Carol’s draft", "Deploy to live, a fix from Alice’s request", "Deploy to live, a change from Alice’s sandbox copy" and "Deploy to live again, after a system changed". The Home row says which kind it is, so the Portal never guesses it.
+
+## What Fix it for me changed, 13 Dec 2026 (I27)
+
+When Fix it for me made a change's candidate, the Approver's page and the change panel said only what differs from the version in use, such as "Changed the note.". Nothing said the AI made it, or what it set. Now each block the fix changed gets one line after the code's own lines, in the same list: the block, then what it set, with "again" when that is what the version in use has. The code's lines stay as they are and still list everything that differs from the version in use. The fix's line is help for the reader, never the check (principle 6). The Teams card's In short names it too.
+
+A value shows only where it is never secret: a condition's comparison, in n8n's own words such as "is true", and the settings a change line may show (a place, a repository, an address's host, what a Tell posts). Every other setting is named and never shown, such as "the title changed", since it may hold what a person typed. At most 3 settings show for a block, and the rest are counted.
+
+Where to click: Tours, "Bob approves a fixed change".
+
+New words: "Fix it for me changed “Newer?”: the check is “is true” again.", and for the other settings a fix may change, "the value the check compares with", "what the check reads", "a field’s value", "the place it reads", "the place it proposes in", "the title", "the text", "the subject", "it posts …" for a Tell, "the agent’s input", "the address", "a query value", "the owner", "the repository" and "the message", each followed by "is …" where its value may show, else "changed", or "was removed".
+
+## A change whose details can't be read, 13 Dec 2026 (I27)
+
+A change's practice result counts only once the platform can read the workflow's details: which of its agents can propose a change. When it can't, nothing runs on practice systems, so the change no longer says "Trying it on practice systems." beside Deploy to live. It says why Deploy to live waits. The page reads the change again every few seconds, and each read tries again, so the person has nothing to press. Deploy to live stays refused until the details can be read. The sketch doesn't draw this state, as it draws a change after Done only once it is checked.
+
+New words: "The platform can’t read this workflow’s details right now, so Deploy to live waits. It tries again by itself."
+
+## An approval request ends with its deploy, 13 Dec 2026 (ADR 0061, I19)
+
+A deploy can end without going live while its request is still out: the person who pressed is no longer an Operator, the draft changed, n8n refused the move, the test run failed, or a new press or a discard withdrew it. The request now ends with it.
+
+- **Nobody decided yet.** The request leaves Bob's Needs you. Its page reads "Cancelled", with the deploy's own line under it, the words the draft's card shows: "The person who pressed Deploy to live is no longer an Operator, so it never went live. An Operator can press Deploy to live again." The Teams card reads "Cancelled before an answer." with the same line. A late Approve and deploy is refused with that line.
+- **Bob had said yes.** The page keeps "Approved by Bob." with the same line under it, and the Teams card says it too, after "Approved by Bob".
+
+Where to click: send a draft for approval, then set Who pressed to "No longer an Operator" and open the approval as Bob. For the approved case, set Who pressed first, then approve it as Bob.
+
+New words: "Cancelled before an answer." and, new to the sketch, "The person who pressed Deploy to live is no longer an Operator, so it never went live. An Operator can press Deploy to live again."
+
+## A practice run with no answer, 13 Dec 2026 (I21)
+
+When the practice systems are busy and don't answer a change's try, the change no longer says it was checked on practice systems. It leads with "The practice systems didn’t answer, so nothing was tried." and offers Try again to an Operator. A try that ran out of time leads with "It didn’t finish on practice systems in time, so there is no result." and offers Try again too. Done in the sandbox on the same copy also tries it again. Deploy to live stays, as for a failed case: practice blocks nothing, and the Approver's page shows the same line. Once Deploy to live is pressed, the result stays as it is.
+
+Where to click: set Practice systems to No answer, play "Change in the sandbox" and press Done. Try again shows the same line while No answer is set, and the practice run once Answer is set.
+
+New words: none. Each line is the app's own: "Read back from the sandbox", "The practice systems didn’t answer, so nothing was tried.", "It didn’t finish on practice systems in time, so there is no result.", "Trying it on practice systems." and "Try again".

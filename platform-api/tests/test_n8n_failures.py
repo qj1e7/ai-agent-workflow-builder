@@ -11,7 +11,6 @@ from pathlib import Path
 from typing import Any
 
 import pytest
-from fastapi.testclient import TestClient
 
 from platform_api.db import json
 from platform_api.monitoring.troubleshooter import CannotRetry, answers
@@ -74,7 +73,7 @@ from platform_api.shared import (
 from tests.conftest import PostgresUrls
 from tests.declared import NODE_KEY, NODE_KEY_ENV, FakeNodeCalls, app_with, declared_status
 from tests.fake_n8n import FakeN8n as N8nServer
-from tests.support import ALICE, BOB, NOW, SPEC
+from tests.support import ALICE, BOB, NOW, SPEC, TestClient
 from tests.test_n8n_api import failures_for
 from tests.test_n8n_calls import JIRA, REPO, WORKFLOW, FakeN8n, FakeSources, FakeWorkflows
 from tests.test_orchestrator import (

@@ -12,7 +12,14 @@ from platform_api.builder.planner_deploys import CHANGED
 from platform_api.builder.versions import run_digest, schedule_of
 from platform_api.orchestration.schedule import Schedule
 from platform_api.orchestration.schedule_store import ScheduleBook
-from platform_api.shared import TEAM_TIME_ZONE, Principal, Role, UseCaseId, UserId
+from platform_api.shared import (
+    TEAM_TIME_ZONE,
+    ApprovalId,
+    Principal,
+    Role,
+    UseCaseId,
+    UserId,
+)
 from tests.support import RESENT, deploy_requests, stopped_before_it_was_kept
 from tests.test_n8n_builder import BODY, N8nLab
 from tests.test_n8n_lifecycle import lab, own, version_row
@@ -167,6 +174,32 @@ async def test_a_declined_deploy_s_line_stays_when_a_release_digests_its_version
     assert after["deploy"] is not None and after["deploy"]["state"] == "declined"
 
 
+async def test_a_line_declined_after_a_release_digested_its_version_again_still_shows(
+    own: N8nLab, monkeypatch: pytest.MonkeyPatch
+):
+    """I28: a deploy still on its way when a release worked the digest out again kept the old
+    digest after it ended, so Bob's decline hid. It moves with the version now, so the line
+    shows."""
+    with monkeypatch.context() as earlier_release:
+        earlier_release.setattr(versions, "SETTING_FILLS", {})
+        use_case_id = await draft_without_a_time(own)
+        pressed = await own.planner.press(use_case_id, user="carol")
+        assert pressed.status_code == 200, pressed.text
+        await own.planner.work()
+    async with own.lab.h.db.transaction("builder") as uow:
+        assert await versions.digest_again(uow.conn, use_case_id), "it digests otherwise now"
+    link = (await own.planner.read(use_case_id, user="carol"))["approval_link"]
+    approval_id = link.rsplit("/", 1)[1]
+    page = (await own.lab.call("bob", "GET", f"/api/v1/deploy-approvals/{approval_id}")).json()
+    body = {"verdict": "decline", "digest": page["digest"], "reason": "Not needed"}
+    path = f"/api/v1/deploy-approvals/{approval_id}/decisions"
+    assert (await own.lab.call("bob", "POST", path, body)).status_code == 201
+    await own.planner.work()
+
+    after = await own.planner.read(use_case_id, user="carol")
+    assert after["deploy"] is not None and after["deploy"]["state"] == "declined"
+
+
 async def deploy_digests(own: N8nLab, use_case_id: str, approval_id: str) -> tuple[Any, ...]:
     """What an approval binds: the deploy's digest, its run digest, its state, and the digest its
     approval request was asked with."""
@@ -186,13 +219,12 @@ async def deploy_digests(own: N8nLab, use_case_id: str, approval_id: str) -> tup
 
 
 @pytest.mark.parametrize("step", ["waiting", "approved"])
-async def test_safety_a_deploy_on_its_way_keeps_its_press_digest_when_a_release_digests_again(
+async def test_safety_a_deploy_on_its_way_keeps_its_yes_when_a_release_digests_its_version_again(
     own: N8nLab, monkeypatch: pytest.MonkeyPatch, step: str
 ):
-    """`digest_again` writes a new digest only on a deploy that ended. A deploy that waits for a
-    yes or has one is bound to the digest its approval was asked with, so a release's new
-    digest never moves it. The version now digests otherwise, so a yes to a waiting deploy is
-    refused as changed, as it is without this branch."""
+    """ADR 0061, amended for I28: a release that only works a version's digest out again moves a
+    deploy on its way to the new digest, worked out from the same stored document, and its yes
+    holds. The request keeps the digest the Approver saw, and the deploy goes live."""
     with monkeypatch.context() as earlier_release:
         earlier_release.setattr(versions, "SETTING_FILLS", {})
         use_case_id = await draft_without_a_time(own)
@@ -204,24 +236,88 @@ async def test_safety_a_deploy_on_its_way_keeps_its_press_digest_when_a_release_
     if step == "approved":
         assert (await own.planner.approve(approval_id)).status_code == 201
         await own.planner.approvals.work_once()
-    before = await deploy_digests(own, use_case_id, approval_id)
-    assert before[0] == step
+    state, digest, asked = await deploy_digests(own, use_case_id, approval_id)
+    assert (state, digest) == (step, asked)
     version = "SELECT digest FROM builder.use_case_versions WHERE use_case_id = %s AND version = 1"
-    version_before = await own.row(version, use_case_id)
-    assert version_before is not None
 
     async with own.lab.h.db.transaction("builder") as uow:
         again = await versions.digest_again(uow.conn, use_case_id)
 
     version_after = await own.row(version, use_case_id)
     assert version_after is not None
-    assert again == {version_before["digest"]: version_after["digest"]}
-    assert again, "this release digests it otherwise"
-    assert await deploy_digests(own, use_case_id, approval_id) == before
+    assert again == {asked: version_after["digest"]}, "this release digests it otherwise"
+    assert await deploy_digests(own, use_case_id, approval_id) == (
+        step,
+        version_after["digest"],
+        asked,
+    ), "the deploy moved to the new digest, and the request kept the one Bob saw"
     if step == "waiting":
-        refused = await own.planner.approve(approval_id)
-        assert (refused.status_code, refused.json()["detail"]) == (403, CHANGED), "as on main"
-        assert await deploy_digests(own, use_case_id, approval_id) == before
+        assert (await own.planner.approve(approval_id)).status_code == 201
+    await own.planner.work()
+    after = await own.planner.read(use_case_id, user="carol")
+    assert after["deploy"] is not None and after["deploy"]["state"] == "on", after["deploy"]
+
+
+async def pressed_before_a_release(own: N8nLab, monkeypatch: pytest.MonkeyPatch) -> tuple[str, str]:
+    """A draft Carol pressed Deploy to live on under a release that read n8n's defaults
+    otherwise, and the approval she asked for."""
+    with monkeypatch.context() as earlier_release:
+        earlier_release.setattr(versions, "SETTING_FILLS", {})
+        use_case_id = await draft_without_a_time(own)
+        pressed = await own.planner.press(use_case_id, user="carol")
+        assert pressed.status_code == 200, pressed.text
+        await own.planner.work()
+    link = (await own.planner.read(use_case_id, user="carol"))["approval_link"]
+    return use_case_id, link.rsplit("/", 1)[1]
+
+
+async def test_safety_a_time_saved_after_a_release_digested_the_draft_again_holds_the_old_yes(
+    own: N8nLab, monkeypatch: pytest.MonkeyPatch
+):
+    """I28 safety review: the version kept its digest before the release after Carol saved a new
+    time on the draft in place, so the gate took Bob's yes as one to a document he was never
+    asked about. A new document drops the digests it had before, and a yes needs the deploy's
+    digest to be the version's now."""
+    use_case_id, approval_id = await pressed_before_a_release(own, monkeypatch)
+    async with own.lab.h.db.transaction("builder") as uow:
+        assert await versions.digest_again(uow.conn, use_case_id), "it digests otherwise now"
+    path = f"/api/v1/use-cases/{use_case_id}/schedule"
+    saved = await own.lab.call("carol", "PUT", path, {**DAILY_EIGHT, "expected_version": 1})
+    assert saved.status_code == 200, saved.text
+
+    state = await own.planner.approvals.get(ApprovalId(approval_id))
+    assert state is not None
+    gate = own.lab.app.state.planner_deploys.side
+    assert await gate.held_now(state) == CHANGED
+
+
+async def test_safety_a_deploy_moves_with_a_release_only_from_its_version_s_last_digest(
+    own: N8nLab, monkeypatch: pytest.MonkeyPatch
+):
+    """I28 review: a deploy moved to a release's new digest whenever its version held that
+    digest now, even when the version never had the deploy's digest. It moves only from the
+    digest its own version had last before the release."""
+    use_case_id, approval_id = await pressed_before_a_release(own, monkeypatch)
+    first = await version_row(own, use_case_id, 1)
+    now = run_digest(first["document"])
+    async with own.lab.h.db.transaction("builder") as uow:
+        await uow.conn.execute(
+            "INSERT INTO builder.use_case_versions SELECT * FROM jsonb_populate_record("
+            "NULL::builder.use_case_versions, (SELECT to_jsonb(v) || jsonb_build_object("
+            "'version', 2, 'digest', %s::text, 'n8n_version_id', NULL)"
+            " FROM builder.use_case_versions v WHERE use_case_id = %s AND version = 1))",
+            (now, use_case_id),
+        )
+        await uow.conn.execute(
+            "UPDATE builder.deploys SET revision = 2 WHERE use_case_id = %s", (use_case_id,)
+        )
+    _, pressed, asked = await deploy_digests(own, use_case_id, approval_id)
+
+    async with own.lab.h.db.transaction("builder") as uow:
+        assert await versions.digest_again(uow.conn, use_case_id) == {asked: now}
+
+    _, after, _ = await deploy_digests(own, use_case_id, approval_id)
+    assert after == pressed, "version 2 never had the pressed digest, so the deploy stays on it"
 
 
 @pytest.mark.parametrize("live", [False, True], ids=["still a draft", "live since"])

@@ -67,7 +67,14 @@ from platform_api.shared import TEAM_TIME_ZONE, Principal, RunId, UserId
 from platform_api.wiring import BuilderTrials, BuilderTurnsOnAgain
 from tests import test_builder_lifecycle
 from tests.fake_n8n import OWNER_EMAIL, OWNER_PASSWORD, FakeN8n
-from tests.support import BOB, TEAM_ZONE
+from tests.support import (
+    BOB,
+    PRESSES_AT_ONCE,
+    TEAM_ZONE,
+    deploy_requests,
+    deploys_of,
+    pressed_at_once,
+)
 from tests.test_builder_lifecycle import VALUES, Lab, ModelConnected
 from tests.test_deploy_approvals import Channel
 from tests.test_drafted_workflows import HELD, Drafter, Facts
@@ -780,3 +787,20 @@ async def test_the_safety_checker_knows_which_agents_can_propose_a_change(n8n_la
 
     assert reader.card_id in known.agents
     assert known.proposes == {WATCHLIST_CHECKER.id, "crd_version_checker"}
+
+
+async def test_presses_at_the_same_moment_are_each_answered_and_make_one_request(
+    n8n_lab: N8nLab,
+):
+    """I20: seven presses at the same moment used up the platform's database connections, and
+    some failed after 30 seconds."""
+    created = await n8n_lab.create()
+    assert created.status_code == 201, created.text
+    use_case_id = created.json()["use_case_id"]
+
+    codes = await pressed_at_once(lambda: n8n_lab.planner.press(use_case_id, user="carol"))
+
+    assert sorted(codes) == [200] + [409] * (PRESSES_AT_ONCE - 1)
+    db = n8n_lab.lab.h.db
+    assert len(await deploy_requests(db, use_case_id)) == 1
+    assert await deploys_of(db, use_case_id) == 1

@@ -35,6 +35,7 @@ from agent_runtime.contract import (
     UnderstoodRow,
     WatchlistAnswer,
 )
+from agent_runtime.drafting import structured
 from agent_runtime.parts import parts_of
 from agent_runtime.planner import said_in, visible_words
 from agent_runtime.planner_led import Led, led
@@ -375,8 +376,8 @@ def follow_up(model: BaseChatModel, case: AnswerCase, first: Answer, marker: str
     if not isinstance(decided, AskTheQuestionLane) or messages is None:
         return first
     system, user = messages
-    structured = model.with_structured_output(QuestionReply, include_raw=True)
-    reply: dict[str, object] = structured.invoke(marked(f"{system}\n\n{user}", marker))  # type: ignore[assignment]
+    asked = marked(f"{system}\n\n{user}", marker)
+    reply = cast(dict[str, object], structured(model, QuestionReply).invoke(asked))
     parsed = reply.get("parsed")
     raw = reply.get("raw")
     calls = usage_of([first.raw, raw if isinstance(raw, BaseMessage) else None])

@@ -5,7 +5,6 @@ n8n carries, which grades each again under this release's rules."""
 from typing import Any
 
 import pytest
-from fastapi.testclient import TestClient
 
 from platform_api import wiring
 from platform_api.app import create_app
@@ -13,6 +12,7 @@ from platform_api.builder.moves import Moves
 from platform_api.builder.sweep import VersionsSweep
 from platform_api.orchestration.service import Orchestrator
 from tests.conftest import PostgresUrls, truncate_all
+from tests.support import TestClient
 from tests.test_ready import env_for
 
 

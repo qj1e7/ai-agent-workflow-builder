@@ -12,7 +12,6 @@ from pathlib import Path
 from typing import Any
 
 import pytest
-from fastapi.testclient import TestClient
 
 from platform_api.orchestration.mock_setup import MockSetups, SetupRefused, mock_keys
 from platform_api.orchestration.n8n import ExecutionRecord, N8nError, NodeError, NodeRun
@@ -38,6 +37,7 @@ from platform_api.orchestration.simulation_gateway import gateway_app
 from platform_api.orchestration.simulations import Simulation, SimulationRefused, Simulations
 from platform_api.shared import N8nExecutionId
 from tests.fake_n8n import FakeN8n
+from tests.support import TestClient
 from tests.test_mock_setup import FakeSimulationN8n
 from tests.test_scenario_grades import (
     AROUND_THE_ASK,
@@ -384,6 +384,21 @@ async def test_the_release_check_the_planner_lays_out_passes_each_of_the_six_sce
     assert isinstance(simulation, Simulation)
     happy = next(graded for graded in simulation.results if graded.kind == "happy_path")
     assert "Ask an Approver" in happy.ran and "Nothing to change" not in happy.ran
+
+
+@pytest.mark.anyio
+async def test_nothing_new_on_the_planners_release_check_ends_at_nothing_to_change(
+    stack: Stack,
+) -> None:
+    """I27: Nothing new to report passed, yet "Nothing to change" never ran. Its read was served
+    empty, so the run ended at the read. A live run with no new release reads the newest release,
+    and the Version checker finds nothing newer, so Newer? sends it to "Nothing to change"."""
+    simulation = await stack.simulate(json.loads(PLANNERS_RELEASE_CHECK.read_text()))
+    assert isinstance(simulation, Simulation)
+    nothing = next(graded for graded in simulation.results if graded.kind == "nothing_new")
+    assert (nothing.verdict, nothing.ending) == ("passed", "nothing_new")
+    assert nothing.ran[-4:] == ("Read release", "Compare", "Newer?", "Nothing to change")
+    assert "Nothing to change" not in simulation.coverage.not_reached
 
 
 @pytest.mark.anyio

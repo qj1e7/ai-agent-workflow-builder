@@ -35,10 +35,13 @@ type ListedState = Literal["drafting", "draft", "waiting", "deploying", "decline
 class DraftedApprovalView(WireModel):
     approval_id: str
     link: str = Field(description="The deploy approval page, as the Teams card opens it.")
-    status: Literal["waiting", "approved", "declined", "expired", "replaced", "withdrawn"] = Field(
+    status: Literal[
+        "waiting", "approved", "declined", "expired", "replaced", "withdrawn", "ended"
+    ] = Field(
         description="expired when nobody answered in time, replaced by a newer revision, "
-        "withdrawn when the drafted workflow was discarded or deployed with approval off. None of "
-        "the three went live."
+        "withdrawn when the drafted workflow was discarded or deployed with approval off, ended "
+        "when its deploy ended without going live before an answer, as its deploy's words say. "
+        "None of the four went live."
     )
     sent_by: str
     sent_at: datetime
@@ -574,6 +577,11 @@ class ChangeEvidenceView(WireModel):
     changes: list[str] = Field(
         description="What differs from the live version, in plain words: each step added, "
         "deleted or changed, when it runs and its settings."
+    )
+    fixed: list[str] = Field(
+        description="What Fix it for me set, one line for each block it changed, while the "
+        "candidate is the version it kept (ADR 0055, amended 13 Dec 2026). Help for the reader, "
+        "never the check.",
     )
     checks: list[ChangeCheckView]
     simulation: SimulationView = Field(description="Its scenarios on practice systems.")

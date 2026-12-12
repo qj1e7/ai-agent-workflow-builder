@@ -1,6 +1,7 @@
 import json
 import re
 from collections.abc import Iterable
+from dataclasses import dataclass
 from datetime import datetime
 from typing import Annotated, Literal
 
@@ -471,6 +472,13 @@ class UseCaseView(WireModel):
         description="The digest of the version it draws (ADR 0051, section 3). Deploy to live on "
         "its page sends it back, and the press is refused unless that is the version it would put "
         "live. Null for a workflow with no version in n8n's form.",
+    )
+    repositories_moved: list[str] = Field(
+        default_factory=list[str],
+        description="While it is on, one line for each GitHub repository its version in use reads "
+        'that moved since it was approved, as a run read it: "facebook/react moved to '
+        "react/react.\" It still reads the same repository, by GitHub's id (ADR 0065). Empty "
+        "otherwise.",
     )
     turned_off: OffBecause | None = Field(
         default=None,
@@ -1284,3 +1292,16 @@ def fix_of(view: UseCaseView, operator: bool) -> FixReason | None:
     if view.not_deployed is not None:
         return "not_deployed"
     return "cant_run" if view.grade == "cant_run" else None
+
+
+type DeployKind = Literal["draft", "change", "fix", "again"]
+
+
+@dataclass(frozen=True)
+class DeploySubject:
+    """What a deploy approval asks about: a draft, a change to a live workflow, a fix, or Deploy
+    to live again, with whose it is (None for Deploy to live again) and its workflow."""
+
+    kind: DeployKind
+    maker: UserId | None
+    use_case_id: str | None

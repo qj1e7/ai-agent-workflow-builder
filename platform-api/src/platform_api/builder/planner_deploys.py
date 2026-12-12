@@ -55,7 +55,7 @@ from platform_api.builder.n8n_draft import approval_steps
 from platform_api.builder.sweep import grading_mark
 from platform_api.builder.templates import AGENT_CARDS
 from platform_api.builder.use_case_simulations import UseCaseSimulations
-from platform_api.builder.versions import authors_from, run_digest
+from platform_api.builder.versions import authors_from, is_yes_to, run_digest
 from platform_api.builder.workflow_report import SetUp, WorkflowReport, workflow_report
 from platform_api.db import Connection, Database, hold_workflow, json
 from platform_api.orchestration import (
@@ -161,6 +161,8 @@ class Layout:
     """Everyone whose work the version also is, such as whoever saved its time on the draft's
     page (I8) and everyone who edited the draft in the sandbox (I1): each is a party to its
     Deploy to live beside the owner and the presser."""
+    digests_before: frozenset[str] = frozenset()
+    """The digests the same stored document had under earlier releases (`digest_again`)."""
 
 
 def _of_what_it_no_longer_is(deploy: Deploy, layout: Layout) -> bool:
@@ -237,8 +239,7 @@ class PlannerDeploys:
         """Deploy to live, while the layout may go. Its parties are the person who set it up and
         the person who pressed. `drawn` is the digest of the version the page drew, which must be
         the version it puts live: a draft in n8n changes its version in place."""
-        async with self._db.transaction("builder") as uow:
-            await hold_workflow(uow.conn, use_case_id, alone=True)
+        async with self._db.holding("builder", use_case_id) as uow:
             layout = await _layout(uow.conn, use_case_id)
             if layout is None:
                 return NotFound()
@@ -409,7 +410,7 @@ class PlannerDeploys:
             # review of W9b, finding 5).
             await uow.conn.execute(
                 "UPDATE builder.use_case_versions SET n8n_version_id = %s, document = %s,"
-                " digest = %s, grade = %s, findings = %s, graded_by = %s"
+                " digest = %s, digests_before = '{}', grade = %s, findings = %s, graded_by = %s"
                 " WHERE use_case_id = %s AND version = %s",
                 (
                     held.version_id,
@@ -514,7 +515,9 @@ class PlannerApprovals:
             layout = await _layout(conn, state.request.drafted_id)
         if layout is None:
             return GONE
-        if layout.digest != state.request.digest:
+        deploy = await self._deploys.of_approval(state.request.id)
+        pressed = None if deploy is None else deploy.digest
+        if not is_yes_to(layout.digest, layout.digests_before, state.request.digest, pressed):
             return CHANGED
         rules = await self._rules.todays_rules()
         if rules.error_workflow is not None:
@@ -550,7 +553,7 @@ async def _layout(conn: Connection, use_case_id: str, deleted_too: bool = False)
             "SELECT u.use_case_id, u.owner, u.paused_at, u.paused_by, u.deleted_at,"
             " u.deleted_by, u.draft, u.changed_outside_at, u.changed_outside, u.engine,"
             " u.n8n_workflow_id, v.version, v.name, v.document, v.digest, v.n8n_version_id,"
-            " v.also, v.made, v.made_by"
+            " v.also, v.made, v.made_by, v.digests_before"
             " FROM builder.use_cases u JOIN builder.use_case_versions v"
             " ON v.use_case_id = u.use_case_id AND v.version = u.current_version"
             " WHERE u.use_case_id = %s AND v.template = %s AND u.made_in_n8n_by IS NULL"
@@ -575,6 +578,7 @@ async def _layout(conn: Connection, use_case_id: str, deleted_too: bool = False)
         n8n_workflow_id=row["n8n_workflow_id"],
         n8n_version_id=row["n8n_version_id"],
         authors=_authors(row),
+        digests_before=frozenset(row["digests_before"]),
     )
 
 
