@@ -39,6 +39,7 @@ from platform_api.builder.checks_before_deploy import (
     version_checks,
 )
 from platform_api.builder.deploys import (
+    AGAIN,
     NOT_AS_DRAWN,
     Deploy,
     Deploys,
@@ -107,7 +108,7 @@ from platform_api.builder.drafted_views import (
 )
 from platform_api.builder.explain import WorkflowExplained, view_of
 from platform_api.builder.layout import BUILT_IN_SANDBOX, DraftedLayout, Maker, lay_out_drafted
-from platform_api.builder.models import ApprovalStepView
+from platform_api.builder.models import ApprovalStepView, DeployKind, DeploySubject
 from platform_api.builder.n8n_draft import approval_steps, blocks_of
 from platform_api.builder.names import free_name, names_in_use
 from platform_api.builder.place_links import (
@@ -687,6 +688,28 @@ class SideApproval:
     owner: UserId | None = None
     """Whose draft it is, for the line its card says to a person who can't decide it: a Planner
     layout's owner. None for a side that isn't a draft, whose page keeps the gate's words."""
+
+
+_SUBJECT_QUERIES: Final[tuple[tuple[DeployKind, str], ...]] = (
+    (
+        "draft",
+        "SELECT drafted_id AS id, owner AS maker, use_case_id FROM builder.drafted_workflows"
+        " WHERE drafted_id = ANY(%(ids)s) UNION ALL"
+        " SELECT use_case_id AS id, owner AS maker, use_case_id FROM builder.use_cases"
+        " WHERE use_case_id = ANY(%(ids)s)",
+    ),
+    (
+        "change",
+        "SELECT change_id AS id, opened_by AS maker, use_case_id FROM builder.changes"
+        " WHERE change_id = ANY(%(ids)s)",
+    ),
+    (
+        "fix",
+        "SELECT fix_id AS id, asked_by AS maker, use_case_id FROM builder.fixes"
+        " WHERE fix_id = ANY(%(ids)s)",
+    ),
+)
+"""Where each kind of deploy approval's subject is kept, with whose it is."""
 
 
 class ApprovalSide(Protocol):
@@ -1917,6 +1940,22 @@ class DraftedWorkflows:
                 )
             ).fetchall()
         return {row["id"]: UserId(row["owner"]) for row in rows}
+
+    async def subjects(self, subject_ids: Sequence[str]) -> dict[str, DeploySubject]:
+        """What each deploy approval asks about, by the id it is filed under: a draft, a change, a
+        fix or Deploy to live again, with whose it is and the workflow it belongs to."""
+        found: dict[str, DeploySubject] = {}
+        if not subject_ids:
+            return found
+        ids = list(subject_ids)
+        async with self._db.connection("builder") as conn:
+            for kind, query in _SUBJECT_QUERIES:
+                for row in await (await conn.execute(query, {"ids": ids})).fetchall():
+                    found[row["id"]] = DeploySubject(kind, UserId(row["maker"]), row["use_case_id"])
+        for subject in ids:
+            if subject.startswith(AGAIN) and subject not in found:
+                found[subject] = DeploySubject("again", None, subject.removeprefix(AGAIN))
+        return found
 
     async def _made_by(self, state: SetUpState) -> str | None:
         subject = state.request.drafted_id

@@ -15,7 +15,7 @@ from platform_api.builder import Builder, Home, TeamRequests, Watchlist
 from platform_api.builder.cards import VERSION_CHECKER_ID
 from platform_api.builder.draft_tests import TESTS_IT_FIRST
 from platform_api.builder.home import DeclinedItem, NeedsPage
-from platform_api.builder.models import WatchedSoftwareView
+from platform_api.builder.models import DeploySubject, WatchedSoftwareView
 from platform_api.monitoring import CannotRetry
 from platform_api.orchestration import (
     AnyApprover,
@@ -56,7 +56,7 @@ from platform_api.shared import (
 from tests.conftest import PostgresUrls
 from tests.declared import declared_status
 from tests.fake_n8n import FakeN8n
-from tests.support import ALICE, LOCAL_ENV, NOW, SPEC
+from tests.support import ALICE, BOB, LOCAL_ENV, NOW, SPEC
 from tests.test_builder_http import NothingLearned
 from tests.test_builder_lifecycle import ModelConnected
 from tests.test_card_runs import output, ticket
@@ -817,7 +817,9 @@ async def test_a_set_up_approval_is_in_needs_you_for_each_approver_who_may_decid
             "drafted_id": "dw_1",
             "name": "Release check",
             "sent_by_name": "Alice",
+            "kind": "draft",
             "made_by_name": None,
+            "use_case_id": None,
             "sent_at": bob["deploy_approvals"][0]["sent_at"],
             "link": f"/deploy-approvals/{request.id}",
         }
@@ -831,11 +833,11 @@ async def test_a_set_up_approval_names_whose_draft_it_is_beside_who_sent_it(lab:
     said "from Alice's draft". The row names the draft's maker, as the approval page does."""
     asked: list[list[str]] = []
 
-    async def makers(ids: Sequence[str]) -> Mapping[str, UserId]:
+    async def subjects(ids: Sequence[str]) -> Mapping[str, DeploySubject]:
         asked.append(list(ids))
-        return {"dw_1": UserId("carol")}
+        return {"dw_1": DeploySubject("draft", UserId("carol"), None)}
 
-    cast(Home, lab.app.state.home).reads_makers(makers)
+    cast(Home, lab.app.state.home).reads_subjects(subjects)
     await lab.setups.send(ASK, "dep_1")
 
     (row,) = (await lab.home("bob"))["deploy_approvals"]
@@ -1225,3 +1227,22 @@ async def test_the_workflows_count_holds_the_rows_each_person_sees_on_workflows(
     assert (await lab.home("alice"))["workflows"] == 3
     assert (await lab.home("bob"))["workflows"] == 1
     assert asked == ["alice"]
+
+
+async def test_a_fix_waiting_for_bob_says_what_it_is_and_marks_its_workflow_as_his_to_decide(
+    lab: Lab,
+):
+    """I26: Needs you words each kind as its page does, and the workflow's pill reads Needs you
+    to the Approver who may decide it, from the same list Home draws."""
+
+    async def subjects(ids: Sequence[str]) -> Mapping[str, DeploySubject]:
+        return {"dw_1": DeploySubject("fix", UserId("alice"), "uc_1")}
+
+    home = cast(Home, lab.app.state.home)
+    home.reads_subjects(subjects)
+    await lab.setups.send(ASK, "dep_1")
+
+    (row,) = (await lab.home("bob"))["deploy_approvals"]
+    assert (row["kind"], row["made_by_name"], row["use_case_id"]) == ("fix", "Alice", "uc_1")
+    assert await home.deciding(BOB) == {"uc_1"}
+    assert await home.deciding(ALICE) == set(), "Alice sent it"

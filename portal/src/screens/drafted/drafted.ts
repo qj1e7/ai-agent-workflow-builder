@@ -308,6 +308,25 @@ const NOT_TAKEN = 'n8n didn’t take it.'
 export const deployFrom = (sentBy: string, madeBy: string | null = null): string =>
   madeBy === null || madeBy === sentBy ? `Deploy to live, from ${sentBy}’s draft` : `Deploy to live, from ${madeBy}’s draft, sent by ${sentBy}`
 
+/** The title of a fix's deploy approval page and of its Needs you row, in one place (I26). */
+export const deployOfAFix = (askedBy: string): string => `Deploy to live, a fix from ${askedBy}’s request`
+/** The same for a change to a live workflow. */
+export const deployOfAChange = (madeBy: string): string => `Deploy to live, a change from ${madeBy}’s sandbox copy`
+
+/** A deploy approval's title by what it asks about, as its page and its row in Needs you both say it. */
+export function deployTitle(kind: 'draft' | 'change' | 'fix' | 'again', sentBy: string, madeBy: string | null): string {
+  switch (kind) {
+    case 'again':
+      return AGAIN_TITLE
+    case 'change':
+      return deployOfAChange(madeBy ?? sentBy)
+    case 'fix':
+      return deployOfAFix(madeBy ?? sentBy)
+    case 'draft':
+      return deployFrom(sentBy, madeBy)
+  }
+}
+
 export interface DeployLine {
   readonly tone: 'said' | 'ok' | 'note'
   readonly words: string

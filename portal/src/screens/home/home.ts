@@ -1,7 +1,7 @@
 import { andList, crossedWords, upperFirst, type Left } from './card'
 import { connectorLabel, starterName } from '../../api/labels'
 import type { AddressItem, CapabilitiesView, FixItem, PlannerAnswerIn, ApprovalItem, ConfirmationItem, ConnectionItem, DeclinedItem, DraftItem, FollowingUpItem, HomeOut, QuestionItem, DeployApprovalItem, StoppedItem, WaitingItem } from '../../api/types'
-import { deployFrom } from '../drafted/drafted'
+import { deployTitle } from '../drafted/drafted'
 import { count, declineTail, factsOf, stageWords, withCurrentNames } from '../run/words'
 import { requestKindWords, requestPath } from '../workflows/requests'
 import { movedHeadline, notFoundHeadline, softwarePath } from '../software/software'
@@ -200,7 +200,7 @@ const startsAWord = (name: string): string => (/^an? (change|fix)\b/.test(name) 
 const NEEDS_YOUR_YES_TO_GO_LIVE = 'needs your approval to go live'
 
 function deployWords(item: DeployApprovalItem): ItemWords {
-  return { tone: 'wait', title: item.name, meta: deployFrom(item.sent_by_name, item.made_by_name ?? null), lines: [], note: null, why: null }
+  return { tone: 'wait', title: item.name, meta: deployTitle(item.kind, item.sent_by_name, item.made_by_name ?? null), lines: [], note: null, why: null }
 }
 
 function confirmationWords(item: ConfirmationItem, now: Date): ItemWords {

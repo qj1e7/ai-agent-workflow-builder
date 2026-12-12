@@ -12,6 +12,7 @@ CHECK = DeployApprovalItem(
     approval_id="apr_01JDRAFTRELEASE",
     drafted_id="dw_01JDRAFTRELEASE",
     name="Release check",
+    kind="draft",
     sent_by_name="Carol",
     sent_at=datetime(2026, 11, 17, 1, 3, tzinfo=UTC),
     link="/deploy-approvals/apr_01JDRAFTRELEASE",

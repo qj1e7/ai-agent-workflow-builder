@@ -5521,6 +5521,10 @@
             "title": "Drafted Id",
             "type": "string"
           },
+          "kind": {
+            "$ref": "#/components/schemas/DeployKind",
+            "description": "What it asks about: a draft, a change to a live workflow, a fix, or Deploy to live again, so Needs you words it as its approval page does."
+          },
           "link": {
             "description": "Its approval page, as the Teams card opens it.",
             "title": "Link",
@@ -5535,7 +5539,7 @@
                 "type": "null"
               }
             ],
-            "description": "Whose draft it is, by name, as its approval page's heading names them beside sent_by_name. Null for a fix, a change or Deploy to live again.",
+            "description": "Whose it is, by name, as its approval page's heading names them: a draft's maker, a change's opener or a fix's asker. Null for Deploy to live again.",
             "title": "Made By Name"
           },
           "name": {
@@ -5550,6 +5554,18 @@
           "sent_by_name": {
             "title": "Sent By Name",
             "type": "string"
+          },
+          "use_case_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The workflow it belongs to. Null when it is not known.",
+            "title": "Use Case Id"
           }
         },
         "required": [
@@ -5557,6 +5573,7 @@
           "drafted_id",
           "name",
           "sent_by_name",
+          "kind",
           "sent_at",
           "link"
         ],
@@ -5788,6 +5805,15 @@
           "Too risky as it is",
           "Wrong project or channel",
           "Not needed"
+        ],
+        "type": "string"
+      },
+      "DeployKind": {
+        "enum": [
+          "draft",
+          "change",
+          "fix",
+          "again"
         ],
         "type": "string"
       },

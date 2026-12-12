@@ -793,6 +793,7 @@ class Builder:
         self._drafts = Drafts(db)
         self._planner = planner or NoPlanner()
         self._history = history
+        self._deciding: Callable[[Principal], Awaitable[set[str]]] | None = None
         self._n8n = n8n
         self.public_base_url = public_base_url
         self.facts = BuilderWorkflowFacts(db, self, github, writes, keys, reads, systems, addresses)
@@ -901,6 +902,10 @@ class Builder:
             ).fetchone()
         return row is not None and row["approval"] == "off"
 
+    def reads_deciding(self, deciding: Callable[[Principal], Awaitable[set[str]]]) -> None:
+        """The workflows a person may decide a deploy approval for now, bound once Home is built."""
+        self._deciding = deciding
+
     async def _views(
         self,
         rows: Sequence[Mapping[str, Any]],
@@ -956,10 +961,17 @@ class Builder:
             else await self._history.needing_you(viewer, stops_wait_in(views))
         )
         operator = viewer is not None and Role.OPERATOR in viewer.roles
+        # A deploy waiting for this person's yes is an approval they may give, as Home's row says.
+        deciding = (
+            await self._deciding(viewer)
+            if self._deciding is not None and viewer is not None
+            else set[str]()
+        )
         return [
             view.model_copy(
                 update={
                     "needs_you": needing.get(UseCaseId(view.use_case_id))
+                    or ("approval" if view.use_case_id in deciding else None)
                     or ("fix" if fix_of(view, operator) else None)
                 }
             )

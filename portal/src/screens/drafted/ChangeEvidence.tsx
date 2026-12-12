@@ -4,7 +4,7 @@ import styles from './Drafted.module.css'
 export const WHAT_CHANGED = 'What changed'
 export const WHAT_THE_PLATFORM_CHECKED = 'What the platform checked'
 export const keepsRunning = (version: number): string => `Version ${version} keeps running until an Approver says yes.`
-export const deployOfAChange = (madeBy: string): string => `Deploy to live, a change from ${madeBy}’s sandbox copy`
+export { deployOfAChange } from './drafted'
 
 /**
  * What an Approver reads first on a change to a live workflow (ADR 0058, decision 5): what differs from the live version in plain

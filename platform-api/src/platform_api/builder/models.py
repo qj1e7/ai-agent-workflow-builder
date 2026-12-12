@@ -1,6 +1,7 @@
 import json
 import re
 from collections.abc import Iterable
+from dataclasses import dataclass
 from datetime import datetime
 from typing import Annotated, Literal
 
@@ -1284,3 +1285,16 @@ def fix_of(view: UseCaseView, operator: bool) -> FixReason | None:
     if view.not_deployed is not None:
         return "not_deployed"
     return "cant_run" if view.grade == "cant_run" else None
+
+
+type DeployKind = Literal["draft", "change", "fix", "again"]
+
+
+@dataclass(frozen=True)
+class DeploySubject:
+    """What a deploy approval asks about: a draft, a change to a live workflow, a fix, or Deploy
+    to live again, with whose it is (None for Deploy to live again) and its workflow."""
+
+    kind: DeployKind
+    maker: UserId | None
+    use_case_id: str | None
