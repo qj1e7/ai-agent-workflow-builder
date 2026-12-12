@@ -61,9 +61,9 @@ from platform_api.orchestration import (
     WorkflowPlan,
     parameters_as_n8n_runs,
     starts_runs,
+    whole_numbers,
     zone_name,
 )
-from platform_api.orchestration.version_digest import whole_numbers
 from platform_api.shared import UserId
 
 LAID_OUT: Final = frozenset({STICKY_NOTE, TYPE_OF["start"], TYPE_OF["record"]})
