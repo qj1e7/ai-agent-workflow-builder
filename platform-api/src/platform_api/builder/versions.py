@@ -30,7 +30,7 @@ from platform_api.builder.models import (
     VersionView,
     Via,
 )
-from platform_api.db import Connection, Database, UnitOfWork, json
+from platform_api.db import Connection, UnitOfWork, json
 from platform_api.orchestration import (
     BLOCK_OPTIONS,
     HIDDEN,
@@ -41,7 +41,6 @@ from platform_api.orchestration import (
     Flow,
     Grade,
     Schedule,
-    ScheduleBook,
     Unreadable,
     block_id,
     free_name,
@@ -52,7 +51,7 @@ from platform_api.orchestration import (
     workflow_digest,
     zone_name,
 )
-from platform_api.shared import UseCaseId, UserId
+from platform_api.shared import UserId
 
 type Where = Literal["portal", "n8n"]
 
@@ -139,42 +138,6 @@ def authors_from(value: object) -> tuple[Publication, ...]:
     return tuple(
         Publication(None if row.get("by") is None else UserId(row["by"]), row["in"]) for row in rows
     )
-
-
-async def keep_owner_a_party(
-    db: Database,
-    schedules: ScheduleBook,
-    use_case_id: str,
-    version: int,
-    by: UserId,
-) -> UserId | None:
-    """Whoever owns the schedule stays a party to its runs once `by` saves a time over it, a new
-    one or the same, or turns it off: they join `version`'s authors, even one who only took it
-    over by saving the same time, which made them no author (review of #462, 12 Dec 2026). Once
-    it is off nobody owns it, so whoever saves a time next takes over from nobody. Called
-    before the save or the delete, under the workflow's lock. The join commits in a transaction
-    of its own, as the save commits in orchestration's: so when the caller's transaction is lost
-    after the save, the retry that finds `by` owning the schedule loses nobody. An extra author
-    only refuses more. Who joined, if anyone."""
-    saved = await schedules.get(UseCaseId(use_case_id))
-    if saved is None or saved.owner == by:
-        return None
-    async with db.transaction("builder") as uow:
-        row = await (
-            await uow.conn.execute(
-                "SELECT also FROM builder.use_case_versions WHERE use_case_id = %s AND version = %s"
-                " FOR UPDATE",
-                (use_case_id, version),
-            )
-        ).fetchone()
-        assert row is not None
-        authors = with_author(authors_from(row["also"]), saved.owner)
-        await uow.conn.execute(
-            "UPDATE builder.use_case_versions SET also = %s"
-            " WHERE use_case_id = %s AND version = %s",
-            (authors_json(authors), use_case_id, version),
-        )
-    return saved.owner
 
 
 @dataclass(frozen=True)
@@ -399,13 +362,13 @@ def schedule_of(document: Mapping[str, Any] | None, team_zone: str) -> Schedule 
     """When the workflow runs, read back from its one Schedule Trigger and the zone it runs on,
     for a rule the Planner could have laid out: every day, or on days of the week, at an hour and
     minute. None for no schedule, or for a rule the Portal's schedule can't hold."""
-    when = _when(document)
+    when = when_of(document)
     if when is None or document is None:
         return None
     return Schedule(*when, zone_name(_object(document.get("settings")), team_zone))
 
 
-def _when(document: Mapping[str, Any] | None) -> tuple[Day, str] | None:
+def when_of(document: Mapping[str, Any] | None) -> tuple[Day, str] | None:
     """The day and time of day of its one Schedule Trigger."""
     triggers = [
         node
@@ -449,7 +412,7 @@ def with_schedule(
     if len(triggers) > 1:
         return None
     if triggers:
-        trigger, was = triggers[0], _when(document)
+        trigger, was = triggers[0], when_of(document)
         old = str(trigger.get("name"))
         trigger["parameters"] = {**_object(trigger.get("parameters")), **schedule_rule(schedule)}
         named_for_its_time = was is not None and old == when_label(Schedule(*was, ""))
@@ -523,7 +486,7 @@ saves them, as docs/evidence/n8n-editor-save shows. Our own blocks read as n8n r
 the defaults the pack declares (`parameters_as_n8n_runs`)."""
 
 
-def _settings(settings: Mapping[str, Any] | None) -> dict[str, Any]:
+def settings_as_n8n_runs(settings: Mapping[str, Any] | None) -> dict[str, Any]:
     """Settings as n8n runs with them: a setting with no value is one left out."""
     given = {key: value for key, value in (settings or {}).items() if value is not None}
     return {**SETTING_FILLS, **given}
@@ -532,10 +495,10 @@ def _settings(settings: Mapping[str, Any] | None) -> dict[str, Any]:
 def same_settings(ran: Mapping[str, Any] | None, deployed: Mapping[str, Any] | None) -> bool:
     """Whether an execution runs with the settings a version was deployed with, each as n8n runs
     with them: n8n fills in the ones it runs with by default, such as binaryMode (spike DG-S2)."""
-    return _settings(ran) == _settings(deployed)
+    return settings_as_n8n_runs(ran) == settings_as_n8n_runs(deployed)
 
 
-def _as_n8n_runs(document: Mapping[str, Any]) -> dict[str, Any]:
+def as_n8n_runs(document: Mapping[str, Any]) -> dict[str, Any]:
     """The workflow with n8n's own value wherever a block leaves one out, so two workflows n8n
     runs the same way compare equal however its editor saved them."""
     nodes = document.get("nodes")
@@ -570,7 +533,7 @@ def settings_changed(
 ) -> str | None:
     """Which settings differ, in plain words, the safety checker's first, or None when none do.
     The order n8n keeps them in is no change."""
-    old, new = _settings(before), _settings(after)
+    old, new = settings_as_n8n_runs(before), settings_as_n8n_runs(after)
     keys = {key for key in old.keys() | new.keys() if old.get(key) != new.get(key)}
     if not keys:
         return None
@@ -587,12 +550,12 @@ def run_digest(document: Mapping[str, Any]) -> str:
     each with n8n's own value wherever it is left out. Its name and its pinned output are left
     out, as n8n runs neither. The platform records it with each version it writes to its n8n,
     and the versions sweep compares what n8n runs with it (ADR 0058, decision 5)."""
-    shown = _as_n8n_runs(document)
+    shown = as_n8n_runs(document)
     return workflow_digest(
         {
             "nodes": shown.get("nodes") or [],
             "connections": shown.get("connections") or {},
-            "settings": _settings(_object(shown.get("settings"))),
+            "settings": settings_as_n8n_runs(_object(shown.get("settings"))),
         }
     )
 
@@ -676,8 +639,8 @@ def changes_between(before: Mapping[str, Any] | None, after: Mapping[str, Any]) 
     deleted, added, turned off or on, or changed by name, with a new version of its block, a new
     key or other options, then how the blocks connect and its settings. A plain comparison of
     the two workflows as n8n runs them, never a guess at why."""
-    after = _as_n8n_runs(after)
-    before = None if before is None else _as_n8n_runs(before)
+    after = as_n8n_runs(after)
+    before = None if before is None else as_n8n_runs(before)
     try:
         new = read_flow(after)
         old = None if before is None else read_flow(before)
@@ -686,7 +649,7 @@ def changes_between(before: Mapping[str, Any] | None, after: Mapping[str, Any]) 
     if old is None:
         return ["Published in n8n."]
     lines: list[str] = []
-    when_before, when_after = _when(before), _when(after)
+    when_before, when_after = when_of(before), when_of(after)
     if when_before != when_after:
         lines.append(
             "No longer runs on a schedule."
