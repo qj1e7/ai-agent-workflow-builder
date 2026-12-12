@@ -115,7 +115,8 @@ step() {
   fi
 }
 
-step "Build and start the $platform stack" "${base[@]}" ${profile[@]+"${profile[@]}"} up --detach --build --wait
+# SIMULATION_MODEL=on needs the gateway, which only the link step below gives platform-api.
+step "Build and start the $platform stack" env SIMULATION_MODEL=off "${base[@]}" ${profile[@]+"${profile[@]}"} up --detach --build --wait
 step "Restart the sandbox with its editor on port $editor_port" \
   env SIM_LINK="$platform" SIM_EDITOR_PORT="$editor_port" scripts/simulation.sh up
 step "Link platform-api to the gateway" "${linked[@]}" up --detach --no-deps --build platform-api
