@@ -678,3 +678,30 @@ def test_9_only_a_value_written_out_steers_runs_around_the_ask():
     assert isinstance(found, Inside) and found.changed == (IS_IT_NEW,)
     expression = an_http_request_after_the_ask("={{ false }}")
     assert scope_of(stopped, expression, (IS_IT_NEW,), CATALOGUE) == Widened("cant_check")
+
+
+def is_new_with(operation: str) -> WorkflowPlan:
+    """The Risks shape with its IF's comparison set to `operation`, as Edit in the sandbox sets
+    it."""
+    stopped = an_http_request_after_the_ask()
+    operator = {"type": "boolean", "operation": operation, "singleValue": True}
+    condition = {**IS_NEW, "conditions": [{**IS_NEW["conditions"][0], "operator": operator}]}
+    blocks = [
+        b.model_copy(update={"parameters": {"conditions": condition, "options": {}}})
+        if b.name == IS_IT_NEW
+        else b
+        for b in stopped.blocks
+    ]
+    return stopped.model_copy(update={"blocks": blocks})
+
+
+def test_a_fix_may_put_back_an_if_s_comparison_a_person_flipped():
+    """Walk of 12 Dec 2026: a person flipped “Newer?” from is true to is false, and the smallest
+    fix flips it back. The comparison is the condition's other half, so it is a value a fix may
+    change, as the condition's values are."""
+    flipped = is_new_with("false")
+    found = scope_of(flipped, is_new_with("true"), (IS_IT_NEW,), CATALOGUE)
+    assert isinstance(found, Inside) and found.changed == (IS_IT_NEW,)
+    assert scope_of(flipped, is_new_with("true"), (YES,), CATALOGUE) == Widened(
+        "outside_failed_part"
+    )

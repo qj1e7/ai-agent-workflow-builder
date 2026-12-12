@@ -83,8 +83,13 @@ CODE: Final = frozenset(CODE_PARAMETERS)
 """Parameters that hold code, a query or a command, which a fix never changes. platform-api keeps
 the same list out of the plan, through key-shapes.json."""
 _CONDITION: Final = frozenset(
-    {"conditions.conditions[].leftValue", "conditions.conditions[].rightValue"}
+    {
+        "conditions.conditions[].leftValue",
+        "conditions.conditions[].rightValue",
+        "conditions.conditions[].operator",
+    }
 )
+"""A condition's values and how it compares them: what steers a run, never what a block does."""
 MAY_CHANGE: Final[Mapping[str, frozenset[str]]] = {
     "CUSTOM.wabRead": frozenset({"place"}),
     "CUSTOM.wabProposeChange": frozenset({"place", "title", "body", "subject"}),
@@ -97,9 +102,9 @@ MAY_CHANGE: Final[Mapping[str, frozenset[str]]] = {
     "n8n-nodes-base.set": frozenset({"assignments.assignments[].value"}),
     "n8n-nodes-base.slack": frozenset({"text"}),
 }
-"""The parameter paths a fix may change, by block type: where a place, a field the run reads, or
-words people see stand. [] stands for any item of a list, and a path allows what is under it. Any
-other path, and every path of a type not listed, is one code can't check."""
+"""The parameter paths a fix may change, by block type: where a place, a field the run reads, a
+condition or words people see stand. [] stands for any item of a list, and a path allows what is
+under it. Any other path, and every path of a type not listed, is one code can't check."""
 KEY_READS: Final = re.compile(
     r"\$(?:env|credentials|secrets?|vars|node|parameter|evaluateExpression)\b|\$\("
 )
