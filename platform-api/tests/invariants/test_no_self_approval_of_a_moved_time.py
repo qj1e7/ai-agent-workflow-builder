@@ -1,11 +1,12 @@
-"""Invariant: nobody who set a workflow's time approves a scheduled run of it, however often the
-time moved, on a draft or by a change to the live workflow (review, 12 Dec 2026).
+"""Invariant: nobody whose time a workflow runs on approves a scheduled run of it, however
+often the time moved, on a draft or by a change to the live workflow (review, 12 Dec 2026), and
+only whose work is in the version in use is refused (ADR 0061, amended for I28).
 
 Alice saves the time, and Carol moves it in the sandbox, which makes her the schedule's owner
-(the walk's fix). Once Carol's version is live, a scheduled run is the work of both: Carol pressed
-Deploy to live and owns the schedule, and Alice is one of the version's authors. So the approval
-gate refuses each of them a write of that run, and Bob, who is neither, may decide it. Whoever
-owned the schedule before Carol's move stays a party too, even one who only took it over.
+(the walk's fix). Once Carol's version is live, a scheduled run is Carol's work: she pressed
+Deploy to live and owns the schedule. So the approval gate refuses her a write of that run, and
+Bob, who took no part, may decide it. Alice's time, and whoever took it over, are no longer in
+the version, so they may decide it too. Whoever took over a time that still runs stays a party.
 """
 
 from collections.abc import Iterator
@@ -56,7 +57,7 @@ async def test_neither_who_set_the_time_nor_who_moved_it_approves_a_scheduled_ru
     await c.v.own.planner.work()
     assert (await c.v.view(use_case_id))["state"] == "on"
 
-    await none_approves_a_scheduled_run(c, use_case_id, ("alice", "carol"))
+    await none_approves_a_scheduled_run(c, use_case_id, ("carol",), freed=("alice",))
 
 
 async def test_neither_who_set_the_time_nor_whose_change_moved_it_approves_a_scheduled_run(
@@ -82,29 +83,28 @@ async def test_neither_who_set_the_time_nor_whose_change_moved_it_approves_a_sch
     view = await c.v.view(use_case_id)
     assert (view["state"], view["version"], view["schedule"]["owner_name"]) == ("on", 3, "Carol")
 
-    await none_approves_a_scheduled_run(c, use_case_id, ("alice", "carol"))
+    await none_approves_a_scheduled_run(c, use_case_id, ("carol",), freed=("alice",))
 
 
 async def test_who_took_the_schedule_over_approves_no_scheduled_run_after_a_change_moved_it(
     c: ChangeLab,
 ):
-    """Review of #462, 12 Dec 2026: Dave took the schedule over, which made him no author, and
-    Carol's change then moves the time and goes live, so Carol owns the schedule. Dave, who owned
-    it before, stays a party to its scheduled runs, as he was while he owned it, and Bob, who
-    took no part, may decide them."""
+    """Review of #462, 12 Dec 2026: Dave took the schedule over, and Carol's change then moves
+    the time and goes live, so Carol owns the schedule. Carol is a party to its scheduled runs.
+    Dave's time no longer runs, so he may decide them, as Bob, who took no part, may (I28)."""
     use_case_id, _ = await carol_s_change_moves_the_time_dave_took_over(c)
     await c.work()
     view = await c.v.view(use_case_id)
     assert (view["state"], view["version"], view["schedule"]["owner_name"]) == ("on", 3, "Carol")
 
-    await none_approves_a_scheduled_run(c, use_case_id, ("dave", "carol"))
+    await none_approves_a_scheduled_run(c, use_case_id, ("carol",), freed=("dave",))
 
 
-async def test_who_took_the_schedule_over_stays_a_party_when_the_change_went_live_on_a_retry(
+async def test_whose_change_moved_the_time_is_a_party_when_it_went_live_on_a_retry(
     c: ChangeLab, postgres: PostgresUrls
 ):
     """Marking Carol's change live fails once, after her time was saved. The deploys' worker
-    tries again and finds Carol owning the schedule, and Dave stays a party all the same."""
+    tries again and finds Carol owning the schedule, and she is a party all the same."""
     use_case_id, change_id = await carol_s_change_moves_the_time_dave_took_over(c)
     with marking_live_fails(postgres):
         await c.work()
@@ -112,15 +112,15 @@ async def test_who_took_the_schedule_over_stays_a_party_when_the_change_went_liv
     await c.work()
     assert (await c.change(change_id))["state"] == "live"
 
-    await none_approves_a_scheduled_run(c, use_case_id, ("dave", "carol"))
+    await none_approves_a_scheduled_run(c, use_case_id, ("carol",), freed=("dave",))
 
 
-async def test_who_took_the_schedule_over_stays_a_party_when_the_step_that_saved_the_time_is_lost(
+async def test_whose_change_moved_the_time_is_a_party_when_the_step_that_saved_it_is_lost(
     c: ChangeLab,
 ):
     """Review of the fix, 13 Dec 2026: the connection is lost right after Carol's time is saved,
     before the step that saved it commits. The deploys' worker tries again and finds Carol
-    owning the schedule, and Dave stays a party all the same."""
+    owning the schedule, and she is a party all the same."""
     use_case_id, change_id = await carol_s_change_moves_the_time_dave_took_over(c)
     with lost_after_the_save():
         await c.work()
@@ -129,7 +129,7 @@ async def test_who_took_the_schedule_over_stays_a_party_when_the_step_that_saved
     await c.work()
     assert (await c.change(change_id))["state"] == "live"
 
-    await none_approves_a_scheduled_run(c, use_case_id, ("dave", "carol"))
+    await none_approves_a_scheduled_run(c, use_case_id, ("carol",), freed=("dave",))
 
 
 @contextmanager
@@ -160,11 +160,12 @@ async def carol_s_change_moves_the_time_dave_took_over(c: ChangeLab) -> tuple[st
     return use_case_id, deployed["change_id"]
 
 
-async def test_who_took_a_draft_s_schedule_over_approves_no_scheduled_run_after_its_time_moved(
+async def test_who_moved_the_time_dave_took_over_on_a_draft_approves_no_scheduled_run(
     c: ChangeLab,
 ):
     """The same on a draft: Carol moves the time Dave took over in the sandbox, and presses
-    Done, so she owns the schedule. Dave stays a party to its scheduled runs once it is live."""
+    Done, so she owns the schedule. Once it is live, she is a party to its scheduled runs, and
+    Dave, whose time no longer runs, may decide them."""
     created = await c.call("carol", "POST", "/api/v1/agent-use-cases", BODY)
     assert created.status_code == 201, created.text
     use_case_id = created.json()["use_case_id"]
@@ -178,15 +179,15 @@ async def test_who_took_a_draft_s_schedule_over_approves_no_scheduled_run_after_
     await c.v.own.planner.work()
     assert (await c.v.view(use_case_id))["state"] == "on"
 
-    await none_approves_a_scheduled_run(c, use_case_id, ("dave", "carol"))
+    await none_approves_a_scheduled_run(c, use_case_id, ("carol",), freed=("dave",))
 
 
-async def test_who_took_a_draft_s_schedule_over_stays_a_party_when_done_is_lost_after_the_save(
+async def test_who_moved_a_draft_s_time_is_a_party_when_done_is_lost_after_the_save(
     c: ChangeLab,
 ):
     """Review of the fix, 13 Dec 2026: Done's connection is lost right after Carol's time is
     saved, so the draft keeps no new version. Carol presses Done again, which finds her owning
-    the schedule, and Dave stays a party to its scheduled runs all the same."""
+    the schedule, and she is a party to its scheduled runs all the same."""
     created = await c.call("carol", "POST", "/api/v1/agent-use-cases", BODY)
     assert created.status_code == 201, created.text
     use_case_id = created.json()["use_case_id"]
@@ -205,21 +206,21 @@ async def test_who_took_a_draft_s_schedule_over_stays_a_party_when_done_is_lost_
     await c.v.own.planner.work()
     assert (await c.v.view(use_case_id))["state"] == "on"
 
-    await none_approves_a_scheduled_run(c, use_case_id, ("dave", "carol"))
+    await none_approves_a_scheduled_run(c, use_case_id, ("carol",), freed=("dave",))
 
 
-async def test_who_took_the_schedule_over_approves_no_scheduled_run_after_a_new_time_on_the_page(
+async def test_who_saved_a_new_time_on_the_page_approves_no_scheduled_run(
     c: ChangeLab,
 ):
     """Review of the fix, 13 Dec 2026: Carol saves a new time on the workflow's page over the
-    schedule Dave took over, so she owns it and puts its new version live. Dave, who owned it
-    before, stays a party to its scheduled runs, and Bob may decide them."""
+    schedule Dave took over, so she owns it and puts its new version live. She is a party to its
+    scheduled runs, and Dave, whose time no longer runs, may decide them, as Bob may (I28)."""
     use_case_id = await live_with_the_time_dave_took_over(c)
     assert (await saves_a_new_time(c, use_case_id, "carol", 2)).status_code == 200
     view = await c.v.view(use_case_id)
     assert (view["version"], view["schedule"]["owner_name"]) == (3, "Carol")
 
-    await none_approves_a_scheduled_run(c, use_case_id, ("dave", "carol"))
+    await none_approves_a_scheduled_run(c, use_case_id, ("carol",), freed=("dave",))
 
 
 async def test_who_took_the_schedule_over_approves_no_scheduled_run_after_another_takes_it_over(
@@ -302,10 +303,11 @@ async def dave_takes_it_over(c: ChangeLab, use_case_id: str, version: int) -> No
 
 
 async def none_approves_a_scheduled_run(
-    c: ChangeLab, use_case_id: str, parties: tuple[str, ...]
+    c: ChangeLab, use_case_id: str, parties: tuple[str, ...], freed: tuple[str, ...] = ()
 ) -> None:
     """A scheduled run of the version in use is the work of each of `parties`, so the gate
-    refuses each of them, as Approvers, a write of it, and lets Bob decide it."""
+    refuses each of them, as Approvers, a write of it, and lets Bob decide it, and each of
+    `freed`, whose work it no longer is."""
     row = await c.v.own.row(
         "SELECT n8n_workflow_id FROM builder.use_cases WHERE use_case_id = %s", use_case_id
     )
@@ -321,7 +323,7 @@ async def none_approves_a_scheduled_run(
     async with db.transaction("orchestration") as uow:
         [scheduled] = [run for run in await Store().list_runs(uow) if run.run_id not in before]
     assert {UserId(person) for person in parties} <= scheduled.parties
-    for person in parties:
+    for person in (*parties, *freed):
         await now_an_approver(c, person)
     asked = ApprovalRequest(
         ApprovalId("apr_scheduled"),
@@ -335,3 +337,6 @@ async def none_approves_a_scheduled_run(
         principal = Principal(UserId(person), APPROVER, person.title())
         assert why_not(asked, [], principal) == Refusal.OWN_WORK, person
     assert why_not(asked, [], BOB) is None
+    for person in freed:
+        principal = Principal(UserId(person), APPROVER, person.title())
+        assert why_not(asked, [], principal) is None, person
