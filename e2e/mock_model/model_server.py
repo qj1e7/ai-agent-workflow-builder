@@ -3,7 +3,9 @@
 It answers by what a request asks for, so the real runtime, with its real prompts and schemas,
 can be tested without a real model:
 
-- GET /v1/models lists one model.
+- GET /v1/models lists mock-model and claude-sonnet-5-5. Save the second to see a fix: the fix's
+  cost count prices a model by its name, and mock-model has no price, so a fix saved under it
+  ends with a hand-back at once.
 - A request that forces a tool is a draft, a choice, or the Planner reading a request typed on
   Home (TaskRead). The canned answer follows the task's words.
   A TaskRead fills the structures the real model is asked for: the ticket search (project, kinds
@@ -25,6 +27,17 @@ can be tested without a real model:
   find_blocks, then describe_block, then submits one release check plan, and ends with a
   sentence if the platform sends it back. Words that ask to print get no plan: the mock says no
   block can print and offers a close task it could draft instead (ADR 0057, decision 3).
+- A request that offers submit_changes is the Fix drafter (ADR 0055). It reads the plan and the
+  paths it may change from its ask, and sets back a flipped condition ("Newer?" at is false goes
+  back to is true) or a ticket title that reads a field the release doesn't have. Nothing it
+  can't repair gets a tool call, so the fix hands back.
+- A request that offers hand_back is the fix's coordinator. It plays the fix in order, one call
+  at a time: find_cause, write_scenarios, draft_fix, simulate, check_version, hand_in. A refine
+  of a draft has no stopped run, so it has no find_cause and simulates the draft first. It hands
+  back when a call is refused, a round leaves a case failed, or nothing failed to change.
+- A forced ModelCause is the troubleshooter naming the blocks where the run stopped, ModelScenarios
+  is the Scenario writer picking each kind with every read served as code's own, and ModelNotes is
+  the explainer noting each failed case at the block where code says it went wrong.
 - Any other request with tools and no forced tool is a card run. The mock calls
   github_read_releases, then jira_search, then jira_create_ticket, then writes a report, by what
   the conversation holds.
@@ -52,6 +65,10 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from typing import Any, cast
 
 MODEL = "mock-model"
+PRICED_MODEL = "claude-sonnet-5-5"
+"""A second name the mock lists, for a fix. A fix counts what its model calls cost by the model's
+name, and a name it can't price ends the fix at once (cost_limit), so a fix on the mock saved as
+mock-model hands back before it starts. Saved as this name, it prices at a few tokens."""
 SENTENCE = "Two new releases came out after 1.2.14: 1.2.16 and 1.2.15."
 PLANTED = re.compile(r"Jira project ([A-Z][A-Z0-9]{0,9})")
 REPO = re.compile(r"[A-Za-z0-9][A-Za-z0-9-]*/[A-Za-z0-9._-]+")
@@ -708,6 +725,12 @@ def forced(body: dict[str, Any], name: str) -> dict[str, Any]:
         return call(name, reworded(body), 0)
     if lowered == "verdict":
         return call(name, NO_FLAGS, 0)
+    if lowered == "modelcause":
+        return call(name, cause_of(user_text(body)), 0)
+    if lowered == "modelscenarios":
+        return call(name, scenarios_of(user_text(body)), 0)
+    if lowered == "modelnotes":
+        return call(name, notes_of(user_text(body)), 0)
     return say(SENTENCE)
 
 
@@ -850,6 +873,227 @@ def run_step(body: dict[str, Any]) -> dict[str, Any]:
     return say(f"I finished my plan for {project}. I proposed one ticket for it.")
 
 
+BULLETS = re.compile(r"^- (.+)$", re.MULTILINE)
+QUOTED = re.compile(r'"([^"]*)"')
+
+
+def bullets_after(text: str, heading: str) -> list[str]:
+    """The lines of a list in a prompt: the "- " lines straight after the heading."""
+    _, found, rest = text.partition(heading)
+    if not found:
+        return []
+    lines: list[str] = []
+    for line in rest.lstrip("\n").split("\n"):
+        item = BULLETS.match(line)
+        if item is None:
+            break
+        lines.append(item.group(1))
+    return lines
+
+
+def cause_of(text: str) -> dict[str, Any]:
+    """The troubleshooter's pick: the blocks where the run stopped, no system, no detail and a
+    kind of unknown, which code accepts whatever the stop says."""
+    stopped = bullets_after(text, "Where the run stopped:\n")
+    return {"failed_part": stopped, "system": None, "failure_kind": "unknown", "detail": None}
+
+
+def scenarios_of(text: str) -> dict[str, Any]:
+    """The Scenario writer's pick: one scenario of each kind on the list, every read left to code's
+    own scenario of that kind. A request to reach blocks gets the first kind alone."""
+    pick = text.startswith("The blocks to reach:")
+    kinds = bullets_after(text, "The kinds of scenario to pick from:\n" if pick else KINDS_MARK)
+    return {
+        "scenarios": [
+            {"kind": kind, "reads": [], "slow_agents": []}
+            for kind in (kinds[:1] if pick else kinds)
+        ]
+    }
+
+
+KINDS_MARK = "The kinds of scenario to write:\n"
+FAILED_SCENARIO = re.compile(r'^Scenario "([^"]*)" \(', re.MULTILINE)
+STOPPED_AT = re.compile(r'Where it stopped: "([^"]*)"')
+TURNED_AT = re.compile(r'Where it turned away from the approval step: "([^"]*)"')
+
+
+def notes_of(text: str) -> dict[str, Any]:
+    """The explainer's picks: for each failed case, the block where code says it stopped or turned
+    away, else the last block that ran, with kind unknown, which the facts never contradict."""
+    notes: list[dict[str, Any]] = []
+    for part in re.split(r"\n\n(?=Scenario \")", text):
+        named = FAILED_SCENARIO.search(part)
+        if named is None:
+            continue
+        stopped = STOPPED_AT.search(part)
+        turned = TURNED_AT.search(part)
+        ran = bullets_after(part, "The blocks that ran, in order:\n")
+        block = (
+            stopped.group(1)
+            if stopped
+            else turned.group(1)
+            if turned
+            else QUOTED.sub(r"\1", ran[-1])
+            if ran
+            else None
+        )
+        if block is not None:
+            notes.append(
+                {
+                    "scenario": named.group(1),
+                    "block": block,
+                    "kind": "unknown",
+                    "source": None,
+                    "detail": None,
+                }
+            )
+    return {"notes": notes}
+
+
+OPERATION_PATH = "conditions.conditions[0].operator.operation"
+OPERATION_ALLOWED = "conditions.conditions[].operator.operation"
+"""How the paths a block allows write a list's items: [] for any item."""
+TITLE_PATH = "title"
+RELEASE_TITLE = "={{ 'New release ' + $json.release.tag }}"
+"""The title a release check reads its tag with: what code's own scenarios feed it."""
+
+
+def held_in(parameters: Any, path: str) -> Any:
+    """The value at a path such as conditions.conditions[0].operator.operation, or None."""
+    here: Any = parameters
+    for key in re.findall(r"[^.\[\]]+", path):
+        if isinstance(here, list):
+            items = cast("list[Any]", here)
+            here = items[int(key)] if key.isdigit() and int(key) < len(items) else None
+        elif isinstance(here, dict):
+            here = cast("dict[str, Any]", here).get(key)
+        else:
+            return None
+    return here
+
+
+def repairs_of(plan: dict[str, Any], paths: dict[str, list[str]]) -> list[dict[str, str]]:
+    """The changes that put right what the walks found wrong, in the blocks the fix may change:
+    a condition flipped to is false goes back to is true, and a ticket's title that is missing or
+    doesn't read the release's tag does. Any other block gets none."""
+    parameters = {
+        str(block.get("name")): block.get("parameters") for block in plan.get("blocks", [])
+    }
+    changes: list[dict[str, str]] = []
+    for block, allowed in paths.items():
+        held = parameters.get(block)
+        if OPERATION_ALLOWED in allowed and held_in(held, OPERATION_PATH) == "false":
+            changes.append({"block": block, "path": OPERATION_PATH, "value": '"true"'})
+        title = held_in(held, TITLE_PATH)
+        reads_another_field = title is None or (
+            isinstance(title, str) and "$json" in title and "$json.release" not in title
+        )
+        if TITLE_PATH in allowed and reads_another_field:
+            changes.append({"block": block, "path": TITLE_PATH, "value": json.dumps(RELEASE_TITLE)})
+    return changes
+
+
+PLAN_MARK = "The current plan, as data."
+PATHS_MARK = "The blocks you may change, with the paths each allows, as data:\n"
+
+
+def json_line(section: str) -> Any:
+    """The one line of JSON that ends a section of a prompt, or None."""
+    try:
+        return json.loads(section.rpartition("\n")[2])
+    except ValueError:
+        return None
+
+
+def fix_changes(body: dict[str, Any]) -> dict[str, Any]:
+    """The Fix drafter: one submit_changes call with the repairs for the plan it reads, and a
+    sentence, no tool, when it has none or its changes came back."""
+    calls, _ = history(body)
+    sections = user_text(body).split("\n\n")
+    plan = next((json_line(s) for s in sections if s.startswith(PLAN_MARK)), None)
+    paths = next((json_line(s) for s in sections if s.startswith(PATHS_MARK.rstrip("\n"))), None)
+    if "submit_changes" in calls or not isinstance(plan, dict) or not isinstance(paths, dict):
+        return say("I couldn't fix that.")
+    changes = repairs_of(cast("dict[str, Any]", plan), cast("dict[str, list[str]]", paths))
+    if not changes:
+        return say("I couldn't fix that.")
+    return call("submit_changes", {"changes": changes}, 0)
+
+
+STOPPED_FIX = ("find_cause", "write_scenarios", "draft_fix", "simulate", "check_version", "hand_in")
+REFINE = ("write_scenarios", "simulate", "draft_fix", "simulate", "check_version", "hand_in")
+
+
+def answers_of(body: dict[str, Any]) -> list[tuple[str, Any, bool]]:
+    """Each tool call so far, in order, with its parsed answer and whether it was refused."""
+    names: dict[str, str] = {}
+    answers: list[tuple[str, Any, bool]] = []
+    for item in body.get("messages", []):
+        for block in blocks_of(item):
+            if block.get("type") == "tool_use":
+                names[str(block.get("id"))] = str(block.get("name"))
+            elif block.get("type") == "tool_result":
+                try:
+                    parsed: Any = json.loads(text_of(block.get("content")))
+                except ValueError:
+                    parsed = None
+                name = names.get(str(block.get("tool_use_id")), "")
+                answers.append((name, parsed, bool(block.get("is_error"))))
+    return answers
+
+
+def fix_step(body: dict[str, Any]) -> dict[str, Any]:
+    """The next move of a fix's coordinator, in the order the eval's recorded fixes play. Each
+    answer is read before the next call. A refused call, a draft code couldn't use, or a case
+    still failing after the fix ends it with hand_back, which gives the person the cause."""
+    offered = {str(tool.get("name")) for tool in body.get("tools", [])}
+    script = STOPPED_FIX if "find_cause" in offered else REFINE
+    answers = answers_of(body)
+    number = len(answers)
+    if number >= len(script) or any(refused for _, _, refused in answers):
+        return call("hand_back", {}, number)
+    found = {name: answer for name, answer, _ in reversed(answers)}
+    drafted = next((a for n, a, _ in answers if n == "draft_fix"), None)
+    if drafted is not None and cast("dict[str, Any]", drafted or {}).get("found") != "inside":
+        return call("hand_back", {}, number)
+    simulated: list[dict[str, Any]] = [
+        a for n, a, _ in answers if n == "simulate" and isinstance(a, dict)
+    ]
+    names = [n for n, _, _ in answers]
+    after_draft = (
+        "draft_fix" in names and names[-1] == "simulate" and names.index("draft_fix") < number - 1
+    )
+    if after_draft and simulated[-1].get("failed"):
+        return call("hand_back", {}, number)
+    step = script[number]
+    if step == "draft_fix":
+        return draft_the_fix(found, simulated, number)
+    arguments: dict[str, dict[str, Any]] = {
+        "find_cause": {"look_at": None},
+        "write_scenarios": {"cover": []},
+        "simulate": {"scenarios": []},
+    }
+    return call(step, arguments.get(step, {}), number)
+
+
+def draft_the_fix(
+    found: dict[str, Any], simulated: list[dict[str, Any]], number: int
+) -> dict[str, Any]:
+    """Round 1: the blocks where the stop was found, or where a case failed on the draft, and
+    the cases that failed there."""
+    cause = found.get("find_cause")
+    shown: list[Any] = simulated[-1].get("failed", []) if simulated else []
+    failed = [cast("dict[str, Any]", x) for x in shown if isinstance(x, dict)]
+    cases = [str(x["name"]) for x in failed if "name" in x]
+    if isinstance(cause, dict):
+        part = [str(x) for x in cast("dict[str, list[Any]]", cause).get("failed_part", [])]
+    else:
+        part = list(dict.fromkeys(str(x["step"]) for x in failed if x.get("step")))
+    if not part:
+        return call("hand_back", {}, number)
+    return call("draft_fix", {"change_only": part, "failed_scenarios": cases}, number)
+
+
 def set_mode(body: dict[str, Any] | None) -> tuple[int, dict[str, Any]]:
     global mode
     wanted = (body or {}).get("mode")
@@ -874,10 +1118,11 @@ def answer(method: str, path: str, body: dict[str, Any] | None) -> tuple[int, di
             "data": [
                 {
                     "type": "model",
-                    "id": MODEL,
+                    "id": name,
                     "display_name": "Mock model",
                     "created_at": "2026-01-01T00:00:00Z",
                 }
+                for name in (MODEL, PRICED_MODEL)
             ],
             "has_more": False,
         }
@@ -889,7 +1134,13 @@ def answer(method: str, path: str, body: dict[str, Any] | None) -> tuple[int, di
                 return 200, forced(body, str(wanted.get("name", "")))
         if body.get("tools"):
             offered = {str(tool.get("name")) for tool in body.get("tools", [])}
-            return 200, draft_step(body) if "submit_plan" in offered else run_step(body)
+            if "submit_plan" in offered:
+                return 200, draft_step(body)
+            if "submit_changes" in offered:
+                return 200, fix_changes(body)
+            if "hand_back" in offered:
+                return 200, fix_step(body)
+            return 200, run_step(body)
         return 200, say(SENTENCE)
     return 404, {"type": "error", "error": {"type": "not_found_error", "message": "Not found"}}
 

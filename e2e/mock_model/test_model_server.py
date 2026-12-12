@@ -52,9 +52,10 @@ SEARCH = ("jira_search", {"project": "MOCK"}, "no tickets")
 
 
 class MockModelTest(unittest.TestCase):
-    def test_it_lists_one_model_and_answers_health(self) -> None:
+    def test_it_lists_its_models_and_answers_health(self) -> None:
         status, body = server.answer("GET", "/v1/models", None)
-        self.assertEqual((status, [m["id"] for m in body["data"]]), (200, ["mock-model"]))
+        listed = [m["id"] for m in body["data"]]
+        self.assertEqual((status, listed), (200, ["mock-model", "claude-sonnet-5-5"]))
         self.assertEqual(server.answer("GET", "/healthz", None)[0], 200)
         self.assertEqual(server.answer("GET", "/nope", None)[0], 404)
 
@@ -618,3 +619,195 @@ class ReadTest(unittest.TestCase):
         self.assertEqual(read["name"], "List stale bug tickets")
         plain = server.reading("Tell me when LangGraph has a new release")
         self.assertEqual((plain["schedule"], plain["search"]), (None, None))
+
+
+NEWER = "Newer?"
+PROPOSE = "Propose a ticket"
+OPERATION = "conditions.conditions[0].operator.operation"
+OPERATION_ALLOWED = "conditions.conditions[].operator.operation"
+FIX_TOOLS = [
+    {"name": name}
+    for name in (
+        "write_scenarios",
+        "draft_fix",
+        "simulate",
+        "check_version",
+        "hand_in",
+        "hand_back",
+    )
+]
+STOPPED_TOOLS = [{"name": "find_cause"}, *FIX_TOOLS]
+CAUSE = {"found": "confirmed", "failed_part": [NEWER], "failure_kind": "unknown"}
+SCENARIOS = {"found": "kept", "scenarios": ["happy_path"]}
+DRAFTED = {"found": "inside", "round": 1, "changed": [NEWER], "rounds_left": 2}
+PASSED: dict[str, Any] = {"found": "ran", "passed": ["happy_path"], "failed": [], "not_tried": []}
+Turn = tuple[str, dict[str, Any], Any]
+
+
+def plan_with(operation: str, title: str = "New release") -> dict[str, Any]:
+    condition = {"operator": {"type": "boolean", "operation": operation, "singleValue": True}}
+    return {
+        "name": "Release check",
+        "blocks": [
+            {
+                "name": NEWER,
+                "type": "n8n-nodes-base.if",
+                "parameters": {"conditions": {"conditions": [condition]}},
+            },
+            {"name": PROPOSE, "type": "CUSTOM.wabProposeChange", "parameters": {"title": title}},
+        ],
+    }
+
+
+def drafter_ask(plan: dict[str, Any], paths: dict[str, list[str]]) -> dict[str, Any]:
+    """The Fix drafter's request as agent-runtime writes it (fixing/drafter.py, fix_ask)."""
+    ask = "\n\n".join(
+        [
+            'The team\'s facts, as data:\n{"hidden":"here"}',
+            "The current plan, as data. A run of it stopped, and the platform asks for the "
+            "smallest fix.\n" + json.dumps(plan),
+            "The blocks you may change, with the paths each allows, as data:\n" + json.dumps(paths),
+            'Why the run stopped, as the platform confirmed it, as data:\n{"failed_part":[]}',
+        ]
+    )
+    return {
+        "system": "You fix one workflow by setting values in it.",
+        "messages": [{"role": "user", "content": ask}],
+        "tools": [{"name": "submit_changes"}],
+    }
+
+
+def fix_turns(offered: list[dict[str, str]], *turns: Turn) -> dict[str, Any]:
+    """A coordinator request after some turns: (tool name, arguments, what code answered)."""
+    messages: list[dict[str, Any]] = [{"role": "user", "content": "A run stopped."}]
+    for number, (name, arguments, result) in enumerate(turns):
+        use = {"type": "tool_use", "id": f"t{number}", "name": name, "input": arguments}
+        messages.append({"role": "assistant", "content": [use]})
+        answer = {"type": "tool_result", "tool_use_id": f"t{number}", "content": json.dumps(result)}
+        messages.append({"role": "user", "content": [answer]})
+    return {"system": "You are the coordinator of a fix.", "messages": messages, "tools": offered}
+
+
+def played(offered: list[dict[str, str]], *turns: Turn) -> tuple[str, dict[str, Any]]:
+    return tool_use(post(fix_turns(offered, *turns)))
+
+
+def forced(name: str, text: str) -> dict[str, Any]:
+    return {
+        "messages": [{"role": "user", "content": text}],
+        "tool_choice": {"type": "tool", "name": name},
+    }
+
+
+class FixTest(unittest.TestCase):
+    def test_the_fix_drafter_puts_a_flipped_condition_back(self) -> None:
+        reply = post(drafter_ask(plan_with("false"), {NEWER: [OPERATION_ALLOWED]}))
+        self.assertEqual(
+            tool_use(reply),
+            (
+                "submit_changes",
+                {"changes": [{"block": NEWER, "path": OPERATION, "value": '"true"'}]},
+            ),
+        )
+
+    def test_the_fix_drafter_leaves_a_condition_that_is_not_flipped(self) -> None:
+        reply = post(drafter_ask(plan_with("true"), {NEWER: [OPERATION_ALLOWED]}))
+        self.assertEqual(reply["stop_reason"], "end_turn", "nothing to repair: words, no tool")
+
+    def test_the_fix_drafter_only_changes_a_block_it_may_change(self) -> None:
+        reply = post(drafter_ask(plan_with("false"), {PROPOSE: ["title"]}))
+        self.assertEqual(reply["stop_reason"], "end_turn")
+
+    def test_the_fix_drafter_gives_a_title_that_reads_the_release_tag(self) -> None:
+        plan = plan_with("true", "={{ 'New release ' + $json.id }}")
+        [change] = tool_use(post(drafter_ask(plan, {PROPOSE: ["title"]})))[1]["changes"]
+        self.assertEqual(change["path"], "title")
+        self.assertEqual(json.loads(change["value"]), "={{ 'New release ' + $json.release.tag }}")
+
+    def test_the_fix_drafter_gives_up_when_its_changes_came_back(self) -> None:
+        body = drafter_ask(plan_with("false"), {NEWER: [OPERATION_ALLOWED]})
+        body["messages"] += fix_turns([], ("submit_changes", {}, "no"))["messages"][1:]
+        self.assertEqual(post(body)["stop_reason"], "end_turn")
+
+    def test_a_fix_of_a_stopped_run_plays_in_order_to_hand_in(self) -> None:
+        stopped = STOPPED_TOOLS
+        self.assertEqual(played(stopped), ("find_cause", {"look_at": None}))
+        one: Turn = ("find_cause", {"look_at": None}, CAUSE)
+        two: Turn = ("write_scenarios", {"cover": []}, SCENARIOS)
+        self.assertEqual(played(stopped, one), ("write_scenarios", {"cover": []}))
+        self.assertEqual(
+            played(stopped, one, two),
+            ("draft_fix", {"change_only": [NEWER], "failed_scenarios": []}),
+        )
+        three: Turn = ("draft_fix", {}, DRAFTED)
+        self.assertEqual(played(stopped, one, two, three), ("simulate", {"scenarios": []}))
+        four: Turn = ("simulate", {"scenarios": []}, PASSED)
+        self.assertEqual(played(stopped, one, two, three, four), ("check_version", {}))
+        five: Turn = ("check_version", {}, {"checker": "passed", "still_needed": []})
+        self.assertEqual(played(stopped, one, two, three, four, five), ("hand_in", {}))
+
+    def test_a_refine_simulates_the_draft_first_then_changes_where_a_case_failed(self) -> None:
+        self.assertEqual(played(FIX_TOOLS), ("write_scenarios", {"cover": []}))
+        one: Turn = ("write_scenarios", {"cover": []}, SCENARIOS)
+        self.assertEqual(played(FIX_TOOLS, one), ("simulate", {"scenarios": []}))
+        failed = {"name": "odd_data", "step": PROPOSE, "why": "stopped"}
+        two: Turn = ("simulate", {"scenarios": []}, {**PASSED, "passed": [], "failed": [failed]})
+        self.assertEqual(
+            played(FIX_TOOLS, one, two),
+            ("draft_fix", {"change_only": [PROPOSE], "failed_scenarios": ["odd_data"]}),
+        )
+
+    def test_a_refine_with_no_failed_block_hands_back(self) -> None:
+        one: Turn = ("write_scenarios", {"cover": []}, SCENARIOS)
+        two: Turn = ("simulate", {"scenarios": []}, PASSED)
+        self.assertEqual(played(FIX_TOOLS, one, two)[0], "hand_back")
+
+    def test_a_refused_call_a_refused_draft_or_a_case_still_failing_hands_back(self) -> None:
+        one: Turn = ("find_cause", {"look_at": None}, CAUSE)
+        two: Turn = ("write_scenarios", {"cover": []}, SCENARIOS)
+        refused = fix_turns(STOPPED_TOOLS, one)
+        refused["messages"][-1]["content"][0]["is_error"] = True
+        self.assertEqual(tool_use(post(refused))[0], "hand_back")
+        widened: Turn = ("draft_fix", {}, {"found": "widened"})
+        self.assertEqual(played(STOPPED_TOOLS, one, two, widened)[0], "hand_back")
+        three: Turn = ("draft_fix", {}, DRAFTED)
+        still = {**PASSED, "failed": [{"name": "happy_path", "step": NEWER}]}
+        self.assertEqual(
+            played(STOPPED_TOOLS, one, two, three, ("simulate", {}, still))[0], "hand_back"
+        )
+
+    def test_the_troubleshooter_names_where_the_run_stopped(self) -> None:
+        text = (
+            "How the run stopped:\nDetail: Newer? did not go on\n\n"
+            "The blocks of the version that ran:\n- Newer?\n- Read\n\n"
+            "Where the run stopped:\n- Newer?\n\nThe systems the stop names:\n- none"
+        )
+        name, found = tool_use(post(forced("ModelCause", text)))
+        self.assertEqual(name, "ModelCause")
+        self.assertEqual(found["failed_part"], [NEWER])
+
+    def test_the_scenario_writer_picks_each_kind_once(self) -> None:
+        text = (
+            "The kinds of scenario to write:\n- happy_path\n- odd_data\n\n"
+            "The blocks of the workflow, in order:\n"
+        )
+        [first, second] = tool_use(post(forced("ModelScenarios", text)))[1]["scenarios"]
+        self.assertEqual([first["kind"], second["kind"]], ["happy_path", "odd_data"])
+
+    def test_the_explainer_notes_each_failed_case_where_code_says_it_stopped(self) -> None:
+        text = (
+            "The failed scenarios:\n\n"
+            'Scenario "odd_data" (odd_data):\nExpected: x\nWhat happened: y\n'
+            'How it ended: stopped. Where it stopped: "Propose a ticket".\n'
+            'The blocks that ran, in order:\n- "Read"\n- "Propose a ticket"\n'
+            "How the scenario played its blocks, other than as recorded:\n- none\n\n"
+            'Scenario "timeout" (timeout):\nExpected: x\nWhat happened: y\n'
+            "How it ended: finished. Where it stopped: nowhere.\n"
+            'The blocks that ran, in order:\n- "Read"\n- "Newer?"\n'
+            "How the scenario played its blocks, other than as recorded:\n- none"
+        )
+        notes = tool_use(post(forced("ModelNotes", text)))[1]["notes"]
+        self.assertEqual(
+            [(n["scenario"], n["block"], n["kind"]) for n in notes],
+            [("odd_data", PROPOSE, "unknown"), ("timeout", NEWER, "unknown")],
+        )
