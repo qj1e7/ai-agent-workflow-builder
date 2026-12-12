@@ -315,9 +315,6 @@ class ChangeRow:
     ended_why: EndedWhy | None
     reason: str | None
     copy_removed_at: datetime | None
-    refined_by: UserId | None = None
-    """Who asked Fix it for me that made its candidate (ADR 0055, amended 9 Dec 2026), a party
-    to its Deploy to live as its opener and its presser are."""
     deploy: Deploy | None = None
     """Its newest deploy, which holds where it stands from Deploy to live on."""
 
@@ -527,6 +524,14 @@ class ChangeCopies:
     ) -> BackInSpace:
         owner = copy_owner("change", change_id)
         return await back_in_space(self._gateway, owner, digest, held, email)
+
+    async def put(
+        self, change_id: str, digest: str, version: Mapping[str, Any], copy_id: str
+    ) -> DraftCopyOut | SandboxRefused | SandboxDidntAnswer:
+        """The copy changed in place to `version`, wherever it sits, as Done or a person's
+        space left it."""
+        owner = copy_owner("change", change_id)
+        return await self._gateway.make_draft_copy(owner, digest, version, copy_id, adopt=True)
 
     async def give_back(self, change_id: str, digest: str, copy_id: str) -> bool:
         """Moves the copy out of the person's space into the gateway's own, so they can't change
@@ -767,9 +772,10 @@ class Changes:
     ) -> ChangeView | Refused | Forbidden | NotFound | Unavailable:
         """Make a sandbox copy to change: the version in use copied into the sandbox n8n and moved
         into the person's own space there. Their own change opens again to change it more, its
-        copy back in their space as Done left it. The row goes in only once the copy is in their
-        space, under the change's own lock, never the workflow's, so a pause never waits for the
-        sandbox."""
+        copy back in their space as Done left it, or, while its candidate is the version Fix it
+        for me kept, changed in place to that version first, so the fix isn't lost (I15). The row
+        goes in only once the copy is in their space, under the change's own lock, never the
+        workflow's, so a pause never waits for the sandbox."""
         if not self.offered:
             return Refused(NO_SANDBOX)
         assert self._editors is not None and self._copies is not None
@@ -800,13 +806,17 @@ class Changes:
                     await _ended(uow.conn, current.change_id, "abandoned", COPY_GONE, uow.now)
                     self._wake.set()
                     return Refused(COPY_GONE)
+                if current.document is not None and await _a_fix_kept(uow.conn, current):
+                    fixed = await self._with_the_fix(current, current.document, held)
+                    if not isinstance(fixed, HeldCopyOut):
+                        return fixed
+                    held = fixed
                 put = await self._into_space(uow.conn, current, held, editing.email)
                 if put is not None:
                     return put
                 await uow.conn.execute(
                     "UPDATE builder.changes SET document = NULL, digest = NULL, grade = NULL,"
-                    " findings = NULL, read_back_at = NULL, refined_by = NULL"
-                    " WHERE change_id = %s",
+                    " findings = NULL, read_back_at = NULL WHERE change_id = %s",
                     (current.change_id,),
                 )
                 change_id = current.change_id
@@ -1011,8 +1021,9 @@ class Changes:
         Dec 2026): it replaces the candidate, is graded under today's rules and tried on practice
         systems again, as Done does. Only while the change is checked and still holds the
         candidate `digest` the fix started from, and only when the safety checker grades it
-        safe. Who asked for the fix, `by`, is a party to its Deploy to live. `marked` keeps the
-        fix's own record in the same transaction, so a fixed candidate is never left unmarked.
+        safe. Who asked for the fix, `by`, is a party to its Deploy to live, by the fix's own
+        record that `marked` keeps in the same transaction, so a fixed candidate is never left
+        unmarked.
         Its digest, or why not."""
         found = await self._row(change_id)
         if found is None:
@@ -1032,14 +1043,13 @@ class Changes:
             refined = workflow_digest(candidate)
             await uow.conn.execute(
                 "UPDATE builder.changes SET document = %s, digest = %s, grade = %s,"
-                " findings = %s, read_back_at = %s, refined_by = %s WHERE change_id = %s",
+                " findings = %s, read_back_at = %s WHERE change_id = %s",
                 (
                     json(candidate),
                     refined,
                     graded.grade,
                     json([f.text for f in graded.findings]),
                     uow.now,
-                    by,
                     change_id,
                 ),
             )
@@ -1099,7 +1109,7 @@ class Changes:
             digest=Digest(row.digest),
             name=CHANGE_NAME.format(name=row.name),
             in_short=in_short_of(changes, summary),
-            parties=_parties(row, by),
+            parties=await self._parties(row, by),
             sent_by=by,
         )
 
@@ -1183,7 +1193,7 @@ class Changes:
             document=row.document,
             digest=row.digest,
             stopped_version=row.base_version,
-            authors=_parties(row, deploy.pressed_by),
+            authors=await self._parties(row, deploy.pressed_by),
             made="changed",
         )
 
@@ -1313,6 +1323,31 @@ class Changes:
                 (copy_id, row.change_id),
             )
         return None
+
+    async def _parties(self, row: ChangeRow, pressed_by: UserId) -> frozenset[UserId]:
+        """Who never approves the change's Deploy to live: who changed the copy, who pressed, and
+        everyone who asked a fix the change kept."""
+        async with self._db.connection("builder") as conn:
+            asked = await _fix_askers(conn, row.change_id)
+        return frozenset({row.opened_by, pressed_by, *asked})
+
+    async def _with_the_fix(
+        self, row: ChangeRow, fixed: Mapping[str, Any], held: HeldCopyOut
+    ) -> HeldCopyOut | Refused | Unavailable:
+        """The change's copy changed in place to the version Fix it for me kept, wherever it sits,
+        and read again. One the sandbox n8n lost since is made again from that version."""
+        assert self._copies is not None
+        match await self._copies.put(row.change_id, row.base_digest, fixed, held.workflow_id):
+            case DraftCopyOut(workflow_id=copy_id):
+                pass
+            case SandboxRefused() as refused:
+                return Refused(f"{COPY_REFUSED} {findings_of(refused)[0]}")
+            case SandboxDidntAnswer():
+                return Unavailable(NOT_OPENED)
+        again = await self._copies.read(row.change_id, row.base_digest, copy_id)
+        if not isinstance(again, HeldCopyOut):
+            return Unavailable(NOT_OPENED)
+        return again
 
     async def _put_back(
         self,
@@ -1624,11 +1659,29 @@ class Changes:
         )
 
 
-def _parties(row: ChangeRow, pressed_by: UserId) -> frozenset[UserId]:
-    """Who never approves the change's Deploy to live: who changed the copy, who pressed, and
-    who asked Fix it for me that made its candidate."""
-    asked = () if row.refined_by is None else (row.refined_by,)
-    return frozenset({row.opened_by, pressed_by, *asked})
+async def _fix_askers(conn: Connection, change_id: str) -> frozenset[UserId]:
+    """Everyone who asked a fix the change kept (ADR 0055, amended 13 Dec 2026). Opening the
+    change again keeps the fix in the copy, so each stays a party to its Deploy to live for as
+    long as the change lasts, besides who changed the copy and who pressed."""
+    rows = await (
+        await conn.execute(
+            "SELECT DISTINCT asked_by FROM builder.change_refinements"
+            " WHERE change_id = %s AND refined_digest IS NOT NULL",
+            (change_id,),
+        )
+    ).fetchall()
+    return frozenset(UserId(r["asked_by"]) for r in rows)
+
+
+async def _a_fix_kept(conn: Connection, row: ChangeRow) -> bool:
+    """The change's candidate is the version a fix kept."""
+    found = await (
+        await conn.execute(
+            "SELECT 1 FROM builder.change_refinements WHERE change_id = %s AND refined_digest = %s",
+            (row.change_id, row.digest),
+        )
+    ).fetchone()
+    return found is not None
 
 
 async def _ended(
@@ -1750,7 +1803,7 @@ _COLUMNS: Final = (
     "change_id, use_case_id, name, base_version, base_digest, opened_by, opened_at, copy_id,"
     " document, digest, grade, findings, read_back_at, sent_by, sent_at, approval_id,"
     " approved_at, tried_at, test_run_id, test_draft, live_at, live_version, stays_paused,"
-    " test_failed_at, problem, ended_at, ended_why, reason, copy_removed_at, refined_by"
+    " test_failed_at, problem, ended_at, ended_why, reason, copy_removed_at"
 )
 
 
@@ -1813,5 +1866,4 @@ def _from(r: Mapping[str, Any]) -> ChangeRow:
         ended_why=r["ended_why"],
         reason=r["reason"],
         copy_removed_at=r["copy_removed_at"],
-        refined_by=None if r["refined_by"] is None else UserId(r["refined_by"]),
     )

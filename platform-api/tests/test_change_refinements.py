@@ -148,6 +148,11 @@ class Lab:
 
 @pytest.fixture
 async def lab(fix_lab: FixLab) -> AsyncIterator[Lab]:
+    yield made_on(fix_lab)
+
+
+def made_on(fix_lab: FixLab) -> Lab:
+    """The lab on a fix lab, with the changes and their refinements served on its app."""
     driver = Driver(answers=[failing(), passing()])
     simulations = Simulations(fix_lab.db, driver)
     sandbox = Sandbox()
@@ -176,7 +181,7 @@ async def lab(fix_lab: FixLab) -> AsyncIterator[Lab]:
     app = fix_lab.lab.client._transport.app  # type: ignore[attr-defined]  # pyright: ignore[reportPrivateUsage, reportAttributeAccessIssue, reportUnknownMemberType]
     app.state.changes = changes
     app.state.change_refinements = refinements
-    yield Lab(fix_lab, changes, refinements, simulations, driver, runtime, models, sandbox)
+    return Lab(fix_lab, changes, refinements, simulations, driver, runtime, models, sandbox)
 
 
 # Test 1: when it is offered
@@ -280,12 +285,9 @@ async def test_a_proven_fix_replaces_the_candidate_and_is_checked_again(lab: Lab
     assert before["changes"]
     async with lab.fix_lab.db.connection("builder") as conn:
         row = await (
-            await conn.execute(
-                "SELECT refined_by, digest FROM builder.changes WHERE change_id = %s", (CHANGE,)
-            )
+            await conn.execute("SELECT digest FROM builder.changes WHERE change_id = %s", (CHANGE,))
         ).fetchone()
-    assert row is not None and row["refined_by"] == "alice"
-    assert row["digest"] == stored.digest.removeprefix("sha256:")
+    assert row is not None and row["digest"] == stored.digest.removeprefix("sha256:")
     again = await lab.changes_start(ALICE)
     assert getattr(again, "words", None) == FIXED_ONCE, "each candidate is fixed once"
 
@@ -472,27 +474,30 @@ async def test_a_fixed_version_that_fails_when_checked_again_is_never_called_fix
     assert (await lab.view(BOB))["refinement"]["said"] == NOT_HELD_SAID, "the same words for all"
 
 
-async def test_a_change_opened_again_and_done_unchanged_is_offered_a_fix_again(lab: Lab):
-    """Must fix 1. Edit in the sandbox puts back Carol's own copy, without the fix (I15). Done
-    with no edit reads that back, so the candidate is the one the fix started from. It wasn't
-    fixed, so nothing says it was, and Fix it for me is offered again."""
+async def test_a_change_opened_again_keeps_the_fix_in_the_copy(lab: Lab):
+    """I15: Edit in the sandbox puts the fixed version into Carol's copy, not the one Done read
+    before the fix. Done with no edit keeps the fix as the candidate, so nothing is lost, and the
+    fix isn't offered again for it."""
     await fixed_change(lab)
-    lab.driver.answers = [failing()]
+    fixed = await lab.candidate()
 
     reopened = await lab.changes.open(lab.use_case_id, CAROL)
     assert getattr(reopened, "state", None) == "open"
+    assert lab.sandbox.adopted == ["copy"], "the copy is changed in place, where Carol edits it"
+    [held] = [n for n in lab.sandbox.held["copy"]["nodes"] if n["name"] == PROPOSE]
+    assert held["parameters"]["title"] == MOVED_FIELD, "the copy holds the fix"
+
     done = await lab.changes.done(CHANGE, CAROL)
     assert getattr(done, "state", None) in ("read_back", "checked"), done
     await lab.simulations.settle()
     after = await lab.view()
 
-    assert after["state"] == "checked"
-    assert after["refinement"]["state"] == "offered", after["refinement"]
-    assert after["refinement"]["said"] == OFFERED
-    assert after["fixed"] == [], "the candidate isn't the version the fix kept"
-    again = await lab.call_start(ALICE)
-    assert again["refinement"]["state"] == "refining"
-    assert len(lab.runtime.started) == 2
+    [block] = [b for b in (await lab.candidate()).blocks if b.name == PROPOSE]
+    assert block.parameters["title"] == MOVED_FIELD, "Done read the fix back"
+    assert [b.parameters for b in (await lab.candidate()).blocks] == [
+        b.parameters for b in fixed.blocks
+    ]
+    assert after["refinement"]["state"] != "offered", after["refinement"]
 
 
 async def test_a_start_the_runtime_never_took_can_be_tried_again(lab: Lab):
@@ -626,14 +631,22 @@ async def test_the_fixed_candidate_and_its_mark_are_kept_together(
     with pytest.raises(RuntimeError):
         await lab.store(plan)
 
+    assert await kept(lab) == (before["digest"], 0)
+
+
+async def kept(lab: Lab) -> tuple[str, int]:
+    """The change's candidate, and how many fixes of it were kept."""
     async with lab.fix_lab.db.connection("builder") as conn:
         row = await (
             await conn.execute(
-                "SELECT digest, refined_by FROM builder.changes WHERE change_id = %s", (CHANGE,)
+                "SELECT c.digest, (SELECT count(*) FROM builder.change_refinements r"
+                " WHERE r.change_id = c.change_id AND r.refined_digest IS NOT NULL) AS kept"
+                " FROM builder.changes c WHERE c.change_id = %s",
+                (CHANGE,),
             )
         ).fetchone()
     assert row is not None
-    assert (row["digest"], row["refined_by"]) == (before["digest"], None)
+    return row["digest"], row["kept"]
 
 
 # The 12 Dec safety review of #420
@@ -656,18 +669,13 @@ async def test_a_fix_whose_time_ran_out_while_it_was_laid_out_is_never_kept(
         return await laid(*args, **kwargs)
 
     monkeypatch.setattr(drafted, "fix_laid", slow)
+    before = await kept(lab)
 
     with pytest.raises(NotStored) as refused:
         await lab.store(plan)
 
     assert refused.value.words == ENDED
-    async with lab.fix_lab.db.connection("builder") as conn:
-        row = await (
-            await conn.execute(
-                "SELECT refined_by FROM builder.changes WHERE change_id = %s", (CHANGE,)
-            )
-        ).fetchone()
-    assert row == {"refined_by": None}, "the candidate stays as it was"
+    assert await kept(lab) == before == (before[0], 0), "the candidate stays as it was"
     assert (await lab.view())["refinement"]["state"] != "refined"
 
 

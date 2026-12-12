@@ -564,8 +564,9 @@ def _holds(
     row: ChangeRefineRow, digest: str, now: datetime, regraded: datetime | None, released: int
 ) -> bool:
     """The refinement belongs to the candidate `digest`: the fixed version it kept, or the
-    candidate it started from while it runs or once it ended without a fix. A fix lost when the
-    copy opened again (I15) leaves a candidate that was never fixed. A start the runtime never
+    candidate it started from while it runs or once it ended without a fix. Opening the change
+    again keeps the fixed version in the copy (I15), so a candidate a person changed after the
+    fix is a new one, never fixed. A start the runtime never
     took tried nothing, and a fix that ran out of time kept nothing, so none of them holds it.
     Nor does one that ended without a fix once the candidate's outdated result was tried again
     since it began, `regraded`, while fewer than MOST_RELEASED of its fixes were `released`
