@@ -1,4 +1,5 @@
 from alembic import op
+from sqlalchemy import text
 
 revision = "0057"
 down_revision = "0056"
@@ -28,6 +29,27 @@ def upgrade() -> None:
 
 
 def downgrade() -> None:
+    # Going back puts one refinement for each version back, which a released attempt breaks.
+    # Released rows are the audit log of paid attempts, so nothing deletes them to make room
+    # (safety review of 111d7a669).
+    released = (
+        op.get_bind()
+        .execute(
+            text(
+                "SELECT 'builder.change_refinements ' || fix_id FROM builder.change_refinements"
+                " WHERE replaced_at IS NOT NULL"
+                " UNION ALL SELECT 'builder.drafted_refinements ' || fix_id"
+                " FROM builder.drafted_refinements WHERE replaced_at IS NOT NULL ORDER BY 1"
+            )
+        )
+        .scalars()
+        .all()
+    )
+    if released:
+        raise RuntimeError(
+            "downgrade past 0057 is one-way once an attempt was released; replaced rows are the"
+            f" audit log. {len(released)} released: {', '.join(released)}"
+        )
     op.execute("""
         DROP INDEX builder.drafted_refinements_one_for_each_revision;
         ALTER TABLE builder.drafted_refinements

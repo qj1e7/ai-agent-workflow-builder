@@ -17,7 +17,7 @@ through Deploy to live, with the approval switch's one Approver who isn't a part
 the refinement is a party. Each candidate is refined once."""
 
 import logging
-from collections.abc import Awaitable, Callable, Mapping
+from collections.abc import Awaitable, Callable, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import datetime
 from typing import Any, Final, LiteralString, Protocol, cast
@@ -141,6 +141,7 @@ class ChangeRefineRow:
     handed_back_at: datetime | None
     handed_back_why: str | None
     simulated: Mapping[str, Mapping[str, Any]]
+    replaced_at: datetime | None
 
     def state(self, now: datetime) -> RefinementState:
         if self.refined_digest is not None:
@@ -254,15 +255,18 @@ class ChangeRefinements:
         """Keeps the refinement, one for each change at a time and one for each candidate, under
         the change's refinement lock. A candidate the fix no longer holds, one the runtime never
         took, one whose fix ran out of time with nothing kept, or one whose outdated result was
-        tried again since its fix ended with nothing kept, may be fixed again (`_holds`).
+        tried again since its fix ended with nothing kept, may be fixed again (`_holds`), until
+        MOST_RELEASED of the candidate's fixes were released.
         A fix that ran out of time without a word from the coordinator is ended here first."""
         async with self._db.transaction("builder") as uow:
             await hold_workflow(uow.conn, f"refine:{change_id}", alone=True)
             regraded = await regraded_at(uow.conn, digest)
-            for row in await _rows_of(uow.conn, change_id):
+            rows = await _rows_of(uow.conn, change_id)
+            released = _released(rows, digest)
+            for row in rows:
                 if row.state(uow.now) == "refining":
                     return Refused(FIXING_NOW)
-                if _holds(row, digest, uow.now, regraded):
+                if _holds(row, digest, uow.now, regraded, released):
                     return Refused(FIXED_ONCE if row.refined_digest is not None else TRIED_ONCE)
                 if _ran_out(row, uow.now) and row.handed_back_at is None:
                     await uow.conn.execute(
@@ -270,7 +274,9 @@ class ChangeRefinements:
                         " handed_back_why = 'time_limit' WHERE fix_id = %s",
                         (uow.now, row.fix_id),
                     )
-                if row.digest == digest and replaced(row.state(uow.now), row.started_at, regraded):
+                if row.digest == digest and replaced(
+                    row.state(uow.now), row.started_at, regraded, released
+                ):
                     await uow.conn.execute(
                         "UPDATE builder.change_refinements SET replaced_at = %s"
                         " WHERE fix_id = %s AND replaced_at IS NULL",
@@ -309,8 +315,10 @@ class ChangeRefinements:
         )
         async with self._db.connection("builder") as conn:
             regraded = await regraded_at(conn, row.digest)
-            for kept in await _rows_of(conn, row.change_id):
-                if _holds(kept, row.digest, self._db.clock(), regraded):
+            rows = await _rows_of(conn, row.change_id)
+            released = _released(rows, row.digest)
+            for kept in rows:
+                if _holds(kept, row.digest, self._db.clock(), regraded, released):
                     return await self._view_of(conn, kept, held=not failed)
         operator = Role.OPERATOR in viewer.roles
         if not (operator and state == "checked" and row.grade == "can_run"):
@@ -510,18 +518,26 @@ class ChangeRefinements:
             )
 
 
-def _holds(row: ChangeRefineRow, digest: str, now: datetime, regraded: datetime | None) -> bool:
+def _holds(
+    row: ChangeRefineRow, digest: str, now: datetime, regraded: datetime | None, released: int
+) -> bool:
     """The refinement belongs to the candidate `digest`: the fixed version it kept, or the
     candidate it started from while it runs or once it ended without a fix. A fix lost when the
     copy opened again (I15) leaves a candidate that was never fixed. A start the runtime never
     took tried nothing, and a fix that ran out of time kept nothing, so none of them holds it.
     Nor does one that ended without a fix once the candidate's outdated result was tried again
-    since it began, `regraded` (`replaced`)."""
+    since it began, `regraded`, while fewer than MOST_RELEASED of its fixes were `released`
+    (`replaced`), nor one already released."""
     if row.refined_digest is not None:
         return digest == row.refined_digest
-    if row.handed_back_why == NOT_TAKEN or _ran_out(row, now):
+    if row.handed_back_why == NOT_TAKEN or _ran_out(row, now) or row.replaced_at is not None:
         return False
-    return digest == row.digest and not replaced(row.state(now), row.started_at, regraded)
+    return digest == row.digest and not replaced(row.state(now), row.started_at, regraded, released)
+
+
+def _released(rows: Sequence[ChangeRefineRow], digest: str) -> int:
+    """How many fixes of the candidate an outdated practice result released."""
+    return sum(1 for r in rows if r.digest == digest and r.replaced_at is not None)
 
 
 def _ran_out(row: ChangeRefineRow, now: datetime) -> bool:
@@ -574,8 +590,8 @@ async def _rounds(conn: Connection, fix_id: str) -> list[RefinementRoundView]:
 
 SELECT: Final[LiteralString] = (
     "SELECT fix_id, change_id, digest, asked_by, started_at, ends_by, refined_digest,"
-    " refined_key, unchanged, proposed_at, handed_back_at, handed_back_why, simulated"
-    " FROM builder.change_refinements"
+    " refined_key, unchanged, proposed_at, handed_back_at, handed_back_why, simulated,"
+    " replaced_at FROM builder.change_refinements"
 )
 
 
@@ -608,4 +624,5 @@ def _from(r: Mapping[str, Any]) -> ChangeRefineRow:
         handed_back_at=r["handed_back_at"],
         handed_back_why=r["handed_back_why"],
         simulated=cast(Mapping[str, Mapping[str, Any]], r["simulated"] or {}),
+        replaced_at=r["replaced_at"],
     )

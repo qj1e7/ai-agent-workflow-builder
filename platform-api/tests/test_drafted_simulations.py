@@ -31,6 +31,7 @@ from platform_api.builder.simulations import (
     TESTED_SINCE,
     Gaps,
     Simulations,
+    regraded_at,
 )
 from platform_api.db import Database, json
 from platform_api.orchestration import workflow_digest
@@ -1021,6 +1022,52 @@ async def test_safety_i6_a_drafted_workflow_s_practice_result_stays_while_its_de
     refused = await bench.again(drafted_id, revision)
     assert (refused.status_code, refused.json()["detail"]) == (409, TESTED_SINCE)
     assert len(bench.driver.versions) == 1, "never tried again"
+
+
+async def test_a_read_never_tries_an_outdated_result_again_while_its_deploy_keeps_it(
+    bench: Bench,
+):
+    """Safety review of 111d7a669: a draft's first read tried an outdated result again even
+    while its deploy was on its way, or after that deploy's test run failed, which Test run
+    never does (ADR 0061). It also marked the result regraded, which releases a refinement
+    that kept nothing. Nothing is tried, and nothing is marked, while the deploy keeps it."""
+    view = await bench.start()
+    await bench.drafted.settle()
+    drafted_id, revision = view["drafted_id"], view["revision"]
+    [digest] = await bench.digests()
+    path = f"/api/v1/drafted-workflows/{drafted_id}/deploy"
+    sent = await bench.call("carol", "POST", path, {"revision": revision})
+    assert sent.status_code == 200, sent.text
+    approval_id = sent.json()["approval"]["approval_id"]
+
+    await graded_before(bench.db, digest)
+    assert (await bench.read(drafted_id, "alice"))["simulation"]["state"] != "running"
+    await bench.drafted.settle()
+    assert len(bench.driver.versions) == 1, "not tried while on its way"
+    async with bench.db.connection("builder") as conn:
+        assert await regraded_at(conn, digest) is None
+
+    bench.trials.answer = Stop(TEST_FAILED)
+    page = (await bench.call("bob", "GET", f"/api/v1/deploy-approvals/{approval_id}")).json()
+    yes = {"verdict": "approve", "digest": page["digest"]}
+    decided = f"/api/v1/deploy-approvals/{approval_id}/decisions"
+    assert (await bench.call("bob", "POST", decided, yes)).status_code == 201
+    for _ in range(6):
+        await bench.approvals.work_once()
+        await bench.deploys.work_once()
+    await bench.drafted.settle()
+    tried = len(bench.driver.versions)
+    async with bench.db.connection("builder") as conn:
+        marked = await regraded_at(conn, digest)
+
+    await graded_before(bench.db, digest)
+    after = await bench.read(drafted_id, "alice")
+    assert after["deploy"]["state"] == "test_failed"
+    assert after["simulation"]["state"] != "running"
+    await bench.drafted.settle()
+    assert len(bench.driver.versions) == tried, "not tried once its deploy's test run failed"
+    async with bench.db.connection("builder") as conn:
+        assert await regraded_at(conn, digest) == marked
 
 
 async def test_a_case_that_turned_away_from_the_yes_keeps_the_block_a_refinement_starts_from(

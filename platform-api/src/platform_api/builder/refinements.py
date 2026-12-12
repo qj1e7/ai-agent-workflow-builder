@@ -80,6 +80,10 @@ log = logging.getLogger(__name__)
 
 REFINE_TIME_LIMIT: Final = timedelta(minutes=20)
 """ADR 0055, section 5: a fix's 20 minutes, from the press of the button."""
+MOST_RELEASED: Final = 2
+"""ADR 0055: how many attempts on one version an outdated practice result may release. A
+version costs at most three paid attempts, however often an agent card it names changes (safety
+review of 111d7a669)."""
 MOST_NAMED: Final = 10
 """As many failed cases and blocks no case reached as a refinement takes."""
 
@@ -179,6 +183,7 @@ class RefineRow:
     handed_back_at: datetime | None
     handed_back_why: str | None
     simulated: Mapping[str, Mapping[str, Any]]
+    replaced_at: datetime | None
 
     def state(self, now: datetime) -> Literal["refining", "refined", "unchanged", "gave_up"]:
         if self.refined_revision is not None:
@@ -265,13 +270,21 @@ def _quoted(names: Sequence[str]) -> str:
     return quoted[0] if len(quoted) == 1 else f"{', '.join(quoted[:-1])} or {quoted[-1]}"
 
 
-def replaced(state: RefinementState, started_at: datetime, regraded: datetime | None) -> bool:
+def replaced(
+    state: RefinementState, started_at: datetime, regraded: datetime | None, released: int
+) -> bool:
     """A refinement that ended with nothing kept worked from a practice result that was since
     tried again because it was outdated, `regraded` after it began: graded on facts that changed
     since, as when GRADE_RULE changes (browser check of 025bc0203). It no longer holds its
-    version, so it is offered again. A plain Test run of the same version releases nothing, so
-    nobody loops paid refinements on one version (security review of 56447e2b3)."""
-    return state in ("gave_up", "unchanged") and regraded is not None and regraded > started_at
+    version, so it is offered again, until `released` attempts on that version reach
+    MOST_RELEASED. A plain Test run of the same version releases nothing, so nobody loops paid
+    refinements on one version (security review of 56447e2b3)."""
+    return (
+        released < MOST_RELEASED
+        and state in ("gave_up", "unchanged")
+        and regraded is not None
+        and regraded > started_at
+    )
 
 
 def failed_at(results: Mapping[str, Mapping[str, Any]] | None) -> set[str]:
@@ -378,16 +391,18 @@ class Refinements:
         """Keeps the refinement, one for each drafted workflow at a time and one for each
         revision, under the drafted workflow's refinement lock. One that ended with nothing kept
         before the revision's outdated result was tried again is marked replaced, and no longer
-        counts (`replaced`)."""
+        counts (`replaced`), until MOST_RELEASED of the revision's were."""
         async with self._db.transaction("builder") as uow:
             await hold_workflow(uow.conn, f"refine:{drafted_id}", alone=True)
             regraded = await regraded_at(uow.conn, digest)
-            for row in await _rows_of(uow.conn, drafted_id):
+            rows = await _rows_of(uow.conn, drafted_id)
+            released = _released(rows, revision)
+            for row in rows:
                 if row.state(uow.now) == "refining":
                     return Refused(REFINING)
-                if row.revision != revision:
+                if row.revision != revision or row.replaced_at is not None:
                     continue
-                if not replaced(row.state(uow.now), row.started_at, regraded):
+                if not replaced(row.state(uow.now), row.started_at, regraded, released):
                     return Refused(TRIED)
                 await uow.conn.execute(
                     "UPDATE builder.drafted_refinements SET replaced_at = %s"
@@ -434,7 +449,8 @@ class Refinements:
                 return await self._view_of(conn, row)
             if row is not None and newest == row.revision:
                 regraded = await regraded_at(conn, row.digest)
-                if not replaced(row.state(self._db.clock()), row.started_at, regraded):
+                released = _released(rows, newest)
+                if not replaced(row.state(self._db.clock()), row.started_at, regraded, released):
                     return await self._view_of(conn, row)
         operator = viewer is not None and Role.OPERATOR in viewer.roles
         if not (operator and editing and digest is not None):
@@ -683,7 +699,7 @@ async def _rounds(conn: Connection, fix_id: str) -> list[RefinementRoundView]:
 SELECT: Final[LiteralString] = (
     "SELECT fix_id, drafted_id, revision, digest, asked_by, started_at, ends_by,"
     " refined_revision, refined_digest, refined_key, unchanged, proposed_at, handed_back_at,"
-    " handed_back_why, simulated FROM builder.drafted_refinements"
+    " handed_back_why, simulated, replaced_at FROM builder.drafted_refinements"
 )
 
 
@@ -703,6 +719,11 @@ async def _rows_of(conn: Connection, drafted_id: str) -> list[RefineRow]:
     return [_from(row) for row in rows]
 
 
+def _released(rows: Sequence[RefineRow], revision: int) -> int:
+    """How many refinements of the revision an outdated practice result released."""
+    return sum(1 for r in rows if r.revision == revision and r.replaced_at is not None)
+
+
 def _from(r: Mapping[str, Any]) -> RefineRow:
     return RefineRow(
         fix_id=r["fix_id"],
@@ -720,4 +741,5 @@ def _from(r: Mapping[str, Any]) -> RefineRow:
         handed_back_at=r["handed_back_at"],
         handed_back_why=r["handed_back_why"],
         simulated=cast(Mapping[str, Mapping[str, Any]], r["simulated"] or {}),
+        replaced_at=r["replaced_at"],
     )

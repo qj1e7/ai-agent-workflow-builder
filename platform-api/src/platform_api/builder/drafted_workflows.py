@@ -2612,7 +2612,9 @@ class DraftedWorkflows:
         # graded is tried again as it is read.
         to_try_again = _to_try_again(kept, lived)
         if newest.digest is not None and not needed and to_try_again is not None:
-            await self._simulations.catch_up(newest.digest, to_try_again.document)
+            await self._simulations.catch_up(
+                newest.digest, to_try_again.document, draft=to_try_again
+            )
         simulation = (
             None
             if newest.digest is None

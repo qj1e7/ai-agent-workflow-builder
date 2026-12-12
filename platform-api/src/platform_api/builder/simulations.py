@@ -223,16 +223,23 @@ class Simulations:
         return None if redone is None else cast(datetime, redone["started_at"])
 
     async def catch_up(
-        self, digest: str, document: Mapping[str, Any], *, untried: bool = False
+        self,
+        digest: str,
+        document: Mapping[str, Any],
+        *,
+        untried: bool = False,
+        draft: DraftVersion | None = None,
     ) -> bool:
         """Tries a checked version again at its first read once its finished try is outdated:
         graded on facts that changed since, as when GRADE_RULE changes (browser check of
         d39c9c2ae). Only Done and keeping a revision claim a try, so without this a version
         checked before stays never tried until someone keeps it again. `untried` tries one that
         has no try at all too, for a change, which has no Try again. Nothing else is tried again:
-        a current try, one whose facts can't be read now, one that wasn't run, or one past its
-        limit. Two reads at once start it once: the row moves to running only from the finished
-        try they read, and a first try is inserted once. False when nothing was started."""
+        a current try, one whose facts can't be read now, one that wasn't run, one past its
+        limit, or a `draft`'s while its deploy keeps its result (`_kept_for`), read under the
+        lock Deploy to live takes, as Test run does (ADR 0061). Two reads at once start it once:
+        the row moves to running only from the finished try they read, and a first try is
+        inserted once. False when nothing was started."""
         if self._driver is None or self._closed or self._going(digest):
             return False
         async with self._db.connection("builder") as conn:
@@ -249,6 +256,10 @@ class Simulations:
         if row is None and not untried:
             return False
         async with self._db.transaction("builder") as uow:
+            if draft is not None:
+                await hold_workflow(uow.conn, f"deploy:{draft.use_case_id}", alone=True)
+                if await _kept_for(uow.conn, draft) is not None:
+                    return False
             if row is None:
                 started_at = await _insert(uow.conn, digest, uow.now)
             else:
