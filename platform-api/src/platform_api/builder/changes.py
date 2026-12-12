@@ -89,7 +89,7 @@ from platform_api.builder.lifecycle import (
     lifecycle_of,
 )
 from platform_api.builder.simulation_views import SimulationView
-from platform_api.builder.simulations import SIMULATING, Simulations
+from platform_api.builder.simulations import NOT_FINISHED, SIMULATING, Simulations
 from platform_api.builder.sweep import grading_mark
 from platform_api.builder.templates import SOFTWARE_WATCHLIST
 from platform_api.builder.versions import (
@@ -232,11 +232,16 @@ def check_words(check: str, passed: bool) -> str:
 def checked_said(simulation: SimulationView | None, can_deploy: bool, cant_run: str | None) -> str:
     """A checked change's words, led by the fact that decides what the person can do. Why it
     can't run, `cant_run`, comes first, and its cases on practice systems show below it (walk
-    12, minor 4). Else a scenario that failed on practice systems leads, in the words the
-    Approver's check has for it, and Deploy to live stays, since the Approver reads the result
+    12, minor 4). Else a practice run with no result leads, in the card's words, with Try again
+    below it (I21), or a scenario that failed on practice systems, in the words the Approver's
+    check has for it. Deploy to live stays either way, since the Approver reads the result
     too."""
     if cant_run is not None:
         return cant_run
+    if simulation is not None and simulation.state == "not_run" and simulation.said:
+        return simulation.said
+    if simulation is not None and simulation.state == "not_finished":
+        return NOT_FINISHED
     if simulation is not None and any(c.verdict == "failed" for c in simulation.cases):
         return check_words("every_scenario_passed", False)
     return CHECKED if can_deploy else CHECKED_ONLY
@@ -1080,6 +1085,22 @@ class Changes:
         log.info("%s pressed Deploy to live on change %s", person.user_id, change_id)
         return await self._viewed(change_id, person)
 
+    async def try_again(self, change_id: str, person: Principal) -> ChangeView | Refused | NotFound:
+        """Try again on a checked change's practice run that got no answer or didn't finish, as
+        an Operator may (ADR 0054, I21). Once Deploy to live was pressed its result stays (ADR
+        0061). It is no regrade, so it releases no paid fix."""
+        row = await self._settled(change_id)
+        if row is None:
+            return NotFound()
+        simulation = (await self._view_of(row, person)).simulation
+        if simulation is None or not simulation.can_try_again:
+            return Refused(await self._simulations.not_again(simulation, None))
+        assert row.digest is not None and row.document is not None
+        if not await self._simulations.again(row.digest, row.document):
+            return Refused(SIMULATING)
+        log.info("%s tried change %s on practice systems again", person.user_id, change_id)
+        return await self._viewed(change_id, person)
+
     async def _ask(self, row: ChangeRow, by: UserId) -> DeployAsk:
         assert row.document is not None and row.digest is not None
         async with self._db.connection("builder") as conn:
@@ -1456,8 +1477,9 @@ class Changes:
 
     async def _catch_up(self, row: ChangeRow) -> None:
         """A checked change's practice result that an older rule graded, or that it never got, is
-        tried again at its first read or press, since a change has no Try again (browser check
-        of d39c9c2ae). Until then it reads as a fresh change whose practice runs."""
+        tried again at its first read or press, since a change offers Try again only for a try
+        with no result (browser check of d39c9c2ae, I21). Until then it reads as a fresh change
+        whose practice runs."""
         if row.digest is None or row.document is None or change_state(row, False) != "checked":
             return
         await self._simulations.catch_up(row.digest, row.document, untried=True)
@@ -1556,7 +1578,13 @@ class Changes:
 
     async def _view_of(self, row: ChangeRow, viewer: Principal) -> ChangeView:
         await self._catch_up(row)
-        simulation = None if row.digest is None else await self._simulations.view(row.digest, False)
+        operator = Role.OPERATOR in viewer.roles
+        # Only a checked change offers Try again: a fresh one is tried at once, and from Deploy
+        # to live on its result stays.
+        may_try = operator and change_state(row, False) == "checked"
+        simulation = (
+            None if row.digest is None else await self._simulations.view(row.digest, may_try)
+        )
         state = change_state(row, simulation is not None and practising(simulation))
         names = await self._approvals.names([row.opened_by])
         yours = viewer.user_id == row.opened_by
@@ -1566,7 +1594,6 @@ class Changes:
             async with self._db.connection("builder") as conn:
                 base = await _version_document(conn, row.use_case_id, row.base_version)
             changes = changes_between(base, row.document)
-        operator = Role.OPERATOR in viewer.roles
         checks = await self._checks(row, state)
         why_not_deploy = await self._why_not_deploy(row, state, checks, viewer)
         can_deploy = operator and why_not_deploy is None

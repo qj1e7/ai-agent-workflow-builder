@@ -74,10 +74,10 @@ export interface TryAgain {
   readonly press: (outcome: Outcome<unknown>) => void
 }
 
-/** For a page where nobody can start the try again, as a change's, which the platform tries once. */
+/** For a page where nobody can start the try again here, as an approval page's, or a change's finished result. */
 export const NO_TRY_AGAIN: TryAgain = { pending: false, press: () => undefined }
 
-function TryAgainButton({ tryAgain, label }: { tryAgain: TryAgain; label: string }) {
+export function TryAgainButton({ tryAgain, label }: { tryAgain: TryAgain; label: string }) {
   const words = useErrorWords()
   const latch = useLatch()
   const [problem, setProblem] = useState<string | null>(null)
