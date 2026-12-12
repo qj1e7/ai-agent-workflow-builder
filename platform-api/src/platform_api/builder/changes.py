@@ -96,12 +96,12 @@ from platform_api.builder.versions import (
     authors_from,
     authors_json,
     changes_between,
-    keep_owner_a_party,
     run_digest,
     runs_as,
     schedule_of,
     with_author,
 )
+from platform_api.builder.work import authors_after, settle
 from platform_api.builder.workflow_report import (
     SetUp,
     Team,
@@ -1018,14 +1018,13 @@ class Changes:
     ) -> None:
         """A time changed in the sandbox is saved as a time saved on the page is, so whoever
         changed it owns the schedule and When names them (walk, 12 Dec 2026): a draft's at Done,
-        a live workflow's once the change is the version in use. They are already one of its
-        authors, and whoever owned it before joins `version`'s authors first, committed before
-        the save (`keep_owner_a_party`). Called under the workflow's lock, as the page's save
-        is, so no other save comes between. A save that fails fails the step that called it."""
+        a live workflow's once the change is the version in use. The new time is their work
+        alone in `version` (ADR 0061, amended for I28). Called under the workflow's lock, as the
+        page's save is, so no other save comes between. A save that fails fails the step that
+        called it."""
         now = schedule_of(after, self._zone)
         if self._schedules is None or now is None or now == schedule_of(before, self._zone):
             return
-        await keep_owner_a_party(self._db, self._schedules, use_case_id, version, person.user_id)
         await self._schedules.save(UseCaseId(use_case_id), now, person)
 
     async def keep_refined(
@@ -1137,6 +1136,10 @@ class Changes:
         assert row.document is not None and row.digest is not None
         async with self._db.connection("builder") as conn:
             base = await _version_document(conn, row.use_case_id, row.base_version)
+            # Whose work is in the version in use, which this replaces only once it is live,
+            # or in what it puts back: a deploy of their own work is never theirs to approve
+            # (ADR 0061, amended for I28).
+            authors = await authors_after(conn, row.use_case_id, row.base_version, row.document)
         summary = wording_of((await self._report(row)).summary)
         changes = [*changes_between(base, row.document), *await self._fixed(row)]
         return DeployAsk(
@@ -1145,7 +1148,7 @@ class Changes:
             digest=Digest(row.digest),
             name=CHANGE_NAME.format(name=row.name),
             in_short=in_short_of(changes, summary),
-            parties=await self._parties(row, by),
+            parties=await self._parties(row, by) | authors,
             sent_by=by,
         )
 
@@ -1791,8 +1794,9 @@ async def _keep_as_draft(
 ) -> int:
     """The read-back of a Planner-built draft as its next version, still a draft, made by `by`
     from the page, with the cards of the version it was made from (ADR 0058, amended 9 Dec 2026).
-    The authors of the version before stay its authors and `by` joins them, so everyone whose
-    work is in it is a party to its Deploy to live and to its runs. The platform's n8n holds
+    The authors of the version before stay its authors and `by` joins them, since a draft's
+    authors only grow until it goes live (`settle`), so everyone whose work is in it is a party
+    to its Deploy to live and to its runs. The platform's n8n holds
     nothing of it, so n8n_version_id stays empty until the draft's own Deploy to live moves it."""
     before = await (
         await uow.conn.execute(
@@ -1834,6 +1838,7 @@ async def _keep_as_draft(
         "UPDATE builder.use_cases SET current_version = %s WHERE use_case_id = %s",
         (number, row.use_case_id),
     )
+    await settle(uow.conn, row.use_case_id, number, row.base_version, [by], draft=True)
     log.info("%s kept change %s as version %d of its draft", by, row.change_id, number)
     return number
 

@@ -162,7 +162,6 @@ from platform_api.builder.versions import (
     authors_from,
     authors_json,
     authors_of,
-    keep_owner_a_party,
     publish,
     run_digest,
     schedule_of,
@@ -175,6 +174,7 @@ from platform_api.builder.versions import (
 )
 from platform_api.builder.views import template_view
 from platform_api.builder.watchlist import Watchlist
+from platform_api.builder.work import join_when, kept_version, settle
 from platform_api.builder.workflow_report import (
     NO_TELL_FLOW,
     SetUp,
@@ -1304,10 +1304,11 @@ class Builder:
     ) -> Undo | InN8nRefused | None:
         """Publishes what `decide` makes of the versions, and saves its schedule. The builder
         cannot write orchestration's schedules, so the schedule is saved in its own transaction,
-        before the version's commits. A save that fails leaves no version naming it. Before
-        that, whoever owned the schedule this saves over or turns off joins the authors of the
-        version in use, in a transaction of its own (`keep_owner_a_party`), and the version
-        this publishes keeps them.
+        before the version's commits. A save that fails leaves no version naming it. A new
+        version keeps whose work each of its parts is (`settle`): a new time is its saver's
+        alone. Saving the time that runs now takes it over, so its saver and whoever owned it
+        join its authors in the version in use (`join_when`), only once nothing refuses the save
+        (ADR 0061, amended for I28).
 
         If the version's commit is lost after the schedule saved, the schedule runs on with no
         version naming it until the change is made again. Whether anything changed is judged
@@ -1347,13 +1348,8 @@ class Builder:
             error_workflow: str | None = None
             if not isinstance(decided, Publish):
                 return decided
-            kept = await keep_owner_a_party(
-                self._db,
-                self._schedules,
-                use_case_id,
-                row["current_version"],
-                principal.user_id,
-            )
+            owned = await self._schedules.get(UseCaseId(use_case_id))
+            in_use_after = row["current_version"]
             relaid_draft = False
             in_n8n_now = _own(row) and (
                 not draft or await _held_in_n8n(uow.conn, use_case_id, row["current_version"])
@@ -1404,7 +1400,17 @@ class Builder:
                     return in_n8n
             if draft and in_n8n is not None:
                 authors = with_author(authors_from(row["also"]), principal.user_id)
+                was = await kept_version(uow.conn, use_case_id, row["current_version"])
                 await _store_in_n8n(uow, use_case_id, row["current_version"], in_n8n, authors)
+                if was is not None:
+                    await settle(
+                        uow.conn,
+                        use_case_id,
+                        row["current_version"],
+                        was,
+                        [principal.user_id],
+                        draft=True,
+                    )
             if not draft:
                 recorded = versions[0].change
                 if _own(row):
@@ -1426,15 +1432,14 @@ class Builder:
                     await publish(uow, use_case_id, newest, change)
                     if _own(row):
                         await _carry_n8n(uow, use_case_id, newest)
+                    in_use_after = newest + 1
                     if in_n8n is not None:
                         authors = authors_of(versions[0])
-                        if kept is not None:
-                            # Read before they joined the version in use.
-                            authors = with_author(authors, kept)
                         if not is_on(state):
                             # Nobody puts it live now, so no publisher names whoever saved it.
                             authors = with_author(authors, principal.user_id)
                         await _store_in_n8n(uow, use_case_id, newest + 1, in_n8n, authors)
+                        await settle(uow.conn, use_case_id, newest + 1, newest, [principal.user_id])
                         if source is not None and error_workflow is not None:
                             carrying = Carrying(
                                 "save_schedule",
@@ -1452,6 +1457,9 @@ class Builder:
             if decided.after is None:
                 await self._schedules.delete(UseCaseId(use_case_id))
             else:
+                if owned is not None and owned.schedule == decided.after:
+                    joining = (owned.owner, principal.user_id)
+                    await join_when(uow.conn, use_case_id, in_use_after, joining)
                 await self._schedules.save(UseCaseId(use_case_id), decided.after, principal)
             # Laid out again and graded, so its new version is tried (ADR 0054).
             claimed = (
@@ -1540,7 +1548,7 @@ class Builder:
                 put = await self._put_in_use(use_case_id, row, current, source, held, live)
                 if not isinstance(put, InUse):
                     return put
-                await add_version(
+                added = await add_version(
                     uow,
                     use_case_id,
                     current.number,
@@ -1551,6 +1559,9 @@ class Builder:
                     authors_of(source),
                     put.draft,
                 )
+                # Its authors are the older version's, and whoever owned a part of the same
+                # value since, so nobody whose work it is drops out (I28).
+                await settle(uow.conn, use_case_id, added, source.number, ())
                 claimed = await self.simulations.claim(uow.conn, use_case_id, uow.now)
         await self.simulations.start(claimed)
         return await self.get_use_case(use_case_id, principal)
@@ -1930,6 +1941,7 @@ class Builder:
         rules = await self.todays_rules()
         graded = grade(changed, rules.error_workflow, rules.time_zone, rules.known)
         authors = with_author(authors_from(current["also"]), by)
+        was = await kept_version(uow.conn, use_case_id, version)
         await uow.conn.execute(
             "UPDATE builder.use_case_versions SET document = %s, digest = %s, grade = %s,"
             " findings = %s, graded_by = %s, also = %s WHERE use_case_id = %s AND version = %s",
@@ -1944,6 +1956,8 @@ class Builder:
                 version,
             ),
         )
+        if was is not None:
+            await settle(uow.conn, use_case_id, version, was, [by], draft=True)
         return True
 
     async def _schedule_in_n8n(
@@ -2695,7 +2709,8 @@ class Builder:
     ) -> WentLive | str:
         """Once its test run passed, the new version becomes the version in use: n8n publishes
         the draft the test run tried, under the version compare. Its authors are its parties and
-        the authors of the version it replaces, so none of them approves its runs. A workflow an
+        whose work it keeps from the version it replaces (`settle`), so none of them approves its
+        runs. A workflow an
         Operator paused stays paused, with the new version ready for when someone resumes it. One
         the versions sweep turned off because it was changed outside the platform goes back to
         how it was before, on, or paused if an Operator had paused it: an Approver's yes to a
@@ -2743,6 +2758,7 @@ class Builder:
                 list(dict.fromkeys(also)),
                 put.draft,
             )
+            await settle(uow.conn, use_case_id, version, current.number, sorted(authors))
             if after != state:
                 columns = to_columns(after)
                 await uow.conn.execute(
