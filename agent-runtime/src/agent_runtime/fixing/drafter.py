@@ -19,7 +19,7 @@ import json
 import logging
 import time
 from collections.abc import Callable, Mapping
-from typing import Any, Final, NoReturn, cast
+from typing import Any, Final, cast
 
 from langchain_core.messages import BaseMessage, HumanMessage, SystemMessage, ToolMessage
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
@@ -32,7 +32,14 @@ from agent_runtime.fixing.ports import (
     FixDraftRequest,
     NotDrafted,
 )
-from agent_runtime.fixing.scope import MAY_CHANGE, NOT_HELD, held_at, path_of
+from agent_runtime.fixing.scope import (
+    MAY_CHANGE,
+    MOST_VALUE_CHARACTERS,
+    NOT_HELD,
+    held_at,
+    one_value,
+    path_of,
+)
 from agent_runtime.monitoring.masking import KEPT_KEY, KEY_SHAPES
 from agent_runtime.summary import ChatFor
 from agent_runtime.workflow_drafter import TURN_TIMEOUT_SECONDS, Tool, offered, shown
@@ -160,12 +167,19 @@ def read_changes(args: Mapping[str, Any], request: FixDraftRequest) -> FixChange
     for change in proposed.changes:
         where = f"“{change.block}” {change.path}"
         try:
-            value: object = json.loads(change.value, parse_constant=_not_a_value)
+            value: object = json.loads(change.value)
         except ValueError:
             problems.append(f'{where}: the value isn\'t JSON. Write text in double quotes, as "x".')
             continue
         if isinstance(value, dict | list):
             problems.append(f"{where}: the value is an object or a list. Set each value in it.")
+            continue
+        if not one_value(value):
+            problems.append(
+                f"{where}: the text is longer than {MOST_VALUE_CHARACTERS} characters."
+                if isinstance(value, str)
+                else f"{where}: the number isn't one n8n can read."
+            )
             continue
         path = path_of(change.path)
         held = NOT_HELD if path is None else held_at(blocks.get(change.block, {}), path)
@@ -175,11 +189,6 @@ def read_changes(args: Mapping[str, Any], request: FixDraftRequest) -> FixChange
             continue
         changes.append(FixChange(change.block, change.path, cast(ChangeValue, value)))
     return problems or tuple(changes)
-
-
-def _not_a_value(constant: str) -> NoReturn:
-    """NaN and Infinity, which Python reads as JSON and n8n doesn't."""
-    raise ValueError(constant)
 
 
 def _other_kind(held: object, value: object) -> bool:

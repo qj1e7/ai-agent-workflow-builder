@@ -24,6 +24,7 @@ same as a value written out, so the check denies.
 draft to the same blocks the fix_drafter event names. Pure."""
 
 import copy
+import math
 import re
 from collections.abc import Iterator, Mapping, Sequence
 from dataclasses import dataclass
@@ -142,18 +143,26 @@ READABLE: Final = re.compile(
 )
 """An expression code can read: plain words, and between braces the item's own fields and plain
 words joined with +. It calls nothing, reads nothing else, and can't spell an address."""
-NAME_VALUE: Final = re.compile(r"[\"']?([A-Za-z0-9_.\-]+)[\"']?\s*[:=]\s*(?!<<)[\"']?[^\s\"',}&/]")
+NAME_VALUE: Final = re.compile(
+    r"[\"']?(?<![A-Za-z0-9_.\-])([A-Za-z0-9_.\-]+)[\"']?\s*[:=]\s*(?!<<)[\"']?[^\s\"',}&/]"
+)
 """A name, then : or =, then a value that isn't a setting's placeholder, as in token=abc or
-"Authorization": "Basic abc"."""
+"Authorization": "Basic abc". A name starts only where a run of its letters starts, so a long
+run is read once, not again from each letter in it, and the names found are the same."""
 URL: Final = re.compile(r"[a-z][a-z0-9+.\-]*://[^\s\"'<>]+", re.IGNORECASE)
 ANY_ITEM: Final = -1
 """In a path a fix may change, any item of a list."""
 PATH_LIKE: Final = re.compile(r"[.\[\]]")
 """What no parameter's own name holds: it would read as a path."""
 CHANGE_PATH: Final = re.compile(
-    r"[A-Za-z_][A-Za-z0-9_]*(?:\[\d+\])*(?:\.[A-Za-z_][A-Za-z0-9_]*(?:\[\d+\])*)*"
+    r"[A-Za-z_][A-Za-z0-9_]*(?:\[\d{1,6}\])*(?:\.[A-Za-z_][A-Za-z0-9_]*(?:\[\d{1,6}\])*)*"
 )
 """How a change writes its path: keys joined with dots, and [n] for a list's item."""
+MOST_VALUE_CHARACTERS: Final = 4_000
+"""The longest text a change may set, in place of the catalogue check's cap on a block's
+parameters. The scope check reads each value for a key, which takes time as text grows, and a
+fix needs no more."""
+MOST_PATH_CHARACTERS: Final = 200
 NOT_HELD: Final = object()
 """Where a path holds no value."""
 
@@ -216,10 +225,11 @@ def apply_changes(
     the name as they are (ADR 0055, amended 12 Dec 2026), or why the changes widen it, with the
     scope check's reasons: a block the version doesn't hold adds a block, and a path that isn't
     there to set is one code can't check. Then the scope check reads the result as it reads any
-    draft, and a path outside the allowed set is refused even with the value it had. `at` names
-    each change, block and path, never its value."""
-    at = tuple(f"{change.block}: {change.path}" for change in changes)
+    draft, and a path outside the allowed set is refused even with the value it had. A value
+    that isn't `one_value` is refused here too, whatever the drafter checked. `at` names each
+    change by block and path, never its value, and only as the version or code can spell them."""
     before = {block.name: block for block in stopped.blocks}
+    at = tuple(_where(change.block, change.path, before) for change in changes)
     written: dict[str, dict[str, Any]] = {}
     paths: list[tuple[str, Path]] = []
     for change in changes:
@@ -227,8 +237,10 @@ def apply_changes(
         if block is None:
             return Widened("adds_a_block", at)
         path = path_of(change.path)
+        if path is None or not one_value(change.value):
+            return Widened("cant_check", at)
         parameters = written.setdefault(block.name, copy.deepcopy(block.parameters))
-        if path is None or not _set(parameters, path, change.value):
+        if not _set(parameters, path, change.value):
             return Widened("cant_check", at)
         paths.append((block.type, path))
     blocks = [
@@ -246,10 +258,28 @@ def apply_changes(
     return found
 
 
+def one_value(value: object) -> bool:
+    """One value a change may set: text no longer than `MOST_VALUE_CHARACTERS`, a finite number,
+    true, false or null. Never an object or a list."""
+    if isinstance(value, str):
+        return len(value) <= MOST_VALUE_CHARACTERS
+    if isinstance(value, float):
+        return math.isfinite(value)
+    return value is None or isinstance(value, bool | int)
+
+
+def _where(block: str, path: str, blocks: Mapping[str, PlanBlock]) -> str:
+    """Where a change was, for the log: the block as the version names it and the path as code
+    reads it, or fixed words in place of either, so no text the model made up is logged."""
+    named = block if block in blocks else "a block not in the version"
+    return f"{named}: {path if path_of(path) is not None else 'an unreadable path'}"
+
+
 def path_of(text: str) -> Path | None:
     """A change's path as keys and places, as conditions.conditions[0].id reads ("conditions",
-    "conditions", 0, "id"), or None for one that isn't written so."""
-    if CHANGE_PATH.fullmatch(text) is None:
+    "conditions", 0, "id"), or None for one that isn't written so or is longer than
+    `MOST_PATH_CHARACTERS`."""
+    if len(text) > MOST_PATH_CHARACTERS or CHANGE_PATH.fullmatch(text) is None:
         return None
     return tuple(
         int(part[1:-1]) if part.startswith("[") else part
