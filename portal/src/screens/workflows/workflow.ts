@@ -833,10 +833,22 @@ export function whoSaysYes(owner: string, viewer: Pick<Viewer, 'id'>, nameOf: Na
   return approvers === 1 ? `Any Approver but ${but}, in the Portal.` : `${approvers} Approvers but ${but}, one after the other, in the Portal.`
 }
 
-/** The rule the approval gate keeps, in full: the people on a run can't approve it. A scheduled run starts as the schedule's owner. */
-export function ownWorkRule(schedule: Pick<NonNullable<UseCaseView['schedule']>, 'owner_name'> | null): string {
-  const started = schedule?.owner_name ? ` A scheduled run starts as ${schedule.owner_name}.` : ''
-  return `Nobody approves their own work. The workflow’s owner, whoever starts a run and whoever retries it can’t approve that run.${started}`
+type Scheduled = Pick<NonNullable<UseCaseView['schedule']>, 'owner_name' | 'starts_as'>
+
+/**
+ * The rule the approval gate keeps, in full: the people on a run can't approve it. A scheduled run starts as whoever put the version in
+ * use live (D5), and the schedule's owner is on it too, so is named when it is someone else. A draft runs nothing until someone deploys
+ * it (walk, 12 Dec 2026).
+ */
+export function ownWorkRule(useCase: { readonly state: UseCaseView['state']; readonly schedule: Scheduled | null }, nameOf: NameOf): string {
+  const rule = 'Nobody approves their own work. The workflow’s owner, whoever starts a run and whoever retries it can’t approve that run.'
+  const { schedule } = useCase
+  if (!schedule) return rule
+  if (useCase.state === 'draft') return `${rule} Once it’s live, a scheduled run starts as whoever deployed it.`
+  if (!schedule.starts_as) return rule
+  const starter = nameOf(schedule.starts_as)
+  const owner = schedule.owner_name && schedule.owner_name !== starter ? ` ${schedule.owner_name}, who set its schedule, can’t approve it either.` : ''
+  return `${rule} A scheduled run starts as ${starter}.${owner}`
 }
 
 /** What Delete takes away, said before the person confirms. */

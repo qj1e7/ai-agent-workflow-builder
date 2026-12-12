@@ -4,7 +4,7 @@ from fastapi import APIRouter, Body, Depends, HTTPException, Request
 
 from platform_api.auth import OPERATORS_ONLY, SIGNED_IN, CurrentPrincipal
 from platform_api.builder.deploys import NOT_AS_DRAWN, NotCarried
-from platform_api.builder.drafted_workflows import NotFound, Refused
+from platform_api.builder.drafted_workflows import AN_APPROVER, NotFound, Refused
 from platform_api.builder.held_before import HeldBefore
 from platform_api.builder.http import NO_SUCH, NOT_FOUND, CurrentBuilder, WorkflowOperator
 from platform_api.builder.lifecycle import TooLate
@@ -21,7 +21,6 @@ from platform_api.builder.n8n_draft import DraftRefused, N8nNotReady, NotSafe
 from platform_api.builder.planner_deploys import (
     DEPLOYING,
     NO_N8N,
-    WAITING,
     PlannerDeployIn,
     PlannerDeploys,
     PlannerDeployView,
@@ -229,7 +228,7 @@ NOTHING_DRAWN = PlannerDeployIn()
 async def get_planner_deploy(
     use_case_id: str, principal: CurrentPrincipal, planner: CurrentPlannerDeploys
 ) -> PlannerDeployView:
-    view = await planner.view(use_case_id)
+    view = await planner.view(use_case_id, principal)
     if view is None:
         raise HTTPException(404, NO_SUCH_LAYOUT)
     return view
@@ -248,7 +247,10 @@ async def get_planner_deploy(
     responses={
         **OPERATORS_ONLY,
         404: error_response(NO_SUCH_LAYOUT),
-        409: error_response(f"{WAITING} Or: {DEPLOYING} Or: {NO_N8N} Or: {NOT_AS_DRAWN}"),
+        409: error_response(
+            f"{AN_APPROVER} Then why this person can’t decide it. Or: {DEPLOYING} Or: {NO_N8N}"
+            f" Or: {NOT_AS_DRAWN}"
+        ),
     },
 )
 async def deploy_planner_layout(

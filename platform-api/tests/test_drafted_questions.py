@@ -195,6 +195,20 @@ async def test_whoever_answers_is_a_party_to_the_set_up_approval(lab: Lab):
     assert page.json()["you_can_decide"] is False
 
 
+async def test_whoever_only_answered_reads_a_reason_that_is_true_of_them(lab: Lab):
+    """Review, 12 Dec 2026: Alice only answered a question on Carol's draft, so "You changed it"
+    wasn't true. One line holds for every kind of party who neither made nor sent it."""
+    view = await lab.start(user="carol", answered=False)
+    view = await lab.answer(view, APPROVERS, user="alice", choice=ANY_APPROVER)
+    assert (await lab.deploy(view["drafted_id"], view["revision"], user="carol")).status_code == 200
+
+    alice = await lab.call("alice", "GET", f"/api/v1/drafted-workflows/{view['drafted_id']}")
+
+    assert alice.json()["why_not_deploy"] == (
+        "Waiting for an Approver. You helped shape it, so you can’t approve it."
+    )
+
+
 async def test_a_write_by_one_of_n8n_s_own_blocks_waits_for_a_write_key_and_is_never_asked(
     lab: Lab,
 ):

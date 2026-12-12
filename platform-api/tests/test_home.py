@@ -694,6 +694,36 @@ async def test_a_paused_workflow_s_stop_waits_out_of_needs_you_until_it_is_resum
     assert await needs_you_of(lab, "alice", use_case_id) == ("on", "stopped")
 
 
+async def deploy_waits(lab: Lab, use_case_id: str, by: str) -> None:
+    """Deploy to live pressed on the draft by `by`, waiting for an Approver's yes."""
+    async with lab.h.db.transaction("builder") as uow:
+        await uow.conn.execute(
+            "INSERT INTO builder.deploys (deploy_id, use_case_id, subject_id, state, pressed_by,"
+            " pressed_at, approval) VALUES (%s, %s, %s, 'waiting', %s, %s, 'asked')",
+            (f"dep_{uuid.uuid4().hex}", use_case_id, use_case_id, by, uow.now),
+        )
+
+
+async def test_a_draft_s_stopped_test_run_waits_out_of_needs_you_while_its_deploy_waits(lab: Lab):
+    """Walk, 12 Dec 2026: Carol's draft stopped at a test run. Alice then pressed Deploy to live,
+    and while it waited for an Approver, Carol read Needs you on its page, on Workflows, in the
+    rail and on Home, and everyone else read Waiting for approval. The deploy tests the draft
+    again before it goes live, so the old stop is no longer Carol's to act on (principle 7)."""
+    use_case_id = await workflow(lab, owner="carol", on=False)
+    run_id = await start(lab, use_case_id, "carol", test=True)
+    await work(lab, run_id, fail=True)
+    assert await needs_you_of(lab, "carol", use_case_id) == ("draft", "stopped")
+
+    await deploy_waits(lab, use_case_id, "alice")
+
+    for person in ("carol", "alice"):
+        view = (await lab.call(person, "GET", f"/api/v1/use-cases/{use_case_id}")).json()
+        assert (view["needs_you"], view["deploy_waiting"]) == (None, True), person
+    assert await lab.run_ids("carol", "stopped") == []
+    listed = (await lab.call("carol", "GET", "/api/v1/use-cases")).json()["use_cases"]
+    assert [u["needs_you"] for u in listed if u["use_case_id"] == use_case_id] == [None]
+
+
 async def declined_run(
     lab: Lab, use_case_id: str, by: str, test: bool, reason: str | None = None
 ) -> RunId:

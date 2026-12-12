@@ -99,7 +99,7 @@ from platform_api.builder.models import (
     Via,
     WentLiveView,
     fix_of,
-    off_workflows,
+    stops_wait_in,
 )
 from platform_api.builder.moves import NOT_MOVED_YET, Moves
 from platform_api.builder.n8n_draft import (
@@ -229,7 +229,7 @@ _CURRENT_VERSION = """
            u.move_refused, u.made_in_n8n_by, u.n8n_key_finding,
            v.version,
            v.template, v.name, v.instruction, v.params, v.created_at, v.document,
-           v.n8n_version_id, v.grade, v.findings
+           v.n8n_version_id, v.grade, v.findings, v.published_by, v.published_in
     FROM builder.use_cases u
     JOIN builder.use_case_versions v
       ON v.use_case_id = u.use_case_id AND v.version = u.current_version
@@ -269,18 +269,28 @@ def _schedule_view(
     schedule. So its day, time and zone are read from that version alone, as its next run is. A
     draft Deploy to live hasn't moved into n8n yet is read the same way, as that version is what
     Deploy to live sends (I8), sandbox edits included (ADR 0058, amended 9 Dec 2026). A schedule
-    saved in the Portal names its owner."""
-    if row["engine"] == "own" and row["document"] is not None:
+    saved in the Portal names its owner. A scheduled run starts as whoever put the version in use
+    live (D5), and one on the shared run workflow as the schedule's owner (ADR 0020)."""
+    own = row["engine"] == "own"
+    if own and row["document"] is not None:
         schedule = schedule_of(row["document"], team_zone)
     else:
         schedule = None if saved is None else saved.schedule
     if schedule is None:
         return None
+    if row["draft"]:
+        starts_as = None
+    elif own:
+        published = row.get("published_in") is not None
+        starts_as = row.get("published_by") if published else None
+    else:
+        starts_as = None if saved is None else saved.owner
     return UseCaseSchedule(
         day=schedule.day,
         at=schedule.at,
         time_zone=schedule.time_zone,
         owner_name=None if saved is None else saved.owner_name,
+        starts_as=None if starts_as is None else UserId(starts_as),
         held=None if saved is None else saved.held,
         held_words=None if saved is None else saved.held_words,
     )
@@ -943,7 +953,7 @@ class Builder:
         needing: Mapping[UseCaseId, str] = (
             {}
             if self._history is None or viewer is None or not runs
-            else await self._history.needing_you(viewer, off_workflows(views))
+            else await self._history.needing_you(viewer, stops_wait_in(views))
         )
         operator = viewer is not None and Role.OPERATOR in viewer.roles
         return [

@@ -325,7 +325,8 @@ const BY_DEPLOY_STATE: Readonly<Record<DeployView['state'], (deploy: DeployView,
   approval_off: (_deploy, view) => ({ tone: 'said', words: view.why_not_deploy ?? DEPLOYING }),
   moved: (_deploy, view) => ({ tone: 'said', words: view.why_not_deploy ?? DEPLOYING }),
   tested: (_deploy, view) => ({ tone: 'said', words: view.why_not_deploy ?? DEPLOYING }),
-  waiting: () => ({ tone: 'said', words: WAITING_FOR_APPROVER }),
+  // Why the person reading can't decide it, as the gate answers them (walk, 12 Dec 2026).
+  waiting: (_deploy, view) => ({ tone: 'said', words: view.why_not_deploy ?? WAITING_FOR_APPROVER }),
   on: (deploy) => ({
     tone: 'ok',
     useCaseId: deploy.use_case_id,

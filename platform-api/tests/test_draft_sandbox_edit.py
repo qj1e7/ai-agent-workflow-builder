@@ -22,10 +22,10 @@ from platform_api.builder.changes import (
 from platform_api.builder.layout import schedule_rule
 from platform_api.builder.versions import changes_between, schedule_of
 from platform_api.db import json
-from platform_api.orchestration import workflow_digest
+from platform_api.orchestration import ScheduleBook, workflow_digest
 from platform_api.orchestration.schedule import Schedule
 from tests.support import BOB, TEAM_ZONE
-from tests.test_changes import ChangeLab, held_off, lab_of
+from tests.test_changes import ChangeLab, held_off, lab_of, renamed_read
 from tests.test_deployed_turn_on import drafted
 from tests.test_drafted_simulations import Driver
 from tests.test_drafted_workflows import Sandbox
@@ -296,6 +296,97 @@ async def test_safety_whoever_saved_the_draft_s_time_stays_a_party_after_an_edit
 
     assert (await c.v.own.planner.approve(approval_id, user="alice")).status_code == 403
     assert (await c.v.own.planner.approve(approval_id, user="bob")).status_code == 201
+
+
+async def test_an_edit_that_changes_the_time_names_its_editor_under_when(c: ChangeLab):
+    """Walk, 12 Dec 2026: Alice saved the time on Carol's draft, then Carol moved it in the
+    sandbox. The page said "Set by Alice", who never set the new time, and "A scheduled run
+    starts as Alice", though a draft runs nothing until someone deploys it. A time changed in the
+    sandbox is saved as a time saved on the page is, so its editor owns the schedule
+    (principle 7)."""
+    created = await c.call("carol", "POST", "/api/v1/agent-use-cases", BODY)
+    assert created.status_code == 201, created.text
+    use_case_id = created.json()["use_case_id"]
+    assert (await saves_the_time(c, use_case_id, "alice", 1)).status_code == 200
+    assert (await c.v.view(use_case_id))["schedule"]["owner_name"] == "Alice"
+
+    await edit(c, use_case_id, "carol")
+
+    schedule = (await c.v.view(use_case_id))["schedule"]
+    assert (schedule["at"], schedule["owner_name"], schedule["starts_as"]) == (
+        "07:30",
+        "Carol",
+        None,
+    )
+
+
+async def test_a_time_saved_on_the_page_after_done_names_its_saver(c: ChangeLab):
+    """Done saves its editor's time under the workflow's lock, before it lets go, so a time
+    someone saves on the page once Done has kept its version is the one When names (review, 12
+    Dec 2026)."""
+    created = await c.call("carol", "POST", "/api/v1/agent-use-cases", BODY)
+    assert created.status_code == 201, created.text
+    use_case_id = created.json()["use_case_id"]
+    saved: list[int] = []
+
+    async def alice_saves_hers(changed: str) -> None:
+        if changed == use_case_id and not saved:
+            saved.append((await saves_the_time(c, use_case_id, "alice", 2)).status_code)
+
+    c.changes.when_draft_changed(alice_saves_hers)
+
+    await edit(c, use_case_id, "carol")
+
+    schedule = (await c.v.view(use_case_id))["schedule"]
+    assert saved == [200]
+    assert (schedule["at"], schedule["owner_name"]) == ("17:30", "Alice")
+
+
+async def test_a_time_done_can_t_save_keeps_nothing(c: ChangeLab, monkeypatch: pytest.MonkeyPatch):
+    """When the editor's time can't be saved, Done fails and keeps no version, so When never
+    names whoever set the time before (review, 12 Dec 2026)."""
+    created = await c.call("carol", "POST", "/api/v1/agent-use-cases", BODY)
+    assert created.status_code == 201, created.text
+    use_case_id = created.json()["use_case_id"]
+    assert (await saves_the_time(c, use_case_id, "alice", 1)).status_code == 200
+    change = await c.open(use_case_id, "carol")
+    c.edit(change, at_seven_thirty)
+
+    async def down(*_: object) -> None:
+        raise RuntimeError("the database went away")
+
+    monkeypatch.setattr(ScheduleBook, "save", down)
+    with pytest.raises(RuntimeError):
+        await c.call("carol", "POST", f"/api/v1/changes/{change['change_id']}/done")
+    monkeypatch.undo()
+
+    assert await current(c, use_case_id) == 1
+    assert (await c.v.view(use_case_id))["schedule"]["owner_name"] == "Alice"
+
+
+async def test_an_edit_that_keeps_the_time_keeps_whoever_set_it(c: ChangeLab):
+    created = await c.call("carol", "POST", "/api/v1/agent-use-cases", BODY)
+    assert created.status_code == 201, created.text
+    use_case_id = created.json()["use_case_id"]
+    assert (await saves_the_time(c, use_case_id, "alice", 1)).status_code == 200
+
+    await edit(c, use_case_id, "carol", renamed_read)
+
+    schedule = (await c.v.view(use_case_id))["schedule"]
+    assert (schedule["at"], schedule["owner_name"]) == ("17:30", "Alice")
+
+
+async def test_a_scheduled_run_of_the_live_draft_starts_as_whoever_deployed_it(c: ChangeLab):
+    """D5: a scheduled run starts as whoever put the version in use live, here Alice, who pressed
+    Deploy to live on Carol's edit. The page names her, not whoever owns the schedule."""
+    use_case_id, _ = await edited(c, "carol")
+    approval_id = await sent(c, use_case_id, "alice")
+    assert (await c.v.own.planner.approve(approval_id, user="bob")).status_code == 201
+    await c.v.own.planner.work()
+
+    schedule = (await c.v.view(use_case_id))["schedule"]
+
+    assert (schedule["owner_name"], schedule["starts_as"]) == ("Carol", "alice")
 
 
 async def test_safety_an_editor_stays_an_author_once_the_draft_is_live(c: ChangeLab):

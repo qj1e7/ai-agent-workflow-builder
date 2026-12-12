@@ -20384,8 +20384,20 @@
                 "type": "null"
               }
             ],
-            "description": "The name of the schedule owner. Its scheduled runs start as them. Null for a schedule nobody saved in the Portal, such as one set in n8n's editor.",
+            "description": "The name of the schedule owner, who last saved it in the Portal or changed its time in the sandbox. Every scheduled run is their work too, so they can never approve one. Null for a schedule nobody saved in the Portal, such as one set in n8n's editor.",
             "title": "Owner Name"
+          },
+          "starts_as": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Who a scheduled run starts as: whoever put the version in use live (D5). Null for a draft, which starts none until someone deploys it, and for a version whose publisher the platform doesn't know, whose runs are refused.",
+            "title": "Starts As"
           },
           "time_zone": {
             "title": "Time Zone",
@@ -32048,7 +32060,7 @@
                 }
               }
             },
-            "description": "Waiting for an Approver. You can\u2019t approve your own draft. Or: It\u2019s being deployed to live now. Or: This platform isn\u2019t connected to n8n, so nothing can go live. Or: It changed after you looked at it. Look again before you deploy it."
+            "description": "Waiting for an Approver. Then why this person can\u2019t decide it. Or: It\u2019s being deployed to live now. Or: This platform isn\u2019t connected to n8n, so nothing can go live. Or: It changed after you looked at it. Look again before you deploy it."
           },
           "422": {
             "content": {

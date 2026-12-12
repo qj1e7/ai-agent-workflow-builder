@@ -551,6 +551,22 @@ Where to click: play "Bob opens a draft Carol sent" for the heading. Play "Draft
 
 New words: "sent by Carol" after the heading's draft, "The version it was set up with.", and the fallback's three lines: "No AI model is connected, so the Planner can’t read your task yet. Connect a model in Settings, or start from the Software watchlist.", "The Planner took too long to read your task. Try again, or start from the Software watchlist." and "The Planner couldn’t read your task just now. Try again, or start from the Software watchlist."
 
+## One state per draft, and the true names, 12 Dec 2026 (walk)
+
+A second walk found a draft that read two states, and pages that named the wrong person.
+
+- **A stopped test run while Deploy to live waits.** While a draft's Deploy to live waits for an Approver, a test run that stopped before it no longer puts the draft under Needs you for its maker. Deploy to live tests the draft again before it goes live, so the stop is nothing they must do now. Everyone reads "Waiting for approval" on its page, on Workflows, in the rail and on Home. The stop comes back if the request is declined, withdrawn or ends.
+- **Why you can't decide it.** The waiting line names the first rule that stops the person reading, as the approval gate checks them. An Operator who is not an Approver reads "Waiting for an Approver. You sent it, and only an Approver can decide it." when they pressed Deploy to live, and "Waiting for an Approver. Only an Approver can decide it." when someone else did. An Approver who made the draft reads "Waiting for an Approver. You can’t approve your own draft." as before. An Approver who sent someone else's draft reads "Waiting for an Approver. You sent it, so you can’t approve it." Anyone else on it, who changed it, saved its time, answered its questions or asked for a fix, reads "Waiting for an Approver. You helped shape it, so you can’t approve it." An Approver who may decide it reads "It waits for your approval." on the drafted card.
+- **Who set the time.** A draft's time changed in the sandbox is saved as a time saved on its page is, so When reads "Set by Carol" after Carol moves it. Whoever set it before stays a party to its runs.
+- **Who a scheduled run starts as.** A scheduled run starts as whoever deployed the version in use to live, not as whoever set the time. Who approves says so: "A scheduled run starts as Alice. Carol, who set its schedule, can’t approve it either." On a draft, which runs nothing yet: "Once it’s live, a scheduled run starts as whoever deployed it."
+- **A change put back as it was.** Done compares the copy with the live version as n8n runs it, never what was done in between. A copy changed and put back reads "Nothing changed yet." and nothing is sent, as for a copy nobody touched. In this walk, the copy was not put back: n8n's editor wrote "Newer?" again with strict type checking in place of loose, so "conditions changed" was true.
+
+The sketch's Alice is an Operator, so its waiting lines read "You sent it, and only an Approver can decide it." The sketch draws no When or Who approves lines, so their words are here.
+
+Where to click: play "Draft a workflow" and press Deploy to live, then open the draft's page.
+
+New words: "You sent it, and only an Approver can decide it.", "Only an Approver can decide it.", "You sent it, so you can’t approve it.", "You helped shape it, so you can’t approve it.", "It waits for your approval.", "Carol, who set its schedule, can’t approve it either." and "Once it’s live, a scheduled run starts as whoever deployed it."
+
 ## An AI model that refuses its calls, 12 Dec 2026 (walk)
 
 When the saved AI model's provider refuses its calls, every screen that says the model's state says so. The agent runtime tells the platform what each request's model calls found, and the platform never calls the model only to check it. A refusal shows at once. One answered call puts everything back. A model saved again starts with no history.

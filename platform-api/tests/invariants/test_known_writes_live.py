@@ -138,7 +138,9 @@ async def test_8_a_draft_whose_other_branch_reaches_the_http_request_waits_for_a
     assert pressed.status_code == 200, pressed.text
     waiting: dict[str, Any] = pressed.json()
     assert (waiting["state"], waiting["deploy"]["approval"]) == ("waiting", "asked")
-    assert waiting["why_not_deploy"] == "Waiting for an Approver. You can’t approve your own draft."
+    assert waiting["why_not_deploy"] == (
+        "Waiting for an Approver. You sent it, and only an Approver can decide it."
+    )
     assert [(w.block, w.asked) for w in await writes(lab, view)] == [(STEP, False)]
 
 

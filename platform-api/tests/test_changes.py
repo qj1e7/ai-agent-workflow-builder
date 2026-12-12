@@ -41,6 +41,7 @@ from platform_api.builder.deploys import TEST_FAILED as DEPLOY_TEST_FAILED
 from platform_api.builder.drafted_sandbox import owner_of
 from platform_api.builder.drafted_workflows import DraftedWorkflows
 from platform_api.builder.layout import (
+    NEWER,
     READ_RELEASE,
     RECORD,
     NoteLine,
@@ -58,6 +59,7 @@ from platform_api.orchestration import (
     HeldCopyOut,
     NotSimulated,
     Schedule,
+    ScheduleBook,
     copy_owner,
     grade,
     sandbox_form,
@@ -242,6 +244,7 @@ def lab_of(
         deploys,
         TEAM_TIME_ZONE.key,
         places=places,
+        schedules=ScheduleBook(db),
     )
     drafted.serve_side(changes)
     BesideDeploys(db, changes, BuilderTries(lab.builder), deploys)
@@ -305,6 +308,29 @@ async def test_where_there_is_no_sandbox_nothing_is_offered(v: Versions):
     assert (shown["can_change"], shown["why_not"], shown["change"]) == (False, NO_SANDBOX, None)
     opened = await c.call("alice", "POST", f"/api/v1/use-cases/{use_case_id}/changes")
     assert (opened.status_code, opened.json()["detail"]) == (409, NO_SANDBOX)
+
+
+def newer_saved_by_the_editor(workflow: dict[str, Any]) -> None:
+    """Newer? as n8n's editor saves it once someone changed it and put it back as it was: the
+    same condition, with the empty left value the editor writes in, which n8n fills in anyway."""
+    for node in workflow["nodes"]:
+        if node["name"] == NEWER:
+            node["parameters"]["conditions"]["options"]["leftValue"] = ""
+
+
+async def test_a_copy_put_back_as_it_was_is_not_sent_as_a_change(c: ChangeLab):
+    """Walk, 12 Dec 2026: a copy changed and put back by hand is no change to approve. Done
+    compares it with the live version as n8n runs it, and when nothing differs it says so and
+    sends nothing, as for a copy nobody touched (principle 7)."""
+    use_case_id, _ = await c.live()
+    change = await c.open(use_case_id)
+    c.edit(change, newer_saved_by_the_editor)
+
+    done = await c.call("alice", "POST", f"/api/v1/changes/{change['change_id']}/done")
+
+    assert (done.status_code, done.json().get("changes")) == (409, None), "sent as a change"
+    assert done.json()["detail"] == NOTHING_CHANGED
+    assert (await c.change(change["change_id"]))["state"] == "open", "she can go on changing it"
 
 
 async def test_done_reads_the_copy_back_checks_it_and_says_what_changed(c: ChangeLab):

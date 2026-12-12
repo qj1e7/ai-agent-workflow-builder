@@ -180,6 +180,12 @@ describe('the deploy line, a function of the deploy, the switch and the card', (
     expect(words(waitingOff)).toEqual(['Waiting for an Approver. You can’t approve your own draft.', 'Approval is off, so it goes live as soon as you deploy it.'])
   })
 
+  it('says why the person reading can’t decide a waiting deploy, in the platform’s words (walk, 12 Dec 2026)', () => {
+    const sent = 'Waiting for an Approver. You sent it, and only an Approver can decide it.'
+    expect(words({ ...(waiting as object), why_not_deploy: sent }), 'Alice sent Carol’s draft and isn’t an Approver').toEqual([sent])
+    expect(words({ ...(waiting as object), why_not_deploy: 'It waits for your approval.' })).toEqual(['It waits for your approval.'])
+  })
+
   it('says a deploy on its way is being deployed, in the platform’s words', () => {
     expect(words(deploying), 'the platform’s own words, with a curly apostrophe (walk 5)').toEqual(['It’s being deployed to live now.'])
     expect(words({ ...(deploying as object), why_not_deploy: null })).toEqual(['It’s being deployed to live now.'])

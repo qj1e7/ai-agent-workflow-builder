@@ -401,7 +401,7 @@ async def test_with_approval_on_bob_approves_and_it_moves_tests_and_goes_on(plan
     assert (after["deploy"]["state"], after["can_deploy"], after["why_not_deploy"]) == (
         "waiting",
         False,
-        "Waiting for an Approver. You can’t approve your own draft.",
+        "Waiting for an Approver. You sent it, and only an Approver can decide it.",
     )
     assert planner.n8n.workflows == {}, "nothing is in the platform's n8n before the yes"
     approval_id = after["approval_link"].rsplit("/", 1)[1]
@@ -544,6 +544,39 @@ async def test_the_approval_names_whose_draft_it_is_and_who_sent_it(planner: Pla
     page = (await planner.lab.call("bob", "GET", f"/api/v1/deploy-approvals/{approval_id}")).json()
 
     assert (page["made_by"], page["approval"]["sent_by"]) == ("Alice", "Carol")
+
+
+async def test_a_waiting_deploy_tells_each_person_the_true_reason_they_can_t_decide(
+    planner: Planner,
+):
+    """Walk, 12 Dec 2026: Carol, who isn't an Approver, pressed Deploy to live on Alice's draft,
+    and her page said "You can't approve your own draft." The draft isn't hers. Each person reads
+    why the gate itself would refuse them, and that they sent it when they did (principles 6
+    and 7)."""
+    use_case_id = await set_up_in(planner)
+    assert (await planner.press(use_case_id, user="carol")).status_code == 200
+
+    said = {p: (await planner.read(use_case_id, p))["why_not_deploy"] for p in ("alice", "carol")}
+    bob = (await planner.lab.call("bob", "GET", f"/api/v1/use-cases/{use_case_id}/deploy")).json()
+
+    assert said == {
+        "alice": "Waiting for an Approver. You can’t approve your own draft.",
+        "carol": "Waiting for an Approver. You sent it, and only an Approver can decide it.",
+    }
+    assert bob["why_not_deploy"] == "It waits for your approval."
+
+
+async def test_a_sender_who_is_an_approver_reads_that_they_sent_it(planner: Planner):
+    use_case_id = await set_up_in(planner)
+    async with planner.lab.h.db.transaction("orchestration") as uow:
+        await uow.conn.execute(
+            "UPDATE orchestration.people SET is_approver = true WHERE id = 'carol'"
+        )
+    assert (await planner.press(use_case_id, user="carol")).status_code == 200
+
+    said = (await planner.read(use_case_id, "carol"))["why_not_deploy"]
+
+    assert said == "Waiting for an Approver. You sent it, so you can’t approve it."
 
 
 async def test_a_draft_whose_deploy_waits_for_an_approver_says_so_wherever_it_is_listed(

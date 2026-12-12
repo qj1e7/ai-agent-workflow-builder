@@ -1938,6 +1938,7 @@ async def test_a_schedule_set_in_n8n_is_the_one_every_screen_shows(v: Versions):
         "at": "03:00",
         "time_zone": TEAM_ZONE,
         "owner_name": None,
+        "starts_as": "dave",
         "held": None,
         "held_words": None,
     }

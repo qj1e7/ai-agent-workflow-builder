@@ -10,7 +10,7 @@ from platform_api.builder.models import (
     UseCaseView,
     WatchedSoftwareView,
     fix_of,
-    off_workflows,
+    stops_wait_in,
 )
 from platform_api.builder.paging import Cursor, Place, cursor_text, page_of
 from platform_api.builder.service import Builder
@@ -668,7 +668,7 @@ class Home:
         the first page, as Home has it."""
         use_cases = (await self._builder.list_use_cases()).use_cases
         live = {u.use_case_id for u in use_cases}
-        runs = without_stops_of(await self._runs.runs_for(viewer), off_workflows(use_cases))
+        runs = without_stops_of(await self._runs.runs_for(viewer), stops_wait_in(use_cases))
         return await self._tested_again(
             _needs_page(runs, live, await self._names(), after), use_cases
         )
@@ -705,7 +705,7 @@ class Home:
         use_cases = (await self._builder.list_use_cases()).use_cases
         needs = await self._tested_again(
             _needs_page(
-                without_stops_of(runs, off_workflows(use_cases)),
+                without_stops_of(runs, stops_wait_in(use_cases)),
                 {u.use_case_id for u in use_cases},
                 names,
                 None,

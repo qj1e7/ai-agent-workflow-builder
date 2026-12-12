@@ -92,10 +92,12 @@ from platform_api.builder.simulations import SIMULATING, Simulations
 from platform_api.builder.sweep import grading_mark
 from platform_api.builder.templates import SOFTWARE_WATCHLIST
 from platform_api.builder.versions import (
+    NO_CHANGE,
     authors_from,
     authors_json,
     changes_between,
     run_digest,
+    schedule_of,
     with_author,
 )
 from platform_api.builder.workflow_report import (
@@ -122,6 +124,7 @@ from platform_api.orchestration import (
     SandboxDidntAnswer,
     SandboxDown,
     SandboxRefused,
+    ScheduleBook,
     SetUpFinished,
     SetUpState,
     TryAgain,
@@ -134,7 +137,7 @@ from platform_api.orchestration import (
     sandbox_form,
     workflow_digest,
 )
-from platform_api.shared import Digest, Principal, Role, UserId, as_said_now, new_id
+from platform_api.shared import Digest, Principal, Role, UseCaseId, UserId, as_said_now, new_id
 from platform_api.wire import WireModel
 
 log = logging.getLogger(__name__)
@@ -457,6 +460,14 @@ def after_yes(row: ChangeRow, life: Lifecycle | None) -> AfterYesView:
     return AfterYesView(state=AFTER_YES[state], words=said(row, state, life))
 
 
+def runs_as(base: Mapping[str, Any], candidate: Mapping[str, Any]) -> bool:
+    """Whether a copy, changed and put back as it was, is the version it was copied from as n8n
+    runs it, so there is nothing to approve (walk, 12 Dec 2026). Done compares the two then,
+    never what was done in between."""
+    same_name = candidate.get("name") == base.get("name")
+    return same_name and changes_between(base, candidate) == [NO_CHANGE]
+
+
 def candidate_of(
     copy: Mapping[str, Any],
     live: Mapping[str, Any],
@@ -692,9 +703,11 @@ class Changes:
         deploys: Deploys,
         time_zone: str,
         places: Places | None = None,
+        schedules: ScheduleBook | None = None,
     ) -> None:
         self._db = db
         self._places = places
+        self._schedules = schedules
         self._approvals = approvals
         self._editors = editors
         self._copies = None if sandbox is None else ChangeCopies(sandbox)
@@ -897,6 +910,10 @@ class Changes:
                 )
             note = NoteLine(await made_of(uow.conn, row.use_case_id), changer)
             candidate = candidate_of(copy, base, team.known.keys, row.use_case_id, note)
+            if runs_as(base, candidate):
+                return await self._put_back(
+                    uow.conn, locked, held, person, Refused(NOTHING_CHANGED)
+                )
             graded = grade(candidate, team.error_workflow, team.time_zone, team.known)
             if draft:
                 if graded.grade != "can_run":
@@ -905,6 +922,7 @@ class Changes:
                     return await self._put_back(uow.conn, locked, held, person, Refused(why))
                 mark = grading_mark(team.error_workflow, team.time_zone)
                 number = await _keep_as_draft(uow, locked, candidate, graded, mark, person.user_id)
+                await self._time_set(row.use_case_id, base, candidate, person)
                 await _ended(uow.conn, change_id, "abandoned", kept_as_draft(number), uow.now)
                 self._wake.set()
             await uow.conn.execute(
@@ -925,6 +943,26 @@ class Changes:
         if draft:
             await self._draft_changed(row.use_case_id)
         return await self._viewed(change_id, person)
+
+    async def _time_set(
+        self,
+        use_case_id: str,
+        before: Mapping[str, Any],
+        after: Mapping[str, Any],
+        person: Principal,
+    ) -> None:
+        """A draft whose time its editor changed in the sandbox is saved as a time saved on its
+        page is, so its editor owns the schedule and When names them (walk, 12 Dec 2026). They
+        are already one of its authors, and whoever owned it before stays one. Called while Done
+        holds the workflow's lock, as the page's save is, so no other save comes between. A save
+        that fails fails Done, which then keeps no version."""
+        now = schedule_of(after, self._zone)
+        if (
+            self._schedules is not None
+            and now is not None
+            and now != schedule_of(before, self._zone)
+        ):
+            await self._schedules.save(UseCaseId(use_case_id), now, person)
 
     async def keep_refined(
         self,

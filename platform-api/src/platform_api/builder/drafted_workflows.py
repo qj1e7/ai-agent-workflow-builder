@@ -2463,6 +2463,23 @@ class DraftedWorkflows:
         assert view is not None
         return view
 
+    async def _waiting(
+        self,
+        request: SetUpState | None,
+        kept: Kept,
+        deploy: Deploy | None,
+        viewer: Principal | None,
+    ) -> str | None:
+        """The waiting line for this person, from the gate's own answer to whether they may
+        decide the request, as a Planner layout's says it."""
+        if request is None or deploy is None or viewer is None:
+            return _not_now("waiting")
+        return waiting_words(
+            await self._approvals.why_not(request, viewer),
+            made=viewer.user_id == kept.owner,
+            sent=viewer.user_id == deploy.pressed_by,
+        )
+
     async def _view(self, kept: Kept, viewer: Principal | None = None) -> DraftedWorkflowView:
         newest = kept.newest
         latest = await self._latest(kept)
@@ -2473,7 +2490,7 @@ class DraftedWorkflows:
             and latest.revision < newest.number
             and latest.state == "withdrawn"
         )
-        asked = (
+        request = (
             None
             if mine is None or mine.approval_id is None
             else await self._approvals.get(mine.approval_id)
@@ -2505,7 +2522,7 @@ class DraftedWorkflows:
             can_discard=False,
             why_not_deploy=STILL_DRAFTING,
             replaced_waiting=replaced,
-            approval=None if asked is None else _approval_view(asked),
+            approval=None if request is None else _approval_view(request),
             deploy=None if mine is None else await self._deploy_view(mine),
             approval_off=off,
             simulation=None,
@@ -2626,6 +2643,8 @@ class DraftedWorkflows:
                 if deployable
                 else why
                 if lived == "draft"
+                else await self._waiting(request, kept, mine, viewer)
+                if lived == "waiting"
                 else _not_now(lived),
                 "simulation": simulation,
                 "sandbox": sandbox,
@@ -2789,10 +2808,38 @@ def _drafted_before(kept: Kept, number: int) -> Revision | None:
     return drafted[-1] if drafted else None
 
 
+AN_APPROVER: Final = "Waiting for an Approver."
+WAITING: Final = f"{AN_APPROVER} You can’t approve your own draft."
+YOURS_TO_DECIDE: Final = "It waits for your approval."
+
+
+def waiting_words(refusal: Refusal | None, *, made: bool, sent: bool) -> str:
+    """Why this person can't decide a deploy that waits, in the gate's own order: only an
+    Approver decides, then nobody approves their own work, which names what they did. The draft
+    is theirs, or they sent it. Anyone else on it changed it, saved its time, answered its
+    questions or asked for a fix, so one line holds for all of them (walk and review, 12 Dec
+    2026)."""
+    match refusal:
+        case None:
+            return YOURS_TO_DECIDE
+        case Refusal.NOT_AN_APPROVER if sent:
+            return f"{AN_APPROVER} You sent it, and only an Approver can decide it."
+        case Refusal.NOT_AN_APPROVER:
+            return f"{AN_APPROVER} Only an Approver can decide it."
+        case Refusal.OWN_WORK if made:
+            return WAITING
+        case Refusal.OWN_WORK if sent:
+            return f"{AN_APPROVER} You sent it, so you can’t approve it."
+        case Refusal.OWN_WORK:
+            return f"{AN_APPROVER} You helped shape it, so you can’t approve it."
+        case _:
+            return AN_APPROVER
+
+
 def _not_now(state: DraftedState) -> str | None:
     match state:
         case "waiting":
-            return "Waiting for an Approver. You can’t approve your own draft."
+            return WAITING
         case "deploying":
             return SETTING_UP
         case "deployed":

@@ -387,7 +387,7 @@ describe('a workflow page', () => {
     expect(html).not.toMatch(/class="[^"]*_banner_/)
   })
 
-  const SCHEDULED: UseCaseView = { ...AGENTS, next_run_at: '2026-11-09T01:00:00Z', schedule: { day: 'monday', at: '09:00', time_zone: 'Asia/Singapore', owner_name: 'Carol', held: null } }
+  const SCHEDULED: UseCaseView = { ...AGENTS, next_run_at: '2026-11-09T01:00:00Z', schedule: { day: 'monday', at: '09:00', time_zone: 'Asia/Singapore', owner_name: 'Carol', starts_as: 'carol', held: null } }
 
   it('puts the change beside When, as the quiet link Change, or Set when there is none', () => {
     expect(buttons(render({ useCase: SCHEDULED }))).toContain('Change')
