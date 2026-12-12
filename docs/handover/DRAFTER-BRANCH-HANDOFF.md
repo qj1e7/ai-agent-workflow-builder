@@ -51,24 +51,24 @@ scripts/local-up.sh                  # builds and starts the app and the sandbox
 
 | ID | Date | Issue | Status |
 |---|---|---|---|
-| I28 | 13 Dec | The review of #462 and #463: a schedule's earlier owner could approve its runs, a declined line hid after a release, Done said nothing changed | In review (#467, #468, #469) |
-| I27 | 13 Dec | What the Fix it for me walk and its last safety review left | Open |
-| I26 | 12 Dec | Smaller wording, layout and contract leftovers from the 12 Dec walks and safety reviews | Decided, to do |
+| I28 | 13 Dec | The review of #462 and #463: a schedule's earlier owner could approve its runs, a declined line hid after a release, Done said nothing changed | Fixed in `fix/handoff-issues-13-dec` (13 Dec) |
+| I27 | 13 Dec | What the Fix it for me walk and its last safety review left | Fixed in `fix/handoff-issues-13-dec` (13 Dec) |
+| I26 | 12 Dec | Smaller wording, layout and contract leftovers from the 12 Dec walks and safety reviews | Fixed in `fix/handoff-issues-13-dec` (13 Dec) |
 | I25 | 12 Dec | The third walk: wrong owner under When after a live change, a draft's empty Done, two reasons for one fact, old declined lines | Merged (#462, #463). Follow-ups: see I28 |
 | I24 | 12 Dec | Fix it for me still can't undo a flipped "Newer?" after #460 | Merged (#465), walked 12 Dec |
 | I23 | 12 Dec | The 12 Dec real-model walk: claims that weren't true, wrong states and names, and Fix it for me never fixed | Merged (#457, #459, #460, #461). Fix it for me: see I24 |
 | I22 | 12 Dec | The 12 Dec walk: Bob's change page shows failed practice cases below Approve, and three wordings are wrong | Merged (#456) |
-| I21 | 12 Dec | A practice run that got no answer can't be tried again | Decided, to do |
-| I20 | 12 Dec | Several presses of Deploy to live at the same moment can fail | Decided, to do |
-| I19 | 12 Dec | An approval request can outlive its deploy, and its Teams card can still say Approved | Open, known issue |
-| I18 | 12 Dec | A repo that moves after approval changes what a live workflow reads, and nobody is told | Decided, to do |
+| I21 | 12 Dec | A practice run that got no answer can't be tried again | Fixed in `fix/handoff-issues-13-dec` (13 Dec) |
+| I20 | 12 Dec | Several presses of Deploy to live at the same moment can fail | Partly fixed in `fix/handoff-issues-13-dec` (13 Dec). Presses on one workflow are fixed. 8 presses on 8 different workflows at once still time out |
+| I19 | 12 Dec | An approval request can outlive its deploy, and its Teams card can still say Approved | Fixed in `fix/handoff-issues-13-dec` (13 Dec) |
+| I18 | 12 Dec | A repo that moves after approval changes what a live workflow reads, and nobody is told | Fixed in `fix/handoff-issues-13-dec` (13 Dec) |
 | I17 | 9 Dec | The full e2e suite fails on this branch | Fixed (#429 to #448). `scans` passes after the squash |
-| I16 | 9 Dec | The e2e mock model can't draft a fix, so a local walk never sees one succeed | Open |
-| I15 | 9 Dec | Opening a change again after Fix it for me loses the fix | Open |
-| I14 | 9 Dec | 15 platform-api tests fail on Windows | Open |
+| I16 | 9 Dec | The e2e mock model can't draft a fix, so a local walk never sees one succeed | Fixed in `fix/handoff-issues-13-dec` (13 Dec) |
+| I15 | 9 Dec | Opening a change again after Fix it for me loses the fix | Fixed in `fix/handoff-issues-13-dec` (13 Dec) |
+| I14 | 9 Dec | 15 platform-api tests fail on Windows | Fixed in `fix/handoff-issues-13-dec` (13 Dec) |
 | I13 | 9 Dec | False "I didn't follow this part" for "js" in "react js" | Merged (#442), walked 12 Dec |
 | I12 | 9 Dec | Drafted workflows not set up are listed on Workflows but not counted | Merged (#444), walked 12 Dec |
-| I11 | 9 Dec | `scripts/local-up.sh` stops at the isolation check on Windows | Open |
+| I11 | 9 Dec | `scripts/local-up.sh` stops at the isolation check on Windows | Fixed in `fix/handoff-issues-13-dec` (13 Dec) |
 | I10 | 9 Dec | The GitHub check says "didn't answer" for a repo that moved | Merged (#445), walked 12 Dec |
 | I9 | 9 Dec | Saving a schedule on a live workflow can turn it off | Merged (#426), walked 12 Dec |
 | I8 | 9 Dec | A schedule set on a draft is lost at Deploy to live | Merged (#427), walked 12 Dec |
@@ -81,14 +81,7 @@ scripts/local-up.sh                  # builds and starts the app and the sandbox
 | I1 | 7 Dec | A Planner-built draft can't be edited in the sandbox | Merged (#422), walked 12 Dec |
 | I0 | 6 Dec | False "I didn't follow this part" on a release check | Done (65d76dbc) |
 
-**Order (13 Dec):**
-
-1. I28: the three follow-up pull requests in review.
-2. I26, one pull request at a time. Each item is small.
-3. I21 and I20. Both are rare, and nothing unsafe happens.
-4. I18. Its fix needs an ADR first.
-
-The issues the team lead decided to fix "after `main`" are now to do, because the branch is in `main` (#458).
+**Order (13 Dec):** every fix below is in `fix/handoff-issues-13-dec`, one pull request. I20 is only partly fixed. Next, the team lead walks the branch and decides on the known limits.
 
 ### I28: What the review of #462 and #463 found (13 Dec)
 
@@ -101,17 +94,11 @@ The issues the team lead decided to fix "after `main`" are now to do, because th
   - #469: the earlier owner becomes an author of the version, so they can't approve its runs. As an author, they also can't approve that workflow's other deploys, as every earlier time setter already can't.
   - #468: a release's new digest also updates a deploy that ended without going live. A deploy still on its way keeps its digest, because its approval was asked with it.
   - #467: Done says "Nothing to save." and names what isn't kept.
-- **Still open:**
-  - A live change's Done still says a bare "Nothing changed yet." for an edit to sticky notes or where blocks sit.
-  - When Done keeps a revision, a dropped time zone edit isn't named, and the revision runs on the team's time zone.
-  - After a release works a version's digest out again, a waiting deploy's approval is refused ("It changed since..."), and an approved deploy that hasn't moved yet ends failed. Both fail closed. A fix changes what an approval is bound to, so it needs an ADR.
-  - Authors only grow. On a small team, every Approver who ever owned a schedule ends up refused on its runs, until a roll back resets the authors. The Software watchlist has no roll back, so nothing resets its authors. This fails closed.
-  - A roll back builds its authors from the older version, so an earlier owner who joined later drops out.
-  - A save on the page that is refused after the join still leaves the current owner as an extra author. They are refused more, never less.
-  - The join takes a second database connection while the save holds one. Many saves at the same moment could wait for the pool.
-  - A deploy still on its way when a release works the digest out again keeps the old digest, even after it ends. Its declined line and a test run after it then stay hidden. This fails closed.
-  - Suspected, not tested: a redeploy's ask and move compare the same digest, and `drafts_put_back.digest` is never worked out again.
-- **Status:** In review (#467, #468, #469)
+- **Fixed in this branch:**
+  - A live change's Done names sticky notes and moved blocks as not kept, and a kept revision says its time zone isn't kept.
+  - A release's new digest of the same stored version keeps a deploy's yes, and moves an ended deploy and a put-back draft's record with it (ADR 0061, amended for I28).
+  - Only work in the version in use makes an author. Each version keeps whose work each part is, so a roll back gets earlier authors back, the watchlist lets an old owner go once a new time is live, and a refused save adds nobody. A takeover joins in the save's own transaction.
+- **Status:** Fixed in `fix/handoff-issues-13-dec` (13 Dec), with #467, #468 and #469 on `main`
 
 ### I27: What the Fix it for me walk and its last safety review left
 
@@ -123,7 +110,7 @@ The issues the team lead decided to fix "after `main`" are now to do, because th
   - Opening a change can start its outdated practice run, once per outdated result.
   - A re-run that ends without an answer lets the change deploy, with practice shown as not passed, as before.
   - The deploy's move and a draft's Test run also re-run an outdated result. The move counts as one of the two releases.
-- **Status:** Open
+- **Status:** Fixed in `fix/handoff-issues-13-dec` (13 Dec)
 
 ### I26: Leftovers from the 12 Dec walks and safety reviews
 
@@ -163,7 +150,7 @@ Each is small. None writes anything or weakens approval. Fix them one PR at a ti
   - #420: an old fix's coordinator gets its old digest back on a repeat `/revisions` after the change lost the fix. Only the coordinator sees it.
   - The AI model's state goes back to working at the next answered call. Check now makes no paid call (#454).
   - Not seen live yet: #454's refusal words (the model kept answering), the practice tick (no run had every step run), and "You can't approve your own draft" (nobody on the local stack is both an Operator and an Approver).
-- **Status:** Decided, to do
+- **Status:** Fixed in `fix/handoff-issues-13-dec` (13 Dec)
 
 ### I25: What the third walk found (12 Dec, evening)
 
@@ -216,7 +203,7 @@ Each is small. None writes anything or weakens approval. Fix them one PR at a ti
 - **What the walk saw:** when the practice systems were busy and didn't answer, the change said nothing was tried, with no Try again. Pressing Done again kept that result. Deploy to live was still allowed.
 - **Expected:** Try again, and Done runs practice again.
 - **Decision (team lead, 12 Dec):** after `main`. It is rare, and nothing unsafe happens.
-- **Status:** Decided, to do
+- **Status:** Fixed in `fix/handoff-issues-13-dec` (13 Dec)
 
 ### I20: Several presses of Deploy to live at the same moment can fail
 
@@ -224,7 +211,7 @@ Each is small. None writes anything or weakens approval. Fix them one PR at a ti
 - **Expected:** each press is answered, or says at once that the platform is busy.
 - **Decision (team lead, 12 Dec):** log it as a known issue, and fix it after `main`. It takes many presses at once, and nothing wrong goes live.
 - **Still open after `fix/i20-busy-deploy-presses` (13 Dec):** presses on one item now wait their turn without a connection, and each is answered. Presses on 8 different items at the same moment still wait 30 seconds, because each press takes up to two more connections while it holds its own. The fix is to do each press's work on the connection it holds. That reaches every Deploy to live path and the order #441 relies on (the deploy is saved before its request is sent), so it is a change of its own. The test is in `test_one_deploy_request.py`, marked as a known failure.
-- **Status:** Open
+- **Status:** Partly fixed in `fix/handoff-issues-13-dec` (13 Dec). Presses on one workflow are fixed. 8 presses on 8 different workflows at once still time out, kept as a strict xfail test
 
 ### I19: An approval request can outlive its deploy
 
@@ -233,14 +220,14 @@ Each is small. None writes anything or weakens approval. Fix them one PR at a ti
   - If Bob hadn't decided, the request stays in his Needs you, and a yes on it does nothing.
 - **Expected:** the request ends when its deploy does, and the Teams card says so. Nothing wrong goes live either way.
 - **Decision (team lead, 11 Dec):** log it as a known issue. It was there before #441.
-- **Status:** Open
+- **Status:** Fixed in `fix/handoff-issues-13-dec` (13 Dec)
 
 ### I18: A repo that moves after approval changes what a live workflow reads
 
 - **What the team lead saw:** not seen by the team lead. Found while fixing I10. When a GitHub repo moves after Bob approved a workflow, the live workflow reads the new one, and only the watchlist says so. If someone else takes over the old name, the workflow reads their repo.
 - **Expected:** a person is told that the repo moved, or the workflow stays on the repo that was approved.
 - **Decision (team lead, 12 Dec):** fix it after `main`. It only affects what is read: a write that asks an Approver still asks. Showing or pinning the repo needs an ADR first.
-- **Status:** Decided, to do
+- **Status:** Fixed in `fix/handoff-issues-13-dec` (13 Dec), by ADR 0065
 
 ### I17: The full e2e suite fails on this branch
 
@@ -276,7 +263,7 @@ Each is small. None writes anything or weakens approval. Fix them one PR at a ti
 - **What the team lead saw:** found while walking I4, on the local stack with the e2e mock model and `SIMULATION_MODEL=on`. As Carol, on a change whose practice cases failed, Fix it for me showed and started. The mock model answered the fix's first turn in words, with no tool call, so the fix handed back at once with "I couldn't fix it. Nothing it tried passed every case." The same is true of Refine it and of Fix it for me on a stopped run.
 - **Expected:** the mock model has a script for a fix, so a local walk or an end-to-end test can see a fix succeed and then Deploy to live.
 - **Screenshot:** none.
-- **Status:** Open
+- **Status:** Fixed in `fix/handoff-issues-13-dec` (13 Dec)
 
 ### I15: Opening a change again after Fix it for me loses the fix
 
@@ -284,13 +271,13 @@ Each is small. None writes anything or weakens approval. Fix them one PR at a ti
 - **Expected:** opening the change again puts the fixed version in the sandbox copy, or the panel says first that the fix will be lost.
 - **For whoever fixes it:** `Changes.open` clears `refined_by` on reopen, which is right only while the sandbox copy never gets the fix. If the fix puts the fixed version into the copy, that line must stop clearing `refined_by`, or the person who asked for the fix could approve it.
 - **Screenshot:** none.
-- **Status:** Open
+- **Status:** Fixed in `fix/handoff-issues-13-dec` (13 Dec)
 
 ### I14: 15 platform-api tests fail on Windows
 
 - **What the team lead saw:** not seen by the team lead. Found while checking I3: `uv run pytest -q -p no:randomly` in `platform-api` on Windows 11 ends with 15 failed. The same 15 fail on an untouched `spike/drafter-anything`, so no fix caused them. They are in `test_ready.py` (7), `test_team_time_zone.py` (2), `test_app_start.py`, `test_bootstrap.py`, `test_contracts.py::test_every_fixture_file_has_a_parser`, `test_n8n_api.py`, `test_no_raw_block_types.py` and `test_teams_announce.py`. The causes seen are Windows ones: psycopg can't run on the Proactor event loop, and fixture paths read with `\` where the test expects `/`.
 - **Expected:** the suite passes on Windows as it does in CI, or those tests are marked to run on Linux only.
-- **Status:** Open
+- **Status:** Fixed in `fix/handoff-issues-13-dec` (13 Dec)
 
 ### I13: False "I didn't follow this part" for "js" in "react js"
 
@@ -312,7 +299,7 @@ Each is small. None writes anything or weakens approval. Fix them one PR at a ti
 
 - **What the team lead saw:** seen by a teammate on Windows (Git Bash). `scripts/local-up.sh` builds and starts the stack, then fails at "Check the sandbox holds no real key and reaches only the mocks" with "could not render deploy\compose.simulation.yaml: ... The process cannot access the file because it is being used by another process." The steps after it (the smoke checks) don't run. The Portal and the API still answer.
 - **Expected:** the check runs on Windows as it does elsewhere. The cause looks like `tempfile.NamedTemporaryFile` in `scripts/simulation_isolation.py` (around line 1187), which Windows won't let docker open while Python holds it.
-- **Status:** Open
+- **Status:** Fixed in `fix/handoff-issues-13-dec` (13 Dec). See the known limits for `scripts/test_local_up.py`
 
 ### I10: The GitHub check says "didn't answer" for a repo that moved
 
@@ -454,6 +441,17 @@ Each is small. None writes anything or weakens approval. Fix them one PR at a ti
 - **What the team lead saw:** "i would like to keep track of the react js version" showed a can't row, although the card's Watch line covered it.
 - **Fix:** a lone "I" was not in the watch words. Added "i" and "i'd" to `WATCH_WORDS` in `agent-runtime/src/agent_runtime/answers.py`, with 7 tests (commit 65d76dbc).
 - **Left open:** "...and its security advisories" goes down the vulnerabilities path and also flags the first clause. This was there before the fix.
+
+## Known limits after 13 Dec
+
+- n8n's own GitHub block still reads a repository by its name. Only our blocks read it by the id that was approved (ADR 0065).
+- Each pinned read makes two GitHub calls.
+- The free-form "can't" crossing a working draft needs a design choice.
+- "Daily 8:00", "Now runs…" and "stopped at 10:57" stay as recorded.
+- `scripts/test_local_up.py` fails 18 checks on Windows. It is not confirmed whether its bash reaches WSL.
+- A draft's authors grow until it first goes live. The team lead kept this, and it fails closed.
+- Whether the AI Singapore gateway supports the new structured-output method. The lead checks it live.
+- A withdrawn deploy's Teams card says only "Nothing went live."
 
 ## Other open items
 
