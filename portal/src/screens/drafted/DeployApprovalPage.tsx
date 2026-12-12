@@ -361,7 +361,7 @@ export function DeployApproval({ view }: { view: DeployApprovalView }) {
               </p>
             )}
           </section>
-          {practice ? <SimulationResult simulation={{ ...practice, can_try_again: false }} tryAgain={NO_TRY} closing={waiting ? 'deploy' : 'none'} line /> : null}
+          {practice ? <SimulationResult simulation={{ ...practice, can_try_again: false }} tryAgain={NO_TRY} closing={waiting ? 'approval' : 'none'} decides={view.you_can_decide} line /> : null}
         </div>
         {waiting ? (
           view.you_can_decide ? (

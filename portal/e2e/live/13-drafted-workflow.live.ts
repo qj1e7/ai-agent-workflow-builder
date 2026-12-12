@@ -68,7 +68,7 @@ test.describe('Drafted workflow', () => {
     const watchAliceTab = watchPage(aliceTab)
     await aliceTab.goto(link)
     await expect(aliceTab.getByRole('heading', { level: 1 })).toHaveText(name)
-    await expect(aliceTab.getByText("You can’t approve it. You asked for it, changed it, answered its questions or sent it."), 'the person who asked for it reads why, not a button, though she is an Approver').toBeVisible()
+    await expect(aliceTab.getByText('Waiting for an Approver. You can’t approve your own draft.'), 'the person who asked for it reads why, as her card says it, not a button, though she is an Approver').toBeVisible()
     // Exact names: the rail's person button, "Alice, Operator and Approver", holds the word too.
     await expect(aliceTab.getByRole('button', { name: 'Approve and deploy', exact: true })).toHaveCount(0)
     await expect(aliceTab.getByRole('button', { name: 'Decline', exact: true })).toHaveCount(0)

@@ -31,7 +31,7 @@ import pytest
 from platform_api.app import create_app
 from platform_api.auth import DEV_PEOPLE
 from platform_api.builder.drafted_settings import ANY_APPROVER, APPROVERS
-from platform_api.builder.drafted_workflows import WHY_NOT
+from platform_api.builder.drafted_workflows import WHY_NOT, waiting_words
 from platform_api.builder.place_links import Named
 from platform_api.orchestration.approvals import Refusal
 from platform_api.orchestration.http import REFUSAL_MESSAGES
@@ -147,7 +147,8 @@ async def test_a_party_to_a_deploy_never_approves_it(
     approval_id = sent.json()["approval"]["approval_id"]
 
     page = (await lab.call("alice", "GET", PAGE.format(approval_id))).json()
-    assert (page["you_can_decide"], page["why_not"]) == (False, WHY_NOT[Refusal.OWN_WORK])
+    her_part = waiting_words(Refusal.OWN_WORK, made=starter == "alice", sent=sender == "alice")
+    assert (page["you_can_decide"], page["why_not"]) == (False, her_part), "as her card says"
     approve = {"verdict": "approve", "digest": page["digest"]}
     refused = await lab.call("alice", "POST", DECIDE.format(approval_id), approve)
     assert (refused.status_code, refused.json()) == (403, {"detail": WHY_NOT[Refusal.OWN_WORK]})

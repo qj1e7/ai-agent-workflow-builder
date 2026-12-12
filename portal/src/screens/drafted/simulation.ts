@@ -23,6 +23,8 @@ export const SIMULATING = 'Trying it on practice systems.'
 export const NOT_FINISHED = 'It didn’t finish on practice systems in time, so there is no result.'
 /** A pass never stands in for the real test run, so every result says what Deploy to live still does (ADR 0061). */
 export const STILL_TESTS_DEPLOY = 'Deploy to live tests it once more first. That test changes nothing.'
+/** On an approval page Deploy to live was pressed already, so the last test comes after the yes (walk, 12 Dec 2026). */
+export const TESTED_ONCE_APPROVED = 'Once it’s approved, it’s tested once more before it goes live. That test changes nothing.'
 export const YOU_DECIDE_DEPLOY = 'A failed case doesn’t stop Deploy to live. You decide.'
 export const EXPECTED = 'Expected:'
 export const HAPPENED = 'What happened:'
