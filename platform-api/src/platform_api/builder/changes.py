@@ -982,9 +982,7 @@ class Changes:
         now = schedule_of(after, self._zone)
         if self._schedules is None or now is None or now == schedule_of(before, self._zone):
             return
-        await keep_owner_a_party(
-            self._db, self._schedules, use_case_id, version, now, person.user_id
-        )
+        await keep_owner_a_party(self._db, self._schedules, use_case_id, version, person.user_id)
         await self._schedules.save(UseCaseId(use_case_id), now, person)
 
     async def keep_refined(

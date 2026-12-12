@@ -1288,9 +1288,9 @@ class Builder:
         """Publishes what `decide` makes of the versions, and saves its schedule. The builder
         cannot write orchestration's schedules, so the schedule is saved in its own transaction,
         before the version's commits. A save that fails leaves no version naming it. Before
-        that, whoever owned the schedule the save takes over joins the authors of the version in
-        use, in a transaction of its own (`keep_owner_a_party`), and the version this publishes
-        keeps them.
+        that, whoever owned the schedule this saves over or turns off joins the authors of the
+        version in use, in a transaction of its own (`keep_owner_a_party`), and the version
+        this publishes keeps them.
 
         If the version's commit is lost after the schedule saved, the schedule runs on with no
         version naming it until the change is made again. Whether anything changed is judged
@@ -1335,7 +1335,6 @@ class Builder:
                 self._schedules,
                 use_case_id,
                 row["current_version"],
-                decided.after,
                 principal.user_id,
             )
             relaid_draft = False
