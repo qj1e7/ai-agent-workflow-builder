@@ -498,7 +498,7 @@ I4 in the drafter branch's handoff. Until now a change to a live workflow (ADR 0
 - **When it is offered.** On a change that was read back and checked (Done in the sandbox), while all of these hold:
   - Its candidate's try on practice systems is done, and at least one case failed.
   - Its candidate is graded safe, and it has not been sent for approval, gone live, been declined or been discarded.
-  - No refinement of this change is going, and this candidate was never refined before. A candidate a fix no longer holds counts as never refined: Edit in the sandbox puts back the copy without the fix (I15), so Done with no edit brings back the candidate the fix started from, and Fix it for me is offered again. A start the AI service never took tried nothing, and a fix that ran out of time kept nothing, so either can be pressed again. A fix whose time ran out while its version was laid out is never kept. Once Deploy to live is pressed, no fix shows as going, since none can be kept then.
+  - No refinement of this change is going, and this candidate was never refined before. A candidate a fix no longer holds counts as never refined: Edit in the sandbox puts back the copy without the fix (I15), so Done with no edit brings back the candidate the fix started from, and Fix it for me is offered again. A start the AI service never took tried nothing, and a fix that ran out of time kept nothing, so either can be pressed again. A fix whose time ran out while its version was laid out is never kept. A fix that ended with nothing kept holds its candidate only while the practice result it worked from is the one shown: once the candidate is tried on practice systems again, as a result an older grade graded is, Fix it for me is offered again (amended 12 Dec 2026). A draft's Refine it follows the same rule. Once Deploy to live is pressed, no fix shows as going, since none can be kept then.
   - A plan holds the candidate, so the button is never shown only to answer "This change can’t be fixed here."
   - Simulation mode's model is on and an AI model is connected, as for refining a draft (ADR 0054, section 7).
   - The person is an Operator who may press Deploy to live on the change.
@@ -512,7 +512,7 @@ I4 in the drafter branch's handoff. Until now a change to a live workflow (ADR 0
 **Risks.**
 
 - **The AI edits a person's change.** The refined blocks ride along with the change's own edits. Guards: the refinement changes only the blocks where a case failed, the panel and the Approver's page list everything that differs from the version in use, and the approval covers the new candidate's digest.
-- **Cost.** Each candidate can be refined once, so one change costs at most one refinement's $2 for each Done.
+- **Cost.** Each candidate can be refined once on each practice result, so one change costs at most one refinement's $2 for each Done, and again only when its candidate is tried on practice systems again, which for a change happens only when what the grade rests on changes. A draft's Test run tries it again, so an Operator may refine a draft once after each Test run.
 
 **Tests (amended 9 Dec 2026).**
 
