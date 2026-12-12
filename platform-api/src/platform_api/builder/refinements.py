@@ -25,7 +25,7 @@ failed on may come back unchanged once every case passed, and then nothing new i
 turns on, nothing is written, and no approval is skipped."""
 
 import logging
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 from typing import Any, Final, Literal, LiteralString, Protocol, cast
@@ -119,6 +119,11 @@ NOT_TAKEN: Final = "not_taken"
 """Why a refinement the agent runtime never took ended, kept by platform-api alone: its event is
 the log's hand-back that gave up."""
 OTHERWISE: Final = "Nothing it tried passed every case."
+NOTHING_TRIED: Final = "It stopped before it tried a change."
+NO_BLOCK_NAMED: Final = "No case that failed showed which block to change."
+NO_NEW_CASE: Final = "It found no new case that reaches every block."
+PASSED_NOT_KEPT: Final = "A change passed every case, but it stopped before keeping it."
+CANT_CHECK: Final = "It tried a change the platform can’t check."
 REFINE_AGAIN: Final = "To refine it again, ask for a change first."
 """A refined draft is never refined again. A change makes a new draft, which can be."""
 CALL_COLUMNS: Final[Mapping[ModelCall, LiteralString]] = {
@@ -183,6 +188,53 @@ class RefineRow:
     @property
     def ended(self) -> bool:
         return self.proposed_at is not None or self.handed_back_at is not None
+
+
+@dataclass(frozen=True)
+class Tried:
+    """What a refinement that ended tried, from its events."""
+
+    drafted: bool
+    """Whether the Fix drafter was asked for a change."""
+    widened_by: str | None
+    """How a change went too far, when that ended it."""
+
+
+async def tried(conn: Connection, events: LiteralString, fix_id: str) -> Tried:
+    """`events` is the table that keeps the refinement's events."""
+    rows = await (
+        await conn.execute(
+            f"SELECT kind, data FROM {events} WHERE fix_id = %s AND (kind = 'fix_handed_back'"
+            " OR (kind = 'fix_handoff' AND data->>'to' = 'fix_drafter'))",
+            (fix_id,),
+        )
+    ).fetchall()
+    backs = [cast(Mapping[str, Any], r["data"]) for r in rows if r["kind"] == "fix_handed_back"]
+    widened_by = backs[0].get("widened_by") if backs else None
+    return Tried(any(r["kind"] == "fix_handoff" for r in rows), widened_by)
+
+
+def gave_up_why(
+    why: str,
+    done: Tried,
+    rounds: Sequence[RefinementRoundView],
+    simulated: Mapping[str, Mapping[str, Any]],
+) -> str:
+    """Why a refinement gave up, in words true of what it tried (walk of 12 Dec 2026): one that
+    never asked for a change never says a change didn't pass, and one whose change passed every
+    case never says nothing did."""
+    if why == "widened" and done.widened_by == "cant_check":
+        return CANT_CHECK
+    if why == "no_progress" and not done.drafted:
+        return NO_NEW_CASE
+    if why == "gave_up" and not done.drafted:
+        graded = [r for grades in simulated.values() for r in grades.values()]
+        failed = [r for r in graded if r.get("verdict") == "failed"]
+        named = any(r.get("step") for r in failed)
+        return NO_BLOCK_NAMED if failed and not named else NOTHING_TRIED
+    if why == "gave_up" and any(r.passed == r.scenarios for r in rounds):
+        return PASSED_NOT_KEPT
+    return WHY_SAID.get(why, OTHERWISE)
 
 
 def proven(results: Mapping[str, Mapping[str, Any]] | None) -> bool:
@@ -371,7 +423,8 @@ class Refinements:
                 said = UNCHANGED_SAID
             case "gave_up":
                 why = row.handed_back_why or "time_limit"
-                said = GAVE_UP_SAID.format(why=WHY_SAID.get(why, OTHERWISE))
+                done = await tried(conn, "builder.drafted_refinement_events", row.fix_id)
+                said = GAVE_UP_SAID.format(why=gave_up_why(why, done, rounds, row.simulated))
             case _:
                 said = REFINING_SAID
         return RefinementView(

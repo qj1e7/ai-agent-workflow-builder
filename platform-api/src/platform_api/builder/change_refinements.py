@@ -50,7 +50,6 @@ from platform_api.builder.refinements import (
     MOST_NAMED,
     NOT_STORED,
     NOT_TAKEN,
-    OTHERWISE,
     OUTSIDE,
     REFINE_TIME_LIMIT,
     SETTING,
@@ -63,7 +62,9 @@ from platform_api.builder.refinements import (
     checked_case,
     event_key,
     failed_at,
+    gave_up_why,
     proven,
+    tried,
 )
 from platform_api.builder.simulation_views import SimulationView
 from platform_api.builder.simulations import Simulations
@@ -334,7 +335,8 @@ class ChangeRefinements:
                 said = UNCHANGED_SAID
             case "gave_up":
                 why = row.handed_back_why or "time_limit"
-                said = GAVE_UP_SAID.format(why=WHY_SAID.get(why, OTHERWISE))
+                done = await tried(conn, "builder.change_refinement_events", row.fix_id)
+                said = GAVE_UP_SAID.format(why=gave_up_why(why, done, rounds, row.simulated))
             case _:
                 said = FIXING_SAID
         return RefinementView(

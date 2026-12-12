@@ -23,6 +23,8 @@ from platform_api.builder.fix_parts import (
 )
 from platform_api.builder.fixes import NotStored
 from platform_api.builder.refinements import (
+    CANT_CHECK,
+    NO_NEW_CASE,
     NOT_TAKEN,
     NOTHING_TO_REFINE,
     OUTSIDE,
@@ -38,7 +40,12 @@ from platform_api.builder.refinements import (
     refined_said,
 )
 from platform_api.db import Database
-from platform_api.monitoring import FixHandedBackData, FixProposedData, FixRoundData
+from platform_api.monitoring import (
+    FixHandedBackData,
+    FixHandoffData,
+    FixProposedData,
+    FixRoundData,
+)
 from platform_api.orchestration import (
     AgentRejected,
     AgentUnavailable,
@@ -446,6 +453,33 @@ async def test_its_events_keep_a_fix_s_rules_by_the_drafted_workflow(lab: Lab):
     assert shown["state"] == "gave_up"
     assert shown["said"] == f"I couldn’t refine it. {WHY_SAID['widened']}"
     assert shown["rounds"] == [{"round": 1, "passed": 1, "scenarios": 2}]
+
+
+async def test_a_gap_no_new_case_could_reach_says_so_not_that_a_change_failed(lab: Lab):
+    """Walk of 12 Dec 2026: Refine it, for a block no case reached. The writer's new cases played
+    like the ones held, so it ended for no progress with no change asked for. The card said "A
+    change didn't make more cases pass or get further." It now says what happened."""
+    view = await lab.checked()
+    await lab.refine(view)
+    drafted_id, fix_id = view["drafted_id"], lab.runtime.started[0].request.fix_id
+    for data in (
+        FixHandoffData(fix_id=fix_id, handoff=1, to="scenario_writer", found="kept"),
+        FixHandoffData(fix_id=fix_id, handoff=2, to="scenario_writer", found="refused"),
+        FixHandedBackData(fix_id=fix_id, why="no_progress"),
+    ):
+        assert await lab.refinements.note(drafted_id, fix_id, data) is None
+    shown = (await lab.bench.read(drafted_id, "alice"))["refinement"]
+    assert shown["said"] == f"I couldn’t refine it. {NO_NEW_CASE}"
+
+
+async def test_a_change_the_platform_can_t_check_is_not_called_too_wide(lab: Lab):
+    view = await lab.checked()
+    await lab.refine(view)
+    drafted_id, fix_id = view["drafted_id"], lab.runtime.started[0].request.fix_id
+    back = FixHandedBackData(fix_id=fix_id, why="widened", widened_by="cant_check")
+    assert await lab.refinements.note(drafted_id, fix_id, back) is None
+    shown = (await lab.bench.read(drafted_id, "alice"))["refinement"]
+    assert shown["said"] == f"I couldn’t refine it. {CANT_CHECK}"
 
 
 async def test_past_its_deadline_only_the_hand_back_for_time_is_kept(lab: Lab):
