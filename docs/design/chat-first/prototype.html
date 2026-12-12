@@ -1047,7 +1047,8 @@ button.dneeds .dcount { background: #ffd7d2; color: #7d1209; }
       <button type="button" data-t="morning">Morning check</button><button type="button" data-t="words">Ask in my words</button><button type="button" data-t="edit">Change by talking</button><button type="button" data-t="cant">Something it can’t do</button><button type="button" data-t="decline">Bob declines</button><button type="button" data-t="browse">Browse</button><button type="button" data-t="n8n">Change in the sandbox</button><button type="button" data-t="draft">Draft a workflow</button><button type="button" data-t="setupyes">Bob approves a draft</button><button type="button" data-t="setupoff">Bob opens a draft, Slack not added</button><button type="button" data-t="setupsent">Bob opens a draft Carol sent</button><button type="button" data-t="psetup">Bob approves a set-up</button><button type="button" data-t="chgyes">Bob approves a change</button><button type="button" data-t="access">Access review</button><button type="button" data-t="apoff">Bob turns approval off</button><button type="button" data-t="explain">Explain</button><button type="button" data-t="arun">Bob reviews an access review</button><button type="button" data-t="syschg">A system’s address changed</button>
     </div></div>
     <div class="ctl"><span class="lbl" id="finder-l">Repository finder</span><div class="seg" id="finderSeg" role="group" aria-labelledby="finder-l"><button type="button" data-finder="one">One match</button><button type="button" data-finder="several">Several</button><button type="button" data-finder="none">None</button><button type="button" data-finder="looking">Looking</button><button type="button" data-finder="slow">Slow</button><button type="button" data-finder="reach">Can’t reach GitHub</button><button type="button" data-finder="unchecked">Not checked</button><button type="button" data-finder="operator">Not an Operator</button></div></div>
-    <div class="ctl"><span class="lbl" id="cause-l">Why it stopped</span><div class="seg" id="causeSeg" role="group" aria-labelledby="cause-l"><button type="button" data-cause="quiet">No answer</button><button type="button" data-cause="moved">A field moved</button><button type="button" data-cause="refused">Refused the read</button><button type="button" data-cause="model">AI model refused</button></div></div>
+    <div class="ctl"><span class="lbl" id="cause-l">Why it stopped</span><div class="seg" id="causeSeg" role="group" aria-labelledby="cause-l"><button type="button" data-cause="quiet">No answer</button><button type="button" data-cause="moved">A field moved</button><button type="button" data-cause="refused">Refused the read</button><button type="button" data-cause="model">AI model refused</button><button type="button" data-cause="taken">Name taken</button></div></div>
+    <div class="ctl"><span class="lbl" id="rmv-l">React’s repository</span><div class="seg" id="rmvSeg" role="group" aria-labelledby="rmv-l"><button type="button" data-rmv="same">In place</button><button type="button" data-rmv="moved">Moved</button></div></div>
     <div class="ctl"><span class="lbl" id="fixp-l">Fix it for me</span><div class="seg" id="fixSeg" role="group" aria-labelledby="fixp-l"><button type="button" data-fixplan="ready">Ready</button><button type="button" data-fixplan="fails">Test fails</button><button type="button" data-fixplan="back">Handed back</button><button type="button" data-fixplan="change">Of a change</button><button type="button" data-fixplan="off">Off here</button></div></div>
     <button class="btn ghost sm" id="reset" type="button">Start over</button>
   </div>
@@ -1133,6 +1134,7 @@ button.dneeds .dcount { background: #ffd7d2; color: #7d1209; }
       <li>On a draft, a question about a place shows names from the real system as chips, and “Paste a link”. Draft “Remove leavers from GitLab” to see it.</li>
       <li>Before Deploy to live, “Checks before sending” has one line per check, with chips to fix a miss. Deploy to live shows only when every check passes.</li>
       <li>A repository that moved on GitHub passes its check, which says where it went. Draft “React releases to Slack” to see “facebook/react moved to react/react.”</li>
+      <li>A live workflow stays on the repository that was approved, by GitHub’s id (ADR 0065). Set “React’s repository” to “Moved”: the React release check keeps running, and its page and Alice’s Needs you say “facebook/react moved to react/react. It still reads the same repository.” Set “Why it stopped” to “Name taken” and open the run: another repository has the approved name, so the read stopped before reading anything, and Change it is the one next step.</li>
     </ul>
   </section>
   <section class="read" aria-labelledby="h-sync">
@@ -1444,7 +1446,13 @@ const moved = () => W.cause === 'moved';
 const refused = () => W.cause === 'refused';
 /* 'model': the AI model's provider refused the agents' call, for example because its credit is used up. Every call is refused the same way until someone fixes it there, so Safe to retry never promises a retry will work (walk, 12 Dec 2026). */
 const modelRefused = () => W.cause === 'model';
-const stopWhy = () => (moved() ? 'GitHub answered without the “tag” field' : refused() ? 'GitHub refused the read' : modelRefused() ? 'The AI model refused the call' : 'GitHub didn’t answer');
+/* 'taken': the approved name fastapi/fastapi now leads to a different GitHub repository, so the read stops before reading anything from it. A retry stops again, so Change it is the one next step, as for 'refused' (ADR 0065). */
+const taken = () => W.cause === 'taken';
+const TAKEN = 'fastapi/fastapi is now a different GitHub repository than the one approved, so I read nothing from it.';
+/* RMOVED: facebook/react, which the React release check reads, moved to react/react after Bob approved it. The same repository, by GitHub's id, so it keeps reading it, and the workflow's page and Needs you say so until a version that reads react/react goes live (ADR 0065). */
+let RMOVED = false;
+const RMOVED_LINE = 'facebook/react moved to react/react. It still reads the same repository.';
+const stopWhy = () => (moved() ? 'GitHub answered without the “tag” field' : taken() ? nw('Another repository has the approved name') : refused() ? 'GitHub refused the read' : modelRefused() ? 'The AI model refused the call' : 'GitHub didn’t answer');
 /* 'off': Fix it for me isn't turned on here. Where it would be offered, the one line says so in place of the button, and nobody else reads anything (12 Dec 2026). */
 let FIXPLAN = 'ready';
 /* 'change': the run that stopped was the test run of Carol's change, so the fix starts from her version and its page leads with
@@ -1480,6 +1488,7 @@ function needs() {
   if (W.user === 'bob') return [...fixNeeds(), ...arNeeds(), ...rdNeeds(), ...(W.appr === 'waiting' ? [{ g: 'now', t: '<b>FastAPI upgrade ticket</b> needs your approval', s: '<b>FastAPI ticket</b> needs your approval', sub: 'Upgrade FastAPI from 0.115.2 to 0.121.0', go: 'Review and decide', open: 'appr', tone: 'wait' }] : []), ...setupNeeds()];
   const l = [];
   if (W.order.includes('fastapi') && W.stage === 'stopped' && !W.paused.fastapi) l.push({ g: 'now', t: '<b>FastAPI release check</b> stopped at 8:00', s: '<b>FastAPI check</b> stopped', sub: stopWhy(), go: 'Open the run', open: 'run', tone: 'err' });
+  if (RMOVED && W.order.includes('react')) l.push({ g: 'set', t: '<b>React release check</b> reads a repository that moved', s: '<b>React check</b> repository moved', sub: nw(RMOVED_LINE), go: 'Open the workflow', open: 'wf:react', tone: 'wait' });
   if (!W.gone.langserve) l.push({ g: 'set', t: '<b>LangServe</b> can’t be found on GitHub', s: '<b>LangServe</b> not found', open: 'soft:langserve', tone: 'wait' });
   if (W.key) l.push({ g: 'set', t: '<b>Jira key</b> expires Friday', s: '<b>Jira key</b> expires Friday', open: 'key', tone: 'wait' });
   return l;
@@ -1729,7 +1738,7 @@ async function fixOn() {
 }
 
 /* ---------- The stopped run, with the troubleshooter’s answers ---------- */
-const STOP_LOG = () => (moved() ? 'Read release couldn’t find the field “tag” in GitHub’s answer. Stopped before anything was written.' : refused() ? 'In “Read release”, GitHub refused the read. Check GitHub’s key on Settings, Systems. Stopped before anything was written.' : modelRefused() ? 'The AI model refused the call, so the agents couldn’t finish. Stopped before anything was written.' : 'GitHub didn’t answer in 30 seconds. Stopped before anything was written.');
+const STOP_LOG = () => (moved() ? 'Read release couldn’t find the field “tag” in GitHub’s answer. Stopped before anything was written.' : taken() ? `${TAKEN} Stopped before anything was written.` : refused() ? 'In “Read release”, GitHub refused the read. Check GitHub’s key on Settings, Systems. Stopped before anything was written.' : modelRefused() ? 'The AI model refused the call, so the agents couldn’t finish. Stopped before anything was written.' : 'GitHub didn’t answer in 30 seconds. Stopped before anything was written.');
 const FOUND = 'Found 0.121.0. You run 0.115.2.';
 const QA = {
   stopped: [['What happened', 'GitHub didn’t answer at 8:00.'], ['Affected', 'Nothing. No ticket was written.'], ['Safe to retry', 'Yes. GitHub is answering again.']],
@@ -1743,8 +1752,9 @@ const TODAY = { get stopped() { return stopWhy(); }, retrying: 'Retrying', waiti
 const RUNPILL = { stopped: ['Stopped', 'err'], retrying: ['Running', 'run'], waiting: ['Waiting for approval', 'wait'], writing: ['Approved by Bob', 'run'], done: ['Done', 'ok'], declined: ['Declined', 'idle'] };
 const QA_MOVED = [['What happened', 'GitHub answered, but the “Read release” block couldn’t find the field “tag”.'], ['Affected', 'Nothing. No ticket was written.'], ['Safe to retry', 'No. It would stop in the same place.']];
 const QA_REFUSED = [['What happened', 'In “Read release”, GitHub refused the read. Check GitHub’s key on Settings, Systems.'], ['Affected', 'Nothing. No ticket was written.'], ['Safe to retry', 'No. This kind of stop can’t be retried. Change the query or setting through a sandbox copy.']];
+const QA_TAKEN = [['What happened', TAKEN], ['Affected', 'Nothing. No ticket was written.'], ['Safe to retry', 'No. It would stop in the same place. Change the repository through a sandbox copy.']];
 const QA_MODEL = [['What happened', 'The AI model refused the call, so the agents couldn’t finish.'], ['Affected', 'Nothing. No ticket was written.'], ['Safe to retry', 'Yes. Wait until the AI model works again. A retry before then is refused the same way. Nothing was written, so a retry is safe.']];
-const qaHTML = () => (W.stage === 'stopped' && moved() ? QA_MOVED : W.stage === 'stopped' && refused() ? QA_REFUSED : W.stage === 'stopped' && modelRefused() ? QA_MODEL : QA[W.stage]).map(([k, v]) => `<div><dt>${k}</dt><dd>${k === 'Result' && W.stage === 'declined' ? `Bob declined${W.reason ? `: ${lower(W.reason)}` : ''}. Nothing was written.` : v}</dd></div>`).join('');
+const qaHTML = () => (W.stage === 'stopped' && moved() ? QA_MOVED : W.stage === 'stopped' && refused() ? QA_REFUSED : W.stage === 'stopped' && taken() ? QA_TAKEN : W.stage === 'stopped' && modelRefused() ? QA_MODEL : QA[W.stage]).map(([k, v]) => `<div><dt>${k}</dt><dd>${k === 'Result' && W.stage === 'declined' ? `Bob declined${W.reason ? `: ${lower(W.reason)}` : ''}. Nothing was written.` : v}</dd></div>`).join('');
 const runCard = () => `<div class="card" data-live="run" data-spec="run">
   <div class="c-head"><b>FastAPI release check</b><span class="pill" data-live="run-pill"></span></div>
   ${runLine()}
@@ -1827,7 +1837,7 @@ const stageHTML = () => `<div class="stage-wrap"><div class="stage" data-stage>
   <div class="hub"><span data-hub></span><p class="hub-who">Planner</p></div>
   <ol class="talk" data-talk aria-label="What the agents said"></ol>
   <ol class="stations" data-stations aria-label="Steps"></ol>
-  <p class="sysdot" data-sys hidden style="left:calc(20% - 150px);top:242px">${ICON.code}${nw(moved() ? 'GitHub, no “tag” field' : refused() ? 'GitHub, refused' : modelRefused() ? 'AI model, refused' : 'GitHub, no answer')}</p>
+  <p class="sysdot" data-sys hidden style="left:calc(20% - 150px);top:242px">${ICON.code}${nw(moved() ? 'GitHub, no “tag” field' : taken() ? 'GitHub, another repository' : refused() ? 'GitHub, refused' : modelRefused() ? 'AI model, refused' : 'GitHub, no answer')}</p>
   <section class="fix" data-fix hidden aria-label="AI troubleshooter" style="--dl:2.4s">${fw('trouble', 52)}<div><p class="fix-who">AI troubleshooter</p><dl class="qa" data-live="run-qa"></dl><span class="c-act" data-live="run-act"></span><div class="fx" data-live="run-fix" hidden></div></div></section>
   <ul class="key" aria-label="Key"><li><i class="ok"></i>Done</li><li><i class="run"></i>${nw('At work')}</li><li><i class="wait"></i>${nw('Waits for a person')}</li><li><i class="stop"></i>Stopped</li><li><i class="todo"></i>${nw('Not reached yet')}</li></ul>
 </div></div>`;
@@ -2455,7 +2465,7 @@ function patchRun(el) {
   $$('[data-live="run-now"]', el).forEach((p) => { p.innerHTML = runNowHTML(); });
   $$('[data-stage]', el).forEach((s) => { patchStage(s); stageRO?.observe(s); });
   setFace(el, 'trouble', TR_FACE[W.stage]);
-  $$('[data-live="run-act"]', el).forEach((p) => { p.innerHTML = W.stage === 'stopped' && canEdit() ? (refused() ? '<button class="btn" type="button" data-toast="Opens a sandbox copy of the workflow, where the read can change.">Change it</button>' : `<button class="btn ghost" type="button" data-toast="Sent to support with this run attached. The reply will show here.">Report to support</button>${moved() ? '' : '<button class="btn retry" type="button">Retry</button>'}`) : ''; });
+  $$('[data-live="run-act"]', el).forEach((p) => { p.innerHTML = W.stage === 'stopped' && canEdit() ? (refused() || taken() ? '<button class="btn" type="button" data-toast="Opens a sandbox copy of the workflow, where the read can change.">Change it</button>' : `<button class="btn ghost" type="button" data-toast="Sent to support with this run attached. The reply will show here.">Report to support</button>${moved() ? '' : '<button class="btn retry" type="button">Retry</button>'}`) : ''; });
   $$('[data-live="run-fix"]', el).forEach(patchFix);
 }
 function patchAppr(el) {
@@ -2613,6 +2623,7 @@ function patchWf(el) {
   else if (id === 'fastapi' && W.rd === 'on') { b.dataset.tone = 'ok'; b.innerHTML = `<span class="okline">${ICON.check}${rdDoneLine()}</span>`; }
   else if (W.chg && W.chg.id === id && W.chg.status === 'sent') b.innerHTML = `<span>${nw(`A change waits for an Approver. Version ${W.wf[id].ver} keeps running until then.`)}</span><button class="btn ghost sm" type="button" data-open="chg:${id}">${nw('See what changed')}</button>`;
   else if (W.paused[id]) b.innerHTML = '<span>Paused. It won’t run until you resume it.</span>';
+  else if (RMOVED && id === 'react') b.innerHTML = `<span>${nw(RMOVED_LINE)}</span>`;
   else if (!full && id === 'fastapi' && (W.stage === 'stopped' || W.stage === 'waiting')) { b.dataset.tone = s; b.innerHTML = `<span>${W.stage === 'stopped' ? 'Stopped today at 8:00.' : 'Waiting for Bob to approve.'}</span><button class="btn sm" type="button" data-open="run">Open the run</button>`; }
   else b.innerHTML = '';
   const today = $('[data-live="wf-today"]', el);
@@ -5052,14 +5063,16 @@ const whoNow = () => $('#whoSeg [aria-pressed="true"]')?.dataset.u || 'alice';
 $('#speed').addEventListener('click', (e) => { const b = e.target.closest('button'); if (b) setSpeed(parseFloat(b.dataset.k)); });
 $('#tasks').addEventListener('click', (e) => { const b = e.target.closest('button'); if (b) playTask(b.dataset.t); });
 $('#whoSeg').addEventListener('click', (e) => { const b = e.target.closest('button'); if (b) { press($('#tasks'), 'data-t', ''); scene(whoWorld(b.dataset.u, true), true); } });
+$('#rmvSeg').addEventListener('click', (e) => { const b = e.target.closest('button'); if (b) { press($('#rmvSeg'), 'data-rmv', b.dataset.rmv); RMOVED = b.dataset.rmv === 'moved'; scene(whoWorld(whoNow()), true); } });
 $('#causeSeg').addEventListener('click', (e) => { const b = e.target.closest('button'); if (b) { press($('#causeSeg'), 'data-cause', b.dataset.cause); press($('#tasks'), 'data-t', ''); scene(whoWorld(whoNow()), true); } });
 $('#fixSeg').addEventListener('click', (e) => { const b = e.target.closest('button'); if (b) { FIXPLAN = b.dataset.fixplan; press($('#fixSeg'), 'data-fixplan', FIXPLAN); refresh(); } });
 press($('#fixSeg'), 'data-fixplan', FIXPLAN);
 press($('#causeSeg'), 'data-cause', 'quiet');
+press($('#rmvSeg'), 'data-rmv', 'same');
 /* What the software finder says, for the Planner's card: one clear match, several, none, still looking, slow, or a trouble (25 Nov). */
 $('#finderSeg').addEventListener('click', (e) => { const b = e.target.closest('button'); if (!b) return; W.finder = b.dataset.finder; press($('#finderSeg'), 'data-finder', W.finder); $$('[data-parts]').forEach(patchParts); });
 press($('#finderSeg'), 'data-finder', 'one');
-$('#reset').addEventListener('click', () => { SYSX = false; W.rd = ''; W.ar = ''; press($('#tasks'), 'data-t', ''); resetConn(); scene(whoWorld(whoNow()), true); });
+$('#reset').addEventListener('click', () => { SYSX = false; RMOVED = false; press($('#rmvSeg'), 'data-rmv', 'same'); W.rd = ''; W.ar = ''; press($('#tasks'), 'data-t', ''); resetConn(); scene(whoWorld(whoNow()), true); });
 $('#composer').addEventListener('submit', (e) => {
   e.preventDefault();
   if (playing) return;
