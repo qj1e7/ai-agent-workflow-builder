@@ -6,7 +6,7 @@ import type { ChangeView, RefinementView, WorkflowChangeOut } from '../../api/ty
 import { Button, ButtonLink } from '../../ui/Button'
 import { CheckLines } from '../drafted/ChecksBeforeDeploy'
 import { roundWords } from '../drafted/Refinement'
-import { NO_TRY_AGAIN, SimulationResult } from '../drafted/SimulationResult'
+import { NO_TRY_AGAIN, SimulationResult, TryAgainButton } from '../drafted/SimulationResult'
 import { IconAlert, IconExternal, IconLock, IconPencil } from '../../ui/icons'
 import { curly, EDIT_IN_SANDBOX, KEEP_THE_CHANGE, WHAT_CHANGED, YES_DISCARD } from '../drafted/drafted'
 import { APPROVAL_OFF_WORDS, changeLink, changeWords, DEPLOY_TO_LIVE, DISCARD, DONE_IN_SANDBOX, FIX_IT_FOR_ME, FIX_NEVER, KEEPS_RUNNING, leadingPress, openWords, SEE_WHAT_CHANGED, showsChange, SURE_DISCARD } from './sandboxChange'
@@ -95,7 +95,8 @@ const MARK = { wait: IconLock, bad: IconAlert, off: IconPencil } as const
 /**
  * What the newest change says, in the platform's words, and the buttons the platform offers for it: Done, Deploy to live and
  * Discard, each only when it says so. `primary` says whether its main button is the page's one main button. A sent change links to the approval that holds what changed.
- * A checked change shows its cases on practice systems with their marks, a failed one in view, as the draft card does. Under a
+ * A checked change shows its cases on practice systems with their marks, a failed one in view, as the draft card does. A practice run
+ * with no result says so in the banner's line, with Try again under it while the platform offers it (I21). Under a
  * failed case, Fix it for me, while the platform offers it, and how a fix stands once one started (ADR 0055, amended 9 Dec 2026).
  * Done on a Planner-built draft makes the draft's next version and ends the change, so the panel leaves and `say` tells which version.
  */
@@ -122,6 +123,11 @@ export function ChangeBanner({ useCaseId, offer, primary, say }: BannerProps) {
           <SimulationResult simulation={{ ...change.simulation, can_try_again: false }} tryAgain={NO_TRY_AGAIN} onWorkflowPage closing={change.can_deploy ? 'deploy' : 'none'} />
         </div>
       ) : null}
+      {change.state === 'checked' && change.simulation?.can_try_again ? (
+        <div className={styles['bannerMore']}>
+          <TryChangeAgain useCaseId={useCaseId} changeId={change.change_id} />
+        </div>
+      ) : null}
       {change.refinement && (change.state === 'read_back' || change.state === 'checked') ? <ChangeFix useCaseId={useCaseId} change={change} refinement={change.refinement} /> : null}
       {/* I3: what changed, one line each, under the practice result and before Deploy to live is pressed. The platform's own lines, the
           ones the Approver's page lists, so both pages say the same thing, then what Fix it for me set (I27). No heading. */}
@@ -139,6 +145,12 @@ export function ChangeBanner({ useCaseId, offer, primary, say }: BannerProps) {
       ) : null}
     </div>
   )
+}
+
+/** Try again on a change's practice run that got no answer or didn't finish. The banner's line above it says which. */
+function TryChangeAgain({ useCaseId, changeId }: { readonly useCaseId: string; readonly changeId: string }) {
+  const press = useChangePress(useCaseId, changeId)
+  return <TryAgainButton tryAgain={{ pending: press.isPending, press: (outcome) => whenAnswered(press.mutateAsync('practice'), outcome) }} label="Try again" />
 }
 
 /**

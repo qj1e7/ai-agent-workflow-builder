@@ -127,6 +127,20 @@ async def deploy_a_change(
 
 
 @router.post(
+    "/changes/{change_id}/simulation",
+    description="Try again: tries the change on practice systems again once its last try got no "
+    "answer or didn't finish (ADR 0054). Only while it is checked: once Deploy to live was "
+    "pressed, its practice result stays as it is (ADR 0061). It answers at once with the try "
+    "running. 409, with words to show, when there is nothing to try again or it is being tried.",
+    responses={**OPERATORS_ONLY, 404: error_response(NO_SUCH_CHANGE), **REFUSED},
+)
+async def try_a_change_again(
+    change_id: str, principal: WorkflowOperator, changes: CurrentChanges
+) -> ChangeView:
+    return _answered(await _here(changes).try_again(change_id, principal), NO_SUCH_CHANGE)
+
+
+@router.post(
     "/changes/{change_id}/discard",
     description="Drops a change nobody has decided on yet, and its sandbox copy. The live version "
     "stays as it is.",

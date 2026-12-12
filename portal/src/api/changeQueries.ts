@@ -56,9 +56,9 @@ export function useOpenChange(useCaseId: string) {
   })
 }
 
-type Press = 'done' | 'deploy' | 'discard' | 'fix'
+type Press = 'done' | 'deploy' | 'discard' | 'fix' | 'practice'
 
-/** Done, Deploy to live, Discard and Fix it for me on one change. */
+/** Done, Deploy to live, Discard, Fix it for me and Try again on practice systems on one change. */
 export function useChangePress(useCaseId: string, changeId: string) {
   const client = useApiClient()
   const keep = useKeepChange(useCaseId)
@@ -76,6 +76,8 @@ export function useChangePress(useCaseId: string, changeId: string) {
           return unwrap(await client.POST('/api/v1/changes/{change_id}/discard', params))
         case 'fix':
           return unwrap(await client.POST('/api/v1/changes/{change_id}/refinements', params))
+        case 'practice':
+          return unwrap(await client.POST('/api/v1/changes/{change_id}/simulation', params))
       }
     },
     onSuccess: keep,

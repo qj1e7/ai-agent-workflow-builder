@@ -1044,6 +1044,7 @@ button.dneeds .dcount { background: #ffd7d2; color: #7d1209; }
     <div class="ctl"><span class="lbl" id="speed-l">Speed</span><div class="seg" id="speed" role="group" aria-labelledby="speed-l"><button type="button" data-k="1">1x</button><button type="button" data-k="0.5">2x</button><button type="button" data-k="0">Instant</button></div></div>
     <div class="ctl"><span class="lbl" id="trace-l">Tracing</span><div class="seg" id="trace" role="group" aria-labelledby="trace-l"><button type="button" data-tr="on">On</button><button type="button" data-tr="off">Off</button></div></div>
     <div class="ctl"><span class="lbl" id="sbx-l">Sandbox</span><div class="seg" id="sbxSeg" role="group" aria-labelledby="sbx-l"><button type="button" data-sbx="built">Built</button><button type="button" data-sbx="building">Building</button><button type="button" data-sbx="refused">Refused</button><button type="button" data-sbx="silent">No answer</button><button type="button" data-sbx="none">None here</button></div></div>
+    <div class="ctl"><span class="lbl" id="prac-l">Practice systems</span><div class="seg" id="pracSeg" role="group" aria-labelledby="prac-l"><button type="button" data-prac="answer">Answer</button><button type="button" data-prac="silent">No answer</button></div></div>
     <div class="ctl"><span class="lbl" id="drift-l">Changed outside</span><div class="seg" id="driftSeg" role="group" aria-labelledby="drift-l"><button type="button" data-drift="off">No</button><button type="button" data-drift="on">Yes</button></div></div>
     <div class="ctl"><span class="lbl" id="apv-l">Approval switch</span><div class="seg" id="apvSeg" role="group" aria-labelledby="apv-l"><button type="button" data-apv="on">On</button><button type="button" data-apv="off">Off</button></div></div>
     <div class="ctl"><span class="lbl" id="test-l">Test connection</span><div class="seg" id="testSeg" role="group" aria-labelledby="test-l"><button type="button" data-test="pass">Passes</button><button type="button" data-test="fail">Fails</button></div></div>
@@ -1320,6 +1321,9 @@ function wait(ms) {
 const quiet = (p) => p.catch((e) => { if (e !== STOP) throw e; });
 /* Sketch switches for the sandbox n8n (ADR 0058), kept across scenes. SBX is built, building, refused, silent or none (no sandbox here). DRIFT marks the FastAPI release check as changed outside the platform. */
 let SBX = 'built';
+/* PRAC: whether the practice systems answer a change's try (I21). 'silent': they were busy, so nothing was tried, and the change offers
+   Try again. Done in the sandbox again tries the same copy again too. */
+let PRAC = 'answer';
 let DRIFT = false;
 const drifted = (id) => DRIFT && id === 'fastapi';
 /* SYSX: Jira's address changed and the sweep turned the FastAPI release check off. Deploy to live again puts the same version back, with today's places. W.rd is where that stands: sent (waits for an Approver), deploying, on or declined. */
@@ -2444,7 +2448,12 @@ async function publishEdit() {
   /* I3: after Done, the panel says what changed before Deploy to live: the practice result, then one plain line per change, from the
      same chgLines the Approver's page lists, so both pages say the same thing. No heading, and no raw n8n settings. */
   const said = [...W.chg.lines, ...fixLines(W.chg)].map(([verb, rest]) => `<p class="small">${nw(`${verb} ${rest}`)}</p>`).join('');
-  return pushCard(`<div class="card"><div class="c-head"><b>${nw('Checked on practice systems')}</b><span class="pill">Draft</span></div><p>${n.name}.</p>${simDone('')}<div class="chg-said">${said}</div><div class="c-foot"><span class="c-left"></span><span class="c-act"><button class="btn sm" type="button" data-chgdeploy="${id}">${nw('Deploy to live')}</button></span></div></div>`, 'safety', 'I checked your copy in the sandbox.');
+  /* I21: when the practice systems didn't answer, the card never says it was checked there. It says nothing was tried, with Try again,
+     and Deploy to live stays, as for a failed case: practice blocks nothing, and the Approver reads the same line. */
+  const silent = PRAC === 'silent';
+  const head = silent ? 'Read back from the sandbox' : 'Checked on practice systems';
+  const sim = silent ? `<div data-chgsim><p class="small">${nw('The practice systems didn’t answer, so nothing was tried.')}</p><button class="btn ghost sm" type="button" data-chgpractice>${nw('Try again')}</button></div>` : simDone('');
+  return pushCard(`<div class="card"><div class="c-head"><b data-chghead>${nw(head)}</b><span class="pill">Draft</span></div><p>${n.name}.</p>${sim}<div class="chg-said">${said}</div><div class="c-foot"><span class="c-left"></span><span class="c-act"><button class="btn sm" type="button" data-chgdeploy="${id}">${nw('Deploy to live')}</button></span></div></div>`, 'safety', 'I checked your copy in the sandbox.');
 }
 async function deployChange(id) {
   const n = W.wf[id];
@@ -5254,6 +5263,17 @@ app.addEventListener('click', (e) => {
   if (pick('[data-editor]')) { openEditor(pick('[data-editor]').dataset.editor); return; }
   if (pick('[data-nx-close]')) { closeEditor(); return; }
   if (pick('[data-publish]')) { quiet(publishEdit()); return; }
+  if (pick('[data-chgpractice]')) {
+    const box = pick('[data-chgpractice]').closest('[data-chgsim]');
+    const card = box.closest('.card');
+    box.innerHTML = `<p class="small muted" role="status">${nw('Trying it on practice systems.')}</p>`;
+    quiet(wait(1500).then(() => {
+      if (PRAC === 'silent') { box.innerHTML = `<p class="small">${nw('The practice systems didn’t answer, so nothing was tried.')}</p><button class="btn ghost sm" type="button" data-chgpractice>${nw('Try again')}</button>`; return; }
+      box.outerHTML = simDone('');
+      $('[data-chghead]', card).innerHTML = nw('Checked on practice systems');
+    }));
+    return;
+  }
   if (pick('[data-chgdeploy]')) { quiet(deployChange(pick('[data-chgdeploy]').dataset.chgdeploy)); return; }
   if (pick('[data-delyes]')) { delYes(); return; }
   if (pick('.cv.edit [data-node]')) { selectNode(pick('.cv.edit [data-node]').dataset.node); return; }
@@ -5358,6 +5378,8 @@ $('#nwSeg').addEventListener('click', (e) => { const b = e.target.closest('butto
 function setSbx(v) { SBX = v; press($('#sbxSeg'), 'data-sbx', v); if (paging) renderPage(); refresh(); }
 function setDrift(on) { DRIFT = on; press($('#driftSeg'), 'data-drift', on ? 'on' : 'off'); if (paging) renderPage(); refresh(); }
 $('#sbxSeg').addEventListener('click', (e) => { const b = e.target.closest('button'); if (b) setSbx(b.dataset.sbx); });
+$('#pracSeg').addEventListener('click', (e) => { const b = e.target.closest('button'); if (!b) return; PRAC = b.dataset.prac; press($('#pracSeg'), 'data-prac', PRAC); });
+press($('#pracSeg'), 'data-prac', PRAC);
 $('#driftSeg').addEventListener('click', (e) => { const b = e.target.closest('button'); if (b) setDrift(b.dataset.drift === 'on'); });
 $('#apvSeg').addEventListener('click', (e) => { const b = e.target.closest('button'); if (b && (b.dataset.apv === 'on') !== APPR.on) setAppr(b.dataset.apv === 'on'); });
 press($('#apvSeg'), 'data-apv', 'on');

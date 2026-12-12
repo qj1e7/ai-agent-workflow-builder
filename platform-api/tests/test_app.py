@@ -137,6 +137,7 @@ ROUTES = {
     ("POST", "/api/v1/use-cases/{use_case_id}/changes"),
     ("GET", "/api/v1/changes/{change_id}"),
     ("POST", "/api/v1/changes/{change_id}/done"),
+    ("POST", "/api/v1/changes/{change_id}/simulation"),
     ("POST", "/api/v1/changes/{change_id}/deploy"),
     ("POST", "/api/v1/changes/{change_id}/discard"),
     ("GET", "/internal/v1/runs/{run_id}/jira/tickets"),

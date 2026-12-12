@@ -679,3 +679,11 @@ A deploy can end without going live while its request is still out: the person w
 Where to click: send a draft for approval, then set Who pressed to "No longer an Operator" and open the approval as Bob. For the approved case, set Who pressed first, then approve it as Bob.
 
 New words: "Cancelled before an answer." and, new to the sketch, "The person who pressed Deploy to live is no longer an Operator, so it never went live. An Operator can press Deploy to live again."
+
+## A practice run with no answer, 13 Dec 2026 (I21)
+
+When the practice systems are busy and don't answer a change's try, the change no longer says it was checked on practice systems. It leads with "The practice systems didn’t answer, so nothing was tried." and offers Try again to an Operator. A try that ran out of time leads with "It didn’t finish on practice systems in time, so there is no result." and offers Try again too. Done in the sandbox on the same copy also tries it again. Deploy to live stays, as for a failed case: practice blocks nothing, and the Approver's page shows the same line. Once Deploy to live is pressed, the result stays as it is.
+
+Where to click: set Practice systems to No answer, play "Change in the sandbox" and press Done. Try again shows the same line while No answer is set, and the practice run once Answer is set.
+
+New words: none. Each line is the app's own: "Read back from the sandbox", "The practice systems didn’t answer, so nothing was tried.", "It didn’t finish on practice systems in time, so there is no result.", "Trying it on practice systems." and "Try again".
