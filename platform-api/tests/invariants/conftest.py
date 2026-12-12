@@ -5,7 +5,7 @@
 - P2. No real key is in the sandbox (test_no_real_keys_in_sandbox.py).
 - P3. Every action is logged with who did it (test_actions_logged.py).
 - P4. An Approver never approves their own deploy while the switch is on (test_no_self_approval.py),
-  nor a scheduled run of a draft whose time they set or moved
+  nor a scheduled run of a workflow whose time they set or moved
   (test_no_self_approval_of_a_moved_time.py).
 - P5. A test run writes nothing and posts nothing (test_test_run_writes_nothing.py).
 

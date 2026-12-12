@@ -54,7 +54,7 @@ from platform_api.orchestration.dispatch import (
 )
 from platform_api.orchestration.service import RolesNow
 from platform_api.orchestration.working_hours import EXPIRES_AFTER, after_working_time
-from platform_api.shared import ApprovalId, Digest, Principal, UserId
+from platform_api.shared import ApprovalId, Digest, Principal, Role, UserId
 
 log = logging.getLogger(__name__)
 
@@ -319,6 +319,11 @@ class DeployApprovals:
         async with self._db.transaction("orchestration") as uow:
             request = await _request(uow, approval_id)
             return None if request is None else await self._state(uow, request)
+
+    async def roles_now(self, person: UserId) -> frozenset[Role] | None:
+        """The person's roles on the People list now, or None once they are off it."""
+        async with self._db.transaction("orchestration") as uow:
+            return await self._people.roles_now(uow, person)
 
     async def names(self, ids: Iterable[UserId]) -> dict[UserId, str]:
         """Each person's name on the People list, or "Someone" for one no longer on it."""
