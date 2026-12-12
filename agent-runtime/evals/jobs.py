@@ -2,12 +2,13 @@ import json
 from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any
+from typing import Any, cast
 
 from langchain_core.language_models import BaseChatModel
 from langchain_core.messages import BaseMessage
 from pydantic import BaseModel, ConfigDict
 
+from agent_runtime.drafting import structured
 from evals.checks import Check
 
 CASES = Path(__file__).parent / "cases"
@@ -62,8 +63,7 @@ class Job[C: Case]:
             raw = model.invoke(prompt)
             text = raw.text.strip()
             return Answer(text, text, raw)
-        structured = model.with_structured_output(self.schema(), include_raw=True)
-        reply: dict[str, Any] = structured.invoke(prompt)  # type: ignore[assignment]
+        reply = cast(dict[str, Any], structured(model, self.schema()).invoke(prompt))
         answer = _structured_answer(reply)
         return self.follow_up(model, case, answer, marker) if self.follow_up else answer
 

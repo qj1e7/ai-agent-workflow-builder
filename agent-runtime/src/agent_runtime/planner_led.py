@@ -75,7 +75,7 @@ from agent_runtime.contract import (
     WhichSoftwareAnswer,
     WhyStoppedAnswer,
 )
-from agent_runtime.drafting import UNUSABLE
+from agent_runtime.drafting import UNUSABLE, structured
 from agent_runtime.edits import PAUSES, RESUMES, TURNED, without_workflows
 from agent_runtime.fixed_replies import fixed_reply
 from agent_runtime.free_reply import (
@@ -953,11 +953,8 @@ def read_front(text: str, request: AnswerRequest, chat_for: ChatFor) -> Front | 
     """The rules' reading of `text` and the answer `answer_of` decides from it."""
     try:
         model = chat_for(READ_TIMEOUT_SECONDS)
-        structured = model.with_structured_output(
-            TaskRead, method="function_calling", include_raw=True
-        )
         messages = [_system(ANSWER_SYSTEM, model), HumanMessage(f"The request:\n{text}")]
-        reply = cast(dict[str, Any], structured.invoke(messages))
+        reply = cast(dict[str, Any], structured(model, TaskRead).invoke(messages))
     except Exception as error:
         log.warning("ai_led: the reading failed: %s%s", type(error).__name__, _shape(error))
         return problem_for(error, runs_fall_back=False)

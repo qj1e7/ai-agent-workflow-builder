@@ -6,7 +6,9 @@ in the shape of the schemas below and nothing else (ADR 0023)."""
 import logging
 from typing import Any, Final, cast
 
-from langchain_core.language_models import BaseChatModel
+from langchain_anthropic import ChatAnthropic
+from langchain_core.language_models import BaseChatModel, LanguageModelInput
+from langchain_core.runnables import Runnable
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
 from agent_runtime.contract import (
@@ -295,6 +297,18 @@ def choose_agents(request: ChooseRequest, chat_for: ChatFor) -> ChooseResult:
         return UNUSABLE
 
 
+def structured(model: BaseChatModel, shape: type[BaseModel]) -> Runnable[LanguageModelInput, Any]:
+    """`model` answering in `shape`, with its raw reply beside the parsed one. Claude takes the
+    shape as its own structured output (I27): Claude Sonnet 5.5 refuses a forced tool call, so
+    langchain-anthropic's tool route there only offers the tool, warns on every call, and fails
+    when the model answers in words. Any other model is asked through a forced tool call."""
+    method = "json_schema" if isinstance(model, ChatAnthropic) else "function_calling"
+    return cast(
+        Runnable[LanguageModelInput, Any],
+        model.with_structured_output(shape, method=method, include_raw=True),
+    )
+
+
 def ask_model[A: BaseModel](
     chat_for: ChatFor,
     system: str,
@@ -304,10 +318,9 @@ def ask_model[A: BaseModel](
 ) -> A | ModelProblem:
     try:
         model: BaseChatModel = chat_for(timeout)
-        structured = model.with_structured_output(
-            shape, method="function_calling", include_raw=True
+        reply = cast(
+            dict[str, Any], structured(model, shape).invoke([("system", system), ("human", user)])
         )
-        reply = cast(dict[str, Any], structured.invoke([("system", system), ("human", user)]))
     except Exception as error:
         # Only the type is logged: a provider's words can quote the address or the key.
         log.warning("%s: the model call failed: %s", shape.__name__, type(error).__name__)
