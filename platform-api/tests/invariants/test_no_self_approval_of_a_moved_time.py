@@ -23,9 +23,10 @@ from platform_api.orchestration.people import Person
 from platform_api.orchestration.people_store import PeopleStore
 from platform_api.orchestration.store import Store
 from platform_api.shared import ApprovalId, Digest, Principal, ProposalId, Role, UserId
+from tests.conftest import PostgresUrls
 from tests.invariants.test_only_deployed_runs import first_call
 from tests.support import BOB, NOW
-from tests.test_changes import ChangeLab
+from tests.test_changes import ChangeLab, marking_live_fails
 from tests.test_draft_sandbox_edit import c, edit, now_an_approver, saves_the_time, sent
 from tests.test_n8n_builder import BODY
 from tests.test_n8n_versions import at_seven_thirty, lab, v
@@ -86,6 +87,32 @@ async def test_who_took_the_schedule_over_approves_no_scheduled_run_after_a_chan
     Carol's change then moves the time and goes live, so Carol owns the schedule. Dave, who owned
     it before, stays a party to its scheduled runs, as he was while he owned it, and Bob, who
     took no part, may decide them."""
+    use_case_id, _ = await carol_s_change_moves_the_time_dave_took_over(c)
+    await c.work()
+    view = await c.v.view(use_case_id)
+    assert (view["state"], view["version"], view["schedule"]["owner_name"]) == ("on", 3, "Carol")
+
+    await none_approves_a_scheduled_run(c, use_case_id, ("dave", "carol"))
+
+
+async def test_who_took_the_schedule_over_stays_a_party_when_the_change_went_live_on_a_retry(
+    c: ChangeLab, postgres: PostgresUrls
+):
+    """Marking Carol's change live fails once, after her time was saved. The deploys' worker
+    tries again and finds Carol owning the schedule, and Dave stays a party all the same."""
+    use_case_id, change_id = await carol_s_change_moves_the_time_dave_took_over(c)
+    with marking_live_fails(postgres):
+        await c.work()
+    assert (await c.v.view(use_case_id))["schedule"]["owner_name"] == "Carol"
+    await c.work()
+    assert (await c.change(change_id))["state"] == "live"
+
+    await none_approves_a_scheduled_run(c, use_case_id, ("dave", "carol"))
+
+
+async def carol_s_change_moves_the_time_dave_took_over(c: ChangeLab) -> tuple[str, str]:
+    """Carol's live workflow, whose time Alice set and Dave took over, and Carol's change that
+    moves the time, approved by Bob and tried. Their ids."""
     created = await c.call("carol", "POST", "/api/v1/agent-use-cases", BODY)
     assert created.status_code == 201, created.text
     use_case_id = created.json()["use_case_id"]
@@ -102,11 +129,7 @@ async def test_who_took_the_schedule_over_approves_no_scheduled_run_after_a_chan
     deployed = await c.deploy(change, "carol")
     assert (await c.decide(deployed["approval_id"], "bob")).status_code == 201
     c.trials.answer = Passed()
-    await c.work()
-    view = await c.v.view(use_case_id)
-    assert (view["state"], view["version"], view["schedule"]["owner_name"]) == ("on", 3, "Carol")
-
-    await none_approves_a_scheduled_run(c, use_case_id, ("dave", "carol"))
+    return use_case_id, deployed["change_id"]
 
 
 async def test_who_took_a_draft_s_schedule_over_approves_no_scheduled_run_after_its_time_moved(

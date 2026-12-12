@@ -7,16 +7,18 @@ first. The live version keeps running until then, and Pause never waits for any 
 there is no sandbox n8n, nothing is offered."""
 
 import asyncio
-from collections.abc import AsyncIterator, Callable, Mapping
+from collections.abc import AsyncIterator, Callable, Iterator, Mapping
+from contextlib import contextmanager
 from dataclasses import dataclass, field
 from datetime import timedelta
 from typing import Any
 
+import psycopg
 import pytest
 
 from platform_api.auth import DEV_PEOPLE
 from platform_api.builder import changes as changes_module
-from platform_api.builder.beside_deploys import NOT_AS_PRESSED, BesideDeploys
+from platform_api.builder.beside_deploys import NOT_AS_PRESSED, BesideDeploys, WentLive
 from platform_api.builder.changes import (
     ANOTHER_GOING,
     APPROVAL_LINE,
@@ -74,6 +76,7 @@ from platform_api.orchestration.people_store import People
 from platform_api.orchestration.teams import SUMMARY_LIMIT
 from platform_api.shared import TEAM_TIME_ZONE, ApprovalId, RunId
 from platform_api.wiring import BuilderTrials, BuilderTries
+from tests.conftest import PostgresUrls
 from tests.support import BOB, RESENT, TEAM_ZONE, deploy_requests, stopped_before_it_was_kept
 from tests.test_checks_before_deploy import REPO, FakePlaces
 from tests.test_deploy_approvals import Channel
@@ -767,6 +770,84 @@ async def test_a_time_a_live_change_can_t_save_is_saved_on_the_next_try(
 
     assert (await c.change(change_id))["state"] == "live"
     assert (await c.v.view(use_case_id))["schedule"]["owner_name"] == "Carol"
+
+
+async def test_a_time_a_change_moved_is_not_saved_once_a_newer_version_is_in_use(
+    c: ChangeLab, monkeypatch: pytest.MonkeyPatch
+):
+    """Alice rolls back to her first version after Carol's version went in use, and before
+    Carol's change is marked live. The roll back is the version in use, so When keeps naming its
+    time and Alice: a change's time is saved only while its version is still the version in use
+    (#462)."""
+    use_case_id, change_id = await carol_moves_the_time(c)
+    before = (await c.v.view(use_case_id))["schedule"]
+    went_live = Changes.went_live
+    rolled_back: list[int] = []
+
+    async def after_a_roll_back(changes: Changes, subject_id: str, went: WentLive) -> None:
+        if not rolled_back:
+            rolled = await c.v.rollback("alice", use_case_id, 1, in_use=went.version)
+            assert rolled.status_code == 200, rolled.text
+            rolled_back.append(rolled.json()["version"])
+        await went_live(changes, subject_id, went)
+
+    monkeypatch.setattr(Changes, "went_live", after_a_roll_back)
+
+    await c.work()
+
+    assert (await c.change(change_id))["state"] == "live"
+    view = await c.v.view(use_case_id)
+    schedule = view["schedule"]
+    assert (view["version"], schedule["day"], schedule["at"], schedule["owner_name"]) == (
+        rolled_back[0],
+        before["day"],
+        before["at"],
+        "Alice",
+    )
+
+
+@contextmanager
+def marking_live_fails(postgres: PostgresUrls) -> Iterator[None]:
+    """The database refuses to mark any change live, as a connection lost at that step would."""
+    with psycopg.connect(postgres.owner, autocommit=True) as conn:
+        conn.execute(
+            "CREATE FUNCTION builder.refuse_live() RETURNS trigger LANGUAGE plpgsql"
+            " AS $$ BEGIN RAISE EXCEPTION 'marking the change live failed'; END $$"
+        )
+        conn.execute(
+            "CREATE TRIGGER refuse_live BEFORE UPDATE OF live_at ON builder.changes"
+            " FOR EACH ROW EXECUTE FUNCTION builder.refuse_live()"
+        )
+    try:
+        yield
+    finally:
+        with psycopg.connect(postgres.owner, autocommit=True) as conn:
+            conn.execute("DROP TRIGGER refuse_live ON builder.changes")
+            conn.execute("DROP FUNCTION builder.refuse_live()")
+
+
+async def test_a_retry_after_the_time_was_saved_but_the_change_not_marked_live_converges(
+    c: ChangeLab, postgres: PostgresUrls
+):
+    """Carol's time is saved as hers, then marking her change live fails. The deploys' worker
+    tries again and the change goes live, with the same time and owner (#462)."""
+    use_case_id, change_id = await carol_moves_the_time(c)
+    with marking_live_fails(postgres):
+        await c.work()
+    assert (await c.change(change_id))["state"] != "live"
+    saved = (await c.v.view(use_case_id))["schedule"]
+    assert (saved["at"], saved["owner_name"]) == ("07:30", "Carol"), "the save went through"
+
+    await c.work()
+
+    assert (await c.change(change_id))["state"] == "live"
+    schedule = (await c.v.view(use_case_id))["schedule"]
+    assert (schedule["day"], schedule["at"], schedule["owner_name"], schedule["held"]) == (
+        saved["day"],
+        "07:30",
+        "Carol",
+        None,
+    )
 
 
 async def test_a_version_a_change_put_live_says_what_it_changed_as_its_approval_did(
