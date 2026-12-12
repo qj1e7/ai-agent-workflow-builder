@@ -21,6 +21,7 @@ from platform_api.shared import UserId
 from tests.conftest import PostgresUrls
 from tests.support import (
     BOB,
+    FEW_SECONDS,
     NOW,
     PRESSES_AT_ONCE,
     deploy_requests,
@@ -343,3 +344,29 @@ async def test_presses_at_the_same_moment_are_each_answered_and_make_one_request
     assert sorted(codes) == [200] + [409] * (PRESSES_AT_ONCE - 1)
     assert len(await deploy_requests(lab.db, view["drafted_id"])) == 1
     assert await deploys_of(lab.db, view["drafted_id"]) == 1
+
+
+@pytest.mark.xfail(
+    strict=True,
+    reason="Known, I20 follow-up: a press takes more builder connections while it holds its lock",
+)
+async def test_presses_on_different_drafts_at_the_same_moment_are_each_answered(lab: Lab):
+    """I20, still open: each press holds its lock's connection and takes up to two more while it
+    holds it (its view, `Deploys.press` and the request it sends), so presses on eight drafts at
+    once use up the pool between them and wait 30 seconds. The fix does each press's work on the
+    connection it holds, which reaches every Deploy to live path and the order #441's single
+    request relies on: its deploy is committed before the request is sent."""
+    views = [await lab.start(user="alice") for _ in range(PRESSES_AT_ONCE)]
+
+    async def answered(view: dict[str, Any]) -> int | None:
+        try:
+            press = lab.deploy(view["drafted_id"], view["revision"])
+            return (await asyncio.wait_for(press, FEW_SECONDS)).status_code
+        except TimeoutError:
+            return None
+
+    codes = await asyncio.gather(*(answered(view) for view in views))
+
+    assert codes == [200] * PRESSES_AT_ONCE, f"each press is answered within 5 s: {codes}"
+    for view in views:
+        assert len(await deploy_requests(lab.db, view["drafted_id"])) == 1
