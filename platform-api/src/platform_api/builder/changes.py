@@ -839,10 +839,13 @@ class Changes:
             draft = await _a_draft(uow.conn, row.use_case_id)
             if draft:
                 # Done writes a draft's next version, so from here it holds the workflow's own
-                # lock too, as a time saved on the draft and its Deploy to live do. A draft is
-                # never kept as a live change: one this page can't keep a version of is refused.
+                # lock too, as a time saved on the draft and its Deploy to live do, and decides by
+                # what it reads under that lock. A draft is never kept as a live change: one that
+                # went live while Done waited for the lock, as its Deploy to live's turn on holds
+                # it, is dropped, since its editor never chose to change a live workflow. One this
+                # page can't keep a version of is refused.
                 await hold_workflow(uow.conn, row.use_case_id, alone=True)
-                if await _newer(uow.conn, locked):
+                if await _newer(uow.conn, locked) or not await _a_draft(uow.conn, row.use_case_id):
                     await _ended(uow.conn, change_id, "stale", None, uow.now)
                     self._wake.set()
                     return Refused(STALE)

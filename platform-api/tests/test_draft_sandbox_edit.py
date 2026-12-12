@@ -10,6 +10,7 @@ from typing import Any
 
 import pytest
 
+from platform_api.builder import changes as changes_module
 from platform_api.builder.changes import (
     DRAFT_DEPLOYS_ITSELF,
     FLAGGED,
@@ -410,6 +411,56 @@ async def test_a_time_saved_while_the_copy_is_open_is_never_lost(c: ChangeLab):
     assert (refused.status_code, refused.json()["detail"]) == (409, STALE)
     assert await current(c, use_case_id) == 1
     assert (await c.v.view(use_case_id))["schedule"]["at"] == "17:30"
+
+
+async def test_safety_a_done_that_waits_while_the_draft_goes_live_keeps_nothing(
+    c: ChangeLab, monkeypatch: pytest.MonkeyPatch
+):
+    """The safety review of #422. Done waits for the workflow's lock while Bob's yes turns
+    version 1 on, since the turn on holds that lock across n8n's answer. Once Done has the lock,
+    the workflow is live: Carol's copy of the draft is dropped, nothing is kept, and the version
+    Bob approved stays the one in use and the one n8n runs."""
+    use_case_id = await planner_draft(c)
+    approval_id = await sent(c, use_case_id)
+    change = await c.open(use_case_id, "carol")
+    c.edit(change, at_seven_thirty)
+    real = changes_module.hold_workflow
+    went_live = False
+
+    async def waits_while_it_turns_on(conn: Any, key: str, *, alone: bool) -> None:
+        nonlocal went_live
+        if key == use_case_id and not went_live:
+            went_live = True
+            yes = await c.v.own.planner.approve(approval_id, user="bob")
+            assert yes.status_code == 201, yes.text
+            await c.v.own.planner.work()
+            row = await c.v.own.row(
+                "SELECT draft, current_version FROM builder.use_cases WHERE use_case_id = %s",
+                use_case_id,
+            )
+            assert row == {"draft": False, "current_version": 1}, "version 1 went live meanwhile"
+        await real(conn, key, alone=alone)
+
+    monkeypatch.setattr(changes_module, "hold_workflow", waits_while_it_turns_on)
+    done = await c.call("carol", "POST", f"/api/v1/changes/{change['change_id']}/done")
+    monkeypatch.setattr(changes_module, "hold_workflow", real)
+
+    assert went_live
+    assert (done.status_code, done.json().get("detail")) == (409, STALE)
+    assert await current(c, use_case_id) == 1, "no version Bob never approved"
+    assert await version(c, use_case_id, 2) is None
+    shown = await c.v.view(use_case_id)
+    assert (shown["state"], shown["version"]) == ("on", 1)
+    first = await version(c, use_case_id, 1)
+    assert first is not None
+    workflow = await c.v.own.row(
+        "SELECT n8n_workflow_id FROM builder.use_cases WHERE use_case_id = %s", use_case_id
+    )
+    assert workflow is not None
+    held = c.v.n8n.workflows[workflow["n8n_workflow_id"]]
+    assert held["activeVersionId"] == first["n8n_version_id"], "n8n runs what Bob approved"
+    ended = await c.change(change["change_id"], "carol")
+    assert ended["state"] != "checked" and not ended["can_deploy"], "nor a live change"
 
 
 # Test 6: which drafts
