@@ -45,6 +45,9 @@ async function noOverclaim(page: Page, state: string): Promise<void> {
 
 /** Principle 9: a button that can't work is replaced by its reason. The Send button is the one control that waits for words. */
 async function noDeadButtons(page: Page, state: string): Promise<void> {
+  // A button busy with its spinner, such as Save while the card reads the workflow again, is working, not dead. One still busy when
+  // the wait ends is counted as dead (12 Dec).
+  await expect(main(page).locator('button[aria-busy="true"]'), `${state}: a busy button finishes`).toHaveCount(0)
   const dead = await main(page).locator('button[aria-disabled="true"]:not([aria-label="Send"]), button:disabled:not(textarea)').count()
   expect(dead, `Principle 9 (the person stays in control): ${state} shows ${String(dead)} dead buttons`).toBe(0)
 }
