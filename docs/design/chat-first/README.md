@@ -636,3 +636,8 @@ Small fixes, one wording for one fact. Nothing here writes anything or loosens a
   - An agent's report ends at its last whole sentence, and the agent is told the page takes no reply, so it never ends with an offer.
   - Deploy to live waits while Fix it for me works on a change, and says "Fixing it on practice systems."
   - A draft that waits for an Approver gives that Approver "Review and decide" on its workflow page.
+
+## Needs you for the person who may decide, 13 Dec 2026 (I26)
+
+- **One pill per person.** A workflow, a fix or a change that waits for an Approver reads "Needs you" to each Approver who may decide it, as Home's row does, and "Waiting for approval" to everyone else. A workflow's page, the Workflows list and the board draw it from the same list as Home.
+- **One title per kind.** Needs you and the approval page lead with the same words: "Deploy to live, from Carol’s draft", "Deploy to live, a fix from Alice’s request", "Deploy to live, a change from Alice’s sandbox copy" and "Deploy to live again, after a system changed". The Home row says which kind it is, so the Portal never guesses it.

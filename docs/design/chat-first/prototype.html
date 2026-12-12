@@ -4217,6 +4217,7 @@ function waitLine(d) {
   const sender = d.sentBy || d.by || 'Alice';
   return `Waiting for an Approver. ${sender === 'Alice' ? 'You sent it, and only an Approver can decide it.' : 'Only an Approver can decide it.'}`;
 }
+/* 13 Dec 2026 (I26): a fix or a change on a live workflow reads the same on Needs you as on its page: "Deploy to live, a fix from Alice’s request" and "Deploy to live, a change from Alice’s sandbox copy". A workflow that waits for an Approver reads Needs you to the Approver who may decide it, and Waiting for approval to everyone else. */
 const dFrom = (d) => `Deploy to live, from ${d.by}’s draft${d.sentBy && d.sentBy !== d.by ? `, sent by ${d.sentBy}` : ''}`;
 function setupView(k) {
   const d = W.dw[k];
