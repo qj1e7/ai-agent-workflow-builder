@@ -3,6 +3,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import open from '../../../../contracts/fixtures/builder/drafted.sandbox-open.json'
 import readBack from '../../../../contracts/fixtures/builder/drafted.sandbox-read-back.json'
 import ready from '../../../../contracts/fixtures/builder/drafted.ready.json'
+import simulated from '../../../../contracts/fixtures/builder/drafted.simulated.json'
 import type { Outcome } from '../../api/latch'
 import type { DraftedWorkflowView } from '../../api/types'
 import { Button } from '../../ui/Button'
@@ -11,7 +12,7 @@ import { ConfirmLine } from '../../ui/ConfirmLine'
 import { testHooks } from '../../ui/testHooks'
 import { buttonIn, press, wordsOf, type Drawn } from '../../ui/testing'
 import { DraftedCard } from './DraftedCard'
-import { DONE_IN_SANDBOX, EDIT_IN_SANDBOX, STOP_EDITING } from './drafted'
+import { DONE_IN_SANDBOX, EDIT_IN_SANDBOX, STOP_EDITING, TEST_RUN } from './drafted'
 
 vi.mock('react', async (importOriginal) => (await import('../../ui/testHooks')).withTestHooks(await importOriginal<object>()))
 
@@ -74,7 +75,7 @@ vi.mock('../home/ChatProvider', () => ({
 vi.mock('../../ui/newTab', () => ({ openPendingTab: () => ({ go: (url: string) => world.tab.push(`go ${url}`), close: () => world.tab.push('close') }) }))
 
 /** The card's own parts are not exported, so they are drawn out by name, with the shared chrome, as React would draw them. */
-const PARTS = new Set(['Revision', 'ApprovalSteps', 'PartsList', 'Foot', 'InN8nActions', 'EditInN8n', 'StopEditing', 'DiscardDrafted'])
+const PARTS = new Set(['Revision', 'ApprovalSteps', 'PartsList', 'Foot', 'InN8nActions', 'EditInN8n', 'StopEditing', 'DiscardDrafted', 'TestRunDrafted'])
 const SHARED: readonly unknown[] = [Card, Button, ConfirmLine]
 
 function elementsOf(node: ReactNode): Drawn[] {
@@ -121,6 +122,7 @@ async function refuse(error: Error) {
 const alerts = (elements: readonly Drawn[]) => elements.filter((element) => element.props['role'] === 'alert').map((element) => wordsOf(element.props.children))
 
 const READY = ready as DraftedWorkflowView
+const SIMULATED = simulated as DraftedWorkflowView
 const OPEN = open as DraftedWorkflowView
 const READ_BACK = readBack as DraftedWorkflowView
 
@@ -168,6 +170,14 @@ describe('a press on the drafted card whose answer draws its button away', () =>
     await answer({ ...OPEN, in_n8n: null, can_edit_in_n8n: true, can_deploy: true, can_discard: true })
     expect(world.drawn.has('stop'), 'the answer took Stop editing away').toBe(false)
     expect(alerts(draw())).toEqual([])
+  })
+
+  it('Test run asks for this revision’s practice cases again, and says so when the platform refuses (I6)', async () => {
+    world.view = { ...SIMULATED, simulation: { ...SIMULATED.simulation!, can_try_again: true } }
+    press(buttonIn(draw(), TEST_RUN))
+    expect(world.asked.map((asked) => asked.hook)).toEqual(['simulate again'])
+    await refuse(new Error('It’s on its way to live, so its practice result stays as it is.'))
+    expect(alerts(draw())).toEqual(['It’s on its way to live, so its practice result stays as it is.'])
   })
 
   it('Remove the step asks for the change in words, as a typed change does, and puts the new revision in the chat', async () => {

@@ -283,9 +283,11 @@ async def get_use_case_simulation(
     "/use-cases/{use_case_id}/simulation",
     responses={**OPERATORS_ONLY, 404: NOT_FOUND, 409: error_response(SIMULATING)},
     description="Tries the current version on practice systems again, once it was never tried, "
-    "its last try wasn't run or it didn't finish. It answers at once with the simulation "
-    "running. 409, with words to show, where there is no simulation n8n, while it is being "
-    "tried, when it has nothing to try, or when the version named is not the current one.",
+    "its last try wasn't run or it didn't finish, and a draft's once its try finished too. It "
+    "answers at once with the simulation running. 409, with words to show, where there is no "
+    "simulation n8n, while it is being tried, when it has nothing to try, while a deploy of the "
+    "draft is on its way or once its deploy's test run failed, or when the version named is not "
+    "the current one.",
 )
 async def simulate_use_case_again(
     use_case_id: str,
