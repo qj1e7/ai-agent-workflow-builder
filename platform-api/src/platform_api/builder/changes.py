@@ -944,10 +944,15 @@ class Changes:
             await self._draft_changed(row.use_case_id)
         return await self._viewed(change_id, person)
 
-    async def _person(self, person: UserId) -> Principal:
-        """Whoever made a change, as a schedule saved in their name names them."""
+    async def _maker(self, person: UserId) -> Principal | None:
+        """Whoever made a change, as a schedule saved in their name names them, while they are
+        still an Operator. A schedule whose owner is no longer one stops until someone takes it
+        over, so then it keeps the owner it had, and the maker stays a party as an author."""
+        roles = await self._approvals.roles_now(person)
+        if roles is None or Role.OPERATOR not in roles:
+            return None
         names = await self._approvals.names([person])
-        return Principal(person, frozenset(), names.get(person, person))
+        return Principal(person, roles, names.get(person, person))
 
     async def _time_moved(
         self, conn: Connection, row: ChangeRow, version: int, maker: Principal
@@ -1191,13 +1196,16 @@ class Changes:
         self, change_id: str, version: int, paused: bool, test_run_id: str | None
     ) -> None:
         """Live as `version`, with the test run its deploy tried it with, which a live change
-        names (changes_live_was_tried). A time the change moved is saved as its maker's in the
-        same turn, so the change is never live with When naming whoever set the old time: a save
-        that fails leaves it not live, and the deploys' worker tries again (walk, 12 Dec 2026)."""
+        names (changes_live_was_tried). A time the change moved is saved first, as its maker's,
+        in the schedule's own transaction, and only then is the change marked live, so it is never
+        live with When naming whoever set the old time (walk, 12 Dec 2026). A save that fails
+        leaves it not live, and the deploys' worker tries again. A retry after a save that
+        went through saves the same values again."""
         row = await self._row(change_id)
+        maker = None if row is None or row.live_at is not None else await self._maker(row.opened_by)
         async with self._db.transaction("builder") as uow:
-            if row is not None and row.live_at is None:
-                await self._time_moved(uow.conn, row, version, await self._person(row.opened_by))
+            if row is not None and maker is not None:
+                await self._time_moved(uow.conn, row, version, maker)
             await uow.conn.execute(
                 "UPDATE builder.changes SET live_at = %s, live_version = %s, stays_paused = %s,"
                 " test_run_id = coalesce(test_run_id, %s) WHERE change_id = %s AND live_at IS NULL",

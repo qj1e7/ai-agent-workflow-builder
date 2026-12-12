@@ -706,6 +706,33 @@ async def test_a_live_change_that_moves_the_time_names_its_maker_under_when(c: C
     assert (schedule["at"], schedule["owner_name"]) == ("07:30", "Carol")
 
 
+async def test_a_maker_no_longer_an_operator_leaves_the_schedule_with_its_owner(c: ChangeLab):
+    """A schedule whose owner is no longer an Operator stops until someone takes it over. So a
+    change Carol made, which Alice deployed to live after Carol lost the role, keeps the owner
+    it had, and its runs go on at the new time (review, 12 Dec 2026). Carol stays a party as an
+    author."""
+    use_case_id, _ = await c.live()
+    change = await c.open(use_case_id, "carol")
+    c.edit(change, at_seven_thirty)
+    await c.done(change, "carol")
+    sent = await c.deploy(change, "alice")
+    assert (await c.decide(sent["approval_id"], "bob")).status_code == 201
+    c.trials.answer = Passed()
+    change_id = sent["change_id"]
+    async with c.v.own.lab.h.db.transaction("orchestration") as uow:
+        await uow.conn.execute(
+            "UPDATE orchestration.people SET is_operator = false WHERE id = 'carol'"
+        )
+
+    await c.work()
+
+    assert (await c.change(change_id))["state"] == "live"
+    view = await c.v.view(use_case_id)
+    schedule = view["schedule"]
+    assert (schedule["at"], schedule["owner_name"], schedule["held"]) == ("07:30", "Alice", None)
+    assert view["next_run_at"] is not None, "it still runs on its schedule"
+
+
 async def test_a_live_change_that_keeps_the_time_keeps_whoever_set_it(c: ChangeLab):
     use_case_id, _ = await c.live()
     change = await c.open(use_case_id, "carol")
