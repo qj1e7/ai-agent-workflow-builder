@@ -53,7 +53,14 @@ from platform_api.builder.deploys import (
     tell_said,
     write_words,
 )
-from platform_api.builder.drafted_in_n8n import NotReadBack, not_kept, read_back, read_back_any
+from platform_api.builder.drafted_in_n8n import (
+    TIME_ZONE_NOT_KEPT,
+    NotReadBack,
+    not_kept,
+    read_back,
+    read_back_any,
+    zone_not_kept,
+)
 from platform_api.builder.drafted_sandbox import (
     ASK_AGAIN_AFTER,
     CopyBuilt,
@@ -300,6 +307,15 @@ KEYS_WAIT: Final = "Waiting for a write key, which comes in a later step."
 READ_BACK: Final = "Read back from n8n."
 NOTHING_CHANGED: Final = "Nothing changed yet."
 NOTHING_TO_SAVE: Final = "Nothing to save."
+
+
+def nothing_kept(copy: Mapping[str, Any], kept: Mapping[str, Any], team_zone: str) -> str:
+    """Why Done kept nothing of a copy that runs as `kept` does: nothing changed, or only what the
+    platform doesn't keep, named (I28)."""
+    unkept = not_kept(copy, kept, team_zone)
+    return NOTHING_CHANGED if unkept is None else f"{NOTHING_TO_SAVE} {unkept}"
+
+
 FROM_NOTHING: Final = WorkflowPlan(
     name="New workflow",
     blocks=[
@@ -1573,9 +1589,14 @@ class DraftedWorkflows:
                 # the newest, as a change's Done keeps nothing then (walk, 12 Dec 2026). What the
                 # person typed that the platform can't take is kept with its words, so they see
                 # why it was asked again.
-                unkept = not_kept(back, opened.document, self._zone)
-                words = NOTHING_CHANGED if unkept is None else f"{NOTHING_TO_SAVE} {unkept}"
-                return await self._put_back(uow, kept, copy, person, Refused(words))
+                return await self._put_back(
+                    uow,
+                    kept,
+                    copy,
+                    person,
+                    Refused(nothing_kept(back, opened.document, self._zone)),
+                )
+            zone = (TIME_ZONE_NOT_KEPT,) if zone_not_kept(back, laid.document, self._zone) else ()
             new = await self._keep(
                 uow.conn,
                 kept,
@@ -1586,7 +1607,7 @@ class DraftedWorkflows:
                     plan,
                     sources,
                     opened.catalogue,
-                    read.notes,
+                    (*read.notes, *zone),
                 ),
                 laid,
                 uow.now,
