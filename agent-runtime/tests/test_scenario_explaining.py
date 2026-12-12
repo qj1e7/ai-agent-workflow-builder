@@ -142,6 +142,32 @@ def test_a_note_that_picks_anything_outside_its_scenarios_facts_is_left_out(
     assert shown.kept == [why]
 
 
+TURNED = FailedScenario(
+    name="happy_path",
+    kind="happy_path",
+    ending="finished",
+    stopped_at=None,
+    turned_at="Newer?",
+    expected="It reaches the approval step with the expected change.",
+    happened="It ran to the end.",
+    ran=[START, "Read release", "Compare", "Newer?", "Nothing to change"],
+    plays=[],
+)
+
+
+def test_a_case_that_turned_away_from_the_approval_step_is_blamed_where_it_turned():
+    """Walk of 12 Dec 2026: a flipped "Newer?" sent Normal run to "Nothing to change", and the
+    card said "Nothing to change" ended the run, as the explainer was never told where code saw
+    the run turn. It is told now, and a note names that block or is left out."""
+    turned = {"scenario": "happy_path", "kind": "ended_early", "source": None, "detail": None}
+    shown, chat = explained({"notes": [{**turned, "block": "Nothing to change"}]}, failed=[TURNED])
+    assert (shown.notes, shown.kept) == ([], ["not_a_block"])
+    _, user = prompt_of(chat)
+    assert 'Where it turned away from the approval step: "Newer?".' in user
+    shown, _ = explained({"notes": [{**turned, "block": "Newer?"}]}, failed=[TURNED])
+    assert shown.notes == [FailureNote.model_validate({**turned, "block": "Newer?"})]
+
+
 def test_a_block_whose_name_has_spaces_at_its_ends_is_kept_when_picked_exactly():
     """The prompt asks for each name exactly as given, so code compares it as given."""
     padded = ODD.model_copy(update={"ran": [START, "Read releases", " Compare "]})
