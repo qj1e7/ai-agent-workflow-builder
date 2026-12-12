@@ -675,9 +675,10 @@ export function useModelSettings() {
   })
 }
 
+/** A model saved, turned off or confirmed starts with no calls behind it, so what its connection, the lines that need it and Home say is read again too. */
 function refreshModelSettings(queryClient: QueryClient): Promise<unknown> {
   return Promise.all(
-    ['model-settings', 'settings-history', 'confirmations'].map((key) => queryClient.invalidateQueries({ queryKey: [key] })),
+    ['model-settings', 'settings-history', 'confirmations', 'connections', 'capabilities', 'home'].map((key) => queryClient.invalidateQueries({ queryKey: [key] })),
   )
 }
 

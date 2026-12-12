@@ -400,6 +400,23 @@ def test_a_model_error_fails_the_task_and_never_repeats_the_providers_words():
     assert isinstance(result.events[-1], AgentFailedEvent)
 
 
+class CreditUsedUp(Exception):
+    status_code = 400
+
+
+def test_a_model_that_refuses_the_call_stops_the_task_as_refused_in_plain_words():
+    words = f"Your credit balance is too low to access the Anthropic API. key {KEY}"
+    chat = ScriptedChat(script=[CreditUsedUp(words)])
+    result = Room(chat, jira=FakeJira()).run()
+    assert isinstance(result, TaskFailed)
+    assert result.error.type == "ModelRefused" and result.error.retryable
+    assert result.error.message == "The provider refused the call: your credit or quota is used up."
+    failed = result.events[-1]
+    assert isinstance(failed, AgentFailedEvent) and failed.data.error_type == "ModelRefused"
+    assert failed.summary.endswith("failed: the AI model refused the call.")
+    assert KEY not in json.dumps(result.model_dump(mode="json"))
+
+
 TICKET_WITHOUT_A_READING = call(
     "jira_create_ticket",
     {"title": "New release 1.2.14 of langchain-ai/langgraph", "body": "Proposed for MOCK."},

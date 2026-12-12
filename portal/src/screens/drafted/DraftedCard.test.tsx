@@ -485,6 +485,15 @@ describe('refining the drafted card’s Check (ADR 0054, section 7, PR 8)', () =
     expect(html).not.toContain('disabled')
   })
 
+  it('says refining isn’t turned on here after the result, in place of Refine it, where it would be offered', () => {
+    const html = with_({ state: 'off', said: 'Refining isn’t turned on here.', can_start: false })
+    const words = text(html)
+    expect(words.indexOf('Tried 5 cases on practice systems: 4 passed.')).toBeLessThan(words.indexOf('Refining isn’t turned on here.'))
+    expect(words).not.toContain(REFINE_NEVER)
+    expect(buttons(html)).not.toContain(REFINE_IT)
+    expect(buttons(html).slice(-2)).toEqual(['Deploy to live', 'Discard'])
+  })
+
   it('says so while it refines, with each round as code counted it, and no button', () => {
     const html = with_({ state: 'refining', said: 'Refining it on practice systems.', rounds: [{ round: 1, passed: 1, scenarios: 2 }], can_start: false })
     expect(text(html)).toContain('Refining it on practice systems. Round 1: 1 of 2 cases passed.')

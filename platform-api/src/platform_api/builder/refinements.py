@@ -333,20 +333,25 @@ class Refinements:
     ) -> RefinementView | None:
         """The refinement of the newest revision, or of the one it came from, as it stands. Or
         the offer to an Operator, once the newest revision's simulation failed a case or reached
-        no case at a block, where refining is on and a model is connected."""
+        no case at a block, where refining is on and a model is connected. Where it would be
+        offered but refining is off here, the line that says so, in place of the button."""
         async with self._db.connection("builder") as conn:
             rows = await _rows_of(conn, drafted_id)
             row = rows[0] if rows else None
             if row is not None and newest in (row.revision, row.refined_revision):
                 return await self._view_of(conn, row)
         operator = viewer is not None and Role.OPERATOR in viewer.roles
-        if not (operator and self.available and editing and digest is not None):
+        if not (operator and editing and digest is not None):
             return None
         if simulation is None or simulation.state != "done":
             return None
         gaps = await self._simulations.gaps(digest)
         if not gaps or await self._models.access() is None:
             return None
+        if not self.available:
+            return RefinementView(
+                state="off", said=OFF, rounds=[], revision=None, ends_by=None, can_start=False
+            )
         return RefinementView(
             state="offered",
             said=OFFERED_FAILED if gaps.failed else OFFERED_GAP,

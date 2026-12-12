@@ -50,7 +50,7 @@ export function SettingsTabs({ now = new Date() }: { now?: Date }) {
           </button>
         ))}
       </div>
-      {tab === 'systems' ? <SystemsTab now={now} /> : tab === 'defaults' ? <TeamDefaultsTab /> : tab === 'approval' ? <ApprovalTab /> : tab === 'model' ? <ModelTab /> : tab === 'how' ? <HowItWorksTab now={now} /> : <PeopleTab me={me} />}
+      {tab === 'systems' ? <SystemsTab now={now} /> : tab === 'defaults' ? <TeamDefaultsTab /> : tab === 'approval' ? <ApprovalTab /> : tab === 'model' ? <ModelTab now={now} /> : tab === 'how' ? <HowItWorksTab now={now} /> : <PeopleTab me={me} />}
     </>
   )
 }

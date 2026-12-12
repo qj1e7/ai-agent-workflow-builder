@@ -119,6 +119,7 @@ from platform_api.builder.place_links import (
     named_by,
     ours_first,
 )
+from platform_api.builder.planning import MODEL_REFUSED, REFUSED_REASONS
 from platform_api.builder.simulation_views import SimulationView
 from platform_api.builder.simulations import (
     NO_SIMULATION,
@@ -233,6 +234,7 @@ KEY_IN_N8N: Final = (
 )
 COULDNT_DRAFT: Final = "I couldn’t draft that."
 NO_MODEL: Final = "I couldn’t draft that. No AI model is connected yet."
+MODEL_REFUSED_DRAFT: Final = f"I couldn’t draft that. {MODEL_REFUSED}."
 N8N_NOT_READY: Final = "I couldn’t draft that. n8n is not ready yet."
 PAUSED: Final = "Drafting is paused while the platform updates."
 N8N_IMAGE: Final = "n8nio/n8n"
@@ -2231,7 +2233,8 @@ class DraftedWorkflows:
                 await _finish(self._db, drafted_id, number, said=COULDNT_DRAFT)
             case ModelProblem(reason=reason):
                 log.warning("the drafter's model failed for %s: %s", drafted_id, reason)
-                await _finish(self._db, drafted_id, number, said=COULDNT_DRAFT)
+                said = MODEL_REFUSED_DRAFT if reason in REFUSED_REASONS else COULDNT_DRAFT
+                await _finish(self._db, drafted_id, number, said=said)
 
     def _draft_in_the_background(self, drafted_id: str, number: int) -> None:
         task = asyncio.create_task(self._draft_safely(drafted_id, number))

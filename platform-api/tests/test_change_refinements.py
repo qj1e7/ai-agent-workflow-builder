@@ -196,6 +196,31 @@ async def test_nothing_is_offered_without_a_model(lab: Lab):
     assert (await lab.checked())["refinement"] is None
 
 
+async def test_where_fix_it_for_me_is_off_the_failed_cases_say_so_in_place_of_the_button(
+    lab: Lab,
+):
+    """Principles 5 and 9: no dead button, and the person is told what the platform can't do."""
+    lab.refinements.settings = RefineSettings(on=False, signing_key=KEY, platform_url="x")
+    change = await lab.checked()
+    assert change["refinement"] == {
+        "state": "off",
+        "said": "Fix it for me isn’t turned on here.",
+        "rounds": [],
+        "revision": None,
+        "ends_by": None,
+        "can_start": False,
+    }
+    assert (await lab.view(BOB))["refinement"] is None, "an Approver never starts a fix"
+
+
+async def test_where_fix_it_for_me_is_off_a_change_it_wouldn_t_be_offered_on_says_nothing(
+    lab: Lab,
+):
+    lab.refinements.settings = RefineSettings(on=False, signing_key=KEY, platform_url="x")
+    lab.driver.answers = [passing()]
+    assert (await lab.checked())["refinement"] is None
+
+
 async def test_nothing_is_offered_once_it_is_sent_for_approval(lab: Lab):
     await lab.checked()
     pressed = await lab.changes.deploy(CHANGE, CAROL)

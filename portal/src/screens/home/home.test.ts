@@ -51,6 +51,24 @@ describe('the order of what needs you', () => {
     expect(wordsOf(need, NOW).title).toBe('Jira is not answering.')
   })
 
+  it('sends an AI model that refuses its calls to Settings, AI model, in the platform’s words', () => {
+    const model: ConnectionItem = {
+      id: 'model',
+      name: 'AI model',
+      state: 'needs_attention',
+      problem: 'Anthropic refused the last call: your credit or quota is used up.',
+      fix: 'Add credit with the provider, then try again.',
+      checked_at: '2026-11-09T01:00:00Z',
+      last_ok_at: null,
+      expires_at: null,
+    }
+    const home: HomeOut = { ...BOB, approvals: [], approvals_total: 0, confirmations: [], connections: [model] }
+    const need = needsOf(home).shown.find((item) => item.kind === 'connection') as Need
+    expect(actionsOf(need)).toEqual([{ kind: 'open', label: 'See it in Settings', to: '/settings?tab=model', item: { kind: 'connection', id: 'model' } }])
+    expect(wordsOf(need, NOW).title).toBe(model.problem)
+    expect(wordsOf(need, NOW).note).toBe(model.fix)
+  })
+
   it('words the platform’s no AI model row as the prototype does, in Do now, with Connect a model and Open going there', () => {
     const model: ConnectionItem = { id: 'model', name: 'AI model', state: 'not_set_up', problem: 'No AI model is turned on.', fix: 'Add an AI model under Settings, AI model.', checked_at: null, last_ok_at: null, expires_at: null }
     const home: HomeOut = { ...BOB, approvals: [], approvals_total: 0, confirmations: [], connections: [model] }

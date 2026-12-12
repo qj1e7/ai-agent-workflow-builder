@@ -163,7 +163,7 @@ CALL_COLUMNS: Final[Mapping[ModelCall, LiteralString]] = {
 }
 
 # The words people see. Each is listed under "Words to confirm" in the pull request.
-OFF: Final = "Fix it for me is off here."
+OFF: Final = "Fix it for me isn’t turned on here."
 NO_MODEL: Final = "Fix it for me needs an AI model, and none is connected yet."
 NOT_STOPPED: Final = "This run isn’t stopped, so there’s nothing to fix."
 NOT_IN_THE_WORKFLOW: Final = (
@@ -921,8 +921,6 @@ class Fixes:
     async def _preflight(self, run_id: RunId, *, for_offer: bool) -> _Ready | Refused | NotFound:
         """The checks a start makes before it writes anything. A read of the offer makes the
         same ones, and never opens the model's key."""
-        if not self.settings.on:
-            return Refused(OFF)
         events = await self._log.read_after(run_id, 0)
         created = next((e.data for e in events if isinstance(e.data, RunCreatedData)), None)
         if created is None:
@@ -967,7 +965,10 @@ class Fixes:
         failed = stopped_at if failure.data.block is None else [failure.data.block]
         if any(kinds.get(name) not in FIXABLE_KINDS for name in failed):
             return Refused(NOT_ITS_KIND)
-        # Last, so "needs an AI model" says only what connecting one would change.
+        # Last, so "isn't turned on" and "needs an AI model" say only what turning it on or
+        # connecting one would change. A stop it couldn't fix anyway is told why instead.
+        if not self.settings.on:
+            return Refused(OFF)
         if for_offer:
             if not await self._model_is_set():
                 return Refused(NO_MODEL)

@@ -11,6 +11,10 @@ address or a new key starts with no history, and no screen shows what another co
 and GitHub are checked with the System keys our blocks and the agents read with (DG13), which an
 Operator can change on Settings, Systems while the platform runs, so their identity is read at
 each check and view.
+
+The AI model is set up or not as its settings say on every view. Once set up, it is known from
+its real calls (`ModelUse`), as the agent runtime tells what they found, for the saved model they
+were made with. No check calls it, so none spends a paid call.
 """
 
 import asyncio
@@ -23,6 +27,7 @@ from datetime import datetime, timedelta
 from typing import Any, Final, Literal, Protocol, cast
 
 from platform_api.db import Database, UnitOfWork
+from platform_api.orchestration.agents import CallsFound, ModelAccess
 from platform_api.orchestration.confluence_rest import ConfluenceReach
 from platform_api.orchestration.dispatch import (
     PRACTICE,
@@ -35,7 +40,7 @@ from platform_api.orchestration.dispatch import (
 )
 from platform_api.orchestration.jira_rest import JiraReach
 from platform_api.orchestration.keys_in_use import KeyInUse, KeyUnusable
-from platform_api.orchestration.model_settings import SettingsOff, SettingsState
+from platform_api.orchestration.model_settings import SettingsOff, SettingsState, StoredModel
 from platform_api.orchestration.system_github import GitHubNotRead, GitHubReached, token_of
 from platform_api.orchestration.system_jira import secret_of
 
@@ -71,6 +76,8 @@ KEY_UNUSABLE: Final = (
     "{name}’s key on Settings, Systems can’t be read with now. Add it again there."
 )
 FOR_APPROVED_CHANGES: Final = "Jira, for approved changes,"
+USED_UP: Final = "your credit or quota is used up."
+MODEL_USED_UP: Final = "{name} refused the last call: " + USED_UP
 
 
 @dataclass(frozen=True)
@@ -95,9 +102,11 @@ class Checked:
 
 
 @dataclass(frozen=True)
-class ReadFresh:
-    """Read on every view and never kept, because another screen owns the fact and a kept copy
-    could disagree with it."""
+class InUse:
+    """Set up or not as `probe` reads it on every view, because another screen owns that fact and
+    a kept copy could disagree with it. Once set up, known from real use: what its last calls
+    found, kept for the identity now. With no call yet, it reads as `probe` does. Check now and
+    the tick call nothing."""
 
     probe: Probe
 
@@ -118,7 +127,7 @@ class Unset:
     problem: str
 
 
-type Known = Checked | ReadFresh | Observed | Unset
+type Known = Checked | InUse | Observed | Unset
 type IdentityNow = Callable[[], Awaitable[Identity]]
 """The identity in use now, for a connection whose key can change while the platform runs."""
 type KeyHint = Callable[[str | None], str | None]
@@ -205,7 +214,9 @@ class ConnectionCheck:
         )
 
 
-def fix_for(entry: Entry, state: ConnectionState, *, expiring: bool) -> str | None:
+def fix_for(
+    entry: Entry, state: ConnectionState, *, expiring: bool, problem: str | None = None
+) -> str | None:
     match entry.id, state:
         case _, "working":
             return (
@@ -213,6 +224,12 @@ def fix_for(entry: Entry, state: ConnectionState, *, expiring: bool) -> str | No
                 if expiring
                 else None
             )
+        case "model", "needs_attention" if problem is not None and problem.endswith(USED_UP):
+            return "Add credit with the provider, then try again."
+        case "model", "needs_attention":
+            return "Paste a new key under Settings, AI model."
+        case "model", "not_answering":
+            return "Nothing to change yet. Try again in a few minutes."
         case "model", _:
             return "Add an AI model under Settings, AI model."
         case "teams", "not_answering":
@@ -311,17 +328,20 @@ class Connections:
         its result in connection_checks, so this read writes our own row for whoever asks."""
         identities, kept = await self._kept()
         shown: dict[ConnectionId, Shown | None] = {}
+        fresh: set[ConnectionId] = set()
         for id, entry in self._entries.items():
             match entry.known_for(identities[id]):
-                case ReadFresh(probe):
-                    shown[id] = await self._read_fresh(entry, probe)
+                case InUse(probe):
+                    shown[id], read_now = await self._in_use(entry, probe, kept.get(id))
+                    if read_now:
+                        fresh.add(id)
                 case Checked(probe) if id not in kept:
                     shown[id] = await self._check(entry, identities[id], probe, at_once=True)
                 case _:
                     shown[id] = kept.get(id)
         now = self._db.clock()
         return [
-            self._present(entry, identities[id], shown[id], now)
+            self._present(entry, identities[id], shown[id], now, fresh=id in fresh)
             for id, entry in self._entries.items()
         ]
 
@@ -332,16 +352,18 @@ class Connections:
         if entry is None:
             return None
         identity = await entry.identity_now()
+        fresh = False
         match entry.known_for(identity):
             case Checked(probe):
                 shown = await self._check(entry, identity, probe, at_once=True)
-            case ReadFresh(probe):
-                shown = await self._read_fresh(entry, probe)
+            case InUse(probe):
+                kept = (await self._kept())[1].get(entry.id)
+                shown, fresh = await self._in_use(entry, probe, kept)
             case Observed():
                 shown = (await self._kept())[1].get(entry.id)
             case Unset():
                 shown = None
-        return self._present(entry, identity, shown, self._db.clock())
+        return self._present(entry, identity, shown, self._db.clock(), fresh=fresh)
 
     async def check_forever(self, stop: asyncio.Event, every: timedelta = CHECK_EVERY) -> None:
         """Checks what is due every few minutes, as the schedule tick did before E10."""
@@ -376,13 +398,13 @@ class Connections:
         now = self._db.clock()
         found: list[ConnectionCheck] = []
         for id, entry in self._entries.items():
-            shown = (
-                await self._read_fresh(entry, entry.known.probe)
-                if isinstance(entry.known, ReadFresh)
-                else kept.get(id)
-            )
+            fresh = False
+            if isinstance(known := entry.known, InUse):
+                shown, fresh = await self._in_use(entry, known.probe, kept.get(id))
+            else:
+                shown = kept.get(id)
             if shown is not None:
-                found.append(self._present(entry, identities[id], shown, now))
+                found.append(self._present(entry, identities[id], shown, now, fresh=fresh))
         trouble = [
             c for c in found if c.state in ("needs_attention", "not_answering", "not_set_up")
         ]
@@ -393,12 +415,15 @@ class Connections:
         order = {id: place for place, id in enumerate(CONNECTION_IDS)}
         return sorted(trouble, key=lambda c: order[c.id]) + ending
 
-    async def observe(self, id: ConnectionId, identity: Identity, reading: Reading) -> None:
+    async def observe(
+        self, id: ConnectionId, identity: Identity, reading: Reading, *, at_once: bool = False
+    ) -> None:
         """What real use found, such as a post to Teams, kept for the identity that made it. As on
-        a tick, a state changes only when two results in a row agree."""
+        a tick, a state changes only when two results in a row agree, unless `at_once`, for an
+        answer that one call settles, as a provider that refuses the account."""
         async with self._db.transaction("orchestration") as uow:
             shown = settle(
-                await self._store.lock(uow, id, identity), reading, uow.now, at_once=False
+                await self._store.lock(uow, id, identity), reading, uow.now, at_once=at_once
             )
             await self._store.save(uow, id, identity, shown)
 
@@ -436,6 +461,15 @@ class Connections:
             reading.key_ends_in,
         )
 
+    async def _in_use(self, entry: Entry, probe: Probe, kept: Shown | None) -> tuple[Shown, bool]:
+        """What a connection known from real use shows, and whether it is the fresh read alone:
+        the fresh read while it isn't set up or nothing was kept, else what its calls found, with
+        the key's end the fresh read says."""
+        fresh = await self._read_fresh(entry, probe)
+        if fresh.state != "working" or kept is None:
+            return fresh, True
+        return replace(kept, key_ends_in=fresh.key_ends_in), False
+
     async def _read(self, entry: Entry, probe: Probe) -> Reading:
         try:
             async with asyncio.timeout(CHECK_DEADLINE_SECONDS):
@@ -446,8 +480,16 @@ class Connections:
             return Reading("not_answering", CHECK_FAILED.format(name=entry.name))
 
     def _present(
-        self, entry: Entry, identity: Identity, shown: Shown | None, now: datetime
+        self,
+        entry: Entry,
+        identity: Identity,
+        shown: Shown | None,
+        now: datetime,
+        *,
+        fresh: bool = False,
     ) -> ConnectionCheck:
+        """`fresh` for a result read just now and never kept, which has no time, so none implies
+        a test happened."""
         practice = identity == PRACTICE
         known = entry.known_for(identity)
         if isinstance(known, Unset):
@@ -476,7 +518,6 @@ class Connections:
                 expires_at=None,
                 fix=None,
             )
-        fresh = isinstance(known, ReadFresh)
         check = ConnectionCheck(
             id=entry.id,
             name=entry.name,
@@ -493,7 +534,7 @@ class Connections:
         return replace(
             check,
             problem=check.problem or ("The key runs out soon." if soon else None),
-            fix=fix_for(entry, shown.state, expiring=soon),
+            fix=fix_for(entry, shown.state, expiring=soon, problem=shown.problem),
         )
 
 
@@ -520,6 +561,12 @@ class SystemGitHubChecker(SystemKeyed, Protocol):
 
 class ModelView(Protocol):
     async def view(self) -> SettingsState: ...
+
+
+class ModelInUse(ModelView, Protocol):
+    async def in_use(self, access: ModelAccess) -> StoredModel | None:
+        """The saved model, when `access` is exactly the one runs use now."""
+        ...
 
 
 def jira_probe(jira: JiraChecker, name: str, key_ends_in: str | None) -> Probe:
@@ -627,6 +674,50 @@ def model_probe(models: ModelView) -> Probe:
         return Reading("working", key_ends_in=state.active.key_hint)
 
     return probe
+
+
+def model_identity(models: ModelView) -> IdentityNow:
+    """The saved model now, by a one-way fingerprint of its entry, which never holds the key. A
+    model saved again, even with the same key, starts with no history, since its save tested it."""
+
+    async def now() -> Identity:
+        active = (await models.view()).active
+        return Identity("model") if active is None else identity_of("model", active.digest)
+
+    return now
+
+
+def model_entry(models: ModelView) -> Entry:
+    return Entry("model", "AI model", model_identity(models), InUse(model_probe(models)))
+
+
+class ModelUse:
+    """What the AI model's real calls found, as the agent runtime tells it for each request
+    (`X-Model-Calls`), kept as the AI model's result for the saved model they were made with. A
+    call made with any other model or key is not the one Settings shows, so it changes nothing.
+    A refusal and an answer each settle it at once: a provider that refuses the key or the
+    account refuses every call. Nobody answering needs two calls in a row, as a tick does."""
+
+    def __init__(self, connections: Connections, models: ModelInUse) -> None:
+        self._connections = connections
+        self._models = models
+
+    async def seen_calls(self, access: ModelAccess, found: CallsFound) -> None:
+        active = await self._models.in_use(access)
+        if active is None:
+            return
+        name = active.provider
+        match found:
+            case "answered":
+                reading, at_once = Reading("working"), True
+            case "key_refused":
+                reading, at_once = Reading("needs_attention", TOKEN_REFUSED.format(name=name)), True
+            case "out_of_credit":
+                reading, at_once = Reading("needs_attention", MODEL_USED_UP.format(name=name)), True
+            case "unreachable":
+                reading, at_once = Reading("not_answering", NOT_ANSWERING.format(name=name)), False
+        identity = identity_of("model", active.digest)
+        await self._connections.observe("model", identity, reading, at_once=at_once)
 
 
 async def practice_teams() -> Reading:

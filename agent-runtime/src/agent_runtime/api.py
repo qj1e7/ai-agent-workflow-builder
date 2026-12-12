@@ -4,7 +4,7 @@ import logging
 import os
 import threading
 import time
-from collections.abc import Callable, Mapping
+from collections.abc import Awaitable, Callable, Mapping
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from pathlib import Path
@@ -13,7 +13,7 @@ from urllib.parse import urlsplit
 from zoneinfo import ZoneInfo
 
 import httpx
-from fastapi import Depends, FastAPI, HTTPException
+from fastapi import Depends, FastAPI, HTTPException, Request, Response
 from fastapi.security import APIKeyHeader
 
 from agent_runtime.abilities import CAPABILITY_LIST, not_ready_here
@@ -80,6 +80,7 @@ from agent_runtime.github import GitHubConnection, GitHubReleaseSource
 from agent_runtime.guarded import GuardedModels
 from agent_runtime.jira import JiraReaderFor, PlatformJiraFor, no_jira
 from agent_runtime.model_access import ModelProbe, chat_for, summarizer_for
+from agent_runtime.model_calls import MODEL_CALLS_HEADER, seen
 from agent_runtime.monitoring.langfuse_tracing import LangfuseSettings, LangfuseTracing
 from agent_runtime.monitoring.masking import Masker
 from agent_runtime.monitoring.tracing import NoTracing, Tracing
@@ -551,6 +552,18 @@ def create_app(
     )
     app = FastAPI(title="Agent API", version="0.1.0")
     expected_key = config.agent_api_key.encode()
+
+    @app.middleware("http")
+    async def tell_what_the_model_calls_found(
+        request: Request, call_next: Callable[[Request], Awaitable[Response]]
+    ) -> Response:
+        with seen() as calls:
+            response = await call_next(request)
+        found = calls.found()
+        if found is not None:
+            response.headers[MODEL_CALLS_HEADER] = found
+        return response
+
     key_header = APIKeyHeader(name=KEY_HEADER, auto_error=False)
 
     def require_key(supplied: str | None = Depends(key_header)) -> None:

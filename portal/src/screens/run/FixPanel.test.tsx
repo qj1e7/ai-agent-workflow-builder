@@ -97,8 +97,10 @@ describe('the button on a stopped run', () => {
     expect(text(html)).toBe('A fix for this workflow is already under way.')
   })
 
-  it('shows nothing when fixes are off, or before the platform has said', () => {
-    expect(draw({ offer: { can: false, why_not: 'Fix it for me is off here.' } })).toBe('')
+  it('says Fix it for me isn’t turned on here in place of the button, and nothing before the platform has said', () => {
+    const html = draw({ offer: { can: false, why_not: 'Fix it for me isn’t turned on here.' } })
+    expect(buttons(html)).toEqual([])
+    expect(text(html)).toBe('Fix it for me isn’t turned on here.')
     expect(draw({ offer: null })).toBe('')
   })
 

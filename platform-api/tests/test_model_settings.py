@@ -118,6 +118,22 @@ async def test_a_tested_model_at_a_known_provider_is_saved_and_runs_use_it(db: D
     ]
 
 
+async def test_only_a_call_with_the_saved_model_and_its_key_is_the_one_in_use(db: Database):
+    settings = settings_for(db)
+    access = ModelAccess(style="anthropic", base_url=AISG, model="claude-haiku-5-5", api_key=KEY)
+    assert await settings.in_use(access) is None
+    await save(settings)
+    active = (await settings.view()).active
+    assert active is not None and await settings.in_use(access) == active
+    for other in (
+        access.model_copy(update={"api_key": NEW_KEY}),
+        access.model_copy(update={"model": "claude-sonnet-5-5"}),
+        access.model_copy(update={"base_url": NCS}),
+    ):
+        assert await settings.in_use(other) is None
+    assert await settings_for(db, secret=None).in_use(access) is None
+
+
 async def test_the_key_is_stored_sealed_and_never_in_plain_text(db: Database):
     settings = settings_for(db)
     await save(settings)

@@ -10,8 +10,6 @@ export type FixStage = FixView['state']
 
 export const ONLY_OPERATORS = 'An Operator can ask for a fix.'
 export const OPERATOR_ANSWERS = 'An Operator answers this.'
-/** The platform's words when fixes are off here (builder/fixes.py, OFF). Nobody needs a note about a feature that isn't there. */
-export const FIX_OFF = 'Fix it for me is off here.'
 export const DISCARD_FIX = 'Discard'
 export const KEEP_THE_FIX = 'Keep the fix'
 export const YES_DISCARD_FIX = 'Yes, discard it'
@@ -78,7 +76,8 @@ export function askFix({ operator, next, offer, stage }: { operator: boolean; ne
   if (offer === null || offer === undefined) return null
   if (stage !== null && !ASK_AGAIN.has(stage)) return null
   if (!offer.can && offer.instead === 'change' && offer.why_not !== null) return operator ? { is: next === 'change' ? 'note' : 'change', words: offer.why_not } : null
-  if (!offer.can) return operator && offer.why_not !== null && offer.why_not !== FIX_OFF ? { is: 'note', words: offer.why_not } : null
+  // Where Fix it for me isn't turned on, the platform says so only for a stop it would fix (builder/fixes.py, OFF), so no button goes missing without a word.
+  if (!offer.can) return operator && offer.why_not !== null ? { is: 'note', words: offer.why_not } : null
   return operator ? { is: 'button' } : { is: 'note', words: ONLY_OPERATORS }
 }
 

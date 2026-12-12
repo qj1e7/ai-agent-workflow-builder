@@ -507,6 +507,23 @@ def test_a_rate_limited_stop_is_told_to_wait_before_retrying():
     assert other == explain("AgentError")
 
 
+def test_a_model_that_refused_the_call_is_named_and_a_retry_is_never_promised():
+    message = "ModelRefused: The provider refused the call: your credit or quota is used up."
+    stop = failure("AgentError", True, message=message)
+    advice = explain_failure(stop)
+    assert advice.explanation == "The AI model refused the call, so the agents couldn’t finish."
+    assert advice.suggestion == "Ask an Operator to check Settings, AI model."
+    said = answers(stop)
+    assert said.what_happened == advice.explanation
+    assert said.safe_to_retry.startswith(
+        "Yes. Wait until the AI model works again. A retry before then is refused the same way. "
+    )
+    assert said.safe_to_retry.endswith("Nothing was written, so a retry is safe.")
+    assert (said.retry.possible, said.next) == (True, "retry")
+    # The same stop from a task that can't be retried is told the same, with no retry.
+    assert explain_failure(failure("AgentError", False, message=message)) == advice
+
+
 def test_a_workflow_with_no_start_from_the_portal_is_named_and_not_safe_to_retry():
     stop = failure(
         "DispatchFailed", False, "pending", f"n8n did not take the start: {NO_START_BLOCK}"

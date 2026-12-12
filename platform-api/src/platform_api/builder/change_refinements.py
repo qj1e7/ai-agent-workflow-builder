@@ -34,6 +34,7 @@ from platform_api.builder.fix_parts import (
 )
 from platform_api.builder.fixes import (
     NOT_READY,
+    OFF,
     UNSAFE,
     NotStored,
     approvers_kept,
@@ -89,7 +90,8 @@ GAVE_UP_SAID: Final = "I couldn’t fix it. {why}"
 NOTHING_TO_FIX: Final = "No case failed on practice systems, so there’s nothing to fix."
 FIXED_ONCE: Final = "This version was fixed once already."
 CANT_FIX: Final = "This change can’t be fixed here. Edit it in the sandbox instead."
-FIX_OFF: Final = "Fix it for me isn’t turned on here."
+FIX_OFF: Final = OFF
+"""One wording for the fact, on a change's practice cases and on a stopped run."""
 FIXING_NOW: Final = "It’s being fixed now."
 NO_MODEL_FIX: Final = "No AI model is connected yet, so it can’t be fixed."
 NOT_STARTED: Final = f"{WHY_SAID[NOT_TAKEN]} Try again."
@@ -285,7 +287,8 @@ class ChangeRefinements:
     ) -> RefinementView | None:
         """The refinement of the change's candidate, or of the one it came from, as it stands.
         Or the offer to an Operator, once the candidate is checked, safe, a plan holds it, and a
-        case failed on practice systems, where refining is on and a model is connected."""
+        case failed on practice systems, where refining is on and a model is connected. Where it
+        would be offered but refining is off here, the line that says so, in place of a button."""
         if row.digest is None or state not in ("read_back", "checked"):
             # Once Deploy to live was pressed, a fix can no longer be kept, so none shows.
             return None
@@ -299,7 +302,7 @@ class ChangeRefinements:
                 if _holds(kept, row.digest, self._db.clock()):
                     return await self._view_of(conn, kept, held=not failed)
         operator = Role.OPERATOR in viewer.roles
-        if not (operator and self.available and state == "checked" and row.grade == "can_run"):
+        if not (operator and state == "checked" and row.grade == "can_run"):
             return None
         if not failed:
             return None
@@ -309,6 +312,10 @@ class ChangeRefinements:
             return None
         if await self._drafted.change_plan(row.change_id) is None:
             return None
+        if not self.available:
+            return RefinementView(
+                state="off", said=FIX_OFF, rounds=[], revision=None, ends_by=None, can_start=False
+            )
         return RefinementView(
             state="offered", said=OFFERED, rounds=[], revision=None, ends_by=None, can_start=True
         )

@@ -87,15 +87,15 @@ from platform_api.orchestration.connections import (
     Connections,
     Entry,
     JiraChecker,
+    ModelUse,
     ModelView,
     Observed,
-    ReadFresh,
     SystemGitHubChecker,
     SystemJiraChecker,
     Unset,
     WatchedChannel,
     confluence_probe,
-    model_probe,
+    model_entry,
     practice_teams,
     system_github_probe,
     system_identity,
@@ -904,7 +904,7 @@ def connections_for(
             ),
             teams,
             confluence_entry(settings, confluence),
-            Entry("model", "AI model", Identity("model"), ReadFresh(model_probe(models))),
+            model_entry(models),
         ],
     )
     return connections, WatchedChannel(channel, connections)
@@ -968,6 +968,7 @@ async def build(settings: Settings) -> Services:
     connections, channel = connections_for(
         settings, db, jira_reads, jira, channel, github, model_settings, confluence
     )
+    agents.watch_model_calls(ModelUse(connections, model_settings))
     gateway = WriteGateway(db, [JiraWriteConnector(jira, db, site)])
     n8n = n8n_parts(settings, db, n8n_api)
     key_sweep = (

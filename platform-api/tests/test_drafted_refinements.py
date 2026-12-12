@@ -220,17 +220,42 @@ async def test_a_block_no_case_reached_is_offered_too(postgres: PostgresUrls, db
         assert offer["said"].startswith("No case reached every block.")
 
 
-@pytest.mark.parametrize(("on", "connected"), [(False, True), (True, False)])
-async def test_nothing_is_offered_unless_the_model_is_on_and_connected(
-    postgres: PostgresUrls, db: Database, on: bool, connected: bool
-):
-    async for lab in lab_of(db, [failing()], on=on, connected=connected):
+async def test_nothing_is_offered_without_a_connected_model(postgres: PostgresUrls, db: Database):
+    async for lab in lab_of(db, [failing()], connected=False):
         view = await lab.checked()
         assert view["simulation"]["state"] == "done"
         assert view["refinement"] is None
         answer = await lab.refine(view)
         assert answer.status_code == 409
         assert lab.runtime.started == []
+
+
+async def test_where_refining_is_off_the_card_says_so_in_place_of_refine_it(
+    postgres: PostgresUrls, db: Database
+):
+    """Principles 5 and 9: no dead button, and the person is told what the platform can't do,
+    in the words the start refuses with."""
+    async for lab in lab_of(db, [failing()], on=False):
+        view = await lab.checked()
+        assert view["refinement"] == {
+            "state": "off",
+            "said": "Refining isn’t turned on here.",
+            "rounds": [],
+            "revision": None,
+            "ends_by": None,
+            "can_start": False,
+        }
+        assert (await lab.bench.read(view["drafted_id"], "bob"))["refinement"] is None
+        answer = await lab.refine(view)
+        assert (answer.status_code, answer.json()["detail"]) == (409, view["refinement"]["said"])
+        assert lab.runtime.started == []
+
+
+async def test_where_refining_is_off_a_draft_it_wouldn_t_be_offered_on_says_nothing(
+    postgres: PostgresUrls, db: Database
+):
+    async for lab in lab_of(db, [passing()], on=False):
+        assert (await lab.checked())["refinement"] is None
 
 
 async def test_nothing_is_offered_when_every_case_passed_and_reached_every_block(

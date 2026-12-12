@@ -22,7 +22,7 @@ import { ApiProvider } from '../../api/context'
 import { ApiError, type ApiClient } from '../../api/client'
 import { sendN8nAccess } from '../../api/settingsQueries'
 import { createDevSession } from '../../api/session'
-import type { ConfirmationOut, Me, ModelOut, MyN8nOut, PersonOut, SystemOut, SystemsView } from '../../api/types'
+import type { ConfirmationOut, ConnectionOut, Me, ModelOut, MyN8nOut, PersonOut, SystemOut, SystemsView } from '../../api/types'
 import { MODEL_READ_ONLY_WORDS, NO_MODEL_WORDS, notNowWords } from './ModelTab'
 import { PEOPLE_LEAD } from './PeopleTab'
 import { n8nAccessWords, ONLY_OPERATORS_WORDS, SETTINGS_OFF_WORDS, settingsErrorWords } from './settings'
@@ -54,9 +54,10 @@ interface Setup {
   readonly people?: PersonOut[]
   readonly confirmations?: ConfirmationOut[]
   readonly myN8n?: MyN8nOut
+  readonly connections?: ConnectionOut[]
 }
 
-function render({ me = ALICE, tab = 'model', model = modelActive, people = PEOPLE, confirmations = [], systems: shown = CALM, address, myN8n }: Setup = {}): string {
+function render({ me = ALICE, tab = 'model', model = modelActive, people = PEOPLE, confirmations = [], systems: shown = CALM, address, myN8n, connections }: Setup = {}): string {
   const session = createDevSession({ getItem: () => me.id, setItem: () => undefined })
   const user = session.cacheScope()
   const queryClient = new QueryClient({ defaultOptions: { queries: { retryOnMount: false } } })
@@ -68,6 +69,7 @@ function render({ me = ALICE, tab = 'model', model = modelActive, people = PEOPL
   queryClient.setQueryData(['systems', user], shown)
   queryClient.setQueryData(['capabilities', user], capabilities)
   if (myN8n) queryClient.setQueryData(['my-n8n', user], myN8n)
+  if (connections) queryClient.setQueryData(['connections', user], { connections })
   return renderToStaticMarkup(
     <QueryClientProvider client={queryClient}>
       <ApiProvider session={session} platformFetch={fetch} origin="http://portal.test">
@@ -168,6 +170,31 @@ describe('the AI model tab', () => {
     expect(main).toContain('Connected')
     expect(main).toContain('AI Singapore gateway · claude-haiku-5-5')
     expect(main).toContain('API key ending x7. Saved by Alice on Mon 2 Nov. It answered the test in 1.4 s.')
+  })
+
+  it('says when the model in use refuses its calls, why in the platform’s words, and what to do, and says Connected again once a call works', () => {
+    const model = (state: ConnectionOut['state'], problem: string | null, fix: string | null): ConnectionOut => ({
+      id: 'model',
+      name: 'AI model',
+      practice: false,
+      state,
+      checked_at: '2026-11-09T02:00:00Z',
+      last_ok_at: '2026-11-08T03:00:00Z',
+      problem,
+      key_ends_in: 'x7',
+      expires_at: null,
+      fix,
+    })
+    const refused = text(render({ connections: [model('needs_attention', 'Anthropic refused the last call: your credit or quota is used up.', 'Add credit with the provider, then try again.')] }))
+    expect(refused).toContain('Needs attention')
+    expect(refused).not.toContain('Connected')
+    expect(refused).toContain('Anthropic refused the last call: your credit or quota is used up. Add credit with the provider, then try again.')
+    const quiet = text(render({ connections: [model('not_answering', 'Anthropic is not answering.', 'Nothing to change yet. Try again in a few minutes.')] }))
+    expect(quiet).toContain('Not working right now')
+    expect(quiet).toContain('Anthropic is not answering.')
+    const back = text(render({ connections: [model('working', null, null)] }))
+    expect(back).toContain('Connected')
+    expect(back).not.toContain('Needs attention')
   })
 
   it('never shows more of a key than its last 2 characters', () => {

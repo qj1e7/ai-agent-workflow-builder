@@ -624,7 +624,7 @@ async def test_only_an_operator_asks_for_a_fix_and_only_while_fix_it_for_me_is_o
     assert refused["detail"] == "Only an Operator can ask for a fix. Ask an Operator on the team."
     fix_lab.fixes.settings = FixSettings(on=False, signing_key=KEY, platform_url="http://x")
     off = await fix_lab.ask(status=409)
-    assert off["detail"] == "Fix it for me is off here."
+    assert off["detail"] == "Fix it for me isn’t turned on here."
     fix_lab.fixes.settings = fix_lab.settings
     fix_lab.models.access_now = None
     no_model = await fix_lab.ask(status=409)
@@ -1377,9 +1377,12 @@ async def test_the_offer_says_a_fix_can_start_and_writes_nothing(fix_lab: FixLab
 async def test_the_offer_says_why_not_in_the_words_the_start_would_refuse_with(fix_lab: FixLab):
     use_case_id = await fix_lab.set_up_and_stop()
     fix_lab.fixes.settings = FixSettings(on=False, signing_key=KEY, platform_url="http://x")
-    assert (await fix_lab.fixes.offer(RUN)).why_not == "Fix it for me is off here."
-    fix_lab.fixes.settings = fix_lab.settings
+    assert (await fix_lab.fixes.offer(RUN)).why_not == "Fix it for me isn’t turned on here."
     fix_lab.models.access_now = None
+    assert (await fix_lab.fixes.offer(RUN)).why_not == "Fix it for me isn’t turned on here.", (
+        "connecting a model wouldn't change it, so it isn't asked for"
+    )
+    fix_lab.fixes.settings = fix_lab.settings
     assert (await fix_lab.fixes.offer(RUN)).why_not == (
         "Fix it for me needs an AI model, and none is connected yet."
     )
@@ -1445,6 +1448,9 @@ async def test_a_stop_outside_the_workflow_is_offered_no_fix_and_a_start_is_refu
     assert refused["detail"] == NOT_IN_THE_WORKFLOW
     assert fix_lab.runtime.started == []
     assert await fix_lab.fix_events() == []
+    # Where it is off, a stop it couldn't fix anyway is told why, not that it's off.
+    fix_lab.fixes.settings = FixSettings(on=False, signing_key=KEY, platform_url="http://x")
+    assert (await fix_lab.fixes.offer(RUN)).why_not == NOT_IN_THE_WORKFLOW
 
 
 async def test_a_refused_fix_keeps_the_draft_its_cause_and_why_and_says_one_reason(

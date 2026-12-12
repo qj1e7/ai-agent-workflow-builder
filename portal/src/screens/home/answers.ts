@@ -107,6 +107,7 @@ export const whoOf = (reply: PlannerReply): 'planner' | 'troubleshooter' => (rep
 /** The offline answer to someone who isn’t an Operator: one line, with no place to start and nothing only an Operator can do. */
 const APPROVER_OFFLINE: Readonly<Record<OfflineReply['why'], string>> = {
   no_model: 'I can’t answer questions until an AI model is connected. An Operator can connect one in Settings.',
+  model_refused: 'The AI model refused the call, so I can’t answer questions just now. An Operator can check it in Settings.',
   too_slow: 'The Planner took too long to read your question. Try again in a moment.',
   trouble: 'The Planner couldn’t read your question just now. Try again in a moment.',
 }

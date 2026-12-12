@@ -784,6 +784,10 @@ async def test_a_draft_with_only_a_risk_note_can_be_deployed_and_counts_it(lab: 
         (NoModel(), "I couldn’t draft that. No AI model is connected yet."),
         (RuntimeDown("503"), "I couldn’t draft that."),
         (ModelProblem(reason="too_slow", message="slow"), "I couldn’t draft that."),
+        (
+            ModelProblem(reason="out_of_credit", message="used up"),
+            "I couldn’t draft that. The AI model refused the call.",
+        ),
     ],
 )
 async def test_a_draft_that_didn_t_work_says_so_and_offers_nothing_to_send(

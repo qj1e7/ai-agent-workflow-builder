@@ -12,7 +12,8 @@ import { TEST_AGAIN } from '../run/testAgain'
 /** Home for an Operator shows the most urgent five, then “N more”, which leads to Workflows. Workflows, the panel, and Home for someone who is not an Operator show every row, a page at a time with Show more. */
 export const HOME_NEEDS_SHOWN = 5
 
-const CONNECTIONS_PATH = '/settings?tab=systems'
+/** Where Settings holds a connection: the AI model has its own tab, and every other connection is under Systems. */
+export const connectionPath = (id: string): string => (id === 'model' ? '/settings?tab=model' : '/settings?tab=systems')
 
 export type Need =
   | { readonly kind: 'approval'; readonly key: string; readonly at: string; readonly item: ApprovalItem }
@@ -449,7 +450,7 @@ export function actionsOf(need: Need, modelOff = false, moved: string = TURN_IT_
     case 'connection':
       return noModel(need.item)
         ? [{ kind: 'open', label: 'Connect a model', to: '/settings?tab=model' }]
-        : [{ kind: 'open', label: 'See it in Settings', to: CONNECTIONS_PATH, item: { kind: 'connection', id: need.item.id } }]
+        : [{ kind: 'open', label: 'See it in Settings', to: connectionPath(need.item.id), item: { kind: 'connection', id: need.item.id } }]
     case 'address':
       return [{ kind: 'open', label: 'Show it on the watchlist', to: softwarePath(need.item.software_id), item: { kind: 'software', id: need.item.software_id } }]
     case 'fix':

@@ -285,7 +285,7 @@ class DraftedSandboxView(WireModel):
     )
 
 
-type RefinementState = Literal["offered", "refining", "refined", "unchanged", "gave_up"]
+type RefinementState = Literal["offered", "off", "refining", "refined", "unchanged", "gave_up"]
 
 
 class RefinementRoundView(WireModel):
@@ -304,7 +304,8 @@ class RefinementView(WireModel):
 
     state: RefinementState = Field(
         description="offered: an Operator can start it, as a case failed or no case reached a "
-        "block. refining: under way. refined: a new revision, checked again. unchanged: every "
+        "block. off: it would be offered, but it isn't turned on here, as said. refining: under "
+        "way. refined: a new revision, checked again. unchanged: every "
         "case passed, so nothing changed. gave_up: it ended with no refined draft, with said."
     )
     said: str = Field(description="What happened, in words to show.")

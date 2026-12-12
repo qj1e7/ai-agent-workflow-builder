@@ -657,6 +657,13 @@ describe('the offline answer', () => {
     expect(rows.length).toBeGreaterThan(0)
     for (const row of rows) expect(row, text(row)).toMatch(/<a\b|<button\b/)
   })
+
+  it('never offers Connect a model while one is connected: one that refuses its calls is checked in Settings instead', () => {
+    const refused = draw({ ...(offline as OfflineReply), why: 'model_refused' })
+    expect(buttons(refused)).toEqual(['Open the Software watchlist', 'Check the AI model'])
+    expect(refused).toMatch(/<a[^>]*href="\/settings\?tab=model"[^>]*>Check the AI model<\/a>/)
+    for (const why of ['too_slow', 'trouble'] as const) expect(buttons(draw({ ...(offline as OfflineReply), why }))).toEqual(['Open the Software watchlist'])
+  })
 })
 
 describe('the answer to a question about the person’s own data', () => {
@@ -849,6 +856,7 @@ describe('an Approver’s answers in the chat (spec 5.3)', () => {
     for (const [why, said] of [
       ['too_slow', 'The Planner took too long to read your question. Try again in a moment.'],
       ['no_model', 'I can’t answer questions until an AI model is connected. An Operator can connect one in Settings.'],
+      ['model_refused', 'The AI model refused the call, so I can’t answer questions just now. An Operator can check it in Settings.'],
     ] as const) {
       const html = ask({ ...(offline as OfflineReply), why })
       expect(answerOf(html)).toBe(said)

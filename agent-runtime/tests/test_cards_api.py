@@ -29,6 +29,7 @@ from agent_runtime.contracts import (
 )
 from agent_runtime.drafting import AgentAnswer, ChoiceAnswer
 from agent_runtime.jira import PlatformJiraFor
+from agent_runtime.model_calls import MODEL_CALLS_HEADER
 from agent_runtime.planner import FixedPlanner
 from agent_runtime.summary import ChatFor, TemplateSummarizer
 from agent_runtime.version_checker import VersionChecker
@@ -248,3 +249,29 @@ def test_the_runtime_has_no_model_of_its_own_unless_one_is_set():
     assert build_runtime(SETTINGS).chat_source(None) is None
     configured = Settings.from_env({**BASE_ENV, "AGENT_SUMMARY_MODEL": "claude-haiku-5-5"})
     assert build_runtime(configured).chat_source(None) is not None
+
+
+class CreditUsedUp(Exception):
+    status_code = 400
+
+
+class NoRoute(Exception):
+    """What a client raises when the provider's address can't be reached."""
+
+
+NoRoute.__name__ = "APIConnectionError"
+
+
+def test_each_answer_says_what_its_model_calls_found_and_never_the_providers_words():
+    answered = make_app(ScriptedChat(script=releases_then_search_then_create()))
+    assert answered.post("/v1/tasks", json=card_body()).headers[MODEL_CALLS_HEADER] == "answered"
+    words = f"Your credit balance is too low. key {EXAMPLE_KEY}"
+    refused = make_app(ScriptedChat(script=[CreditUsedUp(words)])).post(
+        "/v1/tasks", json=card_body()
+    )
+    assert refused.headers[MODEL_CALLS_HEADER] == "out_of_credit"
+    assert EXAMPLE_KEY not in str(refused.headers)
+    gone = make_app(ScriptedChat(script=[NoRoute("down")])).post("/v1/tasks", json=card_body())
+    assert gone.headers[MODEL_CALLS_HEADER] == "unreachable"
+    # No model call, no word about the model.
+    assert MODEL_CALLS_HEADER not in make_app(None).get("/v1/tools").headers

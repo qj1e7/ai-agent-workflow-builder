@@ -143,6 +143,18 @@ RATE_LIMITED = Advice(
 RATE_LIMIT_WORDS = "limiting how often"
 
 
+MODEL_REFUSED_STOP: Final = "ModelRefused"
+"""The agent's error type when the AI model's provider refused the key or the account
+(agent_runtime's card_runner.py)."""
+MODEL_REFUSED = Advice(
+    explanation="The AI model refused the call, so the agents couldn’t finish.",
+    likely_cause="The AI model’s provider refused the key or the account, for example because "
+    "its credit is used up. It refuses every call until someone fixes it there.",
+    suggested_action="retry",
+    suggestion="Ask an Operator to check Settings, AI model.",
+)
+
+
 KNOWN_AGENT_STOPS: Mapping[str, Advice] = {
     "ModelNeeded": Advice(
         explanation="No AI model is connected, so the agents couldn’t start.",
@@ -444,6 +456,8 @@ def _advice_for(failure: RunFailedData) -> Advice:
     stop = _source_stop(failure)
     if stop is not None:
         return source_advice(stop)
+    if failure.reason == "AgentError" and said.partition(": ")[0] == MODEL_REFUSED_STOP:
+        return MODEL_REFUSED
     if failure.reason == "AgentError" and not failure.retryable:
         # The work leg's failure message starts with the agent's error type, as "ModelNeeded: ...".
         return KNOWN_AGENT_STOPS.get(said.partition(": ")[0], AGENTS_STOPPED)
@@ -733,6 +747,8 @@ MAY_RUN_AGAIN = "A step that changes or sends something may run again."
 def _wait_first(advice: Advice) -> str:
     if advice is RATE_LIMITED:
         return "Wait a few minutes first. Retrying at once is likely to hit the same limit. "
+    if advice is MODEL_REFUSED:
+        return "Wait until the AI model works again. A retry before then is refused the same way. "
     if advice.suggested_action == "check_workflow_engine":
         return "Check that the workflow engine is running first. "
     return ""

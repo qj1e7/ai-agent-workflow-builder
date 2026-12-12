@@ -568,6 +568,7 @@ type ProblemReason = Literal[
     "model_not_found",
     "too_slow",
     "unusable_answer",
+    "out_of_credit",
     "failed",
 ]
 

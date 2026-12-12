@@ -54,7 +54,7 @@ from agent_runtime.jira import (
     JiraTicket,
     JiraUnavailable,
 )
-from agent_runtime.model_access import problem_for
+from agent_runtime.model_access import REFUSALS, problem_for
 from agent_runtime.release_source import (
     DEFAULT_RETRY,
     SOURCE_NAME,
@@ -422,10 +422,17 @@ class _AgentRun:
         except Exception as error:
             # Only the type is logged: a provider's words can quote the address or the key.
             log.warning("model failed for task %s: %s", self._task.task_id, type(error).__name__)
+            problem = problem_for(error, False)
+            # A provider that refused the key or the account refuses every call the same way
+            # until someone fixes it there, so the stop says refused, not that it didn't answer.
+            refused = problem.reason in REFUSALS
             error_out = TaskError(
-                type="ModelUnavailable", message=problem_for(error, False).message, retryable=True
+                type="ModelRefused" if refused else "ModelUnavailable",
+                message=problem.message,
+                retryable=True,
             )
-            write(self._failed(error_out, "the AI model did not answer."))
+            said = "the AI model refused the call." if refused else "the AI model did not answer."
+            write(self._failed(error_out, said))
             return {"error": error_out}
         assert isinstance(reply, AIMessage)
         turns = state.turns + 1
