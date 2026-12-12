@@ -149,15 +149,15 @@ async def keep_owner_a_party(
     after: Schedule | None,
     by: UserId,
 ) -> UserId | None:
-    """Whoever owns the schedule stays a party to its runs once `by` saves `after`, a new time,
-    over it: they join `version`'s authors, even one who only took it over by saving the same
-    time, which made them no author (review of #462, 12 Dec 2026). Called before the save, under
-    the workflow's lock. The join commits in a transaction of its own, as the save commits in
-    orchestration's: so when the caller's transaction is lost after the save, the retry that
-    finds `by` owning the schedule loses nobody. An extra author only refuses more. Who joined,
-    if anyone."""
+    """Whoever owns the schedule stays a party to its runs once `by` saves `after` over it, a new
+    time or the same one: they join `version`'s authors, even one who only took it over by
+    saving the same time, which made them no author (review of #462, 12 Dec 2026). Called
+    before the save, under the workflow's lock. The join commits in a transaction of its own, as
+    the save commits in orchestration's: so when the caller's transaction is lost after the
+    save, the retry that finds `by` owning the schedule loses nobody. An extra author only
+    refuses more. Who joined, if anyone."""
     saved = await schedules.get(UseCaseId(use_case_id))
-    if saved is None or after is None or after == saved.schedule or saved.owner == by:
+    if saved is None or after is None or saved.owner == by:
         return None
     async with db.transaction("builder") as uow:
         row = await (
