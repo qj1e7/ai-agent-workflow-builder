@@ -2299,6 +2299,18 @@
             }
           ],
           "description": "The block that stopped the run, if any."
+        },
+        "turned_at": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/RunBlockName"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "For a case that had to reach the approval step and ended before it, the last block whose exit led the run away from it, as code's grade names it."
         }
       },
       "required": [

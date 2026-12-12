@@ -153,6 +153,7 @@ def _failed(result: ResultOut) -> FailedScenario:
         kind=result.kind,
         ending=result.ending,
         stopped_at=result.stopped_at,
+        turned_at=result.turned_at,
         expected=result.expected[:300],
         happened=result.happened[:STOP_MESSAGE_LIMIT],
         ran=result.ran[:MOST_RUN_BLOCKS],
@@ -162,12 +163,14 @@ def _failed(result: ResultOut) -> FailedScenario:
 
 def _fits(note: FailureNote, results: Mapping[str, ResultOut]) -> bool:
     """The runtime checked each pick. Code checks again that the note names a failed scenario, a
-    block that ran or stopped it, a block the scenario played, and a whole name from what happened
-    as the explainer was sent it, before it writes words."""
+    block that ran or stopped it, or where it turned away from the approval step when nothing
+    stopped it, a block the scenario played, and a whole name from what happened as the explainer
+    was sent it, before it writes words."""
     result = results.get(note.scenario)
     if result is None or result.verdict != "failed":
         return False
-    if note.block not in {*result.ran, result.stopped_at}:
+    turned = result.turned_at if result.stopped_at is None else None
+    if note.block not in ({turned} if turned else {*result.ran, result.stopped_at}):
         return False
     if note.source is not None and note.source not in {p.block for p in result.plays}:
         return False

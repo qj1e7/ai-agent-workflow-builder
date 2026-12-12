@@ -279,7 +279,7 @@ from platform_api.orchestration.sandbox_staff import (
     no_access_words,
 )
 from platform_api.orchestration.sandbox_staff import NOT_MADE as SANDBOX_NOT_MADE
-from platform_api.orchestration.scenario_grades import WAIT_LIMIT_SECONDS
+from platform_api.orchestration.scenario_grades import GRADE_RULE, WAIT_LIMIT_SECONDS
 from platform_api.orchestration.scenarios import ScenarioKind, ScenarioSpec
 from platform_api.orchestration.schedule import (
     AT_PATTERN,
@@ -448,6 +448,7 @@ __all__ = [
     "DIDNT_ANSWER",
     "SIMULATION_SECONDS",
     "WAIT_LIMIT_SECONDS",
+    "GRADE_RULE",
     "ScenarioKind",
     "ScenarioSpec",
     "NotSimulated",

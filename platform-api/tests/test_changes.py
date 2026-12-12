@@ -22,6 +22,7 @@ from platform_api.builder.changes import (
     APPROVAL_LINE,
     APPROVAL_OFF,
     APPROVED,
+    CHECKED_ONLY,
     COPY_GONE,
     COPY_REFUSED,
     DONE_FIRST,
@@ -52,8 +53,9 @@ from platform_api.builder.place_links import Named
 from platform_api.builder.simulations import SIMULATING, Simulating, Simulations
 from platform_api.builder.sweep import Drifted
 from platform_api.builder.versions import changes_between, run_digest
-from platform_api.db import hold_workflow
+from platform_api.db import hold_workflow, json
 from platform_api.orchestration import (
+    KNOWN_WRITES_RULE,
     NO_SANDBOX,
     DraftCopyOut,
     HeldCopyOut,
@@ -110,6 +112,18 @@ class Gated:
     ) -> NotSimulated:
         await self.let_go.wait()
         return NotSimulated("Nothing to try here.", again=False)
+
+
+OLDER_GRADE = {"rule": KNOWN_WRITES_RULE, "grade": "2026-12-06", "agents": [], "never_propose": []}
+"""What a result was graded on, by the grade before this one."""
+NOTHING_TRIED = {
+    "tried": 0,
+    "passed": 0,
+    "cases": [],
+    "not_tried": [],
+    "not_reached": [],
+    "failed": [],
+}
 
 
 @dataclass
@@ -445,6 +459,46 @@ async def test_its_scenarios_run_before_it_can_be_deployed(v: Versions):
     driver.let_go.set()
     await c.simulations.settle()
     assert (await c.change(change["change_id"]))["state"] == "checked"
+
+
+async def test_a_result_an_older_grade_graded_is_tried_again_and_deploy_waits_for_it(
+    v: Versions,
+):
+    """Browser check of d39c9c2ae: a change checked before GRADE_RULE changed counted its result
+    as never tried, still read "Checked on practice systems", offered Deploy to live, and nothing
+    tried it again, since only Done claims a try. Its first read, or a press, tries it again, and
+    until then the change reads as a fresh one does while its practice runs."""
+    driver = Gated()
+    c = lab_of(v, Sandbox(), driver)
+    use_case_id, _ = await c.live()
+    change = await c.open(use_case_id)
+    c.edit(change, at_seven_thirty)
+    await c.done(change)
+    driver.let_go.set()
+    await c.simulations.settle()
+    change_id = change["change_id"]
+    assert (await c.change(change_id))["state"] == "checked"
+    db = c.v.own.lab.h.db
+    async with db.transaction("builder") as uow:
+        await uow.conn.execute(
+            "UPDATE builder.simulations SET state = 'done', finished_at = started_at, said = NULL,"
+            " result = %s WHERE digest = (SELECT digest FROM builder.changes"
+            " WHERE change_id = %s)",
+            (json({**NOTHING_TRIED, "graded_on": OLDER_GRADE}), change_id),
+        )
+    driver.let_go.clear()
+
+    refused = await c.press(change)
+    assert (refused.status_code, refused.json()["detail"]) == (409, SIMULATING)
+    shown = await c.change(change_id)
+    assert (shown["state"], shown["simulation"]["state"]) == ("read_back", "running")
+    assert (shown["can_deploy"], shown["why_not_deploy"]) == (False, SIMULATING)
+    assert CHECKED_ONLY not in shown["said"]
+
+    driver.let_go.set()
+    await c.simulations.settle()
+    after = await c.change(change_id)
+    assert (after["state"], after["simulation"]["state"]) == ("checked", "not_run")
 
 
 async def test_the_words_follow_what_its_scenarios_found_on_practice_systems(v: Versions):

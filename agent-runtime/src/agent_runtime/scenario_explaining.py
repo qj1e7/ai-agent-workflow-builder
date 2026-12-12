@@ -1,19 +1,21 @@
-"""The explainer (ADR 0054, section 5). Code grades each scenario of a simulation. For each one
-that failed, the model picks why. It writes no words: platform-api writes the sentence from its
-picks. Its words would only help the reader, and code's grade stays the verdict, so picks are
-safer than words, as the troubleshooter learned (#367).
+"""The explainer (ADR 0054, section 5). Code grades each scenario of a simulation. For each one that
+failed, the model picks why. It writes no words: platform-api writes the sentence from its picks.
+Its words would only help the reader, and code's grade stays the verdict, so picks are safer than
+words, as the troubleshooter learned (#367).
 
-The model gets each failed scenario's facts from code: its kind, how it ended, where it stopped,
-what code expected and what happened, the blocks that ran, and how the scenario played each block
-other than as recorded. It fills `ModelNotes`, one note for each failed scenario: the block the
-failure is in, a kind of failure from a fixed list, the block whose play led to it, and at most
-one name copied from what happened.
+The model gets each failed scenario's facts from code: its kind, how it ended, where it stopped or
+turned away from the approval step, what code expected and what happened, the blocks that ran, and
+how the scenario played each block other than as recorded. It fills `ModelNotes`, one note for each
+failed scenario: the block the failure is in, a kind of failure from a fixed list, the block whose
+play led to it, and at most one name copied from what happened.
 
 Code checks each note against its own scenario's facts and leaves out a note that fails, so the
 others still help. The block must have run, or be where the run stopped, so a person's name never
-passes. The source must be a block the scenario played. The name must pass the troubleshooter's
-rule (troubleshooting.named_in), so it can't carry advice or a sentence. A kind the facts show no
-sign of becomes unknown. Words the model adds beside its picks are dropped.
+passes. When code's grade names where the run turned away from the approval step, the block must be
+that one, so the words and the grade name the same block. The source must be a block the scenario
+played. The name must pass the troubleshooter's rule (troubleshooting.named_in), so it can't carry
+advice or a sentence. A kind the facts show no sign of becomes unknown. Words the model adds beside
+its picks are dropped.
 
 Nothing is sent when the prompt is too long for the cost cap or holds the shape of a key, and the
 answer's length is capped (scenario_writing.SIMULATION_COST_CAP_USD)."""
@@ -92,7 +94,8 @@ SYSTEM: Final = (
     "picks, after code checks each pick against the scenario's facts.\n\n"
     "For each failed scenario, fill in one note:\n"
     "- scenario: its name, exactly as given.\n"
-    "- block: the block the failure is in, one of the blocks that ran or where the run stopped.\n"
+    "- block: the block the failure is in, one of the blocks that ran or where the run stopped. "
+    "When the scenario names where the run turned away from the approval step, that block.\n"
     "- kind, one of:\n"
     "  - stopped: the block stopped the run with no reason people can act on.\n"
     "  - went_on: the block let the run go on where the scenario expects it to stop or end.\n"
@@ -123,6 +126,11 @@ def _scenario_lines(failed: FailedScenario) -> list[str]:
         f"Expected: {failed.expected}",
         f"What happened: {failed.happened}",
         f"How it ended: {failed.ending or 'unknown'}. Where it stopped: {stopped}.",
+        *(
+            [f'Where it turned away from the approval step: "{failed.turned_at}".']
+            if failed.turned_at
+            else []
+        ),
         "The blocks that ran, in order:",
         *(f'- "{name}"' for name in failed.ran),
         "How the scenario played its blocks, other than as recorded:",
@@ -163,6 +171,14 @@ def shown_note(kind: NoteKind, failed: FailedScenario) -> NoteKind:
     return kind if shown else "unknown"
 
 
+def blamable(failed: FailedScenario) -> set[str]:
+    """The blocks a note may name: where the run turned away from the approval step, when code
+    found one and nothing stopped the run, or else a block that ran or where it stopped."""
+    if failed.turned_at is not None and failed.stopped_at is None:
+        return {failed.turned_at}
+    return {*failed.ran, *([failed.stopped_at] if failed.stopped_at else [])}
+
+
 def note_check(
     asked: ModelNote, failed: Mapping[str, FailedScenario], noted: set[str]
 ) -> FailureNote | NoteCheck:
@@ -176,7 +192,7 @@ def note_check(
     if name in noted:
         return "twice"
     block = asked.block
-    if block not in {*scenario.ran, scenario.stopped_at}:
+    if block not in blamable(scenario):
         return "not_a_block"
     source = asked.source or None
     if source is not None and source not in {p.block for p in scenario.plays}:

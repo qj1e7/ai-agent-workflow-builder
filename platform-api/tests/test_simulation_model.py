@@ -269,6 +269,36 @@ async def test_a_note_outside_its_scenarios_facts_is_left_out_here_too(picked: F
     assert await model_for(agents).explain([PASSED, ODD]) == {}
 
 
+TURNED = ResultOut(
+    name="happy_path",
+    kind="happy_path",
+    verdict="failed",
+    expected="It reaches the approval step with the expected change.",
+    happened="It ran to the end.",
+    ran=[START, READ, "Compare", "Newer?", "Nothing to change"],
+    not_tried=[],
+    ending="finished",
+    stopped_at=None,
+    turned_at="Newer?",
+    plays=[],
+)
+
+
+async def test_a_case_that_turned_away_from_the_approval_step_is_blamed_where_it_turned() -> None:
+    """Walk of 12 Dec 2026: the card said "Nothing to change" ended the run, where code's grade
+    named "Newer?". The explainer is sent where the run turned, and a note naming another block
+    is left out, so the words and the grade name one block."""
+    elsewhere = note(scenario="happy_path", block="Nothing to change", kind="ended_early")
+    agents = FakeAgents(explain_answer=ScenariosExplained(notes=[elsewhere], kept=[]))
+    assert await model_for(agents).explain([TURNED]) == {}
+    (asked,) = agents.explained
+    assert asked.failed[0].turned_at == "Newer?"
+    there = note(scenario="happy_path", block="Newer?", kind="ended_early")
+    agents = FakeAgents(explain_answer=ScenariosExplained(notes=[there], kept=[]))
+    said = await model_for(agents).explain([TURNED])
+    assert said == {"happy_path": "“Newer?” ended the run before the approval step."}
+
+
 @pytest.mark.parametrize(
     "answer",
     [

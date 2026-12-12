@@ -70,6 +70,10 @@ type Ending = Literal[
 
 WAIT_LIMIT_SECONDS: Final = 120
 """How long code waits for one scenario's run to end."""
+GRADE_RULE: Final = "2026-12-12"
+"""The grade a practice result keeps, as of the day it last changed: on 12 Dec 2026 a case that
+turned away from the approval step names where it turned. Change it whenever the grade changes,
+so each result an older grade graded is tried again."""
 ENDED: Final = frozenset({"success", "error", "crashed", "canceled"})
 AFTER_WRITE: Final = "Practice never writes, so a block after a write never runs."
 OUT_OF_REACH: Final = "No case can reach it, as practice has nothing for “{read}” to read."

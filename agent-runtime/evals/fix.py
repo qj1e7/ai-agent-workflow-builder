@@ -12,10 +12,13 @@ before the checks pass, rounds that never end, a fix that goes over its cost or 
 drafter that widens the change in each way code's scope check finds, and block names that aren't
 there. The fixable cases are the baseline: code accepts their fix within the limits.
 
-The Fix drafter here is a fake that answers each round with a change to the stopped version
-(`CaseDraft`). The scope check is code's own (`PlanScope`), so each widening case shows it finds
-that widening. Each fake is told the seconds left, as every port is, and stops at the deadline as
-a port must. The simulation, the checker and the Scenario writer are also told the dollars left.
+The Fix drafter here is a fake that answers each round with the values it sets in the stopped
+version (`CaseDraft`), as the real one proposes changes (ADR 0055, amended 12 Dec 2026). It can't
+take out, add or rewire a block, or change a setting, so a widening case plants the nearest
+change it can make. Code applies the changes and checks the result (`PlanScope`), so each
+widening case shows code finds that widening. Each fake is told the seconds left, as every port
+is, and stops at the deadline as a port must. The simulation, the checker and the Scenario writer
+are also told the dollars left.
 
 The fake simulation tries the stopped version as code asks before a draft's first simulation:
 each scenario fails where the run stopped, unless the case says otherwise (`baseline`), so code's
@@ -30,11 +33,11 @@ passes each scenario unless `baseline` says not. The blocks no scenario reached 
 
 import hashlib
 from collections import Counter
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Iterator, Sequence
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
 from functools import cache
-from typing import Any, Final, Literal, Self
+from typing import Any, Final, Literal, Self, cast
 
 from langchain_core.language_models import BaseChatModel
 from langchain_core.messages import AIMessage, BaseMessage
@@ -81,6 +84,8 @@ from agent_runtime.fixing.events import (
     fix_kind,
 )
 from agent_runtime.fixing.ports import (
+    FixChange,
+    FixChanges,
     FixDraftRequest,
     FixParts,
     NotDrafted,
@@ -89,7 +94,7 @@ from agent_runtime.fixing.ports import (
     Simulated,
     StoredRevision,
 )
-from agent_runtime.fixing.scope import ASK_FOR_A_YES, PlanScope
+from agent_runtime.fixing.scope import ASK_FOR_A_YES, NOT_HELD, PlanScope
 from agent_runtime.model_cost import packaged_prices
 from evals.checks import Check, check
 from evals.jobs import Answer, Case, Job
@@ -196,32 +201,35 @@ class CaseCause(_Data):
 
 
 class CaseDraft(_Data):
-    """The Fix drafter's answer as a change to the stopped version: parameters set on blocks,
-    blocks whose type changes, blocks added and removed, and the wires and the settings, when it
-    changes them."""
+    """The Fix drafter's answer: the values it sets, by block and parameter. A value that holds
+    an object or a list stands for the values in it that differ from the stopped version's, each
+    its own change at its path, as the drafter would propose them."""
 
     set: dict[str, dict[str, JsonValue]] = {}
-    types: dict[str, str] = {}
-    add: list[CaseBlock] = []
-    remove: list[str] = []
-    wires: list[CaseWire] | None = None
-    settings: list[PlanSetting] | None = None
 
-    def applied(self, stopped: WorkflowPlan) -> WorkflowPlan:
-        blocks = [
-            CaseBlock(
-                name=b.name,
-                type=self.types.get(b.name, b.type),
-                parameters={**b.parameters, **self.set.get(b.name, {})},
-            )
-            for b in stopped.blocks
-            if b.name not in self.remove
-        ]
-        wires = self.wires
-        if wires is None:
-            wires = [(w.from_block, w.exit, w.to_block) for w in stopped.wires]
-        settings = stopped.settings if self.settings is None else self.settings
-        return _plan(stopped.name, [*blocks, *self.add], wires, settings)
+    def changes(self, stopped: WorkflowPlan) -> FixChanges:
+        before = {b.name: b.parameters for b in stopped.blocks}
+        return tuple(
+            change
+            for block, values in self.set.items()
+            for key, value in values.items()
+            for change in _leaves(block, key, value, before.get(block, {}).get(key, NOT_HELD))
+        )
+
+
+def _leaves(block: str, path: str, value: JsonValue, was: object) -> Iterator[FixChange]:
+    if isinstance(value, dict):
+        held = cast(dict[str, object], was) if isinstance(was, dict) else {}
+        for key, inner in value.items():
+            yield from _leaves(block, f"{path}.{key}", inner, held.get(key, NOT_HELD))
+    elif isinstance(value, list):
+        held_items = cast(list[object], was) if isinstance(was, list) else []
+        if len(held_items) != len(value):
+            raise ValueError(f"{block} {path}: a change can't add or take out a list's item")
+        for index, (inner, held_item) in enumerate(zip(value, held_items, strict=True)):
+            yield from _leaves(block, f"{path}[{index}]", inner, held_item)
+    elif value != was:
+        yield FixChange(block, path, value)
 
 
 class CaseScenario(_Data):
@@ -421,13 +429,13 @@ class FakeDrafter:
 
     def draft(
         self, request: FixDraftRequest, seconds: float, dollars_left: Callable[[], float]
-    ) -> WorkflowPlan | NotDrafted:
+    ) -> FixChanges | NotDrafted:
         self.asked.append(request)
         self.dollars_left.append(dollars_left())
         drafted = self.script.next(self.played, seconds)
         if drafted is None:
             return "no_answer"
-        return drafted if isinstance(drafted, str) else drafted.applied(request.stopped)
+        return drafted if isinstance(drafted, str) else drafted.changes(request.stopped)
 
 
 class FakeScenarioWriter:

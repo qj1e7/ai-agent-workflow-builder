@@ -339,6 +339,13 @@ ON_ITS_WAY: Final[Mapping[str, ChangeState]] = {
 """A change's state while its deploy says where it stands, until the change keeps the outcome."""
 
 
+def practising(simulation: SimulationView) -> bool:
+    """Whether a change's candidate is still to be tried on practice systems: its try runs, or it
+    has none on the facts as they are now, as one an older grade graded, which its next read
+    tries again. Deploy to live waits for either, as it does for a fresh change's."""
+    return simulation.state in ("running", "not_started")
+
+
 def change_state(row: ChangeRow, simulating: bool) -> ChangeState:
     """One state for each change, from what was kept and its deploy: the same words everywhere.
     `simulating` says its candidate is still being tried on practice systems."""
@@ -1045,6 +1052,7 @@ class Changes:
         row = await self._settled(change_id)
         if row is None:
             return NotFound()
+        await self._catch_up(row)
         async with self._db.transaction("builder") as uow:
             await hold_workflow(uow.conn, f"change:{row.use_case_id}", alone=True)
             found = await _row(uow.conn, change_id, lock=True)
@@ -1444,7 +1452,15 @@ class Changes:
     async def _simulating(self, row: ChangeRow) -> bool:
         if row.digest is None:
             return False
-        return (await self._simulations.view(row.digest, False)).state == "running"
+        return practising(await self._simulations.view(row.digest, False))
+
+    async def _catch_up(self, row: ChangeRow) -> None:
+        """A checked change's practice result that an older rule graded, or that it never got, is
+        tried again at its first read or press, since a change has no Try again (browser check
+        of d39c9c2ae). Until then it reads as a fresh change whose practice runs."""
+        if row.digest is None or row.document is None or change_state(row, False) != "checked":
+            return
+        await self._simulations.catch_up(row.digest, row.document, untried=True)
 
     async def _row(self, change_id: str) -> ChangeRow | None:
         async with self._db.connection("builder") as conn:
@@ -1539,8 +1555,9 @@ class Changes:
         return await self._view_of(row, viewer)
 
     async def _view_of(self, row: ChangeRow, viewer: Principal) -> ChangeView:
+        await self._catch_up(row)
         simulation = None if row.digest is None else await self._simulations.view(row.digest, False)
-        state = change_state(row, simulation is not None and simulation.state == "running")
+        state = change_state(row, simulation is not None and practising(simulation))
         names = await self._approvals.names([row.opened_by])
         yours = viewer.user_id == row.opened_by
         editor = None if self._editors is None else self._editors.editor_url

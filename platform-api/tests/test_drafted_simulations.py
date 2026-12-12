@@ -31,6 +31,7 @@ from platform_api.builder.simulations import (
     TESTED_SINCE,
     Gaps,
     Simulations,
+    regraded_at,
 )
 from platform_api.db import Database, json
 from platform_api.orchestration import workflow_digest
@@ -48,7 +49,7 @@ from platform_api.orchestration.simulation_gateway import (
     ResultOut,
     SimulationOut,
 )
-from platform_api.orchestration.workflow_check import KnownOptions
+from platform_api.orchestration.workflow_check import KNOWN_WRITES_RULE, KnownOptions
 from platform_api.shared import TEAM_TIME_ZONE
 from tests.conftest import PostgresUrls
 from tests.support import LOCAL_ENV
@@ -369,6 +370,139 @@ async def test_a_result_kept_before_the_practice_mark_counts_as_never_tried(
     assert await simulations.again(digest, WITH_NO_AGENT)
     await simulations.settle()
     assert (await simulations.view(digest, True)).state == "done"
+
+
+async def test_a_result_an_older_grade_graded_is_tried_again_when_its_version_is_kept(
+    postgres: PostgresUrls, db: Database
+):
+    """Walk of 12 Dec 2026: Done on a flipped "Newer?" reused the practice result of the same
+    version from that morning, which the grade before turned_at named no step for, so Fix it for
+    me started from cases that named none. A result the grade before this one graded counts as
+    never tried, and keeping its version tries it again."""
+    cards, driver = Cards(), Driver()
+    simulations = Simulations(db, driver)
+    simulations.knows_agents_from(cards.known)
+    digest = workflow_digest(WITH_NO_AGENT)
+    older = {"rule": KNOWN_WRITES_RULE, "agents": [], "never_propose": []}
+    kept = {"tried": 1, "passed": 1, "cases": [], "not_tried": [], "not_reached": [], "failed": []}
+    async with db.transaction("builder") as uow:
+        await uow.conn.execute(
+            "INSERT INTO builder.simulations (digest, state, started_at, finished_at, result)"
+            " VALUES (%s, 'done', %s, %s, %s)",
+            (digest, uow.now, uow.now, json({**kept, "graded_on": older})),
+        )
+
+    assert (await simulations.view(digest, True)).state == "not_started"
+    async with db.transaction("builder") as uow:
+        claimed = await simulations.claim(uow.conn, WITH_NO_AGENT, uow.now)
+    assert claimed is not None, "kept again, its version is tried again"
+    await simulations.start(claimed)
+    await simulations.settle()
+    assert (await simulations.view(digest, True)).state == "done"
+    async with db.transaction("builder") as uow:
+        assert await simulations.claim(uow.conn, WITH_NO_AGENT, uow.now) is None
+
+
+OLDER_GRADE = "2026-12-06"
+"""A grade before this one, as a result kept before GRADE_RULE last changed reads."""
+
+
+async def graded_before(db: Database, digest: str) -> None:
+    """The digest's finished try, as the grade before this one kept it."""
+    async with db.transaction("builder") as uow:
+        await uow.conn.execute(
+            "UPDATE builder.simulations SET result = jsonb_set(result, '{graded_on,grade}', %s)"
+            " WHERE digest = %s AND state = 'done'",
+            (json(OLDER_GRADE), digest),
+        )
+
+
+async def test_a_result_an_older_grade_graded_is_tried_again_at_its_first_read(
+    postgres: PostgresUrls, db: Database
+):
+    """Browser check of d39c9c2ae: a version checked before GRADE_RULE changed counted as never
+    tried, and nothing tried it again until someone kept the version again. Its first read now
+    does, and the finished try it leaves is current."""
+    cards, driver = Cards(), Driver()
+    simulations, digest = await practised(db, driver, cards, WITH_NO_AGENT)
+    await graded_before(db, digest)
+    assert (await simulations.view(digest, True)).state == "not_started"
+
+    assert await simulations.catch_up(digest, WITH_NO_AGENT)
+    assert (await simulations.view(digest, True)).state == "running"
+    await simulations.settle()
+    assert (await simulations.view(digest, True)).state == "done"
+    assert not await simulations.catch_up(digest, WITH_NO_AGENT), "current, so read as it is"
+    assert len(driver.versions) == 2
+
+
+async def test_two_reads_at_once_try_an_outdated_result_again_only_once(
+    postgres: PostgresUrls, db: Database
+):
+    """Two readers, as two platform-api processes, both find the result outdated. The row moves
+    to running only from the finished try they read, so one of them starts it."""
+    hold = asyncio.Event()
+    cards, driver = Cards(), Driver(hold=hold)
+    hold.set()
+    first, digest = await practised(db, driver, cards, WITH_NO_AGENT)
+    second = Simulations(db, driver)
+    second.knows_agents_from(cards.known)
+    await graded_before(db, digest)
+    hold.clear()
+
+    started = await asyncio.gather(
+        first.catch_up(digest, WITH_NO_AGENT), second.catch_up(digest, WITH_NO_AGENT)
+    )
+    assert sorted(started) == [False, True]
+    hold.set()
+    await first.settle()
+    await second.settle()
+    assert len(driver.versions) == 2, "tried once at the read, once before"
+
+
+async def test_only_an_outdated_result_is_tried_again_at_a_read(
+    postgres: PostgresUrls, db: Database
+):
+    """A read tries nothing else again: not a current result, not one whose facts can't be read
+    now (which may still be current), not one practice systems didn't answer (Try again does),
+    and a version never tried only for a change, which has no Try again (`untried`)."""
+    cards, driver = Cards(), Driver(answers=[SIX_FIVE, NotSimulated(DIDNT_ANSWER, again=True)])
+    agent, agent_digest = await practised(db, driver, cards, WITH_AN_AGENT)
+    assert not await agent.catch_up(agent_digest, WITH_AN_AGENT)
+    cards.fails = True
+    assert not await agent.catch_up(agent_digest, WITH_AN_AGENT)
+    cards.fails = False
+    assert (await agent.view(agent_digest, True)).state == "done"
+
+    plain, plain_digest = await practised(db, driver, cards, WITH_NO_AGENT)
+    assert (await plain.view(plain_digest, True)).state == "not_run"
+    assert not await plain.catch_up(plain_digest, WITH_NO_AGENT, untried=True)
+
+    other = version_with({**AGENT, "type": "n8n-nodes-base.noOp", "name": "Other"})
+    other_digest = workflow_digest(other)
+    assert not await plain.catch_up(other_digest, other)
+    assert await plain.catch_up(other_digest, other, untried=True)
+    await plain.settle()
+    assert (await plain.view(other_digest, True)).state == "done"
+
+
+async def test_a_draft_s_result_an_older_grade_graded_is_tried_again_when_it_is_read(
+    bench: Bench,
+):
+    """The Check card's first read tries an outdated result again, so it shows running and
+    then the current result, not never tried with Try it now."""
+    view = await bench.start()
+    await bench.drafted.settle()
+    drafted_id = view["drafted_id"]
+    [digest] = await bench.digests()
+    await graded_before(bench.db, digest)
+
+    bench.driver.hold = asyncio.Event()
+    assert (await bench.read(drafted_id, "bob"))["simulation"]["state"] == "running"
+    bench.driver.hold.set()
+    await bench.drafted.settle()
+    assert (await bench.read(drafted_id, "bob"))["simulation"]["state"] == "done"
+    assert len(bench.driver.versions) == 2
 
 
 async def test_a_result_is_current_until_the_facts_it_was_graded_on_change(
@@ -888,6 +1022,52 @@ async def test_safety_i6_a_drafted_workflow_s_practice_result_stays_while_its_de
     refused = await bench.again(drafted_id, revision)
     assert (refused.status_code, refused.json()["detail"]) == (409, TESTED_SINCE)
     assert len(bench.driver.versions) == 1, "never tried again"
+
+
+async def test_a_read_never_tries_an_outdated_result_again_while_its_deploy_keeps_it(
+    bench: Bench,
+):
+    """Safety review of 111d7a669: a draft's first read tried an outdated result again even
+    while its deploy was on its way, or after that deploy's test run failed, which Test run
+    never does (ADR 0061). It also marked the result regraded, which releases a refinement
+    that kept nothing. Nothing is tried, and nothing is marked, while the deploy keeps it."""
+    view = await bench.start()
+    await bench.drafted.settle()
+    drafted_id, revision = view["drafted_id"], view["revision"]
+    [digest] = await bench.digests()
+    path = f"/api/v1/drafted-workflows/{drafted_id}/deploy"
+    sent = await bench.call("carol", "POST", path, {"revision": revision})
+    assert sent.status_code == 200, sent.text
+    approval_id = sent.json()["approval"]["approval_id"]
+
+    await graded_before(bench.db, digest)
+    assert (await bench.read(drafted_id, "alice"))["simulation"]["state"] != "running"
+    await bench.drafted.settle()
+    assert len(bench.driver.versions) == 1, "not tried while on its way"
+    async with bench.db.connection("builder") as conn:
+        assert await regraded_at(conn, digest) is None
+
+    bench.trials.answer = Stop(TEST_FAILED)
+    page = (await bench.call("bob", "GET", f"/api/v1/deploy-approvals/{approval_id}")).json()
+    yes = {"verdict": "approve", "digest": page["digest"]}
+    decided = f"/api/v1/deploy-approvals/{approval_id}/decisions"
+    assert (await bench.call("bob", "POST", decided, yes)).status_code == 201
+    for _ in range(6):
+        await bench.approvals.work_once()
+        await bench.deploys.work_once()
+    await bench.drafted.settle()
+    tried = len(bench.driver.versions)
+    async with bench.db.connection("builder") as conn:
+        marked = await regraded_at(conn, digest)
+
+    await graded_before(bench.db, digest)
+    after = await bench.read(drafted_id, "alice")
+    assert after["deploy"]["state"] == "test_failed"
+    assert after["simulation"]["state"] != "running"
+    await bench.drafted.settle()
+    assert len(bench.driver.versions) == tried, "not tried once its deploy's test run failed"
+    async with bench.db.connection("builder") as conn:
+        assert await regraded_at(conn, digest) == marked
 
 
 async def test_a_case_that_turned_away_from_the_yes_keeps_the_block_a_refinement_starts_from(

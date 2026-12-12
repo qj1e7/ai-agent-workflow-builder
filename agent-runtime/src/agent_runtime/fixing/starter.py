@@ -249,7 +249,7 @@ def run_fix(
     coordinating = chats(drafting) or _no_model
     parts = FixParts(
         troubleshooter=ModelTroubleshooter(body, chats(body.model) or _no_model),
-        drafter=ModelFixDrafter(coordinating, blocks, body.facts, drafting),
+        drafter=ModelFixDrafter(coordinating, body.facts),
         scenario_writer=platform,
         simulation=platform,
         scope=PlanScope(blocks),
@@ -300,7 +300,7 @@ def run_refinement(
     coordinating = chats(drafting) or _no_model
     parts = FixParts(
         troubleshooter=NoTroubleshooter(),
-        drafter=ModelFixDrafter(coordinating, blocks, body.facts, drafting),
+        drafter=ModelFixDrafter(coordinating, body.facts),
         scenario_writer=platform,
         simulation=platform,
         scope=PlanScope(blocks),

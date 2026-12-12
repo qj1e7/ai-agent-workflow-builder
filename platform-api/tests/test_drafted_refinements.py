@@ -64,7 +64,7 @@ from platform_api.orchestration.simulation_gateway import (
 )
 from tests.conftest import PostgresUrls
 from tests.support import LOCAL_ENV
-from tests.test_drafted_simulations import Bench, Driver, bench_of, case
+from tests.test_drafted_simulations import Bench, Driver, bench_of, case, graded_before
 
 pytestmark = pytest.mark.anyio
 
@@ -318,6 +318,77 @@ async def test_one_refinement_at_a_time_and_once_for_each_revision(lab: Lab):
     assert await lab.refinements.note(view["drafted_id"], fix_id, gone) is None
     after = await lab.refine(view)
     assert (after.status_code, after.json()["detail"]) == (409, TRIED)
+
+
+async def test_a_refinement_that_gave_up_on_a_result_since_tried_again_is_offered_again(lab: Lab):
+    """Browser check of 025bc0203: a refinement that gave up held its revision for good, so once
+    its Check was tried again, as a result an older grade graded is, Refine it never came back.
+    One that ended with nothing kept holds the revision only while the result it worked from is
+    the one shown. On that result it still holds (`test_one_refinement_at_a_time_...`)."""
+    view = await lab.checked()
+    assert (await lab.refine(view)).status_code == 200
+    drafted_id, fix_id = view["drafted_id"], lab.runtime.started[0].request.fix_id
+    gone = FixHandedBackData(fix_id=fix_id, why="no_progress")
+    assert await lab.refinements.note(drafted_id, fix_id, gone) is None
+    assert (await lab.bench.read(drafted_id, "alice"))["refinement"]["state"] == "gave_up"
+
+    [digest] = await lab.bench.digests()
+    await graded_before(lab.bench.db, digest)
+    await lab.bench.read(drafted_id, "alice")
+    await lab.bench.drafted.settle()
+
+    shown = (await lab.bench.read(drafted_id, "alice"))["refinement"]
+    assert (shown["state"], shown["can_start"]) == ("offered", True)
+    assert (await lab.refine(view)).status_code == 200
+    assert len(lab.runtime.started) == 2
+
+
+async def test_an_outdated_result_releases_a_refinement_that_kept_nothing_at_most_twice(lab: Lab):
+    """Safety review of 111d7a669: adding or removing a write tool on an agent card the revision
+    names grades its practice result again, and each time released the refinement that kept
+    nothing, so one revision could be refined without limit. Two refinements of a revision may
+    be released, so it costs at most three paid refinements. The third holds it."""
+    view = await lab.checked()
+    drafted_id = view["drafted_id"]
+    [digest] = await lab.bench.digests()
+    for tried in (1, 2, 3):
+        assert (await lab.refine(view)).status_code == 200, f"try {tried}"
+        fix_id = lab.runtime.started[-1].request.fix_id
+        gone = FixHandedBackData(fix_id=fix_id, why="no_progress")
+        assert await lab.refinements.note(drafted_id, fix_id, gone) is None
+        await graded_before(lab.bench.db, digest)
+        await lab.bench.read(drafted_id, "alice")
+        await lab.bench.drafted.settle()
+        shown = (await lab.bench.read(drafted_id, "alice"))["refinement"]
+        if tried < 3:
+            assert (shown["state"], shown["can_start"]) == ("offered", True), f"try {tried}"
+
+    assert (shown["state"], shown["can_start"]) == ("gave_up", False)
+    after = await lab.refine(view)
+    assert (after.status_code, after.json()["detail"]) == (409, TRIED)
+    assert len(lab.runtime.started) == 3
+
+
+async def test_a_test_run_of_the_same_revision_never_offers_refine_it_again(lab: Lab):
+    """Security review of 56447e2b3: any new try released a refinement that gave up, so pressing
+    Test run before each Refine it looped paid refinements on one revision. Only a result tried
+    again because it was outdated releases it; a plain Test run of the same revision doesn't."""
+    view = await lab.checked()
+    assert (await lab.refine(view)).status_code == 200
+    drafted_id, fix_id = view["drafted_id"], lab.runtime.started[0].request.fix_id
+    gone = FixHandedBackData(fix_id=fix_id, why="no_progress")
+    assert await lab.refinements.note(drafted_id, fix_id, gone) is None
+
+    ran = await lab.bench.again(drafted_id, view["revision"])
+    assert ran.status_code == 200, ran.text
+    await lab.bench.drafted.settle()
+    assert len(lab.bench.driver.versions) == 2, "tried again on practice systems"
+
+    shown = (await lab.bench.read(drafted_id, "alice"))["refinement"]
+    assert (shown["state"], shown["can_start"]) == ("gave_up", False)
+    after = await lab.refine(view)
+    assert (after.status_code, after.json()["detail"]) == (409, TRIED)
+    assert len(lab.runtime.started) == 1
 
 
 async def test_only_an_operator_starts_a_refinement(lab: Lab):

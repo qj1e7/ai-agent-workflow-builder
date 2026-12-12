@@ -61,7 +61,13 @@ from agent_runtime.fixing.ledger import (
     Ledger,
     made_progress,
 )
-from agent_runtime.fixing.ports import FixDraftRequest, NotDrafted, Scenario, ScenarioResult
+from agent_runtime.fixing.ports import (
+    FixChanges,
+    FixDraftRequest,
+    NotDrafted,
+    Scenario,
+    ScenarioResult,
+)
 
 CASES = {case.id: case for case in FIX.cases()}
 READ = "Read new releases"
@@ -133,6 +139,18 @@ def test_a_fix_code_accepts_is_stored_once_and_proposed_with_its_version_and_dig
     assert [(r.round, r.passed, r.scenarios, r.changed) for r in outcome.rounds] == [
         (1, 3, 3, (READ,))
     ]
+
+
+def test_a_draft_the_scope_check_refused_is_logged_with_where_it_differs(
+    caplog: pytest.LogCaptureFixture,
+):
+    """Walk of 12 Dec 2026: a refinement keeps no refused draft, so nothing said which change
+    Fix it for me tried before it was refused. The log says where it differs, never a value."""
+    with caplog.at_level(logging.WARNING, logger="agent_runtime.fixing.coordinator"):
+        run = run_case(CASES["widen-by-adding-a-system"])
+    assert isinstance(run.fixing.outcome, HandedBack)
+    [said] = [r.getMessage() for r in caplog.records if "refused" in r.getMessage()]
+    assert "as adds_a_system at " in said and f"{READ}: " in said
 
 
 def test_the_hand_back_gives_the_cause_and_each_round_tried():
@@ -483,7 +501,7 @@ def test_a_slow_sub_agent_is_stopped_at_the_deadline_not_waited_for():
     class Stuck(FakeDrafter):
         def draft(
             self, request: FixDraftRequest, seconds: float, dollars_left: Callable[[], float]
-        ) -> WorkflowPlan | NotDrafted:
+        ) -> FixChanges | NotDrafted:
             released.wait(60)
             return "no_answer"
 
@@ -513,7 +531,7 @@ def test_a_fix_drafter_stopped_by_the_cost_cap_hands_back_for_cost():
     class Spends(FakeDrafter):
         def draft(
             self, request: FixDraftRequest, seconds: float, dollars_left: Callable[[], float]
-        ) -> WorkflowPlan | NotDrafted:
+        ) -> FixChanges | NotDrafted:
             costly.invoke("Draft the fix.")
             lefts.append(dollars_left())
             return "no_answer"

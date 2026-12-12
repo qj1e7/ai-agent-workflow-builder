@@ -1583,3 +1583,76 @@ def test_orchestration_migration_0034_adds_the_approval_switch_on_and_its_histor
         finally:
             upgrade("orchestration", postgres.owner)
             conn.execute("DELETE FROM orchestration.settings_changes WHERE area = 'approval'")
+
+
+def test_builder_migration_0057_goes_back_only_while_no_attempt_was_released(
+    postgres: PostgresUrls,
+):
+    """Safety review of 111d7a669: going back past 0057 puts back one refinement for each
+    version, which a released attempt breaks. The downgrade stops first, names the released
+    rows and deletes nothing, since they are the audit log. With none released it goes back."""
+    use_case = (
+        "INSERT INTO builder.use_cases (use_case_id, owner, created_at, current_version)"
+        " VALUES ('uc_rel', 'alice', %s, 1)"
+    )
+    change = (
+        "INSERT INTO builder.changes (change_id, use_case_id, name, base_version, base_digest,"
+        " opened_by, opened_at, copy_id) VALUES ('chg_rel', 'uc_rel', 'n', 1, 'd', 'alice', %s,"
+        " 'copy_rel')"
+    )
+    drafted = (
+        "INSERT INTO builder.drafted_workflows (drafted_id, owner, created_at, use_case_id)"
+        " VALUES ('dw_rel', 'alice', %s, 'uc_dw_rel')"
+    )
+    fix = (
+        "INSERT INTO builder.change_refinements (fix_id, change_id, digest, asked_by, started_at,"
+        " ends_by, handed_back_at, handed_back_why, replaced_at)"
+        " VALUES (%s, 'chg_rel', 'd_rel', 'alice', %s, %s, %s, 'gave_up', %s)"
+    )
+    refinement = (
+        "INSERT INTO builder.drafted_refinements (fix_id, drafted_id, revision, digest, asked_by,"
+        " started_at, ends_by, handed_back_at, handed_back_why, replaced_at)"
+        " VALUES (%s, 'dw_rel', 1, 'd_rel', 'alice', %s, %s, %s, 'gave_up', %s)"
+    )
+    later = NOW + timedelta(minutes=1)
+    with psycopg.connect(postgres.owner, autocommit=True) as conn:
+        try:
+            conn.execute(use_case, (NOW,))
+            conn.execute(change, (NOW,))
+            conn.execute(drafted, (NOW,))
+            conn.execute(fix, ("fix_rel_c1", NOW, NOW, NOW, later))
+            conn.execute(fix, ("fix_rel_c2", later, later, later, None))
+            conn.execute(refinement, ("fix_rel_d1", NOW, NOW, NOW, later))
+            conn.execute(refinement, ("fix_rel_d2", later, later, later, None))
+
+            with pytest.raises(Exception, match="one-way once an attempt was released") as gone:
+                downgrade("builder", postgres.owner, "0056")
+
+            said = str(gone.value)
+            assert "replaced rows are the audit log" in said
+            assert "fix_rel_c1" in said and "fix_rel_d1" in said
+            assert "fix_rel_c2" not in said and "fix_rel_d2" not in said
+            assert conn.execute("SELECT version_num FROM builder.alembic_version").fetchone() == (
+                "0058",
+            )
+            assert conn.execute(
+                "SELECT count(*) FROM builder.change_refinements WHERE fix_id LIKE 'fix_rel_%'"
+            ).fetchone() == (2,)
+            assert conn.execute(
+                "SELECT count(*) FROM builder.drafted_refinements WHERE fix_id LIKE 'fix_rel_%'"
+            ).fetchone() == (2,)
+
+            conn.execute("DELETE FROM builder.change_refinements WHERE replaced_at IS NOT NULL")
+            conn.execute("DELETE FROM builder.drafted_refinements WHERE replaced_at IS NOT NULL")
+            downgrade("builder", postgres.owner, "0056")
+            assert conn.execute(
+                "SELECT count(*) FROM information_schema.columns WHERE table_schema = 'builder'"
+                " AND column_name = 'replaced_at'"
+            ).fetchone() == (0,)
+        finally:
+            upgrade("builder", postgres.owner)
+            conn.execute("DELETE FROM builder.change_refinements WHERE fix_id LIKE 'fix_rel_%'")
+            conn.execute("DELETE FROM builder.drafted_refinements WHERE fix_id LIKE 'fix_rel_%'")
+            conn.execute("DELETE FROM builder.changes WHERE change_id = 'chg_rel'")
+            conn.execute("DELETE FROM builder.drafted_workflows WHERE drafted_id = 'dw_rel'")
+            conn.execute("DELETE FROM builder.use_cases WHERE use_case_id = 'uc_rel'")

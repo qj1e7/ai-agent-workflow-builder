@@ -7,6 +7,10 @@ workflow holds it: a drafted revision and the workflow it is set up as share one
 A version's running row is written in the transaction that keeps it (`claim`), and the
 simulation starts once it commits (`start`), so a poll never reads a new version as untried.
 
+A checked change's or draft's first read tries its version again once its finished try is
+outdated, graded on facts that changed since (`catch_up`), so a GRADE_RULE change never leaves a
+version that was checked before as never tried.
+
 Test run on a draft starts a finished try of its version again (ADR 0061, amended 9 Dec 2026),
 never while a deploy of the draft is on its way, so the result an Approver decides beside stays,
 and never for the version whose deploy's test run failed, which is test-run in the platform's n8n.
@@ -39,6 +43,7 @@ from platform_api.builder.versions import run_digest
 from platform_api.db import Connection, Database, hold_workflow, json
 from platform_api.orchestration import (
     DIDNT_ANSWER,
+    GRADE_RULE,
     KNOWN_WRITES_RULE,
     SIMULATION_SECONDS,
     WAIT_LIMIT_SECONDS,
@@ -120,15 +125,23 @@ class Simulations:
         return frozenset() if self._known is None else never_proposes(await self._known())
 
     async def _current(self, result: Mapping[str, Any]) -> bool:
-        """Whether a finished try was graded on the facts as they are now. A try kept before
-        tries kept their mark, or by another rule, is not. Nor is one whose facts can't be read
-        now, the strict side. A version that names no agent never reads them."""
+        """Whether a finished try was graded on the facts as they are now. One whose facts can't
+        be read now is not, the strict side."""
+        return await self._graded_now(result) is True
+
+    async def _graded_now(self, result: Mapping[str, Any]) -> bool | None:
+        """True when a finished try was graded on the facts as they are now, False once they
+        differ, and None when they can't be read now, when it may still be current. A try kept
+        before tries kept their mark, by another rule or by another grade, differs. A version
+        that names no agent never reads them."""
         found = result.get("graded_on")
         if not isinstance(found, dict):
             return False
         mark = cast(dict[str, Any], found)
         named, kept = mark.get("agents"), mark.get("never_propose")
-        if mark.get("rule") != KNOWN_WRITES_RULE or not isinstance(named, list):
+        if mark.get("rule") != KNOWN_WRITES_RULE or mark.get("grade") != GRADE_RULE:
+            return False
+        if not isinstance(named, list):
             return False
         if not isinstance(kept, list):
             return False
@@ -138,7 +151,7 @@ class Simulations:
             never = await self._never_propose()
         except Exception as error:
             log.warning("could not read the agents for a practice result: %s", type(error).__name__)
-            return False
+            return None
         return _graded_on(frozenset(cast(list[str], named)), never) == mark
 
     async def _stale(self, digest: str) -> datetime | None:
@@ -178,8 +191,92 @@ class Simulations:
         if self._driver is None or self._closed:
             return None
         digest = workflow_digest(document)
-        started_at = await _insert(conn, digest, now)
+        started_at = await _insert(conn, digest, now) or await self._redo(conn, digest, now)
         return None if started_at is None else Claimed(digest, dict(document), started_at)
+
+    async def _redo(self, conn: Connection, digest: str, now: datetime) -> datetime | None:
+        """The running row again for a finished try that is no longer current, as one an older
+        grade graded, so a version kept again is never shown that grade. None otherwise."""
+        row = await (
+            await conn.execute(
+                "SELECT result FROM builder.simulations WHERE digest = %s AND state = 'done'"
+                " FOR UPDATE",
+                (digest,),
+            )
+        ).fetchone()
+        if row is None:
+            return None
+        graded_now = await self._graded_now(row["result"])
+        if graded_now is True:
+            return None
+        # Only an outdated result marks the try regraded: one whose facts can't be read now may
+        # still be current, so it is tried again without releasing a refinement.
+        redone = await (
+            await conn.execute(
+                "UPDATE builder.simulations SET state = 'running', started_at = %s,"
+                " finished_at = NULL, result = NULL, said = NULL, again = false,"
+                " regraded_at = coalesce(%s, regraded_at) WHERE digest = %s AND state = 'done'"
+                " RETURNING started_at",
+                (now, now if graded_now is False else None, digest),
+            )
+        ).fetchone()
+        return None if redone is None else cast(datetime, redone["started_at"])
+
+    async def catch_up(
+        self,
+        digest: str,
+        document: Mapping[str, Any],
+        *,
+        untried: bool = False,
+        draft: DraftVersion | None = None,
+    ) -> bool:
+        """Tries a checked version again at its first read once its finished try is outdated:
+        graded on facts that changed since, as when GRADE_RULE changes (browser check of
+        d39c9c2ae). Only Done and keeping a revision claim a try, so without this a version
+        checked before stays never tried until someone keeps it again. `untried` tries one that
+        has no try at all too, for a change, which has no Try again. Nothing else is tried again:
+        a current try, one whose facts can't be read now, one that wasn't run, one past its
+        limit, or a `draft`'s while its deploy keeps its result (`_kept_for`), read under the
+        lock Deploy to live takes, as Test run does (ADR 0061). Two reads at once start it once:
+        the row moves to running only from the finished try they read, and a first try is
+        inserted once. False when nothing was started."""
+        if self._driver is None or self._closed or self._going(digest):
+            return False
+        async with self._db.connection("builder") as conn:
+            row = await (
+                await conn.execute(
+                    "SELECT state, finished_at, result FROM builder.simulations WHERE digest = %s",
+                    (digest,),
+                )
+            ).fetchone()
+        if row is not None and (
+            row["state"] != "done" or await self._graded_now(row["result"]) is not False
+        ):
+            return False
+        if row is None and not untried:
+            return False
+        async with self._db.transaction("builder") as uow:
+            if draft is not None:
+                await hold_workflow(uow.conn, f"deploy:{draft.use_case_id}", alone=True)
+                if await _kept_for(uow.conn, draft) is not None:
+                    return False
+            if row is None:
+                started_at = await _insert(uow.conn, digest, uow.now)
+            else:
+                redone = await (
+                    await uow.conn.execute(
+                        "UPDATE builder.simulations SET state = 'running', started_at = %s,"
+                        " finished_at = NULL, result = NULL, said = NULL, again = false,"
+                        " regraded_at = %s WHERE digest = %s AND state = 'done'"
+                        " AND finished_at = %s RETURNING started_at",
+                        (uow.now, uow.now, digest, row["finished_at"]),
+                    )
+                ).fetchone()
+                started_at = None if redone is None else cast(datetime, redone["started_at"])
+        if started_at is None:
+            return False
+        await self.start(Claimed(digest, dict(document), started_at))
+        return True
 
     async def start(self, claimed: Claimed | None) -> None:
         """Runs the try a claim began, in the background. Should that fail, its row reads as not
@@ -408,6 +505,18 @@ async def _kept_for(conn: Connection, draft: DraftVersion) -> str | None:
     return TESTED_SINCE if newest.digest in digests else None
 
 
+async def regraded_at(conn: Connection, digest: str) -> datetime | None:
+    """When the digest's try last began again because its result was outdated, graded on facts
+    that changed since (`_redo`, `catch_up`), or None if it never did. Test run and Try again
+    leave it as it was, as does a try that wasn't run or ran past its limit."""
+    row = await (
+        await conn.execute(
+            "SELECT regraded_at FROM builder.simulations WHERE digest = %s", (digest,)
+        )
+    ).fetchone()
+    return None if row is None else cast(datetime | None, row["regraded_at"])
+
+
 async def _insert(conn: Connection, digest: str, now: datetime) -> datetime | None:
     """A first try for the digest, or None when it has one already."""
     row = await (
@@ -421,10 +530,11 @@ async def _insert(conn: Connection, digest: str, now: datetime) -> datetime | No
 
 
 def _graded_on(named: frozenset[str], never: frozenset[str]) -> dict[str, Any]:
-    """What a try's grade rests on: the grader's rule, the agents the version names, and which of
-    them never propose, as the grader counted them."""
+    """What a try's grade rests on: the grader's rule and grade, the agents the version names,
+    and which of them never propose, as the grader counted them."""
     return {
         "rule": KNOWN_WRITES_RULE,
+        "grade": GRADE_RULE,
         "agents": sorted(named),
         "never_propose": sorted(named & never),
     }
