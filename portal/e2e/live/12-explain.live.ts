@@ -16,6 +16,9 @@ import { devContext, OUT, shot } from './support/ui'
 
 const DAILY_8 = { day: 'every_day', at: '08:00' }
 
+// Both release checks share this word. It sits inside "release check", so a workflow named just "Release check", as the Home specs leave, never answers for them.
+const OURS = tag()
+
 interface Made {
   readonly id: string
   readonly name: string
@@ -45,8 +48,8 @@ test.describe('Explain this workflow', () => {
 
   test.beforeAll(async ({ backend, baseURL }) => {
     await connectMockModel(String(baseURL))
-    fastapi = await releaseCheck(backend, `FastAPI release check ${tag()}`, 'fastapi/fastapi')
-    terraform = await releaseCheck(backend, `Terraform release check ${tag()}`, 'hashicorp/terraform')
+    fastapi = await releaseCheck(backend, `FastAPI release ${OURS} check`, 'fastapi/fastapi')
+    terraform = await releaseCheck(backend, `Terraform release ${OURS} check`, 'hashicorp/terraform')
     versioned = await releaseCheck(backend, `Versioned check ${tag()}`, 'fastapi/fastapi')
     const saved = await backend.saveWorkflowSchedule('alice', versioned.id, { day: 'monday', at: '09:00' })
     expect(saved.status, `alice moves ${versioned.name} to version 2: ${JSON.stringify(saved.body)}`).toBe(200)
@@ -122,7 +125,7 @@ test.describe('Explain this workflow', () => {
     const context = await devContext(browser, 'alice', { reducedMotion: true })
     const page = await context.newPage()
     await page.goto('/')
-    const which = await askAndWait(page, 'explain the release check')
+    const which = await askAndWait(page, `explain the release ${OURS} check`)
     await expect(which.getByRole('heading', { level: 3, name: 'Which workflow?' })).toBeVisible()
     await which.getByRole('button', { name: terraform.name, exact: true }).click()
     const chosen = page.getByRole('list', { name: 'Conversation with the Planner' }).locator(':scope > li').last()

@@ -84,20 +84,21 @@ for suite in $suites; do
   esac
 done
 
-# LIVE_PART runs one of the four parts CI splits the browser suite into, each on its own runner and stack.
+# LIVE_PART runs one of the five parts CI splits the browser suite into, each on its own runner and stack.
 # Playwright's --shard splits by the count of tests, but fit.live.ts held 70 of the 298 tests and took 15.8 of
-# the 36.8 minutes in run 45977915310. So fit-1 and fit-2 split fit.live.ts test by test, and rest-1 and
-# rest-2 split the other files file by file. One pattern picks fit.live.ts in or out, so every test runs in
-# exactly one part. Playwright matches it against the file's path and the test's title, joined by spaces, so
-# the spaces keep a file such as profit.live.ts out.
+# the 36.8 minutes in run 45977915310. So fit-1 and fit-2 split fit.live.ts test by test, and rest-1 to
+# rest-3 split the other files file by file. They were two parts until run 48835032335, where rest-2 ran out
+# of its 25 minutes. One pattern picks fit.live.ts in or out, so every test runs in exactly one part.
+# Playwright matches it against the file's path and the test's title, joined by spaces, so the spaces keep a
+# file such as profit.live.ts out.
 part="${LIVE_PART:-}"
 fit_pattern='(^|\s)fit\.live\.ts\s'
 ui_args=()
 case "$part" in
   "") ;;
-  rest-1 | rest-2) ui_args=(--grep-invert "$fit_pattern" --shard="${part#rest-}/2") ;;
+  rest-1 | rest-2 | rest-3) ui_args=(--grep-invert "$fit_pattern" --shard="${part#rest-}/3") ;;
   fit-1 | fit-2) ui_args=(--grep "$fit_pattern" --fully-parallel --shard="${part#fit-}/2") ;;
-  *) echo "LIVE_PART takes rest-1, rest-2, fit-1 or fit-2, not '$part'." >&2; exit 2 ;;
+  *) echo "LIVE_PART takes rest-1, rest-2, rest-3, fit-1 or fit-2, not '$part'." >&2; exit 2 ;;
 esac
 if [ -n "$part" ] && ! wanted ui; then
   echo "LIVE_PART picks part of the browser suite, so E2E_SUITES must hold ui." >&2

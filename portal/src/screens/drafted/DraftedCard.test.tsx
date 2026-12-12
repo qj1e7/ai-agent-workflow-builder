@@ -381,6 +381,26 @@ describe('the drafted card’s simulation (ADR 0054, PR 7)', () => {
     expect(buttons(card(simulated as DraftedWorkflowView)).slice(-2)).toEqual(['Deploy to live', 'Discard'])
   })
 
+  /** I6 (ADR 0061, amended 9 Dec 2026): a drafted workflow has no page before its first deploy, so its card holds Test run. */
+  describe('Test run on a fresh draft', () => {
+    const may = (can_try_again: boolean, changes: Partial<DraftedWorkflowView> = {}): DraftedWorkflowView => {
+      const view = simulated as DraftedWorkflowView
+      return { ...view, simulation: { ...view.simulation!, can_try_again }, ...changes }
+    }
+
+    it('stands beside Deploy to live, the one main button, once the practice try finished', () => {
+      const html = card(may(true))
+      expect(buttons(html).slice(-3)).toEqual(['Test run', 'Deploy to live', 'Discard'])
+      expect(html.match(/class="[^"]*_primary_[^"]*"/g)?.length).toBe(1)
+    })
+
+    it('is never shown dead: not while the platform would refuse it, while a try is going, or where the draft can’t be deployed yet', () => {
+      expect(buttons(card(may(false)))).not.toContain('Test run')
+      expect(buttons(card(simulating as DraftedWorkflowView))).not.toContain('Test run')
+      expect(buttons(card(may(true, { can_deploy: false, why_not_deploy: 'Fix 1 check first' })))).not.toContain('Test run')
+    })
+  })
+
   it('names the blocks no case could try', () => {
     const view = simulated as DraftedWorkflowView
     const sim = { ...view.simulation!, not_tried: [{ block: 'Post the notice', why: 'It calls a real address, so practice used a stand-in answer.' }] }

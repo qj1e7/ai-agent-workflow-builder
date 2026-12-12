@@ -440,7 +440,7 @@ jobs:
         run: scripts/gitleaks-commits.sh "$BASE" "$HEAD"
 
   # The end to end checks run as three jobs side by side, each on its own runner and stack: the API tests
-  # with the old-engine move and the load test, the browser suite in four parts, and DAST. In run
+  # with the old-engine move and the load test, the browser suite in five parts, and DAST. In run
   # 45977915310 they took 70 minutes one after the other in a single job.
   # Merges tell a full run by the old-engine step of the job named e2e, so keep that step in this job.
   e2e:
@@ -506,13 +506,14 @@ jobs:
       group: ci-e2e-browser-${{ matrix.part }}-${{ github.ref }}
       cancel-in-progress: true
     runs-on: ubuntu-latest
-    # In run 45977915310 the tests of each part took 7 to 11 minutes, and the stack about 5 to build and
-    # start. A live_grep run can pick the whole suite, which took 37 minutes there.
+    # In run 48835032335 the tests of rest-1, with half of the files outside fit.live.ts, took 15 minutes, and
+    # rest-2 ran out of time, so those files are three parts now. The stack takes about 5 to build and start.
+    # A live_grep run can pick the whole suite, which took 37 minutes in run 45977915310.
     timeout-minutes: ${{ matrix.part == 'grep' && 60 || 30 }}
     strategy:
       fail-fast: false
       matrix:
-        part: ${{ fromJSON(inputs.live_grep != '' && '["grep"]' || '["rest-1", "rest-2", "fit-1", "fit-2"]') }}
+        part: ${{ fromJSON(inputs.live_grep != '' && '["grep"]' || '["rest-1", "rest-2", "rest-3", "fit-1", "fit-2"]') }}
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
         with:

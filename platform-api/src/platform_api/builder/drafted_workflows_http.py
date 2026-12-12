@@ -344,10 +344,12 @@ async def discard_drafted(
 @router.post(
     "/drafted-workflows/{drafted_id}/simulation",
     description="Tries the newest revision on practice systems again (ADR 0054, PR 7), once its "
-    "last try wasn't run or didn't finish. It answers at once with the simulation running. A "
-    "simulation is not a run: it is never in Recent runs or the activity log, and never stands "
-    "in for the test run Turn on starts. 409, with words to show, where there is no simulation "
-    "n8n, while it is being tried, or when the revision named is not the newest.",
+    "last try wasn't run or didn't finish, and a draft's once its try finished too. It answers "
+    "at once with the simulation running. A simulation is not a run: it is never in Recent runs "
+    "or the activity log, and never stands in for the test run Turn on starts. 409, with words "
+    "to show, where there is no simulation n8n, while it is being tried, while a deploy of the "
+    "draft is on its way or once its deploy's test run failed, or when the revision named is "
+    "not the newest.",
     responses={**OPERATORS_ONLY, 404: error_response(NO_SUCH_DRAFT)},
 )
 async def simulate_drafted_again(

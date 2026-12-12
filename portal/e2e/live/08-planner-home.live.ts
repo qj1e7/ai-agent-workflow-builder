@@ -384,8 +384,8 @@ test.describe('with the AI model on', () => {
     await context.close()
   })
 
-  // ADR 0061, amended 6 Dec: only Deploy to live tests a draft its deploy hasn't moved, so its page offers no Test run (aa1583231).
-  // I6 (decided 8 Dec, not built yet) offers Test run on every draft: when it lands, press it here before Deploy to live again.
+  // I6 (ADR 0061, amended 9 Dec): Test run on a fresh draft tries it on practice systems. This stack has none, so a press would start
+  // nothing and the page offers no Test run (principle 9). platform-api's tests and vitest cover it where there are practice systems.
   test('a draft’s own page: no Pause and no Test run, then Deploy to live, which tests it first and writes nothing, an Approver’s yes and On only once the platform says so', async ({ browser, backend }) => {
     const name = `Draft page ${randomUUID().slice(0, 6)}`
     const made = await backend.post<{ use_case_id: string }>('alice', '/api/v1/agent-use-cases', { name, instruction: 'Check LangGraph for a new release and raise a ticket in MOCK.', agents: [{ card_id: 'crd_version_checker', values: { 'GitHub repository': 'langchain-ai/langgraph', 'Jira project': 'MOCK' } }], schedule: { day: 'monday', at: '09:00' } }, undefined, [201])
@@ -396,7 +396,7 @@ test.describe('with the AI model on', () => {
     await expect(main(page)).toContainText('A draft. Deploy to live runs a test run first, which writes nothing.')
     await expect(main(page).getByRole('button', { name: 'Pause' }), 'pausing a draft would change nothing').toHaveCount(0)
     await expect(main(page).getByRole('button', { name: 'Turn it on' }), 'Turn it on is refused for a draft, so it is never offered').toHaveCount(0)
-    await expect(main(page).getByRole('button', { name: 'Test run', exact: true }), 'only Deploy to live tests a draft no deploy has moved, so no dead Test run').toHaveCount(0)
+    await expect(main(page).getByRole('button', { name: 'Test run', exact: true }), 'no practice systems on this stack, so no dead Test run').toHaveCount(0)
     await expect(main(page).getByRole('button', { name: 'Deploy to live', exact: true }), 'Deploy to live is how a draft goes live').toBeVisible()
     await main(page).getByRole('button', { name: 'Deploy to live', exact: true }).click()
     await expect(main(page), 'with approval on, it waits for an Approver').toContainText('Waiting for an Approver. You can’t approve your own draft.', { timeout: 30_000 })
