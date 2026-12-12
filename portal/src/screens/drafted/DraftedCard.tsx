@@ -49,6 +49,7 @@ import {
   STOP_EDITING,
   sureDiscard,
   SURE_STOP_EDITING,
+  TEST_RUN,
   YES_DISCARD,
 } from './drafted'
 import { ChecksBeforeDeploy } from './ChecksBeforeDeploy'
@@ -224,6 +225,27 @@ export function EditInN8n({ view, onProblem }: { view: DraftedWorkflowView; onPr
   )
 }
 
+/**
+ * I6 (ADR 0061, amended 9 Dec 2026): Test run on a draft tries its practice cases again, in the sandbox n8n only: on the card, and on the
+ * page of a draft set up before. The result shows where the practice result already is. Nothing unless the platform says this person
+ * can start one now, so it is never shown dead (principle 9).
+ */
+export function TestRunDrafted({ view, describedBy, onProblem }: { view: DraftedWorkflowView; describedBy?: string; onProblem: (words: string | null) => void }) {
+  const words = useErrorWords()
+  const again = useSimulateAgain(view.drafted_id)
+  const latch = useLatch()
+  if (view.simulation?.state !== 'done' || !view.simulation.can_try_again) return null
+  return (
+    <Button
+      loading={again.isPending}
+      aria-describedby={describedBy}
+      onClick={() => pressOnce(latch, (outcome) => again.mutate(view.revision, outcome), { onSuccess: () => onProblem(null), onError: (error) => onProblem(words(error)) })}
+    >
+      {TEST_RUN}
+    </Button>
+  )
+}
+
 /** The sandbox did not answer: reading the draft again asks it again (ADR 0058, decision 2). */
 function SandboxTryAgain({ draftedId }: { draftedId: string }) {
   const query = useDrafted(draftedId)
@@ -261,6 +283,7 @@ function Foot({ view, onProblem }: { view: DraftedWorkflowView; onProblem: (word
         )
       }
       if (view.can_edit_in_n8n) actions.push(<EditInN8n key="edit" view={view} onProblem={onProblem} />)
+      if (view.can_deploy) actions.push(<TestRunDrafted key="test" view={view} onProblem={onProblem} />)
     }
     // One press. An Approver's yes comes after it when approval is on, and the platform says why it can't, with the sandbox's hold after every other reason (ADR 0058, ADR 0061).
     actions.push(

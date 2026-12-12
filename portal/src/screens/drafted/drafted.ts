@@ -94,6 +94,8 @@ export const OPEN_THE_DRAFT = 'Open the draft'
 export const inN8nByWords = (name: string): string => `${name} has it open in the sandbox.`
 
 export const EDIT_IN_SANDBOX = 'Edit in the sandbox'
+/** Tries a draft again and writes nothing: on practice systems before its deploy, and in the platform’s n8n once its deploy’s test run stopped (ADR 0061). */
+export const TEST_RUN = 'Test run'
 export const DONE_IN_SANDBOX = 'Done in the sandbox'
 export const STOP_EDITING = 'Stop editing'
 export const SURE_STOP_EDITING = 'Stop editing? What you changed in the sandbox isn’t kept.'
@@ -295,7 +297,6 @@ export const askWho = (approvers: number, sentBy: string): string =>
 export const WAITING_FOR_APPROVER = 'Waiting for an Approver. You can’t approve your own draft.'
 export const APPROVAL_OFF_WORDS = 'Approval is off, so it goes live as soon as you deploy it.'
 export const DEPLOYING = 'It’s being deployed to live now.'
-export const NEEDS_YOUR_APPROVAL = 'This needs your approval to go live.'
 const TEST_PASSED = 'The test run passed, so it’s on.'
 const DID_NOT_FINISH = 'It didn’t finish going live.'
 const NOT_TAKEN = 'n8n didn’t take it.'

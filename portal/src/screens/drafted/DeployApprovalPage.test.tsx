@@ -9,7 +9,7 @@ import draftUseCase from '../../../../contracts/fixtures/builder/use-case.draft.
 import { ApiProvider } from '../../api/context'
 import { keys } from '../../api/queries'
 import { createDevSession } from '../../api/session'
-import type { DeployApprovalView, ExplainTouch, UseCaseView } from '../../api/types'
+import type { DeployApprovalView, ExplainTouch, SimulationView, UseCaseView } from '../../api/types'
 import { DeployApproval, deployApprovalPill } from './DeployApprovalPage'
 
 /**
@@ -82,27 +82,45 @@ describe('the deploy approval page an Approver reads', () => {
   const view = bobSetUp as DeployApprovalView
   const shown = text(draw(view, null))
 
-  it('is headed by whose draft it is, and says it needs the Approver’s yes to go live', () => {
+  it('is headed by whose draft it is, with the badge alone saying it needs the Approver’s yes (I2)', () => {
     expect(shown).toContain('Deploy to live, from Carol’s draft')
-    expect(shown).toContain('This needs your approval to go live.')
+    expect(shown.match(/needs your approval/gi)).toHaveLength(1)
+    expect(shown).not.toContain('This needs your approval to go live.')
   })
 
-  it('leads with In short, then what looks risky, then the decision, with what it reads and changes folded under it', () => {
-    expect(shown.indexOf('What looks risky')).toBeGreaterThan(shown.indexOf('This needs your approval'))
-    expect(shown.indexOf('Approve and deploy')).toBeGreaterThan(shown.indexOf('What looks risky'))
+  it('I2: leads with When, Does and Changes in the report’s own words, then the two ticks, then the decision, the rest folded under Details', () => {
+    const html = draw(view, null)
+    const rows = /<dl[^>]*>([\s\S]*?)<\/dl>/.exec(html)?.[1] ?? ''
+    expect([...rows.matchAll(/<dt[^>]*>(.*?)<\/dt>/g)].map((row) => row[1])).toEqual(['When', 'Does', 'Changes'])
+    expect(text(rows)).toBe('When Every Monday at 9:00 Does Reads releases of GitHub repo “langchain-ai/langgraph” . Changes Can create Jira tickets in “MOCK” , each after approval. Nothing else.')
+    expect(shown.indexOf('Nothing looks risky.')).toBeGreaterThan(shown.indexOf('Nothing else.'))
+    expect(shown.indexOf('Approve and deploy')).toBeGreaterThan(shown.indexOf('Nothing looks risky.'))
     expect(shown.indexOf('Details')).toBeGreaterThan(shown.indexOf('Approve and deploy'))
     expect(shown.indexOf('What it reads and changes')).toBeGreaterThan(shown.indexOf('Details'))
     expect(shown.indexOf('Settings')).toBeGreaterThan(shown.indexOf('Details'))
     expect(shown.indexOf('What the platform added and checked')).toBeGreaterThan(shown.indexOf('Details'))
-    expect(shown).toContain('“Make the ticket” waits for an Approver on each run.')
   })
 
-  it('says a write a step guards waits on each run in one sentence after the risks, never as one of them (W16h A3)', () => {
+  it('I2: draws no heading above the Details fold, and never the AI’s words as the rows', () => {
+    const html = draw(view, null)
+    const above = html.slice(0, html.indexOf('Details'))
+    expect(above).not.toMatch(/<h2/)
+    expect(text(draw({ ...view, report: { ...view.report, reworded: 'Something the model said.' } }, null))).not.toContain('Something the model said.')
+  })
+
+  it('I2: says who approves and that a write a step guards waits on each run in Details, never as one of the risks (W16h A3)', () => {
     const html = draw(bobSetUp as DeployApprovalView, null)
     const lists = [...html.matchAll(/<ul[\s\S]*?<\/ul>/g)].map((list) => text(list[0]))
     expect(lists.some((list) => list.includes('waits for an Approver'))).toBe(false)
-    const section = /<section[^>]*aria-label="What looks risky"[\s\S]*?<\/section>/.exec(html)?.[0] ?? ''
-    expect(text(section)).toContain('“Make the ticket” waits for an Approver on each run.')
+    const said = text(html)
+    expect(said.indexOf('“Make the ticket” waits for an Approver on each run.')).toBeGreaterThan(said.indexOf('Details'))
+  })
+
+  it('I2: shows Carol, who sent it, no Approve and says why', () => {
+    const carol = text(draw({ ...view, you_can_decide: false, why_not: 'You can’t approve your own draft.' }, null))
+    expect(carol).not.toContain('Approve and deploy')
+    expect(carol).toContain('You can’t approve your own draft.')
+    expect(carol).toContain('When Every Monday at 9:00')
   })
 
   it('never shows a service address, an account or a key renewal, whatever the record holds', () => {
@@ -139,19 +157,19 @@ describe('the deploy approval page an Approver reads', () => {
     const teamsOff: DeployApprovalView = { ...base, report: { ...base.report, risky: 1, touches: [...base.report.touches, posts] } }
     const said = text(draw(teamsOff, null))
 
-    it('leads the page as a warning, before In short', () => {
+    it('leads the page as a warning, before the rows', () => {
       expect(said).toContain('Teams isn’t connected, so it won’t post anything yet.')
-      expect(said.indexOf('Teams isn’t connected')).toBeLessThan(said.indexOf('Reads releases'))
+      expect(said.indexOf('Teams isn’t connected')).toBeLessThan(said.indexOf('When Every Monday'))
       expect(draw(teamsOff, null)).toContain('role="note"')
     })
 
-    it('leads with the summary built from the blocks, not the long In short', () => {
+    it('leads with the rows built from the blocks, not the long In short', () => {
       expect(said).toContain('Reads releases of GitHub repo')
       expect(said).not.toContain('Every Monday at 9:00, it')
     })
 
     it('counts as a risk, and so never reads Nothing looks risky', () => {
-      expect(said).toContain('What looks risky 1 thing looks risky. Posts nothing yet')
+      expect(said).toContain('1 thing looks risky. Posts nothing yet')
       expect(said).not.toContain('Nothing looks risky.')
     })
 
@@ -177,18 +195,18 @@ describe('the deploy approval page an Approver reads', () => {
       const base = bobSetUp as DeployApprovalView
       return { ...base, report: { ...base.report, risky: count, flags: Array.from({ length: count }, (_, at) => note(`Block ${String(at)}`, `Does something ${String(at)}`)) } }
     }
-    const risky = (view: DeployApprovalView) => text(/<section[^>]*aria-label="What looks risky"[\s\S]*?<\/section>/.exec(draw(view, null))?.[0] ?? '').replace(' “Make the ticket” waits for an Approver on each run.', '')
+    const risky = (view: DeployApprovalView) => text(/<section[^>]*aria-label="What looks risky"[\s\S]*?<\/section>/.exec(draw(view, null))?.[0] ?? '')
 
     it.each([
-      [0, 'What looks risky Nothing looks risky.'],
-      [1, 'What looks risky 1 thing looks risky. Does something 0 In “Block 0” . n8n’s own blocks don’t ask for approval on each run.'],
+      [0, 'Nothing looks risky.'],
+      [1, '1 thing looks risky. Does something 0 In “Block 0” . n8n’s own blocks don’t ask for approval on each run.'],
     ])('with %i risk notes reads the count, then each note’s what, where and why, and nothing about clearing it', (count, said) => {
       expect(risky(withNotes(count))).toBe(said)
     })
 
     it('counts three and lists three', () => {
       const said = risky(withNotes(3))
-      expect(said.startsWith('What looks risky 3 things look risky.')).toBe(true)
+      expect(said.startsWith('3 things look risky.')).toBe(true)
       for (const at of [0, 1, 2]) expect(said).toContain(`Does something ${String(at)} In “Block ${String(at)}” .`)
     })
   })
@@ -212,6 +230,42 @@ describe('the deploy approval page an Approver reads', () => {
     expect(said).toContain('Who approves each run')
     expect(said).toContain('2 Approvers but Carol, one after the other, in the Portal.')
     expect(said.indexOf('Practice run')).toBeLessThan(said.indexOf('What it reads and changes'))
+  })
+
+  describe('#418 review: the practice line’s tick means every case passed, nothing less', () => {
+    const passedCase = { kind: 'happy_path', verdict: 'passed', expected: 'It reaches the approval step.', happened: 'It reached the approval step.', note: null } as const
+    const untriedCase = { kind: 'approver_says_no', verdict: 'not_tried', expected: 'It ends as Declined.', happened: 'This case couldn’t be tried.', note: null } as const
+    const practice = (tried: number, passed: number, cases: SimulationView['cases']): string =>
+      draw({ ...view, simulation: { state: 'done', started_at: null, case_seconds: 60, tried, passed, cases, not_tried: [], said: null, can_try_again: false } }, null)
+    // The tick folds the cases under "See cases"; any other result shows its line and the cases plainly.
+    const ticked = (html: string) => html.includes('See cases')
+
+    it('ticks a run where every case passed', () => {
+      const html = practice(2, 2, [passedCase, { ...passedCase, kind: 'approver_says_no' }])
+      expect(text(html)).toContain('Practice run: all 2 cases passed')
+      expect(ticked(html)).toBe(true)
+    })
+
+    it('never ticks a run where no case could be tried', () => {
+      const html = practice(0, 0, [untriedCase])
+      expect(text(html)).toContain('Practice run: no case could be tried.')
+      expect(ticked(html)).toBe(false)
+    })
+
+    // The platform's `tried` leaves out the cases no block could play (simulation_views.py), so 5 of 5 can still miss one.
+    it('never ticks a run where every case tried passed and one wasn’t tried, and counts that one', () => {
+      const cases = [...Array.from({ length: 5 }, (_, n) => ({ ...passedCase, expected: `Case ${String(n)}.` })), untriedCase]
+      const html = practice(5, 5, cases)
+      expect(text(html)).toContain('Practice run: 5 of 6 cases passed, 1 not tried')
+      expect(ticked(html)).toBe(false)
+      expect(text(html), 'the case is in view, not folded away').toContain('Not tried An Approver says no This case couldn’t be tried.')
+    })
+
+    it('counts a case not tried beside one that failed', () => {
+      const html = practice(1, 0, [{ ...passedCase, verdict: 'failed' }, untriedCase])
+      expect(text(html)).toContain('Practice run: 1 of 2 cases failed, 1 not tried')
+      expect(ticked(html)).toBe(false)
+    })
   })
 
   it('W12a: says a step after a proposal asks only when a run proposes a change, as the workflow page does', () => {
