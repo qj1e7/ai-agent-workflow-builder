@@ -104,6 +104,8 @@ from agent_runtime.summary import ChatFor
 from agent_runtime.workflow_drafter import Tool, offered
 
 log = logging.getLogger(__name__)
+MOST_SAID_WHERE: Final = 20
+"""How many places a refused draft's log line names, at most."""
 
 DEFAULT_COORDINATOR_MODEL: Final = "claude-sonnet-5-5"
 """Until the eval picks the cheapest model that meets every bar (ADR 0055, section 11)."""
@@ -762,6 +764,9 @@ class _Fix:
                 round_, failed_part, "inside", change_only, plan=scope.plan, changed=changed
             )
         widened_by: FixWidening = scope.by
+        # A refinement keeps no refused draft, so the log keeps where it went: names and paths.
+        where = "; ".join(scope.at[:MOST_SAID_WHERE]) or "nowhere code could name"
+        log.warning("fix %s: a draft was refused as %s at %s", self._fix_id, widened_by, where)
         return DraftTried(
             round_, failed_part, "widened", change_only, plan=drafted, widened_by=widened_by
         )
