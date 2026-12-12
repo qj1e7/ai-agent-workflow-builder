@@ -531,6 +531,16 @@ button.dneeds .dcount { background: #ffd7d2; color: #7d1209; }
 .fn.err .fn-badge { display: grid; background: var(--stop); }
 .fn.wait .fn-badge { display: grid; background: var(--wait-line); }
 .flow.has-note { padding-bottom: 76px; }
+/* 13 Dec 2026: in a narrow window the steps stack in one column, so the strip never scrolls inside its card and no step is cut (principle 11). */
+@media (max-width: 640px) {
+  .flow-scroll { overflow-x: visible; }
+  .flow { flex-direction: column; align-items: stretch; min-width: 0; }
+  .fn { width: auto; }
+  .fn + .fn { margin-inline-start: 0; margin-top: 28px; }
+  .fn + .fn::before { inset-inline-end: auto; inset-inline-start: 40px; top: -30px; width: 0; height: 28px; border-top: 0; border-inline-start: 2px dashed var(--line-strong); }
+  .fn.done + .fn.done::before, .fn.done + .fn.err::before, .fn.done + .fn.wait::before, .fn.done + .fn.now::before, .fn.done + .fn.no::before { border-top: 0; border-inline-start-style: solid; border-color: var(--ok); }
+  .fn-note { position: static; width: auto; margin-top: 8px; }
+}
 .fn-note { position: absolute; top: calc(100% + 12px); left: -2px; display: flex; gap: 8px; align-items: flex-start; width: 240px; padding: 8px 10px; border-radius: 10px; font-size: var(--fs-small); font-weight: 600; line-height: 1.4; }
 .fn-note::before { content: ""; position: absolute; top: -6px; left: 40px; width: 12px; height: 12px; rotate: 45deg; background: inherit; }
 .fn-note.err { background: var(--stop-bg); color: var(--stop-text); }
@@ -1549,7 +1559,7 @@ const histCard = () => `<div class="card"><div class="c-head"><b>Your recent dec
   <li><span><b>FastAPI upgrade ticket</b><span class="s">28 Oct · Not this week</span></span><span class="pill">Declined</span></li></ul></div>`;
 const capsCard = () => (W.user === 'bob'
   ? '<div class="card"><div class="c-head"><b>What I can do</b></div><ul class="caps"><li>Show what needs your approval</li><li>Show exactly what a change will write</li><li>Show your past decisions</li><li>Explain any workflow</li></ul></div>'
-  : '<div class="card"><div class="c-head"><b>What I can do</b></div><ul class="caps"><li>Watch software for new releases</li><li>Create Jira tickets, after approval</li><li>Explain a stopped run, and retry it</li><li>Change or pause your workflows</li><li>Draft an n8n workflow from your words, for an Approver to check</li><li>Explain any workflow</li></ul><p class="small muted">Not yet: Confluence.</p></div>');
+  : '<div class="card"><div class="c-head"><b>What I can do</b></div><ul class="caps"><li>Watch software for new releases</li><li>Create Jira tickets, after approval</li><li>Explain a stopped run, and retry it</li><li>Change or pause your workflows</li><li>Draft an n8n workflow from your words, for an Approver to check</li><li>Explain any workflow</li></ul><p class="small muted">Not yet: Confluence changes.</p></div>');
 /* 12 Dec 2026 (walk): a draft posts in Teams and emails with the Tell block, so Teams channels and email are never Not yet. */
 const START_EXAMPLE = 'Keep track of the LangGraph version';
 const startCard = () => (W.user === 'bob'
@@ -4570,7 +4580,7 @@ function tpLine(k, r) {
   if (r.st === 'on') return `Connected by ${r.by}, ${r.at}. Flow …${r.flow}${where}.${r.ren ? ` Renewed by ${r.ren}.` : ''}`;
   if (r.st === 'settings') return `Set in the platform’s settings. Flow …${r.flow}${where}.`;
   if (k === 'requests') return TP.rows.approvals.st === 'off' ? 'Not connected.' : 'Not connected. Team requests go to the approval requests channel.';
-  return k === 'approvals' ? 'Not connected. Cards go to the practice Teams copy.' : 'Not connected.';
+  return k === 'approvals' ? 'Not connected. Cards go to the practice Teams copy.' : k === 'tell' ? 'Not connected, so Tells go nowhere.' : 'Not connected.';
 }
 const TP_THEN = { approvals: 'Cards then go to the practice Teams copy.', tell: 'Tells then post nothing.', requests: 'Team requests then go to the approval requests channel.' };
 function tpForm(k, r) {
@@ -4591,7 +4601,7 @@ function tpRow(k, label) {
   const open = TP.open === k;
   const offAsk = TP.off === k;
   const btns = !can || open || offAsk ? '' : `${TP.hosts ? `<button class="btn${r.st === 'off' ? '' : ' ghost'} sm" type="button" data-tpsopen="${k}">${nw(r.st === 'off' ? 'Connect' : 'Change')}</button>` : ''}${r.st === 'off' ? '' : `<button class="btn ghost sm" type="button" data-tpoff="${k}">${nw('Disconnect')}</button>`}`;
-  const mail = k === 'tell' && r.st !== 'off' ? `<span class="s">${nw(r.mail && r.mail.length ? `Emails ${r.mail.join(', ')}.` : 'Emails nobody.')}</span>` : '';
+  const mail = k === 'tell' && r.st !== 'off' ? `<span class="s">${nw(r.mail && r.mail.length ? `Emails ${r.mail.join(', ')}.` : 'No one is emailed.')}</span>` : '';
   const done = !open && TP.msg && TP.msg.k === k ? `<span class="s tp-msg" role="status" data-tone="ok">${nw(TP.msg.text)}</span>` : '';
   const off = offAsk ? `<div class="ap-ask tp-form" role="group" aria-labelledby="tpOffH"><p><b id="tpOffH">${nw(`Disconnect ${label.toLowerCase()}?`)}</b> ${nw(`Nothing pauses. ${TP_THEN[k]}`)}</p><div class="c-act"><button class="btn ghost sm" type="button" data-tpkeep>${nw('Keep it')}</button><button class="btn danger sm" type="button" data-tpoffyes="${k}">${nw('Disconnect')}</button></div></div>` : '';
   return `<li><span><b>${nw(label)}</b><span class="s">${nw(tpLine(k, r))}</span>${mail}${done}</span><span class="tp-acts">${btns}</span>${open ? tpForm(k, r) : off}</li>`;
@@ -4599,7 +4609,7 @@ function tpRow(k, label) {
 function tpCard() {
   const can = canEdit();
   const note = !TP.hosts ? `<p class="callout">${ICON.alert}<span>${nw('Ask whoever runs the platform to name your Power Automate environment first.')}</span></p>` : '';
-  return `<article class="conn tp" aria-label="Teams posts"><div class="conn-top"><span class="sys" aria-hidden="true">${ICON.msg}</span><div><h4 class="conn-name">${nw('Teams posts')}</h4><p class="conn-when">${nw('The platform’s own cards in Teams. Workflows’ own Teams steps use Microsoft Teams above.')}</p></div></div>
+  return `<article class="conn tp" aria-label="Teams posts"><div class="conn-top"><span class="sys" aria-hidden="true">${ICON.msg}</span><div><h4 class="conn-name">${nw('Teams posts')}</h4><p class="conn-when">${nw('The platform’s own cards in Teams. A workflow’s own Teams steps use their own Microsoft Teams key, set in Systems.')}</p></div></div>
     ${note}<ul class="rows">${TP_ROWS.map(([k, label]) => tpRow(k, label)).join('')}</ul>
     <p class="small muted">${nw(can ? 'Any Operator can connect these. Each save sends a test post first. Nobody sees an address after it is saved.' : 'Operators connect these.')}</p></article>`;
 }
