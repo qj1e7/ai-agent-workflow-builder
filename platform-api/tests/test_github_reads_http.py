@@ -392,3 +392,28 @@ async def test_a_card_reads_the_approved_repository_by_its_id_and_never_another(
     else:
         assert (answer.status_code, answer.json()["detail"]) == (403, other_repository(REPO))
         assert releases not in [url for url, _ in github.asked]
+
+
+class UnreadFirst(GitHubApi):
+    """GitHub can't find the repository the first time it is asked, and finds it after."""
+
+    def answer(self, request: httpx.Request) -> httpx.Response:
+        self.status = 404 if not self.asked else 200
+        return super().answer(request)
+
+
+async def test_a_card_s_repository_is_answered_from_its_read_by_id_and_refused_when_unread(
+    db: Database,
+):
+    """I18 review: the approved repository was read again by its name after the read checked
+    against its id, and that check was skipped when the first read failed. The checked read is
+    the answer, and a read that fails is refused."""
+    pinned = Deployed("dep_v1", ALICE.user_id, {}, repositories={REPO: RepositoryPin(7)})
+    github = UnreadFirst()
+    async with _client(db, github, Records(deployed={VERSION_CHECKER: pinned})) as client:
+        unread = await read(client, VERSION_CHECKER, REPO)
+        found = await read(client, VERSION_CHECKER, REPO)
+
+    assert unread.json() == {"status": "not_read", "failure": "not_found", "code": 404}
+    assert found.json() == {"status": "found", "full_name": REPO, "moved": False}
+    assert len(github.asked) == 2, "one read each, checked against the id"
