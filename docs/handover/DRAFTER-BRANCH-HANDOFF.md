@@ -223,7 +223,8 @@ Each is small. None writes anything or weakens approval. Fix them one PR at a ti
 - **What the team lead saw:** not seen by the team lead. Found in the safety review of #441: 7 presses of Deploy to live at the same moment use up the platform's database connections, and some of them fail after 30 seconds. It was there before #441.
 - **Expected:** each press is answered, or says at once that the platform is busy.
 - **Decision (team lead, 12 Dec):** log it as a known issue, and fix it after `main`. It takes many presses at once, and nothing wrong goes live.
-- **Status:** Decided, to do
+- **Still open after `fix/i20-busy-deploy-presses` (13 Dec):** presses on one item now wait their turn without a connection, and each is answered. Presses on 8 different items at the same moment still wait 30 seconds, because each press takes up to two more connections while it holds its own. The fix is to do each press's work on the connection it holds. That reaches every Deploy to live path and the order #441 relies on (the deploy is saved before its request is sent), so it is a change of its own. The test is in `test_one_deploy_request.py`, marked as a known failure.
+- **Status:** Open
 
 ### I19: An approval request can outlive its deploy
 

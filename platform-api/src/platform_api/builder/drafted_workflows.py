@@ -1346,8 +1346,7 @@ class DraftedWorkflows:
         and the person who pressed. With approval off, a press while an Approver's yes is still
         awaited withdraws that request and goes. `drawn` is the digest of the version the
         workflow's page drew, which must be the revision pressed."""
-        async with self._db.transaction("builder") as uow:
-            await hold_workflow(uow.conn, f"drafted:{drafted_id}", alone=True)
+        async with self._db.holding("builder", f"drafted:{drafted_id}") as uow:
             kept = await _kept(uow.conn, drafted_id)
             if kept is None:
                 return NotFound()

@@ -20,7 +20,15 @@ from platform_api.builder.sweep import CHANGE_THROUGH_SANDBOX, Drifted, what_mov
 from platform_api.orchestration import ApprovalOff
 from platform_api.orchestration.n8n_calls import RanWith
 from platform_api.shared import ApprovalId, Principal, Role, RunId, UseCaseId, UserId
-from tests.support import BOB, RESENT, deploy_requests, stopped_before_it_was_kept
+from tests.support import (
+    BOB,
+    PRESSES_AT_ONCE,
+    RESENT,
+    deploy_requests,
+    deploys_of,
+    pressed_at_once,
+    stopped_before_it_was_kept,
+)
 from tests.test_n8n_builder import BODY
 from tests.test_n8n_lifecycle import made
 from tests.test_n8n_versions import Versions, lab, without_yes
@@ -462,3 +470,20 @@ async def test_places_that_moved_again_are_refused_before_the_deploy_kept_its_re
     fresh = anew.json()["approval_link"].rsplit("/", 1)[-1]
     assert fresh != stale, "a new press asks with today's places"
     assert (await v.own.planner.approve(fresh)).status_code == 201
+
+
+async def test_presses_at_the_same_moment_are_each_answered_and_make_one_request(
+    moving: tuple[Versions, dict[str, SystemPlace]],
+):
+    """I20: seven presses at the same moment used up the platform's database connections, and
+    some failed after 30 seconds."""
+    v, held = moving
+    use_case_id, _ = await off_for_jira(v, held)
+    await v.own.planner.switch.turn_on(BOB)
+
+    codes = await pressed_at_once(lambda: again(v, use_case_id, user="carol", method="POST"))
+
+    assert sorted(codes) == [200] + [409] * (PRESSES_AT_ONCE - 1)
+    db = v.own.lab.h.db
+    assert len(await deploy_requests(db, again_of(use_case_id))) == 1
+    assert await deploys_of(db, again_of(use_case_id)) == 1

@@ -47,7 +47,7 @@ from platform_api.builder.lifecycle import ChangedOutside, Lifecycle, lifecycle_
 from platform_api.builder.sweep import CHANGE_THROUGH_SANDBOX, CHANGED_IN_N8N_TOO, what_moved
 from platform_api.builder.versions import authors_from, run_digest
 from platform_api.builder.workflow_report import SetUp, WorkflowReport, workflow_report
-from platform_api.db import Connection, Database, hold_workflow
+from platform_api.db import Connection, Database
 from platform_api.orchestration import (
     ApprovedSetUp,
     DeployApprovals,
@@ -232,8 +232,7 @@ class Redeploys:
         """Deploy to live again, while the workflow is off for a system that moved. Its parties
         are the person who pressed, the version's authors and whoever last saved the key of a
         system that moved, whose change is all it deploys."""
-        async with self._db.transaction("builder") as uow:
-            await hold_workflow(uow.conn, use_case_id, alone=True)
+        async with self._db.holding("builder", use_case_id) as uow:
             in_use = await _in_use(uow.conn, use_case_id)
             if in_use is None:
                 return NotFound()

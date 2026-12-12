@@ -19,7 +19,16 @@ from platform_api.orchestration import deploy_approvals
 from platform_api.orchestration.deploy_approvals import DeployAsk, SetUpRequest
 from platform_api.shared import UserId
 from tests.conftest import PostgresUrls
-from tests.support import BOB, NOW, deploy_requests, stopped_before_it_was_kept
+from tests.support import (
+    BOB,
+    FEW_SECONDS,
+    NOW,
+    PRESSES_AT_ONCE,
+    deploy_requests,
+    deploys_of,
+    pressed_at_once,
+    stopped_before_it_was_kept,
+)
 from tests.test_deploys import record, restarted
 from tests.test_drafted_workflows import Lab, lab
 
@@ -323,3 +332,41 @@ async def test_a_decision_on_a_request_no_deploy_names_puts_nothing_live_and_end
     await decide(lab, approval_id, "approve")
     await lab.work()
     assert (await record(lab, view["drafted_id"])).state == "on"
+
+
+async def test_presses_at_the_same_moment_are_each_answered_and_make_one_request(lab: Lab):
+    """I20: seven presses at the same moment used up the platform's database connections, and
+    some failed after 30 seconds."""
+    view = await lab.start(user="alice")
+
+    codes = await pressed_at_once(lambda: lab.deploy(view["drafted_id"], view["revision"]))
+
+    assert sorted(codes) == [200] + [409] * (PRESSES_AT_ONCE - 1)
+    assert len(await deploy_requests(lab.db, view["drafted_id"])) == 1
+    assert await deploys_of(lab.db, view["drafted_id"]) == 1
+
+
+@pytest.mark.xfail(
+    strict=True,
+    reason="Known, I20 follow-up: a press takes more builder connections while it holds its lock",
+)
+async def test_presses_on_different_drafts_at_the_same_moment_are_each_answered(lab: Lab):
+    """I20, still open: each press holds its lock's connection and takes up to two more while it
+    holds it (its view, `Deploys.press` and the request it sends), so presses on eight drafts at
+    once use up the pool between them and wait 30 seconds. The fix does each press's work on the
+    connection it holds, which reaches every Deploy to live path and the order #441's single
+    request relies on: its deploy is committed before the request is sent."""
+    views = [await lab.start(user="alice") for _ in range(PRESSES_AT_ONCE)]
+
+    async def answered(view: dict[str, Any]) -> int | None:
+        try:
+            press = lab.deploy(view["drafted_id"], view["revision"])
+            return (await asyncio.wait_for(press, FEW_SECONDS)).status_code
+        except TimeoutError:
+            return None
+
+    codes = await asyncio.gather(*(answered(view) for view in views))
+
+    assert codes == [200] * PRESSES_AT_ONCE, f"each press is answered within 5 s: {codes}"
+    for view in views:
+        assert len(await deploy_requests(lab.db, view["drafted_id"])) == 1

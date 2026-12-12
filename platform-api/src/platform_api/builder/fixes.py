@@ -1397,8 +1397,7 @@ class Fixes:
         if (why := await self._why_not_deploy(row, await self._checks(row))) is not None:
             return Refused(why)
         assert row.document is not None and row.digest is not None and row.version is not None
-        async with self._db.transaction("builder") as uow:
-            await hold_workflow(uow.conn, f"fix:{row.use_case_id}", alone=True)
+        async with self._db.holding("builder", f"fix:{row.use_case_id}") as uow:
             again = await self._reread(row)
             if fix_state(again, uow.now) == "dropped":
                 return Refused(said(again, "dropped"))

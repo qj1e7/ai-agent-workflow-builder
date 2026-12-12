@@ -81,7 +81,16 @@ from platform_api.orchestration.teams import SUMMARY_LIMIT
 from platform_api.shared import TEAM_TIME_ZONE, ApprovalId, RunId
 from platform_api.wiring import BuilderTrials, BuilderTries
 from tests.conftest import PostgresUrls
-from tests.support import BOB, RESENT, TEAM_ZONE, deploy_requests, stopped_before_it_was_kept
+from tests.support import (
+    BOB,
+    PRESSES_AT_ONCE,
+    RESENT,
+    TEAM_ZONE,
+    deploy_requests,
+    deploys_of,
+    pressed_at_once,
+    stopped_before_it_was_kept,
+)
 from tests.test_checks_before_deploy import REPO, FakePlaces
 from tests.test_deploy_approvals import Channel
 from tests.test_drafted_layout import ERROR_WORKFLOW, ZONE, checked, hacker_news
@@ -1776,3 +1785,19 @@ async def test_a_change_s_deploy_cut_off_after_its_send_goes_live_on_its_one_req
     assert await deploy_requests(db, sent["change_id"]) == [(approval_id, None)]
     deploy = await c.deploy_of(sent["change_id"])
     assert (deploy.state, deploy.approval_id, deploy.approved_by) == ("on", approval_id, "bob")
+
+
+async def test_presses_at_the_same_moment_are_each_answered_and_make_one_request(c: ChangeLab):
+    """I20: seven presses at the same moment used up the platform's database connections, and
+    some failed after 30 seconds."""
+    use_case_id, _ = await c.live()
+    change = await c.open(use_case_id)
+    c.edit(change, at_seven_thirty)
+    await c.done(change)
+
+    codes = await pressed_at_once(lambda: c.press(change))
+
+    assert sorted(codes) == [200] + [409] * (PRESSES_AT_ONCE - 1)
+    db = c.v.own.lab.h.db
+    assert len(await deploy_requests(db, change["change_id"])) == 1
+    assert await deploys_of(db, change["change_id"]) == 1
