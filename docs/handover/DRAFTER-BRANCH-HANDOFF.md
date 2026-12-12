@@ -51,7 +51,10 @@ scripts/local-up.sh                  # builds and starts the app and the sandbox
 
 | ID | Date | Issue | Status |
 |---|---|---|---|
-| I23 | 12 Dec | The 12 Dec real-model walk: claims that weren't true, wrong states and names, and Fix it for me never fixed | Merged (#457, #459, #460, #461) |
+| I26 | 12 Dec | Smaller wording, layout and contract leftovers from the 12 Dec walks and safety reviews | Open, after `main` |
+| I25 | 12 Dec | The third walk: wrong owner under When after a live change, a draft's empty Done, two reasons for one fact, old declined lines | In review (#462, #463) |
+| I24 | 12 Dec | Fix it for me still can't undo a flipped "Newer?" after #460 | In progress (`fix/fix-it-flipped-if`) |
+| I23 | 12 Dec | The 12 Dec real-model walk: claims that weren't true, wrong states and names, and Fix it for me never fixed | Merged (#457, #459, #460, #461). Fix it for me: see I24 |
 | I22 | 12 Dec | The 12 Dec walk: Bob's change page shows failed practice cases below Approve, and three wordings are wrong | Merged (#456) |
 | I21 | 12 Dec | A practice run that got no answer can't be tried again | Open, after `main` |
 | I20 | 12 Dec | Several presses of Deploy to live at the same moment can fail | Open, known issue |
@@ -82,6 +85,71 @@ scripts/local-up.sh                  # builds and starts the app and the sandbox
 2. I9, then I8. Both can stop or change a live workflow without anyone seeing it.
 3. Then the other **Decided, to do** issues from the top: I13, I12, I10, I6, I4, I1. I13, I12 and I10 are merged (11 Dec). I6, I4 and I1 are in review.
 4. Last, I17. It blocks only the merge into `main`.
+
+### I26: Leftovers from the 12 Dec walks and safety reviews
+
+Each is small. None writes anything or weakens approval. Fix them one PR at a time, into `main`.
+
+- **One state, one wording**
+  - A draft waiting for approval reads "Waiting for approval" for everyone. The sketch and ADR 0053 show "Needs you" to an Approver who can decide it. A fix or change on a live workflow has the same gap (team lead: after `main`).
+  - Needs you rows for a fix or a change say "from X's draft". Their pages say "a fix from X's request".
+  - Versions word one kind of change two ways: "Now runs every day at 9:00." and "Carol changed when it runs from ... to ...".
+  - A step is named "Daily 8:00" where the page says "Every day at 8:00".
+  - Home writes "React js release check 2 needs your approval" with a capital R.
+  - "Who approves: Any Approver but Carol" leaves out Alice after she set the time.
+  - Needs you still says "stopped at 10:57" after Bob declined it.
+  - A failed case says "It ran to the end." without the branch it took.
+  - "Normal run: Passed" shows on a case where the step that does the work never ran. The headline says so, but an Approver may read the case mark as proof.
+  - "What I can do" lists "Read Confluence pages: Needs setup" and "Not yet: Confluence." in one card.
+  - The fix of a stopped run that gives up says "I found no change that works." even when its change passed every case. True words need a new hand-back reason in the runtime, platform-api and monitoring contracts.
+  - A free-form "can't" with no registry entry can still be crossed above a working draft. A Slack cross could contradict a draft that uses n8n's Slack block.
+  - "Changed 'Newer?': conditions changed" is vague. Our If layout writes filter options from a newer version, so n8n's editor rewrites them whenever a condition is touched.
+- **Settings**
+  - "Workflows' own Teams steps use Microsoft Teams above", with no Teams entry above.
+  - "Tell posts: Not connected. Emails nobody." is unclear.
+  - Team defaults says "Teams has one channel connected" while Systems says "Not connected".
+  - Bob's `?tab=how` quietly shows Systems.
+  - Edit in the sandbox points to "your Settings page" for the set-password link, which is in the person menu.
+- **Screens**
+  - On a workflow's page at 390 px, the Steps strip scrolls inside its card and a step card is cut at the edge.
+  - A dropped sandbox copy's panel stays beside "the change was dropped" until a reload.
+  - An agent message on a run page is cut off ("tell me and I'll...") and invites a reply the page can't take.
+  - Deploy to live stays enabled while "Fixing it on practice systems" runs.
+  - A workflow page that says "Waiting for approval" has no link to its approval page for Bob.
+- **Known limits, recorded**
+  - I10: the move ("facebook/react moved to react/react.") shows on the change panel only, not on the approval or run page. A moved repo can't deploy if a platform host never resolves.
+  - #460: an existing regex comparison's value can still be changed by a fix, as before. A fix already waiting when #460 merged shows the stricter evidence line.
+  - #460: platform-api and agent-runtime must deploy together, because the fix result carries `ran`.
+  - #462: if marking a change live keeps failing after its version was published, the deploy gives up at "tested" though n8n runs the new version. This kind of failure was there before.
+  - #420: an old fix's coordinator gets its old digest back on a repeat `/revisions` after the change lost the fix. Only the coordinator sees it.
+  - The AI model's state goes back to working at the next answered call. Check now makes no paid call (#454).
+  - Not seen live yet: #454's refusal words (the model kept answering), the practice tick (no run had every step run), and "You can't approve your own draft" (nobody on the local stack is both an Operator and an Approver).
+- **Status:** Open, after `main`
+
+### I25: What the third walk found (12 Dec, evening)
+
+- **What the walk saw:** on the code that became #458, as Carol, Alice and Bob, with a working model.
+  - After an approved change to a live workflow moved its time, When still named whoever set the old time.
+  - On a draft, Done with nothing changed kept a new revision.
+  - Carol read "You sent it, and only an Approver can decide it" on the draft card, but "Only an Approver can decide a deploy." on the approval page.
+  - "An Approver declined it" stayed after newer versions.
+- **Fix:** #462 (When names a live change's maker, and keeps the old owner if the maker is no longer an Operator), #463 (one line per fact on a draft's Done, approval page and declined deploy).
+- **Status:** In review (#462, #463)
+
+### I24: Fix it for me still can't undo a flipped "Newer?"
+
+- **What the walk saw:** Carol flipped "Newer?" from is true to is false and pressed Fix it for me. It gave up with "It tried a change the platform can't check." The failed cases named "Nothing to change".
+- **Causes found:**
+  - The explainer wasn't told where the run turned away, so it blamed the last block that ran.
+  - The model retyped the whole plan and changed a setting it wasn't asked to touch, which the scope check rightly refused.
+  - Practice results graded by older rules were reused, and a change checked before a rule change never ran again.
+  - A fix that gave up kept holding the change, so Fix it for me was never offered again.
+- **Fix (on `fix/fix-it-flipped-if`):**
+  - The Fix drafter proposes only changes (block, path, value), and code applies them to the version as it was. ADR 0055 is amended.
+  - Stale practice runs again at its first read.
+  - A gave-up attempt stops holding the change only when its practice result was replaced because it was out of date.
+  - Two safety reviews so far, both "safe to merge" after fixes.
+- **Status:** In progress. It goes into `main` as one PR after a browser check on the local stack and a full CI run.
 
 ### I23: What the 12 Dec real-model walk found
 
@@ -347,9 +415,9 @@ scripts/local-up.sh                  # builds and starts the app and the sandbox
 
 ## Other open items
 
-- Merging this branch into `main`. It goes as one squashed commit on a fresh branch from `main` (team lead, 9 Dec). Old commits of this branch hold 6 values shaped like keys, which fail the commit scan, and a squash leaves them out. The team lead decides when.
+- This branch is merged into `main` as #458 (6fec7a70a, 12 Dec), one squashed commit. New work goes into `main`. Pull request checks skip the full browser suite, so start a full run on the branch (`gh workflow run ci.yml --ref <branch>`, about 50 minutes) before a merge into `main`.
 - This branch has not been deployed to Azure. Deploying it needs the team lead's yes.
-- Every check a pull request runs passes on this branch since #421, #423 and #424 (9 Dec). Update your branch from `spike/drafter-anything`, and a red check on your pull request is then yours to fix. The full e2e suite passes too, except the commit scan (I17). Start it by hand before the merge into `main`.
+- The full CI run of #458 passed every job, the commit scan included (run 48981960256). Update your branch from `main`, and a red check on your pull request is then yours to fix.
 
 ## Template for a new issue
 
