@@ -224,6 +224,27 @@ class MockGithubTest(unittest.TestCase):
             status, _ = call(base, "/repos/tiangolo/fastapi")
             self.assertEqual(status, 404)
 
+    def test_every_repository_answers_at_its_id_as_at_its_name(self) -> None:
+        """A live workflow reads its repository's releases by GitHub's id (ADR 0065), and GitHub
+        answers every repository there, with what its name answers."""
+        with running() as base:
+            ids: dict[str, int] = {}
+            for repo in server.RELEASES_BY_REPO:
+                status, body = call(base, f"/repos/{repo}")
+                self.assertEqual(status, 200, repo)
+                ids[repo] = body["id"]
+                by_id = f"/repositories/{body['id']}"
+                self.assertEqual(call(base, by_id), (200, body), repo)
+                self.assertEqual(
+                    call(base, f"{by_id}/releases"), call(base, f"/repos/{repo}/releases"), repo
+                )
+            self.assertEqual(len(set(ids.values())), len(ids), "each repository has its own id")
+            by_id = f"/repositories/{ids['langchain-ai/langgraph']}/releases"
+            call(base, "/_admin/releases", {"releases": []})
+            self.assertEqual(call(base, by_id), (200, []), "served as its name is")
+            call(base, "/_admin/mode", {"mode": "unavailable", "repo": "langchain-ai/langgraph"})
+            self.assertEqual(call(base, by_id)[0], 503, "and with its mode")
+
     def test_cpython_exists_and_publishes_no_releases(self) -> None:
         with running() as base:
             _, repo = call(base, "/repos/python/cpython")
