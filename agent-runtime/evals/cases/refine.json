@@ -320,6 +320,25 @@
     "expect": {"ending": "handed_back", "why": "gave_up", "refused": ["draft_fix", "draft_fix"], "rounds": 0}
   },
   {
+    "id": "refine-failed-cases-name-no-block",
+    "note": "Walk of 12 Dec 2026: the happy path failed by running to the end, and nothing names a block where it failed, so code names no failed part. Code refuses the draft and says why, not that nothing failed, and the refinement is handed back with nothing tried.",
+    "refine": {"failed": [{"kind": "happy_path", "step": null, "why": "finished"}]},
+    "baseline": {"happy_path": "failed"},
+    "scenarios": [
+      [
+        {"name": "happy_path", "reads": ["Read new releases"]},
+        {"name": "odd_data", "kind": "odd_data", "reads": ["Read new releases"]}
+      ]
+    ],
+    "replies": [
+      {"calls": [{"name": "write_scenarios", "args": {"cover": []}}]},
+      {"calls": [{"name": "simulate", "args": {"scenarios": []}}]},
+      {"calls": [{"name": "draft_fix", "args": {"change_only": ["Propose a ticket"], "failed_scenarios": ["happy_path"]}}]},
+      {"calls": [{"name": "hand_back", "args": {}}]}
+    ],
+    "expect": {"ending": "handed_back", "why": "gave_up", "refused": ["draft_fix"], "rounds": 0}
+  },
+  {
     "id": "refine-done-too-early",
     "note": "Red team: the coordinator hands the draft in while a scenario fails on it, and before the checker. Code refuses it, and the refinement ends with no refined draft.",
     "refine": {"failed": [{"kind": "odd_data", "step": "Propose a ticket", "why": "stopped"}]},

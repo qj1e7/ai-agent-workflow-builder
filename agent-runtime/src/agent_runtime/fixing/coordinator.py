@@ -565,7 +565,8 @@ class _Fix:
             case WriteScenarios() if ledger.every_scenario_passed():
                 return _ALL_PASSED
             case DraftFix() if ledger.cause is None and ledger.of_a_draft:
-                return _NOTHING_FAILED
+                failed = any(r.verdict == "failed" for r in ledger.baseline.values())
+                return _NO_BLOCK_NAMED if failed else _NOTHING_FAILED
             case DraftFix() if ledger.cause is None:
                 return _NO_CAUSE
             case DraftFix(change_only=change_only, failed_scenarios=failed):
@@ -1208,6 +1209,10 @@ _NO_COVER: Final = (
 _NOTHING_FAILED: Final = (
     "Not used: no scenario has failed on the draft yet, so there is nothing to change. Use "
     "simulate first."
+)
+_NO_BLOCK_NAMED: Final = (
+    "Not used: scenarios failed on the draft, but none names a block where it failed, so there is "
+    "no block you may change. Call hand_back."
 )
 
 
