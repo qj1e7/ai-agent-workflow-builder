@@ -510,7 +510,7 @@ The team lead found the page too wordy. The badge alone says "Needs your approva
 
 A risk is never hidden: each one is a line of its own in place of the tick.
 
-The practice tick means every case passed. When a case failed or couldn't be tried, the line stands with no tick and the cases stay open under it.
+The practice tick means every case passed, and since 12 Dec every step ran too. When a case failed or couldn't be tried, or a step never ran, the line stands with no tick and the cases stay open under it.
 
 Where to click: play "Bob approves a draft" for the page, and "Bob opens a draft, Slack not added" for a risk in place of the tick.
 
@@ -573,3 +573,15 @@ Where Fix it for me would be offered but isn't turned on here, one line says so 
 Where to click: set Why it stopped to "A field moved" and Fix it for me to "Off here".
 
 New words: none. "Fix it for me isn’t turned on here." is now the one wording, on the run page too, in place of "Fix it for me is off here."
+
+## The practice result and the Planner's crosses, 12 Dec 2026 (walk)
+
+A browser walk found two claims the platform's own results didn't back.
+
+- **One wording for the practice result.** The draft's card, a workflow's page and both approval pages, a deploy's and a change's, say the practice run in the same words. A step practice never ran comes first: one with a stand-in answer in its place, one after a write, or one no case reached. Then the count, where a case practice couldn't try is counted, never passed. The tick shows only when every case passed and every step ran. Anything less is the same line, plain, with the cases open. A change's page has no separate "All practice cases passed." row any more, since its practice line says it.
+- **A part the draft does is never crossed.** The Tell block posts in the team's Teams channel and emails the team's list, so a draft does what "I can’t post in Teams channels yet" says the Planner can't. The registry marks that entry as the drafter's, and the Planner ticks the part when it sends the task to the drafter. No cross or Ask the team for it stands above the drafted card, and it is never left out. A cross stays only for what neither the watchlist nor the draft does, as a part the Planner didn't follow. The sketch already drew no such cross. For the same reason the chat's What I can do card no longer lists Teams channels and email under Not yet: it reads "Not yet: Confluence."
+- **A step no case can reach.** A read that practice has nothing for, such as our Read of Jira tickets, which no allow list covers, gives no items in every case. So no case, old or new, reaches the steps after it. Those steps are named with the steps practice didn't run, with why, and Refine it isn't offered for them, since more cases can't reach them.
+
+Where to click: pick "Send leavers to the HR API". "Send to the HR API" never ran, so its card leads with that step, and once sent the Approver's page shows the line with no tick. Make a sandbox copy of a live workflow, send it, and open it as Bob for a change's practice line.
+
+New words: "Not every step was tried: “Send to the HR API” never ran.", "Practice run: all 6 cases passed.", "Practice run: the case passed.", "Practice run: 1 of 6 cases failed, 1 not tried.", "Practice run: 2 of 4 cases passed, 2 not tried.", "Practice run: no case could be tried." and, under the cases, "Practice didn’t run “Tell the team”. No case reached it." or, where no case can, "No case can reach it, as practice has nothing for “Read open tickets” to read." They replace "Tried 6 cases on practice systems: 6 passed" and its ", but practice didn’t run …".

@@ -3040,6 +3040,11 @@
               }
             ]
           },
+          "drafter_does": {
+            "description": "True for one that isn't ready that a draft from the Workflow drafter does with our own blocks, as a post in Teams or an email (the registry's drafter_does). The chat's capabilities card never lists it under Not yet.",
+            "title": "Drafter Does",
+            "type": "boolean"
+          },
           "fix": {
             "anyOf": [
               {
@@ -3165,6 +3170,7 @@
           "cant",
           "short",
           "instead",
+          "drafter_does",
           "why",
           "fix",
           "connection",
@@ -17851,7 +17857,7 @@
             "type": "array"
           },
           "not_tried": {
-            "description": "Blocks no case could try, such as a pinned one or one after a write.",
+            "description": "Steps practice didn't run: a pinned one, one after a write, or one no case reached.",
             "items": {
               "$ref": "#/components/schemas/SimulatedBlockView"
             },

@@ -279,6 +279,14 @@ describe('the deploy approval page an Approver reads', () => {
       expect(text(html), 'the case is in view, not folded away').toContain('Not tried An Approver says no This case couldn’t be tried.')
     })
 
+    it('walk 12 Dec: never ticks a run where every case passed but a step never ran, and leads with that step', () => {
+      const cases = [passedCase, { ...passedCase, kind: 'approver_says_no' as const }]
+      const html = draw({ ...view, simulation: { state: 'done', started_at: null, case_seconds: 60, tried: 2, passed: 2, cases, not_tried: [{ block: 'Tell the team', why: 'No case reached it.' }], said: null, can_try_again: false } }, null)
+      expect(text(html)).toContain('Not every step was tried: “Tell the team” never ran. Practice run: all 2 cases passed.')
+      expect(text(html)).toContain('Practice didn’t run “Tell the team”. No case reached it.')
+      expect(ticked(html)).toBe(false)
+    })
+
     it('counts a case not tried beside one that failed', () => {
       const html = practice(1, 0, [{ ...passedCase, verdict: 'failed' }, untriedCase])
       expect(text(html)).toContain('Practice run: 1 of 2 cases failed, 1 not tried')

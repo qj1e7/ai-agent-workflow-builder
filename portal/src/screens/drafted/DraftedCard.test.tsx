@@ -331,13 +331,16 @@ describe('a flag for a key the platform does not hold', () => {
   })
 })
 
+/** The simulated fixture's result in the one practice wording: 6 cases, 1 failed and 1 not tried. */
+const SIMULATED_LEAD = 'Practice run: 1 of 6 cases failed, 1 not tried.'
+
 describe('the drafted card’s simulation (ADR 0054, PR 7)', () => {
   const STILL_TESTS = 'Deploy to live tests it once more first. That test changes nothing.'
 
   it('leads with the result, then what failed: code’s grade first and the AI’s note after it, as help', () => {
     const view = simulated as DraftedWorkflowView
     const words = text(card(view))
-    const lead = 'Tried 5 cases on practice systems: 4 passed.'
+    const lead = SIMULATED_LEAD
     expect(words).toContain(lead)
     const failed = view.simulation!.cases.find((c) => c.verdict === 'failed')!
     const at = (s: string) => words.indexOf(s)
@@ -371,7 +374,7 @@ describe('the drafted card’s simulation (ADR 0054, PR 7)', () => {
     const cases = view.simulation!.cases.filter((c) => c.verdict === 'passed')
     const sim = { ...view.simulation!, tried: cases.length, passed: cases.length, cases, not_tried: [{ block: 'Append to sheet', why }] }
     const words = text(card({ ...view, blocks, simulation: sim }))
-    expect(words).toContain(`Tried ${String(cases.length)} cases on practice systems: ${String(cases.length)} passed, but practice didn’t run “Append to sheet”.`)
+    expect(words).toContain(`Not every step was tried: “Append to sheet” never ran. Practice run: all ${String(cases.length)} cases passed.`)
     expect(words).toContain(`Practice didn’t run “Append to sheet”. ${why}`)
     expect(words).not.toMatch(/(tried|run)[^.]*(Call the API|Tidy the data|HTTP Request|Code)/)
   })
@@ -405,7 +408,7 @@ describe('the drafted card’s simulation (ADR 0054, PR 7)', () => {
     const view = simulated as DraftedWorkflowView
     const sim = { ...view.simulation!, not_tried: [{ block: 'Post the notice', why: 'It calls a real address, so practice used a stand-in answer.' }] }
     const words = text(card({ ...view, simulation: sim }))
-    expect(words).toContain('Tried 5 cases on practice systems: 4 passed, but practice didn’t run “Post the notice”.')
+    expect(words).toContain('Not every step was tried: “Post the notice” never ran. Practice run: 1 of 6 cases failed, 1 not tried.')
     expect(words).toContain('Practice didn’t run “Post the notice”. It calls a real address, so practice used a stand-in answer.')
     expect(words, 'MOCK is a Jira project key').not.toMatch(/[Ss]imulation|\bmock|[Pp]inned|Not tried in any case/)
   })
@@ -473,7 +476,8 @@ describe('refining the drafted card’s Check (ADR 0054, section 7, PR 8)', () =
   it('offers Refine it to whoever can start it, after the result, and says nothing turns on', () => {
     const html = with_({})
     const words = text(html)
-    expect(words.indexOf('Tried 5 cases on practice systems: 4 passed.')).toBeLessThan(words.indexOf('A case failed on practice systems.'))
+    expect(words).toContain(SIMULATED_LEAD)
+    expect(words.indexOf(SIMULATED_LEAD)).toBeLessThan(words.indexOf('A case failed on practice systems.'))
     expect(words).toContain(REFINE_NEVER)
     expect(buttons(html)).toContain(REFINE_IT)
     expect(buttons(html).slice(-2)).toEqual(['Deploy to live', 'Discard'])
@@ -488,7 +492,8 @@ describe('refining the drafted card’s Check (ADR 0054, section 7, PR 8)', () =
   it('says refining isn’t turned on here after the result, in place of Refine it, where it would be offered', () => {
     const html = with_({ state: 'off', said: 'Refining isn’t turned on here.', can_start: false })
     const words = text(html)
-    expect(words.indexOf('Tried 5 cases on practice systems: 4 passed.')).toBeLessThan(words.indexOf('Refining isn’t turned on here.'))
+    expect(words).toContain(SIMULATED_LEAD)
+    expect(words.indexOf(SIMULATED_LEAD)).toBeLessThan(words.indexOf('Refining isn’t turned on here.'))
     expect(words).not.toContain(REFINE_NEVER)
     expect(buttons(html)).not.toContain(REFINE_IT)
     expect(buttons(html).slice(-2)).toEqual(['Deploy to live', 'Discard'])

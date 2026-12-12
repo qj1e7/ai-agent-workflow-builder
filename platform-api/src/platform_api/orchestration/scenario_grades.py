@@ -72,6 +72,7 @@ WAIT_LIMIT_SECONDS: Final = 120
 """How long code waits for one scenario's run to end."""
 ENDED: Final = frozenset({"success", "error", "crashed", "canceled"})
 AFTER_WRITE: Final = "Practice never writes, so a block after a write never runs."
+OUT_OF_REACH: Final = "No case can reach it, as practice has nothing for “{read}” to read."
 FORGOTTEN_RUN: Final = "Practice no longer keeps this run."
 NOT_PLAYED: Final = "No block here can play this case, so it was not tried."
 EXPECTED: Final[Mapping[ScenarioKind, str]] = {
@@ -143,7 +144,8 @@ class Coverage:
     not_reached: tuple[str, ...]
     """Blocks that could run in a simulation, but no scenario reached."""
     not_tried: tuple[NotTried, ...]
-    """Blocks no simulation runs: pinned ones, and those after a write."""
+    """Blocks no simulation runs: pinned ones, those after a write, and those no case can reach
+    (`out_of_reach`)."""
     kinds_without_a_scenario: tuple[ScenarioKind, ...]
 
 
@@ -399,8 +401,15 @@ def not_tried(staged: Staged) -> Graded:
 
 
 def coverage(
-    plan: SimulationPlan, results: Sequence[Graded], kinds: Sequence[ScenarioKind]
+    plan: SimulationPlan,
+    results: Sequence[Graded],
+    kinds: Sequence[ScenarioKind],
+    out_of_reach: Mapping[str, str] | None = None,
 ) -> Coverage:
+    """`out_of_reach` is each block no case can reach, with the read in front of it that reads
+    nothing (scenarios.out_of_reach). Such a block is one practice didn't run, never one a new
+    case could reach, so a refinement isn't offered for it (walk of 12 Dec 2026)."""
+    behind = out_of_reach or {}
     reached = {name for graded in results for name in graded.ran}
     pinned = [NotTried(b.name, b.why or "") for b in plan.blocks if b.mode == "pinned"]
     after = [
@@ -413,9 +422,14 @@ def coverage(
         for b in plan.blocks
         if b.role != "idle" and b.mode != "pinned" and b.name not in plan.after_write
     ]
+    starved = [
+        NotTried(name, OUT_OF_REACH.format(read=behind[name]))
+        for name in could_run
+        if name in behind and name not in reached
+    ]
     given = {graded.kind for graded in results}
     return Coverage(
-        tuple(name for name in could_run if name not in reached),
-        (*pinned, *after),
+        tuple(name for name in could_run if name not in reached and name not in behind),
+        (*pinned, *after, *starved),
         tuple(kind for kind in kinds if kind not in given),
     )

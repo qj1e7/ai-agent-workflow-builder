@@ -353,6 +353,7 @@ class CapabilitySpec(WireModel):
     tools: list[ToolId]
     short: str | None = None
     instead: str | None = None
+    drafter_does: bool = Field(default=False, exclude_if=lambda does: not does)
 
 
 class ExampleSpec(WireModel):
@@ -904,6 +905,9 @@ class RequestPart(WireModel):
     reason: PartReason | None = None
     note: str | None = Field(default=None, max_length=300)
     choices: list[Annotated[str, Field(max_length=40)]] = Field(default_factory=list[str])
+    # A cant_do part a draft does with our own blocks, as a post in Teams (the runtime's registry).
+    # The Planner ticks it when it sends the task to the drafter. Left out when false.
+    drafter_does: bool = Field(default=False, exclude_if=lambda does: not does)
 
 
 class Answered(WireModel):

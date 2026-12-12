@@ -837,6 +837,12 @@
             }
           ]
         },
+        "drafter_does": {
+          "default": false,
+          "description": "True for one that isn't ready that a draft from the Workflow drafter does with our own blocks, though the Planner's rules can't lay it out yet (ADR 0057): a post in Teams or an email, with the Tell block. Left out when false.",
+          "title": "Drafter Does",
+          "type": "boolean"
+        },
         "focus": {
           "description": "True for what the lists of what the platform can do show: Home's lists, Settings' How it works, the chat's What I can do and the Planner's \"I can\". Every read our blocks make, summing up, the one write, approval in Teams, the drafter, which builds any other task (ADR 0057), and explaining and changing workflows.",
           "title": "Focus",
@@ -3991,6 +3997,12 @@
           },
           "title": "Choices",
           "type": "array"
+        },
+        "drafter_does": {
+          "default": false,
+          "description": "For a cant_do part, True when its can't is a registry entry the Workflow drafter does (CapabilitySpec.drafter_does), as a post in Teams. The platform ticks it when it sends the task to the drafter, so the reply never says it can't do what its draft does. Left out when false.",
+          "title": "Drafter Does",
+          "type": "boolean"
         },
         "mark": {
           "$ref": "#/$defs/PartMark",

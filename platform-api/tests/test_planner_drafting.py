@@ -377,6 +377,54 @@ async def test_the_planner_s_crosses_stay_with_the_draft_it_starts_as_its_left_o
     assert row is not None and row["left_out"] == ["mention VPN", "Colour them by team"]
 
 
+async def test_a_part_the_drafter_does_is_ticked_never_crossed_or_left_out(
+    chat: Chat, db: Database
+):
+    """Walk 12 Dec, 03a and 07a: the reply crossed "I can't post in Teams channels yet", with Ask
+    the team, above a draft that posts in Teams. A part the runtime marks as the drafter's, from
+    the registry, is the draft's to do: ticked, and never left out. A part neither the watchlist
+    nor the draft does keeps its cross."""
+    words = (
+        "every weekday at 9am, post the top 5 Hacker News stories to Teams. Colour them by team."
+    )
+    teams = CantRow(
+        kind="do",
+        text="post the top 5 Hacker News stories to Teams",
+        note="I can't post in Teams channels yet.",
+        needs="new_system",
+        system="Teams",
+    )
+    parts = [
+        RequestPart(text="every weekday at 9am", mark="cant", reason="needs_the_rest"),
+        RequestPart(
+            text=teams.text, mark="cant", reason="cant_do", note=teams.note, drafter_does=True
+        ),
+        RequestPart(text="Colour them by team", mark="cant", reason="not_followed"),
+    ]
+    chat.answers.result = Answered(
+        answer=CantAnswer(cant=[teams]), parts=parts, asks_for_a_task=True
+    )
+
+    reply = await chat.say("carol", words)
+    await chat.drafted.settle()
+
+    assert reply["answer"] == "draft_started"
+    shown = cast(list[dict[str, object]], reply["parts"])
+    assert [(p["text"], p["mark"], p["reason"], p["note"]) for p in shown] == [
+        ("every weekday at 9am", "cant", "needs_the_rest", None),
+        (teams.text, "will_do", None, None),
+        ("Colour them by team", "cant", "not_followed", None),
+    ]
+    async with db.connection("builder") as conn:
+        row = await (
+            await conn.execute(
+                "SELECT left_out FROM builder.drafted_workflows WHERE drafted_id = %s",
+                (reply["drafted_id"],),
+            )
+        ).fetchone()
+    assert row is not None and row["left_out"] == ["Colour them by team"]
+
+
 async def test_a_draft_asked_for_in_so_many_words_leaves_nothing_out(chat: Chat, db: Database):
     reply = await chat.say("carol", WORDS)
     await chat.drafted.settle()

@@ -1478,7 +1478,9 @@ async def test_posts_in_teams_and_emails_stays_planned_everywhere_while_the_tell
     db: Database,
 ):
     """The flow is only a connection fact. The capability waits for E14, when the Planner can lay
-    out a Tell block, so no screen says the platform posts before anyone can use it."""
+    out a Tell block, so no screen says the platform posts before anyone can use it. A draft does
+    post, with the Tell block, so the view says so from the registry, and What I can do never
+    lists it as Not yet (walk of 12 Dec 2026)."""
     runtime_registry = (FIXTURES / "agent" / "capabilities.json").read_text()
 
     def runtime(request: httpx.Request) -> httpx.Response:
@@ -1509,6 +1511,8 @@ async def test_posts_in_teams_and_emails_stays_planned_everywhere_while_the_tell
         tell = (await client.get("/api/v1/settings/connections", headers=BOB)).json()["tell"]
     [entry] = [c for c in listed if c["plain"] == "Posts in Teams and emails"]
     assert (entry["state"], entry["short"]) == ("planned", "Teams channels, email")
+    assert entry["drafter_does"] is True
+    assert [c["id"] for c in listed if c["drafter_does"]] == ["teams.post"]
     assert tell["flow_set"] is True
 
 

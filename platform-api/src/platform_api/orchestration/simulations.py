@@ -48,6 +48,7 @@ from platform_api.orchestration.scenarios import (
     Staged,
     check_all,
     kinds_that_apply,
+    out_of_reach,
     plan_of,
     stage,
     templates,
@@ -164,7 +165,7 @@ class Simulations:
             results: list[Graded] = []
             for spec in specs:
                 results.append(await self._one(version, plan, stage(spec, plan, samples)))
-        found = coverage(plan, results, kinds_that_apply(plan))
+        found = coverage(plan, results, kinds_that_apply(plan), out_of_reach(version, plan))
         blocks = tuple(BlockMode(b.name, b.node_type, b.mode, b.mock, b.why) for b in plan.blocks)
         source: Literal["given", "templates"] = "given" if given else "templates"
         return Simulation(tuple(results), found, blocks, source, refused, named(plan))

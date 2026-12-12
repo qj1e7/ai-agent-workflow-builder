@@ -725,7 +725,7 @@ describe('a draft tried on practice systems (ADR 0054)', () => {
   it('shows its Check’s result on its page, for whoever reads it', () => {
     for (const me of [ALICE, BOB]) {
       const words = text(mainOf(render({ me, useCase: DRAFT, simulation: DONE })))
-      expect(words).toContain('Tried 5 cases on practice systems: 4 passed.')
+      expect(words).toContain('Practice run: 1 of 6 cases failed, 1 not tried.')
       if (me === ALICE) expect(words, 'one line says a test run comes first, the draft’s own').not.toContain('Turn on still runs the real test')
       if (me === ALICE) expect(words).toContain('A draft. Deploy to live runs a test run first, which writes nothing.')
     }
@@ -944,9 +944,9 @@ describe('the workflow page with a sandbox n8n', () => {
     expect(mainOf(html).match(/_primary_/g) ?? []).toHaveLength(1)
   })
 
-  it('shows a checked copy’s cases with their marks, every one passed', () => {
+  it('shows a checked copy’s cases with their marks, and counts the one practice couldn’t try', () => {
     const shown = text(mainOf(render({ me: withN8n, change: asOffer(changechecked) })))
-    expect(shown).toContain('Tried 4 cases on practice systems: 4 passed.')
+    expect(shown).toContain('Practice run: 4 of 5 cases passed, 1 not tried.')
     expect(shown).toContain('Deploy to live tests it once more first. That test changes nothing.')
   })
 
@@ -956,9 +956,10 @@ describe('the workflow page with a sandbox n8n', () => {
     const lines = (changechecked as { changes: string[] }).changes
     expect(lines.length, 'the fixture has a change to show').toBeGreaterThan(0)
     expect(lines, 'the same words the Approver reads on the deploy approval page').toEqual(approverChange.change.changes)
+    expect(shown).toContain('Practice run: 4 of 5 cases passed, 1 not tried.')
     for (const line of lines) {
       expect(shown).toContain(line)
-      expect(shown.indexOf(line), line).toBeGreaterThan(shown.indexOf('Tried 4 cases on practice systems: 4 passed.'))
+      expect(shown.indexOf(line), line).toBeGreaterThan(shown.indexOf('Practice run: 4 of 5 cases passed, 1 not tried.'))
     }
     expect(html, 'a list named for screen readers, with no heading over the lines').toMatch(/<ul[^>]*aria-label="What changed"/)
     expect(html).not.toMatch(/<h[1-6][^>]*>\s*What changed/)
@@ -975,8 +976,8 @@ describe('the workflow page with a sandbox n8n', () => {
     expect(shown).toContain(lead)
     expect(shown).not.toContain('Deploy it to live when it’s ready')
     const at = (s: string) => shown.indexOf(s)
-    expect(at(lead)).toBeLessThan(at('Tried 5 cases on practice systems: 4 passed.'))
-    expect(at('Tried 5 cases on practice systems: 4 passed.')).toBeLessThan(at('Failed Source can’t be found'))
+    expect(at(lead)).toBeLessThan(at('Practice run: 1 of 6 cases failed, 1 not tried.'))
+    expect(at('Practice run: 1 of 6 cases failed, 1 not tried.')).toBeLessThan(at('Failed Source can’t be found'))
     expect(shown).toContain('A failed case doesn’t stop Deploy to live. You decide.')
     expect(buttons(html)).toContain('Deploy to live')
   })
@@ -1035,7 +1036,8 @@ describe('the workflow page with a sandbox n8n', () => {
     expect(shown.split(reason)).toHaveLength(2)
     const at = (s: string) => shown.indexOf(s)
     expect(at(reason)).toBeLessThan(at('Discard'))
-    expect(at('Discard')).toBeLessThan(at('Tried 4 cases on practice systems'))
+    expect(at('Practice run: 4 of 5 cases passed, 1 not tried.')).toBeGreaterThan(0)
+    expect(at('Discard')).toBeLessThan(at('Practice run: 4 of 5 cases passed, 1 not tried.'))
   })
 
   it('says approval is off beside Deploy to live while the switch is off, and not while it is on', () => {

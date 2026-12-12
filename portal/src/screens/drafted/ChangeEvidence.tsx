@@ -27,9 +27,12 @@ export function ChangeWhat({ change, waiting }: { change: ChangeEvidenceView; wa
   )
 }
 
-/** What the platform checked. The practice run sits above the buttons, and its own count says whether the cases passed, so that check is not said twice. */
+/**
+ * What the platform checked. The practice run sits above the buttons and says itself in every state, in the words and with the tick
+ * the deploy approval page has (walk 12 Dec), so the all-passed check is never said beside it.
+ */
 export function ChangeChecks({ change }: { change: ChangeEvidenceView }) {
-  const shown = change.checks.filter((check) => !(check.check === 'every_scenario_passed' && change.simulation.state === 'done'))
+  const shown = change.checks.filter((check) => check.check !== 'every_scenario_passed')
   return (
     <section className={styles['more']} aria-label={WHAT_THE_PLATFORM_CHECKED}>
       <h2 className={styles['kind']}>{WHAT_THE_PLATFORM_CHECKED}</h2>

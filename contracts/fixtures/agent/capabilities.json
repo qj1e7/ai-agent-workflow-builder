@@ -284,7 +284,8 @@
       "focus": false,
       "tools": [],
       "short": "Teams channels, email",
-      "instead": "Run results show here, in the chat."
+      "instead": "Run results show here, in the chat.",
+      "drafter_does": true
     },
     {
       "id": "confluence.change",

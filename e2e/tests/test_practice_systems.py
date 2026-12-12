@@ -28,10 +28,13 @@ SIMULATION_SECONDS = 6 * 120 + 120
 
 
 def lead(simulation: Json) -> str:
-    """The card's first line, as the Portal words it (simulationLead in simulation.ts)."""
-    tried = simulation["tried"]
-    cases = "case" if tried == 1 else "cases"
-    return f"Tried {tried} {cases} on practice systems: {simulation['passed']} passed."
+    """What the practice run found, for the job's log: the steps practice never ran, then each
+    verdict's count. The card words it with practiceResult in simulation.ts."""
+    steps = [f"“{b['block']}”" for b in simulation["not_tried"]]
+    first = f"Not every step was tried: {' and '.join(steps)} never ran. " if steps else ""
+    verdicts = [c["verdict"] for c in simulation["cases"]]
+    counts = ", ".join(f"{verdicts.count(v)} {v.replace('_', ' ')}" for v in sorted(set(verdicts)))
+    return f"{first}Practice run: {counts}."
 
 
 def deployable(api: Api, drafted_id: str, seconds: float = 60) -> Json:

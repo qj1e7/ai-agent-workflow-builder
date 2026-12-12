@@ -329,6 +329,42 @@ def _reached(starts: Sequence[str], connections: Mapping[str, Any]) -> set[str]:
     return seen
 
 
+def reads_nothing(block: PlanBlock) -> bool:
+    """Whether a read gives no items in any case: our Read of a source no allow list covers, as
+    Jira tickets. Practice has no sample of what it reads (`_items`), so it serves none."""
+    return block.role == "read" and block.mode == "ours" and block.answer is None
+
+
+def out_of_reach(version: Mapping[str, Any], plan: SimulationPlan) -> dict[str, str]:
+    """The blocks no case can reach, each with the read in front of it that reads nothing: every
+    way to it from where a run starts goes through such a read, and n8n runs no block after one
+    that gave no items. A read set to pass an empty item on (alwaysOutputData) leaves them in
+    reach (walk of 12 Dec 2026)."""
+    nodes = {str(n.get("name")): n for n in cast(list[Mapping[str, Any]], version["nodes"])}
+    connections = cast(Mapping[str, Any], version.get("connections") or {})
+    empty = [
+        b.name
+        for b in plan.blocks
+        if reads_nothing(b) and nodes[b.name].get("alwaysOutputData") is not True
+    ]
+    led_to = {t for name in nodes for ts in _exits(name, connections) for t in ts}
+    starts = [name for name in nodes if name not in led_to]
+    seen = set(starts)
+    queue = deque(name for name in starts if name not in empty)
+    while queue:
+        for targets in _exits(queue.popleft(), connections):
+            for target in targets:
+                if target not in seen:
+                    seen.add(target)
+                    if target not in empty:
+                        queue.append(target)
+    behind: dict[str, str] = {}
+    for read in empty:
+        for name in sorted(_reached([read], connections) - seen):
+            behind.setdefault(name, read)
+    return behind
+
+
 def kinds_that_apply(plan: SimulationPlan) -> tuple[ScenarioKind, ...]:
     """A version with no Ask for a yes gets no "Approver says no". A version that reads no source
     gets none of the kinds about what a source answers, and one whose reads no allow list covers

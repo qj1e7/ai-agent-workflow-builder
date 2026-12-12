@@ -98,6 +98,52 @@ def test_a_cant_the_registry_names_says_its_one_liner_and_what_she_has_instead(
     assert [p.note for p in marked] == [said[0]]
 
 
+def test_only_posts_in_teams_and_emails_are_the_drafters_own_though_the_rules_cant_lay_them_out():
+    """The Tell block posts in the team's Teams channel and emails the team's list (ADR 0057), so a
+    draft does what the registry's teams.post says the Planner's rules can't. Nothing else is."""
+    assert [c.id for c in CAPABILITIES if c.drafter_does] == ["teams.post"]
+
+
+@pytest.mark.parametrize(
+    ("task", "fields", "drafter_does"),
+    [
+        ("Post the FastAPI news in our Teams channel", {}, True),
+        (
+            "every weekday at 9am, post the top 5 Hacker News stories to Teams",
+            {"schedule": "Every weekday"},
+            True,
+        ),
+        (
+            "every Monday at 9am, send the team a Teams message listing the open tickets in Jira "
+            "project MOCK",
+            {"schedule": "Every Monday"},
+            True,
+        ),
+        ("Email me the weekly list of stale tickets", {}, True),
+        ("Update the Confluence page", {}, False),
+        ("delete the MOCK ticket", {}, False),
+        (
+            "Every quarter, list who has admin access in Entra ID",
+            {"schedule": "Every quarter"},
+            False,
+        ),
+    ],
+)
+def test_a_cross_says_when_the_drafter_does_that_part(
+    task: str, fields: dict[str, Any], drafter_does: bool
+):
+    """Walk 12 Dec, 03a and 07a: the reply crossed "I can’t post in Teams channels yet" above a
+    draft that posts in Teams. The cross says so, and the platform ticks it when it sends the task
+    to the drafter. A part neither the watchlist nor a draft does stays a plain cross."""
+    answer = answer_of(read(**fields), task, WORKFLOWS)
+    crossed = [
+        p
+        for p in parts_of(read(**fields), task, answer, WORKFLOWS)
+        if p.mark == "cant" and p.reason in ("cant_do", "not_followed")
+    ]
+    assert [p.drafter_does for p in crossed] == [drafter_does]
+
+
 def test_a_cant_no_entry_names_keeps_the_words_it_had():
     task = "Every quarter, list who has admin access in Entra ID"
     [row] = _cants(answer_of(read(schedule="Every quarter"), task))

@@ -54,7 +54,8 @@ class SimulationView(WireModel):
     passed: int
     cases: list[SimulatedCaseView] = Field(description="Each case, once done.")
     not_tried: list[SimulatedBlockView] = Field(
-        description="Blocks no case could try, such as a pinned one or one after a write."
+        description="Steps practice didn't run: a pinned one, one after a write, or one no case "
+        "reached."
     )
     said: str | None = Field(description="Why nothing was tried, in words to show.")
     can_try_again: bool = Field(
@@ -63,6 +64,17 @@ class SimulationView(WireModel):
         "of it is on its way or its deploy's test run failed (ADR 0061, amended 9 Dec 2026). "
         "Only where there is a simulation n8n."
     )
+
+    def all_clear(self) -> bool:
+        """Every case was tried and passed, and practice ran every step: the one rule for a
+        practice tick or a Passed mark (#418, walk 12 Dec). `tried` leaves out the cases it
+        couldn't try, so the cases decide."""
+        return (
+            self.state == "done"
+            and bool(self.cases)
+            and all(c.verdict == "passed" for c in self.cases)
+            and not self.not_tried
+        )
 
 
 class UseCaseSimulationView(WireModel):

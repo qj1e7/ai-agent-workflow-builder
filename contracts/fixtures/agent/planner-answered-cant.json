@@ -59,7 +59,8 @@
       "mark": "cant",
       "reason": "cant_do",
       "note": "I can\u2019t send email yet.",
-      "choices": []
+      "choices": [],
+      "drafter_does": true
     }
   ],
   "asks_for_a_task": true
