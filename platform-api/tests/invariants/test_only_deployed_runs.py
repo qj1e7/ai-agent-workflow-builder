@@ -1024,6 +1024,22 @@ def test_safety_every_writer_of_a_version_stores_its_document_and_run_digest_tog
     assert with_document >= 9, f"the check found only {with_document} writers of a document"
 
 
+def test_safety_every_update_of_a_version_s_document_clears_its_digests_before():
+    """The I28 safety review (ADR 0061, amended 13 Dec 2026). A version keeps the digests its
+    stored document had under earlier releases, so a yes asked with one still holds. A statement
+    that puts a new document in a version clears them, or a yes asked on the old document is
+    taken as one to the new document."""
+    updates = [
+        (write, written)
+        for write in _version_writes()
+        if write.statement.upper().startswith("UPDATE")
+        and "document" in (written := _written(write.statement)[0])
+    ]
+    assert len(updates) >= 7, f"the check found only {len(updates)} updates of a document"
+    kept = [str(write) for write, written in updates if written.get("digests_before") != "'{}'"]
+    assert not kept, f"these keep the old document's digests before: {kept}"
+
+
 # ADR 0061, amended 6 Dec 2026 (the Fable review's B1 and M2): a version no record makes deployed
 # counts only for the one test run bound to it, by the run's id, and never for n8n's retry.
 
