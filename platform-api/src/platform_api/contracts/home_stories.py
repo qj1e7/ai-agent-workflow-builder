@@ -102,6 +102,7 @@ def home_for_bob() -> HomeOut:
                 drafted_id=DRAFTED_ID,
                 name="Release check",
                 sent_by_name="Carol",
+                made_by_name="Carol",
                 sent_at=SENT,
                 link=deploy_link(ApprovalId(APPROVAL_ID)),
             )

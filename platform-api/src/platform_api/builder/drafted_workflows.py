@@ -1824,6 +1824,7 @@ class DraftedWorkflows:
             name=revision.plan.name,
             digest=state.request.digest,
             approval=_approval_view(state),
+            made_by=await self._made_by(state),
             report=view_of(checked.report, kept.use_case_id, revision.plan.name),
             you_can_decide=why_not is None,
             why_not=why_not,
@@ -1867,6 +1868,7 @@ class DraftedWorkflows:
             name=shown.name,
             digest=state.request.digest,
             approval=_approval_view(state),
+            made_by=await self._made_by(state),
             report=shown.report,
             you_can_decide=why_not is None,
             why_not=why_not,
@@ -1882,6 +1884,32 @@ class DraftedWorkflows:
             approvers=None if shown.document is None else asked_approvers(shown.document),
             asks_on_each_run=shown.document is None or asks_on_each_run(shown.document),
         )
+
+    async def makers(self, subject_ids: Sequence[str]) -> dict[str, UserId]:
+        """Whose draft each deploy approval asks about, by the id it is filed under: a drafted
+        workflow's drafter, or the Operator who set up a Planner layout. The person who pressed
+        Deploy to live may be someone else (walk, 12 Dec 2026). A fix, a change and Deploy to
+        live again are filed under ids of their own, so none of them is here."""
+        if not subject_ids:
+            return {}
+        async with self._db.connection("builder") as conn:
+            rows = await (
+                await conn.execute(
+                    "SELECT drafted_id AS id, owner FROM builder.drafted_workflows"
+                    " WHERE drafted_id = ANY(%(ids)s)"
+                    " UNION ALL SELECT use_case_id AS id, owner FROM builder.use_cases"
+                    " WHERE use_case_id = ANY(%(ids)s)",
+                    {"ids": list(subject_ids)},
+                )
+            ).fetchall()
+        return {row["id"]: UserId(row["owner"]) for row in rows}
+
+    async def _made_by(self, state: SetUpState) -> str | None:
+        subject = state.request.drafted_id
+        maker = (await self.makers([subject])).get(subject)
+        if maker is None:
+            return None
+        return state.names.get(maker) or (await self._approvals.names([maker]))[maker]
 
     async def decide(
         self, approval_id: str, viewer: Principal, decision: DeployDecisionIn

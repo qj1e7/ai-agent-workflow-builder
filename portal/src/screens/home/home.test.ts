@@ -631,6 +631,12 @@ describe('a deploy approval waiting for this person’s yes', () => {
     expect(panelItemOf(setup)).toBeNull()
   })
 
+  it('names the draft’s maker and who sent it, in the approval page’s words, when someone else pressed Deploy to live (walk, 12 Dec 2026)', () => {
+    const setup = needsOf(WITH_SETUP).shown.find((need) => need.kind === 'deploy') as Extract<Need, { kind: 'deploy' }>
+    const sent = { ...setup, item: { ...setup.item, made_by_name: 'Carol', sent_by_name: 'Alice' } }
+    expect(wordsOf(sent, NOW).meta).toBe('Deploy to live, from Carol’s draft, sent by Alice')
+  })
+
   it('counts in the Approver’s line, which then says things instead of changes', () => {
     expect(approverLine(WITH_SETUP)).toBe(`${needsTotal(WITH_SETUP)} things need you.`)
   })

@@ -1760,6 +1760,21 @@ async def reached_at(conn: Connection, deploy_id: str, state: DeployState) -> da
     return None if row is None else row["at"]
 
 
+async def waiting_for_an_approver(conn: Connection, use_case_ids: Sequence[str]) -> set[str]:
+    """The workflows among these whose Deploy to live waits for an Approver's decision, as a
+    drafted workflow's card reads Waiting for approval for the same deploy state."""
+    if not use_case_ids:
+        return set()
+    rows = await (
+        await conn.execute(
+            "SELECT use_case_id FROM builder.deploys WHERE use_case_id = ANY(%s)"
+            " AND state = 'waiting'",
+            (list(use_case_ids),),
+        )
+    ).fetchall()
+    return {row["use_case_id"] for row in rows}
+
+
 async def _going(conn: Connection, use_case_id: str) -> Deploy | None:
     row = await (
         await conn.execute(

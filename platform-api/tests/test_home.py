@@ -1,5 +1,5 @@
 import uuid
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Mapping, Sequence
 from dataclasses import dataclass, replace
 from datetime import timedelta
 from types import SimpleNamespace
@@ -787,12 +787,31 @@ async def test_a_set_up_approval_is_in_needs_you_for_each_approver_who_may_decid
             "drafted_id": "dw_1",
             "name": "Release check",
             "sent_by_name": "Alice",
+            "made_by_name": None,
             "sent_at": bob["deploy_approvals"][0]["sent_at"],
             "link": f"/deploy-approvals/{request.id}",
         }
     ]
     assert (await lab.home("alice"))["deploy_approvals"] == [], "Alice sent it"
     assert (await lab.home("carol"))["deploy_approvals"] == [], "Carol is no Approver"
+
+
+async def test_a_set_up_approval_names_whose_draft_it_is_beside_who_sent_it(lab: Lab):
+    """Walk, 12 Dec 2026: Alice pressed Deploy to live on Carol's draft, and Bob's Needs you row
+    said "from Alice's draft". The row names the draft's maker, as the approval page does."""
+    asked: list[list[str]] = []
+
+    async def makers(ids: Sequence[str]) -> Mapping[str, UserId]:
+        asked.append(list(ids))
+        return {"dw_1": UserId("carol")}
+
+    cast(Home, lab.app.state.home).reads_makers(makers)
+    await lab.setups.send(ASK, "dep_1")
+
+    (row,) = (await lab.home("bob"))["deploy_approvals"]
+
+    assert (row["made_by_name"], row["sent_by_name"]) == ("Carol", "Alice")
+    assert asked == [["dw_1"]]
 
 
 async def test_confirmations_come_the_newest_first(lab: Lab):

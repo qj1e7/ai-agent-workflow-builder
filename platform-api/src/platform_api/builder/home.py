@@ -1,4 +1,4 @@
-from collections.abc import Awaitable, Callable, Sequence
+from collections.abc import Awaitable, Callable, Mapping, Sequence
 from datetime import datetime
 from typing import Protocol
 
@@ -157,6 +157,11 @@ class DeployApprovalItem(WireModel):
     drafted_id: str
     name: str
     sent_by_name: str
+    made_by_name: str | None = Field(
+        default=None,
+        description="Whose draft it is, by name, as its approval page's heading names them beside "
+        "sent_by_name. Null for a fix, a change or Deploy to live again.",
+    )
     sent_at: datetime
     link: str = Field(description="Its approval page, as the Teams card opens it.")
 
@@ -361,6 +366,10 @@ class SetUpsForHome(Protocol):
     async def waiting_for(self, principal: Principal) -> list[SetUpState]: ...
 
 
+type Makers = Callable[[Sequence[str]], Awaitable[Mapping[str, UserId]]]
+"""Whose draft each deploy approval asks about, by the id it is filed under."""
+
+
 class ConnectionsForHome(Protocol):
     async def needing_attention(self) -> list[ConnectionCheck]: ...
 
@@ -492,13 +501,14 @@ def _confirmation(row: ConfirmationRow) -> ConfirmationItem:
     )
 
 
-def _set_up(state: SetUpState) -> DeployApprovalItem:
+def _set_up(state: SetUpState, maker: str | None) -> DeployApprovalItem:
     request = state.request
     return DeployApprovalItem(
         approval_id=request.id,
         drafted_id=request.drafted_id,
         name=request.name,
         sent_by_name=state.names.get(request.sent_by, "Someone"),
+        made_by_name=maker,
         sent_at=request.created_at,
         link=deploy_link(request.id),
     )
@@ -620,10 +630,35 @@ class Home:
         self._addresses = addresses
         self._setups = setups
         self._drafted: Callable[[Principal], Awaitable[int]] | None = None
+        self._makers: Makers | None = None
 
     def counts_drafted(self, listed: Callable[[Principal], Awaitable[int]]) -> None:
         """How many drafted workflows Workflows lists for a person, bound once they are built."""
         self._drafted = listed
+
+    def reads_makers(self, makers: Makers) -> None:
+        """Whose draft each deploy approval asks about, bound once drafted workflows are built."""
+        self._makers = makers
+
+    async def _deploy_approvals(
+        self, viewer: Principal, names: Mapping[UserId, str]
+    ) -> list[DeployApprovalItem]:
+        """The deploy approvals this person may decide now, each naming the draft's maker beside
+        its sender, as its approval page does."""
+        states = [] if self._setups is None else await self._setups.waiting_for(viewer)
+        ids = [state.request.drafted_id for state in states]
+        makers: Mapping[str, UserId] = (
+            {} if self._makers is None or not ids else await self._makers(ids)
+        )
+        return [
+            _set_up(
+                state,
+                None
+                if (maker := makers.get(state.request.drafted_id)) is None
+                else names.get(maker, "Someone"),
+            )
+            for state in states
+        ]
 
     async def _names(self) -> dict[UserId, str]:
         return {p.user_id: p.display for p in await self._people.listed()}
@@ -700,12 +735,7 @@ class Home:
             waiting_on_others=waiting.waiting_on_others,
             waiting_on_others_total=waiting.waiting_on_others_total,
             waiting_on_others_next=waiting.next,
-            deploy_approvals=[
-                _set_up(state)
-                for state in (
-                    [] if self._setups is None else await self._setups.waiting_for(viewer)
-                )
-            ],
+            deploy_approvals=await self._deploy_approvals(viewer, names),
             drafts=[_draft(d) for d in drafts],
             following_up=following.following_up,
             following_up_total=following.following_up_total,

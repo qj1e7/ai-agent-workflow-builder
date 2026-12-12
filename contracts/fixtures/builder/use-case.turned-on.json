@@ -174,5 +174,6 @@
     "off_since": null
   },
   "keys_renewed": [],
-  "not_deployed": null
+  "not_deployed": null,
+  "deploy_waiting": false
 }

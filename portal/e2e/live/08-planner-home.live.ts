@@ -401,6 +401,10 @@ test.describe('with the AI model on', () => {
     await main(page).getByRole('button', { name: 'Deploy to live', exact: true }).click()
     await expect(main(page), 'with approval on, it waits for an Approver').toContainText('Waiting for an Approver. You can’t approve your own draft.', { timeout: 30_000 })
     await expect(main(page).getByRole('button', { name: 'Deploy to live' }), 'the reason stands in place of the button').toHaveCount(0)
+    // Walk, 12 Dec 2026: while it waits, its pill says so in the words its card uses, here and on Workflows (principle 7).
+    await expect(main(page).locator('div[class*="head"] span[data-life]'), 'the page pill says it waits').toHaveText('Waiting for approval')
+    await page.goto('/workflows')
+    await expect(main(page).locator('li[data-workflow-id]').filter({ hasText: name }).locator('span[data-life]'), 'Workflows says the same').toHaveText('Waiting for approval')
     const { approval_link: link } = await backend.get<{ approval_link: string | null }>('alice', `/api/v1/use-cases/${made.use_case_id}/deploy`)
     const approvalId = (link ?? '').split('/').at(-1) ?? ''
     const { digest } = await backend.get<{ digest: string }>('bob', `/api/v1/deploy-approvals/${approvalId}`)

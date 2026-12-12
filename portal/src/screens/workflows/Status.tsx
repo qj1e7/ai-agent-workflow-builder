@@ -15,7 +15,7 @@ export function useChanges(value: string): number {
   return times
 }
 
-type Statused = Pick<UseCaseView, 'state' | 'last_run'> & Partial<Pick<UseCaseView, 'needs_you'>>
+type Statused = Pick<UseCaseView, 'state' | 'last_run'> & Partial<Pick<UseCaseView, 'needs_you' | 'deploy_waiting'>>
 
 /** A workflow's one status as its pill draws it: its words and its tone. The pill and the slim list's mark both come from here. */
 export function statusPill(useCase: Statused): { readonly label: string; readonly tone: PillTone } {

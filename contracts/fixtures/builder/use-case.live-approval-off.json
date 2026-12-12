@@ -174,5 +174,6 @@
     "off_since": "2026-11-04T02:30:00Z"
   },
   "keys_renewed": [],
-  "not_deployed": null
+  "not_deployed": null,
+  "deploy_waiting": false
 }

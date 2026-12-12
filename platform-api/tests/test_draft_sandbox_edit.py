@@ -175,6 +175,25 @@ async def test_done_keeps_the_read_back_as_the_draft_s_next_version(c: ChangeLab
     assert changes_between(first["document"], second["document"]) == ["Now runs every day at 7:30."]
 
 
+async def test_the_draft_s_versions_list_the_edit_with_who_made_it_and_what_changed(c: ChangeLab):
+    """Walk, 12 Dec 2026: after Done, the draft's page showed a Versions heading with no rows,
+    because no draft listed its versions. The person sees their edit kept as a version, made by
+    them, with what it changed. A draft runs nothing, so none of its versions is in use."""
+    use_case_id, _ = await edited(c)
+
+    listed = (await c.call("alice", "GET", f"/api/v1/use-cases/{use_case_id}/versions")).json()
+
+    newest, first = listed["versions"]
+    assert {k: newest[k] for k in ("version", "made", "by", "changes", "running")} == {
+        "version": 2,
+        "made": "changed",
+        "by": "carol",
+        "changes": ["Now runs every day at 7:30."],
+        "running": False,
+    }
+    assert (first["version"], first["running"]) == (1, False)
+
+
 async def test_the_draft_s_page_says_when_the_edited_version_runs(c: ChangeLab):
     """Principle 7: the page says what Deploy to live would put in n8n, the edited version."""
     use_case_id, _ = await edited(c)

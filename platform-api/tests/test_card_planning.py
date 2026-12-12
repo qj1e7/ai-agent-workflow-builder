@@ -10,10 +10,11 @@ from platform_api.builder.models import (
     CannotDo,
     ModelTrouble,
     NewAgent,
+    StarterView,
     UseSaved,
 )
 from platform_api.builder.planning import (
-    FOLLOW_UP_TASK,
+    FALLBACK_WORDS,
     PROBLEM_WORDS,
     STARTERS,
     NoModelConnected,
@@ -417,14 +418,14 @@ async def test_the_models_long_text_is_cut_and_its_questions_trimmed():
     assert isinstance(result, CannotDo) and len(result.reason) <= 500
 
 
-def test_the_starters_are_the_prototypes_three_phrased_with_the_jira_tools_we_have():
+def test_the_fallback_offers_only_starters_that_open_a_page():
+    """Walk, 12 Dec 2026: two of the fallback's starters stood for tasks with nothing to press,
+    since a task needs the Planner, which just failed to read one, and New workflow is gone. A
+    starter now always opens a page, so none is shown dead (principle 9)."""
     assert [(s.name, s.opens) for s in STARTERS] == [
         ("Keep our software up to date", "software_watchlist"),
-        ("Weekly summary of closed tickets", None),
-        ("Follow up stale bug tickets", None),
     ]
-    assert STARTERS[0].task is None
-    assert STARTERS[2].task == FOLLOW_UP_TASK
-    for starter in STARTERS[1:]:
-        assert starter.task and "MOCK" in starter.task and "ticket" in starter.task
-        assert not any(word in starter.task for word in ("Teams", "Confluence", "email"))
+    assert "task" not in StarterView.model_fields
+    for words in FALLBACK_WORDS.values():
+        assert "one of these" not in words
+        assert words.endswith("start from the Software watchlist.")

@@ -217,7 +217,8 @@ async def test_a_new_schedule_of_a_draft_stays_a_draft_in_n8n(own: N8nLab):
     assert first["n8n_version_id"] == held["versionId"]
     assert "Fri 17:30" in {n["name"] for n in first["document"]["nodes"]}
     versions = await own.lab.call("alice", "GET", f"/api/v1/use-cases/{use_case_id}/versions")
-    assert versions.json() == {"versions": []}
+    listed = versions.json()["versions"]
+    assert [(v["version"], v["running"]) for v in listed] == [(1, False)], "a draft runs nothing"
 
 
 async def test_a_change_made_in_n8n_since_is_never_saved_over(own: N8nLab):

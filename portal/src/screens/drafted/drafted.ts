@@ -301,8 +301,12 @@ const TEST_PASSED = 'The test run passed, so it’s on.'
 const DID_NOT_FINISH = 'It didn’t finish going live.'
 const NOT_TAKEN = 'n8n didn’t take it.'
 
-/** The heading of a deploy approval page, and of its row in Needs you. */
-export const deployFrom = (by: string): string => `Deploy to live, from ${by}’s draft`
+/**
+ * The heading of a deploy approval page, and of its row in Needs you: whose draft it is, and who sent it when someone else pressed
+ * Deploy to live (walk, 12 Dec 2026). A fix or a change names no draft, so its sender stands in.
+ */
+export const deployFrom = (sentBy: string, madeBy: string | null = null): string =>
+  madeBy === null || madeBy === sentBy ? `Deploy to live, from ${sentBy}’s draft` : `Deploy to live, from ${madeBy}’s draft, sent by ${sentBy}`
 
 export interface DeployLine {
   readonly tone: 'said' | 'ok' | 'note'

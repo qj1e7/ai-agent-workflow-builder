@@ -170,5 +170,6 @@
   "deployed_with_approval_off": false,
   "went_live": null,
   "keys_renewed": [],
-  "not_deployed": null
+  "not_deployed": null,
+  "deploy_waiting": false
 }

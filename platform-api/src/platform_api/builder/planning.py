@@ -271,38 +271,22 @@ def _trouble(problem: ModelProblem) -> ModelTrouble:
     return ModelTrouble(message=PROBLEM_WORDS.get(problem.reason, PROBLEM_WORDS["failed"]))
 
 
-FOLLOW_UP_TASK: Final = (
-    "Every weekday at 3pm, find bug tickets in MOCK with no update for 10 days and create one "
-    "follow-up ticket that lists them"
-)
 STARTERS: Final = (
     StarterView(
         name="Keep our software up to date",
         what="Add the software your team runs. The Software watchlist checks each one for new "
         "releases, with one approval for all the upgrade tickets.",
-        task=None,
         opens="software_watchlist",
     ),
-    StarterView(
-        name="Weekly summary of closed tickets",
-        what="Sum up the Jira tickets closed this week in one new ticket for the team.",
-        task="Every Friday at 4pm, find the tickets in MOCK closed this week and create one "
-        "ticket that sums them up",
-        opens=None,
-    ),
-    StarterView(
-        name="Follow up stale bug tickets",
-        what="Find bug tickets with no update for 10 days and list them in one follow-up ticket.",
-        task=FOLLOW_UP_TASK,
-        opens=None,
-    ),
 )
+"""What the fallback offers in place of the Planner. Only a starter that opens a page: a task
+would go to the Planner, which just couldn't read one (walk, 12 Dec 2026)."""
 type FallbackWhy = Literal["no_model", "too_slow", "trouble"]
 FALLBACK_WORDS: Final[Mapping[FallbackWhy, str]] = {
-    "no_model": "No AI model is connected, so the Planner can’t read your task yet. Start from "
-    "one of these, or connect a model in Settings.",
-    "too_slow": "The Planner took too long to read your task. Start from one of these, or try "
-    "again.",
-    "trouble": "The Planner couldn’t read your task just now. Start from one of these, or try "
-    "again.",
+    "no_model": "No AI model is connected, so the Planner can’t read your task yet. Connect a "
+    "model in Settings, or start from the Software watchlist.",
+    "too_slow": "The Planner took too long to read your task. Try again, or start from the "
+    "Software watchlist.",
+    "trouble": "The Planner couldn’t read your task just now. Try again, or start from the "
+    "Software watchlist.",
 }

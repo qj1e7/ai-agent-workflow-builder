@@ -196,7 +196,7 @@ function approvalWords(item: ApprovalItem, now: Date): ItemWords {
 const NEEDS_YOUR_YES_TO_GO_LIVE = 'needs your approval to go live'
 
 function deployWords(item: DeployApprovalItem): ItemWords {
-  return { tone: 'wait', title: item.name, meta: deployFrom(item.sent_by_name), lines: [], note: null, why: null }
+  return { tone: 'wait', title: item.name, meta: deployFrom(item.sent_by_name, item.made_by_name ?? null), lines: [], note: null, why: null }
 }
 
 function confirmationWords(item: ConfirmationItem, now: Date): ItemWords {

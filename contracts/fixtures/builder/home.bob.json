@@ -57,6 +57,7 @@
       "drafted_id": "dw_01JDRAFTRELEASE",
       "name": "Release check",
       "sent_by_name": "Carol",
+      "made_by_name": "Carol",
       "sent_at": "2026-11-17T01:03:00Z",
       "link": "/deploy-approvals/apr_01JDRAFTRELEASE"
     }

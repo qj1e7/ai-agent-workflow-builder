@@ -140,7 +140,9 @@ async def test_a_workflow_set_up_off_is_a_draft_with_its_schedule_and_no_next_ru
     assert (view["state"], view["version"], view["next_run_at"]) == ("draft", 1, None)
     assert (view["schedule"]["day"], view["schedule"]["at"]) == ("monday", "09:00")
     assert [u["state"] for u in await lab.listed()] == ["draft"]
-    assert changes(await versions(lab, use_case_id)) == [], "nothing is published yet"
+    assert changes(await versions(lab, use_case_id)) == [(1, None, None, None, None, False)], (
+        "its one version is listed, and none runs: nothing is published yet"
+    )
 
 
 async def test_on_is_no_longer_a_way_to_set_a_workflow_up(lab: Lab):
@@ -293,7 +295,9 @@ async def test_saving_a_draft_s_schedule_publishes_no_version_and_turn_on_uses_i
     assert saved.status_code == 200, saved.text
     assert (saved.json()["state"], saved.json()["version"]) == ("draft", 1)
     assert (saved.json()["schedule"]["day"], saved.json()["schedule"]["at"]) == ("friday", "17:30")
-    assert changes(await versions(lab, use_case_id)) == []
+    assert changes(await versions(lab, use_case_id)) == [(1, None, None, None, None, False)], (
+        "saving its schedule makes no new version"
+    )
     undo = await lab.call("alice", "POST", f"/api/v1/use-cases/{use_case_id}/versions/1/undo")
     assert (undo.status_code, undo.json()) == (404, {"detail": "No such version"})
     on = await turn_on_as(lab, "alice", use_case_id)
@@ -528,6 +532,38 @@ async def test_a_try_cut_off_after_n8n_made_the_workflow_takes_it_on_the_next_tr
 
     assert list(planner.n8n.workflows) == [left.workflow_id]
     assert (await use_case(planner.lab, use_case_id))["state"] == "on"
+
+
+async def test_the_approval_names_whose_draft_it_is_and_who_sent_it(planner: Planner):
+    """Walk, 12 Dec 2026: Carol pressed Deploy to live on Alice's draft, and Bob's page said
+    "from Carol's draft". The page names the draft's maker beside its sender (principle 7)."""
+    use_case_id = await set_up_in(planner)
+    pressed = (await planner.press(use_case_id, user="carol")).json()
+    approval_id = pressed["approval_link"].rsplit("/", 1)[1]
+
+    page = (await planner.lab.call("bob", "GET", f"/api/v1/deploy-approvals/{approval_id}")).json()
+
+    assert (page["made_by"], page["approval"]["sent_by"]) == ("Alice", "Carol")
+
+
+async def test_a_draft_whose_deploy_waits_for_an_approver_says_so_wherever_it_is_listed(
+    planner: Planner,
+):
+    """Walk, 12 Dec 2026: while its Deploy to live waited, a Planner draft read Draft on its page,
+    on Workflows, in the rail and on Home, where a drafted workflow reads Waiting for approval."""
+    use_case_id = await set_up_in(planner)
+    assert (await use_case(planner.lab, use_case_id))["deploy_waiting"] is False
+
+    assert (await planner.press(use_case_id, user="carol")).status_code == 200
+
+    listed = (await planner.lab.call("alice", "GET", "/api/v1/use-cases")).json()["use_cases"]
+    assert [u["deploy_waiting"] for u in listed if u["use_case_id"] == use_case_id] == [True]
+    assert (await use_case(planner.lab, use_case_id))["deploy_waiting"] is True
+    approval_id = (await planner.read(use_case_id))["approval_link"].rsplit("/", 1)[1]
+    assert (await planner.approve(approval_id)).status_code == 201
+    await planner.work()
+    after = await use_case(planner.lab, use_case_id)
+    assert (after["state"], after["deploy_waiting"]) == ("on", False)
 
 
 async def test_deleting_a_layout_while_its_deploy_waits_withdraws_its_request(planner: Planner):

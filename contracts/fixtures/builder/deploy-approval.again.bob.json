@@ -16,6 +16,7 @@
     "reason": null,
     "posted": "sent"
   },
+  "made_by": null,
   "report": {
     "use_case_id": "uc_01JDRAFTRELEASE",
     "name": "Release check",

@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from 'vitest'
+import { draftedPill } from '../drafted/drafted'
 import agentUseCase from '../../../../contracts/fixtures/cards/use-case.json'
 import watchlistUseCase from '../../../../contracts/fixtures/builder/use-case.json'
 import heldWatchlist from '../../../../contracts/fixtures/builder/use-case.held.json'
@@ -251,6 +252,14 @@ describe('a workflow row’s line', () => {
     expect(statusOf({ ...UC, state: 'paused' })).toEqual({ four: 'paused', label: 'Paused', tone: undefined })
     const words = ['Done', 'Nothing new', 'Declined', 'Skipped', 'Stopped', 'Needs a fix', 'Waiting for approval', 'Held']
     for (const state of ['rejected', 'succeeded', 'skipped', 'expired', 'failed', 'lost', 'awaiting_approval', 'working'] as const) expect(words, state).not.toContain(say(state).label)
+  })
+
+  it('reads Waiting for approval on a draft whose Deploy to live waits for an Approver, as its drafted card and approval page say it (walk, 12 Dec 2026)', () => {
+    const DRAFT = { state: 'draft', last_run: null } as Pick<UseCaseView, 'state' | 'last_run'>
+    expect(statusOf({ ...DRAFT, deploy_waiting: true })).toEqual({ four: 'draft', label: draftedPill('waiting').label, tone: 'wait' })
+    expect(draftedPill('waiting').label).toBe('Waiting for approval')
+    expect(statusOf({ ...DRAFT, deploy_waiting: false })).toEqual({ four: 'draft', label: 'Draft', tone: undefined })
+    expect(statusOf({ ...DRAFT, deploy_waiting: true, needs_you: 'approval' }).label, 'Needs you leads, as on any workflow').toBe('Needs you')
   })
 
   it('reads Needs you exactly when the platform lists the workflow in this person’s Needs you, whatever its state or grade', () => {

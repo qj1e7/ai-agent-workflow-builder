@@ -9,6 +9,7 @@ import { faceId } from '../agents/agents'
 import { renewedWords } from '../settings/systems'
 import { heldWords, repeatWords, upgradeTicketWords } from '../software/software'
 import { againLines, curly, movedLine, proposalRule, type DeployLine } from '../drafted/drafted'
+import { WAITING } from '../run/approvalWords'
 import { DELETED_IN_N8N, madeWords, needsFix, needsFixBanner, UNKNOWN_PUBLISHER } from './n8nChange'
 import { lineWhen, nextRunAt, runWhen, scheduleZoneName, teamZone, zoneWords } from './times'
 
@@ -88,11 +89,12 @@ export const LAST_RUN_STOPPED = 'On · last run stopped'
  * Otherwise a workflow waiting on someone else's yes reads On, with that said, and a stopped run that is not this person's reads On with a note.
  * A lost run and a run's own result (Done, Declined, Skipped) stay in Recent runs.
  */
-export function statusOf(useCase: Pick<UseCaseView, 'state' | 'last_run'> & Partial<Pick<UseCaseView, 'needs_you'>>): Status {
+export function statusOf(useCase: Pick<UseCaseView, 'state' | 'last_run'> & Partial<Pick<UseCaseView, 'needs_you' | 'deploy_waiting'>>): Status {
   if (useCase.needs_you) return { four: 'needs', label: 'Needs you', tone: useCase.needs_you === 'approval' ? 'wait' : 'bad' }
   if (useCase.state === 'paused') return { four: 'paused', label: 'Paused', tone: undefined }
   if (useCase.state === 'changed_outside') return { four: 'paused', label: LIFE_WORDS.changed_outside, tone: 'bad' }
-  if (useCase.state === 'draft') return { four: 'draft', label: 'Draft', tone: undefined }
+  // A draft whose Deploy to live waits for an Approver says so in a drafted workflow's words, and still counts as a Draft (walk, 12 Dec 2026).
+  if (useCase.state === 'draft') return useCase.deploy_waiting ? { four: 'draft', label: WAITING.label, tone: 'wait' } : { four: 'draft', label: 'Draft', tone: undefined }
   const { last_run: last } = useCase
   switch (last?.state) {
     case 'failed':
@@ -361,7 +363,7 @@ function watchlistSentence(useCase: Pick<UseCaseView, 'schedule' | 'params'>, as
 }
 
 /** What a version changed and who changed it, as the prototype's Versions list says it. */
-export function versionWords(version: VersionView, nameOf: NameOf): string {
+export function versionWords(version: VersionView, nameOf: NameOf, draft = false): string {
   const made = madeWords(version)
   // n8n names nobody for a save of the settings, so the line names nobody either.
   if (made !== null && version.made === 'settings_changed_in_n8n') return made
@@ -370,17 +372,20 @@ export function versionWords(version: VersionView, nameOf: NameOf): string {
     return `${made}${/[.!?]$/.test(made) ? '' : '.'} ${who.charAt(0).toUpperCase()}${who.slice(1)}.`
   }
   const change = version.change?.schedule
-  if (!change || !version.by) return version.version === 1 ? 'The version it was turned on with.' : 'A change to what it checks.'
+  if (!change || !version.by) return version.version === 1 ? (draft ? FIRST_DRAFT_VERSION : 'The version it was turned on with.') : 'A change to what it checks.'
   const who = nameOf(version.by)
   if (version.undid !== null) return `${who} undid version ${version.undid}, so ${change.after ? `it runs ${runsAt(change.after)}` : 'it has no schedule'} again.`
   if (!change.before) return `${who} set it to run ${change.after ? runsAt(change.after) : 'with no schedule'}.`
   return `${who} changed when it runs from ${runsAt(change.before)} to ${change.after ? runsAt(change.after) : 'no schedule'}.`
 }
 
+/** A draft's first version: it was never turned on, as a live workflow's first version was. */
+const FIRST_DRAFT_VERSION = 'The version it was set up with.'
+
 /** "Today, 9:10. Alice changed when it runs from ... to ...". The first version has no time, as in the sketch. */
-export function versionLine(version: VersionView, now: Date, nameOf: NameOf): string {
+export function versionLine(version: VersionView, now: Date, nameOf: NameOf, draft = false): string {
   const when = version.version > 1 ? `${runWhen(version.at, now)}. ` : ''
-  return `${when}${versionWords(version, nameOf)}`
+  return `${when}${versionWords(version, nameOf, draft)}`
 }
 
 /** What an Undo published, for the chat's edit card. "Undone, as version 3. Morning new-ticket check runs every weekday at 8:00 now.", or, while it is paused, that it won't run until resumed, as in the prototype. */
