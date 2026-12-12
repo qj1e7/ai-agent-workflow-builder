@@ -7,6 +7,7 @@ from typing import Any, cast
 import pytest
 
 from platform_api.builder.checks_before_deploy import Check, practice_checks
+from platform_api.builder import versions
 from platform_api.builder.deploys import POLL, HeldNow, SystemPlace, again_of
 from platform_api.builder.redeploys import (
     CHANGED_IN_N8N,
@@ -487,3 +488,84 @@ async def test_presses_at_the_same_moment_are_each_answered_and_make_one_request
     db = v.own.lab.h.db
     assert len(await deploy_requests(db, again_of(use_case_id))) == 1
     assert await deploys_of(db, again_of(use_case_id)) == 1
+
+
+@pytest.mark.parametrize("step", ["waiting", "approved"])
+async def test_safety_its_yes_holds_when_a_release_digests_the_version_again(
+    moving: tuple[Versions, dict[str, SystemPlace]], monkeypatch: pytest.MonkeyPatch, step: str
+):
+    """ADR 0061, amended for I28: Deploy to live again was asked for with the version's digest. A
+    release that only works that digest out again, from the same stored document, keeps the
+    yes, so the deploy goes live rather than being refused or failing as changed."""
+    v, held = moving
+    with monkeypatch.context() as earlier_release:
+        earlier_release.setattr(versions, "SETTING_FILLS", {})
+        use_case_id, _ = await off_for_jira(v, held)
+        await v.own.planner.switch.turn_on(BOB)
+        pressed = await again(v, use_case_id, user="carol", method="POST")
+        assert pressed.status_code == 200, pressed.text
+        assert pressed.json()["why_not_deploy"] == WAITING
+    deploy = await v.own.planner.deploys.of_subject(again_of(use_case_id))
+    assert deploy is not None and deploy.approval_id is not None
+    if step == "approved":
+        decided = await v.own.planner.approve(deploy.approval_id, user="bob")
+        assert decided.status_code == 201, decided.text
+        await v.own.planner.approvals.work_once()
+
+    async with v.own.lab.h.db.transaction("builder") as uow:
+        assert await versions.digest_again(uow.conn, use_case_id), "it digests otherwise now"
+
+    if step == "waiting":
+        decided = await v.own.planner.approve(deploy.approval_id, user="bob")
+        assert decided.status_code == 201, decided.text
+    await v.own.planner.work()
+    record = await v.own.planner.deploys.of_subject(again_of(use_case_id))
+    assert record is not None and (record.state, record.words) == ("on", None)
+
+
+async def test_a_put_back_draft_is_still_the_version_in_use_after_a_release_digests_it_again(
+    moving: tuple[Versions, dict[str, SystemPlace]], monkeypatch: pytest.MonkeyPatch
+):
+    """I28, suspected and true: the record of a version put back over n8n's draft kept the old
+    digest when a release worked the version's digest out again, so Deploy to live again read
+    n8n's draft as changed in n8n and never went live."""
+    v, held = moving
+    with monkeypatch.context() as earlier_release:
+        earlier_release.setattr(versions, "SETTING_FILLS", {})
+        use_case_id, workflow_id = await made(v.own, on=True)
+        v.n8n.save_draft(workflow_id, lambda workflow: None)
+        put = v.n8n.workflows[workflow_id]["versionId"]
+        in_use = await v.own.row(
+            "SELECT v.version, v.digest, d.deploy_id FROM builder.use_cases u"
+            " JOIN builder.use_case_versions v ON v.use_case_id = u.use_case_id"
+            " AND v.version = u.current_version JOIN builder.deploys d"
+            " ON d.use_case_id = u.use_case_id AND d.state = 'on' WHERE u.use_case_id = %s",
+            use_case_id,
+        )
+        assert in_use is not None
+        async with v.own.lab.h.db.transaction("builder") as uow:
+            await uow.conn.execute(
+                "INSERT INTO builder.drafts_put_back"
+                " (n8n_version_id, use_case_id, version, digest, deploy_id, put_at)"
+                " VALUES (%s, %s, %s, %s, %s, %s)",
+                (put, use_case_id, in_use["version"], in_use["digest"], in_use["deploy_id"], uow.now),
+            )
+            await uow.conn.execute(
+                "UPDATE builder.use_cases SET n8n_draft_id = %s WHERE use_case_id = %s",
+                (put, use_case_id),
+            )
+    held["Jira"] = SystemPlace("Jira", ELSEWHERE, held["Jira"].account)
+    assert await sweep_of(v.builder.sweep).sweep() == [Drifted(use_case_id, (JIRA_MOVED,))]
+    assert await v.own.row(
+        "SELECT 1 FROM builder.use_case_versions WHERE use_case_id = %s AND digest <> %s",
+        use_case_id,
+        in_use["digest"],
+    ), "the sweep worked its digest out again"
+
+    await v.own.planner.approval_off()
+    pressed = await again(v, use_case_id, method="POST")
+    assert pressed.status_code == 200, pressed.text
+    await v.own.planner.work()
+    testing = await v.own.planner.deploys.of_subject(again_of(use_case_id))
+    assert testing is not None and testing.words != CHANGED_IN_N8N
+    assert testing.state in ("moved", "tested", "on"), testing
