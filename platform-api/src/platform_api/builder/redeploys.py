@@ -166,6 +166,8 @@ class InUse:
     n8n_version_id: str | None
     authors: frozenset[UserId]
     """Its publisher and every earlier author: none of them may approve it again."""
+    digests_before: frozenset[str] = frozenset()
+    """The digests the same stored document had under earlier releases (`digest_again`)."""
 
 
 async def _the_version_in_use(conn: Connection, in_use: InUse, draft_id: str) -> bool:
@@ -457,7 +459,9 @@ class Redeploys:
             in_use = await _in_use(conn, use_case_id)
         if in_use is None:
             return GONE
-        if in_use.digest != digest:
+        if digest != in_use.digest and digest not in in_use.digests_before:
+            # A yes asked before a release worked the digest out again from the same stored
+            # document is still a yes to this version (I28).
             return CHANGED
         if not isinstance(in_use.state, ChangedOutside):
             return NOT_OFF
@@ -547,7 +551,8 @@ async def _in_use(conn: Connection, use_case_id: str, deleted_too: bool = False)
         await conn.execute(
             "SELECT u.use_case_id, u.owner, u.paused_at, u.paused_by, u.deleted_at, u.deleted_by,"
             " u.draft, u.changed_outside_at, u.changed_outside, u.n8n_workflow_id,"
-            " v.version, v.name, v.document, v.digest, v.n8n_version_id, v.published_by, v.also"
+            " v.version, v.name, v.document, v.digest, v.n8n_version_id, v.published_by, v.also,"
+            " v.digests_before"
             " FROM builder.use_cases u JOIN builder.use_case_versions v"
             " ON v.use_case_id = u.use_case_id AND v.version = u.current_version"
             " WHERE u.use_case_id = %s AND u.engine = 'own' AND u.n8n_workflow_id IS NOT NULL",
@@ -573,4 +578,5 @@ async def _in_use(conn: Connection, use_case_id: str, deleted_too: bool = False)
         n8n_workflow_id=row["n8n_workflow_id"],
         n8n_version_id=row["n8n_version_id"],
         authors=frozenset(authors),
+        digests_before=frozenset(row["digests_before"]),
     )

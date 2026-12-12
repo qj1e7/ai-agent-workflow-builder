@@ -602,8 +602,9 @@ async def digest_again(conn: Connection, use_case_id: str) -> dict[str, str]:
     record under this release's rule, and each deploy record's with it, so a record still finds
     its version (`deploys.counted_for`). A deploy that ended without going live gets its press's
     digest worked out again too, so the draft's page and a test run after a failed test still
-    find the version it was pressed on. A deploy still on its way keeps its press's digest,
-    since its approval was asked with it and its steps check the version against it. Every
+    find the version it was pressed on. A deploy still on its way moves to the new digest of the
+    stored version it names and keeps its yes, and so does the record of a version put back over
+    n8n's draft. The version keeps its old digest among `digests_before`. Every
     writer stores a version's digest from the record it keeps with it, so only a release that
     reads n8n's defaults otherwise, as one that fills in a block's new parameter, makes them
     differ. What n8n holds is never read, so a change in n8n still differs from the record. A
@@ -630,9 +631,28 @@ async def digest_again(conn: Connection, use_case_id: str) -> dict[str, str]:
         # One statement each, so a digest changed here is never changed again by another's turn.
         mapping = (list(again), list(again.values()), use_case_id)
         await conn.execute(
-            "UPDATE builder.use_case_versions v SET digest = m.new"
+            "UPDATE builder.use_case_versions v SET digest = m.new,"
+            " digests_before = array_append(v.digests_before, m.old)"
             " FROM unnest(%s::text[], %s::text[]) AS m(old, new)"
             " WHERE v.use_case_id = %s AND v.digest = m.old",
+            mapping,
+        )
+        # A deploy keeps its yes on the new digest only when the version it names is stored, its
+        # press digest is the one stored with that version's document, and the new one is worked
+        # out from that same document (ADR 0061, amended for I28). The request and its decisions
+        # keep the digest the Approver saw, which the version keeps as one before.
+        await conn.execute(
+            "UPDATE builder.deploys d SET digest = v.digest"
+            " FROM unnest(%s::text[], %s::text[]) AS m(old, new), builder.use_case_versions v"
+            " WHERE d.use_case_id = %s AND d.digest = m.old"
+            " AND v.use_case_id = d.use_case_id AND v.version = d.revision AND v.digest = m.new",
+            mapping,
+        )
+        await conn.execute(
+            "UPDATE builder.drafts_put_back p SET digest = v.digest"
+            " FROM unnest(%s::text[], %s::text[]) AS m(old, new), builder.use_case_versions v"
+            " WHERE p.use_case_id = %s AND p.digest = m.old"
+            " AND v.use_case_id = p.use_case_id AND v.version = p.version AND v.digest = m.new",
             mapping,
         )
         await conn.execute(
