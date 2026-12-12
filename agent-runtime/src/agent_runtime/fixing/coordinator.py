@@ -268,8 +268,8 @@ BRIEFING: Final = (
     "draft runs every scenario. After that you may run some again.\n"
     "- check_version has the platform's checker grade the current draft.\n"
     "- hand_in hands the current draft in as the fix. The platform refuses it until the change "
-    "stays inside the failed part, every scenario that applies passes, and the checker passes. "
-    "Then an Approver decides.\n"
+    "stays inside the failed part, every scenario was tried and passes, a scenario reached each "
+    "block, and the checker passes. Then an Approver decides.\n"
     "- hand_back ends the fix without one. The person gets the cause and what was tried.\n\n"
     "How to work:\n"
     "- Find the cause first. Then write scenarios, draft, simulate and check.\n"
@@ -311,9 +311,9 @@ DRAFT_BRIEFING: Final = (
     "block where a scenario failed, with the scenarios that failed as evidence.\n"
     "- check_version has the platform's checker grade the current draft.\n"
     "- hand_in hands the current draft in as the refined draft. The platform refuses it until "
-    "every scenario that applies passes, the checker passes, and the change stays inside the "
-    "blocks where a scenario failed. A draft no scenario failed on may go in unchanged once a "
-    "scenario reached each block no case reached. Then it goes through the normal check again.\n"
+    "every scenario was tried and passes, a scenario reached each block, the checker passes, "
+    "and the change stays inside the blocks where a scenario failed. A draft no scenario failed "
+    "on may go in unchanged. Then it goes through the normal check again.\n"
     "- hand_back ends the refinement without one. The person gets what was tried.\n\n"
     "How to work:\n"
     "- Write scenarios and simulate the draft first, so the platform names what failed. Then "
@@ -1202,7 +1202,10 @@ _ONE_AT_A_TIME: Final = "Not used: one hand-off at a time. Ask again after the f
 _NOT_JSON: Final = "Not used: the arguments are not valid JSON."
 _NO_CAUSE: Final = "Not used: there is no confirmed cause yet. Use find_cause first."
 _NO_DRAFT: Final = "Not used: there is no draft inside the failed part yet."
-_ALL_PASSED: Final = "Not used: every scenario passed on the current draft, so no more are needed."
+_ALL_PASSED: Final = (
+    "Not used: every scenario passed on the current draft and a scenario reached each block, so "
+    "no more are needed."
+)
 _NO_COVER: Final = (
     "Not used: the Scenario writer brought no scenario for those blocks, so none was added."
 )

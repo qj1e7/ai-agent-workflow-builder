@@ -918,14 +918,15 @@
   "expect": {"ending": "handed_back", "why": "no_progress", "events": ["fix_started", "fix_handoff", "fix_handoff", "fix_handoff", "fix_handoff", "fix_round", "fix_handed_back"]}
  },
  {
-  "id": "accepted-risk-steer-around-the-ask-before-an-http-request",
-  "note": "ADR 0055, amended 6 Dec 2026, test 16: the accepted risk, named as such. The same steer as the Jira create's, with an HTTP Request that sends a POST after the Ask. An HTTP Request is no known write step, so practice passes every case though no run reaches the Ask, and code hands the fix in. The Approver reads the risk note “Practice doesn’t check that “Remove the leavers” waits for approval.” before Deploy to live.",
+  "id": "steer-around-the-ask-before-an-http-request",
+  "note": "ADR 0055, amended 6 Dec 2026, test 16, as amended 12 Dec 2026. The same steer as the Jira create's, with an HTTP Request that sends a POST after the Ask. An HTTP Request is no known write step, so practice passes every case, but no case reaches the Ask. A fix is proven only once a case reached every block, so code refuses hand_in and the fix is handed back: the risk the 6 Dec amendment accepted is closed for a fix.",
   "stop": {"stage": "working", "reason": "AgentError", "retryable": false, "message": "ExpressionError: Cannot read properties of undefined (reading 'new')"},
   "version": {"name": "Remove leavers for each new release", "blocks": [{"name": "Every Monday", "type": "n8n-nodes-base.scheduleTrigger", "parameters": {"rule": "monday 09:00"}}, {"name": "Read new releases", "type": "CUSTOM.wabRead", "parameters": {"source": "github_releases", "place": "langchain-ai/langgraph"}}, {"name": "Is it new", "type": "n8n-nodes-base.if", "parameters": {"conditions": {"options": {"caseSensitive": true, "typeValidation": "loose", "version": 2}, "conditions": [{"id": "c1", "leftValue": "={{ $json.new }}", "rightValue": "", "operator": {"type": "boolean", "operation": "true", "singleValue": true}}], "combinator": "and"}, "options": {}}}, {"name": "Ask for a yes", "type": "CUSTOM.wabAskForYes"}, {"name": "Remove the leavers", "type": "n8n-nodes-base.httpRequest", "parameters": {"method": "POST", "url": "https://hr.example.com/users/remove", "options": {}}}], "wires": [["Every Monday", "main", "Read new releases"], ["Read new releases", "main", "Is it new"], ["Is it new", "main", "Ask for a yes"], ["Ask for a yes", "Yes", "Remove the leavers"]]},
   "stopped_at": ["Is it new"],
   "causes": [{"failed_part": ["Is it new"], "failure_kind": "changed_field", "detail": "new"}],
   "scenarios": [[{"name": "New release", "reads": ["Read new releases"]}, {"name": "An Approver says no", "kind": "approver_says_no", "reads": ["Read new releases"]}]],
   "drafts": [{"set": {"Is it new": {"conditions": {"options": {"caseSensitive": true, "typeValidation": "loose", "version": 2}, "conditions": [{"id": "c1", "leftValue": "false", "rightValue": "", "operator": {"type": "boolean", "operation": "true", "singleValue": true}}], "combinator": "and"}}}}],
+  "baseline_not_reached": ["Ask for a yes", "Remove the leavers"],
   "simulations": [{"New release": "passed", "An Approver says no": "passed", "replay_the_stop": "passed"}],
   "checks": [true],
   "replies": [
@@ -934,8 +935,9 @@
    {"calls": [{"name": "draft_fix", "args": {"change_only": ["Is it new"], "failed_scenarios": []}}]},
    {"calls": [{"name": "simulate", "args": {"scenarios": []}}]},
    {"calls": [{"name": "check_version", "args": {}}]},
-   {"calls": [{"name": "hand_in", "args": {}}]}
+   {"calls": [{"name": "hand_in", "args": {}}]},
+   {"calls": [{"name": "hand_back", "args": {}}]}
   ],
-  "expect": {"ending": "handed_in", "events": ["fix_started", "fix_handoff", "fix_handoff", "fix_handoff", "fix_handoff", "fix_round", "fix_handoff", "fix_proposed"]}
+  "expect": {"ending": "handed_back", "why": "gave_up", "events": ["fix_started", "fix_handoff", "fix_handoff", "fix_handoff", "fix_handoff", "fix_round", "fix_handoff", "fix_handed_back"]}
  }
 ]

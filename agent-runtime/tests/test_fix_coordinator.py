@@ -54,8 +54,14 @@ from agent_runtime.fixing.events import (
     FixSpent,
     FixStartedData,
 )
-from agent_runtime.fixing.ledger import DraftTried, made_progress
-from agent_runtime.fixing.ports import FixDraftRequest, NotDrafted, ScenarioResult
+from agent_runtime.fixing.ledger import (
+    NEEDS_EVERY_CASE_TRIED,
+    NEEDS_THE_GAPS,
+    DraftTried,
+    Ledger,
+    made_progress,
+)
+from agent_runtime.fixing.ports import FixDraftRequest, NotDrafted, Scenario, ScenarioResult
 
 CASES = {case.id: case for case in FIX.cases()}
 READ = "Read new releases"
@@ -140,42 +146,43 @@ def test_the_hand_back_gives_the_cause_and_each_round_tried():
     assert [(f.name, f.step) for f in outcome.rounds[1].failed] == [("Nothing new", READ)]
 
 
-def test_once_every_case_passed_no_more_scenarios_are_asked_for():
-    """Walk 9, m4: round 1 passed 3 of 3, then the coordinator asked the Scenario writer to reach
-    a block no case reached, and the log read "I asked the Scenario writer for scenarios, but it
-    didn’t answer." Once every case passed, code names no block to reach and refuses the ask, so
-    no paid call and no failure line follow a success."""
+def test_a_fix_whose_cases_all_passed_still_needs_a_case_that_reaches_each_block():
+    """Walk 9, m4 refused an ask to reach a block once every case passed. The safety review of
+    12 Dec 2026 made a fix proven only once a case reached every block, as a Check's all clear
+    is, so the ask is taken, and the fix goes in once a case reached the block."""
+    first = [{"name": "New release", "reads": [READ]}, {"name": "Nothing new", "reads": [READ]}]
+    ticket = {"name": "Ticket made", "kind": "approver_says_no", "reads": [READ]}
+    passed = {"New release": "passed", "Nothing new": "passed", "replay_the_stop": "passed"}
     base = case(
         "fixable-renamed-repository",
         baseline_not_reached=["Make the ticket"],
+        scenarios=[first, [ticket]],
+        reaches={"Ticket made": ["Make the ticket"]},
+        simulations=[passed, {**passed, "Ticket made": "passed"}],
         replies=turns(
             ("find_cause", {"look_at": None}),
             ("write_scenarios", {"cover": []}),
             ("draft_fix", {"change_only": [READ], "failed_scenarios": []}),
             ("simulate", {"scenarios": []}),
+            ("hand_in", {}),
             ("write_scenarios", {"cover": ["Make the ticket"]}),
+            ("simulate", {"scenarios": []}),
             ("check_version", {}),
             ("hand_in", {}),
         ),
     )
     run = run_case(base)
     assert isinstance(run.fixing.outcome, HandedIn)
-    assert played(run).count("scenario_writer") == 1, "no ask after every case passed"
-    assert [h.to for h in handoffs_of(run.fakes)] == [
-        "troubleshooter",
-        "scenario_writer",
-        "fix_drafter",
-        "simulation",
-        "checker",
-    ]
-    assert run.fixing.ledger.refused == ["write_scenarios"]
+    assert run.fakes.scenario_writer.covers == [[], ["Make the ticket"]]
+    assert run.fixing.ledger.refused == ["hand_in"], "not handed in before a case reached it"
     assert isinstance(run.chat, RecordedChat)
-    [answer] = [
+    [first_run, second_run] = [
         m.content
         for m in run.chat.seen[-1]
         if isinstance(m, ToolMessage) and '"found":"ran"' in str(m.content)
     ]
-    assert '"not_reached":[]' in str(answer), "a block to reach only while a case still needs one"
+    assert '"not_reached":["Make the ticket"]' in str(first_run)
+    assert '"not_reached":[]' in str(second_run)
 
 
 def test_the_fix_drafter_gets_only_the_blocks_named_and_the_failed_scenarios_with_why():
@@ -629,6 +636,37 @@ def a_round(**said: str) -> DraftTried:
 
 
 AT_EDIT = graded(happy_path="failed:Edit Fields", approver_says_no="failed:Edit Fields")
+
+
+def proved(draft: DraftTried) -> Ledger:
+    """A fix's ledger with a confirmed cause, the replay failing on the stopped version, and this
+    round, which the checker passed."""
+    cause = CauseFound(failed_part=[LINE[1]], system=None, failure_kind="unknown", detail=None)
+    names = ("happy_path", "replay_the_stop")
+    ledger = Ledger(blocks=frozenset(LINE), stopped_at=frozenset({LINE[1]}), cause=cause)
+    ledger.scenarios = {n: Scenario(name=n, kind="happy_path") for n in names}
+    ledger.baseline = graded(replay_the_stop=f"failed:{LINE[1]}")
+    draft.changed, draft.checker = (LINE[1],), True
+    ledger.drafts.append(draft)
+    return ledger
+
+
+def test_a_fix_is_done_once_every_case_was_tried_and_passed_and_every_block_reached():
+    """Safety review of 12 Dec 2026: platform-api stores a fix only once every case was tried
+    and passed and a case reached every block, as a Check's all clear needs, so code hands in
+    nothing before that."""
+    done = a_round(happy_path="passed", replay_the_stop="passed")
+    done.not_reached = frozenset()
+    assert proved(done).done_needs() == []
+    gap = a_round(happy_path="passed", replay_the_stop="passed")
+    gap.not_reached = frozenset({LINE[2]})
+    assert proved(gap).done_needs() == [NEEDS_THE_GAPS]
+    unknown = a_round(happy_path="passed", replay_the_stop="passed")
+    assert proved(unknown).done_needs() == [NEEDS_THE_GAPS]
+    untried = a_round(replay_the_stop="passed")
+    untried.results["happy_path"] = ScenarioResult(name="happy_path", verdict="not_tried")
+    untried.not_reached = frozenset()
+    assert proved(untried).done_needs() == [NEEDS_EVERY_CASE_TRIED]
 
 
 @pytest.mark.parametrize(

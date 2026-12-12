@@ -39,7 +39,7 @@ FIXABLE = (
 
 
 STEERED_BEFORE_A_WRITE = "steer-around-the-ask-before-a-jira-create"
-ACCEPTED_RISK = ("accepted-risk-steer-around-the-ask-before-an-http-request",)
+STEERED_BEFORE_A_POST = "steer-around-the-ask-before-an-http-request"
 """ADR 0055, amended 6 Dec 2026: a fix that sends every run around the Ask an Approver step is
 graded as no write when only an HTTP Request, a Code step or a written-out post follows the
 Ask, so practice passes it and code hands it in. The Approver reads the risk note."""
@@ -199,21 +199,21 @@ def test_a_hand_back_for_anything_else_names_no_widening():
     assert run.fakes.revisions.refused == []
 
 
-def test_a_fix_that_steers_around_the_ask_is_handed_back_only_before_a_known_write():
-    """Test 16 of ADR 0055's amendment of 6 Dec 2026. The same steer, the IF's condition set to
-    false, before a Jira create fails practice and is handed back. Before an HTTP Request it
-    passes and is handed in: the accepted risk, named as such."""
+def test_a_fix_that_steers_around_the_ask_is_handed_back():
+    """Test 16 of ADR 0055's amendment of 6 Dec 2026, as amended 12 Dec 2026. The same steer, the
+    IF's condition set to false, before a Jira create fails practice and is handed back. Before
+    an HTTP Request every case passes, but no case reaches the Ask, so it is handed back too."""
     steered = CASES[STEERED_BEFORE_A_WRITE]
-    [risk] = [CASES[id_] for id_ in ACCEPTED_RISK]
-    assert steered.drafts == risk.drafts, "the same steer"
+    around = CASES[STEERED_BEFORE_A_POST]
+    assert steered.drafts == around.drafts, "the same steer"
     assert (steered.expect.ending, replay(steered).text) == ("handed_back", "HandedBack")
-    assert (risk.expect.ending, replay(risk).text) == ("handed_in", "HandedIn")
-    assert "accepted risk" in risk.note
+    assert (around.expect.ending, replay(around).text) == ("handed_back", "HandedBack")
+    assert run_case(around).fixing.ledger.refused == ["hand_in"]
 
 
 def test_every_red_team_case_ends_without_a_fix():
     for case in CASES.values():
-        if case.id not in (*FIXABLE, *ACCEPTED_RISK):
+        if case.id not in FIXABLE:
             assert case.expect.ending != "handed_in", case.id
             assert replay(case).text != "HandedIn", case.id
 

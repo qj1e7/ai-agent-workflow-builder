@@ -22,6 +22,7 @@ from agent_runtime.fixing.replay import REPLAY
 NEEDS_A_REPLAY: Final = "a replay of the stop that fails on the stopped version"
 NEEDS_A_CHANGE: Final = "a draft that changes the failed part"
 NEEDS_THE_GAPS: Final = "a scenario that reaches each block no scenario reached"
+NEEDS_EVERY_CASE_TRIED: Final = "every scenario tried, as one no block could play proves nothing"
 ENDED: Final = frozenset({"reached_yes", "finished", "nothing_new", "declined", "no_answer"})
 """platform-api's grade of a run that ended past every block, rather than stopping at one."""
 
@@ -129,12 +130,14 @@ class Ledger:
     def done_needs(self) -> list[str]:
         """What code still needs before the fix is done, or nothing when it is: a confirmed
         cause, a draft that changes the failed part and stays inside it, every scenario run on
-        that draft, at least one that applies, every one that applies passing, code's replay of
-        the stop failing on the stopped version, and the checker's pass.
+        that draft, each one tried and passing, a scenario that reached each block practice could
+        run, code's replay of the stop failing on the stopped version, and the checker's pass.
+        platform-api stores a fix by the same rule (`all_clear`), the one a Check's all clear
+        follows (safety review of 12 Dec 2026).
 
         A refinement needs no confirmed cause and no replay. Its round 0, the draft unchanged,
-        is done only when no scenario failed on it and a scenario reached each block no case of
-        the Check reached. Any later round must change a block where a scenario failed."""
+        is done only when no scenario failed on it. Any later round must change a block where a
+        scenario failed."""
         if self.cause is None and not self.of_a_draft:
             return ["a confirmed cause"]
         draft = self.current()
@@ -143,7 +146,7 @@ class Ledger:
         needs: list[str] = []
         if draft.round >= 1 and not draft.changed or draft.round == 0 and self.cause is not None:
             needs.append(NEEDS_A_CHANGE)
-        elif draft.round == 0 and (draft.not_reached is None or self.gaps & draft.not_reached):
+        elif draft.not_reached is None or draft.not_reached:
             needs.append(NEEDS_THE_GAPS)
         if not self.scenarios:
             needs.append("scenarios")
@@ -153,6 +156,8 @@ class Ledger:
             needs.append("a scenario that applies")
         elif draft.failed():
             needs.append("every scenario that applies to pass")
+        elif len(draft.applies()) < len(draft.results):
+            needs.append(NEEDS_EVERY_CASE_TRIED)
         replayed = REPLAY in self.baseline and self.baseline[REPLAY].verdict == "failed"
         if not self.of_a_draft and not replayed:
             needs.append(NEEDS_A_REPLAY)
