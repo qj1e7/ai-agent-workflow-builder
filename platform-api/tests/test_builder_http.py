@@ -1047,6 +1047,8 @@ async def test_a_slow_model_gets_the_offline_answer_not_a_wait(
         (ModelProblem(reason="too_slow", message="slow"), "too_slow"),
         (ModelProblem(reason="unusable_answer", message="bad"), "trouble"),
         (ModelProblem(reason="failed", message="broke"), "trouble"),
+        (ModelProblem(reason="out_of_credit", message="used up"), "model_refused"),
+        (ModelProblem(reason="key_refused", message="refused"), "model_refused"),
         (RuntimeDown("The agent runtime did not answer: ReadTimeout"), "trouble"),
     ],
 )
@@ -1058,6 +1060,15 @@ async def test_a_broken_answer_is_the_offline_answer_never_a_guess(
     assert (reply["answer"], reply["why"]) == ("offline", why)
     assert set(reply) == {"parts", "trace_id", "answer", "why", "message", "starters"}
     assert reply["trace_id"] is None
+
+
+async def test_a_model_that_refused_the_call_says_so_and_where_to_look(front: Front):
+    front.answers.result = ModelProblem(reason="out_of_credit", message="used up")
+    reply = await say(front)
+    assert reply["message"] == (
+        "The AI model refused the call, so the Planner can’t read your task. Check the AI model "
+        "in Settings, or start from the Software watchlist."
+    )
 
 
 async def test_anyone_signed_in_is_answered_and_a_blank_or_double_request_is_refused(
@@ -1550,6 +1561,32 @@ async def test_a_ready_entry_follows_the_connection_it_uses_and_the_model(front:
         a_check("model", state="not_set_up", problem="No AI model.", fix="Connect one"),
     ]
     assert (await states_of(front))["jira.read"]["state"] == "needs_setup"
+    assert (await states_of(front))["github.releases"]["state"] == "ready"
+
+
+async def test_a_line_that_needs_the_model_is_down_while_the_model_refuses_its_calls(
+    front: Front,
+):
+    """Principles 5 and 7: a line the model can't do now is never shown as ready, and when it
+    last worked is the model's, not its system's."""
+    used_up = "Anthropic refused the last call: your credit or quota is used up."
+    front.states.checks = [
+        a_check("jira", last_ok_at=datetime(2026, 11, 9, 1, 0, tzinfo=UTC)),
+        a_check(
+            "model",
+            state="needs_attention",
+            problem=used_up,
+            fix="Add credit with the provider, then try again.",
+            last_ok_at=datetime(2026, 11, 8, 3, 0, tzinfo=UTC),
+        ),
+    ]
+    line = (await states_of(front))["jira.read"]
+    assert (line["state"], line["why"], line["fix"], line["last_ok_at"]) == (
+        "down",
+        used_up,
+        "Add credit with the provider, then try again.",
+        "2026-11-08T03:00:00Z",
+    )
     assert (await states_of(front))["github.releases"]["state"] == "ready"
 
 

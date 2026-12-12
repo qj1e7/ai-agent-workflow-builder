@@ -31,7 +31,10 @@ export function capabilityNote(capability: CapabilityView, cards: readonly CardV
   const parts: string[] = []
   switch (capability.state) {
     case 'down':
-      parts.push(capability.last_ok_at ? `Last seen working ${when(capability.last_ok_at, now)}. Whatever uses it waits until it’s back.` : 'Whatever uses it waits until it’s back.')
+      // Why first, in the platform's words, as the AI model's "Anthropic refused the last call: …", which no wait mends.
+      if (capability.why) parts.push(dot(capability.why))
+      if (capability.last_ok_at) parts.push(`Last seen working ${when(capability.last_ok_at, now)}.`)
+      if (!capability.why) parts.push('Whatever uses it waits until it’s back.')
       if (capability.fix) parts.push(dot(capability.fix))
       break
     case 'needs_setup':

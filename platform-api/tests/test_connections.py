@@ -13,8 +13,8 @@ from platform_api.orchestration.connections import (
     ConnectionId,
     Connections,
     Entry,
+    InUse,
     Observed,
-    ReadFresh,
     Reading,
     Shown,
     WatchedChannel,
@@ -164,7 +164,7 @@ class Rig:
                 id,
                 name,
                 Identity(id),
-                ReadFresh(self.probes[id]) if id == "model" else Checked(self.probes[id]),
+                InUse(self.probes[id]) if id == "model" else Checked(self.probes[id]),
             )
             for id, name in names.items()
         ]
@@ -670,11 +670,11 @@ async def test_the_wiring_watches_only_a_real_teams_channel(db: Database):
     assert (teams.state, teams.practice) == ("not_checked", False)
 
 
-async def test_the_model_row_is_read_fresh_on_every_view_and_never_kept(db: Database):
+async def test_with_no_real_call_the_model_row_is_read_fresh_and_no_check_keeps_it(db: Database):
     state = SettingsState(True, ACTIVE, None, [])
     models = FakeModels(state)
     connections = Connections(
-        db, [Entry("model", "AI model", Identity("model"), ReadFresh(model_probe(models)))]
+        db, [Entry("model", "AI model", Identity("model"), InUse(model_probe(models)))]
     )
     (working,) = await connections.view()
     assert (working.state, working.key_ends_in) == ("working", "x7")

@@ -31,3 +31,21 @@ describe('Explain any workflow in the guide', () => {
     expect(capabilityNote(explain!, undefined, new Date('2026-11-16T09:00:00+08:00'))).toBe('The platform does this for every workflow.')
   })
 })
+
+describe('a line that is down', () => {
+  it('says why first, in the platform’s words, then what to do', () => {
+    const down: CapabilityView = {
+      ...LINES[0]!,
+      state: 'down',
+      why: 'Anthropic refused the last call: your credit or quota is used up.',
+      fix: 'Add credit with the provider, then try again.',
+      last_ok_at: null,
+      platform: false,
+      tools: [],
+      agents: [],
+    }
+    expect(capabilityNote(down, undefined, new Date('2026-11-16T09:00:00+08:00'))).toBe(
+      'Anthropic refused the last call: your credit or quota is used up. Add credit with the provider, then try again.',
+    )
+  })
+})

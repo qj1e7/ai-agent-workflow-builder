@@ -97,6 +97,11 @@ class RuntimeNotAnswering:
     """The agent runtime did not give a usable answer."""
 
 
+MODEL_REFUSED: Final = "The AI model refused the call"
+"""The provider refused the key or the account, which every call meets until someone fixes it
+there (`out_of_credit`, `key_refused`). Settings, AI model says why, naming the provider."""
+REFUSED_REASONS: Final = frozenset({"key_refused", "out_of_credit"})
+
 PROBLEM_WORDS: Mapping[str, str] = {
     "address_not_allowed": "The AI model’s address is not allowed. Check it in Settings.",
     "unreachable": "The AI model could not be reached. Try again, or check Settings.",
@@ -106,6 +111,7 @@ PROBLEM_WORDS: Mapping[str, str] = {
     "model_not_found": "The saved AI model was not found at its address. Check Settings.",
     "too_slow": "The AI model answered too slowly. Try again.",
     "unusable_answer": "The AI model gave an answer the platform could not use. Try again.",
+    "out_of_credit": f"{MODEL_REFUSED}. Check the AI model in Settings.",
     "failed": "The AI model did not work. Try again, or check Settings.",
 }
 
@@ -281,10 +287,12 @@ STARTERS: Final = (
 )
 """What the fallback offers in place of the Planner. Only a starter that opens a page: a task
 would go to the Planner, which just couldn't read one (walk, 12 Dec 2026)."""
-type FallbackWhy = Literal["no_model", "too_slow", "trouble"]
+type FallbackWhy = Literal["no_model", "model_refused", "too_slow", "trouble"]
 FALLBACK_WORDS: Final[Mapping[FallbackWhy, str]] = {
     "no_model": "No AI model is connected, so the Planner can’t read your task yet. Connect a "
     "model in Settings, or start from the Software watchlist.",
+    "model_refused": f"{MODEL_REFUSED}, so the Planner can’t read your task. Check the AI model "
+    "in Settings, or start from the Software watchlist.",
     "too_slow": "The Planner took too long to read your task. Try again, or start from the "
     "Software watchlist.",
     "trouble": "The Planner couldn’t read your task just now. Try again, or start from the "

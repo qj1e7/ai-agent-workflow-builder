@@ -1,11 +1,9 @@
 import { useHome } from '../../../api/homeQueries'
 import { ButtonLink } from '../../../ui/Button'
 import { connectionWords } from '../../settings/systems'
-import { onDay } from '../home'
+import { connectionPath, onDay } from '../home'
 import styles from './Lists.module.css'
 import { Pill } from '../../../ui/Pill'
-
-export const CONNECTIONS_PATH = '/settings?tab=systems'
 
 /** A connection’s name for a title: a key that is running out is the sketch’s “Jira key”, the rest keep their name. */
 export const connectionTitle = (connection: { readonly name: string; readonly state: string; readonly expires_at: string | null }): string =>
@@ -38,7 +36,7 @@ export function ConnectionPanel({ id, now }: { id: string; now: Date }) {
       <p className={styles['sent']}>{words.note ? `${words.text} ${words.note}` : words.text}</p>
       {words.checked ? <p className="muted">{words.checked}</p> : null}
       <div className={styles['connActions']}>
-        <ButtonLink to={CONNECTIONS_PATH}>See it in Settings</ButtonLink>
+        <ButtonLink to={connectionPath(id)}>See it in Settings</ButtonLink>
       </div>
     </div>
   )

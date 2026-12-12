@@ -18,6 +18,7 @@ from agent_runtime.contract import (
     ModelStyle,
     ModelTestPassed,
     ModelTestResult,
+    ProblemReason,
 )
 from agent_runtime.guarded import GuardedModels, GuardedTransport
 from agent_runtime.summary import (
@@ -54,6 +55,18 @@ FAST = re.compile(r"haiku|mini|flash|small|lite|nano", re.IGNORECASE)
 
 KEY_REFUSED = "The address answered, but it refused this key. Check that you copied all of it."
 UNREACHABLE = "Nobody answered at that address. Check it and try again."
+USED_UP = "The provider refused the call: your credit or quota is used up."
+FAILED = "The model call failed."
+USED_UP_STATUS = (400, 402, 429)
+"""The statuses a provider says its credit, quota or budget is used up with: Anthropic 400,
+OpenAI and Gemini 429, a LiteLLM gateway 400, and 402 for any that says payment is needed."""
+USED_UP_WORDS = ("credit", "quota", "budget")
+"""An allow-list read in the provider's own words, which are never shown: they can quote the
+key. A plain rate limit names none of them."""
+
+REFUSALS: frozenset[ProblemReason] = frozenset({"key_refused", "out_of_credit"})
+"""A provider's refusals of the key or the account, which every call meets until someone fixes
+them there. A model it doesn't offer is refused only for that model."""
 
 type FactoryFor = Callable[[ModelAccess], ModelFactory]
 
@@ -219,9 +232,12 @@ def problem_for(error: Exception, runs_fall_back: bool = True) -> ModelProblem:
     refused = _refusal_behind(error)
     if refused is not None:
         return ModelProblem(reason=refused.reason, message=refused.message)
-    # Only the status and the error's type are used. The provider's words can quote the key.
+    # Only the status, the error's type and the words in USED_UP_WORDS are used. The provider's
+    # words can quote the key, so none of them is ever repeated.
     status: object = getattr(error, "status_code", None)
     name = type(error).__name__
+    if status in USED_UP_STATUS and _says_used_up(error):
+        return ModelProblem(reason="out_of_credit", message=USED_UP)
     if status in (401, 403):
         return ModelProblem(reason="key_refused", message=KEY_REFUSED)
     if status == 404:
@@ -243,5 +259,9 @@ def problem_for(error: Exception, runs_fall_back: bool = True) -> ModelProblem:
         )
     if "Connection" in name:
         return ModelProblem(reason="unreachable", message=UNREACHABLE)
-    detail = f"the provider answered {status}" if isinstance(status, int) else name
-    return ModelProblem(reason="failed", message=f"The model call failed ({detail}).")
+    return ModelProblem(reason="failed", message=FAILED)
+
+
+def _says_used_up(error: Exception) -> bool:
+    said = str(error).casefold()
+    return any(word in said for word in USED_UP_WORDS)

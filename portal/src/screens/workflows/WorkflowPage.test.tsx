@@ -992,6 +992,17 @@ describe('the workflow page with a sandbox n8n', () => {
     expect(buttons(render({ me: withN8n, change: asOffer(changefailedpractice) }))).not.toContain('Fix it for me')
   })
 
+  it('says Fix it for me isn’t turned on here under a copy’s failed cases, in place of the button, where it would be offered', () => {
+    const off = { ...changefixoffered, refinement: { ...changefixoffered.refinement, state: 'off', said: 'Fix it for me isn’t turned on here.', can_start: false } }
+    const html = render({ me: withN8n, change: asOffer(off) })
+    const shown = text(mainOf(html))
+    const at = (s: string) => shown.indexOf(s)
+    expect(at('Failed Source can’t be found')).toBeLessThan(at('Fix it for me isn’t turned on here.'))
+    expect(shown).not.toContain('Nothing is written and nothing goes live.')
+    expect(buttons(html)).not.toContain('Fix it for me')
+    expect(buttons(html)).toContain('Deploy to live')
+  })
+
   it('says a fix is under way with each round, and offers no second press (I4)', () => {
     const html = render({ me: withN8n, change: asOffer(changefixing) })
     const shown = text(mainOf(html))

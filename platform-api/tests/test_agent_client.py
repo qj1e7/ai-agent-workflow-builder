@@ -135,3 +135,68 @@ async def test_the_github_check_posts_nothing_but_the_agent_key_and_reads_both_a
     assert isinstance(await runtime(502, {}, []).check_github(), AgentUnavailable)
     assert isinstance(await runtime(404, {}, []).check_github(), AgentRejected)
     assert isinstance(await runtime(200, {"status": "odd"}, []).check_github(), AgentRejected)
+
+
+class Watch:
+    """What the client tells about the connected model's calls."""
+
+    def __init__(self, fails: bool = False) -> None:
+        self.seen: list[tuple[ModelAccess, str]] = []
+        self.fails = fails
+
+    async def seen_calls(self, access: ModelAccess, found: str) -> None:
+        self.seen.append((access, found))
+        if self.fails:
+            raise RuntimeError("the store is down")
+
+
+def answering(
+    body: object, calls: str | None, path_seen: list[str] | None = None
+) -> HttpAgentRuntime:
+    def handle(request: httpx.Request) -> httpx.Response:
+        if path_seen is not None:
+            path_seen.append(request.url.path)
+        headers = {} if calls is None else {"X-Model-Calls": calls}
+        return httpx.Response(200, json=body, headers=headers)
+
+    client = httpx.AsyncClient(transport=httpx.MockTransport(handle))
+    return HttpAgentRuntime("http://agent-runtime:8100", "agent-key-not-real", client=client)
+
+
+TESTED = {"status": "passed", "seconds": 1.4, "text": "Two new releases came out."}
+REFUSED = {"status": "problem", "reason": "out_of_credit", "message": "The provider refused."}
+
+
+async def test_what_the_models_calls_found_is_told_with_the_access_they_used():
+    from platform_api.orchestration.agents import ChooseRequest, ModelProblem
+
+    watch = Watch()
+    agents = answering(REFUSED, "out_of_credit")
+    agents.watch_model_calls(watch)
+    result = await agents.choose(ChooseRequest(task="book a room", library=[], model=ACCESS))
+    assert isinstance(result, ModelProblem) and result.reason == "out_of_credit"
+    tested = answering(TESTED, "answered")
+    tested.watch_model_calls(watch)
+    await tested.test_model(ACCESS)
+    assert watch.seen == [(ACCESS, "out_of_credit"), (ACCESS, "answered")]
+
+
+async def test_a_call_with_no_model_or_no_word_about_it_tells_nothing():
+    watch = Watch()
+    for calls in (None, "the provider said: sk" + "-example-key-not-real-x7", "ANSWERED"):
+        agents = answering(TESTED, calls)
+        agents.watch_model_calls(watch)
+        await agents.test_model(ACCESS)
+    connect = answering(
+        {"status": "connected", "style": "openai", "base_url": "https://x/v1", "models": []},
+        "answered",
+    )
+    connect.watch_model_calls(watch)
+    await connect.connect_model(ConnectRequest(base_url="https://x", api_key=KEY))
+    assert watch.seen == []
+
+
+async def test_a_watch_that_fails_never_fails_the_call():
+    agents = answering(TESTED, "answered")
+    agents.watch_model_calls(Watch(fails=True))
+    assert isinstance(await agents.test_model(ACCESS), ModelTestPassed)

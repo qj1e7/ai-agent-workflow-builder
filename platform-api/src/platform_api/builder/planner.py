@@ -37,7 +37,12 @@ from platform_api.builder.models import (
 )
 from platform_api.builder.n8n_draft import N8nNotReady, NotSafe
 from platform_api.builder.names import free_name
-from platform_api.builder.planning import FALLBACK_WORDS, STARTERS, FallbackWhy
+from platform_api.builder.planning import (
+    FALLBACK_WORDS,
+    REFUSED_REASONS,
+    STARTERS,
+    FallbackWhy,
+)
 from platform_api.builder.templates import SOFTWARE_WATCHLIST
 from platform_api.monitoring import (
     NoTraceScores,
@@ -808,7 +813,9 @@ class CapabilityView(WireModel):
         description="What to do about a connection that needs setup or is down."
     )
     connection: ConnectionId | None
-    last_ok_at: datetime | None = Field(description="When its connection last worked.")
+    last_ok_at: datetime | None = Field(
+        description="When its connection last worked, or the AI model, when that is what is down."
+    )
     needs_model: bool
     platform: bool = Field(description="A duty of the platform itself, with no tool.")
     focus: bool = Field(description="True for what software versioning uses.")
@@ -1236,7 +1243,14 @@ class PlannerFront:
                 return offline("trouble"), False
             case ModelProblem(reason=reason):
                 log.warning("The Planner's answer fell back to the starters: %s", reason)
-                return offline("too_slow" if reason == "too_slow" else "trouble"), False
+                why: FallbackWhy = (
+                    "model_refused"
+                    if reason in REFUSED_REASONS
+                    else "too_slow"
+                    if reason == "too_slow"
+                    else "trouble"
+                )
+                return offline(why), False
             case Answered(answer=answer, parts=parts, asks_for_a_task=task):
                 reply = await self._finish(answer, viewer)
                 parts_seen = [_part_view(p) for p in parts]
@@ -1619,6 +1633,7 @@ def _capability(
     state: CapabilityState = spec.state
     why, cant, platform = spec.why, spec.cant, spec.platform
     fix = None
+    last_ok_at = own.last_ok_at if own else None
     if spec.state == "planned" and spec.id in ready_here:
         state, why, cant, platform = "ready", None, None, True
     if state == "ready":
@@ -1626,7 +1641,7 @@ def _capability(
         broken = next((c for c in needed if c.state not in ("working", "not_checked")), None)
         if broken is not None:
             state = "needs_setup" if broken.state == "not_set_up" else "down"
-            why, fix = broken.problem, broken.fix
+            why, fix, last_ok_at = broken.problem, broken.fix, broken.last_ok_at
     return CapabilityView(
         id=spec.id,
         plain=spec.plain,
@@ -1639,7 +1654,7 @@ def _capability(
         why=why,
         fix=fix,
         connection=spec.connection,
-        last_ok_at=own.last_ok_at if own else None,
+        last_ok_at=last_ok_at,
         needs_model=spec.needs_model,
         platform=platform,
         focus=spec.focus,

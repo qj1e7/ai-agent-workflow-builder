@@ -550,3 +550,26 @@ A walk of the drafter branch as Alice, Bob and Carol found four screens that sai
 Where to click: play "Bob opens a draft Carol sent" for the heading. Play "Draft a workflow" as Alice and press Deploy to live, then open Workflows, for the pill.
 
 New words: "sent by Carol" after the heading's draft, "The version it was set up with.", and the fallback's three lines: "No AI model is connected, so the Planner can’t read your task yet. Connect a model in Settings, or start from the Software watchlist.", "The Planner took too long to read your task. Try again, or start from the Software watchlist." and "The Planner couldn’t read your task just now. Try again, or start from the Software watchlist."
+
+## An AI model that refuses its calls, 12 Dec 2026 (walk)
+
+When the saved AI model's provider refuses its calls, every screen that says the model's state says so. The agent runtime tells the platform what each request's model calls found, and the platform never calls the model only to check it. A refusal shows at once. One answered call puts everything back. A model saved again starts with no history.
+
+- Settings, AI model: the pill reads "Needs attention" in place of "Connected", with the reason under the model's name. Its test when saved stays as history.
+- How it works: each line that needs the AI model leaves Ready, with the same reason and fix, and Open Settings goes to the AI model tab.
+- Home: Needs you lists the AI model with the reason, and See it in Settings opens the AI model tab. The Planner's fallback offers "Check the AI model". Connect a model shows only while no model is connected, and a slow or failed answer has no Settings button.
+- The run page names the cause, and Safe to retry says a retry is refused the same way until the model works.
+
+The sketch draws the run page. The Settings tabs, How it works and the Planner's fallback keep the app, so their words are here.
+
+Where to click: set Why it stopped to "AI model refused".
+
+New words: "Anthropic refused the last call: your credit or quota is used up.", "Add credit with the provider, then try again.", "Anthropic does not accept the key.", "Paste a new key under Settings, AI model.", "Nothing to change yet. Try again in a few minutes.", "Check the AI model", "The AI model refused the call, so the Planner can’t read your task. Check the AI model in Settings, or start from the Software watchlist.", "The AI model refused the call, so I can’t answer questions just now. An Operator can check it in Settings.", "The AI model refused the call, so the agents couldn’t finish.", "Yes. Wait until the AI model works again. A retry before then is refused the same way. Nothing was written, so a retry is safe.", "Ask an Operator to check Settings, AI model." and "I couldn’t draft that. The AI model refused the call." The provider's own words never show. The platform reads them only to tell used-up credit from a refused key.
+
+## Fix it for me off here, 12 Dec 2026 (walk)
+
+Where Fix it for me would be offered but isn't turned on here, one line says so in place of the button. It shows on a stopped run and under a change's failed practice cases. An Approver reads nothing, as when it is on. A stop that a fix couldn't help anyway says why, not that it is off. A drafted workflow's Refine it does the same under its practice result, in the words its own refusal has: "Refining isn’t turned on here."
+
+Where to click: set Why it stopped to "A field moved" and Fix it for me to "Off here".
+
+New words: none. "Fix it for me isn’t turned on here." is now the one wording, on the run page too, in place of "Fix it for me is off here."

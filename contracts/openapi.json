@@ -3093,7 +3093,7 @@
                 "type": "null"
               }
             ],
-            "description": "When its connection last worked.",
+            "description": "When its connection last worked, or the AI model, when that is what is down.",
             "title": "Last Ok At"
           },
           "needs_model": {
@@ -8457,6 +8457,7 @@
       "FallbackWhy": {
         "enum": [
           "no_model",
+          "model_refused",
           "too_slow",
           "trouble"
         ],
@@ -14429,6 +14430,7 @@
           "model_not_found",
           "too_slow",
           "unusable_answer",
+          "out_of_credit",
           "failed"
         ],
         "type": "string"
@@ -15414,6 +15416,7 @@
       "RefinementState": {
         "enum": [
           "offered",
+          "off",
           "refining",
           "refined",
           "unchanged",
@@ -15470,7 +15473,7 @@
           },
           "state": {
             "$ref": "#/components/schemas/RefinementState",
-            "description": "offered: an Operator can start it, as a case failed or no case reached a block. refining: under way. refined: a new revision, checked again. unchanged: every case passed, so nothing changed. gave_up: it ended with no refined draft, with said."
+            "description": "offered: an Operator can start it, as a case failed or no case reached a block. off: it would be offered, but it isn't turned on here, as said. refining: under way. refined: a new revision, checked again. unchanged: every case passed, so nothing changed. gave_up: it ended with no refined draft, with said."
           }
         },
         "required": [

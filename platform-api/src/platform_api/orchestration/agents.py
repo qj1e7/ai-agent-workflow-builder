@@ -1,3 +1,4 @@
+import logging
 from dataclasses import dataclass
 from datetime import date, datetime
 from typing import Annotated, Any, Final, Literal, Protocol, Self
@@ -24,6 +25,8 @@ from platform_api.wire import (
     SourceKind,
     WireModel,
 )
+
+log = logging.getLogger(__name__)
 
 
 class GithubSource(WireModel):
@@ -279,6 +282,7 @@ type ProblemReason = Literal[
     "model_not_found",
     "too_slow",
     "unusable_answer",
+    "out_of_credit",
     "failed",
 ]
 
@@ -1421,6 +1425,28 @@ class AgentRuntime(Protocol):
 
 
 AGENT_KEY_HEADER = "X-Agent-Key"
+MODEL_CALLS_HEADER: Final = "X-Model-Calls"
+"""What the model calls of one request found, which the agent runtime says on its answer
+(`agent_runtime/model_calls.py`): one of `CALLS_FOUND`, or nothing when it made no call that
+says anything about the connection."""
+type CallsFound = Literal["answered", "key_refused", "out_of_credit", "unreachable"]
+CALLS_FOUND: Final[frozenset[CallsFound]] = frozenset(
+    {"answered", "key_refused", "out_of_credit", "unreachable"}
+)
+
+
+class ModelCallWatch(Protocol):
+    """Told what a request's model calls found, with the model access the request carried."""
+
+    async def seen_calls(self, access: ModelAccess, found: CallsFound) -> None: ...
+
+
+def calls_found(response: httpx.Response) -> CallsFound | None:
+    """The header's word, when it is one of the four. Anything else is never read further."""
+    said = response.headers.get(MODEL_CALLS_HEADER)
+    return next((found for found in CALLS_FOUND if found == said), None)
+
+
 AGENT_TIMEOUT_SECONDS = 60.0
 RUNTIME_SMOOTHS_IN_SECONDS = 8.0
 RUNTIME_VERIFIES_IN_SECONDS = 8.0
@@ -1436,6 +1462,23 @@ class HttpAgentRuntime:
         self._base_url = base_url.rstrip("/")
         self._api_key = api_key
         self._client = client or httpx.AsyncClient(timeout=AGENT_TIMEOUT_SECONDS)
+        self._watch: ModelCallWatch | None = None
+
+    def watch_model_calls(self, watch: ModelCallWatch) -> None:
+        """Tells `watch` what each request's model calls found, once the AI model's connection
+        is built, which needs this client first."""
+        self._watch = watch
+
+    async def _tell(self, body: WireModel | None, response: httpx.Response) -> None:
+        access = body if isinstance(body, ModelAccess) else getattr(body, "model", None)
+        found = calls_found(response)
+        if self._watch is None or not isinstance(access, ModelAccess) or found is None:
+            return
+        try:
+            await self._watch.seen_calls(access, found)
+        except Exception as error:
+            # The answer stands either way. Only the type: an error can quote the key.
+            log.warning("what the model's calls found was not kept: %s", type(error).__name__)
 
     async def run_task(self, request: TaskRequest) -> AgentReply:
         try:
@@ -1454,6 +1497,7 @@ class HttpAgentRuntime:
                 f"The agent runtime refused the task ({response.status_code}): "
                 f"{response.text[:200]}"
             )
+        await self._tell(request, response)
         try:
             return task_result_adapter.validate_json(response.content)
         except ValueError as error:
@@ -1597,6 +1641,7 @@ class HttpAgentRuntime:
             return AgentUnavailable(f"The agent runtime answered {response.status_code}")
         if response.status_code >= 400:
             return AgentRejected(f"The agent runtime refused the request ({response.status_code})")
+        await self._tell(body, response)
         try:
             return adapter.validate_json(response.content)
         except ValueError:

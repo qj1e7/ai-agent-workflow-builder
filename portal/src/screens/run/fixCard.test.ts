@@ -111,8 +111,10 @@ describe('who is offered the button', () => {
     expect(askFix({ ...base, offer, operator: false })).toBeNull()
   })
 
-  it('says nothing when fixes are off here, or before the platform has said', () => {
-    expect(askFix({ ...base, offer: { can: false, why_not: 'Fix it for me is off here.' } })).toBeNull()
+  it('tells an Operator where Fix it for me isn’t turned on, in place of a dead button, and says nothing before the platform has said', () => {
+    const offer = { can: false, why_not: 'Fix it for me isn’t turned on here.' }
+    expect(askFix({ ...base, offer })).toEqual({ is: 'note', words: offer.why_not })
+    expect(askFix({ ...base, offer, operator: false })).toBeNull()
     expect(askFix({ ...base, offer: undefined })).toBeNull()
     expect(askFix({ ...base, offer: null })).toBeNull()
   })
@@ -130,7 +132,7 @@ describe('who is offered the button', () => {
       for (const next of ['retry', 'report', undefined] as const) expect(askFix({ ...base, next, offer })).toEqual({ is: 'note', words: why_not })
       expect(askFix({ ...base, next: 'retry', offer, operator: false })).toBeNull()
     }
-    expect(askFix({ ...base, next: 'retry', offer: { can: false, why_not: 'Fix it for me is off here.' } })).toBeNull()
+    expect(askFix({ ...base, next: 'retry', offer: { can: false, why_not: 'Fix it for me isn’t turned on here.' } })).toEqual({ is: 'note', words: 'Fix it for me isn’t turned on here.' })
   })
 
   it('offers an Operator the sandbox step in its place when a fix can’t change the cause, beside Retry too (W9d)', () => {

@@ -335,6 +335,26 @@ class ModelSettings:
             style=active.style, base_url=active.base_url, model=active.model, api_key=key
         )
 
+    async def in_use(self, access: ModelAccess) -> StoredModel | None:
+        """The saved model, when `access` is exactly the one runs use now: its call style,
+        address, model and key. A call made with any other, as a test of a new address, is not
+        the one Settings shows."""
+        if self._box is None:
+            return None
+        async with self._db.transaction("orchestration") as uow:
+            active = await self._store.load(uow, "active")
+        if active is None:
+            return None
+        key = self._box.open(active.sealed_key)
+        same = (active.style, active.base_url, active.model) == (
+            access.style,
+            access.base_url,
+            access.model,
+        )
+        if key is None or not same or not hmac.compare_digest(key, access.api_key):
+            return None
+        return active
+
     async def connect(
         self,
         principal: Principal,
