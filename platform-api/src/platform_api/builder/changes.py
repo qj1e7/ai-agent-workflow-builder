@@ -96,6 +96,7 @@ from platform_api.builder.versions import (
     authors_from,
     authors_json,
     changes_between,
+    keep_owner_a_party,
     run_digest,
     runs_as,
     schedule_of,
@@ -919,9 +920,9 @@ class Changes:
                     # It would never pass Deploy to live, and a draft has no version to go back to.
                     why = flagged([f.text for f in graded.stops], None)
                     return await self._put_back(uow.conn, locked, held, person, Refused(why))
+                await self._time_set(row.use_case_id, locked.base_version, base, candidate, person)
                 mark = grading_mark(team.error_workflow, team.time_zone)
                 number = await _keep_as_draft(uow, locked, candidate, graded, mark, person.user_id)
-                await self._time_set(row.use_case_id, base, candidate, person)
                 await _ended(uow.conn, change_id, "abandoned", kept_as_draft(number), uow.now)
                 self._wake.set()
             await uow.conn.execute(
@@ -969,11 +970,12 @@ class Changes:
             return
         before = await _version_document(conn, row.use_case_id, row.base_version)
         after = await _version_document(conn, row.use_case_id, version)
-        await self._time_set(row.use_case_id, before, after, maker)
+        await self._time_set(row.use_case_id, version, before, after, maker)
 
     async def _time_set(
         self,
         use_case_id: str,
+        version: int,
         before: Mapping[str, Any],
         after: Mapping[str, Any],
         person: Principal,
@@ -981,16 +983,14 @@ class Changes:
         """A time changed in the sandbox is saved as a time saved on the page is, so whoever
         changed it owns the schedule and When names them (walk, 12 Dec 2026): a draft's at Done,
         a live workflow's once the change is the version in use. They are already one of its
-        authors, and whoever owned it before stays one. Called under the workflow's lock, as the
-        page's save is, so no other save comes between. A save that fails fails the step that
-        called it."""
+        authors, and whoever owned it before joins `version`'s authors first, committed before
+        the save (`keep_owner_a_party`). Called under the workflow's lock, as the page's save
+        is, so no other save comes between. A save that fails fails the step that called it."""
         now = schedule_of(after, self._zone)
-        if (
-            self._schedules is not None
-            and now is not None
-            and now != schedule_of(before, self._zone)
-        ):
-            await self._schedules.save(UseCaseId(use_case_id), now, person)
+        if self._schedules is None or now is None or now == schedule_of(before, self._zone):
+            return
+        await keep_owner_a_party(self._db, self._schedules, use_case_id, version, person.user_id)
+        await self._schedules.save(UseCaseId(use_case_id), now, person)
 
     async def keep_refined(
         self,
@@ -1199,8 +1199,9 @@ class Changes:
         names (changes_live_was_tried). A time the change moved is saved first, as its maker's,
         in the schedule's own transaction, and only then is the change marked live, so it is never
         live with When naming whoever set the old time (walk, 12 Dec 2026). A save that fails
-        leaves it not live, and the deploys' worker tries again. A retry after a save that
-        went through saves the same values again."""
+        leaves it not live, and the deploys' worker tries again. A retry after a save that went
+        through saves the same values again, and loses nobody: whoever owned the schedule before
+        joined the version's authors in a transaction that committed before the save."""
         row = await self._row(change_id)
         maker = None if row is None or row.live_at is not None else await self._maker(row.opened_by)
         async with self._db.transaction("builder") as uow:

@@ -56,7 +56,7 @@ from platform_api.builder.templates import (
     WATCHLIST_NAME,
     WATCHLIST_PROJECT,
 )
-from platform_api.builder.versions import ChangedSince, run_digest
+from platform_api.builder.versions import ChangedSince, keep_owner_a_party, run_digest
 from platform_api.db import Connection, Database, UnitOfWork, hold_workflow, json
 from platform_api.orchestration import (
     ATTENTION_ORDER,
@@ -601,8 +601,9 @@ async def _keep_in_n8n(
 ) -> None:
     """The version keeps what n8n holds of it, and who put it live from the Portal, whose
     scheduled checks are their work (D5). A version not put live has no publisher yet. The layout
-    is the template's, which nobody edits in n8n, so it has no earlier authors. n8n's draft is
-    this layout now."""
+    is the template's, which nobody edits in n8n, so its only earlier authors are the ones the
+    version it was made from keeps, such as whoever owned the schedule before another took it
+    over (`keep_owner_a_party`). n8n's draft is this layout now."""
     await uow.conn.execute(
         "UPDATE builder.use_cases SET n8n_draft_id = %s WHERE use_case_id = %s",
         (held.version_id, use_case_id),
@@ -610,7 +611,7 @@ async def _keep_in_n8n(
     await uow.conn.execute(
         "UPDATE builder.use_case_versions SET n8n_version_id = %s, document = %s, digest = %s,"
         " grade = %s,"
-        " published_by = %s, published_in = %s, also = '[]'::jsonb, findings = NULL"
+        " published_by = %s, published_in = %s, findings = NULL"
         " WHERE use_case_id = %s AND version = %s",
         (
             held.version_id,
@@ -803,6 +804,9 @@ class Watchlist:
                 return NoWatchlist()
             if record.version != expected:
                 return ChangedSince()
+            await keep_owner_a_party(
+                self._db, self._schedules, record.use_case_id, record.version, principal.user_id
+            )
             if record.n8n is not None:
                 refused = await self._schedule_in_n8n(uow, record, record.n8n, principal, schedule)
                 if refused is not None:
