@@ -129,8 +129,13 @@ test('Home keeps the design rules in each of its states', async ({ browser, back
   await expect(cant).toContainText('I can’t send email yet.')
   await allRules(page, capabilities, 'the can’t answer')
 
-  const email = await askAndWait(page, 'Every Friday, email me the list of tickets we closed this week')
-  await noPartDropped(email, /Can’t do: “email me the list of tickets we closed this week”\s*I can’t send email yet\./, 'a drafted card with a can’t')
+  // An email is no longer a can't once drafted, since the draft sends it (#457), so the part the draft can't do is a Confluence update.
+  const confluence = await askAndWait(page, 'Every Friday, update the Confluence page with the list of tickets we closed this week')
+  await noPartDropped(
+    confluence,
+    /Can’t do: “update the Confluence page with the list of tickets we closed this week”\s*I can’t update Confluence yet\./,
+    'a drafted card with a can’t',
+  )
   await allRules(page, capabilities, 'a drafted card with a can’t')
 
   const colours = await askAndWait(page, 'Every Friday at 5pm, find bug tickets in MOCK with no update for 10 days and create one ticket that lists them. Colour them by team.')
