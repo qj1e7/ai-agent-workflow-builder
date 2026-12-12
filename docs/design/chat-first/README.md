@@ -612,3 +612,11 @@ A browser walk found two claims the platform's own results didn't back.
 Where to click: pick "Send leavers to the HR API". "Send to the HR API" never ran, so its card leads with that step, and once sent the Approver's page shows the line with no tick. Make a sandbox copy of a live workflow, send it, and open it as Bob for a change's practice line.
 
 New words: "Not every step was tried: “Send to the HR API” never ran.", "Practice run: all 6 cases passed.", "Practice run: the case passed.", "Practice run: 1 of 6 cases failed, 1 not tried.", "Practice run: 2 of 4 cases passed, 2 not tried.", "Practice run: no case could be tried." and, under the cases, "Practice didn’t run “Tell the team”. No case reached it." or, where no case can, "No case can reach it, as practice has nothing for “Read open tickets” to read." They replace "Tried 6 cases on practice systems: 6 passed" and its ", but practice didn’t run …".
+
+## A practice run with no answer, 13 Dec 2026 (I21)
+
+When the practice systems are busy and don't answer a change's try, the change no longer says it was checked on practice systems. It leads with "The practice systems didn’t answer, so nothing was tried." and offers Try again to an Operator. A try that ran out of time leads with "It didn’t finish on practice systems in time, so there is no result." and offers Try again too. Done in the sandbox on the same copy also tries it again. Deploy to live stays, as for a failed case: practice blocks nothing, and the Approver's page shows the same line. Once Deploy to live is pressed, the result stays as it is.
+
+Where to click: set Practice systems to No answer, play "Change in the sandbox" and press Done. Try again shows the same line while No answer is set, and the practice run once Answer is set.
+
+New words: none. Each line is the app's own: "Read back from the sandbox", "The practice systems didn’t answer, so nothing was tried.", "It didn’t finish on practice systems in time, so there is no result.", "Trying it on practice systems." and "Try again".
