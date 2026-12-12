@@ -17,6 +17,7 @@ from platform_api.builder.change_refinements import (
     FIXED_ONCE,
     FIXING_NOW,
     NO_MODEL_FIX,
+    NOT_HELD_SAID,
     NOT_STARTED,
     OFFERED,
     TRIED_ONCE,
@@ -381,6 +382,20 @@ async def fixed_change(lab: Lab) -> None:
     await lab.proven(plan)
     await lab.store(plan)
     await lab.simulations.settle()
+
+
+async def test_a_fixed_version_that_fails_when_checked_again_is_never_called_fixed(lab: Lab):
+    """The fixed version is tried on practice systems again, as any read-back is. When a case
+    fails there, the panel says so and points to the sandbox, and never says it was fixed."""
+    lab.driver.answers = [failing(), failing()]
+    await fixed_change(lab)
+    after = await lab.view()
+
+    assert after["state"] == "checked"
+    assert after["simulation"]["passed"] < after["simulation"]["tried"], "a case failed again"
+    assert (after["refinement"]["state"], after["refinement"]["said"]) == ("refined", NOT_HELD_SAID)
+    assert after["refinement"]["can_start"] is False, "each candidate is fixed once"
+    assert (await lab.view(BOB))["refinement"]["said"] == NOT_HELD_SAID, "the same words for all"
 
 
 async def test_a_change_opened_again_and_done_unchanged_is_offered_a_fix_again(lab: Lab):
