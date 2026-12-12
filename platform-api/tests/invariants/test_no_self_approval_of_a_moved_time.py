@@ -8,9 +8,14 @@ gate refuses each of them a write of that run, and Bob, who is neither, may deci
 owned the schedule before Carol's move stays a party too, even one who only took it over.
 """
 
+from collections.abc import Iterator
+from contextlib import contextmanager
+from typing import Any
+
 import pytest
 
 from platform_api.builder.deploys import Passed
+from platform_api.orchestration import SavedSchedule, ScheduleBook
 from platform_api.orchestration.approvals import (
     AnyApprover,
     ApprovalPolicy,
@@ -108,6 +113,38 @@ async def test_who_took_the_schedule_over_stays_a_party_when_the_change_went_liv
     assert (await c.change(change_id))["state"] == "live"
 
     await none_approves_a_scheduled_run(c, use_case_id, ("dave", "carol"))
+
+
+async def test_who_took_the_schedule_over_stays_a_party_when_the_step_that_saved_the_time_is_lost(
+    c: ChangeLab,
+):
+    """Review of the fix, 13 Dec 2026: the connection is lost right after Carol's time is saved,
+    before the step that saved it commits. The deploys' worker tries again and finds Carol
+    owning the schedule, and Dave stays a party all the same."""
+    use_case_id, change_id = await carol_s_change_moves_the_time_dave_took_over(c)
+    with lost_after_the_save():
+        await c.work()
+    assert (await c.change(change_id))["state"] != "live"
+    assert (await c.v.view(use_case_id))["schedule"]["owner_name"] == "Carol", "the save went"
+    await c.work()
+    assert (await c.change(change_id))["state"] == "live"
+
+    await none_approves_a_scheduled_run(c, use_case_id, ("dave", "carol"))
+
+
+@contextmanager
+def lost_after_the_save() -> Iterator[None]:
+    """Each schedule is saved, in its own transaction, and then the connection of the step that
+    saved it is lost before that step's own transaction commits."""
+    save = ScheduleBook.save
+
+    async def then_lost(book: ScheduleBook, *args: Any) -> SavedSchedule:
+        await save(book, *args)
+        raise RuntimeError("the connection was lost after the schedule was saved")
+
+    with pytest.MonkeyPatch.context() as patched:
+        patched.setattr(ScheduleBook, "save", then_lost)
+        yield
 
 
 async def carol_s_change_moves_the_time_dave_took_over(c: ChangeLab) -> tuple[str, str]:
