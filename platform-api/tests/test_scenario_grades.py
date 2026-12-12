@@ -843,6 +843,41 @@ def test_a_case_whose_read_finds_nothing_turns_nowhere() -> None:
     assert graded.step is None
 
 
+def fanned_out(targets: Sequence[str]) -> dict[str, Any]:
+    return {"main": [[{"node": t, "type": "main", "index": 0} for t in targets]]}
+
+
+def test_a_read_that_also_feeds_a_side_block_made_no_choice() -> None:
+    """Safety review of 12 Dec, probe A: “Read releases” feeds both a side block, “Log”, and a
+    filter, “Keep new”, that drops everything, so the run never asks. The read sent the run both
+    ways, so it chose nothing: naming it would open its place to a fix for what its data held."""
+    version = gated_release_check()
+    version["nodes"] += [
+        block("Log", "n8n-nodes-base.noOp"),
+        block("Keep new", "n8n-nodes-base.filter", 2.2),
+    ]
+    version["connections"]["Read releases"] = fanned_out(["Log", "Keep new"])
+    version["connections"]["Keep new"] = to("Compare")
+    plan = planned(version)
+    ended = execution("success", (START, "Read releases", "Log", "Keep new"))
+    graded = grade(plan, staged(plan)["happy_path"], simulated(), ended)
+    assert graded.verdict == "failed"
+    assert graded.step is None
+
+
+def test_a_start_that_also_feeds_a_side_block_made_no_choice() -> None:
+    """Safety review of 12 Dec, probe B: Start feeds both “Read releases” and “Log”, and the read
+    finds nothing. Start sent the run both ways, so no block is named."""
+    version = gated_release_check()
+    version["nodes"].append(block("Log", "n8n-nodes-base.noOp"))
+    version["connections"][START] = fanned_out(["Read releases", "Log"])
+    plan = planned(version)
+    ended = execution("success", (START, "Read releases", "Log"))
+    graded = grade(plan, staged(plan)["happy_path"], simulated(), ended)
+    assert graded.verdict == "failed"
+    assert graded.step is None
+
+
 def test_a_case_names_where_it_stopped_or_turned_and_nothing_more() -> None:
     plan = planned(gated_release_check())
     stopped = execution("error", (START, "Read releases", "Compare"), "Compare", "No answer.")

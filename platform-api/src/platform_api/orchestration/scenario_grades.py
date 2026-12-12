@@ -398,14 +398,20 @@ def _turned_at(
     plan: SimulationPlan, kind: ScenarioKind, ending: Ending, ran: tuple[str, ...]
 ) -> str | None:
     """Where a case about the yes, whose run ended with no Ask an Approver step run, turned away
-    from one: the last block that ran and sent the run on to a block with no way to the step. A
-    run that ended as a read found nothing took no such exit, so none is named."""
+    from one: the last block that ran and sent the run on only to a block with no way to the
+    step. A block that sent it toward the step too chose nothing, and a run that ended as a read
+    found nothing took no such exit, so neither is named: a fix never changes a read for what
+    its data held."""
     if kind not in ("happy_path", "approver_says_no") or ending not in ("finished", "nothing_new"):
         return None
     if any(block.name in ran for block in plan.having("ask")):
         return None
     went = set(ran)
-    turned = [name for name in ran if plan.away_from_asks.get(name, frozenset()) & went]
+    turned = [
+        name
+        for name in ran
+        if (fork := plan.forks.get(name)) and fork.away & went and not fork.toward & went
+    ]
     return turned[-1] if turned else None
 
 

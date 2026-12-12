@@ -192,6 +192,16 @@ class PlanBlock:
 
 
 @dataclass(frozen=True)
+class Fork:
+    """The blocks a block's exits lead straight to, split by whether each has a way to an Ask an
+    Approver step. A run turned away at the block only when it went `away` and never `toward`:
+    a block that sent it both ways, as a read that also feeds a side block, chose nothing."""
+
+    toward: frozenset[str]
+    away: frozenset[str]
+
+
+@dataclass(frozen=True)
 class SimulationPlan:
     """A version as a simulation sees it: each block's role and mode, in the version's order."""
 
@@ -211,9 +221,9 @@ class SimulationPlan:
     """The Ask an Approver steps that ask even when the run proposed nothing, as platform-api's
     ask does: one with nothing before it that proposes, or one before n8n's own change (walk 9,
     major M1)."""
-    away_from_asks: Mapping[str, frozenset[str]] = field(default_factory=dict[str, frozenset[str]])
-    """Each block with a way to an Ask an Approver step, with the blocks its exits lead straight
-    to that have none: where a run turns away from the approval step, as an IF's other exit."""
+    forks: Mapping[str, Fork] = field(default_factory=dict[str, Fork])
+    """Each block with a way to an Ask an Approver step and an exit that leads straight to a
+    block with none: where a run can turn away from the approval step, as an IF's other exit."""
 
     def having(self, role: Role) -> tuple[PlanBlock, ...]:
         return tuple(block for block in self.blocks if block.role == role)
@@ -285,22 +295,23 @@ def plan_of(
         _after_writes(ours, connections),
         writes,
         frozenset(g.ask for g in guarded if g.asks_with_nothing_proposed),
-        _away_from_asks({b.name for b in blocks if b.role == "ask"}, nodes, connections),
+        _forks({b.name for b in blocks if b.role == "ask"}, nodes, connections),
     )
 
 
-def _away_from_asks(
+def _forks(
     asks: set[str], nodes: Mapping[str, Any], connections: Mapping[str, Any]
-) -> dict[str, frozenset[str]]:
-    """Each block with a way to an Ask an Approver step, and the blocks its exits lead straight
-    to that have no way to one, for each block that has such an exit."""
+) -> dict[str, Fork]:
+    """Each block with a way to an Ask an Approver step and an exit straight to a block with no
+    way to one."""
     toward = {name for name in nodes if name not in asks and _reached([name], connections) & asks}
-    away: dict[str, frozenset[str]] = {}
+    forks: dict[str, Fork] = {}
     for name in toward:
-        targets = {t for ts in _exits(name, connections) for t in ts if t not in toward | asks}
-        if targets:
-            away[name] = frozenset(targets)
-    return away
+        targets = {t for ts in _exits(name, connections) for t in ts}
+        away = targets - toward - asks
+        if away:
+            forks[name] = Fork(frozenset(targets - away), frozenset(away))
+    return forks
 
 
 def _after_writes(
