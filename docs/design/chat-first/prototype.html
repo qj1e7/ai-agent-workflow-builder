@@ -1044,7 +1044,7 @@ button.dneeds .dcount { background: #ffd7d2; color: #7d1209; }
   </div>
   <div class="demo">
     <div class="ctl"><span class="lbl" id="tasks-l">Play</span><div class="seg" id="tasks" role="group" aria-labelledby="tasks-l">
-      <button type="button" data-t="morning">Morning check</button><button type="button" data-t="words">Ask in my words</button><button type="button" data-t="edit">Change by talking</button><button type="button" data-t="cant">Something it can’t do</button><button type="button" data-t="decline">Bob declines</button><button type="button" data-t="browse">Browse</button><button type="button" data-t="n8n">Change in the sandbox</button><button type="button" data-t="draft">Draft a workflow</button><button type="button" data-t="setupyes">Bob approves a draft</button><button type="button" data-t="setupoff">Bob opens a draft, Slack not added</button><button type="button" data-t="psetup">Bob approves a set-up</button><button type="button" data-t="chgyes">Bob approves a change</button><button type="button" data-t="access">Access review</button><button type="button" data-t="apoff">Bob turns approval off</button><button type="button" data-t="explain">Explain</button><button type="button" data-t="arun">Bob reviews an access review</button><button type="button" data-t="syschg">A system’s address changed</button>
+      <button type="button" data-t="morning">Morning check</button><button type="button" data-t="words">Ask in my words</button><button type="button" data-t="edit">Change by talking</button><button type="button" data-t="cant">Something it can’t do</button><button type="button" data-t="decline">Bob declines</button><button type="button" data-t="browse">Browse</button><button type="button" data-t="n8n">Change in the sandbox</button><button type="button" data-t="draft">Draft a workflow</button><button type="button" data-t="setupyes">Bob approves a draft</button><button type="button" data-t="setupoff">Bob opens a draft, Slack not added</button><button type="button" data-t="setupsent">Bob opens a draft Carol sent</button><button type="button" data-t="psetup">Bob approves a set-up</button><button type="button" data-t="chgyes">Bob approves a change</button><button type="button" data-t="access">Access review</button><button type="button" data-t="apoff">Bob turns approval off</button><button type="button" data-t="explain">Explain</button><button type="button" data-t="arun">Bob reviews an access review</button><button type="button" data-t="syschg">A system’s address changed</button>
     </div></div>
     <div class="ctl"><span class="lbl" id="finder-l">Repository finder</span><div class="seg" id="finderSeg" role="group" aria-labelledby="finder-l"><button type="button" data-finder="one">One match</button><button type="button" data-finder="several">Several</button><button type="button" data-finder="none">None</button><button type="button" data-finder="looking">Looking</button><button type="button" data-finder="slow">Slow</button><button type="button" data-finder="reach">Can’t reach GitHub</button><button type="button" data-finder="unchecked">Not checked</button><button type="button" data-finder="operator">Not an Operator</button></div></div>
     <div class="ctl"><span class="lbl" id="cause-l">Why it stopped</span><div class="seg" id="causeSeg" role="group" aria-labelledby="cause-l"><button type="button" data-cause="quiet">No answer</button><button type="button" data-cause="moved">A field moved</button><button type="button" data-cause="refused">Refused the read</button></div></div>
@@ -3907,8 +3907,9 @@ function dPill(d) {
 /* 6 Dec 2026 (W16h A2): a declined draft stays a Draft, listed with what happened, and keeps every way forward: Ask for a change, Edit in the sandbox, Deploy to live and Discard. */
 const dDeclined = (d) => `Bob declined it: ${d.declWhy}.`;
 const dwListed = () => Object.keys(W.dw).filter((k) => ['sent', 'live', 'test_failed', 'declined'].includes(W.dw[k].status) || W.dw[k].movedRev);
-/* A drafted workflow is a Draft until it goes live, and Needs you for an Approver who may decide its deploy (ADR 0053, item 2). Its line says where it stands. */
-const dwState = (k) => (canDecide(W.dw[k]) ? [NEEDS, 'wait', NEEDS] : W.dw[k].status === 'live' ? ['On', 'on', 'On'] : ['Draft', 'idle', 'Draft']);
+/* A drafted workflow is a Draft until it goes live, and Needs you for an Approver who may decide its deploy (ADR 0053, item 2). Its line says where it stands.
+   12 Dec 2026 (walk): while its Deploy to live waits, everyone else reads its card's own words, Waiting for approval, on the page, Workflows, the rail and Home. It still counts as a Draft. */
+const dwState = (k) => (canDecide(W.dw[k]) ? [NEEDS, 'wait', NEEDS] : W.dw[k].status === 'live' ? ['On', 'on', 'On'] : W.dw[k].status === 'sent' ? ['Waiting for approval', 'wait', 'Draft'] : ['Draft', 'idle', 'Draft']);
 const dwSub = (k) => (W.dw[k].status === 'live' ? `${dLiveLine(W.dw[k])} · test run passed` : W.dw[k].status === 'test_failed' || W.dw[k].movedRev ? nw('Test run stopped · never went live') : W.dw[k].status === 'declined' ? nw(dDeclined(W.dw[k])) : `Sent for approval at ${W.dw[k].sentAt}`);
 /* A deploy whose test run didn't pass leaves a draft (W16c, 6 Dec 2026). Since W16d (ADR 0061, amended 6 Dec 2026) an Operator may test-run it again with Test run, which writes nothing and asks nobody, for 7 days, until someone presses Deploy to live or the draft changes. Once it may no longer, Test run goes and the page says why: Deploy to live tests it again. Deploy to live stays the one main button. */
 /* A new workflow was never live, so it has nothing to stay as (W16h B5). A fix's or a change's words keep "The workflow stays as it was." */
@@ -4177,6 +4178,8 @@ function setupFoot(d) {
 }
 /* The Approver's page (5 Dec 2026): the decision first. A system it posts to that isn't connected leads, as a warning, and counts as a risk. One line for the practice run, its cases on request. One style for names, plain text. Settings, systems and the platform's checks sit folded under the buttons. */
 const slackOff = (d) => dT(d).blocks.some((b) => b.id === 'post') && has(d, 'post') && sysDown('slack');
+/* 12 Dec 2026 (walk): whose draft it is, and who sent it when someone else pressed Deploy to live. The same words lead the Approver's Needs you row. */
+const dFrom = (d) => `Deploy to live, from ${d.by}’s draft${d.sentBy && d.sentBy !== d.by ? `, sent by ${d.sentBy}` : ''}`;
 function setupView(k) {
   const d = W.dw[k];
   const T = dT(d);
@@ -4189,7 +4192,7 @@ function setupView(k) {
   /* I2 (7 Dec 2026): what looks risky and the practice run as two short ticks. Each risk is its own line in place of the tick, never hidden. */
   const risk = n ? `<p>${n === 1 ? '1 thing looks' : `${n} things look`} risky.</p><ul class="parts">${items.map(([what, why]) => `<li class="pt wide" data-s="note"><span class="ic" aria-hidden="true">!</span><span class="v"><span><b>${what}</b></span><span class="s">${why}</span></span></li>`).join('')}</ul>` : '';
   return `<div class="pv" data-live="setup" data-k="${k}">
-    <div class="pv-head"><div><p class="pv-kind">${nw('Deploy to live, from Alice’s draft')}</p><h3>${T.name}</h3></div><span class="pill lg" data-live="d-pill" data-k="${k}"></span></div>
+    <div class="pv-head"><div><p class="pv-kind">${nw(dFrom(d))}</p><h3>${T.name}</h3></div><span class="pill lg" data-live="d-pill" data-k="${k}"></span></div>
     ${warn}
     <dl class="pv-glance">${F.glance.map(([k2, said]) => `<div><dt>${k2}</dt><dd>${said}</dd></div>`).join('')}</dl>
     <div class="pv-ticks" role="group" aria-label="What looks risky">${n ? risk : `<span class="tick">${ICON.check}${nw('Nothing looks risky.')}</span>`}<details class="pv-cases"><summary><span class="tick">${ICON.check}${nw('Practice run: all 6 cases passed')}</span> <span class="muted">See cases</span></summary><ul class="sim-cases">${SIM_KINDS.map((c) => `<li>${ICON.check}<b>Passed</b> ${c}</li>`).join('')}</ul></details></div>
@@ -4891,6 +4894,13 @@ Object.assign(TASKS, {
       await wait(1000);
       await tap(vis('[data-chgok]'));
       chgDecide(true);
+    },
+  },
+  setupsent: {
+    start: () => { resetConn(); CONN.slack = { st: 'ok', by: 'Carol', when: 'today 10:02' }; scene({ user: 'bob', dw: { stale: seeded('stale', 'sent', { sentBy: 'Carol' }) } }, true); },
+    async run() {
+      await wait(700);
+      await openSetup('stale');
     },
   },
   setupyes: {

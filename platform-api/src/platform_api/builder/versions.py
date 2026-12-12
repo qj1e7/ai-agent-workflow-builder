@@ -297,10 +297,13 @@ COMPARED: Final[frozenset[VersionMade]] = frozenset(
 """The versions that say what they changed from the one before."""
 
 
-def version_view(version: Version, running: int, before: Version | None = None) -> VersionView:
+def version_view(
+    version: Version, running: int | None, before: Version | None = None
+) -> VersionView:
     """`before` is the version before it, whose workflow a version made in n8n, or put live by a
     fix or a change through a sandbox copy, is compared with, in the words a change's approval
-    leads with."""
+    leads with. A draft's version made through a sandbox copy is compared the same way, from the
+    workflow the platform keeps for it. `running` is None for a draft, which runs none."""
     change, made, held, published = version.change, version.made, version.held, version.published
     published_there = made is not None and made.kind == "published_in_n8n"
     compared = made is not None and made.kind in COMPARED
@@ -308,8 +311,10 @@ def version_view(version: Version, running: int, before: Version | None = None) 
     if published_there and published is not None:
         by = published.by
     changes: list[str] = []
-    if compared and held is not None:
-        changes = changes_between(None if before is None else _document(before), held.document)
+    # A draft's version is held by no n8n, so it is compared from the workflow drawn for it.
+    after = held.document if held is not None else version.drawn if running is None else None
+    if compared and after is not None:
+        changes = changes_between(None if before is None else _document(before), after)
     return VersionView(
         version=version.number,
         at=version.at,

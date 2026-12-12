@@ -537,3 +537,16 @@ A draft the Planner laid out offers Edit in the sandbox beside Deploy to live, f
 Where to click: view as "Alice, with n8n access", set up a release check from Home, then press Edit in the sandbox and Done in the sandbox on its card.
 
 New words: "Kept as version 2 of the draft. Deploy it to live when it’s ready." The refusal at Done and "Open in your sandbox copy." are the words a live workflow's change has.
+
+## Four fixes from a browser walk, 12 Dec 2026
+
+A walk of the drafter branch as Alice, Bob and Carol found four screens that said less, or something else, than the platform knew.
+
+- **Whose draft, and who sent it.** The Approver's page and Needs you row named the person who pressed Deploy to live as the draft's maker. When Carol presses Deploy to live on Alice's draft, they now read "Deploy to live, from Alice’s draft, sent by Carol". When the maker sends it, they read "Deploy to live, from Alice’s draft", as before. The Teams card names only the sender, "from Carol.", which was already true, so it stays.
+- **Waiting for approval.** While a draft's Deploy to live waits for an Approver, its pill reads "Waiting for approval" on its page, on Workflows, in the rail and on Home's board, as its card in the chat already did. It still counts under Draft. An Approver who may decide it reads "Needs you" in the sketch, as before.
+- **A draft's versions.** A Planner draft's page lists its versions under Versions, as a live workflow's page does, so an edit kept from the sandbox shows: "Version 2" with "Today, 9:12. Changed through a sandbox copy. Now runs every day at 7:30. Carol." Version 1 reads "The version it was set up with." A draft runs nothing, so no version reads "in use", and no Roll back shows, since the platform refuses one on a draft. This follows the sketch's drafted workflow page, whose Versions lists its revision with ", in use" only once it is live.
+- **The Planner's fallback.** When the Planner can't read a task, it offered three starters, and two of them, "Weekly summary of closed tickets" and "Follow up stale bug tickets", had nothing to press: a task goes to the Planner, which just failed, and New workflow is gone. They are left out. The answer offers the Software watchlist alone and says so: "The Planner couldn’t read your task just now. Try again, or start from the Software watchlist." The sketch has no fallback answer.
+
+Where to click: play "Bob opens a draft Carol sent" for the heading. Play "Draft a workflow" as Alice and press Deploy to live, then open Workflows, for the pill.
+
+New words: "sent by Carol" after the heading's draft, "The version it was set up with.", and the fallback's three lines: "No AI model is connected, so the Planner can’t read your task yet. Connect a model in Settings, or start from the Software watchlist.", "The Planner took too long to read your task. Try again, or start from the Software watchlist." and "The Planner couldn’t read your task just now. Try again, or start from the Software watchlist."

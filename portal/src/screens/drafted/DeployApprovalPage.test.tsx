@@ -84,8 +84,16 @@ describe('the deploy approval page an Approver reads', () => {
 
   it('is headed by whose draft it is, with the badge alone saying it needs the Approver’s yes (I2)', () => {
     expect(shown).toContain('Deploy to live, from Carol’s draft')
+    expect(shown).not.toContain('sent by')
     expect(shown.match(/needs your approval/gi)).toHaveLength(1)
     expect(shown).not.toContain('This needs your approval to go live.')
+  })
+
+  it('names the draft’s maker, and who sent it when someone else pressed Deploy to live (walk, 12 Dec 2026)', () => {
+    const sentByAlice = { ...view, made_by: 'Carol', approval: { ...view.approval, sent_by: 'Alice' } }
+    const heading = text(draw(sentByAlice, null))
+    expect(heading).toContain('Deploy to live, from Carol’s draft, sent by Alice')
+    expect(heading).not.toContain('Alice’s draft')
   })
 
   it('I2: leads with When, Does and Changes in the report’s own words, then the two ticks, then the decision, the rest folded under Details', () => {

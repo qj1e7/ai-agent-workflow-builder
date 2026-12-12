@@ -515,6 +515,11 @@ function IdeasAnswer({ page }: { page: Page }) {
   )
 }
 
+/** The page each fallback starter opens. A starter always opens one, so none is drawn without its button (walk, 12 Dec 2026). */
+const STARTER_PAGES: Readonly<Record<OfflineReply['starters'][number]['opens'], { readonly to: string; readonly label: string }>> = {
+  software_watchlist: { to: '/software', label: 'Open the Software watchlist' },
+}
+
 export function OfflineAnswer({ reply }: { reply: OfflineReply }) {
   const main = useMainButton()
   return (
@@ -526,7 +531,7 @@ export function OfflineAnswer({ reply }: { reply: OfflineReply }) {
               <b>{starter.name}</b>
               <span className={styles['note']}>{starter.what}</span>
             </div>
-            {starter.opens === 'software_watchlist' ? <ButtonLink to="/software">Open the Software watchlist</ButtonLink> : null}
+            <ButtonLink to={STARTER_PAGES[starter.opens].to}>{STARTER_PAGES[starter.opens].label}</ButtonLink>
           </li>
         ))}
       </ul>

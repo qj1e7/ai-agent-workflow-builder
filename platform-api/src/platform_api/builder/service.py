@@ -33,6 +33,7 @@ from platform_api.builder.deploys import (
     how_live,
     keys_renewed,
     never_deployed,
+    waiting_for_an_approver,
 )
 from platform_api.builder.draft_tests import NOT_STARTED, TEST_GOING, TESTS_IT_FIRST, DraftTests
 from platform_api.builder.draft_tests import Refused as DraftTestRefused
@@ -406,6 +407,7 @@ def _view(
     live: HowLive | None = None,
     turned_off: OffBecause | None = None,
     drafted_id: str | None = None,
+    deploy_waiting: bool = False,
 ) -> UseCaseView:
     template = TEMPLATES[row["template"]]
     lifecycle = lifecycle_of(row)
@@ -459,6 +461,7 @@ def _view(
         turned_off=turned_off if state == "changed_outside" else None,
         drafted_id=drafted_id if state == "draft" else None,
         digest=None if row["document"] is None else workflow_digest(row["document"]),
+        deploy_waiting=deploy_waiting and state == "draft",
     )
 
 
@@ -916,7 +919,9 @@ class Builder:
         turned_off = await self._turned_off(rows)
         async with self._db.connection("builder") as conn:
             live = await how_live(conn, [row["use_case_id"] for row in rows])
-            drafted = await _set_up_from(conn, [row["use_case_id"] for row in rows if row["draft"]])
+            drafts = [row["use_case_id"] for row in rows if row["draft"]]
+            drafted = await _set_up_from(conn, drafts)
+            waiting = await waiting_for_an_approver(conn, drafts)
         views = [
             _view(
                 row,
@@ -931,6 +936,7 @@ class Builder:
                 live.get(row["use_case_id"]),
                 turned_off.get(row["use_case_id"]),
                 drafted.get(row["use_case_id"]),
+                row["use_case_id"] in waiting,
             )
             for row in rows
         ]
@@ -1222,12 +1228,12 @@ class Builder:
             if row is None:
                 return None
             state = lifecycle_of(row)
-            if isinstance(state, Draft):
-                return VersionList(versions=[])
-            if not isinstance(state, On | Paused | ChangedOutside):
+            if not isinstance(state, Draft | On | Paused | ChangedOutside):
                 return None
             versions = await versions_of(conn, use_case_id)
-        running = row["current_version"]
+        # A draft runs nothing until Deploy to live puts it live, so none of its versions is in
+        # use. Its versions are listed all the same, so an edit kept as one shows (walk, I1).
+        running = None if isinstance(state, Draft) else row["current_version"]
         befores = [*versions[1:], None]
         return VersionList(
             versions=[

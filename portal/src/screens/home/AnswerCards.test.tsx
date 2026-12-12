@@ -650,6 +650,13 @@ describe('the offline answer', () => {
   it('offers Connect a model and the watchlist, and nothing else to click', () => {
     expect(buttons(draw(offline as OfflineReply))).toEqual(['Open the Software watchlist', 'Connect a model'])
   })
+
+  it('draws only starters that open something, each with its own button, so none is shown dead (walk, 12 Dec 2026)', () => {
+    const html = draw(offline as OfflineReply)
+    const rows = [...html.matchAll(/<li\b[^>]*>([\s\S]*?)<\/li>/g)].map((m) => m[1] ?? '')
+    expect(rows.length).toBeGreaterThan(0)
+    for (const row of rows) expect(row, text(row)).toMatch(/<a\b|<button\b/)
+  })
 })
 
 describe('the answer to a question about the person’s own data', () => {

@@ -608,6 +608,13 @@ class DeployApprovalView(WireModel):
     name: str
     digest: str = Field(description="Send it back with the decision.")
     approval: DraftedApprovalView
+    made_by: str | None = Field(
+        default=None,
+        description="Whose draft it is, by name: the drafted workflow's drafter, or the Operator "
+        "who set up the Planner layout. The heading names them, and approval.sent_by too when "
+        "someone else pressed Deploy to live. Null for a fix, a change or Deploy to live again, "
+        "which name their own maker.",
+    )
     report: WorkflowExplained
     you_can_decide: bool
     why_not: str | None = Field(description="Why this person can't decide it now.")

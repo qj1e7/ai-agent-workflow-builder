@@ -198,3 +198,39 @@ describe('Roll back in the versions list', () => {
     expect(text(draw(true))).toContain('Changed in n8n. Deleted “Ask for a yes”. Alice Tan.')
   })
 })
+
+describe('a draft’s versions (I1, walk 12 Dec 2026)', () => {
+  const draft = { ...BASE, state: 'draft', version: 2, last_run: null } as UseCaseView
+  const versions: VersionView[] = [
+    { version: 2, at: '2026-11-09T01:00:00Z', by: 'carol', via: 'page', change: null, undid: null, running: false, publisher_unknown: false, made: 'changed', grade: 'can_run', changes: ['Now runs every day at 9:00.'] },
+    { version: 1, at: '2026-11-08T01:00:00Z', by: null, via: null, change: null, undid: null, running: false, publisher_unknown: false, grade: 'can_run' },
+  ]
+  const html = (() => {
+    const session = createDevSession(null)
+    const queryClient = new QueryClient({ defaultOptions: { queries: { retryOnMount: false } } })
+    queryClient.setQueryData(['versions', session.cacheScope(), draft.use_case_id, 2], versions)
+    return renderToStaticMarkup(
+      <QueryClientProvider client={queryClient}>
+        <ApiProvider session={session} platformFetch={fetch} origin="http://portal.test">
+          <MemoryRouter>
+            <Versions useCase={draft} now={NOW} nameOf={nameOf} operator say={() => undefined} />
+          </MemoryRouter>
+        </ApiProvider>
+      </QueryClientProvider>,
+    )
+  })()
+
+  it('lists the edit kept in the sandbox as a version, with who made it, when and what changed, as a live workflow’s list does', () => {
+    expect(text(html)).toContain('Version 2 Today, 9:00. Changed through a sandbox copy. Now runs every day at 9:00. Carol.')
+  })
+
+  it('says version 1 is the one it was set up with, since a draft was never turned on', () => {
+    expect(text(html)).toContain('Version 1 The version it was set up with.')
+    expect(text(html)).not.toContain('turned on')
+  })
+
+  it('has no version in use and no Roll back, since a draft runs nothing and the platform refuses a roll back of one', () => {
+    expect(text(html)).not.toContain('in use')
+    expect(html).not.toContain('Roll back')
+  })
+})

@@ -5520,6 +5520,18 @@
             "title": "Link",
             "type": "string"
           },
+          "made_by_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Whose draft it is, by name, as its approval page's heading names them beside sent_by_name. Null for a fix, a change or Deploy to live again.",
+            "title": "Made By Name"
+          },
           "name": {
             "title": "Name",
             "type": "string"
@@ -5644,6 +5656,18 @@
               }
             ],
             "description": "For a fix to a workflow (ADR 0055): its cause, change, scenarios and code's checks. Null for a drafted workflow's deploy."
+          },
+          "made_by": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Whose draft it is, by name: the drafted workflow's drafter, or the Operator who set up the Planner layout. The heading names them, and approval.sent_by too when someone else pressed Deploy to live. Null for a fix, a change or Deploy to live again, which name their own maker.",
+            "title": "Made By"
           },
           "name": {
             "title": "Name",
@@ -18021,29 +18045,10 @@
             "type": "string"
           },
           "opens": {
-            "anyOf": [
-              {
-                "const": "software_watchlist",
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "The page this starter opens instead of a task.",
-            "title": "Opens"
-          },
-          "task": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "The task this starter stands for. Null when the starter opens a page.",
-            "title": "Task"
+            "const": "software_watchlist",
+            "description": "The page this starter opens. A starter always opens a page: a task needs the Planner, which the fallback is shown for because it couldn't read one.",
+            "title": "Opens",
+            "type": "string"
           },
           "what": {
             "title": "What",
@@ -18053,7 +18058,6 @@
         "required": [
           "name",
           "what",
-          "task",
           "opens"
         ],
         "title": "StarterView",
@@ -20531,6 +20535,12 @@
             "description": "When the platform found its workflow deleted in n8n. It runs no more, and its runs and versions are kept (ENGINE-PLAN D7). Null while n8n has it.",
             "title": "Deleted In N8N At"
           },
+          "deploy_waiting": {
+            "default": false,
+            "description": "For a draft, its Deploy to live waits for an Approver's decision, so it reads Waiting for approval, as a drafted workflow's card does. False otherwise.",
+            "title": "Deploy Waiting",
+            "type": "boolean"
+          },
           "deployed_with_approval_off": {
             "default": false,
             "description": "While state is changed_outside: the version Put back writes went live by Deploy to live while approval was off, so no Approver approved it (ADR 0061). False otherwise.",
@@ -20954,7 +20964,7 @@
         "additionalProperties": false,
         "properties": {
           "versions": {
-            "description": "Newest first. Empty for a draft, which has published no version yet.",
+            "description": "Newest first. A draft's too, such as one kept from its sandbox copy, with none running: a draft runs nothing until Deploy to live puts it live.",
             "items": {
               "$ref": "#/components/schemas/VersionView"
             },

@@ -78,7 +78,7 @@ def test_without_a_model_the_planner_answers_offline_and_the_chips_still_work(ap
         "alice", "/api/v1/planner/answer", {"text": SUMMARY_TASK}, expect=(200,)
     ).json()
     assert (offline["answer"], offline["why"]) == ("offline", "no_model")
-    assert len(offline["starters"]) == 3
+    assert [s["opens"] for s in offline["starters"]] == ["software_watchlist"], "none shown dead"
     for intent in ("abilities", "needs_me", "setup_ideas"):
         chip = api.post("alice", "/api/v1/planner/answer", {"intent": intent}, expect=(200,))
         assert chip.json()["answer"] in ("abilities", "needs_me", "ideas")

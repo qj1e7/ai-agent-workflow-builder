@@ -498,6 +498,11 @@ class UseCaseView(WireModel):
         "n8n's editor, or saved while paused, before Deploy to live. While it is on it needs a "
         "fix (needs_you). Null when a record counts, and for a draft.",
     )
+    deploy_waiting: bool = Field(
+        default=False,
+        description="For a draft, its Deploy to live waits for an Approver's decision, so it "
+        "reads Waiting for approval, as a drafted workflow's card does. False otherwise.",
+    )
 
 
 class UseCaseList(WireModel):
@@ -917,7 +922,8 @@ class SweepOut(WireModel):
 
 class VersionList(WireModel):
     versions: list[VersionView] = Field(
-        description="Newest first. Empty for a draft, which has published no version yet."
+        description="Newest first. A draft's too, such as one kept from its sandbox copy, with "
+        "none running: a draft runs nothing until Deploy to live puts it live."
     )
 
 
@@ -1188,11 +1194,9 @@ class UnderstoodRowView(WireModel):
 class StarterView(WireModel):
     name: str
     what: str
-    task: str | None = Field(
-        description="The task this starter stands for. Null when the starter opens a page."
-    )
-    opens: Literal["software_watchlist"] | None = Field(
-        description="The page this starter opens instead of a task."
+    opens: Literal["software_watchlist"] = Field(
+        description="The page this starter opens. A starter always opens a page: a task needs "
+        "the Planner, which the fallback is shown for because it couldn't read one."
     )
 
 

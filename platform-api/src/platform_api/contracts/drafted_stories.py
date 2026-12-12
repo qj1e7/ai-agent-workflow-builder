@@ -423,6 +423,7 @@ def drafted_fixtures() -> dict[str, WireModel]:
         name="Release check",
         digest=workflow_digest(document),
         approval=_approval("waiting"),
+        made_by="Carol",
         report=ready.report,
         you_can_decide=True,
         why_not=None,

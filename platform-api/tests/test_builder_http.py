@@ -1028,8 +1028,6 @@ async def test_with_no_model_the_answer_is_the_plain_offline_one_and_the_starter
     assert "No AI model is connected" in str(reply["message"])
     assert [s["name"] for s in cast(list[dict[str, str]], reply["starters"])] == [
         "Keep our software up to date",
-        "Weekly summary of closed tickets",
-        "Follow up stale bug tickets",
     ]
 
 

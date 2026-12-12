@@ -289,7 +289,7 @@ function WhoApproves({ view }: { view: DeployApprovalView }) {
 }
 
 const kindOf = (view: DeployApprovalView): string =>
-  view.again ? AGAIN_TITLE : view.change ? deployOfAChange(view.change.made_by) : view.fix ? `Deploy to live, a fix from ${view.fix.asked_by}’s request` : deployFrom(view.approval.sent_by)
+  view.again ? AGAIN_TITLE : view.change ? deployOfAChange(view.change.made_by) : view.fix ? `Deploy to live, a fix from ${view.fix.asked_by}’s request` : deployFrom(view.approval.sent_by, view.made_by ?? null)
 
 /**
  * What an Approver decides on for a draft, in the order they read it: the title and pill, a warning when a system it posts to isn't
