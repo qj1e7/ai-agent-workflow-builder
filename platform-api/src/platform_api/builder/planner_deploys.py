@@ -27,6 +27,7 @@ from platform_api.builder.checks_before_deploy import (
 )
 from platform_api.builder.deploys import (
     GONE,
+    NEVER_LIVE,
     NOT_AS_DRAWN,
     NOT_SAFE_NOW,
     Deploy,
@@ -162,6 +163,17 @@ class Layout:
     Deploy to live beside the owner and the presser."""
 
 
+def _of_what_it_no_longer_is(deploy: Deploy, layout: Layout) -> bool:
+    """A press of the layout that put nothing live, on what the layout no longer is: an older
+    version, or the same version a time saved on the draft changed in place. Its line spoke of
+    that, so it says nothing once the layout is something newer (walk, 12 Dec 2026), as a drafted
+    workflow's deploy of an older revision says nothing. A change's, a fix's or a deploy again's
+    record keeps its own words."""
+    if deploy.subject_id != layout.use_case_id or deploy.state not in NEVER_LIVE:
+        return False
+    return deploy.revision != layout.version or deploy.digest != layout.digest
+
+
 class PlannerDeploys:
     def __init__(
         self,
@@ -271,6 +283,8 @@ class PlannerDeploys:
             checks = await self._checks(layout)
             why_not = checks_wait(checks)
         waiting = going if going is not None and going.state == "waiting" else None
+        if latest is not None and _of_what_it_no_longer_is(latest, layout):
+            latest = None
         return PlannerDeployView(
             use_case_id=layout.use_case_id,
             can_deploy=layout.draft and why_not is None,
@@ -490,6 +504,7 @@ class PlannerApprovals:
             simulation=None
             if self._simulations is None
             else await self._simulations.of_version(layout.document),
+            owner=layout.owner,
         )
 
     async def held_now(self, state: SetUpState) -> str | None:

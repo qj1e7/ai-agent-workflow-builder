@@ -66,6 +66,7 @@ from platform_api.builder.drafted_workflows import (
     KEY_IN_N8N,
     NOT_OPENED,
     NOT_READ,
+    NOTHING_CHANGED,
     Editors,
     Forbidden,
     NotFound,
@@ -92,11 +93,11 @@ from platform_api.builder.simulations import SIMULATING, Simulations
 from platform_api.builder.sweep import grading_mark
 from platform_api.builder.templates import SOFTWARE_WATCHLIST
 from platform_api.builder.versions import (
-    NO_CHANGE,
     authors_from,
     authors_json,
     changes_between,
     run_digest,
+    runs_as,
     schedule_of,
     with_author,
 )
@@ -192,7 +193,6 @@ SOFTWARE_PAGE: Final = "Change the Software watchlist on the Software page."
 WAITS_NOW: Final = "A change to it is being deployed to live."
 ANOTHER_GOING: Final = "Another version of it is being deployed to live now."
 DONE_FIRST: Final = "Press Done first, so the platform can check your copy."
-NOTHING_CHANGED: Final = "Nothing changed yet."
 FLAGGED: Final = "It can’t run on this platform under today’s rules, so it can’t be deployed."
 EDIT_TO_FIX: Final = "Edit in the sandbox to fix it."
 """The next step for the person who made the copy, which stays open in the sandbox until the
@@ -458,14 +458,6 @@ def after_yes(row: ChangeRow, life: Lifecycle | None) -> AfterYesView:
     if state not in AFTER_YES:
         state = "approved"
     return AfterYesView(state=AFTER_YES[state], words=said(row, state, life))
-
-
-def runs_as(base: Mapping[str, Any], candidate: Mapping[str, Any]) -> bool:
-    """Whether a copy, changed and put back as it was, is the version it was copied from as n8n
-    runs it, so there is nothing to approve (walk, 12 Dec 2026). Done compares the two then,
-    never what was done in between."""
-    same_name = candidate.get("name") == base.get("name")
-    return same_name and changes_between(base, candidate) == [NO_CHANGE]
 
 
 def candidate_of(

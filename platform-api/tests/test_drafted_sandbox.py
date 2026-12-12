@@ -108,7 +108,12 @@ class Lab:
         assert r.status_code == 200, r.text
         return r.json()
 
-    async def done(self, view: dict[str, Any]) -> dict[str, Any]:
+    async def done(self, view: dict[str, Any], touch: bool = True) -> dict[str, Any]:
+        """Done in n8n, once Alice moved the run a minute later in each copy open in her space,
+        since a Done with nothing changed keeps nothing."""
+        if touch:
+            for workflow_id in self.sandbox.spaces:
+                a_minute_later(self.sandbox.held[workflow_id])
         r = await self.call(
             "alice", "POST", f"/api/v1/drafted-workflows/{view['drafted_id']}/n8n/done"
         )
@@ -593,7 +598,7 @@ async def test_two_drafted_workflows_with_one_digest_never_touch_each_others_cop
 
     opened = await lab.open(mine)
     assert opened["sandbox"]["workflow_id"] == my_copy
-    sandbox.save_draft(my_copy, lambda w: w["nodes"][0].update(notes="Alice's change"))
+    sandbox.save_draft(my_copy, a_minute_later)
     done = await lab.done(mine)
     assert (done["made_by"], done["sandbox"]["workflow_id"]) == ("n8n", my_copy)
     assert sandbox.home_of(my_copy) == OWNER_PROJECT, "moved back once Done"
@@ -620,6 +625,13 @@ def test_n8n_s_words_are_kept_short_with_any_key_hidden():
 
 
 # Edit in n8n and Done in n8n, in the sandbox (ADR 0058, decision 3)
+
+
+def a_minute_later(document: dict[str, Any]) -> None:
+    for node in document["nodes"]:
+        if node["name"] == "Every Monday":
+            at = node["parameters"]["rule"]["interval"][0]
+            at["triggerAtMinute"] = at.get("triggerAtMinute", 0) + 1
 
 
 def schedule_hour(document: dict[str, Any]) -> int:
@@ -674,12 +686,29 @@ async def test_done_keeps_the_edited_copy_as_the_new_revision_s_copy(lab: Lab):
     assert after["sandbox"]["state"] == "built" and after["can_edit_in_n8n"] is False, "Bob reads"
 
 
+async def test_done_with_nothing_changed_keeps_no_revision(lab: Lab):
+    """Walk, 12 Dec 2026: Carol opened a draft's copy, touched nothing and pressed Done, and got
+    Revision 2, the same as Revision 1. Done compares the copy with the revision it was opened
+    from, as a change's Done does, so nothing is kept and the copy stays hers to change."""
+    view = await lab.answer(await lab.start())
+    workflow_id = (await lab.open(view))["sandbox"]["workflow_id"]
+    path = f"/api/v1/drafted-workflows/{view['drafted_id']}/n8n/done"
+
+    unchanged = await lab.call("alice", "POST", path)
+
+    assert (unchanged.status_code, unchanged.json()["detail"]) == (409, "Nothing changed yet.")
+    after = await lab.read(view["drafted_id"])
+    assert (after["revision"], after["in_n8n"]["revision"]) == (view["revision"], view["revision"])
+    assert lab.sandbox.spaces == {workflow_id: "alice@example.test"}, "hers to change"
+
+
 async def test_done_reads_a_copy_n8ns_editor_saved_with_its_defaults_left_out(lab: Lab):
     """n8n's editor leaves the Read's source out as it saves, since it is at its default. Done
     still finds the repository where a repository goes (walkthrough 3 Dec, blocker 1)."""
     view = await lab.answer(await lab.start())
     workflow_id = (await lab.open(view))["sandbox"]["workflow_id"]
     saved_in_n8ns_editor(lab.sandbox.held[workflow_id])
+    a_minute_later(lab.sandbox.held[workflow_id])
 
     path = f"/api/v1/drafted-workflows/{view['drafted_id']}/n8n/done"
     done = await lab.call("alice", "POST", path)

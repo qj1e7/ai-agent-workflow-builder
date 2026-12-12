@@ -4176,8 +4176,11 @@ async function dDone(k) {
   const d = W.dw[k];
   if (!d || d.status !== 'inn8n') return null;
   const typed = !d.vals.time;
-  if (typed) d.vals.time = { value: '9:00', src: 'You typed it in the sandbox' };
-  return redraft(d, ['Reading it back from the sandbox', ...RESTEPS], `Read back from the sandbox.${typed ? ' You set the run time there, to 9:00.' : ''}`);
+  /* 12 Dec 2026 (walk): Done compares the copy with the revision it was opened from. The sketch's only sandbox edit is the time typed
+     there, so a copy with its time already set reads back the same: nothing is kept, and the copy stays open. */
+  if (!typed) { toast('Nothing changed yet.'); return null; }
+  d.vals.time = { value: '9:00', src: 'You typed it in the sandbox' };
+  return redraft(d, ['Reading it back from the sandbox', ...RESTEPS], 'Read back from the sandbox. You set the run time there, to 9:00.');
 }
 
 /* ---------- The deploy approval: what it reads and changes, what looks risky, then the decision. One Approver who isn't a party (ADR 0061, proposed) ---------- */
@@ -4198,6 +4201,8 @@ function setupFoot(d) {
 const slackOff = (d) => dT(d).blocks.some((b) => b.id === 'post') && has(d, 'post') && sysDown('slack');
 /* 12 Dec 2026 (walk): whose draft it is, and who sent it when someone else pressed Deploy to live. The same words lead the Approver's Needs you row. */
 /* Why the person reading can't decide a waiting Deploy to live: the first rule the approval gate refuses them by, in the platform's words (walk, 12 Dec 2026). Alice is an Operator, so only an Approver decides it, and she reads that she sent it when she did. An Approver who made or sent it reads "You can’t approve your own draft." or "You sent it, so you can’t approve it." in the app. */
+/* On an approval page Deploy to live was pressed already, so the last test comes after the yes (walk, 12 Dec 2026). */
+const ONCE_APPROVED = 'Once it’s approved, it’s tested once more before it goes live. That test changes nothing.';
 function waitLine(d) {
   const sender = d.sentBy || d.by || 'Alice';
   return `Waiting for an Approver. ${sender === 'Alice' ? 'You sent it, and only an Approver can decide it.' : 'Only an Approver can decide it.'}`;
@@ -4222,7 +4227,7 @@ function setupView(k) {
     ${simUntried(T.untried || [])}
     <div class="pv-foot" data-live="s-foot"></div>
     <details class="d-fold"><summary>${nw('Details')}</summary><div class="pv">
-      <div class="pv-sec"><h4>${nw('Who approves')}</h4><p class="small">${T.perRun((id) => has(d, id))}</p><p class="small muted">${nw('Deploy to live tests it once more first. That test changes nothing.')}</p></div>
+      <div class="pv-sec"><h4>${nw('Who approves')}</h4><p class="small">${T.perRun((id) => has(d, id))}</p>${d.status === 'sent' ? `<p class="small muted">${nw(ONCE_APPROVED)}</p>` : ''}</div>
       <div class="pv-sec"><h4>${nw('What it reads and changes')}</h4>${rwpHTML(F)}</div>
       <div class="pv-sec"><h4>Settings</h4>${setHTML(F)}</div>
       <div class="pv-sec"><h4>${nw('What the platform added and checked')}</h4><p class="rp-sub">Fixed for you</p><ul class="caps rp-ok">${F.fixed.map((x) => `<li>${x}</li>`).join('')}</ul><p class="rp-sub">Passed</p><ul class="caps rp-ok">${F.passed.map((x) => `<li>${x}</li>`).join('')}</ul></div>

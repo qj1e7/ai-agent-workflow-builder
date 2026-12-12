@@ -659,6 +659,14 @@ def changes_between(before: Mapping[str, Any] | None, after: Mapping[str, Any]) 
     return lines or [NO_CHANGE]
 
 
+def runs_as(base: Mapping[str, Any], copy: Mapping[str, Any]) -> bool:
+    """Whether a copy, changed and put back as it was or not changed at all, is what it was
+    copied from as n8n runs it, so there is nothing to keep or approve (walks, 12 Dec 2026).
+    Done compares the two then, never what was done in between."""
+    same_name = copy.get("name") == base.get("name")
+    return same_name and changes_between(base, copy) == [NO_CHANGE]
+
+
 SETTINGS_SHOWN: Final = 3
 VALUE_SHOWN: Final = 40
 PATH_SHOWN: Final = 50

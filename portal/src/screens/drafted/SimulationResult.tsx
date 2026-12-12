@@ -5,7 +5,7 @@ import type { SimulatedCaseView, SimulationView } from '../../api/types'
 import { Button } from '../../ui/Button'
 import { CardFold } from '../../ui/Card'
 import { IconCheck, IconX } from '../../ui/icons'
-import { AI_NOTE, allClear, caseLimitWords, casesInOrder, EXPECTED, HAPPENED, KIND_WORDS, NOT_AVAILABLE, NOT_FINISHED, NOT_RUN, NOT_STARTED, practiceResult, SIMULATING, STILL_TESTS_DEPLOY, VERDICT_WORDS, WAITING, YOU_DECIDE_DEPLOY } from './simulation'
+import { AI_NOTE, allClear, caseLimitWords, casesInOrder, EXPECTED, HAPPENED, KIND_WORDS, NOT_AVAILABLE, NOT_FINISHED, NOT_RUN, NOT_STARTED, practiceResult, SIMULATING, STILL_TESTS_DEPLOY, TESTED_ONCE_APPROVED, VERDICT_WORDS, WAITING, YOU_DECIDE_DEPLOY } from './simulation'
 import styles from './Drafted.module.css'
 
 function Mark({ verdict }: { verdict: SimulatedCaseView['verdict'] }) {
@@ -100,19 +100,20 @@ function TryAgainButton({ tryAgain, label }: { tryAgain: TryAgain; label: string
 /**
  * A version tried on practice systems (ADR 0054): a drafted revision, or a workflow the Planner built from our blocks. The result
  * leads, then what failed and why. A failed case never blocks Turn on, and a pass never stands in for the real test run Turn on
- * starts. `closing: 'none'` leaves that last line out, for a page where Deploy to live is not the next step. Any other value says it for Deploy to live, a drafted workflow's one button. It never claims a result it doesn't have. On a workflow's page, and on the draft's card in the chat, the cases that passed fold under the result, a failed one
+ * starts. `closing: 'none'` leaves that last line out, for a page where Deploy to live is not the next step. `'deploy'` says it for Deploy to live, a drafted workflow's one button. `'approval'` says it for a deploy approval that waits, where Deploy to live was pressed already, and says "You decide." about a failed case only to the person who decides (walk, 12 Dec 2026). It never claims a result it doesn't have. On a workflow's page, and on the draft's card in the chat, the cases that passed fold under the result, a failed one
  * stays in view, and the draft's own line already says a test run still comes first, so this one does not say it again. `line` is an
  * approval page, a deploy's or a change's: one line, "Practice run: all 4 cases passed.", with a tick and the cases on request. Any
  * other result, a failed case, one not tried or a step practice never ran, shows the line plainly with the whole list open. Every
  * place says the result in the one wording `practiceResult` makes.
  */
-export function SimulationResult({ simulation, tryAgain, onWorkflowPage = false, fold = onWorkflowPage, testLineShown = false, closing, line = false }: { simulation: SimulationView; tryAgain: TryAgain; onWorkflowPage?: boolean; fold?: boolean; testLineShown?: boolean; closing?: 'none' | 'deploy'; line?: boolean }) {
+export function SimulationResult({ simulation, tryAgain, onWorkflowPage = false, fold = onWorkflowPage, testLineShown = false, closing, decides = true, line = false }: { simulation: SimulationView; tryAgain: TryAgain; onWorkflowPage?: boolean; fold?: boolean; testLineShown?: boolean; closing?: 'none' | 'deploy' | 'approval'; decides?: boolean; line?: boolean }) {
   const again = (label: string) => (simulation.can_try_again ? <TryAgainButton tryAgain={tryAgain} label={label} /> : null)
+  const lastTest = closing === 'approval' ? TESTED_ONCE_APPROVED : STILL_TESTS_DEPLOY
   switch (simulation.state) {
     case 'unavailable':
       return (
         <p className={styles['note']} data-simulation>
-          {closing === 'none' ? NOT_AVAILABLE : `${NOT_AVAILABLE} ${STILL_TESTS_DEPLOY}`}
+          {closing === 'none' ? NOT_AVAILABLE : `${NOT_AVAILABLE} ${lastTest}`}
         </p>
       )
     case 'waiting':
@@ -178,8 +179,8 @@ export function SimulationResult({ simulation, tryAgain, onWorkflowPage = false,
           ))}
           {closing === 'none' ? null : (
             <p className={styles['note']}>
-              {failed ? `${YOU_DECIDE_DEPLOY} ` : ''}
-              {testLineShown ? '' : STILL_TESTS_DEPLOY}
+              {failed && decides ? `${YOU_DECIDE_DEPLOY} ` : ''}
+              {testLineShown ? '' : lastTest}
             </p>
           )}
         </section>

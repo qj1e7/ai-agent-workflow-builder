@@ -69,7 +69,7 @@ describe('the approval page for a change to a live workflow', () => {
     expect(at('Practice run: 1 of 6 cases failed, 1 not tried')).toBeGreaterThan(at('Nothing looks risky.'))
     expect(at('Practice run: 1 of 6 cases failed, 1 not tried')).toBeLessThan(at('Approve and deploy'))
     expect(words.split('Practice run:').length - 1, 'said once, not again under the checks').toBe(1)
-    expect(words).toContain('Deploy to live tests it once more first.')
+    expect(words).toContain('Once it’s approved, it’s tested once more before it goes live.')
   })
 
   it('no longer says what Deploy to live will do once the Approver decided (12 Dec walk)', () => {

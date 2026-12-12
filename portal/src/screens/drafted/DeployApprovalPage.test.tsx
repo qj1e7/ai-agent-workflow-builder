@@ -50,12 +50,34 @@ const CHANGE_LIVE: DeployApprovalView = {
   after_yes: { state: 'live', words: 'Version 2 is live.' },
 }
 
+const ONCE_APPROVED = 'Once it’s approved, it’s tested once more before it goes live. That test changes nothing.'
+
+describe('a deploy approval that waits (walk, 12 Dec 2026)', () => {
+  const failed = { kind: 'happy_path', verdict: 'failed', expected: 'It reaches the approval step.', happened: 'It stopped.', note: null } as const
+  const simulation: SimulationView = { state: 'done', started_at: null, case_seconds: 60, tried: 1, passed: 0, cases: [failed], not_tried: [], said: null, can_try_again: false }
+
+  it('says the last test comes after the yes, since Deploy to live was pressed already', () => {
+    const words = text(draw({ ...(bobSetUp as DeployApprovalView), simulation }, null))
+    expect(words).toContain(ONCE_APPROVED)
+    expect(words).not.toContain('Deploy to live tests it once more first.')
+    expect(words).toContain('You decide.')
+  })
+
+  it('tells the sender who can’t decide it nothing about deciding', () => {
+    const carol = { ...(bobSetUp as DeployApprovalView), simulation, you_can_decide: false, why_not: 'Waiting for an Approver. You sent it, and only an Approver can decide it.' }
+    const words = text(draw(carol, null))
+    expect(words).toContain(ONCE_APPROVED)
+    expect(words).not.toContain('You decide.')
+    expect(words).toContain('You sent it, and only an Approver can decide it.')
+  })
+})
+
 describe('a deploy approval after the yes', () => {
   it('no longer says what Deploy to live will do, once Bob decided (12 Dec walk)', () => {
     const passed = { kind: 'happy_path', verdict: 'passed', expected: 'It reaches the approval step.', happened: 'It reached the approval step.', note: null } as const
     const simulation: SimulationView = { state: 'done', started_at: null, case_seconds: 60, tried: 1, passed: 1, cases: [passed], not_tried: [], said: null, can_try_again: false }
     const waiting = text(draw({ ...(bobSetUp as DeployApprovalView), simulation }, null))
-    expect(waiting).toContain('Deploy to live tests it once more first.')
+    expect(waiting).toContain(ONCE_APPROVED)
     const decided = text(draw({ ...SET_UP, simulation }, workflow('on')))
     expect(decided).toContain('Practice run: the case passed')
     expect(decided).not.toContain('Deploy to live tests it once more first.')
