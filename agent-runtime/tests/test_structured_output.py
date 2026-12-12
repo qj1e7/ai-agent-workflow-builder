@@ -1,10 +1,9 @@
-"""Handoff I27: langchain-anthropic warned on every structured call to claude-sonnet-5-5, which
-refuses a forced tool call. Its tool route there only offers the tool, so a reply in words fails
-to parse. A structured call to Claude now asks for Claude's own structured output. The model is
-a recorded reply behind a fake transport, so no call leaves the test."""
+"""Every structured call is asked through a tool call. Claude's own structured output
+(`json_schema`) was refused by the AI Singapore gateway on 13 Dec (ADR 0048), so a Claude model
+must never be asked for it. The model is a recorded reply behind a fake transport, so no call
+leaves the test."""
 
 import json
-import warnings
 from collections.abc import Callable
 from typing import Any
 
@@ -32,12 +31,9 @@ def claude_reply(request: httpx2.Request) -> httpx2.Response:
             "id": "msg_1",
             "type": "message",
             "role": "assistant",
-            "model": "claude-sonnet-5-5",
-            "content": [
-                {"type": "thinking", "thinking": "", "signature": "made-up"},
-                {"type": "text", "text": json.dumps(PICKED)},
-            ],
-            "stop_reason": "end_turn",
+            "model": json.loads(request.content)["model"],
+            "content": [{"type": "tool_use", "id": "toolu_1", "name": "Pick", "input": PICKED}],
+            "stop_reason": "tool_use",
             "stop_sequence": None,
             "usage": {"input_tokens": 40, "output_tokens": 20},
         },
@@ -63,8 +59,8 @@ def openai_reply(request: httpx2.Request) -> httpx2.Response:
 
 def asked(
     style: str, model: str, reply: Callable[[httpx2.Request], httpx2.Response]
-) -> tuple[object, list[dict[str, Any]], list[str]]:
-    """What `ask_model` answered, each request body it sent, and each warning raised."""
+) -> tuple[object, list[dict[str, Any]]]:
+    """What `ask_model` answered, and each request body it sent."""
     sent: list[dict[str, Any]] = []
 
     def handle(request: httpx2.Request) -> httpx2.Response:
@@ -73,23 +69,27 @@ def asked(
 
     models = GuardedModels(POLICY, inner=httpx2.MockTransport(handle))
     access = ModelAccess(style=style, base_url="https://api.example", model=model, api_key=KEY)  # type: ignore[arg-type]
-    with warnings.catch_warnings(record=True) as caught:
-        warnings.simplefilter("always")
-        answer = ask_model(
-            lambda timeout: models.factory_for(access, timeout)(model), "Pick.", "Go.", Pick
-        )
-    return answer, sent, [str(w.message) for w in caught]
+    answer = ask_model(
+        lambda timeout: models.factory_for(access, timeout)(model), "Pick.", "Go.", Pick
+    )
+    return answer, sent
 
 
-def test_a_structured_call_to_sonnet_5_5_uses_claude_s_own_structured_output():
-    answer, [body], said = asked("anthropic", "claude-sonnet-5-5", claude_reply)
+def test_a_structured_call_to_sonnet_5_5_offers_its_tool_and_never_asks_for_json_schema():
+    answer, [body] = asked("anthropic", "claude-sonnet-5-5", claude_reply)
     assert answer == Pick(**PICKED)
-    assert body["output_config"]["format"]["type"] == "json_schema"
-    assert "tools" not in body and "tool_choice" not in body
-    assert not [w for w in said if "forced tool calling" in w], said
+    assert [tool["name"] for tool in body["tools"]] == ["Pick"]
+    assert "output_config" not in body
+
+
+def test_a_structured_call_to_a_claude_model_that_takes_one_forces_its_tool():
+    answer, [body] = asked("anthropic", "claude-haiku-4-5", claude_reply)
+    assert answer == Pick(**PICKED)
+    assert body["tool_choice"] == {"type": "tool", "name": "Pick"}
+    assert "output_config" not in body
 
 
 def test_a_structured_call_to_an_openai_style_model_still_forces_its_tool():
-    answer, [body], _ = asked("openai", "gpt-5-mini", openai_reply)
+    answer, [body] = asked("openai", "gpt-5-mini", openai_reply)
     assert answer == Pick(**PICKED)
     assert body["tool_choice"]["function"]["name"] == "Pick"
