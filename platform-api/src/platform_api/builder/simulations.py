@@ -204,14 +204,20 @@ class Simulations:
                 (digest,),
             )
         ).fetchone()
-        if row is None or await self._current(row["result"]):
+        if row is None:
             return None
+        graded_now = await self._graded_now(row["result"])
+        if graded_now is True:
+            return None
+        # Only an outdated result marks the try regraded: one whose facts can't be read now may
+        # still be current, so it is tried again without releasing a refinement.
         redone = await (
             await conn.execute(
                 "UPDATE builder.simulations SET state = 'running', started_at = %s,"
-                " finished_at = NULL, result = NULL, said = NULL, again = false"
-                " WHERE digest = %s AND state = 'done' RETURNING started_at",
-                (now, digest),
+                " finished_at = NULL, result = NULL, said = NULL, again = false,"
+                " regraded_at = coalesce(%s, regraded_at) WHERE digest = %s AND state = 'done'"
+                " RETURNING started_at",
+                (now, now if graded_now is False else None, digest),
             )
         ).fetchone()
         return None if redone is None else cast(datetime, redone["started_at"])
@@ -249,10 +255,10 @@ class Simulations:
                 redone = await (
                     await uow.conn.execute(
                         "UPDATE builder.simulations SET state = 'running', started_at = %s,"
-                        " finished_at = NULL, result = NULL, said = NULL, again = false"
-                        " WHERE digest = %s AND state = 'done' AND finished_at = %s"
-                        " RETURNING started_at",
-                        (uow.now, digest, row["finished_at"]),
+                        " finished_at = NULL, result = NULL, said = NULL, again = false,"
+                        " regraded_at = %s WHERE digest = %s AND state = 'done'"
+                        " AND finished_at = %s RETURNING started_at",
+                        (uow.now, uow.now, digest, row["finished_at"]),
                     )
                 ).fetchone()
                 started_at = None if redone is None else cast(datetime, redone["started_at"])
@@ -488,15 +494,16 @@ async def _kept_for(conn: Connection, draft: DraftVersion) -> str | None:
     return TESTED_SINCE if newest.digest in digests else None
 
 
-async def tried_at(conn: Connection, digest: str) -> datetime | None:
-    """When the digest's latest try on practice systems began, or None before its first. A try
-    begun again, as a result an older grade graded is, begins later."""
+async def regraded_at(conn: Connection, digest: str) -> datetime | None:
+    """When the digest's try last began again because its result was outdated, graded on facts
+    that changed since (`_redo`, `catch_up`), or None if it never did. Test run and Try again
+    leave it as it was, as does a try that wasn't run or ran past its limit."""
     row = await (
         await conn.execute(
-            "SELECT started_at FROM builder.simulations WHERE digest = %s", (digest,)
+            "SELECT regraded_at FROM builder.simulations WHERE digest = %s", (digest,)
         )
     ).fetchone()
-    return None if row is None else cast(datetime, row["started_at"])
+    return None if row is None else cast(datetime | None, row["regraded_at"])
 
 
 async def _insert(conn: Connection, digest: str, now: datetime) -> datetime | None:

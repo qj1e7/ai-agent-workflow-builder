@@ -54,7 +54,7 @@ from platform_api.builder.fixes import (
     unreached,
 )
 from platform_api.builder.simulation_views import SimulationView
-from platform_api.builder.simulations import Simulations, tried_at
+from platform_api.builder.simulations import Simulations, regraded_at
 from platform_api.db import Connection, Database, hold_workflow, json
 from platform_api.monitoring import (
     FixData,
@@ -265,12 +265,13 @@ def _quoted(names: Sequence[str]) -> str:
     return quoted[0] if len(quoted) == 1 else f"{', '.join(quoted[:-1])} or {quoted[-1]}"
 
 
-def replaced(state: RefinementState, started_at: datetime, tried: datetime | None) -> bool:
+def replaced(state: RefinementState, started_at: datetime, regraded: datetime | None) -> bool:
     """A refinement that ended with nothing kept worked from a practice result that was since
-    replaced: its version was tried again after it began, as a result an older grade graded is
-    (browser check of 025bc0203). It no longer holds its version, so it is offered again. On the
-    result it worked from it still holds, so nobody starts paid tries again on the same result."""
-    return state in ("gave_up", "unchanged") and tried is not None and tried > started_at
+    tried again because it was outdated, `regraded` after it began: graded on facts that changed
+    since, as when GRADE_RULE changes (browser check of 025bc0203). It no longer holds its
+    version, so it is offered again. A plain Test run of the same version releases nothing, so
+    nobody loops paid refinements on one version (security review of 56447e2b3)."""
+    return state in ("gave_up", "unchanged") and regraded is not None and regraded > started_at
 
 
 def failed_at(results: Mapping[str, Mapping[str, Any]] | None) -> set[str]:
@@ -376,17 +377,17 @@ class Refinements:
     ) -> RefineRow | Refused:
         """Keeps the refinement, one for each drafted workflow at a time and one for each
         revision, under the drafted workflow's refinement lock. One that ended with nothing kept
-        before the revision was tried on practice systems again is marked replaced, and no longer
+        before the revision's outdated result was tried again is marked replaced, and no longer
         counts (`replaced`)."""
         async with self._db.transaction("builder") as uow:
             await hold_workflow(uow.conn, f"refine:{drafted_id}", alone=True)
-            tried = await tried_at(uow.conn, digest)
+            regraded = await regraded_at(uow.conn, digest)
             for row in await _rows_of(uow.conn, drafted_id):
                 if row.state(uow.now) == "refining":
                     return Refused(REFINING)
                 if row.revision != revision:
                     continue
-                if not replaced(row.state(uow.now), row.started_at, tried):
+                if not replaced(row.state(uow.now), row.started_at, regraded):
                     return Refused(TRIED)
                 await uow.conn.execute(
                     "UPDATE builder.drafted_refinements SET replaced_at = %s"
@@ -432,8 +433,8 @@ class Refinements:
             if row is not None and newest == row.refined_revision:
                 return await self._view_of(conn, row)
             if row is not None and newest == row.revision:
-                tried = await tried_at(conn, row.digest)
-                if not replaced(row.state(self._db.clock()), row.started_at, tried):
+                regraded = await regraded_at(conn, row.digest)
+                if not replaced(row.state(self._db.clock()), row.started_at, regraded):
                     return await self._view_of(conn, row)
         operator = viewer is not None and Role.OPERATOR in viewer.roles
         if not (operator and editing and digest is not None):
