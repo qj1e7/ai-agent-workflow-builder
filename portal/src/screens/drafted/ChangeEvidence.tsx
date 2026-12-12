@@ -1,5 +1,4 @@
 import type { ChangeEvidenceView } from '../../api/types'
-import { NO_TRY_AGAIN, SimulationResult } from './SimulationResult'
 import styles from './Drafted.module.css'
 
 export const WHAT_CHANGED = 'What changed'
@@ -28,7 +27,7 @@ export function ChangeWhat({ change, waiting }: { change: ChangeEvidenceView; wa
   )
 }
 
-/** What the platform checked and the practice run. The run's own count says whether the cases passed, so that check is not said twice. */
+/** What the platform checked. The practice run sits above the buttons, and its own count says whether the cases passed, so that check is not said twice. */
 export function ChangeChecks({ change }: { change: ChangeEvidenceView }) {
   const shown = change.checks.filter((check) => !(check.check === 'every_scenario_passed' && change.simulation.state === 'done'))
   return (
@@ -41,7 +40,6 @@ export function ChangeChecks({ change }: { change: ChangeEvidenceView }) {
           </li>
         ))}
       </ul>
-      <SimulationResult simulation={{ ...change.simulation, can_try_again: false }} tryAgain={NO_TRY_AGAIN} onWorkflowPage closing="none" />
     </section>
   )
 }

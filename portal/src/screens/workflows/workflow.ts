@@ -363,7 +363,7 @@ function watchlistSentence(useCase: Pick<UseCaseView, 'schedule' | 'params'>, as
 }
 
 /** What a version changed and who changed it, as the prototype's Versions list says it. */
-export function versionWords(version: VersionView, nameOf: NameOf, draft = false): string {
+export function versionWords(version: VersionView, nameOf: NameOf): string {
   const made = madeWords(version)
   // n8n names nobody for a save of the settings, so the line names nobody either.
   if (made !== null && version.made === 'settings_changed_in_n8n') return made
@@ -372,20 +372,20 @@ export function versionWords(version: VersionView, nameOf: NameOf, draft = false
     return `${made}${/[.!?]$/.test(made) ? '' : '.'} ${who.charAt(0).toUpperCase()}${who.slice(1)}.`
   }
   const change = version.change?.schedule
-  if (!change || !version.by) return version.version === 1 ? (draft ? FIRST_DRAFT_VERSION : 'The version it was turned on with.') : 'A change to what it checks.'
+  if (!change || !version.by) return version.version === 1 ? FIRST_VERSION : 'A change to what it checks.'
   const who = nameOf(version.by)
   if (version.undid !== null) return `${who} undid version ${version.undid}, so ${change.after ? `it runs ${runsAt(change.after)}` : 'it has no schedule'} again.`
   if (!change.before) return `${who} set it to run ${change.after ? runsAt(change.after) : 'with no schedule'}.`
   return `${who} changed when it runs from ${runsAt(change.before)} to ${change.after ? runsAt(change.after) : 'no schedule'}.`
 }
 
-/** A draft's first version: it was never turned on, as a live workflow's first version was. */
-const FIRST_DRAFT_VERSION = 'The version it was set up with.'
+/** The first version, a draft's or a live workflow's. A draft may go live from a later version, so it never says the first was turned on (12 Dec walk). */
+const FIRST_VERSION = 'The version it was set up with.'
 
 /** "Today, 9:10. Alice changed when it runs from ... to ...". The first version has no time, as in the sketch. */
-export function versionLine(version: VersionView, now: Date, nameOf: NameOf, draft = false): string {
+export function versionLine(version: VersionView, now: Date, nameOf: NameOf): string {
   const when = version.version > 1 ? `${runWhen(version.at, now)}. ` : ''
-  return `${when}${versionWords(version, nameOf, draft)}`
+  return `${when}${versionWords(version, nameOf)}`
 }
 
 /** What an Undo published, for the chat's edit card. "Undone, as version 3. Morning new-ticket check runs every weekday at 8:00 now.", or, while it is paused, that it won't run until resumed, as in the prototype. */

@@ -323,7 +323,7 @@ test('alice’s schedule changes publish versions the page lists read only, an U
   const newest = versionsList(page).getByRole('listitem').first()
   await expect(versionsList(page).getByRole('listitem')).toHaveCount(2)
   await expect(newest).toContainText(/Version 2, in use\s*Today, \d{1,2}:\d\d\. Alice set it to run every weekday at 8:00\./)
-  await expect(versionsList(page).getByRole('listitem').last()).toContainText('Version 1The version it was turned on with.')
+  await expect(versionsList(page).getByRole('listitem').last()).toContainText('Version 1The version it was set up with.')
 
   await saveSchedule(request, 'alice', workflow.id, { day: 'monday', at: '08:00', via: 'chat' })
   await page.reload()
