@@ -147,6 +147,7 @@ locals {
   # picks the app by the Host header, so a block in n8n that reaches it by any allowed name can
   # name another app there. Being in the environment must grant nothing, and
   # tests/n8n.tftest.hcl fails until a new app with ingress is listed here (DG-NET).
+  # tflint-ignore: terraform_unused_declarations # Read only by tests/n8n.tftest.hcl, which tflint doesn't see.
   callers_need_a_key = {
     platform-api  = "Entra sign-in on every person's route, and the node key on n8n's routes."
     agent-runtime = "X-Agent-Key on every route but /healthz and the static /v1/agents (agent-runtime/tests/test_api.py)."

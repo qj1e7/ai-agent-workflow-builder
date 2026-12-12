@@ -94,6 +94,10 @@ FIXING_NOW: Final = "It’s being fixed now."
 NO_MODEL_FIX: Final = "No AI model is connected yet, so it can’t be fixed."
 NOT_STARTED: Final = f"{WHY_SAID[NOT_TAKEN]} Try again."
 TRIED_ONCE: Final = "Fix it for me was tried on this version already."
+NOT_HELD_SAID: Final = (
+    "I fixed it on practice systems, but a case failed when it was checked again. Edit it in the "
+    "sandbox instead."
+)
 
 
 def fixed_said(rounds: int) -> str:
@@ -285,16 +289,19 @@ class ChangeRefinements:
         if row.digest is None or state not in ("read_back", "checked"):
             # Once Deploy to live was pressed, a fix can no longer be kept, so none shows.
             return None
+        failed = (
+            simulation is not None
+            and simulation.state == "done"
+            and any(c.verdict == "failed" for c in simulation.cases)
+        )
         async with self._db.connection("builder") as conn:
             for kept in await _rows_of(conn, row.change_id):
                 if _holds(kept, row.digest, self._db.clock()):
-                    return await self._view_of(conn, kept)
+                    return await self._view_of(conn, kept, held=not failed)
         operator = Role.OPERATOR in viewer.roles
         if not (operator and self.available and state == "checked" and row.grade == "can_run"):
             return None
-        if simulation is None or simulation.state != "done":
-            return None
-        if not any(c.verdict == "failed" for c in simulation.cases):
+        if not failed:
             return None
         if not (await self._simulations.gaps(row.digest)).failed:
             return None
@@ -306,12 +313,16 @@ class ChangeRefinements:
             state="offered", said=OFFERED, rounds=[], revision=None, ends_by=None, can_start=True
         )
 
-    async def _view_of(self, conn: Connection, row: ChangeRefineRow) -> RefinementView:
+    async def _view_of(
+        self, conn: Connection, row: ChangeRefineRow, *, held: bool
+    ) -> RefinementView:
+        """`held`: no case failed when the fixed version was tried on practice systems again, so
+        the panel never calls a version fixed while its own cases say otherwise."""
         state = row.state(self._db.clock())
         rounds = await _rounds(conn, row.fix_id)
         match state:
             case "refined":
-                said = fixed_said(len(rounds))
+                said = fixed_said(len(rounds)) if held else NOT_HELD_SAID
             case "unchanged":
                 said = UNCHANGED_SAID
             case "gave_up":
