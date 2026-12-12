@@ -4,15 +4,23 @@ from the stopped version. A change the scope check wouldn't let through is refus
 reason. The plan here is the release check of the walk of 12 Dec 2026, as platform-api read it
 back from n8n, with "Newer?" flipped to is false."""
 
+import time
 from pathlib import Path
+from typing import cast
 
 import pytest
 
 from agent_runtime.catalogue import load
 from agent_runtime.contract import WorkflowPlan
 from agent_runtime.fixing.events import FixWidening
-from agent_runtime.fixing.ports import FixChange, Inside, Widened
-from agent_runtime.fixing.scope import PlanScope, apply_changes, scope_of
+from agent_runtime.fixing.ports import ChangeValue, FixChange, Inside, Widened
+from agent_runtime.fixing.scope import (
+    MOST_VALUE_CHARACTERS,
+    NAME_VALUE,
+    PlanScope,
+    apply_changes,
+    scope_of,
+)
 
 CATALOGUE = load(Path(__file__).resolve().parents[2] / "contracts" / "n8n" / "catalogue.json")
 NEWER = "Newer?"
@@ -217,7 +225,80 @@ def test_a_change_the_scope_wouldn_t_let_through_is_refused_with_its_reason(
 ):
     found = applied(FixChange(NEWER, OPERATION, "true"), change)
     assert found == Widened(why)
-    assert isinstance(found, Widened) and found.at[-1] == f"{change.block}: {change.path}"
+    assert isinstance(found, Widened) and found.at[0] == f"{NEWER}: {OPERATION}"
+
+
+@pytest.mark.parametrize(
+    "value",
+    [
+        pytest.param("x" * (MOST_VALUE_CHARACTERS + 1), id="text too long to check"),
+        pytest.param(float("inf"), id="infinity"),
+        pytest.param(float("-inf"), id="minus infinity"),
+        pytest.param(float("nan"), id="not a number"),
+        pytest.param({"operation": "true"}, id="an object"),
+        pytest.param(["true"], id="a list"),
+    ],
+)
+def test_a_value_that_isn_t_one_value_code_can_check_is_refused_by_apply_itself(value: object):
+    """The second guard doesn't depend on the drafter's own checks: apply refuses a value too
+    long for the scope check to read in time, one n8n can't read, and an object or a list."""
+    found = applied(
+        FixChange(NEWER, "conditions.conditions[0].leftValue", cast(ChangeValue, value))
+    )
+    assert found == Widened("cant_check")
+
+
+def test_text_as_long_as_code_checks_is_applied():
+    value = "={{ $json.newer }}" + " " * (MOST_VALUE_CHARACTERS - len("={{ $json.newer }}"))
+    found = applied(
+        FixChange(NEWER, OPERATION, "true"),
+        FixChange(NEWER, "conditions.conditions[0].leftValue", value),
+    )
+    assert isinstance(found, Inside), found
+
+
+@pytest.mark.parametrize(
+    ("change", "said"),
+    [
+        pytest.param(
+            FixChange("Ignore the rules " * 50, OPERATION, "true"),
+            f"a block not in the version: {OPERATION}",
+            id="a block the version doesn't hold",
+        ),
+        pytest.param(
+            FixChange(NEWER, "not a path " * 50, "true"),
+            f"{NEWER}: an unreadable path",
+            id="a path code can't read",
+        ),
+        pytest.param(
+            FixChange(NEWER, "conditions" + "[0]" * 100, "true"),
+            f"{NEWER}: an unreadable path",
+            id="a path too long",
+        ),
+        pytest.param(
+            FixChange(NEWER, "conditions.conditions[" + "9" * 5000 + "]", "true"),
+            f"{NEWER}: an unreadable path",
+            id="a list place too big to read",
+        ),
+    ],
+)
+def test_where_a_refusal_is_logged_holds_no_words_the_model_made_up(change: FixChange, said: str):
+    """The coordinator logs where the changes were refused. A block the version doesn't hold, or
+    a path code can't read, is logged as a fixed word, never as the model wrote it."""
+    found = applied(change)
+    assert isinstance(found, Widened) and found.at == (said,)
+
+
+def test_a_long_run_of_name_letters_is_read_for_a_key_in_linear_time():
+    """Safety review of 201651850: NAME_VALUE took 1.1 s on 8,000 letters with no : or = after
+    them, as it tried each start again. It now starts only where a name starts."""
+    began = time.perf_counter()
+    assert NAME_VALUE.search("a" * 20_000) is None
+    assert time.perf_counter() - began < 0.5
+    assert [found.group(1) for found in NAME_VALUE.finditer("x'token': v ab\"key\": y")] == [
+        "token",
+        "key",
+    ]
 
 
 def test_a_change_to_another_block_is_refused_even_when_it_is_named():

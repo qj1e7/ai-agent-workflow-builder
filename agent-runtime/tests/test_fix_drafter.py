@@ -38,6 +38,7 @@ from agent_runtime.fixing.drafter import (
     refine_ask,
 )
 from agent_runtime.fixing.ports import FixChange, FixDraftRequest, ScenarioResult
+from agent_runtime.fixing.scope import MOST_VALUE_CHARACTERS
 from agent_runtime.monitoring.masking import KEPT_KEY
 from agent_runtime.workflow_drafter import TURN_TIMEOUT_SECONDS, check_plan
 from agent_runtime.workflow_plan import ProposedPlan
@@ -213,6 +214,9 @@ def test_a_refinement_reads_the_draft_and_the_failures_with_no_cause(stopped: Wo
         pytest.param("New release", id="text not written as JSON"),
         pytest.param('{"tag": 1}', id="an object"),
         pytest.param("NaN", id="a number n8n can't read"),
+        pytest.param("1e999", id="a number too big to be finite"),
+        pytest.param("-1e999", id="a number too small to be finite"),
+        pytest.param(json.dumps("x" * (MOST_VALUE_CHARACTERS + 1)), id="a value too long"),
     ],
 )
 def test_a_value_that_doesnt_fit_goes_back_and_the_next_answer_is_used(
