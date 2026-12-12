@@ -174,7 +174,7 @@ from platform_api.builder.versions import (
 )
 from platform_api.builder.views import template_view
 from platform_api.builder.watchlist import Watchlist
-from platform_api.builder.work import join_when, kept_version, settle
+from platform_api.builder.work import join_first, join_when, kept_version, settle
 from platform_api.builder.workflow_report import (
     NO_TELL_FLOW,
     SetUp,
@@ -1307,8 +1307,9 @@ class Builder:
         before the version's commits. A save that fails leaves no version naming it. A new
         version keeps whose work each of its parts is (`settle`): a new time is its saver's
         alone. Saving the time that runs now takes it over, so its saver and whoever owned it
-        join its authors in the version in use (`join_when`), only once nothing refuses the save
-        (ADR 0061, amended for I28).
+        join its authors in the version in use (`join_when`), once nothing refuses the save, in a
+        transaction of their own that commits before the schedule saves (ADR 0061, amended for
+        I28). A join whose save is then lost only refuses more.
 
         If the version's commit is lost after the schedule saved, the schedule runs on with no
         version naming it until the change is made again. Whether anything changed is judged
@@ -1398,6 +1399,17 @@ class Builder:
                 in_n8n = await self._schedule_in_n8n(row, target, is_on(state))
                 if isinstance(in_n8n, N8nNotReady | DraftRefused | ChangedInN8n | HeldBefore):
                     return in_n8n
+            takeover = (
+                None
+                if owned is None or decided.after is None or owned.schedule != decided.after
+                else (owned.owner, principal.user_id)
+            )
+            if takeover is not None:
+                if relaid_draft:
+                    # This step changed the version's row and holds it.
+                    await join_when(uow.conn, use_case_id, row["current_version"], takeover)
+                else:
+                    await join_first(self._db, use_case_id, row["current_version"], takeover)
             if draft and in_n8n is not None:
                 authors = with_author(authors_from(row["also"]), principal.user_id)
                 was = await kept_version(uow.conn, use_case_id, row["current_version"])
@@ -1457,9 +1469,8 @@ class Builder:
             if decided.after is None:
                 await self._schedules.delete(UseCaseId(use_case_id))
             else:
-                if owned is not None and owned.schedule == decided.after:
-                    joining = (owned.owner, principal.user_id)
-                    await join_when(uow.conn, use_case_id, in_use_after, joining)
+                if takeover is not None and in_use_after != row["current_version"]:
+                    await join_when(uow.conn, use_case_id, in_use_after, takeover)
                 await self._schedules.save(UseCaseId(use_case_id), decided.after, principal)
             # Laid out again and graded, so its new version is tried (ADR 0054).
             claimed = (
