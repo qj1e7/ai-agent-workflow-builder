@@ -19,7 +19,15 @@ from platform_api.orchestration import deploy_approvals
 from platform_api.orchestration.deploy_approvals import DeployAsk, SetUpRequest
 from platform_api.shared import UserId
 from tests.conftest import PostgresUrls
-from tests.support import BOB, NOW, deploy_requests, stopped_before_it_was_kept
+from tests.support import (
+    BOB,
+    NOW,
+    PRESSES_AT_ONCE,
+    deploy_requests,
+    deploys_of,
+    pressed_at_once,
+    stopped_before_it_was_kept,
+)
 from tests.test_deploys import record, restarted
 from tests.test_drafted_workflows import Lab, lab
 
@@ -323,3 +331,15 @@ async def test_a_decision_on_a_request_no_deploy_names_puts_nothing_live_and_end
     await decide(lab, approval_id, "approve")
     await lab.work()
     assert (await record(lab, view["drafted_id"])).state == "on"
+
+
+async def test_presses_at_the_same_moment_are_each_answered_and_make_one_request(lab: Lab):
+    """I20: seven presses at the same moment used up the platform's database connections, and
+    some failed after 30 seconds."""
+    view = await lab.start(user="alice")
+
+    codes = await pressed_at_once(lambda: lab.deploy(view["drafted_id"], view["revision"]))
+
+    assert sorted(codes) == [200] + [409] * (PRESSES_AT_ONCE - 1)
+    assert len(await deploy_requests(lab.db, view["drafted_id"])) == 1
+    assert await deploys_of(lab.db, view["drafted_id"]) == 1

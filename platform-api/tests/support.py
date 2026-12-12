@@ -1,9 +1,13 @@
+import asyncio
 import json
 import os
+from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
+
+import httpx
 
 from platform_api.db import Database
 from platform_api.orchestration import (
@@ -164,3 +168,36 @@ async def stopped_before_it_was_kept(db: Database, approval_id: str) -> None:
 
 RESENT = ("before the resend", "after the resend")
 """When Bob decides a request its press sent and the platform stopped before keeping."""
+
+
+PRESSES_AT_ONCE = 8
+"""More presses of Deploy to live at the same moment than the pool holds connections (I20)."""
+FEW_SECONDS = 5.0
+
+
+async def pressed_at_once(press: Callable[[], Awaitable[httpx.Response]]) -> list[int]:
+    """Each press's answer, from presses of Deploy to live at the same moment. Each is answered
+    within a few seconds: none waits for a database connection another press holds while it
+    waits its turn (I20)."""
+
+    async def answered() -> int | None:
+        try:
+            return (await asyncio.wait_for(press(), FEW_SECONDS)).status_code
+        except TimeoutError:
+            return None
+
+    codes = await asyncio.gather(*(answered() for _ in range(PRESSES_AT_ONCE)))
+    assert None not in codes, f"each press is answered within {FEW_SECONDS:g} s: {codes}"
+    return [code for code in codes if code is not None]
+
+
+async def deploys_of(db: Database, subject: str) -> int:
+    """How many deploys were pressed for a drafted workflow, a layout, a change or a fix."""
+    async with db.connection("builder") as conn:
+        row = await (
+            await conn.execute(
+                "SELECT count(*) AS n FROM builder.deploys WHERE subject_id = %s", (subject,)
+            )
+        ).fetchone()
+    assert row is not None
+    return row["n"]
