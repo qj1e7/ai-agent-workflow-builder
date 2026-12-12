@@ -68,7 +68,7 @@ from platform_api.builder.refinements import (
     tried,
 )
 from platform_api.builder.simulation_views import SimulationView
-from platform_api.builder.simulations import Simulations, tried_at
+from platform_api.builder.simulations import Simulations, regraded_at
 from platform_api.db import Connection, Database, hold_workflow, json
 from platform_api.monitoring import FixData, FixHandedBackData, FixProposedData
 from platform_api.orchestration import (
@@ -253,16 +253,16 @@ class ChangeRefinements:
     ) -> ChangeRefineRow | Refused:
         """Keeps the refinement, one for each change at a time and one for each candidate, under
         the change's refinement lock. A candidate the fix no longer holds, one the runtime never
-        took, one whose fix ran out of time with nothing kept, or one tried on practice systems
-        again since its fix ended with nothing kept, may be fixed again (`_holds`).
+        took, one whose fix ran out of time with nothing kept, or one whose outdated result was
+        tried again since its fix ended with nothing kept, may be fixed again (`_holds`).
         A fix that ran out of time without a word from the coordinator is ended here first."""
         async with self._db.transaction("builder") as uow:
             await hold_workflow(uow.conn, f"refine:{change_id}", alone=True)
-            tried = await tried_at(uow.conn, digest)
+            regraded = await regraded_at(uow.conn, digest)
             for row in await _rows_of(uow.conn, change_id):
                 if row.state(uow.now) == "refining":
                     return Refused(FIXING_NOW)
-                if _holds(row, digest, uow.now, tried):
+                if _holds(row, digest, uow.now, regraded):
                     return Refused(FIXED_ONCE if row.refined_digest is not None else TRIED_ONCE)
                 if _ran_out(row, uow.now) and row.handed_back_at is None:
                     await uow.conn.execute(
@@ -270,7 +270,7 @@ class ChangeRefinements:
                         " handed_back_why = 'time_limit' WHERE fix_id = %s",
                         (uow.now, row.fix_id),
                     )
-                if row.digest == digest and replaced(row.state(uow.now), row.started_at, tried):
+                if row.digest == digest and replaced(row.state(uow.now), row.started_at, regraded):
                     await uow.conn.execute(
                         "UPDATE builder.change_refinements SET replaced_at = %s"
                         " WHERE fix_id = %s AND replaced_at IS NULL",
@@ -308,9 +308,9 @@ class ChangeRefinements:
             and any(c.verdict == "failed" for c in simulation.cases)
         )
         async with self._db.connection("builder") as conn:
-            tried = await tried_at(conn, row.digest)
+            regraded = await regraded_at(conn, row.digest)
             for kept in await _rows_of(conn, row.change_id):
-                if _holds(kept, row.digest, self._db.clock(), tried):
+                if _holds(kept, row.digest, self._db.clock(), regraded):
                     return await self._view_of(conn, kept, held=not failed)
         operator = Role.OPERATOR in viewer.roles
         if not (operator and state == "checked" and row.grade == "can_run"):
@@ -510,18 +510,18 @@ class ChangeRefinements:
             )
 
 
-def _holds(row: ChangeRefineRow, digest: str, now: datetime, tried: datetime | None) -> bool:
+def _holds(row: ChangeRefineRow, digest: str, now: datetime, regraded: datetime | None) -> bool:
     """The refinement belongs to the candidate `digest`: the fixed version it kept, or the
     candidate it started from while it runs or once it ended without a fix. A fix lost when the
     copy opened again (I15) leaves a candidate that was never fixed. A start the runtime never
     took tried nothing, and a fix that ran out of time kept nothing, so none of them holds it.
-    Nor does one that ended without a fix once the candidate was tried again since it began,
-    `tried` (`replaced`)."""
+    Nor does one that ended without a fix once the candidate's outdated result was tried again
+    since it began, `regraded` (`replaced`)."""
     if row.refined_digest is not None:
         return digest == row.refined_digest
     if row.handed_back_why == NOT_TAKEN or _ran_out(row, now):
         return False
-    return digest == row.digest and not replaced(row.state(now), row.started_at, tried)
+    return digest == row.digest and not replaced(row.state(now), row.started_at, regraded)
 
 
 def _ran_out(row: ChangeRefineRow, now: datetime) -> bool:

@@ -343,6 +343,28 @@ async def test_a_refinement_that_gave_up_on_a_result_since_tried_again_is_offere
     assert len(lab.runtime.started) == 2
 
 
+async def test_a_test_run_of_the_same_revision_never_offers_refine_it_again(lab: Lab):
+    """Security review of 56447e2b3: any new try released a refinement that gave up, so pressing
+    Test run before each Refine it looped paid refinements on one revision. Only a result tried
+    again because it was outdated releases it; a plain Test run of the same revision doesn't."""
+    view = await lab.checked()
+    assert (await lab.refine(view)).status_code == 200
+    drafted_id, fix_id = view["drafted_id"], lab.runtime.started[0].request.fix_id
+    gone = FixHandedBackData(fix_id=fix_id, why="no_progress")
+    assert await lab.refinements.note(drafted_id, fix_id, gone) is None
+
+    ran = await lab.bench.again(drafted_id, view["revision"])
+    assert ran.status_code == 200, ran.text
+    await lab.bench.drafted.settle()
+    assert len(lab.bench.driver.versions) == 2, "tried again on practice systems"
+
+    shown = (await lab.bench.read(drafted_id, "alice"))["refinement"]
+    assert (shown["state"], shown["can_start"]) == ("gave_up", False)
+    after = await lab.refine(view)
+    assert (after.status_code, after.json()["detail"]) == (409, TRIED)
+    assert len(lab.runtime.started) == 1
+
+
 async def test_only_an_operator_starts_a_refinement(lab: Lab):
     view = await lab.checked()
     assert (await lab.refine(view, "bob")).status_code == 403
