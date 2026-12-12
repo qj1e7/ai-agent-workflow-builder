@@ -713,23 +713,33 @@ def moved_a_block(document: dict[str, Any]) -> None:
             node["position"] = [node["position"][0] + 200, node["position"][1] + 100]
 
 
+def set_the_time_zone(document: dict[str, Any]) -> None:
+    document["settings"]["timezone"] = "UTC"
+
+
 @pytest.mark.parametrize(
     ("edits", "said"),
     [
         ((wrote_on_the_sticky_note,), "Nothing changed yet. Sticky notes aren’t kept."),
         ((moved_a_block,), "Nothing changed yet. Where blocks sit isn’t kept."),
+        ((set_the_time_zone,), "Nothing changed yet. The workflow’s time zone isn’t kept."),
         (
             (wrote_on_the_sticky_note, moved_a_block),
             "Nothing changed yet. Sticky notes and where blocks sit aren’t kept.",
+        ),
+        (
+            (wrote_on_the_sticky_note, moved_a_block, set_the_time_zone),
+            "Nothing changed yet. Sticky notes, where blocks sit and the workflow’s time zone "
+            "aren’t kept.",
         ),
     ],
 )
 async def test_done_with_only_what_the_platform_lays_out_again_says_it_isn_t_kept(
     lab: Lab, edits: tuple[Any, ...], said: str
 ):
-    """Review of #463: Alice wrote on the Sticky Note or moved a block and pressed Done. The
-    layout puts both back as they were, so nothing is kept, and Done says what isn't, never a
-    plain "Nothing changed yet." for what she did (principles 4 and 7)."""
+    """Review of #463: Alice wrote on the Sticky Note, moved a block or set the time zone, and
+    pressed Done. The layout puts each back as it was, so nothing is kept, and Done says what
+    isn't, never a plain "Nothing changed yet." for what she did (principles 4 and 7)."""
     view = await lab.answer(await lab.start())
     workflow_id = (await lab.open(view))["sandbox"]["workflow_id"]
     for edit in edits:
