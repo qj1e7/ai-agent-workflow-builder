@@ -178,3 +178,30 @@ def test_nothing_to_read_leaves_the_writer_s_authors():
     v1 = kept(1, {"nodes": None}, None, "carol")
 
     assert work_after([], v1, workflow(), by("alice")) is None
+
+
+def test_who_only_deleted_a_block_is_an_author_of_the_version_without_it():
+    """Security review, 13 Dec 2026: a removal is work too, so whoever made it never approves a
+    version that holds it."""
+    v1 = kept(1, workflow(extra=True), {WHEN: by("dave"), "block:Post": by("alice")})
+
+    assert "bob" in {a.by for a in authors_in(worked([], v1, workflow(), by("bob")))}
+
+
+def test_who_only_reset_a_setting_is_an_author_of_the_version_without_it():
+    before = workflow()
+    before["settings"]["saveExecutionProgress"] = True
+    v1 = kept(1, before, {WHEN: by("dave"), "block:Post": by("alice")})
+
+    assert "bob" in {a.by for a in authors_in(worked([], v1, workflow(), by("bob")))}
+
+
+def test_a_removal_stays_its_maker_s_work_while_the_part_stays_gone():
+    v1 = kept(1, workflow(extra=True), {WHEN: by("dave"), "block:Post": by("alice")})
+    v2 = kept(2, workflow(), worked([], v1, workflow(), by("bob")))
+
+    kept_on = worked([v1], v2, workflow(post="Bye"), by("carol"))
+    put_back = worked([v1], v2, workflow(extra=True), by("carol"))
+
+    assert "bob" in {a.by for a in authors_in(kept_on)}
+    assert "bob" not in {a.by for a in authors_in(put_back)}
