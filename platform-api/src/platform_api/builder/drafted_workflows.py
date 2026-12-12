@@ -2210,8 +2210,13 @@ class DraftedWorkflows:
         """Why the deploy a request asked about ended without going live, in its own line's
         words, as its record says. Every side's deploy is found by its approval, a press a
         restart cut off before it kept its request too (ADR 0061, amended 13 Dec 2026)."""
+        return await self._ended_line(approval_id, ENDED_BESIDE_ITS_REQUEST)
+
+    async def _ended_line(
+        self, approval_id: ApprovalId, ends: frozenset[DeployState]
+    ) -> str | None:
         deploy = None if self._deploys is None else await self._deploys.of_approval(approval_id)
-        if deploy is None or deploy.state not in ENDED_BESIDE_ITS_REQUEST:
+        if deploy is None or deploy.state not in ends:
             return None
         if deploy.words is None or self._was_live(deploy):
             return ended_words(deploy.words)
@@ -2225,7 +2230,7 @@ class DraftedWorkflows:
         undecided = request.ended is None and not state.decisions
         if not undecided and request.ended is not Ended.DEPLOY_ENDED:
             return None
-        return await self.why_it_ended(request.id)
+        return await self._ended_line(request.id, ENDED_WITH_ITS_WORDS)
 
     async def settle(self) -> None:
         """Waits for every draft and every ask about a sandbox copy this process started, as a
@@ -2785,6 +2790,9 @@ ENDED_BESIDE_ITS_REQUEST: Final[frozenset[DeployState]] = frozenset(
 )
 """The ends of a deploy its request didn't make. A decline and an expiry end the request first,
 and its own words say so."""
+ENDED_WITH_ITS_WORDS: Final[frozenset[DeployState]] = frozenset({"test_failed", "failed"})
+"""The ends whose own words say why, which a decision on the request is refused with. A withdrawn
+deploy keeps none, so whatever withdrew it says why, as a dropped fix does."""
 
 CONNECTED_IT: Final = "You can’t decide it. You connected its Teams flow after it was asked."
 """Whoever connected the Tell flow a deploy whose Tell named no flow goes by is a party to it
