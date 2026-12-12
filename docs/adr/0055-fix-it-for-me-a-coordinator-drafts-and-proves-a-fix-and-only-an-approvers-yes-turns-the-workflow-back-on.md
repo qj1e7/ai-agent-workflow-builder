@@ -562,7 +562,6 @@ The walk of #465 (I27) found that an Approver can't see what the AI did. A chang
 - **What people read.** While the candidate is the version the fix kept, the change panel, the Approver's page and the Teams card's In short add one line for each block the fix changed, after the code's own lines: "Fix it for me changed “Newer?”: the check is “is true” again." "Again" means the version in use holds that value. A value shows only where it is never secret: a condition's comparison, from n8n's own list and in its words, and a setting a change line may show (`SHOWN_SETTINGS`: a place, a repository, an address's host, what a Tell posts). Every other setting is named in plain words and never shown ("the title changed"), as a change line does, since a condition's values, a Set value, a query value, a title, a text, a message or an agent's input may hold what a person typed (automated security review, 13 Dec 2026). At most 3 settings show for a block, and the rest are counted.
 - **It is never the check.** The code's lines from the version in use stay as they are, and still list everything that differs. The approval covers the candidate's digest as before. Nothing about who may approve, the safety checker or a write changes.
 - **The log.** One line when a fix is kept names who asked, and each block and setting path it changed, never a value.
-- **The log.** One line when a fix is kept names each block and path, with the value as the page shows it.
 
 ## Amended, 13 Dec 2026: opening a change again keeps the fix (I15)
 
