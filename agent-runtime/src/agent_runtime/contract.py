@@ -2182,6 +2182,11 @@ class FailedScenario(WireModel):
     kind: ScenarioKind
     ending: ScenarioEnding | None = Field(description="How code read the run's end.")
     stopped_at: RunBlockName | None = Field(description="The block that stopped the run, if any.")
+    turned_at: RunBlockName | None = Field(
+        default=None,
+        description="For a case that had to reach the approval step and ended before it, the "
+        "last block whose exit led the run away from it, as code's grade names it.",
+    )
     expected: str = Field(max_length=300, description="What code expects of the kind.")
     happened: str = Field(
         max_length=STOP_MESSAGE_LIMIT,

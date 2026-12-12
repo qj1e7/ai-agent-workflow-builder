@@ -1178,6 +1178,7 @@ class FailedScenario(WireModel):
     kind: ScenarioKind
     ending: ScenarioEnding | None
     stopped_at: RunBlockName | None
+    turned_at: RunBlockName | None = None
     expected: str = Field(max_length=300)
     happened: str = Field(max_length=STOP_MESSAGE_LIMIT)
     ran: list[RunBlockName] = Field(max_length=MOST_RUN_BLOCKS)

@@ -11,6 +11,7 @@
       "kind": "odd_data",
       "ending": "failed",
       "stopped_at": "Compare",
+      "turned_at": null,
       "expected": "It ends in one of the cases above, never in a failure with no reason.",
       "happened": "It failed at \"Compare\". n8n said: Cannot read properties of undefined (reading 'tag_name')",
       "ran": [
