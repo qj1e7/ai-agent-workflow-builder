@@ -612,3 +612,14 @@ A browser walk found two claims the platform's own results didn't back.
 Where to click: pick "Send leavers to the HR API". "Send to the HR API" never ran, so its card leads with that step, and once sent the Approver's page shows the line with no tick. Make a sandbox copy of a live workflow, send it, and open it as Bob for a change's practice line.
 
 New words: "Not every step was tried: “Send to the HR API” never ran.", "Practice run: all 6 cases passed.", "Practice run: the case passed.", "Practice run: 1 of 6 cases failed, 1 not tried.", "Practice run: 2 of 4 cases passed, 2 not tried.", "Practice run: no case could be tried." and, under the cases, "Practice didn’t run “Tell the team”. No case reached it." or, where no case can, "No case can reach it, as practice has nothing for “Read open tickets” to read." They replace "Tried 6 cases on practice systems: 6 passed" and its ", but practice didn’t run …".
+
+## An approval request ends with its deploy, 13 Dec 2026 (ADR 0061, I19)
+
+A deploy can end without going live while its request is still out: the person who pressed is no longer an Operator, the draft changed, n8n refused the move, the test run failed, or a new press or a discard withdrew it. The request now ends with it.
+
+- **Nobody decided yet.** The request leaves Bob's Needs you. Its page reads "Cancelled", with the deploy's own line under it, the words the draft's card shows: "The person who pressed Deploy to live is no longer an Operator, so it never went live. An Operator can press Deploy to live again." The Teams card reads "Cancelled before an answer." with the same line. A late Approve and deploy is refused with that line.
+- **Bob had said yes.** The page keeps "Approved by Bob." with the same line under it, and the Teams card says it too, after "Approved by Bob".
+
+Where to click: send a draft for approval, then set Who pressed to "No longer an Operator" and open the approval as Bob. For the approved case, set Who pressed first, then approve it as Bob.
+
+New words: "Cancelled before an answer." and, new to the sketch, "The person who pressed Deploy to live is no longer an Operator, so it never went live. An Operator can press Deploy to live again."
