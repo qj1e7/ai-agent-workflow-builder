@@ -195,6 +195,22 @@ async def test_whoever_answers_is_a_party_to_the_set_up_approval(lab: Lab):
     assert page.json()["you_can_decide"] is False
 
 
+async def test_the_approval_page_tells_the_sender_what_the_card_tells_her(lab: Lab):
+    """Walk, 12 Dec 2026: after Carol pressed Deploy to live on her own draft, its card said
+    "You sent it, and only an Approver can decide it." and the approval page "Only an Approver
+    can decide a deploy." One fact, one line."""
+    view = await lab.start(user="carol")
+    sent = (await lab.deploy(view["drafted_id"], view["revision"], user="carol")).json()
+    card = await lab.call("carol", "GET", f"/api/v1/drafted-workflows/{view['drafted_id']}")
+    path = f"/api/v1/deploy-approvals/{sent['approval']['approval_id']}"
+
+    page = (await lab.call("carol", "GET", path)).json()
+
+    said = "Waiting for an Approver. You sent it, and only an Approver can decide it."
+    assert card.json()["why_not_deploy"] == said
+    assert (page["you_can_decide"], page["why_not"]) == (False, said)
+
+
 async def test_whoever_only_answered_reads_a_reason_that_is_true_of_them(lab: Lab):
     """Review, 12 Dec 2026: Alice only answered a question on Carol's draft, so "You changed it"
     wasn't true. One line holds for every kind of party who neither made nor sent it."""

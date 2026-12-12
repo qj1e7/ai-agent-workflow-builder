@@ -968,7 +968,7 @@ async def test_a_sent_revision_waits_for_an_approver_who_is_not_a_party(lab: Lab
     assert sorted(notice.not_deciding) == ["Alice", "Carol"]
     page = await lab.call("alice", "GET", f"/api/v1/deploy-approvals/{approval['approval_id']}")
     assert page.json()["you_can_decide"] is False
-    assert page.json()["why_not"].startswith("You can’t approve it.")
+    assert page.json()["why_not"] == "Waiting for an Approver. You can’t approve your own draft."
     refused = await lab.call(
         "alice",
         "POST",

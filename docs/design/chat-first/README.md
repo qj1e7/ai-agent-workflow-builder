@@ -567,6 +567,17 @@ Where to click: play "Draft a workflow" and press Deploy to live, then open the 
 
 New words: "You sent it, and only an Approver can decide it.", "Only an Approver can decide it.", "You sent it, so you can’t approve it.", "You helped shape it, so you can’t approve it.", "It waits for your approval.", "Carol, who set its schedule, can’t approve it either." and "Once it’s live, a scheduled run starts as whoever deployed it."
 
+## One line per fact on a draft, 12 Dec 2026 (third walk)
+
+- **Done with nothing changed.** A draft's Done in the sandbox compares the copy with the revision it was opened from, as a change's Done does. When they match, Done says "Nothing changed yet.", keeps no revision, and the copy stays open. Something typed there that the platform can't take still makes a revision, so the card says why it asks again. A block's own n8n note is not part of the draft, so a copy that changes only that matches too.
+- **Why you can't decide it, on the approval page.** The approval page gives the person reading the same line as the draft's card. Carol, who sent her own draft and isn't an Approver, reads "Waiting for an Approver. You sent it, and only an Approver can decide it." in both places. A change or a fix, which is no draft, keeps the gate's words.
+- **The last test, on the approval page.** Deploy to live was pressed already there, so the practice run's closing line says the last test comes after the yes: "Once it’s approved, it’s tested once more before it goes live. That test changes nothing." On a failed case, "A failed case doesn’t stop Deploy to live. You decide." shows only to the person who decides.
+- **A declined line belongs to its version.** "Bob declined it: Not needed. Nothing went live." speaks of the version Deploy to live was pressed on. Once the draft is a newer version, or a time saved on it changed that version, the line goes and Deploy to live can be pressed again. A drafted workflow's newer revision already worked this way.
+
+Where to click: play "Draft a workflow", press Edit in the sandbox, then Done in the sandbox with nothing changed. Play "Bob opens a draft Carol sent" for the approval page's lines.
+
+New words: "Once it’s approved, it’s tested once more before it goes live. That test changes nothing."
+
 ## An AI model that refuses its calls, 12 Dec 2026 (walk)
 
 When the saved AI model's provider refuses its calls, every screen that says the model's state says so. The agent runtime tells the platform what each request's model calls found, and the platform never calls the model only to check it. A refusal shows at once. One answered call puts everything back. A model saved again starts with no history.

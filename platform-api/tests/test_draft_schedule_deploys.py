@@ -104,6 +104,32 @@ async def test_safety_a_schedule_saved_after_the_press_ends_the_request_for_the_
     assert (await own.planner.read(use_case_id, user="carol"))["approval_link"] != link
 
 
+async def test_a_declined_deploy_s_line_goes_once_a_newer_version_exists(own: N8nLab):
+    """Walk, 12 Dec 2026: "An Approver declined it: Not needed. Nothing went live." stayed on a
+    draft after Carol made a newer version. A deploy that put nothing live speaks of the version
+    it was pressed on, so it says nothing once a newer version is the draft's."""
+    use_case_id = await draft_without_a_time(own)
+    pressed = await own.planner.press(use_case_id, user="carol")
+    assert pressed.status_code == 200, pressed.text
+    await own.planner.work()
+    link = (await own.planner.read(use_case_id, user="carol"))["approval_link"]
+    approval_id = link.rsplit("/", 1)[1]
+    page = (await own.lab.call("bob", "GET", f"/api/v1/deploy-approvals/{approval_id}")).json()
+    body = {"verdict": "decline", "digest": page["digest"], "reason": "Not needed"}
+    path = f"/api/v1/deploy-approvals/{approval_id}/decisions"
+    assert (await own.lab.call("bob", "POST", path, body)).status_code == 201
+    await own.planner.work()
+    declined = (await own.planner.read(use_case_id, user="carol"))["deploy"]
+    assert declined is not None and declined["state"] == "declined", "said of its own version"
+
+    path = f"/api/v1/use-cases/{use_case_id}/schedule"
+    saved = await own.lab.call("carol", "PUT", path, {**DAILY_EIGHT, "expected_version": 1})
+    assert saved.status_code == 200, saved.text
+
+    after = await own.planner.read(use_case_id, user="carol")
+    assert (after["deploy"], after["can_deploy"]) == (None, True)
+
+
 @pytest.mark.parametrize("live", [False, True], ids=["still a draft", "live since"])
 async def test_a_schedule_saved_from_an_old_read_of_a_draft_never_replaces_a_teammate_s(
     own: N8nLab, live: bool

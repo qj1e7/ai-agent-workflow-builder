@@ -137,6 +137,7 @@ from platform_api.builder.versions import (
     SameAs,
     authors_json,
     run_digest,
+    runs_as,
     standing,
     standing_source,
     versions_of,
@@ -294,6 +295,7 @@ GONE_IN_N8N: Final = (
 )
 KEYS_WAIT: Final = "Waiting for a write key, which comes in a later step."
 READ_BACK: Final = "Read back from n8n."
+NOTHING_CHANGED: Final = "Nothing changed yet."
 FROM_NOTHING: Final = WorkflowPlan(
     name="New workflow",
     blocks=[
@@ -682,6 +684,9 @@ class SideApproval:
     simulation: SimulationView | None = None
     """A Planner layout's try on practice systems, by the version's digest, as a drafted
     workflow's page shows its own (I2). None for a side with its own evidence."""
+    owner: UserId | None = None
+    """Whose draft it is, for the line its card says to a person who can't decide it: a Planner
+    layout's owner. None for a side that isn't a draft, whose page keeps the gate's words."""
 
 
 class ApprovalSide(Protocol):
@@ -1536,6 +1541,13 @@ class DraftedWorkflows:
             sources = as_read_back(
                 plan, carried(opened.sources, plan, read.sources, person.user_id)
             )
+            laid = await self._laid(kept.use_case_id, plan, error_workflow, sources, kept.made)
+            if not read.notes and runs_as(opened.document, laid.document):
+                # Opened and Done with nothing changed: the revision it was opened from is still
+                # the newest, as a change's Done keeps nothing then (walk, 12 Dec 2026). What the
+                # person typed that the platform can't take is kept with its words, so they see
+                # why it was asked again.
+                return await self._put_back(uow, kept, copy, person, Refused(NOTHING_CHANGED))
             new = await self._keep(
                 uow.conn,
                 kept,
@@ -1548,7 +1560,7 @@ class DraftedWorkflows:
                     opened.catalogue,
                     read.notes,
                 ),
-                await self._laid(kept.use_case_id, plan, error_workflow, sources, kept.made),
+                laid,
                 uow.now,
             )
             await _out_of_n8n(uow.conn, drafted_id)
@@ -1807,16 +1819,16 @@ class DraftedWorkflows:
         revision = kept.revision(state.request.revision)
         assert revision.document is not None and revision.plan is not None
         checked = await self._checked(kept, revision, viewer.user_id)
+        deploys = self._deploys
+        deploy = None if deploys is None else await deploys.of_approval(state.request.id)
         refusal = await self._approvals.why_not(state, viewer)
         why_not = (
-            WHY_NOT[refusal]
+            _page_why_not(refusal, viewer, kept.owner, deploy)
             if refusal is not None
             else CONNECTED_IT
             if await self._connected_it(state.request.id, viewer)
             else _held_by_today(checked)
         )
-        deploys = self._deploys
-        deploy = None if deploys is None else await deploys.of_approval(state.request.id)
         described = None if deploy is None else deploy.described
         renewals: Mapping[str, Renewal] = {} if deploys is None else await deploys.renewals()
         return DeployApprovalView(
@@ -1851,16 +1863,16 @@ class DraftedWorkflows:
         shown = await side.approval(state, viewer, reworded)
         if shown is None:
             return None
+        deploys = self._deploys
+        deploy = None if deploys is None else await deploys.of_approval(state.request.id)
         refusal = await self._approvals.why_not(state, viewer)
         why_not = (
-            WHY_NOT[refusal]
+            _page_why_not(refusal, viewer, shown.owner, deploy)
             if refusal is not None
             else CONNECTED_IT
             if await self._connected_it(state.request.id, viewer)
             else shown.held
         )
-        deploys = self._deploys
-        deploy = None if deploys is None else await deploys.of_approval(state.request.id)
         described = None if deploy is None else deploy.described
         renewals: Mapping[str, Renewal] = {} if deploys is None else await deploys.renewals()
         return DeployApprovalView(
@@ -2758,6 +2770,18 @@ WHY_NOT: Final[Mapping[Refusal, str]] = {
     Refusal.DECIDED_EARLIER_STEP: "You decided an earlier step.",
     Refusal.NOT_ELIGIBLE: "You’re not one of the Approvers who can decide it.",
 }
+
+
+def _page_why_not(
+    refusal: Refusal, viewer: Principal, owner: str | None, deploy: Deploy | None
+) -> str:
+    """Why this person can't decide a draft's deploy, as the draft's card says it to them, so
+    one fact reads one way (walk, 12 Dec 2026). The gate's own words for anything else, and for
+    a side that isn't a draft."""
+    if owner is None or refusal not in (Refusal.NOT_AN_APPROVER, Refusal.OWN_WORK):
+        return WHY_NOT[refusal]
+    sent = deploy is not None and deploy.pressed_by == viewer.user_id
+    return waiting_words(refusal, made=viewer.user_id == owner, sent=sent)
 
 
 def drafts_for(catalogue: str, n8n_version: str | None) -> bool:

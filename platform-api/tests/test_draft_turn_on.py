@@ -566,6 +566,22 @@ async def test_a_waiting_deploy_tells_each_person_the_true_reason_they_can_t_dec
     assert bob["why_not_deploy"] == "It waits for your approval."
 
 
+async def test_the_approval_page_tells_each_person_what_the_draft_s_card_tells_them(
+    planner: Planner,
+):
+    """Walk, 12 Dec 2026: Carol's card said "You sent it, and only an Approver can decide it."
+    while the approval page said "Only an Approver can decide a deploy." One fact, one line."""
+    use_case_id = await set_up_in(planner)
+    pressed = (await planner.press(use_case_id, user="carol")).json()
+    approval_id = pressed["approval_link"].rsplit("/", 1)[1]
+
+    for person in ("alice", "carol"):
+        card = (await planner.read(use_case_id, person))["why_not_deploy"]
+        path = f"/api/v1/deploy-approvals/{approval_id}"
+        page = (await planner.lab.call(person, "GET", path)).json()
+        assert (page["you_can_decide"], page["why_not"]) == (False, card), person
+
+
 async def test_a_sender_who_is_an_approver_reads_that_they_sent_it(planner: Planner):
     use_case_id = await set_up_in(planner)
     async with planner.lab.h.db.transaction("orchestration") as uow:
