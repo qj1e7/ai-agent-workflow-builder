@@ -250,8 +250,9 @@ def runs_of(
 
 
 def without_stops_of(runs: PersonRuns, off: Collection[UseCaseId]) -> PersonRuns:
-    """This person's runs as Needs you lists them while the workflows `off` start no run: a run
-    that stopped in one waits until it is on again, as its Paused pill says."""
+    """This person's runs as Needs you lists them while a stopped run of the workflows `off` waits:
+    one that starts no run until it is on again, as its Paused pill says, or a draft whose Deploy
+    to live waits for an Approver, as its Waiting for approval pill says."""
     return replace(runs, stopped=tuple(s for s in runs.stopped if s.run.use_case_id not in off))
 
 

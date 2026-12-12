@@ -3347,7 +3347,7 @@ function paintDeployFoot(c) {
   }
   const edit = !bob && W.maint && sbxOn() ? `<button class="btn ghost" type="button" data-pedit>${nw('Edit in the sandbox')}</button>` : '';
   if (d.status === 'sent') {
-    left.innerHTML = bob ? nw('This needs your approval to go live.') : 'Waiting for an Approver. You can’t approve your own draft.';
+    left.innerHTML = bob ? nw('This needs your approval to go live.') : nw(waitLine(d));
     act.innerHTML = bob ? `<button class="btn" type="button" data-pappr="${d.key}">${nw('Approve and deploy')}</button>` : edit;
     return;
   }
@@ -3991,7 +3991,7 @@ function dFoot(d) {
   const k = d.key;
   if (d.status === 'inn8n' && d.stopAsk) return [nw('Stop editing? What you changed in the sandbox isn’t kept.'), `<button class="btn ghost sm" type="button" data-dkeep="${k}">${nw('Keep editing')}</button><button class="btn danger sm" type="button" data-dstopyes="${k}">${nw('Yes, stop editing')}</button>`];
   if (d.status === 'inn8n') return [nw('Open in the sandbox editor, with practice keys only.'), `<button class="btn sm" type="button" data-ddone="${k}">${nw('Done in the sandbox')}</button><button class="btn ghost sm" type="button" data-dstop="${k}">${nw('Stop editing')}</button>`];
-  if (d.status === 'sent') return ['Waiting for an Approver. You can’t approve your own draft.', ''];
+  if (d.status === 'sent') return [nw(waitLine(d)), ''];
   if (d.status === 'live') return [`ok:${ICON.check}${nw(`${dLiveLine(d)}. The test run passed, so it’s on.`)}`, `<button class="btn ghost sm" type="button" data-open="dw:${k}">Open it</button>`];
   const n = dNeeded(d).length;
   const asked = d.opAsked && dNeeded(d).some((s) => s.op) ? 1 : 0;
@@ -4171,7 +4171,7 @@ async function dDone(k) {
 function setupFoot(d) {
   const k = d.key;
   if (d.status === 'sent') {
-    if (W.user !== 'bob') return '<span class="c-left">You can’t approve your own draft. You asked for it and deployed it.</span>';
+    if (W.user !== 'bob') return `<span class="c-left">${nw(waitLine(d))}</span>`;
     if (d.declUI) return `<div class="why"><p><b>Why?</b> <span class="muted small">Alice will see it.</span></p><div class="pick">${SREASONS.map((r) => `<button type="button" data-sreason="${k}|${r}" aria-pressed="${d.declWhy === r}">${r}</button>`).join('')}</div><div class="c-act"><button class="btn ghost" type="button" data-sdecl="${k}|">Back</button>${d.declWhy ? `<button class="btn" type="button" data-sdecline="${k}">Decline</button>` : '<span class="waiting dwait">Pick a reason first</span>'}</div></div>`;
     return `<button class="btn ghost" type="button" data-sdecl="${k}|1">Decline</button><span class="c-act"><button class="btn sapprove" type="button" data-k="${k}">${nw('Approve and deploy')}</button></span>`;
   }
@@ -4184,6 +4184,11 @@ function setupFoot(d) {
 /* The Approver's page (5 Dec 2026): the decision first. A system it posts to that isn't connected leads, as a warning, and counts as a risk. One line for the practice run, its cases on request. One style for names, plain text. Settings, systems and the platform's checks sit folded under the buttons. */
 const slackOff = (d) => dT(d).blocks.some((b) => b.id === 'post') && has(d, 'post') && sysDown('slack');
 /* 12 Dec 2026 (walk): whose draft it is, and who sent it when someone else pressed Deploy to live. The same words lead the Approver's Needs you row. */
+/* Why the person reading can't decide a waiting Deploy to live: the first rule the approval gate refuses them by, in the platform's words (walk, 12 Dec 2026). Alice is an Operator, so only an Approver decides it, and she reads that she sent it when she did. An Approver who made or sent it reads "You can’t approve your own draft." or "You sent it, so you can’t approve it." in the app. */
+function waitLine(d) {
+  const sender = d.sentBy || d.by || 'Alice';
+  return `Waiting for an Approver. ${sender === 'Alice' ? 'You sent it, and only an Approver can decide it.' : 'Only an Approver can decide it.'}`;
+}
 const dFrom = (d) => `Deploy to live, from ${d.by}’s draft${d.sentBy && d.sentBy !== d.by ? `, sent by ${d.sentBy}` : ''}`;
 function setupView(k) {
   const d = W.dw[k];

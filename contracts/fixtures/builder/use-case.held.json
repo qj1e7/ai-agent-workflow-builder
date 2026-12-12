@@ -16,6 +16,7 @@
     "at": "09:00",
     "time_zone": "Asia/Singapore",
     "owner_name": "Alice",
+    "starts_as": null,
     "held": "owner_removed",
     "held_words": "Not running: Alice is no longer on the People list. An Operator can take it over by saving the schedule."
   },

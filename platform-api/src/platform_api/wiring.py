@@ -1234,6 +1234,7 @@ async def build(settings: Settings) -> Services:
         deploys,
         settings.team_time_zone.key,
         places=places,
+        schedules=schedules,
     )
     changes.when_draft_changed(planner_deploys.draft_changed)
     drafted.serve_side(changes)

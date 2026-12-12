@@ -7,6 +7,7 @@ from platform_api.builder.cards import VERSION_CHECKER_ID
 from platform_api.builder.checks_before_deploy import fix_first
 from platform_api.builder.deploys import TEST_FAILED, never_live
 from platform_api.builder.drafted_views import CheckView, DeployView, MovedSystemView
+from platform_api.builder.drafted_workflows import WAITING as WAITS_FOR_AN_APPROVER
 from platform_api.builder.layout import LayoutPlan, PlannedAgent, lay_out
 from platform_api.builder.lifecycle import RESTORE_WINDOW
 from platform_api.builder.models import (
@@ -40,7 +41,6 @@ from platform_api.builder.n8n_draft import (
     check_draft,
 )
 from platform_api.builder.planner_deploys import DEPLOYING, PlannerDeployView
-from platform_api.builder.planner_deploys import WAITING as WAITS_FOR_AN_APPROVER
 from platform_api.builder.redeploys import CHANGED_IN_N8N, NOTHING_MOVED, DeployAgainView
 from platform_api.builder.redeploys import DEPLOYING as DEPLOYING_AGAIN
 from platform_api.builder.redeploys import WAITING as WAITS_FOR_AN_APPROVER_AGAIN

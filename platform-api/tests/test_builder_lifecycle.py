@@ -510,6 +510,7 @@ MONDAYS_AT_NINE = {
     "at": "09:00",
     "time_zone": "Asia/Singapore",
     "owner_name": "Alice",
+    "starts_as": "alice",
     "held": None,
     "held_words": None,
 }

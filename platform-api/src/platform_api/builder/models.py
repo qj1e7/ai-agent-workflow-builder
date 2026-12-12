@@ -227,8 +227,16 @@ class UseCaseSchedule(WireModel):
     at: ClockTime
     time_zone: str
     owner_name: str | None = Field(
-        description="The name of the schedule owner. Its scheduled runs start as them. Null for a "
-        "schedule nobody saved in the Portal, such as one set in n8n's editor."
+        description="The name of the schedule owner, who last saved it in the Portal or changed "
+        "its time in the sandbox. Every scheduled run is their work too, so they can never "
+        "approve one. Null for a schedule nobody saved in the Portal, such as one set in n8n's "
+        "editor."
+    )
+    starts_as: UserId | None = Field(
+        default=None,
+        description="Who a scheduled run starts as: whoever put the version in use live (D5). "
+        "Null for a draft, which starts none until someone deploys it, and for a version whose "
+        "publisher the platform doesn't know, whose runs are refused.",
     )
     held: ScheduleHold | None = Field(
         default=None,
@@ -1253,10 +1261,13 @@ class DraftList(WireModel):
 FixReason = Literal["cant_run", "not_deployed", "system_moved", "changed_in_n8n"]
 
 
-def off_workflows(views: Iterable[UseCaseView]) -> set[UseCaseId]:
-    """The workflows that start no run until a person acts. A run that stopped waits out of
-    Needs you while its workflow is one, since the workflow's own state says what to do."""
-    return {UseCaseId(view.use_case_id) for view in views if view.state in OFF}
+def stops_wait_in(views: Iterable[UseCaseView]) -> set[UseCaseId]:
+    """The workflows whose stopped run waits out of Needs you, since the workflow's own state says
+    what comes next: one that starts no run until a person acts, and a draft whose Deploy to live
+    waits for an Approver, which tests it again before it goes live (walk, 12 Dec 2026)."""
+    return {
+        UseCaseId(view.use_case_id) for view in views if view.state in OFF or view.deploy_waiting
+    }
 
 
 def fix_of(view: UseCaseView, operator: bool) -> FixReason | None:

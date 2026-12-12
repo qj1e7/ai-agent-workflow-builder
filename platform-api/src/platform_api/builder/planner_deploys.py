@@ -38,11 +38,13 @@ from platform_api.builder.deploys import (
 )
 from platform_api.builder.drafted_views import CheckView, DeployView, check_views
 from platform_api.builder.drafted_workflows import (
+    AN_APPROVER,
     BEFORE_THE_MOVE,
     NotFound,
     Refused,
     SideApproval,
     deploy_view,
+    waiting_words,
 )
 from platform_api.builder.explain import WorkflowExplained, view_of
 from platform_api.builder.held_before import held_before
@@ -79,7 +81,6 @@ OURS: Final = "uc_"
 """How a workflow's id starts (`new_id("uc")`): a deploy approval filed under one is a Planner
 layout's."""
 
-WAITING: Final = "Waiting for an Approver. You can’t approve your own draft."
 DEPLOYING: Final = "It’s being deployed to live now."
 NO_N8N: Final = "This platform isn’t connected to n8n, so nothing can go live."
 CHANGED: Final = "It changed since Deploy to live was pressed, so it never went live."
@@ -209,14 +210,14 @@ class PlannerDeploys:
         await self._approvals.replace_waiting(use_case_id)
         await self._deploys.follow(use_case_id)
 
-    async def view(self, use_case_id: str) -> PlannerDeployView | None:
+    async def view(self, use_case_id: str, viewer: Principal) -> PlannerDeployView | None:
         """None for a workflow that is not a Planner layout, or is deleted."""
         async with self._db.connection("builder") as conn:
             layout = await _layout(conn, use_case_id)
             if layout is None:
                 return None
             held = await held_before(conn, use_case_id)
-        return await self._viewed(layout, None if held is None else held.words)
+        return await self._viewed(layout, None if held is None else held.words, viewer)
 
     async def press(
         self, use_case_id: str, person: Principal, drawn: str | None = None
@@ -230,7 +231,7 @@ class PlannerDeploys:
             if layout is None:
                 return NotFound()
             held = await held_before(uow.conn, use_case_id)
-            view = await self._viewed(layout, None if held is None else held.words)
+            view = await self._viewed(layout, None if held is None else held.words, person)
             if not view.can_deploy:
                 return Refused(view.why_not_deploy or DEPLOYING)
             if drawn is not None and drawn != workflow_digest(layout.document):
@@ -246,11 +247,13 @@ class PlannerDeploys:
                 ),
                 person,
             )
-        found = await self.view(use_case_id)
+        found = await self.view(use_case_id, person)
         assert found is not None
         return found
 
-    async def _viewed(self, layout: Layout, held: str | None) -> PlannerDeployView:
+    async def _viewed(
+        self, layout: Layout, held: str | None, viewer: Principal
+    ) -> PlannerDeployView:
         latest = await self._deploys.latest(layout.use_case_id)
         going = await self._deploys.going(layout.use_case_id)
         off = await self._deploys.approval_off() is not None
@@ -260,7 +263,7 @@ class PlannerDeploys:
         elif held is not None:
             why_not = held
         elif going is not None and going.state == "waiting" and not off:
-            why_not = WAITING
+            why_not = await self._waiting(going, layout, viewer)
         elif going is not None and going.state != "waiting" and not going.gave_up:
             why_not = DEPLOYING
         checks: tuple[Check, ...] = ()
@@ -282,6 +285,18 @@ class PlannerDeploys:
                 for s in approval_steps(layout.document)
             ],
             checks=check_views(checks),
+        )
+
+    async def _waiting(self, going: Deploy, layout: Layout, viewer: Principal) -> str:
+        """The waiting line for this person, from the gate's own answer to whether they may
+        decide the request the deploy waits on."""
+        state = None if going.approval_id is None else await self._approvals.get(going.approval_id)
+        if state is None:
+            return AN_APPROVER
+        return waiting_words(
+            await self._approvals.why_not(state, viewer),
+            made=viewer.user_id == layout.owner,
+            sent=viewer.user_id == going.pressed_by,
         )
 
     async def _checks(self, layout: Layout) -> tuple[Check, ...]:

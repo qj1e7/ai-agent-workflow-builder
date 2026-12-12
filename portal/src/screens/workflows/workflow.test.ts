@@ -947,9 +947,21 @@ describe('who says yes', () => {
   })
 
   it('keeps the whole rule one tap away: the owner, a run’s starter and whoever retries it can’t say yes to it', () => {
-    expect(ownWorkRule(null)).toBe('Nobody approves their own work. The workflow’s owner, whoever starts a run and whoever retries it can’t approve that run.')
-    expect(ownWorkRule({ owner_name: 'Carol' })).toMatch(/ A scheduled run starts as Carol\.$/)
-    expect(ownWorkRule({ owner_name: null }), 'a schedule set in n8n has no owner').toBe(ownWorkRule(null))
+    const rule = 'Nobody approves their own work. The workflow’s owner, whoever starts a run and whoever retries it can’t approve that run.'
+    expect(ownWorkRule({ state: 'on', schedule: null }, nameOf)).toBe(rule)
+    expect(ownWorkRule({ state: 'on', schedule: { owner_name: 'Carol', starts_as: 'carol' } }, nameOf)).toBe(`${rule} A scheduled run starts as Carol.`)
+    expect(ownWorkRule({ state: 'on', schedule: { owner_name: null, starts_as: 'carol' } }, nameOf), 'a schedule set in n8n has no owner').toBe(`${rule} A scheduled run starts as Carol.`)
+  })
+
+  it('names whoever put the version in use live as a scheduled run’s starter, and a schedule’s owner as a party too (walk, 12 Dec 2026)', () => {
+    const rule = 'Nobody approves their own work. The workflow’s owner, whoever starts a run and whoever retries it can’t approve that run.'
+    expect(ownWorkRule({ state: 'on', schedule: { owner_name: 'Carol', starts_as: 'alice' } }, nameOf), 'Alice deployed Carol’s draft (D5)').toBe(
+      `${rule} A scheduled run starts as Alice. Carol, who set its schedule, can’t approve it either.`,
+    )
+    expect(ownWorkRule({ state: 'draft', schedule: { owner_name: 'Alice', starts_as: null } }, nameOf), 'a draft runs nothing until someone deploys it').toBe(
+      `${rule} Once it’s live, a scheduled run starts as whoever deployed it.`,
+    )
+    expect(ownWorkRule({ state: 'on', schedule: { owner_name: 'Alice', starts_as: null } }, nameOf), 'a version whose publisher nobody knows starts no run').toBe(rule)
   })
 })
 

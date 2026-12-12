@@ -16,6 +16,7 @@
     "at": "09:00",
     "time_zone": "Asia/Singapore",
     "owner_name": "Alice",
+    "starts_as": null,
     "held": null,
     "held_words": null
   },
