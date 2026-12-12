@@ -4178,9 +4178,9 @@ async function dDone(k) {
   const typed = !d.vals.time;
   /* 12 Dec 2026 (walk): Done compares the copy with the revision it was opened from. The sketch's only sandbox edit is the time typed
      there, so a copy with its time already set reads back the same: nothing is kept, and the copy stays open. Sticky notes, where
-     blocks sit and the workflow's time zone are laid out again, so a copy that changed only those (tidied) reads back the same too, and
-     Done names the ones that changed as not kept, in one line. */
-  if (!typed) { toast(d.tidied ? 'Nothing changed yet. Sticky notes and where blocks sit aren’t kept.' : 'Nothing changed yet.'); return null; }
+     blocks sit and the time zone are laid out again, so a copy that changed only those (tidied) reads back the same too, and
+     Done names the ones that changed as not kept, in one line, and leads with "Nothing to save." because she did change something. */
+  if (!typed) { toast(d.tidied ? 'Nothing to save. Sticky notes and where blocks sit aren’t kept.' : 'Nothing changed yet.'); return null; }
   d.vals.time = { value: '9:00', src: 'You typed it in the sandbox' };
   return redraft(d, ['Reading it back from the sandbox', ...RESTEPS], 'Read back from the sandbox. You set the run time there, to 9:00.');
 }
@@ -4934,7 +4934,7 @@ Object.assign(TASKS, {
       refresh();
       await wait(1200);
       W.dw[k].tidied = true;
-      toast('In the sandbox, you moved a block and wrote on the Sticky Note.');
+      toast('In the sandbox, you moved a block and wrote on a sticky note.');
       await wait(2200);
       await tap($('[data-ddone]', lastDraft()));
       await dDone(k);
