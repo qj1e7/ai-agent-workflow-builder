@@ -8,7 +8,7 @@ A scenario names, for each block that reads a source, how it is served:
 
 - recorded: a recorded sample as it is (recorded_samples.py);
 - varied: a recorded sample that code varies, for odd data;
-- empty: nothing, for nothing new;
+- empty: nothing, for nothing new, unless a Version checker decides what is new;
 - not_found: a source that is not found;
 - too_slow: a source that drops the connection, which plays a timeout (spike S5).
 
@@ -35,7 +35,7 @@ from pydantic import Field, JsonValue, model_validator
 from platform_api.orchestration.ask_steps import guarded_by_asks
 from platform_api.orchestration.mock_setup import BlockMode, Mode
 from platform_api.orchestration.n8n import START_NAME, START_TYPE
-from platform_api.orchestration.n8n_calls import NODE_WRITES
+from platform_api.orchestration.n8n_calls import NODE_WRITES, release_of
 from platform_api.orchestration.node_classes import NODE_CLASSES, Mock, OnType, Runs
 from platform_api.orchestration.pack_defaults import parameters_as_n8n_runs
 from platform_api.orchestration.recorded_samples import (
@@ -97,7 +97,8 @@ POINT: Final[Mapping[ScenarioKind, Serve]] = {
     "timeout": "too_slow",
     "odd_data": "varied",
 }
-"""The play a kind is about. A scenario where no block can play it is not tried."""
+"""The play a kind is about. A scenario where no block can play it is not tried. A version whose
+Version checker decides what is new plays nothing new there instead (`_point`)."""
 NEEDS_A_READ: Final = frozenset({"nothing_new", "source_not_found", "timeout", "odd_data"})
 STEERED: Final[frozenset[Mock]] = frozenset({"github"})
 """The mocks a simulation steers for each scenario. Any other mock answers one way."""
@@ -394,6 +395,29 @@ def out_of_reach(version: Mapping[str, Any], plan: SimulationPlan) -> dict[str, 
     return behind
 
 
+def _decides_what_is_new(block: PlanBlock) -> bool:
+    """Whether the block is a Version checker, whose answer says whether the newest release is
+    newer, as the gateway gives it (`release_compared`)."""
+    if block.role != "agent":
+        return False
+    given = block.parameters.get("inputs")
+    rows = cast(Mapping[str, Any], given).get("input") if isinstance(given, Mapping) else None
+    listed = cast(list[object], rows) if isinstance(rows, list) else []
+    named = [cast(Mapping[str, Any], row) for row in listed if isinstance(row, Mapping)]
+    inputs = {str(row.get("name")): str(row.get("value")) for row in named}
+    return release_of(str(block.parameters.get("agent") or ""), inputs) is not None
+
+
+def _point(kind: ScenarioKind, plan: SimulationPlan) -> Serve | None:
+    """The play the kind is about at the reads, or None when no read plays it. A live release
+    check with no new release reads the newest one, and its Version checker finds nothing newer,
+    so nothing new is played there: every read as recorded, and the checker proposes nothing
+    (I27). Served empty, the run would end at the read."""
+    if kind == "nothing_new" and any(_decides_what_is_new(b) for b in plan.agents):
+        return None
+    return POINT.get(kind)
+
+
 def kinds_that_apply(plan: SimulationPlan) -> tuple[ScenarioKind, ...]:
     """A version with no Ask for a yes gets no "Approver says no". A version that reads no source
     gets none of the kinds about what a source answers, and one whose reads no allow list covers
@@ -420,10 +444,10 @@ def _template_play(
     kind: ScenarioKind, block: PlanBlock, plan: SimulationPlan, samples: RecordedSamples
 ) -> Play:
     """The kind's own play where the block can play it, else as recorded. Nothing new empties
-    every read. When no read can play the kind, each one that may is asked to, so staging lists
-    each as not tried."""
+    every read, unless a Version checker plays it. When no read can play the kind, each one that
+    may is asked to, so staging lists each as not tried."""
     sample = None if block.answer is None else samples.for_block(block.name, block.answer).id
-    point = POINT.get(kind)
+    point = _point(kind, plan)
     if point is None:
         return Play(serve="recorded", sample=sample)
     nobody = all(_cannot(b, point) is not None for b in plan.reads)
@@ -437,7 +461,7 @@ def _template_play(
 
 def _template_reply(kind: ScenarioKind, plan: SimulationPlan, block: PlanBlock) -> Reply:
     if kind == "nothing_new":
-        return Reply(items=[])
+        return Reply(items=[SAMPLE_REPLY] if _decides_what_is_new(block) else [])
     first = plan.agents[0].name == block.name
     proposes = plan.having("ask") and not plan.having("propose") and first
     return Reply(items=[SAMPLE_REPLY], proposes=[SAMPLE_CHANGE] if proposes else [])
@@ -505,9 +529,12 @@ def _play_problems(name: str, block: PlanBlock, play: Play, samples: RecordedSam
     return []
 
 
-def _kind_problem(kind: ScenarioKind, serves: Sequence[Serve]) -> str | None:
+def _kind_problem(kind: ScenarioKind, serves: Sequence[Serve], plan: SimulationPlan) -> str | None:
     said = f"“{KIND_SAID[kind]}”"
     match kind:
+        case "nothing_new" if _point(kind, plan) is None:
+            if any(s != "empty" for s in serves) and any(s != "recorded" for s in serves):
+                return f"{said} serves every read empty, or every read as recorded."
         case "nothing_new" if any(s != "empty" for s in serves):
             return f"{said} serves every read empty."
         case "source_not_found" | "timeout":
@@ -546,7 +573,7 @@ def check(spec: ScenarioSpec, plan: SimulationPlan, samples: RecordedSamples) ->
         problems.append("Only “Source too slow” plays an agent as too slow.")
     filled = _filled(spec, plan, samples)
     serves: list[Serve] = [filled.reads[b.name].serve for b in plan.reads]
-    problem = _kind_problem(spec.kind, serves)
+    problem = _kind_problem(spec.kind, serves, plan)
     if problem is not None:
         problems.append(problem)
     github = {
@@ -650,7 +677,7 @@ def stage(spec: ScenarioSpec, plan: SimulationPlan, samples: RecordedSamples) ->
     """A scenario the check took, as the gateway, mock GitHub and the copy's pins play it. A
     block that can't play what the scenario is about is listed as not tried."""
     filled = _filled(spec, plan, samples)
-    point = POINT.get(spec.kind)
+    point = _point(spec.kind, plan)
     answers: dict[str, BlockAnswer] = {}
     pins: dict[str, list[dict[str, Any]]] = {}
     github: GitHubPlay | None = None

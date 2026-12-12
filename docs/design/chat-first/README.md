@@ -651,3 +651,9 @@ A value shows only where it is never secret: a condition's comparison, in n8n's 
 Where to click: Tours, "Bob approves a fixed change".
 
 New words: "Fix it for me changed “Newer?”: the check is “is true” again.", and for the other settings a fix may change, "the value the check compares with", "what the check reads", "a field’s value", "the place it reads", "the place it proposes in", "the title", "the text", "the subject", "it posts …" for a Tell, "the agent’s input", "the address", "a query value", "the owner", "the repository" and "the message", each followed by "is …" where its value may show, else "changed", or "was removed".
+
+## A change whose details can't be read, 13 Dec 2026 (I27)
+
+A change's practice result counts only once the platform can read the workflow's details: which of its agents can propose a change. When it can't, nothing runs on practice systems, so the change no longer says "Trying it on practice systems." beside Deploy to live. It says why Deploy to live waits. The page reads the change again every few seconds, and each read tries again, so the person has nothing to press. Deploy to live stays refused until the details can be read. The sketch doesn't draw this state, as it draws a change after Done only once it is checked.
+
+New words: "The platform can’t read this workflow’s details right now, so Deploy to live waits. It tries again by itself."

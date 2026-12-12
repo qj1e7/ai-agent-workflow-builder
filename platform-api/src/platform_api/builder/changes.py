@@ -155,6 +155,10 @@ CHECKED: Final = f"{CHECKED_ONLY} Deploy it to live when it’s ready."
 """Said only to someone who can press Deploy to live now, of a change no scenario failed. Else
 the reason beside it says why not (`checked_said`)."""
 SENT: Final = "Waiting for an Approver."
+CANT_READ_DETAILS: Final = (
+    "The platform can’t read this workflow’s details right now, so Deploy to live waits. It tries "
+    "again by itself."
+)
 APPROVED: Final = "Approved. Trying it with a test run, which writes nothing."
 APPROVAL_OFF: Final = (
     "Deploying to live with approval off. Trying it with a test run, which writes nothing."
@@ -339,11 +343,18 @@ ON_ITS_WAY: Final[Mapping[str, ChangeState]] = {
 """A change's state while its deploy says where it stands, until the change keeps the outcome."""
 
 
-def practising(simulation: SimulationView) -> bool:
-    """Whether a change's candidate is still to be tried on practice systems: its try runs, or it
-    has none on the facts as they are now, as one an older grade graded, which its next read
-    tries again. Deploy to live waits for either, as it does for a fresh change's."""
-    return simulation.state in ("running", "not_started")
+def practice_waits(simulation: SimulationView) -> str | None:
+    """Why Deploy to live waits for the candidate's practice, or None when it doesn't. Its try
+    runs, as a fresh change's does, or it has no try on the facts as they are now. One an older
+    grade graded runs again at the change's first read, so only one whose facts can't be read
+    now stays that way, and each read tries again (I27)."""
+    match simulation.state:
+        case "running":
+            return SIMULATING
+        case "not_started":
+            return CANT_READ_DETAILS
+        case _:
+            return None
 
 
 def change_state(row: ChangeRow, simulating: bool) -> ChangeState:
@@ -1081,9 +1092,11 @@ class Changes:
             found = await _row(uow.conn, change_id, lock=True)
             assert found is not None
             locked = await self._with_deploy(found)
-            state = change_state(locked, await self._simulating(locked))
+            waits = await self._practice_waits(locked)
+            state = change_state(locked, waits is not None)
             checks = await self._checks(locked, state)
-            if (why := await self._why_not_deploy(locked, state, checks, person)) is not None:
+            why = await self._why_not_deploy(locked, state, checks, person, waits)
+            if why is not None:
                 return Refused(why)
             assert locked.document is not None and locked.digest is not None
             if workflow_digest(locked.document) != locked.digest:
@@ -1382,11 +1395,17 @@ class Changes:
         return await version_checks(self._places, row.document, await self._report(row))
 
     async def _why_not_deploy(
-        self, row: ChangeRow, state: ChangeState, checks: Sequence[Check], person: Principal
+        self,
+        row: ChangeRow,
+        state: ChangeState,
+        checks: Sequence[Check],
+        person: Principal,
+        waits: str | None,
     ) -> str | None:
-        """Why Deploy to live can't be pressed now, as `person` reads it. While its deploy waits
-        for an Approver, a press goes at once only once approval is off, and one whose step gave
-        up tries again."""
+        """Why Deploy to live can't be pressed now, as `person` reads it. `waits` is why it waits
+        for the candidate's practice (`practice_waits`). While its deploy waits for an Approver,
+        a press goes at once only once approval is off, and one whose step gave up tries
+        again."""
         deploy = row.deploy
         if state in GOES_LIVE:
             async with self._db.connection("builder") as conn:
@@ -1406,7 +1425,7 @@ class Changes:
             case "open":
                 return DONE_FIRST
             case "read_back":
-                return SIMULATING
+                return waits or SIMULATING
             case "checked" if row.grade != "can_run":
                 return await self._flagged(row, person)
             case "checked":
@@ -1511,10 +1530,10 @@ class Changes:
             return []
         return await self._refinements.fixed(row.change_id, row.digest)
 
-    async def _simulating(self, row: ChangeRow) -> bool:
+    async def _practice_waits(self, row: ChangeRow) -> str | None:
         if row.digest is None:
-            return False
-        return practising(await self._simulations.view(row.digest, False))
+            return None
+        return practice_waits(await self._simulations.view(row.digest, False))
 
     async def _catch_up(self, row: ChangeRow) -> None:
         """A checked change's practice result that an older rule graded, or that it never got, is
@@ -1619,7 +1638,8 @@ class Changes:
     async def _view_of(self, row: ChangeRow, viewer: Principal) -> ChangeView:
         await self._catch_up(row)
         simulation = None if row.digest is None else await self._simulations.view(row.digest, False)
-        state = change_state(row, simulation is not None and practising(simulation))
+        waits = None if simulation is None else practice_waits(simulation)
+        state = change_state(row, waits is not None)
         names = await self._approvals.names([row.opened_by])
         yours = viewer.user_id == row.opened_by
         editor = None if self._editors is None else self._editors.editor_url
@@ -1630,7 +1650,7 @@ class Changes:
             changes = changes_between(base, row.document)
         operator = Role.OPERATOR in viewer.roles
         checks = await self._checks(row, state)
-        why_not_deploy = await self._why_not_deploy(row, state, checks, viewer)
+        why_not_deploy = await self._why_not_deploy(row, state, checks, viewer, waits)
         can_deploy = operator and why_not_deploy is None
         deploy = row.deploy
         return ChangeView(
