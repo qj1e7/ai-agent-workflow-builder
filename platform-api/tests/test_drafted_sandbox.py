@@ -702,6 +702,68 @@ async def test_done_with_nothing_changed_keeps_no_revision(lab: Lab):
     assert lab.sandbox.spaces == {workflow_id: "alice@example.test"}, "hers to change"
 
 
+def wrote_on_the_sticky_note(document: dict[str, Any]) -> None:
+    note = next(n for n in document["nodes"] if n["type"] == "n8n-nodes-base.stickyNote")
+    note["parameters"]["content"] += "\nAsk Bob first."
+
+
+def moved_a_block(document: dict[str, Any]) -> None:
+    for node in document["nodes"]:
+        if node["name"] == "Read new releases":
+            node["position"] = [node["position"][0] + 200, node["position"][1] + 100]
+
+
+@pytest.mark.parametrize(
+    ("edits", "said"),
+    [
+        ((wrote_on_the_sticky_note,), "Nothing changed yet. Sticky notes aren’t kept."),
+        ((moved_a_block,), "Nothing changed yet. Where blocks sit isn’t kept."),
+        (
+            (wrote_on_the_sticky_note, moved_a_block),
+            "Nothing changed yet. Sticky notes and where blocks sit aren’t kept.",
+        ),
+    ],
+)
+async def test_done_with_only_what_the_platform_lays_out_again_says_it_isn_t_kept(
+    lab: Lab, edits: tuple[Any, ...], said: str
+):
+    """Review of #463: Alice wrote on the Sticky Note or moved a block and pressed Done. The
+    layout puts both back as they were, so nothing is kept, and Done says what isn't, never a
+    plain "Nothing changed yet." for what she did (principles 4 and 7)."""
+    view = await lab.answer(await lab.start())
+    workflow_id = (await lab.open(view))["sandbox"]["workflow_id"]
+    for edit in edits:
+        edit(lab.sandbox.held[workflow_id])
+
+    done = await lab.call(
+        "alice", "POST", f"/api/v1/drafted-workflows/{view['drafted_id']}/n8n/done"
+    )
+
+    assert (done.status_code, done.json()["detail"]) == (409, said)
+    after = await lab.read(view["drafted_id"])
+    assert (after["revision"], after["in_n8n"]["revision"]) == (view["revision"], view["revision"])
+    assert lab.sandbox.spaces == {workflow_id: "alice@example.test"}, "hers to change"
+
+
+async def test_done_with_only_a_key_picked_keeps_a_revision_that_says_it_isn_t_kept(lab: Lab):
+    """A key Alice picked in n8n runs as before once the platform's keys go back on, but she did
+    it, so Done keeps a revision whose card says the key isn't kept, never "Nothing changed yet."
+    """
+    view = await lab.answer(await lab.start())
+    workflow_id = (await lab.open(view))["sandbox"]["workflow_id"]
+    for node in lab.sandbox.held[workflow_id]["nodes"]:
+        if node["name"] == "Propose a ticket":
+            node["credentials"] = {"jiraSoftwareCloudApi": {"id": "my-own", "name": "Mine"}}
+
+    done = await lab.done(view, touch=False)
+
+    assert done["revision"] == view["revision"] + 1
+    assert done["notes"] == [
+        "The key picked on “Propose a ticket” in n8n isn’t kept. The platform puts on only the "
+        "keys it may use."
+    ]
+
+
 async def test_done_reads_a_copy_n8ns_editor_saved_with_its_defaults_left_out(lab: Lab):
     """n8n's editor leaves the Read's source out as it saves, since it is at its default. Done
     still finds the repository where a repository goes (walkthrough 3 Dec, blocker 1)."""
