@@ -58,15 +58,20 @@ export function casesInOrder(cases: readonly SimulatedCaseView[]): SimulatedCase
   return [...cases].sort((a, b) => ORDER[a.verdict] - ORDER[b.verdict])
 }
 
+/** Whether every case was tried and passed. The platform's `tried` leaves out the cases it couldn't try, so the cases decide. */
+export const allPassed = (simulation: SimulationView): boolean => simulation.cases.length > 0 && simulation.cases.every((c) => c.verdict === 'passed')
+
 /**
- * The one line the Approver's page leads the practice run with: all of it passed, or how many cases failed. A case no block could play
- * is not a pass, so it never counts toward "all". Null until there is a result.
+ * The one line the Approver's page leads the practice run with: all of it passed, or how many cases did, or failed. A case no block
+ * could play is not a pass, so it is counted and named, and never hides behind "all". Null until there is a result.
  */
 export function practiceLine(simulation: SimulationView): string | null {
   if (simulation.state !== 'done') return null
   if (simulation.tried === 0) return 'Practice run: no case could be tried.'
-  const failed = simulation.cases.filter((c) => c.verdict === 'failed').length
-  if (failed > 0) return `Practice run: ${String(failed)} of ${plural(simulation.tried, 'case')} failed`
-  if (simulation.passed === simulation.tried) return simulation.tried === 1 ? 'Practice run: the case passed' : `Practice run: all ${String(simulation.tried)} cases passed`
-  return `Practice run: ${String(simulation.passed)} of ${plural(simulation.tried, 'case')} passed`
+  const count = (verdict: SimulatedCaseView['verdict']) => simulation.cases.filter((c) => c.verdict === verdict).length
+  const of = plural(simulation.cases.length, 'case')
+  if (allPassed(simulation)) return simulation.cases.length === 1 ? 'Practice run: the case passed' : `Practice run: all ${of} passed`
+  const failed = count('failed')
+  const untried = count('not_tried')
+  return `Practice run: ${failed > 0 ? `${String(failed)} of ${of} failed` : `${String(count('passed'))} of ${of} passed`}${untried > 0 ? `, ${String(untried)} not tried` : ''}`
 }

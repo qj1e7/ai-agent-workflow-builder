@@ -289,6 +289,8 @@ The decision: Operators build any workflow, with the AI's help. The one approval
 
 ### The Approver's page, redrawn 6 Dec 2026 (W16a)
 
+The order and headings here are replaced by "The Approver's page in three rows" below (I2, 7 Dec 2026).
+
 The team lead called the first page ugly. New order: the title and pill; a warning when a system the workflow posts to or changes isn't connected ("Slack isn’t connected, so it won’t post anything yet.", Teams in the app), which also counts as a risk; In short in plain words with no grey chips; one line "Practice run: all 6 cases passed" with See cases (a failed case shows the line plainly and opens the list); "Deploy to live still runs the real test, which writes nothing."; What looks risky with the one line on whether a run waits for an Approver; then Decline and "Approve and deploy"; then one folded "Details" with What it reads and changes, Settings and What the platform added and checked. No service address, account or key renewal shows. The six practice cases have plain names everywhere: Normal run, Nothing new to report, Source can’t be found, Source too slow, An Approver says no, Unusual data.
 
 Where to click: play "Bob approves a draft" for the page, and "Bob opens a draft, Slack not added" for the warning.
@@ -502,6 +504,18 @@ Where to click: draft "React releases to Slack", one of the sample drafts, then 
 
 New words: "facebook/react moved to react/react.", "I can’t check facebook/react. GitHub says that repository moved, but its new address couldn’t be read.", and the same start before GitHub's own two lines, "GitHub is limiting how often we can ask it. Try again later." and "GitHub refused the read. Check GitHub’s key on Settings, Systems."
 
+## The Approver's page in three rows, 7 Dec 2026 (I2)
+
+The team lead found the page too wordy. The badge alone says "Needs your approval". Under the title stand three rows, When, Does and Changes, built by code from the version being approved. Changes names every write, then "Nothing else.", or says "Nothing.". Then two ticks, "Nothing looks risky." and "Practice run: all 6 cases passed", then Decline and "Approve and deploy". Who approves each run moves into Details with the rest. The rows have one text size and the labels one muted size, with no heading above Details.
+
+A risk is never hidden: each one is a line of its own in place of the tick.
+
+The practice tick means every case passed. When a case failed or couldn't be tried, the line stands with no tick and the cases stay open under it.
+
+Where to click: play "Bob approves a draft" for the page, and "Bob opens a draft, Slack not added" for a risk in place of the tick.
+
+New words: "When", "Does", "Changes", "Nothing else.", "Practice run: 5 of 6 cases passed, 1 not tried" and "Practice run: 1 of 6 cases failed, 1 not tried". The last two are the app's, as the sample drafts pass every case.
+
 ## Test run on every draft, 9 Dec 2026 (ADR 0061, amended, I6)
 
 An Operator may press Test run on a draft before Deploy to live. It tries the draft's practice cases again on practice systems, writes nothing, and puts the new result where the last one was. It stands beside Deploy to live on a drafted workflow's card, and on a Planner draft's page and panel. Deploy to live stays the one main button.
@@ -511,3 +525,15 @@ Test run shows only when a press would start one. It goes while a try is going, 
 Where to click: draft one of the sample drafts as Alice, answer its questions, then press Test run. Press Deploy to live, and Test run is gone.
 
 New words: none on the sketch. A press that comes too late says "It’s on its way to live, so its practice result stays as it is." or "Deploy to live tested it since, so it isn’t tried on practice systems again."
+
+## Edit a Planner-built draft in the sandbox, 12 Dec 2026 (ADR 0058, I1)
+
+A draft the Planner laid out offers Edit in the sandbox beside Deploy to live, for an Operator with n8n access. The app shows it on the draft's page. The copy holds the draft's own blocks, and nothing about a live version is said, since there is none. Done keeps the copy as the draft's next version, tries it on practice systems and says which version it kept. The panel leaves with the copy, so the line is the page's own message.
+
+- A version that can't run on the platform is refused at Done, with why, and the copy stays open to fix.
+- A Deploy to live that waits for an Approver ends at Done, since it asked about the version before. Opening the copy changes nothing.
+- Everyone who edited the draft is a party to its Deploy to live, so none of them can approve it.
+
+Where to click: view as "Alice, with n8n access", set up a release check from Home, then press Edit in the sandbox and Done in the sandbox on its card.
+
+New words: "Kept as version 2 of the draft. Deploy it to live when it’s ready." The refusal at Done and "Open in your sandbox copy." are the words a live workflow's change has.

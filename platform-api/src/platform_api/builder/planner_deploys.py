@@ -51,6 +51,7 @@ from platform_api.builder.models import ApprovalStepView
 from platform_api.builder.n8n_draft import approval_steps
 from platform_api.builder.sweep import grading_mark
 from platform_api.builder.templates import AGENT_CARDS
+from platform_api.builder.use_case_simulations import UseCaseSimulations
 from platform_api.builder.versions import authors_from, run_digest
 from platform_api.builder.workflow_report import SetUp, WorkflowReport, workflow_report
 from platform_api.db import Connection, Database, hold_workflow, json
@@ -139,7 +140,8 @@ class Moving(Protocol):
 
 @dataclass(frozen=True)
 class Layout:
-    """A Planner layout's version 1 as the builder keeps it."""
+    """A Planner layout's version in use as the builder keeps it: version 1, or a later one made
+    in the sandbox while it was a draft (ADR 0058, amended 9 Dec 2026)."""
 
     use_case_id: str
     owner: UserId
@@ -155,7 +157,8 @@ class Layout:
     n8n_version_id: str | None
     authors: frozenset[UserId] = frozenset()
     """Everyone whose work the version also is, such as whoever saved its time on the draft's
-    page (I8): each is a party to its Deploy to live beside the owner and the presser."""
+    page (I8) and everyone who edited the draft in the sandbox (I1): each is a party to its
+    Deploy to live beside the owner and the presser."""
 
 
 class PlannerDeploys:
@@ -167,6 +170,7 @@ class PlannerDeploys:
         rules: Rules,
         n8n: Moving | None,
         places: Places | None = None,
+        simulations: UseCaseSimulations | None = None,
     ) -> None:
         self._db = db
         self._approvals = approvals
@@ -175,7 +179,7 @@ class PlannerDeploys:
         self._n8n = n8n
         self._places = places
         self._cards = CardLibrary(db)
-        self.side = PlannerApprovals(db, rules, deploys)
+        self.side = PlannerApprovals(db, rules, deploys, simulations)
         deploys.serve(self)
 
     async def deleted(self, use_case_id: str, by: UserId) -> None:
@@ -193,9 +197,10 @@ class PlannerDeploys:
 
     async def draft_changed(self, use_case_id: str) -> None:
         """A layout's request that waits for an Approver ends once its version changed, as a
-        schedule saved on the draft changes it (I8), and as a drafted workflow's new revision
-        ends one. Nobody is left a request for a version that would never go live, and the
-        Operator presses again to ask about the new one. One for the same version stays."""
+        schedule saved on the draft (I8) or Done in the sandbox (I1) changes it, and as a drafted
+        workflow's new revision ends one. Nobody is left a request for a version that would never
+        go live, and the Operator presses again to ask about the new one. One for the same
+        version stays."""
         going = await self._deploys.going(use_case_id)
         if going is None or going.subject_id != use_case_id or going.state != "waiting":
             return
@@ -437,11 +442,18 @@ class PlannerApprovals:
     """The deploy approval's side for a Planner layout, which the approval page and Home read
     through DraftedWorkflows (`ApprovalSide`): filed under the workflow's own id."""
 
-    def __init__(self, db: Database, rules: Rules, deploys: Deploys) -> None:
+    def __init__(
+        self,
+        db: Database,
+        rules: Rules,
+        deploys: Deploys,
+        simulations: UseCaseSimulations | None = None,
+    ) -> None:
         self._db = db
         self._rules = rules
         self._deploys = deploys
         self._cards = CardLibrary(db)
+        self._simulations = simulations
 
     def owns(self, drafted_id: str) -> bool:
         return drafted_id.startswith(OURS)
@@ -460,6 +472,9 @@ class PlannerApprovals:
             held=await self.held_now(state),
             after_yes=None,
             document=layout.document,
+            simulation=None
+            if self._simulations is None
+            else await self._simulations.of_version(layout.document),
         )
 
     async def held_now(self, state: SetUpState) -> str | None:
@@ -497,14 +512,15 @@ async def _explained(cards: CardLibrary, rules: Rules, layout: Layout) -> Workfl
 
 
 async def _layout(conn: Connection, use_case_id: str, deleted_too: bool = False) -> Layout | None:
-    """The Planner's layout, kept as version 1 with the cards it was laid out from. A drafted
-    workflow's version 1 has no cards, and one made in n8n has a maker there."""
+    """The Planner's layout, kept with the cards it was laid out from, which each edit of the
+    draft in the sandbox keeps. A drafted workflow's version has no cards, and one made in n8n
+    has a maker there."""
     row = await (
         await conn.execute(
             "SELECT u.use_case_id, u.owner, u.paused_at, u.paused_by, u.deleted_at,"
             " u.deleted_by, u.draft, u.changed_outside_at, u.changed_outside, u.engine,"
             " u.n8n_workflow_id, v.version, v.name, v.document, v.digest, v.n8n_version_id,"
-            " v.also"
+            " v.also, v.made, v.made_by"
             " FROM builder.use_cases u JOIN builder.use_case_versions v"
             " ON v.use_case_id = u.use_case_id AND v.version = u.current_version"
             " WHERE u.use_case_id = %s AND v.template = %s AND u.made_in_n8n_by IS NULL"
@@ -528,5 +544,14 @@ async def _layout(conn: Connection, use_case_id: str, deleted_too: bool = False)
         in_n8n=row["engine"] == "own",
         n8n_workflow_id=row["n8n_workflow_id"],
         n8n_version_id=row["n8n_version_id"],
-        authors=frozenset(a.by for a in authors_from(row["also"]) if a.by is not None),
+        authors=_authors(row),
     )
+
+
+def _authors(row: Mapping[str, Any]) -> frozenset[UserId]:
+    """Everyone the version names as its authors, and whoever made it through a sandbox copy,
+    whom a version kept before its authors held the editor names only as its maker."""
+    authors = {a.by for a in authors_from(row["also"]) if a.by is not None}
+    if row["made"] == "changed" and row["made_by"] is not None:
+        authors.add(UserId(row["made_by"]))
+    return frozenset(authors)

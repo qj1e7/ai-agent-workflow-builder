@@ -1179,7 +1179,13 @@ async def build(settings: Settings) -> Services:
     if builder.moves is not None:
         builder.moves.carried = deploys.fill_missing
     planner_deploys = PlannerDeploys(
-        db, deploy_approvals, deploys, builder, n8n.drafts, places=places
+        db,
+        deploy_approvals,
+        deploys,
+        builder,
+        n8n.drafts,
+        places=places,
+        simulations=use_case_simulations,
     )
     builder.when_deleted(planner_deploys.deleted)
     builder.when_draft_changed(planner_deploys.draft_changed)
@@ -1227,6 +1233,7 @@ async def build(settings: Settings) -> Services:
         settings.team_time_zone.key,
         places=places,
     )
+    changes.when_draft_changed(planner_deploys.draft_changed)
     drafted.serve_side(changes)
     BesideDeploys(db, changes, BuilderTries(builder), deploys)
     uses_model = settings.simulation is not None and settings.simulation.uses_model

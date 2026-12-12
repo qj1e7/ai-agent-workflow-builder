@@ -5665,7 +5665,7 @@
                 "type": "null"
               }
             ],
-            "description": "For a drafted workflow's deploy: the revision tried on practice systems, with each case's result, as the card showed it to the Operator. Null for a fix, a change or Deploy to live again, which have their own evidence."
+            "description": "For a drafted workflow's deploy or a Planner layout's: the version tried on practice systems, with each case's result, as the Operator saw it. Null for a fix, a change or Deploy to live again, which have their own evidence."
           },
           "systems": {
             "description": "Each system it uses, with the address and account the deploy record keeps. Empty for a fix or a change until they deploy the same way.",
@@ -10756,6 +10756,33 @@
           "moved"
         ],
         "title": "GitHubRepository",
+        "type": "object"
+      },
+      "GlanceRow": {
+        "additionalProperties": false,
+        "properties": {
+          "label": {
+            "enum": [
+              "When",
+              "Does",
+              "Changes"
+            ],
+            "title": "Label",
+            "type": "string"
+          },
+          "said": {
+            "items": {
+              "$ref": "#/components/schemas/Segment"
+            },
+            "title": "Said",
+            "type": "array"
+          }
+        },
+        "required": [
+          "label",
+          "said"
+        ],
+        "title": "GlanceRow",
         "type": "object"
       },
       "Grade": {
@@ -21837,6 +21864,14 @@
             "title": "Flags",
             "type": "array"
           },
+          "glance": {
+            "description": "When it runs, what it does and what it changes, in three rows the Approver's page leads with, built from its own blocks. Changes names every write, then Nothing else. Empty when the checker can't read it.",
+            "items": {
+              "$ref": "#/components/schemas/GlanceRow"
+            },
+            "title": "Glance",
+            "type": "array"
+          },
           "grade": {
             "$ref": "#/components/schemas/Grade",
             "description": "The safety checker's grade under today's rules."
@@ -21925,6 +21960,7 @@
           "grade",
           "in_short",
           "summary",
+          "glance",
           "risky",
           "reworded",
           "steps",

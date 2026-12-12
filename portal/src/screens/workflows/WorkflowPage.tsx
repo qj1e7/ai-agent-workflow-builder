@@ -363,12 +363,12 @@ function WorkflowView({ useCase, me, now, onReread }: ViewProps) {
               </Button>
             ) : null}
             {mayChange ? <ButtonLink to={changePath(id)}>Change</ButtonLink> : null}
-            {offer && banner.action?.kind !== 'putback' ? <MakeASandboxCopy useCaseId={id} offer={offer} leads={false} running={!paused} /> : null}
+            {offer && banner.action?.kind !== 'putback' ? <MakeASandboxCopy useCaseId={id} offer={offer} leads={false} running={!paused} draft={useCase.state === 'draft'} /> : null}
             {items.length > 0 ? <ActionMenu items={items} buttonRef={moreButton} busy={!runNowShown && runNow.pending} place={placeOf('delete')} /> : null}
           </div>
         ) : null}
       </div>
-      {offer ? <ChangeBanner useCaseId={id} offer={offer} primary={changeLeads} /> : null}
+      {offer ? <ChangeBanner useCaseId={id} offer={offer} primary={changeLeads} say={say} /> : null}
       {n8nAccess ? <ViewTabs main="Summary" shown={shownView} onShow={showView} className={styles['views']} /> : null}
       {shownView === 'n8n' ? (
         <WorkflowInN8n useCase={useCase} inN8n={inN8n} now={now} sandbox={sandbox} leadsWith={changeLeads ? 'change' : null} />
@@ -403,7 +403,7 @@ function WorkflowView({ useCase, me, now, onReread }: ViewProps) {
               puttingBack={move.isPending}
               onDeployAgain={deployLiveAgain}
               deployingAgain={deployAgain.isPending}
-              sandboxCopy={offer ? <MakeASandboxCopy useCaseId={id} offer={offer} leads={false} running={false} /> : null}
+              sandboxCopy={offer ? <MakeASandboxCopy useCaseId={id} offer={offer} leads={false} running={false} draft={useCase.state === 'draft'} /> : null}
             />
           ) : null}
           {useCase.moving_to_n8n ? (
