@@ -237,8 +237,7 @@ class PlannerDeploys:
         """Deploy to live, while the layout may go. Its parties are the person who set it up and
         the person who pressed. `drawn` is the digest of the version the page drew, which must be
         the version it puts live: a draft in n8n changes its version in place."""
-        async with self._db.transaction("builder") as uow:
-            await hold_workflow(uow.conn, use_case_id, alone=True)
+        async with self._db.holding("builder", use_case_id) as uow:
             layout = await _layout(uow.conn, use_case_id)
             if layout is None:
                 return NotFound()

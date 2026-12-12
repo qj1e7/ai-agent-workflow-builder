@@ -1053,8 +1053,7 @@ class Changes:
         if row is None:
             return NotFound()
         await self._catch_up(row)
-        async with self._db.transaction("builder") as uow:
-            await hold_workflow(uow.conn, f"change:{row.use_case_id}", alone=True)
+        async with self._db.holding("builder", f"change:{row.use_case_id}") as uow:
             found = await _row(uow.conn, change_id, lock=True)
             assert found is not None
             locked = await self._with_deploy(found)

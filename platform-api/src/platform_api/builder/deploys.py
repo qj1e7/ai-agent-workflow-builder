@@ -39,7 +39,7 @@ from platform_api.builder.workflow_report import (
     WorkflowReport,
     workflow_report,
 )
-from platform_api.db import Connection, Database, UnitOfWork, hold_workflow, json
+from platform_api.db import Connection, Database, UnitOfWork, json
 from platform_api.orchestration import (
     RETRY_POLICY,
     TYPE_OF,
@@ -517,8 +517,7 @@ class Deploys:
         step that gave up again, unless the switch says that deploy must end and this press start
         afresh (`ends_at_a_press`)."""
         deploy_id = new_id("dep")
-        async with self._db.transaction("builder") as uow:
-            await hold_workflow(uow.conn, f"deploy:{pressing.use_case_id}", alone=True)
+        async with self._db.holding("builder", f"deploy:{pressing.use_case_id}") as uow:
             off = await self._off()
             going = await _going(uow.conn, pressing.use_case_id)
             if going is not None and ends_at_a_press(going, off):

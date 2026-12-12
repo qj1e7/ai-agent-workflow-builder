@@ -1,4 +1,6 @@
+import asyncio
 import hashlib
+import weakref
 from collections.abc import AsyncGenerator, Callable, Mapping
 from contextlib import asynccontextmanager
 from dataclasses import dataclass
@@ -43,6 +45,7 @@ class Database:
         self._pool_size = pool_size
         self._clock = clock
         self._pools: dict[Context, AsyncConnectionPool[Connection]] = {}
+        self._turns: weakref.WeakValueDictionary[str, asyncio.Lock] = weakref.WeakValueDictionary()
 
     @property
     def clock(self) -> Clock:
@@ -74,6 +77,17 @@ class Database:
     async def transaction(self, context: Context) -> AsyncGenerator[UnitOfWork]:
         async with self.connection(context) as conn, conn.transaction():
             yield UnitOfWork(conn, self._clock())
+
+    @asynccontextmanager
+    async def holding(self, context: Context, use_case_id: str) -> AsyncGenerator[UnitOfWork]:
+        """A transaction that holds the workflow's lock alone (`hold_workflow`). Requests for
+        the same lock wait their turn in this process before they take a connection, so none
+        holds one of the pool's connections while it waits for a holder that still needs more
+        (I20)."""
+        turn = self._turns.setdefault(use_case_id, asyncio.Lock())
+        async with turn, self.transaction(context) as uow:
+            await hold_workflow(uow.conn, use_case_id, alone=True)
+            yield uow
 
 
 def create_roles_sql(passwords: Mapping[str, str]) -> list[sql.Composed]:
