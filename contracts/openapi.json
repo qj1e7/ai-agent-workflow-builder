@@ -11041,6 +11041,14 @@
             "title": "Replied",
             "type": "array"
           },
+          "repositories_moved": {
+            "description": "For an Operator, each workflow whose version in use reads a GitHub repository that moved since it was approved, in the words its page says. It still reads the same repository, by GitHub's id (ADR 0065). Part of Needs you.",
+            "items": {
+              "$ref": "#/components/schemas/RepositoryMovedItem"
+            },
+            "title": "Repositories Moved",
+            "type": "array"
+          },
           "stopped": {
             "description": "Stopped runs an Operator started, owns or retried, while each is the newest run of its workflow. The newest first. The first 10.",
             "items": {
@@ -11105,6 +11113,7 @@
           "replied",
           "coming_up",
           "workflows",
+          "repositories_moved",
           "fixes",
           "addresses",
           "connections"
@@ -15973,6 +15982,34 @@
           }
         ]
       },
+      "RepositoryMovedItem": {
+        "additionalProperties": false,
+        "properties": {
+          "lines": {
+            "description": "One line for each repository that moved, as the workflow's page says it: \"facebook/react moved to react/react.\"",
+            "items": {
+              "type": "string"
+            },
+            "title": "Lines",
+            "type": "array"
+          },
+          "use_case_id": {
+            "title": "Use Case Id",
+            "type": "string"
+          },
+          "use_case_name": {
+            "title": "Use Case Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "use_case_id",
+          "use_case_name",
+          "lines"
+        ],
+        "title": "RepositoryMovedItem",
+        "type": "object"
+      },
       "RepublishIn": {
         "additionalProperties": false,
         "properties": {
@@ -20758,6 +20795,14 @@
               "$ref": "#/components/schemas/BlockView"
             },
             "title": "Plan",
+            "type": "array"
+          },
+          "repositories_moved": {
+            "description": "While it is on, one line for each GitHub repository its version in use reads that moved since it was approved, as a run read it: \"facebook/react moved to react/react.\" It still reads the same repository, by GitHub's id (ADR 0065). Empty otherwise.",
+            "items": {
+              "type": "string"
+            },
+            "title": "Repositories Moved",
             "type": "array"
           },
           "schedule": {

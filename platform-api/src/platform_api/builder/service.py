@@ -33,6 +33,7 @@ from platform_api.builder.deploys import (
     how_live,
     keys_renewed,
     never_deployed,
+    repositories_moved,
     waiting_for_an_approver,
 )
 from platform_api.builder.draft_tests import NOT_STARTED, TEST_GOING, TESTS_IT_FIRST, DraftTests
@@ -418,6 +419,7 @@ def _view(
     turned_off: OffBecause | None = None,
     drafted_id: str | None = None,
     deploy_waiting: bool = False,
+    repos_moved: Sequence[str] = (),
 ) -> UseCaseView:
     template = TEMPLATES[row["template"]]
     lifecycle = lifecycle_of(row)
@@ -472,6 +474,7 @@ def _view(
         drafted_id=drafted_id if state == "draft" else None,
         digest=None if row["document"] is None else workflow_digest(row["document"]),
         deploy_waiting=deploy_waiting and state == "draft",
+        repositories_moved=list(repos_moved) if state == "on" else [],
     )
 
 
@@ -929,6 +932,7 @@ class Builder:
         turned_off = await self._turned_off(rows)
         async with self._db.connection("builder") as conn:
             live = await how_live(conn, [row["use_case_id"] for row in rows])
+            repos_moved = await repositories_moved(conn, [row["use_case_id"] for row in rows])
             drafts = [row["use_case_id"] for row in rows if row["draft"]]
             drafted = await _set_up_from(conn, drafts)
             waiting = await waiting_for_an_approver(conn, drafts)
@@ -947,6 +951,7 @@ class Builder:
                 turned_off.get(row["use_case_id"]),
                 drafted.get(row["use_case_id"]),
                 row["use_case_id"] in waiting,
+                repos_moved.get(row["use_case_id"], []),
             )
             for row in rows
         ]

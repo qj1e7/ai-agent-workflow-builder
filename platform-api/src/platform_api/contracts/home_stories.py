@@ -118,6 +118,7 @@ def home_for_bob() -> HomeOut:
         coming_up=COMING_UP,
         workflows=1,
         fixes=[],
+        repositories_moved=[],
         addresses=[],
         connections=[],
     )
@@ -196,6 +197,7 @@ def home_for_alice(failure: Timeline) -> HomeOut:
         coming_up=COMING_UP,
         workflows=1,
         fixes=[],
+        repositories_moved=[],
         addresses=[
             AddressItem(
                 software_id="sw_01JC2A3B4C5D6E7F8G9H0J1K2M",
@@ -262,6 +264,7 @@ DAY_ONE = HomeOut(
     coming_up=None,
     workflows=0,
     fixes=[],
+    repositories_moved=[],
     addresses=[],
     connections=[],
 )

@@ -19,7 +19,8 @@ from platform_api.orchestration import AnyApprover, ApprovalPolicy, ApprovalStep
 from platform_api.orchestration.agents import CardBlock, CardInput, CardSpec, CardToolId
 from platform_api.orchestration.cards import card_bindings
 from platform_api.orchestration.keys_in_use import KeyInUse, SettingsKeys
-from platform_api.orchestration.n8n_calls import VERSION_FAILED, Refused
+from platform_api.orchestration.n8n_calls import VERSION_FAILED, Deployed, Refused
+from platform_api.orchestration.repository_pins import RepositoryPin, other_repository
 from platform_api.orchestration.runs import Pending
 from platform_api.orchestration.spec import RunSpec, Task
 from platform_api.orchestration.store import RunRecord, Store
@@ -112,6 +113,8 @@ class GitHubApi:
         self.asked: list[tuple[str, str | None]] = []
         self.status = status
         self.moved = False
+        self.id = 7
+        """GitHub's id for the repository REPO leads to now."""
 
     def answer(self, request: httpx.Request) -> httpx.Response:
         self.asked.append((str(request.url), request.headers.get("authorization")))
@@ -123,7 +126,8 @@ class GitHubApi:
             return httpx.Response(self.status, json={"message": "Not Found"})
         if request.url.path.endswith("/releases"):
             return httpx.Response(200, json=[{"tag_name": "1.2.16", "body": "Notes."}])
-        return httpx.Response(200, json={"full_name": "react/react" if self.moved else REPO})
+        name = "react/react" if self.moved else REPO
+        return httpx.Response(200, json={"id": self.id, "full_name": name})
 
 
 @dataclass
@@ -131,9 +135,11 @@ class Records:
     """Whether each run's record still makes its version deployed, as the node calls say it."""
 
     moved: set[RunId] = field(default_factory=set[RunId])
+    deployed: dict[RunId, Deployed] = field(default_factory=dict[RunId, Deployed])
+    """The record each run's reads keep to, when a test names one."""
 
-    async def still_deployed(self, run_id: RunId) -> Refused | None:
-        return VERSION_FAILED if run_id in self.moved else None
+    async def record_for_reads(self, run_id: RunId) -> Deployed | Refused | None:
+        return VERSION_FAILED if run_id in self.moved else self.deployed.get(run_id)
 
 
 @pytest.fixture
@@ -366,3 +372,23 @@ async def test_an_agent_reads_nothing_once_a_system_its_run_s_record_names_moved
 
     assert (answer.status_code, answer.json()) == (403, {"detail": VERSION_FAILED.detail})
     assert github.asked == []
+
+
+@pytest.mark.parametrize("now", [7, 9], ids=["the approved one", "another repository"])
+async def test_a_card_reads_the_approved_repository_by_its_id_and_never_another(
+    db: Database, github: GitHubApi, now: int
+):
+    """ADR 0065: the run's record keeps GitHub's id for the repository. The releases are read at
+    the id's address, and nothing is read once the name leads to another repository."""
+    pinned = Deployed("dep_v1", ALICE.user_id, {}, repositories={REPO: RepositoryPin(7)})
+    github.id = now
+    async with _client(db, github, Records(deployed={VERSION_CHECKER: pinned})) as client:
+        answer = await read(client, VERSION_CHECKER, f"{REPO}/releases")
+
+    releases = "https://ghe.example.test/api/v3/repositories/7/releases?per_page=30"
+    if now == 7:
+        assert answer.status_code == 200, answer.text
+        assert [url for url, _ in github.asked][-1] == releases
+    else:
+        assert (answer.status_code, answer.json()["detail"]) == (403, other_repository(REPO))
+        assert releases not in [url for url, _ in github.asked]

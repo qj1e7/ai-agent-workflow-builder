@@ -122,15 +122,18 @@ from platform_api.orchestration.n8n_calls import (
     NothingToRun,
     OptionKind,
     OwnWorkflow,
+    PinnedReads,
     PlatformWorkflow,
     ProposeCall,
     RanVersion,
     RanWith,
     ReadCall,
+    ReadRefused,
     RecordCall,
     Recorded,
     Refused,
     RetryFrom,
+    SourceRead,
     SourceReads,
     StillRunning,
     StopRun,
@@ -163,6 +166,7 @@ from platform_api.orchestration.n8n_calls import (
     unknown,
     write_answer,
 )
+from platform_api.orchestration.repository_pins import not_checked, other_repository
 from platform_api.orchestration.runs import (
     Acting,
     AwaitingApproval,
@@ -426,7 +430,10 @@ class NodeCalls:
         failures: N8nFailures | None = None,
         switch: N8nSwitch | None = None,
         nudge: Callable[[], None] | None = None,
+        pinned: PinnedReads | None = None,
     ) -> None:
+        self._pinned = pinned
+        """GitHub read by each repository's id (ADR 0065). With none, every read is by name."""
         self._db = db
         self._activity = activity
         self._agents = agents
@@ -963,11 +970,16 @@ class NodeCalls:
         return record if moved is None else await self._commit(uow, record, moved)
 
     async def still_deployed(self, run_id: RunId) -> Refused | None:
-        """Why a run may not read now, or None. A system's key is read at each call, so each read
-        asks again whether the record the run's first call linked it to still makes its version
-        deployed, with each system it names at that place: a run in flight never reads a place
-        an Operator moved since, under its old record (the Fable review of DG13, minor 2). A run
-        no execution of ours is linked to is judged as before."""
+        found = await self.record_for_reads(run_id)
+        return found if isinstance(found, Refused) else None
+
+    async def record_for_reads(self, run_id: RunId) -> Deployed | Refused | None:
+        """Why a run may not read now, or the record its reads keep to (ADR 0065). A system's key
+        is read at each call, so each read asks again whether the record the run's first call
+        linked it to still makes its version deployed, with each system it names at that place:
+        a run in flight never reads a place an Operator moved since, under its old record (the
+        Fable review of DG13, minor 2). A run no execution of ours is linked to is judged as
+        before, with no record."""
         async with self._db.transaction("orchestration") as uow:
             record = await self._store.load_run(uow, run_id)
             if record is None or not isinstance(record.state, Working):
@@ -977,7 +989,22 @@ class NodeCalls:
                 return None
             test = record.spec.stops_at_gate or await self._book.started_as_test(uow, run_id)
             found = await self._ran_version(uow, execution, test)
-        return found if isinstance(found, Refused) else None
+        return found if isinstance(found, Refused) else found.deployed or found.trial
+
+    async def read_github(self, record: Deployed | None, repo: str) -> SourceRead:
+        """A repository's releases, by the id the run's record keeps for it, or by name for a
+        record with none recorded yet (ADR 0065). A move is kept on the record, once."""
+        if record is None or record.repositories is None or self._pinned is None:
+            return await self._sources.read(GITHUB_RELEASES, repo, None)
+        pin = record.repositories.get(repo.casefold())
+        if pin is None:
+            return ReadRefused(not_checked(repo))
+        if pin.id is None:
+            return ReadRefused(other_repository(repo))
+        read, now = await self._pinned.read_pinned(repo, pin.id)
+        if now is not None and now != pin.moved_to:
+            await self._pinned.note_moved(record.record, repo, now)
+        return read
 
     async def _ran_version(
         self, uow: UnitOfWork, execution: N8nExecutionId, test: bool
@@ -1301,10 +1328,10 @@ class NodeCalls:
         return await self._store.save_run(uow, record, record.state.touch(uow.now))
 
     async def _work(self, admitted: Admitted, call: NodeCall) -> Work:
-        moved = await self.still_deployed(admitted.run_id) if call.kind in READS else None
-        if moved is not None:
+        reading = await self.record_for_reads(admitted.run_id) if call.kind in READS else None
+        if isinstance(reading, Refused):
             return Stopped(
-                Failure(FailureReason.SAFETY_DENIED, moved.detail, False, call.node_name)
+                Failure(FailureReason.SAFETY_DENIED, reading.detail, False, call.node_name)
             )
         match call.work:
             case RecordCall():
@@ -1313,13 +1340,16 @@ class NodeCalls:
                 source == GITHUB_RELEASES and place == WATCHLIST_PLACE.id
             ):
                 return _read_watchlist(admitted.record.spec.task)
+            case ReadCall(source, place) if source == GITHUB_RELEASES:
+                answer = read_answer(await self.read_github(reading, place))
+                return Done(answer) if isinstance(answer, Answer) else answer
             case ReadCall(source, place, query):
                 answer = read_answer(await self._sources.read(source, place, query))
                 return Done(answer) if isinstance(answer, Answer) else answer
             case AgentCall(agent) if agent == WATCHLIST_CHECKER.id:
                 return await self._check_watchlist(admitted)
             case AgentCall(agent, inputs):
-                return await self._run_agent(admitted, agent, inputs)
+                return await self._run_agent(admitted, agent, inputs, reading)
             case AskCall(resume_url):
                 return Asking(resume_url)
             case WriteCall():
@@ -1336,7 +1366,13 @@ class NodeCalls:
                 )
                 return Done(Answer(()), _recorded(at_sites((proposed,), self._sites), subject))
 
-    async def _run_agent(self, admitted: Admitted, agent: str, inputs: Mapping[str, str]) -> Work:
+    async def _run_agent(
+        self,
+        admitted: Admitted,
+        agent: str,
+        inputs: Mapping[str, str],
+        reading: Deployed | None = None,
+    ) -> Work:
         record = admitted.record
         task = record.spec.task
         pinned = (
@@ -1351,7 +1387,7 @@ class NodeCalls:
                 return Refused(422, detail)
             case AgentToRun(card_run, release_of):
                 pass
-        release = None if release_of is None else await self._newest_release(release_of)
+        release = None if release_of is None else await self._newest_release(release_of, reading)
         if isinstance(release, Refused | TryLater):
             return release
         card = CardToRun(card=card_run.card, values=dict(card_run.values))
@@ -1469,11 +1505,13 @@ class NodeCalls:
         async with self._db.transaction("orchestration") as uow:
             await self._watch.record_review(uow, record, reviewed, None)
 
-    async def _newest_release(self, repo: str) -> str | None | Refused | TryLater:
+    async def _newest_release(
+        self, repo: str, reading: Deployed | None
+    ) -> str | None | Refused | TryLater:
         """Read by our API, not taken from the agent's words, so it can key the change across
         runs. None when the repository has no release the tag rule counts. A Read block would get
         the same refusal or try again (`read_answer`)."""
-        match read_answer(await self._sources.read(GITHUB_RELEASES, repo, None)):
+        match read_answer(await self.read_github(reading, repo)):
             case Answer(items):
                 newest = items[0].get("id") if items else None
                 return newest if isinstance(newest, str) else None

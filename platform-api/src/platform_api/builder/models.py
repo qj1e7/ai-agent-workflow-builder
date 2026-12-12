@@ -472,6 +472,13 @@ class UseCaseView(WireModel):
         "its page sends it back, and the press is refused unless that is the version it would put "
         "live. Null for a workflow with no version in n8n's form.",
     )
+    repositories_moved: list[str] = Field(
+        default_factory=list[str],
+        description="While it is on, one line for each GitHub repository its version in use reads "
+        'that moved since it was approved, as a run read it: "facebook/react moved to '
+        "react/react.\" It still reads the same repository, by GitHub's id (ADR 0065). Empty "
+        "otherwise.",
+    )
     turned_off: OffBecause | None = Field(
         default=None,
         description="While state is changed_outside, why the platform turned it off: "
