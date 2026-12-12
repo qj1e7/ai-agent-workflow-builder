@@ -48,7 +48,7 @@ from platform_api.orchestration.simulation_gateway import (
     ResultOut,
     SimulationOut,
 )
-from platform_api.orchestration.workflow_check import KnownOptions
+from platform_api.orchestration.workflow_check import KNOWN_WRITES_RULE, KnownOptions
 from platform_api.shared import TEAM_TIME_ZONE
 from tests.conftest import PostgresUrls
 from tests.support import LOCAL_ENV
@@ -369,6 +369,37 @@ async def test_a_result_kept_before_the_practice_mark_counts_as_never_tried(
     assert await simulations.again(digest, WITH_NO_AGENT)
     await simulations.settle()
     assert (await simulations.view(digest, True)).state == "done"
+
+
+async def test_a_result_an_older_grade_graded_is_tried_again_when_its_version_is_kept(
+    postgres: PostgresUrls, db: Database
+):
+    """Walk of 12 Dec 2026: Done on a flipped "Newer?" reused the practice result of the same
+    version from that morning, which the grade before turned_at named no step for, so Fix it for
+    me started from cases that named none. A result the grade before this one graded counts as
+    never tried, and keeping its version tries it again."""
+    cards, driver = Cards(), Driver()
+    simulations = Simulations(db, driver)
+    simulations.knows_agents_from(cards.known)
+    digest = workflow_digest(WITH_NO_AGENT)
+    older = {"rule": KNOWN_WRITES_RULE, "agents": [], "never_propose": []}
+    kept = {"tried": 1, "passed": 1, "cases": [], "not_tried": [], "not_reached": [], "failed": []}
+    async with db.transaction("builder") as uow:
+        await uow.conn.execute(
+            "INSERT INTO builder.simulations (digest, state, started_at, finished_at, result)"
+            " VALUES (%s, 'done', %s, %s, %s)",
+            (digest, uow.now, uow.now, json({**kept, "graded_on": older})),
+        )
+
+    assert (await simulations.view(digest, True)).state == "not_started"
+    async with db.transaction("builder") as uow:
+        claimed = await simulations.claim(uow.conn, WITH_NO_AGENT, uow.now)
+    assert claimed is not None, "kept again, its version is tried again"
+    await simulations.start(claimed)
+    await simulations.settle()
+    assert (await simulations.view(digest, True)).state == "done"
+    async with db.transaction("builder") as uow:
+        assert await simulations.claim(uow.conn, WITH_NO_AGENT, uow.now) is None
 
 
 async def test_a_result_is_current_until_the_facts_it_was_graded_on_change(
