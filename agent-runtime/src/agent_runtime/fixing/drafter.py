@@ -42,7 +42,7 @@ the value and the mark it had."""
 def fix_ask(request: FixDraftRequest, facts: DrafterFacts) -> str:
     """What the Fix drafter reads after its fixed part: the facts, the stopped version, the
     blocks it may change, the cause and the scenarios that failed, each marked as data."""
-    failed = [result.model_dump(exclude={"verdict"}) for result in request.failed]
+    failed = [result.model_dump(exclude={"verdict", "ran"}) for result in request.failed]
     sections = [
         f"The team's facts, as data:\n{facts.model_dump_json(exclude_defaults=True) or '{}'}",
         "The current plan, as data. A run of it stopped, and the platform asks for the smallest "
@@ -70,7 +70,7 @@ def refine_ask(request: FixDraftRequest, facts: DrafterFacts) -> str:
     """What the Fix drafter reads to refine a draft (ADR 0054, section 7): the facts, the draft
     as the Check tried it, the blocks it may change and the scenarios that failed, each marked as
     data. There is no stopped run, so no cause."""
-    failed = [result.model_dump(exclude={"verdict"}) for result in request.failed]
+    failed = [result.model_dump(exclude={"verdict", "ran"}) for result in request.failed]
     sections = [
         f"The team's facts, as data:\n{facts.model_dump_json(exclude_defaults=True) or '{}'}",
         "The current plan, as data. The platform tried it on practice systems, and scenarios "

@@ -639,8 +639,12 @@ AT_EDIT = graded(happy_path="failed:Edit Fields", approver_says_no="failed:Edit 
 
 def proved(draft: DraftTried) -> Ledger:
     """A fix's ledger with a confirmed cause, the replay failing on the stopped version, and this
-    round, which the checker passed. The round changed the first block of its failed part."""
+    round, which the checker passed. The round changed the first block of its failed part, and
+    each case that was tried ran every block."""
     part = list(draft.failed_part)
+    for result in draft.results.values():
+        if result.verdict != "not_tried":
+            result.ran = list(LINE)
     cause = CauseFound(failed_part=part, system=None, failure_kind="unknown", detail=None)
     names = ("happy_path", "replay_the_stop")
     ledger = Ledger(blocks=frozenset(LINE), stopped_at=frozenset({LINE[1]}), cause=cause)
@@ -667,6 +671,18 @@ def test_a_fix_is_done_once_every_case_was_tried_and_passed_and_the_part_reached
     untried.results["happy_path"] = ScenarioResult(name="happy_path", verdict="not_tried")
     untried.not_reached = frozenset()
     assert proved(untried).done_needs() == [NEEDS_EVERY_CASE_TRIED]
+
+
+def test_a_block_the_draft_changed_counts_as_reached_only_once_a_scenario_ran_it():
+    """Re-review N1: practice never lists a pinned block, or one after a write, as one no
+    scenario reached, so a block the draft changed counts only once a scenario ran it."""
+    unrun = a_round(happy_path="passed", replay_the_stop="passed")
+    unrun.not_reached = frozenset()
+    ledger = proved(unrun)
+    for result in unrun.results.values():
+        result.ran = [LINE[0]]
+    assert ledger.done_needs() == [NEEDS_THE_PART]
+    assert ledger.to_reach() == {LINE[1]}
 
 
 def test_a_draft_only_part_of_the_failed_part_changed_still_needs_the_rest_reached():

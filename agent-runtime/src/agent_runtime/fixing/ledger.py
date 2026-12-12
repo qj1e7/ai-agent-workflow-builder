@@ -58,6 +58,11 @@ class DraftTried:
     def failed(self) -> tuple[ScenarioResult, ...]:
         return tuple(r for r in self.results.values() if r.verdict == "failed")
 
+    def unrun(self) -> list[str]:
+        """The blocks this draft changed that no scenario ran."""
+        ran = {name for result in self.results.values() for name in result.ran}
+        return [name for name in self.changed if name not in ran]
+
 
 @dataclass(frozen=True)
 class RoundTried:
@@ -133,16 +138,21 @@ class Ledger:
     def to_reach(self) -> frozenset[str]:
         """The blocks code still needs a scenario to reach on the current draft. A refinement's
         round 0, the draft unchanged, needs each block no case of the Check reached. A changed
-        draft needs each block it changed and each block of the failed part, the rule the team
-        lead chose on 12 Dec 2026, as platform-api's `all_clear` holds it: another block no
-        scenario reached doesn't count. Until a simulation ran every scenario on the draft, all
-        of them."""
+        draft needs a scenario that ran each block it changed, and one that reached each block
+        of the failed part, the rule the team lead chose on 12 Dec 2026, as platform-api's
+        `all_clear` holds it: another block no scenario reached doesn't count. A block of the
+        part or a gap counts as reached unless the last simulation of every scenario named it;
+        until one ran, none does. Practice never names a pinned block, or one after a write, so
+        a changed block counts only once a scenario ran it."""
         draft = self.current()
         if draft is None:
             return frozenset()
         part = self.cause.failed_part if self.cause is not None else ()
-        wanted = self.gaps if draft.round == 0 else frozenset({*draft.changed, *part})
-        return wanted if draft.not_reached is None else wanted & draft.not_reached
+        wanted = self.gaps if draft.round == 0 else frozenset(part)
+        missed = wanted if draft.not_reached is None else wanted & draft.not_reached
+        if draft.round == 0:
+            return missed
+        return missed | frozenset(draft.unrun())
 
     def done_needs(self) -> list[str]:
         """What code still needs before the fix is done, or nothing when it is: a confirmed

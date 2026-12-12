@@ -449,17 +449,26 @@ class FakeScenarioWriter:
         return [s.scenario() for s in written] if written is not None else None
 
 
-def _graded(name: str, said: str, reached: Sequence[str]) -> ScenarioResult:
+def _graded(
+    name: str, said: str, reached: Sequence[str], ran: Sequence[str] = ()
+) -> ScenarioResult:
+    """`ran`: the blocks a case that was tried ran, the version's blocks no scenario of its
+    simulation missed."""
     verdict, _, step = said.partition(":")
     match verdict:
         case "failed":
             return ScenarioResult(
-                name=name, verdict="failed", step=step, why="stopped", reached=list(reached)
+                name=name,
+                verdict="failed",
+                step=step,
+                why="stopped",
+                ran=list(ran),
+                reached=list(reached),
             )
         case "not_tried":
             return ScenarioResult(name=name, verdict="not_tried")
         case _:
-            return ScenarioResult(name=name, verdict="passed", reached=list(reached))
+            return ScenarioResult(name=name, verdict="passed", ran=list(ran), reached=list(reached))
 
 
 class FakeSimulation:
@@ -499,8 +508,9 @@ class FakeSimulation:
         self._runs += 1
         if graded is None:
             return None
+        ran = [block.name for block in version.blocks if block.name not in not_reached]
         results = [
-            _graded(name, said, (reached_by or {}).get(name, ()))
+            _graded(name, said, (reached_by or {}).get(name, ()), ran)
             for name, said in graded.items()
             if name in asked
         ]
