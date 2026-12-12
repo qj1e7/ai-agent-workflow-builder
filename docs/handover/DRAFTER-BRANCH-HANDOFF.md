@@ -142,6 +142,7 @@ scripts/local-up.sh                  # builds and starts the app and the sandbox
 
 - **What the team lead saw:** found while building I4, not seen in the app yet. As Carol, a change whose practice cases failed was fixed by Fix it for me, so its candidate is now the fixed version. Pressing Edit in the sandbox on the change opens Carol's own sandbox copy as Done read it, without the fix. Done then reads that copy back, so the fix is gone unless Carol makes it again by hand.
 - **Expected:** opening the change again puts the fixed version in the sandbox copy, or the panel says first that the fix will be lost.
+- **For whoever fixes it:** `Changes.open` clears `refined_by` on reopen, which is right only while the sandbox copy never gets the fix. If the fix puts the fixed version into the copy, that line must stop clearing `refined_by`, or the person who asked for the fix could approve it.
 - **Screenshot:** none.
 - **Status:** Open
 
