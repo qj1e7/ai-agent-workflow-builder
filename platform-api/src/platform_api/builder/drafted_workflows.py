@@ -2608,7 +2608,11 @@ class DraftedWorkflows:
         if kept.in_n8n is not None:
             why = IN_N8N_NOW
         # A blank would fail every case, so a revision that still needs a setting waits, and the
-        # one that fills it is tried (ADR 0054, "What every version chose").
+        # one that fills it is tried (ADR 0054, "What every version chose"). One an older grade
+        # graded is tried again as it is read.
+        to_try_again = _to_try_again(kept, lived)
+        if newest.digest is not None and not needed and to_try_again is not None:
+            await self._simulations.catch_up(newest.digest, to_try_again.document)
         simulation = (
             None
             if newest.digest is None
@@ -2617,7 +2621,7 @@ class DraftedWorkflows:
             else await self._simulations.view(
                 newest.digest,
                 viewer is not None and Role.OPERATOR in viewer.roles,
-                _to_try_again(kept, lived),
+                to_try_again,
             )
         )
         stuck = mine is not None and mine.gave_up and kept.in_n8n is None
