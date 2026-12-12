@@ -1756,8 +1756,8 @@ class Builder:
             (saved.workflow_id, saved.version_id, use_case_id),
         )
         await uow.conn.execute(
-            "UPDATE builder.use_case_versions SET n8n_version_id = %s, document = %s, digest = %s"
-            " WHERE use_case_id = %s AND version = %s",
+            "UPDATE builder.use_case_versions SET n8n_version_id = %s, document = %s, digest = %s,"
+            " digests_before = '{}' WHERE use_case_id = %s AND version = %s",
             (
                 saved.version_id,
                 json(saved.document),
@@ -1954,8 +1954,9 @@ class Builder:
         authors = with_author(authors_from(current["also"]), by)
         was = await kept_version(uow.conn, use_case_id, version)
         await uow.conn.execute(
-            "UPDATE builder.use_case_versions SET document = %s, digest = %s, grade = %s,"
-            " findings = %s, graded_by = %s, also = %s WHERE use_case_id = %s AND version = %s",
+            "UPDATE builder.use_case_versions SET document = %s, digest = %s,"
+            " digests_before = '{}', grade = %s, findings = %s, graded_by = %s, also = %s"
+            " WHERE use_case_id = %s AND version = %s",
             (
                 json(changed),
                 run_digest(changed),
@@ -2838,7 +2839,7 @@ async def _store_in_n8n(
     grades it, findings included."""
     await uow.conn.execute(
         "UPDATE builder.use_case_versions SET n8n_version_id = %s, document = %s, digest = %s,"
-        " grade = %s, published_by = NULL, published_in = NULL, also = %s,"
+        " digests_before = '{}', grade = %s, published_by = NULL, published_in = NULL, also = %s,"
         " findings = NULL WHERE use_case_id = %s AND version = %s",
         (
             relaid.version_id,
@@ -2861,7 +2862,7 @@ async def _carry_n8n(uow: UnitOfWork, use_case_id: str, newest: int) -> None:
     every author of that workflow and the checker's words for it."""
     await uow.conn.execute(
         "UPDATE builder.use_case_versions n SET n8n_version_id = o.n8n_version_id,"
-        " document = o.document, digest = o.digest, grade = o.grade,"
+        " document = o.document, digest = o.digest, digests_before = '{}', grade = o.grade,"
         " published_by = o.published_by,"
         " published_in = o.published_in, also = o.also, findings = o.findings"
         " FROM builder.use_case_versions o"

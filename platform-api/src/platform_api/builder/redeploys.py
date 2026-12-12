@@ -45,7 +45,7 @@ from platform_api.builder.explain import WorkflowExplained, view_of
 from platform_api.builder.held_before import held_before
 from platform_api.builder.lifecycle import ChangedOutside, Lifecycle, lifecycle_of
 from platform_api.builder.sweep import CHANGE_THROUGH_SANDBOX, CHANGED_IN_N8N_TOO, what_moved
-from platform_api.builder.versions import authors_from, run_digest
+from platform_api.builder.versions import authors_from, is_yes_to, run_digest
 from platform_api.builder.workflow_report import SetUp, WorkflowReport, workflow_report
 from platform_api.db import Connection, Database
 from platform_api.orchestration import (
@@ -459,13 +459,12 @@ class Redeploys:
             in_use = await _in_use(conn, use_case_id)
         if in_use is None:
             return GONE
-        if digest != in_use.digest and digest not in in_use.digests_before:
-            # A yes asked before a release worked the digest out again from the same stored
-            # document is still a yes to this version (I28).
+        deploy = await self._deploys.of_approval(ApprovalId(approval_id))
+        pressed = None if deploy is None else deploy.digest
+        if not is_yes_to(in_use.digest, in_use.digests_before, digest, pressed):
             return CHANGED
         if not isinstance(in_use.state, ChangedOutside):
             return NOT_OFF
-        deploy = await self._deploys.of_approval(ApprovalId(approval_id))
         if (
             deploy is not None
             # One still pressed has sent its request but not kept it yet.

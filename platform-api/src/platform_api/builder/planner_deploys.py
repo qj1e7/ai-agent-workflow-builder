@@ -55,7 +55,7 @@ from platform_api.builder.n8n_draft import approval_steps
 from platform_api.builder.sweep import grading_mark
 from platform_api.builder.templates import AGENT_CARDS
 from platform_api.builder.use_case_simulations import UseCaseSimulations
-from platform_api.builder.versions import authors_from, run_digest
+from platform_api.builder.versions import authors_from, is_yes_to, run_digest
 from platform_api.builder.workflow_report import SetUp, WorkflowReport, workflow_report
 from platform_api.db import Connection, Database, hold_workflow, json
 from platform_api.orchestration import (
@@ -163,11 +163,6 @@ class Layout:
     Deploy to live beside the owner and the presser."""
     digests_before: frozenset[str] = frozenset()
     """The digests the same stored document had under earlier releases (`digest_again`)."""
-
-    def is_digest(self, digest: str) -> bool:
-        """Whether a yes asked with `digest` is a yes to this version: its digest now, or one it
-        had before a release worked it out again from the same stored document (I28)."""
-        return digest == self.digest or digest in self.digests_before
 
 
 def _of_what_it_no_longer_is(deploy: Deploy, layout: Layout) -> bool:
@@ -415,7 +410,7 @@ class PlannerDeploys:
             # review of W9b, finding 5).
             await uow.conn.execute(
                 "UPDATE builder.use_case_versions SET n8n_version_id = %s, document = %s,"
-                " digest = %s, grade = %s, findings = %s, graded_by = %s"
+                " digest = %s, digests_before = '{}', grade = %s, findings = %s, graded_by = %s"
                 " WHERE use_case_id = %s AND version = %s",
                 (
                     held.version_id,
@@ -520,7 +515,9 @@ class PlannerApprovals:
             layout = await _layout(conn, state.request.drafted_id)
         if layout is None:
             return GONE
-        if not layout.is_digest(state.request.digest):
+        deploy = await self._deploys.of_approval(state.request.id)
+        pressed = None if deploy is None else deploy.digest
+        if not is_yes_to(layout.digest, layout.digests_before, state.request.digest, pressed):
             return CHANGED
         rules = await self._rules.todays_rules()
         if rules.error_workflow is not None:

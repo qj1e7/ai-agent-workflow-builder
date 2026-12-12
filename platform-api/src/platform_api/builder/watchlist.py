@@ -610,7 +610,7 @@ async def _keep_in_n8n(
     )
     await uow.conn.execute(
         "UPDATE builder.use_case_versions SET n8n_version_id = %s, document = %s, digest = %s,"
-        " grade = %s,"
+        " digests_before = '{}', grade = %s,"
         " published_by = %s, published_in = %s, findings = NULL"
         " WHERE use_case_id = %s AND version = %s",
         (

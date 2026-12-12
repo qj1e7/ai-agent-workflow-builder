@@ -7,7 +7,7 @@ change made in n8n is never kept as a version (ADR 0058, decision 5): versions p
 n8n's editor are only those kept before the drift check."""
 
 import re
-from collections.abc import Mapping, Sequence
+from collections.abc import Collection, Mapping, Sequence
 from copy import deepcopy
 from dataclasses import dataclass
 from datetime import datetime
@@ -543,6 +543,17 @@ def settings_changed(
 
 
 NO_CHANGE = "No change to its blocks."
+
+
+def is_yes_to(
+    digest: str, digests_before: Collection[str], asked: str, pressed: str | None
+) -> bool:
+    """Whether a yes asked with `asked`, on a deploy pressed with `pressed`, is a yes to a version
+    whose digest is `digest` now: the deploy stands on that digest, as `digest_again` keeps it,
+    and `asked` is it or one the same stored document had before a release worked it out again
+    (ADR 0061, amended for I28). A statement that puts a new document in a version clears
+    those."""
+    return pressed == digest and (asked == digest or asked in digests_before)
 
 
 def run_digest(document: Mapping[str, Any]) -> str:

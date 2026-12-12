@@ -479,7 +479,7 @@ async def _keep_restored(
         (draft.workflow_id, draft.version_id, use_case_id),
     )
     await uow.conn.execute(
-        "UPDATE builder.use_case_versions SET n8n_version_id = %s, document = %s, digest = %s"
-        " WHERE use_case_id = %s AND version = %s",
+        "UPDATE builder.use_case_versions SET n8n_version_id = %s, document = %s, digest = %s,"
+        " digests_before = '{}' WHERE use_case_id = %s AND version = %s",
         (draft.version_id, json(draft.document), run_digest(draft.document), use_case_id, version),
     )
