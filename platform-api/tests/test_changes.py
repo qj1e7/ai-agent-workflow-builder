@@ -680,6 +680,68 @@ async def test_the_yes_tries_it_beside_the_live_version_and_puts_it_live_once_it
     assert await c.deploys.record_of(workflow_id, second["n8n_version_id"]) == deploy
 
 
+async def carol_moves_the_time(c: ChangeLab) -> tuple[str, str]:
+    """Alice's live workflow, whose time Carol moves to 7:30 in a change she deploys to live,
+    and Bob approves. Its id and the approval's."""
+    use_case_id, _ = await c.live()
+    change = await c.open(use_case_id, "carol")
+    c.edit(change, at_seven_thirty)
+    await c.done(change, "carol")
+    sent = await c.deploy(change, "carol")
+    assert (await c.decide(sent["approval_id"], "bob")).status_code == 201
+    c.trials.answer = Passed()
+    return use_case_id, sent["change_id"]
+
+
+async def test_a_live_change_that_moves_the_time_names_its_maker_under_when(c: ChangeLab):
+    """Walk, 12 Dec 2026: once a change that moved the time went live, When still said "Set by
+    Alice", who set the old time. A time moved by a change is saved as a time saved on the page
+    is, by whoever made the change, once it is the version in use (principle 7)."""
+    use_case_id, _ = await carol_moves_the_time(c)
+    assert (await c.v.view(use_case_id))["schedule"]["owner_name"] == "Alice"
+
+    await c.work()
+
+    schedule = (await c.v.view(use_case_id))["schedule"]
+    assert (schedule["at"], schedule["owner_name"]) == ("07:30", "Carol")
+
+
+async def test_a_live_change_that_keeps_the_time_keeps_whoever_set_it(c: ChangeLab):
+    use_case_id, _ = await c.live()
+    change = await c.open(use_case_id, "carol")
+    c.edit(change, renamed_read)
+    await c.done(change, "carol")
+    sent = await c.deploy(change, "carol")
+    assert (await c.decide(sent["approval_id"], "bob")).status_code == 201
+    c.trials.answer = Passed()
+
+    await c.work()
+
+    assert (await c.change(sent["change_id"]))["state"] == "live"
+    assert (await c.v.view(use_case_id))["schedule"]["owner_name"] == "Alice"
+
+
+async def test_a_time_a_live_change_can_t_save_is_saved_on_the_next_try(
+    c: ChangeLab, monkeypatch: pytest.MonkeyPatch
+):
+    """A save that fails is never dropped: the change isn't live until it is saved, and the
+    deploys' worker tries again (review, 12 Dec 2026)."""
+    use_case_id, change_id = await carol_moves_the_time(c)
+
+    async def down(*_: object) -> None:
+        raise RuntimeError("the database went away")
+
+    monkeypatch.setattr(ScheduleBook, "save", down)
+    await c.work()
+    assert (await c.change(change_id))["state"] != "live"
+    monkeypatch.undo()
+
+    await c.work()
+
+    assert (await c.change(change_id))["state"] == "live"
+    assert (await c.v.view(use_case_id))["schedule"]["owner_name"] == "Carol"
+
+
 async def test_a_version_a_change_put_live_says_what_it_changed_as_its_approval_did(
     c: ChangeLab,
 ):

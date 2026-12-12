@@ -944,6 +944,29 @@ class Changes:
             await self._draft_changed(row.use_case_id)
         return await self._viewed(change_id, person)
 
+    async def _person(self, person: UserId) -> Principal:
+        """Whoever made a change, as a schedule saved in their name names them."""
+        names = await self._approvals.names([person])
+        return Principal(person, frozenset(), names.get(person, person))
+
+    async def _time_moved(
+        self, conn: Connection, row: ChangeRow, version: int, maker: Principal
+    ) -> None:
+        """Saves the time the change moved as `maker`'s, while `version` is still the version in
+        use, under the workflow's lock and row lock, as the page's own save takes them."""
+        await hold_workflow(conn, row.use_case_id, alone=False)
+        current = await (
+            await conn.execute(
+                "SELECT current_version FROM builder.use_cases WHERE use_case_id = %s FOR UPDATE",
+                (row.use_case_id,),
+            )
+        ).fetchone()
+        if current is None or current["current_version"] != version:
+            return
+        before = await _version_document(conn, row.use_case_id, row.base_version)
+        after = await _version_document(conn, row.use_case_id, version)
+        await self._time_set(row.use_case_id, before, after, maker)
+
     async def _time_set(
         self,
         use_case_id: str,
@@ -951,11 +974,12 @@ class Changes:
         after: Mapping[str, Any],
         person: Principal,
     ) -> None:
-        """A draft whose time its editor changed in the sandbox is saved as a time saved on its
-        page is, so its editor owns the schedule and When names them (walk, 12 Dec 2026). They
-        are already one of its authors, and whoever owned it before stays one. Called while Done
-        holds the workflow's lock, as the page's save is, so no other save comes between. A save
-        that fails fails Done, which then keeps no version."""
+        """A time changed in the sandbox is saved as a time saved on the page is, so whoever
+        changed it owns the schedule and When names them (walk, 12 Dec 2026): a draft's at Done,
+        a live workflow's once the change is the version in use. They are already one of its
+        authors, and whoever owned it before stays one. Called under the workflow's lock, as the
+        page's save is, so no other save comes between. A save that fails fails the step that
+        called it."""
         now = schedule_of(after, self._zone)
         if (
             self._schedules is not None
@@ -1167,8 +1191,13 @@ class Changes:
         self, change_id: str, version: int, paused: bool, test_run_id: str | None
     ) -> None:
         """Live as `version`, with the test run its deploy tried it with, which a live change
-        names (changes_live_was_tried)."""
+        names (changes_live_was_tried). A time the change moved is saved as its maker's in the
+        same turn, so the change is never live with When naming whoever set the old time: a save
+        that fails leaves it not live, and the deploys' worker tries again (walk, 12 Dec 2026)."""
+        row = await self._row(change_id)
         async with self._db.transaction("builder") as uow:
+            if row is not None and row.live_at is None:
+                await self._time_moved(uow.conn, row, version, await self._person(row.opened_by))
             await uow.conn.execute(
                 "UPDATE builder.changes SET live_at = %s, live_version = %s, stays_paused = %s,"
                 " test_run_id = coalesce(test_run_id, %s) WHERE change_id = %s AND live_at IS NULL",
