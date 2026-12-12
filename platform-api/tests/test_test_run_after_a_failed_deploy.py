@@ -7,6 +7,7 @@ from typing import Any
 
 import pytest
 
+from platform_api.builder import versions
 from platform_api.builder.deploys import TEST_FAILED
 from platform_api.builder.draft_tests import DEPLOY_TESTING, TEST_GOING
 from platform_api.orchestration import RunStarted
@@ -96,3 +97,24 @@ async def test_an_operator_s_test_run_waits_while_a_deploy_tests_the_draft(n8n_l
     assert (pressed.status_code, pressed.json().get("detail")) == (409, DEPLOY_TESTING)
     assert view["test_run_refused"] == DEPLOY_TESTING, "the page says what the press would"
     assert await runs_of(n8n_lab, use_case_id) == []
+
+
+async def test_a_draft_digested_again_by_a_release_may_still_be_test_run(
+    n8n_lab: N8nLab, monkeypatch: pytest.MonkeyPatch
+):
+    """A release that reads n8n's defaults otherwise digests each stored version again
+    (`digest_again`). Nobody changed the draft, so it is still the version its deploy tested."""
+    with monkeypatch.context() as earlier_release:
+        earlier_release.setattr(versions, "SETTING_FILLS", {})
+        use_case_id = await deploy_whose_test_fails(n8n_lab)
+    digest = "SELECT digest FROM builder.use_case_versions WHERE use_case_id = %s AND version = 1"
+    before = await n8n_lab.row(digest, use_case_id)
+    assert n8n_lab.lab.builder.sweep is not None
+    await n8n_lab.lab.builder.sweep.sweep(use_case_id)
+    assert await n8n_lab.row(digest, use_case_id) != before, "this release digests it otherwise"
+
+    pressed = await n8n_lab.lab.call(
+        "carol", "POST", f"/api/v1/use-cases/{use_case_id}/runs", {"test": True}
+    )
+
+    assert pressed.status_code == 201, pressed.text
