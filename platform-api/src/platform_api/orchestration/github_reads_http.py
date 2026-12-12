@@ -123,14 +123,21 @@ async def read_repository(
     github: GitHub,
     card: ReadingCard = None,
 ) -> GitHubRepository | GitHubNotRead:
-    """The name GitHub answers for now, which a renamed repository's old name leads to."""
+    """The name GitHub answers for now, which a renamed repository's old name leads to. An
+    approved repository is answered from the one read that checks its id, and isn't answered
+    when that read fails."""
     repo = f"{owner}/{name}"
     pinned = await _admit(request, run_id, task, card, token, repo)
-    if pinned is not None:
-        found = await github.found(repo)
-        if not isinstance(found, GitHubNotRead) and found.id != pinned:
-            raise HTTPException(status_code=403, detail=other_repository(repo))
-    return await github.repository(repo)
+    if pinned is None:
+        return await github.repository(repo)
+    found = await github.found(repo)
+    if isinstance(found, GitHubNotRead):
+        return found
+    if found.id != pinned:
+        raise HTTPException(status_code=403, detail=other_repository(repo))
+    return GitHubRepository(
+        full_name=found.full_name, moved=found.full_name.casefold() != repo.casefold()
+    )
 
 
 @router.get("/releases", responses=RESPONSES, response_model=ReleasesAnswer)
