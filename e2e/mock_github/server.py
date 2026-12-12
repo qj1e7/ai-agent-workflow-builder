@@ -139,6 +139,11 @@ SEARCHABLE: dict[str, tuple[str, int]] = {
     REDIS: ("For developers, who are building real-time data-driven applications.", 73010),
 }
 """What GitHub's repository search finds: each repository's description and stars."""
+ID_OF = {
+    repo: 700_001 + index
+    for index, repo in enumerate(sorted({*RELEASES_BY_REPO, *SEARCHABLE, *RENAMED.values()}))
+}
+"""GitHub's own id for each repository, which stays the same through a rename."""
 RELEASES_PATH = re.compile(r"^/repos/([^/]+)/([^/]+)/releases/?$")
 REPO_PATH = re.compile(r"^/repos/([^/]+)/([^/]+)/?$")
 BY_ID_PATH = re.compile(r"^/repositories/(\d+)(/releases)?/?$")
@@ -148,7 +153,7 @@ def repo_body(repo: str) -> dict[str, Any]:
     """The part of GitHub's repository answer the finder reads: the address GitHub gives now."""
     owner, name = repo.split("/")
     return {
-        "id": 700_000 + len(repo),
+        "id": ID_OF[repo],
         "name": name,
         "full_name": repo,
         "private": False,
@@ -163,10 +168,8 @@ def renamed_to(repo: str) -> str | None:
 
 
 def current_repo_of(repo_id: int) -> str | None:
-    for target in RENAMED.values():
-        if repo_body(target)["id"] == repo_id:
-            return target
-    return None
+    """The name GitHub gives the repository with that id now."""
+    return next((repo for repo, known in ID_OF.items() if known == repo_id), None)
 
 
 class State:
@@ -311,6 +314,13 @@ def make_handler(state: State) -> type[BaseHTTPRequestHandler]:
             url = urlparse(self.path)
             if self.refused_admin(url.path):
                 return
+            if (by_id := BY_ID_PATH.match(url.path)) is not None:
+                # GitHub answers a repository at its id as it does at the name it has now.
+                repo = current_repo_of(int(by_id.group(1)))
+                if repo is None:
+                    self.send_json(404, {"message": "Not Found"})
+                    return
+                url = url._replace(path=f"/repos/{repo}{by_id.group(2) or ''}")
             if url.path == "/healthz":
                 self.send_json(200, {"status": "ok"})
             elif url.path == "/user":
@@ -333,14 +343,6 @@ def make_handler(state: State) -> type[BaseHTTPRequestHandler]:
                     self.send_json(200, {"mode": state.mode_of(repo), "repo": repo})
                 else:
                     self.send_json(400, {"message": "repo must be owner/name"})
-            elif (match := BY_ID_PATH.match(url.path)) is not None:
-                repo = current_repo_of(int(match.group(1)))
-                if repo is None:
-                    self.send_json(404, {"message": "Not Found"})
-                elif match.group(2) is None:
-                    self.send_json(200, repo_body(repo))
-                else:
-                    self.send_json(200, page_of(RELEASES_BY_REPO[repo], parse_qs(url.query)))
             elif (match := RELEASES_PATH.match(url.path)) is not None:
                 repo = f"{match.group(1)}/{match.group(2)}"
                 mode = state.mode_of(repo)
