@@ -6,7 +6,6 @@ import pytest
 from fastapi import APIRouter, FastAPI, Header
 from fastapi.dependencies.models import Dependant
 from fastapi.routing import APIRoute, RouteContext, iter_route_contexts
-from fastapi.testclient import TestClient
 
 from platform_api.auth import OPERATORS_ONLY, SIGNED_IN, CurrentPrincipal
 from platform_api.builder.http import Operator, operators_only
@@ -16,6 +15,7 @@ from platform_api.orchestration.settings_http import Approver
 from platform_api.practice_jira import PracticeJira
 from platform_api.practice_jira.http import _operator as practice_jira_operator
 from tests.declared import BOB, app_with
+from tests.support import TestClient
 
 CHANGES = frozenset({"POST", "PUT", "PATCH", "DELETE"})
 OPERATOR_CHECKS = frozenset(

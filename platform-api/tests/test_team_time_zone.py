@@ -5,7 +5,6 @@ from typing import Any
 from zoneinfo import ZoneInfo
 
 import pytest
-from fastapi.testclient import TestClient
 
 from platform_api.app import create_app
 from platform_api.builder import Watchlist
@@ -13,6 +12,7 @@ from platform_api.builder.cards import VERSION_CHECKER_ID
 from platform_api.orchestration import ScheduleBook
 from tests import test_builder_lifecycle
 from tests.conftest import PostgresUrls, truncate_all
+from tests.support import TestClient
 from tests.test_builder_http import NothingLearned
 from tests.test_builder_lifecycle import LANGGRAPH, VALUES, Lab
 from tests.test_ready import env_for

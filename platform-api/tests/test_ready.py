@@ -6,7 +6,6 @@ from typing import Any
 
 import psycopg
 import pytest
-from fastapi.testclient import TestClient
 
 from platform_api.app import create_app
 from platform_api.bootstrap import LoadedWorkflow, previous_hashes, record_status
@@ -16,7 +15,7 @@ from platform_api.orchestration.self_test import SelfTestsSeen, ready_line
 from platform_api.settings import CosmosSettings
 from platform_api.shared import RunId, TaskId
 from tests.conftest import PostgresUrls, cosmos_settings, truncate_all
-from tests.support import FIXTURES, LOCAL_ENV
+from tests.support import FIXTURES, LOCAL_ENV, TestClient
 
 
 def env_for(postgres: PostgresUrls) -> dict[str, str]:

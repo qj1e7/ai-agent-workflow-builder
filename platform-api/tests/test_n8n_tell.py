@@ -9,7 +9,6 @@ from typing import Any
 
 import httpx
 import pytest
-from fastapi.testclient import TestClient
 
 from platform_api.monitoring.events import Told as ToldEvent
 from platform_api.orchestration.agents import (
@@ -63,7 +62,7 @@ from platform_api.orchestration.tell import (
 from platform_api.shared import ApprovalId, N8nExecutionId, ProposalId, RunId, UserId
 from tests.conftest import PostgresUrls
 from tests.declared import NODE_KEY, NODE_KEY_ENV, FakeNodeCalls, app_with, declared_status
-from tests.support import NOW, SPEC
+from tests.support import NOW, SPEC, TestClient
 from tests.test_n8n_calls import (
     CARD,
     JIRA,

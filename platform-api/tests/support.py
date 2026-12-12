@@ -5,6 +5,10 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
+from starlette import testclient
+from starlette.types import ASGIApp
+
+from platform_api import serve
 from platform_api.db import Database
 from platform_api.orchestration import (
     AnyApprover,
@@ -18,6 +22,17 @@ from platform_api.orchestration import (
 )
 from platform_api.orchestration.people_store import People
 from platform_api.shared import Principal, Role, SeedPerson, SoftwareId, UseCaseId, UserId
+
+EVENT_LOOP = serve.config().get_loop_factory()
+
+
+class TestClient(testclient.TestClient):
+    """starlette's TestClient on the event loop platform-api serves on, which async psycopg can
+    use on Windows too (I14). Every test takes TestClient from here."""
+
+    def __init__(self, app: ASGIApp, **kwargs: Any) -> None:
+        super().__init__(app, backend_options={"loop_factory": EVENT_LOOP}, **kwargs)
+
 
 LOCAL_ENV = {
     "AUTH_MODE": "dev",

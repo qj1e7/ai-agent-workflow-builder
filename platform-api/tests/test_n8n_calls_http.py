@@ -1,7 +1,6 @@
 from typing import Any
 
 import pytest
-from fastapi.testclient import TestClient
 
 from platform_api.orchestration.n8n_calls import (
     ANOTHER_EXECUTION,
@@ -29,6 +28,7 @@ from platform_api.orchestration.n8n_calls import (
 )
 from platform_api.shared import ApprovalId, N8nExecutionId, RunId
 from tests.declared import NODE_KEY, NODE_KEY_ENV, FakeNodeCalls, app_with, declared_status
+from tests.support import TestClient
 
 FROM = {
     "execution_id": "101",

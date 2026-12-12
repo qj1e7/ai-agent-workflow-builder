@@ -1,5 +1,4 @@
 import pytest
-from fastapi.testclient import TestClient
 
 from platform_api.builder.planner import (
     AbilitiesReply,
@@ -9,6 +8,7 @@ from platform_api.builder.planner import (
     RegistryUnavailable,
 )
 from tests.declared import ALICE, BOB, FakePlannerFront, app_with, declared_status
+from tests.support import TestClient
 
 TEXT = {"text": "Every Friday, sum up the tickets we closed this week"}
 PART = {"kind": "do", "text": "Email the list"}

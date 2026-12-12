@@ -7,10 +7,13 @@ Run from the repo root:
 
 import contextlib
 import http.server
+import os
+import subprocess
 import threading
 import unittest
 from collections.abc import Iterator
 from typing import Any
+from unittest import mock
 
 import simulation_isolation as check
 
@@ -164,6 +167,34 @@ def platform_of(sim: dict[str, Any]) -> dict[str, Any]:
 
 def findings(sim: dict[str, Any]) -> list[str]:
     return check.compose_findings(sim, platform_of(good_sim()))
+
+
+def open_fds() -> set[str] | None:
+    for listing in ("/proc/self/fd", "/dev/fd"):
+        if os.path.isdir(listing):
+            return set(os.listdir(listing))
+    return None
+
+
+class RenderTest(unittest.TestCase):
+    def test_docker_gets_an_env_file_closed_before_it_runs_and_removed_after(self) -> None:
+        """Windows won't let docker open a file Python still holds (I11)."""
+        seen: dict[str, Any] = {}
+
+        def docker(*args: str, env: Any = None) -> subprocess.CompletedProcess[str]:
+            path = args[args.index("--env-file") + 1]
+            with open(path) as given:
+                seen["text"] = given.read()
+            seen["fds"] = open_fds()
+            seen["path"] = path
+            return subprocess.CompletedProcess(args, 0, "{}", "")
+
+        before = open_fds()
+        with mock.patch.object(check, "docker", docker):
+            self.assertEqual(check.render(check.SIM_FILE), {})
+        self.assertEqual(seen["fds"], before, "render holds no file open while docker runs")
+        self.assertIn(f"SIM_N8N_ENCRYPTION_KEY={check.MADE_UP}", seen["text"])
+        self.assertFalse(os.path.exists(seen["path"]), "the env file is gone after render")
 
 
 class ComposeTest(unittest.TestCase):

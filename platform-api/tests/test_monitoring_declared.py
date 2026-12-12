@@ -1,9 +1,8 @@
 import pytest
-from fastapi.testclient import TestClient
 
 from platform_api.monitoring import activity_events_adapter
 from tests.declared import ALICE, FakeLog, app_with, declared_status
-from tests.support import fixture
+from tests.support import TestClient, fixture
 
 NEVER_FAILED = activity_events_adapter.validate_python(fixture("runs/success.json"))
 CALLBACK_EVENT = fixture("agent/callback-event.json")

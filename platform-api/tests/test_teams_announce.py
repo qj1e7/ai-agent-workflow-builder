@@ -4,7 +4,6 @@ from collections.abc import AsyncIterator, Awaitable, Callable
 from datetime import timedelta
 
 import pytest
-from fastapi.testclient import TestClient
 
 from platform_api.app import create_app
 from platform_api.auth import DEV_PEOPLE
@@ -28,7 +27,7 @@ from platform_api.orchestration.teams_setup import FlowPoster
 from platform_api.orchestration.write_actions import WriteGateway
 from platform_api.shared import ApprovalId, Digest, N8nExecutionId, RunId
 from tests.conftest import PostgresUrls, truncate_all
-from tests.support import ALICE, BOB, SPEC, SUMMARY, TICKET_TITLE
+from tests.support import ALICE, BOB, SPEC, SUMMARY, TICKET_TITLE, TestClient
 from tests.test_n8n_failures import failed_in_n8n
 from tests.test_orchestrator import (
     ASK_APPROVAL,

@@ -1,12 +1,12 @@
 import re
 
 import pytest
-from fastapi.testclient import TestClient
 
 from platform_api.builder.service import NothingToCheck
 from platform_api.orchestration import RunStarted
 from platform_api.shared import RunId
 from tests.declared import ALICE, BOB, STALE, FakeBuilder, app_with, declared_status
+from tests.support import TestClient
 
 USE_CASE = {
     "template": "software_watchlist",
