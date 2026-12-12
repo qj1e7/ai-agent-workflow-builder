@@ -88,6 +88,7 @@ import {
   type Viewer,
   stageOfLast,
   keysRenewed,
+  repositoriesMoved,
 } from './workflow'
 import { needsFix } from './n8nChange'
 import { sandboxOf } from './sandboxChange'
@@ -1297,5 +1298,12 @@ describe('keys renewed after the version in use was deployed', () => {
       new Date('2026-12-06T03:00:00Z'),
     )
     expect(lines.map((line) => line.words)).toEqual(['Teams address renewed by Carol, today 10:02.', 'Key renewed by Alice, today 10:02.'])
+  })
+})
+
+describe('a repository that moved since the workflow was approved (ADR 0065)', () => {
+  it('says where it went and that the workflow still reads it', () => {
+    expect(repositoriesMoved({ repositories_moved: ['facebook/react moved to react/react.'] })).toEqual(['facebook/react moved to react/react. It still reads the same repository.'])
+    expect(repositoriesMoved({ repositories_moved: [] })).toEqual([])
   })
 })
