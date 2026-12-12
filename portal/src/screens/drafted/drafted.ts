@@ -264,7 +264,7 @@ export const NOTHING_WENT_LIVE = 'Nothing went live.'
 
 /** What an ended deploy says: its own words, then that nothing went live unless they already say it. */
 export const endedWords = (words: string | null): string =>
-  words === null ? NOTHING_WENT_LIVE : words.includes('never went live') ? words : `${words} ${NOTHING_WENT_LIVE}`
+  words === null ? NOTHING_WENT_LIVE : /(never|nothing) went live/i.test(words) ? words : `${words} ${NOTHING_WENT_LIVE}`
 
 export const STAYS_OFF = 'It stays off.'
 

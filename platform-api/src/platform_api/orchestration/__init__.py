@@ -158,6 +158,7 @@ from platform_api.orchestration.deploy_approvals import (
     deploy_link,
     ended_words,
     press_of,
+    request_of,
     set_up_ended,
 )
 from platform_api.orchestration.deploy_approvals import Decided as SetUpDecided
@@ -847,6 +848,7 @@ __all__ = [
     "WatchlistTask",
     "parse_at",
     "press_of",
+    "request_of",
     "FlowMark",
     "TellFlowConnected",
 ]

@@ -66,6 +66,7 @@ from platform_api.orchestration import (
     pins_json,
     pins_of,
     press_of,
+    request_of,
     workflow_digest,
 )
 from platform_api.shared import ApprovalId, Principal, Role, UserId, new_id
@@ -125,9 +126,8 @@ gave up at any step before on (`ends_at_a_press`)."""
 NEVER_LIVE: Final[frozenset[DeployState]] = frozenset(
     {"test_failed", "failed", "declined", "withdrawn", "expired"}
 )
-"""The ends of a deploy that put nothing live."""
-NOT_LIVE_AFTER_A_YES: Final[frozenset[DeployState]] = frozenset({"test_failed", "failed"})
-"""The ends of an approved deploy that leave it off, which its Teams card then says."""
+"""The ends of a deploy that put nothing live. One that asked an Approver tells its request
+(`_end_its_request`)."""
 BY_THE_PRESSER: Final[frozenset[DeployState]] = frozenset({"pressed", "approval_off", "on"})
 """The steps logged in the name of the person who pressed: the press, the press with approval
 off, and the turn on, which publishes the version as theirs."""
@@ -665,8 +665,8 @@ class Deploys:
 
     async def work_once(self, now: datetime | None = None) -> None:
         """Sends each press still to be sent, follows each deploy waiting for an Approver, works
-        out what each record is missing, takes every step that is due, then has the Teams card of
-        each approved deploy that ended off say so."""
+        out what each record is missing, takes every step that is due, then ends the request of
+        each deploy that ended without going live."""
         now = now or self._db.clock()
         await self._each("state = 'pressed'", self._resend)
         await self._each("state = 'waiting'", self._follow)
@@ -701,7 +701,9 @@ class Deploys:
             except Exception:
                 log.exception("deploy %s: the %s step was not kept", deploy.deploy_id, deploy.state)
         await self._each(
-            "state IN ('test_failed', 'failed') AND next_at IS NOT NULL", self._tell_the_card
+            "state IN ('test_failed', 'failed', 'declined', 'withdrawn', 'expired')"
+            " AND next_at IS NOT NULL",
+            self._end_its_request,
         )
         for work in self._also:
             try:
@@ -709,12 +711,12 @@ class Deploys:
             except Exception:
                 log.exception("the deploys' worker could not finish its round")
 
-    async def _tell_the_card(self, deploy: Deploy) -> None:
-        """An approved deploy that ended in NOT_LIVE_AFTER_A_YES is due until its Teams card is
-        asked to say nothing went live, so an ask a restart cut off is made after it (the Fable
-        review of walk 4's fixes, minor 4)."""
-        assert deploy.approval_id is not None
-        await self._approvals.show_outcome_again(deploy.approval_id)
+    async def _end_its_request(self, deploy: Deploy) -> None:
+        """A deploy that asked an Approver and ended without going live is due until its request
+        is told, so the request ends with it, also when a restart cut the two apart (ADR 0061,
+        amended 13 Dec 2026). A press a restart cut off before it kept its request names that
+        request only by its own id."""
+        await self._approvals.deploy_ended(deploy.approval_id or request_of(deploy.deploy_id))
         await self._set(deploy, {"next_at": None})
 
     async def _each(self, where: LiteralString, take: Callable[[Deploy], Awaitable[None]]) -> None:
@@ -829,7 +831,7 @@ class Deploys:
         the deploy left that state meanwhile, and whether the worker has its next one to do."""
         assert reached.state in NEXT.get(deploy.state, frozenset()), (deploy.state, reached)
         due = reached.state in WORKED or (
-            reached.state in NOT_LIVE_AFTER_A_YES and deploy.approved_by is not None
+            reached.state in NEVER_LIVE and deploy.approval == "asked"
         )
         by = reached.by
         if by is None and reached.state in BY_THE_PRESSER:

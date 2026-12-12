@@ -1049,6 +1049,7 @@ button.dneeds .dcount { background: #ffd7d2; color: #7d1209; }
     <div class="ctl"><span class="lbl" id="test-l">Test connection</span><div class="seg" id="testSeg" role="group" aria-labelledby="test-l"><button type="button" data-test="pass">Passes</button><button type="button" data-test="fail">Fails</button></div></div>
     <div class="ctl"><span class="lbl" id="tph-l">Teams environment</span><div class="seg" id="tphSeg" role="group" aria-labelledby="tph-l"><button type="button" data-tph="on">Named</button><button type="button" data-tph="off">Not named</button></div></div>
     <div class="ctl"><span class="lbl" id="dtest-l">Deploy’s test run</span><div class="seg" id="dtestSeg" role="group" aria-labelledby="dtest-l"><button type="button" data-dtest="pass">Passes</button><button type="button" data-dtest="fail">Fails</button></div></div>
+    <div class="ctl"><span class="lbl" id="presser-l">Who pressed</span><div class="seg" id="presserSeg" role="group" aria-labelledby="presser-l"><button type="button" data-presser="op">An Operator</button><button type="button" data-presser="gone">No longer an Operator</button></div></div>
     <div class="ctl"><span class="lbl" id="dagain-l">Test run again</span><div class="seg" id="dagainSeg" role="group" aria-labelledby="dagain-l"><button type="button" data-dagain="yes">Can start</button><button type="button" data-dagain="passed">Passed</button><button type="button" data-dagain="old">Over 7 days</button></div></div>
     <div class="ctl"><span class="lbl" id="nw-l">New words</span><div class="seg" id="nwSeg" role="group" aria-labelledby="nw-l"><button type="button" data-nwv="on">Show</button><button type="button" data-nwv="off">Hide</button></div><span class="nw-count" id="nwCount" aria-live="polite"></span></div>
   </div>
@@ -3514,11 +3515,13 @@ function deployMsg(d, where = 'chat') {
   const act = d.status === 'sent' ? `${may ? `<button class="btn" type="button" data-tdeploy="${d.key}">${nw('Approve and deploy')}</button>` : ''}<button class="btn${may ? ' ghost' : ''}" type="button" data-tsetup="${d.key}">Open in AI Workflow Builder</button>`
     : d.status === 'live' ? `<span class="okline">${nw(`Approved by ${d.appr} at ${d.at}. Deployed to live.`)}</span>`
     : d.status === 'declined' ? '<span class="okline">Declined by Bob at 9:20.</span>'
+    : d.status === 'failed' ? `<span class="okline">Approved by ${d.appr} at ${d.at}. ${nw(D_NOT_OPERATOR)}</span>`
+    : d.status === 'ended' ? `<span class="muted small">${nw(`Cancelled before an answer. ${D_NOT_OPERATOR}`)}</span>`
     : `<span class="muted small">${nw('Withdrawn before an answer')}</span>`;
   return `<div class="tmsg"><p class="meta"><b>AI Workflow Builder</b> · ${d.sentAt}</p><p><b>${nw(`Deploy to live: ${dT(d).name}`)}</b>, ${nw('from Alice’s draft.')}</p><p class="small">${nw(`Reads ${sys('Reads')}. Changes ${sys('Changes')}.`)}</p>${rs.length ? `<p class="small"><b>${nw('Looks risky')}</b></p><ul class="caps small">${rs.map((f) => `<li>${f.what}</li>`).join('')}</ul>` : ''}<div class="c-act">${act}</div></div>`;
 }
 function teamsHTML() {
-  const dws = Object.values(W.dw).filter((d) => d.sentAt && ['sent', 'live', 'declined', 'discarded'].includes(d.status));
+  const dws = Object.values(W.dw).filter((d) => d.sentAt && ['sent', 'live', 'declined', 'discarded', 'ended', 'failed'].includes(d.status));
   const pds = Object.values(W.drafts).filter((d) => d.sentAt && ['sent', 'testing', 'ready', 'on'].includes(d.status));
   const bob = W.user === 'bob';
   const deploys = [...dws.map((d) => deployMsg(d, 'channel')), ...pds.map((d) => pDeployMsg(d, 'channel'))].join('');
@@ -3943,6 +3946,7 @@ function dPill(d) {
   if (d.status === 'sent') return canDecide(d) ? ['Needs your approval', 'wait'] : ['Waiting for approval', 'wait'];
   if (d.status === 'live') return ['On', 'ok'];
   if (d.status === 'discarded') return [nw('Discarded'), 'idle'];
+  if (d.status === 'ended') return [nw('Cancelled'), 'idle'];
   return ['Draft', 'idle'];
 }
 /* 6 Dec 2026 (W16h A2): a declined draft stays a Draft, listed with what happened, and keeps every way forward: Ask for a change, Edit in the sandbox, Deploy to live and Discard. */
@@ -3967,7 +3971,9 @@ const dTestStop = (d) => {
   return ours ? `in “${ours.short}”, only a listed Confluence page can be named by its title` : `“${(dBlocks(d).find((b) => b.kind !== 'read') || dBlocks(d)[0]).short}” failed`; /* W16h B2: the block, not the engine */
 };
 /* A deploy moves the revision into the platform's n8n. One whose test run stopped stays a draft there, holding that revision (movedRev), and a newer one goes into the same workflow at its next Deploy to live (W16h A1). */
-const dWent = (d, appr, at) => Object.assign(d, { status: DTEST === 'fail' ? 'test_failed' : 'live', appr, at, cancelled: false, movedRev: d.rev });
+/* I19, 13 Dec 2026 (ADR 0061, amended): a deploy whose presser is no longer an Operator ends without going live, and its request ends with it. Approved, its card says so beside who approved it. Undecided, it is Cancelled, and leaves Needs you. */
+const D_NOT_OPERATOR = 'The person who pressed Deploy to live is no longer an Operator, so it never went live. An Operator can press Deploy to live again.';
+const dWent = (d, appr, at) => (PRESSER === 'gone' ? Object.assign(d, { status: 'failed', appr, at }) : Object.assign(d, { status: DTEST === 'fail' ? 'test_failed' : 'live', appr, at, cancelled: false, movedRev: d.rev }));
 const setupNeeds = () => Object.keys(W.dw).filter((k) => canDecide(W.dw[k])).map((k) => {
   const n = dT(W.dw[k]).name;
   return { g: 'now', t: `<b>${n}</b> needs your approval to go live`, s: `<b>${n}</b> needs your approval`, go: 'Review and decide', open: `setup:${k}`, tone: 'wait' };
@@ -4222,6 +4228,8 @@ function setupFoot(d) {
   if (d.status === 'declined') return `<span class="c-left">${nw(`${dDeclined(d)} Nothing went live.`)}</span>`;
   if (d.status === 'test_failed') return `<span class="c-left">${d.appr ? `Approved by ${d.appr}. ` : ''}${nw(D_TEST_FAILED)}</span><span class="c-act"><button class="btn ghost" type="button" data-open="dw:${k}">Open the workflow</button></span>`;
   if (d.status === 'discarded') return `<span class="c-left">${nw('Withdrawn, because the draft was discarded. Nothing went live.')}</span>`;
+  if (d.status === 'ended') return `<span class="c-left">${nw(D_NOT_OPERATOR)}</span>`;
+  if (d.status === 'failed') return `<span class="c-left">Approved by ${d.appr}. ${nw(D_NOT_OPERATOR)}</span>`;
   return '';
 }
 /* The Approver's page (5 Dec 2026): the decision first. A system it posts to that isn't connected leads, as a warning, and counts as a risk. One line for the practice run, its cases on request. One style for names, plain text. Settings, systems and the platform's checks sit folded under the buttons. */
@@ -4371,6 +4379,7 @@ function fbSend(form) { const v = $('input', form).value.trim(); form.outerHTML 
    One way to add a system. n8n says which fields each system needs, so one form is drawn from that, never designed per system. It starts in the chat when a draft needs a system that isn't added, and Settings, Systems has the full list with "Add a system". */
 let TESTRES = 'pass';
 let DTEST = 'pass';
+let PRESSER = 'op';
 let DAGAIN = 'yes';
 const ME = 'Alice';
 const TX = (l, p) => [l, 'text', p];
@@ -5358,6 +5367,8 @@ $('#tphSeg').addEventListener('click', (e) => { const b = e.target.closest('butt
 press($('#tphSeg'), 'data-tph', 'on');
 $('#dtestSeg').addEventListener('click', (e) => { const b = e.target.closest('button'); if (!b) return; DTEST = b.dataset.dtest; press($('#dtestSeg'), 'data-dtest', DTEST); });
 press($('#dtestSeg'), 'data-dtest', DTEST);
+$('#presserSeg').addEventListener('click', (e) => { const b = e.target.closest('button'); if (!b) return; PRESSER = b.dataset.presser; press($('#presserSeg'), 'data-presser', PRESSER); if (PRESSER === 'gone') Object.values(W.dw).forEach((d) => { if (d.status === 'sent') d.status = 'ended'; }); refresh(); });
+press($('#presserSeg'), 'data-presser', PRESSER);
 $('#dagainSeg').addEventListener('click', (e) => { const b = e.target.closest('button'); if (!b) return; DAGAIN = b.dataset.dagain; press($('#dagainSeg'), 'data-dagain', DAGAIN); refresh(); });
 press($('#dagainSeg'), 'data-dagain', DAGAIN);
 press($('#sbxSeg'), 'data-sbx', SBX);

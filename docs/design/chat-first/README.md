@@ -668,3 +668,14 @@ New words: "Fix it for me changed “Newer?”: the check is “is true” again
 A change's practice result counts only once the platform can read the workflow's details: which of its agents can propose a change. When it can't, nothing runs on practice systems, so the change no longer says "Trying it on practice systems." beside Deploy to live. It says why Deploy to live waits. The page reads the change again every few seconds, and each read tries again, so the person has nothing to press. Deploy to live stays refused until the details can be read. The sketch doesn't draw this state, as it draws a change after Done only once it is checked.
 
 New words: "The platform can’t read this workflow’s details right now, so Deploy to live waits. It tries again by itself."
+
+## An approval request ends with its deploy, 13 Dec 2026 (ADR 0061, I19)
+
+A deploy can end without going live while its request is still out: the person who pressed is no longer an Operator, the draft changed, n8n refused the move, the test run failed, or a new press or a discard withdrew it. The request now ends with it.
+
+- **Nobody decided yet.** The request leaves Bob's Needs you. Its page reads "Cancelled", with the deploy's own line under it, the words the draft's card shows: "The person who pressed Deploy to live is no longer an Operator, so it never went live. An Operator can press Deploy to live again." The Teams card reads "Cancelled before an answer." with the same line. A late Approve and deploy is refused with that line.
+- **Bob had said yes.** The page keeps "Approved by Bob." with the same line under it, and the Teams card says it too, after "Approved by Bob".
+
+Where to click: send a draft for approval, then set Who pressed to "No longer an Operator" and open the approval as Bob. For the approved case, set Who pressed first, then approve it as Bob.
+
+New words: "Cancelled before an answer." and, new to the sketch, "The person who pressed Deploy to live is no longer an Operator, so it never went live. An Operator can press Deploy to live again."

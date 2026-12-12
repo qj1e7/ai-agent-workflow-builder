@@ -89,6 +89,14 @@ status: accepted
 
 **Amended on 13 Dec 2026 by ADR 0065, for I18.** A deploy record also keeps the id GitHub gives each repository its version reads, recorded at the press. A run reads a repository only while its approved name still leads to that id, and reads its releases by the id.
 
+**Amendment for I19, 13 Dec 2026, written before the code.** A deploy approval ends when its deploy does. The 11 Dec amendment left a gap. The platform can restart after it sent a request and before the deploy kept it. If the draft then changed, or the person who pressed is no longer an Operator, the deploy ends as failed, but its request did not end with it. If Bob had said yes, the approval page said why, and the Teams card still said Approved. If nobody had decided, the request stayed in Needs you, and a yes on it did nothing. A deploy that a new press or a discard withdrew after a yes left its card the same way.
+
+- **The request ends with its deploy.** Whenever a deploy that asked an Approver ends without going live, the platform tells its request. That covers a deploy that failed, whose move was refused, whose test run failed, that a new press or a discard withdrew, and one declined or expired. A request nobody decided ends. It leaves Needs you, takes no decision after that, and its page and its Teams card say "Cancelled" and why. A request already approved keeps its approval, and its Teams card says why nothing went live beside who approved it, as it did for a failed test run. A request that was declined, expired, replaced or withdrawn stays as it is.
+- **One wording.** The approval page, the Teams card and a refused decision say why in the deploy's own words, the line its draft's card shows.
+- **A late yes is refused.** A decision on a request whose deploy ended is refused with those words, also in the moment before the request has ended.
+- **A restart finishes it.** The step that ends the deploy also marks its request as still to tell, in the same transaction. The worker tells the request, then clears the mark, so a restart between the two tells it after. Telling it twice changes nothing.
+- **What stays the same.** An ended deploy takes no further step, so nothing on its request can put it live. Who may approve, every refusal and the approval switch are unchanged.
+
 **Upgrade note for DG13 (builder 0044).** A record from before named one Jira, so the upgrade describes only Jira again, with the places the platform holds at the first start, and keeps every other system as recorded. A workflow that is off for a change keeps its record, and a deploy still waiting for an Approver, or approved and not yet moved, goes no further until someone presses Deploy to live again. So:
 
 - Don't change Jira's settings or any key's settings (`JIRA_`, `N8N_KEY_`) in the same restart as this upgrade. Upgrade first, check that workflows run, then change them, so the change pauses the workflows that use it as usual.

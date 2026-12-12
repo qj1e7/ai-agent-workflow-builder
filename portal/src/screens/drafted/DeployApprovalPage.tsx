@@ -52,6 +52,7 @@ export function deployApprovalPill(view: Pick<DeployApprovalView, 'approval' | '
     case 'expired':
       return approvalPill({ is: 'expired' }, false)
     case 'replaced':
+    case 'ended':
       return approvalPill({ is: 'cancelled' }, false)
     case 'withdrawn':
       return WITHDRAWN
@@ -133,6 +134,8 @@ function Outcome({ view }: { view: DeployApprovalView }) {
   const { status } = view.approval
   if (status === 'declined') return <p className={styles['said']}>{view.again ? declinedWords(view.approval, null, STAYS_OFF) : declinedWords(view.approval)}</p>
   if (status === 'expired' || status === 'replaced' || status === 'withdrawn') return <p className={styles['said']}>{GONE_WORDS[status]}</p>
+  // Its deploy ended before an answer, so the deploy's own line says why, as the draft's card does (ADR 0061, amended 13 Dec 2026).
+  if (status === 'ended') return <DeployOutcome view={view} />
   return (
     <>
       {view.after_yes ? (

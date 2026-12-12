@@ -1,7 +1,8 @@
 """The five safety properties that hold after every unit of the deploy gate build
 (docs/design/chat-first/DEPLOY-GATE-PLAN.md, "Hold the safety properties after every unit"):
 
-- P1. Only a deployed version runs live (test_only_deployed_runs.py).
+- P1. Only a deployed version runs live (test_only_deployed_runs.py), and nothing on the
+  approval request of a deploy that ended puts it live (test_no_ended_deploy_goes_live.py).
 - P2. No real key is in the sandbox (test_no_real_keys_in_sandbox.py).
 - P3. Every action is logged with who did it (test_actions_logged.py).
 - P4. An Approver never approves their own deploy while the switch is on (test_no_self_approval.py),

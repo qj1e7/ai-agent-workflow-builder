@@ -6791,14 +6791,15 @@
             "type": "string"
           },
           "status": {
-            "description": "expired when nobody answered in time, replaced by a newer revision, withdrawn when the drafted workflow was discarded or deployed with approval off. None of the three went live.",
+            "description": "expired when nobody answered in time, replaced by a newer revision, withdrawn when the drafted workflow was discarded or deployed with approval off, ended when its deploy ended without going live before an answer, as its deploy's words say. None of the four went live.",
             "enum": [
               "waiting",
               "approved",
               "declined",
               "expired",
               "replaced",
-              "withdrawn"
+              "withdrawn",
+              "ended"
             ],
             "title": "Status",
             "type": "string"
