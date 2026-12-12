@@ -752,6 +752,14 @@ def with_operator(operator: Any) -> WorkflowPlan:
             {"type": "boolean", "operation": "true", "singleValue": True, "jsCode": "return 1"},
             id="an extra key under the operator",
         ),
+        pytest.param(
+            {"type": "boolean", "operation": ["true"], "singleValue": True},
+            id="an operation that is a list",
+        ),
+        pytest.param(
+            {"type": "boolean", "operation": {"is": "true"}, "singleValue": True},
+            id="an operation that is a dict",
+        ),
     ],
 )
 def test_a_fix_changes_a_comparison_only_to_one_n8n_knows_written_out(operator: Any):

@@ -320,7 +320,9 @@ def _compares_as_n8n_does(was: Mapping[str, Any], now: Mapping[str, Any]) -> boo
             return False
         compares = cast(dict[str, Any], operator)
         kind, operation = compares.get("type"), compares.get("operation")
-        if not isinstance(kind, str) or operation not in COMPARISONS.get(kind, frozenset()):
+        if not isinstance(kind, str) or not isinstance(operation, str):
+            return False
+        if operation not in COMPARISONS.get(kind, frozenset()):
             return False
         if "singleValue" in compares and not isinstance(compares["singleValue"], bool):
             return False
