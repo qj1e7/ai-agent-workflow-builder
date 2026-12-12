@@ -150,16 +150,7 @@ def lost_after_the_save() -> Iterator[None]:
 async def carol_s_change_moves_the_time_dave_took_over(c: ChangeLab) -> tuple[str, str]:
     """Carol's live workflow, whose time Alice set and Dave took over, and Carol's change that
     moves the time, approved by Bob and tried. Their ids."""
-    created = await c.call("carol", "POST", "/api/v1/agent-use-cases", BODY)
-    assert created.status_code == 201, created.text
-    use_case_id = created.json()["use_case_id"]
-    planner = c.v.own.planner
-    await planner.approval_off()
-    assert (await planner.press(use_case_id, "carol")).status_code == 200
-    await planner.work()
-    await c.switch.turn_on(BOB)
-    assert (await saves_the_time(c, use_case_id, "alice", 1)).status_code == 200
-    await dave_takes_it_over(c, use_case_id, 2)
+    use_case_id = await live_with_the_time_dave_took_over(c)
     change = await c.open(use_case_id, "carol")
     c.edit(change, at_seven_thirty)
     await c.done(change, "carol")
