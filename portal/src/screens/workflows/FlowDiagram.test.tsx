@@ -85,6 +85,17 @@ describe("the key's swatches", () => {
   })
 })
 
+describe('a narrow window', () => {
+  const css = readFileSync(new URL('./FlowDiagram.module.css', import.meta.url), 'utf8')
+  const narrow = /@media \(max-width: 640px\) \{([\s\S]*?)\n\}\n/.exec(css)?.[1] ?? ''
+
+  it('stacks the steps in one column, so the strip never scrolls inside its card and no step is cut', () => {
+    expect(narrow, 'a media query for a narrow window').not.toBe('')
+    expect(narrow).toMatch(/\.scroll\s*\{[^}]*overflow-x:\s*visible/)
+    expect(narrow).toMatch(/\.flow\s*\{[^}]*grid-template-columns:\s*minmax\(0,\s*1fr\)/)
+  })
+})
+
 describe('a box with a note', () => {
   it('keeps its note in the same item as its box, in the box column, so it is never cut off', () => {
     const html = draw(failure)

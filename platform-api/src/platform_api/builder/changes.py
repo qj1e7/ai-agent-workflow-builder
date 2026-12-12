@@ -169,6 +169,8 @@ STALE: Final = (
     "The workflow changed since, so this change was dropped. Make a new sandbox copy to change it."
 )
 DISCARDED: Final = "Discarded."
+FIXING_SAID: Final = "Fixing it on practice systems."
+"""What a checked change says, and why Deploy to live waits, while Fix it for me works on it."""
 KEEPS_RUNNING: Final = "Version {base} keeps running."
 KEEPS_RUNNING_UNTIL_YES: Final = "Version {base} keeps running until an Approver says yes."
 KEEPS_RUNNING_UNTIL_DEPLOYED: Final = "The live version keeps running until you deploy the copy."
@@ -640,6 +642,10 @@ class RefineSide(Protocol):
         simulation: SimulationView | None,
         viewer: Principal,
     ) -> RefinementView | None: ...
+
+    async def working(self, change_id: str) -> bool:
+        """Whether Fix it for me is working on the change now."""
+        ...
 
 
 @dataclass(frozen=True)
@@ -1346,6 +1352,12 @@ class Changes:
         going = await self._deploys.going(row.use_case_id)
         if going is not None and going.subject_id != row.change_id:
             return ANOTHER_GOING
+        if (
+            state == "checked"
+            and self._refinements is not None
+            and await self._refinements.working(row.change_id)
+        ):
+            return FIXING_SAID
         match state:
             case "open":
                 return DONE_FIRST

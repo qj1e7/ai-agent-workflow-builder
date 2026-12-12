@@ -24,7 +24,7 @@ from platform_api.builder.change_refinements import (
     ChangeRefinements,
     fixed_said,
 )
-from platform_api.builder.changes import Changes, candidate_of
+from platform_api.builder.changes import FIXING_SAID, Changes, candidate_of
 from platform_api.builder.fix_parts import (
     CHANGE_REFINE,
     FIX_TOKEN_HEADER,
@@ -763,12 +763,13 @@ async def test_a_fix_whose_change_failed_says_nothing_it_tried_passed(lab: Lab):
     assert (await lab.view())["refinement"]["said"] == f"I couldn’t fix it. {OTHERWISE}"
 
 
-async def test_a_fix_under_way_is_not_shown_once_deploy_to_live_was_pressed(lab: Lab):
-    """It can no longer be kept, so the panel doesn't say it is fixing."""
+async def test_deploy_to_live_waits_while_a_fix_is_under_way(lab: Lab):
+    """The page and the press say the same: not while Fix it for me works on it (walk, 12 Dec)."""
     await lab.checked()
     await lab.call_start(ALICE)
 
+    view = await lab.view()
     pressed = await lab.changes.deploy(CHANGE, CAROL)
 
-    assert getattr(pressed, "state", None) == "sent"
-    assert (await lab.view())["refinement"] is None
+    assert (view["can_deploy"], view["why_not_deploy"]) == (False, FIXING_SAID)
+    assert getattr(pressed, "words", None) == FIXING_SAID

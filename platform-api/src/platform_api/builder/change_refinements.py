@@ -22,7 +22,7 @@ from dataclasses import dataclass
 from datetime import datetime
 from typing import Any, Final, LiteralString, Protocol, cast
 
-from platform_api.builder.changes import ChangeRow, ChangeState, ChangeView
+from platform_api.builder.changes import FIXING_SAID, ChangeRow, ChangeState, ChangeView
 from platform_api.builder.drafted_views import RefinementRoundView, RefinementState, RefinementView
 from platform_api.builder.drafted_workflows import DraftedWorkflows, NotFound, Refused
 from platform_api.builder.fix_parts import (
@@ -87,7 +87,6 @@ OFFERED: Final = (
     "A case failed on practice systems. I can fix the blocks where it failed and try every case "
     "again."
 )
-FIXING_SAID: Final = "Fixing it on practice systems."
 GAVE_UP_SAID: Final = "I couldn’t fix it. {why}"
 NOTHING_TO_FIX: Final = "No case failed on practice systems, so there’s nothing to fix."
 FIXED_ONCE: Final = "This version was fixed once already."
@@ -293,6 +292,12 @@ class ChangeRefinements:
         return row
 
     # What the change panel shows
+
+    async def working(self, change_id: str) -> bool:
+        """Whether a fix is working on the change now, so Deploy to live waits for it."""
+        async with self._db.connection("builder") as conn:
+            rows = await _rows_of(conn, change_id)
+        return any(row.state(self._db.clock()) == "refining" for row in rows)
 
     async def view(
         self,
