@@ -376,6 +376,21 @@ async def test_a_simulation_runs_the_scenarios_as_given_and_says_what_each_run_r
 
 
 @pytest.mark.anyio
+async def test_a_case_that_turned_away_from_the_yes_names_the_block_it_turned_at() -> None:
+    """Walk of 12 Dec 2026: the run ended at “Nothing to change”, so nothing stopped it. The
+    coordinator and the kept grades both name “Newer?”, so a refinement may change it and keep
+    the result."""
+    parts = Parts()
+    turned = result("happy_path", "failed", ending="finished", turned_at="Newer?")
+    parts.gateway.answer = simulation_out(turned)
+    done = await parts.parts.simulate(FIX, asked_simulation())
+    assert not isinstance(done, NotSimulated)
+    assert [(r.step, r.why) for r in done.results] == [("Newer?", "finished")]
+    [(_, _, kept)] = parts.records.simulated
+    assert kept["happy_path"]["step"] == "Newer?"
+
+
+@pytest.mark.anyio
 async def test_the_model_explains_failures_in_picks_only_when_on_and_paid_for() -> None:
     parts = Parts(model=True)
     parts.gateway.answer = simulation_out(

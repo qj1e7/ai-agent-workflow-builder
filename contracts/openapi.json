@@ -9617,7 +9617,7 @@
                 "type": "null"
               }
             ],
-            "description": "The block where the run stopped, if one did.",
+            "description": "The block where the run stopped, or where a case that had to reach the approval step turned away from it.",
             "title": "Step"
           },
           "verdict": {

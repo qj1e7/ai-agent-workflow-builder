@@ -579,6 +579,7 @@ def test_the_gateway_runs_a_simulation_signed_with_the_start_secret(gw: GatewayW
         "not_tried",
         "ending",
         "stopped_at",
+        "turned_at",
         "plays",
         "reached",
     }

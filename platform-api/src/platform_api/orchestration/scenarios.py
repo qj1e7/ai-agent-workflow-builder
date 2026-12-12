@@ -211,6 +211,9 @@ class SimulationPlan:
     """The Ask an Approver steps that ask even when the run proposed nothing, as platform-api's
     ask does: one with nothing before it that proposes, or one before n8n's own change (walk 9,
     major M1)."""
+    away_from_asks: Mapping[str, frozenset[str]] = field(default_factory=dict[str, frozenset[str]])
+    """Each block with a way to an Ask an Approver step, with the blocks its exits lead straight
+    to that have none: where a run turns away from the approval step, as an IF's other exit."""
 
     def having(self, role: Role) -> tuple[PlanBlock, ...]:
         return tuple(block for block in self.blocks if block.role == role)
@@ -282,7 +285,22 @@ def plan_of(
         _after_writes(ours, connections),
         writes,
         frozenset(g.ask for g in guarded if g.asks_with_nothing_proposed),
+        _away_from_asks({b.name for b in blocks if b.role == "ask"}, nodes, connections),
     )
+
+
+def _away_from_asks(
+    asks: set[str], nodes: Mapping[str, Any], connections: Mapping[str, Any]
+) -> dict[str, frozenset[str]]:
+    """Each block with a way to an Ask an Approver step, and the blocks its exits lead straight
+    to that have no way to one, for each block that has such an exit."""
+    toward = {name for name in nodes if name not in asks and _reached([name], connections) & asks}
+    away: dict[str, frozenset[str]] = {}
+    for name in toward:
+        targets = {t for ts in _exits(name, connections) for t in ts if t not in toward | asks}
+        if targets:
+            away[name] = frozenset(targets)
+    return away
 
 
 def _after_writes(

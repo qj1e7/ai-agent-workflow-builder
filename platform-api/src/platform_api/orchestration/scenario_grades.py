@@ -134,6 +134,15 @@ class Graded:
     """How the scenario played each block other than as recorded."""
     reached: tuple[str, ...] = ()
     """What the run reached, from the gateway's record and n8n's (reach.py)."""
+    turned_at: str | None = None
+    """For a case that had to reach the approval step and failed as its run ended before it, the
+    last block whose exit led the run away from it, as an IF that took its other exit."""
+
+    @property
+    def step(self) -> str | None:
+        """The block a refinement may change for this case: where its run stopped, or where it
+        turned away from the approval step it had to reach (walk of 12 Dec 2026)."""
+        return self.stopped_at or self.turned_at
 
 
 @dataclass(frozen=True)
@@ -369,6 +378,7 @@ def grade(
     verdict: Verdict = "passed" if problem is None else "failed"
     happened = seen.happened if problem is None else problem
     stopped_at = seen.at if seen.ending in ("stopped", "failed") else None
+    turned = _turned_at(plan, staged.kind, seen.ending, ran) if verdict == "failed" else None
     return Graded(
         staged.name,
         staged.kind,
@@ -380,7 +390,23 @@ def grade(
         seen.ending,
         stopped_at,
         staged.plays,
+        turned_at=turned,
     )
+
+
+def _turned_at(
+    plan: SimulationPlan, kind: ScenarioKind, ending: Ending, ran: tuple[str, ...]
+) -> str | None:
+    """Where a case about the yes, whose run ended with no Ask an Approver step run, turned away
+    from one: the last block that ran and sent the run on to a block with no way to the step. A
+    run that ended as a read found nothing took no such exit, so none is named."""
+    if kind not in ("happy_path", "approver_says_no") or ending not in ("finished", "nothing_new"):
+        return None
+    if any(block.name in ran for block in plan.having("ask")):
+        return None
+    went = set(ran)
+    turned = [name for name in ran if plan.away_from_asks.get(name, frozenset()) & went]
+    return turned[-1] if turned else None
 
 
 def not_tried(staged: Staged) -> Graded:

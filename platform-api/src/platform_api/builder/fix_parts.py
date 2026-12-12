@@ -171,7 +171,10 @@ class FixNoteOut(WireModel):
 class FixResultOut(WireModel):
     name: str
     verdict: Literal["passed", "failed", "not_tried"]
-    step: str | None = Field(description="The block where the run stopped, if one did.")
+    step: str | None = Field(
+        description="The block where the run stopped, or where a case that had to reach the "
+        "approval step turned away from it."
+    )
     why: str | None = Field(description="How a failed run ended, as code read it.")
     reached: list[str] = Field(description="What the run reached, as the gateway's words say it.")
     note: FixNoteOut | None = Field(description="The explainer's picks, when it was asked.")
@@ -421,7 +424,7 @@ def _kept(result: ResultOut, kind: str | None) -> dict[str, Any]:
     return {
         "kind": kind,
         "verdict": result.verdict,
-        "step": result.stopped_at,
+        "step": result.step,
         "why": result.ending if failed else None,
     }
 
@@ -430,7 +433,7 @@ def _result(result: ResultOut, note: FailureNote | None) -> FixResultOut:
     return FixResultOut(
         name=result.name,
         verdict=result.verdict,
-        step=result.stopped_at,
+        step=result.step,
         why=result.ending if result.verdict == "failed" else None,
         reached=list(result.reached),
         note=None

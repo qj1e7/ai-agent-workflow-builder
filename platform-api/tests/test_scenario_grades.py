@@ -802,6 +802,57 @@ def test_a_grade_names_how_the_run_ended_and_where_it_stopped() -> None:
     assert (passed.ending, passed.stopped_at) == ("reached_yes", None)
 
 
+def gated_release_check() -> dict[str, Any]:
+    """The release check with an IF, “Newer?”, before the Ask: its true exit asks, and its false
+    exit ends at “Nothing to change”, as the release check the Portal sets up does."""
+    version = release_check()
+    version["nodes"].append(block("Newer?", "n8n-nodes-base.if", 2.2))
+    version["connections"]["Propose a change"] = to("Newer?")
+    version["connections"]["Newer?"] = {
+        "main": [
+            [{"node": "Ask an Approver", "type": "main", "index": 0}],
+            [{"node": "Nothing to change", "type": "main", "index": 0}],
+        ]
+    }
+    return version
+
+
+TURNED = (START, "Read releases", "Compare", "Propose a change", "Newer?", "Nothing to change")
+
+
+@pytest.mark.parametrize("kind", ["happy_path", "approver_says_no"])
+def test_a_case_that_turns_away_from_the_yes_names_the_block_it_turned_at(
+    kind: ScenarioKind,
+) -> None:
+    """Walk of 12 Dec 2026: “Newer?” flipped, so the run ends at “Nothing to change” and never
+    asks. The case failed at “Newer?”, so a refinement may change it."""
+    plan = planned(gated_release_check())
+    run = simulated(proposed=[change()])
+    graded = grade(plan, staged(plan)[kind], run, execution("success", TURNED))
+    assert (graded.verdict, graded.ending, graded.stopped_at) == ("failed", "finished", None)
+    assert graded.step == "Newer?"
+
+
+def test_a_case_whose_read_finds_nothing_turns_nowhere() -> None:
+    """A run that ends because a read found nothing took no exit away from the yes, so no block
+    is named: a refinement never changes a read for what its data held."""
+    plan = planned(gated_release_check())
+    ended = execution("success", (START, "Read releases"))
+    graded = grade(plan, staged(plan)["happy_path"], simulated(), ended)
+    assert (graded.verdict, graded.ending) == ("failed", "nothing_new")
+    assert graded.step is None
+
+
+def test_a_case_names_where_it_stopped_or_turned_and_nothing_more() -> None:
+    plan = planned(gated_release_check())
+    stopped = execution("error", (START, "Read releases", "Compare"), "Compare", "No answer.")
+    assert grade(plan, staged(plan)["happy_path"], simulated(), stopped).step == "Compare"
+    passed = grade(plan, staged(plan)["happy_path"], reached_the_yes(), refused_write())
+    assert passed.step is None
+    ended = execution("success", TURNED)
+    assert grade(plan, staged(plan)["nothing_new"], simulated(), ended).step is None
+
+
 def test_a_write_with_no_yes_or_with_changes_left_out_ends_as_a_wrong_write() -> None:
     plan = planned(release_check())
     no_yes = grade(
