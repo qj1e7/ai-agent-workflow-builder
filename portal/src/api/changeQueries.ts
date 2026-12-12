@@ -8,11 +8,13 @@ import { VERSIONS_REFRESH_MS } from './workflowQueries'
 export const CHANGE_POLL_MS = 3000
 
 /**
- * True while the platform moves a change on its own: its copy is read back and tried, Fix it for me works on it, or it waits for an
- * Approver, or it is going live.
+ * True while the platform moves a change on its own: its copy is read back and tried, Fix it for me works on its checked candidate, or
+ * it waits for an Approver, or it is going live. A fix stops counting once the change was sent, since it can't be kept then.
  */
 export const changeMoving = (change: Pick<ChangeView, 'state' | 'refinement'> | null | undefined): boolean =>
-  change !== null && change !== undefined && (['read_back', 'sent', 'approved', 'tried'].includes(change.state) || change.refinement?.state === 'refining')
+  change !== null &&
+  change !== undefined &&
+  (['read_back', 'sent', 'approved', 'tried'].includes(change.state) || (change.state === 'checked' && change.refinement?.state === 'refining'))
 
 /**
  * Whether the person can make a sandbox copy of the workflow to change it, and its newest change. Read again every few seconds while

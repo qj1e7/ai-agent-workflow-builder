@@ -16,8 +16,8 @@ def upgrade() -> None:
     #
     # One refinement for each candidate, while it holds that candidate: once a fix is kept, the
     # candidate it started from may come back when the copy opens again (I15) and be fixed again,
-    # and a start the agent runtime never took ('not_taken') tried nothing, so it may be tried
-    # again.
+    # a start the agent runtime never took ('not_taken') tried nothing, and a fix that ran out
+    # of time ('time_limit') kept nothing, so each may be tried again.
     #
     # builder.changes.refined_by names who asked for the refinement that made its candidate,
     # who is then a party to its Deploy to live, as its opener and its presser are.
@@ -41,7 +41,8 @@ def upgrade() -> None:
         );
         CREATE UNIQUE INDEX change_refinements_one_for_each_candidate
             ON builder.change_refinements (change_id, digest)
-            WHERE refined_digest IS NULL AND handed_back_why IS DISTINCT FROM 'not_taken';
+            WHERE refined_digest IS NULL
+              AND (handed_back_why IS NULL OR handed_back_why NOT IN ('not_taken', 'time_limit'));
         CREATE INDEX change_refinements_by_change
             ON builder.change_refinements (change_id, started_at DESC);
         CREATE TABLE builder.change_refinement_events (

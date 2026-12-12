@@ -19,6 +19,7 @@ from platform_api.builder.change_refinements import (
     NO_MODEL_FIX,
     NOT_STARTED,
     OFFERED,
+    TRIED_ONCE,
     ChangeRefinements,
     fixed_said,
 )
@@ -30,9 +31,10 @@ from platform_api.builder.fix_parts import (
     refine_token_ok,
 )
 from platform_api.builder.fixes import NotStored
-from platform_api.builder.refinements import OUTSIDE, SETTING, UNPROVEN, RefineSettings
+from platform_api.builder.refinements import ENDED, OUTSIDE, SETTING, UNPROVEN, RefineSettings
 from platform_api.builder.simulations import Simulations
 from platform_api.db import json
+from platform_api.monitoring import FixHandedBackData
 from platform_api.orchestration import CauseFound, WorkflowPlan, sandbox_form, workflow_digest
 from platform_api.orchestration.sandbox import copy_owner
 from platform_api.shared import TEAM_TIME_ZONE, Principal
@@ -542,3 +544,77 @@ async def test_the_fixed_candidate_and_its_mark_are_kept_together(
         ).fetchone()
     assert row is not None
     assert (row["digest"], row["refined_by"]) == (before["digest"], None)
+
+
+# The 12 Dec safety review of #420
+
+
+async def test_a_fix_whose_time_ran_out_while_it_was_laid_out_is_never_kept(
+    lab: Lab, monkeypatch: pytest.MonkeyPatch
+):
+    """`store` reads the refinement before it lays out the plan. A fix whose 20 minutes run out
+    meanwhile is refused where the candidate is written, under the refinement's own lock."""
+    await lab.checked()
+    await lab.call_start(ALICE)
+    plan = fixed_plan(await lab.candidate())
+    await lab.proven(plan)
+    drafted = lab.fix_lab.lab.drafted
+    laid = drafted.fix_laid
+
+    async def slow(*args: Any, **kwargs: Any) -> Any:
+        lab.fix_lab.clock.later(minutes=21)
+        return await laid(*args, **kwargs)
+
+    monkeypatch.setattr(drafted, "fix_laid", slow)
+
+    with pytest.raises(NotStored) as refused:
+        await lab.store(plan)
+
+    assert refused.value.words == ENDED
+    async with lab.fix_lab.db.connection("builder") as conn:
+        row = await (
+            await conn.execute(
+                "SELECT refined_by FROM builder.changes WHERE change_id = %s", (CHANGE,)
+            )
+        ).fetchone()
+    assert row == {"refined_by": None}, "the candidate stays as it was"
+    assert (await lab.view())["refinement"]["state"] != "refined"
+
+
+async def test_a_fix_that_ran_out_of_time_with_nothing_kept_is_offered_again(lab: Lab):
+    """A fix that died midway, as when the AI service restarted, kept nothing. Once its time is
+    up, Fix it for me is offered again and a press starts it, never "fixed once already"."""
+    await lab.checked()
+    await lab.call_start(ALICE)
+    lab.fix_lab.clock.later(minutes=21)
+
+    shown = (await lab.view())["refinement"]
+
+    assert (shown["state"], shown["can_start"]) == ("offered", True)
+    assert (await lab.call_start(ALICE))["refinement"]["state"] == "refining"
+    assert len(lab.runtime.started) == 2
+
+
+async def test_a_fix_that_gave_up_says_so_when_pressed_again(lab: Lab):
+    """A fix that handed back kept nothing, so a press never says it was fixed."""
+    await lab.checked()
+    await lab.call_start(ALICE)
+    fix_id = await lab.fix_id()
+    back = FixHandedBackData(fix_id=fix_id, why="no_progress")
+    assert await lab.refinements.note(CHANGE, fix_id, back) is None
+
+    refused = await lab.changes_start(ALICE)
+
+    assert getattr(refused, "words", None) == TRIED_ONCE
+    assert (await lab.view())["refinement"]["state"] == "gave_up"
+
+
+async def test_a_fix_under_way_is_not_shown_once_deploy_to_live_was_pressed(lab: Lab):
+    """It can no longer be kept, so the panel doesn't say it is fixing."""
+    await lab.checked()
+    await lab.call_start(ALICE)
+
+    pressed = await lab.changes.deploy(CHANGE, CAROL)
+
+    assert getattr(pressed, "state", None) == "sent"
+    assert (await lab.view())["refinement"] is None

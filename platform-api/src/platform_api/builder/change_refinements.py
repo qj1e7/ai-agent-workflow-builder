@@ -93,6 +93,7 @@ FIX_OFF: Final = "Fix it for me isn’t turned on here."
 FIXING_NOW: Final = "It’s being fixed now."
 NO_MODEL_FIX: Final = "No AI model is connected yet, so it can’t be fixed."
 NOT_STARTED: Final = f"{WHY_SAID[NOT_TAKEN]} Try again."
+TRIED_ONCE: Final = "Fix it for me was tried on this version already."
 
 
 def fixed_said(rounds: int) -> str:
@@ -192,7 +193,7 @@ class ChangeRefinements:
         if offer.state == "refining":
             return Refused(FIXING_NOW)
         if offer.state != "offered" or not offer.can_start:
-            return Refused(FIXED_ONCE)
+            return Refused(FIXED_ONCE if offer.state == "refined" else TRIED_ONCE)
         model = await self._models.access()
         if model is None:
             return Refused(NO_MODEL_FIX)
@@ -243,15 +244,22 @@ class ChangeRefinements:
         self, change_id: str, digest: str, asked_by: UserId
     ) -> ChangeRefineRow | Refused:
         """Keeps the refinement, one for each change at a time and one for each candidate, under
-        the change's refinement lock. A candidate the fix no longer holds, or one the runtime
-        never took, may be fixed again (`_holds`)."""
+        the change's refinement lock. A candidate the fix no longer holds, one the runtime never
+        took, or one whose fix ran out of time with nothing kept, may be fixed again (`_holds`).
+        A fix that ran out of time without a word from the coordinator is ended here first."""
         async with self._db.transaction("builder") as uow:
             await hold_workflow(uow.conn, f"refine:{change_id}", alone=True)
             for row in await _rows_of(uow.conn, change_id):
                 if row.state(uow.now) == "refining":
                     return Refused(FIXING_NOW)
-                if _holds(row, digest):
-                    return Refused(FIXED_ONCE)
+                if _holds(row, digest, uow.now):
+                    return Refused(FIXED_ONCE if row.refined_digest is not None else TRIED_ONCE)
+                if _ran_out(row, uow.now) and row.handed_back_at is None:
+                    await uow.conn.execute(
+                        "UPDATE builder.change_refinements SET handed_back_at = %s,"
+                        " handed_back_why = 'time_limit' WHERE fix_id = %s",
+                        (uow.now, row.fix_id),
+                    )
             fix_id = new_id("fix")
             await uow.conn.execute(
                 "INSERT INTO builder.change_refinements (fix_id, change_id, digest, asked_by,"
@@ -274,11 +282,12 @@ class ChangeRefinements:
         """The refinement of the change's candidate, or of the one it came from, as it stands.
         Or the offer to an Operator, once the candidate is checked, safe, a plan holds it, and a
         case failed on practice systems, where refining is on and a model is connected."""
-        if row.digest is None:
+        if row.digest is None or state not in ("read_back", "checked"):
+            # Once Deploy to live was pressed, a fix can no longer be kept, so none shows.
             return None
         async with self._db.connection("builder") as conn:
             for kept in await _rows_of(conn, row.change_id):
-                if _holds(kept, row.digest):
+                if _holds(kept, row.digest, self._db.clock()):
                     return await self._view_of(conn, kept)
         operator = Role.OPERATOR in viewer.roles
         if not (operator and self.available and state == "checked" and row.grade == "can_run"):
@@ -404,7 +413,7 @@ class ChangeRefinements:
             row.digest,
             laid.document,
             row.asked_by,
-            lambda conn, refined: _mark_refined(conn, fix_id, refined, key),
+            lambda conn, refined: _mark_refined(conn, fix_id, refined, key, self._db.clock()),
         )
         if isinstance(kept, Refused):
             raise NotStored(kept.words, 409)
@@ -467,18 +476,37 @@ class ChangeRefinements:
             )
 
 
-def _holds(row: ChangeRefineRow, digest: str) -> bool:
+def _holds(row: ChangeRefineRow, digest: str, now: datetime) -> bool:
     """The refinement belongs to the candidate `digest`: the fixed version it kept, or the
     candidate it started from while it runs or once it ended without a fix. A fix lost when the
-    copy opened again (I15) leaves a candidate that was never fixed, and a start the runtime
-    never took tried nothing, so neither holds it."""
+    copy opened again (I15) leaves a candidate that was never fixed. A start the runtime never
+    took tried nothing, and a fix that ran out of time kept nothing, so none of them holds it."""
     if row.refined_digest is not None:
         return digest == row.refined_digest
-    return row.handed_back_why != NOT_TAKEN and digest == row.digest
+    if row.handed_back_why == NOT_TAKEN or _ran_out(row, now):
+        return False
+    return digest == row.digest
 
 
-async def _mark_refined(conn: Connection, fix_id: str, refined: str, key: str) -> None:
-    """The fixed candidate's digest, kept in the transaction that makes it the candidate."""
+def _ran_out(row: ChangeRefineRow, now: datetime) -> bool:
+    """It ran out of time with nothing kept, as one does when the coordinator or platform-api
+    stopped midway."""
+    if row.refined_digest is not None or row.unchanged:
+        return False
+    if row.handed_back_why == "time_limit":
+        return True
+    return row.handed_back_at is None and row.proposed_at is None and now >= row.ends_by
+
+
+async def _mark_refined(
+    conn: Connection, fix_id: str, refined: str, key: str, now: datetime
+) -> None:
+    """The fixed candidate's digest, kept in the transaction that makes it the candidate, while
+    the refinement still runs: one that ended, or whose time ran out while `store` laid the plan
+    out, keeps nothing."""
+    row = await _row(conn, fix_id, lock=True)
+    if row is None or row.ended or now >= row.ends_by:
+        raise NotStored(ENDED, 409)
     await conn.execute(
         "UPDATE builder.change_refinements SET refined_digest = %s, refined_key = %s"
         " WHERE fix_id = %s",
