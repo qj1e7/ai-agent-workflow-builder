@@ -229,9 +229,7 @@ async def test_who_took_the_schedule_over_approves_no_scheduled_run_after_anothe
     it from Alice, by saving the same time, which publishes no version. Dave, who owned it
     before, stays a party to its scheduled runs, and Bob may decide them."""
     use_case_id = await live_with_the_time_dave_took_over(c)
-    async with c.v.own.lab.h.db.transaction("orchestration") as uow:
-        erin = Person(UserId("erin"), "erin@example.test", "Erin", True, False, BOB.user_id, NOW)
-        await PeopleStore().insert(uow, erin)
+    await erin_is_an_operator(c)
     assert (await saves_the_time(c, use_case_id, "erin", 2)).status_code == 200
     view = await c.v.view(use_case_id)
     assert (view["version"], view["schedule"]["owner_name"]) == (2, "Erin")
@@ -239,9 +237,36 @@ async def test_who_took_the_schedule_over_approves_no_scheduled_run_after_anothe
     await none_approves_a_scheduled_run(c, use_case_id, ("dave", "erin"))
 
 
-async def live_with_the_time_dave_took_over(c: ChangeLab) -> str:
-    """Carol's live workflow, whose time Alice set and Dave took over. Its id."""
-    created = await c.call("carol", "POST", "/api/v1/agent-use-cases", BODY)
+async def test_who_took_the_schedule_over_approves_no_scheduled_run_after_another_turns_it_off(
+    c: ChangeLab,
+):
+    """Review of the fix, 13 Dec 2026: the workflow had no time until Alice saved one, which Dave
+    took over. Erin turns it off, by undoing the version that set it, and then saves the same
+    time, so she owns it. Dave, who owned it before she turned it off, stays a party to its
+    scheduled runs, and Bob may decide them."""
+    use_case_id = await live_with_the_time_dave_took_over(c, {**BODY, "schedule": None})
+    await erin_is_an_operator(c)
+    undo = f"/api/v1/use-cases/{use_case_id}/versions/2/undo"
+    undone = await c.call("erin", "POST", undo, {"via": "page"})
+    assert undone.status_code == 200, undone.text
+    assert (await c.v.view(use_case_id))["schedule"] is None
+    assert (await saves_the_time(c, use_case_id, "erin", 3)).status_code == 200
+    view = await c.v.view(use_case_id)
+    assert (view["version"], view["schedule"]["owner_name"]) == (4, "Erin")
+
+    await none_approves_a_scheduled_run(c, use_case_id, ("dave", "erin"))
+
+
+async def erin_is_an_operator(c: ChangeLab) -> None:
+    async with c.v.own.lab.h.db.transaction("orchestration") as uow:
+        erin = Person(UserId("erin"), "erin@example.test", "Erin", True, False, BOB.user_id, NOW)
+        await PeopleStore().insert(uow, erin)
+
+
+async def live_with_the_time_dave_took_over(c: ChangeLab, body: dict[str, Any] = BODY) -> str:
+    """Carol's live workflow, made from `body`, whose time Alice set and Dave took over. Its
+    id."""
+    created = await c.call("carol", "POST", "/api/v1/agent-use-cases", body)
     assert created.status_code == 201, created.text
     use_case_id = created.json()["use_case_id"]
     planner = c.v.own.planner
