@@ -1,6 +1,6 @@
 # Handoff: the drafter branch
 
-Last updated: 12 Dec 2026. Kept by the team lead.
+Last updated: 13 Dec 2026. Kept by the team lead.
 
 The team lead tests the app by hand and logs each problem here. A teammate picks the next open issue, fixes it with their own AI tool, and marks it done. Give this whole file to your AI tool as its brief.
 
@@ -51,16 +51,17 @@ scripts/local-up.sh                  # builds and starts the app and the sandbox
 
 | ID | Date | Issue | Status |
 |---|---|---|---|
+| I28 | 13 Dec | The review of #462 and #463: a schedule's earlier owner could approve its runs, a declined line hid after a release, Done said nothing changed | In review (#467, #468, #469) |
 | I27 | 13 Dec | What the Fix it for me walk and its last safety review left | Open |
-| I26 | 12 Dec | Smaller wording, layout and contract leftovers from the 12 Dec walks and safety reviews | Open, after `main` |
-| I25 | 12 Dec | The third walk: wrong owner under When after a live change, a draft's empty Done, two reasons for one fact, old declined lines | Merged (#462, #463) |
+| I26 | 12 Dec | Smaller wording, layout and contract leftovers from the 12 Dec walks and safety reviews | Decided, to do |
+| I25 | 12 Dec | The third walk: wrong owner under When after a live change, a draft's empty Done, two reasons for one fact, old declined lines | Merged (#462, #463). Follow-ups: see I28 |
 | I24 | 12 Dec | Fix it for me still can't undo a flipped "Newer?" after #460 | Merged (#465), walked 12 Dec |
 | I23 | 12 Dec | The 12 Dec real-model walk: claims that weren't true, wrong states and names, and Fix it for me never fixed | Merged (#457, #459, #460, #461). Fix it for me: see I24 |
 | I22 | 12 Dec | The 12 Dec walk: Bob's change page shows failed practice cases below Approve, and three wordings are wrong | Merged (#456) |
-| I21 | 12 Dec | A practice run that got no answer can't be tried again | Open, after `main` |
-| I20 | 12 Dec | Several presses of Deploy to live at the same moment can fail | Open, known issue |
+| I21 | 12 Dec | A practice run that got no answer can't be tried again | Decided, to do |
+| I20 | 12 Dec | Several presses of Deploy to live at the same moment can fail | Decided, to do |
 | I19 | 12 Dec | An approval request can outlive its deploy, and its Teams card can still say Approved | Open, known issue |
-| I18 | 12 Dec | A repo that moves after approval changes what a live workflow reads, and nobody is told | Open, after `main` |
+| I18 | 12 Dec | A repo that moves after approval changes what a live workflow reads, and nobody is told | Decided, to do |
 | I17 | 9 Dec | The full e2e suite fails on this branch | Fixed (#429 to #448). `scans` passes after the squash |
 | I16 | 9 Dec | The e2e mock model can't draft a fix, so a local walk never sees one succeed | Open |
 | I15 | 9 Dec | Opening a change again after Fix it for me loses the fix | Open |
@@ -80,12 +81,37 @@ scripts/local-up.sh                  # builds and starts the app and the sandbox
 | I1 | 7 Dec | A Planner-built draft can't be edited in the sandbox | Merged (#422), walked 12 Dec |
 | I0 | 6 Dec | False "I didn't follow this part" on a release check | Done (65d76dbc) |
 
-**Order (9 Dec):**
+**Order (13 Dec):**
 
-1. Finish the review fixes: #416 (I5), #418 (I2), and the sketch on #415 (I7). Each PR's review comment says what.
-2. I9, then I8. Both can stop or change a live workflow without anyone seeing it.
-3. Then the other **Decided, to do** issues from the top: I13, I12, I10, I6, I4, I1. I13, I12 and I10 are merged (11 Dec). I6, I4 and I1 are in review.
-4. Last, I17. It blocks only the merge into `main`.
+1. I28: the three follow-up pull requests in review.
+2. I26, one pull request at a time. Each item is small.
+3. I21 and I20. Both are rare, and nothing unsafe happens.
+4. I18. Its fix needs an ADR first.
+
+The issues the team lead decided to fix "after `main`" are now to do, because the branch is in `main` (#458).
+
+### I28: What the review of #462 and #463 found (13 Dec)
+
+- **What the review saw:**
+  - Dave took a held schedule over without changing it, so he was its owner but not an author. Carol's change moved the time and went live. Dave was then no longer a party to its runs, and could approve their writes.
+  - After a release worked a version's digest out again, a draft's "Bob declined it" line disappeared for the very version Bob declined.
+  - A draft's Done said "Nothing changed yet." when the person had changed only what the platform doesn't keep, such as sticky notes.
+- **Decision (team lead, 12 Dec):** whoever owned the schedule before stays a party to its runs.
+- **Fix:**
+  - #469: the earlier owner becomes an author of the version, so they can't approve its runs. As an author, they also can't approve that workflow's other deploys, as every earlier time setter already can't.
+  - #468: a release's new digest also updates a deploy that ended without going live. A deploy still on its way keeps its digest, because its approval was asked with it.
+  - #467: Done says "Nothing to save." and names what isn't kept.
+- **Still open:**
+  - A live change's Done still says a bare "Nothing changed yet." for an edit to sticky notes or where blocks sit.
+  - When Done keeps a revision, a dropped time zone edit isn't named, and the revision runs on the team's time zone.
+  - After a release works a version's digest out again, a waiting deploy's approval is refused ("It changed since..."), and an approved deploy that hasn't moved yet ends failed. Both fail closed. A fix changes what an approval is bound to, so it needs an ADR.
+  - Authors only grow. On a small team, every Approver who ever owned a schedule ends up refused on its runs, until a roll back resets the authors. The Software watchlist has no roll back, so nothing resets its authors. This fails closed.
+  - A roll back builds its authors from the older version, so an earlier owner who joined later drops out.
+  - A save on the page that is refused after the join still leaves the current owner as an extra author. They are refused more, never less.
+  - The join takes a second database connection while the save holds one. Many saves at the same moment could wait for the pool.
+  - A deploy still on its way when a release works the digest out again keeps the old digest, even after it ends. Its declined line and a test run after it then stay hidden. This fails closed.
+  - Suspected, not tested: a redeploy's ask and move compare the same digest, and `drafts_put_back.digest` is never worked out again.
+- **Status:** In review (#467, #468, #469)
 
 ### I27: What the Fix it for me walk and its last safety review left
 
@@ -137,7 +163,7 @@ Each is small. None writes anything or weakens approval. Fix them one PR at a ti
   - #420: an old fix's coordinator gets its old digest back on a repeat `/revisions` after the change lost the fix. Only the coordinator sees it.
   - The AI model's state goes back to working at the next answered call. Check now makes no paid call (#454).
   - Not seen live yet: #454's refusal words (the model kept answering), the practice tick (no run had every step run), and "You can't approve your own draft" (nobody on the local stack is both an Operator and an Approver).
-- **Status:** Open, after `main`
+- **Status:** Decided, to do
 
 ### I25: What the third walk found (12 Dec, evening)
 
@@ -147,7 +173,7 @@ Each is small. None writes anything or weakens approval. Fix them one PR at a ti
   - Carol read "You sent it, and only an Approver can decide it" on the draft card, but "Only an Approver can decide a deploy." on the approval page.
   - "An Approver declined it" stayed after newer versions.
 - **Fix:** #462 (When names a live change's maker, and keeps the old owner if the maker is no longer an Operator), #463 (one line per fact on a draft's Done, approval page and declined deploy).
-- **Status:** Merged (#462, #463)
+- **Status:** Merged (#462, #463). The review of both found more. See I28.
 
 ### I24: Fix it for me still can't undo a flipped "Newer?"
 
@@ -190,14 +216,14 @@ Each is small. None writes anything or weakens approval. Fix them one PR at a ti
 - **What the walk saw:** when the practice systems were busy and didn't answer, the change said nothing was tried, with no Try again. Pressing Done again kept that result. Deploy to live was still allowed.
 - **Expected:** Try again, and Done runs practice again.
 - **Decision (team lead, 12 Dec):** after `main`. It is rare, and nothing unsafe happens.
-- **Status:** Open
+- **Status:** Decided, to do
 
 ### I20: Several presses of Deploy to live at the same moment can fail
 
 - **What the team lead saw:** not seen by the team lead. Found in the safety review of #441: 7 presses of Deploy to live at the same moment use up the platform's database connections, and some of them fail after 30 seconds. It was there before #441.
 - **Expected:** each press is answered, or says at once that the platform is busy.
 - **Decision (team lead, 12 Dec):** log it as a known issue, and fix it after `main`. It takes many presses at once, and nothing wrong goes live.
-- **Status:** Open
+- **Status:** Decided, to do
 
 ### I19: An approval request can outlive its deploy
 
@@ -213,7 +239,7 @@ Each is small. None writes anything or weakens approval. Fix them one PR at a ti
 - **What the team lead saw:** not seen by the team lead. Found while fixing I10. When a GitHub repo moves after Bob approved a workflow, the live workflow reads the new one, and only the watchlist says so. If someone else takes over the old name, the workflow reads their repo.
 - **Expected:** a person is told that the repo moved, or the workflow stays on the repo that was approved.
 - **Decision (team lead, 12 Dec):** fix it after `main`. It only affects what is read: a write that asks an Approver still asks. Showing or pinning the repo needs an ADR first.
-- **Status:** Open
+- **Status:** Decided, to do
 
 ### I17: The full e2e suite fails on this branch
 
