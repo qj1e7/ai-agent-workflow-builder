@@ -51,9 +51,10 @@ scripts/local-up.sh                  # builds and starts the app and the sandbox
 
 | ID | Date | Issue | Status |
 |---|---|---|---|
+| I27 | 13 Dec | What the Fix it for me walk and its last safety review left | Open |
 | I26 | 12 Dec | Smaller wording, layout and contract leftovers from the 12 Dec walks and safety reviews | Open, after `main` |
-| I25 | 12 Dec | The third walk: wrong owner under When after a live change, a draft's empty Done, two reasons for one fact, old declined lines | In review (#462, #463) |
-| I24 | 12 Dec | Fix it for me still can't undo a flipped "Newer?" after #460 | In progress (`fix/fix-it-flipped-if`) |
+| I25 | 12 Dec | The third walk: wrong owner under When after a live change, a draft's empty Done, two reasons for one fact, old declined lines | Merged (#462, #463) |
+| I24 | 12 Dec | Fix it for me still can't undo a flipped "Newer?" after #460 | Merged (#465), walked 12 Dec |
 | I23 | 12 Dec | The 12 Dec real-model walk: claims that weren't true, wrong states and names, and Fix it for me never fixed | Merged (#457, #459, #460, #461). Fix it for me: see I24 |
 | I22 | 12 Dec | The 12 Dec walk: Bob's change page shows failed practice cases below Approve, and three wordings are wrong | Merged (#456) |
 | I21 | 12 Dec | A practice run that got no answer can't be tried again | Open, after `main` |
@@ -85,6 +86,18 @@ scripts/local-up.sh                  # builds and starts the app and the sandbox
 2. I9, then I8. Both can stop or change a live workflow without anyone seeing it.
 3. Then the other **Decided, to do** issues from the top: I13, I12, I10, I6, I4, I1. I13, I12 and I10 are merged (11 Dec). I6, I4 and I1 are in review.
 4. Last, I17. It blocks only the merge into `main`.
+
+### I27: What the Fix it for me walk and its last safety review left
+
+- **Bob can't see what the AI did.** An AI-fixed change's approval page says only "Changed the note.", which is the net change from the live version. It never says Fix it for me made the candidate, or which block and value it changed. No log line names them either.
+- **A pass that skips a step.** The "Nothing new to report" case passes, yet "Nothing to change" never ran. Check which branch that case takes.
+- **The model warns on every structured call.** langchain_anthropic logs "structured output via forced tool calling ... not supported when thinking is enabled or on claude-sonnet-5-5". It worked, but check the fallback before any model change.
+- **A state that isn't true.** When the platform can't read a workflow's details, a change reads "Trying it on practice systems." with nothing running, and Deploy to live is refused. It fails safe, but it needs its own words.
+- **Known limits, recorded:**
+  - Opening a change can start its outdated practice run, once per outdated result.
+  - A re-run that ends without an answer lets the change deploy, with practice shown as not passed, as before.
+  - The deploy's move and a draft's Test run also re-run an outdated result. The move counts as one of the two releases.
+- **Status:** Open
 
 ### I26: Leftovers from the 12 Dec walks and safety reviews
 
@@ -134,7 +147,7 @@ Each is small. None writes anything or weakens approval. Fix them one PR at a ti
   - Carol read "You sent it, and only an Approver can decide it" on the draft card, but "Only an Approver can decide a deploy." on the approval page.
   - "An Approver declined it" stayed after newer versions.
 - **Fix:** #462 (When names a live change's maker, and keeps the old owner if the maker is no longer an Operator), #463 (one line per fact on a draft's Done, approval page and declined deploy).
-- **Status:** In review (#462, #463)
+- **Status:** Merged (#462, #463)
 
 ### I24: Fix it for me still can't undo a flipped "Newer?"
 
@@ -144,12 +157,14 @@ Each is small. None writes anything or weakens approval. Fix them one PR at a ti
   - The model retyped the whole plan and changed a setting it wasn't asked to touch, which the scope check rightly refused.
   - Practice results graded by older rules were reused, and a change checked before a rule change never ran again.
   - A fix that gave up kept holding the change, so Fix it for me was never offered again.
-- **Fix (on `fix/fix-it-flipped-if`):**
+- **Fix (#465):**
   - The Fix drafter proposes only changes (block, path, value), and code applies them to the version as it was. ADR 0055 is amended.
   - Stale practice runs again at its first read.
-  - A gave-up attempt stops holding the change only when its practice result was replaced because it was out of date.
-  - Two safety reviews so far, both "safe to merge" after fixes.
-- **Status:** In progress. It goes into `main` as one PR after a browser check on the local stack and a full CI run.
+  - A gave-up attempt stops holding the change only when its practice result was run again because it was out of date, at most twice for one version, so a version costs at most three paid attempts.
+  - Builder migrations 0057 and 0058. The 0057 downgrade refuses once an attempt was released.
+  - Three safety reviews by the strongest model, each "safe to merge" after fixes.
+- **Walked:** as Carol on the local stack, Fix it for me fixed the flipped "Newer?" in 1 round, and all 6 cases passed.
+- **Status:** Merged (#465)
 
 ### I23: What the 12 Dec real-model walk found
 
