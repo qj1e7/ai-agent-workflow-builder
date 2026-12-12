@@ -12,7 +12,8 @@ from that one (`work_after`):
   still be in it, and a deleted block takes its authors with it, unless a block added in the same
   change may be that block under a new name;
 - a part with the same value as in any version before keeps everyone who was its author there,
-  so a roll back or a time set back gets that value's authors back.
+  so a roll back or a time set back gets that value's authors back;
+- a removal is the work of whoever made it, for as long as the part stays removed.
 
 A version kept before this has no such record, so everyone it names is read as an author of every
 part, which refuses more, never less."""
@@ -45,6 +46,9 @@ type Work = Mapping[Part, tuple[Publication, ...]]
 WHEN: Final = "when"
 BLOCK: Final = "block:"
 SETTING: Final = "setting:"
+REMOVED: Final = "removed:"
+"""Before a part's own name: whoever removed it, a block deleted or a setting dropped or set
+back to the value n8n runs without it, while it stays removed (security review, 13 Dec 2026)."""
 NOBODY_S: Final = frozenset({"errorWorkflow"})
 """Settings the platform sets on every layout and every time saved, which are nobody's work."""
 NOT_RUN: Final = frozenset({"id", "webhookId", "position", "name"})
@@ -207,6 +211,15 @@ def work_after(
     gone = [p for p in old.values if p not in paired.values() and not p.startswith(SETTING)]
     gone_authors = _dedupe(a for p in gone for a in before[p])
     work: dict[Part, tuple[Publication, ...]] = {}
+    removed = {p: a for p, a in (made_from.work or {}).items() if p.startswith(REMOVED)}
+    for part in old.values:
+        if part not in paired.values():
+            key = f"{REMOVED}{part}"
+            removed[key] = _dedupe((*removed.get(key, ()), *makers))
+    for key, authors in removed.items():
+        part = key.removeprefix(REMOVED)
+        if part not in new.values and authors and (not only_when or part == WHEN):
+            work[key] = authors
     for part, value in new.values.items():
         if only_when and part != WHEN:
             continue
@@ -295,7 +308,8 @@ async def settle(
     draft: bool = False,
 ) -> None:
     """Keeps whose work each part of `version` is, made by `makers` from `made_from`, a stored
-    version or one as it was before it changed in place, and its authors from that. A draft's
+    version or one as it was before it changed in place, and its authors from that and
+    `makers`. A draft's
     authors only grow until it goes live, since nothing it replaced has been approved and gone
     live yet. A version whose workflow, or the one it was made from, can't be read keeps the
     authors its writer gave it. The caller holds the workflow's row."""
@@ -309,7 +323,8 @@ async def settle(
     work = work_after(list(kept.values()), base, this.document, by, only_when)
     if work is None:
         return
-    also = _dedupe((*(this.also if draft else ()), *authors_in(work)))
+    # Whoever made it is always one of its authors, even for a change they made by removing.
+    also = _dedupe((*(this.also if draft else ()), *authors_in(work), *by))
     await conn.execute(
         "UPDATE builder.use_case_versions SET work = %s, also = %s"
         " WHERE use_case_id = %s AND version = %s",
