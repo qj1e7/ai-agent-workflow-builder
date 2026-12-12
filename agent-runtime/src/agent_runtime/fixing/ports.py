@@ -112,6 +112,24 @@ class FixDraftRequest:
 
 type NotDrafted = Literal["not_in_catalogue", "no_answer"]
 
+type ChangeValue = str | int | float | bool | None
+"""A value a change sets: one value, never an object or a list."""
+
+
+@dataclass(frozen=True)
+class FixChange:
+    """One value the Fix drafter sets (ADR 0055, amended 12 Dec 2026): in `block`, at `path` in
+    its parameters, as conditions.conditions[0].operator.operation."""
+
+    block: str
+    path: str
+    value: ChangeValue
+
+
+type FixChanges = tuple[FixChange, ...]
+"""What the Fix drafter proposes. Code applies it to the stopped version, which gives every
+other block, wire, setting and the name."""
+
 
 @dataclass(frozen=True)
 class Inside:
@@ -128,6 +146,8 @@ class Widened:
     at: tuple[str, ...] = field(default=(), compare=False)
     """Where the draft differs from the stopped version, by block and parameter path with no
     value, for the log. It never changes what the check found."""
+    plan: WorkflowPlan | None = field(default=None, compare=False)
+    """The version the changes made, when code could make one, which a fix keeps as refused."""
 
 
 type Scope = Inside | Widened
@@ -146,11 +166,11 @@ class Troubleshooter(Protocol):
 
 
 class FixDrafter(Protocol):
-    """Drafts the stopped version again, changing only `request.change_only`."""
+    """Proposes the changes to the stopped version, in `request.change_only` alone."""
 
     def draft(
         self, request: FixDraftRequest, seconds: float, dollars_left: Callable[[], float]
-    ) -> WorkflowPlan | NotDrafted: ...
+    ) -> FixChanges | NotDrafted: ...
 
 
 class ScenarioWriter(Protocol):
@@ -180,6 +200,12 @@ class Simulation(Protocol):
 class ScopeCheck(Protocol):
     """Code's check that a fixed version changes only the blocks the coordinator named, which are
     all in the failed part of the stopped one."""
+
+    def apply(
+        self, stopped: WorkflowPlan, changes: FixChanges, change_only: Sequence[str]
+    ) -> Scope:
+        """The stopped version with the changes set, or why they widen it."""
+        ...
 
     def check(
         self, stopped: WorkflowPlan, fixed: WorkflowPlan, change_only: Sequence[str]

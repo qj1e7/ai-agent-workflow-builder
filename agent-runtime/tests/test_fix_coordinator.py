@@ -61,7 +61,13 @@ from agent_runtime.fixing.ledger import (
     Ledger,
     made_progress,
 )
-from agent_runtime.fixing.ports import FixDraftRequest, NotDrafted, Scenario, ScenarioResult
+from agent_runtime.fixing.ports import (
+    FixChanges,
+    FixDraftRequest,
+    NotDrafted,
+    Scenario,
+    ScenarioResult,
+)
 
 CASES = {case.id: case for case in FIX.cases()}
 READ = "Read new releases"
@@ -495,7 +501,7 @@ def test_a_slow_sub_agent_is_stopped_at_the_deadline_not_waited_for():
     class Stuck(FakeDrafter):
         def draft(
             self, request: FixDraftRequest, seconds: float, dollars_left: Callable[[], float]
-        ) -> WorkflowPlan | NotDrafted:
+        ) -> FixChanges | NotDrafted:
             released.wait(60)
             return "no_answer"
 
@@ -525,7 +531,7 @@ def test_a_fix_drafter_stopped_by_the_cost_cap_hands_back_for_cost():
     class Spends(FakeDrafter):
         def draft(
             self, request: FixDraftRequest, seconds: float, dollars_left: Callable[[], float]
-        ) -> WorkflowPlan | NotDrafted:
+        ) -> FixChanges | NotDrafted:
             costly.invoke("Draft the fix.")
             lefts.append(dollars_left())
             return "no_answer"

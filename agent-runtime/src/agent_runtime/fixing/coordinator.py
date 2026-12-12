@@ -88,6 +88,7 @@ from agent_runtime.fixing.ledger import (
     made_progress,
 )
 from agent_runtime.fixing.ports import (
+    FixChanges,
     FixDraftRequest,
     FixParts,
     Inside,
@@ -711,14 +712,14 @@ class _Fix:
         )
         drafter = self._parts.drafter
 
-        def draft_it(seconds: float) -> WorkflowPlan | NotDrafted:
+        def draft_it(seconds: float) -> FixChanges | NotDrafted:
             return drafter.draft(asked, seconds, self._dollars_left)
 
         handed = self._handoff("fix_drafter", draft_it)
         if not isinstance(handed, Handed):
             return self._end(handed)
         drafted = handed.result
-        answered = isinstance(drafted, WorkflowPlan) or drafted == "not_in_catalogue"
+        answered = isinstance(drafted, tuple) or drafted == "not_in_catalogue"
         draft = self._scoped(asked.round, drafted, tuple(cause.failed_part), change_only)
         ledger.drafts.append(draft)
         stop = self._noted(
@@ -726,8 +727,9 @@ class _Fix:
         )
         if stop is not None:
             return self._end(stop)
-        if draft.found == "widened" and draft.plan is not None and draft.widened_by is not None:
-            self._keep_refused(draft.plan, cause, draft.widened_by)
+        if draft.found == "widened" and draft.widened_by is not None:
+            if draft.plan is not None:
+                self._keep_refused(draft.plan, cause, draft.widened_by)
             return self._end(self._hand_back("widened", widened_by=draft.widened_by))
         if draft.found != "inside":
             # A draft that never came back is no answer, unless a limit stopped it. One that
@@ -745,19 +747,26 @@ class _Fix:
     def _scoped(
         self,
         round_: int,
-        drafted: WorkflowPlan | NotDrafted | None,
+        drafted: FixChanges | NotDrafted | None,
         failed_part: tuple[str, ...],
         change_only: tuple[str, ...],
     ) -> DraftTried:
-        """The draft as the scope check found it, held to the blocks the Fix drafter was asked
-        to change, as the fix_drafter event names them."""
-        if not isinstance(drafted, WorkflowPlan):
+        """The draft code made of the Fix drafter's changes, held to the blocks it was asked to
+        change, as the fix_drafter event names them: the changes applied to the stopped version
+        (ADR 0055, amended 12 Dec 2026), then the scope check again on the result, the second
+        guard."""
+        if not isinstance(drafted, tuple):
             found: FixFound = "not_in_catalogue" if drafted == "not_in_catalogue" else "no_answer"
             return DraftTried(round_, failed_part, found, change_only)
         stopped, scope_check = self._request.version, self._parts.scope
-        scope = self._ask("scope check", scope_check.check, stopped, drafted, change_only)
+        scope = self._ask("scope check", scope_check.apply, stopped, drafted, change_only)
+        if isinstance(scope, Inside):
+            applied = scope.plan
+            scope = self._ask("scope check", scope_check.check, stopped, applied, change_only)
+            if scope is None:
+                return DraftTried(round_, failed_part, "no_answer", change_only, plan=applied)
         if scope is None:
-            return DraftTried(round_, failed_part, "no_answer", change_only, plan=drafted)
+            return DraftTried(round_, failed_part, "no_answer", change_only)
         if isinstance(scope, Inside):
             changed = tuple(name for name in scope.changed if name in change_only)
             return DraftTried(
@@ -768,7 +777,7 @@ class _Fix:
         where = "; ".join(scope.at[:MOST_SAID_WHERE]) or "nowhere code could name"
         log.warning("fix %s: a draft was refused as %s at %s", self._fix_id, widened_by, where)
         return DraftTried(
-            round_, failed_part, "widened", change_only, plan=drafted, widened_by=widened_by
+            round_, failed_part, "widened", change_only, plan=scope.plan, widened_by=widened_by
         )
 
     def _simulation(self, state: FixState) -> Update:
