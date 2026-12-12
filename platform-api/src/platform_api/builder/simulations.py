@@ -7,6 +7,10 @@ workflow holds it: a drafted revision and the workflow it is set up as share one
 A version's running row is written in the transaction that keeps it (`claim`), and the
 simulation starts once it commits (`start`), so a poll never reads a new version as untried.
 
+Test run on a draft starts a finished try of its version again (ADR 0061, amended 9 Dec 2026),
+never while a deploy of the draft is on its way, so the result an Approver decides beside stays,
+and never for the version whose deploy's test run failed, which is test-run in the platform's n8n.
+
 A finished try keeps what it was graded on: the grader's rule and which of the agents the version
 names never propose (ADR 0055, amended 6 Dec 2026). Once those differ from the facts now, as when
 an agent's card gains a write tool, the try counts as never tried, so Try it now runs it again
@@ -25,12 +29,14 @@ from dataclasses import dataclass
 from datetime import datetime, timedelta
 from typing import Any, Final, Protocol, cast
 
+from platform_api.builder.deploys import newest_and_going
 from platform_api.builder.simulation_views import (
     SimulatedBlockView,
     SimulatedCaseView,
     SimulationView,
 )
-from platform_api.db import Connection, Database, json
+from platform_api.builder.versions import run_digest
+from platform_api.db import Connection, Database, hold_workflow, json
 from platform_api.orchestration import (
     DIDNT_ANSWER,
     KNOWN_WRITES_RULE,
@@ -51,6 +57,16 @@ NO_SIMULATION: Final = "Practice systems aren’t available here."
 SIMULATING: Final = "Trying it on practice systems."
 """The running state's one wording, which the card shows too."""
 NOTHING_TO_TRY: Final = "There’s nothing to try again on practice systems."
+ON_ITS_WAY: Final = "It’s on its way to live, so its practice result stays as it is."
+TESTED_SINCE: Final = "Deploy to live tested it since, so it isn’t tried on practice systems again."
+
+
+@dataclass(frozen=True)
+class DraftVersion:
+    """A draft's newest version, which Test run may try again once its try finished (I6)."""
+
+    use_case_id: str
+    document: Mapping[str, Any]
 
 
 @dataclass(frozen=True)
@@ -180,13 +196,22 @@ class Simulations:
         except Exception as error:
             log.error("could not start simulating %s: %s", _short(digest), type(error).__name__)
 
-    async def again(self, digest: str, document: Mapping[str, Any]) -> bool:
+    async def again(
+        self, digest: str, document: Mapping[str, Any], draft: DraftVersion | None = None
+    ) -> bool:
         """Tries the version again when it was never tried, wasn't run, ran past its limit, or
-        was graded on facts that changed since. False when nothing was started."""
+        was graded on facts that changed since. Test run on a `draft` does so once its try
+        finished too, while nothing keeps its result (`_kept_for`). That is read here, under the
+        lock Deploy to live takes, so a try never blanks a result an Approver was just asked
+        about (ADR 0061, amended 9 Dec 2026). False when nothing was started."""
         if self._driver is None or self._closed or self._going(digest):
             return False
         stale = await self._stale(digest)
         async with self._db.transaction("builder") as uow:
+            finished_too = False
+            if draft is not None:
+                await hold_workflow(uow.conn, f"deploy:{draft.use_case_id}", alone=True)
+                finished_too = await _kept_for(uow.conn, draft) is None
             started_at = await _insert(uow.conn, digest, uow.now)
             if started_at is None:
                 row = await (
@@ -195,9 +220,9 @@ class Simulations:
                         " finished_at = NULL, result = NULL, said = NULL, again = false"
                         " WHERE digest = %s"
                         " AND (state = 'not_run' OR (state = 'running' AND started_at < %s)"
-                        " OR (state = 'done' AND finished_at = %s))"
+                        " OR (state = 'done' AND (finished_at = %s OR %s)))"
                         " RETURNING started_at",
-                        (uow.now, digest, uow.now - self._limit, stale),
+                        (uow.now, digest, uow.now - self._limit, stale, finished_too),
                     )
                 ).fetchone()
                 started_at = None if row is None else cast(datetime, row["started_at"])
@@ -309,8 +334,20 @@ class Simulations:
             return Gaps((), ())
         return Gaps(tuple(result.get("failed", ())), tuple(result.get("not_reached", ())))
 
-    async def view(self, digest: str, operator: bool) -> SimulationView:
-        """A version's simulation, by its digest, as this person may act on it."""
+    async def not_again(self, shown: SimulationView | None, draft: DraftVersion | None) -> str:
+        """Why a press on this result started nothing, in words to show."""
+        if shown is not None and shown.state == "running":
+            return SIMULATING
+        if shown is None or shown.state != "done" or draft is None:
+            return NOTHING_TO_TRY
+        async with self._db.connection("builder") as conn:
+            return await _kept_for(conn, draft) or NOTHING_TO_TRY
+
+    async def view(
+        self, digest: str, operator: bool, draft: DraftVersion | None = None
+    ) -> SimulationView:
+        """A version's simulation, by its digest, as this person may act on it. A `draft`'s an
+        Operator may try again once its try finished too, while nothing keeps its result (I6)."""
         empty = self._empty()
         if not self.available:
             return empty
@@ -346,7 +383,27 @@ class Simulations:
             case _ if not await self._current(row["result"]):
                 return empty.model_copy(update={"state": "not_started", "can_try_again": can_start})
             case _:
-                return _done(empty.model_copy(update=at), row["result"])
+                done = _done(empty.model_copy(update=at), row["result"])
+                if not can_start or draft is None:
+                    return done
+                async with self._db.connection("builder") as conn:
+                    kept = await _kept_for(conn, draft)
+                return done.model_copy(update={"can_try_again": kept is None})
+
+
+async def _kept_for(conn: Connection, draft: DraftVersion) -> str | None:
+    """Why a draft's finished try stays as it is, in words to show, or None when Test run may try
+    it again (ADR 0061, amended 9 Dec 2026). While a deploy of it is on its way, an Approver
+    decides beside that result, so nobody replaces it. The version whose deploy's test run
+    failed is test-run in the platform's n8n, so it has no second Test run here."""
+    newest, going = await newest_and_going(conn, draft.use_case_id)
+    if going:
+        return ON_ITS_WAY
+    if newest is None or newest.state != "test_failed":
+        return None
+    # A drafted revision's press names its workflow digest, and a layout's its run digest.
+    digests = (workflow_digest(draft.document), run_digest(draft.document))
+    return TESTED_SINCE if newest.digest in digests else None
 
 
 async def _insert(conn: Connection, digest: str, now: datetime) -> datetime | None:

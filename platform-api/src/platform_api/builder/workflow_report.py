@@ -273,8 +273,10 @@ class WorkflowReport:
     """The questions left: a drafted workflow's settings still needed, or a set-up workflow's
     flags that need an answer."""
     summary: Words = ()
-    """What it does in two or three plain sentences, from its own blocks (W16d). The Approver's
-    page and the Teams approval card lead with it."""
+    """What it does in two or three plain sentences, from its own blocks (W16d). The Teams
+    approval card leads with it."""
+    when: Words = ()
+    """When it runs, as In short starts. Empty when the checker can't read it."""
 
     @property
     def stops(self) -> tuple[Flag, ...]:
@@ -498,11 +500,12 @@ def _report(
         if drafted is None
         else tuple(_draft_setting(s) for s in drafted)
     )
+    when = _when(flow, document, team.time_zone, awaiting)
     return WorkflowReport(
         name,
         graded.grade,
         _in_short(
-            _when(flow, document, team.time_zone, awaiting),
+            when,
             touches,
             asked_approvers(document) or 0,
             asks_on_each_run(document),
@@ -517,6 +520,7 @@ def _report(
         APPROVAL[laid_by],
         asked if drafted is None else sum(s.mark == "needed" for s in settings),
         _summary(touches),
+        when,
     )
 
 
@@ -1239,9 +1243,49 @@ def _summary(touches: Sequence[Touch]) -> Words:
     """What the workflow does in two or three plain sentences: what it reads, where it posts,
     what else it does and whether it changes anything. Every word comes from the version's own
     blocks and settings, never from a model (principle 6)."""
+    said = _doing(touches, True)
+    writes = any(t.action == "writes" for t in touches)
+    said.append(CHANGES_NOTHING_ELSE if writes else CHANGES_NOTHING)
+    return _first_up(said)
+
+
+def _first_up(said: Sequence[str | Quoted]) -> Words:
+    return tuple(s.lstrip() if i == 0 and isinstance(s, str) else s for i, s in enumerate(said))
+
+
+DOES_NOTHING = "Reads nothing and posts nothing."
+CHANGES_NONE = "Nothing."
+NOTHING_ELSE = " Nothing else."
+
+
+type GlanceLabel = Literal["When", "Does", "Changes"]
+
+
+def glance(when: Words, touches: Sequence[Touch]) -> tuple[tuple[GlanceLabel, Words], ...]:
+    """The Approver's three rows (I2, 7 Dec 2026): When it runs, what it Does, which reads and
+    posts, and what it Changes, each write in its own words and then "Nothing else.", or
+    "Nothing." with none. Every word is the summary's, from the version's own blocks
+    (principles 6 and 7)."""
+    does = _first_up(_doing(touches, False)) or (DOES_NOTHING,)
+    changed: list[str | Quoted] = []
+    for phrase in dict.fromkeys(t.phrase for t in touches if t.action == "writes"):
+        first, *rest = phrase or ("",)
+        up = first[:1].upper() + first[1:] if isinstance(first, str) else first
+        changed += [" " if changed else "", up, *rest, "."]
+    changes: Words = (*changed, NOTHING_ELSE) if changed else (CHANGES_NONE,)
+    return (("When", when), ("Does", does), ("Changes", changes))
+
+
+def _doing(touches: Sequence[Touch], with_writes: bool) -> list[str | Quoted]:
+    """What it reads, where it posts and what else it does, as the summary says it; its writes
+    too unless the Changes row says them."""
     reads = list(dict.fromkeys(_read_clause(t) for t in touches if t.action == "reads"))
     tells = [t for t in touches if t.tell is not None]
-    others = [t for t in touches if t.action != "reads" and t.tell is None]
+    others = [
+        t
+        for t in touches
+        if t.action != "reads" and t.tell is None and (with_writes or t.action != "writes")
+    ]
     tickets = len(reads) == 1 and any(t.tickets for t in touches if t.action == "reads")
     what = "them" if tickets else "it"
     posts = [p for p in (_post_clause(t, what) for t in tells) if p is not None]
@@ -1262,9 +1306,7 @@ def _summary(touches: Sequence[Touch]) -> Words:
             said.append(f" {_wont_post(touch.system)}")
     for phrase in dict.fromkeys(t.phrase for t in others):
         said += [" It ", *phrase, "."]
-    writes = any(t.action == "writes" for t in touches)
-    said.append(CHANGES_NOTHING_ELSE if writes else CHANGES_NOTHING)
-    return tuple(s.lstrip() if i == 0 and isinstance(s, str) else s for i, s in enumerate(said))
+    return said
 
 
 def _set_settings(

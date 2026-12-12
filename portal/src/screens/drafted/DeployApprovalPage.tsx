@@ -8,13 +8,13 @@ import type { AfterYesView, DeployApprovalView, DeployDeclineReason, DeployDecis
 import { ApiError } from '../../api/client'
 import { Button, ButtonLink } from '../../ui/Button'
 import { CardFold } from '../../ui/Card'
-import { IconAlert } from '../../ui/icons'
+import { IconAlert, IconCheck } from '../../ui/icons'
 import { Checks, Flag, NamesAsText, Settings, Touches, Words } from '../explain/Report'
 import { approvalPill, YOUR_YES } from '../run/approvalWords'
 import { DraftPill } from '../home/Building'
 import { NotFoundPage } from '../../shell/NotFoundPage'
 import { StatusPills } from '../workflows/Status'
-import { AGAIN_TITLE, APPROVE_AND_DEPLOY, askWho, proposalRule, WHO_APPROVES_A_PROPOSAL, WHO_APPROVES_EACH_RUN, deployFrom, deployLines, declinedWords, GONE_WORDS, movedLine, NEEDS_YOUR_APPROVAL, NOT_CONNECTED_RISK, notConnectedWords, riskNotes, riskyWords, SAME_WORKFLOW, STAYS_OFF, WHAT_CHANGED, type PillWords } from './drafted'
+import { AGAIN_TITLE, APPROVE_AND_DEPLOY, askWho, proposalRule, WHO_APPROVES_A_PROPOSAL, WHO_APPROVES_EACH_RUN, deployFrom, deployLines, declinedWords, GONE_WORDS, movedLine, NOT_CONNECTED_RISK, notConnectedWords, riskNotes, riskyWords, SAME_WORKFLOW, STAYS_OFF, WHAT_CHANGED, type PillWords } from './drafted'
 import { deployOfAChange, ChangeChecks, ChangeWhat } from './ChangeEvidence'
 import { FixEvidence } from './FixEvidence'
 import { NO_TRY_AGAIN as NO_TRY, SimulationResult } from './SimulationResult'
@@ -245,6 +245,49 @@ function WritesPerRun({ view }: { view: DeployApprovalView }) {
   return <p className={styles['note']}>{view.writes.map((write) => `“${write.block}” ${write.words}.`).join(' ')}</p>
 }
 
+/**
+ * I2 (team lead, 7 Dec 2026): When, Does and Changes, in one size with muted labels, as code built them from the version being
+ * approved, never from the AI's words (principle 6). A report the checker couldn't read has none, so the summary stands instead.
+ */
+function Glance({ report }: { report: DeployApprovalView['report'] }) {
+  if (report.glance.length === 0) {
+    return (
+      <p className={styles['lead']} data-in-short>
+        <Words segments={report.summary} />
+      </p>
+    )
+  }
+  return (
+    <dl className={styles['glance']} data-in-short>
+      {report.glance.map((row) => (
+        <div key={row.label}>
+          <dt>{row.label}</dt>
+          <dd>
+            <Words segments={row.said} />
+          </dd>
+        </div>
+      ))}
+    </dl>
+  )
+}
+
+/** Who approves on each run, and each write's own line: Details, not the decision (I2). Null when there is neither. */
+function WhoApproves({ view }: { view: DeployApprovalView }) {
+  const writes = view.change || view.fix ? null : <WritesPerRun view={view} />
+  if (!view.approvers && (writes === null || view.writes.length === 0)) return null
+  return (
+    <section className={styles['more']} aria-label="Who approves">
+      {writes}
+      {view.approvers ? (
+        <p className={styles['note']}>
+          <b>{view.asks_on_each_run ? WHO_APPROVES_EACH_RUN : WHO_APPROVES_A_PROPOSAL}</b> {askWho(view.approvers, view.approval.sent_by)}
+          {view.asks_on_each_run ? '' : ` ${proposalRule()}`}
+        </p>
+      ) : null}
+    </section>
+  )
+}
+
 const kindOf = (view: DeployApprovalView): string =>
   view.again ? AGAIN_TITLE : view.change ? deployOfAChange(view.change.made_by) : view.fix ? `Deploy to live, a fix from ${view.fix.asked_by}’s request` : deployFrom(view.approval.sent_by)
 
@@ -289,36 +332,34 @@ export function DeployApproval({ view }: { view: DeployApprovalView }) {
             <p className={styles['said']}>{SAME_WORKFLOW}</p>
           </section>
         ) : null}
-        {waiting && view.you_can_decide && !view.change && !view.fix && !view.again ? <p className={styles['said']}>{NEEDS_YOUR_APPROVAL}</p> : null}
         {view.change ? <ChangeWhat change={view.change} waiting={waiting} /> : null}
-        <p className={styles['lead']} data-in-short>
-          <Words segments={report.summary} />
-        </p>
+        <Glance report={report} />
         {view.fix ? <FixEvidence fix={view.fix} /> : null}
-        {view.simulation ? <SimulationResult simulation={{ ...view.simulation, can_try_again: false }} tryAgain={NO_TRY} closing="deploy" line /> : null}
-        <section className={styles['more']} aria-label="What looks risky">
-          <h2 className={styles['section']}>What looks risky</h2>
-          <p>{riskyWords(risky)}</p>
-          {risky > 0 ? (
-            <ul className={styles['rows']}>
-              {warning !== null ? (
-                <li>
-                  <b>{NOT_CONNECTED_RISK}</b> <span className={styles['note']}>{warning}</span>
-                </li>
-              ) : null}
-              {notes.map((flag, index) => (
-                <Flag key={index} flag={flag} />
-              ))}
-            </ul>
-          ) : null}
-          {view.change || view.fix ? null : <WritesPerRun view={view} />}
-          {view.approvers ? (
-            <p className={styles['note']}>
-              <b>{view.asks_on_each_run ? WHO_APPROVES_EACH_RUN : WHO_APPROVES_A_PROPOSAL}</b> {askWho(view.approvers, view.approval.sent_by)}
-              {view.asks_on_each_run ? '' : ` ${proposalRule()}`}
-            </p>
-          ) : null}
-        </section>
+        <div className={styles['ticks']}>
+          <section className={styles['more']} aria-label="What looks risky">
+            {risky > 0 ? (
+              <>
+                <p>{riskyWords(risky)}</p>
+                <ul className={styles['rows']}>
+                  {warning !== null ? (
+                    <li>
+                      <b>{NOT_CONNECTED_RISK}</b> <span className={styles['note']}>{warning}</span>
+                    </li>
+                  ) : null}
+                  {notes.map((flag, index) => (
+                    <Flag key={index} flag={flag} />
+                  ))}
+                </ul>
+              </>
+            ) : (
+              <p className={styles['tick']}>
+                <IconCheck aria-hidden="true" />
+                <span>{riskyWords(0)}</span>
+              </p>
+            )}
+          </section>
+          {view.simulation ? <SimulationResult simulation={{ ...view.simulation, can_try_again: false }} tryAgain={NO_TRY} closing="deploy" line /> : null}
+        </div>
         {waiting ? (
           view.you_can_decide ? (
             <Decide view={view} />
@@ -330,6 +371,7 @@ export function DeployApproval({ view }: { view: DeployApprovalView }) {
         )}
         {view.change ? <ChangeChecks change={view.change} /> : null}
         <CardFold summary="Details">
+          <WhoApproves view={view} />
           <section className={styles['more']} aria-label="What it reads and changes">
             <h2 className={styles['section']}>What it reads and changes</h2>
             <Touches touches={report.touches} />

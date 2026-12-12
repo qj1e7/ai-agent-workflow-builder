@@ -393,6 +393,17 @@ button.dneeds .dcount { background: #ffd7d2; color: #7d1209; }
 .banner[data-tone="wait"] { background: #ffefcc; }
 .banner:empty { display: none; }
 .pv-sec { display: grid; gap: 10px; }
+/* I2: the Approver's three rows, one text size, labels muted; then the ticks. */
+.pv-glance { margin: 0; display: grid; gap: 8px; }
+.pv-glance div { display: grid; grid-template-columns: 88px minmax(0, 1fr); gap: 12px; }
+.pv-glance dt { font-size: var(--fs-small); color: var(--text-2); }
+.pv-glance dd { margin: 0; max-width: 70ch; }
+.pv-ticks { display: flex; flex-wrap: wrap; gap: 8px 24px; align-items: baseline; }
+.pv-ticks > p, .pv-ticks > ul { flex-basis: 100%; }
+.pv-ticks .tick { display: inline-flex; gap: 6px; align-items: center; }
+.pv-ticks summary { list-style: none; cursor: pointer; }
+.pv-ticks summary::-webkit-details-marker { display: none; }
+.pv-ticks .tick svg { width: 16px; height: 16px; color: var(--ok, currentColor); }
 .pv-sec h4 { font-size: var(--fs-body); font-weight: 600; }
 .pv-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 22px; }
 .rows { list-style: none; margin: 0; padding: 0; }
@@ -3722,6 +3733,7 @@ const DT = {
       { id: 'key', k: 'Key', label: 'Key for “Close issues”', q: 'Which key should “Close issues” use?', opts: ['GitLab ops'], sub: { 'GitLab ops': 'added by Carol' }, op: 'GitLab', ans: 'GitLab ops', nw: 'key needed' },
     ],
     summary: (v, has) => `Reads GitLab issues in ${v('repo')} with no activity for ${v('days')}, closes them${has('post') ? `, and posts the list in Slack ${v('channel')}` : ''}. It creates 1 Jira ticket that lists them.`,
+    glance: (v, has) => [['When', `Every Monday at ${v('time')} ${v('tz')}`], ['Does', `Reads GitLab issues in ${v('repo')} with no activity for ${v('days')}${has('post') ? `, and posts the list in Slack ${v('channel')}` : ''}.`], ['Changes', `Closes those issues in GitLab. Creates 1 Jira ticket in ${v('jira')} that lists them. Nothing else.`]],
     inShort: (v, has) => `Every Monday at ${v('time')} ${v('tz')}, it finds GitLab issues in ${v('repo')} with no activity for ${v('days')} and closes them.${has('post') ? ` It posts the list in Slack ${v('channel')}.` : ''} It creates 1 ticket in Jira project ${v('jira')} that lists them. It changes nothing else.`,
     rwp: (v, has) => [
       ['Reads', `GitLab, project ${v('repo')}`, `Issues with no activity for ${v('days', true)}, with the platform’s GitLab key.`],
@@ -3763,6 +3775,7 @@ const DT = {
       { id: 'key', k: 'Key', label: 'Key for “Remove from GitLab”', q: 'Which key should “Remove from GitLab” use?', opts: ['GitLab admin'], sub: { 'GitLab admin': 'added by Carol' }, op: 'GitLab', ans: 'GitLab admin', nw: 'key needed' },
     ],
     summary: (v, has) => `Reads the leavers on the Confluence page ${v('page')} and removes them from GitLab${has('yes') ? ', after 2 Approvers say yes' : ''}.`,
+    glance: (v, has) => [['When', `On the 1st of each quarter at ${v('time')} ${v('tz')}`], ['Does', `Reads the leavers on the Confluence page ${v('page')}${has('post') ? `, and posts who was removed in Slack ${v('channel')}` : ''}.`], ['Changes', `Removes them from GitLab${has('yes') ? ', after 2 Approvers say yes' : ''}. Nothing else.`]],
     inShort: (v, has) => `On the 1st of each quarter at ${v('time')} ${v('tz')}, it reads the leavers on the Confluence page ${v('page')}${has('yes') ? `. Once 2 Approvers approve in the Teams channel ${v('teams')}, one after the other, it removes them from GitLab.` : ' and removes them from GitLab.'}${has('post') ? ` It posts who was removed in Slack ${v('channel')}.` : ''} It changes nothing else.`,
     rwp: (v, has) => [
       ['Reads', `Confluence, page ${v('page')}`, 'The names of people who left, with the platform’s Confluence key.'],
@@ -3800,6 +3813,7 @@ const DT = {
       { id: 'teams', k: 'Teams', label: 'Teams channel for approvals', short: 'Teams channel', place: 'teams', def: 'teams', block: 'yes', q: 'Which Teams channel gets the approval request?', opts: ['Approvals', 'Releases', 'General'], ans: 'Approvals', nw: 'channel needed' },
     ],
     summary: (v, has) => `Reads the leavers on the Confluence page ${v('page')} and sends their names to the HR API${has('yes') ? ', after an Approver says yes' : ''}.`,
+    glance: (v, has) => [['When', `Every Monday at ${v('time')} ${v('tz')}`], ['Does', `Reads the leavers on the Confluence page ${v('page')}.`], ['Changes', `Sends their names to the HR API${has('yes') ? ', after an Approver says yes' : ''}. Nothing else.`]],
     inShort: (v, has) => `Every Monday at ${v('time')} ${v('tz')}, it reads the leavers on the Confluence page ${v('page')}${has('yes') ? `. Once an Approver approves in the Teams channel ${v('teams')}, it sends their names to the HR API.` : ' and sends their names to the HR API.'}`,
     rwp: (v, has) => [
       ['Reads', `Confluence, page ${v('page')}`, 'The names of people who left, with the platform’s Confluence key.'],
@@ -3935,6 +3949,7 @@ function dFacts(d, flat = false) {
     rwp: T.rwp(v, h),
     fixed: T.fixed(h), passed: PASSED,
     who: T.who(v, h),
+    glance: T.glance(v, h),
     sets: dSets(d).map((s) => ({ label: s.label, ...dVal(d, s) })),
   };
 }
@@ -3979,7 +3994,7 @@ function dFoot(d) {
   const wait = left ? (left === 1 ? 'Answer 1 question first' : `Answer this question, then ${left - 1} more`) : n ? 'Waiting for an Operator to add a key' : nw(`Fix ${fails} ${fails === 1 ? 'check' : 'checks'} first`);
   const off = APPR.on || n || fails ? '' : nw('Approval is off, so it goes live as soon as you deploy it.');
   const said = d.status === 'declined' ? nw(`${dDeclined(d)} Nothing went live.`) : d.cancelled ? 'This revision cancelled the waiting approval.' : off;
-  return [said, `<button class="btn ghost sm" type="button" data-dask="${k}">Ask for a change</button>${W.maint && SBX === 'built' ? `<button class="btn ghost sm" type="button" data-dn8n="${k}">${nw('Edit in the sandbox')}</button>` : ''}${n || fails ? `<span class="waiting dwait">${wait}</span>` : SBX === 'building' ? `<span class="waiting dwait">${nw('Waiting for the sandbox')}</span>` : SBX === 'refused' ? `<span class="waiting dwait">${nw('Ask for a change first')}</span>` : SBX === 'silent' ? `<button class="btn sm" type="button" data-sbxagain>${nw('Try again')}</button>` : `<button class="btn sm" type="button" data-dsend="${k}">${nw('Deploy to live')}</button>`}`];
+  return [said, `<button class="btn ghost sm" type="button" data-dask="${k}">Ask for a change</button>${W.maint && SBX === 'built' ? `<button class="btn ghost sm" type="button" data-dn8n="${k}">${nw('Edit in the sandbox')}</button>` : ''}${n || fails ? `<span class="waiting dwait">${wait}</span>` : SBX === 'building' ? `<span class="waiting dwait">${nw('Waiting for the sandbox')}</span>` : SBX === 'refused' ? `<span class="waiting dwait">${nw('Ask for a change first')}</span>` : SBX === 'silent' ? `<button class="btn sm" type="button" data-sbxagain>${nw('Try again')}</button>` : `${W.user !== 'bob' && d.status !== 'test_failed' ? `<button class="btn ghost sm" type="button" data-dtest="${k}"${d.simAgain ? ' disabled aria-busy="true"' : ''}>${nw('Test run')}</button>` : ''}<button class="btn sm" type="button" data-dsend="${k}">${nw('Deploy to live')}</button>`}`];
 }
 /* Discard sits last on a draft its drafter can still drop, and asks first. It withdraws an approval still waiting, removes the sandbox copy, and the draft leaves every list. The record stays. Not while it is drafting, open in the sandbox, approved or set up. */
 const dCanDiscard = (d) => W.user === 'alice' && ['draft', 'sent', 'declined'].includes(d.status);
@@ -4014,7 +4029,7 @@ function dCardInner(d) {
   return `<div class="c-head"><b>${T.name}</b><span class="c-hr"><span class="small muted">Revision ${d.rev}</span><span class="pill" data-s="${ps}">${pt}</span></span></div>
   <div class="dl-scroll">${dLine(d)}</div>
   <p class="c-sent">${dFacts(d).short}</p>
-  ${d.status === 'drafting' ? '' : dNeeded(d).length ? `<p class="small muted">${SIM_WAITING}</p>` : editing && chkFails(d) ? `<p class="small muted">${nw(SIM_CHECKS)}</p>` : simDone(d.status === 'live' ? '' : nw('Deploy to live tests it once more first. That test changes nothing.'), T.untried || [])}
+  ${d.status === 'drafting' ? '' : d.simAgain ? `<p class="small muted" role="status">${nw('Trying it on practice systems.')}</p>` : dNeeded(d).length ? `<p class="small muted">${SIM_WAITING}</p>` : editing && chkFails(d) ? `<p class="small muted">${nw(SIM_CHECKS)}</p>` : simDone(d.status === 'live' ? '' : nw('Deploy to live tests it once more first. That test changes nothing.'), T.untried || [])}
   ${sb}
   ${editing ? `<p class="c-note">${fw('safety', 20, 'success')}<span>${dNote(d)}</span></p>` : ''}
   ${rows ? `<ul class="parts">${rows}</ul>` : ''}
@@ -4171,15 +4186,17 @@ function setupView(k) {
   const n = risks.length + (off ? 1 : 0);
   const warn = off ? `<p class="pv-warn" role="note"><span class="ic" aria-hidden="true">!</span><span>${nw('Slack isn’t connected, so it won’t post anything yet.')}</span></p>` : '';
   const items = [...(off ? [['Posts nothing yet', 'Slack isn’t connected, so the list stays here until someone connects it.']] : []), ...risks.map((f) => [f.what, `${dWhere(d, f, (x) => x)}${f.why}`])];
-  const risk = n ? `<div class="pv-sec"><h4>${nw('What looks risky')}</h4><p>${n === 1 ? '1 thing looks' : `${n} things look`} risky.</p><ul class="parts">${items.map(([what, why]) => `<li class="pt wide" data-s="note"><span class="ic" aria-hidden="true">!</span><span class="v"><span><b>${what}</b></span><span class="s">${why}</span></span></li>`).join('')}</ul><p class="small muted">${T.perRun((id) => has(d, id))}</p></div>` : `<div class="pv-sec"><h4>${nw('What looks risky')}</h4><p>${nw('Nothing looks risky.')}</p><p class="small muted">${T.perRun((id) => has(d, id))}</p></div>`;
+  /* I2 (7 Dec 2026): what looks risky and the practice run as two short ticks. Each risk is its own line in place of the tick, never hidden. */
+  const risk = n ? `<p>${n === 1 ? '1 thing looks' : `${n} things look`} risky.</p><ul class="parts">${items.map(([what, why]) => `<li class="pt wide" data-s="note"><span class="ic" aria-hidden="true">!</span><span class="v"><span><b>${what}</b></span><span class="s">${why}</span></span></li>`).join('')}</ul>` : '';
   return `<div class="pv" data-live="setup" data-k="${k}">
     <div class="pv-head"><div><p class="pv-kind">${nw('Deploy to live, from Alice’s draft')}</p><h3>${T.name}</h3></div><span class="pill lg" data-live="d-pill" data-k="${k}"></span></div>
     ${warn}
-    <p class="pv-sent">${F.sum}</p>
-    <div class="pv-sec"><details class="pv-cases"><summary><b>${nw('Practice run: all 6 cases passed')}</b> <span class="muted">See cases</span></summary><ul class="sim-cases">${SIM_KINDS.map((c) => `<li>${ICON.check}<b>Passed</b> ${c}</li>`).join('')}</ul></details>${simUntried(T.untried || [])}<p class="small muted">${nw('Deploy to live tests it once more first. That test changes nothing.')}</p></div>
-    ${risk}
+    <dl class="pv-glance">${F.glance.map(([k2, said]) => `<div><dt>${k2}</dt><dd>${said}</dd></div>`).join('')}</dl>
+    <div class="pv-ticks" role="group" aria-label="What looks risky">${n ? risk : `<span class="tick">${ICON.check}${nw('Nothing looks risky.')}</span>`}<details class="pv-cases"><summary><span class="tick">${ICON.check}${nw('Practice run: all 6 cases passed')}</span> <span class="muted">See cases</span></summary><ul class="sim-cases">${SIM_KINDS.map((c) => `<li>${ICON.check}<b>Passed</b> ${c}</li>`).join('')}</ul></details></div>
+    ${simUntried(T.untried || [])}
     <div class="pv-foot" data-live="s-foot"></div>
     <details class="d-fold"><summary>${nw('Details')}</summary><div class="pv">
+      <div class="pv-sec"><h4>${nw('Who approves')}</h4><p class="small">${T.perRun((id) => has(d, id))}</p><p class="small muted">${nw('Deploy to live tests it once more first. That test changes nothing.')}</p></div>
       <div class="pv-sec"><h4>${nw('What it reads and changes')}</h4>${rwpHTML(F)}</div>
       <div class="pv-sec"><h4>Settings</h4>${setHTML(F)}</div>
       <div class="pv-sec"><h4>${nw('What the platform added and checked')}</h4><p class="rp-sub">Fixed for you</p><ul class="caps rp-ok">${F.fixed.map((x) => `<li>${x}</li>`).join('')}</ul><p class="rp-sub">Passed</p><ul class="caps rp-ok">${F.passed.map((x) => `<li>${x}</li>`).join('')}</ul></div>
@@ -5100,6 +5117,8 @@ app.addEventListener('click', (e) => {
   if (pick('[data-dchg]')) { const [k, id] = pick('[data-dchg]').dataset.dchg.split('|'); const d = W.dw[k]; d.picking = d.picking === id ? null : id; refresh(); return; }
   if (pick('[data-dstep]')) { const [k, a] = pick('[data-dstep]').dataset.dstep.split('|'); W.dwFocus = k; quiet(dChange(a === 'drop' ? 'remove the approval step' : 'put the approval step back')); return; }
   if (pick('[data-dsend]')) { dSend(pick('[data-dsend]').dataset.dsend); return; }
+  /* I6 (ADR 0061, amended 9 Dec 2026): Test run on every draft before Deploy to live tries its practice cases again, in the sandbox n8n only. It writes nothing, and a pass puts nothing live. It goes while a deploy is on its way, so the result Bob decides beside stays. Once the deploy's test run stopped, Test run is the one on the workflow's page (W16d). */
+  if (pick('[data-dtest]')) { const d = W.dw[pick('[data-dtest]').dataset.dtest]; if (!d || d.simAgain) return; d.simAgain = true; refresh(); wait(1500).then(() => { d.simAgain = false; refresh(); }); return; }
   if (pick('[data-dask]')) { W.dwFocus = pick('[data-dask]').dataset.dask; cin.placeholder = 'Say what to change, like “post at 9 instead”'; cin.focus(); return; }
   if (pick('[data-ddiscard]')) { W.dw[pick('[data-ddiscard]').dataset.ddiscard].discardAsk = true; refresh(); vis(`[data-ddiscardno]`)?.focus(); return; }
   if (pick('[data-ddiscardno]')) { W.dw[pick('[data-ddiscardno]').dataset.ddiscardno].discardAsk = false; refresh(); return; }

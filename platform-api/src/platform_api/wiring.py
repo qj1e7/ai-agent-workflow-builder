@@ -1174,7 +1174,13 @@ async def build(settings: Settings) -> Services:
     if builder.moves is not None:
         builder.moves.carried = deploys.fill_missing
     planner_deploys = PlannerDeploys(
-        db, deploy_approvals, deploys, builder, n8n.drafts, places=places
+        db,
+        deploy_approvals,
+        deploys,
+        builder,
+        n8n.drafts,
+        places=places,
+        simulations=use_case_simulations,
     )
     builder.when_deleted(planner_deploys.deleted)
     builder.when_draft_changed(planner_deploys.draft_changed)

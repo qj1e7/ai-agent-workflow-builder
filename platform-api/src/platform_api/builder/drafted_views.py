@@ -643,9 +643,9 @@ class DeployApprovalView(WireModel):
     )
     simulation: SimulationView | None = Field(
         default=None,
-        description="For a drafted workflow's deploy: the revision tried on practice systems, "
-        "with each case's result, as the card showed it to the Operator. Null for a fix, a "
-        "change or Deploy to live again, which have their own evidence.",
+        description="For a drafted workflow's deploy or a Planner layout's: the version tried "
+        "on practice systems, with each case's result, as the Operator saw it. Null for a fix, "
+        "a change or Deploy to live again, which have their own evidence.",
     )
     approvers: int | None = Field(
         default=None,
