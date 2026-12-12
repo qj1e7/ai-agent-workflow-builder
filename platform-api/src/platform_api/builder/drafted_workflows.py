@@ -42,6 +42,7 @@ from platform_api.builder.deploys import (
     NOT_AS_DRAWN,
     Deploy,
     Deploys,
+    DeployState,
     Described,
     Moved,
     Pressing,
@@ -172,6 +173,7 @@ from platform_api.orchestration import (
     DeployAsk,
     DraftCopyOut,
     DrafterFacts,
+    Ended,
     HeldCopyOut,
     KeyPasted,
     KnownOptions,
@@ -1823,7 +1825,9 @@ class DraftedWorkflows:
         deploy = None if deploys is None else await deploys.of_approval(state.request.id)
         refusal = await self._approvals.why_not(state, viewer)
         why_not = (
-            _page_why_not(refusal, viewer, kept.owner, deploy)
+            ended
+            if (ended := await self._ended(state)) is not None
+            else _page_why_not(refusal, viewer, kept.owner, deploy)
             if refusal is not None
             else CONNECTED_IT
             if await self._connected_it(state.request.id, viewer)
@@ -1867,7 +1871,9 @@ class DraftedWorkflows:
         deploy = None if deploys is None else await deploys.of_approval(state.request.id)
         refusal = await self._approvals.why_not(state, viewer)
         why_not = (
-            _page_why_not(refusal, viewer, shown.owner, deploy)
+            ended
+            if (ended := await self._ended(state)) is not None
+            else _page_why_not(refusal, viewer, shown.owner, deploy)
             if refusal is not None
             else CONNECTED_IT
             if await self._connected_it(state.request.id, viewer)
@@ -1930,6 +1936,9 @@ class DraftedWorkflows:
     ) -> tuple[DeployApprovalView, bool] | Forbidden | NotFound:
         """The gate decides. True with a decision recorded now, False with one recorded before."""
         verdict = Verdict.APPROVE if decision.verdict == "approve" else Verdict.DECLINE
+        state = await self._approvals.get(ApprovalId(approval_id))
+        if state is not None and (ended := await self._ended(state)) is not None:
+            return Forbidden(ended)
         if await self._connected_it(ApprovalId(approval_id), viewer):
             return Forbidden(CONNECTED_IT)
         if verdict is Verdict.APPROVE:
@@ -2197,15 +2206,26 @@ class DraftedWorkflows:
         if (side := self._side(approved.drafted_id)) is not None:
             await side.gave_up(approved, detail)
 
-    async def after_yes(self, approval_id: ApprovalId) -> str | None:
-        """Why an approved deploy ended without going live, as its record says, for the Teams
-        card. Every side's deploy is found by its approval."""
+    async def why_it_ended(self, approval_id: ApprovalId) -> str | None:
+        """Why the deploy a request asked about ended without going live, in its own line's
+        words, as its record says. Every side's deploy is found by its approval, a press a
+        restart cut off before it kept its request too (ADR 0061, amended 13 Dec 2026)."""
         deploy = None if self._deploys is None else await self._deploys.of_approval(approval_id)
-        if deploy is None or deploy.state not in ("test_failed", "failed"):
+        if deploy is None or deploy.state not in ENDED_BESIDE_ITS_REQUEST:
             return None
         if deploy.words is None or self._was_live(deploy):
             return ended_words(deploy.words)
         return ended_words(never_live(deploy.words))
+
+    async def _ended(self, state: SetUpState) -> str | None:
+        """Why nobody may decide a request whose deploy ended without going live: one nobody
+        decided before the end, or one that ended with it. A late yes is refused with this, also
+        before the worker has ended the request."""
+        request = state.request
+        undecided = request.ended is None and not state.decisions
+        if not undecided and request.ended is not Ended.DEPLOY_ENDED:
+            return None
+        return await self.why_it_ended(request.id)
 
     async def settle(self) -> None:
         """Waits for every draft and every ask about a sandbox copy this process started, as a
@@ -2760,6 +2780,12 @@ class DraftedWorkflows:
         ), when
 
 
+ENDED_BESIDE_ITS_REQUEST: Final[frozenset[DeployState]] = frozenset(
+    {"test_failed", "failed", "withdrawn"}
+)
+"""The ends of a deploy its request didn't make. A decline and an expiry end the request first,
+and its own words say so."""
+
 CONNECTED_IT: Final = "You can’t decide it. You connected its Teams flow after it was asked."
 """Whoever connected the Tell flow a deploy whose Tell named no flow goes by is a party to it
 (Fable m2): only they saw the flow come in."""
@@ -2986,7 +3012,9 @@ def _ask(kept: Kept, name: str, report: WorkflowExplained, by: UserId) -> Deploy
 def _approval_view(state: SetUpState) -> DraftedApprovalView:
     request, status = state.request, state.status
     decided = state.decisions[-1] if state.decisions else None
-    status_words: Literal["waiting", "approved", "declined", "expired", "replaced", "withdrawn"]
+    status_words: Literal[
+        "waiting", "approved", "declined", "expired", "replaced", "withdrawn", "ended"
+    ]
     match status:
         case Approved():
             status_words = "approved"

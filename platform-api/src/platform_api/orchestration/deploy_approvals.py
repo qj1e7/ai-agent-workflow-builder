@@ -68,7 +68,8 @@ REASONS_NOW: Final[Mapping[str, str]] = {
 }
 """A reason recorded before 3 Dec 2026, in the words it reads in now."""
 NOTHING_WENT_LIVE: Final = "Nothing went live."
-NEVER_WENT_LIVE: Final = "never went live"
+SAY_IT: Final = ("never went live", "nothing went live")
+"""Words that already say nothing went live."""
 
 
 def ended_words(words: str | None) -> str:
@@ -76,19 +77,22 @@ def ended_words(words: str | None) -> str:
     say it."""
     if words is None:
         return NOTHING_WENT_LIVE
-    return words if NEVER_WENT_LIVE in words else f"{words} {NOTHING_WENT_LIVE}"
+    return (
+        words if any(said in words.lower() for said in SAY_IT) else f"{words} {NOTHING_WENT_LIVE}"
+    )
 
 
 LEASE: Final = timedelta(minutes=5)
 """Long enough for the builder to take a decided request in."""
 WORK_EVERY: Final = timedelta(seconds=5)
-type SetUpEnded = Literal["expired", "replaced", "withdrawn"]
+type SetUpEnded = Literal["expired", "replaced", "withdrawn", "ended"]
 """How a deploy approval nobody decided ended: nobody answered in time, a new revision replaced
-it, or its drafted workflow was discarded."""
+it, its drafted workflow was discarded, or its deploy ended without going live."""
 STORED_AS: Final[Mapping[Ended, SetUpEnded]] = {
     Ended.EXPIRED: "expired",
     Ended.CANCELLED: "replaced",
     Ended.WITHDRAWN: "withdrawn",
+    Ended.DEPLOY_ENDED: "ended",
 }
 ENDED_AS: Final[Mapping[str, Ended]] = {stored: ended for ended, stored in STORED_AS.items()}
 
@@ -191,9 +195,10 @@ class SetUps(Protocol):
 
     async def gave_up(self, approved: ApprovedSetUp, detail: str) -> None: ...
 
-    async def after_yes(self, approval_id: ApprovalId) -> str | None:
-        """What came of an approved deploy when it didn't go live, in words for the Teams card,
-        or None while it is on its way or once it is on."""
+    async def why_it_ended(self, approval_id: ApprovalId) -> str | None:
+        """Why the deploy a request asked about ended without going live, in its own line's
+        words, for the Teams card beside who approved it or that it was cancelled. None while it
+        is on its way, once it is on, and when the request itself ended it."""
         ...
 
 
@@ -419,17 +424,28 @@ class DeployApprovals:
         self.nudge()
         return Decided(status, decision, False)
 
-    async def show_outcome_again(self, approval_id: ApprovalId) -> None:
-        """The approved deploy ended without going live, so its Teams card says so beside who
-        approved it. The card is edited again, as the first outcome was. Asking twice edits it
-        twice, with the same words."""
+    async def deploy_ended(self, approval_id: ApprovalId) -> None:
+        """Its deploy ended without going live, so the request ends with it (ADR 0061, amended 13
+        Dec 2026). One nobody decided ends, leaves Needs you, takes no decision after, and its
+        Teams card says it was cancelled and why. One approved keeps its approval, and its card is
+        edited again to say why nothing went live beside who approved it. One declined or ended
+        already stays as it is. Asking again changes nothing but the card's edit."""
         async with self._db.transaction("orchestration") as uow:
-            await uow.conn.execute(
-                "UPDATE orchestration.setup_jobs SET done_at = NULL, gave_up_at = NULL,"
-                " attempt = 0, next_at = %s, error = NULL"
-                " WHERE approval_id = %s AND kind = 'outcome'",
-                (uow.now, approval_id),
-            )
+            request = await _request(uow, approval_id, lock=True)
+            if request is None:
+                return
+            match approval_status(request, await _decisions(uow, approval_id)):
+                case Open():
+                    await self._end(uow, request, Ended.DEPLOY_ENDED)
+                case Approved():
+                    await uow.conn.execute(
+                        "UPDATE orchestration.setup_jobs SET done_at = NULL, gave_up_at = NULL,"
+                        " attempt = 0, next_at = %s, error = NULL"
+                        " WHERE approval_id = %s AND kind = 'outcome'",
+                        (uow.now, approval_id),
+                    )
+                case _:
+                    return
         self.nudge()
 
     async def set_up_again(self, approval_id: ApprovalId) -> bool:
@@ -528,10 +544,11 @@ class DeployApprovals:
                         request.id,
                     )
                     return None
-                after = None
-                if isinstance(state.status, Approved) and self._setups is not None:
-                    after = await self._setups.after_yes(request.id)
-                await self._channel.update(ref, replace(self._outcome(request, state), after=after))
+                why = None
+                told = isinstance(state.status, Approved) or request.ended is Ended.DEPLOY_ENDED
+                if told and self._setups is not None:
+                    why = await self._setups.why_it_ended(request.id)
+                await self._channel.update(ref, self._outcome(request, state, why))
                 return None
             case "set_up":
                 setups = self._setups
@@ -648,7 +665,10 @@ class DeployApprovals:
             channel=kept["channel"], id=kept["id"], identity=Identity(kept["identity"])
         )
 
-    def _outcome(self, request: SetUpRequest, state: SetUpState) -> ApprovalOutcome:
+    def _outcome(
+        self, request: SetUpRequest, state: SetUpState, why: str | None
+    ) -> ApprovalOutcome:
+        """`why`: what its deploy's line says, beside who approved it or after that it ended."""
         verdict: OutcomeVerdict
         by: tuple[str, ...] = ()
         reason = None
@@ -667,7 +687,8 @@ class DeployApprovals:
             use_case_name=request.name,
             open_url=f"{self._public_base_url}{deploy_link(request.id)}",
             reason=reason,
-            nothing=NOTHING_WENT_LIVE,
+            nothing=why if verdict == "ended" and why is not None else NOTHING_WENT_LIVE,
+            after=why if verdict == "approved" else None,
         )
 
 

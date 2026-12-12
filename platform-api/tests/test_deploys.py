@@ -492,7 +492,7 @@ async def test_a_card_a_restart_left_untold_says_after_it_that_nothing_went_live
     async def stopped(approval_id: ApprovalId) -> None:
         raise ConnectionError("the process stopped")
 
-    monkeypatch.setattr(lab.approvals, "show_outcome_again", stopped)
+    monkeypatch.setattr(lab.approvals, "deploy_ended", stopped)
     await lab.deployed(view, user="carol")
     assert lab.channel.updated[-1].after is None
     monkeypatch.undo()
