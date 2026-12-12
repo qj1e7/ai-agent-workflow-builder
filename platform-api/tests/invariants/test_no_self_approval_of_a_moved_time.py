@@ -4,7 +4,8 @@ time moved, on a draft or by a change to the live workflow (review, 12 Dec 2026)
 Alice saves the time, and Carol moves it in the sandbox, which makes her the schedule's owner
 (the walk's fix). Once Carol's version is live, a scheduled run is the work of both: Carol pressed
 Deploy to live and owns the schedule, and Alice is one of the version's authors. So the approval
-gate refuses each of them a write of that run, and Bob, who is neither, may decide it.
+gate refuses each of them a write of that run, and Bob, who is neither, may decide it. Whoever
+owned the schedule before Carol's move stays a party too, even one who only took it over.
 """
 
 import pytest
@@ -18,10 +19,12 @@ from platform_api.orchestration.approvals import (
     Refusal,
     why_not,
 )
+from platform_api.orchestration.people import Person
+from platform_api.orchestration.people_store import PeopleStore
 from platform_api.orchestration.store import Store
 from platform_api.shared import ApprovalId, Digest, Principal, ProposalId, Role, UserId
 from tests.invariants.test_only_deployed_runs import first_call
-from tests.support import BOB
+from tests.support import BOB, NOW
 from tests.test_changes import ChangeLab
 from tests.test_draft_sandbox_edit import c, edit, now_an_approver, saves_the_time, sent
 from tests.test_n8n_builder import BODY
@@ -47,7 +50,7 @@ async def test_neither_who_set_the_time_nor_who_moved_it_approves_a_scheduled_ru
     await c.v.own.planner.work()
     assert (await c.v.view(use_case_id))["state"] == "on"
 
-    await neither_approves_a_scheduled_run(c, use_case_id)
+    await none_approves_a_scheduled_run(c, use_case_id, ("alice", "carol"))
 
 
 async def test_neither_who_set_the_time_nor_whose_change_moved_it_approves_a_scheduled_run(
@@ -73,12 +76,81 @@ async def test_neither_who_set_the_time_nor_whose_change_moved_it_approves_a_sch
     view = await c.v.view(use_case_id)
     assert (view["state"], view["version"], view["schedule"]["owner_name"]) == ("on", 3, "Carol")
 
-    await neither_approves_a_scheduled_run(c, use_case_id)
+    await none_approves_a_scheduled_run(c, use_case_id, ("alice", "carol"))
 
 
-async def neither_approves_a_scheduled_run(c: ChangeLab, use_case_id: str) -> None:
-    """A scheduled run of the version in use is Alice's and Carol's work, so the gate refuses
-    each of them, as Approvers, a write of it, and lets Bob decide it."""
+async def test_who_took_the_schedule_over_approves_no_scheduled_run_after_a_change_moved_it(
+    c: ChangeLab,
+):
+    """Review of #462, 12 Dec 2026: Dave took the schedule over, which made him no author, and
+    Carol's change then moves the time and goes live, so Carol owns the schedule. Dave, who owned
+    it before, stays a party to its scheduled runs, as he was while he owned it, and Bob, who
+    took no part, may decide them."""
+    created = await c.call("carol", "POST", "/api/v1/agent-use-cases", BODY)
+    assert created.status_code == 201, created.text
+    use_case_id = created.json()["use_case_id"]
+    planner = c.v.own.planner
+    await planner.approval_off()
+    assert (await planner.press(use_case_id, "carol")).status_code == 200
+    await planner.work()
+    await c.switch.turn_on(BOB)
+    assert (await saves_the_time(c, use_case_id, "alice", 1)).status_code == 200
+    await dave_takes_it_over(c, use_case_id, 2)
+    change = await c.open(use_case_id, "carol")
+    c.edit(change, at_seven_thirty)
+    await c.done(change, "carol")
+    deployed = await c.deploy(change, "carol")
+    assert (await c.decide(deployed["approval_id"], "bob")).status_code == 201
+    c.trials.answer = Passed()
+    await c.work()
+    view = await c.v.view(use_case_id)
+    assert (view["state"], view["version"], view["schedule"]["owner_name"]) == ("on", 3, "Carol")
+
+    await none_approves_a_scheduled_run(c, use_case_id, ("dave", "carol"))
+
+
+async def test_who_took_a_draft_s_schedule_over_approves_no_scheduled_run_after_its_time_moved(
+    c: ChangeLab,
+):
+    """The same on a draft: Carol moves the time Dave took over in the sandbox, and presses
+    Done, so she owns the schedule. Dave stays a party to its scheduled runs once it is live."""
+    created = await c.call("carol", "POST", "/api/v1/agent-use-cases", BODY)
+    assert created.status_code == 201, created.text
+    use_case_id = created.json()["use_case_id"]
+    await c.switch.turn_on(BOB)
+    assert (await saves_the_time(c, use_case_id, "alice", 1)).status_code == 200
+    await dave_takes_it_over(c, use_case_id, 1)
+    await edit(c, use_case_id, "carol")
+    assert (await c.v.view(use_case_id))["schedule"]["owner_name"] == "Carol"
+    approval_id = await sent(c, use_case_id, "carol")
+    assert (await c.v.own.planner.approve(approval_id, user="bob")).status_code == 201
+    await c.v.own.planner.work()
+    assert (await c.v.view(use_case_id))["state"] == "on"
+
+    await none_approves_a_scheduled_run(c, use_case_id, ("dave", "carol"))
+
+
+async def dave_takes_it_over(c: ChangeLab, use_case_id: str, version: int) -> None:
+    """Alice, who set the time, can no longer run workflows, so her schedule is held, and Dave,
+    an Operator and Approver, takes it over by saving the same schedule, which publishes no
+    version."""
+    async with c.v.own.lab.h.db.transaction("orchestration") as uow:
+        dave = Person(UserId("dave"), "dave@example.test", "Dave", True, True, BOB.user_id, NOW)
+        await PeopleStore().insert(uow, dave)
+        await uow.conn.execute(
+            "UPDATE orchestration.people SET is_operator = false WHERE id = 'alice'"
+        )
+    assert (await c.v.view(use_case_id))["schedule"]["held"] is not None
+    assert (await saves_the_time(c, use_case_id, "dave", version)).status_code == 200
+    view = await c.v.view(use_case_id)
+    assert (view["version"], view["schedule"]["owner_name"]) == (version, "Dave")
+
+
+async def none_approves_a_scheduled_run(
+    c: ChangeLab, use_case_id: str, parties: tuple[str, ...]
+) -> None:
+    """A scheduled run of the version in use is the work of each of `parties`, so the gate
+    refuses each of them, as Approvers, a write of it, and lets Bob decide it."""
     row = await c.v.own.row(
         "SELECT n8n_workflow_id FROM builder.use_cases WHERE use_case_id = %s", use_case_id
     )
@@ -93,8 +165,9 @@ async def neither_approves_a_scheduled_run(c: ChangeLab, use_case_id: str) -> No
     assert (answer.status_code, answer.json()) == (200, {"goes_on": True}), answer.text
     async with db.transaction("orchestration") as uow:
         [scheduled] = [run for run in await Store().list_runs(uow) if run.run_id not in before]
-    assert {UserId("alice"), UserId("carol")} <= scheduled.parties
-    await now_an_approver(c, "carol")
+    assert {UserId(person) for person in parties} <= scheduled.parties
+    for person in parties:
+        await now_an_approver(c, person)
     asked = ApprovalRequest(
         ApprovalId("apr_scheduled"),
         scheduled.run_id,
@@ -103,7 +176,7 @@ async def neither_approves_a_scheduled_run(c: ChangeLab, use_case_id: str) -> No
         ApprovalPolicy((ApprovalStep("Ask an Approver", AnyApprover()),)),
         scheduled.parties,
     )
-    for person in ("alice", "carol"):
+    for person in parties:
         principal = Principal(UserId(person), APPROVER, person.title())
         assert why_not(asked, [], principal) == Refusal.OWN_WORK, person
     assert why_not(asked, [], BOB) is None
