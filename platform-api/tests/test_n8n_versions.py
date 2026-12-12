@@ -1200,8 +1200,10 @@ async def test_safety_a_schedule_save_keeps_every_author_of_the_workflow_it_carr
 
 
 async def test_safety_every_author_is_kept_when_the_kept_workflow_is_written_again(v: Versions):
-    """Carol rolled back to Alice's version 1, so version 3 is the work of both. Once n8n has
-    forgotten it, rolling back to version 3 writes it again, and both stay its authors."""
+    """Carol rolled back to Alice's version 1, so version 3 is Alice's work, which Carol put
+    live. Once n8n has forgotten it, rolling back to version 3 writes it again, and Alice stays
+    its author. Carol's only work, the time she saved, is not in it, so she is no party to its
+    runs (ADR 0061, amended for I28)."""
     use_case_id, workflow_id = await made(v.own, on=True)
     await monday_at_nine(v, use_case_id, 1)
     assert (await v.rollback("carol", use_case_id, 1, in_use=2)).status_code == 200
@@ -1211,7 +1213,8 @@ async def test_safety_every_author_is_kept_when_the_kept_workflow_is_written_aga
     fifth = await version_row(v.own, use_case_id, 5)
     third = await version_row(v.own, use_case_id, 3)
     assert fifth["n8n_version_id"] != third["n8n_version_id"], "written again, a new version"
-    assert {UserId("alice"), UserId("carol")} <= await v.parties(use_case_id, 5, workflow_id)
+    parties = await v.parties(use_case_id, 5, workflow_id)
+    assert UserId("alice") in parties and UserId("carol") not in parties
 
 
 async def test_safety_a_version_that_carries_the_same_workflow_keeps_every_author(v: Versions):
