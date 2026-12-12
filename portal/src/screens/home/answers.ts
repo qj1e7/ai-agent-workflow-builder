@@ -430,13 +430,14 @@ export interface CapabilityCard {
 
 /**
  * The chat’s What I can do card: the registry’s `focus` lines, the ones Home’s lists and How it works show, each with the platform’s
- * state, and the short names of what isn’t built yet.
+ * state, and the short names of what isn’t built yet. One a draft does with our own blocks, as a post in Teams, is built that way, so
+ * it is never Not yet (the registry’s `drafter_does`, walk 12 Dec).
  */
 export function capabilityCard(view: CapabilitiesView): CapabilityCard {
   const built = (entry: CapabilityView) => entry.state !== 'planned' && entry.state !== 'unsupported'
   return {
     can: view.capabilities.filter((entry) => entry.focus && built(entry)),
-    notYet: view.capabilities.flatMap((entry) => (!built(entry) && entry.short !== null ? [entry.short] : [])),
+    notYet: view.capabilities.flatMap((entry) => (!built(entry) && !entry.drafter_does && entry.short !== null ? [entry.short] : [])),
   }
 }
 

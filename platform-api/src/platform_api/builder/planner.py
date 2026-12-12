@@ -815,6 +815,11 @@ class CapabilityView(WireModel):
     instead: str | None = Field(
         description="For one that isn't ready, what the person has instead, in one sentence."
     )
+    drafter_does: bool = Field(
+        description="True for one that isn't ready that a draft from the Workflow drafter does "
+        "with our own blocks, as a post in Teams or an email (the registry's drafter_does). The "
+        "chat's capabilities card never lists it under Not yet."
+    )
     why: str | None = Field(
         description="Why it is not ready: the registry's words for a planned or unsupported "
         "entry, the connection's problem for needs_setup and down. Null when ready."
@@ -1664,6 +1669,7 @@ def _capability(
         cant=cant,
         short=spec.short,
         instead=spec.instead,
+        drafter_does=spec.drafter_does,
         why=why,
         fix=fix,
         connection=spec.connection,

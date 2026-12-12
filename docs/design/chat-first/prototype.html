@@ -1549,7 +1549,8 @@ const histCard = () => `<div class="card"><div class="c-head"><b>Your recent dec
   <li><span><b>FastAPI upgrade ticket</b><span class="s">28 Oct · Not this week</span></span><span class="pill">Declined</span></li></ul></div>`;
 const capsCard = () => (W.user === 'bob'
   ? '<div class="card"><div class="c-head"><b>What I can do</b></div><ul class="caps"><li>Show what needs your approval</li><li>Show exactly what a change will write</li><li>Show your past decisions</li><li>Explain any workflow</li></ul></div>'
-  : '<div class="card"><div class="c-head"><b>What I can do</b></div><ul class="caps"><li>Watch software for new releases</li><li>Create Jira tickets, after approval</li><li>Explain a stopped run, and retry it</li><li>Change or pause your workflows</li><li>Draft an n8n workflow from your words, for an Approver to check</li><li>Explain any workflow</li></ul><p class="small muted">Not yet: Teams channels, email, Confluence.</p></div>');
+  : '<div class="card"><div class="c-head"><b>What I can do</b></div><ul class="caps"><li>Watch software for new releases</li><li>Create Jira tickets, after approval</li><li>Explain a stopped run, and retry it</li><li>Change or pause your workflows</li><li>Draft an n8n workflow from your words, for an Approver to check</li><li>Explain any workflow</li></ul><p class="small muted">Not yet: Confluence.</p></div>');
+/* 12 Dec 2026 (walk): a draft posts in Teams and emails with the Tell block, so Teams channels and email are never Not yet. */
 const START_EXAMPLE = 'Keep track of the LangGraph version';
 const startCard = () => (W.user === 'bob'
   ? capsCard()

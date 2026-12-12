@@ -265,8 +265,11 @@ CAN: Final = [
     if c.short is not None and c.state not in NOT_BUILT
 ]
 NOT_YET: Final = [
-    c.short for c in CAPABILITY_LIST.capabilities if c.short is not None and c.state in NOT_BUILT
+    c.short
+    for c in CAPABILITY_LIST.capabilities
+    if c.short is not None and c.state in NOT_BUILT and not c.drafter_does
 ]
+"""What the Portal's card lists as Not yet: never one a draft does, as a post in Teams."""
 
 
 class Replies(BaseCallbackHandler):

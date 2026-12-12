@@ -57,7 +57,9 @@ from tests.test_scenarios import (
     github_read,
     jira_read,
     our_read,
+    ours,
     release_check,
+    to,
 )
 from tests.test_simulation_gateway import SETTINGS, FakeWaker, no_wait, sandbox_of, signed
 
@@ -534,6 +536,47 @@ async def test_a_sample_from_a_real_run_is_served_only_as_scrubbed(stack: Stack)
     await stack.simulate(release_check(), [{"kind": "happy_path"}], samples)
     assert stack.n8n.served["Read releases"][0]["id"] == "2.0.0"
     assert who not in json.dumps(stack.n8n.served)
+
+
+def reads_tickets_then_tells(always_output: bool = False) -> dict[str, Any]:
+    """The walk's Jira draft of 12 Dec 2026: our Read of Jira tickets, which no allow list covers,
+    so practice has no sample of them, then Tell."""
+    read = ours("Read open tickets", "Read", source="jira_tickets", place="MOCK")
+    if always_output:
+        read["alwaysOutputData"] = True
+    nodes = [ours(START, "StartFromPortal"), read, ours("Tell the team", "Tell", where="channel")]
+    edges = {START: to("Read open tickets"), "Read open tickets": to("Tell the team")}
+    return {"name": "Open tickets", "nodes": nodes, "connections": edges, "settings": {}}
+
+
+@pytest.mark.anyio
+async def test_a_step_only_a_read_practice_has_nothing_for_leads_to_is_out_of_reach(
+    stack: Stack,
+) -> None:
+    """Walk of 12 Dec 2026: “Read open tickets” reads nothing in every case, so no case, old or
+    new, reaches “Tell the team”. It is a step practice didn't run, with why, and never one a
+    refinement could reach with more cases."""
+    simulation = await stack.simulate(reads_tickets_then_tells())
+    assert isinstance(simulation, Simulation), simulation
+    assert "Tell the team" not in stack.n8n.served, "no case reached it"
+    assert simulation.coverage.not_reached == ()
+    assert [(n.block, n.why) for n in simulation.coverage.not_tried] == [
+        (
+            "Tell the team",
+            "No case can reach it, as practice has nothing for “Read open tickets” to read.",
+        )
+    ]
+
+
+@pytest.mark.anyio
+async def test_a_read_that_passes_an_empty_item_on_leaves_the_step_after_it_in_reach(
+    stack: Stack,
+) -> None:
+    """A read set to always pass an item on (n8n's alwaysOutputData) runs the step after it even
+    when it reads nothing, so that step is no further than any other."""
+    simulation = await stack.simulate(reads_tickets_then_tells(always_output=True))
+    assert isinstance(simulation, Simulation), simulation
+    assert simulation.coverage.not_tried == ()
 
 
 # The gateway's route
