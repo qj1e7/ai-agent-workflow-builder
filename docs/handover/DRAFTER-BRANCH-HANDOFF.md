@@ -451,7 +451,7 @@ Each is small. None writes anything or weakens approval. Fix them one PR at a ti
 - `scripts/test_local_up.py` fails 18 checks on Windows. It is not confirmed whether its bash reaches WSL.
 - A draft's authors grow until it first goes live. The team lead kept this, and it fails closed.
 - A schedule takeover's join takes a second database connection while the workflow lock is held, so many saves at once could wait for the pool (fails closed, like I20's cross-workflow case).
-- Whether the AI Singapore gateway supports the new structured-output method. The lead checks it live.
+- langchain_anthropic still warns on every structured call to claude-sonnet-5-5, because it only offers the tool there. Claude's own structured output (`json_schema`) was refused by the AI Singapore gateway on 13 Dec, so every model stays on the tool call.
 - A withdrawn deploy's Teams card says only "Nothing went live."
 
 ## Other open items
