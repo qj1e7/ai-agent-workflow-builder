@@ -10,7 +10,7 @@ import { PeopleTab } from './PeopleTab'
 import { systemsNeedYou } from './systems'
 import { SystemsTab } from './SystemsTab'
 import { TeamDefaultsTab } from './TeamDefaultsTab'
-import { modelNeedsYou, needsYou, settingsTabsFor, tabFrom, type SettingsTab } from './settings'
+import { HOW_IT_WORKS_OPERATORS_ONLY, modelNeedsYou, needsYou, settingsTabsFor, tabFrom, type SettingsTab } from './settings'
 import styles from './Settings.module.css'
 
 function useNeedsAttention(): Record<SettingsTab, boolean> {
@@ -35,6 +35,8 @@ export function SettingsTabs({ now = new Date() }: { now?: Date }) {
   const approvalReady = useApprovalSwitchReady()
   const tab = tabFrom(params.get('tab'), operator, approvalReady)
   const attention = useNeedsAttention()
+  // A link to a tab the person can't use says so, and never lands on another one without a word (walk, 12 Dec 2026).
+  const turnedAway = me !== undefined && !operator && params.get('tab') === 'how'
   return (
     <>
       <div className={styles['tabs']} role="group" aria-label="Settings sections">
@@ -50,6 +52,11 @@ export function SettingsTabs({ now = new Date() }: { now?: Date }) {
           </button>
         ))}
       </div>
+      {turnedAway ? (
+        <p className="muted" role="status">
+          {HOW_IT_WORKS_OPERATORS_ONLY}
+        </p>
+      ) : null}
       {tab === 'systems' ? <SystemsTab now={now} /> : tab === 'defaults' ? <TeamDefaultsTab /> : tab === 'approval' ? <ApprovalTab /> : tab === 'model' ? <ModelTab now={now} /> : tab === 'how' ? <HowItWorksTab now={now} /> : <PeopleTab me={me} />}
     </>
   )

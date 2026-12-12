@@ -46,6 +46,7 @@ export function tabFrom(param: string | null, operator: boolean, approvalSwitchR
   return param === 'how' && operator ? 'how' : 'systems'
 }
 
+export const HOW_IT_WORKS_OPERATORS_ONLY = 'How it works is for Operators, so this shows Systems.'
 export const ONLY_OPERATORS_WORDS = 'Only Operators change settings.'
 export const NOT_SIGNED_IN_WORDS = 'Hasn’t signed in yet'
 export const NO_KEY_IN_HISTORY_WORDS = 'The history never holds a key, only its last 2 characters.'
