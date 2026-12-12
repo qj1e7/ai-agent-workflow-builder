@@ -161,6 +161,13 @@ class Layout:
     """Everyone whose work the version also is, such as whoever saved its time on the draft's
     page (I8) and everyone who edited the draft in the sandbox (I1): each is a party to its
     Deploy to live beside the owner and the presser."""
+    digests_before: frozenset[str] = frozenset()
+    """The digests the same stored document had under earlier releases (`digest_again`)."""
+
+    def is_digest(self, digest: str) -> bool:
+        """Whether a yes asked with `digest` is a yes to this version: its digest now, or one it
+        had before a release worked it out again from the same stored document (I28)."""
+        return digest == self.digest or digest in self.digests_before
 
 
 def _of_what_it_no_longer_is(deploy: Deploy, layout: Layout) -> bool:
@@ -514,7 +521,7 @@ class PlannerApprovals:
             layout = await _layout(conn, state.request.drafted_id)
         if layout is None:
             return GONE
-        if layout.digest != state.request.digest:
+        if not layout.is_digest(state.request.digest):
             return CHANGED
         rules = await self._rules.todays_rules()
         if rules.error_workflow is not None:
@@ -550,7 +557,7 @@ async def _layout(conn: Connection, use_case_id: str, deleted_too: bool = False)
             "SELECT u.use_case_id, u.owner, u.paused_at, u.paused_by, u.deleted_at,"
             " u.deleted_by, u.draft, u.changed_outside_at, u.changed_outside, u.engine,"
             " u.n8n_workflow_id, v.version, v.name, v.document, v.digest, v.n8n_version_id,"
-            " v.also, v.made, v.made_by"
+            " v.also, v.made, v.made_by, v.digests_before"
             " FROM builder.use_cases u JOIN builder.use_case_versions v"
             " ON v.use_case_id = u.use_case_id AND v.version = u.current_version"
             " WHERE u.use_case_id = %s AND v.template = %s AND u.made_in_n8n_by IS NULL"
@@ -575,6 +582,7 @@ async def _layout(conn: Connection, use_case_id: str, deleted_too: bool = False)
         n8n_workflow_id=row["n8n_workflow_id"],
         n8n_version_id=row["n8n_version_id"],
         authors=_authors(row),
+        digests_before=frozenset(row["digests_before"]),
     )
 
 
