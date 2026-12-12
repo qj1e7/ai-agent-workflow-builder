@@ -2816,7 +2816,9 @@ YOURS_TO_DECIDE: Final = "It waits for your approval."
 def waiting_words(refusal: Refusal | None, *, made: bool, sent: bool) -> str:
     """Why this person can't decide a deploy that waits, in the gate's own order: only an
     Approver decides, then nobody approves their own work, which names what they did. The draft
-    is theirs, they sent it, or else they changed it (walk, 12 Dec 2026)."""
+    is theirs, or they sent it. Anyone else on it changed it, saved its time, answered its
+    questions or asked for a fix, so one line holds for all of them (walk and review, 12 Dec
+    2026)."""
     match refusal:
         case None:
             return YOURS_TO_DECIDE
@@ -2829,7 +2831,7 @@ def waiting_words(refusal: Refusal | None, *, made: bool, sent: bool) -> str:
         case Refusal.OWN_WORK if sent:
             return f"{AN_APPROVER} You sent it, so you can’t approve it."
         case Refusal.OWN_WORK:
-            return f"{AN_APPROVER} You changed it, so you can’t approve it."
+            return f"{AN_APPROVER} You helped shape it, so you can’t approve it."
         case _:
             return AN_APPROVER
 
