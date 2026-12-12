@@ -32,7 +32,6 @@ from platform_api.builder.changes import (
     EDIT_TO_FIX,
     FLAGGED,
     LIVE,
-    NOTHING_CHANGED,
     STALE,
     TEST_FAILED,
     WAITS_NOW,
@@ -43,7 +42,7 @@ from platform_api.builder.changes import (
 from platform_api.builder.deploys import POLL, Deploys, HeldNow, Passed, Stop
 from platform_api.builder.deploys import TEST_FAILED as DEPLOY_TEST_FAILED
 from platform_api.builder.drafted_sandbox import owner_of
-from platform_api.builder.drafted_workflows import DraftedWorkflows
+from platform_api.builder.drafted_workflows import NOTHING_CHANGED, DraftedWorkflows
 from platform_api.builder.layout import (
     NEWER,
     READ_RELEASE,
@@ -450,6 +449,51 @@ async def test_a_done_that_keeps_nothing_leaves_the_copy_in_the_person_s_space(c
     c.edit(change, at_seven_thirty)
     stuck = await c.call("alice", "POST", f"/api/v1/changes/{change['change_id']}/done")
     assert stuck.status_code == 503 and (await c.change(change["change_id"]))["state"] == "open"
+
+
+def wrote_a_sticky_note(document: dict[str, Any]) -> None:
+    document["nodes"].append(
+        {
+            "id": "note-ask-bob",
+            "name": "Note",
+            "type": "n8n-nodes-base.stickyNote",
+            "typeVersion": 1,
+            "position": [0, -200],
+            "parameters": {"content": "Ask Bob first."},
+        }
+    )
+
+
+def moved_a_block(document: dict[str, Any]) -> None:
+    node = next(n for n in document["nodes"] if n["type"] != "n8n-nodes-base.stickyNote")
+    node["position"] = [node["position"][0] + 200, node["position"][1] + 100]
+
+
+@pytest.mark.parametrize(
+    ("edits", "said"),
+    [
+        ((wrote_a_sticky_note,), "Nothing to save. Sticky notes aren’t kept."),
+        ((moved_a_block,), "Nothing to save. Where blocks sit isn’t kept."),
+        (
+            (wrote_a_sticky_note, moved_a_block),
+            "Nothing to save. Sticky notes and where blocks sit aren’t kept.",
+        ),
+    ],
+)
+async def test_a_done_with_only_what_a_change_doesn_t_keep_names_it(
+    c: ChangeLab, edits: tuple[Callable[[dict[str, Any]], None], ...], said: str
+):
+    """I28: a live change's Done said a bare "Nothing changed yet." for an edit to sticky notes or
+    where blocks sit. It names what isn't kept, in a draft's words (principles 4 and 7)."""
+    use_case_id, _ = await c.live()
+    change = await c.open(use_case_id)
+    for edit in edits:
+        c.edit(change, edit)
+
+    done = await c.call("alice", "POST", f"/api/v1/changes/{change['change_id']}/done")
+
+    assert (done.status_code, done.json()["detail"]) == (409, said)
+    assert (await c.change(change["change_id"]))["state"] == "open"
 
 
 async def test_its_scenarios_run_before_it_can_be_deployed(v: Versions):
