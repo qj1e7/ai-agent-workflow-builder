@@ -246,6 +246,16 @@ def _part_view(part: RequestPart) -> PartView:
     )
 
 
+def as_drafted(part: RequestPart) -> PartView:
+    """A part as a draft takes it. A cross the runtime marks as one a draft does with our own
+    blocks, as a post in Teams (the registry's drafter_does), is the draft's to do: ticked, so the
+    reply never says it can't do what its draft does, and never left out (walk 12 Dec). Any other
+    cross stays."""
+    if part.mark == "cant" and part.drafter_does:
+        return PartView(text=part.text, mark="will_do", reason=None, note=None, choices=[])
+    return _part_view(part)
+
+
 class Reply(WireModel):
     """An answer on Home. The contract lists each field as always sent, defaults included, so
     the Portal never reads one as optional."""
@@ -1144,8 +1154,9 @@ class PlannerFront:
         decided = None if operator or body.text is None else past_decisions(body.text)
         if decided is not None:
             return decided
+        drafted: list[PartView] = []
         if body.text is not None:
-            reply, task = await self._typed(body.text, viewer, body.previous, body.chat)
+            reply, task, drafted = await self._typed(body.text, viewer, body.previous, body.chat)
         else:
             assert body.intent is not None
             reply, task = await self._intent(body.intent, body.use_case_id), False
@@ -1153,9 +1164,9 @@ class PlannerFront:
             return reply
         if operator:
             if self._drafted is not None and body.text is not None and to_the_drafter(reply, task):
-                left_out = left_out_of(reply.parts)
+                left_out = left_out_of(drafted)
                 started = await self._draft(body.text, viewer, self._drafted, left_out)
-                return started.model_copy(update={"trace_id": reply.trace_id, "parts": reply.parts})
+                return started.model_copy(update={"trace_id": reply.trace_id, "parts": drafted})
             return self._offer_draft(reply, body.text)
         return questions_only(reply, body.text).model_copy(update={"trace_id": reply.trace_id})
 
@@ -1212,9 +1223,10 @@ class PlannerFront:
 
     async def _typed(
         self, text: str, viewer: Principal, previous: PreviousIn | None, chat: str | None
-    ) -> tuple[PlannerReply, bool]:
-        """The answer to typed words, and whether the runtime's reading found they ask for a
-        task (ADR 0057). An offline answer found none."""
+    ) -> tuple[PlannerReply, bool, list[PartView]]:
+        """The answer to typed words, whether the runtime's reading found they ask for a task
+        (ADR 0057), and its parts as a draft would take them (`as_drafted`). An offline answer
+        found none."""
         earlier = (
             None if previous is None else PreviousTurn(**previous.model_dump(exclude={"trace_id"}))
         )
@@ -1234,13 +1246,13 @@ class PlannerFront:
                 )
         except TimeoutError:
             log.warning("The Planner's answer took longer than %g seconds", ANSWER_LIMIT_SECONDS)
-            return offline("too_slow"), False
+            return offline("too_slow"), False, []
         match result:
             case NoModel():
-                return offline("no_model"), False
+                return offline("no_model"), False, []
             case RuntimeDown(detail=detail):
                 log.warning("The Planner's answer fell back to the starters: %s", detail)
-                return offline("trouble"), False
+                return offline("trouble"), False, []
             case ModelProblem(reason=reason):
                 log.warning("The Planner's answer fell back to the starters: %s", reason)
                 why: FallbackWhy = (
@@ -1250,11 +1262,12 @@ class PlannerFront:
                     if reason == "too_slow"
                     else "trouble"
                 )
-                return offline(why), False
+                return offline(why), False, []
             case Answered(answer=answer, parts=parts, asks_for_a_task=task):
                 reply = await self._finish(answer, viewer)
                 parts_seen = [_part_view(p) for p in parts]
-                return reply.model_copy(update={"parts": parts_seen, "trace_id": trace.id}), task
+                seen = reply.model_copy(update={"parts": parts_seen, "trace_id": trace.id})
+                return seen, task, [as_drafted(p) for p in parts]
 
     async def _finish(self, answer: PlannerAnswer, viewer: Principal) -> PlannerReply:
         match answer:

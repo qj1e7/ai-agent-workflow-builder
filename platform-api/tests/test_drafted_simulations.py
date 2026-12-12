@@ -20,6 +20,11 @@ from platform_api.auth import DEV_PEOPLE
 from platform_api.builder.deploys import TEST_FAILED, Deploys, Stop
 from platform_api.builder.drafted_settings import ANY_APPROVER, APPROVERS
 from platform_api.builder.drafted_workflows import DraftedWorkflows
+from platform_api.builder.simulation_views import (
+    SimulatedBlockView,
+    SimulatedCaseView,
+    SimulationView,
+)
 from platform_api.builder.simulations import (
     ON_ITS_WAY,
     SIMULATING,
@@ -96,6 +101,8 @@ def simulated(*cases: ResultOut, notes: Mapping[str, str] | None = None) -> Simu
         dict(notes or {}),
     )
 
+
+SIMULATED_ALL_PASSED = simulated(case("happy_path", "passed"), case("nothing_new", "passed"))
 
 SIX_FIVE = simulated(
     case("happy_path", "passed"),
@@ -477,6 +484,60 @@ async def test_a_case_no_block_can_play_shows_as_not_tried_never_as_passed(
             ("happy_path", "passed"),
             ("timeout", "not_tried"),
         ]
+
+
+async def test_a_step_no_case_reached_is_named_with_the_steps_practice_didn_t_run(
+    postgres: PostgresUrls, db: Database
+):
+    """Walk 12 Dec, 03e: the Jira draft read "4 passed" while its Refine it offer said no case
+    reached every block. A step no case reached is a step practice didn't run, so the result names
+    it beside the pinned one, and is never all clear."""
+    every_case = SIMULATED_ALL_PASSED.out.model_copy(
+        update={
+            "coverage": CoverageOut(
+                not_reached=["Tell the team"], not_tried=[PINNED], kinds_without_a_scenario=[]
+            )
+        }
+    )
+    driver = Driver(answers=[Simulated(every_case, {})])
+    async for bench in bench_of(db, driver):
+        view = await bench.start()
+        await bench.drafted.settle()
+        sim = (await bench.read(view["drafted_id"]))["simulation"]
+
+        assert (sim["tried"], sim["passed"]) == (2, 2)
+        assert sim["not_tried"] == [
+            PINNED.model_dump(),
+            {"block": "Tell the team", "why": "No case reached it."},
+        ]
+        assert not SimulationView.model_validate(sim).all_clear()
+
+
+def test_only_a_run_where_every_case_passed_and_every_step_ran_is_all_clear():
+    """The one rule for a practice tick or a Passed mark: every case tried and passed (#418), and
+    no step practice didn't run (walk 12 Dec)."""
+    passed = SimulatedCaseView(
+        kind="happy_path", verdict="passed", expected="e", happened="h", note=None
+    )
+    untried = passed.model_copy(update={"kind": "timeout", "verdict": "not_tried"})
+    done = SimulationView(
+        state="done",
+        started_at=None,
+        case_seconds=WAIT_LIMIT_SECONDS,
+        tried=1,
+        passed=1,
+        cases=[passed],
+        not_tried=[],
+        said=None,
+        can_try_again=False,
+    )
+    step = SimulatedBlockView(block="Get top 5 stories", why="No practice system stands in.")
+
+    assert done.all_clear()
+    assert not done.model_copy(update={"not_tried": [step]}).all_clear()
+    assert not done.model_copy(update={"cases": [passed, untried]}).all_clear()
+    assert not done.model_copy(update={"cases": []}).all_clear()
+    assert not done.model_copy(update={"state": "running"}).all_clear()
 
 
 async def test_while_it_runs_the_card_says_so_with_each_case_s_limit(

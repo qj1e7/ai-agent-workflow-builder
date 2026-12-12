@@ -59,6 +59,8 @@ SIMULATING: Final = "Trying it on practice systems."
 NOTHING_TO_TRY: Final = "There’s nothing to try again on practice systems."
 ON_ITS_WAY: Final = "It’s on its way to live, so its practice result stays as it is."
 TESTED_SINCE: Final = "Deploy to live tested it since, so it isn’t tried on practice systems again."
+NOT_REACHED: Final = "No case reached it."
+"""Why practice didn't run a step it could have run: no case's run got that far."""
 
 
 @dataclass(frozen=True)
@@ -466,12 +468,18 @@ class Gaps:
 
 
 def _done(view: SimulationView, result: Mapping[str, Any]) -> SimulationView:
+    """A finished try as the card reads it. A step no case reached is a step practice didn't
+    run, as a pinned one is, so the result names it and is never all clear (walk 12 Dec)."""
+    pinned = [SimulatedBlockView.model_validate(n) for n in result["not_tried"]]
+    unreached = [
+        SimulatedBlockView(block=name, why=NOT_REACHED) for name in result.get("not_reached", ())
+    ]
     return view.model_copy(
         update={
             "state": "done",
             "tried": result["tried"],
             "passed": result["passed"],
             "cases": [SimulatedCaseView.model_validate(c) for c in result["cases"]],
-            "not_tried": [SimulatedBlockView.model_validate(n) for n in result["not_tried"]],
+            "not_tried": [*pinned, *unreached],
         }
     )

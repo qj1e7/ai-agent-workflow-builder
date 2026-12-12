@@ -17851,7 +17851,7 @@
             "type": "array"
           },
           "not_tried": {
-            "description": "Blocks no case could try, such as a pinned one or one after a write.",
+            "description": "Steps practice didn't run: a pinned one, one after a write, or one no case reached.",
             "items": {
               "$ref": "#/components/schemas/SimulatedBlockView"
             },

@@ -1356,7 +1356,7 @@ class Changes:
         simulation = await self._simulations.view(row.digest, False)
         names = await self._approvals.names([row.opened_by])
         checks = [
-            ("every_scenario_passed", _all_passed(simulation)),
+            ("every_scenario_passed", simulation.all_clear()),
             ("safety_check", report.grade == "can_run"),
         ]
         return ChangeEvidenceView(
@@ -1530,11 +1530,6 @@ def _parties(row: ChangeRow, pressed_by: UserId) -> frozenset[UserId]:
     who asked Fix it for me that made its candidate."""
     asked = () if row.refined_by is None else (row.refined_by,)
     return frozenset({row.opened_by, pressed_by, *asked})
-
-
-def _all_passed(simulation: SimulationView) -> bool:
-    done = simulation.state == "done"
-    return done and simulation.tried > 0 and simulation.passed == simulation.tried
 
 
 async def _ended(

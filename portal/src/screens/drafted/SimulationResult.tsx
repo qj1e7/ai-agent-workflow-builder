@@ -5,7 +5,7 @@ import type { SimulatedCaseView, SimulationView } from '../../api/types'
 import { Button } from '../../ui/Button'
 import { CardFold } from '../../ui/Card'
 import { IconCheck, IconX } from '../../ui/icons'
-import { AI_NOTE, allPassed, caseLimitWords, casesInOrder, EXPECTED, HAPPENED, KIND_WORDS, NOT_AVAILABLE, NOT_FINISHED, NOT_RUN, NOT_STARTED, practiceLine, SIMULATING, simulationLead, STILL_TESTS_DEPLOY, VERDICT_WORDS, WAITING, YOU_DECIDE_DEPLOY } from './simulation'
+import { AI_NOTE, allClear, caseLimitWords, casesInOrder, EXPECTED, HAPPENED, KIND_WORDS, NOT_AVAILABLE, NOT_FINISHED, NOT_RUN, NOT_STARTED, practiceResult, SIMULATING, STILL_TESTS_DEPLOY, VERDICT_WORDS, WAITING, YOU_DECIDE_DEPLOY } from './simulation'
 import styles from './Drafted.module.css'
 
 function Mark({ verdict }: { verdict: SimulatedCaseView['verdict'] }) {
@@ -101,8 +101,10 @@ function TryAgainButton({ tryAgain, label }: { tryAgain: TryAgain; label: string
  * A version tried on practice systems (ADR 0054): a drafted revision, or a workflow the Planner built from our blocks. The result
  * leads, then what failed and why. A failed case never blocks Turn on, and a pass never stands in for the real test run Turn on
  * starts. `closing: 'none'` leaves that last line out, for a page where Deploy to live is not the next step. Any other value says it for Deploy to live, a drafted workflow's one button. It never claims a result it doesn't have. On a workflow's page, and on the draft's card in the chat, the cases that passed fold under the result, a failed one
- * stays in view, and the draft's own line already says a test run still comes first, so this one does not say it again. `line` is the
- * Approver's page: one line, "Practice run: all 4 cases passed", with a tick and the cases on request. Any other result, a failed case or one not tried, shows the line plainly with the whole list open.
+ * stays in view, and the draft's own line already says a test run still comes first, so this one does not say it again. `line` is an
+ * approval page, a deploy's or a change's: one line, "Practice run: all 4 cases passed.", with a tick and the cases on request. Any
+ * other result, a failed case, one not tried or a step practice never ran, shows the line plainly with the whole list open. Every
+ * place says the result in the one wording `practiceResult` makes.
  */
 export function SimulationResult({ simulation, tryAgain, onWorkflowPage = false, fold = onWorkflowPage, testLineShown = false, closing, line = false }: { simulation: SimulationView; tryAgain: TryAgain; onWorkflowPage?: boolean; fold?: boolean; testLineShown?: boolean; closing?: 'none' | 'deploy'; line?: boolean }) {
   const again = (label: string) => (simulation.can_try_again ? <TryAgainButton tryAgain={tryAgain} label={label} /> : null)
@@ -143,8 +145,8 @@ export function SimulationResult({ simulation, tryAgain, onWorkflowPage = false,
     case 'done': {
       const failed = simulation.cases.some((c) => c.verdict === 'failed')
       const cases = casesInOrder(simulation.cases)
-      // The tick means all clear, so only a run where every case was tried and passed earns it (#418 review).
-      const onRequest = line && allPassed(simulation)
+      // The tick means all clear: every case tried and passed (#418 review), and every step run (walk 12 Dec).
+      const onRequest = line && allClear(simulation)
       return (
         <section className={styles['simulation']} aria-label="Practice systems" data-simulation>
           {onRequest ? (
@@ -153,7 +155,7 @@ export function SimulationResult({ simulation, tryAgain, onWorkflowPage = false,
                 <>
                   <span className={styles['tick']}>
                     <IconCheck aria-hidden="true" />
-                    {practiceLine(simulation)}
+                    {practiceResult(simulation)}
                   </span>{' '}
                   <span className={styles['note']}>See cases</span>
                 </>
@@ -164,7 +166,7 @@ export function SimulationResult({ simulation, tryAgain, onWorkflowPage = false,
           ) : (
             <>
               <p className={styles['said']}>
-                <b>{line ? practiceLine(simulation) : simulationLead(simulation)}</b>
+                <b>{practiceResult(simulation)}</b>
               </p>
               {simulation.cases.length > 0 ? <Cases cases={cases} fold={line ? false : fold} /> : null}
             </>

@@ -15,6 +15,7 @@ from agent_runtime.abilities import (
     change_verbs_in,
     changes_beyond_the_abilities,
     commands_a_change,
+    drafter_does,
     orders_only_what_it_can,
     other_systems,
     why_not,
@@ -140,6 +141,8 @@ class _Cross:
     choices: tuple[str, ...] = ()
     mark: PartMark = "cant"
     quote: str | None = None
+    drafter_does: bool = False
+    """A can't a draft does with our own blocks, as a post in Teams (the registry's entry)."""
 
 
 def parts_of(
@@ -424,6 +427,7 @@ def _part(
     reason: PartReason | None = None,
     note: str | None = None,
     choices: tuple[str, ...] = (),
+    drafter_does: bool = False,
 ) -> RequestPart:
     return RequestPart(
         text=plain(text[span[0] : span[1]], TEXT_LIMIT),
@@ -431,6 +435,7 @@ def _part(
         reason=reason,
         note=None if note is None else plain(note, NOTE_LIMIT),
         choices=list(choices),
+        drafter_does=drafter_does,
     )
 
 
@@ -472,7 +477,8 @@ def _crosses(read: TaskRead | None, text: str, answer: PlannerAnswer) -> list[_C
             at = next((c for c in clauses_of(text) if c[0] <= at[0] < c[1]), at)
         reason = REASON_OF_NOTE.get(row.note, "cant_do")
         note = row.note if reason == "cant_do" else None
-        found.append(_Cross(*at, reason, note, quote=row.text))
+        drafted = reason == "cant_do" and drafter_does(row.text, row.system)
+        found.append(_Cross(*at, reason, note, quote=row.text, drafter_does=drafted))
     if read is not None and _sets_up(answer):
         clashes = schedule_clashes(read.schedule, text)
         found += [_Cross(c.start, c.end, c.reason, choices=c.choices) for c in clashes]
@@ -511,7 +517,9 @@ def _crossed(text: str, clause: Span, cross: _Cross, alone: bool) -> RequestPart
     if not alone and cross.reason in ("not_followed", "cant_do") and _asks(text, clause):
         return _part(text, clause, "cant", "ask_on_its_own")
     span = trim(text, max(cross.start, clause[0]), min(cross.end, clause[1]))
-    part = _part(text, span, cross.mark, cross.reason, cross.note, cross.choices)
+    part = _part(
+        text, span, cross.mark, cross.reason, cross.note, cross.choices, cross.drafter_does
+    )
     if cross.quote is not None and cross.quote.endswith("…") and clause[0] <= cross.start:
         return part.model_copy(update={"text": cross.quote})
     return part

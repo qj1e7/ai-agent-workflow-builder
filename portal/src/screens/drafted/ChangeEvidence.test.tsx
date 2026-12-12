@@ -39,8 +39,28 @@ describe('the approval page for a change to a live workflow', () => {
     const words = text(draw(CHANGE))
     expect(words, 'the practice run’s count says it once').not.toContain('All practice cases passed.')
     expect(words).toContain('Passed It passes the safety check.')
-    expect(words).toContain('Tried 5 cases on practice systems: 4 passed.')
+    expect(words).toContain('Practice run: 1 of 6 cases failed, 1 not tried.')
     expect(words, 'Turn on is not the next step here').not.toContain('Turn on')
+  })
+
+  it('walk 12 Dec: words the practice run as the deploy approval page does, with its tick only when all is clear', () => {
+    const passed = { kind: 'happy_path', verdict: 'passed', expected: 'e', happened: 'h', note: null } as const
+    const simulation = { ...CHANGE.change!.simulation, tried: 6, passed: 6, cases: Array.from({ length: 6 }, () => passed), not_tried: [] }
+    const clear = draw({ ...CHANGE, change: { ...CHANGE.change!, simulation } })
+    expect(text(clear)).toContain('Practice run: all 6 cases passed.')
+    expect(text(clear)).not.toContain('Tried 6 cases')
+    expect(clear, 'all clear folds the cases under the tick').toContain('See cases')
+    const step = { ...simulation, not_tried: [{ block: 'Tell the team', why: 'No case reached it.' }] }
+    const gap = draw({ ...CHANGE, change: { ...CHANGE.change!, simulation: step } })
+    expect(text(gap)).toContain('Not every step was tried: “Tell the team” never ran. Practice run: all 6 cases passed.')
+    expect(gap, 'a step practice never ran earns no tick').not.toContain('See cases')
+  })
+
+  it('never says a practice check did not pass beside a practice run that never happened', () => {
+    const unavailable = { ...CHANGE.change!.simulation, state: 'unavailable' as const, tried: 0, passed: 0, cases: [] }
+    const words = text(draw({ ...CHANGE, change: { ...CHANGE.change!, simulation: unavailable } }))
+    expect(words).toContain('Practice systems aren’t available here.')
+    expect(words).not.toContain('practice cases')
   })
 
   it('offers Approve and Decline to an Approver who may decide, and says nothing about two Approvers', () => {

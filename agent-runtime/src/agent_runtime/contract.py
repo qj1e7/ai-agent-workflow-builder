@@ -680,6 +680,13 @@ class CapabilitySpec(WireModel):
         description="For one that isn't ready, what the person has instead, in one sentence, as a "
         "can't card says it under its head. None when it is ready, or when nothing comes close.",
     )
+    drafter_does: bool = Field(
+        default=False,
+        exclude_if=lambda does: not does,
+        description="True for one that isn't ready that a draft from the Workflow drafter does "
+        "with our own blocks, though the Planner's rules can't lay it out yet (ADR 0057): a post "
+        "in Teams or an email, with the Tell block. Left out when false.",
+    )
 
 
 class ExampleSpec(WireModel):
@@ -1725,6 +1732,14 @@ class RequestPart(WireModel):
         default_factory=list[str],
         description="For one_day and one_time, each day or time the request named, in its own "
         "words, for the person to choose one.",
+    )
+    drafter_does: bool = Field(
+        default=False,
+        exclude_if=lambda does: not does,
+        description="For a cant_do part, True when its can't is a registry entry the Workflow "
+        "drafter does (CapabilitySpec.drafter_does), as a post in Teams. The platform ticks it "
+        "when it sends the task to the drafter, so the reply never says it can't do what its "
+        "draft does. Left out when false.",
     )
 
 

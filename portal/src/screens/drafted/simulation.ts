@@ -1,5 +1,5 @@
 import type { SimulationView, SimulatedCaseView } from '../../api/types'
-import { orList } from '../home/card'
+import { andList } from '../home/card'
 
 /** The six kinds of scenario, in the glossary's words (ADR 0054). */
 export const KIND_WORDS: Readonly<Record<SimulatedCaseView['kind'], string>> = {
@@ -33,16 +33,31 @@ export const NOT_RUN = (block: string): string => `Practice didn’t run “${bl
 
 const plural = (n: number, one: string) => `${n} ${one}${n === 1 ? '' : 's'}`
 
+/** Whether every case was tried and passed, and practice ran every step (#418, walk 12 Dec). The platform's `tried` leaves out the cases it couldn't try, so the cases decide. Only this earns a tick. */
+export const allClear = (simulation: SimulationView): boolean =>
+  simulation.state === 'done' && simulation.cases.length > 0 && simulation.cases.every((c) => c.verdict === 'passed') && simulation.not_tried.length === 0
+
 /**
- * The result first, as ADR 0054 words it: how many cases were tried and how many passed. A pass covers only the steps a case tried, so a
- * step practice didn’t run, such as a read with a stand-in answer, is named beside the count. Null until there is one.
+ * The practice result in one wording, on the card, a workflow's page and both approval pages (walk 12 Dec). A pass covers only the
+ * steps a case ran, so a step practice never ran leads: a stand-in answer in its place, one after a write, or one no case reached.
+ * Then the count, where a case no block could play is counted and named, never passed. Null until there is one.
  */
-export function simulationLead(simulation: SimulationView): string | null {
+export function practiceResult(simulation: SimulationView): string | null {
   if (simulation.state !== 'done') return null
-  if (simulation.tried === 0) return 'No case could be tried on practice systems.'
-  const untried = simulation.not_tried.map((b) => `“${b.block}”`)
-  const but = untried.length > 0 ? `, but practice didn’t run ${orList(untried)}` : ''
-  return `Tried ${plural(simulation.tried, 'case')} on practice systems: ${String(simulation.passed)} passed${but}.`
+  const steps = simulation.not_tried.map((b) => `“${b.block}”`)
+  const lead = steps.length > 0 ? `Not every step was tried: ${andList(steps)} never ran. ` : ''
+  return `${lead}Practice run: ${countWords(simulation)}.`
+}
+
+function countWords(simulation: SimulationView): string {
+  if (simulation.tried === 0) return 'no case could be tried'
+  const count = (verdict: SimulatedCaseView['verdict']) => simulation.cases.filter((c) => c.verdict === verdict).length
+  const of = plural(simulation.cases.length, 'case')
+  if (simulation.cases.every((c) => c.verdict === 'passed')) return simulation.cases.length === 1 ? 'the case passed' : `all ${of} passed`
+  const failed = count('failed')
+  const untried = count('not_tried')
+  const counted = failed > 0 ? `${String(failed)} of ${of} failed` : `${String(count('passed'))} of ${of} passed`
+  return untried > 0 ? `${counted}, ${String(untried)} not tried` : counted
 }
 
 /** The most each case may take, from the platform's own number. */
@@ -56,22 +71,4 @@ const ORDER: Readonly<Record<SimulatedCaseView['verdict'], number>> = { failed: 
 /** What failed first, then what was not tried, then what passed, each in the platform's order. */
 export function casesInOrder(cases: readonly SimulatedCaseView[]): SimulatedCaseView[] {
   return [...cases].sort((a, b) => ORDER[a.verdict] - ORDER[b.verdict])
-}
-
-/** Whether every case was tried and passed. The platform's `tried` leaves out the cases it couldn't try, so the cases decide. */
-export const allPassed = (simulation: SimulationView): boolean => simulation.cases.length > 0 && simulation.cases.every((c) => c.verdict === 'passed')
-
-/**
- * The one line the Approver's page leads the practice run with: all of it passed, or how many cases did, or failed. A case no block
- * could play is not a pass, so it is counted and named, and never hides behind "all". Null until there is a result.
- */
-export function practiceLine(simulation: SimulationView): string | null {
-  if (simulation.state !== 'done') return null
-  if (simulation.tried === 0) return 'Practice run: no case could be tried.'
-  const count = (verdict: SimulatedCaseView['verdict']) => simulation.cases.filter((c) => c.verdict === verdict).length
-  const of = plural(simulation.cases.length, 'case')
-  if (allPassed(simulation)) return simulation.cases.length === 1 ? 'Practice run: the case passed' : `Practice run: all ${of} passed`
-  const failed = count('failed')
-  const untried = count('not_tried')
-  return `Practice run: ${failed > 0 ? `${String(failed)} of ${of} failed` : `${String(count('passed'))} of ${of} passed`}${untried > 0 ? `, ${String(untried)} not tried` : ''}`
 }

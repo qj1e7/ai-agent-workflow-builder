@@ -2349,7 +2349,7 @@ function chgView(id) {
     <div class="pv-sec"><h4>${nw('What changed')}</h4><ul class="caps">${c.lines.map(([k, t]) => `<li><b>${k}</b> ${t}</li>`).join('')}</ul><p class="small muted">${nw(`Version ${n.ver} keeps running until an Approver says yes.`)}</p></div>
     <div class="pv-sec"><h4>${nw('What looks risky')}</h4>${risk}</div>
     <div class="pv-foot">${foot}</div>
-    <div class="pv-sec"><h4>What the platform checked</h4><ul class="fx-sc"><li><span class="v ok">Passed</span><span>All practice cases passed.</span></li><li><span class="v ok">Passed</span><span>It passes the safety check.</span></li></ul></div>
+    <div class="pv-sec"><h4>What the platform checked</h4><ul class="fx-sc"><li><span class="v ok">Passed</span><span>It passes the safety check.</span></li></ul>${simTick()}</div>
   </div>`;
 }
 function chgDecide(ok) {
@@ -3871,7 +3871,15 @@ const SIM_CHECKS = 'It will be tried on practice systems once every check passes
 /* 6 Dec 2026 (W16h A4): a step that calls a real address never runs in practice. Practice answers in its place, and says so in plain words. */
 const SIM_STAND_IN = 'It calls a real address, so practice used a stand-in answer.';
 const simUntried = (untried) => untried.map((b) => `<p class="small muted">${nw(`Practice didn’t run “${b}”. ${SIM_STAND_IN}`)}</p>`).join('');
-const simDone = (then = 'Deploy to live tests it once more first. That test changes nothing.', untried = []) => `<section class="sim" aria-label="Practice systems"><p><b>Tried 6 cases on practice systems: 6 passed${untried.length ? `, but practice didn’t run ${untried.map((b) => `“${b}”`).join(' or ')}` : ''}.</b></p><ul class="sim-cases">${SIM_KINDS.map((k) => `<li>${ICON.check}<b>Passed</b> ${k}</li>`).join('')}</ul>${simUntried(untried)}${then ? `<p class="small muted">${then}</p>` : ''}</section>`;
+/* 12 Dec 2026 (walk): one wording for the practice result, on the card, the Approver's page and a change's page. A step practice
+   never ran leads, so a count of passed cases never reads as a plain pass. The app also counts a step no case reached, and a case
+   it couldn't try ("Practice run: 2 of 4 cases passed, 2 not tried."). */
+const simLine = (untried = []) => `${untried.length ? `Not every step was tried: ${andList(untried.map((b) => `“${b}”`))} never ran. ` : ''}Practice run: all 6 cases passed.`;
+/* The tick means all clear: every case passed and every step ran. Anything less is the same line, plain, with the cases open. */
+const simTick = (untried = []) => (untried.length
+  ? `<p><b>${nw(simLine(untried))}</b></p><ul class="sim-cases">${SIM_KINDS.map((c) => `<li>${ICON.check}<b>Passed</b> ${c}</li>`).join('')}</ul>`
+  : `<details class="pv-cases"><summary><span class="tick">${ICON.check}${nw(simLine())}</span> <span class="muted">See cases</span></summary><ul class="sim-cases">${SIM_KINDS.map((c) => `<li>${ICON.check}<b>Passed</b> ${c}</li>`).join('')}</ul></details>`);
+const simDone = (then = 'Deploy to live tests it once more first. That test changes nothing.', untried = []) => `<section class="sim" aria-label="Practice systems"><p><b>${nw(simLine(untried))}</b></p><ul class="sim-cases">${SIM_KINDS.map((k) => `<li>${ICON.check}<b>Passed</b> ${k}</li>`).join('')}</ul>${simUntried(untried)}${then ? `<p class="small muted">${then}</p>` : ''}</section>`;
 const DSTEPS = ['Reading what you asked', 'Choosing n8n blocks', 'Checking each block is in our n8n', 'Laying it out', 'Safety checker is checking it', 'Writing the report'];
 const RESTEPS = ['Checking each block is in our n8n', 'Laying it out', 'Safety checker is checking it', 'Writing the report'];
 const SREASONS = ['Too risky as it is', 'Wrong project or channel', 'Not needed'];
@@ -4085,7 +4093,9 @@ async function draftSteps(c, d, steps) {
 }
 /* 11 Dec 2026: a part of the words the Planner didn't follow stays crossed above the drafted card, as the set-up card keeps it,
    and the workflow keeps it as Left out (ADR 0057). In the sketch, a colour or an order is the part it doesn't follow:
-   try the sample's words with ". Colour them by team" added. */
+   try the sample's words with ". Colour them by team" added.
+   12 Dec 2026 (walk): a part the draft does with its own blocks, as a post in Teams or an email with the Tell block, is never
+   crossed, and so never left out: the cross stays only for what neither the watchlist nor the draft does. */
 const D_NOT_FOLLOWED = /\b(colou?r|order them|sort them)\b/;
 const dCrosses = (t) => t.split(/;|\.(?!\d)/).map((c) => c.trim()).filter((c) => D_NOT_FOLLOWED.test(c.toLowerCase())).map((c) => ({ label: `“${c}”`, why: 'I didn’t follow this part.', text: c }));
 const dCrossesHTML = (d) => (d.cant.length ? `<ul class="parts" aria-label="Each part of your request">${d.cant.map(noRow).join('')}</ul>` : '');
@@ -4200,7 +4210,7 @@ function setupView(k) {
     <div class="pv-head"><div><p class="pv-kind">${nw(dFrom(d))}</p><h3>${T.name}</h3></div><span class="pill lg" data-live="d-pill" data-k="${k}"></span></div>
     ${warn}
     <dl class="pv-glance">${F.glance.map(([k2, said]) => `<div><dt>${k2}</dt><dd>${said}</dd></div>`).join('')}</dl>
-    <div class="pv-ticks" role="group" aria-label="What looks risky">${n ? risk : `<span class="tick">${ICON.check}${nw('Nothing looks risky.')}</span>`}<details class="pv-cases"><summary><span class="tick">${ICON.check}${nw('Practice run: all 6 cases passed')}</span> <span class="muted">See cases</span></summary><ul class="sim-cases">${SIM_KINDS.map((c) => `<li>${ICON.check}<b>Passed</b> ${c}</li>`).join('')}</ul></details></div>
+    <div class="pv-ticks" role="group" aria-label="What looks risky">${n ? risk : `<span class="tick">${ICON.check}${nw('Nothing looks risky.')}</span>`}${simTick(T.untried || [])}</div>
     ${simUntried(T.untried || [])}
     <div class="pv-foot" data-live="s-foot"></div>
     <details class="d-fold"><summary>${nw('Details')}</summary><div class="pv">

@@ -161,6 +161,7 @@ def _not_yet(
     state: CapabilityState = "planned",
     short: str | None = None,
     instead: str | None = None,
+    drafter_does: bool = False,
 ) -> CapabilitySpec:
     return CapabilitySpec(
         id=id,
@@ -177,6 +178,7 @@ def _not_yet(
         tools=[],
         short=short,
         instead=instead,
+        drafter_does=drafter_does,
     )
 
 
@@ -348,9 +350,11 @@ CAPABILITIES: Final = (
         "post in Teams or send email",
         "Teams isn’t connected for run results or email.",
         # Two names in the chat's Not yet note, as the sketch lists them. It stays planned, with
-        # these words, until E14 lets the Planner lay out a Tell block, set flow or not.
+        # these words, until E14 lets the Planner lay out a Tell block, set flow or not. A draft
+        # lays one out already, so a task sent to the drafter is never crossed for it.
         short="Teams channels, email",
         instead="Run results show here, in the chat.",
+        drafter_does=True,
     ),
     _not_yet(
         "confluence.change",
@@ -1598,6 +1602,13 @@ def cant_entry(text: str, system: str | None) -> CapabilitySpec | None:
     named_id, words_for_it = named
     entry = next(c for c in CAPABILITIES if c.id == named_id)
     return entry.model_copy(update=words_for_it)
+
+
+def drafter_does(text: str, system: str | None) -> bool:
+    """Whether a draft does a can't part with our own blocks, by its registry entry: a post in
+    Teams or an email, which the Tell block makes (ADR 0057)."""
+    entry = cant_entry(text, system)
+    return entry is not None and entry.drafter_does
 
 
 def one_line_cant(entry: CapabilitySpec) -> str:
