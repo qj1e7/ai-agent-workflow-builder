@@ -413,7 +413,7 @@ class ChangeRefinements:
             raise NotStored(ENDED, 409)
         original = ran.plan
         part = set(cause.failed_part) if cause is not None else set[str]()
-        if not all_clear(row.simulated.get(key), part | changed_blocks(original, plan)):
+        if not all_clear(row.simulated.get(key), changed_blocks(original, plan), part):
             raise NotStored(UNPROVEN, 409)
         if plan == original:
             await self._unchanged(fix_id)

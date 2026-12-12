@@ -160,12 +160,15 @@ class Lab:
         self,
         fix_id: str,
         plan: WorkflowPlan,
-        ran: Sequence[str] = (),
+        ran: Sequence[str] | None = None,
         not_reached: Sequence[str] = (),
         **grades: str,
     ) -> None:
         """A simulation platform-api ran for the refinement, as its route keeps it: each case's
-        grade, what it ran, and the steps no case of the simulation reached."""
+        grade, what it ran, every block no case missed unless `ran` says, and the steps no case
+        of the simulation reached."""
+        if ran is None:
+            ran = [block.name for block in plan.blocks if block.name not in not_reached]
         results = {
             name: {
                 "kind": name,
@@ -387,8 +390,8 @@ async def test_a_plan_no_simulation_here_passed_is_not_kept(lab: Lab):
 async def test_a_refined_plan_is_kept_only_once_every_case_was_tried_and_the_part_reached(
     lab: Lab,
 ):
-    """Safety review of 12 Dec 2026, as the team lead chose: every case tried and passed, and a
-    case reached each block the change touched and each block where a case failed. A step
+    """Safety review of 12 Dec 2026, as the team lead chose: every case tried and passed, a case
+    ran each block the change touched, and a case reached each block where a case failed. A step
     outside them that no case reached doesn't count."""
     view = await lab.checked()
     await lab.refine(view)
@@ -399,7 +402,12 @@ async def test_a_refined_plan_is_kept_only_once_every_case_was_tried_and_the_par
     await lab.simulated(fix_id, better, happy_path="passed", odd_data="not_tried")
     with pytest.raises(NotStored, match=UNPROVEN):
         await lab.refinements.store(view["drafted_id"], fix_id, better, CAUSE)
-    await lab.simulated(fix_id, better, not_reached=[PROPOSE, "Tell"], odd_data="passed")
+    missed = [PROPOSE, "Tell"]
+    await lab.simulated(fix_id, better, not_reached=missed, happy_path="passed", odd_data="passed")
+    with pytest.raises(NotStored, match=UNPROVEN):
+        await lab.refinements.store(view["drafted_id"], fix_id, better, CAUSE)
+    ran = ["Read new releases"]
+    await lab.simulated(fix_id, better, ran=ran, happy_path="passed", odd_data="passed")
     with pytest.raises(NotStored, match=UNPROVEN):
         await lab.refinements.store(view["drafted_id"], fix_id, better, CAUSE)
     await lab.simulated(fix_id, better, ran=[PROPOSE], happy_path="passed")
@@ -506,17 +514,26 @@ async def test_a_gap_no_new_case_could_reach_says_so_not_that_a_change_failed(la
     assert shown["said"] == f"I couldn’t refine it. {NO_NEW_CASE}"
 
 
-async def test_a_change_that_passed_every_case_but_left_the_part_unreached_names_it(lab: Lab):
-    """A refinement is kept only once a case reached the part, so a change can pass every case
-    and still not be kept. The card names the block no case reached, never that the change
-    didn't get further, and never a step outside the part."""
+@pytest.mark.parametrize(
+    ("ran", "not_reached"),
+    [
+        pytest.param(None, [PROPOSE, "Tell"], id="listed as reached by no case"),
+        pytest.param(["Read new releases"], [], id="changed and run by no case, never listed"),
+    ],
+)
+async def test_a_change_that_passed_every_case_but_left_the_part_unreached_names_it(
+    lab: Lab, ran: list[str] | None, not_reached: list[str]
+):
+    """A refinement is kept only once a case reached the part and ran each block it changed, so
+    a change can pass every case and still not be kept. The card names the block no case
+    reached, never that the change didn't get further, and never a step outside the part."""
     view = await lab.checked()
     await lab.refine(view)
     drafted_id, fix_id = view["drafted_id"], lab.runtime.started[0].request.fix_id
     original = await lab.plan(view)
     await lab.simulated(fix_id, original, happy_path="passed", odd_data=f"failed:{PROPOSE}")
     better = refined(original)
-    await lab.simulated(fix_id, better, not_reached=[PROPOSE, "Tell"], happy_path="passed")
+    await lab.simulated(fix_id, better, ran, not_reached, happy_path="passed")
     for data in (
         FixHandoffData(
             fix_id=fix_id, handoff=1, to="fix_drafter", blocks=[PROPOSE], found="inside"

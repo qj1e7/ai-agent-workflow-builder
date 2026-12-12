@@ -61,6 +61,7 @@ from platform_api.builder.fixes import (
     YES_FIRST,
     Fixes,
     FixSettings,
+    all_clear,
 )
 from platform_api.builder.kept_keys import KEPT
 from platform_api.builder.n8n_facts import BuilderWorkflowFacts, Specs
@@ -137,6 +138,12 @@ ALL_PASSED = {
     "happy_path": {"kind": "happy_path", **PASSED},
     "replay_the_stop": {"kind": "happy_path", **PASSED},
 }
+
+
+def all_passed(plan: WorkflowPlan) -> dict[str, dict[str, Any]]:
+    """Both cases passed, each having run every block of the plan."""
+    ran = [block.name for block in plan.blocks]
+    return {name: {**result, "ran": ran} for name, result in ALL_PASSED.items()}
 
 
 def fixed(plan: WorkflowPlan) -> WorkflowPlan:
@@ -409,7 +416,8 @@ class FixLab:
 
     async def proven(self, plan: WorkflowPlan | None = None) -> None:
         fix_id = self.runtime.started[-1].request.fix_id
-        await self.fixes.simulated_on(fix_id, plan or fixed(self.stopped()), ALL_PASSED)
+        tried = plan or fixed(self.stopped())
+        await self.fixes.simulated_on(fix_id, tried, all_passed(tried))
 
     async def propose(self, version: int, digest: str, **given: Any) -> httpx.Response:
         fix_id = given.pop("fix_id", None) or self.runtime.started[-1].request.fix_id
@@ -1347,6 +1355,17 @@ async def test_a_fix_is_proven_only_once_every_case_was_tried_and_the_failed_par
     elsewhere = {**nowhere, "kind": "odd_data", "not_reached": ["Tell"]}
     await fix_lab.fixes.simulated_on(view["fix_id"], plan, {"odd_data": elsewhere})
     assert (await fix_lab.store()).status_code == 200
+
+
+def test_a_block_the_fix_changed_counts_as_reached_only_once_a_case_ran_it():
+    """Re-review N1: practice never lists a pinned block, or one after a write, as one no case
+    reached, so a block the fix changed counts only once a case ran it. The failed part counts
+    as reached unless practice listed it as reached by no case."""
+    case = {"c": {"verdict": "passed", "ran": ["A"], "not_reached": ["B"]}}
+    assert not all_clear(case, changed={"Z"}, part=set())
+    assert all_clear(case, changed={"A"}, part=set())
+    assert all_clear(case, changed=set(), part={"Z"})
+    assert not all_clear(case, changed=set(), part={"B"})
 
 
 async def test_a_builder_that_breaks_as_it_tries_the_fix_gives_up_and_a_press_tries_again(

@@ -61,6 +61,9 @@ def plan_out() -> PlanOut:
     return PlanOut.model_validate({"blocks": [], "kinds": KINDS, "samples": []})
 
 
+RAN = ["Start from the Portal", "Read new releases"]
+
+
 def result(name: str, verdict: str = "passed", **changes: Any) -> ResultOut:
     given: dict[str, Any] = {
         "name": name,
@@ -68,7 +71,7 @@ def result(name: str, verdict: str = "passed", **changes: Any) -> ResultOut:
         "verdict": verdict,
         "expected": "It reaches the yes.",
         "happened": "It reached the yes.",
-        "ran": ["Start from the Portal", "Read new releases"],
+        "ran": RAN,
         "not_tried": [],
         "ending": "reached_yes",
         "stopped_at": None,
@@ -348,6 +351,7 @@ async def test_a_simulation_runs_the_scenarios_as_given_and_says_what_each_run_r
             "verdict": "passed",
             "step": None,
             "why": None,
+            "ran": RAN,
             "reached": ["read:github_releases"],
             "note": None,
         },
@@ -356,6 +360,7 @@ async def test_a_simulation_runs_the_scenarios_as_given_and_says_what_each_run_r
             "verdict": "failed",
             "step": "Read new releases",
             "why": "stopped",
+            "ran": RAN,
             "reached": ["read:github_releases", "read:confluence_page"],
             "note": None,
         },
@@ -364,6 +369,7 @@ async def test_a_simulation_runs_the_scenarios_as_given_and_says_what_each_run_r
             "verdict": "not_tried",
             "step": None,
             "why": None,
+            "ran": RAN,
             "reached": [],
             "note": None,
         },

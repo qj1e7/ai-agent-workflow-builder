@@ -130,7 +130,13 @@ class Lab:
         plan passed every case."""
         fix_id = await self.fix_id()
         failed = {"kind": "odd_data", "verdict": "failed", "step": PROPOSE}
-        passed = {"kind": "odd_data", "verdict": "passed", "step": None, "not_reached": []}
+        passed = {
+            "kind": "odd_data",
+            "verdict": "passed",
+            "step": None,
+            "ran": [block.name for block in plan.blocks],
+            "not_reached": [],
+        }
         await self.refinements.simulated_on(fix_id, await self.candidate(), {"odd_data": failed})
         await self.refinements.simulated_on(fix_id, plan, {"odd_data": passed})
 

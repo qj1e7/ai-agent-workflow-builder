@@ -247,14 +247,15 @@ def gave_up_why(
 
 
 def _missed(simulated: Mapping[str, Mapping[str, Any]], part: Sequence[str]) -> list[str]:
-    """The blocks of the part no case reached on a plan whose every case passed, in the part's
-    order."""
+    """The blocks of the part no case reached or ran on a plan whose every case passed, in the
+    part's order. A change only touches the part, and a case failed at each of its blocks, so
+    none is pinned or after a write: one no case ran is one no case reached."""
     found = {
         name
         for grades in simulated.values()
         if grades
         and all(r.get("verdict") == "passed" and "not_reached" in r for r in grades.values())
-        for name in unreached(grades, part)
+        for name in unreached(grades, part, part)
     }
     return [name for name in part if name in found]
 
@@ -525,7 +526,7 @@ class Refinements:
             raise NotStored(ENDED, 409)
         original, _ = checked
         part = set(cause.failed_part) if cause is not None else set[str]()
-        if not all_clear(row.simulated.get(key), part | changed_blocks(original, plan)):
+        if not all_clear(row.simulated.get(key), changed_blocks(original, plan), part):
             raise NotStored(UNPROVEN, 409)
         if plan == original:
             await self._unchanged(fix_id)

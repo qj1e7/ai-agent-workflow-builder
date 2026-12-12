@@ -176,6 +176,10 @@ class FixResultOut(WireModel):
         "approval step turned away from it."
     )
     why: str | None = Field(description="How a failed run ended, as code read it.")
+    ran: list[str] = Field(
+        description="The blocks that ran, pinned ones left out, so the coordinator can tell "
+        "whether a case ran each block a fix changed."
+    )
     reached: list[str] = Field(description="What the run reached, as the gateway's words say it.")
     note: FixNoteOut | None = Field(description="The explainer's picks, when it was asked.")
 
@@ -442,6 +446,7 @@ def _result(result: ResultOut, note: FailureNote | None) -> FixResultOut:
         verdict=result.verdict,
         step=result.step,
         why=result.ending if result.verdict == "failed" else None,
+        ran=list(result.ran),
         reached=list(result.reached),
         note=None
         if note is None
