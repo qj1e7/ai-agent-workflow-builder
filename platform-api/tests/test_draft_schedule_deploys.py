@@ -8,6 +8,7 @@ import pytest
 
 from platform_api.builder import versions
 from platform_api.builder.lifecycle_http import CHANGED_SINCE_OPENED
+from platform_api.builder.planner_deploys import CHANGED
 from platform_api.builder.versions import run_digest, schedule_of
 from platform_api.orchestration.schedule import Schedule
 from platform_api.orchestration.schedule_store import ScheduleBook
@@ -164,6 +165,63 @@ async def test_a_declined_deploy_s_line_stays_when_a_release_digests_its_version
     assert await own.row(digest, use_case_id) != before, "this release digests it otherwise"
     after = await own.planner.read(use_case_id, user="carol")
     assert after["deploy"] is not None and after["deploy"]["state"] == "declined"
+
+
+async def deploy_digests(own: N8nLab, use_case_id: str, approval_id: str) -> tuple[Any, ...]:
+    """What an approval binds: the deploy's digest, its run digest, its state, and the digest its
+    approval request was asked with."""
+    deploy = await own.row(
+        "SELECT state, digest, run_digest FROM builder.deploys WHERE use_case_id = %s", use_case_id
+    )
+    assert deploy is not None
+    async with own.lab.h.db.connection("orchestration") as conn:
+        request = await (
+            await conn.execute(
+                "SELECT digest FROM orchestration.setup_requests WHERE approval_id = %s",
+                (approval_id,),
+            )
+        ).fetchone()
+    assert request is not None
+    return deploy["state"], deploy["digest"], request["digest"]
+
+
+@pytest.mark.parametrize("step", ["waiting", "approved"])
+async def test_safety_a_deploy_on_its_way_keeps_its_press_digest_when_a_release_digests_again(
+    own: N8nLab, monkeypatch: pytest.MonkeyPatch, step: str
+):
+    """`digest_again` writes a new digest only on a deploy that ended. A deploy that waits for a
+    yes or has one is bound to the digest its approval was asked with, so a release's new
+    digest never moves it. The version now digests otherwise, so a yes to a waiting deploy is
+    refused as changed, as it is without this branch."""
+    with monkeypatch.context() as earlier_release:
+        earlier_release.setattr(versions, "SETTING_FILLS", {})
+        use_case_id = await draft_without_a_time(own)
+        pressed = await own.planner.press(use_case_id, user="carol")
+        assert pressed.status_code == 200, pressed.text
+        await own.planner.work()
+    link = (await own.planner.read(use_case_id, user="carol"))["approval_link"]
+    approval_id = link.rsplit("/", 1)[1]
+    if step == "approved":
+        assert (await own.planner.approve(approval_id)).status_code == 201
+        await own.planner.approvals.work_once()
+    before = await deploy_digests(own, use_case_id, approval_id)
+    assert before[0] == step
+    version = "SELECT digest FROM builder.use_case_versions WHERE use_case_id = %s AND version = 1"
+    version_before = await own.row(version, use_case_id)
+    assert version_before is not None
+
+    async with own.lab.h.db.transaction("builder") as uow:
+        again = await versions.digest_again(uow.conn, use_case_id)
+
+    version_after = await own.row(version, use_case_id)
+    assert version_after is not None
+    assert again == {version_before["digest"]: version_after["digest"]}
+    assert again, "this release digests it otherwise"
+    assert await deploy_digests(own, use_case_id, approval_id) == before
+    if step == "waiting":
+        refused = await own.planner.approve(approval_id)
+        assert (refused.status_code, refused.json()["detail"]) == (403, CHANGED), "as on main"
+        assert await deploy_digests(own, use_case_id, approval_id) == before
 
 
 @pytest.mark.parametrize("live", [False, True], ids=["still a draft", "live since"])
