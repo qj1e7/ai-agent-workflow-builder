@@ -51,7 +51,7 @@ from platform_api.builder.deploys import (
     tell_said,
     write_words,
 )
-from platform_api.builder.drafted_in_n8n import NotReadBack, read_back, read_back_any
+from platform_api.builder.drafted_in_n8n import NotReadBack, not_kept, read_back, read_back_any
 from platform_api.builder.drafted_sandbox import (
     ASK_AGAIN_AFTER,
     CopyBuilt,
@@ -1527,8 +1527,9 @@ class DraftedWorkflows:
                 return await self._put_back(uow, kept, copy, person, Refused(KEY_IN_N8N))
             if self._n8n is None or (error_workflow := await self._n8n.error_workflow_id()) is None:
                 return await self._put_back(uow, kept, copy, person, Refused(N8N_NOT_READY))
+            back = hidden_back(document, opened.document)
             read = read_back(
-                hidden_back(document, opened.document),
+                back,
                 opened.plan,
                 opened.document,
                 await self._options(),
@@ -1547,7 +1548,9 @@ class DraftedWorkflows:
                 # the newest, as a change's Done keeps nothing then (walk, 12 Dec 2026). What the
                 # person typed that the platform can't take is kept with its words, so they see
                 # why it was asked again.
-                return await self._put_back(uow, kept, copy, person, Refused(NOTHING_CHANGED))
+                unkept = not_kept(back, opened.document)
+                words = NOTHING_CHANGED if unkept is None else f"{NOTHING_CHANGED} {unkept}"
+                return await self._put_back(uow, kept, copy, person, Refused(words))
             new = await self._keep(
                 uow.conn,
                 kept,
