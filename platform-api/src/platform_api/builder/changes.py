@@ -154,6 +154,10 @@ CHECKED: Final = f"{CHECKED_ONLY} Deploy it to live when it’s ready."
 """Said only to someone who can press Deploy to live now, of a change no scenario failed. Else
 the reason beside it says why not (`checked_said`)."""
 SENT: Final = "Waiting for an Approver."
+CANT_READ_DETAILS: Final = (
+    "The platform can’t read this workflow’s details right now, so Deploy to live waits. It tries "
+    "again by itself."
+)
 APPROVED: Final = "Approved. Trying it with a test run, which writes nothing."
 APPROVAL_OFF: Final = (
     "Deploying to live with approval off. Trying it with a test run, which writes nothing."

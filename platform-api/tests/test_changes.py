@@ -22,6 +22,7 @@ from platform_api.builder.changes import (
     APPROVAL_LINE,
     APPROVAL_OFF,
     APPROVED,
+    CANT_READ_DETAILS,
     CHECKED_ONLY,
     COPY_GONE,
     COPY_REFUSED,
@@ -55,6 +56,7 @@ from platform_api.builder.sweep import Drifted
 from platform_api.builder.versions import changes_between, run_digest
 from platform_api.db import hold_workflow, json
 from platform_api.orchestration import (
+    GRADE_RULE,
     KNOWN_WRITES_RULE,
     NO_SANDBOX,
     DraftCopyOut,
@@ -80,7 +82,7 @@ from tests.support import BOB, RESENT, TEAM_ZONE, deploy_requests, stopped_befor
 from tests.test_checks_before_deploy import REPO, FakePlaces
 from tests.test_deploy_approvals import Channel
 from tests.test_drafted_layout import ERROR_WORKFLOW, ZONE, checked, hacker_news
-from tests.test_drafted_simulations import Driver, case, simulated
+from tests.test_drafted_simulations import READER_CARD, Cards, Driver, case, simulated
 from tests.test_drafted_workflows import HELD, Channels, Drafter, Editors, Facts, N8n, Sandbox
 from tests.test_fix_deploy import fields_set_first, record_the_run
 from tests.test_n8n_lifecycle import MONDAY_NINE, made, version_row
@@ -499,6 +501,44 @@ async def test_a_result_an_older_grade_graded_is_tried_again_and_deploy_waits_fo
     await c.simulations.settle()
     after = await c.change(change_id)
     assert (after["state"], after["simulation"]["state"]) == ("checked", "not_run")
+
+
+async def test_a_result_whose_facts_can_t_be_read_now_says_so_and_deploy_waits(v: Versions):
+    """I27: when the platform couldn't read a workflow's details, a change read "Trying it on
+    practice systems." with nothing running, and Deploy to live was refused. It says why now, and
+    Deploy to live still waits until the details can be read again."""
+    driver = Gated()
+    c = lab_of(v, Sandbox(), driver)
+    cards = Cards(fails=True)
+    c.simulations.knows_agents_from(cards.known)
+    use_case_id, _ = await c.live()
+    change = await c.open(use_case_id)
+    c.edit(change, at_seven_thirty)
+    await c.done(change)
+    driver.let_go.set()
+    await c.simulations.settle()
+    change_id = change["change_id"]
+    agents = {"agents": [READER_CARD], "never_propose": [READER_CARD]}
+    graded_on = {**OLDER_GRADE, "grade": GRADE_RULE, **agents}
+    async with c.v.own.lab.h.db.transaction("builder") as uow:
+        await uow.conn.execute(
+            "UPDATE builder.simulations SET state = 'done', finished_at = started_at, said = NULL,"
+            " result = %s WHERE digest = (SELECT digest FROM builder.changes"
+            " WHERE change_id = %s)",
+            (json({**NOTHING_TRIED, "graded_on": graded_on}), change_id),
+        )
+
+    shown = await c.change(change_id)
+    assert (shown["state"], shown["simulation"]["state"]) == ("read_back", "not_started")
+    assert (shown["can_deploy"], shown["why_not_deploy"]) == (False, CANT_READ_DETAILS)
+    assert SIMULATING not in shown["said"] and CHECKED_ONLY not in shown["said"]
+    refused = await c.press(change)
+    assert (refused.status_code, refused.json()["detail"]) == (409, CANT_READ_DETAILS)
+
+    cards.fails = False
+    after = await c.change(change_id)
+    assert (after["state"], after["simulation"]["state"]) == ("checked", "done")
+    assert after["why_not_deploy"] != CANT_READ_DETAILS
 
 
 async def test_the_words_follow_what_its_scenarios_found_on_practice_systems(v: Versions):
