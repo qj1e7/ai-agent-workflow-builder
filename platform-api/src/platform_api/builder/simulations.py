@@ -488,6 +488,17 @@ async def _kept_for(conn: Connection, draft: DraftVersion) -> str | None:
     return TESTED_SINCE if newest.digest in digests else None
 
 
+async def tried_at(conn: Connection, digest: str) -> datetime | None:
+    """When the digest's latest try on practice systems began, or None before its first. A try
+    begun again, as a result an older grade graded is, begins later."""
+    row = await (
+        await conn.execute(
+            "SELECT started_at FROM builder.simulations WHERE digest = %s", (digest,)
+        )
+    ).fetchone()
+    return None if row is None else cast(datetime, row["started_at"])
+
+
 async def _insert(conn: Connection, digest: str, now: datetime) -> datetime | None:
     """A first try for the digest, or None when it has one already."""
     row = await (
