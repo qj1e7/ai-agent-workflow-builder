@@ -6,8 +6,8 @@ from typing import Any, cast
 
 import pytest
 
-from platform_api.builder.checks_before_deploy import Check, practice_checks
 from platform_api.builder import versions
+from platform_api.builder.checks_before_deploy import Check, practice_checks
 from platform_api.builder.deploys import POLL, HeldNow, SystemPlace, again_of
 from platform_api.builder.redeploys import (
     CHANGED_IN_N8N,
@@ -523,7 +523,14 @@ async def test_a_put_back_draft_is_still_the_version_in_use_after_a_release_dige
                 "INSERT INTO builder.drafts_put_back"
                 " (n8n_version_id, use_case_id, version, digest, deploy_id, put_at)"
                 " VALUES (%s, %s, %s, %s, %s, %s)",
-                (put, use_case_id, in_use["version"], in_use["digest"], in_use["deploy_id"], uow.now),
+                (
+                    put,
+                    use_case_id,
+                    in_use["version"],
+                    in_use["digest"],
+                    in_use["deploy_id"],
+                    uow.now,
+                ),
             )
             await uow.conn.execute(
                 "UPDATE builder.use_cases SET n8n_draft_id = %s WHERE use_case_id = %s",
