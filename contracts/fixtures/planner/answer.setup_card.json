@@ -49,5 +49,6 @@
     "name": "Weekly summary of closed tickets"
   },
   "also": null,
-  "draft_words": null
+  "draft_words": null,
+  "ask_before_writes": true
 }

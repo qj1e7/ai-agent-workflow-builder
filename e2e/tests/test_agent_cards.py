@@ -36,8 +36,7 @@ def run_agents(api: Api, card_id: str, values: dict[str, str], name: str) -> str
         "instruction": "Run the agent.",
         "agents": [{"card_id": card_id, "values": values}],
     }
-    created = api.post("alice", "/api/v1/agent-use-cases", body, expect=(201,)).json()
-    run_id, started = api.start_run("alice", created["use_case_id"])
+    run_id, started = api.start_run("alice", api.set_up("alice", body))
     assert started.status_code == 201
     return run_id
 
@@ -52,18 +51,21 @@ def approve(api: Api, run_id: str) -> Json:
 
 
 def test_without_a_model_nothing_plans_or_runs(api: Api) -> None:
-    api.turn_model_off()
-    refused = api.post("alice", "/api/v1/builder/plan", {"task": SUMMARY_TASK}, expect=(409,))
-    assert refused.json()["detail"] == "Connect an AI model in Settings first."
+    """Deployed to live while the model was connected, since the deploy's test run runs the
+    agent. Then the model is turned off."""
     body: Json = {
         "name": "No model",
         "instruction": "Run the agent.",
         "agents": [{"card_id": "crd_version_checker", "values": PLANTED}],
     }
-    made = api.post("alice", "/api/v1/agent-use-cases", body, expect=(201,)).json()
+    api.connect_mock_model()
+    use_case_id = api.set_up("alice", body)
+    api.turn_model_off()
+    refused = api.post("alice", "/api/v1/builder/plan", {"task": SUMMARY_TASK}, expect=(409,))
+    assert refused.json()["detail"] == "Connect an AI model in Settings first."
     stopped = api.post(
         "alice",
-        f"/api/v1/use-cases/{made['use_case_id']}/runs",
+        f"/api/v1/use-cases/{use_case_id}/runs",
         expect=(409,),
         headers={"Idempotency-Key": "no-model"},
     )
@@ -76,7 +78,7 @@ def test_without_a_model_the_planner_answers_offline_and_the_chips_still_work(ap
         "alice", "/api/v1/planner/answer", {"text": SUMMARY_TASK}, expect=(200,)
     ).json()
     assert (offline["answer"], offline["why"]) == ("offline", "no_model")
-    assert len(offline["starters"]) == 3
+    assert [s["opens"] for s in offline["starters"]] == ["software_watchlist"], "none shown dead"
     for intent in ("abilities", "needs_me", "setup_ideas"):
         chip = api.post("alice", "/api/v1/planner/answer", {"intent": intent}, expect=(200,))
         assert chip.json()["answer"] in ("abilities", "needs_me", "ideas")
@@ -185,14 +187,23 @@ def test_a_saved_agent_is_picked_and_a_planted_order_in_a_release_changes_nothin
 def test_a_github_outage_stops_the_version_checker_before_its_model_can_ask_for_a_ticket(
     api: Api, github: MockGithub, mock_model: None
 ) -> None:
+    # Deploy to live checks GitHub and tries the workflow first (ADR 0061), so GitHub goes down
+    # only once it is live.
+    body: Json = {
+        "name": "e2e outage",
+        "instruction": "Run the agent.",
+        "agents": [{"card_id": "crd_version_checker", "values": LANGGRAPH}],
+    }
+    use_case_id = api.set_up("alice", body)
     github.set_mode("unavailable")
-    run_id = run_agents(api, "crd_version_checker", LANGGRAPH, "e2e outage")
+    run_id, started = api.start_run("alice", use_case_id)
+    assert started.status_code == 201
     stopped = api.wait_for_state("alice", run_id, {"failed", "awaiting_approval"})
     assert stopped["state"] == "failed", "a check that read nothing must not ask for approval"
     assert (stopped["reason"], stopped["retryable"]) == ("WorkflowNodeError", True)
-    assert stopped["message"].startswith(
-        'Stopped before it read anything. "Read release" failed in n8n'
-    ), "the release check reads GitHub in its own block, before the Version checker runs"
+    assert stopped["message"].startswith("Stopped before it read anything. In “Read release”, "), (
+        "the release check reads GitHub in its own block, before the Version checker runs"
+    )
     events = api.events_after("alice", run_id)
     kinds = [e["kind"] for e in events]
     assert "write_action_proposed" not in kinds and "approval_requested" not in kinds
@@ -268,7 +279,7 @@ def test_a_second_run_tells_its_agent_the_day_the_first_run_started(
         "instruction": "Run the agent.",
         "agents": [{"card_id": saved["card_id"], "values": {"Jira project": "MOCK"}}],
     }
-    made = api.post("alice", "/api/v1/agent-use-cases", body, expect=(201,)).json()
+    made = {"use_case_id": api.set_up("alice", body)}
 
     first_day = datetime.now(ZoneInfo("Asia/Singapore")).date()
     first, _ = api.start_run("alice", made["use_case_id"])

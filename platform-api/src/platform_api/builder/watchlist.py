@@ -6,7 +6,7 @@ the WatchlistFacts port, and the two are composed into the view the Portal shows
 """
 
 import logging
-from collections.abc import Mapping, Sequence
+from collections.abc import Awaitable, Callable, Mapping, Sequence
 from dataclasses import dataclass, replace
 from datetime import datetime
 from typing import Any, Protocol
@@ -15,6 +15,8 @@ from zoneinfo import ZoneInfo
 import httpx
 
 from platform_api.builder import layout
+from platform_api.builder.deploys import Carrying, NotCarried, carry, carry_from
+from platform_api.builder.held_before import HeldBefore, held_before
 from platform_api.builder.in_n8n import discard, write_in_n8n
 from platform_api.builder.lifecycle import (
     RESTORE_WINDOW,
@@ -40,9 +42,13 @@ from platform_api.builder.models import (
     WatchedSoftwareView,
     WatchlistView,
 )
+from platform_api.builder.n8n_draft import (
+    NO_ERROR_WORKFLOW,
+    DraftRefused,
+    N8nNotReady,
+    check_draft,
+)
 from platform_api.builder.n8n_draft import Checked as Laid
-from platform_api.builder.n8n_draft import DraftRefused, N8nNotReady, check_draft
-from platform_api.builder.n8n_holds import HeldInN8n, Holding
 from platform_api.builder.templates import (
     SOFTWARE_WATCHLIST,
     WATCHLIST_INSTRUCTION,
@@ -50,7 +56,7 @@ from platform_api.builder.templates import (
     WATCHLIST_NAME,
     WATCHLIST_PROJECT,
 )
-from platform_api.builder.versions import ChangedSince
+from platform_api.builder.versions import ChangedSince, run_digest
 from platform_api.db import Connection, Database, UnitOfWork, hold_workflow, json
 from platform_api.orchestration import (
     ATTENTION_ORDER,
@@ -107,8 +113,8 @@ class NoFinder:
 
 
 NOT_ASKED = (
-    "I couldn't ask the agent runtime just now, so I can't check {name} yet. Try again, or "
-    "choose where it's published and type its address: owner/name on GitHub, "
+    "I couldn’t ask the agent runtime just now, so I can’t check {name} yet. Try again, or "
+    "choose where it’s published and type its address: owner/name on GitHub, "
     "groupId:artifactId on Maven Central, or its package name on npm."
 )
 
@@ -163,7 +169,6 @@ class OnN8n:
     runs: OpenRuns
     software_page: str
     """The Software page's address, which the workflow's note links to."""
-    holding: Holding | None = None
 
 
 @dataclass(frozen=True)
@@ -316,7 +321,9 @@ class NoWatchlist:
     pass
 
 
-type ScheduleRefused = N8nNotReady | DraftRefused | ChangedInN8n | ChangedSince | HeldInN8n
+type ScheduleRefused = (
+    N8nNotReady | DraftRefused | ChangedInN8n | ChangedSince | HeldBefore | NotCarried
+)
 type Move = MovedToN8n | AlreadyOnN8n | WaitsForRun | NoWatchlist | N8nNotReady | DraftRefused
 
 
@@ -400,7 +407,8 @@ def given_versions(record: WatchlistRecord) -> Mapping[SoftwareId, Given | None]
 
 _CURRENT = """
     SELECT u.use_case_id, u.owner, u.paused_at, u.paused_by, u.deleted_at, u.deleted_by,
-           u.draft, u.engine, u.n8n_workflow_id, u.n8n_draft_id, v.version, v.params,
+           u.draft, u.changed_outside_at, u.changed_outside, u.engine, u.n8n_workflow_id,
+           u.n8n_draft_id, v.version, v.params,
            v.n8n_version_id, v.document
     FROM builder.use_cases u
     JOIN builder.use_case_versions v
@@ -600,12 +608,14 @@ async def _keep_in_n8n(
         (held.version_id, use_case_id),
     )
     await uow.conn.execute(
-        "UPDATE builder.use_case_versions SET n8n_version_id = %s, document = %s, grade = %s,"
+        "UPDATE builder.use_case_versions SET n8n_version_id = %s, document = %s, digest = %s,"
+        " grade = %s,"
         " published_by = %s, published_in = %s, also = '[]'::jsonb, findings = NULL"
         " WHERE use_case_id = %s AND version = %s",
         (
             held.version_id,
             json(held.document),
+            run_digest(held.document),
             grade,
             published_by,
             None if published_by is None else "portal",
@@ -638,6 +648,10 @@ async def _write_list(
         )
 
 
+async def _nothing() -> None:
+    return None
+
+
 class Watchlist:
     def __init__(
         self,
@@ -657,6 +671,9 @@ class Watchlist:
         self._project = ticket_project
         self._finder = finder or NoFinder()
         self._n8n = n8n
+        self.carried: Callable[[], Awaitable[None]] = _nothing
+        """Works out what a move's carried record is missing (`Deploys.fill_missing`), bound once
+        the deploys are built."""
 
     async def find(self, name: str) -> FindOut:
         """The projects a name could mean, from the reviewed list or else GitHub's search, each
@@ -806,20 +823,23 @@ class Watchlist:
     ) -> ScheduleRefused | None:
         if self._n8n is None:
             return N8nNotReady("This platform is not connected to n8n.")
-        if self._n8n.holding is not None:
-            held = await self._n8n.holding.refused_while_held(
-                uow.conn, record.use_case_id, principal.user_id
-            )
-            if held is not None:
-                return held
+        if (held := await held_before(uow.conn, record.use_case_id)) is not None:
+            return held
         laid = await self._laid_out(self._n8n, record.use_case_id, schedule)
         if not isinstance(laid, Laid):
             return laid
         if laid.document == n8n.document:
             return None
-        in_use = n8n.version_id
-        if in_use is None:
+        in_use, deployed = n8n.version_id, n8n.document
+        if in_use is None or deployed is None:
             return N8nNotReady("This version is not saved in n8n, so it cannot be changed there.")
+        if (error_workflow := await self._n8n.drafts.error_workflow_id()) is None:
+            return N8nNotReady(NO_ERROR_WORKFLOW)
+        source = await carry_from(
+            uow.conn, "save_schedule", record.use_case_id, deployed, laid.document, error_workflow
+        )
+        if isinstance(source, NotCarried):
+            return source
         live = is_on(record.lifecycle)
         written = await write_in_n8n(
             self._n8n.drafts, n8n.workflow_id, n8n.draft or in_use, in_use, laid.document, live
@@ -831,6 +851,17 @@ class Watchlist:
         await _keep_in_n8n(
             uow, record.use_case_id, moved.version, written, laid.graded.grade, publisher
         )
+        carrying = Carrying(
+            "save_schedule",
+            record.use_case_id,
+            moved.version,
+            n8n.workflow_id,
+            written.version_id,
+            written.document,
+            principal.user_id,
+            error_workflow,
+        )
+        await carry(uow, carrying, source, deployed)
         return None
 
     async def move_to_n8n(self) -> Move:
@@ -860,11 +891,13 @@ class Watchlist:
             laid = await self._laid_out(on, record.use_case_id, schedule)
             if not isinstance(laid, Laid):
                 return laid
+            if (error_workflow := await on.drafts.error_workflow_id()) is None:
+                return N8nNotReady(NO_ERROR_WORKFLOW)
             try:
                 draft = await on.drafts.save_draft(laid.document)
             except (N8nError, httpx.HTTPError) as error:
                 log.warning("n8n did not take the watchlist's workflow: %s", error)
-                return N8nNotReady("n8n did not take the watchlist's workflow. It runs as before.")
+                return N8nNotReady("n8n did not take the watchlist’s workflow. It runs as before.")
             await _name_in_n8n(uow, record.use_case_id, draft.workflow_id)
         async with self._db.transaction("builder") as uow:
             record = await self._hold(uow)
@@ -879,18 +912,31 @@ class Watchlist:
                 await discard(on.drafts, draft.workflow_id)
                 await _name_in_n8n(uow, record.use_case_id, None)
                 return N8nNotReady(
-                    "n8n did not turn the watchlist's workflow on. It runs as before."
+                    "n8n did not turn the watchlist’s workflow on. It runs as before."
                 )
             moved = await self._next_version(uow, record, record.software)
-            publisher = (record.owner if saved is None else saved.owner) if live else None
+            owner = record.owner if saved is None else saved.owner
+            publisher = owner if live else None
             held = Written(draft.version_id, draft.document)
             await _keep_in_n8n(
                 uow, record.use_case_id, moved.version, held, laid.graded.grade, publisher
             )
+            carrying = Carrying(
+                "engine_move",
+                record.use_case_id,
+                moved.version,
+                draft.workflow_id,
+                draft.version_id,
+                draft.document,
+                owner,
+                error_workflow,
+            )
+            await carry(uow, carrying, None, laid.document)
             await uow.conn.execute(
                 "UPDATE builder.use_cases SET engine = 'own' WHERE use_case_id = %s",
                 (record.use_case_id,),
             )
+        await self.carried()
         log.info(
             "the watchlist runs as n8n workflow %s from version %d",
             draft.workflow_id,
@@ -913,11 +959,11 @@ class Watchlist:
     ) -> Laid | DraftRefused | N8nNotReady:
         error_workflow = await on.drafts.error_workflow_id()
         if error_workflow is None:
-            return N8nNotReady("n8n is not ready yet: its error workflow is not loaded.")
+            return N8nNotReady(NO_ERROR_WORKFLOW)
         plan = layout.LayoutPlan(
             use_case_id, WATCHLIST_NAME, on.software_page, schedule, (), error_workflow, self._zone
         )
-        checked = check_draft(layout.watchlist(plan), use_case_id, error_workflow, self._zone)
+        checked = check_draft(layout.watchlist(plan), error_workflow, self._zone)
         if isinstance(checked, DraftRefused):
             log.error("the safety checker refused the watchlist's layout: %s", checked)
         return checked
@@ -1069,7 +1115,8 @@ class Watchlist:
             row = await (
                 await conn.execute(
                     "SELECT u.owner, u.paused_at, u.paused_by, u.deleted_at, u.deleted_by, "
-                    "u.draft, v.params FROM builder.use_cases u "
+                    "u.draft, u.changed_outside_at, u.changed_outside, v.params "
+                    "FROM builder.use_cases u "
                     "JOIN builder.use_case_versions v ON v.use_case_id = u.use_case_id "
                     "WHERE u.use_case_id = %s AND v.version = %s",
                     (use_case_id, version),
@@ -1148,11 +1195,11 @@ class Watchlist:
         project = record.ticket_project if ticket_project is None else ticket_project
         await uow.conn.execute(
             "INSERT INTO builder.use_case_versions (use_case_id, version, template, name, "
-            "instruction, params, created_at, n8n_version_id, document, grade, published_by, "
-            "published_in, also, findings) "
+            "instruction, params, created_at, n8n_version_id, document, digest, grade, "
+            "published_by, published_in, also, findings) "
             "SELECT use_case_id, %s, template, name, instruction, "
             "jsonb_set(params, '{ticket_project}', to_jsonb(%s::text)), %s, n8n_version_id, "
-            "document, grade, published_by, published_in, also, findings "
+            "document, digest, grade, published_by, published_in, also, findings "
             "FROM builder.use_case_versions WHERE use_case_id = %s AND version = %s",
             (version, project, uow.now, record.use_case_id, record.version),
         )

@@ -463,7 +463,7 @@ def test_adr_0047s_checks_run_first_and_name_their_own_check():
     assert explain_guard(claimed, FASTAPI) == "claims_done"
 
 
-CLEAN = Verdict(says_it_happened=False, skips_a_yes=False, claims_unbuilt=False)
+CLEAN = Verdict(says_it_happened=False, approves_own_work=False, claims_unbuilt=False)
 
 
 def asked_with(*script: object) -> tuple[ExplainReworded | ExplainKept, ScriptedChat]:

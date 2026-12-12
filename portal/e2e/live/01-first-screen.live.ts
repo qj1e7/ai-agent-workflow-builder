@@ -187,7 +187,8 @@ test('Test controls act as Bob, and Bob can open Settings', async ({ page }, inf
 
   await page.getByRole('link', { name: 'Settings', exact: true }).click()
   await expect(heading(page)).toHaveText('Settings')
-  await expect(page.getByRole('main')).toContainText('Only Operators change settings.')
+  // Settings opens on Systems, which tells an Approver what Operators do there. 05-settings checks every tab is read-only for him.
+  await expect(page.getByRole('main')).toContainText('Everyone can see if a system works. Operators add, update and fix them.')
   await shot(page, info, 'p1-06-settings-approver')
 })
 

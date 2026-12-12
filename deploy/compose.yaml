@@ -66,6 +66,17 @@ x-n8n-guards: &n8n-guards
   N8N_RESTRICT_FILE_ACCESS_TO: /home/node/.n8n-files
   N8N_BLOCK_FILE_ACCESS_TO_N8N_FILES: "true"
 
+# n8n's own SSRF protection (ADR 0059, amended 3 Dec 2026). Before each call a block makes, and on
+# each redirect, n8n resolves the host itself and refuses an address in these ranges, so a public
+# name or a redirect can't lead a read inside the network. n8n's "default" list lacks some ranges
+# the safety checker refuses, so they are added: shared 100.64.0.0/10 (Container Apps' own
+# addresses), Azure's platform address, multicast and reserved IPv4, and the IPv6 forms of none or
+# of an IPv4 address. Each n8n then allows by name only the hosts its own blocks must call (its
+# N8N_SSRF_ALLOWED_HOSTNAMES). scripts/n8n-guards.sh checks every stack and Terraform hold this.
+x-n8n-ssrf: &n8n-ssrf
+  N8N_SSRF_PROTECTION_ENABLED: "true"
+  N8N_SSRF_BLOCKED_IP_RANGES: default,100.64.0.0/10,168.63.129.16/32,224.0.0.0/4,240.0.0.0/4,::/128,ff00::/8,64:ff9b::/96,2002::/16
+
 # The Cosmos DB emulator's published key.
 x-cosmos: &cosmos-account
   COSMOS_ENDPOINT: http://cosmos:8081
@@ -122,7 +133,7 @@ services:
       postgres:
         condition: service_healthy
     environment:
-      <<: *n8n-guards
+      <<: [*n8n-guards, *n8n-ssrf]
       DB_TYPE: postgresdb
       DB_POSTGRESDB_HOST: postgres
       DB_POSTGRESDB_PORT: "5432"
@@ -153,10 +164,17 @@ services:
       # 0056). Our image makes n8n read it for a GET, HEAD or OPTIONS only, and platform-api's stop
       # words say it (scripts/n8n-guards.sh).
       WAB_REQUEST_TIMEOUT_SECONDS: "30"
-      # Our blocks call only this API, with this key, and check each start with the secret.
-      WAB_API_URL: http://platform-api:8000
+      # Our blocks call only this API, with this key, and check each start with the secret. It is
+      # platform-api's door for n8n (DG-NET): platform-api reads the same address, and answers
+      # there only what n8n calls, on that port and at its address on the blocks network.
+      WAB_API_URL: http://blocks-api:8001
       WAB_NODE_KEY: ${WAB_NODE_KEY:?run deploy/make-env.sh}
       WAB_START_SECRET: ${WAB_START_SECRET:?run deploy/make-env.sh}
+      # SSRF protection lets n8n call only this inside host, our API's door, which our blocks and
+      # n8n's Jira block with the practice Jira's key call. An n8n key pointed at another service
+      # on the stack (N8N_KEY_GITHUB_URL, N8N_KEY_JIRA_URL) needs that service's name here too, as
+      # compose.e2e.yaml adds the mocks. platform-api's own name is never here.
+      N8N_SSRF_ALLOWED_HOSTNAMES: blocks-api
     # The task runner's broker listens on port 5679 of n8n's address on the runners network alone,
     # so no other service reaches it. Docker gives that address only as n8n starts, so n8n looks up
     # its own name there, n8n-broker, first, and doesn't start without it.
@@ -176,6 +194,7 @@ services:
       default: {}
       runners:
         aliases: [n8n-broker]
+      blocks: {}
     volumes:
       - n8ndata:/home/node/.n8n
     # BusyBox wget ignores NO_PROXY and asks a proxy even for localhost, so the check never uses one.
@@ -203,6 +222,8 @@ services:
       N8N_RUNNERS_AUTO_SHUTDOWN_TIMEOUT: "15"
       GENERIC_TIMEZONE: ${TEAM_TIME_ZONE:-Asia/Singapore}
     networks: [runners]
+    # Its launcher can exit and stay down, and Code then waits for a runner (DG-S2).
+    restart: unless-stopped
 
   agent-runtime:
     build:
@@ -235,8 +256,57 @@ services:
       LANGFUSE_SECRET_KEY: ${LANGFUSE_BASE_URL:+${LANGFUSE_INIT_PROJECT_SECRET_KEY:-}}
       LANGFUSE_TRACING_ENVIRONMENT: local
       LANGFUSE_RELEASE: ${WAB_IMAGE_TAG:-dev}
+      # The workflow drafter's knowledge tools stay off until DRAFTER_KNOWLEDGE_URL is set, to
+      # http://n8n-mcp:3000/mcp with the knowledge profile on. The token follows it (ADR 0060).
+      DRAFTER_KNOWLEDGE_URL: ${DRAFTER_KNOWLEDGE_URL:-}
+      DRAFTER_KNOWLEDGE_TOKEN: ${DRAFTER_KNOWLEDGE_URL:+${N8N_MCP_AUTH_TOKEN:-}}
+    networks: [default, knowledge]
     healthcheck:
       test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8100/healthz', timeout=2)"]
+      interval: 3s
+      timeout: 3s
+      retries: 20
+
+  # n8n-mcp's knowledge tools for the workflow drafter (ADR 0060): n8n's blocks, their docs and
+  # examples, and about 2,300 community templates, from the database in the image. The image is
+  # ours: its database is rebuilt from the blocks of our pinned n8n, and
+  # scripts/check-n8n-mcp-matches.sh fails when the two disagree. It has no n8n address and no key,
+  # and DISABLED_TOOLS turns off every tool but the knowledge tools. It sits on the knowledge network
+  # alone with the agent runtime, which has no way out, and answers only with the token. Off by
+  # default, behind the knowledge profile. A version bump is a reviewed pull request.
+  n8n-mcp:
+    build:
+      context: ..
+      dockerfile: deploy/n8n-mcp/Dockerfile
+    image: wab/n8n-mcp:${WAB_IMAGE_TAG:-dev}
+    profiles: [knowledge]
+    environment:
+      MCP_MODE: http
+      PORT: "3000"
+      # It refuses to start in HTTP mode without one.
+      AUTH_TOKEN: ${N8N_MCP_AUTH_TOKEN:-}
+      # Without this it sends usage to its maker, search words included.
+      N8N_MCP_TELEMETRY_DISABLED: "true"
+      # Every tool but tools_documentation, search_nodes, get_node, validate_node,
+      # search_templates, get_template and validate_workflow. n8n-mcp trims each name.
+      DISABLED_TOOLS: >-
+        n8n_create_workflow, n8n_get_workflow, n8n_update_full_workflow,
+        n8n_update_partial_workflow, n8n_delete_workflow, n8n_list_workflows,
+        n8n_validate_workflow, n8n_autofix_workflow, n8n_workflow_versions, n8n_deploy_template,
+        n8n_explore_node_resources, n8n_test_workflow, n8n_executions, n8n_evaluations,
+        n8n_manage_folders, n8n_manage_variables, n8n_manage_datatable, n8n_manage_credentials,
+        n8n_audit_instance, n8n_manage_agents, n8n_health_check, n8n_list_catalog
+    networks: [knowledge]
+    read_only: true
+    # The image's start script copies its database here from the image at each start, and n8n-mcp
+    # writes to it as it runs. Its user's id changes with each build, so anyone may write.
+    tmpfs:
+      - /app/data:size=256m,mode=1777
+      - /tmp:size=16m
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://127.0.0.1:3000/health"]
       interval: 3s
       timeout: 3s
       retries: 20
@@ -274,6 +344,12 @@ services:
       ACTIVITY_READER: ${ACTIVITY_READER:-cosmos}
       AUTH_MODE: dev
       PUBLIC_BASE_URL: ${PUBLIC_BASE_URL:-http://localhost:${PORTAL_HOST_PORT:-8080}}
+      # on lets an Operator press Fix it for me on a stopped run (ADR 0055). Each fix makes paid
+      # calls, capped at $2, and needs the simulation link, so it stays off until the team lead sets it.
+      FIX_MODEL: ${FIX_MODEL:-off}
+      # The model writes practice cases and explains failures, which are paid calls, and Refine it
+      # and a change's Fix it for me are offered (ADR 0054, ADR 0055). Needs the linked simulation.
+      SIMULATION_MODEL: ${SIMULATION_MODEL:-off}
       DATABASE_URL_BUILDER: postgresql://wab_builder:${WAB_BUILDER_PASSWORD:?run deploy/make-env.sh}@postgres:5432/platform
       DATABASE_URL_ORCHESTRATION: postgresql://wab_orchestration:${WAB_ORCHESTRATION_PASSWORD:?run deploy/make-env.sh}@postgres:5432/platform
       DATABASE_URL_MONITORING: postgresql://wab_monitoring:${WAB_MONITORING_PASSWORD:?run deploy/make-env.sh}@postgres:5432/platform
@@ -289,18 +365,19 @@ services:
       # n8n's owner, as bootstrap uses it: the platform lays each new workflow out in n8n as a draft.
       N8N_OWNER_EMAIL: ${N8N_OWNER_EMAIL:?run deploy/make-env.sh}
       N8N_OWNER_PASSWORD: ${N8N_OWNER_PASSWORD:?run deploy/make-env.sh}
-      # on lets an Operator give a person n8n access: the platform makes their n8n account and
-      # opens workflows in it, once bootstrap has proved n8n's blocks and guards (ADR 0051). It needs
-      # SETTINGS_ENCRYPTION_KEY, which seals each password link. N8N_EDITOR_URL is where people open
-      # n8n's editor from their browser.
-      N8N_STAFF_ACCESS: ${N8N_STAFF_ACCESS:-off}
-      N8N_EDITOR_URL: ${N8N_EDITOR_URL:-http://localhost:${N8N_HOST_PORT:-5678}}
       STEP_KEY: ${STEP_KEY:?run deploy/make-env.sh}
       PLATFORM_INTERNAL_URL: http://platform-api:8000
       CALLBACK_SIGNING_KEY: ${CALLBACK_SIGNING_KEY:?run deploy/make-env.sh}
       # The same two values n8n has: our API checks the node pack's key and signs each start.
       WAB_NODE_KEY: ${WAB_NODE_KEY:?run deploy/make-env.sh}
       WAB_START_SECRET: ${WAB_START_SECRET:?run deploy/make-env.sh}
+      # n8n's door, the same address n8n has. platform-api also listens on its port, and its host
+      # must be platform-api's own address on the blocks network, or platform-api doesn't start.
+      WAB_API_URL: http://blocks-api:8001
+      WAB_API_OWN_NETWORK: "true"
+      # The services that share a network with n8n and that no setting here names, so the
+      # platform's own addresses hold them too (DG-NET). scripts/n8n-guards.sh checks the list.
+      PLATFORM_SERVICES: azurite,bootstrap,clickhouse,langfuse-db,langfuse-web,langfuse-worker,n8n-runners,portal,valkey
       # Optional: without it the Portal's AI model settings are off (ADR 0022).
       SETTINGS_ENCRYPTION_KEY: ${SETTINGS_ENCRYPTION_KEY:-}
       # The Teams channel the approval card names. With TEAMS_WEBHOOK_URL set, the card goes to
@@ -314,6 +391,13 @@ services:
       # copy. Set, it needs TELL_EMAIL_TO, the team's email list, separated by commas.
       TEAMS_TELL_WEBHOOK_URL: ${TEAMS_TELL_WEBHOOK_URL:-}
       TELL_EMAIL_TO: ${TELL_EMAIL_TO:-}
+      # ADR 0063: Operators paste the three Teams addresses on Settings, Teams posts, and the values
+      # above are a starting value only. TEAMS_FLOW_HOSTS names the team's own Power Automate
+      # environment's host, whole, separated by commas, with no default: while it is empty, nothing
+      # can be saved there. TELL_EMAIL_DOMAINS names the domains the Tell list may hold; empty, it is
+      # the domains of people who signed in through the organisation's sign-in.
+      TEAMS_FLOW_HOSTS: ${TEAMS_FLOW_HOSTS:-}
+      TELL_EMAIL_DOMAINS: ${TELL_EMAIL_DOMAINS:-}
       # The first deploy's people (ADR 0030). Read only while the People list is empty, and only
       # with real sign-in; dev mode seeds alice, bob and carol instead.
       FIRST_OPERATOR: ${FIRST_OPERATOR:-}
@@ -351,6 +435,11 @@ services:
       SLACK_API_URL: ${SLACK_API_URL:-}
     ports:
       - "${PLATFORM_API_HOST_PORT:-8000}:8000"
+    networks:
+      default: {}
+      # blocks-api is platform-api's name for n8n alone. Every port at this address is the door.
+      blocks:
+        aliases: [blocks-api]
     healthcheck:
       test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/healthz', timeout=2)"]
       interval: 3s
@@ -490,6 +579,13 @@ networks:
   # runner reaches n8n's broker, and n8n's own port 5678 too, as any service on the default network
   # does, which takes code that got out of the runner's sandbox.
   runners:
+    internal: true
+  # n8n and platform-api only, with no way out. n8n's blocks reach platform-api here alone, by the
+  # name blocks-api, and platform-api answers them only what n8n calls (DG-NET).
+  blocks:
+    internal: true
+  # n8n-mcp and the agent runtime only, with no way out (ADR 0060).
+  knowledge:
     internal: true
 
 volumes:

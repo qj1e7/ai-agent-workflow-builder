@@ -229,7 +229,7 @@ def test_working_with_nothing_to_write_succeeds():
     assert moved.state == NOTHING_WRITTEN
     assert kinds(moved.events) == ["step_finished", "run_succeeded"]
     assert moved.events[0].data.model_dump()["outcome"] == "nothing_to_write"
-    assert moved.events[1].data.model_dump() == {"outcome": "nothing_to_write"}
+    assert moved.events[1].data.model_dump() == {"outcome": "nothing_to_write", "blocks": None}
 
 
 def test_proposed_opens_the_approval_and_ends_the_work_leg():
@@ -272,7 +272,7 @@ def test_acting_claims_the_act_leg_then_succeeds():
     assert moved.state == WRITTEN
     assert kinds(moved.events) == ["write_action_done", "step_finished", "run_succeeded"]
     assert moved.events[0].data.model_dump()["approved_by"] == ["bob"]
-    assert moved.events[2].data.model_dump() == {"outcome": "written"}
+    assert moved.events[2].data.model_dump() == {"outcome": "written", "blocks": None}
 
 
 @pytest.mark.parametrize(
@@ -293,12 +293,17 @@ def test_failing_keeps_where_to_resume(state, stage, resume):
         "reason": "AgentError",
         "retryable": True,
         "message": "GitHub was unavailable",
+        "block": None,
+        "own_error": None,
     }
 
 
 @pytest.mark.parametrize(
     "message",
-    ["UpstreamUnavailable: Could not check LangGraph: GitHub returned 503", "n8n said no."],
+    [
+        "UpstreamUnavailable: Could not check LangGraph: GitHub had a problem three times in a row",
+        "n8n said no.",
+    ],
 )
 def test_a_failure_reads_with_one_closing_full_stop(message: str):
     moved = WORKING.fail(Failure(FailureReason.AGENT_ERROR, message, retryable=True))
@@ -427,3 +432,12 @@ def test_each_node_call_moves_the_working_deadline_on():
     assert working.touch(LATER) == Working(
         RUN, HOLDER, 1, 1, LATER + DEADLINES[Working], NOW + CALLBACK_LIFETIME
     )
+
+
+def test_a_test_run_n8n_ran_to_its_end_never_says_it_reached_an_approval_step():
+    """Walk 4, major 1: a test run of a workflow with no Ask an Approver step read "Test run
+    passed up to the approval step." A run that no block of ours called never reached one."""
+    moved = PENDING.passed_test()
+
+    assert moved.state == Succeeded(RUN, Outcome.TEST_PASSED, ())
+    assert [e.summary for e in moved.events] == ["Test run passed. Changed nothing."]

@@ -57,6 +57,9 @@ export async function showEvery(list: Locator, rows: Locator): Promise<number> {
  * sketch, so this is the number the strip, the Planner's answer and an Approver's Home heading must match.
  */
 export async function needsOnWorkflows(page: Page): Promise<number> {
+  // Home's strip is a region named Needs you too, so the rows are read only once Workflows has replaced Home (12 Dec: after a click on
+  // the rail, the address changed before the page did, and Home's rows were counted, then none).
+  await expect(page.getByRole('main').getByRole('heading', { level: 1, name: 'Workflows' })).toBeVisible()
   const section = page.getByRole('main').getByRole('region', { name: 'Needs you' })
   await expect(section.locator('li[data-home-item]').first()).toBeVisible()
   return showEvery(section, section.locator('li[data-home-item]'))
@@ -72,8 +75,8 @@ export async function expectReadOnly(page: Page, what: string): Promise<void> {
   await expect(main.locator(':is(button, input, select, textarea):disabled, [aria-disabled="true"]')).toHaveCount(0)
 }
 
-/** "Run history (3 steps)", the run's history, folded once the run needs the person or is over. */
-const HISTORY = /Run history \(\d+ steps?\)/
+/** "Run history (3 updates)", the run's history, folded once the run needs the person or is over. */
+const HISTORY = /Run history \(\d+ updates?\)/
 
 /** Opens Run history when it is folded, so its steps, its run line and its agent messages can be read. Shut or open, it leaves it open. */
 export async function showHistory(scope: Page | Locator): Promise<void> {

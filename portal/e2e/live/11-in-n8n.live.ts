@@ -9,10 +9,13 @@ import { devContext, OUT, shot } from './support/ui'
 
 // ENGINE-PLAN E8: the In n8n tabs, for people with n8n access only. The sketch's "Alice, with n8n access" is Carol here: the
 // stack's Alice is an Approver too, and an Approver can never hold n8n access. Alice gives Carol n8n access for this file and
-// takes it away again at the end, so no other spec meets a Carol who has it.
+// takes it away again at the end, so no other spec meets a Carol who has it. People have n8n access only where they can edit
+// in the sandbox n8n (ADR 0058, decision 6), so on a stack with no sandbox editor linked these are skipped.
+
+const NO_SANDBOX = 'needs a stack whose sandbox n8n editor is linked (SANDBOX_EDITOR_URL): only there does n8n access show'
 
 const AGENTS = [{ card_id: 'crd_version_checker', values: { 'GitHub repository': 'langchain-ai/langgraph', 'Jira project': 'MOCK' } }]
-const SAFE_BLOCKS = 'Only our blocks and n8n’s safe ones are on, so every write waits for approval.'
+const EVERY_BLOCK_WORKS = 'Every n8n block works here, HTTP Request and Code included.'
 
 const views = (page: Page): Locator => page.getByRole('main').getByRole('group', { name: 'View' })
 const canvasTitle = (page: Page): Locator => page.getByRole('main').locator('svg title').first()
@@ -30,11 +33,17 @@ async function noSideways(page: Page): Promise<void> {
 test.describe('the In n8n tabs', () => {
   let useCaseId = ''
   let runId = ''
+  let editable = false
 
   test.beforeAll(async ({ backend }) => {
-    useCaseId = (await backend.post<{ use_case_id: string }>('alice', '/api/v1/agent-use-cases', { name: `In n8n ${randomUUID().slice(0, 6)}`, instruction: 'Check LangGraph for a new release and raise a ticket in MOCK.', agents: AGENTS }, undefined, [201])).use_case_id
+    useCaseId = await backend.setUpLive('alice', { name: `In n8n ${randomUUID().slice(0, 6)}`, instruction: 'Check LangGraph for a new release and raise a ticket in MOCK.', agents: AGENTS })
     runId = (await backend.waitingRun('alice')).runId
     await n8nAccess(backend, true)
+    editable = (await backend.get<{ n8n_access?: boolean }>('carol', '/api/v1/me')).n8n_access === true
+  })
+
+  test.beforeEach(() => {
+    test.skip(!editable, NO_SANDBOX)
   })
 
   test.afterAll(async ({ backend }) => {
@@ -58,11 +67,11 @@ test.describe('the In n8n tabs', () => {
     await expect(page, 'the tab is in the address, so a reload keeps it').toHaveURL(new RegExp(`/workflows/${useCaseId}\\?view=n8n$`))
     const main = page.getByRole('main')
     await expect(main).toContainText(/Version 1, (published|saved as a draft) by Alice, /)
-    await expect(main).toContainText(SAFE_BLOCKS)
-    await expect(canvasTitle(page)).toHaveText(/ in n8n: .*Ask for approval/)
-    const open = main.getByRole('button', { name: /^Open in n8n editor/ })
-    const why = main.getByText(/Set your n8n password first|n8n account isn’t made yet|n8n account isn't made yet|Turn it on first/)
-    await expect(open.or(why).first(), 'Open in n8n editor, or the reason it can’t open yet, never a dead button').toBeVisible()
+    await expect(main).toContainText(EVERY_BLOCK_WORKS)
+    await expect(canvasTitle(page)).toHaveText(/ in n8n: .*Ask an Approver/)
+    const copy = main.getByRole('button', { name: /^Make a sandbox copy to change/ })
+    await expect(copy, 'a live workflow changes through a sandbox copy, never in the platform’s n8n').toBeVisible()
+    await expect(main.getByRole('button', { name: /^Open in n8n editor/ })).toHaveCount(0)
     await expect(main.locator(':is(button, input, select, textarea):disabled, [aria-disabled="true"]')).toHaveCount(0)
     await expectAccessible(page, path.join(OUT, 'axe'), 'e8-workflow-in-n8n')
     await shot(page, info, 'e8-workflow-in-n8n-carol')
@@ -79,7 +88,7 @@ test.describe('the In n8n tabs', () => {
     await page.goto(`/runs/${runId}`)
     await expect(views(page).getByRole('button')).toHaveText(['Steps', 'In n8n'])
     await views(page).getByRole('button', { name: 'In n8n' }).click()
-    await expect(canvasTitle(page)).toHaveText(/Ask for approval \(waiting\)/)
+    await expect(canvasTitle(page)).toHaveText(/Ask an Approver \(waiting\)/)
     await expect(canvasTitle(page)).toHaveText(/\(done\)/)
     await expectAccessible(page, path.join(OUT, 'axe'), 'e8-run-in-n8n')
     await shot(page, info, 'e8-run-in-n8n-carol')
@@ -92,7 +101,7 @@ test.describe('the In n8n tabs', () => {
     await page.goto(`/workflows/${useCaseId}?view=n8n`)
     await expect(page.getByRole('heading', { level: 1 })).toBeVisible()
     await expect(views(page)).toHaveCount(0)
-    await expect(page.getByRole('main')).not.toContainText(SAFE_BLOCKS)
+    await expect(page.getByRole('main')).not.toContainText(EVERY_BLOCK_WORKS)
     await shot(page, info, 'e8-workflow-bob')
     await page.goto(`/runs/${runId}?view=n8n`)
     await expect(page.getByRole('heading', { level: 1 })).toBeVisible()

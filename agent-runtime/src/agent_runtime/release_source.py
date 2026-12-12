@@ -1,7 +1,6 @@
 import re
 from collections.abc import Callable
 from dataclasses import dataclass
-from http import HTTPStatus
 from typing import Protocol
 
 from agent_runtime.capped import OutOfTime, time_left
@@ -11,19 +10,49 @@ from agent_runtime.contract import (
     AgentRef,
     AgentStepFinishedData,
     AgentStepStartedData,
-    ReadReleasesResult,
-    ReleaseRead,
-    ReleasesNotFound,
-    ReleasesNotRead,
-    ReleasesRead,
     RoomAddressee,
     TaskError,
+    TaskRequest,
 )
 from agent_runtime.events import Draft
 
 CHECKER = AgentRef(id="version_checker", display="Version checker")
 SOURCE_NAME = "GitHub"
 LIMITED = f"{SOURCE_NAME} is limiting how often we can ask it. Try again later"
+
+
+GITHUB_NOT_FOUND = "GitHub couldn’t find that repository, or its key can’t see it"
+GITHUB_REFUSED = "GitHub refused the read"
+GITHUB_CHECK_KEY = "Check GitHub’s key on Settings, Systems."
+GITHUB_PROBLEM = "GitHub had a problem"
+NOT_FOUND = frozenset({404, 410})
+"""W16g: GitHub's failed reads, said once for the Version checker, the Planner's answers and the
+cards. The HTTP code stays on SourceRejected.status and SourceUnavailable.status, for logs and
+for the code that decides what to do, and is never said to a person. npm and Maven Central say
+the same with no code and no key advice, as they have no key on Settings."""
+
+
+def github_words(status: int | None) -> tuple[str, str]:
+    """What GitHub's refusal or outage says, and what to do next ("" for nothing)."""
+    if status in NOT_FOUND:
+        return GITHUB_NOT_FOUND, ""
+    if status in (401, 403):
+        return GITHUB_REFUSED, GITHUB_CHECK_KEY
+    return GITHUB_PROBLEM, ""
+
+
+def refused_message(source_name: str, status: int) -> str:
+    """The words for a source that refused the read, with no final full stop."""
+    if source_name != SOURCE_NAME:
+        if status in NOT_FOUND:
+            return f"{source_name} couldn’t find that package"
+        return (
+            f"{source_name} refused the read"
+            if status in (401, 403)
+            else f"{source_name} had a problem"
+        )
+    what, then = github_words(status)
+    return f"{what}. {then}".rstrip(".") if then else what
 
 
 def limited_message(source_name: str) -> str:
@@ -69,7 +98,7 @@ class SourceUnreadable(Exception):
 
 
 TOO_LARGE = "answered with more than a check reads"
-NOT_READ = "answered in a shape we don't read"
+NOT_READ = "answered in a shape we don’t read"
 
 
 class SourceRejected(Exception):
@@ -95,6 +124,12 @@ class MovableSource(ReleaseSource, Protocol):
     def fetch_noting_move(self, repo: str) -> Fetched: ...
 
     def current_name(self, repo: str) -> str: ...
+
+
+type ReleasesFor = Callable[[TaskRequest, str | None], MovableSource]
+"""Where one reader of a task reads GitHub: a card, by its id, or the watchlist, by None. It reads
+through the platform, with GitHub's System key, only what that card or the watchlist names
+(platform_github)."""
 
 
 @dataclass(frozen=True)
@@ -141,7 +176,7 @@ def read_releases(
                 )
             return TaskError(
                 type="UpstreamRejected",
-                message=f"{source_name} answered {phrase(refused.status)}",
+                message=refused_message(source_name, refused.status),
                 retryable=False,
             )
         except SourceUnavailable as unavailable:
@@ -153,39 +188,11 @@ def read_releases(
             if gave_up:
                 return TaskError(
                     type="UpstreamUnavailable",
-                    message=f"{gave_up_message(unavailable, source_name)} "
-                    f"{word(attempt)} {'time' if attempt == 1 else 'times'}",
+                    message=tried_words(unavailable, source_name, attempt),
                     retryable=True,
                 )
             sleep(retry.wait_seconds)
     raise AssertionError("the retry loop always returns")
-
-
-RELEASES_READ_LIMIT = 30
-
-
-def releases_of(source: ReleaseSource, repo: str, tag_pattern: str) -> ReadReleasesResult:
-    """One read of a repository's stable releases that the tag rule counts, newest first, for the
-    platform's Read block. n8n tries a failed block again by itself, so this tries once. A
-    repository GitHub doesn't have is not found, which the platform names in the run's stop."""
-    try:
-        releases = source.fetch(repo)
-    except SourceRejected as refused:
-        if refused.limited:
-            return ReleasesNotRead(message=f"{LIMITED}.", retryable=True)
-        if refused.status == HTTPStatus.NOT_FOUND:
-            return ReleasesNotFound()
-        message = f"{SOURCE_NAME} answered {phrase(refused.status)}."
-        return ReleasesNotRead(message=message, retryable=False)
-    except SourceUnavailable as unavailable:
-        return ReleasesNotRead(message=f"{gave_up_message(unavailable)}.", retryable=True)
-    counted = set(candidates(releases, tag_pattern))
-    read = [
-        ReleaseRead(tag=r.tag, name=r.name, published_at=r.published_at)
-        for r in releases
-        if r.tag in counted
-    ]
-    return ReleasesRead(releases=read[:RELEASES_READ_LIMIT])
 
 
 def candidates(releases: list[Release], tag_pattern: str) -> list[str]:
@@ -205,18 +212,25 @@ def tag_list(tags: list[str]) -> str:
     return tags[0] if len(tags) == 1 else f"{', '.join(tags[:-1])} and {tags[-1]}"
 
 
-def phrase(status: int) -> str:
-    return f"{status} {HTTPStatus(status).phrase}"
-
-
 def could_not_check(name: str, detail: str) -> str:
     return f"Could not check {name}: {detail}"
 
 
 def gave_up_message(error: SourceUnavailable, source_name: str = SOURCE_NAME) -> str:
     if error.status:
-        return f"{source_name} returned {phrase(error.status)}"
+        if source_name == SOURCE_NAME:
+            return GITHUB_PROBLEM
+        return f"{source_name} had a problem"
     return f"{source_name} could not be reached"
+
+
+def tried_words(error: SourceUnavailable, source_name: str, attempt: int) -> str:
+    """Why the source was given up on, after `attempt` tries. GitHub with a code says it had a
+    problem, and how many times in a row when it was tried more than once."""
+    said = gave_up_message(error, source_name)
+    if said.endswith("had a problem"):
+        return said if attempt == 1 else f"{said} {word(attempt)} times in a row"
+    return f"{said} {word(attempt)} {'time' if attempt == 1 else 'times'}"
 
 
 def started(step: str, what: str) -> Draft:
@@ -248,8 +262,7 @@ def try_failed(
     agent: AgentRef = CHECKER,
     source_name: str = SOURCE_NAME,
 ) -> Draft:
-    short = f"answered {error.status}" if error.status else "could not be reached"
-    long = f"answered {phrase(error.status)}" if error.status else "could not be reached"
+    short = long = "had a problem" if error.status else "could not be reached"
     return to_room(
         f"reported that {source_name} {short} (try {attempt} of {tries}).",
         f"{source_name} {long} (try {attempt} of {tries}). {ending}",

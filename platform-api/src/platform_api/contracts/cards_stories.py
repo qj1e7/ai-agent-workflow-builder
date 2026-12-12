@@ -194,7 +194,7 @@ USE_CASE = UseCaseView(
     state="on",
     next_run_at=None,
     schedule=None,
-    plan=plan_for_cards([VERSION_CHECKER]),
+    plan=plan_for_cards([VERSION_CHECKER], 1),
     agents=[
         UseCaseAgentView(
             card_id=VERSION_CHECKER.card_id,
@@ -318,7 +318,7 @@ def card_run_events() -> Timeline:
         AgentMessageData(
             speaker=PLANNER,
             addressee=TO_CARD,
-            text="Agreed. I'll draft one ticket for an Approver to check.",
+            text="Agreed. I’ll draft one ticket for an Approver to check.",
         ),
     )
     line = describe(ACTION)

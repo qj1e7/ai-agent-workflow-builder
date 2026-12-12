@@ -2,6 +2,7 @@ import { useId, useState, type AnimationEvent, type CSSProperties } from 'react'
 import { Link } from '../../ui/Link'
 import { useChatNavigate } from '../../ui/fromChat'
 import { useErrorWords } from '../../api/context'
+import { useDeployAgain } from '../../api/draftedQueries'
 import { useLatch } from '../../api/latch'
 import { newIdempotencyKey } from '../../api/idempotency'
 import { RetriedFirst, useMe, useModelOff, useRetry, useStartRun, type RetryAfter } from '../../api/queries'
@@ -15,9 +16,10 @@ import { OpenButton, OpenLink } from '../../ui/OpenItem'
 import { useAfterPanelAction, useShownInPanel } from '../../ui/sidePanel'
 import { useRunPlace } from '../run/place'
 import { pressTestAgain } from '../run/testAgain'
+import { movedPress, movedStep } from '../workflows/workflow'
 import { draftPath } from './card'
 import { useNote } from './ChatProvider'
-import { actionsOf, CONNECT_ABOVE, draftWords, isModelNeed, lineOf, NO_MODEL_TITLE, openPathOf, panelItemOf, retriedFirstWords, retryProblem, waitingWords, wordsOf, type Action, type Need, type Tone } from './home'
+import { actionsOf, CONNECT_ABOVE, draftWords, isModelNeed, lineOf, movedStepOf, NO_MODEL_TITLE, openPathOf, panelItemOf, retriedFirstWords, retryProblem, waitingWords, wordsOf, type Action, type Need, type Tone } from './home'
 import styles from './Home.module.css'
 
 const TONE_ICON: Record<Tone, Icon> = { wait: IconShield, tool: IconShield, bad: IconAlert, info: IconInfo, off: IconX }
@@ -127,6 +129,23 @@ function ActionButton({ action, primary, describedBy }: { action: Action; primar
   )
 }
 
+/** After why a workflow was turned off because a system moved, the next step its page's banner offers, once the platform has answered. */
+function MovedStep({ need }: { need: Need }) {
+  const useCaseId = movedStepOf(need)
+  return useCaseId === null ? null : <StepOf useCaseId={useCaseId} />
+}
+
+/** The press for a workflow turned off because a system moved, which names the step its page's banner offers (`movedPress`). */
+function useMovedPress(need: Need): string {
+  const useCaseId = movedStepOf(need)
+  return movedPress(useDeployAgain(useCaseId ?? '', useCaseId !== null).data)
+}
+
+function StepOf({ useCaseId }: { useCaseId: string }) {
+  const step = movedStep(useDeployAgain(useCaseId, true).data)
+  return step === null ? null : <> {step}</>
+}
+
 interface NeedProps {
   readonly need: Need
   readonly card: boolean
@@ -143,7 +162,8 @@ export function NeedItem({ need, card, quiet = false, connectAbove = false, now,
   const modelOff = useModelOff()
   const pointsUp = connectAbove && modelOff && isModelNeed(need)
   const words = pointsUp ? { ...wordsOf(need, now, modelOff), title: NO_MODEL_TITLE, meta: CONNECT_ABOVE, note: null } : wordsOf(need, now, modelOff)
-  const actions = pointsUp ? [] : actionsOf(need, modelOff)
+  const moved = useMovedPress(need)
+  const actions = pointsUp ? [] : actionsOf(need, modelOff, moved)
   const Icon = TONE_ICON[words.tone]
   const { className, ...moving } = motionProps(motion)
   const icon = (
@@ -163,6 +183,7 @@ export function NeedItem({ need, card, quiet = false, connectAbove = false, now,
           {words.why ? (
             <span className={styles['rowWhy']}>
               <b>AI troubleshooter:</b> {words.why}
+              <MovedStep need={need} />
             </span>
           ) : null}
         </div>
@@ -192,6 +213,7 @@ export function NeedItem({ need, card, quiet = false, connectAbove = false, now,
             <p>
               <b>AI troubleshooter</b>
               {words.why}
+              <MovedStep need={need} />
             </p>
           </div>
         ) : null}
@@ -213,6 +235,8 @@ export function NeedRow({ need, now, tile = false }: { need: Need; now: Date; ti
   const { tone, subject, rest } = lineOf(need, now)
   const item = panelItemOf(need)
   const to = openPathOf(need)
+  // A turned-off workflow's tile says the next step the platform gives, so the person reads what to do without opening it.
+  const next = tile && need.kind === 'fix' ? wordsOf(need, now).why : null
   const words = (
     <>
       {tile ? (
@@ -224,6 +248,12 @@ export function NeedRow({ need, now, tile = false }: { need: Need; now: Date; ti
       )}
       <span className={styles['needText']}>
         <b>{subject}</b> {rest}
+        {next ? (
+          <span className={styles['needNext']}>
+            {next}
+            <MovedStep need={need} />
+          </span>
+        ) : null}
       </span>
       <IconChevronRight size={16} aria-hidden="true" />
     </>

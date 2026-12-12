@@ -11,7 +11,7 @@ from typing import Final
 from platform_api.shared import ANSWERS_PER_MINUTE
 
 TOO_MANY: Final = (
-    "You've asked the Planner a lot in the last minute. Wait a moment, then ask again."
+    "You’ve asked the Planner a lot in the last minute. Wait a moment, then ask again."
 )
 
 

@@ -10,14 +10,23 @@ twice. Each call that finds the run working moves its deadline on.
 import asyncio
 import contextlib
 import logging
+from collections import Counter
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, replace
 from datetime import timedelta
-from typing import Any, Literal
+from typing import Any, Final, Literal, cast
 from zoneinfo import ZoneInfo
 
 from platform_api.db import Database, UnitOfWork
-from platform_api.monitoring import AgentEvent, PendingEvent, user_actor
+from platform_api.monitoring import (
+    PLATFORM,
+    AgentEvent,
+    CannotRetry,
+    PendingEvent,
+    ReadData,
+    ReadItem,
+    user_actor,
+)
 from platform_api.orchestration.agents import (
     AgentRejected,
     AgentRuntime,
@@ -36,54 +45,78 @@ from platform_api.orchestration.dispatch import HeldWait, Sealer
 from platform_api.orchestration.n8n_call_book import (
     CLAIM_LEASE,
     CallBook,
+    OwedStop,
+    UnusedStart,
     actions_adapter,
     answer_of,
     replayed,
+    replays,
 )
 from platform_api.orchestration.n8n_calls import (
     ANOTHER_EXECUTION,
     BUSY,
-    CANNOT_SEAL,
     CHANGED_CALL,
+    CLOCKS_DIFFER,
+    CONFLUENCE_PAGE,
     DELETED_BEFORE,
     DENIED,
     GITHUB_RELEASES,
+    JIRA_TICKETS,
+    N8N_BEHIND_AT_MOST,
+    NAMED_BY_N8N,
     NO_EXECUTION,
-    NO_TELL_FLOW,
+    NO_TEAMS,
     NO_YES,
     NOT_A_WATCHLIST_RUN,
+    NOT_BOUND_YET,
+    NOT_DEPLOYED_VERSION,
     NOT_FAILED,
     NOT_OUR_ERROR_WORKFLOW,
     NOT_OURS,
-    NOTHING_READ,
+    NOT_THE_RUNNING_BLOCK,
+    RETRY_DELETED,
+    RETRY_NOTHING_TO_CARRY_ON,
+    RETRY_PAST_A_WAIT,
+    RETRY_STILL_RUNNING,
+    RETRY_UNREAD,
+    RETRY_WAITS_WITHOUT_LIMIT,
     SELF_TEST_FAILS,
     START_TOO_LATE,
     START_USED,
     TEST_RUN_STOPS,
+    VERSION_FAILED,
     WATCHLIST_CHECKER,
     WATCHLIST_PLACE,
-    WRITES_REFUSED,
+    ActAsDeployed,
     AgentCall,
     AgentToRun,
     Answer,
     Answered,
     AskAnswer,
     AskCall,
+    Asked,
+    AskStep,
     ByRetry,
     ByStart,
     CallResult,
     CannotRun,
     Carry,
+    Deployed,
+    EndTest,
     ExecutionFacts,
     FailedExecution,
     Finished,
+    FromTheStop,
+    FromTheTrigger,
     IssuedStart,
+    Linked,
     N8nFailures,
     N8nReads,
     N8nSwitch,
     NewRun,
     NodeCall,
     NodeCatalog,
+    NodeKind,
     NodeOption,
     NothingToChange,
     NothingToRun,
@@ -91,9 +124,15 @@ from platform_api.orchestration.n8n_calls import (
     OwnWorkflow,
     PlatformWorkflow,
     ProposeCall,
+    RanVersion,
+    RanWith,
     ReadCall,
+    RecordCall,
+    Recorded,
     Refused,
+    RetryFrom,
     SourceReads,
+    StillRunning,
     StopRun,
     StopStart,
     TellCall,
@@ -101,17 +140,26 @@ from platform_api.orchestration.n8n_calls import (
     TryLater,
     Waiting,
     WorkflowFacts,
+    WouldMake,
+    WriteAnswer,
     WriteCall,
+    WritingAs,
     admit_write,
     after_write,
     block_failure,
+    bound_test,
+    carries_on,
+    counted_for,
     decide_link,
     fail_by_report,
+    missing_failure,
+    not_shown,
     read_answer,
-    refuses_writes,
     rejoin,
     release_compared,
+    retry_refusal,
     run_stopped,
+    step_of,
     unknown,
     write_answer,
 )
@@ -133,11 +181,13 @@ from platform_api.orchestration.runs import (
     Succeeded,
     Working,
     holder_of,
+    key_renewed,
     linked_events,
     run_created,
     skipped_events,
     state_name,
     step_finished,
+    teams_address_renewed,
     working_on,
     write_done,
 )
@@ -156,18 +206,26 @@ from platform_api.orchestration.service import (
 )
 from platform_api.orchestration.spec import CardsTask, Task, WatchlistTask
 from platform_api.orchestration.store import RunRecord, Store
+from platform_api.orchestration.system_keys import renewals_in
+from platform_api.orchestration.teams_setup import TELL_SYSTEMS, tell_renewed
 from platform_api.orchestration.tell import (
+    EMAIL_NOT_CONNECTED,
+    NOT_EMAILED,
+    NOT_POSTED,
     NOTHING_TO_REPORT,
     REACH,
     SENDING_LINE,
+    TEAMS_NOT_CONNECTED,
     NotConfirmed,
     Reach,
     TellMessage,
     TellOutlet,
+    TellsNow,
     Told,
     compose,
     ending_of,
     not_confirmed_line,
+    posted_in_practice_line,
     sent_line,
     something_to_report,
     told_event,
@@ -184,11 +242,18 @@ from platform_api.orchestration.watch import (
     watchlist_inputs,
 )
 from platform_api.orchestration.watch_store import WatchStore
-from platform_api.orchestration.workflow_check import ERROR_WORKFLOW, SELF_TEST
+from platform_api.orchestration.workflow_check import (
+    ERROR_WORKFLOW,
+    SELF_TEST,
+    TYPE_OF,
+    calls_platform,
+    makes_approved_changes,
+)
 from platform_api.orchestration.write_actions import (
     AuthorizedWrite,
     Carried,
     Deny,
+    DeployedBy,
     Proposal,
     ProposedIntent,
     Sites,
@@ -202,10 +267,12 @@ from platform_api.orchestration.write_actions import (
     describe,
     digest,
     made_subjects,
+    one_line,
     still_to_make,
     subject_key,
 )
 from platform_api.shared import (
+    CANNOT_SEAL,
     TEAM_TIME_ZONE,
     N8nExecutionId,
     ProposalId,
@@ -228,6 +295,8 @@ class Admitted:
     call_id: str
     task_id: TaskId
     record: RunRecord
+    step: AskStep | None = None
+    """For an ask, its step as the deploy record of the version that runs names it."""
 
 
 @dataclass(frozen=True)
@@ -241,7 +310,7 @@ class Writing:
 
 @dataclass(frozen=True)
 class Done:
-    answer: Answer
+    answer: Answer | Recorded
     actions: tuple[Mapping[str, Any], ...] = ()
     events: tuple[AgentEvent, ...] = ()
 
@@ -287,6 +356,55 @@ class Kept:
 type Work = Done | Stopped | Asking | Kept | Refused | TryLater
 
 
+def _ran_in(executions: Sequence[FailedExecution | None]) -> tuple[str, ...] | None:
+    """n8n's own blocks that could change or send something which any of the executions ran,
+    oldest first. None when nobody can tell for one of them: n8n no longer holds it or ran it to
+    its end, or its record holds no workflow."""
+    ran: dict[str, None] = {}
+    for each in executions:
+        if each is None or each.changed is None:
+            return None
+        ran.update(dict.fromkeys(each.changed))
+    return tuple(ran)
+
+
+MAY_HAVE_SENT: frozenset[str] = frozenset({"sent", "sending", "not_confirmed"})
+
+
+def _again_from_the_start(
+    changed: tuple[str, ...] | None, in_use: Mapping[str, Any] | None, told: Mapping[str, str]
+) -> tuple[str, ...] | None:
+    """What a start again runs again that could change or send something. It runs the version in
+    use, so n8n's own blocks the run ran run again only where that version still has them. A Tell
+    the run answered gives its answer again by its name and sends nothing, so once a Tell of the
+    run sent, a Tell of the version in use posts again only where the run holds no answer for it.
+    With no version in use to read, every block the run ran counts."""
+    if changed is None or in_use is None:
+        return changed
+    listed = in_use.get("nodes")
+    every = [
+        cast(Mapping[str, Any], node)
+        for node in cast(list[object], listed if isinstance(listed, list) else [])
+        if isinstance(node, Mapping)
+    ]
+    nodes = [node for node in every if node.get("disabled") is not True]
+    names = {str(node.get("name")) for node in nodes}
+    sent = any(status in MAY_HAVE_SENT for status in told.values())
+    tells = [str(node.get("name")) for node in nodes if node.get("type") == TYPE_OF["tell"]]
+    posts = [name for name in tells if sent and name not in told]
+    return (*(name for name in changed if name in names), *posts)
+
+
+def _not_in(
+    earlier: tuple[str, ...] | None, newest: tuple[str, ...] | None
+) -> tuple[str, ...] | None:
+    """Those `earlier` executions ran that the newest didn't, all of them when nobody can tell
+    what the newest ran."""
+    if earlier is None:
+        return None
+    return tuple(name for name in earlier if newest is None or name not in newest)
+
+
 class NodeCalls:
     def __init__(
         self,
@@ -304,7 +422,7 @@ class NodeCalls:
         box: Sealer | None = None,
         time_zone: ZoneInfo = TEAM_TIME_ZONE,
         gateway: WriteGateway | None = None,
-        tells: TellOutlet | None = None,
+        tells: TellsNow | None = None,
         failures: N8nFailures | None = None,
         switch: N8nSwitch | None = None,
         nudge: Callable[[], None] | None = None,
@@ -331,6 +449,8 @@ class NodeCalls:
         self._watch = WatchStore()
         self._book = CallBook()
         self._self_tests = SelfTests()
+        self._unlinked: Counter[str] = Counter()
+        """How many sweeps in a row could not link each start's execution, by its nonce."""
 
     async def options(self, kind: OptionKind, of: Mapping[str, str]) -> list[NodeOption]:
         return await self._catalog.options(kind, of)
@@ -357,7 +477,7 @@ class NodeCalls:
         match await self._failures.failure(failed):
             case TryLater() as later:
                 return later
-            case None:
+            case None | StillRunning():
                 return NOT_FAILED
             case found:
                 pass
@@ -387,7 +507,8 @@ class NodeCalls:
                 state
             ) not in (None, failed.execution_id):
                 return LeftAsIs(f"The run is {state_name(state)}, so it stays as it is.")
-            failure = block_failure(failed, read_anything=True)
+            refused = await self._book.refused_read(uow, failed.execution_id, failed.node)
+            failure = block_failure(failed, read_anything=True, refused_read=refused)
             await self._commit(uow, record, state.fail(failure))
             await self._store.cancel_outbox(uow, run_id)
         return FailedRun(run_id)
@@ -404,7 +525,7 @@ class NodeCalls:
                 uow, execution
             )
             if run_id is None:
-                match await self._link(uow, execution, failed.facts):
+                match await self._link(uow, execution, failed.facts, failed.node):
                     case TryLater() as later:
                         return later
                     case Refused(detail=detail) | NothingToRun(why=detail):
@@ -414,45 +535,283 @@ class NodeCalls:
             record = await self._store.load_run(uow, run_id, lock=True)
             assert record is not None
             read = await self._book.results_in_run(uow, run_id)
-            failure = block_failure(failed, read_anything=bool(read))
+            refused = await self._book.refused_read(uow, execution, failed.node)
+            failure = block_failure(failed, read_anything=bool(read), refused_read=refused)
             writing = await self._book.writing(uow, execution)
             moved = fail_by_report(record.state, execution, failure, writing)
             if moved is None and writing and isinstance(record.state, Acting):
-                return LeftAsIs("Its changes are being made, so the write's own outcome decides.")
+                return LeftAsIs("Its changes are being made, so the write’s own outcome decides.")
             if moved is None:
                 return LeftAsIs(f"The run is {state_name(record.state)}, so it stays as it is.")
             await self._commit(uow, record, moved)
             await self._store.cancel_outbox(uow, run_id)
         return FailedRun(run_id)
 
+    async def retry_from(
+        self,
+        workflow_id: str,
+        execution: N8nExecutionId | None,
+        test: bool,
+        starts_again: bool,
+        earlier: Sequence[N8nExecutionId],
+    ) -> RetryFrom | CannotRetry:
+        """Where a failed run may carry on from, or why not, with what its blocks ran either way:
+        what ran is a fact of the run, not of whether a retry is allowed (walk 8, S3-40)."""
+        found = await self._carry_on_from(workflow_id, execution, test, starts_again, earlier)
+        if not isinstance(found, CannotRetry) or execution is None or self._failures is None:
+            return found
+        try:
+            ran = await self._ran_by((*earlier, execution))
+        except Exception:
+            log.exception("could not read what the executions of %s ran", workflow_id)
+            ran = None
+        return replace(found, ran=ran)
+
+    async def _changed_in_run(
+        self,
+        uow: UnitOfWork,
+        record: RunRecord,
+        execution: N8nExecutionId,
+        changed: tuple[str, ...] | None,
+    ) -> tuple[str, ...] | None:
+        """n8n's own blocks that could change or send something which the run ran, in this
+        execution, as `changed` says, and in its earlier tries. A test run ran each only by its
+        pin. None when nobody can tell."""
+        run_id = record.run_id
+        if record.spec.stops_at_gate or await self._book.started_as_test(uow, run_id):
+            return ()
+        tries = (await self._store.executions_of(uow, [run_id])).get(run_id, ())
+        before = await self._ran_by([each for each in tries if each != execution])
+        if before is None or changed is None:
+            return None
+        return tuple(dict.fromkeys((*before, *changed)))
+
+    async def _ran_by(self, executions: Sequence[N8nExecutionId]) -> tuple[str, ...] | None:
+        """n8n's own blocks that could change or send something which these executions ran. None
+        when n8n can't say, or one is still running."""
+        if not executions:
+            return ()
+        assert self._failures is not None
+        read = [await self._failures.failure(each) for each in executions]
+        if any(isinstance(each, TryLater | StillRunning) for each in read):
+            return None
+        return _ran_in([each for each in read if each is None or isinstance(each, FailedExecution)])
+
+    async def _carry_on_from(
+        self,
+        workflow_id: str,
+        execution: N8nExecutionId | None,
+        test: bool,
+        starts_again: bool,
+        earlier: Sequence[N8nExecutionId],
+    ) -> RetryFrom | CannotRetry:
+        """Where a failed run of this workflow may carry on from, by the checks its first call
+        makes, made before n8n is asked for anything. n8n's own retry only from a stop at one of
+        ours that calls the platform, whose call checks the version again. From any other stop,
+        or one n8n has no failure for, the run starts again from its trigger when `starts_again`
+        says it may, as only a run that stopped before its write step may. n8n retries only an
+        execution that failed, so a run that may not, with no failure n8n holds, can't be
+        retried. A test run always starts again from its trigger, once n8n has ended its run:
+        n8n's retry isn't a run by hand, so n8n may run a block that has pinned output for real,
+        and the start checks every block has its pin. `earlier`: the run's other executions,
+        oldest first. A start again makes a new execution whose run data starts fresh, so what
+        the run ran is read from every one, and none may still be running."""
+        if await self._workflows.deleted(workflow_id):
+            return CannotRetry(RETRY_DELETED)
+        own = await self._workflows.workflow(workflow_id)
+        version = None
+        if execution is not None:
+            async with self._db.transaction("orchestration") as uow:
+                ran = await self._book.ran(uow, execution)
+            if ran is not None and ran.version_id is not None:
+                version = await self._workflows.version(workflow_id, ran.version_id, ran.record)
+        if (refused := retry_refusal(own, version, execution is not None, test)) is not None:
+            return CannotRetry(refused)
+        if self._failures is None:
+            return FromTheTrigger()
+        if execution is None:
+            if starts_again or test:
+                return FromTheTrigger()
+            return CannotRetry(RETRY_NOTHING_TO_CARRY_ON)
+        found = [await self._failures.failure(each) for each in (*earlier, execution)]
+        ended = [each for each in found if each is None or isinstance(each, FailedExecution)]
+        if any(isinstance(each, TryLater) for each in found):
+            return CannotRetry(RETRY_UNREAD)
+        if any(isinstance(each, StillRunning) and each.waits_without_limit for each in found):
+            return CannotRetry(RETRY_WAITS_WITHOUT_LIMIT, "report")
+        if len(ended) < len(found):
+            return CannotRetry(RETRY_STILL_RUNNING, "wait")
+        if test:
+            return FromTheTrigger()
+        *before, newest = ended
+        ran = _ran_in(ended)
+        again = await self._again(workflow_id, ran, (*earlier, execution)) if starts_again else ()
+        match newest:
+            case FailedExecution(waited=True) if starts_again:
+                return FromTheTrigger(ran, again=again)
+            case FailedExecution(waited=True):
+                return CannotRetry(RETRY_PAST_A_WAIT)
+            case FailedExecution(block=block) as failed if block is not None and calls_platform(
+                str(block.get("type"))
+            ):
+                at_our_write = makes_approved_changes(str(block.get("type")))
+                return FromTheStop(ran, at_our_write, _not_in(_ran_in(before), failed.changed))
+            case FailedExecution(block=None, end="canceled" | "crashed") if not starts_again:
+                return CannotRetry(RETRY_NOTHING_TO_CARRY_ON)
+            case FailedExecution(block=block) as failed:
+                stopped_at = None if block is None else str(block.get("name"))
+                earlier_ran = _not_in(_ran_in(before), failed.changed)
+                return FromTheTrigger(ran, stopped_at, earlier_ran, again)
+            case None if not starts_again:
+                return CannotRetry(RETRY_NOTHING_TO_CARRY_ON)
+            case None:
+                return FromTheTrigger(None, again=again)
+
+    async def _again(
+        self, workflow_id: str, ran: tuple[str, ...] | None, executions: Sequence[N8nExecutionId]
+    ) -> tuple[str, ...] | None:
+        async with self._db.transaction("orchestration") as uow:
+            told = await self._book.tells_answered(uow, executions)
+        return _again_from_the_start(ran, await self._workflows.in_use(workflow_id), told)
+
     async def sweep(self) -> list[RunId]:
         """Settles each open run whose execution n8n says ended, for an end no call or report
         brought: a failure fails it with the block's words, and an execution that ran to its end
         without asking for a yes closes it, since nothing waits for a change (ENGINE-PLAN 2.3.3
-        and 2.8). A run that has ended is not open, so it is never settled twice."""
+        and 2.8). A run that has ended is not open, so it is never settled twice. An execution
+        no block of ours called is linked first, so it is open too, and one the link refused is
+        stopped in n8n."""
         if self._failures is None:
             return []
+        settled = await self._link_started()
+        await self._stop_refused()
         async with self._db.transaction("orchestration") as uow:
             open_ = await self._book.open_executions(uow)
-        settled: list[RunId] = []
         for execution in open_:
             match await self._failures.ended(execution):
                 case FailedExecution() as found:
                     result = await self._fail_run(found)
                     run_id = result.run_id if isinstance(result, FailedRun) else None
-                case Finished():
-                    run_id = await self._close(execution)
+                case Finished() as finished:
+                    run_id = await self._close(finished)
                 case None:
                     run_id = None
             if run_id is not None:
                 settled.append(run_id)
         return settled
 
-    async def _close(self, execution: N8nExecutionId) -> RunId | None:
+    async def _link_started(self) -> list[RunId]:
+        """Links each execution n8n started from one of our starts that no block of ours called,
+        from n8n's own record, as its first call would have, the version check included: in a
+        workflow whose start leads to none, no block ever calls (walk 7, major 2). One the link
+        refuses is to be stopped in n8n, since no refused call of a block of ours ends it. A
+        start is looked for until an execution used it or it lapsed, whatever its run did
+        meanwhile, so n8n's API or ours being down hides no execution from the version check.
+        One start that fails counts against it alone, and the others go on. The runs the check
+        stopped as it linked them."""
+        async with self._db.transaction("orchestration") as uow:
+            unused = await self._book.unused_starts(uow)
+        stopped: list[RunId] = []
+        for start in unused:
+            try:
+                run_id = await self._link_start(start)
+            except Exception:
+                self._unlinked[start.nonce] += 1
+                log.exception(
+                    "could not link the execution of start %s of run %s, %d sweeps in a row",
+                    start.nonce,
+                    start.run_id,
+                    self._unlinked[start.nonce],
+                )
+                continue
+            self._unlinked.pop(start.nonce, None)
+            if run_id is not None:
+                stopped.append(run_id)
+        return stopped
+
+    async def _link_start(self, start: UnusedStart) -> RunId | None:
+        """The start's run, when the check stopped it as it linked the start's execution."""
+        assert self._failures is not None
+        since = start.issued_at - N8N_BEHIND_AT_MOST
+        found = await self._failures.started_by(start.workflow_id, start.nonce, since)
+        if isinstance(found, TryLater):
+            return None
+        if found is None:
+            if self._db.clock() > start.expires_at + CLOCKS_DIFFER + N8N_BEHIND_AT_MOST:
+                async with self._db.transaction("orchestration") as uow:
+                    await self._book.lapse(uow, start.nonce)
+            return None
+        execution = found.execution_id
+        async with self._db.transaction("orchestration") as uow:
+            await self._book.hold_execution(uow, execution)
+            if await self._book.linked_run(uow, execution) is not None:
+                return None
+            linked = await self._link(uow, execution, found.facts, None)
+            if isinstance(linked, TryLater):
+                return None
+            # A start the check refused as it came too late is used up too, so the sweep is done
+            # with it.
+            await self._book.use_start(uow, start.nonce, execution)
+            if not isinstance(linked, Refused):
+                return None
+            await self._book.owe_stop(uow, execution, start.workflow_id, linked.detail)
+            linked_to = await self._book.linked_run(uow, execution)
+            return start.run_id if linked_to == start.run_id else None
+
+    async def _stop_refused(self) -> None:
+        """Asks n8n to stop each execution the link refused, until n8n says it stopped it or it
+        had ended. One n8n could not be asked about, or whose stop failed, is asked again at the
+        next sweep, and the others go on."""
+        async with self._db.transaction("orchestration") as uow:
+            owed = await self._book.stops_owed(uow)
+        for each in owed:
+            try:
+                await self._stop(each)
+            except Exception:
+                log.exception(
+                    "could not stop n8n execution %s of %s, so the sweep asks again",
+                    each.execution_id,
+                    each.workflow_id,
+                )
+
+    async def _stop(self, each: OwedStop) -> None:
+        assert self._failures is not None
+        match await self._failures.stop(each.execution_id):
+            case TryLater(detail=detail):
+                log.warning(
+                    "could not stop n8n execution %s of %s yet, so the sweep asks again: %s",
+                    each.execution_id,
+                    each.workflow_id,
+                    detail,
+                )
+                return
+            case True:
+                log.warning(
+                    "stopped n8n execution %s of %s, which the platform refused: %s",
+                    each.execution_id,
+                    each.workflow_id,
+                    each.why,
+                )
+            case False:
+                log.warning(
+                    "n8n execution %s of %s, which the platform refused, had ended already: %s",
+                    each.execution_id,
+                    each.workflow_id,
+                    each.why,
+                )
+        async with self._db.transaction("orchestration") as uow:
+            await self._book.stopped(uow, each.execution_id)
+
+    async def _close(self, ended: Finished) -> RunId | None:
         """A run whose execution n8n ran to its end while the run was still working never asked
-        for a yes, so it had nothing to change: a Tell-only workflow, or a branch that ended at
-        Nothing to change. A test run n8n finished before any of its blocks called passed: it
-        reached no yes and wrote nothing."""
+        for a yes. It had nothing to change, as a Tell-only workflow or a branch that ended at
+        Nothing to change has, unless n8n's own blocks that could change or send something ran,
+        or nobody can tell: then they may have changed data in another system. A test run ran
+        each of them only by its pin, which n8n lists as run, so it still had nothing to change.
+        A test run n8n finished before any of its blocks called passed: it reached no yes and
+        wrote nothing. A run whose steps named a field their data didn't have ended somewhere
+        nobody meant it to, so it fails, and says what else ran."""
+        execution = ended.execution_id
         async with self._db.transaction("orchestration") as uow:
             await self._book.hold_execution(uow, execution)
             run_id = await self._book.linked_run(uow, execution) or await self._book.claimed_run(
@@ -463,9 +822,20 @@ class NodeCalls:
                 return None
             match record.state:
                 case Working(execution=live) as working if live == execution:
-                    moved = working.nothing_to_change()
+                    test = record.spec.stops_at_gate or await self._book.started_as_test(
+                        uow, record.run_id
+                    )
+                    changed = () if test else ended.changed
+                    if ended.missing:
+                        ran = await self._changed_in_run(uow, record, execution, ended.changed)
+                        moved = working.fail(missing_failure(ended.missing[0], ran))
+                    else:
+                        moved = working.ran_to_its_end(changed)
                 case Pending(claimant=claimant) as pending if claimant == execution:
-                    moved = pending.passed_test()
+                    if ended.missing:
+                        moved = pending.fail(missing_failure(ended.missing[0], ()))
+                    else:
+                        moved = pending.passed_test()
                 case _:
                     return None
             await self._commit(uow, record, moved)
@@ -484,13 +854,28 @@ class NodeCalls:
     async def call(self, call: NodeCall) -> CallResult:
         if isinstance(call.work, WriteCall):
             return await self._write(call)
+        ran_as = None
+        facts: ExecutionFacts | None = None
+        if call.kind in NAMED_BY_N8N:
+            named = await self._running_block(call)
+            if not isinstance(named, ExecutionFacts):
+                return named
+            facts, ran_as = named, named.running
+        elif call.kind == "tell":
+            facts = await self._n8n.execution(call.execution_id)
         async with self._db.transaction("orchestration") as uow:
-            admitted = await self._admit(uow, call)
+            admitted = await self._admit(uow, call, ran_as)
         if admitted == NOT_OURS:
             await self._take_off_if_deleted(call.execution_id)
         if not isinstance(admitted, Admitted):
             return admitted
-        work = await self._work(admitted, call)
+        record = admitted.record
+        if facts is not None and facts.missing and isinstance(record.state, Working):
+            async with self._db.transaction("orchestration") as uow:
+                ran = await self._changed_in_run(uow, record, call.execution_id, facts.changed)
+            work: Work = Stopped(missing_failure(facts.missing[0], ran))
+        else:
+            work = await self._work(admitted, call)
         async with self._db.transaction("orchestration") as uow:
             result = await self._finish(uow, admitted, call, work)
         if isinstance(result, Waiting) and self._nudge is not None:
@@ -512,16 +897,19 @@ class NodeCalls:
                 "could not take deleted workflow %s off in n8n: %s", facts.workflow_id, error
             )
 
-    async def _admit(self, uow: UnitOfWork, call: NodeCall) -> Admitted | CallResult:
+    async def _admit(
+        self, uow: UnitOfWork, call: NodeCall, ran_as: str | None = None
+    ) -> Admitted | CallResult:
         linked = await self._linked_run(uow, call)
         if not isinstance(linked, str):
             return linked
         run_id = linked
         record = await self._store.load_run(uow, run_id, lock=True)
         assert record is not None
+        record = await self._take_a_yes_to_carry_on(uow, record, call.execution_id)
         match record.state:
             case Skipped():
-                skipped = NothingToChange() if call.kind == "ask" else Answer(())
+                skipped = _quiet(call.kind)
                 await self._book.keep(uow, call, run_id, skipped)
                 return skipped
             case Working(execution=live) if live == call.execution_id:
@@ -536,38 +924,91 @@ class NodeCalls:
             case _:
                 why = f"it is {state_name(record.state)}, not working."
                 return await self._refuse(uow, call, run_id, run_stopped(why))
+        step = None
         if call.kind == "ask" and isinstance(record.state, Working):
-            problem = await self._write_problem(uow, call.execution_id)
-            if problem is not None:
-                return await self._stop_writes(uow, call, record, problem)
+            test = record.spec.stops_at_gate or await self._book.started_as_test(uow, run_id)
+            found = await self._ran_version(uow, call.execution_id, test)
+            if isinstance(found, Refused):
+                return await self._stop_writes(uow, call, record, found)
+            match step_of(found, call.node_name):
+                case TryLater() as later:
+                    return later
+                case Refused() as refused:
+                    return await self._stop_writes(uow, call, record, refused)
+                case AskStep() as named:
+                    step = named
+                case None:
+                    pass  # A version only tried runs only as a test, which stops at the step.
         earlier = await self._book.answered_in_run(uow, run_id, call)
-        if earlier is not None:
+        if earlier is not None and replays(call.kind, earlier):
             answer = replayed(call.kind, earlier)
             await self._book.keep(uow, call, run_id, answer)
             return answer
         if await self._book.working_in_run(uow, run_id, call):
             return BUSY
-        call_id = await self._book.claim(uow, call, run_id)
-        return Admitted(run_id, call_id, TaskId(f"{run_id}/{call_id}"), record)
+        call_id = await self._book.claim(uow, call, run_id, ran_as)
+        return Admitted(run_id, call_id, TaskId(f"{run_id}/{call_id}"), record, step)
 
-    async def _write_problem(self, uow: UnitOfWork, execution: N8nExecutionId) -> Refused | None:
-        """Why a linked execution may not ask for a yes or write: its workflow was deleted, or
-        the version it ran did not grade safe, as the sweep graded it."""
+    async def _take_a_yes_to_carry_on(
+        self, uow: UnitOfWork, record: RunRecord, execution: N8nExecutionId
+    ) -> RunRecord:
+        """The run works again when the execution that waited for its approved request to carry
+        on calls, even before our record of the wake (DG-ASK). Only a run that carries on by Yes
+        reads its request here: one whose Yes makes a proposal takes it at its write."""
+        state = record.state
+        if not isinstance(state, AwaitingApproval | Lost) or state.on_yes != "carry_on":
+            return record
+        held = await self._the_request(uow, state)
+        moved = carries_on(record.state, execution, held, uow.now)
+        return record if moved is None else await self._commit(uow, record, moved)
+
+    async def still_deployed(self, run_id: RunId) -> Refused | None:
+        """Why a run may not read now, or None. A system's key is read at each call, so each read
+        asks again whether the record the run's first call linked it to still makes its version
+        deployed, with each system it names at that place: a run in flight never reads a place
+        an Operator moved since, under its old record (the Fable review of DG13, minor 2). A run
+        no execution of ours is linked to is judged as before."""
+        async with self._db.transaction("orchestration") as uow:
+            record = await self._store.load_run(uow, run_id)
+            if record is None or not isinstance(record.state, Working):
+                return None
+            execution = record.state.execution
+            if await self._book.ran(uow, execution) is None:
+                return None
+            test = record.spec.stops_at_gate or await self._book.started_as_test(uow, run_id)
+            found = await self._ran_version(uow, execution, test)
+        return found if isinstance(found, Refused) else None
+
+    async def _ran_version(
+        self, uow: UnitOfWork, execution: N8nExecutionId, test: bool
+    ) -> RanVersion | Refused:
+        """The version a linked execution runs, as it may ask for a yes or write now, or why it
+        may not: its workflow was deleted, it is no longer deployed, as when a system its record
+        names moved since the run began, or the sweep graded it with a stop since. Only a test run
+        runs a version no record makes deployed."""
         ran = await self._book.ran(uow, execution)
         assert ran is not None, "only a linked execution asks or writes"
-        workflow_id, version_id = ran
-        if await self._workflows.deleted(workflow_id):
+        if await self._workflows.deleted(ran.workflow_id):
             return DELETED_BEFORE
         version = None
-        if version_id is not None:
-            version = await self._workflows.version(workflow_id, version_id)
-        return WRITES_REFUSED if refuses_writes(version) else None
+        if ran.version_id is not None:
+            bound = None
+            if test and not ran.retried:
+                bound = await self._book.linked_run(uow, execution)
+            check = replace(ran.record, test_run=bound)
+            version = await self._workflows.version(ran.workflow_id, ran.version_id, check)
+        version = counted_for(version, test)
+        if version is None:
+            return NOT_DEPLOYED_VERSION
+        if version.grade != "can_run":
+            return VERSION_FAILED
+        return version
 
     async def _stop_writes(
         self, uow: UnitOfWork, call: NodeCall, record: RunRecord, problem: Refused
     ) -> Refused:
         """The run stops with the words, and the block shows them (ENGINE-PLAN 2.3.11)."""
-        failure = Failure(FailureReason.SAFETY_DENIED, problem.detail, retryable=False)
+        failure = Failure(FailureReason.SAFETY_DENIED, problem.detail, False, call.node_name)
         match record.state:
             case Working() | Acting() as live:
                 await self._commit(uow, record, live.fail(failure))
@@ -596,7 +1037,7 @@ class NodeCalls:
             facts = await self._n8n.execution(call.execution_id)
             if facts is None:
                 return NO_EXECUTION
-            linked = await self._link(uow, call.execution_id, facts)
+            linked = await self._link(uow, call.execution_id, facts, call.node_name)
             if isinstance(linked, TryLater):
                 return linked
             if isinstance(linked, NothingToRun):
@@ -627,21 +1068,19 @@ class NodeCalls:
         execution is kept as ended quietly, so every later block of it gets the same answer,
         whatever changed meanwhile."""
         log.info("%s of n8n execution %s: %s", call.node_name, call.execution_id, nothing.why)
-        quiet: Answer | AskAnswer | Told | Refused
         match call.kind:
-            case "ask":
-                quiet = NothingToChange()
             case "write":
-                quiet = NO_YES
+                return NO_YES
             case "tell":
-                quiet = Told("nothing_to_report", NOTHING_TO_REPORT)
-            case _:
-                quiet = Answer(())
-        return quiet
+                return Told("nothing_to_report", NOTHING_TO_REPORT)
+            case kind:
+                return _quiet(kind)
 
     async def _link(
-        self, uow: UnitOfWork, execution: N8nExecutionId, facts: ExecutionFacts
+        self, uow: UnitOfWork, execution: N8nExecutionId, facts: ExecutionFacts, node: str | None
     ) -> RunId | Refused | TryLater | NothingToRun:
+        """The run an execution belongs to. `node` is the block whose call or failure links it,
+        and a start refused here stops its run at that block."""
         quiet = await self._book.quiet(uow, execution)
         if quiet is not None:
             return NothingToRun(quiet)
@@ -650,17 +1089,28 @@ class NodeCalls:
             return await self._not_ours(uow, execution, facts.workflow_id)
         if isinstance(own, NothingToRun):
             return await self._end_quietly(uow, execution, own)
-        retried, version_id = None, facts.version_id
+        retried, version_id, record = None, facts.version_id, None
         if facts.retry_of is not None:
             retried = await self._book.linked_run(uow, facts.retry_of)
-            version_id = version_id or await self._book.version_of(uow, facts.retry_of)
+            original = await self._book.ran(uow, facts.retry_of)
+            if original is not None:
+                version_id = version_id or original.version_id
+                record = original.record
         start = None
         if facts.start_nonce is not None:
             start = await self._book.start(uow, facts.start_nonce)
+        test_run = bound_test(facts, start, uow.now)
         version = None
         if version_id is not None:
-            version = await self._workflows.version(facts.workflow_id, version_id)
-        link = decide_link(facts, retried, start, own.holder, version, uow.now, own.on)
+            ran_with = RanWith(facts.settings, record, test_run)
+            version = await self._workflows.version(facts.workflow_id, version_id, ran_with)
+        starting = version is None and test_run is not None
+        if starting and await self._workflows.test_starting(facts.workflow_id):
+            return NOT_BOUND_YET
+        link = decide_link(facts, retried, start, version, uow.now, own.on)
+        found = Linked(
+            None if version is None or version.deployed is None else version.deployed.record
+        )
 
         async def linked(run_id: RunId) -> RunId:
             await self._book.link(
@@ -671,7 +1121,14 @@ class NodeCalls:
                 facts.mode,
                 facts.retry_of,
                 version_id,
+                found,
             )
+            deployed = None if version is None else version.deployed
+            # A retry's run said it at its own first call.
+            if deployed is not None and facts.retry_of is None:
+                renewed = await self._renewed_since(uow, deployed)
+                if renewed:
+                    await self._activity.append(uow, run_id, renewed)
             return run_id
 
         match link:
@@ -699,12 +1156,12 @@ class NodeCalls:
                 if isinstance(record, Refused):
                     return record
                 assert isinstance(record.state, Pending)
-                failure = Failure(FailureReason.SAFETY_DENIED, why.detail, retryable=False)
+                failure = Failure(FailureReason.SAFETY_DENIED, why.detail, False, node)
                 await self._commit(uow, record, record.state.fail(failure))
                 await self._store.cancel_outbox(uow, record.run_id)
                 await linked(record.run_id)
                 return why
-            case ByStart(issued, holder, joined):
+            case ByStart(issued, joined):
                 record = await self._pending_for(uow, issued, execution)
                 if isinstance(record, Refused):
                     return record
@@ -718,17 +1175,37 @@ class NodeCalls:
                     if waiting is None
                     else pending.skip(execution, facts.mode, waiting)
                 )
-                await self._commit(uow, record, moved, joined=(*_one(holder), *joined))
+                await self._commit(uow, record, moved, joined=joined)
                 return await linked(record.run_id)
-            case ByRetry(run_id, holder):
+            case ByRetry(run_id):
                 record = await self._store.load_run(uow, run_id, lock=True)
                 assert record is not None
                 match rejoin(record.state, execution, facts.mode, uow.now):
                     case Refused() as refused:
                         return refused
                     case Moved() as moved:
-                        await self._commit(uow, record, moved, joined=_one(holder))
+                        await self._commit(uow, record, moved)
                         return await linked(run_id)
+
+    async def _renewed_since(self, uow: UnitOfWork, deployed: Deployed) -> list[PendingEvent]:
+        """A note for each system the record names whose key was renewed after the record took
+        its address and account."""
+        if deployed.pressed_at is None:
+            return []
+        renewals = await renewals_in(uow.conn)
+        notes = [
+            key_renewed(system, *renewals[system], self._time_zone)
+            for system in deployed.systems
+            if system in renewals and renewals[system][1] > deployed.pressed_at
+        ]
+        tell = await tell_renewed(uow.conn)
+        if (
+            tell is not None
+            and tell[1] > deployed.pressed_at
+            and any(system in TELL_SYSTEMS for system in deployed.systems)
+        ):
+            notes.append(teams_address_renewed(*tell, self._time_zone))
+        return notes
 
     async def _end_quietly(
         self, uow: UnitOfWork, execution: N8nExecutionId, nothing: NothingToRun
@@ -824,7 +1301,14 @@ class NodeCalls:
         return await self._store.save_run(uow, record, record.state.touch(uow.now))
 
     async def _work(self, admitted: Admitted, call: NodeCall) -> Work:
+        moved = await self.still_deployed(admitted.run_id) if call.kind in READS else None
+        if moved is not None:
+            return Stopped(
+                Failure(FailureReason.SAFETY_DENIED, moved.detail, False, call.node_name)
+            )
         match call.work:
+            case RecordCall():
+                return Done(Recorded(goes_on=True))
             case ReadCall(source, place) if (
                 source == GITHUB_RELEASES and place == WATCHLIST_PLACE.id
             ):
@@ -893,8 +1377,10 @@ class NodeCalls:
                     detail = f"No connector is bound for {', '.join(bound.kinds)}"
                     failure = Failure(FailureReason.UNBOUND_INTENT, detail, retryable=False)
                     return Stopped(failure, tuple(events))
+                # The agent's whole report, so the Approvers of an Ask an Approver step after it
+                # read all of it (DG-ASK). The summary is its first 300 characters.
                 found: dict[str, Any] = {
-                    "summary": output.summary,
+                    "summary": output.report or output.summary,
                     "findings": [f.model_dump(mode="json") for f in output.findings],
                 }
                 subject = None if release is None else f"{release_of}@{release}"
@@ -1003,10 +1489,14 @@ class NodeCalls:
         async with self._db.transaction("orchestration") as uow:
             results = await self._book.results_in_run(uow, record.run_id)
             test = record.spec.stops_at_gate or await self._book.started_as_test(uow, record.run_id)
-        if not results:
-            return await self._keep_tell(admitted, call, NOTHING_READ)
+        if not results and not ending.made:
+            # Nothing read and nothing made: no notice may carry anything, and that is no fault
+            # of the run (W16h A7).
+            return await self._keep_tell(
+                admitted, call, Told("nothing_to_report", NOTHING_TO_REPORT)
+            )
         if self._tells is None:
-            return await self._keep_tell(admitted, call, NO_TELL_FLOW)
+            return await self._keep_tell(admitted, call, NO_TEAMS)
         reach = REACH[tell.where]
         if tell.what == "only_when_something_to_report" and not something_to_report(
             results, ending.made
@@ -1014,12 +1504,20 @@ class NodeCalls:
             return await self._keep_tell(
                 admitted, call, Told("nothing_to_report", NOTHING_TO_REPORT)
             )
-        setup = self._tells.setup
+        outlet = await self._tells.now()
+        setup = outlet.setup
+        left_out = None
+        if reach.email and not setup.email_to and not outlet.practice:
+            if not reach.card:
+                return await self._keep_tell(
+                    admitted, call, Told("not_set_up", EMAIL_NOT_CONNECTED)
+                )
+            reach, left_out = REACH["channel"], NOT_EMAILED
         if test:
             line = would_have_line(reach, setup.channel)
             return await self._keep_tell(admitted, call, Told("would_have_sent", line))
         message = compose(record.spec.use_case_name, results, reach, setup, record.run_id, ending)
-        return await self._send(admitted, call, self._tells, message, reach)
+        return await self._send(admitted, call, outlet, message, reach, left_out)
 
     async def _keep_tell(
         self, admitted: Admitted, call: NodeCall, answer: Told | Refused
@@ -1044,6 +1542,7 @@ class NodeCalls:
         outlet: TellOutlet,
         message: TellMessage,
         reach: Reach,
+        left_out: str | None = None,
     ) -> Kept | TryLater:
         """Keeps the Tell as sending before the post, so a flow that posted and then answered 5xx,
         or a stop mid-post, is never posted again: a repeat gets "sending, not confirmed"."""
@@ -1056,7 +1555,19 @@ class NodeCalls:
             return BUSY
         try:
             await outlet.send(admitted.run_id, call.node_name, message)
-            told = Told("sent", sent_line(reach, outlet.setup.channel))
+            channel = outlet.setup.channel
+            if not outlet.practice:
+                sent = sent_line(reach, channel)
+                told = Told("sent", sent if left_out is None else f"{sent} {left_out}")
+            elif outlet.in_teams_panel and reach.card:
+                told = Told("posted_in_practice", posted_in_practice_line(reach, channel))
+            else:
+                said = (
+                    NOT_POSTED
+                    if reach.card
+                    else would_have_line(reach, channel, TEAMS_NOT_CONNECTED)
+                )
+                told = Told("not_set_up", said)
         except NotConfirmed as why:
             told = Told("not_confirmed", not_confirmed_line(str(why)))
         async with self._db.transaction("orchestration") as uow:
@@ -1099,61 +1610,84 @@ class NodeCalls:
                 return stopped
             case Done(answer, actions):
                 earlier = await self._book.answered_in_run(uow, admitted.run_id, call)
-                if earlier is not None:
+                if earlier is not None and isinstance(answer, Answer):
                     answer, actions = answer_of(earlier, replayed=True), ()
                 if not await self._book.keep(
                     uow, call, admitted.run_id, answer, actions, call_id=admitted.call_id
                 ):
                     return BUSY
-                if earlier is None and (found := _found(call, state, answer, actions)) is not None:
-                    await self._activity.append(uow, admitted.run_id, [found])
+                if earlier is None and isinstance(answer, Answer):
+                    lines = (_found(call, state, answer, actions), _read(call, answer))
+                    said = [line for line in lines if line is not None]
+                    if said:
+                        await self._activity.append(uow, admitted.run_id, said)
                 return answer
 
     async def _ask(
         self, uow: UnitOfWork, record: RunRecord, admitted: Admitted, call: NodeCall, url: str
     ) -> CallResult:
-        """Asks for a yes on the run's proposal, held in n8n (ENGINE-PLAN 2.3.4). With nothing
-        proposed, the block leaves by Nothing to change. A test run stops here and asks nobody."""
+        """Asks for a yes on the run's proposal, held in n8n (ENGINE-PLAN 2.3.4), and before the
+        steps the deploy record says this step guards (DG-ASK). With nothing proposed, a step
+        after a proposal asks only when one of n8n's own blocks that could change something comes
+        after its Yes exit, and leaves by Nothing to change otherwise. Any other step asks about
+        the items it holds (walk 9, major M1). On a yes with nothing proposed the run carries on.
+        A test run stops here and asks nobody."""
         working = record.state
-        assert isinstance(working, Working)
+        assert isinstance(working, Working) and isinstance(call.work, AskCall)
         actions, left_out = await self._still_to_make(uow, record)
         unread = await self._watch.unread(uow, record)
         proposal = Proposal(ProposalId(new_id("prp")), record.run_id, actions, digest(actions))
         shown = (proposal.id, proposal.digest, tuple(describe(action) for action in actions))
         test = record.spec.stops_at_gate or await self._book.started_as_test(uow, record.run_id)
+        step = admitted.step
+        assert step is not None or test, "only a test run asks with no step its record names"
+        asked = Asked(() if step is None else step.guards, call.work.items)
         request = None
         result: AskAnswer | Refused
         moved: Moved[Any]
-        if not actions:
+        if step is not None and not actions and not step.asks_with_nothing_proposed:
             result, moved = NothingToChange(), working.nothing_to_change(left_out)
-        elif test:
+        elif step is None or test:
             result, moved = TEST_RUN_STOPS, working.stop_at_gate(shown, left_out, unread)
         elif self._box is None:
-            failure = Failure(FailureReason.SAFETY_DENIED, CANNOT_SEAL, retryable=False)
+            failure = Failure(FailureReason.SAFETY_DENIED, CANNOT_SEAL, False, call.node_name)
             result, moved = run_stopped(CANNOT_SEAL), working.fail(failure)
         elif (waiting := await self._book.waiting_run(uow, record.spec.use_case_id)) is not None:
             result, moved = NothingToChange(), working.skip(waiting)
+        elif (refused := not_shown(asked.items)) is not None:
+            failure = Failure(FailureReason.SAFETY_DENIED, refused.detail, False, call.node_name)
+            result, moved = refused, working.fail(failure)
         else:
-            request = request_for(record, proposal, uow.now, self._time_zone)
+            binds = None if actions else asked.digest
+            request = request_for(record, proposal, uow.now, self._time_zone, step.approvers, binds)
             summary = await self._book.found(uow, record.run_id)
             steps = steps_view(request, ())
             result = Waiting(request.id)
             link = approval_link(request.id)
-            moved = working.ask(shown, request.id, steps, link, summary, left_out, unread)
+            on_yes = "act" if actions else "carry_on"
+            moved = working.ask(shown, request.id, steps, link, summary, left_out, unread, on_yes)
         if not await self._book.keep(uow, call, record.run_id, result, call_id=admitted.call_id):
             return BUSY
-        if actions:
+        if actions or request is not None:
             await self._store.insert_proposal(uow, proposal)
         if request is not None and self._box is not None:
             held = HeldWait(call.execution_id, self._box.seal(url))
             await self._store.insert_approval(uow, request, held)
+            await self._store.insert_asked(uow, request.id, asked)
             if isinstance(task := record.spec.task, WatchlistTask):
                 tickets = tickets_in(task, [action.subject for action in proposal.actions])
                 await self._watch.record_review(uow, record, Reviewed((), tickets), proposal)
         record = await self._commit(uow, record, moved)
         if isinstance(moved.state, AwaitingApproval) and request is not None:
             await enqueue_announcement(
-                uow, self._store, record, request, proposal, moved.state.summary, self._sites
+                uow,
+                self._store,
+                record,
+                request,
+                proposal,
+                moved.state.summary,
+                self._sites,
+                asked,
             )
         return result
 
@@ -1189,12 +1723,35 @@ class NodeCalls:
         run_id = linked
         record = await self._store.load_run(uow, run_id, lock=True)
         assert record is not None
+        record = await self._take_a_yes_to_carry_on(uow, record, call.execution_id)
+        test = record.spec.stops_at_gate or await self._book.started_as_test(uow, run_id)
+        version: RanVersion | None = None
         if isinstance(record.state, Working | Acting | AwaitingApproval | Lost):
-            problem = await self._write_problem(uow, call.execution_id)
-            if problem is not None:
-                return await self._stop_writes(uow, call, record, problem)
+            found = await self._ran_version(uow, call.execution_id, test)
+            if isinstance(found, Refused):
+                return await self._stop_writes(uow, call, record, found)
+            version = found
+        deployed = None if version is None else version.deployed
+        writing = WritingAs(call.node_name, test, deployed)
         held = await self._the_request(uow, record.state)
-        match admit_write(record.state, call.execution_id, held, uow.now):
+        if writing.unasked and not test and held is None:
+            named = await self._running_block(call)
+            if not isinstance(named, ExecutionFacts):
+                return named
+        if (
+            isinstance(record.state, Working)
+            and record.state.approved is not None
+            and record.state.execution == call.execution_id
+            and not writing.unasked
+            and not (await self._still_to_make(uow, record))[0]
+        ):
+            # After a yes to carry on, nothing of the run waits for this write: it makes nothing,
+            # and the run goes on (DG-ASK). With something still to make it needed a yes of its
+            # own, and admit_write stops the run.
+            nothing = WriteAnswer(0, 0, ())
+            await self._book.keep(uow, call, run_id, nothing)
+            return nothing
+        match admit_write(record.state, call.execution_id, held, uow.now, writing):
             case Refused() as refused:
                 return await self._refuse(uow, call, run_id, refused)
             case StopRun(refused, moved):
@@ -1204,26 +1761,38 @@ class NodeCalls:
             case Answered(answer):
                 await self._book.keep(uow, call, run_id, answer)
                 return answer
+            case EndTest(working):
+                trial = None if version is None else version.deployed or version.trial
+                makes = WritingAs(call.node_name, test, trial).makes
+                return await self._end_test(uow, call, record, working, makes)
+            case ActAsDeployed(working, by, makes):
+                acting_now = await self._act_as_deployed(uow, call, record, working, by, makes)
+                if not isinstance(acting_now, tuple):
+                    return acting_now
+                record, acting = acting_now
             case Carry(acting, took_yes):
                 if took_yes is not None:
                     record = await self._commit(uow, record, took_yes)
-        assert held is not None
         proposal = await self._store.load_proposal(uow, acting.proposal_id)
         assert proposal is not None
-        test = record.spec.stops_at_gate or await self._book.started_as_test(uow, run_id)
+        standing = (
+            None
+            if deployed is None
+            else DeployedBy(deployed.by, writing.unasked, deployed.approved_by)
+        )
         verdict = check(
             acting,
-            WritingRun(record.spec.use_case_id, test),
+            WritingRun(record.spec.use_case_id, test, standing),
             proposal,
-            held.request,
-            held.decisions,
+            None if held is None else held.request,
+            () if held is None else held.decisions,
             gateway.registry,
             gateway.sites,
         )
         match verdict:
             case Deny(reason):
                 words = DENIED[reason]
-                failure = Failure(FailureReason.SAFETY_DENIED, words, retryable=False)
+                failure = Failure(FailureReason.SAFETY_DENIED, words, False, call.node_name)
                 denied = write_denied(DENIED_ON_THE_WIRE[reason], words)
                 await self._commit(uow, record, acting.fail(failure).preceded_by(denied))
                 await self._store.cancel_outbox(uow, run_id)
@@ -1231,13 +1800,96 @@ class NodeCalls:
             case AuthorizedWrite() as write:
                 return Writing(run_id, await self._book.claim(uow, call, run_id), write)
 
+    async def _end_test(
+        self,
+        uow: UnitOfWork,
+        call: NodeCall,
+        record: RunRecord,
+        working: Working,
+        makes: frozenset[str],
+    ) -> CallResult:
+        """A test run's first write ends it, passed, with what the write would make live with no
+        request, the proposals of the blocks `makes` names, and makes nothing (spike DG-S2). The
+        block keeps the answer, so n8n's retries of it get the same."""
+        actions, left_out = await self._made_with_no_request(uow, record, makes)
+        unread = await self._watch.unread(uow, record)
+        proposal = Proposal(ProposalId(new_id("prp")), record.run_id, actions, digest(actions))
+        shown = (proposal.id, proposal.digest, tuple(describe(action) for action in actions))
+        answer = WouldMake(len(actions))
+        await self._book.keep(uow, call, record.run_id, answer)
+        if actions:
+            await self._store.insert_proposal(uow, proposal)
+        await self._commit(uow, record, working.would_make(shown, left_out, unread))
+        return answer
+
+    async def _running_block(self, call: NodeCall) -> ExecutionFacts | CallResult:
+        """The facts of the execution, whose running block, by n8n's own record, must be the one
+        the call's body names: for a write with no Ask, which is let through by that name, and
+        for a call that may propose changes, which such a write makes by that name. One n8n
+        can't show is refused too, as n8n retries it. Neither is kept, so the real block's own
+        call still gets its answer. It costs one read of the execution from n8n."""
+        facts = await self._n8n.execution(call.execution_id)
+        if facts is None:
+            return NO_EXECUTION
+        if facts.running is None or facts.running != call.node_name:
+            log.warning(
+                "refused %s call %r of n8n execution %s: n8n runs %r",
+                call.kind,
+                call.node_name,
+                call.execution_id,
+                facts.running,
+            )
+            return NOT_THE_RUNNING_BLOCK
+        return facts
+
+    async def _act_as_deployed(
+        self,
+        uow: UnitOfWork,
+        call: NodeCall,
+        record: RunRecord,
+        working: Working,
+        by: UserId,
+        makes: frozenset[str],
+    ) -> tuple[RunRecord, Acting] | CallResult:
+        """The run's proposal, made at the write (`_made_with_no_request`). With nothing left to
+        make the run succeeds with nothing to change."""
+        actions, left_out = await self._made_with_no_request(uow, record, makes)
+        if not actions:
+            nothing = WriteAnswer(0, 0, ())
+            await self._book.keep(uow, call, record.run_id, nothing)
+            await self._commit(uow, record, working.nothing_to_change(left_out))
+            return nothing
+        proposal = Proposal(ProposalId(new_id("prp")), record.run_id, actions, digest(actions))
+        shown = (proposal.id, proposal.digest, tuple(describe(action) for action in actions))
+        await self._store.insert_proposal(uow, proposal)
+        moved = working.act_as_deployed(shown, by, uow.now, left_out)
+        return await self._commit(uow, record, moved), moved.state
+
+    async def _made_with_no_request(
+        self, uow: UnitOfWork, record: RunRecord, makes: frozenset[str]
+    ) -> tuple[tuple[WriteAction, ...], tuple[str, ...]]:
+        """What a write makes with no request: what the blocks `makes` names proposed, less each
+        change whose subject a run of the workflow made already, so a rerun makes nothing twice.
+        A change any other block proposed waits for an Approver's yes and is left out."""
+        proposed = await self._book.proposed_by(uow, record.run_id)
+        own = [action for block, action in proposed if block in makes]
+        held_back = tuple(
+            f"Left out, it needs an Approver to approve it: {describe(action).line}."
+            for block, action in proposed
+            if block not in makes
+        )
+        use_case = record.spec.use_case_id
+        subjects = {subject_key(use_case, a.subject) for a in own if a.subject is not None}
+        actions, left_out = still_to_make(use_case, own, await made_subjects(uow, subjects))
+        return actions, (*left_out, *held_back)
+
     async def _the_request(self, uow: UnitOfWork, state: RunState) -> TheRequest | None:
         match state:
             case (
                 AwaitingApproval(approval_id=approval_id)
                 | Acting(approval_id=approval_id)
                 | Lost(approval_id=approval_id)
-            ):
+            ) if approval_id is not None:
                 pass
             case _:
                 return None
@@ -1283,21 +1935,95 @@ class NodeCalls:
         return saved
 
 
+READS: Final[frozenset[NodeKind]] = frozenset({"read", "agent"})
+"""The calls that read a system with its key: our Read block, and an agent, which reads through
+our API while its block works."""
+
+
 def _one(person: UserId | None) -> tuple[UserId, ...]:
     return () if person is None else (person,)
+
+
+def _quiet(kind: NodeKind) -> Recorded | Answer | NothingToChange:
+    """What a block gets in an execution that ends at its first call, so its path ends there
+    without a fault."""
+    match kind:
+        case "record":
+            return Recorded(goes_on=False)
+        case "ask":
+            return NothingToChange()
+        case _:
+            return Answer(())
+
+
+FOUND_LINE: Final = 300
+"""As long as the agent runtime's own one-line summary."""
 
 
 def _found(
     call: NodeCall, working: Working, answer: Answer, actions: Sequence[Mapping[str, Any]]
 ) -> PendingEvent | None:
     """What an Agent block's agents found, kept in the run's log, which outlives the request
-    that shows it only while it waits. The Portal reads it from the agents' step, as before."""
+    that shows it only while it waits. The Portal reads it from the agents' step, as before. The
+    log keeps one line of it: the item holds the whole report, for the Approvers."""
     summary = answer.items[0].get("summary") if call.kind == "agent" and answer.items else None
     if not isinstance(summary, str) or not summary:
         return None
     outcome = "proposed" if actions else "nothing_to_write"
     return step_finished(
-        StepName.RUN_AGENTS, call.execution_id, working.try_number, outcome, summary
+        StepName.RUN_AGENTS,
+        call.execution_id,
+        working.try_number,
+        outcome,
+        one_line(summary, FOUND_LINE),
+    )
+
+
+READ_FROM: Mapping[str, tuple[str, str, str]] = {
+    GITHUB_RELEASES: ("GitHub", "release", "releases"),
+    JIRA_TICKETS: ("Jira", "ticket", "tickets"),
+    CONFLUENCE_PAGE: ("Confluence", "page", "pages"),
+}
+"""Each Read source's system, and what one and many of its items are called."""
+
+
+READ_ITEMS_KEPT: Final = 50
+"""How many of a Read's items its event names. The run page lists a few and offers the rest."""
+READ_TITLE_LIMIT: Final = 200
+
+
+def _read_items(answer: Answer) -> list[ReadItem]:
+    kept: list[ReadItem] = []
+    for item in answer.items[:READ_ITEMS_KEPT]:
+        key = item.get("id")
+        if not isinstance(key, str) or not key:
+            continue
+        title = item.get("title")
+        kept.append(
+            ReadItem(
+                key=key, title=one_line(title, READ_TITLE_LIMIT) if isinstance(title, str) else ""
+            )
+        )
+    return kept
+
+
+def _read(call: NodeCall, answer: Answer) -> PendingEvent | None:
+    """What a Read block found, for the run's history. The software watchlist's own Read lists
+    the software it checks, which the checker's lines say."""
+    match call.work:
+        case ReadCall(source, place) if source in READ_FROM and place != WATCHLIST_PLACE.id:
+            system, one, many = READ_FROM[source]
+        case _:
+            return None
+    count = len(answer.items)
+    found = f"no {many}" if count == 0 else f"{count} {one if count == 1 else many}"
+    most = ", the most a Read passes on" if answer.cut_off else ""
+    line = f"Found {found} in {system}{most}."
+    return PendingEvent(
+        PLATFORM,
+        "read",
+        line,
+        ReadData(block=call.node_name, found=count, line=line, items=_read_items(answer)),
     )
 
 

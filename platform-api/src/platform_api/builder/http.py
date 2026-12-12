@@ -42,6 +42,7 @@ from platform_api.builder.paging import Place, parse_cursor
 from platform_api.builder.planning import NoModelConnected, RuntimeNotAnswering
 from platform_api.builder.service import (
     NO_START,
+    TURNED_OFF,
     AgentUseCaseRefused,
     Builder,
     CardsRefused,
@@ -52,6 +53,7 @@ from platform_api.builder.service import (
     NothingToCheck,
     NotMovedYet,
     NotOnYet,
+    TurnedOff,
     UseCasePaused,
 )
 from platform_api.builder.simulation_views import UseCaseSimulationIn, UseCaseSimulationView
@@ -137,7 +139,7 @@ NO_SUCH = "No such workflow"
 NOT_FOUND = error_response("No such workflow, or it is deleted")
 NO_MODEL = "Connect an AI model in Settings first."
 NO_MODEL_TO_RUN = "Connect an AI model in Settings to run agents."
-NOT_ON_YET = "This workflow isn't on yet. Do a test run, or turn it on to run it."
+NOT_ON_YET = "This workflow isn’t on yet. Do a test run, or turn it on to run it."
 NOT_OFFERED = {
     SOFTWARE_WATCHLIST.key: "Add software on the Software page",
     AGENT_CARDS.key: "Describe the task on the Builder page",
@@ -281,9 +283,11 @@ async def get_use_case_simulation(
     "/use-cases/{use_case_id}/simulation",
     responses={**OPERATORS_ONLY, 404: NOT_FOUND, 409: error_response(SIMULATING)},
     description="Tries the current version on practice systems again, once it was never tried, "
-    "its last try wasn't run or it didn't finish. It answers at once with the simulation "
-    "running. 409, with words to show, where there is no simulation n8n, while it is being "
-    "tried, when it has nothing to try, or when the version named is not the current one.",
+    "its last try wasn't run or it didn't finish, and a draft's once its try finished too. It "
+    "answers at once with the simulation running. 409, with words to show, where there is no "
+    "simulation n8n, while it is being tried, when it has nothing to try, while a deploy of the "
+    "draft is on its way or once its deploy's test run failed, or when the version named is not "
+    "the current one.",
 )
 async def simulate_use_case_again(
     use_case_id: str,
@@ -310,9 +314,10 @@ async def simulate_use_case_again(
         409: error_response(
             "The watchlist is empty, so there is nothing to check, an agent use case has no "
             "AI model connected, the workflow is paused, or it is a draft and this is not a "
-            "test run. A test run also waits while someone holds the workflow in n8n, or while "
-            "its n8n draft has a block the platform can't check. Neither starts a workflow with "
-            "no Start from the Portal block"
+            "test run. A draft in the platform's n8n has no test run but its deploy's. A test "
+            "run also waits while someone holds the workflow in n8n, or while its n8n draft has "
+            "a block the platform can't check. Neither starts a workflow with no Start from the "
+            "Portal block"
         ),
     },
     description="Starts a run. On a draft only a test run starts, and it stops at the approval "
@@ -337,6 +342,8 @@ async def start_run(
         raise HTTPException(409, NO_MODEL_TO_RUN)
     if isinstance(started, UseCasePaused):
         raise HTTPException(409, "This workflow is paused. Resume it to start a run.")
+    if isinstance(started, TurnedOff):
+        raise HTTPException(409, TURNED_OFF)
     if isinstance(started, NotOnYet):
         raise HTTPException(409, NOT_ON_YET)
     if isinstance(started, NotMovedYet | NoTestRun):

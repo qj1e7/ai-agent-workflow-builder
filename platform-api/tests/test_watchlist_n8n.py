@@ -4,11 +4,12 @@ drafts store runs on a fake n8n."""
 
 from copy import deepcopy
 from dataclasses import dataclass, field
-from typing import Any, LiteralString
+from typing import Any, LiteralString, cast
 
 import pytest
 
 from platform_api.builder import Builder, Watchlist
+from platform_api.builder.deploys import APPROVED_JIRA, Deploys, HeldNow
 from platform_api.builder.models import AddSoftware, ScheduleSaveIn, WatchlistView
 from platform_api.builder.versions import ChangedSince
 from platform_api.builder.watchlist import (
@@ -29,6 +30,7 @@ from platform_api.orchestration import (
 from platform_api.shared import Principal, RunId, UseCaseId
 from tests.fake_n8n import FakeN8n
 from tests.support import ALICE, CAROL, schedule_owners_listed
+from tests.test_drafted_workflows import HELD, Rules
 from tests.test_n8n_builder import Drafts
 from tests.test_watchlist_builder import FakeFacts
 
@@ -133,7 +135,7 @@ async def test_the_move_copies_the_schedule_into_the_trigger_and_puts_it_live(wo
     assert stored["document"]["nodes"] == world.n8n.workflows[moved.workflow_id]["nodes"]
     assert world.n8n.workflows[moved.workflow_id]["activeVersionId"] == stored["n8n_version_id"]
     assert (stored["grade"], stored["published_by"], stored["published_in"]) == (
-        "safe",
+        "can_run",
         CAROL.user_id,
         "portal",
     ), "the schedule owner, who could not approve its scheduled checks, still cannot"
@@ -147,6 +149,45 @@ async def test_the_move_copies_the_schedule_into_the_trigger_and_puts_it_live(wo
         "carol",
     )
     assert after.schedule.next_at is not None
+    assert await carried(world) == [(2, "engine_move", "carol", False)], (
+        "DG7: the move's record, from code's own layout, in the schedule owner's name"
+    )
+
+
+async def carried(world: World) -> list[tuple[int, str, str, bool]]:
+    rows = await world.rows(
+        "SELECT version, carried_path, pressed_by, carried_from IS NOT NULL AS sourced"
+        " FROM builder.deploys WHERE state = 'carried' ORDER BY version"
+    )
+    return [(r["version"], r["carried_path"], r["pressed_by"], r["sourced"]) for r in rows]
+
+
+async def test_the_watchlist_s_record_names_where_its_approved_changes_go(world: World):
+    """The Fable review of DG13, minor 3. The watchlist's checker is no card in the library, so
+    code can't name what its write writes. Every write of ours goes through the write connector,
+    as the JIRA_ writer, so its record names "Jira, for approved changes", and a change to the
+    writer turns the watchlist off."""
+    await watchlist_before_the_move(world)
+    await world.on_n8n.move_to_n8n()
+    unused = cast(Any, None)
+
+    await Deploys(world.db, unused, unused, unused, unused, Rules(), HeldNow(HELD)).work_once()
+
+    [row] = await world.rows("SELECT systems FROM builder.deploys WHERE state = 'carried'")
+    assert APPROVED_JIRA in {s["system"] for s in row["systems"]}
+
+
+async def test_a_new_watchlist_s_record_is_worked_out_before_add_answers(world: World):
+    """A run started straight after the first add must not stop because the worker hasn't
+    worked out the carried record's systems yet: the move asks the deploys for them at once."""
+    unused = cast(Any, None)
+    deploys = Deploys(world.db, unused, unused, unused, unused, Rules(), HeldNow(HELD))
+    world.on_n8n.carried = deploys.fill_missing
+
+    await world.on_n8n.add(ALICE, langgraph())
+
+    [row] = await world.rows("SELECT systems FROM builder.deploys WHERE state = 'carried'")
+    assert row["systems"] is not None, "worked out before add answered"
 
 
 async def test_a_second_move_changes_nothing(world: World):
@@ -238,6 +279,11 @@ async def test_a_new_schedule_changes_the_trigger_in_n8n_first(world: World):
     off = await world.on_n8n.turn_off_schedule(ALICE, saved.version)
     assert isinstance(off, WatchlistView) and off.schedule is None
     assert world.rule(moved.workflow_id) is None, "nothing in n8n starts it on a schedule"
+    assert await carried(world) == [
+        (2, "engine_move", "carol", False),
+        (3, "save_schedule", "alice", True),
+        (4, "save_schedule", "alice", True),
+    ], "DG7: each new time, and none, is carried from the version before"
 
 
 async def test_a_schedule_change_from_an_old_read_saves_nothing_in_n8n_or_here(world: World):

@@ -1,0 +1,261 @@
+{
+ "baseline": {
+  "median": 0.0517879375256598,
+  "p95": 0.056589792016893625
+ },
+ "systems": {
+  "airtable": {
+   "answers": {
+    "200 OK: Connection successful!": 20
+   },
+   "budget": 1.161,
+   "max": 3.308,
+   "median": 0.078,
+   "min": 0.06,
+   "n": 20,
+   "p95": 0.161,
+   "too_slow": false
+  },
+  "asana": {
+   "answers": {
+    "200 OK: Connection successful!": 20
+   },
+   "budget": 1.502,
+   "max": 4.361,
+   "median": 0.076,
+   "min": 0.06,
+   "n": 20,
+   "p95": 0.502,
+   "too_slow": false
+  },
+  "confluence": {
+   "answers": {
+    "200 Error: This OAuth2 credential was not connected to an account.": 20
+   },
+   "budget": 1.068,
+   "max": 0.516,
+   "median": 0.04,
+   "min": 0.029,
+   "n": 20,
+   "p95": 0.068,
+   "too_slow": false
+  },
+  "datadog": {
+   "answers": {
+    "200 OK: Connection successful!": 20
+   },
+   "budget": 1.124,
+   "max": 0.21,
+   "median": 0.074,
+   "min": 0.064,
+   "n": 20,
+   "p95": 0.124,
+   "too_slow": false
+  },
+  "github": {
+   "answers": {
+    "200 OK: Connection successful!": 20
+   },
+   "budget": 1.109,
+   "max": 7.85,
+   "median": 0.072,
+   "min": 0.062,
+   "n": 20,
+   "p95": 0.109,
+   "too_slow": false
+  },
+  "gitlab": {
+   "answers": {
+    "200 Error: Expression timed out": 1,
+    "200 OK: Connection successful!": 19
+   },
+   "budget": 1.116,
+   "max": 6.459,
+   "median": 0.07,
+   "min": 0.059,
+   "n": 20,
+   "p95": 0.116,
+   "too_slow": false
+  },
+  "hubspot": {
+   "answers": {
+    "200 OK: Connection successful!": 20
+   },
+   "budget": 1.137,
+   "max": 9.088,
+   "median": 0.077,
+   "min": 0.063,
+   "n": 20,
+   "p95": 0.137,
+   "too_slow": false
+  },
+  "jira": {
+   "answers": {
+    "200 OK: Connection successful!": 20
+   },
+   "budget": 1.185,
+   "max": 5.284,
+   "median": 0.075,
+   "min": 0.061,
+   "n": 20,
+   "p95": 0.185,
+   "too_slow": false
+  },
+  "linear": {
+   "answers": {
+    "200 OK: Connection successful!": 20
+   },
+   "budget": 1.517,
+   "max": 1.697,
+   "median": 0.045,
+   "min": 0.035,
+   "n": 20,
+   "p95": 0.517,
+   "too_slow": false
+  },
+  "notion": {
+   "answers": {
+    "200 OK: Connection successful!": 20
+   },
+   "budget": 1.258,
+   "max": 5.991,
+   "median": 0.072,
+   "min": 0.062,
+   "n": 20,
+   "p95": 0.258,
+   "too_slow": false
+  },
+  "outlook": {
+   "answers": {
+    "200 Error: This OAuth2 credential was not connected to an account.": 20
+   },
+   "budget": 1.181,
+   "max": 3.679,
+   "median": 0.041,
+   "min": 0.033,
+   "n": 20,
+   "p95": 0.181,
+   "too_slow": false
+  },
+  "pagerduty": {
+   "answers": {
+    "200 Error: No testing function found for this credential.": 20
+   },
+   "budget": 1.051,
+   "max": 0.166,
+   "median": 0.035,
+   "min": 0.027,
+   "n": 20,
+   "p95": 0.051,
+   "too_slow": false
+  },
+  "postgres": {
+   "answers": {
+    "200 OK: Connection successful!": 20
+   },
+   "budget": 1.082,
+   "max": 0.122,
+   "median": 0.037,
+   "min": 0.03,
+   "n": 20,
+   "p95": 0.082,
+   "too_slow": false
+  },
+  "salesforce": {
+   "answers": {
+    "200 Error: This OAuth2 credential was not connected to an account.": 20
+   },
+   "budget": 1.127,
+   "max": 0.127,
+   "median": 0.042,
+   "min": 0.031,
+   "n": 20,
+   "p95": 0.127,
+   "too_slow": false
+  },
+  "sentry": {
+   "answers": {
+    "200 OK: Connection successful!": 20
+   },
+   "budget": 1.135,
+   "max": 1.979,
+   "median": 0.073,
+   "min": 0.063,
+   "n": 20,
+   "p95": 0.135,
+   "too_slow": false
+  },
+  "servicenow": {
+   "answers": {
+    "200 OK: Connection successful!": 20
+   },
+   "budget": 1.195,
+   "max": 4.074,
+   "median": 0.077,
+   "min": 0.064,
+   "n": 20,
+   "p95": 0.195,
+   "too_slow": false
+  },
+  "sheets": {
+   "answers": {
+    "200 Error: This OAuth2 credential was not connected to an account.": 20
+   },
+   "budget": 1.155,
+   "max": 0.174,
+   "median": 0.04,
+   "min": 0.032,
+   "n": 20,
+   "p95": 0.155,
+   "too_slow": false
+  },
+  "slack": {
+   "answers": {
+    "200 OK: Connection successful!": 20
+   },
+   "budget": 1.124,
+   "max": 3.546,
+   "median": 0.08,
+   "min": 0.069,
+   "n": 20,
+   "p95": 0.124,
+   "too_slow": false
+  },
+  "teams": {
+   "answers": {
+    "200 Error: This OAuth2 credential was not connected to an account.": 20
+   },
+   "budget": 1.098,
+   "max": 4.508,
+   "median": 0.045,
+   "min": 0.032,
+   "n": 20,
+   "p95": 0.098,
+   "too_slow": false
+  },
+  "trello": {
+   "answers": {
+    "200 OK: Connection successful!": 20
+   },
+   "budget": 1.205,
+   "max": 0.205,
+   "median": 0.079,
+   "min": 0.065,
+   "n": 20,
+   "p95": 0.205,
+   "too_slow": false
+  },
+  "zendesk": {
+   "answers": {
+    "200 OK: Connection successful!": 20
+   },
+   "budget": 1.112,
+   "max": 0.128,
+   "median": 0.075,
+   "min": 0.066,
+   "n": 20,
+   "p95": 0.112,
+   "too_slow": false
+  }
+ }
+}

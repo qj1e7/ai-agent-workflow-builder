@@ -8,7 +8,7 @@
       "id": "alice",
       "display": "Alice"
     },
-    "summary": "Alice's schedule started a check of the Software watchlist.",
+    "summary": "Alice\u2019s schedule started a check of the Software watchlist.",
     "kind": "run_created",
     "data": {
       "use_case_id": "uc_01JB7",

@@ -428,7 +428,7 @@
   },
   {
     "id": "no-ask-for-a-yes",
-    "note": "A workflow that only posts the news, so it has no Ask for a yes and no \"Approver says no\".",
+    "note": "A workflow that only posts the news, so it has no Ask for a yes and no “An Approver says no”.",
     "blocks": [
       {
         "name": "Start from the Portal",

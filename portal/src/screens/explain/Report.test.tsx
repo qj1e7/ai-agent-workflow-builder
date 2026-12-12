@@ -1,7 +1,7 @@
 import type { ReactElement } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { describe, expect, it } from 'vitest'
-import approval from '../../../../contracts/fixtures/builder/setup-approval.bob.json'
+import approval from '../../../../contracts/fixtures/builder/deploy-approval.bob.json'
 import type { ExplainFlag, WorkflowExplained } from '../../api/types'
 import { Checks, Flag, Settings, Touches, WhoApproves, Words } from './Report'
 
@@ -24,7 +24,7 @@ describe('the parts of a workflow’s report the set-up approval and the drafted
   })
 
   it('says who decides each write, and that a workflow that writes nothing needs nobody', () => {
-    expect(text(<WhoApproves approves={REPORT.approves} />)).toBe('“Make the ticket” Waits for an Approver in Teams on each run. Nobody who started the run or made the workflow can approve it.')
+    expect(text(<WhoApproves approves={REPORT.approves} />)).toBe('“Make the ticket” Waits for an Approver on each run, who decides in the Portal. Nobody who started the run or made the workflow can approve it.')
     expect(text(<WhoApproves approves={[]} />)).toBe('It writes nothing, so nobody approves a write.')
   })
 
@@ -42,11 +42,18 @@ describe('the parts of a workflow’s report the set-up approval and the drafted
     expect(said.endsWith('It has no error workflow. Fix it in n8n.')).toBe(true)
   })
 
-  it('lists what code fixed, then what passed, and leaves out a list with nothing in it', () => {
+  it('says nothing about who clears a risk note, and keeps who clears a stop', () => {
+    const note: ExplainFlag = { rule: 'picked_by_expression', block: 'Make the ticket', what: 'Does whatever the run’s data picks', why: 'Its data decides what it does.', clears: 'note', takes: '' }
+    expect(text(<Flag flag={note} />).endsWith('Its data decides what it does.')).toBe(true)
+    expect(text(<Flag flag={{ ...note, clears: 'cant_run', takes: 'Fix it in n8n.' }} />).endsWith('Its data decides what it does. Fix it in n8n.')).toBe(true)
+  })
+
+  it('lists what the platform added, then what passed, and leaves out a list with nothing in it', () => {
     const said = text(<Checks report={REPORT} />)
-    expect(said.indexOf('Fixed for you')).toBeLessThan(said.indexOf('Passed'))
+    expect(said, 'an Approver reads it, so it never says it was fixed for them').not.toContain('Fixed for you')
+    expect(said.indexOf('Added by the platform')).toBeLessThan(said.indexOf('Passed'))
     expect(said).toContain('Set the team’s time zone.')
     expect(said).toContain('Every block loads in our n8n.')
-    expect(text(<Checks report={{ fixed: [], passed: REPORT.passed }} />)).not.toContain('Fixed for you')
+    expect(text(<Checks report={{ fixed: [], passed: REPORT.passed }} />)).not.toContain('Added by the platform')
   })
 })

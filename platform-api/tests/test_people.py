@@ -186,7 +186,7 @@ class TestOperatorRole:
     def test_an_operator_removes_it_at_once(self):
         outcome = changed(rules.set_operator(CAROL, TEAM, ALICE, False))
         assert (outcome.person.is_operator, outcome.person.is_approver) == (False, True)
-        assert outcome.summary == "Carol removed Alice's Operator role."
+        assert outcome.summary == "Carol removed Alice’s Operator role."
 
     def test_nobody_removes_their_own_operator_role(self):
         assert (
@@ -242,7 +242,7 @@ class TestApproverRole:
         three = [*TEAM, ERIN]
         outcome = changed(rules.remove_approver(CAROL, three, ALICE, pending=()))
         assert outcome.person.roles == frozenset({Role.OPERATOR})
-        assert outcome.summary == "Carol removed Alice's Approver role."
+        assert outcome.summary == "Carol removed Alice’s Approver role."
 
     def test_a_pending_approver_does_not_count_towards_the_floor(self):
         three = [ALICE, BOB, CAROL, person("erin")]
@@ -276,7 +276,7 @@ class TestN8nAccess:
         ended = changed(rules.set_n8n_access(CAROL, given.person, False))
         assert (ended.person.n8n_access, ended.summary) == (
             False,
-            "Carol removed Dave's n8n access.",
+            "Carol removed Dave’s n8n access.",
         )
 
     def test_only_an_operator_who_is_no_approver_may_hold_it(self):
@@ -296,14 +296,14 @@ class TestN8nAccess:
         holder = replace(DAVE, n8n_access=True)
         approver, ended = rules.grant_approver(holder)
         assert (approver.is_approver, approver.n8n_access) == (True, False)
-        assert ended == " Dave's n8n access ended, because Approvers can't have it."
+        assert ended == " Dave’s n8n access ended, because Approvers can’t have it."
 
     def test_losing_the_operator_role_ends_it(self):
         holder = replace(ALICE, n8n_access=True)
         outcome = changed(rules.set_operator(CAROL, [holder, BOB, CAROL], holder, False))
         assert outcome.person.n8n_access is False
         assert outcome.summary == (
-            "Carol removed Alice's Operator role. Alice's n8n access ended, because only "
+            "Carol removed Alice’s Operator role. Alice’s n8n access ended, because only "
             "Operators can have it."
         )
 

@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import type { ApprovalActionView, ApprovalView } from '../../api/types'
 import { recordWords, turnWords } from './approvalWords'
+import { AskDetails } from './ApprovalAsk'
 import { Change, DecideActions, Record } from './ApprovalGate'
 import { canDecideNow, standingOf, type Decision } from './decision'
 import { decidesLine, previewOf, wantsLine, type Tense } from './happened'
@@ -70,10 +71,12 @@ export function RunDecision({ approval, found, tense, decision, facts, reasons, 
   return (
     <div className={styles['decision']}>
       {found ? <p className={styles['found']}>{found}</p> : null}
-      <p className={styles['wants']}>{wantsLine(approval.actions, tense)}</p>
+      <p className={styles['wants']}>{wantsLine(approval.actions, tense, { steps, canDecide, me })}</p>
       {approval.actions.map((action, index) => (
         <Ticket key={index} action={action} />
       ))}
+      {/* Approving passes the items on with a proposal too, so the Approver sees them either way. */}
+      <AskDetails approval={approval} />
       <div className={styles['who']}>
         {turn ? <p>{turn}</p> : null}
         {record !== null ? (

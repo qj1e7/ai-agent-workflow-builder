@@ -11,7 +11,7 @@ import pytest
 from platform_api.n8n_catalogue import PINS, catalogue, dump, main, pin_problems
 from platform_api.n8n_code_check import Scan, scan
 from platform_api.n8n_defaults_check import CONFIGS
-from platform_api.orchestration.n8n_blocks import CALLS
+from platform_api.orchestration.n8n_blocks import CALLS, LISTENS, TYPES_FILE
 from tests.test_n8n_code_check import a_package
 from tests.test_n8n_defaults_check import PINS as TWO_PINS
 from tests.test_n8n_defaults_check import sources as sources_of_defaults
@@ -471,6 +471,48 @@ def test_main_prints_the_catalogue_and_fails_on_a_pin_problem(
     assert "pin check: n8n-nodes-base.jira reaches child_process" in printed.err
 
 
+def test_a_block_n8n_starts_runs_at_is_marked_and_one_a_run_waits_in_is_not():
+    """n8n starts a run at a trigger, a block it polls, and a webhook other than the one a waiting
+    run resumes by (the Fable review of DG10, B1)."""
+    shown: list[Json] = [
+        {"name": "n8n-nodes-base.cron", "group": ["trigger", "schedule"], "version": 1},
+        {"name": "n8n-nodes-base.rssFeedReadTrigger", "group": ["trigger"], "polling": True},
+        {"name": "n8n-nodes-base.pollsAlone", "group": ["input"], "polling": True},
+        {"name": "n8n-nodes-base.chargebeeTrigger", "group": [], "webhooks": [{"name": "x"}]},
+        {
+            "name": "n8n-nodes-base.wait",
+            "group": ["organization"],
+            "webhooks": [{"name": "default", "restartWebhook": True}],
+        },
+    ]
+    blocks = catalogue([{"version": 1, "properties": [], **s} for s in shown], PIN, set())["blocks"]
+
+    assert {name for name, block in blocks.items() if block.get("starts")} == {
+        "n8n-nodes-base.cron",
+        "n8n-nodes-base.rssFeedReadTrigger",
+        "n8n-nodes-base.pollsAlone",
+        "n8n-nodes-base.chargebeeTrigger",
+    }
+
+
+CATALOGUE = Path(__file__).parents[2] / "contracts" / "n8n" / "catalogue.json"
+
+
+def test_the_safety_checker_s_types_are_the_catalogue_s(capsys: pytest.CaptureFixture[str]):
+    """The checker reads which types the image serves and starts runs at from its own copy, since
+    platform-api's image holds no contracts. Write it again with
+    `python -m platform_api.n8n_catalogue --types ../contracts/n8n/catalogue.json`."""
+    assert main(["--types", str(CATALOGUE)]) == 0
+    assert capsys.readouterr().out == TYPES_FILE.read_text()
+    held = json.loads(TYPES_FILE.read_text())
+    assert {"n8n-nodes-base.webhook", "@n8n/n8n-nodes-langchain.mcpTrigger"} <= set(held["starts"])
+    assert "n8n-nodes-base.wait" not in held["starts"]
+    assert set(held["starts"]) >= LISTENS, "each trigger that changes nothing is one n8n starts at"
+    assert held["starts"]["n8n-nodes-base.jiraTrigger"] == "Jira Trigger", "n8n's own name"
+    assert set(held["names"]) == set(held["served"]), "n8n's name for every type it serves"
+    assert held["names"]["n8n-nodes-base.httpRequest"] == "HTTP Request"
+
+
 def defaults(root: Path) -> None:
     """The n8n defaults, the runner's config and the pins, as the images and the repo hold them."""
     sources_of_defaults(root)
@@ -505,7 +547,7 @@ def test_main_fails_when_the_runner_is_not_n8n_s_version(
     path.write_text(json.dumps(served()[:1]))
 
     assert main([str(path), PIN, str(tmp_path)]) == 1
-    assert "The runner must match n8n's version" in capsys.readouterr().err
+    assert "The runner must match n8n’s version" in capsys.readouterr().err
 
 
 def test_a_block_whose_code_the_check_did_not_read_fails(tmp_path: Path):
@@ -514,7 +556,7 @@ def test_a_block_whose_code_the_check_did_not_read_fails(tmp_path: Path):
     served = ["n8n-nodes-base.jira", "n8n-nodes-base.jiraTool", "n8n-nodes-base.newThing"]
 
     assert pin_problems(scan(tmp_path), [*served, "CUSTOM.wabRead"], []) == [
-        "n8n serves n8n-nodes-base.newThing, whose code the pin check didn't read."
+        "n8n serves n8n-nodes-base.newThing, whose code the pin check didn’t read."
     ]
 
 
@@ -531,7 +573,7 @@ def test_a_block_that_runs_shell_commands_must_be_left_out_at_load_time():
     )
     said = pin_problems(found, ["n8n-nodes-base.executeCommand", "n8n-nodes-base.shellNew"], [])
     assert [p for p in said if "LEFT_OUT" in p] == [
-        "n8n-nodes-base.shellNew reaches child_process, so it can run anything in n8n's container. "
+        "n8n-nodes-base.shellNew reaches child_process, so it can run anything in n8n’s container. "
         "Add it to LEFT_OUT in platform_api/orchestration/n8n_blocks.py, which NODES_EXCLUDE and "
-        "bootstrap's check follow."
+        "bootstrap’s check follow."
     ]

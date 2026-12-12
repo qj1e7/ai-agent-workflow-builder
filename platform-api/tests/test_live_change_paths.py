@@ -1,0 +1,422 @@
+"""Every code path that writes in the platform's n8n, and why it may (ADR 0058, point 4).
+docs/evidence/2026-12-03-live-change-paths/README.md holds the same table in words.
+
+The scan reads platform-api's code and finds each call of a write method, by its name, whatever
+object it is called on: one that changes a workflow in the platform's n8n, which version of it is
+live, where it sits, the keys there, or who has an account there, or that starts a run there.
+Only an object on NOT_N8N, which reaches no n8n, is left out. The helpers in in_n8n.py that wrap
+the writes count too. A new call fails this test until it is classified here, so a change to a
+live workflow never reaches the platform's n8n without a decision. The n8n clients, and every raw
+HTTP client, are held to where they are built, so no other way into n8n can be added unseen.
+
+Stopping and removing (go_off, remove, archive) change no document and are left out: Pause and
+Turn off stay instant (decision 5). The client itself, and the modules that reach only the
+sandbox n8n through the simulation gateway, are left out too."""
+
+import ast
+from collections.abc import Iterator
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Final, Literal
+
+import platform_api
+
+ROOT: Final = Path(platform_api.__file__).parent
+WRITES: Final = frozenset(
+    {
+        "change",
+        "write",
+        "put_back",
+        "publish",
+        "go_live",
+        "transfer",
+        "move",
+        "save_draft",
+        "save_workflow",
+        "keep_keys",
+        "keep_settings",
+        "create",
+        "triggers_live",
+        "delete_user",
+        "run_draft",
+        "retry",
+        "run_by_hand",
+        "create_credential",
+    }
+)
+NOT_N8N: Final[dict[str, str]] = {
+    "self": "an object's own method, whose calls to n8n are scanned where it makes them",
+    "builder": "the builder, whose calls to n8n are scanned inside it",
+    "drafted": "the drafted workflows, whose calls to n8n are scanned inside them",
+    "moves": "the moves to n8n, whose calls to n8n are scanned inside them",
+    "orchestrator": "the orchestrator, whose calls to n8n are scanned inside it",
+    "_starts": "N8nStarts, whose calls to n8n are scanned inside it",
+    "_copies": "a change's or a drafted workflow's copy, in the sandbox n8n through the gateway",
+    "_cards": "the card library in PostgreSQL",
+    "kept": "the team requests in PostgreSQL",
+    "practice": "the practice Jira",
+    "state": "a run's state, a value",
+    "_catalog": "the node catalogue, which looks a write up",
+    "model": "the model that writes a fix's scenarios",
+    "_model": "the model that writes a simulation's scenarios",
+    "writer": "a socket of the sandbox editor's forwarder, to the sandbox n8n only",
+    "up_writer": "a socket of the sandbox editor's forwarder, to the sandbox n8n only",
+    "stdout": "the console",
+    "defaults": "the team's defaults in PostgreSQL (DG14)",
+}
+"""Objects that reach no n8n, by the last name of the receiver, with why."""
+HELPERS: Final = frozenset({"write_in_n8n", "put_back"})
+NOT_THE_PLATFORMS: Final = frozenset(
+    {
+        "orchestration/n8n.py",
+        "orchestration/sandbox.py",
+        "orchestration/simulation_gateway.py",
+        "orchestration/simulations.py",
+        "orchestration/mock_setup.py",
+    }
+)
+"""The n8n client, and the gateway's side, which reaches only the sandbox n8n (ADR 0054)."""
+
+type Why = Literal["exempt", "deploy", "runs", "helper"]
+"""exempt: changes nothing an Approver must see (point 4). deploy: a step of Deploy to live (ADR
+0061), which runs only under a deploy record, after an Approver's yes or with approval off at the
+press: the move, and for a change or a fix the move beside the version in use with its test run
+and the turn on that puts it in use, whose record then reaches on (DG6). runs: starts a run of a
+version n8n holds and changes no workflow; each write in the run still waits for its own yes.
+helper: classified by its callers."""
+
+type Records = Literal["deploy", "carried", "matches", "stops", "none"]
+"""What makes the version it puts in the platform's n8n deployed ("Hold one meaning of deployed
+version", DEPLOY-GATE-PLAN, and its paths table). deploy: its deploy's own record. carried: a
+carried record, which `carry` writes in the function `by` names, only for the change its path
+may make (DG7). matches: no record, because it writes a version whose run digest already matches
+a record that counts, and a run of any other stops at its first call. none: it puts no version
+of a workflow there: a key, a run, the platform's own workflows, or a tried version, which runs
+only as its deploy's test run. stops: no record names what it writes, so its runs stop at their
+first call until it is deployed again. A restore after n8n lost its database writes the version
+with the error workflow's new id, so its run digest is no record's (an open point of DG7)."""
+
+
+@dataclass(frozen=True)
+class Entry:
+    why: Why
+    records: Records
+    by: str | None = None
+    """For carried, the function that calls `carry`: the path's own, or its caller."""
+
+
+def entry(why: Why, records: Records, by: str | None = None) -> Entry:
+    return Entry(why, records, by)
+
+
+PATHS: Final[dict[tuple[str, str, str], Entry]] = {
+    ("bootstrap.py", "_upsert", "place.client.save_workflow"): entry("exempt", "none"),
+    ("bootstrap.py", "load_into_n8n", "client.run_by_hand"): entry("exempt", "none"),
+    ("builder/deploys.py", "Deploys._move", "self._target(deploy).move"): entry("deploy", "deploy"),
+    ("builder/drafted_workflows.py", "DraftedWorkflows.move", "n8n.save_draft"): entry(
+        "deploy", "deploy"
+    ),
+    # W16h A1: a newer revision of a draft whose earlier deploy left it a draft in n8n, written
+    # over that workflow's draft. Only DraftedWorkflows.move calls it, as the deploy's move step.
+    ("builder/drafted_workflows.py", "DraftedWorkflows._move_again", "n8n.change"): entry(
+        "deploy", "deploy"
+    ),
+    ("builder/planner_deploys.py", "PlannerDeploys.move", "n8n.save_draft"): entry(
+        "deploy", "deploy"
+    ),
+    ("builder/in_n8n.py", "write_in_n8n", "n8n.change"): entry("helper", "none"),
+    ("builder/in_n8n.py", "write_in_n8n", "put_back"): entry("helper", "none"),
+    ("builder/in_n8n.py", "put_back", "n8n.go_live"): entry("helper", "none"),
+    ("builder/moves.py", "Moves.move", "self._n8n.save_draft"): entry(
+        "exempt", "carried", "Moves.move"
+    ),
+    ("builder/moves.py", "Moves.move", "self._n8n.go_live"): entry(
+        "exempt", "carried", "Moves.move"
+    ),
+    ("builder/moves.py", "Moves.restore", "self._n8n.save_draft"): entry("exempt", "stops"),
+    ("builder/moves.py", "Moves.restore", "self._n8n.go_live"): entry("exempt", "stops"),
+    ("builder/service.py", "Builder._put_in_use", "self._n8n.put_back"): entry("exempt", "matches"),
+    ("builder/service.py", "Builder._put_in_use", "put_back"): entry("exempt", "matches"),
+    ("builder/service.py", "Builder._bring_back", "self._n8n.save_draft"): entry(
+        "exempt", "matches"
+    ),
+    ("builder/service.py", "Builder._schedule_in_n8n", "write_in_n8n"): entry(
+        "exempt", "carried", "Builder._publish"
+    ),
+    ("builder/service.py", "Builder._follow_in_n8n", "self._n8n.go_live"): entry(
+        "exempt", "matches"
+    ),
+    ("builder/service.py", "Builder._write_approved", "self._n8n.put_back"): entry(
+        "exempt", "matches"
+    ),
+    ("builder/service.py", "Builder.try_beside", "self._n8n.put_back"): entry("deploy", "none"),
+    # After a change's or a fix's deploy ended without going live, the version in use goes back
+    # over n8n's draft, with nothing live changed (ADR 0061, amended 6 Dec 2026, m6). Its run
+    # digest, as n8n holds it after the save, is kept in builder.drafts_put_back, and the record
+    # that counts is the version in use's: a draft whose digest is no record's counts for nothing.
+    ("builder/service.py", "Builder.put_in_use_back", "self._n8n.put_back"): entry(
+        "exempt", "matches"
+    ),
+    ("builder/service.py", "Builder.put_tried_live", "self._n8n.put_back"): entry(
+        "deploy", "deploy"
+    ),
+    ("builder/watchlist.py", "Watchlist._schedule_in_n8n", "write_in_n8n"): entry(
+        "exempt", "carried", "Watchlist._schedule_in_n8n"
+    ),
+    ("builder/watchlist.py", "Watchlist.move_to_n8n", "on.drafts.save_draft"): entry(
+        "exempt", "carried", "Watchlist.move_to_n8n"
+    ),
+    ("builder/watchlist.py", "Watchlist.move_to_n8n", "on.drafts.go_live"): entry(
+        "exempt", "carried", "Watchlist.move_to_n8n"
+    ),
+    ("legacy_n8n_drain.py", "LegacyN8nDrain._home", "self._api.transfer"): entry("exempt", "none"),
+    ("legacy_n8n_drain.py", "LegacyN8nDrain._back_on", "self._api.write"): entry("exempt", "none"),
+    ("legacy_n8n_drain.py", "LegacyN8nDrain._back_on", "self._n8n.go_live"): entry(
+        "exempt", "matches"
+    ),
+    ("legacy_n8n_drain.py", "LegacyN8nDrain._end", "self._api.delete_user"): entry(
+        "exempt", "none"
+    ),
+    ("orchestration/n8n_credentials.py", "PlatformKeys._make", "self._api.create_credential"): (
+        entry("exempt", "none")
+    ),
+    # A System key, and no version (DG9). An Operator's key is tried under an id of its own, then
+    # made with the system's fixed id. A changed address or account pauses the workflows that use
+    # it (builder/sweep.py) and stops their runs at the first call.
+    ("orchestration/n8n_credentials.py", "PlatformKeys._try", "self._api.create_credential"): (
+        entry("exempt", "none")
+    ),
+    ("orchestration/n8n_credentials.py", "PlatformKeys.put", "self._api.create_credential"): (
+        entry("exempt", "none")
+    ),
+    ("orchestration/n8n_credentials.py", "PlatformKeys.plant", "self._api.create_credential"): (
+        entry("exempt", "none")
+    ),
+    ("orchestration/n8n_starts.py", "N8nStarts._run_draft", "self._api.run_draft"): entry(
+        "runs", "none"
+    ),
+    ("orchestration/n8n_starts.py", "N8nStarts.retry", "self._api.retry"): entry("runs", "none"),
+}
+
+N8N_CLIENTS: Final = frozenset({"N8nApi", "N8nClient", "N8nWorkflows"})
+BUILDS_N8N_CLIENTS: Final = frozenset(
+    {"wiring.py", "bootstrap.py", "orchestration/simulation_gateway.py"}
+)
+HTTP_CLIENTS: Final[dict[str, str]] = {
+    "oidc.py": "the identity provider",
+    "orchestration/n8n.py": "n8n, inside the n8n clients, which only BUILDS_N8N_CLIENTS build",
+    "orchestration/confluence_rest.py": "Confluence",
+    "orchestration/simulated_calls.py": "mock GitHub, in the sandbox stack",
+    "orchestration/agents.py": "the agent runtime",
+    "orchestration/simulation_driver.py": "the simulation gateway",
+    "monitoring/traces.py": "LangSmith",
+}
+"""Each module outside BUILDS_N8N_CLIENTS that builds a raw HTTP client, and what it reaches. None
+reaches n8n: N8nStarts, N8nWebhooks and N8nWaker take theirs from wiring.py. Teams posts build no
+client: FlowPoster sends through the vetted transport wiring.py gives it (ADR 0063)."""
+
+
+def _modules() -> Iterator[tuple[str, ast.AST]]:
+    for path in sorted(ROOT.rglob("*.py")):
+        yield path.relative_to(ROOT).as_posix(), ast.parse(path.read_text())
+
+
+def platform_writes() -> set[tuple[str, str, str]]:
+    found: set[tuple[str, str, str]] = set()
+    for module, tree in _modules():
+        if module not in NOT_THE_PLATFORMS:
+            found |= _calls(module, tree)
+    return found
+
+
+def _calls(module: str, tree: ast.AST) -> set[tuple[str, str, str]]:
+    found: set[tuple[str, str, str]] = set()
+
+    def visit(node: ast.AST, inside: tuple[str, ...]) -> None:
+        if isinstance(node, ast.FunctionDef | ast.AsyncFunctionDef | ast.ClassDef):
+            inside = (*inside, node.name)
+        if isinstance(node, ast.Call):
+            called = node.func
+            if (
+                isinstance(called, ast.Attribute)
+                and called.attr in WRITES
+                and ast.unparse(called.value).split(".")[-1] not in NOT_N8N
+            ):
+                found.add((module, ".".join(inside), ast.unparse(called)))
+            if isinstance(called, ast.Name) and called.id in HELPERS:
+                found.add((module, ".".join(inside), called.id))
+        for child in ast.iter_child_nodes(node):
+            visit(child, inside)
+
+    visit(tree, ())
+    return found
+
+
+def test_every_write_to_the_platform_s_n8n_is_classified():
+    found = platform_writes()
+    assert found - PATHS.keys() == set(), "a new write to the platform's n8n: classify it here"
+    assert PATHS.keys() - found == set(), "a classified write is gone: take it out of the table"
+
+
+def test_a_change_or_a_fix_reaches_the_builder_only_through_its_deploy_s_steps():
+    """A change's and a fix's way into the platform's n8n is their deploy (DG6): the builder's
+    try_beside is the move, which writes the new version beside the live one and starts its test
+    run, and put_tried_live is the turn on. Each is reached only through BuilderTries, which only
+    BesideDeploys calls, from its move and its turn on, and only Deploys._step takes those steps,
+    after an Approver's yes or with approval off at the press. Every use of those names counts,
+    whatever it is called on, called or not."""
+    assert _uses({"try_beside", "put_tried_live", "put_live"}) == {
+        ("wiring.py", "BuilderTries.try_beside", "self._builder.try_beside"),
+        ("wiring.py", "BuilderTries.put_live", "self._builder.put_tried_live"),
+        ("builder/beside_deploys.py", "BesideDeploys.move", "self._tries.try_beside"),
+        ("builder/beside_deploys.py", "BesideDeploys.turn_on", "self._tries.put_live"),
+    }
+    assert {
+        (module, _called_name(node))
+        for module, node in _nodes(ast.Call)
+        if _called_name(node) in {"BuilderTries", "BesideDeploys"}
+    } == {("wiring.py", "BuilderTries"), ("wiring.py", "BesideDeploys")}
+    assert {use for use in _uses({"turn_on"}) if use[0].startswith("builder/")} == {
+        ("builder/deploys.py", "Deploys._turn_on", "self._turns_on(deploy).turn_on"),
+    }
+    assert {use for use in _uses({"_move", "_turn_on"}) if use[0] == "builder/deploys.py"} == {
+        ("builder/deploys.py", "Deploys._step", "self._move"),
+        ("builder/deploys.py", "Deploys._step", "self._turn_on"),
+    }
+
+
+def test_only_deploy_to_live_s_steps_put_a_new_version_in_n8n():
+    """A drafted workflow's move and a Planner layout's are the deploy's move step, and a
+    change's or a fix's are its move beside the version in use and its turn on (DG6). The deploy
+    takes them only once the press was approved or approval was off (builder/deploys.py,
+    Deploys._step). Setting a Planner layout up writes nothing in the platform's n8n (DG5)."""
+    assert {key for key, row in PATHS.items() if row.why == "deploy"} == {
+        ("builder/deploys.py", "Deploys._move", "self._target(deploy).move"),
+        ("builder/drafted_workflows.py", "DraftedWorkflows.move", "n8n.save_draft"),
+        ("builder/drafted_workflows.py", "DraftedWorkflows._move_again", "n8n.change"),
+        ("builder/planner_deploys.py", "PlannerDeploys.move", "n8n.save_draft"),
+        ("builder/service.py", "Builder.try_beside", "self._n8n.put_back"),
+        ("builder/service.py", "Builder.put_tried_live", "self._n8n.put_back"),
+    }
+    assert not [key for key in PATHS if key[1].startswith("Builder.create_agent_use_case")]
+    assert {use for use in _uses({"_move"}) if use[0] == "builder/deploys.py"} == {
+        ("builder/deploys.py", "Deploys._step", "self._move"),
+    }
+    assert _uses({"_move_again"}) == {
+        ("builder/drafted_workflows.py", "DraftedWorkflows.move", "self._move_again"),
+    }
+
+
+def test_each_carry_path_records_through_carry():
+    """DG7. A path that makes a new version from a deployed one writes its carried record through
+    `carry`, in the function the row names, which is the path's own function or the one that
+    calls it. No other function carries."""
+    calls = _calls_by_function()
+    carriers = {(module, row.by) for (module, _, _), row in PATHS.items() if row.by is not None}
+    for (module, function, _), row in PATHS.items():
+        if row.records != "carried":
+            assert row.by is None, f"{function} names a carrier, so it records carried"
+            continue
+        assert row.by is not None, f"{function} records carried: name the function that carries"
+        carried_in = calls[module, row.by]
+        assert "carry" in carried_in, f"{row.by} must call carry"
+        assert row.by == function or function.split(".")[-1] in carried_in, (
+            f"{row.by} must be {function} or call it"
+        )
+    carrying = {
+        key for key, called in calls.items() if "carry" in called and key[0] != "builder/deploys.py"
+    }
+    assert carrying == carriers, "a function carries that no row of PATHS names"
+
+
+def _calls_by_function() -> dict[tuple[str, str], set[str]]:
+    found: dict[tuple[str, str], set[str]] = {}
+    for module, tree in _modules():
+
+        def visit(node: ast.AST, inside: tuple[str, ...], module: str = module) -> None:
+            if isinstance(node, ast.FunctionDef | ast.AsyncFunctionDef | ast.ClassDef):
+                inside = (*inside, node.name)
+            if isinstance(node, ast.Call) and (name := _called_name(node)) is not None:
+                found.setdefault((module, ".".join(inside)), set()).add(name)
+            for child in ast.iter_child_nodes(node):
+                visit(child, inside)
+
+        visit(tree, ())
+    return found
+
+
+def _uses(names: set[str]) -> set[tuple[str, str, str]]:
+    found: set[tuple[str, str, str]] = set()
+    for module, tree in _modules():
+
+        def visit(node: ast.AST, inside: tuple[str, ...], module: str = module) -> None:
+            if isinstance(node, ast.FunctionDef | ast.AsyncFunctionDef | ast.ClassDef):
+                inside = (*inside, node.name)
+            if isinstance(node, ast.Attribute) and node.attr in names:
+                found.add((module, ".".join(inside), ast.unparse(node)))
+            for child in ast.iter_child_nodes(node):
+                visit(child, inside)
+
+        visit(tree, ())
+    return found
+
+
+def test_the_n8n_clients_are_built_only_where_the_platform_is_wired():
+    built = {module for module, node in _nodes(ast.Call) if _called_name(node) in N8N_CLIENTS}
+    assert built <= BUILDS_N8N_CLIENTS, "an n8n client built elsewhere: build it in wiring.py"
+    http = {
+        module
+        for module, node in _nodes(ast.Call)
+        if _called_name(node) in {"AsyncClient", "Client"}
+        and (not isinstance(node.func, ast.Attribute) or ast.unparse(node.func.value) == "httpx")
+    }
+    assert http - BUILDS_N8N_CLIENTS == HTTP_CLIENTS.keys(), (
+        "a raw HTTP client built elsewhere: say what it reaches in HTTP_CLIENTS, and never n8n"
+    )
+
+
+def _called_name(node: ast.Call) -> str | None:
+    called = node.func
+    if isinstance(called, ast.Name):
+        return called.id
+    return called.attr if isinstance(called, ast.Attribute) else None
+
+
+def test_the_drift_check_never_keeps_a_change_made_in_n8n_as_a_version():
+    """ADR 0058, decision 5: the versions sweep turns a workflow changed outside the platform
+    off and marks it, and never adopts the change. No code makes a version published in n8n, or
+    one whose settings changed there, and the sweep writes no version."""
+    adopted = {"published_in_n8n", "settings_changed_in_n8n"}
+    made = {
+        (module, ast.unparse(node))
+        for module, node in _nodes(ast.Call)
+        if isinstance(node.func, ast.Name)
+        and node.func.id == "Made"
+        and any(isinstance(a, ast.Constant) and a.value in adopted for a in node.args)
+    }
+    assert made == set(), "a change made in n8n is never kept as a version"
+    sweep = (ROOT / "builder/sweep.py").read_text()
+    called = {
+        ast.unparse(node.func) for node in ast.walk(ast.parse(sweep)) if isinstance(node, ast.Call)
+    }
+    assert called.isdisjoint({"add_version", "publish"})
+    assert "INSERT INTO builder.use_case_versions" not in sweep
+    assert {call for call in called if call.startswith("self._n8n.")} == {
+        "self._n8n.look",
+        "self._n8n.as_run",
+        "self._n8n.go_off",
+        "self._n8n.error_workflow_id",
+        "self._n8n.recorded_error_workflow_id",
+        "self._n8n.platform_project",
+        "self._n8n.workflows_in",
+    }, "the sweep only reads n8n and turns workflows off"
+
+
+def _nodes[T: ast.AST](kind: type[T]) -> list[tuple[str, T]]:
+    found: list[tuple[str, T]] = []
+    for path in sorted(ROOT.rglob("*.py")):
+        module = path.relative_to(ROOT).as_posix()
+        found.extend(
+            (module, n) for n in ast.walk(ast.parse(path.read_text())) if isinstance(n, kind)
+        )
+    return found

@@ -1,0 +1,10 @@
+{
+  "kind": "confluence_page",
+  "choices": [
+    {
+      "value": "123456",
+      "label": "Software inventory"
+    }
+  ],
+  "why_short": "Confluence could not list the pages (503)."
+}

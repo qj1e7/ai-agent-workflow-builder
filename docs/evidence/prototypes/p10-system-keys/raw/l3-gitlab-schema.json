@@ -1,0 +1,57 @@
+{
+ "systems": {
+  "gitlab": {
+   "full_description_fields": [
+    {
+     "conditions": null,
+     "default": "https://gitlab.com",
+     "label": "Gitlab Server",
+     "name": "server",
+     "required": false,
+     "secret": false,
+     "shown_at_start": true,
+     "type": "string"
+    },
+    {
+     "conditions": null,
+     "default": "",
+     "label": "Access Token",
+     "name": "accessToken",
+     "required": false,
+     "secret": true,
+     "shown_at_start": true,
+     "type": "string"
+    }
+   ],
+   "has_n8n_block": true,
+   "insecure_switches": [],
+   "n8n_marks_required": [],
+   "n8n_type": "gitlabApi",
+   "public_schema": {
+    "conditions": null,
+    "fields": [
+     "accessToken",
+     "allowedDomains",
+     "allowedHttpRequestDomains",
+     "server"
+    ],
+    "has_labels": false,
+    "has_secret_marks": false,
+    "required": [],
+    "status": 200
+   },
+   "shown_at_start": [
+    "Gitlab Server (server)",
+    "Access Token (accessToken, secret)"
+   ],
+   "sign_in": false,
+   "sketch_asks": [
+    "Server address",
+    "Access token"
+   ],
+   "system": "GitLab",
+   "verdict": "drawable",
+   "why_this_type": null
+  }
+ }
+}

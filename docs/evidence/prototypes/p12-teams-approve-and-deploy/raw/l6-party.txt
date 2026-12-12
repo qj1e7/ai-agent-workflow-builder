@@ -1,0 +1,53 @@
+Lane 6. A card reaches Alice, a party (she sent the draft), and she presses.
+Practice copy started by lanes.sh at http://127.0.0.1:63269, 2026-12-03T07:56:38Z.
+
+1. A bug sends Alice a card for dep_4dc537a3. The platform never does this itself.
+> POST /platform/tickets
+{
+  "request": "dep_4dc537a3",
+  "person": "alice"
+}
+< 200
+{
+  "sent_to": "alice@example.test"
+}
+
+2. Alice presses.
+> POST /flow/press
+{
+  "chat": "alice@example.test"
+}
+< 200
+{
+  "status": 403,
+  "verdict": "own_work",
+  "answer": "You can’t approve this, because it is your own work.",
+  "sent": {
+    "ticket": "ZROcADFEl1a9n6Z5IwpU6kWg3GRpf4uoqD0cZK8xG8E",
+    "submitActionId": "approve_and_deploy",
+    "responder": {
+      "objectId": "a-oid",
+      "tenantId": "t-practice",
+      "email": "alice@example.test",
+      "userPrincipalName": "alice@example.test",
+      "displayName": "Alice"
+    },
+    "responseTime": "2026-12-03T07:56:38.722500+00:00"
+  }
+}
+
+3. Nothing was recorded.
+> GET /platform/requests/dep_4dc537a3
+< 200
+{
+  "id": "dep_4dc537a3",
+  "name": "Close stale GitLab issues",
+  "status": "Open",
+  "ended": null,
+  "expires_at": "2026-12-05T07:56:38.665286+00:00",
+  "decisions": []
+}
+
+Callback log line:
+2026-12-03T07:56:38.724096+00:00 verdict=own_work status=403 who=alice tid=16dccce27939 responseTime=2026-12-03T07:56:38.722500+00:00 press_to_arrival_ms=2
+

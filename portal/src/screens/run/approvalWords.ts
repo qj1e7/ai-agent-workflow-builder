@@ -6,8 +6,12 @@ import { andList, count, LOST_TAIL, sentence, settledWhen, stageWords, UNSENT_WO
 
 const isTicket = (action: Pick<WriteActionView, 'connector' | 'operation'>) => action.connector === 'jira' && action.operation === 'create_ticket'
 
+/** The head of a request that proposes nothing: the Approver decides on the steps that follow, never on "0 changes". */
+export const NEXT_STEPS_TITLE = 'Waiting for approval'
+
 /** "Create 1 Jira ticket", or what else the request writes and where: the head of the card, the panel and the page. */
 export function approvalTitle(actions: readonly Pick<WriteActionView, 'connector' | 'operation'>[]): string {
+  if (actions.length === 0) return NEXT_STEPS_TITLE
   if (actions.length > 0 && actions.every(isTicket)) return `Create ${count(actions.length, 'Jira ticket')}`
   const where = new Set(actions.map((action) => connectorLabel(action.connector)))
   return `Write ${count(actions.length, 'change')}${where.size === 1 ? ` in ${[...where].join('')}` : ''}`
@@ -58,16 +62,19 @@ export interface Pill {
 
 /** What the person who may say yes reads in the pill, on the request and on its run's page. */
 export const YOUR_YES: Pill = { label: 'Needs your approval', tone: 'wait' }
+/** What everyone else reads while it waits. */
+export const WAITING: Pill = { label: 'Waiting for approval', tone: 'wait' }
+export const DECLINED: Pill = { label: 'Declined', tone: 'quiet' }
 
 /** The request's one pill. While it waits, the person who may say yes reads that it needs theirs. */
 export function approvalPill(standing: Standing, canDecide: boolean): Pill {
   switch (standing.is) {
     case 'open':
-      return canDecide ? YOUR_YES : { label: 'Waiting for approval', tone: 'wait' }
+      return canDecide ? YOUR_YES : WAITING
     case 'approved':
       return { label: 'Approved', tone: 'ok' }
     case 'declined':
-      return { label: 'Declined', tone: 'quiet' }
+      return DECLINED
     case 'expired':
       return { label: 'No answer', tone: 'quiet' }
     case 'cancelled':
@@ -111,7 +118,7 @@ export function waitingFor(steps: readonly ApprovalStepView[]): readonly string[
   return open?.post === 'sent' ? (open.sent_to ?? []).map((person) => person.display) : []
 }
 
-const orList = (names: readonly string[]) => (names.length < 2 ? names.join('') : `${names.slice(0, -1).join(', ')} or ${names.at(-1) ?? ''}`)
+export const orList = (names: readonly string[]) => (names.length < 2 ? names.join('') : `${names.slice(0, -1).join(', ')} or ${names.at(-1) ?? ''}`)
 
 /**
  * The line over the cards: whose yes the requests need. Someone whose own request waits reads who it waits for, "This waits for

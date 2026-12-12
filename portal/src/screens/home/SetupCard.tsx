@@ -6,12 +6,14 @@ import { useErrorWords, useSession } from '../../api/context'
 import { newIdempotencyKey } from '../../api/idempotency'
 import { useLatch } from '../../api/latch'
 import { refusedWords, useCheckPart, useDeleteDraft, usePlanFor, useReadAgentCards, useSaveDraft } from '../../api/plannerQueries'
-import { useAgentCards, useJiraProjects, useMe, useSaveCard, useSoftwareFind, useTools, useWatchlist } from '../../api/queries'
+import { isOperator } from '../../api/me'
+import { useTeamDefaults } from '../../api/settingsQueries'
+import { useAgentCards, useJiraProjects, useMe, usePlaceChoices, useSaveCard, useSoftwareFind, useTools, useWatchlist } from '../../api/queries'
 import { useMadeBySetUp, useSetUpOff } from '../../api/workflowQueries'
 import type { DraftView, InputKind, SimilarWorkflow, ToolId, ToolView } from '../../api/types'
 import { Button, buttonClassName } from '../../ui/Button'
 import { Card } from '../../ui/Card'
-import { AskTheTeam } from './AskTheTeam'
+import { askTheTeamOfCant } from './AskTheTeam'
 import { AlreadyHave } from './AlreadyHave'
 import { Pill } from '../../ui/Pill'
 import { Building, DraftPill } from './Building'
@@ -35,16 +37,23 @@ import {
   reusedAgents,
   cardBlockers,
   chooseProject,
+  fillProjectDefault,
+  FROM_TEAM_DEFAULT,
+  isDefaultProject,
   chooseRepo,
   clearRepo,
   clearProject,
   effectiveRepo,
   EACH_TICKET_WAITS,
+  removeStep,
+  stepRemoved,
+  stepRemovedByWords,
   isChosenProject,
   JIRA_CHOICE,
   PROJECT_BOX,
   REPO_CHOICE,
   REPO_FOUND,
+  PAGE_HINT,
   REPO_HINT,
   repoMissing,
   softwareOf,
@@ -52,7 +61,6 @@ import {
   type RepoChoice,
   type RepoFind,
   savedCopyOf,
-  secondName,
   setUp,
   setUpWords,
   openPartsFor,
@@ -77,10 +85,13 @@ import {
   type CardPhase,
 } from './card'
 import { DiscardDialog } from '../workflows/Sections'
-import { CardMemoryContext } from './cardMemory'
+import { CardMemoryContext, type Keeping } from './cardMemory'
+import { useHandOver } from './handOver'
 import { ASKED_NEXT, partMark, type Mark } from './parts'
+import { approvalStepParts, PUT_IT_BACK, REMOVE_THE_STEP, stepWords } from './approvalStep'
 import { crossParts, PartsList, type Part } from './PartsList'
 import { CardLive, useMainButton } from './primary'
+import { SAVED_DRAFTS } from './SavedDrafts'
 import styles from './SetupCard.module.css'
 import { teamPlace, teamTime } from '../workflows/times'
 
@@ -92,9 +103,22 @@ export interface CardStart {
   /** The saved draft this card was reopened from, so Never mind can ask and Undo can put it back. */
   readonly resumed?: DraftView
   readonly similar: SimilarWorkflow | null
+  /** Offered under What I can do instead, so nobody chose it yet: it is saved as a draft only once they change something on it. */
+  readonly offered?: boolean
 }
 
 const SAVE_PAUSE_MS = 800
+
+/** A change on the card picks it, unless its request went to the drafter. */
+const picked = (before: Keeping): Keeping => (before === 'handed_over' ? before : 'keeps')
+
+/** What a card says once a newer answer replaced it, by what it kept. */
+export const SETTLED_KEEPS = `Saved as a draft. Open it from ${SAVED_DRAFTS} on Home to carry on.`
+const SETTLED: Readonly<Record<Keeping, string>> = {
+  keeps: SETTLED_KEEPS,
+  unpicked: 'You didn’t pick this, so it wasn’t saved.',
+  handed_over: 'Building it with any n8n block instead, so this card isn’t saved.',
+}
 
 const OFTEN = Object.entries(OFTEN_NAMES) as [Exclude<Often, ''>, string][]
 const DAYS: readonly (readonly [Weekday, string])[] = [
@@ -196,7 +220,7 @@ interface KeyPick {
  * which repository to watch. The box opens only from the link, or at once when nothing is offered, and a key is checked the way
  * the card checks one. Nothing here is ever a free-text sentence.
  */
-function KeyAsk({ labelId, kind, picks, other, boxLabel, hint, onChoose }: { labelId: string; kind: 'jira_project' | 'github_repo'; picks: readonly KeyPick[]; other: string; boxLabel: string; hint?: string; onChoose: (key: string) => void }) {
+function KeyAsk({ labelId, kind, picks, other, boxLabel, hint, onChoose }: { labelId: string; kind: 'jira_project' | 'github_repo' | 'confluence_page'; picks: readonly KeyPick[]; other: string; boxLabel: string; hint?: string; onChoose: (key: string) => void }) {
   const [typing, setTyping] = useState(picks.length === 0)
   const [typed, setTyped] = useState('')
   const [tried, setTried] = useState(false)
@@ -341,6 +365,45 @@ function WhenPicker({ when, problems, focus, onWhen, onDone }: { when: When; pro
   )
 }
 
+const PLACE_WORDS = {
+  github_repo: { other: 'Another repository', box: 'Repository, as owner/name', hint: REPO_HINT, looking: 'Looking for the repositories on GitHub…', done: 'Repository', change: ' the repository' },
+  confluence_page: { other: 'Another page', box: 'Page id', hint: PAGE_HINT, looking: 'Looking for the pages in Confluence…', done: 'Confluence page', change: ' the Confluence page' },
+} as const
+
+/**
+ * A question about a place the key can reach: its picks are what the key reads from the real system and the team's own, never a guess.
+ * When the system can't list them, the platform's short reason shows beside the team's own. The box stays for a place the list left
+ * out, as the platform takes a typed one.
+ */
+function PlaceAsk({ kind, labelId, onChoose }: { kind: 'github_repo' | 'confluence_page'; labelId: string; onChoose: (value: string) => void }) {
+  const operator = isOperator(useMe().data)
+  const places = usePlaceChoices(kind, operator)
+  const words = PLACE_WORDS[kind]
+  const why = places.data?.why_short ?? null
+  const picks = (places.data?.choices ?? []).map((choice) => ({ key: choice.value, label: choice.label }))
+  return (
+    <>
+      {places.isLoading ? <span className={styles['pnote']}>{words.looking}</span> : null}
+      {why ? <span className={styles['pnote']}>{why}</span> : null}
+      <KeyAsk key={`${String(places.isLoading)}-${String(picks.length)}`} labelId={labelId} kind={kind} picks={picks} other={words.other} boxLabel={words.box} hint={words.hint} onChoose={onChoose} />
+    </>
+  )
+}
+
+/** A Confluence page already chosen, said by its title when the key's list has it, with Change. */
+function PageDone({ value, onChange }: { value: string; onChange: () => void }) {
+  const operator = isOperator(useMe().data)
+  const label = usePlaceChoices('confluence_page', operator).data?.choices.find((choice) => choice.value === value)?.label ?? value
+  return (
+    <>
+      <span>{`${PLACE_WORDS.confluence_page.done}: ${label}`}</span>
+      <button type="button" className={styles['link']} onClick={onChange}>
+        Change<span className="visually-hidden">{PLACE_WORDS.confluence_page.change}</span>
+      </button>
+    </>
+  )
+}
+
 /** One of the card's three parts, from the pieces that belong to it. A part with nothing in it is left off. */
 function keyed(key: PartKey, pieces: readonly { readonly mark: Mark; readonly body: ReactNode }[]): Part[] {
   if (pieces.length === 0) return []
@@ -372,12 +435,14 @@ export type Phase = CardPhase
 
 /**
  * The set-up card, in the sketch's shape: what it understood as Watch, When and Then, a cross for each part it can't do, and one
- * question at a time. Every change is saved as a draft after a short pause, so Resume on Workflows reopens it. Set up makes the
+ * question at a time. Every change is saved as a draft after a short pause, so its row under Saved drafts on Home reopens it. Set up makes the
  * workflow as a draft, and the card goes on to build, test and turn it on.
  */
 /** `anyBlock` sits under the card while it is open, and goes with it once it is set up, dropped or no longer the live card. */
+const NO_PROJECTS: readonly string[] = []
+
 export function SetupCard({ start, anyBlock = null }: { start: CardStart; anyBlock?: ReactNode }) {
-  if (start.similar) return <AlreadyHave similar={start.similar} card={<SettingUp start={{ ...start, form: { ...start.form, name: secondName(start.form.name || start.similar.name) } }} anyBlock={anyBlock} />} />
+  if (start.similar) return <AlreadyHave similar={start.similar} card={<SettingUp start={start} anyBlock={anyBlock} />} />
   return <SettingUp start={start} anyBlock={anyBlock} />
 }
 
@@ -410,6 +475,8 @@ function SettingUp({ start, anyBlock }: { start: CardStart; anyBlock: ReactNode 
   const [owner] = useState(session.cacheScope)
   const [kept] = useState(memory.kept)
   const [form, setForm] = useState(kept?.form ?? start.form)
+  const [keeping, setKeeping] = useState<Keeping>(kept?.keeping ?? (start.offered === true ? 'unpicked' : 'keeps'))
+  const handOver = useHandOver()
   // A save names the draft before React draws the card again, so Set up and Never mind read the id here, not from the last drawing (#190).
   const draft = useRef(kept ? kept.draft : start.draftId)
   const [draftOrder] = useState(draftWrites)
@@ -435,7 +502,8 @@ function SettingUp({ start, anyBlock }: { start: CardStart; anyBlock: ReactNode 
   const library = useAgentCards()
   const me = useMe()
   const tools = useTools()
-  const projects = useJiraProjects().data ?? []
+  const projects = useJiraProjects().data ?? NO_PROJECTS
+  const teamProject = useTeamDefaults().data?.rows.find((row) => row.key === 'jira_project')?.value ?? null
   const latch = useLatch()
   const words = useErrorWords()
   const queryClient = useQueryClient()
@@ -475,6 +543,9 @@ function SettingUp({ start, anyBlock }: { start: CardStart; anyBlock: ReactNode 
   const problems = whenProblems(form.when)
   const timeText = whenSaid(form.when)
   const writes = writesOf(plan, kinds)
+  // The Approval step row stands wherever the Then row says each write waits, and only once there is a plan to lay it out.
+  const hasStep = plan?.kind === 'agents' && writes !== false
+  const removed = hasStep && stepRemoved(form)
   const repo = plan?.kind === 'agents' ? plan.agents.flatMap((agent) => agent.inputs.filter((input) => input.kind === 'github_repo').map((input) => valueOf(form, agent, input.name)))[0] : undefined
   const watched = useWatchlist({ enabled: repo !== undefined })
   const youRun = (repo && watched.data?.software.find((row) => row.source.ref.toLowerCase() === repo.toLowerCase())?.our_version) ?? null
@@ -491,17 +562,23 @@ function SettingUp({ start, anyBlock }: { start: CardStart; anyBlock: ReactNode 
       setForm((before) => (before.typed[REPO_CHOICE] === undefined ? chooseRepo(before, onlyMatch, true) : before))
     }
   }, [onlyMatch, form])
-  const latest = useRef({ form, plan: null as Planned | null, phase, live })
+  // The team's Jira project is filled in as a guess once the plan says a ticket is written. Change asks again and it stays asked.
   useEffect(() => {
-    latest.current = { form, plan: planQuery.data ? { task, answer: planQuery.data } : null, phase, live }
+    if (phase.kind !== 'open') return
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    setForm((before) => fillProjectDefault(before, plan, projects, teamProject))
+  }, [phase.kind, plan, projects, teamProject])
+  const latest = useRef({ form, plan: null as Planned | null, phase, live, keeping })
+  useEffect(() => {
+    latest.current = { form, plan: planQuery.data ? { task, answer: planQuery.data } : null, phase, live, keeping }
   })
 
   const persist = (onDone?: (saved: string) => void) => {
     const now = latest.current
-    if (now.phase.kind !== 'open' || settingUp.current || session.cacheScope() !== owner) return
+    if (now.phase.kind !== 'open' || settingUp.current || now.keeping !== 'keeps' || session.cacheScope() !== owner) return
     const saved = draft.current ?? newIdempotencyKey()
     draft.current = saved
-    memory.keep({ form: now.form, draft: saved, phase: now.phase })
+    memory.keep({ form: now.form, draft: saved, phase: now.phase, keeping: 'keeps' })
     draftOrder
       .saved(saveDraft.mutateAsync({ draftId: saved, draft: { content: draftContent(now.form, now.plan) } }))
       .then(
@@ -511,7 +588,7 @@ function SettingUp({ start, anyBlock }: { start: CardStart; anyBlock: ReactNode 
   }
 
   useEffect(() => {
-    memory.keep({ form, draft: draft.current, phase })
+    memory.keep({ form, draft: draft.current, phase, keeping })
   })
 
   const made = held.kind === 'creating' ? press.made : undefined
@@ -549,6 +626,21 @@ function SettingUp({ start, anyBlock }: { start: CardStart; anyBlock: ReactNode 
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
 
+  // Build it with any n8n block handed this request to the drafter: the card keeps nothing, and a save it made already goes, so the
+  // request leaves one draft, the drafted workflow.
+  const deleteSaved = deleteDraft.mutateAsync
+  useEffect(
+    () =>
+      handOver?.join(() => {
+        latest.current = { ...latest.current, keeping: 'handed_over' }
+        setKeeping('handed_over')
+        const saved = draft.current
+        draft.current = null
+        if (saved !== null) void draftOrder.afterSaves(() => deleteSaved(saved)).catch(() => undefined)
+      }),
+    [handOver, draftOrder, deleteSaved],
+  )
+
   const wasLive = useRef(live)
   useEffect(() => {
     if (wasLive.current && !live) persist()
@@ -566,6 +658,7 @@ function SettingUp({ start, anyBlock }: { start: CardStart; anyBlock: ReactNode 
 
   const edit = (next: (before: Form) => Form) => {
     dirty.current = true
+    setKeeping(picked)
     setForm(next)
   }
 
@@ -576,6 +669,14 @@ function SettingUp({ start, anyBlock }: { start: CardStart; anyBlock: ReactNode 
     focusNext.current = false
     const next = document.querySelector<HTMLElement>(`[data-card="${id}"] [data-mark="ask"] :is(button, input)`) ?? document.getElementById(`${id}-set-up`)
     next?.focus()
+  })
+
+  // Remove the step and Put it back swap for each other, so focus follows to the button that took its place.
+  const focusStep = useRef(false)
+  useEffect(() => {
+    if (!focusStep.current) return
+    focusStep.current = false
+    document.querySelector<HTMLElement>(`[data-card="${id}"] [data-step-button]`)?.focus()
   })
 
   const leaveOut = (index: number) => edit((before) => dropRow(before, index))
@@ -604,6 +705,7 @@ function SettingUp({ start, anyBlock }: { start: CardStart; anyBlock: ReactNode 
   const changePart = (index: number, text: string) => {
     const next = changeRow(form, index, text)
     dirty.current = true
+    setKeeping(picked)
     setForm(next)
     back.current = `${id}-chip-${index}`
     setEditing(null)
@@ -625,17 +727,24 @@ function SettingUp({ start, anyBlock }: { start: CardStart; anyBlock: ReactNode 
     const key = newIdempotencyKey()
     act({ type: 'set_up', key })
     latch.run((settled) => {
-      setUp(form, plan, draft.current, cards.current, {
-        savedCard: async (card) => (me.data ? savedCopyOf(await readCards(), me.data.id, card) : null),
-        saveCard: async (card) => (await saveCard.mutateAsync({ cardId: null, card })).card_id,
-        create: (body) => create.mutateAsync(body),
-        deleteDraft: (draftId) => draftOrder.afterSaves(() => deleteDraft.mutateAsync(draftId)),
-      })
+      setUp(
+        form,
+        plan,
+        draft.current,
+        cards.current,
+        {
+          savedCard: async (card) => (me.data ? savedCopyOf(await readCards(), me.data.id, card) : null),
+          saveCard: async (card) => (await saveCard.mutateAsync({ cardId: null, card })).card_id,
+          create: (body) => create.mutateAsync(body),
+          deleteDraft: (draftId) => draftOrder.afterSaves(() => deleteDraft.mutateAsync(draftId)),
+        },
+        !removed,
+      )
         .then(({ useCaseId, draftKept }) => {
           void queryClient.invalidateQueries({ queryKey: ['home'] })
           void queryClient.invalidateQueries({ queryKey: ['agent-cards'] })
           const newAgents = plan.agents.filter((agent) => agent.card.kind === 'drafted' && !(reused?.has(agent.index) ?? false)).map((agent) => agent.name)
-          memory.keep({ form, draft: null, phase: { kind: 'built', useCaseId, draftKept, newAgents } })
+          memory.keep({ form, draft: null, phase: { kind: 'built', useCaseId, draftKept, newAgents }, keeping })
           press.keep(key, { kind: 'built', useCaseId, draftKept, newAgents })
           if (params.get('draft') !== null) setParams({}, { replace: true })
         })
@@ -712,7 +821,7 @@ function SettingUp({ start, anyBlock }: { start: CardStart; anyBlock: ReactNode 
   const crosses = crossParts(
     form.marked.filter((part) => part.mark === 'cant'),
     { when: form.when, short: true },
-    (part) => (part.reason === 'cant_do' ? <AskTheTeam capability={part.text} starter={`I asked the Planner for: ${form.text}\n\nWhat it can't do yet: ${part.text}`} /> : null),
+    askTheTeamOfCant(form.text),
   )
 
   if (phase.kind === 'dropped')
@@ -730,10 +839,10 @@ function SettingUp({ start, anyBlock }: { start: CardStart; anyBlock: ReactNode 
   if (phase.kind === 'built')
     return (
       <div data-card={id}>
-        <Building useCaseId={phase.useCaseId} title={title} parts={[...frozenParts(form, plan, writes, youRun), ...crosses]} newAgents={phase.newAgents} draftKept={phase.draftKept} />
+        <Building useCaseId={phase.useCaseId} title={title} parts={[...frozenParts(form, plan, removed ? false : writes, youRun), ...crosses]} newAgents={phase.newAgents} draftKept={phase.draftKept} askedNoApproval={stepRemovedByWords(form)} />
       </div>
     )
-  if (!live) return <p className="muted">Saved as a draft. Open it from Workflows to carry on.</p>
+  if (!live) return <p className="muted">{SETTLED[keeping]}</p>
 
   const creating = phase.kind === 'creating'
   const asked = (words: string, body: ReactNode, qid = 'q') => (
@@ -831,6 +940,10 @@ function SettingUp({ start, anyBlock }: { start: CardStart; anyBlock: ReactNode 
     focusNext.current = true
     edit((before) => chooseRepo(before, ''))
   }
+  const changeStep = () => {
+    focusStep.current = true
+    edit((before) => removeStep(before, !stepRemoved(before)))
+  }
   const chooseGithub = (repo: string) => {
     focusNext.current = true
     edit((before) => chooseRepo(before, repo))
@@ -850,6 +963,7 @@ function SettingUp({ start, anyBlock }: { start: CardStart; anyBlock: ReactNode 
             <button type="button" className={styles['link']} onClick={reopenProject}>
               Change<span className="visually-hidden"> the Jira project</span>
             </button>
+            {isDefaultProject(form) ? <span className={styles['pnote']}>{FROM_TEAM_DEFAULT}</span> : null}
           </>
         ),
       }
@@ -913,11 +1027,18 @@ function SettingUp({ start, anyBlock }: { start: CardStart; anyBlock: ReactNode 
           input.kind === 'jira_project' ? (
             <KeyAsk labelId={`${id}-q-input`} kind="jira_project" picks={projectPicks(now.choices ?? [])} other="Another project" boxLabel={PROJECT_BOX} onChoose={chooseJira} />
           ) : (
-            <KeyAsk labelId={`${id}-q-input`} kind="github_repo" picks={[]} other="Another repository" boxLabel="Repository, as owner/name" hint={REPO_HINT} onChoose={chooseGithub} />
+            <PlaceAsk kind="github_repo" labelId={`${id}-q-input`} onChoose={chooseGithub} />
           ),
           'q-input',
         ),
       }
+    }
+    if (input.kind === 'confluence_page') {
+      const own = valueKey(agent.index, input.name)
+      if (now !== null) return { mark: 'ask', body: asked(now.words, <PlaceAsk kind="confluence_page" labelId={`${id}-q-input`} onChoose={(page) => edit((before) => ({ ...before, typed: { ...before.typed, [own]: page } }))} />, 'q-input') }
+      const page = valueOf(form, agent, input.name)
+      if (valueProblem(input.kind, page) !== null) return { mark: 'later', body: <span className="muted">{`${input.name}: ${ASKED_NEXT.toLowerCase()}`}</span> }
+      return { mark: 'ok', body: <PageDone value={page} onChange={() => edit((before) => ({ ...before, typed: { ...before.typed, [own]: '' } }))} /> }
     }
     const fieldId = `${id}-value-${String(agent.index)}-${input.name.toLowerCase().replace(/[^a-z0-9]+/g, '-')}`
     const key = valueKey(agent.index, input.name)
@@ -1025,15 +1146,32 @@ function SettingUp({ start, anyBlock }: { start: CardStart; anyBlock: ReactNode 
                 <button type="button" className={styles['link']} onClick={reopenProject}>
                   Change<span className="visually-hidden"> the Jira project</span>
                 </button>
+                {isDefaultProject(form) ? <span className={styles['pnote']}>{FROM_TEAM_DEFAULT}</span> : null}
               </>
             ),
           },
         ]
       : []
+  const stepRows =
+    hasStep
+      ? approvalStepParts([
+          {
+            key: '0',
+            kept: !removed,
+            words: stepWords(form),
+            action: (
+              <button type="button" className={styles['link']} data-step-button onClick={changeStep}>
+                {removed ? PUT_IT_BACK : REMOVE_THE_STEP}
+              </button>
+            ),
+          },
+        ])
+      : []
   const parts: Part[] = [
     ...keyed('Watch', [...rowPieces('Watch'), ...repoPiece, ...dayPieces, ...inputPieces('Watch'), ...(youRun ? [{ mark: 'ok' as const, body: <span className={styles['pnote']}>You run {youRun}</span> }] : [])]),
     ...keyed('When', [whenPiece]),
-    ...keyed('Then', [...rowPieces('Then'), ...projectPiece, ...inputPieces('Then'), ...(writes === false ? [] : [{ mark: 'ok' as const, body: <span className={styles['after']}>{EACH_TICKET_WAITS}</span> }])]),
+    ...keyed('Then', [...rowPieces('Then'), ...projectPiece, ...inputPieces('Then'), ...(writes === false || stepRemoved(form) ? [] : [{ mark: 'ok' as const, body: <span className={styles['after']}>{EACH_TICKET_WAITS}</span> }])]),
+    ...stepRows,
     ...crosses,
   ]
   const asks = left.choices.length > 0

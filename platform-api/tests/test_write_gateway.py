@@ -19,6 +19,7 @@ from platform_api.orchestration.store import RunRecord, Store
 from platform_api.orchestration.write_actions import (
     NOT_TRIED,
     AuthorizedWrite,
+    DeployedBy,
     Made,
     MadeBefore,
     NotMade,
@@ -87,7 +88,7 @@ class BlockingConnector:
         return None
 
 
-THE_RUN = WritingRun(SPEC.use_case_id, test=False)
+THE_RUN = WritingRun(SPEC.use_case_id, test=False, standing=DeployedBy(BOB, unasked=False))
 
 
 def authorized(

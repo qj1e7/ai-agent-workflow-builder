@@ -1,7 +1,9 @@
+import ipaddress
 import re
 from collections.abc import Mapping
 from dataclasses import dataclass, field
-from typing import Literal
+from datetime import timedelta
+from typing import Final, Literal
 from urllib.parse import urlsplit
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
@@ -99,20 +101,22 @@ PRACTICE_JIRA_PROJECT = "MOCK"
 
 
 type KeySystem = Literal["jira", "github", "slack"]
-"""The systems the platform makes a key in n8n for, so n8n's own blocks can read them or post to
-them (ADR 0045). Teams, Outlook and Gmail have none: see orchestration/n8n_credentials.py."""
+"""The systems whose key Key Vault can give through the platform's settings, the N8N_KEY_ secrets.
+Each becomes that system's System key at start, unless an Operator added the system on Settings,
+Systems (DG9, orchestration/n8n_credentials.py)."""
 
 
 @dataclass(frozen=True)
 class N8nKey:
-    """One key the platform makes in n8n for n8n's own blocks, from what Key Vault holds."""
+    """One key Key Vault gives through the platform's settings, which becomes a System key."""
 
     kind: str
     """n8n's credential type, such as slackApi."""
     data: Mapping[str, str] = field(repr=False)
     """What n8n keeps for it, the secret included."""
     asks: str
-    """Where the platform asks the system what the key may do, before it makes the key."""
+    """Where platform-api calls the system with the key itself, such as Slack's channel list.
+    Deploy records keep it as the address of a system whose key holds none."""
 
 
 @dataclass(frozen=True)
@@ -130,9 +134,36 @@ class SimulationSettings:
 
     url: str
     start_secret: str = field(repr=False)
+    sandbox_secret: str = field(repr=False)
+    """SANDBOX_ROUTES_SECRET, which signs the gateway's routes for drafts' copies and Operators'
+    accounts in the sandbox n8n (ADR 0058). Only platform-api and the gateway hold it, never the
+    sandbox n8n, whose editor people sign in to."""
     uses_model: bool = False
     """SIMULATION_MODEL. Off, code's six templates run and no model is asked. On, the scenario
     writer writes the scenarios and the explainer explains each failure, both paid calls."""
+    editor_url: str | None = None
+    """SANDBOX_EDITOR_URL, where people open the sandbox n8n's editor, such as
+    http://sandbox.localhost:5690 (ADR 0058, decision 3). Each password link the gateway answers is
+    shown at this address. Unset, nobody edits in n8n here."""
+
+
+PLATFORM_API_PORT = 8000
+"""The port everyone else calls platform-api on, as its image and Container Apps' ingress name
+it."""
+
+
+@dataclass(frozen=True)
+class BlocksApi:
+    """WAB_API_URL, where n8n's blocks call platform-api, the same value n8n has (DG-NET).
+    platform-api also listens on its port, and answers there only what n8n calls (n8n_door)."""
+
+    url: str
+    host: str
+    port: int
+    own_network: bool = False
+    """WAB_API_OWN_NETWORK=true, as compose sets it: the host is platform-api's own name on a
+    network it shares with n8n alone, so it must resolve to an address of platform-api's own.
+    Unset on Container Apps, where the host is the environment's name for platform-api."""
 
 
 @dataclass(frozen=True)
@@ -144,6 +175,10 @@ class LangfuseSettings:
     secret_key: str = field(repr=False)
     environment: str | None = None
     """LANGFUSE_TRACING_ENVIRONMENT, sent with each score. Unset, Langfuse uses its default."""
+
+
+N8N_EXECUTION_AGE = timedelta(hours=336)
+"""n8n 2.42.6's EXECUTIONS_DATA_MAX_AGE when unset."""
 
 
 @dataclass(frozen=True)
@@ -165,6 +200,13 @@ class Settings:
     Unset keeps the practice copy."""
     tell_email_to: tuple[str, ...] = ()
     """TELL_EMAIL_TO, the team's fixed email list that every Tell emails."""
+    teams_flow_hosts: frozenset[str] = frozenset()
+    """TEAMS_FLOW_HOSTS, the whole host names of the team's own Power Automate environment, which
+    an address saved on Settings must be on (ADR 0063, section 3). No default: while it is empty,
+    no address can be saved there, and the addresses above keep working."""
+    tell_email_domains: frozenset[str] = frozenset()
+    """TELL_EMAIL_DOMAINS, the domains the email list saved on Settings may hold. Empty, they are
+    the domains of people who signed in through the organisation's sign-in (ADR 0063)."""
     settings_encryption_key: str | None = field(default=None, repr=False)
     first_people: FirstPeople | None = None
     activity_reader: ActivityReader = "postgres"
@@ -185,13 +227,6 @@ class Settings:
     n8n_owner: N8nOwner | None = None
     """N8N_OWNER_EMAIL and N8N_OWNER_PASSWORD. Without them the platform lays no workflow out
     in n8n, and new use cases run on the shared n8n workflow."""
-    n8n_staff_access: bool = False
-    """N8N_STAFF_ACCESS. Off, the platform makes no staff n8n account and opens no workflow in
-    n8n (ENGINE-PLAN 2.9, M5). On, it still waits for a bootstrap that proved n8n's blocks and
-    guards (ADR 0051)."""
-    n8n_editor_url: str | None = None
-    """N8N_EDITOR_URL, where people open n8n's editor, as ADR 0034's n8n_editor_url output. Each
-    password link n8n makes is shown at this address."""
     n8n_keys: Mapping[KeySystem, N8nKey] = field(default_factory=dict[KeySystem, N8nKey])
     """The keys the platform makes in n8n for n8n's own blocks, from the N8N_KEY_ settings. A
     system with none set has no key, so its blocks never pass the check."""
@@ -208,6 +243,21 @@ class Settings:
     """FIX_MODEL. Off, nobody can start Fix it for me (ADR 0055), so its coordinator makes no paid
     call. On, an Operator may ask for a fix on a stopped run. The coordinator holds each fix to
     $2 in the runtime, and platform-api to one Scenario writer call and 4 explainer calls."""
+    blocks_api: BlocksApi | None = None
+    """WAB_API_URL. Without it platform-api listens only on PLATFORM_API_PORT, and n8n calls it
+    there, as before DG-NET."""
+    private_system_hosts: tuple[str, ...] = ()
+    """PRIVATE_SYSTEM_HOSTS, the host names of systems on a private network, such as DevNet, that
+    workflows may reach. Settings, Systems lets a database there be added (the Fable review of
+    DG9, M2), and the DevNet move gives n8n the same names in N8N_SSRF_ALLOWED_HOSTNAMES."""
+    n8n_execution_age: timedelta = N8N_EXECUTION_AGE
+    """EXECUTIONS_DATA_MAX_AGE, in hours, as n8n reads it: how long n8n keeps an execution, and
+    so how long the platform keeps its copy of an ended test run's execution it deleted in n8n
+    (ADR 0061, amended 6 Dec 2026, B1). n8n's own default, 336, when unset."""
+    platform_services: tuple[str, ...] = ()
+    """PLATFORM_SERVICES, the names of the stack's other services that no setting names, such
+    as the Portal and Langfuse's stores, so the platform's own addresses hold them too (DG-NET).
+    scripts/n8n-guards.sh checks it names every service that shares a network with n8n."""
 
 
 def _required(env: Mapping[str, str], name: str) -> str:
@@ -285,8 +335,45 @@ def tell_email_from_env(env: Mapping[str, str], flow_set: bool) -> tuple[str, ..
         if not (at and local and "." in domain) or any(c.isspace() or c == ";" for c in email):
             raise ConfigError(f"{email!r} in TELL_EMAIL_TO is not an email.")
     if flow_set and not emails:
-        raise ConfigError("TEAMS_TELL_WEBHOOK_URL needs TELL_EMAIL_TO, the team's email list.")
+        raise ConfigError("TEAMS_TELL_WEBHOOK_URL needs TELL_EMAIL_TO, the team’s email list.")
     return emails
+
+
+_HOST_LABEL = re.compile(r"[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?")
+
+
+def _whole_host(name: str) -> bool:
+    """A host name of at least two labels, with no ending, port, path or wildcard."""
+    labels = name.split(".")
+    return len(labels) >= 2 and all(_HOST_LABEL.fullmatch(label) for label in labels)
+
+
+def teams_flow_hosts_from_env(env: Mapping[str, str]) -> frozenset[str]:
+    """Whole host names, matched exactly, never an ending that every tenant shares (ADR 0063,
+    section 3, step 2). A name every Power Automate customer shares is refused too."""
+    hosts = [h.strip().lower() for h in env.get("TEAMS_FLOW_HOSTS", "").split(",") if h.strip()]
+    for host in hosts:
+        if not _whole_host(host) or host in SHARED_FLOW_HOSTS:
+            raise ConfigError(
+                f"{host!r} in TEAMS_FLOW_HOSTS is not one whole host. Name the host of the team’s "
+                "own Power Automate environment, such as "
+                "<environment id>.<nn>.environment.api.powerplatform.com."
+            )
+    return frozenset(hosts)
+
+
+SHARED_FLOW_HOSTS: Final = frozenset(
+    {"environment.api.powerplatform.com", "api.powerplatform.com", "logic.azure.com", "azure.com"}
+)
+"""Endings every Power Automate and Logic Apps customer shares, so never a team's own host."""
+
+
+def tell_email_domains_from_env(env: Mapping[str, str]) -> frozenset[str]:
+    domains = [d.strip().lower() for d in env.get("TELL_EMAIL_DOMAINS", "").split(",") if d.strip()]
+    for domain in domains:
+        if not _whole_host(domain):
+            raise ConfigError(f"{domain!r} in TELL_EMAIL_DOMAINS is not a domain.")
+    return frozenset(domains)
 
 
 def max_body_bytes_from_env(env: Mapping[str, str]) -> int:
@@ -311,25 +398,6 @@ def practice_systems_from_env(env: Mapping[str, str]) -> bool:
             return False
         case other:
             raise ConfigError(f"PRACTICE_SYSTEMS takes on or off, not {other!r}.")
-
-
-def n8n_staff_access_from_env(env: Mapping[str, str]) -> bool:
-    match env.get("N8N_STAFF_ACCESS", "").strip().lower() or "off":
-        case "on":
-            return True
-        case "off":
-            return False
-        case other:
-            raise ConfigError(f"N8N_STAFF_ACCESS takes on or off, not {other!r}.")
-
-
-def n8n_editor_url_from_env(env: Mapping[str, str]) -> str | None:
-    raw = env.get("N8N_EDITOR_URL", "").strip().rstrip("/")
-    if not raw:
-        return None
-    if urlsplit(raw).scheme not in ("http", "https") or not urlsplit(raw).hostname:
-        raise ConfigError(f"N8N_EDITOR_URL must be an http or https address, not {raw!r}.")
-    return raw
 
 
 def watchlist_jira_project_from_env(env: Mapping[str, str]) -> str:
@@ -503,9 +571,15 @@ def _secret(env: Mapping[str, str], name: str) -> str | None:
 def n8n_keys_from_env(env: Mapping[str, str], jira: JiraSettings) -> dict[KeySystem, N8nKey]:
     """Each N8N_KEY_ secret comes from Key Vault on Azure, and from deploy/.env or the e2e
     overlay elsewhere. The Jira key reads the platform's Jira unless N8N_KEY_JIRA_URL names
-    another, as the same flavor."""
+    another, as the same flavor. Every Jira block in n8n can use it, so it is never the JIRA_
+    writer's token, which only the write connector holds (the Fable review of DG13, minor 1)."""
     keys: dict[KeySystem, N8nKey] = {}
     if (token := _secret(env, "N8N_KEY_JIRA_TOKEN")) is not None:
+        if token == jira.token:
+            raise ConfigError(
+                "N8N_KEY_JIRA_TOKEN is JIRA_API_TOKEN, the account that makes approved changes. "
+                "Give n8n a Jira account that can only read, or leave N8N_KEY_JIRA_TOKEN empty."
+            )
         raw = env.get("N8N_KEY_JIRA_URL", "").strip() or jira.base_url
         if raw is None:
             raise ConfigError("N8N_KEY_JIRA_TOKEN is set, so set N8N_KEY_JIRA_URL too.")
@@ -553,16 +627,6 @@ def langfuse_from_env(env: Mapping[str, str]) -> LangfuseSettings | None:
     return LangfuseSettings(base_url, public_key, secret_key, environment)
 
 
-def staff_access_from_env(env: Mapping[str, str], owner: N8nOwner | None) -> bool:
-    on = n8n_staff_access_from_env(env)
-    if on and (owner is None or not env.get("SETTINGS_ENCRYPTION_KEY")):
-        raise ConfigError(
-            "N8N_STAFF_ACCESS=on needs N8N_OWNER_EMAIL and N8N_OWNER_PASSWORD, which make each "
-            "person's n8n account, and SETTINGS_ENCRYPTION_KEY, which seals their password link."
-        )
-    return on
-
-
 def settings_from_env(env: Mapping[str, str]) -> Settings:
     auth = auth_config(env)
     n8n_owner = n8n_owner_from_env(env)
@@ -591,6 +655,8 @@ def settings_from_env(env: Mapping[str, str]) -> Settings:
         teams_requests_webhook_url=teams_webhook_from_env(env, "TEAMS_REQUESTS_WEBHOOK_URL"),
         teams_tell_webhook_url=tell_flow,
         tell_email_to=tell_email_from_env(env, tell_flow is not None),
+        teams_flow_hosts=teams_flow_hosts_from_env(env),
+        tell_email_domains=tell_email_domains_from_env(env),
         settings_encryption_key=env.get("SETTINGS_ENCRYPTION_KEY") or None,
         activity_reader=activity_reader_from_env(env, cosmos),
         cosmos=cosmos,
@@ -604,14 +670,91 @@ def settings_from_env(env: Mapping[str, str]) -> Settings:
         node_key=env.get("WAB_NODE_KEY", "").strip() or None,
         start_secret=env.get("WAB_START_SECRET", "").strip() or None,
         n8n_owner=n8n_owner,
-        n8n_staff_access=staff_access_from_env(env, n8n_owner),
-        n8n_editor_url=n8n_editor_url_from_env(env),
         n8n_keys=n8n_keys_from_env(env, jira),
         langfuse=langfuse_from_env(env),
         trace_pseudonym_key=_secret(env, "TRACE_PSEUDONYM_KEY"),
-        simulation=simulation_from_env(env),
+        simulation=simulation_with_its_editor(env),
         fix_model=fix_model_from_env(env),
+        blocks_api=blocks_api_from_env(env),
+        platform_services=platform_services_from_env(env),
+        private_system_hosts=private_system_hosts_from_env(env),
+        n8n_execution_age=n8n_execution_age_from_env(env),
     )
+
+
+def n8n_execution_age_from_env(env: Mapping[str, str]) -> timedelta:
+    raw = env.get("EXECUTIONS_DATA_MAX_AGE", "").strip()
+    if not raw:
+        return N8N_EXECUTION_AGE
+    if not raw.isdigit() or int(raw) < 1:
+        raise ConfigError(f"EXECUTIONS_DATA_MAX_AGE is a number of hours, not {raw!r}.")
+    return timedelta(hours=int(raw))
+
+
+_SERVICE_NAME = re.compile(r"[a-z0-9][a-z0-9_.-]*")
+
+
+def platform_services_from_env(env: Mapping[str, str]) -> tuple[str, ...]:
+    names = [name.strip().lower() for name in env.get("PLATFORM_SERVICES", "").split(",")]
+    for name in names:
+        if name and not _SERVICE_NAME.fullmatch(name):
+            raise ConfigError(f"PLATFORM_SERVICES names services by host name, not {name!r}.")
+    return tuple(sorted({name for name in names if name}))
+
+
+_HOST_NAME = re.compile(r"[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)*")
+
+
+def private_system_hosts_from_env(env: Mapping[str, str]) -> tuple[str, ...]:
+    names = [name.strip().lower() for name in env.get("PRIVATE_SYSTEM_HOSTS", "").split(",")]
+    for name in names:
+        if name and (not _HOST_NAME.fullmatch(name) or name.replace(".", "").isdigit()):
+            # A name, never an address or a range: n8n's N8N_SSRF_ALLOWED_HOSTNAMES takes names.
+            raise ConfigError(
+                f"PRIVATE_SYSTEM_HOSTS names each system by its host name, not {name!r}."
+            )
+    return tuple(sorted({name for name in names if name}))
+
+
+def blocks_api_from_env(env: Mapping[str, str]) -> BlocksApi | None:
+    raw = env.get("WAB_API_URL", "").strip()
+    if not raw:
+        return None
+    parts = urlsplit(raw)
+    try:
+        port = parts.port
+    except ValueError:
+        port = None
+    if (
+        parts.scheme != "http"
+        or not parts.hostname
+        or port is None
+        or port == PLATFORM_API_PORT
+        or parts.path.strip("/")
+        or parts.query
+        or parts.fragment
+        or parts.username
+        or parts.password
+    ):
+        raise ConfigError(
+            "WAB_API_URL must be plain http, with a host and a port of its own, not "
+            f"{PLATFORM_API_PORT}, and nothing after it, such as http://blocks-api:8001, "
+            f"not {raw!r}."
+        )
+    own = env.get("WAB_API_OWN_NETWORK", "").strip()
+    if own not in ("", "true"):
+        raise ConfigError(f"WAB_API_OWN_NETWORK takes true or nothing, not {own!r}.")
+    return BlocksApi(raw.rstrip("/"), parts.hostname, port, own_network=own == "true")
+
+
+def simulation_with_its_editor(env: Mapping[str, str]) -> SimulationSettings | None:
+    simulation = simulation_from_env(env)
+    if simulation is not None and simulation.editor_url and not env.get("SETTINGS_ENCRYPTION_KEY"):
+        raise ConfigError(
+            "SANDBOX_EDITOR_URL needs SETTINGS_ENCRYPTION_KEY, which seals each person’s "
+            "password link for the sandbox n8n."
+        )
+    return simulation
 
 
 def simulation_from_env(env: Mapping[str, str]) -> SimulationSettings | None:
@@ -624,19 +767,83 @@ def simulation_from_env(env: Mapping[str, str]) -> SimulationSettings | None:
             uses_model = False
         case other:
             raise ConfigError(f"SIMULATION_MODEL takes on or off, not {other!r}.")
-    if not raw_url and secret is None:
+    if not raw_url and secret is None and _secret(env, "SANDBOX_ROUTES_SECRET") is None:
         if uses_model:
             raise ConfigError("SIMULATION_MODEL=on needs SIMULATION_URL and its start secret.")
+        if env.get("SANDBOX_EDITOR_URL", "").strip():
+            raise ConfigError(
+                "SANDBOX_EDITOR_URL needs SIMULATION_URL, as the sandbox n8n is reached only "
+                "through the simulation gateway."
+            )
         return None
-    if not raw_url or secret is None:
-        raise ConfigError("SIMULATION_URL and SIMULATION_START_SECRET go together.")
-    if len(secret) < SHORTEST_START_SECRET:
+    sandbox_secret = _secret(env, "SANDBOX_ROUTES_SECRET")
+    if not raw_url or secret is None or sandbox_secret is None:
         raise ConfigError(
-            f"SIMULATION_START_SECRET needs at least {SHORTEST_START_SECRET} characters. "
-            "Run deploy/make-env.sh for a new one."
+            "SIMULATION_URL, SIMULATION_START_SECRET and SANDBOX_ROUTES_SECRET go together."
+        )
+    for name, value in (
+        ("SIMULATION_START_SECRET", secret),
+        ("SANDBOX_ROUTES_SECRET", sandbox_secret),
+    ):
+        if len(value) < SHORTEST_START_SECRET:
+            raise ConfigError(
+                f"{name} needs at least {SHORTEST_START_SECRET} characters. "
+                "Run deploy/make-env.sh for a new one."
+            )
+    if sandbox_secret == secret:
+        raise ConfigError(
+            "SANDBOX_ROUTES_SECRET must differ from SIMULATION_START_SECRET, which the sandbox "
+            "n8n holds. Run deploy/make-env.sh for a new one."
         )
     url = _stack_or_https("SIMULATION_URL", raw_url)
-    return SimulationSettings(url, secret, uses_model)
+    return SimulationSettings(url, secret, sandbox_secret, uses_model, sandbox_editor_url(env))
+
+
+def sandbox_editor_off_warning(settings: Settings) -> str | None:
+    """Said once at start when the sandbox is linked but has no editor address, so nobody can edit
+    a draft in n8n. That is a valid mode, so it is a warning and not a refusal."""
+    simulation = settings.simulation
+    if simulation is None or simulation.editor_url:
+        return None
+    return (
+        "Editing in the sandbox is off: SIMULATION_URL is set but SANDBOX_EDITOR_URL is empty, so "
+        "Settings shows no password link and nobody can open a draft in n8n. Set "
+        "SANDBOX_EDITOR_URL (http://sandbox.localhost:5690 on a laptop) and restart platform-api "
+        "to turn it on. scripts/local-up.sh checks this."
+    )
+
+
+SHARED_HOSTS = ("localhost", "localhost.localdomain")
+"""Names another of the machine's services answers at, whose cookies a browser would send to the
+sandbox editor too, as it sends a name's cookies whatever the port."""
+
+
+def sandbox_editor_url(env: Mapping[str, str]) -> str | None:
+    """The sandbox editor's own address. Its host is a name of its own, never localhost or an IP
+    address, so a browser keeps its sign-in apart from the real n8n's on the same machine."""
+    raw = env.get("SANDBOX_EDITOR_URL", "").strip().rstrip("/")
+    if not raw:
+        return None
+    parts = urlsplit(raw)
+    host = (parts.hostname or "").lower()
+    if parts.scheme not in ("http", "https") or not host or parts.path or parts.query:
+        raise ConfigError(
+            f"SANDBOX_EDITOR_URL must be an http or https address with no path, not {raw!r}."
+        )
+    if host in SHARED_HOSTS or _is_ip_address(host):
+        raise ConfigError(
+            "SANDBOX_EDITOR_URL needs a host name of its own, such as sandbox.localhost, so a "
+            "browser never sends it the real n8n’s sign-in for localhost or an IP address."
+        )
+    return raw
+
+
+def _is_ip_address(host: str) -> bool:
+    try:
+        ipaddress.ip_address(host)
+    except ValueError:
+        return False
+    return True
 
 
 def fix_model_from_env(env: Mapping[str, str]) -> bool:

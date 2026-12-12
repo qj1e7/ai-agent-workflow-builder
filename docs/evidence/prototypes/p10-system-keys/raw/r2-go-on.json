@@ -1,0 +1,151 @@
+{
+ "rows": {
+  "403 | Always Output Data": {
+   "execution": "72",
+   "next_block_ran": false,
+   "record_calls": 1,
+   "record_said": "This version failed the check.",
+   "status": "error"
+  },
+  "403 | Always Output Data and On Error: continue": {
+   "execution": "73",
+   "next_block_ran": true,
+   "record_calls": 1,
+   "record_said": "This version failed the check.",
+   "status": "success"
+  },
+  "403 | Continue On Fail (old setting)": {
+   "execution": "71",
+   "next_block_ran": true,
+   "record_calls": 1,
+   "record_said": "This version failed the check.",
+   "status": "success"
+  },
+  "403 | On Error: continue (error output), wired on": {
+   "execution": "70",
+   "next_block_ran": true,
+   "record_calls": 1,
+   "record_said": "This version failed the check.",
+   "status": "success"
+  },
+  "403 | On Error: continue (regular output)": {
+   "execution": "69",
+   "next_block_ran": true,
+   "record_calls": 1,
+   "record_said": "This version failed the check.",
+   "status": "success"
+  },
+  "403 | Retry On Fail": {
+   "execution": "74",
+   "next_block_ran": false,
+   "record_calls": 2,
+   "record_said": "This version failed the check.",
+   "status": "error"
+  },
+  "403 | none": {
+   "execution": "68",
+   "next_block_ran": false,
+   "record_calls": 1,
+   "record_said": "This version failed the check.",
+   "status": "error"
+  },
+  "409 | Always Output Data": {
+   "execution": "79",
+   "next_block_ran": false,
+   "record_calls": 1,
+   "record_said": "The run has stopped, or another execution carries it",
+   "status": "error"
+  },
+  "409 | Always Output Data and On Error: continue": {
+   "execution": "80",
+   "next_block_ran": true,
+   "record_calls": 1,
+   "record_said": "The run has stopped, or another execution carries it",
+   "status": "success"
+  },
+  "409 | Continue On Fail (old setting)": {
+   "execution": "78",
+   "next_block_ran": true,
+   "record_calls": 1,
+   "record_said": "The run has stopped, or another execution carries it",
+   "status": "success"
+  },
+  "409 | On Error: continue (error output), wired on": {
+   "execution": "77",
+   "next_block_ran": true,
+   "record_calls": 1,
+   "record_said": "The run has stopped, or another execution carries it",
+   "status": "success"
+  },
+  "409 | On Error: continue (regular output)": {
+   "execution": "76",
+   "next_block_ran": true,
+   "record_calls": 1,
+   "record_said": "The run has stopped, or another execution carries it",
+   "status": "success"
+  },
+  "409 | Retry On Fail": {
+   "execution": "81",
+   "next_block_ran": false,
+   "record_calls": 2,
+   "record_said": "The run has stopped, or another execution carries it",
+   "status": "error"
+  },
+  "409 | none": {
+   "execution": "75",
+   "next_block_ran": false,
+   "record_calls": 1,
+   "record_said": "The run has stopped, or another execution carries it",
+   "status": "error"
+  },
+  "stop | Always Output Data": {
+   "execution": "86",
+   "next_block_ran": true,
+   "record_calls": 1,
+   "record_said": "passed an item on",
+   "status": "success"
+  },
+  "stop | Always Output Data and On Error: continue": {
+   "execution": "87",
+   "next_block_ran": true,
+   "record_calls": 1,
+   "record_said": "passed an item on",
+   "status": "success"
+  },
+  "stop | Continue On Fail (old setting)": {
+   "execution": "85",
+   "next_block_ran": false,
+   "record_calls": 1,
+   "record_said": "passed nothing on",
+   "status": "success"
+  },
+  "stop | On Error: continue (error output), wired on": {
+   "execution": "84",
+   "next_block_ran": false,
+   "record_calls": 1,
+   "record_said": "passed nothing on",
+   "status": "success"
+  },
+  "stop | On Error: continue (regular output)": {
+   "execution": "83",
+   "next_block_ran": false,
+   "record_calls": 1,
+   "record_said": "passed nothing on",
+   "status": "success"
+  },
+  "stop | Retry On Fail": {
+   "execution": "88",
+   "next_block_ran": false,
+   "record_calls": 1,
+   "record_said": "passed nothing on",
+   "status": "success"
+  },
+  "stop | none": {
+   "execution": "82",
+   "next_block_ran": false,
+   "record_calls": 1,
+   "record_said": "passed nothing on",
+   "status": "success"
+  }
+ }
+}

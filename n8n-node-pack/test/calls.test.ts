@@ -6,6 +6,7 @@ import { AskForYes } from '../src/nodes/AskForYes.node';
 import { MakeApprovedChanges } from '../src/nodes/MakeApprovedChanges.node';
 import { ProposeChange } from '../src/nodes/ProposeChange.node';
 import { Read } from '../src/nodes/Read.node';
+import { RecordTheRun } from '../src/nodes/RecordTheRun.node';
 import { ReportFailure } from '../src/nodes/ReportFailure.node';
 import { Tell } from '../src/nodes/Tell.node';
 import { API_URL, FakeApi, NODE_KEY, RESUME_URL, executeContext, setEnv } from './fake';
@@ -35,6 +36,13 @@ interface Case {
 
 // Each block's own fields, plus the fixed ones every call carries. Nothing else may be sent.
 const CASES: Record<string, Case> = {
+  'Record the run': {
+    node: new RecordTheRun(),
+    path: 'calls/record',
+    params: {},
+    sends: { ...FIXED },
+    answer: { goes_on: true },
+  },
   Read: {
     node: new Read(),
     path: 'calls/read',
@@ -69,11 +77,12 @@ const CASES: Record<string, Case> = {
     },
     answer: {},
   },
-  'Ask for approval': {
+  'Ask an Approver': {
     node: new AskForYes(),
     path: 'calls/ask',
     params: {},
-    sends: { ...FIXED, resume_url: RESUME_URL },
+    // What the run brought to the step, from the item upstream, which the Approvers read in full.
+    sends: { ...FIXED, resume_url: RESUME_URL, items: [{ from: 'upstream' }] },
     answer: { status: 'waiting', request_id: 'req-1' },
   },
   'Make the approved changes': {

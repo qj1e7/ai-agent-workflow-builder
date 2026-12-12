@@ -55,7 +55,7 @@ def certificates(ca_dir: Path, keys_dir: Path) -> tuple[Path, Path]:
     """A certificate authority, written to ca_dir/ca.pem for n8n to trust, and slack.com's
     certificate signed by it. Made fresh at each start, so nothing secret is kept anywhere."""
     now = datetime.now(UTC)
-    ca_key = ec.generate_private_key(ec.SECP256R1())
+    ca_key = ec.generate_private_key(ec.SECP384R1())
     ca_name = x509.Name([x509.NameAttribute(NameOID.COMMON_NAME, "e2e mock Slack CA")])
     ca = (
         x509.CertificateBuilder()
@@ -73,7 +73,7 @@ def certificates(ca_dir: Path, keys_dir: Path) -> tuple[Path, Path]:
         .add_extension(x509.SubjectKeyIdentifier.from_public_key(ca_key.public_key()), False)
         .sign(ca_key, hashes.SHA256())
     )
-    key = ec.generate_private_key(ec.SECP256R1())
+    key = ec.generate_private_key(ec.SECP384R1())
     leaf = (
         x509.CertificateBuilder()
         .subject_name(x509.Name([x509.NameAttribute(NameOID.COMMON_NAME, HOST)]))

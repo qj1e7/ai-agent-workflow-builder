@@ -22,8 +22,6 @@ from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any, Literal, Protocol, cast
 
-import httpx
-
 from platform_api.db import Database, json
 from platform_api.monitoring import PLATFORM, PendingEvent, ToldData, ToldStatus
 from platform_api.orchestration.runs import (
@@ -55,12 +53,12 @@ type TellWhere = Literal["channel", "email", "both"]
 type TellWhat = Literal["result", "only_when_something_to_report"]
 type TellStatus = ToldStatus | Literal["sending"]
 
-FALLBACK = "A notice from AI Workflow Builder."
-SIGN_OFF = "A notice from AI Workflow Builder. It asks for nothing."
+SIGN_OFF = "From AI Workflow Builder. No action needed."
+"""How every notice says where it comes from: its card's last line and fallback, and its email."""
 SUBJECT_LIMIT = 200
 LABEL_LIMIT = 200
-THE_LIST = "the team's list"
-MADE = "Made after approval"
+THE_LIST = "the team’s list"
+MADE = "Made"
 DECLINED = "Declined. Nothing was written."
 OPEN_THE_RUN = "Open the run in AI Workflow Builder"
 
@@ -137,7 +135,8 @@ def notice_parts(results: Sequence[BlockResult]) -> tuple[NoticePart, ...]:
 
 
 def made_parts(made: Sequence[WriteDone]) -> tuple[NoticePart, ...]:
-    """What the write gateway made after a yes, from its own records. A Tell names no other
+    """What the write gateway made, from its own records, after a yes or with none on each run
+    where the deploy record asks for none (DG7). A Tell names no other
     change, so it never claims one the gateway did not make."""
     if not made:
         return ()
@@ -222,7 +221,7 @@ def _card(
         body.append(TextBlock(text=said))
     body.append(TextBlock(text=SIGN_OFF))
     return AdaptiveCard(
-        fallbackText=FALLBACK, body=body, actions=[OpenUrl(title=OPEN_IN, url=link)]
+        fallbackText=SIGN_OFF, body=body, actions=[OpenUrl(title=OPEN_IN, url=link)]
     )
 
 
@@ -281,10 +280,24 @@ def sent_line(reach: Reach, channel: str) -> str:
     return f"{line[0].upper()}{line[1:]}."
 
 
-def would_have_line(reach: Reach, channel: str) -> str:
+def would_have_line(
+    reach: Reach, channel: str, why: str = "Nothing was sent in a test run."
+) -> str:
     posted, emailed = _where(reach, channel)
     said = [f"posted to {posted}" if posted else "", f"emailed {emailed}" if emailed else ""]
-    return f"Would have {' and '.join(s for s in said if s)}. Nothing was sent in a test run."
+    return f"Would have {' and '.join(s for s in said if s)}. {why}"
+
+
+def posted_in_practice_line(reach: Reach, channel: str) -> str:
+    """A notice the practice Teams copy shows, so the run can say where it went."""
+    said = f"Posted in {channel} in the practice Teams copy, not the real Teams."
+    return f"{said} No email was sent." if reach.email else said
+
+
+TEAMS_NOT_CONNECTED = "Teams isn’t connected, so nothing was sent."
+NOT_POSTED = "Teams isn’t connected, so nothing was posted."
+"""Why a Tell the practice copy kept sent nothing, as the card says it: nothing goes out until
+Teams is connected."""
 
 
 SENDING_LINE = "Sending, not confirmed. It is not sent again."
@@ -322,19 +335,60 @@ class TellOutlet(Protocol):
     @property
     def setup(self) -> TellSetup: ...
 
+    @property
+    def practice(self) -> bool:
+        """It only keeps each notice, so nothing reaches Teams or email."""
+        ...
+
+    @property
+    def in_teams_panel(self) -> bool:
+        """The practice Teams copy shows each card notice kept, so the run can say where it went."""
+        ...
+
     async def send(self, run_id: RunId, block: str, message: TellMessage) -> None: ...
+
+
+class TellsNow(Protocol):
+    """Where a Tell goes now, read when it sends, since an Operator sets the Tell flow on
+    Settings while the platform runs (ADR 0063, section 5)."""
+
+    async def now(self) -> TellOutlet: ...
+
+
+@dataclass(frozen=True)
+class FixedTells:
+    """One outlet, for a platform whose Tell setup never changes."""
+
+    outlet: TellOutlet
+
+    async def now(self) -> TellOutlet:
+        return self.outlet
+
+
+EMAIL_NOT_CONNECTED = "Email isn’t connected, so nothing was sent."
+NOT_EMAILED = "Email isn’t connected, so nothing was emailed."
+"""A Tell that emails while Settings, Teams posts has no one on the email list (ADR 0063)."""
 
 
 class TellPractice:
     """The practice copy of the Tell flow. It keeps each notice as the flow would get it."""
 
-    def __init__(self, db: Database, setup: TellSetup) -> None:
+    def __init__(self, db: Database, setup: TellSetup, *, in_teams_panel: bool) -> None:
         self._db = db
         self._setup = setup
+        self._in_teams_panel = in_teams_panel
+
+    @property
+    def in_teams_panel(self) -> bool:
+        return self._in_teams_panel
 
     @property
     def setup(self) -> TellSetup:
         return self._setup
+
+    @property
+    def practice(self) -> bool:
+        return True
 
     async def send(self, run_id: RunId, block: str, message: TellMessage) -> None:
         async with self._db.transaction("orchestration") as uow:
@@ -353,31 +407,3 @@ class TellPractice:
                 )
             ).fetchall()
         return [dict(row) for row in rows]
-
-
-class TellFlow:
-    """The team's Tell flow in Power Automate, which posts the card and sends the email (D1).
-
-    Its address carries its own signature, so it comes from Key Vault, and no error or log line
-    holds it.
-    """
-
-    def __init__(self, url: str, setup: TellSetup, client: httpx.AsyncClient | None = None) -> None:
-        self._url = url
-        self._setup = setup
-        self._client = client or httpx.AsyncClient(timeout=10.0, follow_redirects=False)
-
-    @property
-    def setup(self) -> TellSetup:
-        return self._setup
-
-    async def send(self, run_id: RunId, block: str, message: TellMessage) -> None:
-        try:
-            response = await self._client.post(self._url, json=message.body())
-        except (httpx.HTTPError, httpx.InvalidURL) as error:
-            raise NotConfirmed(f"the Tell flow did not answer ({type(error).__name__})") from None
-        if not response.is_success:
-            raise NotConfirmed(f"the Tell flow answered {response.status_code}")
-
-    async def close(self) -> None:
-        await self._client.aclose()

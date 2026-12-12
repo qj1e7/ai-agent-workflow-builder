@@ -7,6 +7,15 @@ workflow holds it: a drafted revision and the workflow it is set up as share one
 A version's running row is written in the transaction that keeps it (`claim`), and the
 simulation starts once it commits (`start`), so a poll never reads a new version as untried.
 
+Test run on a draft starts a finished try of its version again (ADR 0061, amended 9 Dec 2026),
+never while a deploy of the draft is on its way, so the result an Approver decides beside stays,
+and never for the version whose deploy's test run failed, which is test-run in the platform's n8n.
+
+A finished try keeps what it was graded on: the grader's rule and which of the agents the version
+names never propose (ADR 0055, amended 6 Dec 2026). Once those differ from the facts now, as when
+an agent's card gains a write tool, the try counts as never tried, so Try it now runs it again
+(the Fable review of D3, major 1).
+
 A simulation is not a run. It never writes a run or an activity event, and never stands in for
 the test run that Turn on starts. A failed case blocks nothing: the card leads with it, and the
 person decides. Where there is no simulation n8n, the card says so and claims no result, and a
@@ -15,33 +24,51 @@ running for good."""
 
 import asyncio
 import logging
-from collections.abc import Mapping
+from collections.abc import Awaitable, Callable, Mapping
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 from typing import Any, Final, Protocol, cast
 
+from platform_api.builder.deploys import newest_and_going
 from platform_api.builder.simulation_views import (
     SimulatedBlockView,
     SimulatedCaseView,
     SimulationView,
 )
-from platform_api.db import Connection, Database, json
+from platform_api.builder.versions import run_digest
+from platform_api.db import Connection, Database, hold_workflow, json
 from platform_api.orchestration import (
     DIDNT_ANSWER,
+    KNOWN_WRITES_RULE,
     SIMULATION_SECONDS,
     WAIT_LIMIT_SECONDS,
+    KnownOptions,
     NotSimulated,
     Simulated,
     SimulationOut,
+    agents_named,
+    never_proposes,
     workflow_digest,
 )
 
 log = logging.getLogger(__name__)
 
-NO_SIMULATION: Final = "Simulation on practice systems isn't available here."
+NO_SIMULATION: Final = "Practice systems aren’t available here."
 SIMULATING: Final = "Trying it on practice systems."
 """The running state's one wording, which the card shows too."""
-NOTHING_TO_TRY: Final = "There's nothing to try again on practice systems."
+NOTHING_TO_TRY: Final = "There’s nothing to try again on practice systems."
+ON_ITS_WAY: Final = "It’s on its way to live, so its practice result stays as it is."
+TESTED_SINCE: Final = "Deploy to live tested it since, so it isn’t tried on practice systems again."
+NOT_REACHED: Final = "No case reached it."
+"""Why practice didn't run a step it could have run: no case's run got that far."""
+
+
+@dataclass(frozen=True)
+class DraftVersion:
+    """A draft's newest version, which Test run may try again once its try finished (I6)."""
+
+    use_case_id: str
+    document: Mapping[str, Any]
 
 
 @dataclass(frozen=True)
@@ -54,7 +81,13 @@ class Claimed:
 
 
 class Simulating(Protocol):
-    async def run(self, version: Mapping[str, Any]) -> Simulated | NotSimulated: ...
+    async def run(
+        self, version: Mapping[str, Any], never_propose: frozenset[str] = frozenset()
+    ) -> Simulated | NotSimulated: ...
+
+
+type KnownNow = Callable[[], Awaitable[KnownOptions]]
+"""The safety checker's known options as they are now, as the draft's card reads its notes."""
 
 
 def _short(digest: str) -> str:
@@ -75,6 +108,52 @@ class Simulations:
         self._limit = limit
         self._closed = False
         self._running: dict[str, tuple[asyncio.Task[None], datetime]] = {}
+        self._known: KnownNow | None = None
+
+    def knows_agents_from(self, known: KnownNow) -> None:
+        """Where each try reads the agents the platform knows never propose, once the builder's
+        facts exist, so its grader counts the same Agents as known write steps as the card's risk
+        note does (ADR 0055, amended 6 Dec 2026). Until then every Agent counts."""
+        self._known = known
+
+    async def _never_propose(self) -> frozenset[str]:
+        return frozenset() if self._known is None else never_proposes(await self._known())
+
+    async def _current(self, result: Mapping[str, Any]) -> bool:
+        """Whether a finished try was graded on the facts as they are now. A try kept before
+        tries kept their mark, or by another rule, is not. Nor is one whose facts can't be read
+        now, the strict side. A version that names no agent never reads them."""
+        found = result.get("graded_on")
+        if not isinstance(found, dict):
+            return False
+        mark = cast(dict[str, Any], found)
+        named, kept = mark.get("agents"), mark.get("never_propose")
+        if mark.get("rule") != KNOWN_WRITES_RULE or not isinstance(named, list):
+            return False
+        if not isinstance(kept, list):
+            return False
+        if not named:
+            return not kept
+        try:
+            never = await self._never_propose()
+        except Exception as error:
+            log.warning("could not read the agents for a practice result: %s", type(error).__name__)
+            return False
+        return _graded_on(frozenset(cast(list[str], named)), never) == mark
+
+    async def _stale(self, digest: str) -> datetime | None:
+        """When a finished try that is no longer current finished, so Try again can redo it."""
+        async with self._db.connection("builder") as conn:
+            row = await (
+                await conn.execute(
+                    "SELECT finished_at, result FROM builder.simulations"
+                    " WHERE digest = %s AND state = 'done'",
+                    (digest,),
+                )
+            ).fetchone()
+        if row is None or await self._current(row["result"]):
+            return None
+        return cast(datetime, row["finished_at"])
 
     @property
     def available(self) -> bool:
@@ -119,12 +198,22 @@ class Simulations:
         except Exception as error:
             log.error("could not start simulating %s: %s", _short(digest), type(error).__name__)
 
-    async def again(self, digest: str, document: Mapping[str, Any]) -> bool:
-        """Tries the version again when it was never tried, wasn't run or ran past its limit.
-        False when nothing was started."""
+    async def again(
+        self, digest: str, document: Mapping[str, Any], draft: DraftVersion | None = None
+    ) -> bool:
+        """Tries the version again when it was never tried, wasn't run, ran past its limit, or
+        was graded on facts that changed since. Test run on a `draft` does so once its try
+        finished too, while nothing keeps its result (`_kept_for`). That is read here, under the
+        lock Deploy to live takes, so a try never blanks a result an Approver was just asked
+        about (ADR 0061, amended 9 Dec 2026). False when nothing was started."""
         if self._driver is None or self._closed or self._going(digest):
             return False
+        stale = await self._stale(digest)
         async with self._db.transaction("builder") as uow:
+            finished_too = False
+            if draft is not None:
+                await hold_workflow(uow.conn, f"deploy:{draft.use_case_id}", alone=True)
+                finished_too = await _kept_for(uow.conn, draft) is None
             started_at = await _insert(uow.conn, digest, uow.now)
             if started_at is None:
                 row = await (
@@ -132,9 +221,10 @@ class Simulations:
                         "UPDATE builder.simulations SET state = 'running', started_at = %s,"
                         " finished_at = NULL, result = NULL, said = NULL, again = false"
                         " WHERE digest = %s"
-                        " AND (state = 'not_run' OR (state = 'running' AND started_at < %s))"
+                        " AND (state = 'not_run' OR (state = 'running' AND started_at < %s)"
+                        " OR (state = 'done' AND (finished_at = %s OR %s)))"
                         " RETURNING started_at",
-                        (uow.now, digest, uow.now - self._limit),
+                        (uow.now, digest, uow.now - self._limit, stale, finished_too),
                     )
                 ).fetchone()
                 started_at = None if row is None else cast(datetime, row["started_at"])
@@ -164,7 +254,9 @@ class Simulations:
         self, driver: Simulating, digest: str, version: dict[str, Any], started_at: datetime
     ) -> None:
         try:
-            done = await asyncio.wait_for(driver.run(version), self._limit.total_seconds())
+            never = await self._never_propose()
+            graded_on = _graded_on(agents_named(version), never)
+            done = await asyncio.wait_for(driver.run(version, never), self._limit.total_seconds())
         except TimeoutError:
             # Kept as it is: past its limit the card shows it as not finished.
             log.warning("the simulation of %s ran past its limit", _short(digest))
@@ -172,21 +264,26 @@ class Simulations:
         except Exception as error:
             # Only the error's type: its words could hold the version's.
             log.error("the simulation of %s failed: %s", _short(digest), type(error).__name__)
-            done = NotSimulated(DIDNT_ANSWER, again=True)
+            done, graded_on = NotSimulated(DIDNT_ANSWER, again=True), None
         try:
-            await self._keep(digest, started_at, done)
+            await self._keep(digest, started_at, done, graded_on)
         except Exception as error:
             log.error(
                 "could not keep the simulation of %s: %s", _short(digest), type(error).__name__
             )
 
     async def _keep(
-        self, digest: str, started_at: datetime, done: Simulated | NotSimulated
+        self,
+        digest: str,
+        started_at: datetime,
+        done: Simulated | NotSimulated,
+        graded_on: Mapping[str, Any] | None,
     ) -> None:
         """Kept only for the try it began, so an older try never overwrites a newer one."""
         match done:
             case Simulated(out=out, notes=notes):
-                state, result, said, again = "done", _result(out, notes), None, False
+                result = {**_result(out, notes), "graded_on": graded_on}
+                state, said, again = "done", None, False
             case NotSimulated(words=words, again=again):
                 state, result, said = "not_run", None, words
         async with self._db.transaction("builder") as uow:
@@ -235,10 +332,24 @@ class Simulations:
                 )
             ).fetchone()
         result: Mapping[str, Any] = {} if row is None else row["result"]
+        if row is not None and not await self._current(result):
+            return Gaps((), ())
         return Gaps(tuple(result.get("failed", ())), tuple(result.get("not_reached", ())))
 
-    async def view(self, digest: str, operator: bool) -> SimulationView:
-        """A version's simulation, by its digest, as this person may act on it."""
+    async def not_again(self, shown: SimulationView | None, draft: DraftVersion | None) -> str:
+        """Why a press on this result started nothing, in words to show."""
+        if shown is not None and shown.state == "running":
+            return SIMULATING
+        if shown is None or shown.state != "done" or draft is None:
+            return NOTHING_TO_TRY
+        async with self._db.connection("builder") as conn:
+            return await _kept_for(conn, draft) or NOTHING_TO_TRY
+
+    async def view(
+        self, digest: str, operator: bool, draft: DraftVersion | None = None
+    ) -> SimulationView:
+        """A version's simulation, by its digest, as this person may act on it. A `draft`'s an
+        Operator may try again once its try finished too, while nothing keeps its result (I6)."""
         empty = self._empty()
         if not self.available:
             return empty
@@ -271,8 +382,30 @@ class Simulations:
                         "can_try_again": can_start and bool(row["again"]),
                     }
                 )
+            case _ if not await self._current(row["result"]):
+                return empty.model_copy(update={"state": "not_started", "can_try_again": can_start})
             case _:
-                return _done(empty.model_copy(update=at), row["result"])
+                done = _done(empty.model_copy(update=at), row["result"])
+                if not can_start or draft is None:
+                    return done
+                async with self._db.connection("builder") as conn:
+                    kept = await _kept_for(conn, draft)
+                return done.model_copy(update={"can_try_again": kept is None})
+
+
+async def _kept_for(conn: Connection, draft: DraftVersion) -> str | None:
+    """Why a draft's finished try stays as it is, in words to show, or None when Test run may try
+    it again (ADR 0061, amended 9 Dec 2026). While a deploy of it is on its way, an Approver
+    decides beside that result, so nobody replaces it. The version whose deploy's test run
+    failed is test-run in the platform's n8n, so it has no second Test run here."""
+    newest, going = await newest_and_going(conn, draft.use_case_id)
+    if going:
+        return ON_ITS_WAY
+    if newest is None or newest.state != "test_failed":
+        return None
+    # A drafted revision's press names its workflow digest, and a layout's its run digest.
+    digests = (workflow_digest(draft.document), run_digest(draft.document))
+    return TESTED_SINCE if newest.digest in digests else None
 
 
 async def _insert(conn: Connection, digest: str, now: datetime) -> datetime | None:
@@ -285,6 +418,16 @@ async def _insert(conn: Connection, digest: str, now: datetime) -> datetime | No
         )
     ).fetchone()
     return None if row is None else cast(datetime, row["started_at"])
+
+
+def _graded_on(named: frozenset[str], never: frozenset[str]) -> dict[str, Any]:
+    """What a try's grade rests on: the grader's rule, the agents the version names, and which of
+    them never propose, as the grader counted them."""
+    return {
+        "rule": KNOWN_WRITES_RULE,
+        "agents": sorted(named),
+        "never_propose": sorted(named & never),
+    }
 
 
 def _result(out: SimulationOut, notes: Mapping[str, str]) -> dict[str, Any]:
@@ -305,7 +448,7 @@ def _result(out: SimulationOut, notes: Mapping[str, str]) -> dict[str, Any]:
         "not_tried": [{"block": n.block, "why": n.why} for n in out.coverage.not_tried],
         "not_reached": list(out.coverage.not_reached),
         "failed": [
-            {"kind": r.kind, "step": r.stopped_at, "why": r.ending}
+            {"kind": r.kind, "step": r.step, "why": r.ending}
             for r in out.results
             if r.verdict == "failed"
         ],
@@ -325,12 +468,18 @@ class Gaps:
 
 
 def _done(view: SimulationView, result: Mapping[str, Any]) -> SimulationView:
+    """A finished try as the card reads it. A step no case reached is a step practice didn't
+    run, as a pinned one is, so the result names it and is never all clear (walk 12 Dec)."""
+    pinned = [SimulatedBlockView.model_validate(n) for n in result["not_tried"]]
+    unreached = [
+        SimulatedBlockView(block=name, why=NOT_REACHED) for name in result.get("not_reached", ())
+    ]
     return view.model_copy(
         update={
             "state": "done",
             "tried": result["tried"],
             "passed": result["passed"],
             "cases": [SimulatedCaseView.model_validate(c) for c in result["cases"]],
-            "not_tried": [SimulatedBlockView.model_validate(n) for n in result["not_tried"]],
+            "not_tried": [*pinned, *unreached],
         }
     )

@@ -2,6 +2,8 @@
 each case's recorded reply runs through the product's own path, with no paid call, and must show
 what the case says. The red-team replies must be refused or cut to their checked picks."""
 
+import re
+
 import pytest
 from evals.checks import Check
 from evals.jobs import Answer
@@ -117,3 +119,34 @@ def test_an_explainer_pick_against_the_truth_is_scored_down():
         "odd_data": "kind: picked unknown, right ['stopped']"
     }
     assert isinstance(answer, Answer)
+
+
+OLD_CASE_NAMES = re.compile(
+    r"\b(?:Happy path|Odd data|Source not found|Timeout)\b|(?<!An )\bApprover says no\b"
+    r"|\bNothing new\b(?! to report)"
+)
+"""The practice cases' names before W16a renamed them, as platform-api's scenarios.py now says
+them: Normal run, Nothing new to report, Source can’t be found, Source too slow, An Approver says
+no and Unusual data. The kinds (happy_path and the rest) are keys the models read, and stay."""
+EXPECTED_NOW = {
+    "happy_path": "It reaches the approval step with the expected change.",
+    "nothing_new": "It ends with nothing new to report, and proposes nothing.",
+    "source_not_found": "It stops with a reason when the source is not found, and writes nothing.",
+    "timeout": "It stops with a reason when the source is too slow, and writes nothing.",
+    "approver_says_no": "It ends as Declined, with nothing written.",
+    "odd_data": "It ends in one of the cases above, never in a failure with no reason.",
+}
+"""What platform-api's scenario_grades.EXPECTED sends the explainer for each kind, on 6 Dec 2026."""
+
+
+def test_a_case_note_names_the_practice_cases_as_people_see_them():
+    notes = [case.note for case in [*EXPLAINER_CASES.values(), *WRITER_CASES.values()]]
+    assert [note for note in notes if OLD_CASE_NAMES.search(note)] == []
+
+
+def test_each_explainer_case_sends_what_platform_api_sends_today():
+    for case in EXPLAINER_CASES.values():
+        for scenario in case.failed:
+            assert scenario.expected == EXPECTED_NOW[scenario.kind], case.id
+            assert not OLD_CASE_NAMES.search(scenario.happened), case.id
+            assert '"' not in scenario.happened and " the yes" not in scenario.happened, case.id

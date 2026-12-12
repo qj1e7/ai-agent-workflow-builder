@@ -36,29 +36,33 @@ ROUTES = {
     ("POST", "/api/v1/use-cases/{use_case_id}/pause"),
     ("POST", "/api/v1/use-cases/{use_case_id}/resume"),
     ("POST", "/api/v1/use-cases/{use_case_id}/turn-on"),
+    ("GET", "/api/v1/use-cases/{use_case_id}/deploy"),
+    ("POST", "/api/v1/use-cases/{use_case_id}/deploy"),
+    ("GET", "/api/v1/use-cases/{use_case_id}/deploy-again"),
+    ("POST", "/api/v1/use-cases/{use_case_id}/deploy-again"),
+    ("POST", "/api/v1/use-cases/{use_case_id}/put-back"),
     ("PUT", "/api/v1/use-cases/{use_case_id}/schedule"),
     ("GET", "/api/v1/use-cases/{use_case_id}/versions"),
     ("POST", "/api/v1/use-cases/{use_case_id}/versions/{version}/undo"),
     ("POST", "/api/v1/use-cases/{use_case_id}/versions/{version}/rollback"),
-    ("POST", "/api/v1/use-cases/{use_case_id}/add-the-yes-back"),
     ("POST", "/api/v1/drafted-workflows"),
+    ("GET", "/api/v1/drafted-workflows"),
+    ("POST", "/api/v1/drafted-workflows/in-sandbox"),
     ("GET", "/api/v1/drafted-workflows/{drafted_id}"),
     ("POST", "/api/v1/drafted-workflows/{drafted_id}/changes"),
-    ("POST", "/api/v1/drafted-workflows/{drafted_id}/send"),
+    ("POST", "/api/v1/drafted-workflows/{drafted_id}/deploy"),
     ("POST", "/api/v1/drafted-workflows/{drafted_id}/answers"),
     ("POST", "/api/v1/drafted-workflows/{drafted_id}/n8n"),
     ("POST", "/api/v1/drafted-workflows/{drafted_id}/n8n/done"),
+    ("POST", "/api/v1/drafted-workflows/{drafted_id}/n8n/stop"),
+    ("POST", "/api/v1/drafted-workflows/{drafted_id}/discard"),
     ("POST", "/api/v1/drafted-workflows/{drafted_id}/simulation"),
-    ("POST", "/api/v1/drafted-workflows/{drafted_id}/set-up"),
-    ("GET", "/api/v1/setup-approvals/{approval_id}"),
-    ("POST", "/api/v1/setup-approvals/{approval_id}/decisions"),
+    ("GET", "/api/v1/deploy-approvals/{approval_id}"),
+    ("POST", "/api/v1/deploy-approvals/{approval_id}/decisions"),
     ("POST", "/api/v1/n8n/sweep"),
-    ("POST", "/api/v1/use-cases/{use_case_id}/open-in-n8n"),
-    ("POST", "/api/v1/use-cases/{use_case_id}/take-back"),
     ("GET", "/api/v1/use-cases/{use_case_id}/n8n"),
     ("GET", "/api/v1/runs/{run_id}/n8n"),
-    ("GET", "/api/v1/n8n/workflows"),
-    ("POST", "/api/v1/use-cases/from-n8n"),
+    ("GET", "/api/v1/runs/{run_id}/blocks"),
     ("GET", "/api/v1/me/n8n"),
     ("PUT", "/api/v1/people/{person_id}/n8n-access"),
     ("DELETE", "/api/v1/use-cases/{use_case_id}"),
@@ -116,16 +120,32 @@ ROUTES = {
     ("POST", "/internal/v1/drafted/{drafted_id}/refinements/{fix_id}/scenarios"),
     ("POST", "/internal/v1/drafted/{drafted_id}/refinements/{fix_id}/simulations"),
     ("POST", "/internal/v1/drafted/{drafted_id}/refinements/{fix_id}/checks"),
+    ("POST", "/api/v1/changes/{change_id}/refinements"),
+    ("POST", "/internal/v1/changes/{change_id}/refinements/{fix_id}/events"),
+    ("POST", "/internal/v1/changes/{change_id}/refinements/{fix_id}/revisions"),
+    ("POST", "/internal/v1/changes/{change_id}/refinements/{fix_id}/scenarios"),
+    ("POST", "/internal/v1/changes/{change_id}/refinements/{fix_id}/simulations"),
+    ("POST", "/internal/v1/changes/{change_id}/refinements/{fix_id}/checks"),
     ("POST", "/internal/v1/runs/{run_id}/fixes/{fix_id}/revisions"),
+    ("POST", "/internal/v1/runs/{run_id}/fixes/{fix_id}/refusals"),
     ("POST", "/api/v1/runs/{run_id}/fixes"),
     ("GET", "/api/v1/fixes/{fix_id}"),
-    ("POST", "/api/v1/fixes/{fix_id}/turn-back-on"),
+    ("POST", "/api/v1/fixes/{fix_id}/deploy"),
+    ("POST", "/api/v1/fixes/{fix_id}/discard"),
     ("POST", "/api/v1/fixes/{fix_id}/answers"),
+    ("GET", "/api/v1/use-cases/{use_case_id}/change"),
+    ("POST", "/api/v1/use-cases/{use_case_id}/changes"),
+    ("GET", "/api/v1/changes/{change_id}"),
+    ("POST", "/api/v1/changes/{change_id}/done"),
+    ("POST", "/api/v1/changes/{change_id}/deploy"),
+    ("POST", "/api/v1/changes/{change_id}/discard"),
     ("GET", "/internal/v1/runs/{run_id}/jira/tickets"),
     ("GET", "/internal/v1/runs/{run_id}/jira/tickets/{key}"),
+    ("GET", "/internal/v1/runs/{run_id}/github/repos/{owner}/{name}"),
+    ("GET", "/internal/v1/runs/{run_id}/github/repos/{owner}/{name}/releases"),
     ("GET", "/internal/v1/runs/{run_id}/confluence/pages/{page}"),
-    ("POST", "/internal/v1/workflow-failures"),
     ("GET", "/internal/v1/n8n/options"),
+    ("POST", "/internal/v1/n8n/calls/record"),
     ("POST", "/internal/v1/n8n/calls/read"),
     ("POST", "/internal/v1/n8n/calls/agent"),
     ("POST", "/internal/v1/n8n/calls/propose"),
@@ -141,6 +161,18 @@ ROUTES = {
     ("GET", "/api/v1/settings/connections"),
     ("POST", "/api/v1/settings/connections/{connection}/check"),
     ("GET", "/api/v1/settings/history"),
+    ("GET", "/api/v1/settings/approval"),
+    ("PUT", "/api/v1/settings/approval"),
+    ("GET", "/api/v1/place-choices/{kind}"),
+    ("GET", "/api/v1/settings/team-defaults"),
+    ("PUT", "/api/v1/settings/team-defaults/{key}"),
+    ("GET", "/api/v1/settings/teams"),
+    ("PUT", "/api/v1/settings/teams/{kind}"),
+    ("DELETE", "/api/v1/settings/teams/{kind}"),
+    ("GET", "/api/v1/settings/systems"),
+    ("GET", "/api/v1/settings/systems/{system}/form"),
+    ("PUT", "/api/v1/settings/systems/{system}"),
+    ("POST", "/api/v1/settings/systems/{system}/check"),
     ("GET", "/api/v1/people"),
     ("POST", "/api/v1/people"),
     ("PUT", "/api/v1/people/{person_id}/operator"),
@@ -161,6 +193,16 @@ def test_openapi_lists_every_route(client: TestClient):
     paths = client.get("/openapi.json").json()["paths"]
     listed = {(method.upper(), path) for path, ops in paths.items() for method in ops}
     assert listed == ROUTES
+
+
+def test_the_shared_run_workflow_s_old_failure_route_is_gone(client: TestClient):
+    """n8n's error workflow reports every failure through /internal/v1/n8n/failures, which reads
+    the block and its words from n8n's own record (W9d). Nothing has posted to the old route
+    since the run workflow's own Report failure block went (#272), and its words named no block
+    a fix or the run's Details could use."""
+    body = {"execution_id": "41", "workflow": "run", "last_node": "x", "message": "m"}
+    answer = client.post("/internal/v1/workflow-failures", json=body)
+    assert answer.status_code == 404
 
 
 def test_with_practice_systems_off_no_practice_jira_route_is_served():
@@ -201,6 +243,42 @@ def test_every_response_forbids_content_sniffing(
     response = client.get(path, headers=headers)
     assert response.status_code == status
     assert response.headers["x-content-type-options"] == "nosniff"
+
+
+N8N_ROUTES = {(method, path) for method, path in ROUTES if path.startswith("/internal/v1/n8n/")}
+
+
+def concrete(path: str) -> str:
+    return re.sub(r"\{[^}]+\}", "x", path)
+
+
+@pytest.fixture(scope="module")
+def door() -> TestClient:
+    return TestClient(
+        create_app({**LOCAL, "WAB_API_URL": "http://blocks-api:8001"}),
+        base_url="http://blocks-api:8001",
+    )
+
+
+@pytest.mark.parametrize(("method", "path"), sorted(ROUTES - N8N_ROUTES))
+@pytest.mark.parametrize("host", ["blocks-api:8001", "platform-api:8000"])
+def test_n8n_s_door_answers_no_route_but_our_blocks(
+    door: TestClient, method: str, path: str, host: str
+):
+    answer = door.request(method, concrete(path), headers={"Host": host, "X-Dev-User": "bob"})
+    assert answer.status_code == 404
+    assert answer.headers["x-content-type-options"] == "nosniff"
+
+
+@pytest.mark.parametrize(("method", "path"), sorted(N8N_ROUTES))
+def test_n8n_s_door_answers_our_blocks_routes(door: TestClient, method: str, path: str):
+    assert door.request(method, concrete(path)).status_code == 401
+
+
+def test_with_a_door_everyone_else_still_reaches_every_route(door: TestClient):
+    everyone = TestClient(door.app, base_url="http://platform-api:8000")
+    assert everyone.get("/healthz").status_code == 200
+    assert everyone.get("/api/v1/me", headers={"X-Dev-User": "bob"}).status_code == 200
 
 
 def test_a_trailing_slash_is_not_found_and_never_redirects(client: TestClient):
@@ -353,7 +431,7 @@ def test_a_bad_step_key_is_refused_before_the_run_id_is_looked_at(refusing_clien
     assert r.status_code == 401
 
 
-# The image's command, `uvicorn platform_api.app:create_app --factory`: uvicorn sets up its own
+# The image's command, `python -m platform_api.serve`, makes this Config: uvicorn sets up its own
 # loggers, then builds the app. The script then logs as the moves to n8n do.
 UNDER_UVICORN = """
 import logging

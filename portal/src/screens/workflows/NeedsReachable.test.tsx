@@ -228,7 +228,7 @@ function unreachable(seen: Seen): string[] {
     ...home.approvals.filter((item) => !reaches(seen, item.run_id)).map((item) => `approval ${item.approval_id} (run ${item.run_id}, ${item.use_case_id}${newerOnSameWorkflow(item.run_id, item.use_case_id)}): no button acts on its run`),
     ...home.stopped.filter((item) => !reaches(seen, item.run_id)).map((item) => `stopped run ${item.run_id} (${item.use_case_id}): no button acts on it`),
     ...home.confirmations.filter((item) => !controls.some((control) => control.item === `confirmation:${item.confirmation_id}`)).map((item) => `confirmation ${item.confirmation_id}: no button`),
-    ...home.connections.filter((item) => !controls.some((control) => control.item === `connection:${item.id}` && control.href === '/settings?tab=connections')).map((item) => `connection ${item.id}: no link to the Connections tab`),
+    ...home.connections.filter((item) => !controls.some((control) => control.item === `connection:${item.id}` && control.href === '/settings?tab=systems')).map((item) => `connection ${item.id}: no link to the Systems tab`),
     ...home.addresses.filter((item) => !controls.some((control) => control.item === `address:${item.software_id}` && control.href === `/software/${item.software_id}`)).map((item) => `address ${item.software_id}: no link opens its page`),
     ...home.replied.filter((item) => !controls.some((control) => control.item === `reply:${item.request_id}` && control.href === `/workflows?request=${item.request_id}`)).map((item) => `reply to request ${item.request_id}: no button opens it`),
   ]

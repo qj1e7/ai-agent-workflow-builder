@@ -20,6 +20,7 @@ from platform_api.builder.watchlist import attention_first
 from platform_api.contracts.stories import SUCCESS, TICKET_BODY, TICKET_TITLE
 from platform_api.orchestration import held_words
 from platform_api.orchestration.http import PendingView
+from platform_api.orchestration.system_github import NOT_FOUND
 from platform_api.practice_jira.http import MockJiraTicket
 from platform_api.shared import ApprovalId, RunId, SoftwareId, UserId
 from platform_api.wire import WireModel
@@ -139,7 +140,7 @@ ROWS = [
         "0.115.2",
         CHECKED_AT,
         "cant_check",
-        problem="GitHub answered 404 Not Found.",
+        problem=NOT_FOUND,
         newest_read_at=FIRST_CHECK_AT,
     ),
     row(
@@ -231,7 +232,7 @@ MOVED = STATUSES.model_copy(
                     "0.3.1",
                     CHECKED_AT,
                     "cant_check",
-                    problem="GitHub answered 404 Not Found.",
+                    problem=NOT_FOUND,
                     newest_read_at=FIRST_CHECK_AT,
                     not_found=True,
                 ),

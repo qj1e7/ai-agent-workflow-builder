@@ -18,12 +18,20 @@ from typing import Any
 
 import httpx
 
+from platform_api.builder.deploys import Carrying, carry
+from platform_api.builder.held_before import HeldBefore
 from platform_api.builder.in_n8n import discard
 from platform_api.builder.lifecycle import is_on, lifecycle_of
-from platform_api.builder.n8n_draft import Checked, DraftRefused, N8nNotReady, NotSafe
+from platform_api.builder.n8n_draft import (
+    NO_ERROR_WORKFLOW,
+    Checked,
+    DraftRefused,
+    N8nNotReady,
+    NotSafe,
+)
 from platform_api.builder.templates import AGENT_CARDS
 from platform_api.builder.use_case_simulations import UseCaseSimulations
-from platform_api.builder.versions import Held, Made, Publication, add_version
+from platform_api.builder.versions import Held, Made, Publication, add_version, run_digest
 from platform_api.builder.watchlist import AlreadyOnN8n, MovedToN8n, WaitsForRun, Watchlist
 from platform_api.builder.watchlist import Move as WatchlistMove
 from platform_api.db import Connection, Database, UnitOfWork, hold_workflow, json
@@ -55,7 +63,7 @@ REFUSED_WORDS = (
     " help."
 )
 NOT_TAKEN_WORDS = (
-    "Not running. n8n did not take it yet, so it can't run on its schedule. The platform tries"
+    "Not running. n8n did not take it yet, so it can’t run on its schedule. The platform tries"
     " again every minute. If this stays, ask for help."
 )
 """What the workflow's page says while it cannot move, as nothing ticks its schedule (E10)."""
@@ -81,7 +89,9 @@ class ScheduleHeld:
     hold: ScheduleHold
 
 
-type Move = MovedToN8n | AlreadyOnN8n | WaitsForRun | ScheduleHeld | N8nNotReady | DraftRefused
+type Move = (
+    MovedToN8n | AlreadyOnN8n | WaitsForRun | ScheduleHeld | N8nNotReady | DraftRefused | HeldBefore
+)
 
 
 @dataclass(frozen=True)
@@ -93,8 +103,9 @@ type Restore = Restored | NotSafe | N8nNotReady
 
 _ROW = """
     SELECT u.use_case_id, u.owner, u.paused_at, u.paused_by, u.deleted_at, u.deleted_by,
-           u.draft, u.engine, u.n8n_workflow_id, u.deleted_in_n8n_at, u.current_version,
-           u.move_refused, u.restoring_in_n8n, v.template, v.name, v.document, v.grade
+           u.draft, u.changed_outside_at, u.changed_outside, u.engine, u.n8n_workflow_id,
+           u.deleted_in_n8n_at, u.current_version, u.move_refused, u.restoring_in_n8n,
+           v.template, v.name, v.document, v.grade
     FROM builder.use_cases u
     JOIN builder.use_case_versions v
       ON v.use_case_id = u.use_case_id AND v.version = u.current_version
@@ -156,6 +167,10 @@ def refusal_words(refused: DraftRefused | N8nNotReady) -> str:
             return NOT_TAKEN_WORDS
 
 
+async def _nothing() -> None:
+    return None
+
+
 async def _authors(conn: Connection, use_case_id: str, owner: UserId) -> list[UserId]:
     """Everyone whose work its versions are: the person who set it up, then each person who
     changed when it runs, in the order they did."""
@@ -191,8 +206,11 @@ class Moves:
         watchlist: Watchlist | None = None,
         *,
         simulations: UseCaseSimulations,
+        why_not_live: Callable[[Mapping[str, Any]], Awaitable[str | None]] | None = None,
     ) -> None:
         self._db = db
+        self._why_not_live = why_not_live
+        """The checks Deploy to live runs, which a move puts live only once they pass."""
         self._simulations = simulations
         self._zone = team_zone
         self._n8n = n8n
@@ -201,6 +219,9 @@ class Moves:
         self._lay_out = lay_out
         self._known = known
         self._watchlist = watchlist
+        self.carried: Callable[[], Awaitable[None]] = _nothing
+        """Works out what a move's carried record is missing (`Deploys.fill_missing`), bound once
+        the deploys are built, as the watchlist's move does."""
 
     async def left(self) -> list[UseCaseId]:
         """The agent workflows still on the shared run workflow. A deleted one stays there, as it
@@ -261,6 +282,14 @@ class Moves:
             if not isinstance(laid, Checked):
                 await _says(uow, row, refusal_words(laid))
                 return laid
+            if self._why_not_live is not None and (
+                refused := await self._why_not_live(laid.document)
+            ):
+                await _says(uow, row, refused)
+                return HeldBefore(refused)
+            if (error_workflow := await self._n8n.error_workflow_id()) is None:
+                await _says(uow, row, NOT_TAKEN_WORDS)
+                return N8nNotReady(NO_ERROR_WORKFLOW)
             try:
                 draft = await self._n8n.save_draft(laid.document)
             except (N8nError, httpx.HTTPError) as error:
@@ -287,8 +316,23 @@ class Moves:
                 await _says(uow, row, NOT_TAKEN_WORDS)
                 return N8nNotReady(NOT_LIVE)
             version = await _record(uow, row, draft, laid, live, saved)
+            publisher = UserId(row["owner"]) if saved is None else saved.owner
+            moved = Carrying(
+                "engine_move",
+                use_case_id,
+                version,
+                draft.workflow_id,
+                draft.version_id,
+                draft.document,
+                publisher,
+                error_workflow,
+            )
+            await carry(uow, moved, None, laid.document)
             # Laid out in n8n and graded, so it is tried on practice systems (ADR 0054).
             claimed = await self._simulations.claim(uow.conn, use_case_id, uow.now)
+        # Its record names no systems until they are worked out, and until then every run of it
+        # stops at its first call, so a run started straight after the move would too (I17).
+        await self.carried()
         await self._simulations.start(claimed)
         log.info(
             "%s runs as n8n workflow %s from version %d", use_case_id, draft.workflow_id, version
@@ -335,14 +379,14 @@ class Moves:
                 return N8nNotReady(NOT_BACK)
             error_workflow = await self._n8n.error_workflow_id()
             if error_workflow is None:
-                return N8nNotReady("n8n is not ready yet: its error workflow is not loaded.")
-            if row["grade"] != "safe" or row["document"] is None:
+                return N8nNotReady(NO_ERROR_WORKFLOW)
+            if row["grade"] != "can_run" or row["document"] is None:
                 log.error("%s is not restored to n8n: its version in use is not safe", use_case_id)
                 return NotSafe()
             document = with_error_workflow(row["document"], error_workflow)
             graded = grade(document, error_workflow, self._zone, await self._known())
-            if graded.grade != "safe":
-                log.error("%s is not restored to n8n: %s", use_case_id, graded.findings)
+            if graded.grade != "can_run":
+                log.error("%s is not restored to n8n: %s", use_case_id, graded.stops)
                 return NotSafe()
             try:
                 draft = await self._n8n.save_draft(document)
@@ -435,7 +479,7 @@ async def _keep_restored(
         (draft.workflow_id, draft.version_id, use_case_id),
     )
     await uow.conn.execute(
-        "UPDATE builder.use_case_versions SET n8n_version_id = %s, document = %s"
+        "UPDATE builder.use_case_versions SET n8n_version_id = %s, document = %s, digest = %s"
         " WHERE use_case_id = %s AND version = %s",
-        (draft.version_id, json(draft.document), use_case_id, version),
+        (draft.version_id, json(draft.document), run_digest(draft.document), use_case_id, version),
     )

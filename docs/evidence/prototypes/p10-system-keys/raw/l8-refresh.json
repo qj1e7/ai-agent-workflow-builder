@@ -1,0 +1,34 @@
+{
+ "runs": [
+  {
+   "call": "ok",
+   "createdAt_same": true,
+   "execution": "56",
+   "moved": false,
+   "proposed_rule_keeps": true,
+   "status": "success",
+   "trunk_rule_keeps": true,
+   "updatedAt": "2026-12-03T08:20:33.325Z"
+  },
+  {
+   "call": "ok",
+   "createdAt_same": true,
+   "execution": "57",
+   "moved": false,
+   "proposed_rule_keeps": true,
+   "status": "success",
+   "trunk_rule_keeps": true,
+   "updatedAt": "2026-12-03T08:20:33.325Z"
+  },
+  {
+   "call": "ok",
+   "createdAt_same": true,
+   "execution": "58",
+   "moved": true,
+   "proposed_rule_keeps": true,
+   "status": "success",
+   "trunk_rule_keeps": false,
+   "updatedAt": "2026-12-03T08:20:34.791Z"
+  }
+ ]
+}

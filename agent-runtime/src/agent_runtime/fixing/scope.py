@@ -9,8 +9,16 @@ version, resource, operation, method or action), where it reaches (another syste
 on another host), a key, or what lets it go past its own failure. Code, a query and a command are
 never changed. An expression a fix writes must be one code can read (`READABLE`): the item's own
 fields and plain words, joined with +. An expression already in the stopped version may stay as
-it is. Code can't tell anything else is safe, so it counts as widening. The first finding, in the
-order `scope_of` and `_widening` look, is the one given.
+it is. Code can't tell anything else is safe, so it counts as widening. A fix may take a read
+out, as when a value reads a block that isn't there, but a value it writes may read no key and
+no other block. The first finding, in the order `scope_of` and `_widening` look, is the one
+given.
+
+It reads parameters as n8n reads them. n8n saves a block with each parameter at its default left
+out, so a parameter left out reads as n8n's default for the block's type and version, from the
+catalogue (`written_as_stopped`). A default code doesn't know, as for a type or version the
+catalogue doesn't hold, or a parameter only an expression or a setting shows, never reads the
+same as a value written out, so the check denies.
 
 `change_only` is what the coordinator asked the Fix drafter to change, so the check holds the
 draft to the same blocks the fix_drafter event names. Pure."""
@@ -21,6 +29,7 @@ from dataclasses import dataclass
 from typing import Any, Final, cast
 from urllib.parse import parse_qsl, urlsplit
 
+from agent_runtime.catalogue import Catalogue, NotInCatalogue
 from agent_runtime.contract import PlanBlock, PlanSetting, WorkflowPlan
 from agent_runtime.fixing.events import FixWidening
 from agent_runtime.fixing.ports import Inside, Scope, Widened
@@ -74,8 +83,34 @@ CODE: Final = frozenset(CODE_PARAMETERS)
 """Parameters that hold code, a query or a command, which a fix never changes. platform-api keeps
 the same list out of the plan, through key-shapes.json."""
 _CONDITION: Final = frozenset(
-    {"conditions.conditions[].leftValue", "conditions.conditions[].rightValue"}
+    {
+        "conditions.conditions[].leftValue",
+        "conditions.conditions[].rightValue",
+        "conditions.conditions[].operator.type",
+        "conditions.conditions[].operator.operation",
+        "conditions.conditions[].operator.singleValue",
+    }
 )
+"""A condition's values and how it compares them: what steers a run, never what a block does."""
+_ANY_TYPE: Final = frozenset({"exists", "notExists", "empty", "notEmpty"})
+_EQUAL: Final = frozenset({"equals", "notEquals"})
+_ORDER: Final = ("gt", "lt", "gte", "lte")
+COMPARISONS: Final[Mapping[str, frozenset[str]]] = {
+    "string": _ANY_TYPE
+    | _EQUAL
+    | {"contains", "notContains", "startsWith", "notStartsWith", "endsWith", "notEndsWith"},
+    "number": _ANY_TYPE | _EQUAL | set(_ORDER),
+    "dateTime": _ANY_TYPE | _EQUAL | {"after", "before", "afterOrEquals", "beforeOrEquals"},
+    "boolean": _ANY_TYPE | _EQUAL | {"true", "false"},
+    "array": _ANY_TYPE
+    | {"contains", "notContains", "lengthEquals", "lengthNotEquals"}
+    | {f"length{part.capitalize()}" for part in _ORDER},
+    "object": _ANY_TYPE,
+}
+"""How a condition a fix changes may compare: n8n 2.42.6's own types and operations, as its filter
+parameter (n8n-workflow, `executeFilterCondition`) runs them, written out. A regex is left out: a
+pattern is a small program code can't read."""
+COMPARES: Final = frozenset({"n8n-nodes-base.if", "n8n-nodes-base.filter"})
 MAY_CHANGE: Final[Mapping[str, frozenset[str]]] = {
     "CUSTOM.wabRead": frozenset({"place"}),
     "CUSTOM.wabProposeChange": frozenset({"place", "title", "body", "subject"}),
@@ -88,9 +123,9 @@ MAY_CHANGE: Final[Mapping[str, frozenset[str]]] = {
     "n8n-nodes-base.set": frozenset({"assignments.assignments[].value"}),
     "n8n-nodes-base.slack": frozenset({"text"}),
 }
-"""The parameter paths a fix may change, by block type: where a place, a field the run reads, or
-words people see stand. [] stands for any item of a list, and a path allows what is under it. Any
-other path, and every path of a type not listed, is one code can't check."""
+"""The parameter paths a fix may change, by block type: where a place, a field the run reads, a
+condition or words people see stand. [] stands for any item of a list, and a path allows what is
+under it. Any other path, and every path of a type not listed, is one code can't check."""
 KEY_READS: Final = re.compile(
     r"\$(?:env|credentials|secrets?|vars|node|parameter|evaluateExpression)\b|\$\("
 )
@@ -150,13 +185,19 @@ class Leaf:
 class PlanScope:
     """The scope check the coordinator runs on each draft (`ScopeCheck`)."""
 
+    def __init__(self, catalogue: Catalogue) -> None:
+        self._catalogue = catalogue
+
     def check(
         self, stopped: WorkflowPlan, fixed: WorkflowPlan, change_only: Sequence[str]
     ) -> Scope:
-        return scope_of(stopped, fixed, change_only)
+        return scope_of(stopped, fixed, change_only, self._catalogue)
 
 
-def scope_of(stopped: WorkflowPlan, fixed: WorkflowPlan, change_only: Sequence[str]) -> Scope:
+def scope_of(
+    stopped: WorkflowPlan, fixed: WorkflowPlan, change_only: Sequence[str], catalogue: Catalogue
+) -> Scope:
+    fixed = written_as_stopped(stopped, fixed, catalogue)
     before = {block.name: block for block in stopped.blocks}
     after = {block.name: block for block in fixed.blocks}
     yeses = {name for name, block in before.items() if block.type == ASK_FOR_A_YES}
@@ -182,7 +223,50 @@ def scope_of(stopped: WorkflowPlan, fixed: WorkflowPlan, change_only: Sequence[s
     for name in changed:
         if (widening := _widening(before[name], after[name])) is not None:
             return Widened(widening)
-    return Inside(tuple(changed))
+    return Inside(tuple(changed), fixed)
+
+
+def written_as_stopped(
+    stopped: WorkflowPlan, fixed: WorkflowPlan, catalogue: Catalogue
+) -> WorkflowPlan:
+    """The fixed plan, with each top-level parameter n8n reads the same in both plans written as
+    the stopped plan writes it: left out where the stopped block leaves it out, and written where
+    it writes it. Anything n8n reads differently, or that code can't tell, stays as it is."""
+    before = {block.name: block for block in stopped.blocks}
+    blocks = [_written_as(before.get(block.name), block, catalogue) for block in fixed.blocks]
+    return fixed.model_copy(update={"blocks": blocks})
+
+
+def _written_as(was: PlanBlock | None, now: PlanBlock, catalogue: Catalogue) -> PlanBlock:
+    if was is None or (was.type, was.version) != (now.type, now.version):
+        return now
+    old, new = _as_n8n_reads(was, catalogue), _as_n8n_reads(now, catalogue)
+    same = {
+        name
+        for name in was.parameters.keys() ^ now.parameters.keys()
+        if name in old and name in new and old[name] == new[name]
+    }
+    if not same:
+        return now
+    parameters = {name: value for name, value in now.parameters.items() if name not in same}
+    parameters |= {name: was.parameters[name] for name in same if name in was.parameters}
+    return now.model_copy(update={"parameters": parameters})
+
+
+def _as_n8n_reads(block: PlanBlock, catalogue: Catalogue) -> dict[str, Any]:
+    """The block's top-level parameters as n8n reads them: each written, and each other one at
+    the default n8n shows it at. A setting's placeholder is unknown until a person fills it, so
+    it shows nothing."""
+    known = {
+        name: value
+        for name, value in block.parameters.items()
+        if not (isinstance(value, str) and PLACEHOLDER.search(value))
+    }
+    try:
+        defaults = catalogue.defaults(block.type, block.version, known)
+    except NotInCatalogue:
+        return dict(block.parameters)
+    return {**defaults, **block.parameters}
 
 
 def _widening(before: PlanBlock, after: PlanBlock) -> FixWidening | None:
@@ -207,6 +291,8 @@ def _widening(before: PlanBlock, after: PlanBlock) -> FixWidening | None:
         _holds_a_key(leaf) for leaf in [*touched, *gone]
     ):
         return "adds_a_key"
+    if any(_reads_a_key(leaf.value) for leaf in touched):
+        return "reads_a_key"
     if any(_expression(leaf.value) and not READABLE.fullmatch(leaf.value) for leaf in touched):
         return "cant_check"
     if any(was.get(k) != now.get(k) for k in WHERE_IT_GOES) or _hosts(new) - _hosts(old):
@@ -215,7 +301,44 @@ def _widening(before: PlanBlock, after: PlanBlock) -> FixWidening | None:
         return "adds_a_system"
     if not all(_may_change(after.type, leaf.path) for leaf in [*touched, *gone]):
         return "cant_check"
+    if after.type in COMPARES and not _compares_as_n8n_does(was, now):
+        return "cant_check"
     return None
+
+
+def _compares_as_n8n_does(was: Mapping[str, Any], now: Mapping[str, Any]) -> bool:
+    """The same number of conditions, and each comparison a fix changed is one of n8n's, written
+    out: a type, its operation and, if given, true or false for whether it reads one value."""
+    before, after = _conditions(was), _conditions(now)
+    if len(before) != len(after):
+        return False
+    for old, new in zip(before, after, strict=True):
+        operator = _operator(new)
+        if operator == _operator(old):
+            continue
+        if not isinstance(operator, dict):
+            return False
+        compares = cast(dict[str, Any], operator)
+        kind, operation = compares.get("type"), compares.get("operation")
+        if not isinstance(kind, str) or not isinstance(operation, str):
+            return False
+        if operation not in COMPARISONS.get(kind, frozenset()):
+            return False
+        if "singleValue" in compares and not isinstance(compares["singleValue"], bool):
+            return False
+    return True
+
+
+def _operator(condition: object) -> object:
+    return (
+        cast(Mapping[str, Any], condition).get("operator") if isinstance(condition, dict) else None
+    )
+
+
+def _conditions(parameters: Mapping[str, Any]) -> list[Any]:
+    found = parameters.get("conditions")
+    listed = cast(Mapping[str, Any], found).get("conditions") if isinstance(found, dict) else None
+    return cast(list[Any], listed) if isinstance(listed, list) else []
 
 
 def _past_a_failure(value: object) -> bool:
@@ -251,16 +374,20 @@ def _may_change(node_type: str, path: Path) -> bool:
     )
 
 
+def _reads_a_key(value: object) -> bool:
+    """An expression that reads where keys are: n8n's environment, keys and variables, or another
+    block."""
+    return _expression(value) and KEY_READS.search(cast(str, value)) is not None
+
+
 def _holds_a_key(leaf: Leaf) -> bool:
     """A value under a key's name, the platform's stand-in for a key, anything shaped like a key,
-    an expression that reads where keys are, a key's name with a value after it, or an address
-    with a name and password or a key in it."""
+    a key's name with a value after it, or an address with a name and password or a key in it.
+    Moving or dropping one touches a key as much as adding one does."""
     if leaf.secret and leaf.value not in (None, ""):
         return True
     text = leaf.value if isinstance(leaf.value, str) else ""
     if KEPT_KEY in text or MASKED_SHAPES.search(text):
-        return True
-    if _expression(text) and KEY_READS.search(text):
         return True
     if any(names_a_secret(found.group(1)) for found in NAME_VALUE.finditer(text)):
         return True

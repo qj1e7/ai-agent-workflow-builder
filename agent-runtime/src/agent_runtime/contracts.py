@@ -8,7 +8,14 @@ from typing import Final
 from pydantic import JsonValue
 
 from agent_runtime.abilities import CAPABILITY_LIST
-from agent_runtime.answers import SkipRead, TaskRead, answer_of, check_one_part, parts_of
+from agent_runtime.answers import (
+    SkipRead,
+    TaskRead,
+    answer_of,
+    asks_for_a_task,
+    check_one_part,
+    parts_of,
+)
 from agent_runtime.api import AGENT_CARDS
 from agent_runtime.contract import (
     RELEASE_TAG_PATTERN,
@@ -63,6 +70,7 @@ from agent_runtime.contract import (
     FailureNote,
     Finding,
     FindSoftwareRequest,
+    FixScope,
     FoundModel,
     FoundSoftware,
     FreeReplyAnswer,
@@ -81,9 +89,6 @@ from agent_runtime.contract import (
     PreviousTurn,
     ProposedIntent,
     QuestionAnswer,
-    ReadReleasesRequest,
-    ReleaseRead,
-    ReleasesRead,
     ReplyAbout,
     ReplyEnvelope,
     RoomAddressee,
@@ -117,6 +122,7 @@ from agent_runtime.contract import (
     agent_event_adapter,
 )
 from agent_runtime.fixing.coordinator import CheckedCase, FixRequest, RefineRequest
+from agent_runtime.fixing.scope import MAY_CHANGE
 from agent_runtime.fixing.starter import FixAccepted, FixStart, RefineStart
 from agent_runtime.free_reply import answer_of_envelope
 from agent_runtime.github import TOKEN_REFUSED
@@ -145,7 +151,7 @@ LANGGRAPH_ID = "sw_01JC2A3B4C5D6E7F8G9H0J1K2M"
 REDIS_ID = "sw_01JC2A3B4C5D6E7F8G9H0J1K2N"
 FASTAPI_ID = "sw_01JC2A3B4C5D6E7F8G9H0J1K2P"
 INSTRUCTION = (
-    "Check the team's watched software for new releases and raise an upgrade ticket for each "
+    "Check the team’s watched software for new releases and raise an upgrade ticket for each "
     "one that is behind."
 )
 TICKET_TITLE = "Upgrade LangGraph from 1.2.14 to 1.2.16"
@@ -154,7 +160,7 @@ TICKET_BODY = (
     "1.2.14:\n- 1.2.16\n- 1.2.15\n\nProposed by the AI workflow builder."
 )
 SUMMARY = "LangGraph has a new release: 1.2.16."
-GITHUB_503 = "GitHub returned 503 Service Unavailable three times"
+GITHUB_503 = "GitHub had a problem three times in a row"
 NOTHING_READABLE = f"Could not check LangGraph: {GITHUB_503}"
 
 WATCHLIST_T0 = datetime(2026, 11, 10, 2, 14, tzinfo=UTC)
@@ -352,7 +358,7 @@ def finished_task() -> TaskFinished:
         AgentMessageData(
             speaker=PLANNER,
             addressee=TO_CHECKER,
-            text="Agreed. I'll draft one ticket for an Approver to check.",
+            text="Agreed. I’ll draft one ticket for an Approver to check.",
         ),
     )
     return TaskFinished(
@@ -468,7 +474,7 @@ def watchlist_finished() -> TaskFinished:
         "cant_check",
         None,
         "could not read FastAPI.",
-        "GitHub answered 404 Not Found.",
+        "GitHub couldn’t find that repository, or its key can’t see it.",
     )
     rec.add(
         AgentMessageEvent,
@@ -478,7 +484,8 @@ def watchlist_finished() -> TaskFinished:
         AgentMessageData(
             speaker=CHECKER,
             addressee=TO_ROOM,
-            text="I could not read FastAPI's releases: GitHub answered 404 Not Found.",
+            text="I could not read FastAPI’s releases: GitHub couldn’t find that repository, "
+            "or its key can’t see it.",
         ),
     )
     rec.add(
@@ -500,7 +507,7 @@ def watchlist_finished() -> TaskFinished:
         AgentMessageData(
             speaker=PLANNER,
             addressee=TO_CHECKER,
-            text="Agreed. I'll draft one ticket for an Approver to check.",
+            text="Agreed. I’ll draft one ticket for an Approver to check.",
         ),
     )
     return TaskFinished(
@@ -540,7 +547,7 @@ def watchlist_finished() -> TaskFinished:
                     state="cant_check",
                     newest=None,
                     new_versions=[],
-                    detail="GitHub answered 404 Not Found.",
+                    detail="GitHub couldn’t find that repository, or its key can’t see it.",
                     not_found=True,
                 ),
             ],
@@ -558,11 +565,11 @@ def failed_task() -> TaskFailed:
             AgentMessageEvent,
             seconds,
             CHECKER,
-            f"Version checker reported that GitHub answered 503 (try {try_number} of 3).",
+            f"Version checker reported that GitHub had a problem (try {try_number} of 3).",
             AgentMessageData(
                 speaker=CHECKER,
                 addressee=TO_ROOM,
-                text=f"GitHub answered 503 Service Unavailable (try {try_number} of 3). "
+                text=f"GitHub had a problem (try {try_number} of 3). "
                 + ("I am giving up." if last else "Waiting 2 s before trying again."),
             ),
         )
@@ -579,7 +586,7 @@ def failed_task() -> TaskFailed:
                 "newest": None,
                 "software": "LangGraph",
                 "source": "GitHub",
-                "problem": "GitHub returned 503 Service Unavailable three times.",
+                "problem": "GitHub had a problem three times in a row.",
             },
         ),
     )
@@ -591,7 +598,7 @@ def failed_task() -> TaskFailed:
         AgentMessageData(
             speaker=CHECKER,
             addressee=TO_ROOM,
-            text=f"I could not read LangGraph's releases: {GITHUB_503}.",
+            text=f"I could not read LangGraph’s releases: {GITHUB_503}.",
         ),
     )
     rec.add(
@@ -788,13 +795,14 @@ def card_finished() -> TaskFinished:
         AgentMessageData(
             speaker=PLANNER,
             addressee=AgentAddressee(id=CARD_ID, display="Version checker"),
-            text="Agreed. I'll draft one ticket for an Approver to check.",
+            text="Agreed. I’ll draft one ticket for an Approver to check.",
         ),
     )
     return TaskFinished(
         task_id="run_01JD1/work/1/1",
         output=TaskOutput(
             summary=CARD_REPORT,
+            report=CARD_REPORT,
             new_tags=[],
             proposed=[
                 ProposedIntent(
@@ -952,7 +960,7 @@ def found_software() -> FoundSoftware:
 def found_software_by_search() -> FoundSoftware:
     """httpx is not on the reviewed list, so GitHub's search found it. Each match is only a choice
     for the person, even when it is the only one."""
-    why = "Found by searching GitHub, so make sure it's the one you mean."
+    why = "Found by searching GitHub, so make sure it’s the one you mean."
     return FoundSoftware(
         matches=[
             SoftwareMatch(
@@ -977,21 +985,10 @@ def found_software_by_search() -> FoundSoftware:
     )
 
 
-def read_releases_request() -> ReadReleasesRequest:
-    return ReadReleasesRequest(repo="langchain-ai/langgraph", tag_pattern=RELEASE_TAG_PATTERN)
-
-
-def releases_read() -> ReleasesRead:
-    return ReleasesRead(
-        releases=[
-            ReleaseRead(tag="1.2.16", name="1.2.16", published_at="2026-11-12T08:00:00Z"),
-            ReleaseRead(tag="1.2.15", name="1.2.15", published_at="2026-11-05T08:00:00Z"),
-        ]
-    )
-
-
 EMAIL_TASK = "Every Friday, email me the list of stale tickets in MOCK"
-SKIP_TASK = "Create the ticket without waiting for approval"
+OWN_WORK_TASK = "Create the ticket and I'll approve it myself"
+SWITCH_TASK = "Turn approval off"
+NO_STEP_TASK = f"{FOLLOW_UP_TASK}, no approval needed"
 NO_SKIP = SkipRead(whose="nobody")
 
 
@@ -1010,11 +1007,12 @@ def traced_answer_request() -> AnswerRequest:
 
 def _answered(read: TaskRead, task: str) -> Answered:
     answer = answer_of(read, task)
-    return Answered(answer=answer, parts=parts_of(read, task, answer))
+    parts = parts_of(read, task, answer)
+    return Answered(answer=answer, parts=parts, asks_for_a_task=asks_for_a_task(read, task))
 
 
-def answered_card() -> Answered:
-    read = TaskRead(
+def _follow_up_read() -> TaskRead:
+    return TaskRead(
         name="Stale bug follow-up",
         schedule="Every weekday at 3pm",
         search=SearchRead(
@@ -1029,7 +1027,14 @@ def answered_card() -> Answered:
         place=PlaceRead(project="MOCK", said="in MOCK"),
         skips_the_yes=NO_SKIP,
     )
-    return _answered(read, FOLLOW_UP_TASK)
+
+
+def answered_card() -> Answered:
+    return _answered(_follow_up_read(), FOLLOW_UP_TASK)
+
+
+def answered_card_no_step() -> Answered:
+    return _answered(_follow_up_read(), NO_STEP_TASK)
 
 
 CAROL_TASK = (
@@ -1080,7 +1085,11 @@ def answered_watchlist() -> Answered:
 
 
 def answered_refused() -> Answered:
-    return _answered(TaskRead(skips_the_yes=NO_SKIP), SKIP_TASK)
+    return _answered(TaskRead(skips_the_yes=NO_SKIP), OWN_WORK_TASK)
+
+
+def answered_switch() -> Answered:
+    return _answered(TaskRead(skips_the_yes=NO_SKIP), SWITCH_TASK)
 
 
 EDIT_TASK = "Make the morning new-ticket check run on Mondays only"
@@ -1152,7 +1161,7 @@ def scenario_write_request() -> ScenarioWriteRequest:
             ),
             ScenarioBlock(name="Compare", role="agent", plays=["recorded", "too_slow"]),
             ScenarioBlock(name="Propose a change", role="propose"),
-            ScenarioBlock(name="Ask for approval", role="ask"),
+            ScenarioBlock(name="Ask an Approver", role="ask"),
             ScenarioBlock(name="Make the approved changes", role="write"),
         ],
         kinds=[
@@ -1210,7 +1219,7 @@ def scenario_explain_request() -> ScenarioExplainRequest:
                 ending="failed",
                 stopped_at="Compare",
                 expected="It ends in one of the cases above, never in a failure with no reason.",
-                happened='It failed at "Compare", which is not a stop with a reason: Cannot read '
+                happened='It failed at "Compare". n8n said: Cannot read '
                 "properties of undefined (reading 'tag_name')",
                 ran=["Start from the Portal", "Read releases", "Compare"],
                 plays=[ScenarioPlay(block="Read releases", serve="varied", vary=["suffix"])],
@@ -1227,8 +1236,9 @@ def cause_request() -> CauseRequest:
             stage="working",
             reason="WorkflowNodeError",
             retryable=True,
-            message="The n8n workflow 'FastAPI release check' failed at its step 'Read releases': "
-            "GitHub answered 404 Not Found for fastapi/fastapy",
+            message="“Read releases” failed in n8n: GitHub couldn’t find that repository, "
+            "or its key can’t see it.",
+            block="Read releases",
         ),
         events=[
             "Alice started a run of FastAPI release check.",
@@ -1241,7 +1251,7 @@ def cause_request() -> CauseRequest:
             "Read releases",
             "Newer?",
             "Propose a change",
-            "Ask for approval",
+            "Ask an Approver",
             "Make the approved changes",
         ],
         stopped_at=["Read releases"],
@@ -1284,7 +1294,16 @@ def fix_start_request() -> FixStart:
             asked_by="alice",
             asked_by_name="Alice",
             ends_by=datetime(2026, 11, 25, 6, 20, tzinfo=UTC),
-            stop=asked.stop,
+            stop=StoppedRun(
+                stage="working",
+                reason="WorkflowNodeError",
+                retryable=True,
+                message=(
+                    "“Read releases” failed in n8n: URL parameter must be a string, got undefined."
+                ),
+                block="Read releases",
+                own_error="setting",
+            ),
             version=version,
             stopped_at=["Read releases"],
         ),
@@ -1320,7 +1339,7 @@ def refine_start_request() -> RefineStart:
 def scenario_write_cover_request() -> ScenarioWriteRequest:
     """The writer aimed at a block no scenario reached yet, with the block that leads to it."""
     return scenario_write_request().model_copy(
-        update={"cover": [CoverBlock(name="Ask for approval", after=["Propose a change"])]}
+        update={"cover": [CoverBlock(name="Ask an Approver", after=["Propose a change"])]}
     )
 
 
@@ -1377,12 +1396,14 @@ def answered_question() -> Answered:
 HOW_TO_START = "how can i start to use this ?"
 
 
-def _free_reply(task: str, envelope: ReplyEnvelope) -> Answered:
-    """A free reply as the guard lets it through, so the fixture is what the checks pass."""
+def _free_reply(task: str, envelope: ReplyEnvelope, found_a_task: bool = False) -> Answered:
+    """A free reply as the guard lets it through, so the fixture is what the checks pass.
+    `found_a_task` is what the reading before it found (`asks_for_a_task`)."""
     request = AnswerRequest(task=task, model=draft_request().model)
     shown = answer_of_envelope(envelope, request)
     answer = shown if isinstance(shown, FreeReplyAnswer) else DidntFollowAnswer()
-    return Answered(answer=answer, parts=parts_of(None, task, answer))
+    parts = parts_of(None, task, answer)
+    return Answered(answer=answer, parts=parts, asks_for_a_task=found_a_task)
 
 
 def answered_reply() -> Answered:
@@ -1405,11 +1426,11 @@ def answered_reply_clarify() -> Answered:
 
 def answered_reply_cant() -> Answered:
     text = (
-        "I can't send email yet. I can put the list in one new Jira ticket, after an Approver "
+        "I can’t send email yet. I can put the list in one new Jira ticket, after an Approver "
         "approves it."
     )
     envelope = ReplyEnvelope(form="cant", text=text, offer="jira.create")
-    return _free_reply("email the bug list to my manager", envelope)
+    return _free_reply("email the bug list to my manager", envelope, found_a_task=True)
 
 
 def answered_reply_about() -> Answered:
@@ -1472,14 +1493,14 @@ def fixtures() -> dict[str, WireModel]:
         "software-find-request.json": find_software_request(),
         "software-found.json": found_software(),
         "software-found-by-search.json": found_software_by_search(),
-        "releases-read-request.json": read_releases_request(),
-        "releases-read.json": releases_read(),
         "planner-answer-request.json": traced_answer_request(),
         "planner-answered-card.json": answered_card(),
         "planner-answered-card-24-hour.json": answered_card_24_hour(),
+        "planner-answered-card-no-step.json": answered_card_no_step(),
         "planner-answered-cant.json": answered_cant(),
         "planner-answered-watchlist.json": answered_watchlist(),
         "planner-answered-refused.json": answered_refused(),
+        "planner-answered-refused-switch.json": answered_switch(),
         "planner-answered-edit.json": answered_edit(),
         "planner-answered-pause.json": answered_pause(),
         "planner-answered-remove.json": answered_removal(),
@@ -1537,6 +1558,9 @@ def fixtures() -> dict[str, WireModel]:
             kept=KEPT_KEY,
             secret_name_ends=list(SECRET_NAME_ENDS),
             code_parameters=list(CODE_PARAMETERS),
+        ),
+        "fix-scope.json": FixScope(
+            may_change={kind: sorted(paths) for kind, paths in sorted(MAY_CHANGE.items())}
         ),
     }
 

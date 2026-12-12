@@ -1,0 +1,5 @@
+test run run_01M8XFWE2YM17TJB9BGQWMRGMR: failed None, n8n error mode manual
+Slack post: {"error": null, "execution_ms": 0, "output": [{"pinned": "Slack post is pinned for test runs"}], "output_is_pin": true, "pinned": true, "ran": true, "status": "success"}
+mock Slack posts 0
+control, unpinned and run by hand: {"error": null, "execution_ms": 13, "output": [{"channel": "C0HARNESS", "message": {"text": "posted by a test run\n_Automated with this <http://n8n:5678/workflow/ju4KQjI41MVQwaEm?utm_source=n8n-internal&utm_medium=powered_by&utm_campaign=n8n-nodes-base.slack_0b23b7df807c3641694737dc9dd80f843bda12eca4fe8299e2770f674d3dd9b4|n8n workflow>_", "ts": "1763200000.000100"}, "message_timestamp": "1763200000.000100", "ok": true}], "output_is_pin": false, "pinned": false, "ran": true, "status": "success"}
+control logger saw ['/code', '/http-request', '/rest/api/2/issuetype'], mock Slack posts 1

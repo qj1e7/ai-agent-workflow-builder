@@ -48,6 +48,7 @@ from platform_api.orchestration.scenarios import (
     Staged,
     check_all,
     kinds_that_apply,
+    out_of_reach,
     plan_of,
     stage,
     templates,
@@ -57,7 +58,7 @@ from platform_api.orchestration.simulated_calls import GitHubPlay, SimulatedCall
 log = logging.getLogger(__name__)
 
 POLL_GAP: Final = 0.5
-DONT_FIT: Final = "The scenarios don't fit this version, so nothing ran."
+DONT_FIT: Final = "The scenarios don’t fit this version, so nothing ran."
 NOTHING_TO_RUN: Final = "There is no scenario to run."
 
 
@@ -68,7 +69,7 @@ class RunsByHand(Protocol):
 
     async def execution(self, execution_id: str, data: bool = True) -> ExecutionRecord | None: ...
 
-    async def stop(self, execution_id: str) -> None: ...
+    async def stop(self, execution_id: str) -> object: ...
 
     async def delete(self, workflow_id: str) -> None: ...
 
@@ -125,12 +126,15 @@ class Simulations:
         self._wait_limit = wait_limit
         self._lock = asyncio.Lock()
 
-    def plan(self, version: Mapping[str, Any]) -> SimulationPlan | SimulationRefused | SetupRefused:
-        """The version as a simulation sees it, without making anything."""
+    def plan(
+        self, version: Mapping[str, Any], never_propose: frozenset[str] = frozenset()
+    ) -> SimulationPlan | SimulationRefused | SetupRefused:
+        """The version as a simulation sees it, without making anything. `never_propose` names
+        the agents the platform knows never propose; every other Agent is a known write step."""
         modes = self._setups.modes(version)
         if isinstance(modes, SetupRefused):
             return modes
-        plan = plan_of(version, modes)
+        plan = plan_of(version, modes, never_propose)
         return SimulationRefused((plan,)) if isinstance(plan, str) else plan
 
     async def simulate(
@@ -140,11 +144,12 @@ class Simulations:
         samples: RecordedSamples,
         *,
         fall_back: bool = False,
+        never_propose: frozenset[str] = frozenset(),
     ) -> Simulation | SimulationRefused | SetupRefused:
         """Runs the given scenarios, or code's templates when None. Nothing is made when the
         mock setup refuses the version or a scenario doesn't fit it, unless fall_back asks for
         code's templates in place of scenarios that don't fit, as the scenario writer's do."""
-        plan = self.plan(version)
+        plan = self.plan(version, never_propose)
         if not isinstance(plan, SimulationPlan):
             return plan
         given = scenarios is not None
@@ -160,7 +165,7 @@ class Simulations:
             results: list[Graded] = []
             for spec in specs:
                 results.append(await self._one(version, plan, stage(spec, plan, samples)))
-        found = coverage(plan, results, kinds_that_apply(plan))
+        found = coverage(plan, results, kinds_that_apply(plan), out_of_reach(version, plan))
         blocks = tuple(BlockMode(b.name, b.node_type, b.mode, b.mock, b.why) for b in plan.blocks)
         source: Literal["given", "templates"] = "given" if given else "templates"
         return Simulation(tuple(results), found, blocks, source, refused, named(plan))

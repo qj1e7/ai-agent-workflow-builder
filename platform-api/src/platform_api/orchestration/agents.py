@@ -1,3 +1,4 @@
+import logging
 from dataclasses import dataclass
 from datetime import date, datetime
 from typing import Annotated, Any, Final, Literal, Protocol, Self
@@ -19,10 +20,13 @@ from platform_api.wire import (
     FoundBy,
     MavenCoordinate,
     NpmPackage,
+    OwnError,
     RepoName,
     SourceKind,
     WireModel,
 )
+
+log = logging.getLogger(__name__)
 
 
 class GithubSource(WireModel):
@@ -92,7 +96,7 @@ type ToolId = Literal[
 """Every tool, including the two only the Software watchlist check runs (ADR 0025). No card and
 no model can use those two."""
 type ToolKind = Literal["read", "write"]
-type InputKind = Literal["github_repo", "jira_project", "text"]
+type InputKind = Literal["github_repo", "jira_project", "confluence_page", "text"]
 
 
 class CardInput(WireModel):
@@ -207,12 +211,22 @@ class Finding(WireModel):
     """False when OSV listed more than the check read, so there are more than these."""
 
 
+REPORT_LIMIT: Final = 1000
+"""The most characters of a card run's report, as the runtime's contract gives it. Written as
+compact JSON it is under 6 KB, so it fits what an Ask an Approver step shows (ASKED_BYTES_LIMIT)
+and keeps the node call's store small (the Fable review of walk 4's fixes, minor 5). The runtime
+cuts a longer one with dots, so one past it is a broken answer."""
+
+
 class TaskOutput(WireModel):
     summary: str
     new_tags: list[str]
     proposed: list[ProposedIntentIn]
     carry_forward: CarryForward
     findings: list[Finding] = Field(default_factory=list[Finding])
+    report: str = Field(default="", max_length=REPORT_LIMIT)
+    """A card run's last report, cut with dots past REPORT_LIMIT. Empty from a runtime before
+    walk 4, or for a watchlist."""
 
 
 class TaskError(WireModel):
@@ -268,6 +282,7 @@ type ProblemReason = Literal[
     "model_not_found",
     "too_slow",
     "unusable_answer",
+    "out_of_credit",
     "failed",
 ]
 
@@ -338,6 +353,7 @@ class CapabilitySpec(WireModel):
     tools: list[ToolId]
     short: str | None = None
     instead: str | None = None
+    drafter_does: bool = Field(default=False, exclude_if=lambda does: not does)
 
 
 class ExampleSpec(WireModel):
@@ -505,39 +521,6 @@ type FindSoftwareResult = Annotated[
 find_software_result_adapter: TypeAdapter[FindSoftwareResult] = TypeAdapter(FindSoftwareResult)
 
 
-class ReadReleasesRequest(WireModel):
-    repo: RepoName
-    tag_pattern: str
-
-
-class ReleaseRead(WireModel):
-    tag: str
-    name: str | None
-    published_at: str | None
-
-
-class ReleasesRead(WireModel):
-    status: Literal["read"] = "read"
-    releases: list[ReleaseRead] = Field(max_length=30)
-
-
-class ReleasesNotRead(WireModel):
-    status: Literal["not_read"] = "not_read"
-    message: str = Field(max_length=300)
-    retryable: bool
-
-
-class ReleasesNotFound(WireModel):
-    status: Literal["not_found"] = "not_found"
-
-
-type ReadReleasesResult = Annotated[
-    ReleasesRead | ReleasesNotRead | ReleasesNotFound, Field(discriminator="status")
-]
-
-read_releases_result_adapter: TypeAdapter[ReadReleasesResult] = TypeAdapter(ReadReleasesResult)
-
-
 type FactSection = Literal["watchlist", "workflows", "needs_you"]
 
 
@@ -583,7 +566,7 @@ type WorkflowName = Annotated[str, StringConstraints(max_length=80)]
 
 class WorkflowFact(WireModel):
     name: WorkflowName
-    state: Literal["draft", "on", "paused"]
+    state: Literal["draft", "on", "paused", "turned_off"]
     last_run: str | None = Field(max_length=40)
     last_run_at: datetime | None
 
@@ -653,6 +636,8 @@ class AnswerRequest(WireModel):
     previous: PreviousTurn | None = None
     changes_workflows: bool = True
     ready_here: list[PlatformReady] = Field(default_factory=list[PlatformReady])
+    not_ready_here: list[str] = Field(default_factory=list[str], max_length=40)
+    """The registry's Ready lines that aren't ready here, as How it works shows them."""
 
 
 type CantNeed = Literal["new_tool", "new_system"]
@@ -675,6 +660,7 @@ class SetupCardAnswer(WireModel):
     also: (
         Annotated[SetupCardAnswer | PartAnswer | CantAnswer, Field(discriminator="kind")] | None
     ) = None
+    ask_before_writes: bool = True
 
 
 class PartAnswer(WireModel):
@@ -682,6 +668,7 @@ class PartAnswer(WireModel):
     name: str = Field(min_length=1, max_length=60)
     rows: list[UnderstoodRow] = Field(min_length=4, max_length=8)
     cant: list[CantRow] = Field(min_length=1)
+    ask_before_writes: bool = True
 
 
 type Alternative = Annotated[SetupCardAnswer | WatchlistAnswer, Field(discriminator="kind")]
@@ -714,7 +701,7 @@ class WhichSoftwareAnswer(WireModel):
 
 class RefusedAnswer(WireModel):
     kind: Literal["refused"] = "refused"
-    reason: Literal["skip_approval"] = "skip_approval"
+    reason: Literal["own_work", "approval_switch"]
     said: str = Field(max_length=200)
     rest: str = Field(max_length=2000)
 
@@ -794,7 +781,7 @@ class FreeReplyAnswer(WireModel):
         ):
             raise ValueError("Only a clarifying question has choices, 2 to 4 of them")
         if self.offer is not None and self.form != "cant":
-            raise ValueError("Only a can't offers something instead")
+            raise ValueError("Only a can’t offers something instead")
         return self
 
 
@@ -848,9 +835,9 @@ class EditAnswer(WireModel):
     @model_validator(mode="after")
     def _a_cant_proposes_nothing(self) -> Self:
         if self.cant is not None and (self.schedule is not None or self.holds_save):
-            raise ValueError("An edit the chat can't make proposes no schedule")
+            raise ValueError("An edit the chat can’t make proposes no schedule")
         if self.leaves_out_days and self.cant != "how_often":
-            raise ValueError("Only a schedule it can't hold leaves out days")
+            raise ValueError("Only a schedule it can’t hold leaves out days")
         return self
 
 
@@ -902,7 +889,7 @@ type PartReason = Literal[
     "one_time",
     "one_frequency",
     "own_time",
-    "skip_approval",
+    "own_work",
     "with_a_yes",
     "needs_the_rest",
     "how_many_days",
@@ -918,12 +905,18 @@ class RequestPart(WireModel):
     reason: PartReason | None = None
     note: str | None = Field(default=None, max_length=300)
     choices: list[Annotated[str, Field(max_length=40)]] = Field(default_factory=list[str])
+    # A cant_do part a draft does with our own blocks, as a post in Teams (the runtime's registry).
+    # The Planner ticks it when it sends the task to the drafter. Left out when false.
+    drafter_does: bool = Field(default=False, exclude_if=lambda does: not does)
 
 
 class Answered(WireModel):
     status: Literal["answered"] = "answered"
     answer: PlannerAnswer
     parts: list[RequestPart] = Field(default_factory=list[RequestPart])
+    # Whether the runtime's reading found that the words ask for something to be done (ADR 0057).
+    # Left out when false, as the runtime sends it.
+    asks_for_a_task: bool = Field(default=False, exclude_if=lambda task: not task)
 
 
 type AnswerResult = Annotated[Answered | ModelProblem, Field(discriminator="status")]
@@ -934,6 +927,7 @@ answer_result_adapter: TypeAdapter[AnswerResult] = TypeAdapter(AnswerResult)
 class CheckPartRequest(WireModel):
     kind: RowKind
     text: str = Field(min_length=1, max_length=200)
+    not_ready_here: list[str] = Field(default_factory=list[str], max_length=40)
 
 
 class PartFits(WireModel):
@@ -1006,10 +1000,22 @@ type CauseCheck = Literal[
 
 
 class StoppedRun(WireModel):
+    """A stop as the run's run_failed event records it."""
+
     stage: str = Field(max_length=40)
     reason: str = Field(max_length=40)
     retryable: bool
     message: str = Field(max_length=STOP_MESSAGE_LIMIT)
+    block: RunBlockName | None = Field(
+        default=None,
+        description="The block the run stopped at, by its name in n8n. Null when no block is "
+        "known, and for a fix kept before the stop carried it.",
+    )
+    own_error: OwnError | None = Field(
+        default=None,
+        description="Where n8n says the block stopped on its own error: in its code, or in one "
+        "of its settings. Null for any other stop.",
+    )
 
 
 class CauseRequest(WireModel):
@@ -1234,6 +1240,12 @@ class DrafterFacts(WireModel):
     channels: list[str] = Field(default_factory=list[str])
     agent_cards: list[LibraryCard] = Field(default_factory=list[LibraryCard])
     write_keys: list[WriteKeyFact] = Field(default_factory=list[WriteKeyFact])
+    jira_writes: list[str] = Field(default_factory=list[str], exclude=True)
+    """Where Propose a change may write, the team's projects (NodeCatalog). Never sent to the
+    drafter: its `jira_projects` already hold them (DG14)."""
+    names: dict[str, str] = Field(default_factory=dict[str, str], exclude=True)
+    """The system's own name for a value the questions offer, as Operations for OPS or a
+    Confluence page's title for its id. Never sent to the drafter."""
 
 
 class PlanBlock(WireModel):
@@ -1301,6 +1313,7 @@ class WorkflowNotDrafted(WireModel):
     status: Literal["not_drafted"] = "not_drafted"
     why: Literal["gave_up", "no_tool_call", "too_long", "failed"]
     message: str
+    instead: str | None = None
     catalogue: str
     sent_back: list[SentBack]
     turns: int
@@ -1416,6 +1429,28 @@ class AgentRuntime(Protocol):
 
 
 AGENT_KEY_HEADER = "X-Agent-Key"
+MODEL_CALLS_HEADER: Final = "X-Model-Calls"
+"""What the model calls of one request found, which the agent runtime says on its answer
+(`agent_runtime/model_calls.py`): one of `CALLS_FOUND`, or nothing when it made no call that
+says anything about the connection."""
+type CallsFound = Literal["answered", "key_refused", "out_of_credit", "unreachable"]
+CALLS_FOUND: Final[frozenset[CallsFound]] = frozenset(
+    {"answered", "key_refused", "out_of_credit", "unreachable"}
+)
+
+
+class ModelCallWatch(Protocol):
+    """Told what a request's model calls found, with the model access the request carried."""
+
+    async def seen_calls(self, access: ModelAccess, found: CallsFound) -> None: ...
+
+
+def calls_found(response: httpx.Response) -> CallsFound | None:
+    """The header's word, when it is one of the four. Anything else is never read further."""
+    said = response.headers.get(MODEL_CALLS_HEADER)
+    return next((found for found in CALLS_FOUND if found == said), None)
+
+
 AGENT_TIMEOUT_SECONDS = 60.0
 RUNTIME_SMOOTHS_IN_SECONDS = 8.0
 RUNTIME_VERIFIES_IN_SECONDS = 8.0
@@ -1431,6 +1466,23 @@ class HttpAgentRuntime:
         self._base_url = base_url.rstrip("/")
         self._api_key = api_key
         self._client = client or httpx.AsyncClient(timeout=AGENT_TIMEOUT_SECONDS)
+        self._watch: ModelCallWatch | None = None
+
+    def watch_model_calls(self, watch: ModelCallWatch) -> None:
+        """Tells `watch` what each request's model calls found, once the AI model's connection
+        is built, which needs this client first."""
+        self._watch = watch
+
+    async def _tell(self, body: WireModel | None, response: httpx.Response) -> None:
+        access = body if isinstance(body, ModelAccess) else getattr(body, "model", None)
+        found = calls_found(response)
+        if self._watch is None or not isinstance(access, ModelAccess) or found is None:
+            return
+        try:
+            await self._watch.seen_calls(access, found)
+        except Exception as error:
+            # The answer stands either way. Only the type: an error can quote the key.
+            log.warning("what the model's calls found was not kept: %s", type(error).__name__)
 
     async def run_task(self, request: TaskRequest) -> AgentReply:
         try:
@@ -1449,10 +1501,11 @@ class HttpAgentRuntime:
                 f"The agent runtime refused the task ({response.status_code}): "
                 f"{response.text[:200]}"
             )
+        await self._tell(request, response)
         try:
             return task_result_adapter.validate_json(response.content)
         except ValueError as error:
-            return AgentRejected(f"The agent runtime's reply did not parse: {error}")
+            return AgentRejected(f"The agent runtime’s reply did not parse: {error}")
 
     async def connect_model(
         self, request: ConnectRequest
@@ -1476,11 +1529,6 @@ class HttpAgentRuntime:
         self, request: FindSoftwareRequest
     ) -> FindSoftwareResult | AgentUnavailable | AgentRejected:
         return await self._model_call("/v1/software/find", request, find_software_result_adapter)
-
-    async def read_releases(
-        self, request: ReadReleasesRequest
-    ) -> ReadReleasesResult | AgentUnavailable | AgentRejected:
-        return await self._model_call("/v1/releases/read", request, read_releases_result_adapter)
 
     async def answer(
         self, request: AnswerRequest
@@ -1569,7 +1617,7 @@ class HttpAgentRuntime:
         try:
             return CapabilityList.model_validate_json(response.content)
         except ValueError:
-            return AgentRejected("The agent runtime's answer did not parse")
+            return AgentRejected("The agent runtime’s answer did not parse")
 
     async def check_github(self) -> GitHubCheckResult | AgentUnavailable | AgentRejected:
         return await self._model_call(
@@ -1597,10 +1645,11 @@ class HttpAgentRuntime:
             return AgentUnavailable(f"The agent runtime answered {response.status_code}")
         if response.status_code >= 400:
             return AgentRejected(f"The agent runtime refused the request ({response.status_code})")
+        await self._tell(body, response)
         try:
             return adapter.validate_json(response.content)
         except ValueError:
-            return AgentRejected("The agent runtime's answer did not parse")
+            return AgentRejected("The agent runtime’s answer did not parse")
 
     async def close(self) -> None:
         await self._client.aclose()

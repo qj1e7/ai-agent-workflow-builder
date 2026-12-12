@@ -1,0 +1,14 @@
+PASS: n8n and bootstrap get the same 6 guards.
+PASS: NODES_EXCLUDE leaves out all 7 blocks that reach n8n's own secrets, disk or host.
+PASS: n8n has none of ["NODES_INCLUDE","NODE_FUNCTION_ALLOW_BUILTIN","NODE_FUNCTION_ALLOW_EXTERNAL","N8N_RUNNERS_INSECURE_MODE"].
+PASS: n8n publishes its port on the laptop only.
+PASS: n8n's broker listens only on its address on the runners network, where n8n-runners calls it.
+PASS: n8n-runners runs the pin n8nio/runners:2.42.6@sha256:b78816286beb0a14e874abfda31eb4621d47f5ebb38f194271df7e39b7bd63a7.
+PASS: n8n-runners holds only its broker's address, its token and its runners' own settings.
+PASS: n8n-runners sits only on the runners network, which has no way out.
+PASS: n8n and the simulation n8n give up on a read after 30 seconds a try, in compose and Terraform, as the stop words say.
+PASS: n8n's SSRF protection refuses n8n's own ranges, Container Apps' shared range and Azure's platform address.
+PASS: The platform n8n has SSRF protection on, allowing by name only platform-api.
+PASS: The sim n8n has SSRF protection on, allowing by name only gateway,mock-github,slack.com.
+PASS: The e2e n8n has SSRF protection on, allowing by name only platform-api,mock-github,slack.com.
+PASS: Terraform's 2 n8n apps get the same SSRF protection, each with its own allowed hosts.

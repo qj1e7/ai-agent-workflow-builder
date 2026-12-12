@@ -1,12 +1,11 @@
 import { useEffect } from 'react'
-import { skipToken, useMutation, useQuery, useQueryClient, type QueryClient } from '@tanstack/react-query'
+import { queryOptions, skipToken, useMutation, useQuery, useQueryClient, type QueryClient } from '@tanstack/react-query'
 import { unwrap, type ApiClient } from './client'
 import { useApiClient, useCacheScope } from './context'
-import { newIdempotencyKey } from './idempotency'
 import { keys } from './queries'
-import type { CreateAgentUseCase, RepublishIn, ScheduleIn, ScheduleSaveIn, UseCaseCreated, UseCaseView, VersionView, WatchlistView } from './types'
+import type { CreateAgentUseCase, RepublishIn, RunBlocksView, ScheduleIn, UseCaseCreated, UseCaseView, VersionView, WatchlistView, WorkflowScheduleSave } from './types'
 
-type Move = 'pause' | 'resume' | 'restore'
+type Move = 'pause' | 'resume' | 'restore' | 'put-back'
 
 function post(client: ApiClient, move: Move, useCaseId: string) {
   const params = { params: { path: { use_case_id: useCaseId } } }
@@ -17,6 +16,8 @@ function post(client: ApiClient, move: Move, useCaseId: string) {
       return client.POST('/api/v1/use-cases/{use_case_id}/resume', params)
     case 'restore':
       return client.POST('/api/v1/use-cases/{use_case_id}/restore', params)
+    case 'put-back':
+      return client.POST('/api/v1/use-cases/{use_case_id}/put-back', params)
   }
 }
 
@@ -56,17 +57,24 @@ export function useRereadWorkflow(): (useCaseId: string) => void {
   }
 }
 
+/**
+ * The view the platform answered Pause, Resume, Restore or Put back with: held for the page, put in the list, and the lists read again.
+ * The sandbox change's words end with what runs meanwhile, which the move changed, so they are read again too.
+ */
+export function applyMovedView(queryClient: QueryClient, user: string, view: UseCaseView): void {
+  queryClient.setQueryData(keys.useCase(user, view.use_case_id), view)
+  void queryClient.invalidateQueries({ queryKey: keys.useCaseChange(user, view.use_case_id) })
+  changeList(queryClient, user, (list) => withView(list, view))
+  rereadWorkflowsAndWatchlist(queryClient)
+}
+
 export function useMoveWorkflow() {
   const client = useApiClient()
   const queryClient = useQueryClient()
   const user = useCacheScope()
   return useMutation({
     mutationFn: async ({ move, useCaseId }: { move: Move; useCaseId: string }) => unwrap(await post(client, move, useCaseId)),
-    onSuccess: (view) => {
-      queryClient.setQueryData(keys.useCase(user, view.use_case_id), view)
-      changeList(queryClient, user, (list) => withView(list, view))
-      rereadWorkflowsAndWatchlist(queryClient)
-    },
+    onSuccess: (view) => applyMovedView(queryClient, user, view),
   })
 }
 
@@ -91,7 +99,7 @@ export function useDeleteWorkflow() {
  */
 export function saveScheduleOptions(client: ApiClient, queryClient: QueryClient, user: string, useCaseId: string) {
   return {
-    mutationFn: async (body: ScheduleSaveIn) =>
+    mutationFn: async (body: WorkflowScheduleSave) =>
       unwrap(await client.PUT('/api/v1/use-cases/{use_case_id}/schedule', { params: { path: { use_case_id: useCaseId } }, body: { ...body, via: 'page' } })),
     onSuccess: (view: UseCaseView) => applySavedView(queryClient, user, view),
   }
@@ -110,6 +118,11 @@ interface ScheduleChange {
   readonly known: number
 }
 
+interface WorkflowScheduleChange extends ScheduleChange {
+  /** The schedule the card read, sent with its version: a draft keeps its version while its schedule changes. */
+  readonly seen: ScheduleIn | null
+}
+
 /** What a save from the chat answered: the workflow as it is now, and its newest version, which says who published it. */
 export interface ChatSaved {
   readonly view: UseCaseView
@@ -122,9 +135,9 @@ export interface ChatSaved {
  */
 export function chatScheduleOptions(client: ApiClient, queryClient: QueryClient, user: string) {
   return {
-    mutationFn: async ({ useCaseId, schedule, known }: ScheduleChange): Promise<ChatSaved> => {
+    mutationFn: async ({ useCaseId, schedule, known, seen }: WorkflowScheduleChange): Promise<ChatSaved> => {
       const path = { params: { path: { use_case_id: useCaseId } } }
-      const view = unwrap(await client.PUT('/api/v1/use-cases/{use_case_id}/schedule', { ...path, body: { ...schedule, via: 'chat', expected_version: known } }))
+      const view = unwrap(await client.PUT('/api/v1/use-cases/{use_case_id}/schedule', { ...path, body: { ...schedule, via: 'chat', expected_version: known, expected_schedule: seen } }))
       const versions = await client.GET('/api/v1/use-cases/{use_case_id}/versions', path).catch(() => null)
       return { view, newest: versions?.data?.versions[0] }
     },
@@ -177,28 +190,11 @@ export function rollbackOptions(client: ApiClient, queryClient: QueryClient, use
   }
 }
 
-/** Puts Ask for a yes back before each write, as a new version. */
-export function addTheYesBackOptions(client: ApiClient, queryClient: QueryClient, user: string) {
-  return {
-    mutationFn: async ({ useCaseId, inUse, via }: Republish) =>
-      unwrap(await client.POST('/api/v1/use-cases/{use_case_id}/add-the-yes-back', { params: { path: { use_case_id: useCaseId } }, body: { via, in_use: inUse } })),
-    onSuccess: (view: UseCaseView) => applySavedView(queryClient, user, view),
-    onSettled: (_view: unknown, _error: unknown, { useCaseId }: Republish) => rereadAfterRepublish(queryClient, user, useCaseId),
-  }
-}
-
 export function useRollback() {
   const client = useApiClient()
   const queryClient = useQueryClient()
   const user = useCacheScope()
   return useMutation(rollbackOptions(client, queryClient, user))
-}
-
-export function useAddTheYesBack() {
-  const client = useApiClient()
-  const queryClient = useQueryClient()
-  const user = useCacheScope()
-  return useMutation(addTheYesBackOptions(client, queryClient, user))
 }
 
 /** Asks the platform to look in n8n now. The answer is never shown: a failure only means the minute's own sweep finds it. */
@@ -213,8 +209,9 @@ export async function sweepNow(client: ApiClient, queryClient: QueryClient, useC
 }
 
 /**
- * For an Operator, looks in n8n when the window regains focus or the tab becomes visible, so a Changed in n8n card comes without
- * the minute's wait (ENGINE-PLAN 1, row 6). The platform looks at most once every few seconds, so a burst of focus events costs one look.
+ * For an Operator, looks in n8n when the window regains focus or the tab becomes visible, so a workflow changed outside the platform
+ * shows as turned off without the minute's wait (ADR 0058, decision 5). The platform looks at most once every few seconds, so a burst
+ * of focus events costs one look.
  */
 export function useSweepOnFocus(enabled: boolean, useCaseId?: string): void {
   const client = useApiClient()
@@ -261,86 +258,39 @@ export function useSaveWorkflowSchedule(useCaseId: string) {
   return useMutation(saveScheduleOptions(client, queryClient, user, useCaseId))
 }
 
-/** The versions of the workflow as it is at `version`, so a new version reads them again. A workflow at version 1 has no list to show, so nothing is read. */
-export function useVersions(useCaseId: string, version: number) {
-  const client = useApiClient()
-  const user = useCacheScope()
-  return useQuery({
+/** How often an open page reads the versions again, as often as its Recent runs, so a change that goes live shows as the one in use without a reload. */
+export const VERSIONS_REFRESH_MS = 15_000
+
+/** The versions list's query: it reads again on its own while a page shows it, and at once when the workflow's version moves. */
+export function versionsQuery(client: ApiClient, user: string, useCaseId: string, version: number) {
+  return queryOptions({
     queryKey: keys.versions(user, useCaseId, version),
     queryFn: async () =>
       unwrap(await client.GET('/api/v1/use-cases/{use_case_id}/versions', { params: { path: { use_case_id: useCaseId } } })).versions,
     enabled: version > 1,
-    placeholderData: (before) => before,
+    refetchInterval: VERSIONS_REFRESH_MS,
+    placeholderData: (before: VersionView[] | undefined) => before,
   })
 }
 
+/** The versions of the workflow as it is at `version`. A workflow at version 1 has no list to show, so nothing is read. */
+export function useVersions(useCaseId: string, version: number) {
+  const client = useApiClient()
+  const user = useCacheScope()
+  return useQuery(versionsQuery(client, user, useCaseId, version))
+}
+
 /**
- * What Set up made, held for the set-up card and the build panel: the platform's answer with its build log and blocks, when it came,
- * which the log's replay counts from, and the test run the card started. Only the card writes it. The panel reads it.
+ * What Set up made, held for the set-up card and the build panel: the platform's answer with its build log, blocks and Approval steps,
+ * and when it came, which the log's replay counts from. Only the card writes it. The panel reads it.
  */
 export interface SetUp {
   readonly created: UseCaseCreated
   readonly at: number
-  readonly testRunId: string | null
-  /** The idempotency key the next test run asks with, kept here so a card drawn again asks with the same one. Test again makes a new one. */
-  readonly testKey: string
-  /** The key a start was last asked with, so no card asks twice with it. */
-  readonly testAsked: string | null
 }
 
-export function holdSetUp(queryClient: QueryClient, user: string, created: UseCaseCreated, at: number, testKey: string): void {
-  queryClient.setQueryData<SetUp>(keys.setUp(user, created.use_case_id), { created, at, testRunId: null, testKey, testAsked: null })
-}
-
-/**
- * Turn on for a draft the platform set up elsewhere, as a drafted workflow once an Approver checked it: held as a set-up with no build
- * log, so the set-up card's test run, and then on, follow as for any new workflow (ADR 0053, item 3).
- */
-export function holdTurnOn(queryClient: QueryClient, user: string, useCaseId: string, at: number, testKey: string): void {
-  holdSetUp(queryClient, user, { use_case_id: useCaseId, version: 1, build_log: [] }, at, testKey)
-}
-
-export function useHoldTurnOn(): (useCaseId: string) => void {
-  const queryClient = useQueryClient()
-  const user = useCacheScope()
-  return (useCaseId) => holdTurnOn(queryClient, user, useCaseId, Date.now(), newIdempotencyKey())
-}
-
-const changeSetUp = (queryClient: QueryClient, user: string, useCaseId: string, change: Partial<SetUp>): void => {
-  queryClient.setQueryData<SetUp>(keys.setUp(user, useCaseId), (held) => (held ? { ...held, ...change } : held))
-}
-
-export const testAsked = (queryClient: QueryClient, user: string, useCaseId: string, key: string): void => changeSetUp(queryClient, user, useCaseId, { testAsked: key })
-
-export const testStarted = (queryClient: QueryClient, user: string, useCaseId: string, runId: string): void => changeSetUp(queryClient, user, useCaseId, { testRunId: runId })
-
-export const testAgain = (queryClient: QueryClient, user: string, useCaseId: string, key: string): void => changeSetUp(queryClient, user, useCaseId, { testRunId: null, testKey: key })
-
-/**
- * Starts a set-up's test run. The run the platform names is kept with the set-up here, in the mutation's own options, so it is kept even
- * when the card that asked was drawn away before the answer came.
- */
-export function startTestOptions(client: ApiClient, queryClient: QueryClient, user: string) {
-  return {
-    mutationFn: async ({ useCaseId, key }: { useCaseId: string; key: string }) =>
-      unwrap(
-        await client.POST('/api/v1/use-cases/{use_case_id}/runs', {
-          params: { path: { use_case_id: useCaseId }, header: { 'Idempotency-Key': key } },
-          body: { test: true },
-        }),
-      ),
-    onSuccess: (run: { readonly run_id: string }, { useCaseId }: { useCaseId: string }) => {
-      testStarted(queryClient, user, useCaseId, run.run_id)
-      void queryClient.invalidateQueries({ queryKey: ['runs'] })
-    },
-  }
-}
-
-export function useStartTest() {
-  const client = useApiClient()
-  const queryClient = useQueryClient()
-  const user = useCacheScope()
-  return useMutation(startTestOptions(client, queryClient, user))
+export function holdSetUp(queryClient: QueryClient, user: string, created: UseCaseCreated, at: number): void {
+  queryClient.setQueryData<SetUp>(keys.setUp(user, created.use_case_id), { created, at })
 }
 
 /** What one press of Set up came to: the workflow it made as a draft, or why the platform refused it. */
@@ -360,22 +310,14 @@ export function useMadeBySetUp(press: string | null): { readonly made: Made | un
   return { made: press === null ? undefined : made, keep: (key, value) => madeBySetUp(queryClient, user, key, value) }
 }
 
-/** Set up always makes a draft (ADR 0044): it never runs on its schedule, and only Turn it on publishes it. */
-export function setUpOffOptions(client: ApiClient, queryClient: QueryClient, user: string, now: () => number = Date.now, key: () => string = newIdempotencyKey) {
+/** Set up makes a Draft the platform keeps, with nothing in its n8n yet: only Deploy to live puts it there (ADR 0061). */
+export function setUpOffOptions(client: ApiClient, queryClient: QueryClient, user: string, now: () => number = Date.now) {
   return {
-    mutationFn: async (body: CreateAgentUseCase) => unwrap(await client.POST('/api/v1/agent-use-cases', { body: { ...body, on: false } })),
+    mutationFn: async (body: CreateAgentUseCase) => unwrap(await client.POST('/api/v1/agent-use-cases', { body })),
     onSuccess: (created: UseCaseCreated) => {
-      holdSetUp(queryClient, user, created, now(), key())
+      holdSetUp(queryClient, user, created, now())
       rereadWorkflowsAndWatchlist(queryClient)
     },
-  }
-}
-
-/** Turn it on publishes the draft. The card and the panel say On only from the view the platform answers with. */
-export function turnOnOptions(client: ApiClient, queryClient: QueryClient, user: string) {
-  return {
-    mutationFn: async (useCaseId: string) => unwrap(await client.POST('/api/v1/use-cases/{use_case_id}/turn-on', { params: { path: { use_case_id: useCaseId } } })),
-    onSuccess: (view: UseCaseView) => applySavedView(queryClient, user, view),
   }
 }
 
@@ -386,64 +328,13 @@ export function useSetUpOff() {
   return useMutation(setUpOffOptions(client, queryClient, user))
 }
 
-export function useTurnOn() {
-  const client = useApiClient()
-  const queryClient = useQueryClient()
-  const user = useCacheScope()
-  return useMutation(turnOnOptions(client, queryClient, user))
-}
-
 /** The set-up as the card holds it. Nothing is read from the platform: the build log comes only with Set up's answer. */
 export function useSetUp(useCaseId: string): SetUp | undefined {
   const user = useCacheScope()
   return useQuery<SetUp>({ queryKey: keys.setUp(user, useCaseId), queryFn: skipToken, staleTime: Infinity, gcTime: Infinity }).data
 }
 
-/** What the card writes to its set-up about the test run: the key it asked with, the run the platform named, and a new key for Test again. */
-export function useTestRunMarks() {
-  const queryClient = useQueryClient()
-  const user = useCacheScope()
-  return {
-    asked: (useCaseId: string, key: string) => testAsked(queryClient, user, useCaseId, key),
-    started: (useCaseId: string, runId: string) => testStarted(queryClient, user, useCaseId, runId),
-    again: (useCaseId: string) => testAgain(queryClient, user, useCaseId, newIdempotencyKey()),
-  }
-}
-
-export async function sendOpenInN8n(client: ApiClient, useCaseId: string) {
-  return unwrap(await client.POST('/api/v1/use-cases/{use_case_id}/open-in-n8n', { params: { path: { use_case_id: useCaseId } } }))
-}
-
-/** Moves the workflow to the person's own n8n space. The workflow, and so who holds it, is read again either way. */
-export function useOpenInN8n() {
-  const client = useApiClient()
-  const queryClient = useQueryClient()
-  const user = useCacheScope()
-  return useMutation({
-    mutationFn: (useCaseId: string) => sendOpenInN8n(client, useCaseId),
-    onSettled: (_held, _error, useCaseId) => {
-      void queryClient.invalidateQueries({ queryKey: keys.useCase(user, useCaseId) })
-      rereadWorkflowsAndWatchlist(queryClient)
-    },
-  })
-}
-
-/** Moves the workflow back to the platform's n8n project, from whoever holds it. */
-export function useTakeBack() {
-  const client = useApiClient()
-  const queryClient = useQueryClient()
-  const user = useCacheScope()
-  return useMutation({
-    mutationFn: async (useCaseId: string) =>
-      unwrap(await client.POST('/api/v1/use-cases/{use_case_id}/take-back', { params: { path: { use_case_id: useCaseId } } })),
-    onSettled: (_free, _error, useCaseId) => {
-      void queryClient.invalidateQueries({ queryKey: keys.useCase(user, useCaseId) })
-      rereadWorkflowsAndWatchlist(queryClient)
-    },
-  })
-}
-
-/** The workflow as n8n holds it, with who holds it now. Only people with n8n access may read it. */
+/** The workflow as n8n holds the version in use. Only people with n8n access may read it. */
 export function useUseCaseInN8n(useCaseId: string, { enabled, poll }: { readonly enabled: boolean; readonly poll?: number }) {
   const client = useApiClient()
   const user = useCacheScope()
@@ -469,6 +360,31 @@ export function useRunInN8n(runId: string, seq: number, ended: boolean) {
     placeholderData: (before) => before,
     refetchInterval: (query) => (ended && query.state.data?.from_n8n === false && query.state.dataUpdateCount < RECORD_TRIES ? RECORD_EVERY_MS : false),
   })
+}
+
+/**
+ * Which of a run's blocks ran, for the steps everyone reads, at the run's last event. Once the run ended it is read again a few times
+ * until n8n's own record is in. Off for a run on the shared run workflow, whose steps are its agents.
+ */
+export function runBlocksOptions(client: ApiClient, user: string, run: BlocksRead | null) {
+  return queryOptions({
+    queryKey: keys.runBlocks(user, run?.runId ?? '', run?.seq ?? 0),
+    queryFn: run ? async () => unwrap(await client.GET('/api/v1/runs/{run_id}/blocks', { params: { path: { run_id: run.runId } } })) : skipToken,
+    placeholderData: (before: RunBlocksView | undefined) => before,
+    refetchInterval: (query) => (run?.ended && query.state.data?.from_n8n === false && query.state.dataUpdateCount < RECORD_TRIES ? RECORD_EVERY_MS : false),
+    retry: false,
+  })
+}
+
+/** Which run to read the blocks of, and at which event: a new event the page reads at is a new read. */
+export interface BlocksRead {
+  readonly runId: string
+  readonly seq: number
+  readonly ended: boolean
+}
+
+export function useRunBlocks(run: BlocksRead | null) {
+  return useQuery(runBlocksOptions(useApiClient(), useCacheScope(), run))
 }
 
 /** Asks the platform to look in n8n for this workflow now, once, as its In n8n tab opens (ENGINE-PLAN section 1, row 5). */

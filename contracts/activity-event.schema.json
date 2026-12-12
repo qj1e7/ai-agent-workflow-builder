@@ -971,7 +971,8 @@
         "target_changed",
         "out_of_order",
         "expired",
-        "test_run"
+        "test_run",
+        "not_deployed"
       ],
       "type": "string"
     },
@@ -1295,8 +1296,32 @@
         "fix_id": {
           "$ref": "#/$defs/FixId"
         },
+        "spent": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/FixSpent"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "What the fix spent on AI models. None when it wasn't counted."
+        },
         "why": {
           "$ref": "#/$defs/FixHandBack"
+        },
+        "widened_by": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/FixWidening"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "How the Fix drafter's change went too far, when that ended the fix, so the hand-back gives the same reason as the hand-off."
         }
       },
       "required": [
@@ -1501,8 +1526,20 @@
         "fix_id": {
           "$ref": "#/$defs/FixId"
         },
+        "spent": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/FixSpent"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "What the fix spent on AI models. None when it wasn't counted."
+        },
         "version": {
-          "description": "The fixed version, which waits for approval.",
+          "description": "The fixed version, which goes live only through Deploy to live.",
           "minimum": 1,
           "title": "Version",
           "type": "integer"
@@ -1573,7 +1610,7 @@
           "type": "integer"
         },
         "progress": {
-          "description": "More scenarios passed than in the round before, and none that passed fails.",
+          "description": "More scenarios passed than in the round before, or a run stopped later and none earlier, and none that passed fails.",
           "title": "Progress",
           "type": "boolean"
         },
@@ -1599,6 +1636,30 @@
         "progress"
       ],
       "title": "FixRoundData",
+      "type": "object"
+    },
+    "FixSpent": {
+      "additionalProperties": false,
+      "description": "What a fix spent on AI models, as code counted it (ADR 0055, section 5).",
+      "properties": {
+        "calls": {
+          "description": "Every model call the fix made: the coordinator's, its sub-agents', and each platform-api made for it.",
+          "minimum": 0,
+          "title": "Calls",
+          "type": "integer"
+        },
+        "dollars": {
+          "description": "Their cost in US dollars, each of platform-api's at the most it can cost.",
+          "minimum": 0,
+          "title": "Dollars",
+          "type": "number"
+        }
+      },
+      "required": [
+        "calls",
+        "dollars"
+      ],
+      "title": "FixSpent",
       "type": "object"
     },
     "FixStarted": {
@@ -1655,6 +1716,20 @@
         },
         "asked_by_name": {
           "$ref": "#/$defs/ShownName"
+        },
+        "change_id": {
+          "anyOf": [
+            {
+              "pattern": "^chg_[0-9A-Za-z]{1,40}$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "The change whose deploy's test run the fix starts from, when it fixes one (ADR 0055, amended 6 Dec 2026). None for a fix of a version that ran live.",
+          "title": "Change Id"
         },
         "ends_by": {
           "description": "When the fix counts as handed back for time if nothing ended it: at most 20 minutes after the press of the button.",
@@ -1738,7 +1813,7 @@
           "$ref": "#/$defs/FixId"
         },
         "pressed_by": {
-          "description": "Who pressed Turn back on.",
+          "description": "Who pressed Deploy to live.",
           "title": "Pressed By",
           "type": "string"
         },
@@ -1791,6 +1866,7 @@
         "adds_a_write",
         "adds_a_system",
         "adds_a_key",
+        "reads_a_key",
         "removes_a_yes",
         "moves_a_yes",
         "goes_past_a_failure",
@@ -1798,6 +1874,80 @@
         "cant_check"
       ],
       "type": "string"
+    },
+    "KeyRenewed": {
+      "additionalProperties": false,
+      "description": "A system the run's deployed version uses had its key renewed after that version was\ndeployed. A renewal pauses nothing (ADR 0061, section 4), so the run's log says it.",
+      "properties": {
+        "actor": {
+          "$ref": "#/$defs/Actor"
+        },
+        "data": {
+          "$ref": "#/$defs/KeyRenewedData"
+        },
+        "kind": {
+          "const": "key_renewed",
+          "default": "key_renewed",
+          "title": "Kind",
+          "type": "string"
+        },
+        "run_id": {
+          "title": "Run Id",
+          "type": "string"
+        },
+        "seq": {
+          "minimum": 1,
+          "title": "Seq",
+          "type": "integer"
+        },
+        "summary": {
+          "title": "Summary",
+          "type": "string"
+        },
+        "ts": {
+          "format": "date-time",
+          "title": "Ts",
+          "type": "string"
+        }
+      },
+      "required": [
+        "run_id",
+        "seq",
+        "ts",
+        "actor",
+        "summary",
+        "data"
+      ],
+      "title": "KeyRenewed",
+      "type": "object"
+    },
+    "KeyRenewedData": {
+      "additionalProperties": false,
+      "properties": {
+        "at": {
+          "description": "When that renewal was saved.",
+          "format": "date-time",
+          "title": "At",
+          "type": "string"
+        },
+        "by": {
+          "description": "Who renewed the system's key last, by name.",
+          "title": "By",
+          "type": "string"
+        },
+        "system": {
+          "description": "As the version's deploy record names it.",
+          "title": "System",
+          "type": "string"
+        }
+      },
+      "required": [
+        "system",
+        "by",
+        "at"
+      ],
+      "title": "KeyRenewedData",
+      "type": "object"
     },
     "Leg": {
       "enum": [
@@ -1867,6 +2017,115 @@
         "attempt"
       ],
       "title": "LegDispatchedData",
+      "type": "object"
+    },
+    "OwnError": {
+      "enum": [
+        "code",
+        "setting"
+      ],
+      "type": "string"
+    },
+    "Read": {
+      "additionalProperties": false,
+      "description": "What a Read block found, once its source answered. A repeat of the call, or another\nexecution of the run given the same answer, adds no line.",
+      "properties": {
+        "actor": {
+          "$ref": "#/$defs/Actor"
+        },
+        "data": {
+          "$ref": "#/$defs/ReadData"
+        },
+        "kind": {
+          "const": "read",
+          "default": "read",
+          "title": "Kind",
+          "type": "string"
+        },
+        "run_id": {
+          "title": "Run Id",
+          "type": "string"
+        },
+        "seq": {
+          "minimum": 1,
+          "title": "Seq",
+          "type": "integer"
+        },
+        "summary": {
+          "title": "Summary",
+          "type": "string"
+        },
+        "ts": {
+          "format": "date-time",
+          "title": "Ts",
+          "type": "string"
+        }
+      },
+      "required": [
+        "run_id",
+        "seq",
+        "ts",
+        "actor",
+        "summary",
+        "data"
+      ],
+      "title": "Read",
+      "type": "object"
+    },
+    "ReadData": {
+      "additionalProperties": false,
+      "properties": {
+        "block": {
+          "description": "The Read block, by its name in the workflow.",
+          "title": "Block",
+          "type": "string"
+        },
+        "found": {
+          "description": "How many items it passed on.",
+          "title": "Found",
+          "type": "integer"
+        },
+        "items": {
+          "description": "The first items it passed on, by key and title, so the run page can list what was found. Never more than the cap, and empty on a run from before this field.",
+          "items": {
+            "$ref": "#/$defs/ReadItem"
+          },
+          "title": "Items",
+          "type": "array"
+        },
+        "line": {
+          "description": "What it found, in plain words.",
+          "title": "Line",
+          "type": "string"
+        }
+      },
+      "required": [
+        "block",
+        "found",
+        "line"
+      ],
+      "title": "ReadData",
+      "type": "object"
+    },
+    "ReadItem": {
+      "additionalProperties": false,
+      "properties": {
+        "key": {
+          "description": "The item's own id, such as a ticket key.",
+          "title": "Key",
+          "type": "string"
+        },
+        "title": {
+          "default": "",
+          "description": "Its title, when it has one.",
+          "title": "Title",
+          "type": "string"
+        }
+      },
+      "required": [
+        "key"
+      ],
+      "title": "ReadItem",
       "type": "object"
     },
     "RoomAddressee": {
@@ -2063,9 +2322,34 @@
     "RunFailedData": {
       "additionalProperties": false,
       "properties": {
+        "block": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "The block the run stopped at, by its name in n8n: the block whose call the platform refused, or the one n8n says failed. Null when no block is known, such as when n8n never took the start, and on runs from before.",
+          "title": "Block"
+        },
         "message": {
           "title": "Message",
           "type": "string"
+        },
+        "own_error": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/OwnError"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Where n8n says the block stopped on its own error: in its code, or in one of its settings, an expression in one included. Then the cause is inside the workflow (ADR 0055, section 1), whether or not a retry may go. Null for any other stop, such as an answer from where the block called, and on runs from before."
         },
         "reason": {
           "$ref": "#/$defs/FailureReason"
@@ -2160,7 +2444,8 @@
       "enum": [
         "written",
         "nothing_to_write",
-        "test_passed"
+        "test_passed",
+        "may_have_changed"
       ],
       "type": "string"
     },
@@ -2412,6 +2697,22 @@
     "RunSucceededData": {
       "additionalProperties": false,
       "properties": {
+        "blocks": {
+          "anyOf": [
+            {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "For may_have_changed, n8n's own blocks that could change or send something, which the run ran, by their names in n8n. Null when the platform can't tell which ran, for every other outcome, and on runs from before.",
+          "title": "Blocks"
+        },
         "outcome": {
           "$ref": "#/$defs/RunOutcome"
         }
@@ -2793,7 +3094,8 @@
           "type": "string"
         },
         "status": {
-          "$ref": "#/$defs/ToldStatus"
+          "$ref": "#/$defs/ToldStatus",
+          "description": "sent, or not_confirmed when Teams' answer didn't say. Nothing was sent otherwise: would_have_sent in a test run, nothing_to_report, or not_set_up when the Teams isn't connected, so the practice copy kept the notice. posted_in_practice when the practice Teams copy shows the card, and nothing reached the real Teams."
         }
       },
       "required": [
@@ -2809,7 +3111,9 @@
         "sent",
         "not_confirmed",
         "would_have_sent",
-        "nothing_to_report"
+        "nothing_to_report",
+        "not_set_up",
+        "posted_in_practice"
       ],
       "type": "string"
     },
@@ -2949,6 +3253,18 @@
           "title": "Connector",
           "type": "string"
         },
+        "deployed_by": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Deployed By"
+        },
         "external_reference": {
           "title": "External Reference",
           "type": "string"
@@ -3073,7 +3389,9 @@
       "fix_round": "#/$defs/FixRound",
       "fix_started": "#/$defs/FixStarted",
       "fix_tried": "#/$defs/FixTried",
+      "key_renewed": "#/$defs/KeyRenewed",
       "leg_dispatched": "#/$defs/LegDispatched",
+      "read": "#/$defs/Read",
       "run_created": "#/$defs/RunCreated",
       "run_expired": "#/$defs/RunExpired",
       "run_failed": "#/$defs/RunFailed",
@@ -3164,6 +3482,9 @@
       "$ref": "#/$defs/ExecutionLinked"
     },
     {
+      "$ref": "#/$defs/KeyRenewed"
+    },
+    {
       "$ref": "#/$defs/RunSkipped"
     },
     {
@@ -3180,6 +3501,9 @@
     },
     {
       "$ref": "#/$defs/Told"
+    },
+    {
+      "$ref": "#/$defs/Read"
     },
     {
       "$ref": "#/$defs/FixStarted"

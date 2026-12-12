@@ -6,11 +6,24 @@ Orchestration may not import the builder, so it asks through its WorkflowFacts a
 ports, and wiring hands it this.
 """
 
-from collections.abc import Iterable, Mapping, Sequence
-from typing import Protocol
+from collections.abc import Mapping, Sequence
+from typing import Any, Protocol
 
 from platform_api.builder.card_store import CardLibrary
 from platform_api.builder.cards import card_spec
+from platform_api.builder.deploys import (
+    Deploy,
+    HeldNow,
+    Systems,
+    pressed_for,
+    record_of,
+    runs_with,
+    still_in_place,
+    test_starting,
+    tested_by,
+)
+from platform_api.builder.draft_tests import DraftTests
+from platform_api.builder.lifecycle import is_on, lifecycle_of
 from platform_api.builder.templates import SOFTWARE_WATCHLIST, TAG_PATTERN
 from platform_api.builder.versions import authors_from
 from platform_api.db import Database
@@ -20,32 +33,37 @@ from platform_api.orchestration import (
     TYPE_OF,
     VERSION_CHECKER_ID,
     WATCHLIST_CHECKER,
-    WATCHLIST_PLACE,
-    AgentRejected,
     AgentToRun,
-    AgentUnavailable,
     CannotRun,
     CardInput,
     CardRun,
     CardSpec,
+    Deployed,
+    GitHubNotRead,
+    GitHubReleases,
     KnownOptions,
+    MadeKey,
     NodeOption,
     NotFoundAtSource,
     NothingToRun,
     OwnWorkflow,
+    PlatformAddresses,
     Publisher,
     RanVersion,
     ReadFailed,
-    ReadReleasesRequest,
-    ReadReleasesResult,
-    ReleasesNotFound,
-    ReleasesNotRead,
+    ReadRefused,
+    ReadSources,
     RunSpec,
+    SettingsCheck,
     SourceRead,
+    SourceReads,
     WriteEntry,
     card_bindings,
+    counted,
     known_options,
+    not_read_words,
     release_of,
+    write_tools_used,
 )
 from platform_api.shared import UseCaseId, UserId
 
@@ -76,14 +94,17 @@ _PLACES = """
     CROSS JOIN LATERAL jsonb_array_elements(f.document -> 'nodes') AS n
     WHERE u.deleted_at IS NULL
       AND (f.turned_on_at IS NOT NULL
-           OR (f.testing_at IS NOT NULL AND f.test_failed_at IS NULL AND f.dropped_at IS NULL))
+           OR (f.test_failed_at IS NULL AND f.dropped_at IS NULL AND EXISTS (
+               SELECT 1 FROM builder.deploys d WHERE d.subject_id = f.fix_id
+                 AND (d.state IN ('moved', 'tested')
+                      OR d.state IN ('approved', 'approval_off') AND d.next_at IS NOT NULL))))
       AND n ->> 'type' = %(read)s AND n -> 'parameters' ->> 'source' = %(source)s
       AND n -> 'parameters' ->> 'place' IS NOT NULL
 """
-"""A fix an Approver said yes to adds what its version reads once Turn back on began its test
-run, and keeps it once it is the version in use (ADR 0055, PR 6), so its test run and its runs
-may read a repository a person renamed. A test run that failed, a fix dropped, or one nobody
-turned back on adds nothing."""
+"""A fix adds what its version reads once its deploy is past the approval and due to move, which
+starts its test run, and keeps it once it is the version in use (ADR 0055, PR 6), so its test run
+and its runs may read a repository a person renamed. A test run that failed, a fix dropped, or one
+approved before Deploy to live that nobody pressed yet (held, with no next step) adds nothing."""
 
 
 NOTHING_ON_THE_LIST = "Nothing on the list to check."
@@ -93,16 +114,34 @@ class Specs(Protocol):
     async def run_spec_for(self, use_case_id: UseCaseId) -> object: ...
 
 
-class ReleaseReader(Protocol):
-    async def read_releases(
-        self, request: ReadReleasesRequest
-    ) -> ReadReleasesResult | AgentUnavailable | AgentRejected: ...
+class GitHubReads(Protocol):
+    async def releases(self, repo: str) -> GitHubReleases | GitHubNotRead:
+        """A repository's newest releases, with GitHub's System key now (system_github)."""
+        ...
 
 
 def missing_target(card_name: str, inputs: Sequence[CardInput], values: Mapping[str, str]) -> str:
     gaps = [i.name for i in inputs if i.kind == "jira_project" and i.name not in values]
-    named = f'"{gaps[0]}"' if gaps else "where it writes"
-    return f'"{card_name}" needs {named}, so our platform knows where its change goes.'
+    named = f"“{gaps[0]}”" if gaps else "where it writes"
+    return f"“{card_name}” needs {named}, so our platform knows where its change goes."
+
+
+def _deployed(record: Deploy, pressed: Deploy) -> Deployed:
+    """The record as a run reads it, in the name of `pressed`, the press it was carried from."""
+    writes = () if record.described is None else record.described.writes
+    ours = [write for write in writes if write.ours]
+    asked = {block for write in ours if write.asked for block in write.fed_by}
+    unasked = {w.block: frozenset(w.fed_by) - asked for w in ours if not w.asked}
+    systems = () if record.described is None else record.described.systems
+    return Deployed(
+        record.deploy_id,
+        pressed.pressed_by,
+        unasked,
+        pressed.approved_by,
+        tuple(place.system for place in systems),
+        pressed.pressed_at,
+        record.asks,
+    )
 
 
 def _publisher(by: str | None, where: str | None) -> Publisher | None:
@@ -112,7 +151,7 @@ def _publisher(by: str | None, where: str | None) -> Publisher | None:
 
 
 class MadeKeys(Protocol):
-    async def made(self) -> dict[str, str]:
+    async def made(self) -> dict[str, MadeKey]:
         """Each key the platform made in n8n, by id, with its n8n credential type."""
         ...
 
@@ -122,33 +161,48 @@ class BuilderWorkflowFacts:
         self,
         db: Database,
         specs: Specs,
-        releases: ReleaseReader | None,
+        github: GitHubReads | None,
         writes: Sequence[WriteEntry],
         keys: MadeKeys | None = None,
+        reads: Mapping[str, SourceReads] | None = None,
+        systems: Systems | None = None,
+        addresses: PlatformAddresses | None = None,
     ) -> None:
         self._db = db
+        self._addresses = addresses
+        """The platform's own addresses, which the checker stops any block from calling."""
+        self._systems = systems or HeldNow({})
+        """Where each system a deploy record names is now. With none given, no record's systems
+        are in place, so no version runs."""
         self._specs = specs
-        self._releases = releases
+        self._github = github
         self._writes = writes
         self._keys = keys
         self._cards = CardLibrary(db)
+        self.draft_tests: DraftTests | None = None
+        """A new workflow's draft test-run again by an Operator (ADR 0061, amended 6 Dec 2026),
+        served by the builder once Deploy to live is made. With none, no such run counts."""
+        self.sources = ReadSources(reads or {}, self)
+        """Where a Read block reads: GitHub's releases here, and each other source with its own
+        reader. A run's reads, the editor's options and the draft card's lists all ask these."""
 
-    async def known(self, adding: Mapping[str, Iterable[str]]) -> KnownOptions:
-        """What the editor's lists hold now, and the places a use case about to be saved adds,
-        since saving it lists them, and the keys the platform made in n8n, the only ones a block
-        may name."""
+    async def known(self) -> KnownOptions:
+        """What the editor's agent and change lists hold now, and the keys the platform made in
+        n8n, the only ones a block may name. A Read names any place its source's key reaches, so
+        no read place is here (DG13). The agents that can propose a change are the Watchlist
+        checker and each card with a write tool."""
         cards = await self._cards.list()
-        listed = [option.id for option in await self.places(GITHUB_RELEASES)]
-        places = {GITHUB_RELEASES: [*listed, WATCHLIST_PLACE.id, *adding.get(GITHUB_RELEASES, ())]}
         agents = {WATCHLIST_CHECKER.id: [], **{c.card_id: card_spec(c).inputs for c in cards}}
+        proposes = [WATCHLIST_CHECKER.id, *(c.card_id for c in cards if write_tools_used(c.tools))]
         keys = {} if self._keys is None else await self._keys.made()
-        return known_options(agents, places, self._writes, keys)
+        return known_options(agents, self._writes, keys, self._addresses, proposes)
 
     async def workflow(self, n8n_workflow_id: str) -> OwnWorkflow | NothingToRun | None:
         async with self._db.connection("builder") as conn:
             row = await (
                 await conn.execute(
-                    "SELECT use_case_id, held_by, draft, paused_at FROM builder.use_cases"
+                    "SELECT use_case_id, draft, paused_at, paused_by, deleted_at, deleted_by,"
+                    " changed_outside_at, changed_outside FROM builder.use_cases"
                     " WHERE n8n_workflow_id = %s AND engine = 'own' AND deleted_at IS NULL",
                     (n8n_workflow_id,),
                 )
@@ -160,15 +214,29 @@ class BuilderWorkflowFacts:
             return None
         if not isinstance(spec, RunSpec):
             return NothingToRun(NOTHING_ON_THE_LIST)
-        holder = None if row["held_by"] is None else UserId(row["held_by"])
-        return OwnWorkflow(spec, holder, on=not row["draft"] and row["paused_at"] is None)
+        return OwnWorkflow(spec, on=is_on(lifecycle_of(row)))
 
-    async def version(self, n8n_workflow_id: str, version_id: str) -> RanVersion | None:
-        """The grade the newest version holding this n8n version was stored with, and its
+    async def version(
+        self, n8n_workflow_id: str, version_id: str, settings: SettingsCheck
+    ) -> RanVersion | None:
+        """The version, as "Hold one meaning of deployed version" (DEPLOY-GATE-PLAN) lets it
+        run: deployed by the record that counts for it (`deploys.record_of`), with each system
+        that record names still in place, or, for the one test run bound to it, its deploy's own
+        test run or an Operator's draft test run whose record binds it (ADR 0061, amended 6 Dec
+        2026). A run's first call passes RanWith, what n8n runs
+        with: those settings must be the ones that record or deploy names, and none from n8n
+        never are. Its later checks pass Linked, the record that first call found, and only that
+        record counts then. Any other n8n version is none of ours, a version the platform stored
+        with no record included, and so is one no record makes deployed for any run but the
+        test run its deploy keeps, n8n's retry of it included.
+
+        Its grade is the newest stored version's that holds this n8n version, with its
         publisher. A version nobody published has none, and one published in n8n by someone we
         cannot match has Publisher(None). Every version that holds the same n8n version holds
         the same workflow, so all their publishers and earlier authors are its authors too, and
-        a run of it is their work (ADR 0026)."""
+        a run of it is their work (ADR 0026). A version an Approver said yes to, which the
+        builder put beside the version in use for its test run, is safe, with no publisher."""
+        test_run = settings.test_run
         async with self._db.connection("builder") as conn:
             rows = await (
                 await conn.execute(
@@ -180,17 +248,62 @@ class BuilderWorkflowFacts:
                     (n8n_workflow_id, version_id),
                 )
             ).fetchall()
-        if not rows:
+            record = await record_of(conn, n8n_workflow_id, version_id, settings)
+            pressed = None if record is None else await pressed_for(conn, record)
+            testing = None
+            if record is None and test_run is not None:
+                testing = await tested_by(conn, n8n_workflow_id, version_id, test_run)
+        if record is not None and not still_in_place(record.described, await self._systems.held()):
+            # A place its record names moved, so it is deployed no longer. It runs only as
+            # Deploy to live again's test run, whose deploy names today's places.
+            record = None
+            if test_run is not None:
+                async with self._db.connection("builder") as conn:
+                    testing = await tested_by(conn, n8n_workflow_id, version_id, test_run)
+        deployed = None if record is None or pressed is None else _deployed(record, pressed)
+        if deployed is None and testing is None and self.draft_tests is not None:
+            # An Operator's test run of a draft after its deploy's test run failed, bound to its
+            # record by the run's id, and read as that deploy's test run read it.
+            testing = await self.draft_tests.counts(n8n_workflow_id, version_id, settings)
+        if deployed is None and testing is None:
             return None
+        if deployed is None and testing is not None and not runs_with(settings, testing.settings):
+            return None
+        trial = None if testing is None else _deployed(testing, testing)
+        if not rows and deployed is not None:
+            # The version in use, written back over n8n's draft after a change's or a fix's
+            # deploy ended without going live (m6). It is the version in use, so it runs with
+            # that version's grade, publisher and authors (the Fable review of D5, M1), and only
+            # when the row's digest is that version's own (the Fable re-check, N2).
+            async with self._db.connection("builder") as conn:
+                rows = await (
+                    await conn.execute(
+                        "SELECT v.grade, v.published_by, v.published_in, v.also"
+                        " FROM builder.drafts_put_back p JOIN builder.use_case_versions v"
+                        " ON v.use_case_id = p.use_case_id AND v.version = p.version"
+                        " AND v.digest = p.digest"
+                        " JOIN builder.use_cases u ON u.use_case_id = p.use_case_id"
+                        " WHERE u.n8n_workflow_id = %s AND p.n8n_version_id = %s",
+                        (n8n_workflow_id, version_id),
+                    )
+                ).fetchall()
+        if not rows:
+            # A version the builder tried beside the version in use, for its own test run.
+            return None if trial is None else RanVersion("can_run", None, trial=trial)
         newest, *before = rows
         authors = [
             *(_publisher(row["published_by"], row["published_in"]) for row in before),
             *(_publisher(a.by, a.where) for row in rows for a in authors_from(row["also"])),
         ]
         also = tuple(dict.fromkeys(a for a in authors if a is not None))
-        return RanVersion(
-            newest["grade"], _publisher(newest["published_by"], newest["published_in"]), also
-        )
+        publisher = _publisher(newest["published_by"], newest["published_in"])
+        return RanVersion(newest["grade"], publisher, also, deployed, trial)
+
+    async def test_starting(self, n8n_workflow_id: str) -> bool:
+        async with self._db.connection("builder") as conn:
+            if await test_starting(conn, n8n_workflow_id):
+                return True
+        return self.draft_tests is not None and await self.draft_tests.starting(n8n_workflow_id)
 
     async def agents(self) -> Sequence[NodeOption]:
         return [NodeOption(card.card_id, card.name) for card in await self._cards.list()]
@@ -217,6 +330,19 @@ class BuilderWorkflowFacts:
                 )
             ).fetchone()
         return row is not None
+
+    async def in_use(self, n8n_workflow_id: str) -> Mapping[str, Any] | None:
+        async with self._db.connection("builder") as conn:
+            row = await (
+                await conn.execute(
+                    "SELECT v.document FROM builder.use_cases u JOIN builder.use_case_versions v"
+                    " ON v.use_case_id = u.use_case_id AND v.version = u.current_version"
+                    " WHERE u.n8n_workflow_id = %s AND u.engine = 'own'"
+                    " AND u.deleted_at IS NULL",
+                    (n8n_workflow_id,),
+                )
+            ).fetchone()
+        return None if row is None else row["document"]
 
     async def agent_inputs(self, agent_id: str) -> Sequence[CardInput]:
         card = await self._cards.get(agent_id)
@@ -265,21 +391,19 @@ class BuilderWorkflowFacts:
         return [NodeOption(repo, name) for repo, name in sorted(named.items())]
 
     async def read(self, source: str, place: str, query: str | None) -> SourceRead:
-        """A repository's counted releases, newest first, through the agent runtime, which holds
-        GitHub's key. A repository GitHub doesn't have is not found at the source."""
-        if source != GITHUB_RELEASES or self._releases is None:
+        """A repository's counted releases, newest first: its stable releases that the tag rule
+        takes, read with GitHub's System key, the place every deploy record names. A repository
+        GitHub doesn't have is not found at the source."""
+        if source != GITHUB_RELEASES or self._github is None:
             return ReadFailed("Our platform does not read this source yet.")
-        answer = await self._releases.read_releases(
-            ReadReleasesRequest(repo=place, tag_pattern=TAG_PATTERN)
-        )
-        match answer:
-            case AgentUnavailable(detail) | AgentRejected(detail):
-                return ReadFailed(detail)
-            case ReleasesNotRead(message=message):
-                return ReadFailed(message)
-            case ReleasesNotFound():
+        match await self._github.releases(place):
+            case GitHubNotRead(failure="not_found"):
                 return NotFoundAtSource("GitHub", place)
-            case _:
+            case GitHubNotRead(failure="refused") as failed:
+                return ReadRefused(not_read_words(failed))
+            case GitHubNotRead() as failed:
+                return ReadFailed(not_read_words(failed))
+            case GitHubReleases(releases=found):
                 return [
                     {
                         "kind": "release",
@@ -287,5 +411,5 @@ class BuilderWorkflowFacts:
                         "name": release.name,
                         "published_at": release.published_at,
                     }
-                    for release in answer.releases
+                    for release in counted(found, TAG_PATTERN)
                 ]

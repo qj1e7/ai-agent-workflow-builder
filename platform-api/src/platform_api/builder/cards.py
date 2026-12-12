@@ -47,6 +47,7 @@ PLATFORM_OWNER = UserId("platform")
 KIND_LABELS: Mapping[str, str] = {
     "github_repo": "GitHub repository",
     "jira_project": "Jira project",
+    "confluence_page": "Confluence page",
     "text": "text",
 }
 STARTER_CREATED_AT = datetime(2026, 11, 1, 0, 0, tzinfo=UTC)
@@ -92,8 +93,8 @@ def _one_line(text: str) -> str:
     return " ".join(text.split())
 
 
-# The input a draft is given when a tool it uses needs one and the model left it out. Only
-# the Jira tools need one today; a kind not here is left for check_card to flag.
+# The input a draft is given when a tool it uses needs one and the model left it out: the Jira
+# tools' project and the Confluence page; a kind not here is left for check_card to flag.
 NEEDED_INPUTS: Mapping[str, CardInput] = {
     "jira_project": CardInput(
         name="Jira project",
@@ -101,8 +102,17 @@ NEEDED_INPUTS: Mapping[str, CardInput] = {
         what="The Jira project the agent works in.",
         example="MOCK",
     ),
+    "confluence_page": CardInput(
+        name="Confluence page",
+        kind="confluence_page",
+        what="The Confluence page the agent reads, by its id.",
+        example="123456",
+    ),
 }
 
+
+READ_SCOPE: Mapping[str, str] = {"jira_project": "project", "confluence_page": "page"}
+"""What the input that limits a read names, in the words of a card's check."""
 
 # What a text input is called when it is really the input of a kind a tool needs.
 NAMES_OF_KIND: Mapping[str, frozenset[str]] = {
@@ -218,7 +228,7 @@ def check_card(card: CardDefinition) -> CardChecked:
         elif rule is not None and not rule.in_cards:
             problem(
                 f"blocks.{index}.tool",
-                f"{rule.name} runs only in the Software watchlist check, so an agent can't use it.",
+                f"{rule.name} runs only in the Software watchlist check, so an agent can’t use it.",
             )
         blocks.append(CardBlock(say=say, tool=tool))
 
@@ -242,7 +252,7 @@ def check_card(card: CardDefinition) -> CardChecked:
             why = (
                 "so the platform knows where the agent writes"
                 if rule.target_input
-                else "so the agent knows which project it may read"
+                else f"so the agent knows which {READ_SCOPE.get(kind, 'place')} it may read"
             )
             problem("inputs", f"Add a {label} detail, {why}.")
         elif len(matching) > 1:
@@ -441,26 +451,30 @@ def sorted_for_library(starters: Iterable[CardView], saved: Iterable[CardView]) 
 APPROVAL_BLOCK = BlockView(
     key="approval_gate",
     name="Approval gate",
-    description="An Approver reviews what the agents propose in Teams before anything is written.",
+    description="An Approver reviews what the agents propose in the Portal before anything is "
+    "written. Teams gets a notice.",
     kind="approval",
 )
 
 
-def plan_for_cards(cards: Sequence[CardView]) -> list[BlockView]:
-    """The line a card run draws: one block for each agent, then, if any agent writes, the
-    approval gate and one block for each kind of write."""
+def plan_for_cards(cards: Sequence[CardView], approvers: int | None) -> list[BlockView]:
+    """The line a card run draws: one block for each agent, then, if any agent writes, the Ask an
+    Approver step with the Approvers it asks, where one stands before the writes, and one block
+    for each kind of write. `approvers` is None when no step stands there."""
     blocks = [
         BlockView(key=card.card_id, name=card.name, description=card.purpose, kind="agent")
         for card in cards
     ]
     writes = write_tools_used(tool for card in cards for tool in card.tools)
-    if writes:
-        blocks.append(APPROVAL_BLOCK)
+    if writes and approvers is not None:
+        blocks.append(APPROVAL_BLOCK.model_copy(update={"approvers": approvers}))
     blocks.extend(
         BlockView(
             key=rule.id.replace(".", "_"),
             name=rule.action_name or rule.name,
-            description=f"{rule.name}, written only after approval.",
+            description=f"{rule.name}, written only after approval."
+            if approvers is not None
+            else f"{rule.name}, written with no approval on each run.",
             kind="write_action",
         )
         for rule in writes

@@ -5,28 +5,37 @@ import { MemoryRouter } from 'react-router'
 import { describe, expect, it } from 'vitest'
 import created from '../../../../contracts/fixtures/builder/agent-use-case.off.created.json'
 import draftUseCase from '../../../../contracts/fixtures/builder/use-case.draft.json'
-import failure from '../../../../contracts/fixtures/runs/failure.json'
-import failedView from '../../../../contracts/fixtures/views/failure.final.json'
-import success from '../../../../contracts/fixtures/runs/success.json'
+import approvalOff from '../../../../contracts/fixtures/builder/planner-deploy.approval-off.json'
+import declined from '../../../../contracts/fixtures/builder/planner-deploy.declined.json'
+import deploying from '../../../../contracts/fixtures/builder/planner-deploy.deploying.json'
+import deployedApprovalOff from '../../../../contracts/fixtures/builder/planner-deploy.on-approval-off.json'
+import deployed from '../../../../contracts/fixtures/builder/planner-deploy.on.json'
+import plannerChecks from '../../../../contracts/fixtures/builder/planner-deploy.checks.json'
+import githubPlaces from '../../../../contracts/fixtures/builder/place-choices.github_repo.json'
+import pagePlaces from '../../../../contracts/fixtures/builder/place-choices.confluence_page.json'
+import ready from '../../../../contracts/fixtures/builder/planner-deploy.ready.json'
+import testFailed from '../../../../contracts/fixtures/builder/planner-deploy.test-failed.json'
+import waiting from '../../../../contracts/fixtures/builder/planner-deploy.waiting.json'
 import setupCard from '../../../../contracts/fixtures/planner/answer.setup_card.json'
 import setupCross from '../../../../contracts/fixtures/planner/answer.setup_card.cross.json'
 import simulated from '../../../../contracts/fixtures/builder/drafted.simulated.json'
 import { ApiError } from '../../api/client'
 import { ApiProvider } from '../../api/context'
+import { plannerDeployKey } from '../../api/draftedQueries'
 import { keys } from '../../api/queries'
 import { createDevSession } from '../../api/session'
 import planUseOne from '../../../../contracts/fixtures/cards/plan.use-one.json'
 import statuses from '../../../../contracts/fixtures/watchlist/statuses.json'
-import type { FindOut, DraftedWorkflowView, Me, PlanOut, RunView, SetupCardReply, SimulationView, UseCaseCreated, UseCaseSimulationView, UseCaseView, WatchlistView } from '../../api/types'
+import type { FindOut, DraftedWorkflowView, PlaceChoicesOut, Me, PlanOut, PlannerDeployView, SetupCardReply, SimulationView, UseCaseCreated, UseCaseSimulationView, UseCaseView, WatchlistView } from '../../api/types'
 import type { Made, SetUp } from '../../api/workflowQueries'
-import { emptyModel, foldWire, type RunModel } from '../run/runModel'
-import { BuildingCard, type CardProps } from './Building'
+import { Building } from './Building'
 import { BuildPanel } from './BuildPanel'
-import { cardFrom, planView, taskWithoutSchedule } from './card'
+import { cardFrom, planView, removeStep, STEP_REMOVED, taskWithoutSchedule } from './card'
 import { PartsList } from './PartsList'
 import { CardMemoryContext, newCardMemory, type CardKept } from './cardMemory'
 import { sayOf } from './answers'
 import { frozenParts, SetupCard, type CardStart } from './SetupCard'
+import { CardLive } from './primary'
 
 const ALICE: Me = { id: 'alice', display: 'Alice', roles: ['operator'] }
 const CREATED = created as UseCaseCreated
@@ -40,8 +49,8 @@ const scope = session.cacheScope()
 
 interface World {
   readonly useCase?: UseCaseView
-  /** The test run as GET /api/v1/runs/{id} answers it. */
-  readonly run?: RunView
+  /** Where Deploy to live stands, as GET /api/v1/use-cases/{id}/deploy answers it. Unread when absent. */
+  readonly planner?: PlannerDeployView
   /** The workflow's read failed. */
   readonly unread?: boolean
   readonly watched?: WatchlistView
@@ -52,27 +61,32 @@ interface World {
   readonly simulation?: UseCaseSimulationView
   /** The Jira projects the platform may use, as GET /api/v1/tools lists them. */
   readonly projects?: readonly string[]
+  /** The tools the platform lists, with what each does, so the card knows which of a plan's steps write. */
+  readonly tools?: readonly { id: string; kind: 'read' | 'write' }[]
   /** What the software finder answered for a name, as POST /api/v1/watchlist/find gives it. */
   readonly found?: { readonly name: string; readonly answer: FindOut }
   /** The finder's call failed, as the platform or the network answered it. */
   readonly findFailed?: { readonly name: string; readonly error: Error }
+  /** What the key can reach, as GET /api/v1/place-choices/{kind} answers it. */
+  readonly places?: PlaceChoicesOut
   /** Who is signed in. Alice, an Operator, unless a test says otherwise. */
   readonly who?: Me
 }
 
-const HELD: SetUp = { created: CREATED, at: Date.now() - 60_000, testRunId: null, testKey: 'k1', testAsked: null }
+const HELD: SetUp = { created: CREATED, at: Date.now() - 60_000 }
 
-function render(node: ReactNode, { useCase = DRAFT, setUp = HELD, kept, unread = false, watched, made, run, simulation, projects, found, findFailed, who = ALICE }: World = {}): string {
+function render(node: ReactNode, { useCase = DRAFT, setUp = HELD, kept, unread = false, watched, made, planner, simulation, projects, tools, found, findFailed, places, who = ALICE }: World = {}): string {
   const queryClient = new QueryClient({ defaultOptions: { queries: { retryOnMount: false } } })
   queryClient.setQueryData(['me', scope], who)
-  if (run) queryClient.setQueryData(keys.run(scope, run.run_id), run)
+  if (planner) queryClient.setQueryData(plannerDeployKey(scope, planner.use_case_id), planner)
   if (unread) queryClient.getQueryCache().build(queryClient, { queryKey: keys.useCase(scope, useCase.use_case_id) }).setState({ status: 'error', error: new Error('no answer'), fetchStatus: 'idle' })
   else queryClient.setQueryData(keys.useCase(scope, useCase.use_case_id), useCase)
   if (setUp) queryClient.setQueryData(keys.setUp(scope, CREATED.use_case_id), setUp)
   if (watched) queryClient.setQueryData(keys.watchlist(scope), watched)
-  if (projects) queryClient.setQueryData(keys.tools(), { tools: [], jira_projects: projects })
+  if (projects || tools) queryClient.setQueryData(keys.tools(), { tools: tools ?? [], jira_projects: projects ?? [] })
   if (found) queryClient.setQueryData(keys.softwareFind(scope, found.name), found.answer)
   if (findFailed) queryClient.getQueryCache().build(queryClient, { queryKey: keys.softwareFind(scope, findFailed.name) }).setState({ status: 'error', error: findFailed.error, fetchStatus: 'idle' })
+  if (places) queryClient.setQueryData(keys.placeChoices(scope, places.kind), places)
   if (made) queryClient.setQueryData(keys.made(scope, made.key), made.made)
   if (simulation) queryClient.setQueryData(keys.useCaseSimulation(scope, simulation.use_case_id), simulation)
   const memory = newCardMemory()
@@ -93,28 +107,11 @@ const text = (html: string) => html.replace(/<[^>]*>/g, ' ').replaceAll('&#x27;'
 const buttons = (html: string) => [...html.matchAll(/<(?:button|a)\b[^>]*>([\s\S]*?)<\/(?:button|a)>/g)].map((m) => text(m[1] ?? ''))
 const pill = (html: string) => text(/<span[^>]*data-draft-pill[^>]*>([\s\S]*?)<\/span>/.exec(html)?.[1] ?? '')
 
-const passed = foldWire(foldWire(emptyModel, success.slice(0, 8), 'run_01JB8'), [{ run_id: 'run_01JB8', seq: 9, ts: '2026-11-14T03:00:09Z', actor: { kind: 'platform', id: 'platform', display: 'Platform' }, summary: '', kind: 'run_succeeded', data: { outcome: 'test_passed' } }], 'run_01JB8')
-const working = foldWire(emptyModel, success.slice(0, 5), 'run_01JB8')
-const stopped = foldWire(emptyModel, failure, failure[0]?.run_id ?? '')
+const view = (fixture: unknown) => fixture as PlannerDeployView
+const READY = view(ready)
 
-function building(test: RunModel | null, world: World = {}, more: Partial<CardProps> = {}): string {
-  const props: CardProps = {
-    useCaseId: CREATED.use_case_id,
-    title: 'LangGraph release check',
-    parts: [{ key: 'When', mark: 'ok', label: 'When', body: 'Every Monday at 8:00' }],
-    newAgents: [],
-    draftKept: false,
-    test,
-    runId: test === null ? null : 'run_01JB8',
-    problem: null,
-    starting: false,
-    turning: false,
-    onReplayed: () => undefined,
-    onTestAgain: () => undefined,
-    onTurnOn: () => undefined,
-    ...more,
-  }
-  return render(<BuildingCard {...props} />, { setUp: { ...HELD, testRunId: test === null ? null : 'run_01JB8' }, ...world })
+function building(world: World = {}, askedNoApproval = false): string {
+  return render(<Building useCaseId={CREATED.use_case_id} title="LangGraph release check" parts={[{ key: 'When', mark: 'ok', label: 'When', body: 'Every Monday at 8:00' }]} newAgents={[]} draftKept={false} askedNoApproval={askedNoApproval} />, { planner: READY, ...world })
 }
 
 describe('the set-up card before Set up', () => {
@@ -127,7 +124,7 @@ describe('the set-up card before Set up', () => {
     expect(pill(html)).toBe('Draft')
     expect(html.match(/data-mark="ask"/g)).toHaveLength(1)
     expect(text(html)).toContain('Pick 1 more to finish')
-    expect(buttons(html)).not.toContain('Turn on')
+    expect(buttons(html)).not.toContain('Set it up')
     expect(buttons(html).slice(-1)).toEqual(['Never mind'])
     expect(html, 'no button is shown dead').not.toMatch(/<button[^>]*disabled/)
   })
@@ -144,11 +141,34 @@ describe('the set-up card before Set up', () => {
     const keys = [...html.matchAll(/data-part="([^"]+)"/g)].map((m) => m[1])
     expect(keys).toEqual(['Watch', 'When', 'Then', 'cross-0'])
     expect(text(html)).toContain('Can’t do: “colour them by team” I didn’t follow this part.')
-    expect(buttons(html)).toContain('Turn on')
+    expect(buttons(html)).toContain('Set it up')
+  })
+
+  it('keeps a card the Planner offered instead as a draft only once they changed something on it', () => {
+    const form = cardFrom(SETUP.name, SETUP.rows, TYPED, SETUP.parts)
+    const offered = (
+      <CardLive.Provider value={false}>
+        <SetupCard start={{ form, plan: null, draftId: null, similar: null, offered: true }} />
+      </CardLive.Provider>
+    )
+    expect(text(render(offered))).toBe('You didn’t pick this, so it wasn’t saved.')
+    const picked: CardKept = { form, draft: 'drf-1', phase: { kind: 'open' }, keeping: 'keeps' }
+    expect(text(render(offered, { kept: picked }))).toBe('Saved as a draft. Open it from Saved drafts on Home to carry on.')
+  })
+
+  it('keeps nothing once Build it with any n8n block handed its request to the drafter, whatever it was', () => {
+    const form = cardFrom(SETUP.name, SETUP.rows, TYPED, SETUP.parts)
+    const replaced = (offered: boolean) => (
+      <CardLive.Provider value={false}>
+        <SetupCard start={{ form, plan: null, draftId: null, similar: null, offered }} />
+      </CardLive.Provider>
+    )
+    const handedOver: CardKept = { form, draft: null, phase: { kind: 'open' }, keeping: 'handed_over' }
+    for (const offered of [false, true]) expect(text(render(replaced(offered), { kept: handedOver }))).toBe('Building it with any n8n block instead, so this card isn’t saved.')
   })
 
   it('is Dropped after Never mind, saying nothing was set up, with no button', () => {
-    const html = render(card(SETUP), { kept: { form: cardFrom(SETUP.name, SETUP.rows, TYPED, SETUP.parts), draft: null, phase: { kind: 'dropped' } } })
+    const html = render(card(SETUP), { kept: { form: cardFrom(SETUP.name, SETUP.rows, TYPED, SETUP.parts), draft: null, phase: { kind: 'dropped' }, keeping: 'keeps' } })
     expect(pill(html)).toBe('Dropped')
     expect(text(html)).toContain('Nothing was set up.')
     expect(buttons(html)).toEqual([])
@@ -156,10 +176,10 @@ describe('the set-up card before Set up', () => {
 
   it('settles a card drawn again while it was being set up: built from what Set up made, or open with why it was refused', () => {
     const form = cardFrom(SETUP.name, SETUP.rows, TYPED, SETUP.parts)
-    const built = render(card(SETUP), { kept: { form, draft: null, phase: { kind: 'creating', key: 'press_1' } }, made: { key: 'press_1', made: { kind: 'built', useCaseId: CREATED.use_case_id, draftKept: false, newAgents: [] } } })
+    const built = render(card(SETUP), { kept: { form, draft: null, phase: { kind: 'creating', key: 'press_1' }, keeping: 'keeps' }, made: { key: 'press_1', made: { kind: 'built', useCaseId: CREATED.use_case_id, draftKept: false, newAgents: [] } } })
     expect(pill(built)).not.toBe('Draft')
     expect(text(built)).not.toContain('Starting…')
-    const refused = render(card(SETUP), { kept: { form, draft: null, phase: { kind: 'creating', key: 'press_2' } }, made: { key: 'press_2', made: { kind: 'refused', said: ['Give the workflow a name.'] } } })
+    const refused = render(card(SETUP), { kept: { form, draft: null, phase: { kind: 'creating', key: 'press_2' }, keeping: 'keeps' }, made: { key: 'press_2', made: { kind: 'refused', said: ['Give the workflow a name.'] } } })
     expect(pill(refused)).toBe('Draft')
     expect(text(refused)).toContain('Give the workflow a name.')
     expect(text(refused)).toMatch(/Pick \d more to finish/)
@@ -239,13 +259,55 @@ describe('the Jira step of the set-up card', () => {
   it('says each ticket needs an Approver’s approval in Teams under the project question, in place of the old line', () => {
     const html = render(planned(reply, TICKET), { projects: ['MOCK'] })
     expect(text(html)).not.toContain('After a yes')
-    expect(partText(html, 'Then')).toContain('Each ticket needs an Approver’s approval in Teams.')
+    expect(partText(html, 'Then')).toContain('Each ticket needs an Approver’s approval in the Portal, after a notice in Teams.')
+  })
+
+  describe('the Approval step row', () => {
+    const open = (typed: Record<string, string> = {}) => {
+      const form = cardFrom(reply.name, ROWS, TICKET, [])
+      const kept: CardKept = { form: { ...form, typed: { ...form.typed, ...typed } }, draft: null, phase: { kind: 'open' }, keeping: 'keeps' }
+      return render(<SetupCard start={{ form, plan: { task: taskWithoutSchedule(form.rows), answer: TICKET_PLAN }, draftId: null, similar: null }} />, { projects: ['MOCK'], kept })
+    }
+    const step = (html: string) => text(/<li[^>]*data-part="approval-step-0"[\s\S]*?<\/li>/.exec(html)?.[0] ?? '')
+
+    it('shows one row for the plan’s write, with what it does and Remove the step', () => {
+      const html = open()
+      expect(step(html)).toBe('Will do: Approval step Ask an Approver It waits for an Approver on each run, before each ticket is made. Remove the step')
+      expect(buttons(html)).toContain('Remove the step')
+      expect(partText(html, 'Then')).toContain('Each ticket needs an Approver’s approval in the Portal, after a notice in Teams.')
+    })
+
+    it('reads None, You removed it once removed, with Put it back and the risk note, and drops the Then line', () => {
+      const html = open({ [STEP_REMOVED]: '1' })
+      expect(step(html)).toContain('Risk note: Approval step None. You removed it, so nothing waits for an Approver on each run. Put it back')
+      expect(text(html)).toContain('Risk note: Creates each ticket with no approval on each run Without “Ask an Approver”, nobody sees a ticket before it is made.')
+      expect(buttons(html)).toContain('Put it back')
+      expect(buttons(html)).not.toContain('Remove the step')
+      expect(partText(html, 'Then')).not.toContain('Each ticket needs an Approver’s approval in the Portal, after a notice in Teams.')
+    })
+
+    it('says nothing waits on an Approver in the first card too, before the plan has loaded', () => {
+      const form = removeStep(cardFrom(reply.name, ROWS, TICKET, []), true)
+      const html = render(<SetupCard start={{ form, plan: null, draftId: null, similar: null }} />, { projects: ['MOCK'] })
+      expect(partText(html, 'Then')).not.toContain('Each ticket needs an Approver’s approval in Teams.')
+    })
+
+    it('says the risk note with a mark of its own, never colour alone', () => {
+      expect(open({ [STEP_REMOVED]: '1' })).toMatch(/data-mark="note"/)
+      expect(open()).not.toMatch(/data-mark="note"/)
+    })
+
+    it('draws no row where the plan writes nothing', () => {
+      const form = cardFrom(reply.name, ROWS, TICKET, [])
+      const html = render(<SetupCard start={{ form, plan: { task: taskWithoutSchedule(form.rows), answer: TICKET_PLAN }, draftId: null, similar: null }} />, { projects: ['MOCK'], tools: [{ id: 'jira.create_ticket', kind: 'read' }] })
+      expect(html).not.toContain('approval-step-0')
+    })
   })
 
   it('keeps the same sentence once Set up is pressed', () => {
     const form = cardFrom(reply.name, ROWS, TICKET, [])
     const words = text(renderToStaticMarkup(<PartsList parts={frozenParts(form, null, null, null)} />))
-    expect(words).toContain('Each ticket needs an Approver’s approval in Teams.')
+    expect(words).toContain('Each ticket needs an Approver’s approval in the Portal, after a notice in Teams.')
     expect(words).not.toContain('After a yes')
   })
 
@@ -258,7 +320,7 @@ describe('the Jira step of the set-up card', () => {
     expect(when).toContain('At what time?')
     expect(buttons(html)).toEqual(expect.arrayContaining(['Every day', 'Every weekday', 'Every week', 'Only when I run it', '8:00', '9:00', '13:00', '17:00', 'Another time', 'MOCK', 'Another project']))
     expect(text(html)).toContain('Pick 2 more to finish')
-    expect(buttons(html), 'Turn on waits until nothing is left').not.toContain('Turn on')
+    expect(buttons(html), 'Set it up waits until nothing is left').not.toContain('Set it up')
   })
 
   it('shows no dead button, and the project buttons are a group named by the question', () => {
@@ -474,6 +536,58 @@ describe('a choice shows in its row whatever state the row was in', () => {
   })
 })
 
+describe('a place the key can reach is picked from a list, never typed alone', () => {
+  const ROWS: SetupCardReply['rows'] = [
+    { kind: 'schedule', text: 'Every weekday at 9am', state: 'understood', note: null },
+    { kind: 'look_for', text: 'New releases', state: 'understood', note: null },
+    { kind: 'do', text: 'Tell me here', state: 'understood', note: null },
+    { kind: 'where', text: 'Here in the chat', state: 'understood', note: null },
+  ]
+  const input = (kind: string, name: string) => ({ name, kind, what: 'It reads this.', example: '' })
+  const start = (kind: string, name: string, typed: Record<string, string> = {}): CardStart => {
+    const form = cardFrom('Checker', ROWS, 'x', [])
+    const answer = { decision: 'use_one', agents: [{ card: { card_id: 'crd_x', name: 'Checker', inputs: [input(kind, name)], blocks: [] }, values: {}, part: '', missing: [] }], reason: '', questions: [] } as unknown as PlanOut
+    return { form: { ...form, typed }, plan: { task: taskWithoutSchedule(form.rows), answer }, draftId: null, similar: null }
+  }
+  const github = (places?: PlaceChoicesOut) => render(<SetupCard start={start('github_repo', 'GitHub repository')} />, places ? { places } : {})
+  const page = (places?: PlaceChoicesOut, typed: Record<string, string> = {}) => render(<SetupCard start={start('confluence_page', 'Confluence page', typed)} />, places ? { places } : {})
+
+  it('offers the repositories the key reaches as picks, with Another repository', () => {
+    const html = github(githubPlaces as PlaceChoicesOut)
+    expect(text(html)).toContain('Which GitHub repository should it read?')
+    expect(buttons(html)).toEqual(expect.arrayContaining(['langchain-ai/langgraph', 'codesparks/ops-runbooks', 'Another repository']))
+    expect(html).not.toMatch(/<input[^>]*type="text"/)
+  })
+
+  it('says why the key could not list them, and with no picks opens the box', () => {
+    const html = github({ kind: 'github_repo', choices: [], why_short: 'GitHub had a problem.' })
+    expect(text(html)).toContain('GitHub had a problem.')
+    expect(buttons(html)).not.toContain('Another repository')
+    expect(html).toMatch(/<input[^>]*type="text"/)
+  })
+
+  it('asks for a Confluence page with its titles as picks, whose value is the page id', () => {
+    const html = page({ ...(pagePlaces as PlaceChoicesOut), why_short: null })
+    expect(text(html)).toContain('Which Confluence page should it read?')
+    expect(buttons(html)).toEqual(expect.arrayContaining(['Software inventory', 'Another page']))
+    expect(html).not.toMatch(/<input[^>]*type="text"/)
+    expect(html).not.toContain('123456')
+  })
+
+  it('shows why the pages could not be listed beside the team’s own, which stay picks', () => {
+    const html = page(pagePlaces as PlaceChoicesOut)
+    expect(text(html)).toContain('Confluence could not list the pages (503).')
+    expect(buttons(html)).toEqual(expect.arrayContaining(['Software inventory', 'Another page']))
+  })
+
+  it('shows a page picked by its title, with Change, and no question left', () => {
+    const html = render(<SetupCard start={start('confluence_page', 'Confluence page', { '0:Confluence page': '123456' })} />, { places: { ...(pagePlaces as PlaceChoicesOut), why_short: null } })
+    expect(text(html)).toContain('Software inventory')
+    expect(buttons(html)).toContain('Change the Confluence page')
+    expect(html.match(/data-mark="ask"/g)).toBeNull()
+  })
+})
+
 describe('a workflow that runs only when someone presses Run now', () => {
   const TYPED_BY_HAND = 'On demand, sum up the tickets we closed this week'
   const BY_HAND: SetupCardReply = { ...SETUP, rows: SETUP.rows.map((row) => (row.kind === 'schedule' ? { ...row, text: 'On demand' } : row)) }
@@ -491,16 +605,16 @@ describe('a workflow that runs only when someone presses Run now', () => {
     expect(partText(html, 'When')).not.toMatch(/Singapore|SGT|at what time/)
   })
 
-  it('keeps Only when I run it under When once Turn on is pressed', () => {
+  it('keeps Only when I run it under When once Set it up is pressed', () => {
     const form = cardFrom(BY_HAND.name, BY_HAND.rows, TYPED_BY_HAND, BY_HAND.parts)
     const html = render(<PartsList parts={frozenParts(form, null, null, null)} />)
     expect(partText(html, 'When')).toBe('Will do: When Only when I run it')
   })
 
   it('says On, and that it runs only when you press Run now, once it is on', () => {
-    const html = building(passed, { useCase: { ...ON, schedule: null, next_run_at: null } })
+    const html = building({ planner: view(deployed), useCase: { ...ON, schedule: null, next_run_at: null } })
     expect(pill(html)).toBe('On')
-    expect(text(html)).toContain('On. Runs only when you press Run now.')
+    expect(text(html)).toContain('The test run passed, so it’s on. Runs only when you press Run now.')
   })
 })
 
@@ -522,150 +636,223 @@ describe('what the card knows about the software it watches', () => {
 })
 
 describe('the set-up card after Set up', () => {
-  it('shows nothing of the line before the build log says the blocks were added', () => {
-    const html = building(null, { setUp: { ...HELD, at: Date.now() + 60_000 } })
+  const stepRows = (html: string) => [...html.matchAll(/<li[^>]*data-part="approval-step-\d+"[^>]*>([\s\S]*?)<\/li>/g)].map((m) => text(m[1] ?? '').replace(/^Will do: /, ''))
+
+  it('shows nothing of the line before the build log says the blocks were added, and no button before it has replayed', () => {
+    const html = building({ setUp: { ...HELD, at: Date.now() + 60_000 } })
     expect(pill(html)).toBe('Building')
     expect(text(html)).toContain('Starting…')
     expect(html.match(/<li[^>]*data-off="true"/g)?.length, 'each of the four steps waits').toBe(4)
+    expect(buttons(html)).toEqual([])
   })
 
-  it('shows the line and the safety checker’s note once the log has replayed, and claims no test run before the platform names one', () => {
-    const html = building(null)
+  it('shows nothing claimed while Deploy to live has not been read', () => {
+    const html = render(<Building useCaseId={CREATED.use_case_id} title="LangGraph release check" parts={[]} newAgents={[]} draftKept={false} />)
     expect(pill(html)).toBe('Building')
+    expect(buttons(html)).toEqual([])
+  })
+
+  it('is a Draft with Deploy to live as its one button once the log has replayed, with the safety checker’s note and the yes ringed', () => {
+    const html = building()
+    expect(pill(html)).toBe('Draft')
     expect(html).not.toContain('data-off')
-    expect(text(html)).toContain('I added an approval step. Before each ticket is made, an Approver must approve it in Teams.')
-    expect(text(html)).toContain('Saved as a draft in n8n.')
-    expect(text(html)).not.toContain('Test run…')
+    expect(text(html)).toContain('I added an approval step. Before each ticket is made, an Approver must approve it in the Portal.')
+    expect(text(html)).toContain('Ready to deploy to live.')
     expect(html, 'the yes the safety checker added is ringed').toContain('data-added="true"')
+    expect(buttons(html)).toEqual(['Deploy to live'])
+    expect(text(html), 'nothing is tested or turned on until the person decides').not.toContain('Test run…')
+  })
+
+  it('has an Approval step row for each write, with Ask an Approver and what it does, and no way to remove it yet', () => {
+    const html = building()
+    expect(stepRows(html)).toEqual(['Approval step Ask an Approver It waits for an Approver on each run, before each ticket is made.'])
+    expect(text(html)).not.toContain('Remove the step')
+    expect(text(html)).not.toContain('Put it back')
+    const two = { ...READY, approval_steps: [...READY.approval_steps, { write: 'Post to Teams', kept: true, words: 'It waits for an Approver on each run, before each post is made.', from_words: false }] }
+    expect(stepRows(building({ planner: two })), 'one row for each write').toHaveLength(2)
+  })
+
+  it('draws a step that is not kept as None with the risk note, and no button, since the layout is made', () => {
+    const removed = { ...READY, approval_steps: [{ write: 'Make the ticket', kept: false, words: 'Nothing waits for an Approver on each run before each ticket is made.', from_words: false }] }
+    const html = building({ planner: removed })
+    expect(stepRows(html)).toEqual(['! Risk note: Approval step None. You removed it, so nothing waits for an Approver on each run.'])
+    expect(text(html)).toContain('Risk note: Creates each ticket with no approval on each run')
+    expect(html).toMatch(/data-mark="note"/)
+    expect(text(html)).not.toContain('Put it back')
+    expect(text(html)).not.toContain('Remove the step')
+  })
+
+  it('says a step the person’s words left out in their terms, never that they removed it (walk 5, M1-03)', () => {
+    const asked = { ...READY, approval_steps: [{ write: 'Make the ticket', kept: false, words: 'Nothing waits for an Approver on each run before each ticket is made.', from_words: true }] }
+    expect(stepRows(building({ planner: asked }))).toEqual(['! Risk note: Approval step None. You asked for no approval, so nothing waits for an Approver on each run.'])
+  })
+
+  it('keeps saying the person asked for no approval after Set it up, when the card said it before, and the platform names no source (walk 6, S5-12)', () => {
+    const removed = { ...READY, approval_steps: [{ write: 'Make the ticket', kept: false, words: 'Nothing waits for an Approver on each run before each ticket is made.', from_words: false }] }
+    expect(stepRows(building({ planner: removed }, true))).toEqual(['! Risk note: Approval step None. You asked for no approval, so nothing waits for an Approver on each run.'])
+    expect(stepRows(building({ planner: removed }, false))).toEqual(['! Risk note: Approval step None. You removed it, so nothing waits for an Approver on each run.'])
+  })
+
+  it('shows the Approval step rows from what Set up answered before Deploy to live is read, and none while the log replays', () => {
+    const html = render(<Building useCaseId={CREATED.use_case_id} title="LangGraph release check" parts={[]} newAgents={[]} draftKept={false} />)
+    expect(stepRows(html)).toHaveLength(1)
+    expect(stepRows(building({ setUp: { ...HELD, at: Date.now() + 60_000 } }))).toEqual([])
+  })
+
+  it('says the approval is off beside Deploy to live while the switch is off', () => {
+    const html = building({ planner: view(approvalOff) })
+    expect(text(html)).toContain('Approval is off, so it goes live as soon as you deploy it.')
+    expect(buttons(html)).toEqual(['Deploy to live'])
+  })
+
+  it('says it can’t read the workflow, with Try again, and offers no Deploy to live while it doesn’t know', () => {
+    const html = building({ unread: true })
+    expect(text(html)).toContain('I couldn’t read the workflow just now, so Deploy to live waits.')
+    expect(buttons(html)).toEqual(['Try again'])
+  })
+
+  it('waits for an Approver with the waiting line and no button, since nobody can approve their own draft', () => {
+    const html = building({ planner: view(waiting) })
+    expect(pill(html)).toBe('Waiting for approval')
+    expect(text(html)).toContain('Waiting for an Approver. You can’t approve your own draft.')
     expect(buttons(html)).toEqual([])
   })
 
-  it('says it can’t read the workflow, with Try again, and starts no test run while it doesn’t know it is a draft', () => {
-    const html = building(null, { unread: true })
-    expect(text(html)).toContain('I couldn’t read the workflow just now, so the test run waits.')
-    expect(buttons(html)).toEqual(['Try again'])
-  })
-
-  it('follows the test run’s own events while it works, with no button to press', () => {
-    const html = building(working)
-    expect(text(html)).toContain('Test run…')
-    expect(html).toContain('data-state="now"')
+  it('says it is being deployed, with the Tester at work and no button, while the platform moves, tests and turns it on', () => {
+    const html = building({ planner: view(deploying) })
+    expect(pill(html)).toBe('Deploying')
+    expect(text(html)).toContain('being deployed to live now.')
     expect(buttons(html)).toEqual([])
   })
 
-  it('is Ready once the test run passed up to the yes, says nothing was written, and turns itself on', () => {
-    const html = building(passed)
-    expect(pill(html)).toBe('Ready')
-    expect(text(html)).toContain('Test run passed up to the approval step. Nothing was written.')
-    expect(buttons(html), 'it turns itself on, so there is no Turn it on to press').toEqual([])
-    expect(text(html), 'the write was never made').toContain('Nothing written')
-  })
-
-  it('says why it could not turn on, with Try again, when the test passed but turning on failed', () => {
-    const html = building(passed, {}, { problem: 'Could not turn it on. The platform is busy.' })
-    expect(text(html)).toContain('Could not turn it on. The platform is busy.')
-    expect(buttons(html)).toEqual(['Try again'])
-  })
-
-  it('stays a Draft when the test run stopped, with one reason and one button', () => {
-    const html = building(stopped, { run: { ...(failedView as RunView), run_id: 'run_01JB8' } })
-    expect(pill(html)).toBe('Draft')
-    expect(text(html)).toContain("The test run stopped. GitHub didn't answer. Nothing was written. It stays a Draft.")
-    expect(buttons(html), 'a failure Try again cannot fix is never a dead end').toEqual(['Try again', 'Open the workflow'])
-  })
-
-  it('says why its own test run stopped, never the reason of another run the workflow had', () => {
-    const older = { at: '2026-11-03T02:14:13Z', what_happened: "Jira is not connected, so an agent couldn't read it." }
-    const lastRun: UseCaseView['last_run'] = { run_id: 'run_older', state: 'failed', at: '2026-11-03T02:13:00Z', test: true, declined_by: null, decline_reason: null, approved_by: [], proposed: 0, written: 0, tickets: false, you_can_decide: false, you_can_open: false, retryable: false, reason: 'AgentError', stop: older }
-    const own = building(stopped, { useCase: { ...DRAFT, last_run: lastRun }, run: { ...(failedView as RunView), run_id: 'run_01JB8' } })
-    expect(text(own)).toContain("The test run stopped. GitHub didn't answer.")
-    expect(text(own)).not.toContain('Jira is not connected')
-    const unread = building(stopped, { useCase: { ...DRAFT, last_run: lastRun } })
-    expect(text(unread), 'until its own run is read, only that it stopped').toContain('The test run stopped.')
-    expect(text(unread)).not.toContain('Jira is not connected')
-  })
-
-  it('says Try again when the platform would not start the test run', () => {
-    const html = building(null, {}, { problem: 'Could not start the test run. The platform is busy.' })
-    expect(text(html)).toContain('Could not start the test run.')
-    expect(buttons(html)).toEqual(['Try again'])
-  })
-
-  it('never waits on a test run it can’t start: with the set-up gone from this visit, it says the draft is saved and opens it', () => {
-    const html = building(null, { setUp: null })
-    expect(pill(html)).toBe('Draft')
-    expect(text(html)).toContain('Saved as a draft. Open it to test it and turn it on.')
-    expect(text(html)).not.toContain('Test run…')
-    expect(buttons(html)).toEqual(['Open LangGraph release check'])
-  })
-
-  it('says On only once the platform says the workflow is on, with its first run', () => {
-    const ready = building(passed, { useCase: DRAFT }, { turning: true })
-    expect(pill(ready), 'pressing Turn it on is not On').toBe('Ready')
-    const html = building(passed, { useCase: ON })
+  it('says On only once the platform says so, with who approved it, that the test run passed and when it first runs', () => {
+    const html = building({ planner: view(deployed), useCase: ON })
     expect(pill(html)).toBe('On')
-    expect(text(html)).toMatch(/On\. First run (today|tomorrow|[A-Z][a-z]+day|[A-Z][a-z]{2} \d+ [A-Z][a-z]{2}), 8:00\./)
+    expect(text(html)).toMatch(/Approved by Bob, and deployed to live\. The test run passed, so it’s on\. First run (today|tomorrow|[A-Z][a-z]+day|[A-Z][a-z]{2} \d+ [A-Z][a-z]{2}), 8:00\./)
     expect(buttons(html)).toEqual([])
+    expect(text(building({ planner: view(deployedApprovalOff), useCase: ON }))).toContain('Deployed to live with approval off. The test run passed, so it’s on.')
+  })
+
+  it('is not On while the workflow is read as a draft and the deploy has not finished', () => {
+    expect(pill(building({ planner: view(deploying), useCase: DRAFT }))).toBe('Deploying')
+  })
+
+  it('stays a Draft when the test run didn’t pass, says nothing went live, and offers Deploy to live again', () => {
+    const html = building({ planner: view(testFailed) })
+    expect(pill(html)).toBe('Draft')
+    expect(text(html)).toContain('The test run stopped, so it never went live.')
+    expect(buttons(html)).toEqual(['Deploy to live'])
+  })
+
+  it('says who declined it and why, and offers Deploy to live again', () => {
+    const html = building({ planner: view(declined) })
+    expect(pill(html), 'a declined draft is still a Draft (W16h A2)').toBe('Draft')
+    expect(text(html)).toContain('An Approver declined it: Too risky as it is. Nothing went live.')
+    expect(buttons(html)).toEqual(['Deploy to live'])
+  })
+
+  it('puts the reason in place of Deploy to live when it can’t be pressed, never a dead button', () => {
+    const no = { ...READY, can_deploy: false, why_not_deploy: 'This platform isn’t connected to n8n, so nothing can go live.' }
+    const html = building({ planner: no })
+    expect(buttons(html)).toEqual([])
+    expect(text(html)).toContain('This platform isn’t connected to n8n, so nothing can go live.')
+    expect(html).not.toMatch(/<button[^>]*disabled/)
+  })
+
+  it('lists the checks before deploy, and says Fix 1 check first where Deploy to live would be', () => {
+    const html = building({ planner: view(plannerChecks) })
+    expect(text(html)).toContain('Checks before deploy')
+    expect(html).toContain('aria-label="Not found"')
+    expect(text(html)).toContain('GitHub repository langchain-ai/langgraph not found.')
+    expect(text(html)).toContain('Jira project MOCK found')
+    expect(text(html)).toContain('Fix 1 check first')
+    expect(buttons(html)).toEqual([])
+  })
+
+  it('gives an Operator Add Slack from a check, the same button the drafted card has, and an Approver only words', () => {
+    const slack = { state: 'not_added', words: 'Slack isn’t added yet, so the workflow can’t reach it.', system: 'Slack', system_id: 'slack', setting: null } as const
+    const no = { ...READY, can_deploy: false, why_not_deploy: 'Fix 1 check first', checks: [slack] }
+    expect(buttons(building({ planner: no }))).toEqual(['Add Slack'])
+    const bob = building({ planner: no, who: { id: 'bob', display: 'Bob', roles: ['approver'], on_list: true } })
+    expect(buttons(bob)).toEqual([])
+    expect(text(bob)).toContain('Operators add, update and fix systems.')
+  })
+
+  it('draws no checks once the deploy is on its way or on', () => {
+    expect(text(building({ planner: { ...view(deploying), checks: view(plannerChecks).checks ?? [] } }))).not.toContain('Checks before deploy')
+    expect(text(building({ planner: view(ready) }))).not.toContain('Checks before deploy')
+  })
+
+  it('draws Deploy to live even when the set-up is gone from this visit, since the platform holds where it stands', () => {
+    const html = building({ setUp: null })
+    expect(pill(html)).toBe('Draft')
+    expect(buttons(html)).toEqual(['Deploy to live'])
+    expect(stepRows(html)).toHaveLength(1)
   })
 })
 
 describe('the set-up card tried on practice systems (ADR 0054)', () => {
   const DONE = (simulated as DraftedWorkflowView).simulation as SimulationView
   const tried = (simulation: SimulationView | null): UseCaseSimulationView => ({ use_case_id: CREATED.use_case_id, version: 1, simulation })
-  const STILL_TESTS = 'Turn on still runs the real test, which writes nothing.'
+  const STILL_TESTS = 'Deploy to live tests it once more first. That test changes nothing.'
 
   it('leads with the result as the drafted card does, code’s grade first, and never stands in for the test run', () => {
-    const words = text(building(null, { simulation: tried(DONE) }))
-    expect(words).toContain('Tried 5 cases on practice systems: 4 passed.')
-    expect(words.indexOf('Failed Source not found')).toBeLessThan(words.indexOf('Passed Happy path'))
-    expect(words).toContain('A failed case doesn’t stop Turn on. You decide.')
+    const words = text(building({ simulation: tried(DONE) }))
+    expect(words).toContain('Practice run: 1 of 6 cases failed, 1 not tried.')
+    expect(words.indexOf('Failed Source can’t be found')).toBeLessThan(words.indexOf('Passed Normal run'))
+    expect(words).toContain('A failed case doesn’t stop Deploy to live. You decide.')
     expect(words).toContain(STILL_TESTS)
   })
 
   it('says so while it is being tried, with each case’s limit, and claims no result', () => {
     const running: SimulationView = { ...DONE, state: 'running', tried: 0, passed: 0, cases: [] }
-    const words = text(building(null, { simulation: tried(running) }))
+    const words = text(building({ simulation: tried(running) }))
     expect(words).toContain('Trying it on practice systems. Each case can take up to 2 minutes.')
     expect(words).not.toContain('passed')
   })
 
   it('offers Try again only to whoever can start it, never a dead button', () => {
     const notRun: SimulationView = { ...DONE, state: 'not_run', tried: 0, passed: 0, cases: [], said: 'The practice systems didn’t answer, so nothing was tried.', can_try_again: true }
-    expect(buttons(building(null, { simulation: tried(notRun) }))).toContain('Try again')
-    const bob = building(null, { simulation: tried({ ...notRun, can_try_again: false }) })
+    expect(buttons(building({ simulation: tried(notRun) }))).toContain('Try again')
+    const bob = building({ simulation: tried({ ...notRun, can_try_again: false }) })
     expect(text(bob)).toContain('The practice systems didn’t answer, so nothing was tried.')
     expect(buttons(bob)).not.toContain('Try again')
   })
 
   it('says nothing of practice systems for a workflow with nothing to try', () => {
-    expect(text(building(null, { simulation: tried(null) }))).not.toContain('practice systems')
+    expect(text(building({ simulation: tried(null) }))).not.toContain('practice systems')
   })
 })
 
 describe('The build panel', () => {
   it('draws the blocks, says what the builder did and lists the checks, with the footnote that holds today', () => {
-    const html = render(<BuildPanel id={CREATED.use_case_id} />)
-    expect(text(html)).toContain('Setting it up…')
+    const html = render(<BuildPanel id={CREATED.use_case_id} />, { planner: READY })
+    expect(text(html), 'not still setting up beside Ready to deploy to live').not.toContain('Setting it up…')
+    expect(text(html)).toContain('Set up as a draft. Version 1.')
     expect(text(html), 'no title names n8n').not.toContain('Building in n8n')
-    expect(text(html)).toContain('Saved as a draft in n8n.')
+    expect(text(html)).toContain('Ready to deploy to live.')
     expect(html).toContain('<svg')
     expect(text(html)).toContain('The blocks fit together.')
-    expect(text(html)).toContain('Every write waits for approval.')
+    expect(text(html), 'the build log no longer says every write waits, since the card shows each Approval step').not.toContain('Every write waits for approval.')
     expect(text(html)).toContain('The builder saves a draft. It can’t publish by itself.')
     expect(text(html)).not.toContain('Only our blocks')
   })
 
+  it('says where Deploy to live stands in the card’s own words', () => {
+    expect(text(render(<BuildPanel id={CREATED.use_case_id} />, { planner: view(waiting) }))).toContain('Waiting for an Approver. You can’t approve your own draft.')
+    expect(text(render(<BuildPanel id={CREATED.use_case_id} />, { planner: view(approvalOff) }))).toContain('Approval is off, so it goes live as soon as you deploy it.')
+  })
+
   it('says On, version 1, published in n8n, only once the platform says so', () => {
-    const html = text(render(<BuildPanel id={CREATED.use_case_id} />, { useCase: ON }))
+    const html = text(render(<BuildPanel id={CREATED.use_case_id} />, { useCase: ON, planner: view(deployed) }))
     expect(html).toContain('On. Version 1, published in n8n.')
     expect(html).toContain('Set up. Version 1.')
     expect(html).not.toContain('Setting it up…')
   })
 
-  it('never says n8n for a workflow the platform didn’t lay out there', () => {
-    const shared = { ...CREATED, n8n_workflow_id: null, build_log: [], blocks: [] }
-    const html = text(render(<BuildPanel id={CREATED.use_case_id} />, { setUp: { ...HELD, created: shared, at: 0 } }))
-    expect(html).not.toContain('n8n')
+  it('says it is still setting up while the log is empty', () => {
+    const empty = { ...CREATED, build_log: [], blocks: [] }
+    const html = text(render(<BuildPanel id={CREATED.use_case_id} />, { setUp: { ...HELD, created: empty, at: 0 } }))
     expect(html).toContain('Setting it up…')
   })
 })

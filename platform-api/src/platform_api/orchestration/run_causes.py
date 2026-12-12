@@ -130,6 +130,8 @@ class RunCauses:
                     reason=failure.reason,
                     retryable=failure.retryable,
                     message=failure.message[:STOP_MESSAGE_LIMIT],
+                    block=failure.block,
+                    own_error=failure.own_error,
                 ),
                 events=[e[:EVENT_SUMMARY_LIMIT] for e in asked.events[-MOST_EVENTS:]],
                 blocks=list(run.nodes),

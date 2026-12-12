@@ -208,6 +208,34 @@ variable "teams_tell_webhook_url" {
   }
 }
 
+variable "teams_flow_hosts" {
+  description = "The whole host names of the team's own Power Automate environment, separated by commas, such as <environment id>.<nn>.environment.api.powerplatform.com (TEAMS_FLOW_HOSTS, ADR 0063). Matched exactly. Empty means no Teams address can be saved on Settings, Teams posts, while the values below keep working."
+  type        = string
+  default     = ""
+
+  validation {
+    condition = alltrue([
+      for host in split(",", var.teams_flow_hosts) :
+      can(regex("^[a-z0-9]([a-z0-9-]*[a-z0-9])?([.][a-z0-9]([a-z0-9-]*[a-z0-9])?)+$", lower(trimspace(host)))) if trimspace(host) != ""
+    ])
+    error_message = "Each name in teams_flow_hosts must be one whole host name, separated by commas."
+  }
+}
+
+variable "tell_email_domains" {
+  description = "The domains the Tell list on Settings, Teams posts may hold, separated by commas (TELL_EMAIL_DOMAINS, ADR 0063). Empty means the domains of people who signed in through the organisation's sign-in."
+  type        = string
+  default     = ""
+
+  validation {
+    condition = alltrue([
+      for domain in split(",", var.tell_email_domains) :
+      can(regex("^[a-z0-9]([a-z0-9-]*[a-z0-9])?([.][a-z0-9]([a-z0-9-]*[a-z0-9])?)+$", lower(trimspace(domain)))) if trimspace(domain) != ""
+    ])
+    error_message = "Each name in tell_email_domains must be one domain, separated by commas."
+  }
+}
+
 variable "tell_email_to" {
   description = "The team's fixed email list that every Tell emails, separated by commas (TELL_EMAIL_TO, ENGINE-PLAN D19). A plain setting, shown to anyone signed in. Required with teams_tell_webhook_url. Empty keeps nobody on it."
   type        = string

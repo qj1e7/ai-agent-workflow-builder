@@ -18,8 +18,18 @@ function draw(open: boolean, messages: readonly LogRow[] = []): string {
 describe('the folded history', () => {
   it('is named Run history, so a stopped page has one What happened, the troubleshooter’s', () => {
     const words = text(draw(false))
-    expect(words).toContain('Run history (2 steps)')
+    expect(words).toContain('Run history (2 updates)')
     expect(words).not.toContain('What happened')
+  })
+
+  it('says no count of steps when it lists none, so the count is always the list it shows (walk 9, m10)', () => {
+    const html = renderToStaticMarkup(
+      <MemoryRouter>
+        <History rows={[]} messages={[]} loadedUpTo={9} open={false} onToggle={() => undefined} />
+      </MemoryRouter>,
+    )
+    expect(text(html)).not.toContain('0 steps')
+    expect(text(html)).not.toContain('Run history')
   })
 
   it('names its list Run history', () => {

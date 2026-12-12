@@ -359,7 +359,7 @@ def _unauthorized(reason: Rejection) -> HTTPException:
 def _unavailable() -> HTTPException:
     return HTTPException(
         503,
-        "Sign-in could not be checked because the identity provider's keys are unavailable. "
+        "Sign-in could not be checked because the identity provider’s keys are unavailable. "
         "Try again shortly.",
         headers={"Retry-After": str(RETRY_AFTER_SECONDS)},
     )

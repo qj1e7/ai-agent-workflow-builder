@@ -29,13 +29,13 @@ export function FieldError({ id, words }: { id: string; words: string | undefine
   )
 }
 
-export function History({ area, note }: { area: SettingsArea; note?: string }) {
+export function History({ area, note, title = 'Change history' }: { area: SettingsArea; note?: string; title?: string }) {
   const history = useSettingsHistory()
   const words = useSettingsWords()
   const lines = history.data ? historyOf(history.data, area) : []
   return (
     <details className={styles['history']}>
-      <summary>Change history{history.data ? ` (${lines.length})` : ''}</summary>
+      <summary>{title}{history.data ? ` (${lines.length})` : ''}</summary>
       {history.isError ? (
         <p className={styles['small']}>{words(history.error)}</p>
       ) : lines.length > 0 ? (

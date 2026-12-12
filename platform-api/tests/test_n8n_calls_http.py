@@ -9,6 +9,7 @@ from platform_api.orchestration.n8n_calls import (
     NO_YES,
     START_USED,
     TEST_RUN_STOPS,
+    VERSION_FAILED,
     AgentCall,
     Answer,
     AskCall,
@@ -18,7 +19,10 @@ from platform_api.orchestration.n8n_calls import (
     NothingToChange,
     ProposeCall,
     ReadCall,
+    RecordCall,
+    Recorded,
     Waiting,
+    WouldMake,
     WriteAnswer,
     WriteCall,
     unknown,
@@ -51,6 +55,7 @@ ASK = {
 }
 WAITING = Waiting(ApprovalId("apr_01"))
 WRITE = {**FROM, "node_name": "Make the approved changes"}
+RECORD = {**FROM, "node_name": "Record the run"}
 TWO_OF_THREE = WriteAnswer(
     2,
     3,
@@ -74,6 +79,10 @@ CASES = [
     pytest.param(
         "/calls/read", {"source": 1}, {"X-Wab-Node-Key": "wrong"}, None, 401, id="key-first"
     ),
+    pytest.param("/calls/record", RECORD, NODE_KEY, Recorded(True), 200, id="record"),
+    pytest.param("/calls/record", RECORD, NODE_KEY, Recorded(False), 200, id="record-ends"),
+    pytest.param("/calls/record", RECORD, NODE_KEY, VERSION_FAILED, 403, id="record-refused"),
+    pytest.param("/calls/record", {**RECORD, "place": "x"}, NODE_KEY, None, 422, id="record-asks"),
     pytest.param("/calls/read", READ, NODE_KEY, None, 200, id="read"),
     pytest.param("/calls/read", {**READ, "extra": 1}, NODE_KEY, None, 422, id="read-extra-field"),
     pytest.param("/calls/read", READ, NODE_KEY, START_USED, 403, id="read-start-used"),
@@ -212,10 +221,23 @@ def test_a_write_answers_how_many_of_its_changes_are_made_and_each_one():
                 "detail": "Jira is down",
             },
         ],
+        "test": False,
     }
     assert calls.calls == [
         NodeCall(N8nExecutionId("101"), "Make the approved changes", WriteCall())
     ]
+
+
+def test_a_test_run_s_first_write_answers_that_the_test_passed_and_what_it_would_make():
+    """DG7, as spike DG-S2 designed it: Make the approved changes ends the test there, passed."""
+    calls = FakeNodeCalls(WouldMake(2))
+    response = TestClient(app_with(env=NODE_KEY_ENV, node_calls=calls)).post(
+        "/internal/v1/n8n/calls/write", headers=NODE_KEY, json=WRITE
+    )
+    assert (response.status_code, response.json()) == (
+        200,
+        {"made": 0, "of": 2, "results": [], "test": True},
+    )
 
 
 def test_a_replayed_answer_says_so():
@@ -261,3 +283,11 @@ def test_the_options_are_asked_for_the_workflow_the_editor_has_open():
     path = "/internal/v1/n8n/options?kind=agents&workflow=wf_watch"
     assert client.get(path, headers=NODE_KEY).status_code == 200
     assert calls.asked == [("agents", {"workflow": "wf_watch"})]
+
+
+def test_record_the_run_hands_on_only_its_call_and_says_whether_the_run_goes_on():
+    calls = FakeNodeCalls(Recorded(False))
+    client = TestClient(app_with(env=NODE_KEY_ENV, node_calls=calls))
+    response = client.post("/internal/v1/n8n/calls/record", headers=NODE_KEY, json=RECORD)
+    assert response.json() == {"goes_on": False}
+    assert calls.calls == [NodeCall(N8nExecutionId("101"), "Record the run", RecordCall())]

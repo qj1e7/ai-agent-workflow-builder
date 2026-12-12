@@ -1,16 +1,22 @@
 import alice from '@contracts/fixtures/approvals/apr_01JB8.alice.json'
+import { readFileSync } from 'node:fs'
+import erin from '@contracts/fixtures/approvals/access_review.erin.json'
+import bobTwo from '@contracts/fixtures/approvals/access_review.bob.json'
 import bob from '@contracts/fixtures/approvals/apr_01JB8.bob.json'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { MemoryRouter } from 'react-router'
 import { describe, expect, it } from 'vitest'
-import type { ApprovalStepView, ApprovalView } from '../../api/types'
+import type { ApprovalStepView, ApprovalView, ReadFieldView, ReadRowView } from '../../api/types'
 import { declineReasons, partyOf, stepsAfter } from './decision'
+import { WhatItRead } from './ApprovalAsk'
 import { RunDecision, type RunDecisionProps } from './RunDecision'
 import { NO_QUESTIONS } from './questions'
 import { factsOf } from './words'
 
 const BOB = bob as ApprovalView
 const ALICE = alice as ApprovalView
+const ERIN = erin as ApprovalView
+const BOB_TWO = bobTwo as ApprovalView
 const AT = '2026-11-03T01:04:00Z'
 const NOW = new Date('2026-11-03T10:00:00+08:00')
 const FOUND = 'LangGraph 1.2.16 is out (2 Nov).'
@@ -64,7 +70,7 @@ describe('the run page’s decision, for an Approver while it waits', () => {
   })
 
   it('says who decides and when they were asked', () => {
-    expect(text(html)).toContain('An Approver decides in Teams (asked 10:14).')
+    expect(text(html)).toContain('An Approver decides in the Portal (notice in Teams 10:14).')
   })
 
   it('offers Ask Alice, Approve and Decline in the same block, with one main button', () => {
@@ -102,7 +108,7 @@ describe('the same decision for the person who started the run', () => {
   const html = draw(ALICE, { me: 'alice' })
 
   it('says they cannot approve their own run, and offers no way to', () => {
-    expect(text(html)).toContain('An Approver decides in Teams (asked 10:14). You can’t approve your own run.')
+    expect(text(html)).toContain('An Approver decides in the Portal (notice in Teams 10:14). You can’t approve your own run.')
     expect(buttons(html)).toEqual([])
   })
 
@@ -195,5 +201,198 @@ describe('a request nobody decided in time, or that the platform lost', () => {
     const html = draw(lost, { tense: 'wanted', facts: factsOf('lost') })
     expect(text(html)).toContain('Is this urgent?')
     expect(text(html)).toContain('but the run stopped before it could make the change. Nothing was written.')
+  })
+})
+
+describe('the run page’s decision, for a request that proposes nothing', () => {
+  const html = draw(ERIN, { found: null, me: 'erin' })
+  const words = text(html)
+
+  it('leads with what the Approver decides and never says 0 changes', () => {
+    expect(words).toContain('Waiting for your approval.')
+    expect(words).not.toMatch(/0 changes|wants to write/)
+  })
+
+  it('lists each next step with the block in quotes, its words and its system, and tags only those that change something', () => {
+    expect(words).toContain('Next steps')
+    expect(words).toContain('“Remove from group” Could change data in Microsoft Entra')
+    expect(words).toContain('“Tell the team” Tells the team (Teams)')
+    expect(html.match(/Changes something/g)).toHaveLength(1)
+  })
+
+  it('shows the count, the pass-on line and every item with every field in full, none hidden', () => {
+    expect(words).toContain('2 items. Approving passes these on to the next steps.')
+    for (const value of ['u-7f3a', 'alee@codesparks.example', 'Ann Lee', 'u-91c2', 'bko@codesparks.example', 'Ben Ko']) expect(words).toContain(value)
+    expect(words).not.toMatch(/hidden/i)
+  })
+
+  it('reads every field name in plain words, never as n8n writes it', () => {
+    for (const label of ['User principal name', 'Display name', 'Days since sign in', 'Member of']) expect(words).toContain(label)
+    expect(words).not.toMatch(/userPrincipalName|daysSinceSignIn|memberOf/)
+  })
+
+  it('draws a list of fields as rows with plain labels, one group per entry, every value exact and no JSON', () => {
+    expect(words.replaceAll('&quot;', '"')).toContain('Member of List Group id grp-entra-admins Display name Entra admins Roles ["Owner"] List Group id grp-gitlab-owners Display name GitLab owners Roles [] List')
+    expect(html, 'the whole list is never drawn as JSON once it has rows').not.toContain('[{&quot;groupId')
+    expect(html.match(/data-read-part/g), 'one group per entry of the list').toHaveLength(2)
+  })
+
+  it('offers Show field names as a button, so each field’s own name is one press away for the keyboard and touch too (the Fable review, minor 5)', () => {
+    expect(buttons(html)).toContain('Show field names')
+    expect(html, 'no name hides in a hover title').not.toMatch(/<dt title=/)
+    expect(words, 'and the rows stay quiet until it is pressed').not.toMatch(/userPrincipalName|groupId/)
+  })
+
+  it('puts each field’s own name under its plain label once Show field names is pressed, and none where the label is the name as written', () => {
+    const shown = text(renderToStaticMarkup(<WhatItRead items={ERIN.read} namesShown />))
+    expect(shown).toContain('User principal name userPrincipalName')
+    expect(shown, 'and on a row of a list').toContain('Group id groupId')
+    expect(shown).toContain('Hide field names')
+    const clash: ReadFieldView[] = [
+      { name: 'software_id', label: '“software_id”', value: 'sw_1', kind: 'text', parts: [], as_written: true },
+      { name: 'software_\u200bid', label: '“software_\\u200bid”', value: 'sw_2', kind: 'text', parts: [], as_written: true },
+    ]
+    const drawn = renderToStaticMarkup(<WhatItRead items={[{ fields: clash }]} namesShown />)
+    expect(drawn, 'names that would look alike show as written, from the platform, with nothing under them').toContain('<dt>“software_id”</dt>')
+    expect(drawn).toContain('<dt>“software_\\u200bid”</dt>')
+    expect(drawn, 'and with no other name, the button has nothing to show').not.toContain('field names')
+  })
+
+  it('draws every value exactly, marks and all, at the top and in a row (the Fable review, major 1)', () => {
+    const row = (label: string | null, name: string | null, value: string): ReadRowView => ({ label, name, value, kind: 'text', as_written: false })
+    const fields: ReadFieldView[] = [
+      { name: 'path', label: 'Path', value: 'src/**/a/** and __x__', kind: 'text', parts: [], as_written: false },
+      {
+        name: 'groups',
+        label: 'Groups',
+        value: '[{"name": "__admins__", "path": "src/**/a/**"}, "__x__"]',
+        kind: 'list',
+        parts: [[row('Name', 'name', '__admins__'), row('Path', 'path', 'src/**/a/**')], [row(null, null, '__x__')]],
+        as_written: false,
+      },
+    ]
+    const drawn = text(draw({ ...ERIN, read: [{ fields }] }, { found: null, me: 'erin' }))
+    expect(drawn).toContain('Path src/**/a/** and __x__ Groups List Name __admins__ Path src/**/a/** __x__')
+  })
+
+  it('keeps List or Fields beside the label of a value drawn as rows, so fields and a list of them never draw the same (the Fable review, major 2)', () => {
+    const id: ReadRowView = { label: 'Id', name: 'id', value: '1', kind: 'number', as_written: false }
+    const fields: ReadFieldView = { name: 'owner', label: 'Owner', value: '{"id": 1}', kind: 'fields', parts: [[id]], as_written: false }
+    const list: ReadFieldView = { ...fields, value: '[{"id": 1}]', kind: 'list' }
+    const once = text(draw({ ...ERIN, read: [{ fields: [fields] }] }, { found: null, me: 'erin' }))
+    const many = text(draw({ ...ERIN, read: [{ fields: [list] }] }, { found: null, me: 'erin' }))
+    expect(once).toContain('Owner Fields Id 1 Number')
+    expect(many).toContain('Owner List Id 1 Number')
+  })
+
+  it('draws a list of lone values one per line, and a list with nothing in it as its value', () => {
+    const lone = (value: string) => [{ label: null, name: null, value, kind: 'text' as const, as_written: false }]
+    const fields: ReadFieldView[] = [
+      { name: 'tags', label: 'Tags', value: '["a", "b"]', kind: 'list', parts: [lone('a'), lone('b')], as_written: false },
+      { name: 'none', label: 'None', value: '[]', kind: 'list', parts: [], as_written: false },
+    ]
+    const drawn = draw({ ...ERIN, read: [{ fields }] }, { found: null, me: 'erin' })
+    expect(text(drawn)).toContain('Tags List a b None [] List')
+    expect(drawn).not.toContain('[&quot;a&quot;')
+  })
+
+  it('draws values as plain text, never as links or markup', () => {
+    const odd: ApprovalView = { ...ERIN, read: [{ fields: [{ name: 'note', label: 'Note', value: '<a href="https://x.example">go</a> https://y.example', kind: 'text', parts: [], as_written: false }] }] }
+    const drawn = draw(odd, { found: null, me: 'erin' })
+    expect(drawn).not.toContain('<a href')
+    expect(drawn).toContain('&lt;a href=')
+  })
+
+  it('draws a long text value whole behind Show all, every mark as it is', () => {
+    // Walk 5, minor 10 (M10-*): an agent's summary showed cut with "...". The Fable review of the rows, major 1: marks such as
+    // ** stay, since taking them out changes what the run read (__admins__ would read admins).
+    const report = `**Release:** 1.2.25\n${'Checked in full. '.repeat(40)}`
+    const long: ApprovalView = { ...ERIN, read: [{ fields: [{ name: 'summary', label: 'Summary', value: report, kind: 'text', parts: [], as_written: false }] }] }
+    const drawn = draw(long, { found: null, me: 'erin' })
+    expect(drawn).toContain('<details')
+    expect(text(drawn)).toContain('Show all')
+    expect(drawn).toContain('**Release:** 1.2.25\nChecked in full.')
+    expect(drawn.split('Checked in full.').length - 1, 'every word is there, behind Show all').toBeGreaterThanOrEqual(40)
+  })
+
+  it('tells a number, true or false, a list, fields and nothing from text that reads the same', () => {
+    const field = (name: string, value: string, kind: ReadFieldView['kind']): ReadFieldView => ({ name, label: name, value, kind, parts: [], as_written: false })
+    const fields = [
+      field('code', '5', 'text'),
+      field('count', '5', 'number'),
+      field('said', 'null', 'text'),
+      field('gone', 'null', 'empty'),
+      field('on', 'true', 'true_or_false'),
+      field('ids', '[]', 'list'),
+      field('more', '{}', 'fields'),
+    ]
+    const drawn = text(draw({ ...ERIN, read: [{ fields }] }, { found: null, me: 'erin' }))
+    expect(drawn).toContain('code 5 count 5 Number said null gone Empty on true True or false ids [] List more {} Fields')
+    const nested: ReadFieldView = { ...field('owner', '{"n": 5, "on": true}', 'fields'), parts: [[{ label: 'N', name: 'n', value: '5', kind: 'number', as_written: false }, { label: 'On', name: 'on', value: 'true', kind: 'true_or_false', as_written: false }]] }
+    expect(text(draw({ ...ERIN, read: [{ fields: [nested] }] }, { found: null, me: 'erin' })), 'and a row inside a list or fields too').toContain('owner Fields N 5 Number On true True or false')
+  })
+
+  it('says it needs two Approvers one after the other, and whose turn it is', () => {
+    expect(words).toContain('Step 2 of 2. Bob approved first.')
+    const first = draw({ ...ERIN, steps: ERIN.steps.map((step) => ({ ...step, status: step.index === 0 ? 'open' : 'waiting', decided_by: null })) }, { found: null, me: 'erin' })
+    expect(text(first)).toContain('Step 1 of 2. It needs two Approvers, one after the other.')
+  })
+
+  it('offers Approve and Decline to Erin, and nothing to Bob, who decided the first step', () => {
+    // Show field names only changes what the page shows, so it is the one other button, beside the decision's own.
+    expect(buttons(html)).toEqual(['Show field names', 'Ask Alice', 'Approve', 'Decline'])
+    const bobs = draw(BOB_TWO, { found: null, me: 'bob' })
+    expect(buttons(bobs).filter((label) => label !== 'Show field names')).toEqual([])
+    expect(text(bobs)).toContain('You approved the step before, so another Approver decides this one.')
+  })
+
+  it('keeps the existing words for a request with actions', () => {
+    expect(text(draw(BOB))).toContain('This run wants to create 1 Jira ticket in MOCK:')
+    expect(text(draw(BOB))).not.toContain('Next steps')
+  })
+
+  it('shows the next steps and every item with a proposal too, since approving passes the items on either way', () => {
+    const both: ApprovalView = { ...BOB, guards: ERIN.guards, read: ERIN.read }
+    const words = text(draw(both))
+    expect(words).toContain('This run wants to create 1 Jira ticket in MOCK:')
+    expect(words).toContain('“Remove from group” Could change data in Microsoft Entra')
+    expect(words).toContain('2 items. Approving passes these on to the next steps.')
+    expect(words).toContain('bko@codesparks.example')
+  })
+
+  it('wraps a value inside its box, with no space left hanging past its edge at the end of a line (I17, the fit lane)', () => {
+    // Vitest blanks a CSS import, so the rule is read from the file. With pre-wrap a space where a line breaks hangs past the
+    // box, so a list such as [{"software_id": ...}] spilled its card by 3 px. break-spaces keeps every space, inside the box.
+    const css = readFileSync(new URL('./RunDecision.module.css', import.meta.url), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '')
+    for (const selector of ['.read dd', '.part']) {
+      const value = new RegExp(`(?:^|[},])\\s*${selector.replace('.', '\\.')}\\s*\\{([^}]*)\\}`).exec(css)?.[1] ?? ''
+      expect(/white-space:\s*([^;]+);/.exec(value)?.[1], selector).toBe('break-spaces')
+      expect(value, selector).toMatch(/overflow-wrap:\s*anywhere;/)
+    }
+  })
+})
+
+describe('the line over a request that proposes nothing, for each reader (walk 10, minor 1)', () => {
+  const sent = (people: readonly [string, string][]) => people.map(([id, display]) => ({ id, display }))
+  const step = (index: number, over: Partial<ApprovalStepView>): ApprovalStepView => ({ index, label: 'Team approver', status: 'waiting', post: 'sent', sent_at: AT, sent_to: [], decided_by: null, decided_at: null, reason: null, ...over })
+  const bobAndErin = sent([['bob', 'Bob'], ['erin', 'Erin']])
+  const firstStep = [step(0, { status: 'open', sent_to: bobAndErin }), step(1, { sent_to: bobAndErin })]
+  const secondStep = [step(0, { status: 'approved', decided_by: 'bob', decided_at: AT }), step(1, { status: 'open', sent_to: sent([['erin', 'Erin']]) })]
+  const asked = (steps: readonly ApprovalStepView[], you: boolean, whyNot: ApprovalView['why_not']): ApprovalView => ({ ...ERIN, owner: 'carol', started_by: 'alice', requester: 'alice', steps: [...steps], you_can_decide: you, why_not: whyNot })
+  const lead = (approval: ApprovalView, me: string) => text(draw(approval, { found: null, me })).split(' Next steps ')[0]
+
+  it('tells Alice, who pressed Run now, and Carol, the owner, whose approval it waits for, never that it waits for theirs', () => {
+    expect(lead(asked(firstStep, false, 'own_work'), 'alice')).toBe('Waiting for Bob or Erin to approve.')
+    expect(lead(asked(firstStep, false, 'own_work'), 'carol')).toBe('Waiting for Bob or Erin to approve.')
+  })
+
+  it('tells Bob, after he approved the first step, that it now waits for Erin', () => {
+    expect(lead(asked(secondStep, false, 'decided_earlier_step'), 'bob')).toBe('You approved. Now waiting for Erin.')
+  })
+
+  it('tells someone who can decide that it waits for theirs, and anyone else, before it is in Teams, that it waits for an Approver', () => {
+    expect(lead(asked(secondStep, true, null), 'erin')).toBe('Waiting for your approval.')
+    const unsent = asked([step(0, { status: 'open', post: 'waiting' }), step(1, { post: 'waiting' })], false, 'own_work')
+    expect(lead(unsent, 'alice')).toBe('Waiting for an Approver.')
   })
 })

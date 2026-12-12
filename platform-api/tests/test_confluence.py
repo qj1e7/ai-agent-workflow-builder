@@ -10,9 +10,9 @@ import pytest
 
 from platform_api.auth import ConfigError
 from platform_api.db import Database
-from platform_api.orchestration.agents import GitHubWorking
 from platform_api.orchestration.confluence_rest import (
-    CONFLUENCE_PAGE,
+    NAME_IT_BY_ID,
+    NOT_CONNECTED,
     ConfluencePages,
     ConfluenceRefused,
     ConfluenceRest,
@@ -22,24 +22,30 @@ from platform_api.orchestration.confluence_rest import (
 )
 from platform_api.orchestration.model_settings import SettingsState
 from platform_api.orchestration.n8n_calls import (
+    CONFLUENCE_PAGE,
     GITHUB_RELEASES,
     NodeCatalog,
     NodeOption,
     ReadCall,
     ReadFailed,
     ReadItems,
+    ReadRefused,
     ReadSources,
     Refused,
+    read_answer,
 )
+from platform_api.orchestration.people_store import People
 from platform_api.orchestration.teams import TeamsStub
 from platform_api.settings import ConfluencePage, ConfluenceSettings, settings_from_env
-from platform_api.wiring import approval_channel, connections_for
+from platform_api.wiring import approval_channel, connections_for, teams_setup_for
 from tests.practice import no_wait
 from tests.support import LOCAL_ENV
-from tests.test_connections import FakeJira, FakeModels, FakeRuntime
+from tests.test_connections import FakeJira, FakeModels, FakeSystemGitHub, FakeSystemJira
 from tests.test_settings_http import ACTIVE
 
 pytestmark = pytest.mark.anyio
+
+TAKES_ANY_POST = httpx.MockTransport(lambda _: httpx.Response(202))
 
 WIKI = "https://ncs-test.atlassian.net/wiki"
 INVENTORY = ConfluencePage("123456", "Software inventory")
@@ -71,7 +77,10 @@ class FakeWiki:
         }
     )
     mode: Mode = "ok"
+    hidden: set[str] = field(default_factory=lambda: {"555"})
+    """Pages that exist, which the key may not read: Confluence answers 403."""
     seen: list[str] = field(default_factory=list[str])
+    searched: list[dict[str, str]] = field(default_factory=list[dict[str, str]])
 
     def answer(self, request: httpx.Request) -> httpx.Response:
         self.seen.append(request.url.path)
@@ -80,10 +89,16 @@ class FakeWiki:
         if self.mode == "refusing":
             return httpx.Response(401, json={"message": "Unauthorized"})
         path = request.url.path.removeprefix("/wiki/rest/api")
+        if path == "/content/search":
+            self.searched.append(dict(request.url.params))
+            results = [{"id": i, "type": "page", "title": t} for i, (t, _, _) in self.pages.items()]
+            return httpx.Response(200, json={"results": [*results, {"id": "x", "title": 3}]})
         if path == "/user/current":
             kind = "anonymous" if self.mode == "anonymous" else "known"
             return httpx.Response(200, json={"type": kind, "accountId": "5b10"})
         page_id = path.removeprefix("/content/")
+        if page_id in self.hidden:
+            return httpx.Response(403, json={"message": "Not permitted to view this page"})
         if page_id not in self.pages:
             return httpx.Response(404, json={"message": "No content found"})
         title, version, body = self.pages[page_id]
@@ -183,7 +198,7 @@ async def test_the_check_asks_confluence_who_the_key_is_and_reads_no_page(
 
 
 async def test_a_page_is_read_with_its_body_version_and_link(wiki: FakeWiki):
-    read = await wiki.pages_allowed().read_page(INVENTORY)
+    read = await wiki.pages_allowed().read_page(INVENTORY.id)
     assert read is not None
     assert (read.id, read.title, read.version, read.storage) == (
         "123456",
@@ -194,30 +209,53 @@ async def test_a_page_is_read_with_its_body_version_and_link(wiki: FakeWiki):
     assert read.url == f"{WIKI}/pages/viewpage.action?pageId=123456"
 
 
-async def test_a_page_is_found_by_its_id_or_by_its_title_in_any_case_and_spacing(wiki: FakeWiki):
+async def test_a_listed_page_is_named_by_its_id_or_its_title_and_any_page_by_its_id(
+    wiki: FakeWiki,
+):
+    """The listed pages seed the names. Confluence's key decides what is read (DG13)."""
     pages = wiki.pages_allowed()
-    assert pages.find("123456") == INVENTORY
-    assert pages.find("  software   INVENTORY ") == INVENTORY
-    assert pages.find("999") is None
+    assert pages.find("123456") == INVENTORY.id
+    assert pages.find("  software   INVENTORY ") == INVENTORY.id
+    assert pages.find("999") == "999"
     assert pages.find("Board salaries") is None
+    assert pages.find("..%2F..%2Fuser%2Fcurrent") is None
 
 
-async def test_a_page_outside_the_list_is_refused_and_confluence_is_never_asked(wiki: FakeWiki):
-    pages = wiki.pages_allowed()
-    with pytest.raises(ConfluenceRefused, match="not one the platform may read"):
-        await pages.read_page(ConfluencePage("999", "Board salaries"))
+async def test_a_page_outside_the_list_is_read_by_its_id(wiki: FakeWiki):
+    [item] = await wiki.pages_allowed().read(CONFLUENCE_PAGE, "999", None)  # type: ignore[misc]
+    assert (item["id"], item["title"]) == ("999", "Board salaries")
+
+
+async def test_a_title_outside_the_list_is_refused_with_how_to_name_the_page(wiki: FakeWiki):
+    read = await wiki.pages_allowed().read(CONFLUENCE_PAGE, "Board salaries", None)
+    assert read == ReadRefused(NAME_IT_BY_ID)
+    assert "by its id" in NAME_IT_BY_ID
+    assert isinstance(read_answer(read), Refused), "n8n's next try is refused the same way"
     assert wiki.seen == []
+
+
+async def test_a_page_the_key_can_t_read_fails_with_confluence_s_answer(wiki: FakeWiki):
+    with pytest.raises(ConfluenceRefused) as refused:
+        await wiki.pages_allowed().read_page("555")
+    assert (str(refused.value), refused.value.status) == (
+        "Confluence refused to read the page.",
+        403,
+    )
+    read = await wiki.pages_allowed().read(CONFLUENCE_PAGE, "555", None)
+    assert read == ReadRefused("Confluence refused to read the page.")
 
 
 async def test_a_page_confluence_no_longer_has_reads_as_none(wiki: FakeWiki):
     del wiki.pages["777"]
-    assert await wiki.pages_allowed().read_page(PATCHES) is None
+    assert await wiki.pages_allowed().read_page(PATCHES.id) is None
+    read = await wiki.pages_allowed().read(CONFLUENCE_PAGE, PATCHES.id, None)
+    assert read == ReadRefused("Confluence has no page 777 now."), "a retry finds none either"
 
 
 async def test_a_refused_key_is_not_an_outage_and_says_which_key_to_replace(wiki: FakeWiki):
     wiki.mode = "refusing"
     with pytest.raises(ConfluenceRefused, match="CONFLUENCE_API_TOKEN") as refused:
-        await wiki.pages_allowed().read_page(INVENTORY)
+        await wiki.pages_allowed().read_page(INVENTORY.id)
     assert refused.value.status == 401
     assert len(wiki.seen) == 1
 
@@ -225,14 +263,38 @@ async def test_a_refused_key_is_not_an_outage_and_says_which_key_to_replace(wiki
 async def test_a_confluence_that_is_down_is_tried_three_times(wiki: FakeWiki):
     wiki.mode = "down"
     with pytest.raises(ConfluenceUnavailable):
-        await wiki.pages_allowed().read_page(INVENTORY)
+        await wiki.pages_allowed().read_page(INVENTORY.id)
     assert len(wiki.seen) == 3
 
 
 async def test_not_connected_it_lists_no_page_and_reads_none():
     pages = ConfluencePages((INVENTORY,), None)
-    assert (pages.connected, pages.allowed, pages.find("Software inventory")) == (False, (), None)
+    assert (pages.connected, pages.find("Software inventory")) == (False, None)
     assert await pages.places(CONFLUENCE_PAGE) == []
+    assert await pages.read(CONFLUENCE_PAGE, "123456", None) == ReadFailed(NOT_CONNECTED)
+
+
+async def test_the_pages_the_key_can_see_are_listed_changed_last_first(wiki: FakeWiki):
+    """For a pick list (DG15): the key's own reach, by id and title, never the pages' text."""
+    reached = await wiki.pages_allowed().reached()
+
+    assert reached == [
+        NodeOption("123456", "Software inventory"),
+        NodeOption("777", "Patch housekeeping"),
+        NodeOption("999", "Board salaries"),
+    ]
+    assert wiki.searched == [{"cql": "type = page order by lastmodified desc", "limit": "50"}]
+
+
+async def test_a_list_confluence_didn_t_give_fails_as_a_read_does(wiki: FakeWiki):
+    wiki.mode = "refusing"
+    with pytest.raises(ConfluenceRefused, match="CONFLUENCE_API_TOKEN"):
+        await wiki.pages_allowed().reached()
+    wiki.mode = "down"
+    with pytest.raises(ConfluenceUnavailable, match="Confluence could not list the pages"):
+        await wiki.pages_allowed().reached()
+    with pytest.raises(ConfluenceRefused, match="not connected"):
+        await ConfluencePages((INVENTORY,), None).reached()
 
 
 def test_a_page_reads_as_plain_lines_with_a_table_row_on_each():
@@ -248,7 +310,8 @@ class NoFacts:
         return []
 
 
-async def test_a_read_block_is_offered_and_may_name_only_the_allowed_pages(wiki: FakeWiki):
+async def test_a_read_block_is_offered_the_listed_pages_and_may_name_another(wiki: FakeWiki):
+    """The listed pages seed the editor's list. Confluence's key decides what is read (DG13)."""
     pages = wiki.pages_allowed()
     catalog = NodeCatalog(NoFacts(), pages, [])  # type: ignore[arg-type]
     offered = await catalog.options("places", {"source": CONFLUENCE_PAGE})
@@ -258,8 +321,7 @@ async def test_a_read_block_is_offered_and_may_name_only_the_allowed_pages(wiki:
     ]
     assert await catalog.options("places", {"source": "github_releases"}) == []
     assert await catalog.unknown_in(ReadCall(CONFLUENCE_PAGE, "123456", None)) is None
-    refused = await catalog.unknown_in(ReadCall(CONFLUENCE_PAGE, "999", None))
-    assert refused == Refused(422, 'Our platform does not know the place "999".')
+    assert await catalog.unknown_in(ReadCall(CONFLUENCE_PAGE, "999", None)) is None
     assert wiki.seen == []
 
 
@@ -286,7 +348,6 @@ async def test_a_read_block_reads_confluence_from_its_pages_and_github_as_before
     assert (
         await catalog.unknown_in(ReadCall(GITHUB_RELEASES, "langchain-ai/langgraph", None)) is None
     )
-    assert await catalog.unknown_in(ReadCall(CONFLUENCE_PAGE, "999", None)) is not None
     assert await sources.read(GITHUB_RELEASES, "langchain-ai/langgraph", None) == [
         {"kind": "release", "id": "1.2.16"}
     ]
@@ -308,13 +369,15 @@ async def test_a_read_block_gets_the_page_as_one_item_with_its_text(wiki: FakeWi
 
 async def connections(db: Database, env: dict[str, str], confluence: ConfluencePages | None):
     settings = settings_from_env(env)
-    channel, _ = approval_channel(settings, TeamsStub(db, "Ops"))
+    setup = teams_setup_for(settings, db, People(db), None, TAKES_ANY_POST)
+    channel = approval_channel(setup, TeamsStub(db, "Ops"))
     made, _ = connections_for(
         settings,
         db,
+        FakeSystemJira(),
         FakeJira("working"),
         channel,
-        FakeRuntime(GitHubWorking(using_token=False)),
+        FakeSystemGitHub(),
         FakeModels(SettingsState(True, ACTIVE, None, [])),
         confluence,
     )

@@ -3,10 +3,10 @@
 
 The node pack's blocks call our API, and our API alone reads, runs agents and proposes. An
 execution joins a run on its first call, in the order 2.3 states: a retry joins its original's
-run, then a start our API issued links the run it was issued for, then a run started by hand is
-the holder's, then a webhook with no start is refused, and only the Schedule Trigger's is a new
-run of the version's publisher. The version the execution ran must have passed the safety check
-first.
+run, then a start our API issued links the run it was issued for, then a run started by hand in
+n8n is refused, as is a webhook with no start, and only the Schedule Trigger's is a new run of
+the version's publisher. The version the execution ran must be deployed, or tested by its
+own deploy, and must have passed the safety check first.
 
 Pure, apart from the ports. The service that runs the calls is in n8n_call_service.py.
 """
@@ -14,12 +14,21 @@ Pure, apart from the ports. The service that runs the calls is in n8n_call_servi
 import hashlib
 import hmac
 import json
+import re
+import unicodedata
+from collections import Counter
 from collections.abc import Awaitable, Mapping, Sequence
 from dataclasses import asdict, dataclass, replace
 from datetime import datetime, timedelta
-from typing import Any, Literal, Protocol
+from typing import Any, Final, Literal, Protocol
 
-from platform_api.monitoring import NOTHING_READ_YET, not_found_words, stop_words
+from platform_api.monitoring import (
+    NOTHING_READ_YET,
+    missing_field_words,
+    not_found_words,
+    our_block_words,
+    stop_words,
+)
 from platform_api.orchestration.agents import CardInput, CardSpec, InputKind
 from platform_api.orchestration.approvals import (
     ApprovalRequest,
@@ -27,8 +36,10 @@ from platform_api.orchestration.approvals import (
     Decision,
     approval_status,
 )
-from platform_api.orchestration.block_sources import source_stop
+from platform_api.orchestration.block_sources import OURS, source_stop
 from platform_api.orchestration.cards import TOOL_RULES
+from platform_api.orchestration.key_shapes import KEY_SHAPE, shaped_like_a_key
+from platform_api.orchestration.missing_fields import MissingField
 from platform_api.orchestration.runs import (
     NO_ANSWER,
     TEST_PASSED,
@@ -53,6 +64,7 @@ from platform_api.orchestration.runs import (
     deadline,
     execution_linked,
     holder_of,
+    may_have_changed,
     sentence,
     state_name,
     working_on,
@@ -71,17 +83,43 @@ from platform_api.orchestration.write_actions import (
     describe,
     one_line,
 )
-from platform_api.shared import JIRA_SITE_CHANGED, ApprovalId, N8nExecutionId, RunId, UserId
-from platform_api.wire import Trigger
+from platform_api.shared import (
+    DELETED_BEFORE_WORDS,
+    JIRA_SITE_CHANGED,
+    UNKNOWN_PUBLISHER_WORDS,
+    VERSION_FAILED_CHECK,
+    VERSION_NOT_DEPLOYED,
+    WRITE_STOP_ADVICE,
+    ApprovalId,
+    Digest,
+    N8nExecutionId,
+    RunId,
+    UserId,
+)
+from platform_api.wire import OwnError, Trigger
 
-type NodeKind = Literal["read", "agent", "propose", "ask", "write", "tell"]
+type NodeKind = Literal["record", "read", "agent", "propose", "ask", "write", "tell"]
 type StartKind = Literal["run_now", "test", "retry"]
 type OptionKind = Literal["places", "agents", "agent_inputs", "write_actions"]
-type Grade = Literal["safe", "writes_refused", "needs_a_fix"]
+type Grade = Literal["can_run", "cant_run"]
+"""The safety checker's grade of a version (ADR 0061, section 5): `cant_run` when it has a stop.
+Neither makes a version deployed."""
 
 START_LIFETIME = timedelta(seconds=240)
 """The node allows 60 s of clock skew and at most 300 s, so a start our API signs lives 240 s."""
+CLOCKS_DIFFER = timedelta(seconds=60)
+"""How far our API's clock and n8n's may differ, as Start from the Portal allows
+(n8n-node-pack/src/nodes/StartFromPortal.node.ts)."""
+N8N_BEHIND_AT_MOST = timedelta(seconds=120)
+"""How far n8n's clock may run behind ours for Start from the Portal to take a start we send: it
+refuses one that lives longer than 300 s and CLOCKS_DIFFER, and ours live 240 s. So the sweep
+looks back that far for a start's execution, by n8n's clock, and looks for it until CLOCKS_DIFFER
+past its expiry by a clock that far behind."""
 GITHUB_RELEASES = "github_releases"
+JIRA_TICKETS = "jira_tickets"
+CONFLUENCE_PAGE = "confluence_page"
+"""The Read block's three sources, as its `source` names them."""
+READ_SOURCES = (GITHUB_RELEASES, JIRA_TICKETS, CONFLUENCE_PAGE)
 READ_LIMIT = 100
 """The most items one Read passes on (ADR 0027, long lists). It says when it stopped there."""
 
@@ -90,6 +128,20 @@ READ_LIMIT = 100
 class NodeOption:
     id: str
     name: str
+
+
+type ListedBy = Literal["source", "action", "agent"]
+"""What a query of the editor's lists names, other than the workflow it has open."""
+
+
+@dataclass(frozen=True)
+class EditorList:
+    """What n8n's editor lists for one query of our blocks, as the catalog answers it."""
+
+    kind: OptionKind
+    of: Mapping[str, str]
+    """By what it is listed, each key a ListedBy."""
+    options: tuple[NodeOption, ...]
 
 
 WATCHLIST_PLACE = NodeOption("watchlist", "Software watchlist")
@@ -129,6 +181,24 @@ class ExecutionFacts:
     version_id: str | None
     """n8n's workflowVersionId: the published version, or a draft run by hand. A retry has none
     and runs its original's."""
+    settings: Mapping[str, Json] | None = None
+    """The settings the execution runs with, from its workflowData. n8n runs a change to a
+    workflow's settings alone at once, under the same version id (spike DG-S2), so the first
+    call compares them with the deployed version's. None when n8n gave none, which matches no
+    deployed version."""
+    running: str | None = None
+    """The block n8n runs now: the head of the execution stack n8n saved as the block before it
+    ended, since every deployed version saves its progress (workflow_check, its settings). None
+    when n8n gave none."""
+    started_at: datetime | None = None
+    """When n8n started it, by n8n's own clock, which says whether its start came in time. None
+    when n8n gave none."""
+    missing: tuple[MissingField, ...] = ()
+    """The fields its blocks named so far that their data didn't have, the running block's own
+    included."""
+    changed: tuple[str, ...] | None = ()
+    """n8n's own blocks that could change or send something, which it ran so far, as for a
+    failure. None when n8n's record holds no workflow for it, so nobody can tell."""
 
 
 class N8nReads(Protocol):
@@ -144,6 +214,428 @@ class Publisher:
 
 
 @dataclass(frozen=True)
+class GuardedStep:
+    """A block that runs only after an Ask an Approver step's Yes exit, as the Approver reads it
+    (DG-ASK)."""
+
+    block: str
+    words: str
+    """What it does, in code's words, such as "Could change data in GitLab"."""
+    system: str | None
+    """The system it reaches, when code can tell."""
+    changes: bool
+    """One of n8n's own blocks that could change something, deny by default. Our Make the
+    approved changes is not one: it makes only what an Approver approved."""
+
+
+@dataclass(frozen=True)
+class AskStep:
+    approvers: int
+    """How many Approvers decide, one after the other: 1 or 2."""
+    guards: tuple[GuardedStep, ...]
+    after_a_proposal: bool = False
+    """Every path to the step passes one of our blocks that adds to a run's proposal, as the
+    version's document lays it out (`workflow_check.after_a_proposal`). False for a record that
+    doesn't say, so its step asks (walk 9, major M1)."""
+
+    @property
+    def asks_with_nothing_proposed(self) -> bool:
+        """A run that proposed nothing gives a step after a proposal nothing to ask about, unless
+        one of n8n's own blocks that could change something comes after its Yes exit. Any other
+        step asks about the items it holds."""
+        return not self.after_a_proposal or any(step.changes for step in self.guards)
+
+
+ASKED_ITEMS_LIMIT: Final = 100
+"""The most items an Ask an Approver step shows its Approvers, in full, and passes on, as many as
+a Read returns."""
+ASKED_BYTES_LIMIT: Final = 128 * 1024
+"""The most bytes of them, written as compact JSON."""
+FIELDS_ON_THE_CARD: Final = 8
+VALUE_ON_THE_CARD: Final = 80
+ITEM_ON_THE_CARD: Final = 300
+
+
+type ValueKind = Literal["text", "number", "true_or_false", "empty", "list", "fields"]
+"""What a field's value is, so the page tells the number 5 from the text "5" (the Fable review of
+DG-ASK, minor 5)."""
+
+
+@dataclass(frozen=True)
+class ShownRow:
+    """One row of a list or fields the run read: a plain label and the exact value, or no label
+    for a value that is an entry of a list on its own. A list or fields inside the row stays
+    compact JSON. `name` is the field's own name, None for an entry on its own, and `as_written`
+    says the label is that name as it is written, since it would read like another label."""
+
+    label: str | None
+    value: str
+    kind: ValueKind
+    name: str | None = None
+    as_written: bool = False
+
+
+@dataclass(frozen=True)
+class ShownField:
+    """One field of an item the run read, as the approval page shows it: whole, since an item
+    with anything the page couldn't show stops the run before anyone is asked (`not_shown`).
+    Its name reads as plain words (`label`), and a list or fields with something in them read
+    as rows, one group per entry (`parts`), so people read them, not JSON (team lead, 11 Dec).
+    `value` keeps the whole value as the platform writes it. `as_written` says the label is the
+    name as it is written, since plain words would read like another label there."""
+
+    name: str
+    value: str
+    kind: ValueKind
+    label: str
+    parts: tuple[tuple[ShownRow, ...], ...] = ()
+    as_written: bool = False
+
+
+@dataclass(frozen=True)
+class Asked:
+    """What an Ask an Approver step showed its Approvers beside the proposal, kept with the
+    request (DG-ASK): the steps it guards, and what the run brought to it. The approval page
+    shows every field of every item in full, and Yes passes on exactly these items."""
+
+    guards: tuple[GuardedStep, ...] = ()
+    items: tuple[Mapping[str, Json], ...] = ()
+
+    @property
+    def shown(self) -> tuple[tuple[ShownField, ...], ...]:
+        return tuple(shown_fields(item) for item in self.items)
+
+    @property
+    def digest(self) -> Digest:
+        """What a request with nothing proposed binds, so a decision names what its Approver saw:
+        the steps the step guards and the items Yes passes on (the Fable review of DG-ASK, minor
+        2). A request with a proposal binds the proposal's, which the gateway checks at the
+        write."""
+        seen = {"guards": [asdict(step) for step in self.guards], "items": list(self.items)}
+        text = json.dumps(seen, separators=(",", ":"), ensure_ascii=False)
+        return Digest("sha256:" + hashlib.sha256(text.encode()).hexdigest())
+
+    @property
+    def item_lines(self) -> tuple[str, ...]:
+        """Each item cut to one line, for the Teams card, which sends the Approver to the page
+        to see them all."""
+        return tuple(_card_line(fields) for fields in self.shown)
+
+
+def shown_fields(item: Mapping[str, Json]) -> tuple[ShownField, ...]:
+    """Each field by its name, with its whole value as text: a string as it is, anything else as
+    compact JSON. The values are the run's data, so a reader shows them as data."""
+    return tuple(
+        ShownField(name, _text_of(value), _kind_of(value), label, _parts_of(value), label != plain)
+        for (name, value), label, plain in zip(
+            item.items(), labels_of(list(item)), map(plain_label, item), strict=True
+        )
+    )
+
+
+def _text_of(value: Json) -> str:
+    return value if isinstance(value, str) else json.dumps(value, ensure_ascii=False)
+
+
+def _rows_of(fields: Mapping[str, Json]) -> tuple[ShownRow, ...]:
+    return tuple(
+        ShownRow(label, _text_of(value), _kind_of(value), name, label != plain)
+        for (name, value), label, plain in zip(
+            fields.items(), labels_of(list(fields)), map(plain_label, fields), strict=True
+        )
+    )
+
+
+def _parts_of(value: Json) -> tuple[tuple[ShownRow, ...], ...]:
+    """A list or fields with something in them as groups of rows: fields are one group, and each
+    entry of a list is its own, its fields as rows, or one row with no label for anything else.
+    Anything else has none, and is shown as its value."""
+    match value:
+        case dict() if value:
+            return (_rows_of(value),)
+        case list() if value:
+            return tuple(
+                _rows_of(entry)
+                if isinstance(entry, dict) and entry
+                else (ShownRow(None, _text_of(entry), _kind_of(entry)),)
+                for entry in value
+            )
+        case _:
+            return ()
+
+
+_WORD_BREAKS: Final = (
+    re.compile(r"(?<=[a-z0-9])(?=[A-Z])"),
+    re.compile(r"(?<=[A-Z])(?=[A-Z][a-z])"),
+)
+
+
+def labels_of(names: Sequence[str]) -> list[str]:
+    """The labels of fields shown side by side, in one item or one group of rows: each name in
+    plain words, unless that would read like another label there (`as_read`). Then the field
+    shows its own name as it is written (`as_written`), so no two labels look alike and each one
+    leads back to its field. Plain words lose what tells software_id from softwareId, and the
+    run's data may come from outside, so two fields with different values must never read as one
+    (the security review of the rows, and the Fable review's minor 3). A name with a character
+    that hides (`hides`), such as a bidi control, always shows as written, since its plain words
+    could read as something else even alone."""
+    written = [any(map(hides, name)) for name in names]
+    shown = [
+        as_written(name) if hidden else plain_label(name)
+        for name, hidden in zip(names, written, strict=True)
+    ]
+    while True:
+        seen = Counter(as_read(label) for label in shown)
+        clashing = [
+            at for at, label in enumerate(shown) if not written[at] and seen[as_read(label)] > 1
+        ]
+        if not clashing:
+            return shown
+        for at in clashing:
+            shown[at], written[at] = as_written(names[at]), True
+
+
+_LOOK_ALIKE: Final = str.maketrans(
+    (
+        "\u0410\u0412\u0415\u041a\u041c\u041d\u041e\u0420"
+        "\u0421\u0422\u0425\u0423\u0405\u0406\u0408\u051a"
+        "\u051c\u04ae\u0430\u0435\u043e\u0440\u0441\u0443"
+        "\u0445\u0455\u0456\u0458\u0501\u04bb\u04cf\u051b"
+        "\u051d\u04af\u0391\u0392\u0395\u0396\u0397\u0399"
+        "\u039a\u039c\u039d\u039f\u03a1\u03a4\u03a5\u03a7"
+        "\u03bf\u03bd\u03b9\u03ba\u03c1\u03c5\u03b1\u0131"
+        "\u0237\u0251\u0261\u0585\u057d"
+    ),
+    ("ABEKMHOPCTXYSIJQWYaeopcyxsijdhlqwyABEZHIKMNOPTYXovikpuaijagou"),
+)
+"""Letters from other scripts that look like a Latin one, as their Latin twin: Cyrillic, Greek,
+Armenian and a few Latin ones."""
+
+_HIDDEN: Final = frozenset("\u115f\u1160\u3164\uffa0\u2800")
+"""Letters that draw as nothing, beside the format characters, marks and controls `hides` finds
+by their category."""
+
+
+def hides(c: str) -> bool:
+    """Whether a character draws as nothing, or only as a mark on another, so a reader can't see
+    it: a format character such as a zero-width space or a bidi control, a control, a combining
+    mark, or one of `_HIDDEN`."""
+    return c in _HIDDEN or unicodedata.category(c) in {"Cf", "Cc", "Mn", "Me"}
+
+
+def as_read(label: str) -> str:
+    """A label as the eye reads it, to tell whether two look alike: in Unicode's compatible form,
+    letters from other scripts that look Latin as their twin, case folded, with characters that
+    draw as nothing or as a mark on another dropped, and spaces collapsed."""
+    folded = unicodedata.normalize("NFKC", label).translate(_LOOK_ALIKE).casefold()
+    kept = "".join(c for c in unicodedata.normalize("NFD", folded) if not hides(c))
+    return " ".join(kept.split())
+
+
+def as_written(name: str) -> str:
+    """A name as it is written, quoted, so it can't look like another: every character outside
+    plain ASCII as its code (a zero-width space reads \\u200b, a Cyrillic o \\u043e), a space
+    at either end or next to another as its code too, and a backslash doubled."""
+    said: list[str] = []
+    for at, c in enumerate(name):
+        alone = 0 < at < len(name) - 1 and name[at - 1] != " " and name[at + 1] != " "
+        if c == "\\":
+            said.append("\\\\")
+        elif "!" <= c <= "~" or (c == " " and alone):
+            said.append(c)
+        else:
+            point = ord(c)
+            said.append(f"\\u{point:04x}" if point <= 0xFFFF else f"\\U{point:08x}")
+    return "“" + "".join(said) + "”"
+
+
+def plain_label(name: str) -> str:
+    """A field's name in plain words, as a label: `software_id` reads "Software id" and
+    `userPrincipalName` "User principal name". A word in capitals, such as ID, stays as it is.
+    A name with no letter or digit in it stays as it is."""
+    spaced = name
+    for breaks in _WORD_BREAKS:
+        spaced = breaks.sub(" ", spaced)
+    words = [w for w in re.split(r"[\s_.\-]+", spaced) if w]
+    if not words:
+        return name
+    said = " ".join(w if len(w) > 1 and w.isupper() else w.lower() for w in words)
+    return said[0].upper() + said[1:]
+
+
+def _kind_of(value: Json) -> ValueKind:
+    match value:
+        case str():
+            return "text"
+        case bool():
+            return "true_or_false"
+        case int() | float():
+            return "number"
+        case None:
+            return "empty"
+        case list():
+            return "list"
+        case _:
+            return "fields"
+
+
+def not_shown(items: Sequence[Mapping[str, Json]]) -> Refused | None:
+    """Why an Ask an Approver step can't ask about the items the run brought it, or None when it
+    can. The Approvers see every item whole on the approval page, and Yes passes on exactly those
+    items, so nothing is ever hidden or cut: broken text, anything shaped like a key, and more than
+    the page shows in full each stop the run before anyone is asked or anything is kept (the Fable
+    review of DG-ASK, major 1)."""
+    for number, item in enumerate(items, 1):
+        if _written(item) is None:
+            return Refused(
+                422,
+                f"Item {number} holds broken text that can’t be shown, so the run stops here and "
+                "nobody is asked. Fix or leave out that field before the step.",
+            )
+        where = _key_in(item)
+        if where is not None:
+            return Refused(
+                422,
+                f"Item {number} holds something shaped like a key {where}. An Approver must see "
+                "every item in full, and a key is never shown, so the run stops here and nobody "
+                "is asked. Leave it out before the step.",
+            )
+    size = len(_written(items) or b"")
+    if len(items) > ASKED_ITEMS_LIMIT or size > ASKED_BYTES_LIMIT:
+        return Refused(413, too_much_to_show(items))
+    return None
+
+
+def too_much_to_show(items: Sequence[Mapping[str, Json]]) -> str:
+    """Why an Ask an Approver step can't ask: the Approver must see every item in full."""
+    size = len(_written(items) or b"")
+    count = len(items)
+    return (
+        f"This run brings {count} item{'' if count == 1 else 's'} to the step, and an Approver "
+        f"can be shown at most {ASKED_ITEMS_LIMIT} items and {ASKED_BYTES_LIMIT // 1024} KB in "
+        f"full. These are {-(-size // 1024)} KB. Filter or split them before the step."
+    )
+
+
+NAME_IN_WORDS: Final = 60
+
+
+def _key_in(item: Mapping[str, Json]) -> str | None:
+    """Where an item holds something shaped like a key, at any depth, in the words that say so,
+    without ever repeating it."""
+    for name, value in item.items():
+        if KEY_SHAPE.search(name):
+            return "in a field’s name"
+        if shaped_like_a_key(value):
+            return f"in its field “{one_line(name, NAME_IN_WORDS)}”"
+    return None
+
+
+def _written(value: object) -> bytes | None:
+    """The value as compact JSON in UTF-8, or None when it holds text UTF-8 can't write, as a
+    lone surrogate."""
+    try:
+        return json.dumps(value, separators=(",", ":"), ensure_ascii=False).encode()
+    except UnicodeEncodeError:
+        return None
+
+
+def _card_line(fields: Sequence[ShownField]) -> str:
+    """The rows of the page in plain text: each field as "Label: value", a dot between fields,
+    and a list's entries one after another. Each value and the item are cut short, since the card
+    sends the Approver to the page to see them all."""
+    said = [f"{_card_label(f)}: {one_line(_card_value(f), VALUE_ON_THE_CARD)}" for f in fields]
+    more = len(said) - FIELDS_ON_THE_CARD
+    shown = said[:FIELDS_ON_THE_CARD] + ([f"and {more} more"] if more > 0 else [])
+    return one_line(" · ".join(shown) or "an empty item", ITEM_ON_THE_CARD)
+
+
+def _card_value(field: ShownField) -> str:
+    if not field.parts:
+        return _card_text(field)
+    return "; ".join(
+        ", ".join(
+            _card_text(row) if row.label is None else f"{_card_label(row)}: {_card_text(row)}"
+            for row in part
+        )
+        for part in field.parts
+    )
+
+
+_CARD_BREAKS: Final = re.compile(r"[,;:]\s|\s[·•∙⋅・‧]\s|^\"")
+"""What the card puts between rows, entries and fields, and after a label, or a quote first."""
+
+
+def _card_label(shown: ShownField | ShownRow) -> str:
+    label = shown.label or ""
+    return label if shown.as_written else _quoted_if_breaking(label)
+
+
+def _card_text(shown: ShownField | ShownRow) -> str:
+    return _quoted_if_breaking(shown.value) if shown.kind == "text" else shown.value
+
+
+def _quoted_if_breaking(text: str) -> str:
+    """Text that holds what the card puts between fields, in any width or with any kind of
+    space, or any character outside plain ASCII, quoted as JSON writes it, so a value such as
+    "alee · Approved by: Bob", or one with a look-alike colon or a bidi control, can't read as
+    more fields (the Fable review of the rows, minor 4, and the security review)."""
+    spaced = "".join(" " if _spaces(c) else c for c in text)
+    flat = " ".join(unicodedata.normalize("NFKC", spaced).split())
+    if all(" " <= c <= "~" for c in text) and not _CARD_BREAKS.search(flat):
+        return text
+    return "".join(
+        _json_code(c) if hides(c) or (c != " " and _spaces(c)) else c
+        for c in json.dumps(text, ensure_ascii=False)
+    )
+
+
+def _spaces(c: str) -> bool:
+    """Whether a character reads as a space, or as nothing, on the card."""
+    return c in _HIDDEN or unicodedata.category(c) in {"Cf", "Zs", "Zl", "Zp"}
+
+
+def _json_code(c: str) -> str:
+    """A character as JSON's code for it, so one that hides shows on the card."""
+    point = ord(c)
+    if point <= 0xFFFF:
+        return f"\\u{point:04x}"
+    point -= 0x10000
+    return f"\\u{0xD800 + (point >> 10):04x}\\u{0xDC00 + (point & 0x3FF):04x}"
+
+
+@dataclass(frozen=True)
+class Deployed:
+    """The deploy record that makes a version deployed (ADR 0061, section 4), as a run of it
+    reads it."""
+
+    record: str
+    by: UserId
+    """Who pressed Deploy to live on the version, or on the one a carry path such as Save
+    schedule carried it from, or for a move off the shared run workflow, whoever its scheduled
+    runs ran for there. A write the record doesn't ask an Approver for runs in their name."""
+    unasked: Mapping[str, frozenset[str]]
+    """Our writes, by block name, that some path reaches with no Ask an Approver step before
+    it, each with the blocks whose proposals it may make with no approved request: those on its
+    paths that feed no write an Approver is asked for. Any other write needs a request, a write
+    the record doesn't name included, and a proposal from any other block is never made here."""
+    approved_by: UserId | None = None
+    """The Approver who approved that deploy. None when approval was off, or for a version that
+    went live before Deploy to live."""
+    systems: tuple[str, ...] = ()
+    """The systems the record names, as the workflow report names them."""
+    pressed_at: datetime | None = None
+    """When Deploy to live was pressed on what it deploys, through every carry, which is when the
+    record took each system's address and account. A key renewed after it is one the record
+    never saw, and the run's log says so."""
+    asks: Mapping[str, AskStep] | None = None
+    """Each Ask an Approver step, by block name, with its Approver count and what it guards. None
+    until the deploys' worker works them out, for a record from before DG-ASK or one builder 0050
+    cleared: until then each of its steps stops the run, and nobody is asked. A step the record
+    doesn't name stops the run too (`step_of`)."""
+
+
+@dataclass(frozen=True)
 class RanVersion:
     grade: Grade
     publisher: Publisher | None
@@ -152,6 +644,15 @@ class RanVersion:
     """Every other author of the workflow it runs: whoever published that same n8n version
     before, and the authors of a workflow a roll back, an Undo or the yes put back published
     again. A run of it is their work too (ADR 0026)."""
+    deployed: Deployed | None = None
+    """The record that makes it deployed. None for a version that runs only as its own deploy's
+    test run: one Deploy to live moved into the platform's n8n and is testing, or one tried
+    beside the version in use. The version check counts it for a test run only
+    (`counted_for`)."""
+    trial: Deployed | None = None
+    """For a version that runs only as its deploy's test run, that deploy read as its record will
+    be once it is on: what a write would make with no request, which the test counts. It never
+    lets anything run or write."""
 
     @property
     def parties(self) -> tuple[UserId, ...]:
@@ -170,8 +671,6 @@ class OwnWorkflow:
     """A use case that n8n carries in a workflow of its own."""
 
     spec: RunSpec
-    holder: UserId | None
-    """Who has the workflow open in n8n now, if anyone."""
     on: bool = True
     """Turned on, and neither paused nor a draft, so its schedule may start runs. Our records
     decide this, whatever n8n has live."""
@@ -202,12 +701,58 @@ class CannotRun:
     detail: str
 
 
+@dataclass(frozen=True)
+class Linked:
+    """The deploy record an execution's first call found, which the execution is linked to:
+    the ask, write and retry checks ask again only whether that record still makes the version
+    deployed, never which record does, so a run is judged by one record from its first call to
+    its write. None when the first call found none, as for a test run of a version on its way to
+    live."""
+
+    record: str | None
+    test_run: RunId | None = None
+    """The test run the execution is linked to, for a run by hand that is no retry. A version no
+    record makes deployed counts only for the one test run bound to it (ADR 0061, amended 6 Dec
+    2026)."""
+
+
+@dataclass(frozen=True)
+class RanWith:
+    """The settings an execution runs with, as its workflowData holds them, which its first call
+    compares with the deploy record's. None when n8n gave none, which matches no version, not
+    even one deployed with no settings."""
+
+    settings: Mapping[str, Json] | None
+    linked: Linked | None = None
+    """For a retry of a linked execution, the record its run is linked to: the retry runs under
+    that record or none."""
+    test_run: RunId | None = None
+    """The test run the execution's start item binds it to (`bound_test`). None for any other
+    execution, n8n's retry of a test run included."""
+
+
+type SettingsCheck = RanWith | Linked
+
+
 class WorkflowFacts(Protocol):
     """What node calls need from the use case builder, which orchestration may not import."""
 
     async def workflow(self, n8n_workflow_id: str) -> OwnWorkflow | NothingToRun | None: ...
 
-    async def version(self, n8n_workflow_id: str, version_id: str) -> RanVersion | None: ...
+    async def version(
+        self, n8n_workflow_id: str, version_id: str, settings: SettingsCheck
+    ) -> RanVersion | None:
+        """The version, if it may run: one a deploy record makes deployed, with each system it
+        names still in place, or one that runs only as its deploy's test run. With RanWith, the
+        record is the newest one whose settings the execution runs with, as a run's first call
+        finds it. With Linked, it is that record only. None for any other."""
+        ...
+
+    async def test_starting(self, n8n_workflow_id: str) -> bool:
+        """A deploy or an Operator's test run of the workflow has started a test run whose id
+        it hasn't kept yet, so a first call bound to a test run is told to try again shortly,
+        never counted (ADR 0061, amended 6 Dec 2026)."""
+        ...
 
     async def agents(self) -> Sequence[NodeOption]: ...
 
@@ -215,6 +760,11 @@ class WorkflowFacts(Protocol):
 
     async def deleted(self, n8n_workflow_id: str) -> bool:
         """The workflow carries a use case that was deleted."""
+        ...
+
+    async def in_use(self, n8n_workflow_id: str) -> Mapping[str, Any] | None:
+        """The n8n workflow of the version in use, which a run started again runs. None when the
+        platform keeps none for it."""
         ...
 
     async def watchlist(self, n8n_workflow_id: str) -> bool:
@@ -245,8 +795,32 @@ class NotFoundAtSource:
     place: str
 
 
+@dataclass(frozen=True)
+class ReadRefused:
+    """The source refused the read itself, as Jira refuses a query it can't run (400). Trying
+    again is refused the same way, so the Read block is refused in these words."""
+
+    detail: str
+
+
+def refuses(status: int | None) -> bool:
+    """Whether a source's answer refused the request itself: a 4xx other than 408 (it waited too
+    long) and 429 (asked too often), so every try is refused the same way. Each reader makes its
+    read a ReadRefused by this one rule, and anything else a ReadFailed."""
+    return status is not None and 400 <= status < 500 and status not in (408, 429)
+
+
 type ReadItems = Sequence[Mapping[str, Json]]
-type SourceRead = ReadItems | ReadFailed | NotFoundAtSource
+
+
+@dataclass(frozen=True)
+class CutOff:
+    """The first items of more than the source sent, as a Jira search that has more."""
+
+    items: ReadItems
+
+
+type SourceRead = ReadItems | CutOff | ReadFailed | ReadRefused | NotFoundAtSource
 
 
 class SourceReads(Protocol):
@@ -294,6 +868,12 @@ catalogue the workflow drafter reads (`platform_api.n8n_catalogue`)."""
 
 
 @dataclass(frozen=True)
+class RecordCall:
+    """Record the run's one call (ADR 0051, section 3). It asks for nothing: like the first call
+    of any of our blocks, it links the run and checks its version, and that is all it does."""
+
+
+@dataclass(frozen=True)
 class ReadCall:
     source: str
     place: str
@@ -319,6 +899,9 @@ class ProposeCall:
 class AskCall:
     resume_url: str
     """$execution.resumeUrl, which n8n signs. It is kept sealed and never shown."""
+    items: tuple[Mapping[str, Json], ...] = ()
+    """What the run brings to the step, each item's data as n8n holds it: the Approver reads it,
+    and Yes passes it on to the steps after."""
 
 
 @dataclass(frozen=True)
@@ -336,9 +919,10 @@ class TellCall:
     what: TellWhat
 
 
-type Work = ReadCall | AgentCall | ProposeCall | AskCall | WriteCall | TellCall
+type Work = RecordCall | ReadCall | AgentCall | ProposeCall | AskCall | WriteCall | TellCall
 
 KIND_OF: Mapping[type[Work], NodeKind] = {
+    RecordCall: "record",
     ReadCall: "read",
     AgentCall: "agent",
     ProposeCall: "propose",
@@ -372,6 +956,14 @@ class Answer:
     items: tuple[Mapping[str, Json], ...]
     replayed: bool = False
     cut_off: bool = False
+
+
+@dataclass(frozen=True)
+class Recorded:
+    """Record the run's answer. `goes_on` is False for a run that ends at its first call, such
+    as a skipped one, so the block passes nothing on and none of n8n's own blocks after it runs."""
+
+    goes_on: bool
 
 
 @dataclass(frozen=True)
@@ -414,6 +1006,15 @@ class WriteAnswer:
 
 
 @dataclass(frozen=True)
+class WouldMake:
+    """A test run's first write: the test ends there, passed, having made nothing of the `of`
+    changes it would make (spike DG-S2). Kept as the block's answer, so n8n's retries of the
+    block get it again."""
+
+    of: int
+
+
+@dataclass(frozen=True)
 class Refused:
     """A call our API will not do. n8n repeats a refused call with retryOnFail, so a repeat
     from the same execution and block gets this same answer and nothing else happens."""
@@ -427,7 +1028,9 @@ class TryLater:
     detail: str
 
 
-type CallResult = Answer | AskAnswer | WriteAnswer | Told | Refused | TryLater
+type CallResult = (
+    Recorded | Answer | AskAnswer | WriteAnswer | WouldMake | Told | Refused | TryLater
+)
 
 
 def read_answer(read: SourceRead) -> Answer | Refused | TryLater:
@@ -437,8 +1040,12 @@ def read_answer(read: SourceRead) -> Answer | Refused | TryLater:
     match read:
         case ReadFailed(detail):
             return TryLater(detail)
+        case ReadRefused(detail):
+            return Refused(422, detail)
         case NotFoundAtSource(source, place):
             return Refused(404, not_found_words(source, place))
+        case CutOff(items):
+            return Answer(tuple(items[:READ_LIMIT]), cut_off=True)
         case _:
             return Answer(tuple(read[:READ_LIMIT]), cut_off=len(read) > READ_LIMIT)
 
@@ -446,24 +1053,23 @@ def read_answer(read: SourceRead) -> Answer | Refused | TryLater:
 NOT_OURS = Refused(403, "This workflow is not one our platform runs.")
 SELF_TEST_FAILS = Refused(
     409,
-    "The daily self-test fails here on purpose, to prove that n8n's error workflow reports to "
+    "The daily self-test fails here on purpose, to prove that n8n’s error workflow reports to "
     "the platform. Nothing is wrong.",
 )
-NOBODY_HOLDS = Refused(403, "Nobody holds this workflow, so nobody may run it by hand.")
-VERSION_FAILED = Refused(403, "This version failed the check.")
-UNKNOWN_PUBLISHER = Refused(403, "Published by someone we don't know.")
-WRITES_REFUSED = Refused(
-    403,
-    "Writes refused: this version can make a change without approval. Add the approval step back, "
-    "or undo the change, in the Portal.",
-)
-"""A version the safety checker graded anything but safe never asks for a yes and never writes
-(ENGINE-PLAN 2.3.11): its ask and its writes are refused, and the run stops."""
-DELETED_BEFORE = Refused(403, "This workflow was deleted. Nothing was written.")
+BY_HAND = Refused(403, "Nobody runs a workflow by hand in the platform’s n8n.")
+VERSION_FAILED = Refused(403, VERSION_FAILED_CHECK)
+NOT_DEPLOYED_VERSION = Refused(403, VERSION_NOT_DEPLOYED)
+"""A version no deploy record counts for, that no deploy is testing either: changed in n8n,
+whose system moved since, or a draft whose deploy's test is over. Its grade may be can_run."""
+UNKNOWN_PUBLISHER = Refused(403, UNKNOWN_PUBLISHER_WORDS)
+DELETED_BEFORE = Refused(403, DELETED_BEFORE_WORDS)
 """A run of a deleted workflow never asks and never writes, whatever n8n still does (D7)."""
 NOT_ON = Refused(409, "This workflow is not on, so its schedule does not run it.")
 START_UNKNOWN = Refused(403, "This start is not one our platform made.")
 START_USED = Refused(403, "This start was already used.")
+TEST_START_NOT_BY_HAND = Refused(403, "This test start isn’t from a test run.")
+"""A test start item in an execution that isn't a run by hand, where pins don't hold."""
+NOT_BOUND_YET = TryLater("Our platform is still starting this test run.")
 START_OTHER_WORKFLOW = Refused(403, "This start was made for another workflow.")
 START_EXPIRED = Refused(403, "This start has expired.")
 START_TOO_LATE = Refused(409, "The run this start was made for is no longer waiting to start.")
@@ -475,27 +1081,58 @@ BUSY = TryLater("Our platform is still answering this block.")
 TEST_RUN_STOPS = Refused(409, TEST_PASSED)
 """A test run ends at Ask for a yes, with no exit taken (ENGINE-PLAN 2.3.3)."""
 NO_YES = Refused(403, "No approval for this run.")
+"""A write that its deploy record asks an Approver for on every path, or whose proposal has a
+request, with no approved request (ADR 0061, section 4)."""
 TEST_RUN_WRITES_NOTHING = Refused(403, "A test run never writes.")
+NOT_THE_RUNNING_BLOCK = Refused(
+    403, "This block isn’t the one n8n is running, so our platform doesn’t answer it."
+)
+"""A write with no Ask is let through by its block's name, and makes what the blocks feeding it
+proposed, so for those calls the name must be the block n8n's own record of the execution says
+it runs now (DG7, the lead's security review)."""
+NAMED_BY_N8N: Final[frozenset[NodeKind]] = frozenset({"propose", "agent", "ask"})
+"""The calls that may add changes to a run's proposal, whose block n8n must name, and the ask,
+whose name picks its step in the deploy record, and so its count of Approvers (DG-ASK)."""
+STEP_NOT_IN_RECORD = Refused(
+    403,
+    "This block isn’t an Ask an Approver step of the version that was deployed, so the run stops "
+    "and nobody is asked.",
+)
+STEPS_NOT_READ = TryLater("Our platform is still reading this version’s approval steps.")
+
+
+def step_of(version: RanVersion, block: str) -> AskStep | Refused | TryLater | None:
+    """The Ask an Approver step as the record of the version that runs names it, or as its
+    deploy's record will name it, for a test run of a version on its way to live. The block's
+    name is the one n8n's own record says runs (NAMED_BY_N8N). A step the record doesn't name has
+    no count the platform trusts, so the run stops there: it never asks one Approver in its
+    place, and never leaves by Nothing to change. None for a version with no record at all, one
+    tried beside the version in use, which runs only as a test run, so the test stops at the
+    step (the Fable review of DG-ASK, minor 4)."""
+    record = version.deployed or version.trial
+    if record is None:
+        return None
+    if record.asks is None:
+        return STEPS_NOT_READ
+    return record.asks.get(block, STEP_NOT_IN_RECORD)
+
+
 DENIED: Mapping[DenyReason, str] = {
-    DenyReason.RUN_MISMATCH: "This run's records do not match its request.",
+    DenyReason.RUN_MISMATCH: "This run’s records do not match its request.",
     DenyReason.NOT_APPROVED: NO_YES.detail,
-    DenyReason.INVALID_DECISIONS: "The decisions on this run's request break the approval rules.",
+    DenyReason.INVALID_DECISIONS: "The decisions on this run’s request break the approval rules.",
     DenyReason.DIGEST_MISMATCH: "These are not the changes the Approvers approved.",
     DenyReason.UNREGISTERED_ACTION: "A change is not one our platform can make.",
     DenyReason.TARGET_CHANGED: JIRA_SITE_CHANGED,
     DenyReason.EXPIRED: "The request expired before it was approved.",
     DenyReason.TEST_RUN: TEST_RUN_WRITES_NOTHING.detail,
+    DenyReason.NOT_DEPLOYED: "This version was never deployed to live, so it writes nothing.",
 }
 """What the safety checker's refusal says on the block, and in the run's failure."""
 NOT_OUR_ERROR_WORKFLOW = Refused(403, "Only our error workflow may report a failure.")
 NOT_FAILED = Refused(409, "n8n does not say this execution failed.")
-NOTHING_READ = Refused(403, "A Tell reports only what this run read, and it has read nothing yet.")
 NOT_A_WATCHLIST_RUN = Refused(409, "Only the Software watchlist reads and checks the watchlist.")
-NO_TELL_FLOW = Refused(409, "This platform has no Tell flow, so it sends no notice.")
-CANNOT_SEAL = (
-    "This platform cannot keep n8n's resume address safe, because SETTINGS_ENCRYPTION_KEY is not "
-    "set."
-)
+NO_TEAMS = Refused(409, "Teams isn’t connected, so no notice was sent.")
 
 
 def run_stopped(why: str) -> Refused:
@@ -503,7 +1140,7 @@ def run_stopped(why: str) -> Refused:
 
 
 def unknown(what: str, value: str) -> Refused:
-    return Refused(422, f'Our platform does not know the {what} "{value}".')
+    return Refused(422, f"Our platform does not know the {what} “{value}”.")
 
 
 @dataclass(frozen=True)
@@ -527,35 +1164,55 @@ def start_signature(
 
 
 def check_start(
-    start: IssuedStart | None, workflow_id: str, now: datetime
+    start: IssuedStart | None, workflow_id: str, started_at: datetime
 ) -> IssuedStart | Refused:
     """A start item is only as good as our own record of it. The block's check is a first
-    filter that n8n forgets on a restart, and a test run's item never passes the block."""
+    filter that n8n forgets on a restart, and a test run's item never passes the block. It came
+    in time when n8n started its execution by the start's expiry, however late the platform
+    links it, as after an outage."""
     if start is None:
         return START_UNKNOWN
     if start.used_by is not None:
         return START_USED
     if start.workflow_id != workflow_id:
         return START_OTHER_WORKFLOW
-    if now > start.expires_at:
+    if started_at > start.expires_at:
         return START_EXPIRED
     return start
 
 
+def bound_test(facts: ExecutionFacts, start: IssuedStart | None, now: datetime) -> RunId | None:
+    """The test run a first call may count a version no record makes deployed for (ADR 0061,
+    amended 6 Dec 2026): only a run by hand that is no retry of another execution, whose start
+    item is a test start our API issued for this workflow and no execution used. n8n's retry
+    copies its original's start item and runs blocks with pinned output for real, so it never
+    counts one."""
+    if facts.retry_of is not None or facts.mode != "manual":
+        return None
+    if start is None or start.kind != "test":
+        return None
+    checked = check_start(start, facts.workflow_id, facts.started_at or now)
+    return checked.run_id if isinstance(checked, IssuedStart) else None
+
+
+def counted_for(version: RanVersion | None, test: bool) -> RanVersion | None:
+    """The version as the version check counts it for a start. One that isn't deployed, which
+    runs only as its deploy's test run, is none of ours for any start but a test run."""
+    return None if version is not None and version.deployed is None and not test else version
+
+
 def version_problem(version: RanVersion | None) -> Refused | None:
-    """A version the sweep has not graded yet counts as failed. A version published by someone we
-    can't match stops every run of it, however it started (D5). Writes refused is not a stop:
-    the run reads, and its ask and its writes are refused (ENGINE-PLAN 2.3.11)."""
-    if version is None or version.grade == "needs_a_fix":
+    """A version that isn't ours to run, as `counted_for` reads it, isn't deployed. One the sweep
+    has not graded yet, or graded with a stop, counts as failed: only a version that can run runs
+    (ADR 0061, section 5). A risk note never stops it. A version published by someone we can't
+    match stops every run of it, however it started (D5)."""
+    if version is None:
+        return NOT_DEPLOYED_VERSION
+    if version.grade != "can_run":
         return VERSION_FAILED
     if version.unknown:
         return UNKNOWN_PUBLISHER
     return None
-
-
-def refuses_writes(version: RanVersion | None) -> bool:
-    """Only a version graded safe may ask for a yes and write."""
-    return version is None or version.grade != "safe"
 
 
 @dataclass(frozen=True)
@@ -569,8 +1226,6 @@ class NewRun:
 @dataclass(frozen=True)
 class ByStart:
     start: IssuedStart
-    holder: UserId | None
-    """The holder joins as a party when the start came through a run by hand in n8n."""
     joined: tuple[UserId, ...] = ()
     """The version's publishers, whose work every run of it is (ADR 0026)."""
 
@@ -578,7 +1233,6 @@ class ByStart:
 @dataclass(frozen=True)
 class ByRetry:
     run_id: RunId
-    holder: UserId | None
 
 
 @dataclass(frozen=True)
@@ -596,7 +1250,6 @@ def decide_link(
     facts: ExecutionFacts,
     retried_run: RunId | None,
     start: IssuedStart | None,
-    holder: UserId | None,
     version: RanVersion | None,
     now: datetime,
     on: bool = True,
@@ -606,22 +1259,23 @@ def decide_link(
     never taken as a trigger's run. Run now and our Start from the Portal arrive as webhook, so
     a webhook with no start item is refused: only the Schedule Trigger, trigger, makes a run
     credited to the publisher."""
+    version = counted_for(version, bound_test(facts, start, now) is not None)
     problem = version_problem(version)
     joined = () if version is None else version.parties
     if facts.retry_of is not None and retried_run is not None:
-        return problem or ByRetry(retried_run, holder)
+        return problem or ByRetry(retried_run)
     if facts.start_nonce is not None:
-        match check_start(start, facts.workflow_id, now):
+        if start is not None and start.kind == "test" and facts.mode != "manual":
+            return TEST_START_NOT_BY_HAND
+        match check_start(start, facts.workflow_id, facts.started_at or now):
             case Refused() as refused:
                 return refused
             case IssuedStart() as checked:
                 if problem is not None:
                     return StopStart(checked, problem)
-                return ByStart(checked, holder if facts.mode == "manual" else None, joined)
+                return ByStart(checked, joined)
     if facts.mode == "manual":
-        if holder is None:
-            return NOBODY_HOLDS
-        return problem or NewRun(holder, "person", _besides(holder, joined))
+        return BY_HAND
     if facts.mode == "trigger":
         if not on:
             return NOT_ON
@@ -633,6 +1287,117 @@ def decide_link(
             return UNKNOWN_PUBLISHER
         return NewRun(publisher.person, "schedule", _besides(publisher.person, joined))
     return UNKNOWN_START
+
+
+@dataclass(frozen=True)
+class FromTheStop:
+    """n8n's own retry carries the run on at the block that stopped, one of ours that calls the
+    platform. Its call is the retry's first, so it checks the version again before any block
+    after it runs (2.3.10)."""
+
+    changed: tuple[str, ...] | None = ()
+    """n8n's own blocks that could change or send something, which any execution of the run ran
+    before it stopped. n8n's retry keeps the newest's as they ran. None when nobody can tell."""
+    at_our_write: bool = False
+    """The block is Make the approved changes, whose write finds what an earlier try made
+    instead of making it again."""
+    earlier: tuple[str, ...] | None = ()
+    """Those an earlier execution of the run ran and the newest didn't, so n8n's retry of the
+    newest may run them again. None when nobody can tell what an earlier one ran."""
+
+
+@dataclass(frozen=True)
+class FromTheTrigger:
+    """The run starts again from its trigger, so its first call checks it before any of n8n's own
+    blocks runs. n8n's retry keeps every block before the stop as it ran, Record the run too, so
+    a stop at one of n8n's own blocks would run on with nothing checked."""
+
+    changed: tuple[str, ...] | None = ()
+    """n8n's own blocks that could change or send something, which any execution of the run ran
+    before it stopped. None when nobody can tell."""
+    stopped_at: str | None = None
+    """The block n8n's own retry would pick up at, from n8n's record. None when it doesn't say."""
+    earlier: tuple[str, ...] | None = ()
+    """Those an earlier execution of the run ran and the newest didn't, so n8n's retry of the
+    newest may run them again. None when nobody can tell what an earlier one ran."""
+    again: tuple[str, ...] | None = ()
+    """Those a start again runs again that could change or send something. It runs the version in
+    use, so only those of `changed` that version still has, and a Tell of it that would post
+    again. None when nobody can tell."""
+
+    def runs_again_in_n8n(self) -> tuple[str, ...] | None:
+        """Those of `changed` that n8n's own retry runs again: the block it picks up at. None
+        when nobody can tell which, since n8n's record doesn't say where it picks up or what
+        ran."""
+        if self.changed is None or (self.stopped_at is None and self.changed):
+            return None
+        return tuple(name for name in self.changed if name == self.stopped_at)
+
+
+type RetryFrom = FromTheStop | FromTheTrigger
+
+RETRY_DELETED = "This workflow was deleted, so the run can’t be retried."
+RETRY_NOT_ON = "This workflow is not on, so the run can’t be retried."
+RETRY_UNKNOWN_PUBLISHER = (
+    "Someone we don’t know published this version, so the run can’t be retried."
+)
+RETRY_VERSION_FAILED = "This version failed the check, so the run can’t be retried."
+RETRY_NOT_DEPLOYED = "This version isn’t live, so the run can’t be retried."
+RETRY_UNREAD = "n8n can’t be read just now, so the run can’t be retried yet. Try again in a minute."
+RETRY_NOTHING_TO_CARRY_ON = (
+    "n8n has no failed step in this run to carry on from, so the run can’t be retried. "
+    f"{WRITE_STOP_ADVICE}"
+)
+"""Why a run at its write step, which only n8n's own retry may carry on, can't be: n8n retries only
+an execution that stopped, and this one finished or is gone, or was cancelled or crashed with no
+step saved for n8n's retry to carry on at."""
+RETRY_STILL_RUNNING = (
+    "This run is still running in n8n, so it can’t be retried yet. Try again once it ends."
+)
+"""A retry would run beside an execution whose blocks may still change or send something. The
+words send nobody to n8n: n8n's own Retry passes an Ask an Approver with nobody deciding."""
+RETRY_WAITS_WITHOUT_LIMIT = (
+    "This run is still waiting in n8n for an answer, with no time limit, so it can’t be retried."
+)
+"""n8n waits in the run's execution for an answer nobody sends a stopped run, so it never ends
+and waiting for it is no next step. The words offer Report and send nobody to n8n."""
+RETRY_PAST_A_WAIT = (
+    "The run stopped while it waited for an answer, and n8n’s retry would go on without one, so "
+    f"the run can’t be retried. {WRITE_STOP_ADVICE}"
+)
+"""n8n's own retry of an execution stopped while a block waited leaves that block by its first
+exit, without running the block's code (n8n 2.42.6, spikes 4 Dec 2026). For our Ask an Approver
+that is No answer, and the platform is never asked, so the run would report that nobody answered
+and its No answer branch would run with nobody deciding. Only a run that can't start again from
+its trigger meets it."""
+
+
+def retry_refusal(
+    own: OwnWorkflow | NothingToRun | None, version: RanVersion | None, ran: bool, test: bool
+) -> str | None:
+    """Why a failed run may not carry on now: the checks a run's first call makes, made before n8n
+    is asked for anything. Its workflow deleted, not on, or the version that ran graded failed or
+    published by someone we don't know. `ran` is False for a run n8n never ran, whose new start's
+    first call checks its version. A test run stops at the yes and writes nothing, so it carries
+    on whether or not the workflow is on, as it started (ADR 0044)."""
+    match own:
+        case None:
+            return RETRY_DELETED
+        case NothingToRun(why=why):
+            return why
+        case OwnWorkflow(on=False) if not test:
+            return RETRY_NOT_ON
+        case _:
+            pass
+    match version_problem(counted_for(version, test)) if ran else None:
+        case None:
+            return None
+        case problem if problem == UNKNOWN_PUBLISHER:
+            return RETRY_UNKNOWN_PUBLISHER
+        case problem if problem == NOT_DEPLOYED_VERSION:
+            return RETRY_NOT_DEPLOYED
+        case _:
+            return RETRY_VERSION_FAILED
 
 
 def _besides(person: UserId, joined: tuple[UserId, ...]) -> tuple[UserId, ...]:
@@ -663,6 +1428,7 @@ def rejoin(
                 execution,
                 deadline(Acting, now),
                 act.unread,
+                act.deployed_by,
             )
             return Moved(acting, (execution_linked(execution, mode),))
         case Failed(failure=failure):
@@ -676,8 +1442,8 @@ MESSAGE_LIMIT = 500
 
 @dataclass(frozen=True)
 class FailedExecution:
-    """An execution that ended in an error, as Report a failure sends it or the sweep reads it
-    from n8n (ENGINE-PLAN 2.8)."""
+    """An execution that ended other than at its end, in an error, cancelled or crashed, as Report
+    a failure sends it or the sweep reads it from n8n (ENGINE-PLAN 2.8)."""
 
     execution_id: N8nExecutionId
     facts: ExecutionFacts
@@ -685,7 +1451,20 @@ class FailedExecution:
     node: str | None
     message: str | None
     block: Mapping[str, Any] | None = None
-    """The failed block as the execution ran it, when n8n's record holds it."""
+    """The block n8n's own retry picks up at, as the execution ran it, when n8n's record holds
+    it: the block whose error ended the execution, or else the first of the blocks still to run
+    in the progress n8n saved (n8n 2.42.6, spike 4 Dec 2026)."""
+    changed: tuple[str, ...] | None = ()
+    """n8n's own blocks that could change or send something, which the execution ran. None when
+    n8n's record holds no workflow for it, so nobody can tell."""
+    waited: bool = False
+    """`block` was waiting when the execution stopped. n8n's own retry then passes it by its first
+    exit without running it, for our Ask an Approver No answer, with nobody deciding."""
+    end: Literal["error", "canceled", "crashed"] = "error"
+    """How n8n says the execution ended. One cancelled or crashed holds no error of its own."""
+    own_error: OwnError | None = None
+    """Where n8n says `block` stopped on its own error, in its code or in one of its settings,
+    when it did (`own_error`)."""
 
 
 @dataclass(frozen=True)
@@ -693,9 +1472,33 @@ class Finished:
     """n8n ran the execution to its end."""
 
     execution_id: N8nExecutionId
+    changed: tuple[str, ...] | None = ()
+    """n8n's own blocks that could change or send something, which the execution ran, as for a
+    failure. None when n8n's record holds no workflow for it, so nobody can tell."""
+    missing: tuple[MissingField, ...] = ()
+    """The fields its blocks named that their data didn't have."""
+
+
+@dataclass(frozen=True)
+class StillRunning:
+    """n8n still runs the execution, or waits in it."""
+
+    waits_without_limit: bool = False
+    """n8n waits in it with no time limit, as our Ask an Approver waits, so it never ends by
+    itself."""
 
 
 type Ended = Finished | FailedExecution
+
+
+@dataclass(frozen=True)
+class StartedExecution:
+    """The execution n8n started for one of our starts, found in n8n's own record by the nonce in
+    its Start from the Portal item. A workflow whose start leads to no block of ours makes no
+    first call, so this is how its run learns its execution."""
+
+    execution_id: N8nExecutionId
+    facts: ExecutionFacts
 
 
 @dataclass(frozen=True)
@@ -735,33 +1538,73 @@ class N8nFailures(Protocol):
         n8n cannot be read."""
         ...
 
-    async def failure(self, execution_id: N8nExecutionId) -> FailedExecution | TryLater | None:
-        """The node that failed and its error text, from the execution's data. None unless n8n
-        has the execution and it ended in an error. TryLater while n8n cannot be read, so the
+    async def started_by(
+        self, workflow_id: str, nonce: str, since: datetime
+    ) -> StartedExecution | TryLater | None:
+        """The execution of the workflow that n8n started, at `since` or later by its own clock,
+        from the start with this nonce, ended or not, from n8n's own record. None while n8n holds
+        none. TryLater when n8n cannot be read."""
+        ...
+
+    async def stop(self, execution_id: N8nExecutionId) -> bool | TryLater:
+        """Stops an execution n8n still runs or holds waiting: True. False for one that ended or
+        n8n no longer holds, which is left as it is. TryLater when n8n could not be asked."""
+        ...
+
+    async def failure(
+        self, execution_id: N8nExecutionId
+    ) -> FailedExecution | StillRunning | TryLater | None:
+        """The node that failed and its error text, from the execution's data, for an execution
+        that ended other than at its end. StillRunning while n8n runs it or waits in it. None
+        when n8n ran it to its end or no longer has it. TryLater while n8n cannot be read, so the
         block sends the report again: no sweep finds a failure no block linked."""
         ...
 
 
 def failure_words(failed: FailedExecution, read_anything: bool) -> str:
     """A source that gave no usable answer is named with the block and the likely cause (ADR
-    0056). Any other failure is the block and n8n's own words."""
+    0056). One of our blocks that stopped on its own error stops in our platform's words, which
+    it shows in n8n (W16c). Any other failure is the block and n8n's own words."""
     stop = source_stop(failed.node, failed.block, failed.message)
     if stop is not None:
         words = stop_words(stop)
+    elif failed.node and failed.message and speaks_for_us(failed):
+        words = our_block_words(failed.node, one_line(failed.message, MESSAGE_LIMIT))
     else:
-        node = f'"{failed.node}"' if failed.node else "A block"
+        node = f"“{failed.node}”" if failed.node else "A block"
         said = one_line(failed.message or "n8n gave no reason", MESSAGE_LIMIT)
         words = f"{node} failed in n8n: {sentence(said)}"
     return words if read_anything else f"{NOTHING_READ_YET} {words}"
 
 
-def block_failure(failed: FailedExecution, read_anything: bool) -> Failure:
-    """How a failed block fails its run. A place its source doesn't have stops a retry the same
-    way, so that run can't be retried, and every screen reads it from this one fact."""
+def speaks_for_us(failed: FailedExecution) -> bool:
+    """Whether the block's error is in our platform's words: one of our blocks, which throw only
+    our API's answer or the node pack's own words, ending the execution on an error of its own
+    that n8n found in none of its settings."""
+    block = failed.block
+    ours = block is not None and str(block.get("type")).startswith(OURS)
+    return ours and failed.end == "error" and failed.own_error is None
+
+
+def block_failure(failed: FailedExecution, read_anything: bool, refused_read: bool) -> Failure:
+    """How a failed block fails its run. A place its source doesn't have, or a read our platform
+    refused (`refused_read`, as when the source refused the query), stops a retry the same way,
+    so that run can't be retried, and every screen reads it from this one fact. Whether the
+    cause is inside the workflow is n8n's account of the block's own error, apart from that: a
+    block whose code or setting broke may still be retried."""
     stop = source_stop(failed.node, failed.block, failed.message)
-    retryable = stop is None or stop.delay != "not_found"
+    retryable = not refused_read and (stop is None or stop.delay != "not_found")
     words = failure_words(failed, read_anything)
-    return Failure(FailureReason.WORKFLOW_NODE_ERROR, words, retryable=retryable)
+    own = failed.own_error if stop is None else None
+    return Failure(FailureReason.WORKFLOW_NODE_ERROR, words, retryable, failed.node, own)
+
+
+def missing_failure(missing: MissingField, changed: tuple[str, ...] | None) -> Failure:
+    """How a field that isn't there fails its run, with the run's blocks that could change or send
+    something. The data is the same on a retry, so the run can't be retried."""
+    words = missing_field_words(missing.block, missing.field, missing.source)
+    said = words if changed == () else f"{words} {may_have_changed(changed)}"
+    return Failure(FailureReason.WORKFLOW_NODE_ERROR, said, False, missing.block)
 
 
 def fail_by_report(
@@ -793,7 +1636,8 @@ Jira, so its value must be a place the Portal allows for that connector."""
 
 class NodeCatalog:
     """The one list of what a block may name: the editor's options, and the check at run time
-    that refuses anything else (ENGINE-PLAN 2.2)."""
+    that refuses anything else (ENGINE-PLAN 2.2). A Read's place is the exception: the editor
+    offers what its source lists, and the source's key decides what a run reads (DG13)."""
 
     def __init__(
         self, facts: WorkflowFacts, sources: SourceReads, writes: Sequence[WriteEntry]
@@ -822,6 +1666,19 @@ class NodeCatalog:
             case "write_actions":
                 return [NodeOption(entry.id, entry.name) for entry in self._writes.values()]
 
+    async def editor_lists(self) -> list[EditorList]:
+        """The answer to each query n8n's editor can ask of our blocks, for an editor that is no
+        workflow's in particular: the sandbox editor's, which the simulation gateway answers
+        (DG12). So the watchlist's own place and checker are left out."""
+        asked: list[tuple[OptionKind, dict[str, str]]] = [
+            *(("places", {"source": source}) for source in READ_SOURCES),
+            *(("places", {"action": action}) for action in self._writes),
+            ("agents", {}),
+            *(("agent_inputs", {"agent": a.id}) for a in await self._facts.agents()),
+            ("write_actions", {}),
+        ]
+        return [EditorList(kind, of, tuple(await self.options(kind, of))) for kind, of in asked]
+
     async def _in_watchlist(self, of: Mapping[str, str]) -> bool:
         """The editor offers the watchlist's own blocks only in the watchlist's own workflow. A
         block anywhere else would be refused at run time."""
@@ -829,16 +1686,14 @@ class NodeCatalog:
         return workflow is not None and await self._facts.watchlist(workflow)
 
     async def unknown_in(self, work: Work) -> Refused | None:
-        """The watchlist's place and checker are the platform's own and always known here. A run
-        of any other workflow refuses them when the block asks (NOT_A_WATCHLIST_RUN)."""
+        """A Read names any place, since its source's key decides what it reaches (ADR 0061,
+        section 4). The watchlist's checker is the platform's own and always known here, and a
+        run of any other workflow refuses it and the watchlist's place when the block asks
+        (NOT_A_WATCHLIST_RUN)."""
         match work:
-            case ReadCall(source, place) if (
-                source == GITHUB_RELEASES and place == WATCHLIST_PLACE.id
-            ):
-                pass
-            case ReadCall(source, place):
-                if not await self._listed(self._sources.places(source), place):
-                    return unknown("place", place)
+            case ReadCall(source):
+                if source not in READ_SOURCES:
+                    return unknown("source", source)
             case AgentCall(agent, inputs) if agent == WATCHLIST_CHECKER.id:
                 if inputs:
                     return unknown("input", next(iter(inputs)))
@@ -859,7 +1714,7 @@ class NodeCatalog:
                     return unknown("change", action)
                 if place not in {option.id for option in entry.places}:
                     return unknown("place", place)
-            case AskCall() | WriteCall() | TellCall():
+            case RecordCall() | AskCall() | WriteCall() | TellCall():
                 pass
         return None
 
@@ -916,11 +1771,77 @@ class Answered:
     answer: WriteAnswer
 
 
-type WriteAdmission = Carry | StopRun | Answered | Refused
+@dataclass(frozen=True)
+class EndTest:
+    """A test run reached its first write: it ends there, passed, and says what it would make."""
+
+    working: Working
+
+
+@dataclass(frozen=True)
+class ActAsDeployed:
+    """A write the deploy record doesn't ask an Approver for: the run makes its proposal now and
+    makes it under the deploy, in the name of whoever deployed the version, from what `makes`,
+    the blocks the record lets it make, proposed, and nothing else."""
+
+    working: Working
+    by: UserId
+    makes: frozenset[str]
+
+
+@dataclass(frozen=True)
+class WritingAs:
+    """Who calls Make the approved changes, beside the run's state: whether the run is a test,
+    which never writes, and the record of the version it runs, as its first call found it."""
+
+    block: str
+    test: bool
+    deployed: Deployed | None
+
+    @property
+    def unasked(self) -> bool:
+        """The record says some path reaches this block with no Ask an Approver step. A block
+        the record doesn't name counts as asked."""
+        return self.deployed is not None and self.block in self.deployed.unasked
+
+    @property
+    def makes(self) -> frozenset[str]:
+        """The blocks whose proposals this write may make with no request."""
+        return (
+            frozenset()
+            if self.deployed is None
+            else self.deployed.unasked.get(self.block, frozenset())
+        )
+
+
+type WriteAdmission = Carry | StopRun | Answered | EndTest | ActAsDeployed | Refused
+
+
+def carries_on(
+    state: RunState, execution: N8nExecutionId, held: TheRequest | None, now: datetime
+) -> Moved[Working] | None:
+    """A call from the execution that waits for an approved request to carry on means n8n took
+    the yes, even when our record of the wake is missing: the run works again in it (DG-ASK). A
+    lost run takes it only until its request would have expired, as a write does."""
+    if held is None or not held.woke(execution):
+        return None
+    match state:
+        case AwaitingApproval(on_yes="carry_on") as waiting:
+            return waiting.carry_on(execution, now)
+        case Lost(on_yes="carry_on") as lost if (
+            held.request.expires_at is None or now <= held.request.expires_at
+        ):
+            return lost.carry_on(execution, now)
+        case _:
+            return None
 
 
 def admit_write(
-    state: RunState, execution: N8nExecutionId, held: TheRequest | None, now: datetime
+    state: RunState,
+    execution: N8nExecutionId,
+    held: TheRequest | None,
+    now: datetime,
+    writing: WritingAs,
 ) -> WriteAdmission:
     """What a call to make the approved changes may do in this state of its run.
 
@@ -929,22 +1850,32 @@ def admit_write(
     was lost, or the wake met a 409 and marked the run lost. It holds for a lost run only until
     its request would have expired, because after that a person may already have redone the
     work. Every write still passes check() against the same records.
+
+    A run still working when it reaches the write never asked. A test run ends there, passed. A
+    write the deploy record doesn't ask an Approver for makes its proposal now, under the deploy
+    (ADR 0061). Any other stops the run: it needed a yes it never asked for.
     """
     match state:
         case Acting(claimant=claimant) as acting if claimant == execution:
             return Carry(acting, None)
         case Acting():
             return ANOTHER_EXECUTION
-        case AwaitingApproval() as waiting if held is not None and held.woke(execution):
+        case AwaitingApproval(on_yes="act") as waiting if held is not None and held.woke(execution):
             took = waiting.woken(execution, now)
             return Carry(took.state, took)
-        case Lost() as lost if (
+        case Lost(on_yes="act") as lost if (
             held is not None
             and held.woke(execution)
             and (held.request.expires_at is None or now <= held.request.expires_at)
         ):
             took = lost.taken(execution, now)
             return Carry(took.state, took)
+        case Working() as working if working.execution != execution:
+            return ANOTHER_EXECUTION
+        case Working() as working if writing.test:
+            return EndTest(working)
+        case Working() as working if writing.unasked and writing.deployed is not None:
+            return ActAsDeployed(working, writing.deployed.by, writing.makes)
         case Working() as working:
             failure = Failure(FailureReason.SAFETY_DENIED, NO_YES.detail, retryable=False)
             return StopRun(NO_YES, working.fail(failure))

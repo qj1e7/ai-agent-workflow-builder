@@ -1,0 +1,16 @@
+{
+  "id": "alice",
+  "display": "Alice",
+  "roles": [
+    "operator",
+    "approver"
+  ],
+  "on_list": true,
+  "n8n_access": false,
+  "time_zone": "Asia/Singapore",
+  "approval_off": {
+    "by": "bob",
+    "by_name": "Bob",
+    "at": "2026-12-03T02:12:00Z"
+  }
+}

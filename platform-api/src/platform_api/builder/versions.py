@@ -1,15 +1,27 @@
 """A workflow's versions. Changing when it runs publishes a new version, and Undo publishes the
 version before again, so the list only grows. Version 1 is the one it was set up with. The
 watchlist publishes its own versions when its software changes (watchlist.py), with no change
-recorded here. For a workflow n8n carries, a version published in n8n's editor, a roll back and
-the yes put back are versions too (ENGINE-PLAN 2.5), each with the workflow n8n holds for it."""
+recorded here. For a workflow n8n carries, a roll back, the yes put back, a fix and a change are
+versions too (ENGINE-PLAN 2.5), each with the workflow n8n holds for it and its run digest. A
+change made in n8n is never kept as a version (ADR 0058, decision 5): versions published in
+n8n's editor are only those kept before the drift check."""
 
+import re
 from collections.abc import Mapping, Sequence
+from copy import deepcopy
 from dataclasses import dataclass
 from datetime import datetime
-from typing import Any, Literal, cast
+from typing import Any, Final, Literal, cast
+from urllib.parse import urlsplit
 
-from platform_api.builder.layout import CRON_DAYS
+from platform_api.builder.layout import (
+    CRON_DAYS,
+    ROW,
+    TYPE_VERSIONS,
+    schedule_rule,
+    when_label,
+    without_note_line,
+)
 from platform_api.builder.models import (
     ScheduleChangeView,
     VersionChange,
@@ -20,13 +32,23 @@ from platform_api.builder.models import (
 )
 from platform_api.db import Connection, UnitOfWork, json
 from platform_api.orchestration import (
+    BLOCK_OPTIONS,
+    HIDDEN,
+    TYPE_OF,
     Block,
     Day,
+    Edge,
+    Flow,
     Grade,
     Schedule,
     Unreadable,
+    block_id,
+    free_name,
+    parameters_as_n8n_runs,
     read_flow,
     schedule_intervals,
+    shaped_like_a_key,
+    workflow_digest,
     zone_name,
 )
 from platform_api.shared import UserId
@@ -90,6 +112,8 @@ class Version:
     """None for a version nobody has put live."""
     also: tuple[Publication, ...] = ()
     """Every earlier author of the workflow it puts back in use (ADR 0026)."""
+    drawn: dict[str, Any] | None = None
+    """The workflow the platform keeps for it, also for a draft's version n8n never held."""
 
 
 def authors_of(version: Version) -> tuple[Publication, ...]:
@@ -97,6 +121,12 @@ def authors_of(version: Version) -> tuple[Publication, ...]:
     that puts it back in use keeps them all, so none of them can approve its runs."""
     found = (*version.also, *(() if version.published is None else (version.published,)))
     return tuple(dict.fromkeys(found))
+
+
+def with_author(authors: Sequence[Publication], by: UserId) -> tuple[Publication, ...]:
+    """A version's authors and whoever changed it from the Portal, so they can't approve its
+    Deploy to live (I8) or its runs (ADR 0026)."""
+    return tuple(dict.fromkeys((*authors, Publication(by, "portal"))))
 
 
 def authors_json(authors: Sequence[Publication]) -> object:
@@ -156,12 +186,90 @@ class DeletedInN8n:
     """n8n no longer has the workflow, so nothing can change there."""
 
 
-type Undo = Publish | AlreadyUndone | NoSuchVersion | NotAScheduleChange | ChangedSince
+@dataclass(frozen=True)
+class NotApproved:
+    """No Approver approved the version, and ADR 0058's point 4 doesn't let the platform write it
+    with no yes either, so Roll back, Undo and Put back leave it out of the platform's n8n."""
 
 
-def undo(versions: Sequence[Version], asked: int) -> Undo:
+@dataclass(frozen=True)
+class SameAs:
+    """The version is version `number` with only its schedule, or a yes before each write,
+    changed, so it counts as that one does."""
+
+    number: int
+
+
+type Standing = Literal["approved", "never", "as_set_up"] | SameAs
+"""How a version counts under ADR 0058's point 4. as_set_up: version 1, which counts as the
+workflow was set up."""
+
+
+def standing(version: Version) -> Standing:
+    """approved: an Approver's yes to a fix (ADR 0055) or a change (ADR 0058, decision 5), then
+    its test run, or a move onto a Planner layout from our own blocks. never: a change kept from
+    n8n's editor before the drift check. Save schedule, Undo, Roll back and Add the yes back
+    count as the version they were made from."""
+    change, made = version.change, version.made
+    if change is not None:
+        return SameAs(version.number - 1 if change.undid is None else change.undid - 1)
+    if made is None:
+        return "as_set_up"
+    match made.kind:
+        case "fixed" | "changed" | "moved_to_n8n":
+            return "approved"
+        case "published_in_n8n" | "settings_changed_in_n8n":
+            return "never"
+        case "rolled_back":
+            return "never" if made.back_to is None else SameAs(made.back_to)
+        case "yes_put_back":
+            return SameAs(version.number - 1)
+
+
+def approved(versions: Sequence[Version], number: int, set_up_approved: bool) -> bool:
+    """Whether version `number` is one an Approver approved, or one point 4 lets the platform
+    write with no new yes. `set_up_approved` says how version 1 came about: a set-up approval or
+    a Planner layout from our own blocks, never a workflow made in n8n's editor."""
+    by_number = {version.number: version for version in versions}
+    while (version := by_number.get(number)) is not None:
+        match standing(version):
+            case "approved":
+                return True
+            case "never":
+                return False
+            case "as_set_up":
+                return set_up_approved
+            case SameAs(number=earlier) if earlier < number:
+                number = earlier
+            case SameAs():
+                return False
+    return False
+
+
+def standing_source(versions: Sequence[Version], number: int) -> int | None:
+    """The version whose own standing version `number` has: itself, or the one Save schedule,
+    Undo, Roll back or Add the yes back made it from. None when nothing it came from stands."""
+    by_number = {version.number: version for version in versions}
+    while (version := by_number.get(number)) is not None:
+        match standing(version):
+            case "approved" | "as_set_up":
+                return number
+            case SameAs(number=earlier) if earlier < number:
+                number = earlier
+            case _:
+                return None
+    return None
+
+
+type Undo = (
+    Publish | AlreadyUndone | NoSuchVersion | NotAScheduleChange | ChangedSince | NotApproved
+)
+
+
+def undo(versions: Sequence[Version], asked: int, set_up_approved: bool) -> Undo:
     """What Undo of version `asked` does, given the versions newest first. Only the newest
-    version is undone, so Undo never throws away someone else's later change."""
+    version is undone, so Undo never throws away someone else's later change. It puts back the
+    version before, so only one an Approver approved (see `approved`)."""
     target = next((version for version in versions if version.number == asked), None)
     if target is None:
         return NoSuchVersion()
@@ -169,6 +277,8 @@ def undo(versions: Sequence[Version], asked: int) -> Undo:
         return NotAScheduleChange()
     newest = versions[0]
     if newest.number == asked:
+        if not approved(versions, asked - 1, set_up_approved):
+            return NotApproved()
         return Publish(target.change.before, undid=asked)
     if newest.change is not None and newest.change.undid == asked:
         return AlreadyUndone()
@@ -181,18 +291,30 @@ def _schedule_view(schedule: Schedule | None) -> VersionSchedule | None:
     return VersionSchedule(day=schedule.day, at=schedule.at, time_zone=schedule.time_zone)
 
 
-def version_view(version: Version, running: int, before: Version | None = None) -> VersionView:
-    """`before` is the version before it, whose workflow a version published in n8n is compared
-    with."""
+COMPARED: Final[frozenset[VersionMade]] = frozenset(
+    {"published_in_n8n", "settings_changed_in_n8n", "fixed", "changed"}
+)
+"""The versions that say what they changed from the one before."""
+
+
+def version_view(
+    version: Version, running: int | None, before: Version | None = None
+) -> VersionView:
+    """`before` is the version before it, whose workflow a version made in n8n, or put live by a
+    fix or a change through a sandbox copy, is compared with, in the words a change's approval
+    leads with. A draft's version made through a sandbox copy is compared the same way, from the
+    workflow the platform keeps for it. `running` is None for a draft, which runs none."""
     change, made, held, published = version.change, version.made, version.held, version.published
     published_there = made is not None and made.kind == "published_in_n8n"
-    in_n8n = made is not None and made.kind in ("published_in_n8n", "settings_changed_in_n8n")
+    compared = made is not None and made.kind in COMPARED
     by = change.by if change is not None else made.by if made is not None else None
     if published_there and published is not None:
         by = published.by
     changes: list[str] = []
-    if in_n8n and held is not None:
-        changes = changes_between(None if before is None else _document(before), held.document)
+    # A draft's version is held by no n8n, so it is compared from the workflow drawn for it.
+    after = held.document if held is not None else version.drawn if running is None else None
+    if compared and after is not None:
+        changes = changes_between(None if before is None else _document(before), after)
     return VersionView(
         version=version.number,
         at=version.at,
@@ -216,7 +338,7 @@ def version_view(version: Version, running: int, before: Version | None = None) 
 
 
 def _document(version: Version) -> dict[str, Any] | None:
-    return None if version.held is None else version.held.document
+    return version.drawn if version.held is None else version.held.document
 
 
 SCHEDULE_TYPE = "n8n-nodes-base.scheduleTrigger"
@@ -273,6 +395,57 @@ def _when(document: Mapping[str, Any] | None) -> tuple[Day, str] | None:
     return None
 
 
+def with_schedule(
+    document: Mapping[str, Any], schedule: Schedule, use_case_id: str, error_workflow: str
+) -> dict[str, Any] | None:
+    """The workflow with its one Schedule Trigger running on `schedule`, on the schedule's time
+    zone and the platform's error workflow, and every other block as it is, so saving a schedule
+    never drops a step an Approver approved (ADR 0058, point 4). A trigger named for the time it
+    ran at is named for the new one. With no trigger on yet, one goes beside Start from the
+    Portal, joined to what that starts. None when more than one is on, or when there is neither
+    one nor Start from the Portal to put one beside."""
+    changed = deepcopy(dict(document))
+    nodes = cast(list[dict[str, Any]], changed.setdefault("nodes", []))
+    connections = cast(dict[str, Any], changed.setdefault("connections", {}))
+    names = {str(node.get("name")) for node in nodes}
+    triggers = [n for n in nodes if n.get("type") == SCHEDULE_TYPE and not n.get("disabled")]
+    if len(triggers) > 1:
+        return None
+    if triggers:
+        trigger, was = triggers[0], _when(document)
+        old = str(trigger.get("name"))
+        trigger["parameters"] = {**_object(trigger.get("parameters")), **schedule_rule(schedule)}
+        named_for_its_time = was is not None and old == when_label(Schedule(*was, ""))
+        if named_for_its_time and when_label(schedule) not in names:
+            trigger["name"] = when_label(schedule)
+            if old in connections:
+                connections[trigger["name"]] = connections.pop(old)
+    else:
+        start = next((n for n in nodes if n.get("type") == TYPE_OF["start"]), None)
+        if start is None:
+            return None
+        name = free_name(when_label(schedule), names)
+        x, y = cast(list[float], start.get("position") or [0, 0])
+        nodes.append(
+            {
+                "id": block_id(use_case_id, name),
+                "name": name,
+                "type": SCHEDULE_TYPE,
+                "typeVersion": TYPE_VERSIONS["schedule"],
+                "position": [x, y - ROW],
+                "parameters": schedule_rule(schedule),
+            }
+        )
+        starts: dict[str, Any] = connections.get(str(start.get("name"))) or {"main": [[]]}
+        connections[name] = deepcopy(starts)
+    changed["settings"] = {
+        **_object(changed.get("settings")),
+        "timezone": schedule.time_zone,
+        "errorWorkflow": error_workflow,
+    }
+    return changed
+
+
 def _object(value: object) -> dict[str, Any]:
     return cast(dict[str, Any], value) if isinstance(value, dict) else {}
 
@@ -304,19 +477,25 @@ SETTING_FILLS: Mapping[str, Any] = {"binaryMode": "separate"}
 It writes executionOrder "v1" too, but n8n runs a workflow without one in the old order."""
 
 PARAMETER_FILLS: Mapping[str, Mapping[str, Any]] = {
-    "CUSTOM.wabRead": {"source": "github_releases"},
     "n8n-nodes-base.if": {"conditions": {"options": {"leftValue": ""}}},
 }
-"""n8n's own value for a parameter a block leaves out, which n8n fills in before it runs. Its
-editor leaves a parameter at that value out as it saves, or writes it in, so a block nobody
-touched would read as changed. Only the blocks a layout writes otherwise than the editor saves
-them, as docs/evidence/n8n-editor-save shows."""
+"""n8n's own value for a parameter one of its blocks leaves out, which n8n fills in before it
+runs. Its editor leaves a parameter at that value out as it saves, or writes it in, so a block
+nobody touched would read as changed. Only n8n's blocks a layout writes otherwise than the editor
+saves them, as docs/evidence/n8n-editor-save shows. Our own blocks read as n8n runs them from
+the defaults the pack declares (`parameters_as_n8n_runs`)."""
 
 
 def _settings(settings: Mapping[str, Any] | None) -> dict[str, Any]:
     """Settings as n8n runs with them: a setting with no value is one left out."""
     given = {key: value for key, value in (settings or {}).items() if value is not None}
     return {**SETTING_FILLS, **given}
+
+
+def same_settings(ran: Mapping[str, Any] | None, deployed: Mapping[str, Any] | None) -> bool:
+    """Whether an execution runs with the settings a version was deployed with, each as n8n runs
+    with them: n8n fills in the ones it runs with by default, such as binaryMode (spike DG-S2)."""
+    return _settings(ran) == _settings(deployed)
 
 
 def _as_n8n_runs(document: Mapping[str, Any]) -> dict[str, Any]:
@@ -333,7 +512,8 @@ def _node_as_n8n_runs(node: object) -> object:
     kind, parameters = given.get("type"), given.get("parameters")
     if not isinstance(kind, str) or not isinstance(parameters, dict):
         return node
-    filled = _filled(PARAMETER_FILLS.get(kind, {}), cast(dict[str, Any], parameters))
+    ours = parameters_as_n8n_runs(kind, cast(dict[str, Any], parameters))
+    filled = _filled(PARAMETER_FILLS.get(kind, {}), ours)
     if kind == SCHEDULE_TYPE:
         filled["rule"] = {**_object(filled.get("rule")), "interval": schedule_intervals(filled)}
     return {**given, "parameters": filled}
@@ -362,10 +542,72 @@ def settings_changed(
     return ", ".join([*(SETTING_WORDS[key] for key in named), *(f"“{key}”" for key in others)])
 
 
+NO_CHANGE = "No change to its blocks."
+
+
+def run_digest(document: Mapping[str, Any]) -> str:
+    """The digest of a workflow as n8n runs it: its blocks, how they connect and its settings,
+    each with n8n's own value wherever it is left out. Its name and its pinned output are left
+    out, as n8n runs neither. The platform records it with each version it writes to its n8n,
+    and the versions sweep compares what n8n runs with it (ADR 0058, decision 5)."""
+    shown = _as_n8n_runs(document)
+    return workflow_digest(
+        {
+            "nodes": shown.get("nodes") or [],
+            "connections": shown.get("connections") or {},
+            "settings": _settings(_object(shown.get("settings"))),
+        }
+    )
+
+
+async def digest_again(conn: Connection, use_case_id: str) -> dict[str, str]:
+    """Each run digest stored for the workflow's versions, worked out again from the version's own
+    record under this release's rule, and each deploy record's with it, so a record still finds
+    its version (`deploys.counted_for`). Every writer stores a version's digest from the record
+    it keeps with it, so only a release that reads n8n's defaults otherwise, as one that fills in
+    a block's new parameter, makes them differ. What n8n holds is never read, so a change in n8n
+    still differs from the record. A digest some version has no readable record for, or whose
+    versions now digest differently, stays as it is. Hold the workflow's row. The digests that
+    changed, old to new."""
+    rows = await (
+        await conn.execute(
+            "SELECT digest, document FROM builder.use_case_versions"
+            " WHERE use_case_id = %s AND digest IS NOT NULL",
+            (use_case_id,),
+        )
+    ).fetchall()
+    now: dict[str, set[str | None]] = {}
+    for row in rows:
+        document = _object(row["document"])
+        readable = isinstance(document.get("nodes"), list)
+        now.setdefault(row["digest"], set()).add(run_digest(document) if readable else None)
+    again: dict[str, str] = {}
+    for old, digests in now.items():
+        new = digests.pop() if len(digests) == 1 else None
+        if new is not None and new != old:
+            again[old] = new
+    if again:
+        # One statement each, so a digest changed here is never changed again by another's turn.
+        mapping = (list(again), list(again.values()), use_case_id)
+        await conn.execute(
+            "UPDATE builder.use_case_versions v SET digest = m.new"
+            " FROM unnest(%s::text[], %s::text[]) AS m(old, new)"
+            " WHERE v.use_case_id = %s AND v.digest = m.old",
+            mapping,
+        )
+        await conn.execute(
+            "UPDATE builder.deploys d SET run_digest = m.new"
+            " FROM unnest(%s::text[], %s::text[]) AS m(old, new)"
+            " WHERE d.use_case_id = %s AND d.run_digest = m.old",
+            mapping,
+        )
+    return again
+
+
 def changes_between(before: Mapping[str, Any] | None, after: Mapping[str, Any]) -> list[str]:
-    """What a version published in n8n changed, in the Changed in n8n card's words: when it
-    runs, each block deleted, added, turned off or on, or changed by name, with a new version of
-    its block or a new key, then how the blocks connect and its settings. A plain comparison of
+    """What differs from one workflow to the next, in plain words: when it runs, each block
+    deleted, added, turned off or on, or changed by name, with a new version of its block, a new
+    key or other options, then how the blocks connect and its settings. A plain comparison of
     the two workflows as n8n runs them, never a guess at why."""
     after = _as_n8n_runs(after)
     before = None if before is None else _as_n8n_runs(before)
@@ -373,7 +615,7 @@ def changes_between(before: Mapping[str, Any] | None, after: Mapping[str, Any]) 
         new = read_flow(after)
         old = None if before is None else read_flow(before)
     except Unreadable:
-        return ["Changed in a way our platform can't read."]
+        return ["Changed in a way our platform can’t read."]
     if old is None:
         return ["Published in n8n."]
     lines: list[str] = []
@@ -385,29 +627,284 @@ def changes_between(before: Mapping[str, Any] | None, after: Mapping[str, Any]) 
             else f"Now runs {schedule_words(*when_after)}."
         )
     schedule_said = when_before != when_after and when_after is not None
-    lines.extend(f"Deleted “{name}”." for name in old.blocks if name not in new.blocks)
+    paired = _paired(old, new)
+    kept = set(paired.values())
+    lines.extend(f"Deleted “{name}”." for name in old.blocks if name not in kept)
     for name, block in new.blocks.items():
-        was = old.blocks.get(name)
-        if was is None:
+        if name not in paired:
             lines.append(f"Added “{name}”.")
             continue
+        was = old.blocks[paired[name]]
+        if was.name != name:
+            lines.append(f"Renamed “{was.name}” to “{name}”.")
         if was.disabled != block.disabled:
             lines.append(f"Turned {'off' if block.disabled else 'on'} “{name}”.")
-        changed = (was.type, dict(was.parameters)) != (block.type, dict(block.parameters))
+        changed = (was.type, _written(was)) != (block.type, _written(block))
         said = schedule_said and block.type == SCHEDULE_TYPE == was.type
         if changed and not said:
-            lines.append(f"Changed “{name}”.")
+            lines.append(changed_words(name, was, block))
         if was.type != block.type:
             continue
         if was.version != block.version:
             lines.append(f"Changed “{name}” to another version of its block.")
         if _key_ids(was) != _key_ids(block):
             lines.append(f"Changed the key on “{name}”.")
-    if set(old.blocks) == set(new.blocks) and set(old.edges) != set(new.edges):
+        if (options := _options_changed(was, block)) is not None:
+            lines.append(f"Changed {options} on “{name}”.")
+    same_blocks = len(paired) == len(old.blocks) == len(new.blocks)
+    if same_blocks and _edges_now(old, paired) != set(new.edges):
         lines.append("Changed how the blocks connect.")
     if (settings := settings_changed(old.settings, new.settings)) is not None:
         lines.append(f"Changed its settings: {settings}.")
-    return lines or ["Published again, with no change to its blocks."]
+    return lines or [NO_CHANGE]
+
+
+SETTINGS_SHOWN: Final = 3
+VALUE_SHOWN: Final = 40
+PATH_SHOWN: Final = 50
+"""A value or a path longer than this is cut."""
+SHOWN_SETTINGS: Final[Mapping[str, frozenset[str]]] = {
+    "CUSTOM.wabRead": frozenset({"place"}),
+    "CUSTOM.wabProposeChange": frozenset({"place"}),
+    "CUSTOM.wabTell": frozenset({"what"}),
+    "n8n-nodes-base.github": frozenset({"owner", "repository"}),
+    "n8n-nodes-base.httpRequest": frozenset({"url"}),
+}
+"""The only settings whose old and new value a change line shows, by block type: names and places
+that are never secret by design (a repository, where our block reads or proposes, how our block
+tells) and an address, which shows only its scheme, host and path. A path allows what is under
+it. Every other setting is named and never shown: a Set value, a condition operand, a query
+parameter, a header, a password, a title or a message may hold what a person typed, and a secret
+with it. A test holds this within the paths a fix may change (fixing/scope.py MAY_CHANGE)."""
+
+
+def _leaves(value: object, path: str = "") -> dict[str, object]:
+    """Every setting of a block as a dotted path to its value. A list or a mapping with nothing
+    in it is a value of its own."""
+    match value:
+        case Mapping() if value:
+            found: dict[str, object] = {}
+            for key, inner in cast(Mapping[str, object], value).items():
+                found.update(_leaves(inner, f"{path}.{key}" if path else str(key)))
+            return found
+        case list() if value:
+            found = {}
+            for at, inner in enumerate(cast(list[object], value)):
+                found.update(_leaves(inner, f"{path}[{at}]"))
+            return found
+        case _:
+            return {path: value} if path else {}
+
+
+def _cut(words: str, limit: int) -> str:
+    return words if len(words) <= limit else f"{words[: limit - 1]}…"
+
+
+def _may_show(kind: str, path: str) -> bool:
+    flat = re.sub(r"\[\d+\]", "[]", path)
+    return any(
+        flat == shown or flat.startswith((f"{shown}.", f"{shown}["))
+        for shown in SHOWN_SETTINGS.get(kind, ())
+    )
+
+
+def _setting_name(path: str, shown: bool) -> str:
+    """A setting as a line names it: its whole path where its value is shown, else only the
+    top of it, since a path below a setting can hold anything a person typed. Never a name
+    shaped like a key."""
+    named = path if shown else re.split(r"[.\[]", path, maxsplit=1)[0]
+    return "a setting" if shaped_like_a_key(named) or not named else _cut(named, PATH_SHOWN)
+
+
+def _host(value: object) -> str | None:
+    """An address as its scheme and host, with no user, port, path, query or fragment: a webhook
+    address holds its secret in the path. None for one that isn't a plain address, such as an
+    expression."""
+    if not isinstance(value, str) or value.startswith("="):
+        return None
+    try:
+        parts = urlsplit(value)
+        host = parts.hostname
+    except ValueError:
+        return None
+    if parts.scheme not in ("http", "https") or not host:
+        return None
+    return f"{parts.scheme}://{_cut(host, VALUE_SHOWN)}"
+
+
+def _address_words(old: object, new: object) -> str:
+    """What changed in an address: the hosts when they differ, else only that it changed."""
+    before, after = _host(old), _host(new)
+    if before and after and before != after and not shaped_like_a_key([before, after]):
+        return f"the address changed from {before} to {after}"
+    return "the address changed"
+
+
+def _shown(path: str, value: object) -> str | None:
+    """A value of a setting that may be shown, as the line says it, or None when it is no plain
+    value. A value shaped like a key is never shown."""
+    if shaped_like_a_key(value):
+        return HIDDEN
+    match value:
+        case bool():
+            return "true" if value else "false"
+        case int() | float():
+            return str(value)
+        case str():
+            return f"“{_cut(value, VALUE_SHOWN)}”"
+        case _:
+            return None
+
+
+SET_TYPE: Final = "n8n-nodes-base.set"
+NOTE_TYPE: Final = "n8n-nodes-base.stickyNote"
+FIELDS: Final = "assignments"
+"""Where a Set block keeps the fields it sets, each with n8n's id, its name, its type and its
+value."""
+
+
+def _fields(parameters: Mapping[str, object]) -> dict[str, Mapping[str, object]]:
+    """A Set block's fields, each by n8n's id for it, else by its name."""
+    held = parameters.get(FIELDS)
+    listed = cast(Mapping[str, object], held).get(FIELDS) if isinstance(held, Mapping) else None
+    found: dict[str, Mapping[str, object]] = {}
+    for field in cast(list[object], listed) if isinstance(listed, list) else []:
+        if isinstance(field, Mapping):
+            one = cast(Mapping[str, object], field)
+            found[str(one.get("id") or one.get("name"))] = one
+    return found
+
+
+def _field_name(field: Mapping[str, object]) -> str | None:
+    """A field's name, which is safe to show, as its value isn't. None for a name shaped like a
+    key."""
+    named = field.get("name")
+    if not isinstance(named, str) or not named or shaped_like_a_key(named):
+        return None
+    return f"“{_cut(named, PATH_SHOWN)}”"
+
+
+def _field_words(was: Mapping[str, object], now: Mapping[str, object]) -> list[str]:
+    """Each field a Set block's change touched, by its name: changed, removed or new."""
+    old, new = _fields(was), _fields(now)
+    parts: list[str] = []
+    for key in [*old, *(k for k in new if k not in old)]:
+        if old.get(key) == new.get(key):
+            continue
+        named = _field_name(new.get(key) or old[key])
+        field = f"the field {named}" if named else "a field"
+        if key not in new:
+            parts.append(f"{field} was removed")
+        elif key not in old:
+            parts.append(f"a new field {named}" if named else "a new field")
+        else:
+            parts.append(field)
+    return parts
+
+
+def _written(block: Block) -> dict[str, Any]:
+    """A block's parameters as a person wrote them: a note without the line the platform puts
+    under its heading, which says who made the workflow and who changed it."""
+    if block.type == NOTE_TYPE:
+        return without_note_line(block.parameters)
+    return dict(block.parameters)
+
+
+TELL_WHAT: Final[Mapping[str, str]] = {
+    "result": "posts the run’s result",
+    "only_when_something_to_report": "posts only when there is something to report",
+}
+"""A Tell's `what` option in the words its label has, not its value (W16h B8)."""
+TELL_TYPE: Final = "CUSTOM.wabTell"
+
+
+def changed_words(name: str, was: Block, now: Block) -> str:
+    """A block's changed settings by name. The old and new value come only for a setting a
+    change may show (`SHOWN_SETTINGS`). A Set block's fields are named one by one. A note is
+    words for people, so its change is said in one line. A block of another kind has no
+    settings to compare."""
+    if was.type != now.type:
+        return f"Changed “{name}”."
+    if now.type == NOTE_TYPE:
+        return "Changed the note."
+    old, new = _leaves(dict(was.parameters)), _leaves(dict(now.parameters))
+    named = [
+        path
+        for path in [*old, *(p for p in new if p not in old)]
+        if old.get(path, _GONE) != new.get(path, _GONE)
+    ]
+    parts: list[str] = []
+    for path in dict.fromkeys(
+        _setting_name(p, _may_show(was.type, p)) if not _may_show(was.type, p) else p for p in named
+    ):
+        if was.type == SET_TYPE and path == FIELDS:
+            fields = _field_words(was.parameters, now.parameters)
+            parts.extend(fields or [f"{path} changed"])
+            continue
+        if not _may_show(was.type, path):
+            parts.append(f"{path} changed")
+            continue
+        before, after = (
+            _shown(path, old[path]) if path in old else None,
+            _shown(path, new[path]) if path in new else None,
+        )
+        if was.type == TELL_TYPE and path == "what" and new.get(path) in TELL_WHAT:
+            parts.append(TELL_WHAT[str(new[path])])
+        elif path == "url" and was.type == "n8n-nodes-base.httpRequest":
+            parts.append(_address_words(old.get(path), new.get(path)))
+        elif path not in new:
+            parts.append(f"{_setting_name(path, True)} was removed")
+        elif path not in old:
+            parts.append(f"{_setting_name(path, True)} was set")
+        elif before and after:
+            parts.append(f"{_setting_name(path, True)} from {before} to {after}")
+        else:
+            parts.append(f"{_setting_name(path, True)} changed")
+    extra = len(parts) - SETTINGS_SHOWN
+    parts = parts[:SETTINGS_SHOWN]
+    if extra > 0:
+        parts.append(f"and {extra} more settings")
+    return f"Changed “{name}”: {', '.join(parts)}." if parts else f"Changed “{name}”."
+
+
+_GONE: Final = object()
+
+
+def _paired(old: Flow, new: Flow) -> dict[str, str]:
+    """Each block of `new` that `old` has, with its name in `old`. A block is found by the id
+    n8n keeps as its editor renames it, then by its name, which it keeps when a move between
+    n8ns gives it another id."""
+    by_id = {block.id: name for name, block in old.blocks.items() if block.id is not None}
+    paired: dict[str, str] = {}
+    for name, block in new.blocks.items():
+        was = None if block.id is None else by_id.get(block.id)
+        if was is not None and was not in paired.values():
+            paired[name] = was
+    for name in new.blocks:
+        if name not in paired and name in old.blocks and name not in paired.values():
+            paired[name] = name
+    return paired
+
+
+def _edges_now(old: Flow, paired: Mapping[str, str]) -> set[Edge]:
+    """`old`'s edges, under the names its blocks have now."""
+    now = {was: name for name, was in paired.items()}
+    return {Edge(now.get(e.source, e.source), e.exit, now[e.target]) for e in old.edges}
+
+
+def _options_changed(was: Block, block: Block) -> str | None:
+    """Which of a block's options differ, by the names n8n's editor shows them under. An option
+    left out is one n8n runs it without."""
+    keys = {
+        key
+        for key in was.options.keys() | block.options.keys()
+        if was.options.get(key) != block.options.get(key)
+    }
+    if not keys:
+        return None
+    named = [label for key, label in BLOCK_OPTIONS.items() if key in keys]
+    others = sorted(keys - set(BLOCK_OPTIONS))
+    return ", ".join([*named, *(f"“{key}”" for key in others)])
 
 
 def _key_ids(block: Block) -> dict[str, object]:
@@ -487,6 +984,7 @@ async def versions_of(conn: Connection, use_case_id: str) -> list[Version]:
                 held,
                 published,
                 authors_from(row["also"]),
+                row["document"],
             )
         )
     return versions
@@ -510,16 +1008,17 @@ async def add_version(
     version = newest + 1
     await uow.conn.execute(
         "INSERT INTO builder.use_case_versions (use_case_id, version, template, name,"
-        " instruction, params, created_at, n8n_version_id, document, grade, published_by,"
+        " instruction, params, created_at, n8n_version_id, document, digest, grade, published_by,"
         " published_in, made, made_by, made_via, back_to, also, findings)"
         " SELECT use_case_id, %s, template, name, instruction, params, %s, %s, %s, %s, %s, %s,"
-        " %s, %s, %s, %s, %s, %s FROM builder.use_case_versions"
+        " %s, %s, %s, %s, %s, %s, %s FROM builder.use_case_versions"
         " WHERE use_case_id = %s AND version = %s",
         (
             version,
             uow.now,
             held.version_id,
             json(held.document),
+            run_digest(held.document),
             held.grade,
             None if published is None else published.by,
             None if published is None else published.where,

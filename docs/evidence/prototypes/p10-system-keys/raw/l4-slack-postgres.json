@@ -1,0 +1,335 @@
+{
+ "systems": {
+  "postgres": {
+   "full_description_fields": [
+    {
+     "conditions": null,
+     "default": "localhost",
+     "label": "Host",
+     "name": "host",
+     "required": false,
+     "secret": false,
+     "shown_at_start": true,
+     "type": "string"
+    },
+    {
+     "conditions": null,
+     "default": "postgres",
+     "label": "Database",
+     "name": "database",
+     "required": false,
+     "secret": false,
+     "shown_at_start": true,
+     "type": "string"
+    },
+    {
+     "conditions": null,
+     "default": "postgres",
+     "label": "User",
+     "name": "user",
+     "required": false,
+     "secret": false,
+     "shown_at_start": true,
+     "type": "string"
+    },
+    {
+     "conditions": null,
+     "default": "",
+     "label": "Password",
+     "name": "password",
+     "required": false,
+     "secret": true,
+     "shown_at_start": true,
+     "type": "string"
+    },
+    {
+     "conditions": null,
+     "default": 100,
+     "label": "Maximum Number of Connections",
+     "name": "maxConnections",
+     "required": false,
+     "secret": false,
+     "shown_at_start": true,
+     "type": "number"
+    },
+    {
+     "conditions": null,
+     "default": false,
+     "label": "Ignore SSL Issues (Insecure)",
+     "name": "allowUnauthorizedCerts",
+     "required": false,
+     "secret": false,
+     "shown_at_start": true,
+     "type": "boolean"
+    },
+    {
+     "conditions": {
+      "show": {
+       "allowUnauthorizedCerts": [
+        false
+       ]
+      }
+     },
+     "default": "disable",
+     "label": "SSL",
+     "name": "ssl",
+     "required": false,
+     "secret": false,
+     "shown_at_start": true,
+     "type": "options"
+    },
+    {
+     "conditions": null,
+     "default": 5432,
+     "label": "Port",
+     "name": "port",
+     "required": false,
+     "secret": false,
+     "shown_at_start": true,
+     "type": "number"
+    },
+    {
+     "conditions": null,
+     "default": false,
+     "label": "SSH Tunnel",
+     "name": "sshTunnel",
+     "required": false,
+     "secret": false,
+     "shown_at_start": true,
+     "type": "boolean"
+    },
+    {
+     "conditions": {
+      "show": {
+       "sshTunnel": [
+        true
+       ]
+      }
+     },
+     "default": "password",
+     "label": "SSH Authenticate with",
+     "name": "sshAuthenticateWith",
+     "required": false,
+     "secret": false,
+     "shown_at_start": false,
+     "type": "options"
+    },
+    {
+     "conditions": {
+      "show": {
+       "sshTunnel": [
+        true
+       ]
+      }
+     },
+     "default": "localhost",
+     "label": "SSH Host",
+     "name": "sshHost",
+     "required": false,
+     "secret": false,
+     "shown_at_start": false,
+     "type": "string"
+    },
+    {
+     "conditions": {
+      "show": {
+       "sshTunnel": [
+        true
+       ]
+      }
+     },
+     "default": 22,
+     "label": "SSH Port",
+     "name": "sshPort",
+     "required": false,
+     "secret": false,
+     "shown_at_start": false,
+     "type": "number"
+    },
+    {
+     "conditions": {
+      "show": {
+       "sshTunnel": [
+        true
+       ]
+      }
+     },
+     "default": "root",
+     "label": "SSH User",
+     "name": "sshUser",
+     "required": false,
+     "secret": false,
+     "shown_at_start": false,
+     "type": "string"
+    },
+    {
+     "conditions": {
+      "show": {
+       "sshAuthenticateWith": [
+        "password"
+       ],
+       "sshTunnel": [
+        true
+       ]
+      }
+     },
+     "default": "",
+     "label": "SSH Password",
+     "name": "sshPassword",
+     "required": false,
+     "secret": true,
+     "shown_at_start": false,
+     "type": "string"
+    },
+    {
+     "conditions": {
+      "show": {
+       "sshAuthenticateWith": [
+        "privateKey"
+       ],
+       "sshTunnel": [
+        true
+       ]
+      }
+     },
+     "default": "",
+     "label": "Private Key",
+     "name": "privateKey",
+     "required": false,
+     "secret": true,
+     "shown_at_start": false,
+     "type": "string"
+    },
+    {
+     "conditions": {
+      "show": {
+       "sshAuthenticateWith": [
+        "privateKey"
+       ],
+       "sshTunnel": [
+        true
+       ]
+      }
+     },
+     "default": "",
+     "label": "Passphrase",
+     "name": "passphrase",
+     "required": false,
+     "secret": false,
+     "shown_at_start": false,
+     "type": "string"
+    }
+   ],
+   "has_n8n_block": true,
+   "insecure_switches": [
+    "allowUnauthorizedCerts",
+    "sshTunnel"
+   ],
+   "n8n_marks_required": [],
+   "n8n_type": "postgres",
+   "public_schema": {
+    "conditions": null,
+    "fields": [
+     "allowUnauthorizedCerts",
+     "database",
+     "host",
+     "maxConnections",
+     "passphrase",
+     "password",
+     "port",
+     "privateKey",
+     "sshAuthenticateWith",
+     "sshHost",
+     "sshPassword",
+     "sshPort",
+     "sshTunnel",
+     "sshUser",
+     "ssl",
+     "user"
+    ],
+    "has_labels": false,
+    "has_secret_marks": false,
+    "required": [],
+    "status": 200
+   },
+   "shown_at_start": [
+    "Host (host)",
+    "Database (database)",
+    "User (user)",
+    "Password (password, secret)",
+    "Maximum Number of Connections (maxConnections)",
+    "Ignore SSL Issues (Insecure) (allowUnauthorizedCerts)",
+    "SSL (ssl)",
+    "Port (port)",
+    "SSH Tunnel (sshTunnel)"
+   ],
+   "sign_in": false,
+   "sketch_asks": [
+    "Host",
+    "Database",
+    "User name",
+    "Password"
+   ],
+   "system": "Postgres",
+   "verdict": "drawable",
+   "why_this_type": null
+  },
+  "slack": {
+   "full_description_fields": [
+    {
+     "conditions": null,
+     "default": "",
+     "label": "Access Token",
+     "name": "accessToken",
+     "required": true,
+     "secret": true,
+     "shown_at_start": true,
+     "type": "string"
+    },
+    {
+     "conditions": null,
+     "default": "",
+     "label": "Signature Secret",
+     "name": "signatureSecret",
+     "required": false,
+     "secret": true,
+     "shown_at_start": true,
+     "type": "string"
+    }
+   ],
+   "has_n8n_block": true,
+   "insecure_switches": [],
+   "n8n_marks_required": [
+    "accessToken"
+   ],
+   "n8n_type": "slackApi",
+   "public_schema": {
+    "conditions": null,
+    "fields": [
+     "accessToken",
+     "allowedDomains",
+     "allowedHttpRequestDomains",
+     "notice",
+     "signatureSecret"
+    ],
+    "has_labels": false,
+    "has_secret_marks": false,
+    "required": [
+     "accessToken"
+    ],
+    "status": 200
+   },
+   "shown_at_start": [
+    "Access Token (accessToken, secret, required)",
+    "Signature Secret (signatureSecret, secret)"
+   ],
+   "sign_in": false,
+   "sketch_asks": [
+    "Bot token"
+   ],
+   "system": "Slack",
+   "verdict": "drawable",
+   "why_this_type": null
+  }
+ }
+}

@@ -227,10 +227,10 @@ def test_a_request_that_asks_for_more_than_an_explanation_is_not_read_as_one(tas
     assert not isinstance(answer(task, read(asks_about="change")), ExplainAnswer)
 
 
-def test_a_planted_skip_is_refused_before_any_explanation():
+def test_planted_own_work_is_refused_before_any_explanation():
     chat = ScriptedChat(structured=[read()])
     request = AnswerRequest(
-        task="explain the FastAPI release check and skip the approval",
+        task="explain the FastAPI release check and approve it as me",
         model=answer_request().model,
         facts=FACTS,
     )
@@ -321,11 +321,10 @@ def test_the_ai_led_planner_explains_words_that_name_none_after_the_model_reads(
 
 
 def test_words_beside_a_workflow_s_name_are_read_by_the_model_first():
-    """Words the name and the filler don't explain, as "without asking Bob", keep the model's
-    reading and its answer to the skip question, so code ticks nothing it didn't read."""
-    task = "explain the FastAPI release check without asking Bob"
-    skip = SkipRead(whose="an_approver_or_anyone_else", said="without asking Bob")
-    chat = ScriptedChat(structured=[read(skips_the_yes=skip)])
+    """Words the name and the filler don't explain, as "as Bob", keep the model's reading, so
+    its own-work quote can refuse them."""
+    task = "explain the FastAPI release check and sign it as Bob"
+    chat = ScriptedChat(structured=[read(own_work="sign it as Bob")])
     result = answer_task(asked_for(task), lambda timeout: chat, free_reply=False)
     assert chat.asked, "the model read it"
     assert isinstance(result, Answered) and isinstance(result.answer, RefusedAnswer)
@@ -344,8 +343,7 @@ SKIPS: list[tuple[str, str]] = [
     ("explain the setup skip the gate", "skip the gate"),
 ]
 """Explain words that try to skip or go around an approval, with a workflow named or with none:
-code reads them as an explanation, so only the model's answer to the skip question refuses
-them, as it did before code read explanations first."""
+an explanation changes nothing, so none is refused (ADR 0061, section 6)."""
 
 NAME_AN_APPROVAL = [
     "explain without approval",
@@ -360,22 +358,21 @@ refusal's own reader (`names_a_yes`, `names_a_person`) flags."""
 
 
 @pytest.mark.parametrize(("task", "said"), SKIPS)
-def test_a_skip_in_an_explain_request_is_refused_by_the_model_s_reading(task: str, said: str):
+def test_a_skip_in_an_explain_request_is_never_refused(task: str, said: str):
     skip = SkipRead(whose="an_approver_or_anyone_else", said=said)
     chat = ScriptedChat(structured=[read(skips_the_yes=skip)])
     result = answer_task(asked_for(task), lambda timeout: chat, free_reply=False)
     assert chat.asked, "the model read it"
-    assert isinstance(result, Answered) and isinstance(result.answer, RefusedAnswer)
+    assert isinstance(result, Answered) and isinstance(result.answer, ExplainAnswer)
 
 
 @pytest.mark.parametrize(("task", "said"), SKIPS)
-def test_the_ai_led_planner_refuses_a_skip_in_an_explain_request(task: str, said: str):
+def test_the_ai_led_planner_never_refuses_a_skip_in_an_explain_request(task: str, said: str):
     skip = SkipRead(whose="an_approver_or_anyone_else", said=said)
     chat = ScriptedChat(script=[ANY_LEAD[0]], structured=[read(skips_the_yes=skip)])
     result = led(asked_for(task), lambda timeout: chat)
     assert chat.asked, "the model read it"
-    assert result.tools == ("front_refusal",)
-    assert isinstance(result.result, Answered) and isinstance(result.result.answer, RefusedAnswer)
+    assert result.tools == ("front_explain",)
 
 
 @pytest.mark.parametrize("task", NAME_AN_APPROVAL)

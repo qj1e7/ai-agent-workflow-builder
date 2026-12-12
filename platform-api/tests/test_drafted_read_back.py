@@ -6,14 +6,30 @@ the plan can't hold comes back as words, never dropped."""
 from copy import deepcopy
 from typing import Any
 
-from platform_api.builder.drafted_in_n8n import NotReadBack, ReadBack, read_back
+from platform_api.builder.drafted_in_n8n import NotReadBack, ReadBack, read_back, read_back_any
 from platform_api.builder.drafted_settings import Source
-from platform_api.orchestration import DrafterFacts, WorkflowPlan
+from platform_api.builder.drafted_workflows import FROM_NOTHING
+from platform_api.builder.layout import START
+from platform_api.orchestration import TYPE_OF, DrafterFacts, PlanBlock, WorkflowPlan, grade
+from platform_api.orchestration.pack_defaults import parameters_as_n8n_runs
 from platform_api.shared import UserId
-from tests.test_drafted_layout import ZONE, block, checked, nodes, release_check, setting, wire
+from tests.test_drafted_layout import (
+    ERROR_WORKFLOW,
+    KNOWN,
+    ZONE,
+    block,
+    checked,
+    hacker_news,
+    nodes,
+    release_check,
+    setting,
+    wire,
+)
+from tests.test_n8n_versions import saved_in_n8ns_editor
 
 FACTS = DrafterFacts(
     jira_projects=["MOCK", "OPS"],
+    jira_writes=["MOCK", "OPS"],
     repositories=["langchain-ai/langgraph"],
     channels=["#support"],
 )
@@ -40,10 +56,21 @@ def settings(read: ReadBack) -> dict[str, tuple[str | None, str]]:
     return {s.id: (s.value, s.mark) for s in read.plan.settings}
 
 
+def as_n8n_runs(plan: WorkflowPlan) -> list[PlanBlock]:
+    """The plan's blocks as n8n runs them, each of ours with every parameter n8n shows at its
+    default where the plan left it out, as every reader of our blocks reads them: the drafter
+    wrote no details on the ticket and no Approver count, and n8n runs Propose a change with
+    none and Ask an Approver with one."""
+    return [
+        b.model_copy(update={"parameters": parameters_as_n8n_runs(b.type, b.parameters)})
+        for b in plan.blocks
+    ]
+
+
 def test_a_workflow_nobody_changed_reads_back_as_the_plan_it_was():
     read = back(edited())
 
-    assert read.plan.blocks == BEFORE.blocks
+    assert read.plan.blocks == as_n8n_runs(BEFORE)
     assert read.plan.wires == BEFORE.wires
     assert read.plan.settings == BEFORE.settings
     assert read.plan.name == BEFORE.name
@@ -70,8 +97,8 @@ def test_a_typed_value_the_check_refuses_is_still_needed():
     propose = next(b for b in read.plan.blocks if b.name == "Propose a ticket")
     assert propose.parameters["place"] == "<<jira_project>>"
     assert read.notes == (
-        "You typed “SECRET” in n8n for “jira project”, but that isn't one of the team's Jira "
-        "projects. So it's asked again.",
+        "You typed “SECRET” in n8n for “jira project”, but that isn’t one of the team’s Jira "
+        "projects. So it’s asked again.",
     )
 
 
@@ -84,7 +111,7 @@ def test_an_expression_where_a_setting_goes_is_asked_again_with_words():
     assert settings(read)["repository"] == (None, "needed")
     assert read.notes == (
         "You put an expression in n8n where “repository” goes. A setting takes a value written "
-        "out, so it's asked again.",
+        "out, so it’s asked again.",
     )
 
 
@@ -119,7 +146,7 @@ def test_a_key_picked_on_a_block_in_n8n_is_not_kept_and_says_so():
     read = back(edited(pick))
 
     assert read.notes == (
-        "The key picked on “Propose a ticket” in n8n isn't kept. The platform puts on only the "
+        "The key picked on “Propose a ticket” in n8n isn’t kept. The platform puts on only the "
         "keys it may use.",
     )
 
@@ -148,6 +175,21 @@ def edited_from(plan: WorkflowPlan) -> dict[str, Any]:
     for node in document["nodes"]:
         node.pop("credentials", None)
     return document
+
+
+def test_a_copy_n8ns_editor_saved_reads_back_with_the_defaults_it_left_out():
+    """n8n's editor leaves every parameter at its default out as it saves: the Read keeps only its
+    place, and Tell keeps nothing. They read back as laid out, so the repository stays where a
+    repository goes (walkthrough 3 Dec, blocker 1)."""
+    for before in (BEFORE, hacker_news()):
+        document = edited_from(before)
+        saved_in_n8ns_editor(document)
+
+        read = read_back(document, before, checked(before), FACTS, DAN, ZONE)
+
+        assert isinstance(read, ReadBack), read
+        assert read.plan.blocks == as_n8n_runs(before)
+        assert read.plan.settings == before.settings
 
 
 def test_a_slack_post_added_in_n8n_takes_a_channel_the_platform_can_see():
@@ -184,8 +226,8 @@ def test_a_slack_post_added_in_n8n_takes_a_channel_the_platform_can_see():
     [channel] = [s for s in unseen.plan.settings if s.kind == "channel"]
     assert (channel.value, channel.mark) == (None, "needed")
     assert unseen.notes == (
-        "You typed “#random” in n8n for “Slack channel”, but that isn't a Slack channel the "
-        "platform's key can see. So it's asked again.",
+        "You typed “#random” in n8n for “Slack channel”, but that isn’t a Slack channel the "
+        "platform’s key can see. So it’s asked again.",
     )
 
 
@@ -330,8 +372,9 @@ def test_a_repository_s_placeholder_moved_to_where_a_channel_goes_is_refused():
 
     assert isinstance(read, NotReadBack), read
     assert read.words == (
-        "<<repository>> moved to a place that takes a Slack channel, in “Tell support”. Put it "
-        "back, or type the Slack channel in n8n, then press Done in n8n again."
+        "The “repository” setting moved to a place that takes a Slack channel, in “Tell support”. "
+        "Put it back, or type the Slack channel in the sandbox, then press Done in the sandbox "
+        "again."
     )
 
 
@@ -344,7 +387,7 @@ def test_a_channel_s_placeholder_moved_to_where_an_address_goes_is_refused():
     read = read_back(document, before, checked(before), FACTS, DAN, ZONE)
 
     assert isinstance(read, NotReadBack), read
-    assert read.words.startswith("<<channel_1>> moved to a place that takes an address")
+    assert read.words.startswith("The “channel 1” setting moved to a place that takes an address")
 
 
 def test_a_placeholder_moved_to_a_place_no_setting_fills_is_refused():
@@ -407,6 +450,109 @@ def test_two_blocks_sharing_one_id_are_refused_with_words():
 
     assert isinstance(read, NotReadBack), read
     assert read.words == (
-        "“Tell support” and “Tell copy” in n8n share one id, which n8n's editor never makes. "
-        "Delete one of them in n8n, then press Done in n8n again."
+        "“Tell support” and “Tell copy” in n8n share one id, which n8n’s editor never makes. "
+        "Delete one of them in the sandbox, then press Done in the sandbox again."
     )
+
+
+def test_record_the_run_is_left_out_and_what_led_into_it_leads_on_where_it_led():
+    plan = hacker_news()
+
+    read = back(edited_from(plan), plan)
+
+    assert read.plan.blocks == plan.blocks
+    assert read.plan.wires == plan.wires
+
+
+def first_after_start(document: dict[str, Any]) -> list[str]:
+    """The blocks a run that Start from the Portal starts meets first, past Record the run."""
+    by_name = nodes(document)
+    [start] = [n["name"] for n in document["nodes"] if n["type"] == TYPE_OF["start"]]
+
+    def onward(name: str) -> list[str]:
+        targets = (document["connections"].get(name, {}).get("main") or [[]])[0]
+        found: list[str] = []
+        for target in targets:
+            if by_name[target["node"]]["type"] == TYPE_OF["record"]:
+                found += onward(target["node"])
+            else:
+                found.append(target["node"])
+        return found
+
+    return onward(start)
+
+
+def built_in_the_sandbox() -> dict[str, Any]:
+    """Walk 8, S1a-02: a workflow built in the sandbox from nothing, its one Manual Trigger left
+    on its own, and a Set block wired from Start from the Portal."""
+    document = edited_from(FROM_NOTHING)
+    document["nodes"].append(
+        {
+            "id": "n-edit-fields",
+            "name": "Edit Fields",
+            "type": "n8n-nodes-base.set",
+            "typeVersion": 3.4,
+            "position": [0, 0],
+            "parameters": {"assignments": {"assignments": []}, "options": {}},
+        }
+    )
+    document["connections"][START] = {
+        "main": [[{"node": "Edit Fields", "type": "main", "index": 0}]]
+    }
+    return document
+
+
+def test_done_keeps_a_wire_drawn_from_start_from_the_portal_to_a_block_no_trigger_starts():
+    """Walk 8, major 3: the version Done stored had no links at all, so the card drew a line to
+    a block that never ran. Done keeps the wire, so Run now and a test run reach the block."""
+    read = back(built_in_the_sandbox(), FROM_NOTHING)
+
+    again = checked(read.plan)
+
+    assert first_after_start(again) == ["Edit Fields"]
+    graded = grade(again, ERROR_WORKFLOW, ZONE, KNOWN)
+    assert "block_not_connected" not in {f.rule for f in graded.findings}
+
+
+def test_a_wire_from_start_from_the_portal_reads_back_the_same_from_any_workflow():
+    """The Fix drafter's read-back of a version in use keeps the same wire, so a fix lays the
+    version out again with it."""
+    document = built_in_the_sandbox()
+
+    found = read_back_any(document, FACTS, ZONE)
+
+    assert isinstance(found, ReadBack), found
+    assert first_after_start(checked(found.plan)) == ["Edit Fields"]
+
+
+def test_start_from_the_portal_s_wires_to_what_a_trigger_starts_stay_the_layout_s_own():
+    """A wire from Start from the Portal that the layout makes anyway, beside a trigger, is not
+    one the plan holds, so a plan nobody changed reads back as it was."""
+    read = back(edited())
+
+    assert all(w.from_block != START for w in read.plan.wires)
+    assert first_after_start(checked(read.plan)) == ["Read new releases"]
+
+
+def test_a_block_named_as_the_platform_s_own_start_is_refused_with_words():
+    document = built_in_the_sandbox()
+    for node in document["nodes"]:
+        if node["name"] == "When clicking ‘Execute workflow’":
+            node["name"] = START
+            node["type"] = "n8n-nodes-base.noOp"
+    document["nodes"].append(
+        {
+            "id": "n-start-again",
+            "name": "Start from the Portal 2",
+            "type": TYPE_OF["start"],
+            "typeVersion": 1,
+            "position": [0, 0],
+            "parameters": {},
+        }
+    )
+    document["connections"]["Start from the Portal 2"] = document["connections"].pop(START)
+
+    read = read_back(document, FROM_NOTHING, checked(FROM_NOTHING), FACTS, DAN, ZONE)
+
+    assert isinstance(read, NotReadBack), read
+    assert read.words.startswith("A block is named “Start from the Portal”")

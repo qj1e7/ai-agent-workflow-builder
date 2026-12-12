@@ -17,8 +17,8 @@ describe('a banner that repeats the page', () => {
     expect(bannerRepeatsThePage(banner({ tone: 'off' }), { state: 'paused', deleted_in_n8n_at: '2026-11-04T00:00:00Z' })).toBe(false)
   })
 
-  it('stays for a refused write, a version that needs a fix and a workflow that could not move', () => {
-    expect(bannerRepeatsThePage(banner({ tone: 'bad', action: { kind: 'yes' } }), { state: 'on' })).toBe(false)
+  it('stays for a version that can’t run and a workflow that could not move', () => {
+    expect(bannerRepeatsThePage(banner({ tone: 'bad', action: { kind: 'undo', to: 1, inUse: 2 } }), { state: 'on' })).toBe(false)
     expect(bannerRepeatsThePage(banner({ tone: 'bad' }), { state: 'on' })).toBe(false)
     expect(bannerRepeatsThePage(banner({ tone: 'bad' }), { state: 'paused' })).toBe(false)
   })

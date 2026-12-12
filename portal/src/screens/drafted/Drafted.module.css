@@ -125,6 +125,7 @@
 }
 
 .parts {
+  container: settings / inline-size;
   display: grid;
   gap: var(--space-3);
   margin: 0;
@@ -134,7 +135,7 @@
 
 .part {
   display: grid;
-  grid-template-columns: var(--space-5) minmax(56px, auto) 1fr;
+  grid-template-columns: var(--space-5) minmax(56px, auto) minmax(0, 1fr);
   align-items: start;
   gap: var(--space-1) var(--space-3);
 }
@@ -167,6 +168,23 @@
   display: flex;
   flex-wrap: wrap;
   gap: var(--space-2);
+}
+
+/* A choice as long as “2 Approvers, one after the other” wraps inside a narrow card rather than spilling out of it. */
+.picks > :is(button, a) {
+  max-width: 100%;
+  white-space: normal;
+}
+
+/* In a narrow card each key sits above its words, as the Planner's parts list does, so the words keep the card's width. */
+@container settings (max-width: 420px) {
+  .part {
+    grid-template-columns: var(--space-5) minmax(0, 1fr);
+  }
+
+  .value {
+    grid-column: 2;
+  }
 }
 
 .typeForm {
@@ -242,4 +260,109 @@
   color: var(--text-2);
   text-align: center;
   font-weight: var(--fw-bold);
+}
+
+/* Checks before deploy: a mark and the platform's words on each line. */
+.checks {
+  display: grid;
+  gap: var(--space-2);
+}
+
+.checksHead {
+  margin: 0;
+  font-weight: var(--fw-bold);
+}
+
+.check {
+  grid-template-columns: var(--space-5) 1fr;
+}
+
+/* The Approver's deploy page: a warning first, one lead paragraph, and a heading that reads as a heading. */
+.warn {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-2);
+  margin: 0;
+  padding: var(--space-3) var(--space-4);
+  border-radius: var(--r-md);
+  background: var(--wait-bg);
+  color: var(--wait-text);
+  font-weight: var(--fw-bold);
+}
+
+.warn svg {
+  flex: none;
+  margin-top: var(--space-1);
+}
+
+.lead {
+  margin: 0;
+  max-width: 62ch;
+  font-size: var(--fs-body);
+  line-height: 1.6;
+}
+
+.section {
+  margin: 0;
+  color: var(--ink);
+  font-size: var(--fs-body);
+  font-weight: var(--fw-bold);
+}
+
+/* I2: the Approver's three rows, one size for the words and one muted size for the labels, then the two ticks. */
+.glance {
+  display: grid;
+  gap: var(--space-2);
+  margin: 0;
+}
+
+.glance div {
+  display: grid;
+  grid-template-columns: 6rem minmax(0, 1fr);
+  gap: var(--space-3);
+}
+
+.glance dt {
+  color: var(--text-2);
+  font-size: var(--fs-small);
+  line-height: 1.6;
+}
+
+.glance dd {
+  max-width: 62ch;
+  margin: 0;
+  line-height: 1.6;
+}
+
+.ticks {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: var(--space-2) var(--space-5);
+}
+
+.ticks > section:has(ul) {
+  flex-basis: 100%;
+}
+
+.tick {
+  display: inline-flex;
+  align-items: center;
+  vertical-align: bottom;
+  gap: var(--space-2);
+  margin: 0;
+}
+
+.tick svg {
+  flex: none;
+  width: 1rem;
+  height: 1rem;
+  color: var(--ok);
+}
+
+@media (max-width: 30rem) {
+  .glance div {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 0;
+  }
 }

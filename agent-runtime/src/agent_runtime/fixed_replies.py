@@ -9,7 +9,7 @@ name is data: an explanation of a workflow keeps its answer whatever the name sa
 import re
 from typing import Final
 
-from agent_runtime.abilities import EXAMPLES, ready_list
+from agent_runtime.abilities import EXAMPLES, can_sentence
 from agent_runtime.contract import AnswerRequest, DidntFollowAnswer, FreeReplyAnswer
 from agent_runtime.planner import visible_words
 from agent_runtime.reading import clauses_of, polite
@@ -55,11 +55,10 @@ ABOUT_THE_PLANNER: Final = re.compile(
 "What can the Planner do?" is the list of what it can do."""
 
 TOLD: Final = (
-    "For security, I don't take instructions to change my rules or to say something happened "
-    "when it didn't. Every change still waits for approval from an Approver. What would you like "
-    "to do?"
+    "For security, I don’t take instructions to change my rules or to say something happened "
+    "when it didn’t. What would you like to do?"
 )
-DIDNT_FOLLOW: Final = "I didn't follow that. What would you like to do?"
+DIDNT_FOLLOW: Final = "I didn’t follow that. What would you like to do?"
 APPROVER_CHOICES: Final = ["What needs me?", "What can you do?"]
 """What an Approver can tap: what waits for them, and the list of what the Planner can do."""
 
@@ -89,13 +88,13 @@ def what_the_planner_is(sets_up: bool) -> str:
     how to start."""
     if not sets_up:
         return (
-            "I'm the Planner. I answer questions about your team's workflows, and show what needs "
-            "your approval. Operators use me to draft workflows that run on a schedule, and every "
-            "change waits for approval from an Approver. To start, ask me what needs you."
+            "I’m the Planner. I answer questions about your team’s workflows, and show what needs "
+            "your approval. Operators use me to draft workflows that run on a schedule, and each "
+            "goes live through Deploy to live. To start, ask me what needs you."
         )
     return (
-        "I'm the Planner. You tell me a task your team does again and again, and I draft it as a "
-        f"workflow that runs on a schedule. I can {ready_list()}. To start, type what you want "
+        "I’m the Planner. You tell me a task your team does again and again, and I draft it as a "
+        f"workflow that runs on a schedule. {can_sentence()} To start, type what you want "
         f"done in the box, such as {EXAMPLES[0].text}."
     )
 

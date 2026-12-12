@@ -28,6 +28,7 @@ from platform_api.wire import (
     FailureReason,
     FailureStage,
     Leg,
+    OwnError,
     RunOutcome,
     StepName,
     StepOutcome,
@@ -46,9 +47,17 @@ type DeniedReason = Literal[
     "out_of_order",
     "expired",
     "test_run",
+    "not_deployed",
 ]
 type WireVerdict = Literal["approve", "decline"]
-type ToldStatus = Literal["sent", "not_confirmed", "would_have_sent", "nothing_to_report"]
+type ToldStatus = Literal[
+    "sent",
+    "not_confirmed",
+    "would_have_sent",
+    "nothing_to_report",
+    "not_set_up",
+    "posted_in_practice",
+]
 
 
 class Actor(WireModel):
@@ -153,10 +162,19 @@ class WriteActionDoneData(WireModel):
     url: str | None = None
     """Where people open it: a Jira ticket's browse address, or a path in the Portal for the
     practice Jira. Events from before links have none (ADR 0035)."""
+    deployed_by: UserId | None = None
+    """Who deployed the version that made it with no approval on this run (ADR 0061). None when
+    an Approver approved it on this run, and for events from before."""
 
 
 class RunSucceededData(WireModel):
     outcome: RunOutcome
+    blocks: list[str] | None = Field(
+        default=None,
+        description="For may_have_changed, n8n's own blocks that could change or send something, "
+        "which the run ran, by their names in n8n. Null when the platform can't tell which ran, "
+        "for every other outcome, and on runs from before.",
+    )
 
 
 class RunRejectedData(WireModel):
@@ -172,6 +190,19 @@ class RunFailedData(WireModel):
     reason: FailureReason
     retryable: bool
     message: str
+    block: str | None = Field(
+        default=None,
+        description="The block the run stopped at, by its name in n8n: the block whose call the "
+        "platform refused, or the one n8n says failed. Null when no block is known, such as when "
+        "n8n never took the start, and on runs from before.",
+    )
+    own_error: OwnError | None = Field(
+        default=None,
+        description="Where n8n says the block stopped on its own error: in its code, or in one "
+        "of its settings, an expression in one included. Then the cause is inside the workflow "
+        "(ADR 0055, section 1), whether or not a retry may go. Null for any other stop, such as "
+        "an answer from where the block called, and on runs from before.",
+    )
 
 
 class RunRetriedData(WireModel):
@@ -182,6 +213,12 @@ class RunRetriedData(WireModel):
 class ExecutionLinkedData(WireModel):
     execution_id: str
     mode: str = Field(description="How n8n says the execution started, such as trigger or retry.")
+
+
+class KeyRenewedData(WireModel):
+    system: str = Field(description="As the version's deploy record names it.")
+    by: str = Field(description="Who renewed the system's key last, by name.")
+    at: datetime = Field(description="When that renewal was saved.")
 
 
 class RunSkippedData(WireModel):
@@ -210,8 +247,29 @@ class SupportReportedData(WireModel):
 
 class ToldData(WireModel):
     block: str = Field(description="The Tell block, by its name in the workflow.")
-    status: ToldStatus
+    status: ToldStatus = Field(
+        description="sent, or not_confirmed when Teams' answer didn't say. Nothing was "
+        "sent otherwise: would_have_sent in a test run, nothing_to_report, or not_set_up when the "
+        "Teams isn't connected, so the practice copy kept the notice. posted_in_practice when the "
+        "practice Teams copy shows the card, and nothing reached the real Teams."
+    )
     line: str = Field(description="What the block did, in plain words.")
+
+
+class ReadItem(WireModel):
+    key: str = Field(description="The item's own id, such as a ticket key.")
+    title: str = Field(default="", description="Its title, when it has one.")
+
+
+class ReadData(WireModel):
+    block: str = Field(description="The Read block, by its name in the workflow.")
+    found: int = Field(description="How many items it passed on.")
+    line: str = Field(description="What it found, in plain words.")
+    items: list[ReadItem] = Field(
+        default_factory=list[ReadItem],
+        description="The first items it passed on, by key and title, so the run page can list "
+        "what was found. Never more than the cap, and empty on a run from before this field.",
+    )
 
 
 class _Envelope(WireModel):
@@ -337,6 +395,14 @@ class ExecutionLinked(_Envelope):
     data: ExecutionLinkedData
 
 
+class KeyRenewed(_Envelope):
+    """A system the run's deployed version uses had its key renewed after that version was
+    deployed. A renewal pauses nothing (ADR 0061, section 4), so the run's log says it."""
+
+    kind: Literal["key_renewed"] = "key_renewed"
+    data: KeyRenewedData
+
+
 class RunSkipped(_Envelope):
     kind: Literal["run_skipped"] = "run_skipped"
     data: RunSkippedData
@@ -365,6 +431,14 @@ class SupportReported(_Envelope):
 class Told(_Envelope):
     kind: Literal["told"] = "told"
     data: ToldData
+
+
+class Read(_Envelope):
+    """What a Read block found, once its source answered. A repeat of the call, or another
+    execution of the run given the same answer, adds no line."""
+
+    kind: Literal["read"] = "read"
+    data: ReadData
 
 
 class FixStarted(_Envelope):
@@ -426,12 +500,14 @@ type ActivityEvent = Annotated[
     | RunFailed
     | RunRetried
     | ExecutionLinked
+    | KeyRenewed
     | RunSkipped
     | RunExpired
     | ExecutionResumed
     | RunLost
     | SupportReported
     | Told
+    | Read
     | FixStarted
     | FixHandoff
     | FixRound

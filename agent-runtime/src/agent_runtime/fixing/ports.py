@@ -67,6 +67,11 @@ class ScenarioResult(WireModel):
     verdict: Verdict
     step: str | None = Field(default=None, description="The block where it failed, if it did.")
     why: str | None = Field(default=None, max_length=40, description="The grader's reason code.")
+    ran: list[str] = Field(
+        default_factory=list[str],
+        max_length=200,
+        description="The blocks that ran, pinned ones left out.",
+    )
     reached: list[Reach] = Field(
         default_factory=list[str],
         max_length=200,
@@ -110,9 +115,11 @@ type NotDrafted = Literal["not_in_catalogue", "no_answer"]
 
 @dataclass(frozen=True)
 class Inside:
-    """The change stays inside the blocks named. `changed` names the blocks it changed."""
+    """The change stays inside the blocks named. `changed` names the blocks it changed, and `plan`
+    is the draft as the check read it, which is the one that goes on to be simulated and stored."""
 
     changed: tuple[str, ...]
+    plan: WorkflowPlan
 
 
 @dataclass(frozen=True)
@@ -193,6 +200,14 @@ class Revisions(Protocol):
     def store(
         self, fixed: WorkflowPlan, cause: CauseFound | None, seconds: float
     ) -> StoredRevision: ...
+
+    def keep_refused(
+        self, refused: WorkflowPlan, cause: CauseFound | None, by: FixWidening, seconds: float
+    ) -> None:
+        """Keeps the draft code's scope check refused, with the cause the Fix drafter was asked
+        to fix and how the draft widened the change, so the refusal can be checked later (P3).
+        It is never a version and never runs."""
+        ...
 
 
 @dataclass(frozen=True)

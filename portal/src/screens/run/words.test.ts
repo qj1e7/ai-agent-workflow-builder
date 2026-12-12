@@ -1,15 +1,16 @@
 import { describe, expect, it } from 'vitest'
 import { PRODUCT } from '../../shell/product'
 import rejectedView from '@contracts/fixtures/views/rejected.final.json'
-import type { ApprovalStepView, RunViewOf } from '../../api/types'
+import type { ApprovalStepView, RunOutcome, RunViewOf } from '../../api/types'
 import type { LiveRun } from './liveRun'
 import card from '@contracts/fixtures/runs/card.json'
 import failure from '@contracts/fixtures/runs/failure.json'
 import rejected from '@contracts/fixtures/runs/rejected.json'
 import success from '@contracts/fixtures/runs/success.json'
+import { BACK_TO_WORKFLOW } from './words'
 import { emptyModel, foldWire, type ChatItem, type RunModel } from './runModel'
 import { stageAnswers } from './stageAnswers'
-import { announcementOf, declinedBy, declinedNext, declinedNowWords, declinedOfSteps, declinedRecord, declinedWithNext, declineTail, feedTroubleOf, lineOf, logRowsOf, messageRowsOf, runKind, runPill, scheduleShort, speakerName, stageFactsOf, stageWords, type StageFacts } from './words'
+import { announcementOf, declinedBy, declinedNext, declinedNowWords, declinedOfSteps, declinedRecord, factsOf, declinedWithNext, declineTail, feedTroubleOf, lineOf, logRowsOf, messageRowsOf, runKind, runPill, scheduleShort, speakerName, stageFactsOf, stageWords, type StageFacts } from './words'
 
 describe('the run chat', () => {
   it('names the app by its full name', () => {
@@ -49,12 +50,32 @@ describe('a stop in the run\'s chat', () => {
 
 describe('a Tell in the run\'s chat', () => {
   const nameOf = (id: string) => id
-  const told = (line: string, bad: boolean): ChatItem => ({ kind: 'told', seq: 1, at: 0 as ChatItem['at'], line, bad })
+  const told = (line: string, bad: boolean): ChatItem => ({ kind: 'told', seq: 1, at: 0 as ChatItem['at'], line, bad, block: 'Tell the team', status: bad ? 'not_confirmed' : 'sent' })
 
   it('is the platform saying what it sent, or why nothing was, in its own words', () => {
-    const would = 'Would have posted to CODESparks Ops and emailed the team\'s list. Nothing was sent in a test run.'
+    const would = 'Would have posted to CODESparks Ops and emailed the team’s list. Nothing was sent in a test run.'
     expect(lineOf(told(would, false), nameOf, null)).toEqual({ speaker: { kind: 'platform' }, text: would, tone: 'plain' })
-    expect(lineOf(told('Not confirmed: the Tell flow answered 502. It is not sent again.', true), nameOf, null).tone).toBe('bad')
+    expect(lineOf(told('Not confirmed: Teams answered 502. It is not sent again.', true), nameOf, null).tone).toBe('bad')
+  })
+})
+
+describe('the end of a run that wrote nothing, in the run\'s chat', () => {
+  const finished = (outcome: RunOutcome, blocks: readonly string[] | null = null): ChatItem => ({ kind: 'finished', seq: 2, at: 0 as ChatItem['at'], outcome, count: 0, operation: null, blocks })
+
+  it('says nothing was written, which a Tell line before it never contradicts', () => {
+    expect(lineOf(finished('nothing_to_write'), (id) => id, null).text).toBe('Done. Changed nothing.')
+    expect(lineOf(finished('test_passed'), (id) => id, null).text).toBe('Done. Changed nothing.')
+  })
+
+  it('names n8n’s own blocks that ran and may have changed data, and never says nothing was written (walk 7, W9a open point 5)', () => {
+    const line = (blocks: readonly string[] | null) => lineOf(finished('may_have_changed', blocks), (id) => id, null)
+    expect(line(['HTTP Request', 'Code in JavaScript'])).toEqual({
+      speaker: { kind: 'app' },
+      text: 'Done. “HTTP Request” and “Code in JavaScript” ran, and they may have changed data in another system.',
+      tone: 'ok',
+    })
+    expect(line(['Create an issue']).text).toBe('Done. “Create an issue” ran, and it may have changed data in another system.')
+    expect(line(null).text, 'n8n’s record can’t say what ran').toBe('Done. The platform can’t tell which steps ran, so it may have changed data in another system.')
   })
 })
 
@@ -176,6 +197,11 @@ describe('a run followed from its own events, in the same stage words', () => {
     expect(stageAnswers(replay(success), 'Found 1.2.16.', named)).toEqual([])
   })
 
+  it('says which step of two each Approver approved, never a step’s inner label (walk 4, minor 16)', () => {
+    const decided = replay(twoYeses(success)).chat.filter((item) => item.kind === 'decided')
+    expect(decided.map((item) => lineOf(item, named, null).text)).toEqual(['Carol approved step 1 of 2.', 'Bob approved step 2 of 2.'])
+  })
+
   it('never says a declined run wrote anything', () => {
     const facts = stageFactsOf(replay(rejected))
     expect(facts.refs).toEqual([])
@@ -199,7 +225,7 @@ describe('What happened, in plain steps', () => {
     expect(rows(replay(success))).toEqual([
       '10:14:04 Checked GitHub: found 1.2.16',
       '10:14:05 Drafted 1 Jira ticket',
-      '10:14:08 Asked an Approver in Teams',
+      '10:14:08 Asked an Approver, with a notice in Teams',
       '10:20:23 Bob approved',
       '10:20:26 Created MOCK-142',
     ])
@@ -223,8 +249,8 @@ describe('What happened, in plain steps', () => {
     expect(told.join(' ')).not.toMatch(/created|Created/)
   })
 
-  it('says a stopped run stopped before anything was written', () => {
-    expect(rows(replay(failure)).at(-1)).toMatch(/The run stopped\. Nothing was written\.$/)
+  it('says a stopped run stopped, and leaves what was written to the troubleshooter’s Affected line', () => {
+    expect(rows(replay(failure)).at(-1)).toMatch(/The run stopped\.$/)
   })
 
   it('reads a card run’s releases and its drafted ticket the same way', () => {
@@ -240,7 +266,7 @@ describe('the agents’ own words, for support', () => {
     expect(messages(replay(success))).toEqual([
       '10:14:02 Planner: Please check LangGraph for new releases.',
       '10:14:05 Version checker: LangGraph has a new release: 1.2.16. I suggest one ticket.',
-      "10:14:05 Planner: Agreed. I'll draft one ticket for an Approver to check.",
+      "10:14:05 Planner: Agreed. I’ll draft one ticket for an Approver to check.",
     ])
   })
 
@@ -262,9 +288,18 @@ describe('the stage words, one function for the row, the banner, the strip and R
 
   it('says why a run stopped in the troubleshooter’s sentence from the platform, as a phrase', () => {
     expect(stage({ state: 'failed', whyStopped: 'An agent could not finish its work.' })).toBe('An agent could not finish its work')
-    expect(stage({ state: 'failed', whyStopped: "The workflow has no Start from the Portal block, so the Portal couldn't start it." })).toBe(
-      "The workflow has no Start from the Portal block, so the Portal couldn't start it",
+    expect(stage({ state: 'failed', whyStopped: "The workflow has no Start from the Portal block, so the Portal couldn’t start it." })).toBe(
+      "The workflow has no Start from the Portal block, so the Portal couldn’t start it",
     )
+  })
+
+  it('says a stopped test run is a test run, in the words and the pill', () => {
+    expect(stage({ state: 'failed', test: true, whyStopped: 'A step in the workflow engine failed.' })).toBe('Test run stopped: a step in the workflow engine failed')
+    expect(stage({ state: 'failed', test: true, whyStopped: 'GitHub didn’t answer.' })).toBe('Test run stopped: GitHub didn’t answer')
+    expect(stage({ state: 'failed', test: true, whyStopped: 'GitHub didn’t answer.' })).toBe('Test run stopped: GitHub didn’t answer')
+    expect(stage({ state: 'failed', test: true })).toBe('Test run stopped')
+    expect(runPill(factsOf('failed', { test: true })).label).toBe('Test run stopped')
+    expect(runPill(factsOf('failed')).label).toBe('Stopped')
   })
 
   it('says only Stopped when the platform has not said why, and never guesses from the reason code', () => {
@@ -282,11 +317,20 @@ describe('the stage words, one function for the row, the banner, the strip and R
     expect(stage({ state: 'acting', count: 2, tickets: false })).toBe('Writing the changes')
   })
 
-  it('says what a finished run wrote and who said yes, and says so when nothing was new', () => {
+  it('names no ticket, and no write, for a run that is past its yes with nothing proposed to write', () => {
+    expect(stage({ state: 'acting', count: 0, writes: false })).toBe('Running')
+    expect(stage({ state: 'acting', count: 0, tickets: false, writes: false })).toBe('Running')
+  })
+
+  it('says what a finished run wrote and who said yes, and only that there was nothing to write when it wrote nothing', () => {
     expect(stage({ count: 1, approvedBy: ['bob'] })).toBe('1 ticket created, approved by Bob')
     expect(stage({ count: 2, approvedBy: ['bob', 'alice'] })).toBe('2 tickets created, approved by Bob and Alice')
     expect(stage({ count: 1, tickets: false })).toBe('1 change written')
-    expect(stage({ count: 0 })).toBe('Nothing new to write')
+    expect(stage({ count: 0 }), 'a run that wrote nothing may still have found something (walk 7, S3-09)').toBe('Changed nothing')
+  })
+
+  it('says a run whose own n8n blocks ran may have changed data, never that there was nothing to write', () => {
+    expect(stage({ count: 0, outcome: 'may_have_changed' })).toBe('May have changed data in another system')
   })
 
   it('says a declined run wrote nothing, and never says created', () => {
@@ -295,8 +339,8 @@ describe('the stage words, one function for the row, the banner, the strip and R
   })
 
   it('says a test run passed and wrote nothing, never that it is done or found nothing new', () => {
-    expect(stage({ outcome: 'test_passed' })).toBe('Test run passed up to the approval step. Nothing was written.')
-    expect(stage({ outcome: 'nothing_to_write', test: true })).toBe('Test run passed. There was nothing new to write.')
+    expect(stage({ outcome: 'test_passed' }), 'a test run of a workflow with no Ask an Approver step reaches none (walk 4, major 1)').toBe('Test run passed. Changed nothing.')
+    expect(stage({ outcome: 'nothing_to_write', test: true })).toBe('Test run passed. Changed nothing.')
     expect(runPill({ ...base, outcome: 'test_passed' })).toEqual({ label: 'Test run passed', tone: 'ok' })
     expect(runPill({ ...base, outcome: 'nothing_to_write', test: true })).toEqual({ label: 'Test run passed', tone: 'ok' })
   })
@@ -304,7 +348,7 @@ describe('the stage words, one function for the row, the banner, the strip and R
   it('reads a test run’s outcome from its own events', () => {
     const end = { run_id: 'run_01JB8', seq: 9, ts: '2026-11-03T02:14:06Z', actor: { kind: 'platform', id: 'platform', display: 'Platform' }, summary: '', kind: 'run_succeeded', data: { outcome: 'test_passed' } }
     const passed = foldWire(emptyModel, [...success.slice(0, 8), end], 'run_01JB8')
-    expect(stageWords(stageFactsOf(passed), (id) => id)).toBe('Test run passed up to the approval step. Nothing was written.')
+    expect(stageWords(stageFactsOf(passed), (id) => id)).toBe('Test run passed. Changed nothing.')
   })
 
   it('has one pill for each run state, in the sketch’s words', () => {
@@ -312,7 +356,7 @@ describe('the stage words, one function for the row, the banner, the strip and R
     expect(runPill({ ...base, state: 'working' })).toEqual({ label: 'Running', tone: 'new' })
     expect(runPill({ ...base, state: 'awaiting_approval' })).toEqual({ label: 'Waiting for approval', tone: 'wait' })
     expect(runPill({ ...base, count: 1 })).toEqual({ label: 'Done', tone: 'ok' })
-    expect(runPill(base)).toEqual({ label: 'Nothing new', tone: 'quiet' })
+    expect(runPill(base), 'a run that ran to the end and wrote nothing is done too (walk 7, S3-09)').toEqual({ label: 'Done', tone: 'ok' })
     expect(runPill({ ...base, state: 'rejected' })).toEqual({ label: 'Declined', tone: 'quiet' })
   })
 })
@@ -327,11 +371,11 @@ describe('a schedule in few words', () => {
 
 describe('a read in the plain steps', () => {
   const at = Date.parse('2026-11-25T02:00:00Z') as ChatItem['at']
-  const read = (seq: number, over: Partial<Extract<ChatItem, { kind: 'checked' }>>): ChatItem => ({ kind: 'checked', seq, at, newest: null, problem: null, reason: null, source: 'GitHub', software: null, ...over })
+  const read = (seq: number, over: Partial<Extract<ChatItem, { kind: 'checked' }>>): ChatItem => ({ kind: 'checked', seq, at, newest: null, problem: null, reason: null, source: 'GitHub', software: null, state: null, ...over })
   const texts = (items: ChatItem[]) => logRowsOf(items, named, QUICK).map((row) => row.text)
 
   it('says a read that failed was not read, and why, and never that no release was found', () => {
-    expect(texts([read(1, { software: 'fastapi/fastapi', problem: 'GitHub answered 404 Not Found.' })])).toEqual(['Couldn’t read fastapi/fastapi on GitHub: GitHub answered 404 Not Found.'])
+    expect(texts([read(1, { software: 'fastapi/fastapi', problem: 'GitHub couldn’t find that repository, or its key can’t see it.' })])).toEqual(['Couldn’t read fastapi/fastapi on GitHub: GitHub couldn’t find that repository, or its key can’t see it.'])
   })
 
   it('says a read that worked but could not be checked was not checked, with its reason, never not read', () => {
@@ -340,7 +384,7 @@ describe('a read in the plain steps', () => {
 
   it('names the right source: npm, Maven Central or GitHub', () => {
     expect(texts([read(1, { source: 'npm', software: 'Express', newest: '5.1.0' })])).toEqual(['Checked npm: found 5.1.0'])
-    expect(texts([read(1, { source: 'Maven Central', software: 'Guava', problem: 'Maven Central answered 503 Service Unavailable.' })])).toEqual(['Couldn’t read Guava on Maven Central: Maven Central answered 503 Service Unavailable.'])
+    expect(texts([read(1, { source: 'Maven Central', software: 'Guava', problem: 'Maven Central had a problem.' })])).toEqual(['Couldn’t read Guava on Maven Central: Maven Central had a problem.'])
   })
 
   it('names each software when the run read more than one, and says nothing of the name when it read one', () => {
@@ -351,6 +395,12 @@ describe('a read in the plain steps', () => {
 
   it('says a read that found no stable release as that', () => {
     expect(texts([read(1, { software: 'fastapi/fastapi' })])).toEqual(['Checked GitHub: no stable releases found'])
+  })
+
+  it('never says a release that isn’t newer than our version as if it were found new (walk 10, minor 10)', () => {
+    expect(texts([read(1, { software: 'LangGraph', newest: '1.2.25', state: 'up_to_date' })])).toEqual(['Checked GitHub: newest is 1.2.25, not newer than ours'])
+    expect(texts([read(1, { software: 'LangGraph', newest: '1.2.25', state: 'starting_point' })])).toEqual(['First check: newest on GitHub is 1.2.25. Later checks look for newer ones.'])
+    expect(texts([read(1, { software: 'LangGraph', newest: '1.2.26', state: 'behind' })])).toEqual(['Checked GitHub: found 1.2.26'])
   })
 })
 
@@ -366,10 +416,17 @@ describe('what the live region speaks', () => {
   it('speaks what the platform did, with who says it', () => {
     const asked = asOf(replay(success), 'asked')
     if (!asked) throw new Error('the fixture asks')
-    expect(announcementOf(asked, named, null)).toBe('Approval gate: Asked for approval in Teams, in CODESparks Ops. Nothing is written until an Approver approves.')
+    expect(announcementOf(asked, named, null)).toBe('Approval gate: Asked for approval in Teams, in CODESparks Ops. An Approver decides in the Portal, and nothing is written until then.')
   })
 
   it('has nothing to say before anything arrives', () => {
     expect(announcementOf(undefined, named, null)).toBeNull()
+  })
+})
+
+
+describe('the run page’s back link (W16h B12)', () => {
+  it('does not repeat the workflow name that the title already shows', () => {
+    expect(BACK_TO_WORKFLOW).toBe('Back to the workflow')
   })
 })

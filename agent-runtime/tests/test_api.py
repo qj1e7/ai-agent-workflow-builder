@@ -8,6 +8,7 @@ from typing import Any, cast
 
 import httpx
 import pytest
+from fastapi.routing import APIRoute
 from fastapi.testclient import TestClient
 from langchain_core.language_models import BaseChatModel
 from langchain_core.language_models.fake_chat_models import GenericFakeChatModel
@@ -28,6 +29,7 @@ from agent_runtime.contract import (
     ConnectRequest,
     ConnectResult,
     FoundModel,
+    GitHubWorking,
     ModelAccess,
     ModelTestPassed,
     ModelTestResult,
@@ -45,7 +47,7 @@ from agent_runtime.summary import (
     model_factory,
 )
 from agent_runtime.version_checker import VersionChecker
-from tests.fakes import FakeClock, FakeSource, langgraph_tags
+from tests.fakes import FakeClock, FakeSource, github_from, langgraph_tags
 
 KEY = "test-agent-key-not-a-secret"
 ORIGIN = "http://platform-api:8000"
@@ -70,7 +72,7 @@ def make_runtime(source: FakeSource | None = None, posts: Posts | None = None) -
     clock = FakeClock()
     callbacks = HttpCallbacks(transport=httpx.MockTransport(posts or Posts()))
     checker = VersionChecker(
-        source or FakeSource(langgraph_tags()), TemplateSummarizer(), sleep=clock.sleep
+        github_from(source or FakeSource(langgraph_tags())), TemplateSummarizer(), sleep=clock.sleep
     )
     return Runtime(checker=checker, planner=FixedPlanner(), clock=clock, callbacks=callbacks)
 
@@ -263,28 +265,35 @@ def test_a_malformed_task_is_refused_before_anything_runs():
 def test_settings_default_to_the_public_api_and_no_model():
     settings = Settings.from_env(BASE_ENV)
     assert settings.github_api_base == "https://api.github.com"
-    assert settings.github_token is None
     assert settings.summary_model is None
     assert settings.model_base_url is None
     assert settings.model_api_key is None
     assert isinstance(build_runtime(settings).checker, VersionChecker)
 
 
-def test_a_github_token_with_a_trailing_newline_is_kept_without_it():
-    settings = Settings.from_env({**BASE_ENV, "GITHUB_TOKEN": "ghp_example\n"})
-    assert settings.github_token == "ghp_example"
+def test_the_runtime_reads_github_with_no_token_of_its_own(monkeypatch: pytest.MonkeyPatch):
+    """The Fable review of DG13, minor 5. The Planner's software search shows tags in chat, and no
+    record or Systems card names a token the runtime holds, so it reads public GitHub only: a
+    GITHUB_TOKEN still set is never sent, and the connection check says no token is used."""
+    sent: list[tuple[str, str | None]] = []
 
+    def answer(request: httpx.Request) -> httpx.Response:
+        sent.append((request.url.path, request.headers.get("authorization")))
+        return httpx.Response(200, json={"items": [], "total_count": 0})
 
-def test_a_blank_github_token_means_no_token():
-    assert Settings.from_env({**BASE_ENV, "GITHUB_TOKEN": " \n"}).github_token is None
+    client = httpx.Client
+    monkeypatch.setattr(
+        httpx,
+        "Client",
+        lambda **options: client(**{"transport": httpx.MockTransport(answer), **options}),
+    )
+    runtime = build_runtime(Settings.from_env({**BASE_ENV, "GITHUB_TOKEN": "ghp_example"}))
 
-
-@pytest.mark.parametrize("token", ["ghp_tökén", "ghp_two words", "ghp_a\nb"])
-def test_a_github_token_that_cannot_be_sent_is_refused_without_quoting_it(token: str):
-    with pytest.raises(SettingsError) as refused:
-        Settings.from_env({**BASE_ENV, "GITHUB_TOKEN": token})
-    assert "GITHUB_TOKEN" in str(refused.value)
-    assert token not in str(refused.value)
+    assert runtime.github.check() == GitHubWorking(using_token=False)
+    assert runtime.finder is not None
+    runtime.finder.find("a tool nobody lists", ".*")
+    assert {path for path, _ in sent} == {"/rate_limit", "/search/repositories"}
+    assert {key for _, key in sent} == {None}
 
 
 def test_settings_read_the_environment():
@@ -292,14 +301,12 @@ def test_settings_read_the_environment():
         {
             **BASE_ENV,
             "GITHUB_API_BASE": "http://mock-github:8200",
-            "GITHUB_TOKEN": "ghp_example",
             "AGENT_SUMMARY_MODEL": "openai:gpt-4o-mini",
             "AGENT_MODEL_BASE_URL": "https://gateway.example",
             "AGENT_MODEL_API_KEY": "sk-example",
         }
     )
     assert settings.github_api_base == "http://mock-github:8200"
-    assert settings.github_token == "ghp_example"
     assert settings.summary_model == "openai:gpt-4o-mini"
     assert settings.model_base_url == "https://gateway.example"
     assert settings.model_api_key == "sk-example"
@@ -511,6 +518,30 @@ def test_the_right_key_runs_the_task():
 def test_a_bad_key_is_refused_before_the_body_is_read():
     client = without_key(make_app(FakeSource(langgraph_tags()), Posts()))
     assert client.post("/v1/tasks", json={}).status_code == 401
+
+
+OPEN = {"/healthz", "/v1/agents", "/openapi.json", "/docs", "/docs/oauth2-redirect", "/redoc"}
+"""What answers without the key: the health check, the static card list and FastAPI's docs."""
+
+
+def test_every_other_route_refuses_a_caller_without_the_key():
+    """On Container Apps a block in n8n can reach this app through the environment's shared
+    ingress by writing its name in a Host header, so being on the network must grant nothing
+    (DG-NET). A route added without the key fails here."""
+    app = create_app(SETTINGS, make_runtime(FakeSource(langgraph_tags()), Posts()))
+    client = TestClient(app)
+    routes = [
+        (method, route.path)
+        for route in app.routes
+        if isinstance(route, APIRoute) and route.path not in OPEN
+        for method in sorted(route.methods or ())
+    ]
+    assert len(routes) >= 10
+    answers = {
+        (method, path): client.request(method, path.replace("{", "").replace("}", "")).status_code
+        for method, path in routes
+    }
+    assert {route: code for route, code in answers.items() if code != 401} == {}
 
 
 @pytest.mark.parametrize("path", ["/healthz", "/v1/agents"])

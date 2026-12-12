@@ -1,5 +1,6 @@
-"""What the draft card, its questions and the set-up approval page read of a drafted workflow
-(ADR 0051): the wire models, and each setting in code's words for whoever reads it. Pure."""
+"""What the draft card, its questions and the deploy approval page read of a drafted workflow
+(ADR 0051, ADR 0061): the wire models, and each setting in code's words for whoever reads it.
+Pure."""
 
 from collections.abc import Mapping, Sequence
 from datetime import datetime
@@ -7,13 +8,13 @@ from typing import Final, Literal
 
 from pydantic import Field
 
+from platform_api.builder.checks_before_deploy import Check
 from platform_api.builder.drafted_settings import Asking, How, SettingNow, asking, shown
 from platform_api.builder.explain import Segment, WorkflowExplained, segments
-from platform_api.builder.models import N8nBlockView
+from platform_api.builder.models import ApprovalStepView, N8nBlockView
+from platform_api.builder.place_links import LINKED
 from platform_api.builder.simulation_views import SimulationView
 from platform_api.builder.workflow_report import (
-    HIDDEN,
-    KEY_SHAPE,
     DraftSetting,
     Filled,
     Guessed,
@@ -21,17 +22,24 @@ from platform_api.builder.workflow_report import (
     Words,
     quoted,
 )
-from platform_api.orchestration import DrafterFacts, SetUpDeclineReason
+from platform_api.orchestration import HIDDEN, KEY_SHAPE, DeployDeclineReason, DrafterFacts
 from platform_api.shared import UserId
 from platform_api.wire import WireIn, WireModel
 
-type DraftedState = Literal["drafting", "not_drafted", "draft", "waiting", "approved", "declined"]
+type DraftedState = Literal[
+    "drafting", "not_drafted", "draft", "waiting", "deploying", "deployed", "declined", "discarded"
+]
+type ListedState = Literal["drafting", "draft", "waiting", "deploying", "declined"]
 
 
 class DraftedApprovalView(WireModel):
     approval_id: str
-    link: str = Field(description="The set-up approval page, as the Teams card opens it.")
-    status: Literal["waiting", "approved", "declined", "expired", "replaced"]
+    link: str = Field(description="The deploy approval page, as the Teams card opens it.")
+    status: Literal["waiting", "approved", "declined", "expired", "replaced", "withdrawn"] = Field(
+        description="expired when nobody answered in time, replaced by a newer revision, "
+        "withdrawn when the drafted workflow was discarded or deployed with approval off. None of "
+        "the three went live."
+    )
     sent_by: str
     sent_at: datetime
     expires_at: datetime | None
@@ -43,20 +51,120 @@ class DraftedApprovalView(WireModel):
     )
 
 
-class DraftedSetUpView(WireModel):
-    state: Literal["setting_up", "set_up", "failed", "refused"] = Field(
-        description="setting_up until n8n holds it. set_up once it is a Draft on Workflows. "
-        "failed when n8n didn't take it, which an Operator can try again. refused when it "
-        "changed since it was approved, or no longer passes the check, which only a new approval "
-        "fixes."
+class DeployView(WireModel):
+    """One press of Deploy to live (ADR 0061), as its deploy record keeps it."""
+
+    deploy_id: str
+    state: Literal[
+        "pressed",
+        "waiting",
+        "approved",
+        "approval_off",
+        "moved",
+        "tested",
+        "on",
+        "test_failed",
+        "failed",
+        "declined",
+        "withdrawn",
+        "expired",
+    ] = Field(
+        description="pressed until its approval is sent; waiting for an Approver; approved, or "
+        "approval_off when the switch was off at the press; moved into the platform's n8n; tested "
+        "once the real test run passed; on once it is live. It ends test_failed when the test run "
+        "didn't pass, failed when n8n or today's check refused it, declined, withdrawn or expired. "
+        "Nothing went live in any of those."
     )
-    use_case_id: str | None = Field(description="The workflow it is now. Null until set up.")
-    words: str | None = Field(description="Why not, in words to show.")
+    approval: Literal["asked", "off", "before_adr_0061"] = Field(
+        description="asked: an Approver decides or decided. off: approval was off at the press. "
+        "before_adr_0061: it went live before Deploy to live, with no Approver on record."
+    )
+    pressed_by: str = Field(description="The name of the person who pressed Deploy to live.")
+    approved_by: str | None = Field(description="The Approver's name, once approved.")
+    approval_off_by: str | None = Field(
+        description="Who turned approval off, when it was off at the press."
+    )
+    use_case_id: str | None = Field(
+        description="The workflow on Workflows, once it is in the platform's n8n."
+    )
+    words: str | None = Field(
+        description="Why it ended as it did, in words to show: the decline's reason, or why the "
+        "test run or n8n didn't take it."
+    )
+    stuck: bool = Field(
+        description="n8n didn't answer after every try, so pressing Deploy to live tries again."
+    )
+
+
+class DeploySystemView(WireModel):
+    system: str
+    address: str | None = Field(
+        description="Where the platform's key for it points. Null if unset."
+    )
+    account: str | None = Field(description="The account the key signs in as, when known.")
+    renewed_by: str | None = Field(
+        default=None,
+        description="Who renewed the system's key last, by name. A renewal pauses nothing, so "
+        "the Approver reads it here. Null when nobody has renewed it.",
+    )
+    renewed_at: datetime | None = Field(default=None, description="When that renewal was saved.")
+    practice: bool = Field(
+        default=False,
+        description="True when the address is the platform's own practice copy of the system, "
+        "so a page says so in words and shows no address.",
+    )
+    said: str | None = Field(
+        default=None,
+        description="For a Tell's place, where its posts go in the page's words, such as "
+        '"Teams, through flow …a1b2" (ADR 0063, section 4). Its address and account are '
+        "then null. Null for any other system.",
+    )
+
+
+class DeployWriteView(WireModel):
+    block: str
+    asked: bool = Field(description="Every path to it passes an Ask an Approver step.")
+    words: str = Field(
+        description="What follows the write's quoted name in one sentence: waits for an Approver "
+        "on each run, or skips the Ask an Approver step on some paths. For a trigger that "
+        "registers itself in its system, starts runs from <system> and registers itself there."
+    )
+
+
+type AfterYes = Literal["approved", "testing", "live", "test_failed", "ended"]
+
+
+class AfterYesView(WireModel):
+    """Where a fix or a change stands once an Approver said yes, from its own record, in the
+    words the workflow's page or the run's page shows for the same state."""
+
+    state: AfterYes = Field(
+        description="approved until its test run starts: a change's starts on its own, a fix's "
+        "once an Operator turns the workflow back on. testing while the test run, which writes "
+        "nothing, tries it. live once it passed. test_failed when it didn't pass, so it never went "
+        "live and the workflow stays as it was. ended when it was dropped."
+    )
+    words: str
 
 
 class DraftChoiceView(WireModel):
     value: str = Field(description="Send it back as the answer's choice.")
     label: str
+
+
+class PlaceChoicesOut(WireModel):
+    """A set-up card input's pick list (DG15): the team's own places first, then each other one
+    the system's key can see, by the system's own names."""
+
+    kind: Literal["github_repo", "confluence_page"]
+    choices: list[DraftChoiceView] = Field(
+        description="A repository's value and label are owner/name. A Confluence page's value is "
+        "its id and its label its title. Empty when there are none."
+    )
+    why_short: str | None = Field(
+        description="Why some may be missing: the system's own words when it didn't answer. Null "
+        "when it answered, or nobody added it, when only the team's own are offered."
+    )
 
 
 class DraftSettingView(WireModel):
@@ -93,20 +201,91 @@ class DraftSettingView(WireModel):
         description="Why it can't be answered now, as for a write key, which comes in a later "
         "step. It then has no choices."
     )
-
-
-class DraftedInN8nView(WireModel):
-    by: UserId
-    by_name: str
-    since: datetime
-    revision: int = Field(description="The revision that was opened in n8n.")
-    editor_url: str | None = Field(
-        description="Where it is in n8n's editor, for the person who has it open. Null for "
-        "anyone else, or when the editor's address isn't set."
+    how: Literal["words", "chose", "typed", "n8n", "default", "link"] | None = Field(
+        description="How its value was given. default is a team default, which the card shows in "
+        "its one Defaults row. link is a pasted link. Null while needed or guessed by the drafter."
+    )
+    name: str | None = Field(
+        description="The system's own name for the value, as a Confluence page's title or a Jira "
+        "project's name. Null when the platform knows none."
+    )
+    linkable: bool = Field(
+        description="Its question takes Paste a link: a Jira project, a Confluence page or a "
+        "GitHub repository."
     )
 
 
-type RefinementState = Literal["offered", "refining", "refined", "unchanged", "gave_up"]
+class CheckView(WireModel):
+    """One line of Checks before deploy (DG14), read against the real system, read only."""
+
+    state: Literal["passed", "not_found", "not_added", "not_working", "no_answer"]
+    words: str
+    system: str = Field(description="As the workflow report names it, as Slack.")
+    system_id: str | None = Field(
+        description="The system on Settings, Systems whose form adds or fixes it, for an "
+        "Operator, as slack. Null when the form can't help."
+    )
+    setting: str | None = Field(
+        description="The setting whose place it checks. A place not found is fixed by picking "
+        "one of that setting's choices, or pasting a link."
+    )
+
+
+def check_views(checks: Sequence[Check]) -> list[CheckView]:
+    return [
+        CheckView(
+            state=c.state,
+            words=c.words,
+            system=c.system,
+            system_id=c.system_id,
+            setting=c.setting,
+        )
+        for c in checks
+    ]
+
+
+class DraftedInN8nView(WireModel):
+    """A draft's copy open for editing in the sandbox n8n, in its person's own space there (ADR
+    0058, decision 3). Nothing changes the drafted workflow, or makes its copy again, until they
+    press Done."""
+
+    by: UserId
+    by_name: str
+    since: datetime
+    revision: int = Field(description="The revision that was opened in the sandbox n8n.")
+    editor_url: str | None = Field(
+        description="Where the copy is in the sandbox n8n's editor, for the person who has it "
+        "open. Null for anyone else, or when the editor's address isn't set."
+    )
+
+
+type SandboxState = Literal[
+    "building", "built", "refused", "not_answered", "removed", "unavailable"
+]
+
+
+class DraftedSandboxView(WireModel):
+    """The newest revision's copy in the sandbox n8n, where drafts are built and changed (ADR
+    0058). The builder's revision stays the record, and its copy is made again whenever it is
+    missing. The card's words for each state wait for the team lead's OK (point 9)."""
+
+    state: SandboxState = Field(
+        description="building: asked for, with no answer yet. built: the sandbox n8n took it, "
+        "and its read-back matched the revision. refused: n8n refused it or kept something "
+        "else, with findings. not_answered: the sandbox didn't answer, so it is asked again when "
+        "someone next reads the drafted workflow. removed: its version moved to the platform's "
+        "n8n, so the copy went. unavailable: there is no sandbox n8n here, so the card says "
+        "nothing about it."
+    )
+    workflow_id: str | None = Field(description="The copy's id in the sandbox n8n, once built.")
+    findings: list[str] = Field(description="n8n's words, when refused.")
+    sent_back: bool = Field(
+        description="When refused: n8n's words went back to the drafter once already for this "
+        "drafted workflow, so none go back on their own again and these stay as advice."
+    )
+
+
+type RefinementState = Literal["offered", "off", "refining", "refined", "unchanged", "gave_up"]
 
 
 class RefinementRoundView(WireModel):
@@ -125,7 +304,8 @@ class RefinementView(WireModel):
 
     state: RefinementState = Field(
         description="offered: an Operator can start it, as a case failed or no case reached a "
-        "block. refining: under way. refined: a new revision, checked again. unchanged: every "
+        "block. off: it would be offered, but it isn't turned on here, as said. refining: under "
+        "way. refined: a new revision, checked again. unchanged: every "
         "case passed, so nothing changed. gave_up: it ended with no refined draft, with said."
     )
     said: str = Field(description="What happened, in words to show.")
@@ -145,16 +325,24 @@ class DraftedWorkflowView(WireModel):
     )
     made_by: Literal["drafter", "answer", "n8n", "refined"] = Field(
         description="How the newest revision was made: by the drafter, by code from an answer, "
-        "read back from n8n, or refined on practice systems."
+        "by a person in the sandbox n8n (read back by Done, or the start of Build it in the "
+        "sandbox), or refined on practice systems."
     )
     name: str | None = Field(description="The plan's name. Null until the first plan.")
     state: DraftedState = Field(
-        description="drafting while the drafter works; not_drafted with said; draft until it is "
-        "sent; waiting for approval; approved; declined. An approval that expired or was replaced "
-        "leaves it a draft."
+        description="drafting while the drafter works; not_drafted with said; draft until Deploy "
+        "to live is pressed; waiting for an Approver; deploying while it moves, is tested and "
+        "turned on; deployed once it is on; declined; discarded by its drafter, which takes it off "
+        "every list for good. A deploy that expired, was withdrawn or whose test failed leaves it "
+        "a draft, with deploy saying why."
     )
     words: str = Field(description="The words this revision was drafted from.")
     said: str | None = Field(description="Why it wasn't drafted, in words to show.")
+    instead: str | None = Field(
+        default=None,
+        description="When it wasn't drafted, a task the drafter could draft in its place, in the "
+        "person's kind of words, for a chip that sends it to the Planner. Null when it named none.",
+    )
     started_at: datetime
     blocks: list[N8nBlockView] = Field(description="Its blocks in the order a run meets them.")
     report: WorkflowExplained | None = Field(
@@ -162,9 +350,14 @@ class DraftedWorkflowView(WireModel):
         "drafted."
     )
     needed: int = Field(description="The settings still needed, write keys included.")
-    flags: int = Field(
-        description="The flags the check found, leaving out what a setting still needed causes, "
-        "which its question covers."
+    risky: int = Field(
+        description="How many things look risky: the report's risk notes, which never stop it "
+        '(ADR 0061, section 5). The card reads "3 things look risky." or "Nothing looks '
+        'risky."'
+    )
+    approval_steps: list[ApprovalStepView] = Field(
+        description="One for each of our writes, in the revision's order, with whether an Ask an "
+        "Approver step stands before it on every path. Empty when it writes nothing."
     )
     settings: list[DraftSettingView] = Field(
         description="Every setting, in the plan's order, then the write keys and the Approvers."
@@ -178,24 +371,44 @@ class DraftedWorkflowView(WireModel):
         "channel typed there that the platform can't post in, in words to show on the card."
     )
     in_n8n: DraftedInN8nView | None = Field(
-        description="Who has it open in their own n8n space, without its keys. Done in n8n reads "
-        "it back as a new revision."
+        description="Who has its copy open in their own space in the sandbox n8n, without the "
+        "platform's keys. Done in n8n reads it back as a new revision."
     )
     can_edit_in_n8n: bool = Field(
-        description="Whether Edit in n8n works for this person now: an Operator with n8n access, "
-        "on a draft nobody has open in n8n."
+        description="Whether Edit in n8n shows for this person now: an Operator with n8n access, "
+        "where a sandbox n8n with its editor is linked, on the newest revision of a draft that "
+        "nobody has open and no approval waits for, once its copy is built there. False, and "
+        "hidden, where there is no sandbox n8n."
     )
-    can_send: bool
-    why_not_send: str | None = Field(
-        description="Why Turn on can't ask for the one-time check now, in words shown in its place."
+    can_deploy: bool = Field(
+        description="Whether Deploy to live shows for this person now: on a draft with nothing "
+        "needed and no stop, risk notes or not, or, with approval off, on one still waiting for an "
+        "Approver, which the press withdraws."
+    )
+    can_discard: bool = Field(
+        description="Whether Discard shows for this person now: only the Operator who drafted it, "
+        "while it is a draft, waits for approval or was declined, and nobody has it open in the "
+        "sandbox. Discarding withdraws an approval still waiting."
+    )
+    why_not_deploy: str | None = Field(
+        description="Why Deploy to live can't be pressed now, in words shown in its place."
+    )
+    checks: list[CheckView] = Field(
+        default_factory=list[CheckView],
+        description="Checks before deploy, on a draft: one line for each place it names and each "
+        "system n8n's own blocks use. Deploy to live waits until every line passes, and until "
+        "then why_not_deploy reads Fix N checks first.",
     )
     replaced_waiting: bool = Field(
-        description="This revision replaced a set-up approval that was still waiting."
+        description="This revision replaced a deploy approval that was still waiting."
     )
     approval: DraftedApprovalView | None = Field(
-        description="This revision's set-up approval, once sent."
+        description="This revision's deploy approval, once sent."
     )
-    set_up: DraftedSetUpView | None = Field(description="Its set-up, once approved.")
+    deploy: DeployView | None = Field(description="This revision's newest Deploy to live.")
+    approval_off: bool = Field(
+        description="The approval switch is off, so Deploy to live goes live at once."
+    )
     simulation: SimulationView | None = Field(
         description="The newest revision tried on practice systems. Null while drafting or when "
         "not drafted. Waiting while a setting is still needed."
@@ -206,15 +419,48 @@ class DraftedWorkflowView(WireModel):
         "section 7): offered to an Operator, under way, refined, or given up with why. Null when "
         "there is nothing to refine, or refining isn't turned on here.",
     )
+    sandbox: DraftedSandboxView | None = Field(
+        default=None,
+        description="The newest revision's copy in the sandbox n8n (ADR 0058). Null while "
+        "drafting or when not drafted.",
+    )
+    moved_revision: int | None = Field(
+        default=None,
+        description="While a deploy left its workflow a draft in the platform's n8n, the revision "
+        "that workflow holds, which the workflow's page draws. A newer revision goes into the same "
+        "workflow at Deploy to live (W16h A1). Null otherwise.",
+    )
 
 
-class FixChangeView(WireModel):
-    """One value the fix changed, from the stopped version to the fixed one, as data."""
+class DraftedItemView(WireModel):
+    """A drafted workflow not in the platform's n8n yet, as Workflows lists it, so it can be found
+    again once the chat that made it is gone."""
 
-    block: str
-    parameter: str = Field(description="The parameter's path in the block, as a.b.")
-    before: str | None
-    after: str | None
+    drafted_id: str
+    use_case_id: str = Field(
+        description="The workflow it becomes once deployed. Its Sticky Note in n8n links to "
+        "/workflows/{use_case_id}, which opens this draft until then."
+    )
+    name: str | None = Field(description="The plan's name. Null until the first plan.")
+    state: ListedState = Field(
+        description="As the draft card reads it. deploying until n8n takes it, when it moves to "
+        "Workflows."
+    )
+    in_n8n: bool = Field(description="Someone has it open in their own space in the sandbox n8n.")
+    saved_at: datetime = Field(description="When its newest revision was asked for.")
+    sent_at: datetime | None = Field(
+        description="When Deploy to live was pressed, while it waits for an Approver."
+    )
+    declined_by: str | None = Field(
+        default=None,
+        description="The Approver who declined its deploy, by name, while its state is declined. "
+        "A declined draft is still a draft, which its maker may change, deploy again or discard.",
+    )
+    reason: str | None = Field(default=None, description="The reason they gave.")
+
+
+class DraftedListView(WireModel):
+    drafted: list[DraftedItemView] = Field(description="The newest saved first.")
 
 
 class FixScenarioView(WireModel):
@@ -227,8 +473,21 @@ class FixScenarioView(WireModel):
     why: str | None = Field(description="How a failed run ended, as code read it.")
 
 
+class FixApproversView(WireModel):
+    """An Ask an Approver step whose Approver count the fix changes, as each version lays it
+    out. A fix may raise it and never lowers it."""
+
+    step: str
+    before: int
+    after: int
+
+
 type FixCheck = Literal[
-    "inside_the_failed_part", "every_scenario_passed", "safety_check", "settings_unchanged"
+    "inside_the_failed_part",
+    "every_scenario_passed",
+    "safety_check",
+    "settings_unchanged",
+    "approvers_kept",
 ]
 
 
@@ -236,6 +495,20 @@ class FixCheckView(WireModel):
     check: FixCheck
     passed: bool
     words: str = Field(description="What code checked, in code's own words.")
+
+
+class FixOfAChangeView(WireModel):
+    """The change a fix starts from, when its deploy's test run didn't pass (ADR 0055, amended 6
+    Dec 2026). The page leads with what differs from the version in use: the change's edits here,
+    then the fix's part, which the fix's own changes mark."""
+
+    change_id: str
+    words: str = Field(description="What the page says of it, in code's own words.")
+    made_by: str = Field(description="The name of the person who made the change.")
+    changes: list[str] = Field(
+        description="What the change changed from the version in use, in the words its own "
+        "approval used. Its approval covered only the change's version, not the fix's part."
+    )
 
 
 class FixEvidenceView(WireModel):
@@ -253,19 +526,82 @@ class FixEvidenceView(WireModel):
     )
     answered_by: str | None = Field(description="The person who answered, by name.")
     cause: str | None = Field(description="The cause, in code's own words.")
+    failure_text: str = Field(
+        description="n8n's words for the stop: the stopped run's own message, which the run's "
+        "Details show as the failure text."
+    )
     failed_part: list[str]
-    changes: list[FixChangeView]
+    changes: list[str] = Field(
+        description="What the fix changed, block by block, in the words a change approval uses. "
+        "A step's Approver count is in approvers instead. For a fix of a change, the fix's part: "
+        "what it changed in the change's version."
+    )
+    approvers: list[FixApproversView] = Field(
+        description="Each Ask an Approver step whose Approver count the fix changes, on a row of "
+        "its own. Empty when it changes none."
+    )
     read_list: str | None = Field(
         description="The repositories the fixed version reads that join the team's read list "
         "once it is turned back on, in code's words. Null when it adds none."
     )
     scenarios: list[FixScenarioView]
     checks: list[FixCheckView]
+    of_a_change: FixOfAChangeView | None = Field(
+        default=None,
+        description="The change the fix starts from, whose edits differ from the version in use "
+        "too. Null for a fix of a version that ran live.",
+    )
 
 
-class SetUpApprovalView(WireModel):
-    """A set-up approval as the approval page shows it: code's report of the exact revision the
-    digest binds, and whether this person may decide it now, by the run gate's own rule."""
+class ChangeCheckView(WireModel):
+    check: Literal["every_scenario_passed", "safety_check"]
+    passed: bool
+    words: str = Field(description="What code checked, in code's own words.")
+
+
+class ChangeEvidenceView(WireModel):
+    """What the approval page shows first of a change to a live workflow (ADR 0058, decision 5):
+    what differs from the live version, in plain words, then code's checks and the scenarios it
+    ran on practice systems. All of it is code's."""
+
+    change_id: str
+    use_case_id: str
+    base_version: int = Field(
+        description="The version in use it was made from, which keeps running until an Approver "
+        "says yes."
+    )
+    made_by: str = Field(description="The name of the person who changed the sandbox copy.")
+    changes: list[str] = Field(
+        description="What differs from the live version, in plain words: each step added, "
+        "deleted or changed, when it runs and its settings."
+    )
+    checks: list[ChangeCheckView]
+    simulation: SimulationView = Field(description="Its scenarios on practice systems.")
+
+
+class MovedSystemView(WireModel):
+    """A system whose address or account changed since the version's deploy record named it."""
+
+    system: str
+    was_address: str | None = Field(description="Where the record named it.")
+    was_account: str | None
+    address: str | None = Field(description="Where the platform holds it now.")
+    account: str | None
+
+
+class AgainEvidenceView(WireModel):
+    """What the approval page shows first of Deploy to live again: the version in use, which
+    doesn't change, and each system that moved since its record. All of it is code's."""
+
+    use_case_id: str
+    version: int = Field(description="The version in use, which goes live again as it is.")
+    moved: list[MovedSystemView]
+
+
+class DeployApprovalView(WireModel):
+    """A deploy approval as its page shows it: code's report of the exact version the digest
+    binds, what the deploy record says it reaches and whether each write waits for an Approver on
+    each run, and whether this person may decide it now, by the run gate's own rule."""
 
     approval_id: str
     drafted_id: str
@@ -273,15 +609,63 @@ class SetUpApprovalView(WireModel):
     name: str
     digest: str = Field(description="Send it back with the decision.")
     approval: DraftedApprovalView
+    made_by: str | None = Field(
+        default=None,
+        description="Whose draft it is, by name: the drafted workflow's drafter, or the Operator "
+        "who set up the Planner layout. The heading names them, and approval.sent_by too when "
+        "someone else pressed Deploy to live. Null for a fix, a change or Deploy to live again, "
+        "which name their own maker.",
+    )
     report: WorkflowExplained
     you_can_decide: bool
     why_not: str | None = Field(description="Why this person can't decide it now.")
     decline_reasons: list[str]
-    set_up: DraftedSetUpView | None
+    deploy: DeployView | None = Field(
+        description="A drafted workflow's deploy. Null for a fix or a change, which after_yes says."
+    )
+    systems: list[DeploySystemView] = Field(
+        description="Each system it uses, with the address and account the deploy record keeps. "
+        "Empty for a fix or a change until they deploy the same way."
+    )
+    writes: list[DeployWriteView] = Field(
+        description="Each of its writes, and whether it waits for an Approver on each run."
+    )
+    after_yes: AfterYesView | None = Field(
+        description="A fix's or a change's state once approved. Null until it is approved, and "
+        "for a drafted workflow."
+    )
     fix: FixEvidenceView | None = Field(
         default=None,
         description="For a fix to a workflow (ADR 0055): its cause, change, scenarios and code's "
-        "checks. Null for a drafted workflow's set-up.",
+        "checks. Null for a drafted workflow's deploy.",
+    )
+    change: ChangeEvidenceView | None = Field(
+        default=None,
+        description="For a change to a live workflow made in the sandbox n8n (ADR 0058): what "
+        "differs from the live version, then code's checks and scenarios. Null otherwise.",
+    )
+    again: AgainEvidenceView | None = Field(
+        default=None,
+        description="For Deploy to live again, after a system's address or account changed: "
+        "the version in use and each system that moved. Null otherwise.",
+    )
+    simulation: SimulationView | None = Field(
+        default=None,
+        description="For a drafted workflow's deploy or a Planner layout's: the version tried "
+        "on practice systems, with each case's result, as the Operator saw it. Null for a fix, "
+        "a change or Deploy to live again, which have their own evidence.",
+    )
+    approvers: int | None = Field(
+        default=None,
+        description="For a drafted workflow's deploy, a fix or a change: how many Approvers its "
+        "Ask an Approver step asks on each run, one after the other, whether or not a write "
+        "follows. Null when it has no such step.",
+    )
+    asks_on_each_run: bool = Field(
+        default=True,
+        description="False when its Ask an Approver step comes after a proposal, so it asks only "
+        "when a run proposes a change, as the workflow page says it. The same reading the "
+        "workflow's short words use.",
     )
 
 
@@ -294,8 +678,15 @@ class DraftChangeIn(WireIn):
     revision: int = Field(ge=1, description="The revision the person asks to change.")
 
 
-class DraftSendIn(WireIn):
+class DraftDeployIn(WireIn):
     revision: int = Field(ge=1)
+    digest: str | None = Field(
+        default=None,
+        max_length=128,
+        description="From the workflow's own page: the digest of the version it drew, as the "
+        "workflow's view gives it. The press is refused unless the revision it names is that "
+        "version.",
+    )
 
 
 class DraftAnswerIn(WireIn):
@@ -307,6 +698,14 @@ class DraftAnswerIn(WireIn):
     typed: str | None = Field(
         default=None, min_length=1, max_length=200, description="What the person typed."
     )
+    link: str | None = Field(
+        default=None,
+        min_length=1,
+        max_length=2000,
+        description="A pasted link to a Jira project, a Confluence page or a GitHub repository. "
+        "It counts only when it points at the system the team's key reaches and names a place "
+        "that system holds.",
+    )
 
 
 class DraftInN8nIn(WireIn):
@@ -317,10 +716,10 @@ class DraftSimulationIn(WireIn):
     revision: int = Field(ge=1, description="The newest revision, to try on practice systems.")
 
 
-class SetUpDecisionIn(WireIn):
+class DeployDecisionIn(WireIn):
     verdict: Literal["approve", "decline"]
     digest: str
-    reason: SetUpDeclineReason | None = Field(
+    reason: DeployDeclineReason | None = Field(
         default=None, description="Needed to decline, from the short list. None to approve."
     )
 
@@ -343,11 +742,21 @@ def setting_views(
     """Each setting as the draft card shows it, with its question and choices. `listed_at` is when
     Slack last listed its channels, once it stopped answering."""
     return [
-        _setting_view(s, asking(s, options, listed_at), _said(s, viewer, names)) for s in settings
+        _setting_view(s, asking(s, options, listed_at), _said(s, viewer, names), options.names)
+        for s in settings
     ]
 
 
-def _setting_view(setting: SettingNow, question: Asking, said: str) -> DraftSettingView:
+def _name_of(setting: SettingNow, names: Mapping[str, str]) -> str | None:
+    if setting.value is None:
+        return None
+    given = setting.source.name if setting.source is not None else None
+    return given or names.get(setting.value)
+
+
+def _setting_view(
+    setting: SettingNow, question: Asking, said: str, names_of: Mapping[str, str]
+) -> DraftSettingView:
     label = _label(setting)
     return DraftSettingView(
         id=setting.id,
@@ -361,14 +770,20 @@ def _setting_view(setting: SettingNow, question: Asking, said: str) -> DraftSett
         choices=[DraftChoiceView(value=c.value, label=c.label) for c in question.choices],
         typed=question.typed,
         waits=question.waits,
+        how=None if setting.source is None else setting.source.how,
+        name=_name_of(setting, names_of),
+        linkable=setting.kind in LINKED,
     )
 
 
+FROM_DEFAULTS: Final = "From your team’s defaults"
 SAID_BY: Final[Mapping[How, tuple[str, str]]] = {
-    "words": ("From your words", "From {name}'s words"),
+    "words": ("From your words", "From {name}’s words"),
     "chose": ("You chose", "{name} chose"),
     "typed": ("You typed it", "{name} typed it"),
     "n8n": ("You typed it in n8n", "{name} typed it in n8n"),
+    "default": (FROM_DEFAULTS, FROM_DEFAULTS),
+    "link": ("From your link", "From {name}’s link"),
 }
 GUESSED: Final = "I guessed"
 NEEDED: Final = "Needed"
@@ -377,7 +792,7 @@ NEEDED: Final = "Needed"
 def _said(setting: SettingNow, viewer: UserId | None, names: Mapping[UserId, str]) -> str:
     """Where a value came from, in words for whoever reads it."""
     if setting.mark == "guessed":
-        return GUESSED
+        return FROM_DEFAULTS if setting.source is not None else GUESSED
     if setting.mark == "needed" or setting.source is None:
         return NEEDED
     yours, theirs = SAID_BY[setting.source.how]

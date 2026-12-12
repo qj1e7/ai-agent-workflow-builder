@@ -3,7 +3,7 @@ import { Link, Navigate, useLocation, useNavigate, useParams, useSearchParams } 
 import { useErrorWords } from '../../api/context'
 import { useLatch } from '../../api/latch'
 import { useDisplayName } from '../../api/people'
-import { useMe, usePutAddressBack, useRemoveSoftware, useRestoreSoftware, useRun, useUseNewAddress, useWatchlist } from '../../api/queries'
+import { useMe, usePutAddressBack, useRemoveSoftware, useRestoreSoftware, useRun, useUseCase, useUseNewAddress, useWatchlist } from '../../api/queries'
 import type { WatchedSoftwareView, WatchlistView } from '../../api/types'
 import { Button } from '../../ui/Button'
 import { AddSoftware } from './AddSoftware'
@@ -129,14 +129,14 @@ function Notice({ box, feedback, scheduled, paused, onUndo, onDismiss }: NoticeP
 interface LoadedProps {
   readonly view: WatchlistView | null
   readonly operator: boolean
-  /** Someone has the watchlist open in n8n, so the platform would refuse a schedule change. The page says who, once. */
-  readonly held: boolean
   readonly now: Date
   /** Set on a software's own page. The Watchlist itself has none. */
   readonly rowId: string | null
+  /** The platform turned the watchlist's workflow off, which its own view calls paused. */
+  readonly turnedOff?: boolean
 }
 
-function Loaded({ view, operator, held, now, rowId }: LoadedProps) {
+function Loaded({ view, operator, now, rowId, turnedOff = false }: LoadedProps) {
   const [query, setQuery] = useState('')
   const [historyOpen, setHistoryOpen] = useState(false)
   const [feedback, dispatch] = useReducer(changeFeedback, NO_FEEDBACK)
@@ -273,7 +273,7 @@ function Loaded({ view, operator, held, now, rowId }: LoadedProps) {
         ) : null}
       </section>
       {view ? (
-        <Schedule schedule={view.schedule} version={view.version} operator={operator} paused={paused} held={held} />
+        <Schedule schedule={view.schedule} version={view.version} operator={operator} paused={paused} turnedOff={turnedOff} />
       ) : null}
     </>
   )
@@ -283,17 +283,17 @@ interface RouteProps {
   readonly now: Date
   /** The software whose page it is, when the address does not carry it. */
   readonly rowId?: string | null
-  /** Someone has the watchlist open in n8n. The workflow page says so once, so here the schedule only holds still. */
-  readonly held?: boolean
 }
 
 /** The watchlist's list, its add form and its schedule. The workflow page around it holds the name, status, Run now, Pause and Resume. */
-export function SoftwareRoute({ now, rowId, held = false }: RouteProps) {
+export function SoftwareRoute({ now, rowId }: RouteProps) {
   const me = useMe()
   const watchlist = useWatchlist({ poll: REFRESH_MS })
   const { softwareId: fromAddress = null } = useParams()
   const softwareId = rowId === undefined ? fromAddress : rowId
   const operator = me.data?.roles.includes('operator') === true
+  // The watchlist's own view says paused for a workflow the platform turned off, so its workflow's state tells them apart.
+  const turnedOff = useUseCase(watchlist.data?.use_case_id ?? '', watchlist.data !== undefined, { poll: REFRESH_MS }).data?.state === 'changed_outside'
   if ((watchlist.isError && !watchlist.data) || me.isError) {
     return (
       <>
@@ -309,5 +309,5 @@ export function SoftwareRoute({ now, rowId, held = false }: RouteProps) {
       </p>
     )
   }
-  return <Loaded view={watchlist.data} operator={operator} held={held} now={now} rowId={softwareId} />
+  return <Loaded view={watchlist.data} operator={operator} now={now} rowId={softwareId} turnedOff={turnedOff} />
 }

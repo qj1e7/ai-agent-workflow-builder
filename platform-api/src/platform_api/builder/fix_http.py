@@ -32,8 +32,9 @@ from platform_api.monitoring import (
     FixHandoffData,
     FixProposedData,
     FixRoundData,
+    FixWidening,
 )
-from platform_api.orchestration import NotSimulated, WorkflowPlan
+from platform_api.orchestration import CauseFound, NotSimulated, WorkflowPlan
 from platform_api.shared import RunId
 from platform_api.wire import WireIn, WireModel, error_response
 
@@ -46,7 +47,7 @@ FIX_DATA: dict[str, type[FixData]] = {
     "fix_proposed": FixProposedData,
     "fix_handed_back": FixHandedBackData,
 }
-NOT_THIS_FIX = "The event is another fix's."
+NOT_THIS_FIX = "The event is another fix’s."
 
 
 def _parts(request: Request) -> FixParts | None:
@@ -58,7 +59,7 @@ def _key(request: Request) -> str:
 
 
 Parts = Annotated[FixParts | None, Depends(_parts)]
-NOT_SET_UP = "Fixes aren't set up here."
+NOT_SET_UP = "Fixes aren’t set up here."
 
 
 def _here(parts: FixParts | None) -> FixParts:
@@ -105,6 +106,12 @@ class FixCheckIn(WireIn):
     version: WorkflowPlan
 
 
+class FixRefusalIn(WireIn):
+    version: WorkflowPlan = Field(description="The draft the scope check refused.")
+    cause: CauseFound | None = Field(description="The cause the Fix drafter was asked to fix.")
+    widened_by: FixWidening = Field(description="How the draft widened the change.")
+
+
 def _not_simulated(not_simulated: NotSimulated) -> JSONResponse:
     status = 503 if not_simulated.again else 422
     return JSONResponse(status_code=status, content={"detail": not_simulated.words})
@@ -116,7 +123,7 @@ def _not_simulated(not_simulated: NotSimulated) -> JSONResponse:
     description="Writes one event of the fix on the stopped run, under the activity log's rules "
     "for a fix, or says why the log took none. Never the fix's start, which platform-api writes "
     "itself. A proposal must name the version stored under the fix, and once the log takes it, "
-    "the version waits for a set-up approval.",
+    "the version waits for its deploy approval.",
     responses={**REFUSED, 422: error_response(NOT_THIS_FIX)},
 )
 async def note_fix_event(
@@ -155,6 +162,30 @@ async def store_fix(
         raise HTTPException(status_code=503, detail=NOT_SET_UP)
     try:
         return await fixes.store(run_id, fix_id, body.version, body.cause)
+    except NotStored as refused:
+        raise HTTPException(status_code=refused.status, detail=refused.words) from None
+
+
+@router.post(
+    "/refusals",
+    status_code=204,
+    description="Keeps the draft the runtime's scope check refused, the cause the Fix drafter "
+    "was asked to fix and how the draft widened the change, so the refusal can be checked later. "
+    "It is never a version. Only the first is kept, and only while the fix is drafting.",
+    responses={
+        **REFUSED,
+        409: error_response(
+            "The fix stored a version, was handed back or dropped, or isn't this run's"
+        ),
+    },
+)
+async def keep_refused(
+    run_id: RunId, fix_id: FixId, body: FixRefusalIn, _: Authorized, fixes: AllFixes
+) -> None:
+    if fixes is None:
+        raise HTTPException(status_code=503, detail=NOT_SET_UP)
+    try:
+        await fixes.keep_refused(run_id, fix_id, body.version, body.cause, body.widened_by)
     except NotStored as refused:
         raise HTTPException(status_code=refused.status, detail=refused.words) from None
 

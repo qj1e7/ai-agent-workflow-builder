@@ -253,7 +253,7 @@ def test_a_card_reads_as_the_runtimes_spec_and_the_librarys_summary():
 
 
 def test_the_run_line_has_an_agent_block_each_then_the_gate_and_one_block_per_write():
-    plan = plan_for_cards([VERSION_CHECKER])
+    plan = plan_for_cards([VERSION_CHECKER], 1)
     assert [(b.kind, b.key, b.name) for b in plan] == [
         ("agent", "crd_version_checker", "Version checker"),
         ("approval", "approval_gate", "Approval gate"),
@@ -264,13 +264,13 @@ def test_the_run_line_has_an_agent_block_each_then_the_gate_and_one_block_per_wr
 
 def test_two_agents_that_both_write_still_have_one_gate_and_one_write_block():
     other = VERSION_CHECKER.model_copy(update={"card_id": "crd_two", "name": "Second"})
-    plan = plan_for_cards([VERSION_CHECKER, other])
+    plan = plan_for_cards([VERSION_CHECKER, other], 1)
     assert [b.kind for b in plan] == ["agent", "agent", "approval", "write_action"]
 
 
 def test_agents_that_only_read_have_no_gate():
     reading = VERSION_CHECKER.model_copy(update={"tools": ["github.read_releases"]})
-    assert [b.kind for b in plan_for_cards([reading])] == ["agent"]
+    assert [b.kind for b in plan_for_cards([reading], 1)] == ["agent"]
 
 
 def test_values_are_trimmed_and_checked_by_kind():

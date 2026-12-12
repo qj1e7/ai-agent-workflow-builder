@@ -18,7 +18,8 @@
     "carry_forward": {
       "last_run_on": null
     },
-    "findings": []
+    "findings": [],
+    "report": "LangGraph 1.2.16 is the newest release and MOCK has no ticket for it, so I proposed one ticket for an Approver to check."
   },
   "events": [
     {
@@ -200,7 +201,7 @@
           "id": "crd_version_checker",
           "display": "Version checker"
         },
-        "text": "Agreed. I'll draft one ticket for an Approver to check."
+        "text": "Agreed. I\u2019ll draft one ticket for an Approver to check."
       }
     }
   ]

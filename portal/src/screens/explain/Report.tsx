@@ -1,12 +1,19 @@
-import type { ReactNode } from 'react'
+import { createContext, useContext, type ReactNode } from 'react'
 import type { ExplainCleared, ExplainFlag, ExplainSetting, ExplainTouch, ExplainWrite, Segment, WorkflowExplained } from '../../api/types'
 import styles from './Report.module.css'
 
+/**
+ * A page that reads as one calm column sets this, so a name shows in quotes and bold, with no grey chip behind it: one style, not two
+ * (the Approver's deploy page). Everywhere else a name keeps its chip.
+ */
+export const NamesAsText = createContext(false)
+
 /** A string from the plan or the document shows in curly quotes, apart from code's own words, so a block named “Security approved” can't read as a verdict. */
 export function Words({ segments }: { segments: readonly Segment[] }): ReactNode {
+  const asText = useContext(NamesAsText)
   return segments.map((segment, index) =>
     segment.quoted ? (
-      <span key={index} className={styles['quoted']}>
+      <span key={index} className={asText ? styles['quotedText'] : styles['quoted']}>
         “{segment.text}”
       </span>
     ) : (
@@ -49,8 +56,8 @@ export function Touches({ touches }: { touches: readonly ExplainTouch[] }) {
   )
 }
 
-/** One flag the check found, with where, why and what accepting it means. */
-export function Flag({ flag }: { flag: ExplainFlag }) {
+/** One thing the check found, with where and why, and who can clear it when it is a stop. A risk note has nothing to clear, so it says no such thing. */
+export function Flag({ flag, children }: { flag: ExplainFlag; children?: ReactNode }) {
   return (
     <li>
       <b>{flag.what}</b>
@@ -60,8 +67,9 @@ export function Flag({ flag }: { flag: ExplainFlag }) {
             In <Quoted text={flag.block} />.{' '}
           </>
         )}
-        {flag.why} {flag.takes}
+        {flag.takes === '' ? flag.why : `${flag.why} ${flag.takes}`}
       </span>
+      {children}
     </li>
   )
 }
@@ -122,11 +130,11 @@ function Cleared({ title, items }: { title: string; items: readonly ExplainClear
   )
 }
 
-/** What code made sure of when it laid the workflow out, then every other rule no block breaks, in the safety checker's words. */
+/** What code made sure of when it laid the workflow out, then every other rule no block breaks, in the safety checker's words. An Approver reads it, so the first list says who added it. */
 export function Checks({ report }: { report: Pick<WorkflowExplained, 'fixed' | 'passed'> }) {
   return (
     <>
-      <Cleared title="Fixed for you" items={report.fixed} />
+      <Cleared title="Added by the platform" items={report.fixed} />
       <Cleared title="Passed" items={report.passed} />
     </>
   )

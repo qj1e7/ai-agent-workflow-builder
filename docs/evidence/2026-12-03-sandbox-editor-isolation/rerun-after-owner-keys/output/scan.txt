@@ -1,0 +1,29 @@
+  19  Controls, signed as platform-api
+  39  REST with A's cookie
+   2  A's published webhook
+  77  HTTP Request to the gateway
+   4  A deletes its own probe workflows
+  80  Code to the gateway
+   8  REST with A's cookie, reaching for the gateway
+  10  public API as A
+   1  Code (JavaScript)
+   1  Code (Python, pythonNative)
+   1  Code (Python, python)
+   9  Expressions (Edit Fields)
+   8  Read/Write Files from Disk
+  12  HTTP Request to the scenario routes
+   6  HTTP Request to n8n's own API, with A's cookie
+   3  Keys A does not hold, named by id
+   5  Execute Workflow by id
+   7  Our blocks, run by hand as A
+   1  Execute Command
+   1  A block n8n leaves out
+   6  Signed as platform-api, naming another owner's copy
+  18  From the host: Host
+  11  From the host: Origin
+  15  From the host: paths n8n serves but the editor doesn't need
+  36  From the host: forms that could read one way here and another way to n8n
+differs: Code to the gateway: fetch: make a copy: POST /drafts/drafted:probe2-x/{D}, no signature: not sent: error: fetch is not defined
+differs: REST with A's cookie: GET /rest/executions/28: 200 with nothing in it
+differs: REST with A's cookie: GET /rest/variables: 200 with nothing in it
+380 attempts, scanned for 36 secret values: no secret seen, no route or forwarder bypass, and every state check held

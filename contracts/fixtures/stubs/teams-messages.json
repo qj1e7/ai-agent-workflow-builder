@@ -23,7 +23,17 @@
               },
               {
                 "type": "TextRun",
-                "text": " wants to make 1 change. Nothing is written until an Approver approves it."
+                "text": " wants to make 1 change."
+              }
+            ]
+          },
+          {
+            "type": "RichTextBlock",
+            "id": "ask_wait_0",
+            "inlines": [
+              {
+                "type": "TextRun",
+                "text": "Nothing is written until an Approver approves it."
               }
             ]
           },
@@ -66,12 +76,14 @@
           },
           {
             "type": "TextBlock",
+            "id": "ask_who_0",
             "text": "Who can decide",
             "wrap": true,
             "weight": "bolder"
           },
           {
             "type": "RichTextBlock",
+            "id": "ask_who_1",
             "inlines": [
               {
                 "type": "TextRun",
@@ -81,6 +93,7 @@
           },
           {
             "type": "RichTextBlock",
+            "id": "ask_who_2",
             "inlines": [
               {
                 "type": "TextRun",

@@ -10,7 +10,8 @@ import { useChat } from '../home/ChatProvider'
 import { partyOf, useDecision } from './decision'
 import { useLiveRun, type LiveRun } from './liveRun'
 import { FixSection, useFixLeads } from './FixPanel'
-import { foundLine, runByWords, tenseOf, workingLine } from './happened'
+import { foundLine, ranWords, runByWords, tenseOf, workingLine } from './happened'
+import { Ran } from './Ran'
 import { History } from './History'
 import { DeclinedNext, StopAnswers, StopNext } from './Outcome'
 import { useQuestions } from './questions'
@@ -130,6 +131,7 @@ function RunSummary({ run, live }: { run: RunView; live: LiveRun }) {
   const now = useNow(() => new Date()).getTime()
   const fixAsk = {
     runId: run.run_id,
+    useCaseId: run.use_case_id,
     operator: story.stopped.me?.operator === true,
     next: story.stopped.advice?.answers.next,
     offer: run.state === 'failed' ? run.fix_offer : undefined,
@@ -174,14 +176,14 @@ function RunSummary({ run, live }: { run: RunView; live: LiveRun }) {
   ) : (
     <>
       {found ? <p>{found}</p> : null}
-      <p>{finished ? stageWords(story.facts, nameOf) : workingLine(story.facts)}</p>
+      {finished && shown.phase.state === 'succeeded' ? <Ran words={ranWords(shown, stations)} ending={stageWords(story.facts, nameOf)} /> : <p>{finished ? stageWords(story.facts, nameOf) : workingLine(story.facts)}</p>}
     </>
   )
   return (
     <div className={styles['panelView']}>
       <div className={styles['head']}>
         <p className={styles['kind']}>
-          {run.use_case_name} · {runByWords(shown.trigger, shown.startedBy, nameOf)}
+          {run.use_case_name} · {runByWords(shown.trigger, shown.startedBy, nameOf, run.test)}
         </p>
         <RunPill facts={story.facts} nameOf={nameOf} />
       </div>
@@ -201,7 +203,7 @@ function RunSummary({ run, live }: { run: RunView; live: LiveRun }) {
       />
       {failure ? (
         <div className={styles['panelFoot']}>
-          <StopNext runId={run.run_id} failure={failure} {...story.stopped} quiet={fixLeading} safeId={safeId} />
+          <StopNext runId={run.run_id} useCaseId={run.use_case_id} failure={failure} {...story.stopped} quiet={fixLeading} safeId={safeId} />
         </div>
       ) : null}
     </div>

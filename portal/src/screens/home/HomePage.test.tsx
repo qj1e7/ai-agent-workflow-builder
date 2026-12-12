@@ -11,13 +11,14 @@ import { ApiError } from '../../api/client'
 import { ApiProvider } from '../../api/context'
 import { createDevSession } from '../../api/session'
 import capabilities from '../../../../contracts/fixtures/planner/capabilities.json'
-import type { ApprovalItem, CapabilitiesView, HomeOut, Me } from '../../api/types'
+import draftsFixture from '../../../../contracts/fixtures/builder/drafts.json'
+import type { ApprovalItem, CapabilitiesView, DraftView, HomeOut, Me } from '../../api/types'
 
 const ALICE: Me = { id: 'alice', display: 'Alice', roles: ['operator', 'approver'] }
 const BOB: Me = { id: 'bob', display: 'Bob', roles: ['approver'] }
 const ERIN: Me = { id: 'erin', display: 'Erin', roles: ['operator'] }
 
-const BOB_HOME: HomeOut = { ...(bobHome as HomeOut), setup_approvals: [] }
+const BOB_HOME: HomeOut = { ...(bobHome as HomeOut), deploy_approvals: [] }
 const ALICE_HOME = aliceHome as HomeOut
 const DAY_ONE = dayOne as HomeOut
 const NOW = new Date('2026-11-03T15:00:00+08:00')
@@ -34,6 +35,8 @@ interface Seed {
   readonly neverAdded?: boolean
   /** A later read of the watchlist failed, and the earlier answer is kept. */
   readonly refetchFailed?: boolean
+  /** The person's saved set-up cards. */
+  readonly drafts?: readonly DraftView[]
 }
 
 function render(me: Me, home: HomeOut | Error | 'loading' | { readonly stale: HomeOut }, seed: Seed = {}): string {
@@ -44,6 +47,7 @@ function render(me: Me, home: HomeOut | Error | 'loading' | { readonly stale: Ho
   queryClient.setQueryData(['dev-users'], [ALICE, BOB])
   queryClient.setQueryData(['capabilities', scope], CAPABILITIES)
   queryClient.setQueryData(['watchlist', scope], seed.neverAdded ? null : { software: Array.from({ length: seed.watching ?? 0 }, () => ({})) })
+  if (seed.drafts) queryClient.setQueryData(['drafts', scope], seed.drafts)
   if (seed.model) queryClient.setQueryData(['model-settings', scope], seed.model === 'none' ? NO_MODEL : MODEL)
   if (seed.refetchFailed) queryClient.getQueryCache().build(queryClient, { queryKey: ['watchlist', scope] }).setState({ status: 'error', data: { software: [{}, {}] }, error: new ApiError(503, null), fetchStatus: 'idle' })
   const homeQuery = () => queryClient.getQueryCache().build(queryClient, { queryKey: ['home', scope] })
@@ -118,9 +122,9 @@ describe('Home for an Operator in a normal week (A1 to A7)', () => {
     const rows = /<ul[^>]*aria-label="Needs you"[^>]*>([\s\S]*?)<\/ul><\/li><\/ul>/.exec(html)?.[1] ?? ''
     expect(linksIn(rows).slice(0, 4)).toEqual([
       ['Software watchlist stopped Wed 4 Nov at 10:14', '/runs/run_01JB9'],
-      ['Jira isn’t answering', '/settings?tab=connections'],
+      ['Jira isn’t answering', '/settings?tab=systems'],
       ['Bob replied to your report', '/workflows?request=trq_01JD5RP'],
-      ['GitHub key expires Wed 18 Nov', '/settings?tab=connections'],
+      ['GitHub key expires Wed 18 Nov', '/settings?tab=systems'],
     ])
     expect(rows).toContain('<b>Software watchlist</b> stopped Wed 4 Nov at 10:14')
     expect(buttonsIn(rows)).toEqual([])
@@ -159,6 +163,10 @@ describe('Home for an Operator in a normal week (A1 to A7)', () => {
 
 describe('Home for an Approver with a run waiting for their yes', () => {
   const html = mainOf(render(BOB, BOB_HOME))
+
+  it('#416 review (I5): has no Saved drafts, since only an Operator sets up a card', () => {
+    expect(mainOf(render(BOB, BOB_HOME, { drafts: draftsFixture.drafts }))).not.toContain('Saved drafts')
+  })
 
   it('greets them, then says how many things need them as the heading', () => {
     expect(html).toMatch(/<p[^>]*>Good afternoon, Bob<\/p>/)
@@ -220,6 +228,16 @@ describe('Home for the Operator who started that run', () => {
     expect(html).not.toContain('Your drafts')
     expect(html).not.toContain('data-draft')
   })
+
+  it('#416 review (I5): lists their saved cards under Saved drafts, after the box and its chips and before Needs you, apart from the workflows', () => {
+    const saved = mainOf(render(ALICE, ALICE_HOME, { drafts: draftsFixture.drafts }))
+    const at = saved.indexOf('Saved drafts')
+    expect(at, 'Saved drafts is drawn').toBeGreaterThan(0)
+    expect(at, 'after the chips').toBeGreaterThan(saved.indexOf('role="group"'))
+    expect(at, 'before Needs you').toBeLessThan(saved.indexOf('Needs you'))
+    expect(linksIn(saved)).toContainEqual([expect.stringContaining('Nudge stale tickets'), '/?draft=drf-7f3a2c'])
+    expect(saved).toContain('aria-label="Discard Nudge stale tickets"')
+  })
 })
 
 describe('Home on day one', () => {
@@ -261,7 +279,7 @@ describe('Home with no working AI model', () => {
   })
 
   it('still shows the lists and Needs you, and no Ask the team', () => {
-    expect(text(html)).toContain('I can Check software for new releases on GitHub Check Maven Central and npm packages for new versions Create a Jira ticket after approval')
+    expect(text(html)).toContain('I can Read Jira tickets Sum up what I find Check software for new releases on GitHub Read Confluence pages Check Maven Central and npm packages for new versions Create a Jira ticket')
     expect(buttonsIn(html)).not.toContain('Ask the team for something new')
     expect(html).toContain('data-home-item="stopped:run_01JB9"')
   })

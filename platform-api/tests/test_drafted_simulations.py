@@ -17,13 +17,26 @@ import pytest
 
 from platform_api.app import create_app
 from platform_api.auth import DEV_PEOPLE
+from platform_api.builder.deploys import TEST_FAILED, Deploys, Stop
 from platform_api.builder.drafted_settings import ANY_APPROVER, APPROVERS
 from platform_api.builder.drafted_workflows import DraftedWorkflows
-from platform_api.builder.simulations import SIMULATING, Simulations
-from platform_api.db import Database
+from platform_api.builder.simulation_views import (
+    SimulatedBlockView,
+    SimulatedCaseView,
+    SimulationView,
+)
+from platform_api.builder.simulations import (
+    ON_ITS_WAY,
+    SIMULATING,
+    TESTED_SINCE,
+    Gaps,
+    Simulations,
+)
+from platform_api.db import Database, json
+from platform_api.orchestration import workflow_digest
+from platform_api.orchestration.deploy_approvals import DeployApprovals
 from platform_api.orchestration.people_store import People
 from platform_api.orchestration.scenario_grades import WAIT_LIMIT_SECONDS
-from platform_api.orchestration.setup_approvals import SetUpApprovals
 from platform_api.orchestration.simulation_driver import (
     DIDNT_ANSWER,
     NotSimulated,
@@ -35,12 +48,22 @@ from platform_api.orchestration.simulation_gateway import (
     ResultOut,
     SimulationOut,
 )
+from platform_api.orchestration.workflow_check import KnownOptions
 from platform_api.shared import TEAM_TIME_ZONE
 from tests.conftest import PostgresUrls
 from tests.support import LOCAL_ENV
+from tests.test_deploy_approvals import Channel
 from tests.test_drafted_layout import release_check
-from tests.test_drafted_workflows import WORDS, Channels, Drafter, Facts, N8n, Staff, drafted
-from tests.test_setup_approvals import Channel
+from tests.test_drafted_workflows import (
+    WORDS,
+    Channels,
+    Drafter,
+    Facts,
+    N8n,
+    Trials,
+    deploys_for,
+    drafted,
+)
 
 pytestmark = pytest.mark.anyio
 
@@ -79,6 +102,8 @@ def simulated(*cases: ResultOut, notes: Mapping[str, str] | None = None) -> Simu
     )
 
 
+SIMULATED_ALL_PASSED = simulated(case("happy_path", "passed"), case("nothing_new", "passed"))
+
 SIX_FIVE = simulated(
     case("happy_path", "passed"),
     case("nothing_new", "passed"),
@@ -98,12 +123,16 @@ class Driver:
         default_factory=lambda: [SIX_FIVE]  # pyright: ignore[reportUnknownLambdaType]
     )
     versions: list[Mapping[str, Any]] = field(default_factory=list[Mapping[str, Any]])
+    never_propose: list[frozenset[str]] = field(default_factory=list[frozenset[str]])
     hold: asyncio.Event | None = None
     stubborn: bool = False
     """Ignores being stopped at its limit, as a call stuck past its timeout would."""
 
-    async def run(self, version: Mapping[str, Any]) -> Simulated | NotSimulated:
+    async def run(
+        self, version: Mapping[str, Any], never_propose: frozenset[str] = frozenset()
+    ) -> Simulated | NotSimulated:
         self.versions.append(version)
+        self.never_propose.append(never_propose)
         while self.hold is not None and not self.hold.is_set():
             try:
                 await self.hold.wait()
@@ -120,7 +149,9 @@ class Bench:
     simulations: Simulations
     driver: Driver
     client: httpx.AsyncClient
-    approvals: SetUpApprovals
+    approvals: DeployApprovals
+    deploys: Deploys
+    trials: Trials
 
     async def call(self, user: str, method: str, path: str, body: Any = None) -> httpx.Response:
         return await self.client.request(method, path, headers={"X-Dev-User": user}, json=body)
@@ -165,7 +196,7 @@ async def bench_of(
 ) -> AsyncIterator[Bench]:
     people = People(db)
     assert await people.seed_dev(DEV_PEOPLE)
-    approvals = SetUpApprovals(db, Channel(), people, "https://portal.example", TEAM_TIME_ZONE)
+    approvals = DeployApprovals(db, Channel(), people, "https://portal.example", TEAM_TIME_ZONE)
     simulations = Simulations(db, driver) if limit is None else Simulations(db, driver, limit=limit)
     drafted_workflows = DraftedWorkflows(
         db,
@@ -176,17 +207,25 @@ async def bench_of(
         "https://portal.example",
         TEAM_TIME_ZONE.key,
         Channels(),
-        Staff(),
-        "https://n8n.example",
         simulations=simulations,
     )
     approvals.serve(drafted_workflows)
+    deploys, trials, _ = deploys_for(db, approvals, drafted_workflows, people)
     app = create_app(LOCAL_ENV)
     app.state.people = people
     app.state.drafted = drafted_workflows
     transport = httpx.ASGITransport(app=app)
     async with httpx.AsyncClient(transport=transport, base_url="http://test") as client:
-        yield Bench(db, drafted_workflows, simulations, driver or Driver(), client, approvals)
+        yield Bench(
+            db,
+            drafted_workflows,
+            simulations,
+            driver or Driver(),
+            client,
+            approvals,
+            deploys,
+            trials,
+        )
     if driver is not None and driver.hold is not None:
         driver.hold.set()
     await drafted_workflows.settle()
@@ -213,6 +252,138 @@ async def test_once_a_graded_revision_needs_nothing_it_is_simulated_in_the_backg
     assert sim["case_seconds"] == WAIT_LIMIT_SECONDS
     assert [c["kind"] for c in sim["cases"]][:2] == ["happy_path", "nothing_new"]
     assert sim["said"] is None
+
+
+async def test_each_practice_run_takes_the_agents_the_checker_knows_never_propose(bench: Bench):
+    """As the draft's card reads its risk note, so the grader and the note never disagree (ADR
+    0055, amended 6 Dec 2026). Until the facts are wired, every Agent counts."""
+    known = KnownOptions(
+        frozenset({"crd_release_reader", "crd_version_checker"}),
+        {},
+        {},
+        proposes=frozenset({"crd_version_checker"}),
+    )
+
+    async def known_now() -> KnownOptions:
+        return known
+
+    bench.simulations.knows_agents_from(known_now)
+    await bench.start()
+    await bench.drafted.settle()
+
+    assert bench.driver.never_propose == [frozenset({"crd_release_reader"})]
+
+
+READER_CARD = "crd_release_reader"
+
+
+def version_with(*nodes: dict[str, Any]) -> dict[str, Any]:
+    start = {
+        "id": "s",
+        "name": "Start from the Portal",
+        "type": "CUSTOM.wabStartFromPortal",
+        "typeVersion": 1,
+        "position": [0, 0],
+        "parameters": {},
+    }
+    return {"name": "Read and send", "nodes": [start, *nodes], "connections": {}, "settings": {}}
+
+
+AGENT = {
+    "id": "a",
+    "name": "Read the notes",
+    "type": "CUSTOM.wabAgent",
+    "typeVersion": 1,
+    "position": [200, 0],
+    "parameters": {"agent": READER_CARD},
+}
+WITH_AN_AGENT = version_with(AGENT)
+WITH_NO_AGENT = version_with({**AGENT, "type": "n8n-nodes-base.noOp", "parameters": {}})
+
+
+@dataclass
+class Cards:
+    """The card library as the safety checker knows it now: which known cards can propose."""
+
+    proposes: frozenset[str] = frozenset()
+    fails: bool = False
+
+    async def known(self) -> KnownOptions:
+        if self.fails:
+            raise RuntimeError("the facts can't be read")
+        return KnownOptions(frozenset({READER_CARD}), {}, {}, proposes=self.proposes)
+
+
+async def practised(
+    db: Database, driver: Driver, cards: Cards, version: dict[str, Any]
+) -> tuple[Simulations, str]:
+    simulations = Simulations(db, driver)
+    simulations.knows_agents_from(cards.known)
+    async with db.transaction("builder") as uow:
+        claimed = await simulations.claim(uow.conn, version, uow.now)
+    await simulations.start(claimed)
+    await simulations.settle()
+    return simulations, workflow_digest(version)
+
+
+async def test_a_result_graded_before_an_agent_s_card_changed_counts_as_never_tried(
+    postgres: PostgresUrls, db: Database
+):
+    """The Fable review of D3, major 1. Practice graded the version with its agent as one that
+    never proposes, so a run that skipped the Ask passed. Once the card can propose, that grade
+    no longer holds: the result counts as never tried, and a new try is graded strictly."""
+    cards, driver = Cards(), Driver()
+    simulations, digest = await practised(db, driver, cards, WITH_AN_AGENT)
+    assert (await simulations.view(digest, True)).state == "done"
+
+    cards.proposes = frozenset({READER_CARD})
+
+    seen = await simulations.view(digest, True)
+    assert (seen.state, seen.tried, seen.cases, seen.can_try_again) == ("not_started", 0, [], True)
+    assert (await simulations.view(digest, False)).can_try_again is False
+    assert await simulations.gaps(digest) == Gaps((), ())
+    assert await simulations.again(digest, WITH_AN_AGENT)
+    await simulations.settle()
+    assert driver.never_propose == [frozenset({READER_CARD}), frozenset()]
+    assert (await simulations.view(digest, True)).state == "done"
+    assert not await simulations.again(digest, WITH_AN_AGENT), "a current result isn't redone"
+
+
+async def test_a_result_kept_before_the_practice_mark_counts_as_never_tried(
+    postgres: PostgresUrls, db: Database
+):
+    """A result kept before this build was graded by the older rule, so it is tried again."""
+    cards, driver = Cards(), Driver()
+    simulations = Simulations(db, driver)
+    simulations.knows_agents_from(cards.known)
+    digest = workflow_digest(WITH_NO_AGENT)
+    kept = {"tried": 1, "passed": 1, "cases": [], "not_tried": [], "not_reached": [], "failed": []}
+    async with db.transaction("builder") as uow:
+        await uow.conn.execute(
+            "INSERT INTO builder.simulations (digest, state, started_at, finished_at, result)"
+            " VALUES (%s, 'done', %s, %s, %s)",
+            (digest, uow.now, uow.now, json(kept)),
+        )
+
+    assert (await simulations.view(digest, True)).state == "not_started"
+    assert await simulations.again(digest, WITH_NO_AGENT)
+    await simulations.settle()
+    assert (await simulations.view(digest, True)).state == "done"
+
+
+async def test_a_result_is_current_until_the_facts_it_was_graded_on_change(
+    postgres: PostgresUrls, db: Database
+):
+    """A version with no Agent was graded with every Agent counted, so the cards never matter to
+    it. A version with one whose facts can't be read now counts as never tried, the strict side."""
+    cards = Cards()
+    plain, plain_digest = await practised(db, Driver(), cards, WITH_NO_AGENT)
+    with_agent, agent_digest = await practised(db, Driver(), cards, WITH_AN_AGENT)
+
+    cards.fails = True
+
+    assert (await plain.view(plain_digest, True)).state == "done"
+    assert (await with_agent.view(agent_digest, True)).state == "not_started"
 
 
 WAITING = {
@@ -286,7 +457,7 @@ async def test_a_failed_case_leads_with_code_s_grade_and_the_explainer_only_help
         "happened": "It failed, and n8n names no block.",
         "note": NOTE,
     }
-    assert (after["can_send"], after["why_not_send"]) == (True, None)
+    assert (after["can_deploy"], after["why_not_deploy"]) == (True, None)
     assert after["simulation"]["not_tried"] == [PINNED.model_dump()]
 
 
@@ -313,6 +484,60 @@ async def test_a_case_no_block_can_play_shows_as_not_tried_never_as_passed(
             ("happy_path", "passed"),
             ("timeout", "not_tried"),
         ]
+
+
+async def test_a_step_no_case_reached_is_named_with_the_steps_practice_didn_t_run(
+    postgres: PostgresUrls, db: Database
+):
+    """Walk 12 Dec, 03e: the Jira draft read "4 passed" while its Refine it offer said no case
+    reached every block. A step no case reached is a step practice didn't run, so the result names
+    it beside the pinned one, and is never all clear."""
+    every_case = SIMULATED_ALL_PASSED.out.model_copy(
+        update={
+            "coverage": CoverageOut(
+                not_reached=["Tell the team"], not_tried=[PINNED], kinds_without_a_scenario=[]
+            )
+        }
+    )
+    driver = Driver(answers=[Simulated(every_case, {})])
+    async for bench in bench_of(db, driver):
+        view = await bench.start()
+        await bench.drafted.settle()
+        sim = (await bench.read(view["drafted_id"]))["simulation"]
+
+        assert (sim["tried"], sim["passed"]) == (2, 2)
+        assert sim["not_tried"] == [
+            PINNED.model_dump(),
+            {"block": "Tell the team", "why": "No case reached it."},
+        ]
+        assert not SimulationView.model_validate(sim).all_clear()
+
+
+def test_only_a_run_where_every_case_passed_and_every_step_ran_is_all_clear():
+    """The one rule for a practice tick or a Passed mark: every case tried and passed (#418), and
+    no step practice didn't run (walk 12 Dec)."""
+    passed = SimulatedCaseView(
+        kind="happy_path", verdict="passed", expected="e", happened="h", note=None
+    )
+    untried = passed.model_copy(update={"kind": "timeout", "verdict": "not_tried"})
+    done = SimulationView(
+        state="done",
+        started_at=None,
+        case_seconds=WAIT_LIMIT_SECONDS,
+        tried=1,
+        passed=1,
+        cases=[passed],
+        not_tried=[],
+        said=None,
+        can_try_again=False,
+    )
+    step = SimulatedBlockView(block="Get top 5 stories", why="No practice system stands in.")
+
+    assert done.all_clear()
+    assert not done.model_copy(update={"not_tried": [step]}).all_clear()
+    assert not done.model_copy(update={"cases": [passed, untried]}).all_clear()
+    assert not done.model_copy(update={"cases": []}).all_clear()
+    assert not done.model_copy(update={"state": "running"}).all_clear()
 
 
 async def test_while_it_runs_the_card_says_so_with_each_case_s_limit(
@@ -555,23 +780,125 @@ async def test_a_revision_never_tried_is_tried_as_the_workflow_it_is_set_up_as(
     sent = await bench.call(
         "carol",
         "POST",
-        f"/api/v1/drafted-workflows/{drafted_id}/send",
+        f"/api/v1/drafted-workflows/{drafted_id}/deploy",
         {"revision": view["revision"]},
     )
     assert sent.status_code == 200, sent.text
     approval_id = sent.json()["approval"]["approval_id"]
-    page = (await bench.call("bob", "GET", f"/api/v1/setup-approvals/{approval_id}")).json()
+    page = (await bench.call("bob", "GET", f"/api/v1/deploy-approvals/{approval_id}")).json()
     decided = await bench.call(
         "bob",
         "POST",
-        f"/api/v1/setup-approvals/{approval_id}/decisions",
+        f"/api/v1/deploy-approvals/{approval_id}/decisions",
         {"verdict": "approve", "digest": page["digest"]},
     )
     assert decided.status_code == 201, decided.text
 
     await bench.approvals.work_once()
+    await bench.deploys.work_once()
 
-    assert (await bench.read(drafted_id))["state"] == "approved"
+    assert (await bench.read(drafted_id))["state"] == "deploying"
     assert await bench.digests() == [page["digest"]]
     await bench.drafted.settle()
     assert len(bench.driver.versions) == 2
+
+
+async def test_walk8_the_approver_s_page_shows_the_cases_and_the_ask_step_the_card_showed(
+    bench: Bench,
+):
+    """Carol's card shows the practice cases, so the deploy approval page shows Bob the same
+    ones, with their results and how many Approvers the Ask an Approver step asks."""
+    view = await bench.start()
+    await bench.drafted.settle()
+    card = await bench.read(view["drafted_id"], "carol")
+    sent = await bench.call(
+        "carol",
+        "POST",
+        f"/api/v1/drafted-workflows/{view['drafted_id']}/deploy",
+        {"revision": view["revision"]},
+    )
+    assert sent.status_code == 200, sent.text
+    approval_id = sent.json()["approval"]["approval_id"]
+
+    page = (await bench.call("bob", "GET", f"/api/v1/deploy-approvals/{approval_id}")).json()
+
+    assert page["simulation"] == {**card["simulation"], "can_try_again": False}
+    assert (page["simulation"]["state"], page["simulation"]["tried"]) == ("done", 6)
+    assert [c["verdict"] for c in page["simulation"]["cases"]].count("failed") == 1
+    assert page["approvers"] == 1
+
+
+async def test_i6_an_operator_tries_a_finished_draft_again_on_practice_systems(bench: Bench):
+    """I6 (ADR 0061, amended 9 Dec 2026): Test run on a drafted workflow's draft tries its
+    newest revision on practice systems again once its try finished. An Approver can't."""
+    view = await bench.start()
+    await bench.drafted.settle()
+    drafted_id = view["drafted_id"]
+
+    alice = (await bench.read(drafted_id, "alice"))["simulation"]
+    bob = (await bench.read(drafted_id, "bob"))["simulation"]
+    assert (alice["state"], alice["can_try_again"]) == ("done", True)
+    assert bob["can_try_again"] is False
+    assert (await bench.again(drafted_id, view["revision"], "bob")).status_code == 403
+
+    bench.driver.hold = asyncio.Event()
+    r = await bench.again(drafted_id, view["revision"])
+    assert r.status_code == 200, r.text
+    assert r.json()["simulation"]["state"] == "running"
+    second = await bench.again(drafted_id, view["revision"])
+    assert (second.status_code, second.json()["detail"]) == (409, SIMULATING)
+    bench.driver.hold.set()
+    await bench.drafted.settle()
+
+    assert (await bench.read(drafted_id))["simulation"]["state"] == "done"
+    assert len(bench.driver.versions) == 2, "the same revision, tried again"
+    assert (await bench.read(drafted_id))["state"] == "draft"
+
+
+async def test_safety_i6_a_drafted_workflow_s_practice_result_stays_while_its_deploy_goes(
+    bench: Bench,
+):
+    """Nobody changes the practice result while an Approver decides on it, and once its deploy's
+    test run failed, that version's Test run is the one in the platform's n8n (ADR 0061, amended
+    9 Dec 2026)."""
+    view = await bench.start()
+    await bench.drafted.settle()
+    drafted_id, revision = view["drafted_id"], view["revision"]
+    path = f"/api/v1/drafted-workflows/{drafted_id}/deploy"
+    sent = await bench.call("carol", "POST", path, {"revision": revision})
+    assert sent.status_code == 200, sent.text
+    approval_id = sent.json()["approval"]["approval_id"]
+
+    assert (await bench.read(drafted_id, "alice"))["simulation"]["can_try_again"] is False
+    refused = await bench.again(drafted_id, revision)
+    assert (refused.status_code, refused.json()["detail"]) == (409, ON_ITS_WAY)
+
+    bench.trials.answer = Stop(TEST_FAILED)
+    page = (await bench.call("bob", "GET", f"/api/v1/deploy-approvals/{approval_id}")).json()
+    yes = {"verdict": "approve", "digest": page["digest"]}
+    decided = f"/api/v1/deploy-approvals/{approval_id}/decisions"
+    assert (await bench.call("bob", "POST", decided, yes)).status_code == 201
+    for _ in range(6):
+        await bench.approvals.work_once()
+        await bench.deploys.work_once()
+
+    after = await bench.read(drafted_id, "alice")
+    assert (after["state"], after["deploy"]["state"]) == ("draft", "test_failed")
+    assert after["simulation"]["can_try_again"] is False
+    refused = await bench.again(drafted_id, revision)
+    assert (refused.status_code, refused.json()["detail"]) == (409, TESTED_SINCE)
+    assert len(bench.driver.versions) == 1, "never tried again"
+
+
+async def test_a_case_that_turned_away_from_the_yes_keeps_the_block_a_refinement_starts_from(
+    postgres: PostgresUrls, db: Database
+):
+    """Walk of 12 Dec 2026: Normal run ran to the end past “Newer?”, so nothing stopped it. The
+    Check keeps “Newer?” as where it failed, so Fix it for me and Refine it can change it."""
+    turned = case("happy_path", "failed").model_copy(update={"turned_at": "Newer?"})
+    driver = Driver(answers=[simulated(turned, case("nothing_new", "passed"))])
+    simulations, digest = await practised(db, driver, Cards(), WITH_NO_AGENT)
+    gaps = await simulations.gaps(digest)
+    assert [dict(c) for c in gaps.failed] == [
+        {"kind": "happy_path", "step": "Newer?", "why": "finished"}
+    ]

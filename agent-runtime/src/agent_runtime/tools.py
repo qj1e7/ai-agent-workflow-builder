@@ -85,7 +85,7 @@ class JiraReadArguments(_Arguments):
 
 class ConfluencePageArguments(_Arguments):
     page: Annotated[str, StringConstraints(min_length=1, max_length=255)] = Field(
-        description="The Confluence page, by its title, such as Software inventory, or by its id."
+        description="The id of a Confluence page your agent card names, from its inputs."
     )
 
 
@@ -193,15 +193,16 @@ TOOLS: Final = (
         "confluence.read_page",
         "read",
         "Read a Confluence page",
-        "Read one Confluence page as plain lines, each table row on one line. Only the pages "
-        "the team allows can be read.",
+        "Read one Confluence page as plain lines, each table row on one line. You can read "
+        "only the pages your agent card names, by their id.",
         ConfluencePageArguments,
     ),
     Tool(
         "jira.create_ticket",
         "write",
         "Create a Jira ticket",
-        "Propose a new Jira ticket. Nothing is created until an Approver approves it in Teams. "
+        "Propose a new Jira ticket. The workflow creates it later. It waits for an Approver, who "
+        "decides in the Portal, only where the workflow has an Ask an Approver step before it. "
         "The platform puts it in the Jira project saved on the agent, so you do not name one.",
         JiraCreateArguments,
         target_kind="jira_project",
@@ -241,6 +242,7 @@ def tools_text() -> str:
 
 _REPO = re.compile(REPO_PATTERN)
 _PROJECT = re.compile(JIRA_PROJECT_PATTERN)
+_PAGE = re.compile(r"[0-9]{1,20}")
 _REPO_VALUE = TypeAdapter(RepoName)
 
 
@@ -255,6 +257,9 @@ def value_problem(kind: InputKind, value: str) -> str | None:
         case "jira_project":
             if not _PROJECT.fullmatch(value):
                 return "is not a Jira project key such as MOCK"
+        case "confluence_page":
+            if not _PAGE.fullmatch(value):
+                return "is not a Confluence page id, the digits after /pages/ in its address"
         case "text":
             if not 1 <= len(value) <= TEXT_INPUT_MAX or "\n" in value or "\r" in value:
                 return f"is not one line of 1 to {TEXT_INPUT_MAX} characters"

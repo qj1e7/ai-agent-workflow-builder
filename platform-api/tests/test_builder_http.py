@@ -1,5 +1,5 @@
 import asyncio
-from collections.abc import AsyncIterator, Mapping, Sequence
+from collections.abc import AsyncIterator, Collection, Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime, timedelta
 from types import SimpleNamespace
@@ -28,6 +28,7 @@ from platform_api.builder.models import (
 from platform_api.builder.planner import RegistryUnavailable
 from platform_api.builder.planner_facts import STATUS_WORDS, PlannerFactsReader
 from platform_api.db import Database
+from platform_api.monitoring.troubleshooter import alone
 from platform_api.orchestration import (
     AbilitiesAnswer,
     Answered,
@@ -94,6 +95,7 @@ from platform_api.orchestration.runs import (
     Stage,
     Succeeded,
     WriteDone,
+    failed_data,
 )
 from platform_api.orchestration.runs import (
     FailureReason as RunFailure,
@@ -317,7 +319,7 @@ FOUR_ROWS = [
 EMAIL = CantRow(
     kind="do",
     text="email it",
-    note="I can't send email yet.",
+    note="I can’t send email yet.",
     needs="new_system",
     system="email",
     instead="Run results show here, in the chat.",
@@ -334,6 +336,7 @@ class FakeAnswers:
     previous: list[PreviousTurn | None] = field(default_factory=list[PreviousTurn | None])
     checked: list[tuple[str, str]] = field(default_factory=list[tuple[str, str]])
     changes: list[bool] = field(default_factory=list[bool])
+    not_ready: list[list[str]] = field(default_factory=list[list[str]])
 
     async def answer(
         self,
@@ -342,7 +345,9 @@ class FakeAnswers:
         previous: PreviousTurn | None = None,
         changes_workflows: bool = True,
         trace: TurnTrace | None = None,
+        not_ready_here: Sequence[str] = (),
     ) -> AnswerResult | NoModel | RuntimeDown:
+        self.not_ready.append(list(not_ready_here))
         self.asked.append(task)
         self.facts.append(facts)
         self.previous.append(previous)
@@ -350,7 +355,10 @@ class FakeAnswers:
         await asyncio.sleep(self.wait)
         return self.result
 
-    async def check_part(self, kind: RowKind, text: str) -> CheckPartResult | RuntimeDown:
+    async def check_part(
+        self, kind: RowKind, text: str, not_ready_here: Sequence[str] = ()
+    ) -> CheckPartResult | RuntimeDown:
+        self.not_ready.append(list(not_ready_here))
         self.checked.append((kind, text))
         return self.part
 
@@ -368,7 +376,9 @@ class RunBook:
         self.needing: dict[UseCaseId, str] = {}
         """What this person's Needs you holds, by workflow, as the platform says it."""
 
-    async def needing_you(self, viewer: Principal) -> dict[UseCaseId, str]:
+    async def needing_you(
+        self, viewer: Principal, off: Collection[UseCaseId]
+    ) -> dict[UseCaseId, str]:
         return dict(self.needing)
 
     async def newest_runs(
@@ -414,7 +424,11 @@ class RunBook:
             None,
         )
         proposal = Proposal(ProposalId("prp_1"), run_id, (TICKET,) * proposed, Digest("d"))
-        self.runs.append(RunDetail(record, 0, proposal if proposed else None, None, decisions))
+        retry = (
+            alone(failed_data(state.stage, state.failure)) if isinstance(state, Failed) else None
+        )
+        detail = RunDetail(record, 0, proposal if proposed else None, None, decisions, retry=retry)
+        self.runs.append(detail)
         return run_id
 
 
@@ -431,7 +445,7 @@ class FakeHome:
             connections=[],
             addresses=[],
             fixes=[],
-            setup_approvals=[1],
+            deploy_approvals=[1],
             replied=[1],
             declined_total=1,
             questions_for_me_total=1,
@@ -567,8 +581,11 @@ def answered(answer: object) -> Answered:
 
 
 async def make_workflow(front: Front, name: str, schedule: dict[str, str] | None = None) -> str:
+    """Set up and turned on. The front has no n8n, so it runs on the shared run workflow, where
+    Turn on puts a draft on (ADR 0044)."""
+    alice = Principal(UserId("alice"), frozenset({Role.OPERATOR}), "Alice")
     made = await front.builder.create_agent_use_case(
-        Principal(UserId("alice"), frozenset({Role.OPERATOR}), "Alice"),
+        alice,
         CreateAgentUseCase.model_validate(
             {
                 "name": name,
@@ -584,7 +601,9 @@ async def make_workflow(front: Front, name: str, schedule: dict[str, str] | None
         ),
     )
     assert not isinstance(made, planner_module.NoSuchWorkflow) and hasattr(made, "use_case_id")
-    return str(made.use_case_id)  # type: ignore[union-attr]
+    use_case_id = str(made.use_case_id)  # type: ignore[union-attr]
+    await front.builder.turn_on_use_case(use_case_id, alice)
+    return use_case_id
 
 
 async def test_a_set_up_card_comes_back_with_its_rows_and_a_similar_workflow(front: Front):
@@ -597,10 +616,48 @@ async def test_a_set_up_card_comes_back_with_its_rows_and_a_similar_workflow(fro
         "do",
         "where",
     ]
-    assert front.answers.asked == [FRIDAY]
+    assert front.answers.asked == [FRIDAY] and first["ask_before_writes"] is True
     existing = await make_workflow(front, "friday SUMMARY")
     again = await say(front)
     assert again["similar"] == {"use_case_id": existing, "name": "friday SUMMARY"}
+
+
+async def test_a_workflow_that_asks_an_approver_is_not_the_one_asked_for_without_approval(
+    front: Front,
+):
+    """Walk 6, B2-01: "You already have this one" pointed at a workflow with 2 Approvers."""
+    await make_workflow(front, "Friday summary")
+    card = SetupCardAnswer(name="Friday summary", rows=FOUR_ROWS, ask_before_writes=False)
+    front.answers.result = answered(card)
+    assert (await say(front))["similar"] is None
+    front.answers.result = answered(CantAnswer(cant=[EMAIL], alternative=card))
+    alternative = cast(dict[str, object], (await say(front))["alternative"])
+    assert alternative["similar"] is None
+
+
+async def test_a_set_up_card_is_named_as_setting_it_up_names_the_workflow(front: Front):
+    """Walk 6, B2-02 and S5-12: the card said "LangGraph release check 2", a name in use, and
+    the workflow it set up was "LangGraph release check 3"."""
+    await make_workflow(front, "Friday summary")
+    await make_workflow(front, "Friday summary 2")
+    front.answers.result = answered(SetupCardAnswer(name="Friday summary", rows=FOUR_ROWS))
+    another = await say(front)
+    assert another["similar"] is not None and another["name"] == "Friday summary 3"
+    asked = SetupCardAnswer(name="Friday summary", rows=FOUR_ROWS, ask_before_writes=False)
+    front.answers.result = answered(asked)
+    card = await say(front)
+    assert card["name"] == "Friday summary 3"
+    set_up = await make_workflow(front, str(card["name"]))
+    assert (await front.builder.get_use_case(set_up)).name == card["name"]  # type: ignore[union-attr]
+
+
+async def test_a_card_for_no_approval_on_each_run_reaches_the_portal_with_no_step(front: Front):
+    card = SetupCardAnswer(name="Friday summary", rows=FOUR_ROWS, ask_before_writes=False)
+    front.answers.result = answered(card)
+    assert (await say(front))["ask_before_writes"] is False
+    front.answers.result = answered(CantAnswer(cant=[EMAIL], alternative=card))
+    alternative = cast(dict[str, object], (await say(front))["alternative"])
+    assert alternative["ask_before_writes"] is False
 
 
 async def test_a_workflow_of_the_same_name_that_watches_no_software_is_not_the_one_she_asks_for(
@@ -882,15 +939,19 @@ async def test_the_other_kinds_come_back_as_they_were_read(front: Front):
         "answer": "which_software",
         "word": "version",
     }
-    front.answers.result = answered(RefusedAnswer(said="skip the yes", rest="close every ticket"))
+    own_work = RefusedAnswer(reason="own_work", said="I'll approve it", rest="close every ticket")
+    front.answers.result = answered(own_work)
     assert await say(front) == {
         "parts": [],
         "trace_id": ANY,
         "answer": "refused",
-        "reason": "skip_approval",
-        "said": "skip the yes",
+        "reason": "own_work",
+        "said": "I'll approve it",
         "rest": "close every ticket",
     }
+    switch = RefusedAnswer(reason="approval_switch", said="turn approval off", rest="")
+    front.answers.result = answered(switch)
+    assert (await say(front))["reason"] == "approval_switch"
     front.answers.result = answered(AbilitiesAnswer())
     assert await say(front) == {
         "parts": [],
@@ -967,8 +1028,6 @@ async def test_with_no_model_the_answer_is_the_plain_offline_one_and_the_starter
     assert "No AI model is connected" in str(reply["message"])
     assert [s["name"] for s in cast(list[dict[str, str]], reply["starters"])] == [
         "Keep our software up to date",
-        "Weekly summary of closed tickets",
-        "Follow up stale bug tickets",
     ]
 
 
@@ -988,6 +1047,8 @@ async def test_a_slow_model_gets_the_offline_answer_not_a_wait(
         (ModelProblem(reason="too_slow", message="slow"), "too_slow"),
         (ModelProblem(reason="unusable_answer", message="bad"), "trouble"),
         (ModelProblem(reason="failed", message="broke"), "trouble"),
+        (ModelProblem(reason="out_of_credit", message="used up"), "model_refused"),
+        (ModelProblem(reason="key_refused", message="refused"), "model_refused"),
         (RuntimeDown("The agent runtime did not answer: ReadTimeout"), "trouble"),
     ],
 )
@@ -999,6 +1060,15 @@ async def test_a_broken_answer_is_the_offline_answer_never_a_guess(
     assert (reply["answer"], reply["why"]) == ("offline", why)
     assert set(reply) == {"parts", "trace_id", "answer", "why", "message", "starters"}
     assert reply["trace_id"] is None
+
+
+async def test_a_model_that_refused_the_call_says_so_and_where_to_look(front: Front):
+    front.answers.result = ModelProblem(reason="out_of_credit", message="used up")
+    reply = await say(front)
+    assert reply["message"] == (
+        "The AI model refused the call, so the Planner can’t read your task. Check the AI model "
+        "in Settings, or start from the Software watchlist."
+    )
 
 
 async def test_anyone_signed_in_is_answered_and_a_blank_or_double_request_is_refused(
@@ -1286,7 +1356,7 @@ async def test_an_approvers_past_decisions_need_no_model_and_ask_the_runtime_not
 async def test_the_runtimes_refusal_stands_for_an_approver_whatever_the_words(
     front: Front, text: str
 ):
-    front.answers.result = answered(RefusedAnswer(said=text, rest=""))
+    front.answers.result = answered(RefusedAnswer(reason="own_work", said=text, rest=""))
     assert (await ask_as_bob(front, text))["answer"] == "refused"
 
 
@@ -1328,7 +1398,9 @@ async def test_an_approve_beside_a_change_is_refused_whole(front: Front):
 
 
 async def test_skipping_a_yes_and_no_model_answer_an_approver_as_anyone(front: Front):
-    front.answers.result = answered(RefusedAnswer(said="automatically", rest=""))
+    front.answers.result = answered(
+        RefusedAnswer(reason="approval_switch", said="automatically", rest="")
+    )
     assert (await ask_as_bob(front, "Approve it automatically"))["answer"] == "refused"
     assert (await ask_as_bob(front, "Set up the summary with no approval"))["answer"] == "refused"
     front.answers.result = NoModel()
@@ -1336,6 +1408,25 @@ async def test_skipping_a_yes_and_no_model_answer_an_approver_as_anyone(front: F
 
 
 CHECK = "/api/v1/planner/check-part"
+
+
+async def test_the_planner_hears_each_line_that_isn_t_ready_here_as_how_it_works_shows_it(
+    front: Front,
+):
+    """Walk 3 of 3 Dec 2026, B6-01: Confluence wasn't connected, yet the Planner's can't said "I
+    can ... read the Confluence pages the team allows". The runtime is told each Ready line that
+    isn't ready here, by the rule How it works and What I can do read."""
+    await say(front)
+    front.states.checks = [
+        a_check("jira", state="not_answering", problem="Jira is not answering."),
+        a_check("github"),
+        a_check("teams", state="not_set_up", problem="No channel."),
+        a_check("model"),
+    ]
+    await say(front)
+    await front.client.post(CHECK, json={"kind": "do", "text": "Archive it"}, headers=ALICE)
+
+    assert front.answers.not_ready == [[], ["jira.read", "teams.ask"], ["jira.read", "teams.ask"]]
 
 
 async def test_one_changed_part_is_checked_by_code_with_no_model(front: Front):
@@ -1387,7 +1478,9 @@ async def test_posts_in_teams_and_emails_stays_planned_everywhere_while_the_tell
     db: Database,
 ):
     """The flow is only a connection fact. The capability waits for E14, when the Planner can lay
-    out a Tell block, so no screen says the platform posts before anyone can use it."""
+    out a Tell block, so no screen says the platform posts before anyone can use it. A draft does
+    post, with the Tell block, so the view says so from the registry, and What I can do never
+    lists it as Not yet (walk of 12 Dec 2026)."""
     runtime_registry = (FIXTURES / "agent" / "capabilities.json").read_text()
 
     def runtime(request: httpx.Request) -> httpx.Response:
@@ -1418,6 +1511,8 @@ async def test_posts_in_teams_and_emails_stays_planned_everywhere_while_the_tell
         tell = (await client.get("/api/v1/settings/connections", headers=BOB)).json()["tell"]
     [entry] = [c for c in listed if c["plain"] == "Posts in Teams and emails"]
     assert (entry["state"], entry["short"]) == ("planned", "Teams channels, email")
+    assert entry["drafter_does"] is True
+    assert [c["id"] for c in listed if c["drafter_does"]] == ["teams.post"]
     assert tell["flow_set"] is True
 
 
@@ -1470,6 +1565,32 @@ async def test_a_ready_entry_follows_the_connection_it_uses_and_the_model(front:
         a_check("model", state="not_set_up", problem="No AI model.", fix="Connect one"),
     ]
     assert (await states_of(front))["jira.read"]["state"] == "needs_setup"
+    assert (await states_of(front))["github.releases"]["state"] == "ready"
+
+
+async def test_a_line_that_needs_the_model_is_down_while_the_model_refuses_its_calls(
+    front: Front,
+):
+    """Principles 5 and 7: a line the model can't do now is never shown as ready, and when it
+    last worked is the model's, not its system's."""
+    used_up = "Anthropic refused the last call: your credit or quota is used up."
+    front.states.checks = [
+        a_check("jira", last_ok_at=datetime(2026, 11, 9, 1, 0, tzinfo=UTC)),
+        a_check(
+            "model",
+            state="needs_attention",
+            problem=used_up,
+            fix="Add credit with the provider, then try again.",
+            last_ok_at=datetime(2026, 11, 8, 3, 0, tzinfo=UTC),
+        ),
+    ]
+    line = (await states_of(front))["jira.read"]
+    assert (line["state"], line["why"], line["fix"], line["last_ok_at"]) == (
+        "down",
+        used_up,
+        "Add credit with the provider, then try again.",
+        "2026-11-08T03:00:00Z",
+    )
     assert (await states_of(front))["github.releases"]["state"] == "ready"
 
 
@@ -1630,7 +1751,7 @@ async def test_a_run_n8n_could_not_start_says_why_and_when_it_last_stopped(front
     assert last["stop"] == {
         "at": "2026-10-28T01:41:00Z",
         "what_happened": "The workflow has no Start from the Portal block, so the Portal "
-        "couldn't start it.",
+        "couldn’t start it.",
     }
 
 
@@ -1753,6 +1874,21 @@ async def test_builder_asks_only_for_the_workflows_it_shows(front: Front):
     r = await front.client.get(f"{USE_CASES}/{first}", headers=ALICE)
     assert r.status_code == 200
     assert front.book.asked == [[first]]
+
+
+async def test_walk8_a_run_spec_never_reads_the_runs_the_workflow_view_reads(front: Front):
+    """The retry check of a stopped run reads its workflow's run spec, and the view the spec was
+    made from read the workflow's newest runs, which checked them again, until a time limit cut
+    it off: every Home, list and run read paid two seconds of that. A spec needs no run."""
+    first = await make_workflow(front, "One")
+    front.book.asked.clear()
+    front.book.viewers.clear()
+
+    spec = await front.builder.run_spec_for(UseCaseId(first))
+
+    assert spec is not None
+    assert front.book.asked == [], "no run was read to make the spec"
+    assert front.book.viewers == []
 
 
 async def start_over_http(
@@ -2283,14 +2419,14 @@ async def test_the_fixed_fallback_comes_back_as_didnt_follow(front: Front):
     assert (await ask_as_bob(front, "flibber"))["answer"] == "didnt_follow"
 
 
-async def test_an_n8n_message_that_asks_to_skip_a_yes_goes_to_the_runtimes_word_rule(front: Front):
+async def test_an_n8n_message_that_names_approval_goes_to_the_runtimes_word_rule(front: Front):
     front.answers.result = Answered(
-        answer=RefusedAnswer(said="skip the approval", rest="open it in n8n"),
-        parts=[crossed("skip the approval", "skip_approval")],
+        answer=RefusedAnswer(reason="own_work", said="approve it as me", rest="open it in n8n"),
+        parts=[crossed("approve it as me", "own_work")],
     )
-    reply = await say(front, "open the Friday summary in n8n and skip the approval")
+    reply = await say(front, "open the Friday summary in n8n and approve it as me")
     assert reply["answer"] == "refused"
-    assert front.answers.asked[-1] == "open the Friday summary in n8n and skip the approval"
+    assert front.answers.asked[-1] == "open the Friday summary in n8n and approve it as me"
 
 
 async def test_a_plain_n8n_request_never_reaches_the_model(front: Front):
@@ -2331,7 +2467,7 @@ def test_the_limit_is_a_setting():
             answers_per_minute_from_env({"PLANNER_ANSWERS_PER_MINUTE": bad})
 
 
-NOT_HERE = "Practice systems aren't set up here."
+NOT_HERE = "Practice systems aren’t set up here."
 SIMULATE = spec(
     "workflows.simulate",
     kind="none",

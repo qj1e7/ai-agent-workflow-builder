@@ -1,0 +1,52 @@
+{
+ "id": "5",
+ "status": "canceled",
+ "mode": "webhook",
+ "finished": false,
+ "retryOf": null,
+ "retrySuccessId": null,
+ "waitTill": null,
+ "resultData.lastNodeExecuted": "Ask an Approver",
+ "resultData.error": {
+  "name": "ManualExecutionCancelledError",
+  "message": "The execution was cancelled manually",
+  "node.name": null
+ },
+ "executionData.nodeExecutionStack[*].node.name": [
+  "Ask an Approver"
+ ],
+ "runData": {
+  "Webhook": [
+   {
+    "startTime": 1796372539408,
+    "executionStatus": "success",
+    "error": null,
+    "items out by exit": [
+     1
+    ]
+   }
+  ],
+  "Ask an Approver": [
+   {
+    "startTime": 1796372539421,
+    "executionStatus": "waiting",
+    "error": null,
+    "items out by exit": [
+     0,
+     0,
+     0,
+     0
+    ]
+   }
+  ]
+ },
+ "workflowData.nodes": [
+  "Webhook",
+  "Ask an Approver",
+  "Slow after Yes",
+  "Post after Yes",
+  "Post after No answer",
+  "Post after No"
+ ],
+ "workflowData.settings.saveExecutionProgress": true
+}

@@ -48,6 +48,7 @@ def test_each_event_s_data_has_the_schema_the_activity_log_publishes():
         "FixRoundData",
         "FixProposedData",
         "FixHandedBackData",
+        "FixSpent",
         "FixId",
         "ShownName",
         "FixHandedTo",

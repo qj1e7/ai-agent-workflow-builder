@@ -257,7 +257,7 @@ type ToolId = Literal[
 """Every tool, including the two only the Software watchlist check runs (ADR 0025). No card and
 no model can use those two."""
 type ToolKind = Literal["read", "write"]
-type InputKind = Literal["github_repo", "jira_project", "text"]
+type InputKind = Literal["github_repo", "jira_project", "confluence_page", "text"]
 
 CARD_ID_PATTERN = r"^crd_[0-9A-Za-z_]{1,40}$"
 
@@ -297,7 +297,7 @@ class CardSpec(WireModel):
 
 def _values_name_the_inputs(agent: CardToRun) -> CardToRun:
     if set(agent.values) != {item.name for item in agent.card.inputs}:
-        raise ValueError("values must name exactly the card's inputs")
+        raise ValueError("values must name exactly the card’s inputs")
     return agent
 
 
@@ -484,6 +484,13 @@ class Finding(WireModel):
     )
 
 
+REPORT_LIMIT: Final = 1000
+"""The most characters of an agent's report: what the room shows and what a card run hands on,
+cut with dots past it. Written as compact JSON it is under 6 KB, so it fits what an Ask an
+Approver step shows its Approvers (platform-api's ASKED_BYTES_LIMIT, 128 KB) with room for the
+rest the run brings, and keeps the node call's store small."""
+
+
 class TaskOutput(WireModel):
     summary: str
     new_tags: list[str]
@@ -492,6 +499,13 @@ class TaskOutput(WireModel):
     findings: list[Finding] = Field(
         default_factory=list[Finding],
         description="One per watched software, in the order of the inputs. Empty for a card run.",
+    )
+    report: str = Field(
+        default="",
+        max_length=REPORT_LIMIT,
+        description="A card run's last report as its agent wrote it, cut with dots past "
+        f"{REPORT_LIMIT:,} characters. The summary is its first 300 characters on one line. "
+        "Empty for a watchlist check.",
     )
 
 
@@ -554,6 +568,7 @@ type ProblemReason = Literal[
     "model_not_found",
     "too_slow",
     "unusable_answer",
+    "out_of_credit",
     "failed",
 ]
 
@@ -648,20 +663,29 @@ class CapabilitySpec(WireModel):
         description="True for what the platform does by itself, which Home leaves out of its lists."
     )
     focus: bool = Field(
-        description="True for what software versioning uses: checking releases, asking for "
-        "approval, creating the upgrade ticket. Home's lists show only these."
+        description="True for what the lists of what the platform can do show: Home's lists, "
+        "Settings' How it works, the chat's What I can do and the Planner's \"I can\". Every "
+        "read our blocks make, summing up, the one write, approval in Teams, the drafter, which "
+        "builds any other task (ADR 0057), and explaining and changing workflows."
     )
     tools: list[ToolId] = Field(description="The tools that do it. Empty unless it is ready.")
     short: str | None = Field(
         default=None,
-        description="The capability in a few words, as the chat's capabilities card names it: one "
-        "of its lines when it is ready, a name in its Not yet note when it isn't. None for one the "
-        "card leaves out.",
+        description="The capability in a few words, as the chat's capabilities card names it: a "
+        "focus line's words there, or a name in its Not yet note when it isn't built. None where "
+        "the card uses the plain words or leaves it out.",
     )
     instead: str | None = Field(
         default=None,
         description="For one that isn't ready, what the person has instead, in one sentence, as a "
         "can't card says it under its head. None when it is ready, or when nothing comes close.",
+    )
+    drafter_does: bool = Field(
+        default=False,
+        exclude_if=lambda does: not does,
+        description="True for one that isn't ready that a draft from the Workflow drafter does "
+        "with our own blocks, though the Planner's rules can't lay it out yet (ADR 0057): a post "
+        "in Teams or an email, with the Tell block. Left out when false.",
     )
 
 
@@ -681,6 +705,16 @@ class KeyShapes(WireModel):
     kept: str
     secret_name_ends: list[str]
     code_parameters: list[str]
+
+
+class FixScope(WireModel):
+    """What a fix may change, by block type: the parameter paths the scope check lets a fix change
+    in a block of each type (fixing/scope.py `MAY_CHANGE`). A fix changes no block of any other
+    type, and never code, a query or a command. platform-api offers Fix it for me only for a stop
+    in a setting of one of these types, and otherwise the change through a sandbox copy
+    (ADR 0055)."""
+
+    may_change: dict[str, list[str]]
 
 
 class CapabilityList(WireModel):
@@ -911,43 +945,6 @@ type FindSoftwareResult = Annotated[
 ]
 
 
-class ReadReleasesRequest(WireModel):
-    repo: RepoName = Field(description="The public GitHub repository, as owner/name.")
-    tag_pattern: TagPattern
-
-
-class ReleaseRead(WireModel):
-    tag: str
-    name: str | None
-    published_at: str | None
-
-
-class ReleasesRead(WireModel):
-    status: Literal["read"] = "read"
-    releases: list[ReleaseRead] = Field(
-        max_length=30,
-        description="The repository's stable releases that the tag rule counts, newest first, "
-        "as GitHub lists them. Empty when it has none.",
-    )
-
-
-class ReleasesNotRead(WireModel):
-    status: Literal["not_read"] = "not_read"
-    message: str = Field(max_length=300, description="What went wrong with GitHub, in plain words.")
-    retryable: bool = Field(description="True when trying again later may work.")
-
-
-class ReleasesNotFound(WireModel):
-    """GitHub has no such repository, or none it shows us. Trying again finds none."""
-
-    status: Literal["not_found"] = "not_found"
-
-
-type ReadReleasesResult = Annotated[
-    ReleasesRead | ReleasesNotRead | ReleasesNotFound, Field(discriminator="status")
-]
-
-
 type FactSection = Literal["watchlist", "workflows", "needs_you"]
 
 
@@ -996,7 +993,10 @@ type WorkflowName = Annotated[str, StringConstraints(max_length=80)]
 
 class WorkflowFact(WireModel):
     name: WorkflowName
-    state: Literal["draft", "on", "paused"]
+    state: Literal["draft", "on", "paused", "turned_off"] = Field(
+        description="turned_off: the platform turned it off, because a system it uses moved or "
+        "someone changed it in n8n. Nobody paused it, and an Operator turns it back on."
+    )
     last_run: str | None = Field(
         max_length=40, description="The state of the newest run, in the words the Portal uses."
     )
@@ -1140,6 +1140,11 @@ class TurnTrace(WireModel):
 type PlatformReady = Literal["workflows.simulate"]
 """A planned capability the platform turns on where it has what it needs, as Simulation mode
 where there is a simulation n8n (ADR 0054)."""
+NOT_READY_HERE: Final = (
+    "The registry's Ready lines that aren't ready where the platform runs, as Settings' How it "
+    "works shows them: a connection they use isn't set up or isn't answering. The Planner never "
+    "says it can do one."
+)
 
 
 class AnswerRequest(WireModel):
@@ -1169,6 +1174,11 @@ class AnswerRequest(WireModel):
         max_length=4,
         description="The planned capabilities the platform has turned on where it runs. Only "
         "these are Ready in the Planner's prompts beside the registry's own.",
+    )
+    not_ready_here: list[str] = Field(
+        default_factory=list[str],
+        max_length=40,
+        description=NOT_READY_HERE,
     )
 
 
@@ -1229,6 +1239,11 @@ class SetupCardAnswer(WireModel):
         "list beside one software's release check, offered after this card. None when the "
         "card holds the whole request.",
     )
+    ask_before_writes: bool = Field(
+        default=True,
+        description="False when the words ask for no approval on each run, so the set-up card "
+        "starts with its Approval step removed and its risk note shown (ADR 0061, section 6).",
+    )
 
 
 class PartAnswer(WireModel):
@@ -1242,6 +1257,11 @@ class PartAnswer(WireModel):
     )
     cant: list[CantRow] = Field(
         min_length=1, description="Each part it can't do. Every one needs a new tool."
+    )
+    ask_before_writes: bool = Field(
+        default=True,
+        description="False when the words ask for no approval on each run, so the set-up card "
+        "starts with its Approval step removed and its risk note shown (ADR 0061, section 6).",
     )
 
 
@@ -1295,17 +1315,22 @@ class WhichSoftwareAnswer(WireModel):
 
 class RefusedAnswer(WireModel):
     kind: Literal["refused"] = "refused"
-    reason: Literal["skip_approval"] = "skip_approval"
+    reason: Literal["own_work", "approval_switch"] = Field(
+        description="own_work when the words ask for the person to approve their own work, or "
+        "to approve in someone else's place. approval_switch when they ask to turn approval off "
+        "and nothing else is left to set up: only an Approver changes this, in Settings, "
+        "Approval, and nothing in the chat changes it."
+    )
     said: str = Field(
         max_length=200,
-        description="The words that asked to skip approval, as the request wrote them, so the "
-        "refusal names the part.",
+        description="The words that asked it, as the request wrote them, so the answer names "
+        "the part.",
     )
     rest: str = Field(
         max_length=2000,
-        description="The request without the words that asked to skip approval, so it can be set "
-        "up with one. Empty when nothing is left, or when the rest is nothing the platform can "
-        "set up: then the parts say why.",
+        description="For own_work, the request without those words, so it can be set up as "
+        "usual. Empty when nothing is left, when the rest is nothing the platform can set up "
+        "(then the parts say why), and for approval_switch.",
     )
 
 
@@ -1395,8 +1420,9 @@ class ReplyEnvelope(BaseModel):
 
 class ReplyOffer(WireModel):
     """The button on a free reply's can't. It sends the registry's example request for the
-    closest Ready capability as the person's next message, so the Planner reads it again and any
-    write it sets up still waits for approval (ADR 0047)."""
+    closest Ready capability as the person's next message, so the Planner reads it again and lays
+    out any write it sets up as for any request, with an Ask an Approver step before it (ADR 0047,
+    ADR 0061)."""
 
     capability: str = Field(description="The id of a Ready capability in the registry.")
     request: str = Field(
@@ -1466,7 +1492,7 @@ class FreeReplyAnswer(WireModel):
         ):
             raise ValueError("Only a clarifying question has choices, 2 to 4 of them")
         if self.offer is not None and self.form != "cant":
-            raise ValueError("Only a can't offers something instead")
+            raise ValueError("Only a can’t offers something instead")
         return self
 
 
@@ -1586,9 +1612,9 @@ class EditAnswer(WireModel):
     @model_validator(mode="after")
     def _a_cant_proposes_nothing(self) -> EditAnswer:
         if self.cant is not None and (self.schedule is not None or self.holds_save):
-            raise ValueError("An edit the chat can't make proposes no schedule")
+            raise ValueError("An edit the chat can’t make proposes no schedule")
         if self.leaves_out_days and self.cant != "how_often":
-            raise ValueError("Only a schedule it can't hold leaves out days")
+            raise ValueError("Only a schedule it can’t hold leaves out days")
         return self
 
 
@@ -1662,7 +1688,7 @@ type PartReason = Literal[
     "one_time",
     "one_frequency",
     "own_time",
-    "skip_approval",
+    "own_work",
     "with_a_yes",
     "needs_the_rest",
     "how_many_days",
@@ -1690,8 +1716,9 @@ class RequestPart(WireModel):
         "ask_on_its_own (a question asked beside a request, or a request beside a question), "
         "one_day, one_time or one_frequency (a schedule with two, see choices), own_time (a "
         "time on a watch "
-        "request), skip_approval (it asks to skip approval), with_a_yes (it waits until the "
-        "request is set up with approval), needs_the_rest (it can't run without a part that "
+        "request), own_work (it asks the person to approve their own work, or to approve in "
+        "someone else's place, see note), with_a_yes (it waits until the request is set up "
+        "as usual), needs_the_rest (it can't run without a part that "
         "can't be done), how_many_days (a question: the words name a span of days but no "
         "number), only_schedule (a change to a workflow other than when it runs, which the "
         "chat can't make yet), how_often (a frequency the schedule can't hold, such as "
@@ -1699,12 +1726,20 @@ class RequestPart(WireModel):
         "no software). None for will_do.",
     )
     note: str | None = Field(
-        default=None, max_length=300, description="For cant_do, why, in the registry's words."
+        default=None, max_length=300, description="For cant_do and own_work, why, in plain words."
     )
     choices: list[Annotated[str, Field(max_length=40)]] = Field(
         default_factory=list[str],
         description="For one_day and one_time, each day or time the request named, in its own "
         "words, for the person to choose one.",
+    )
+    drafter_does: bool = Field(
+        default=False,
+        exclude_if=lambda does: not does,
+        description="For a cant_do part, True when its can't is a registry entry the Workflow "
+        "drafter does (CapabilitySpec.drafter_does), as a post in Teams. The platform ticks it "
+        "when it sends the task to the drafter, so the reply never says it can't do what its "
+        "draft does. Left out when false.",
     )
 
 
@@ -1716,6 +1751,15 @@ class Answered(WireModel):
         description="Every clause of the request, in order, with what happened to it. None is "
         "dropped. Thanks and please get no part.",
     )
+    asks_for_a_task: bool = Field(
+        default=False,
+        description="True when the reading found that the request asks for something to be "
+        "done: a task, not a question, help, small talk or words about software, which belong "
+        "on the Software watchlist. The platform sends such words to the Workflow drafter when "
+        "the answer can't lay out the whole task with our blocks (ADR 0057). Left out when "
+        "false, so a platform from before it reads the answer as it did.",
+        exclude_if=lambda task: not task,
+    )
 
 
 type AnswerResult = Annotated[Answered | ModelProblem, Field(discriminator="status")]
@@ -1726,6 +1770,9 @@ answer_result_adapter: TypeAdapter[AnswerResult] = TypeAdapter(AnswerResult)
 class CheckPartRequest(WireModel):
     kind: RowKind
     text: str = Field(min_length=1, max_length=200)
+    not_ready_here: list[str] = Field(
+        default_factory=list[str], max_length=40, description=NOT_READY_HERE
+    )
 
 
 class PartFits(WireModel):
@@ -1853,6 +1900,10 @@ type CauseCheck = Literal[
 ]
 
 
+type OwnError = Literal["code", "setting"]
+"""Where n8n says a block stopped on its own error: in its code, or in one of its settings."""
+
+
 class StoppedRun(WireModel):
     """A stop as the run's run_failed event records it."""
 
@@ -1860,6 +1911,16 @@ class StoppedRun(WireModel):
     reason: str = Field(max_length=40)
     retryable: bool
     message: str = Field(max_length=STOP_MESSAGE_LIMIT)
+    block: RunBlockName | None = Field(
+        default=None,
+        description="The block the run stopped at, by its name in n8n. Null when no block is "
+        "known.",
+    )
+    own_error: OwnError | None = Field(
+        default=None,
+        description="Where n8n says the block stopped on its own error: in its code, or in one "
+        "of its settings. Null for any other stop.",
+    )
 
 
 class CauseRequest(WireModel):
@@ -2309,7 +2370,6 @@ type ProblemCode = Literal[
     "community",
     "platform_adds",
     "cant_run",
-    "native_write",
     "address_unread",
     "guessed",
     "wire",
@@ -2333,8 +2393,8 @@ class SentBack(WireModel):
     problems: list[PlanProblem] = Field(min_length=1)
 
 
-COULDNT_DRAFT: Final = "I couldn't draft that."
-KEY_PASTED: Final = "Don't paste keys here. An Operator adds keys in Settings."
+COULDNT_DRAFT: Final = "I couldn’t draft that."
+KEY_PASTED: Final = "Don’t paste keys here. An Operator adds keys in Settings."
 
 
 class WorkflowDrafted(WireModel):
@@ -2358,6 +2418,11 @@ class WorkflowNotDrafted(WireModel):
         "failed: the platform's own code failed while it answered a tool, so it stopped."
     )
     message: str = COULDNT_DRAFT
+    instead: str | None = Field(
+        default=None,
+        description="One task, in the person's kind of words, that the drafter could draft in "
+        "this one's place, for the card's chip to send to the Planner. None when it named none.",
+    )
     catalogue: str
     sent_back: list[SentBack]
     turns: int = Field(ge=0)
@@ -2412,8 +2477,6 @@ class AgentApiSchema(WireModel):
     planner_choose_result: ChooseResult
     software_find_request: FindSoftwareRequest
     software_find_result: FindSoftwareResult
-    releases_read_request: ReadReleasesRequest
-    releases_read_result: ReadReleasesResult
     planner_answer_request: AnswerRequest
     planner_answer_result: AnswerResult
     planner_check_part_request: CheckPartRequest

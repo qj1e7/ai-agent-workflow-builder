@@ -2,7 +2,7 @@
 
 Each line is one plain sentence about how to use the app. A test runs the free reply's own
 checks on every line, so the notes never say that an unbuilt thing works, that anything was
-done, or that a change can skip a yes."""
+done, or that anyone approves their own work."""
 
 from typing import Final
 
@@ -18,9 +18,12 @@ HOW_TO: Final = (
     "If the test run passes, the Operator presses Turn it on.",
     "A card you leave stays as a draft by itself. It shows on Workflows marked Draft, and "
     "opening it brings the card back to the chat.",
-    "Anything that writes data, such as a new Jira ticket, waits for approval from an Approver in "
-    "Teams.",
-    "The person who asked is never the Approver of their own request.",
+    "A workflow goes live only through Deploy to live. With approval on, an Approver who didn't "
+    "make it approves it first.",
+    "A run waits for an Approver only at an Ask an Approver step. The card puts one before each "
+    "write unless you ask for none.",
+    "An Approver never approves their own work, and only an Approver turns approval off or on, in "
+    "Settings, Approval.",
     "Operators set up and change workflows, and Approvers approve or decline requests.",
     "The rail on the left opens Chat, Workflows and the Watchlist.",
     "Needs you lists what waits for you, such as a request to approve or a run that stopped.",

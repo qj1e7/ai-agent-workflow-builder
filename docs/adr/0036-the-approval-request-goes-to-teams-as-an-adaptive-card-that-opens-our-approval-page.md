@@ -4,6 +4,8 @@ status: proposed
 
 # The approval request goes to Teams as an Adaptive Card that opens our approval page
 
+> Amended by ADR 0061 (3 Dec 2026): a deploy approval's card also offers Approve and deploy to an Approver who may decide. It posts the same decision as the page, bound to the same digest.
+
 The Operator asked that every practice copy be built as if it links to the real app, so that moving to the real one has no friction. Teams was not built that way. Its port posted one plain sentence with a link that only worked inside the Portal, and nothing could show a request's outcome later. A real Teams channel takes an Adaptive Card. Posting to a real channel is also a new external dependency, which ADR 0023 says needs its own ADR. The Operator chose "card and link now, bot later" on 1 Nov 2026.
 
 So the platform builds one Adaptive Card for each approval request, and both the practice copy and a real channel get that same card. The card has one button, **Open in AI Workflow Builder**, an `Action.OpenUrl` to the approval page. The Approver decides there, under their own sign-in, as ADR 0009 and ADR 0015 describe. The practice Teams panel draws the stored card and has no Approve or Decline buttons, because the real channel will not have them either.

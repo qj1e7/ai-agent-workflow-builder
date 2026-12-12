@@ -36,12 +36,12 @@ const text = (html: string) => html.replace(/<[^>]*>/g, ' ').replaceAll('&#x27;'
 
 const SAME_DAY = new Date('2026-11-05T09:00:00Z')
 
-function line(model: RunModel, { small = false, arrivedLive = null }: { small?: boolean; arrivedLive?: string | null } = {}): string {
+function line(model: RunModel, { small = false, arrivedLive = null, wraps = false }: { small?: boolean; arrivedLive?: string | null; wraps?: boolean } = {}): string {
   const stations = stationsOf(model, PLAN, 'Started by Alice')
   const settled = settledOf(model, nameOf, new Date((model.chat.at(-1)?.at ?? 0) + 3_600_000), QUICK)
   return renderToStaticMarkup(
     <MemoryRouter>
-      <RunLine stations={stations} arrivedLive={arrivedLive} settled={settled} small={small} />
+      <RunLine stations={stations} arrivedLive={arrivedLive} settled={settled} small={small} wraps={wraps} />
     </MemoryRouter>,
   )
 }
@@ -76,15 +76,15 @@ describe('the run line', () => {
 
   it('draws only the workflow’s blocks, says each step’s state in words, and marks the gate as the current step while it waits', () => {
     const html = line(replay(success, 15))
-    expect(stepsSaid(html)).toEqual(['Done: Started by Alice', 'Done: Read every source', 'Waiting for approval: Ask for approval Sent to Bob in Teams', 'Not reached yet: Create Jira tickets'])
+    expect(stepsSaid(html)).toEqual(['Done: Started by Alice', 'Done: Read every source', 'Waiting for approval: Ask an Approver Sent to Bob in Teams, to decide in the Portal', 'Not reached yet: Create Jira tickets'])
     expect(html.match(/aria-current="step"/g)).toHaveLength(1)
     expect(html).toMatch(/aria-current="step"[^>]*data-state="wait"/)
   })
 
   it('says who the request went to under the waiting gate, only once the platform says it is in Teams', () => {
-    expect(stepsSaid(line(replay(success, 14)))[2]).toBe('Waiting for approval: Ask for approval')
-    expect(stepsSaid(line(replay(success, 15)))[2]).toBe('Waiting for approval: Ask for approval Sent to Bob in Teams')
-    expect(stepsSaid(line(replay(success, 15), { small: true }))[2]).toBe('Waiting for approval: Ask for approval Sent to Bob')
+    expect(stepsSaid(line(replay(success, 14)))[2]).toBe('Waiting for approval: Ask an Approver')
+    expect(stepsSaid(line(replay(success, 15)))[2]).toBe('Waiting for approval: Ask an Approver Sent to Bob in Teams, to decide in the Portal')
+    expect(stepsSaid(line(replay(success, 15), { small: true }))[2]).toBe('Waiting for approval: Ask an Approver Sent to Bob')
     expect(stepItems(line(replay(success, 16)))[2], 'nothing is said once Bob has decided').not.toContain('Sent to')
   })
 
@@ -99,7 +99,7 @@ describe('the run line', () => {
       data: { approval_id: 'apr_01JB8', channel: 'CODESparks Ops', message: 'Teams is down' },
     }
     const said = stepsSaid(line(replay([...success.filter((item) => item.seq <= 14), gaveUp])))[2]
-    expect(said).toBe('Waiting for approval: Ask for approval Couldn’t send to Teams')
+    expect(said).toBe('Waiting for approval: Ask an Approver Couldn’t send to Teams')
   })
 
   it('says how long the step at work has been working, once a second has passed', () => {
@@ -114,7 +114,7 @@ describe('the run line', () => {
 
   it('reads all done once the ticket is written, puts the ticket under its step as a link, and says how the run settled', () => {
     const html = line(replay(success))
-    expect(stepsSaid(html)).toEqual(['Done: Started by Alice', 'Done: Read every source', 'Done: Ask for approval', 'Done: Create Jira tickets MOCK-142'])
+    expect(stepsSaid(html)).toEqual(['Done: Started by Alice', 'Done: Read every source', 'Done: Ask an Approver', 'Done: Create Jira tickets MOCK-142'])
     expect(stepItems(html)[3]).toMatch(/<a\b[^>]*href="\/jira\/MOCK-142"[^>]*>MOCK-142<\/a>/)
     expect(stepItems(html)[3], 'a key too long for its step is cut short on screen, never in its title').toContain('title="MOCK-142"')
     expect(text(html)).toContain('Done at 10:20 · MOCK-142 created after Bob approved')
@@ -130,14 +130,14 @@ describe('the run line', () => {
 
   it('shows a declined gate, a skipped write that says nothing was written, no step after them, and the settled line', () => {
     const html = line(replay(rejected))
-    expect(stepsSaid(html)).toEqual(['Done: Started by Alice', 'Done: Read every source', 'Declined: Ask for approval', 'Skipped: Create Jira tickets Nothing written'])
+    expect(stepsSaid(html)).toEqual(['Done: Started by Alice', 'Done: Read every source', 'Declined: Ask an Approver', 'Skipped: Create Jira tickets Nothing written'])
     expect(text(html)).toContain('Ended at 10:18 · Bob declined: wrong version. Nothing was written.')
     expect(html).not.toMatch(/created|href="\/jira\//)
   })
 
   it('marks where a failed run stopped, with no settled line', () => {
     const html = line(replay(failure))
-    expect(stepsSaid(html)).toEqual(['Done: Started by Alice', 'Stopped here: Read every source', 'Not reached yet: Ask for approval', 'Not reached yet: Create Jira tickets'])
+    expect(stepsSaid(html)).toEqual(['Done: Started by Alice', 'Stopped here: Read every source', 'Not reached yet: Ask an Approver', 'Not reached yet: Create Jira tickets'])
     expect(html).not.toMatch(/Done at|Ended at/)
   })
 
@@ -157,6 +157,18 @@ describe('the run line', () => {
     const html = line(replay(success, 15), { arrivedLive: 'gate' })
     expect(html.match(/_arrive_/g)).toHaveLength(1)
     expect(html).toMatch(/class="[^"]*_arrive_[^"]*"[^>]*data-state="wait"/)
+  })
+
+  it('draws no link into a step nothing leads into, as a block left unconnected in n8n (walk 8, major 3)', () => {
+    const stations = stationsOf(emptyModel, PLAN, 'Started by Alice')
+    const html = (unjoined?: ReadonlySet<string>) =>
+      renderToStaticMarkup(
+        <MemoryRouter>
+          <RunLine stations={stations} arrivedLive={null} settled={null} small noRun {...(unjoined ? { unjoined } : {})} />
+        </MemoryRouter>,
+      )
+    const all = links(html())
+    expect(links(html(new Set([stations[1]!.key])))).toEqual(all.slice(1))
   })
 
   it('lets the keyboard reach the steps, so a line too long for its space can be scrolled', () => {
@@ -228,7 +240,7 @@ describe('the links between the steps', () => {
       const big = line(model)
       const small = line(model, { small: true })
       expect(links(small)).toEqual(links(big))
-      expect(stepsSaid(small)).toEqual(stepsSaid(big).map((said) => said.replace('Working…', '…').replace('Working, ', '').replace(' in Teams', '')))
+      expect(stepsSaid(small)).toEqual(stepsSaid(big).map((said) => said.replace('Working…', '…').replace('Working, ', '').replace(' in Teams, to decide in the Portal', '')))
     }
   })
 })
@@ -286,10 +298,10 @@ describe('the words on the line', () => {
     expect(line(noKey), 'and puts no empty chip under the write').not.toMatch(/_chip_/)
   })
 
-  it('settle a run with nothing to write as nothing new', () => {
+  it('settle a run with nothing to write as that, never as nothing new', () => {
     const done = { ...(success.at(-1) ?? {}), seq: 9, data: { outcome: 'nothing_to_write' } }
     const model = foldWire(replay(success, 8), [done], success[0]?.run_id ?? '')
-    expect(settledOf(model, nameOf, new Date('2026-11-03T09:00:00Z'), QUICK)).toEqual({ tone: 'ok', text: 'Done at 10:20 · Nothing new to write' })
+    expect(settledOf(model, nameOf, new Date('2026-11-03T09:00:00Z'), QUICK)).toEqual({ tone: 'ok', text: 'Done at 10:20 · Changed nothing' })
   })
 
   it('settle a declined run on who declined and why, keeping a reason the Approver typed as they typed it', () => {
@@ -324,7 +336,7 @@ describe('the Step by step', () => {
     expect(rowsOf(steps(replay(success).chat))).toEqual([
       '10:14:04 Checked GitHub: found 1.2.16',
       '10:14:05 Drafted 1 Jira ticket',
-      '10:14:08 Asked an Approver in Teams',
+      '10:14:08 Asked an Approver, with a notice in Teams',
       '10:20:23 Bob approved',
       '10:20:26 Created MOCK-142',
     ])
@@ -341,9 +353,10 @@ describe('the Step by step', () => {
   it('says the stop row of a run that stopped before writing in plain words, with no red', () => {
     const html = steps(replay(failure).chat)
     const stop = html.split('<li').find((part) => part.includes('The run stopped.')) ?? ''
-    expect(stop).toContain('The run stopped. Nothing was written.')
+    expect(stop).toContain('The run stopped.')
+    expect(stop, 'the troubleshooter’s Affected line says nothing was written').not.toContain('Nothing was written')
     expect(stop).not.toMatch(/class="[^"]*bad[^"]*"/)
-    expect(text(html)).toContain('The run stopped. Nothing was written.')
+    expect(text(html)).toContain('The run stopped.')
   })
 
   it('animates only what arrived while the page watched', () => {
@@ -421,5 +434,28 @@ describe('ticket keys on the run page', () => {
   it('links a written ticket to the address the platform gave', () => {
     const real = JSON.parse(JSON.stringify(ops).replaceAll('/jira/OPS-142', 'https://jira.real.test/browse/OPS-142')) as Raw[]
     expect(chatHtml(replay(real).chat)).toContain('href="https://jira.real.test/browse/OPS-142"')
+  })
+})
+
+describe('a line that wraps', () => {
+  // Vitest blanks a CSS import, so the rule is read from the file, as the animation test above does.
+  const css = readFileSync(new URL('./RunLine.module.css', import.meta.url), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '')
+  const narrow = [...css.matchAll(/@container\s*\(max-width:\s*(\d+)px\)\s*\{([\s\S]*?)\n\}/g)].find((match) => (match[2] ?? '').includes('.wraps'))
+  const rule = (selector: string) => new RegExp(`${selector.replaceAll('.', '\\.')}\\s*\\{([^}]*)\\}`).exec(narrow?.[2] ?? '')?.[1] ?? ''
+
+  it('is asked for by name, and a line that isn’t asked keeps its one row', () => {
+    expect(line(replay(success), { small: true, wraps: true })).toMatch(/class="[^"]*_wraps_/)
+    expect(line(replay(success), { small: true })).not.toMatch(/_wraps_/)
+  })
+
+  it('wraps its steps onto more rows in a narrow card, so nothing scrolls sideways, and clips a link past a row’s end', () => {
+    expect(narrow, 'a container query for a narrow line').toBeDefined()
+    const track = rule('.small.wraps .track')
+    expect(track).toMatch(/display:\s*grid/)
+    expect(track).toMatch(/grid-template-columns:\s*repeat\(auto-fit,\s*minmax\(var\(--least\),\s*1fr\)\)/)
+    expect(track).toMatch(/width:\s*auto/)
+    expect(track).toMatch(/overflow-x:\s*clip/)
+    expect(rule('.small.wraps .step')).toMatch(/width:\s*auto/)
+    expect(rule('.small.wraps .link'), 'a link reaches the next step in its row').toMatch(/width:\s*calc\(100% \+ 8px\)/)
   })
 })

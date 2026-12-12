@@ -1,0 +1,49 @@
+{
+ "id": "9",
+ "status": "success",
+ "mode": "retry",
+ "finished": true,
+ "retryOf": "8",
+ "retrySuccessId": null,
+ "waitTill": null,
+ "resultData.lastNodeExecuted": "After",
+ "resultData.error": null,
+ "executionData.nodeExecutionStack[*].node.name": [],
+ "runData": {
+  "Webhook": [
+   {
+    "startTime": 1796370159590,
+    "executionStatus": "success",
+    "error": null
+   }
+  ],
+  "First": [
+   {
+    "startTime": 1796370159594,
+    "executionStatus": "success",
+    "error": null
+   }
+  ],
+  "Slow": [
+   {
+    "startTime": 1796370177879,
+    "executionStatus": "success",
+    "error": null
+   }
+  ],
+  "After": [
+   {
+    "startTime": 1796370197916,
+    "executionStatus": "success",
+    "error": null
+   }
+  ]
+ },
+ "workflowData.nodes": [
+  "Webhook",
+  "First",
+  "Slow",
+  "After"
+ ],
+ "workflowData.settings.saveExecutionProgress": true
+}

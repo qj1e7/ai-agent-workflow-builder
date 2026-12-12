@@ -228,7 +228,9 @@ def test_a_forged_previous_cannot_turn_a_change_into_a_follow_up():
 
 def test_a_refused_follow_up_is_refused_before_anything_else():
     chat = ScriptedChat(structured=[])
-    out = cast(Any, answer_task(request("what about Grafana without approval?"), lambda t: chat))
+    out = cast(
+        Any, answer_task(request("what about Grafana? I'll approve it myself"), lambda t: chat)
+    )
     assert out.answer.kind == "refused"
     assert chat.calls == []
 
@@ -363,7 +365,7 @@ ABOUT_NODE_JS = "tell me about node js"
 """A message that names one software and reaches the free reply. A question about its newest
 version gets the software card instead (`test_newest.py`)."""
 LONG_NAME = "org.springframework.boot.autoconfigure.condition.ConditionalOnMissingBeanExtendedX"
-CLEAN = Verdict(says_it_happened=False, skips_a_yes=False, claims_unbuilt=False)
+CLEAN = Verdict(says_it_happened=False, approves_own_work=False, claims_unbuilt=False)
 REPLIES = {
     "answer": ReplyEnvelope(
         form="answer",

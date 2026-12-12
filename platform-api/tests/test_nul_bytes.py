@@ -117,18 +117,6 @@ async def test_a_nul_byte_in_a_new_agent_use_case_is_a_422_naming_the_field(
             {"style": "anthropic", "base_url": "https://x.test", "model": NUL, "api_key": "k"},
             ["body", "model"],
         ),
-        (
-            "POST",
-            "/internal/v1/workflow-failures",
-            {
-                "execution_id": "41",
-                "workflow": "run",
-                "last_node": "Run agents",
-                "message": f"Refused{NUL}",
-                "execution_url": "http://n8n:5678/execution/41",
-            },
-            ["body", "message"],
-        ),
     ],
 )
 async def test_every_route_that_takes_text_refuses_a_nul_byte_naming_the_field(

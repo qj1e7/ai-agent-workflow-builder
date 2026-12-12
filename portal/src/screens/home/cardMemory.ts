@@ -1,15 +1,22 @@
 import { createContext } from 'react'
 import type { Form } from './card'
 import type { Phase as EditPhase, Picks } from './edit'
-import type { Phase as ChangedPhase } from './changed'
 import type { Phase } from './SetupCard'
 import type { ChangeFeedback } from '../software/removal'
+
+/**
+ * Whether a set-up card keeps itself as a draft once it leaves the chat. The card they asked for does, and one offered instead once
+ * they changed something on it. A card whose request Build it with any n8n block handed to the drafter never does, since the drafted
+ * workflow carries the request.
+ */
+export type Keeping = 'keeps' | 'unpicked' | 'handed_over'
 
 /** Where a set-up card is when its page is left: what is on it, the draft it keeps, and whether it is still open. */
 export interface CardKept {
   readonly form: Form
   readonly draft: string | null
   readonly phase: Phase
+  readonly keeping: Keeping
 }
 
 /** Where an edit card is when its page is left: what they picked, and whether they saved, undid or backed out. */
@@ -72,8 +79,6 @@ export interface CardMemory extends Slot<CardKept> {
   readonly run: Slot<string>
   /** The requests approval cards follow, so each keeps its record after a decision takes it off the waiting list. */
   readonly approvals: Slot<readonly RequestRef[]>
-  /** Where a Changed in n8n card is, so a card that settled still says so when Home comes back. */
-  readonly changed: Slot<ChangedPhase>
   /** What each row of a remove card last said, by software id, so its Undo is still there when Home comes back. */
   readonly removals: Slot<Readonly<Record<string, ChangeFeedback['notice']>>>
   /** The workflow “explain it” meant when the answer arrived, or null for none, so the card doesn't change as the side panel does. */
@@ -89,11 +94,11 @@ export interface RequestRef {
 }
 
 export function newCardMemory(): CardMemory {
-  return { ...slot<CardKept>(), edit: slot<EditKept>(), beside: slot<true>(), run: slot<string>(), approvals: slot<readonly RequestRef[]>(), changed: slot<ChangedPhase>(), removals: slot<Readonly<Record<string, ChangeFeedback['notice']>>>(), focus: slot<string | null>(), open: watched<number>() }
+  return { ...slot<CardKept>(), edit: slot<EditKept>(), beside: slot<true>(), run: slot<string>(), approvals: slot<readonly RequestRef[]>(), removals: slot<Readonly<Record<string, ChangeFeedback['notice']>>>(), focus: slot<string | null>(), open: watched<number>() }
 }
 
 const forgets = <T,>(): Slot<T> => ({ kept: () => undefined, keep: () => undefined })
 
-export const NO_MEMORY: CardMemory = { ...forgets<CardKept>(), edit: forgets<EditKept>(), beside: forgets<true>(), run: forgets<string>(), approvals: forgets<readonly RequestRef[]>(), changed: forgets<ChangedPhase>(), removals: forgets<Readonly<Record<string, ChangeFeedback['notice']>>>(), focus: forgets<string | null>(), open: unwatched<number>() }
+export const NO_MEMORY: CardMemory = { ...forgets<CardKept>(), edit: forgets<EditKept>(), beside: forgets<true>(), run: forgets<string>(), approvals: forgets<readonly RequestRef[]>(), removals: forgets<Readonly<Record<string, ChangeFeedback['notice']>>>(), focus: forgets<string | null>(), open: unwatched<number>() }
 
 export const CardMemoryContext = createContext<CardMemory>(NO_MEMORY)

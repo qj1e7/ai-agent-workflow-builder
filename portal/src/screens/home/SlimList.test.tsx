@@ -3,6 +3,8 @@ import { MemoryRouter } from 'react-router'
 import { describe, expect, it } from 'vitest'
 import watchlist from '../../../../contracts/fixtures/builder/use-case.json'
 import type { UseCaseView } from '../../api/types'
+import draftedList from '../../../../contracts/fixtures/builder/drafted.list.json'
+import type { DraftedItemView } from '../../api/types'
 import { boardOf } from './boardTiles'
 import { SlimList } from './SlimList'
 
@@ -23,6 +25,18 @@ describe('the slim list beside the chat', () => {
     expect(html).toMatch(/<ul[^>]*aria-label="Your workflows"/)
     expect(html.match(/<li/g)).toHaveLength(2)
     expect(html).toContain('Workflow a')
+  })
+
+  it('draws Paused with the paused mark, never the red cross', () => {
+    const html = draw([made('a', { state: 'paused' })])
+    expect(html).toMatch(/aria-label="Paused"[^>]*data-look="off"|data-look="off"[^>]*aria-label="Paused"/)
+    expect(html).not.toContain('data-look="err"')
+  })
+
+  it('draws a workflow the platform turned off as Turned off with the red cross, never as Paused', () => {
+    const html = draw([made('a', { state: 'changed_outside', needs_you: null })])
+    expect(html).toMatch(/aria-label="Turned off"[^>]*data-look="err"|data-look="err"[^>]*aria-label="Turned off"/)
+    expect(html).not.toContain('aria-label="Paused"')
   })
 
   it('names the list Workflows for someone who only approves', () => {
@@ -48,6 +62,15 @@ describe('the slim list beside the chat', () => {
     expect(html).not.toMatch(/<a[^>]*>Needs you/)
   })
 
+  it('walk 8: says the rows are the person’s workflows, in every state, so the count above never reads as their number', () => {
+    const html = draw([made('a', { needs_you: 'stopped' }), made('b')], { needs: 5 })
+    expect(html).toMatch(/<h2[^>]*>Your workflows<\/h2>/)
+    expect(html.indexOf('Needs you')).toBeLessThan(html.indexOf('Your workflows</h2>'))
+    expect(html.indexOf('Your workflows</h2>')).toBeLessThan(html.indexOf('Workflow a'))
+    expect(draw([made('a')], { operator: false })).toMatch(/<h2[^>]*>Workflows<\/h2>/)
+    expect(draw([], { needs: 2 })).not.toContain('<h2')
+  })
+
   it('ends with See all, to Workflows', () => {
     expect(draw([made('a')])).toMatch(/<a[^>]*href="\/workflows"[^>]*>See all<\/a>/)
   })
@@ -58,3 +81,19 @@ describe('the slim list beside the chat', () => {
     expect(html).toContain('Needs you')
   })
 })
+
+describe('a drafted workflow sent for approval in the slim list', () => {
+  it('is a row after the workflows, with the card’s own mark and its name, opening its card in the chat', () => {
+    const sent = (draftedList as { drafted: DraftedItemView[] }).drafted[1] as DraftedItemView
+    const html = renderToStaticMarkup(
+      <MemoryRouter>
+        <SlimList board={boardOf([made('a')], NOW, [sent])} needs={0} operator />
+      </MemoryRouter>,
+    )
+    expect(html.match(/<li/g)).toHaveLength(2)
+    expect([...html.matchAll(/role="img"[^>]*aria-label="([^"]*)"/g)].map((m) => m[1])).toEqual(['On', 'Waiting for approval'])
+    expect(html.indexOf('Workflow a')).toBeLessThan(html.indexOf('Release check'))
+    expect(html).toContain(`href="/?drafted=${sent.drafted_id}"`)
+  })
+})
+

@@ -32,10 +32,12 @@ from typing import Annotated, Any, Final, Literal, Self, cast
 
 from pydantic import Field, JsonValue, model_validator
 
+from platform_api.orchestration.ask_steps import guarded_by_asks
 from platform_api.orchestration.mock_setup import BlockMode, Mode
 from platform_api.orchestration.n8n import START_NAME, START_TYPE
 from platform_api.orchestration.n8n_calls import NODE_WRITES
 from platform_api.orchestration.node_classes import NODE_CLASSES, Mock, OnType, Runs
+from platform_api.orchestration.pack_defaults import parameters_as_n8n_runs
 from platform_api.orchestration.recorded_samples import (
     ALLOW_LISTS,
     AnswerKind,
@@ -51,6 +53,7 @@ from platform_api.orchestration.simulated_calls import (
     GitHubPlay,
     Scenario,
 )
+from platform_api.orchestration.workflow_check import Unreadable, known_writes
 from platform_api.orchestration.write_actions import Json
 from platform_api.wire import WireIn
 
@@ -73,12 +76,12 @@ KINDS: Final[tuple[ScenarioKind, ...]] = (
     "odd_data",
 )
 KIND_SAID: Final[Mapping[ScenarioKind, str]] = {
-    "happy_path": "Happy path",
-    "nothing_new": "Nothing new",
-    "source_not_found": "Source not found",
-    "timeout": "Timeout",
-    "approver_says_no": "Approver says no",
-    "odd_data": "Odd data",
+    "happy_path": "Normal run",
+    "nothing_new": "Nothing new to report",
+    "source_not_found": "Source can’t be found",
+    "timeout": "Source too slow",
+    "approver_says_no": "An Approver says no",
+    "odd_data": "Unusual data",
 }
 SERVES: Final[tuple[Serve, ...]] = ("recorded", "varied", "empty", "not_found", "too_slow")
 HOW: Final[Mapping[Serve, str]] = {
@@ -100,10 +103,12 @@ STEERED: Final[frozenset[Mock]] = frozenset({"github"})
 """The mocks a simulation steers for each scenario. Any other mock answers one way."""
 FAILURES: Final[frozenset[Serve]] = frozenset({"not_found", "too_slow"})
 
-NO_START: Final = "A simulation starts a version from Start from the Portal, and this one has none."
-PINNED_PLAY: Final = "Its output is pinned, so a simulation can't play it as {how}."
-ONE_WAY_MOCK: Final = "Its mock answers only one way, so a simulation can't play it as {how}."
-NO_ALLOW_LIST: Final = "No allow list covers what it reads, so a simulation can't play it as {how}."
+NO_START: Final = "Practice starts a workflow from Start from the Portal, and this one has none."
+PINNED_PLAY: Final = "It gets a stand-in answer in practice, so practice can’t play it as {how}."
+ONE_WAY_MOCK: Final = (
+    "Its practice system answers only one way, so practice can’t play it as {how}."
+)
+NO_ALLOW_LIST: Final = "No allow list covers what it reads, so practice can’t play it as {how}."
 
 SAMPLE_REPLY: Final[dict[str, JsonValue]] = {"summary": "An answer made up for a simulation."}
 SAMPLE_CHANGE: Final = Change(
@@ -187,6 +192,16 @@ class PlanBlock:
 
 
 @dataclass(frozen=True)
+class Fork:
+    """The blocks a block's exits lead straight to, split by whether each has a way to an Ask an
+    Approver step. A run turned away at the block only when it went `away` and never `toward`:
+    a block that sent it both ways, as a read that also feeds a side block, chose nothing."""
+
+    toward: frozenset[str]
+    away: frozenset[str]
+
+
+@dataclass(frozen=True)
 class SimulationPlan:
     """A version as a simulation sees it: each block's role and mode, in the version's order."""
 
@@ -195,6 +210,20 @@ class SimulationPlan:
     """Blocks after Make the approved changes. The gateway refuses every write, and the refusal
     ends the run, so they never run in a simulation (ADR 0054, PR 3). A write set to go on after a
     failure is the exception (`_after_writes`)."""
+    known_writes: frozenset[str]
+    """The version's known write steps, as the safety checker gives them (`known_writes`, ADR
+    0055, amended 6 Dec 2026): our Make the approved changes and Propose a change, an Agent that
+    can propose, and every other block the deploy record names as a change but HTTP Request, Code,
+    a post with its place and words written out, and a trigger named only because it registers.
+    Deny by default: a Jira create, a post an expression aims or words, and a block the class
+    file doesn't know are each one."""
+    asks_with_nothing_proposed: frozenset[str]
+    """The Ask an Approver steps that ask even when the run proposed nothing, as platform-api's
+    ask does: one with nothing before it that proposes, or one before n8n's own change (walk 9,
+    major M1)."""
+    forks: Mapping[str, Fork] = field(default_factory=dict[str, Fork])
+    """Each block with a way to an Ask an Approver step and an exit that leads straight to a
+    block with none: where a run can turn away from the approval step, as an IF's other exit."""
 
     def having(self, role: Role) -> tuple[PlanBlock, ...]:
         return tuple(block for block in self.blocks if block.role == role)
@@ -231,15 +260,21 @@ def _role(node: Mapping[str, Any]) -> Role:
     return cast(Role, entry.block) if entry.block in OWN_ROLES else "other"
 
 
-def plan_of(version: Mapping[str, Any], modes: Sequence[BlockMode]) -> SimulationPlan | str:
+def plan_of(
+    version: Mapping[str, Any],
+    modes: Sequence[BlockMode],
+    never_propose: frozenset[str] = frozenset(),
+) -> SimulationPlan | str:
     """The plan of a version the mock setup took, with the modes it gave. Words when a simulation
-    can't start it."""
+    can't start it. `never_propose` is the agents the platform knows never propose a change, the
+    safety checker's own list. Where it isn't to hand, every Agent counts as one that may."""
     nodes = {str(n.get("name")): n for n in cast(list[Mapping[str, Any]], version["nodes"])}
     blocks: list[PlanBlock] = []
     for mode in modes:
         node = nodes[mode.block]
         role = _role(node)
-        parameters = cast(Mapping[str, Any], node.get("parameters") or {})
+        given = cast(Mapping[str, Any], node.get("parameters") or {})
+        parameters = parameters_as_n8n_runs(mode.node_type, given)
         answer = answer_of(node) if role == "read" else None
         blocks.append(
             PlanBlock(
@@ -248,9 +283,35 @@ def plan_of(version: Mapping[str, Any], modes: Sequence[BlockMode]) -> Simulatio
         )
     if not any(b.node_type == START_TYPE and b.name == START_NAME for b in blocks):
         return NO_START
-    writes = [nodes[b.name] for b in blocks if b.role == "write"]
+    try:
+        writes = known_writes(version, never_propose)
+        guarded = guarded_by_asks(version)
+    except Unreadable as unreadable:
+        return str(unreadable)
+    ours = [nodes[b.name] for b in blocks if b.role == "write"]
     connections = cast(Mapping[str, Any], version.get("connections") or {})
-    return SimulationPlan(tuple(blocks), _after_writes(writes, connections))
+    return SimulationPlan(
+        tuple(blocks),
+        _after_writes(ours, connections),
+        writes,
+        frozenset(g.ask for g in guarded if g.asks_with_nothing_proposed),
+        _forks({b.name for b in blocks if b.role == "ask"}, nodes, connections),
+    )
+
+
+def _forks(
+    asks: set[str], nodes: Mapping[str, Any], connections: Mapping[str, Any]
+) -> dict[str, Fork]:
+    """Each block with a way to an Ask an Approver step and an exit straight to a block with no
+    way to one."""
+    toward = {name for name in nodes if name not in asks and _reached([name], connections) & asks}
+    forks: dict[str, Fork] = {}
+    for name in toward:
+        targets = {t for ts in _exits(name, connections) for t in ts}
+        away = targets - toward - asks
+        if away:
+            forks[name] = Fork(frozenset(targets - away), frozenset(away))
+    return forks
 
 
 def _after_writes(
@@ -297,6 +358,42 @@ def _reached(starts: Sequence[str], connections: Mapping[str, Any]) -> set[str]:
     return seen
 
 
+def reads_nothing(block: PlanBlock) -> bool:
+    """Whether a read gives no items in any case: our Read of a source no allow list covers, as
+    Jira tickets. Practice has no sample of what it reads (`_items`), so it serves none."""
+    return block.role == "read" and block.mode == "ours" and block.answer is None
+
+
+def out_of_reach(version: Mapping[str, Any], plan: SimulationPlan) -> dict[str, str]:
+    """The blocks no case can reach, each with the read in front of it that reads nothing: every
+    way to it from where a run starts goes through such a read, and n8n runs no block after one
+    that gave no items. A read set to pass an empty item on (alwaysOutputData) leaves them in
+    reach (walk of 12 Dec 2026)."""
+    nodes = {str(n.get("name")): n for n in cast(list[Mapping[str, Any]], version["nodes"])}
+    connections = cast(Mapping[str, Any], version.get("connections") or {})
+    empty = [
+        b.name
+        for b in plan.blocks
+        if reads_nothing(b) and nodes[b.name].get("alwaysOutputData") is not True
+    ]
+    led_to = {t for name in nodes for ts in _exits(name, connections) for t in ts}
+    starts = [name for name in nodes if name not in led_to]
+    seen = set(starts)
+    queue = deque(name for name in starts if name not in empty)
+    while queue:
+        for targets in _exits(queue.popleft(), connections):
+            for target in targets:
+                if target not in seen:
+                    seen.add(target)
+                    if target not in empty:
+                        queue.append(target)
+    behind: dict[str, str] = {}
+    for read in empty:
+        for name in sorted(_reached([read], connections) - seen):
+            behind.setdefault(name, read)
+    return behind
+
+
 def kinds_that_apply(plan: SimulationPlan) -> tuple[ScenarioKind, ...]:
     """A version with no Ask for a yes gets no "Approver says no". A version that reads no source
     gets none of the kinds about what a source answers, and one whose reads no allow list covers
@@ -306,9 +403,9 @@ def kinds_that_apply(plan: SimulationPlan) -> tuple[ScenarioKind, ...]:
 
 def _applies(kind: ScenarioKind, plan: SimulationPlan) -> str | None:
     """None when the kind applies, else words for why not."""
-    said = f'"{KIND_SAID[kind]}"'
+    said = f"“{KIND_SAID[kind]}”"
     if kind == "approver_says_no" and not plan.having("ask"):
-        return f"{said} needs an Ask for approval block, and this version has none."
+        return f"{said} needs an Ask an Approver block, and this version has none."
     if kind in NEEDS_A_READ and not plan.reads:
         return f"{said} needs a block that reads a source, and this version has none."
     if kind == "odd_data" and all(b.answer is None for b in plan.reads):
@@ -382,25 +479,25 @@ def _sample_of(play: Play, block: PlanBlock, samples: RecordedSamples) -> Any:
 
 def _play_problems(name: str, block: PlanBlock, play: Play, samples: RecordedSamples) -> list[str]:
     if play.serve != "varied" and play.vary:
-        return [f'"{name}" is not varied, so it names no way to vary it.']
+        return [f"“{name}” is not varied, so it names no way to vary it."]
     if play.serve == "varied" and not play.vary:
-        return [f'"{name}" is varied, so it names how to vary it.']
+        return [f"“{name}” is varied, so it names how to vary it."]
     twice = sorted({v for v in play.vary if play.vary.count(v) > 1})
     if twice:
-        return [f'"{name}" names "{twice[0]}" twice.']
+        return [f"“{name}” names “{twice[0]}” twice."]
     if play.gone and play.serve not in GONE_SERVES:
-        return [f'"{name}" names places that are gone, so it is served as recorded or varied.']
+        return [f"“{name}” names places that are gone, so it is served as recorded or varied."]
     if play.gone and (why := _cannot(block, "not_found")) is not None:
-        return [f'"{name}" names places that are gone, but {why[0].lower()}{why[1:]}']
+        return [f"“{name}” names places that are gone, but {why[0].lower()}{why[1:]}"]
     if play.sample is not None:
         sample = samples.get(play.sample)
         if sample is None:
-            return [f'There is no recorded sample "{play.sample}".']
+            return [f"There is no recorded sample “{play.sample}”."]
         if sample.answer != block.answer:
-            return [f'The sample "{play.sample}" is not what "{name}" reads.']
+            return [f"The sample “{play.sample}” is not what “{name}” reads."]
     if play.serve == "varied":
         if block.answer is None:
-            return [f'"{name}" reads what no allow list covers, so it can\'t be varied.']
+            return [f"“{name}” reads what no allow list covers, so it can’t be varied."]
         sample = _sample_of(play, block, samples)
         varied = vary(sample.items, block.answer, play.vary)
         if isinstance(varied, str):
@@ -409,7 +506,7 @@ def _play_problems(name: str, block: PlanBlock, play: Play, samples: RecordedSam
 
 
 def _kind_problem(kind: ScenarioKind, serves: Sequence[Serve]) -> str | None:
-    said = f'"{KIND_SAID[kind]}"'
+    said = f"“{KIND_SAID[kind]}”"
     match kind:
         case "nothing_new" if any(s != "empty" for s in serves):
             return f"{said} serves every read empty."
@@ -440,13 +537,13 @@ def check(spec: ScenarioSpec, plan: SimulationPlan, samples: RecordedSamples) ->
     for name, play in spec.reads.items():
         block = reads.get(name)
         if block is None:
-            problems.append(f'The version has no block "{name}" that reads a source.')
+            problems.append(f"The version has no block “{name}” that reads a source.")
         else:
             problems += _play_problems(name, block, play, samples)
     agents = {b.name for b in plan.agents}
-    problems += [f'The version has no Agent block "{n}".' for n in spec.agents if n not in agents]
+    problems += [f"The version has no Agent block “{n}”." for n in spec.agents if n not in agents]
     if spec.kind != "timeout" and any(r.serve == "too_slow" for r in spec.agents.values()):
-        problems.append('Only "Timeout" plays an agent as too slow.')
+        problems.append("Only “Source too slow” plays an agent as too slow.")
     filled = _filled(spec, plan, samples)
     serves: list[Serve] = [filled.reads[b.name].serve for b in plan.reads]
     problem = _kind_problem(spec.kind, serves)
@@ -471,7 +568,7 @@ def check_all(
     for spec in specs:
         problems += [f"{spec.name}: {problem}" for problem in check(spec, plan, samples)]
         if spec.name in seen:
-            problems.append(f'Two scenarios are named "{spec.name}".')
+            problems.append(f"Two scenarios are named “{spec.name}”.")
         seen.add(spec.name)
     return tuple(problems)
 
@@ -587,7 +684,12 @@ def stage(spec: ScenarioSpec, plan: SimulationPlan, samples: RecordedSamples) ->
             proposes=reply.proposes,
         )
     approver = "no" if spec.kind == "approver_says_no" else "yes"
-    gateway = Scenario(name=spec.name, blocks=answers, approver=approver)
+    gateway = Scenario(
+        name=spec.name,
+        blocks=answers,
+        approver=approver,
+        asks_with_nothing_proposed=sorted(plan.asks_with_nothing_proposed),
+    )
     plays = _plays(filled, plan)
     return Staged(spec.kind, spec.name, gateway, pins, github, tuple(not_tried), played, plays)
 

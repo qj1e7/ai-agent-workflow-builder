@@ -1,0 +1,78 @@
+Lane 4. Bob presses Approve and deploy in his own chat.
+Practice copy started by lanes.sh at http://127.0.0.1:63269, 2026-12-03T07:56:38Z.
+
+1. The press. The flow stub sends the callback below ("sent") and gets the answer.
+> POST /flow/press
+{
+  "chat": "bob@example.test"
+}
+< 200
+{
+  "status": 200,
+  "verdict": "approved",
+  "answer": "Approved by Bob. It goes live once its real test passes.",
+  "sent": {
+    "ticket": "dToR6kUUc2ysKkPvozH34ZtQZJ-UiU8Zkr2ZEkGykg4",
+    "submitActionId": "approve_and_deploy",
+    "responder": {
+      "objectId": "b-oid",
+      "tenantId": "t-practice",
+      "email": "bob@example.test",
+      "userPrincipalName": "bob@example.test",
+      "displayName": "Bob"
+    },
+    "responseTime": "2026-12-03T07:56:38.435748+00:00"
+  }
+}
+
+2. What the platform keeps for this request's tickets. SHA-256 of the ticket Bob's
+   callback carried: 58c9bd87873a84369fcad7795b78d5788ddec9d099c8996a099ebf1d7f47e303
+> GET /platform/tickets?approval=dep_7e86c98f
+< 200
+[
+  {
+    "tid_hash": "58c9bd87873a84369fcad7795b78d5788ddec9d099c8996a099ebf1d7f47e303",
+    "approval_id": "dep_7e86c98f",
+    "person_id": "bob",
+    "email": "bob@example.test",
+    "oid": "b-oid",
+    "digest": "sha256:7f6317f54190bc9f58a4545e4ff76645",
+    "issued_at": "2026-12-03T07:56:30.844340+00:00",
+    "used_at": "2026-12-03T07:56:38.438244+00:00",
+    "verdict": "approved"
+  },
+  {
+    "tid_hash": "e71004085653445ac95b423d2369441b0dba624469996ce47b487cbf1fb5a089",
+    "approval_id": "dep_7e86c98f",
+    "person_id": "dan",
+    "email": "dan@example.test",
+    "oid": null,
+    "digest": "sha256:7f6317f54190bc9f58a4545e4ff76645",
+    "issued_at": "2026-12-03T07:56:30.863664+00:00",
+    "used_at": null,
+    "verdict": null
+  }
+]
+
+3. The request now.
+> GET /platform/requests/dep_7e86c98f
+< 200
+{
+  "id": "dep_7e86c98f",
+  "name": "Close stale GitLab issues",
+  "status": "Approved",
+  "ended": null,
+  "expires_at": "2026-12-05T07:56:30.844245+00:00",
+  "decisions": [
+    {
+      "by": "bob",
+      "step": 0,
+      "verdict": "approve",
+      "at": "2026-12-03T07:56:38.438244+00:00"
+    }
+  ]
+}
+
+Callback log line:
+2026-12-03T07:56:38.438244+00:00 verdict=approved status=200 who=bob tid=58c9bd87873a responseTime=2026-12-03T07:56:38.435748+00:00 press_to_arrival_ms=2
+

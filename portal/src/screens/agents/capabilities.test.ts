@@ -16,9 +16,9 @@ describe('the Settings tab that holds a line’s fix', () => {
   })
 
   it('is Connections when the line’s own connection is what is broken, whatever the model says', () => {
-    expect(settingsPathFor(line('jira', true), connections({ jira: 'not_answering', model: 'not_set_up' }))).toBe('/settings?tab=connections')
-    expect(settingsPathFor(line('jira', false), connections({ jira: 'not_answering' }))).toBe('/settings?tab=connections')
-    expect(settingsPathFor(line('jira', true))).toBe('/settings?tab=connections')
+    expect(settingsPathFor(line('jira', true), connections({ jira: 'not_answering', model: 'not_set_up' }))).toBe('/settings?tab=systems')
+    expect(settingsPathFor(line('jira', false), connections({ jira: 'not_answering' }))).toBe('/settings?tab=systems')
+    expect(settingsPathFor(line('jira', true))).toBe('/settings?tab=systems')
   })
 })
 
@@ -29,5 +29,23 @@ describe('Explain any workflow in the guide', () => {
     expect(explain?.plain).toBe('Explain any workflow')
     expect(explain?.state).toBe('ready')
     expect(capabilityNote(explain!, undefined, new Date('2026-11-16T09:00:00+08:00'))).toBe('The platform does this for every workflow.')
+  })
+})
+
+describe('a line that is down', () => {
+  it('says why first, in the platform’s words, then what to do', () => {
+    const down: CapabilityView = {
+      ...LINES[0]!,
+      state: 'down',
+      why: 'Anthropic refused the last call: your credit or quota is used up.',
+      fix: 'Add credit with the provider, then try again.',
+      last_ok_at: null,
+      platform: false,
+      tools: [],
+      agents: [],
+    }
+    expect(capabilityNote(down, undefined, new Date('2026-11-16T09:00:00+08:00'))).toBe(
+      'Anthropic refused the last call: your credit or quota is used up. Add credit with the provider, then try again.',
+    )
   })
 })

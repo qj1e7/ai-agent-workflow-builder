@@ -10,6 +10,7 @@ the fix can still pay for it. Otherwise code's templates run, and nothing is exp
 
 import secrets
 from collections.abc import Mapping, Sequence
+from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from types import SimpleNamespace
 from typing import Any
@@ -60,6 +61,9 @@ def plan_out() -> PlanOut:
     return PlanOut.model_validate({"blocks": [], "kinds": KINDS, "samples": []})
 
 
+RAN = ["Start from the Portal", "Read new releases"]
+
+
 def result(name: str, verdict: str = "passed", **changes: Any) -> ResultOut:
     given: dict[str, Any] = {
         "name": name,
@@ -67,7 +71,7 @@ def result(name: str, verdict: str = "passed", **changes: Any) -> ResultOut:
         "verdict": verdict,
         "expected": "It reaches the yes.",
         "happened": "It reached the yes.",
-        "ran": ["Start from the Portal", "Read new releases"],
+        "ran": RAN,
         "not_tried": [],
         "ending": "reached_yes",
         "stopped_at": None,
@@ -100,6 +104,7 @@ class FakeGateway:
     def __init__(self) -> None:
         self.planned: list[Mapping[str, Any]] = []
         self.simulated: list[tuple[Mapping[str, Any], list[ScenarioSpec] | None, bool]] = []
+        self.never_propose: list[frozenset[str]] = []
         self.answer: SimulationOut | NotSimulated = simulation_out(result("happy_path"))
         self.plan_answer: PlanOut | NotSimulated = plan_out()
 
@@ -113,8 +118,10 @@ class FakeGateway:
         scenarios: Sequence[ScenarioSpec] | None = None,
         *,
         fall_back: bool = False,
+        never_propose: frozenset[str] = frozenset(),
     ) -> SimulationOut | NotSimulated:
         self.simulated.append((version, None if scenarios is None else list(scenarios), fall_back))
+        self.never_propose.append(never_propose)
         return self.answer
 
 
@@ -156,8 +163,11 @@ class FakeLog:
 
 
 class FakeFacts:
-    async def known(self, adding: Mapping[str, Sequence[str]]) -> KnownOptions:
-        return KNOWN
+    def __init__(self, known: KnownOptions = KNOWN) -> None:
+        self._known = known
+
+    async def known(self) -> KnownOptions:
+        return self._known
 
 
 class FakeN8n:
@@ -171,6 +181,10 @@ class FakeRecords:
     def __init__(self) -> None:
         self.calls: dict[tuple[str, ModelCall], int] = {}
         self.simulated: list[tuple[str, WorkflowPlan, dict[str, Any]]] = []
+        self.zone: str | None = None
+
+    async def time_zone(self, fix_id: str) -> str | None:
+        return self.zone
 
     async def take_call(self, fix_id: str, kind: ModelCall) -> bool:
         taken = self.calls.get((fix_id, kind), 0)
@@ -186,12 +200,12 @@ class FakeRecords:
 
 
 class Parts:
-    def __init__(self, model: bool = False) -> None:
+    def __init__(self, model: bool = False, known: KnownOptions = KNOWN) -> None:
         self.gateway = FakeGateway()
         self.model = FakeModel() if model else None
         self.log = FakeLog()
         self.records = FakeRecords()
-        layouts = FixLayouts(FakeFacts(), FakeN8n(), "https://portal.example", ZONE)
+        layouts = FixLayouts(FakeFacts(known), FakeN8n(), "https://portal.example", ZONE)
         self.parts = FixParts(layouts, self.gateway, self.model, self.log, self.records)
 
 
@@ -300,6 +314,20 @@ async def test_a_gateway_that_does_not_answer_gives_no_scenarios() -> None:
 
 
 @pytest.mark.anyio
+async def test_a_simulation_sends_the_agents_the_checker_knows_never_propose() -> None:
+    """The grader counts the same Agents as known write steps as the checker's note does (ADR
+    0055, amended 6 Dec 2026), so a fix passes practice only as its approval page says."""
+    readers = replace(
+        KNOWN,
+        agents=frozenset({"crd_release_reader", "crd_version_checker"}),
+        proposes=frozenset({"crd_version_checker"}),
+    )
+    parts = Parts(known=readers)
+    await parts.parts.simulate(FIX, asked_simulation())
+    assert parts.gateway.never_propose == [frozenset({"crd_release_reader"})]
+
+
+@pytest.mark.anyio
 async def test_a_simulation_runs_the_scenarios_as_given_and_says_what_each_run_reached() -> None:
     parts = Parts()
     parts.gateway.answer = simulation_out(
@@ -323,6 +351,7 @@ async def test_a_simulation_runs_the_scenarios_as_given_and_says_what_each_run_r
             "verdict": "passed",
             "step": None,
             "why": None,
+            "ran": RAN,
             "reached": ["read:github_releases"],
             "note": None,
         },
@@ -331,6 +360,7 @@ async def test_a_simulation_runs_the_scenarios_as_given_and_says_what_each_run_r
             "verdict": "failed",
             "step": "Read new releases",
             "why": "stopped",
+            "ran": RAN,
             "reached": ["read:github_releases", "read:confluence_page"],
             "note": None,
         },
@@ -339,6 +369,7 @@ async def test_a_simulation_runs_the_scenarios_as_given_and_says_what_each_run_r
             "verdict": "not_tried",
             "step": None,
             "why": None,
+            "ran": RAN,
             "reached": [],
             "note": None,
         },
@@ -348,6 +379,21 @@ async def test_a_simulation_runs_the_scenarios_as_given_and_says_what_each_run_r
         ["propose:jira.create_ticket", "read:github_releases"],
     )
     assert done.asked_model is False, "without the model nothing is explained"
+
+
+@pytest.mark.anyio
+async def test_a_case_that_turned_away_from_the_yes_names_the_block_it_turned_at() -> None:
+    """Walk of 12 Dec 2026: the run ended at “Nothing to change”, so nothing stopped it. The
+    coordinator and the kept grades both name “Newer?”, so a refinement may change it and keep
+    the result."""
+    parts = Parts()
+    turned = result("happy_path", "failed", ending="finished", turned_at="Newer?")
+    parts.gateway.answer = simulation_out(turned)
+    done = await parts.parts.simulate(FIX, asked_simulation())
+    assert not isinstance(done, NotSimulated)
+    assert [(r.step, r.why) for r in done.results] == [("Newer?", "finished")]
+    [(_, _, kept)] = parts.records.simulated
+    assert kept["happy_path"]["step"] == "Newer?"
 
 
 @pytest.mark.anyio
@@ -394,17 +440,10 @@ async def test_the_checker_grades_the_plan_as_it_grades_any_layout() -> None:
     assert (await parts.parts.check(FIX, plan())).model_dump() == {"passes": True, "findings": []}
 
 
-@pytest.mark.anyio
-async def test_the_checker_fails_a_plan_that_isn_t_safe_and_names_the_rules() -> None:
-    parts = Parts()
+def with_block(node_type: str, version: float, **parameters: Any) -> WorkflowPlan:
     given = plan().model_dump(mode="json")
     given["blocks"].append(
-        {
-            "name": "Call out",
-            "type": "n8n-nodes-base.httpRequest",
-            "version": 4.2,
-            "parameters": {"url": "https://example.com"},
-        }
+        {"name": "Call out", "type": node_type, "version": version, "parameters": parameters}
     )
     given["wires"].append(
         {
@@ -415,9 +454,43 @@ async def test_the_checker_fails_a_plan_that_isn_t_safe_and_names_the_rules() ->
             "input_index": 0,
         }
     )
-    checked = await parts.parts.check(FIX, WorkflowPlan.model_validate(given))
-    assert checked.passes is False
-    assert checked.findings
+    return WorkflowPlan.model_validate(given)
+
+
+@pytest.mark.anyio
+async def test_the_checker_fails_a_plan_with_a_stop_and_names_its_rules() -> None:
+    parts = Parts()
+    checked = await parts.parts.check(FIX, with_block("n8n-nodes-base.executeWorkflow", 1.2))
+    assert (checked.passes, checked.findings) == (False, ["block_held"])
+
+
+@pytest.mark.anyio
+async def test_a_fix_is_simulated_and_checked_on_the_time_zone_its_version_runs_on() -> None:
+    """A fix keeps the time zone of the version it fixes, so the gateway and the checker see
+    the document an Approver would approve (ADR 0055, amended 5 Dec 2026)."""
+    parts = Parts()
+    parts.records.zone = "America/New_York"
+
+    await parts.parts.scenarios(FIX, asked_scenarios())
+    await parts.parts.simulate(FIX, asked_simulation())
+    checked = await parts.parts.check(FIX, plan())
+
+    [planned] = parts.gateway.planned
+    [(simulated, _, _)] = parts.gateway.simulated
+    zones = [planned["settings"]["timezone"], simulated["settings"]["timezone"]]
+    assert zones == ["America/New_York", "America/New_York"]
+    assert (checked.passes, checked.findings) == (True, [])
+
+
+@pytest.mark.anyio
+async def test_the_checker_passes_a_plan_with_only_a_risk_note() -> None:
+    """HTTP Request does something the checker can't describe, which never stops a version
+    (ADR 0061, section 5)."""
+    parts = Parts()
+    checked = await parts.parts.check(
+        FIX, with_block("n8n-nodes-base.httpRequest", 4.2, url="https://example.com")
+    )
+    assert (checked.passes, checked.findings) == (True, [])
 
 
 # The routes
@@ -591,12 +664,22 @@ async def test_each_simulation_is_kept_with_its_plan_so_a_stored_fix_needs_one_t
     await parts.parts.simulate(FIX, asked_simulation())
     [(fix_id, kept_plan, results)] = parts.records.simulated
     assert (fix_id, kept_plan) == (FIX, plan())
+    ran = ["Start from the Portal", "Read new releases"]
     assert results == {
-        "happy_path": {"kind": "happy_path", "verdict": "passed", "step": None, "why": None},
+        "happy_path": {
+            "kind": "happy_path",
+            "verdict": "passed",
+            "step": None,
+            "why": None,
+            "ran": ran,
+            "not_reached": ["Tell"],
+        },
         "replay_the_stop": {
             "kind": None,
             "verdict": "failed",
             "step": "Read new releases",
             "why": "reached_yes",
+            "ran": ran,
+            "not_reached": ["Tell"],
         },
     }

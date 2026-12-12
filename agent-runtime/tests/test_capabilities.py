@@ -10,6 +10,7 @@ from agent_runtime.abilities import (
     ABILITY_OF,
     CAPABILITIES,
     EXAMPLES,
+    IN_ONE_SENTENCE,
     OFFER_REQUESTS,
     UNSUPPORTED_WORDS,
     VULNERABILITIES_PLANNED,
@@ -85,6 +86,7 @@ def test_only_the_platform_duty_is_ready_without_an_ability_line():
         "workflows.draft",
         "workflows.explain",
         "watchlist.remove",
+        "approval.switch",
     ]
 
 
@@ -106,8 +108,11 @@ def test_the_tools_that_need_no_model_are_the_ones_the_watchlist_reads_by_itself
     ]
 
 
-def test_the_model_does_the_summary_and_nothing_else_without_tools_does():
-    assert [c.id for c in READY if not c.tools and c.needs_model] == ["summarise"]
+def test_the_model_does_the_summary_and_the_draft_and_nothing_else_without_tools_does():
+    assert [c.id for c in READY if not c.tools and c.needs_model] == [
+        "summarise",
+        "workflows.draft",
+    ]
 
 
 def test_a_refusal_has_words_and_a_ready_entry_has_none():
@@ -130,7 +135,7 @@ def test_the_jira_filters_n5_built_are_ready_and_older_tickets_are_not():
 def test_component_and_priority_are_named_as_something_the_agents_cannot_see():
     entry = BY_ID["jira.find_by_detail"]
     assert entry.state == "planned"
-    assert entry.cant == "see a ticket's component or priority"
+    assert entry.cant == "see a ticket’s component or priority"
 
 
 def test_every_example_needs_only_ready_capabilities():
@@ -151,14 +156,26 @@ def test_a_cant_offers_only_ready_capabilities_of_the_workflows_own():
         assert BY_ID[capability].state == "ready" and not BY_ID[capability].platform, capability
 
 
-def test_only_the_software_versioning_capabilities_are_marked_focus():
+def test_what_the_platform_can_do_is_marked_focus_since_the_drafter_builds_any_task():
+    """ADR 0057: How it works, Home's lists, the chat's What I can do and the Planner's "I can"
+    name every read our blocks make, the one write, the yes in Teams and the drafter, never only
+    software versioning. Walk 3 of 3 Dec 2026: the chat's own work, explaining and changing,
+    joins them, so every list names the same lines."""
     assert {c.id for c in CAPABILITIES if c.focus} == {
+        "jira.read",
+        "summarise",
         "github.releases",
+        "confluence.read",
         "packages.versions",
         "jira.create",
         "teams.ask",
+        "runs.explain",
+        "workflows.change",
+        "workflows.draft",
+        "workflows.explain",
     }
     assert all(c.state == "ready" for c in CAPABILITIES if c.focus)
+    assert BY_ID["workflows.draft"].needs_model, "the drafter is a model, so no model is setup"
 
 
 def test_posts_in_teams_and_emails_is_one_entry_planned_until_the_planner_lays_out_a_tell():
@@ -176,7 +193,7 @@ def test_a_request_for_email_is_still_refused_in_words_though_it_is_not_a_focus_
     assert not BY_ID["teams.post"].focus
     refusal = why_not("do", "Send email to the team")
     assert refusal is not None
-    assert refusal.startswith("I can't send email to the team yet.")
+    assert refusal.startswith("I can’t send email to the team yet.")
 
 
 def test_a_request_for_slack_is_refused_without_a_yet():
@@ -212,32 +229,34 @@ def test_a_search_older_than_some_days_is_a_filter_and_past_the_newest_is_not():
     assert why_not("look_for", "Bug tickets older than 10 days") is None
     refused = why_not("look_for", "Tickets beyond the newest 50")
     assert refused is not None and refused.startswith(
-        f"I can't {BY_ID['jira.find_older'].cant} yet."
+        f"I can’t {BY_ID['jira.find_older'].cant} yet."
     )
 
 
-def test_a_refusal_ends_with_what_every_ready_focus_entry_says():
+def test_a_refusal_ends_with_the_ready_focus_lines_one_sentence_holds():
     refused = why_not("do", "Delete them") or ""
-    for entry in (c for c in READY if c.focus):
+    said = [c for c in READY if c.focus and c.id in IN_ONE_SENTENCE]
+    assert [c.id for c in said] == list(IN_ONE_SENTENCE), "each is a Ready focus line"
+    for entry in said:
         assert entry.plain[0].lower() + entry.plain[1:] in refused
-    for entry in (c for c in READY if not c.focus):
+    for entry in (c for c in READY if c not in said):
         assert entry.plain[0].lower() + entry.plain[1:] not in refused
 
 
 def test_a_refusal_says_yet_for_what_is_planned_and_not_for_what_the_registry_will_not_do():
     assert (why_not("do", "Post a message in Teams") or "").startswith(
-        "I can't post a message in Teams yet."
+        "I can’t post a message in Teams yet."
     )
     for wont in ("Email the list to the team", "Delete every closed ticket"):
         said = why_not("do", wont) or ""
-        assert said.startswith("I can't") and " yet." not in said.split(". I can only")[0]
+        assert said.startswith("I can’t") and " yet." not in said.split(". I can ")[0]
     assert {c.id for c in CAPABILITIES if c.state == "unsupported"} == set(UNSUPPORTED_WORDS)
 
 
-def test_teams_also_gets_outcomes_and_requests_for_the_team_so_post_is_not_approval_only():
+def test_teams_post_names_run_results_so_it_is_not_approval_only():
     why = BY_ID["teams.post"].why or ""
     assert "approval requests only" not in why
-    assert "outcome" in why and "team" in why
+    assert "run results" in why
 
 
 def test_reading_confluence_is_ready_only_through_the_confluence_connection():
@@ -249,7 +268,8 @@ def test_reading_confluence_is_ready_only_through_the_confluence_connection():
         True,
     )
     assert entry.tools == ["confluence.read_page"]
-    assert (entry.focus, entry.short) == (False, None)
+    assert (entry.focus, entry.short) == (True, None)
+    assert entry.plain == "Read Confluence pages"
     assert BY_ID["confluence.change"].state == "planned"
 
 
@@ -266,7 +286,7 @@ def test_simulation_mode_is_planned_until_the_platform_says_it_is_set_up_here():
     )
     assert entry.plain == "Try each new workflow on practice systems before its test run"
     assert entry.cant == "try a workflow on practice systems before its test run"
-    assert entry.why == "Practice systems aren't set up here."
+    assert entry.why == "Practice systems aren’t set up here."
     assert capabilities_here(()) == CAPABILITIES
     here = {c.id: c for c in capabilities_here(["workflows.simulate"])}
     assert (here["workflows.simulate"].state, here["workflows.simulate"].platform) == (
@@ -277,3 +297,33 @@ def test_simulation_mode_is_planned_until_the_platform_says_it_is_set_up_here():
     assert [
         c for c in capabilities_here(["workflows.simulate"]) if c.id != "workflows.simulate"
     ] == [c for c in CAPABILITIES if c.id != "workflows.simulate"]
+
+
+def test_the_approval_switch_is_ready_so_the_portal_shows_its_tab_and_banner():
+    """ADR 0061, DG6. Every way to go live reads the switch, so the Portal shows the Approval tab
+    and the banner while it is off. No short words, so the chat's What I can do card stays as
+    the sketch draws it. A platform duty with no tool, since an Approver flips it in Settings,
+    never in the chat."""
+    entry = BY_ID["approval.switch"]
+    assert (entry.state, entry.platform, entry.focus, entry.short, entry.tools) == (
+        "ready",
+        True,
+        False,
+        None,
+        [],
+    )
+    assert (entry.cant, entry.why) == (None, None)
+
+
+def test_no_capability_names_an_internal_part_and_teams_posts_say_what_runs_say():
+    """W16d item 3: the registry's words reach Home's lists and the Planner's answers, so they
+    never name an internal part such as the Tell flow. Posting run results says what a run's
+    page says when nothing was posted: Teams isn’t connected."""
+    said = [
+        (spec.id, value)
+        for spec in CAPABILITIES
+        for value in spec.model_dump().values()
+        if isinstance(value, str) and "tell flow" in value.lower()
+    ]
+    assert said == []
+    assert BY_ID["teams.post"].why == "Teams isn’t connected for run results or email."

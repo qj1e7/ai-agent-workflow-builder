@@ -42,7 +42,6 @@ import styles from './EditCard.module.css'
 import partsStyles from './PartsList.module.css'
 import setup from './SetupCard.module.css'
 import { teamPlace } from '../workflows/times'
-import { TakeItBackHere } from '../workflows/InN8n'
 
 type Focus = 'heading' | 'save' | 'undo'
 
@@ -117,7 +116,8 @@ export function EditCard({ reply, typed, page, say, now, about }: EditCardProps)
   const since = mine !== null ? changedSince(live.data, versions.data, mine) : phase.kind === 'saved' ? sinceUnversioned(phase.after, read) : null
   const nextAt = target?.watchlist ? watchlist.data?.schedule?.next_at : live.data?.next_run_at
   const zone = target?.watchlist ? watchlist.data?.schedule?.time_zone : live.data?.schedule?.time_zone
-  const state: Now = { paused: live.data?.state === 'paused', next: nextAt ? nextRunAt(nextAt, now, zone) : null }
+  const life = live.data?.state
+  const state: Now = { off: life === 'paused' ? 'paused' : life === 'changed_outside' ? 'turned_off' : null, next: nextAt ? nextRunAt(nextAt, now, zone) : null }
   const sentence = phase.kind === 'open' ? openSay(reply, view, watchlist.data?.schedule?.day ?? null) : doneSay(phase, state, since, live.data)
   useSaidOnce(sentence, say)
 
@@ -144,14 +144,14 @@ export function EditCard({ reply, typed, page, say, now, about }: EditCardProps)
     const press = pressSave(view, read)
     if (press.kind === 'ask') document.getElementById(`${id}-question`)?.querySelector('button')?.focus()
     if (press.kind !== 'send') return
-    const { target: chosen, after, known } = press
+    const { target: chosen, after, known, seen } = press
     const failed = (error: unknown) => setProblem(saveProblem(error, words))
     if (chosen.watchlist) {
       saveWatchlist.mutate({ useCaseId: chosen.use_case_id, schedule: after, known }, { onSuccess: () => saved(after, null, chosen), onError: failed })
       return
     }
     saveChange.mutate(
-      { useCaseId: chosen.use_case_id, schedule: after, known },
+      { useCaseId: chosen.use_case_id, schedule: after, known, seen },
       { onSuccess: ({ view: answer, newest }) => saved(after, publishedVersion(chosen, answer, newest, me.data?.id, known), chosen), onError: failed },
     )
   }
@@ -380,16 +380,6 @@ export function EditCard({ reply, typed, page, say, now, about }: EditCardProps)
           <p className={styles['problem']} role="alert">
             {problem}
           </p>
-        ) : null}
-        {phase.kind === 'open' ? (
-          <TakeItBackHere
-            useCaseId={chosen.use_case_id}
-            refused={problem !== null}
-            say={(text) => {
-              setProblem(null)
-              note(text)
-            }}
-          />
         ) : null}
       </Card>
     </div>

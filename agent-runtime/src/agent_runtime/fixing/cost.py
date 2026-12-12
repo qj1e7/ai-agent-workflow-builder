@@ -6,7 +6,8 @@ run's. It prices each call by its model's name from the runtime's `pricing.json`
 price breaks the cap, since the cap can't be held without the price.
 
 A call made outside the fix's thread, such as the Scenario writer's that platform-api asks for,
-is never seen by the callbacks. The port that asked for it `charge`s the most it can cost."""
+is never seen by the callbacks. The port that asked for it `charge`s the most it can cost, and it
+counts as a call."""
 
 from collections.abc import Generator, Mapping
 from contextlib import contextmanager
@@ -85,6 +86,7 @@ class FixCost(BaseCallbackHandler):
         return bool(self.unpriced) or self.dollars >= cap
 
     def charge(self, dollars: float) -> None:
+        self.calls += 1
         self.charged += dollars
         self.dollars += dollars
 

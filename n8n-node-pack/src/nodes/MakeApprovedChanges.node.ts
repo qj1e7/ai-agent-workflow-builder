@@ -18,9 +18,17 @@ export class MakeApprovedChanges implements INodeType {
   };
 
   async execute(this: IExecuteFunctions): Promise<INodeExecutionData[][]> {
-    const { made, of, results } = await callApi(this, 'calls/write', {});
+    const answer = await callApi(this, 'calls/write', {});
+    const { made, of, results } = answer;
     if (typeof made !== 'number' || typeof of !== 'number') {
       throw new NodeOperationError(this.getNode(), 'Our platform sent an answer this block cannot read.');
+    }
+    // A test run ends at its first write as passed (spike DG-S2). Our platform already counts it passed, so stopping
+    // the execution here, as the stop at Ask an Approver does, keeps every other branch from running too.
+    if (answer.test === true) {
+      const passed = `Test run passed. It would make ${of} change${of === 1 ? '' : 's'}. Nothing was written.`;
+      this.customData.set('wab_test', passed);
+      throw new NodeOperationError(this.getNode(), passed);
     }
     // Shown red on the block, so the error workflow reports the run as failed.
     if (made < of) throw new NodeOperationError(this.getNode(), `${made} of ${of} made`);

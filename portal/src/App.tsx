@@ -5,6 +5,7 @@ import { useMe } from './api/queries'
 import { useNow } from './api/ticking'
 import { ChatProvider } from './screens/home/ChatProvider'
 import { setTeamZone } from './screens/workflows/times'
+import { ApprovalColumn } from './shell/ApprovalBanner'
 import { AskToBeAdded } from './shell/AskToBeAdded'
 import { BackToChat } from './shell/BackToChat'
 import { PlatformDown, platformIsDown } from './shell/PlatformDown'
@@ -77,12 +78,14 @@ export function App({ now = WALL_CLOCK }: { now?: () => Date }) {
       </button>
       <div className={styles['shell']}>
         <Rail person={me.data ?? null} />
-        <main id="main" tabIndex={-1} className={styles['sheet']}>
-          <div className={styles['wrap']}>
-            {fromChat ? <BackToChat /> : null}
-            <ErrorBoundary resetKey={pathname}>{ready ? <SoftwareLinksProvider>{content}</SoftwareLinksProvider> : content}</ErrorBoundary>
-          </div>
-        </main>
+        <ApprovalColumn now={at}>
+          <main id="main" tabIndex={-1} className={styles['sheet']}>
+            <div className={styles['wrap']}>
+              {fromChat ? <BackToChat /> : null}
+              <ErrorBoundary resetKey={pathname}>{ready ? <SoftwareLinksProvider>{content}</SoftwareLinksProvider> : content}</ErrorBoundary>
+            </div>
+          </main>
+        </ApprovalColumn>
       </div>
       <TestControls />
     </ChatProvider>

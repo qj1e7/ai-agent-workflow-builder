@@ -3,6 +3,7 @@ from datetime import timedelta
 
 import psycopg
 import pytest
+from psycopg.types.json import Jsonb
 
 from platform_api.bootstrap import OLD_RUN_WORKFLOW
 from platform_api.db import Database
@@ -18,7 +19,8 @@ from platform_api.orchestration.dispatch import PRACTICE, MessageRef
 from platform_api.orchestration.questions import insert_question, load_questions_for
 from platform_api.orchestration.runs import Pending
 from platform_api.orchestration.store import RunRecord, Store
-from platform_api.orchestration.teams import TeamsWorkflowsWebhook
+from platform_api.orchestration.teams_flows import mark_of
+from platform_api.orchestration.teams_posts import flow_identity
 from platform_api.orchestration.write_actions import Proposal, WriteAction, digest
 from platform_api.practice_jira import PracticeJira
 from platform_api.shared import ApprovalId, ProposalId, RunId, UserId
@@ -765,16 +767,15 @@ async def test_migration_0014_keeps_each_posts_channel_and_a_webhook_post_from_b
                 (approval_id, f"m-{approval_id}", adapter, NOW),
             )
     upgrade("orchestration", postgres.owner)
-    webhook = TeamsWorkflowsWebhook("https://teams.example/hook?sig=s", "CODESparks Ops")
+    identity = flow_identity(mark_of("https://teams.example/hook?sig=s"))
     async with db.transaction("orchestration") as uow:
         practice = await store.message_ref(uow, ApprovalId("apr_practice"))
         posted = await store.message_ref(uow, ApprovalId("apr_webhook"))
         await store.save_message_ref(
-            uow, ApprovalId("apr_webhook"), MessageRef("CODESparks Ops", "m-new", webhook.identity)
+            uow, ApprovalId("apr_webhook"), MessageRef("CODESparks Ops", "m-new", identity)
         )
-    await webhook.close()
     assert practice is not None and practice.identity == PRACTICE
-    assert posted is not None and posted.identity not in (PRACTICE, webhook.identity)
+    assert posted is not None and posted.identity not in (PRACTICE, identity)
 
     downgrade("orchestration", postgres.owner, "0013")
     try:
@@ -1254,7 +1255,7 @@ def test_builder_migration_0015_keeps_each_own_workflow_and_each_version_s_n8n_r
                 "UPDATE builder.use_cases SET engine = 'own', n8n_workflow_id = 'wf1'"
                 " WHERE use_case_id = 'uc_n8n_own'"
             )
-            conn.execute(version, ("uc_n8n_own", NOW, "v1", "safe", '{"nodes": []}'))
+            conn.execute(version, ("uc_n8n_own", NOW, "v1", "can_run", '{"nodes": []}'))
             with pytest.raises(psycopg.errors.CheckViolation):
                 conn.execute(version, ("uc_n8n_before", NOW, "v1", None, None))
             with pytest.raises(psycopg.errors.UniqueViolation):
@@ -1406,6 +1407,107 @@ def test_migration_0029_keeps_set_up_approvals_apart_and_a_decline_says_why(
             upgrade("orchestration", postgres.owner)
 
 
+def test_builder_migration_0029_keeps_where_each_revision_s_sandbox_copy_is_and_goes_back(
+    postgres: PostgresUrls,
+):
+    drafted = (
+        "INSERT INTO builder.drafted_workflows (drafted_id, owner, created_at, use_case_id)"
+        " VALUES ('dw_s', 'alice', %s, 'uc_s')"
+    )
+    revision = (
+        "INSERT INTO builder.drafted_revisions (drafted_id, revision, asked_by, words,"
+        " started_at, state, sandbox, sandbox_at, sandbox_workflow_id, sandbox_findings)"
+        " VALUES ('dw_s', %s, 'alice', 'w', %s, 'drafting', %s, %s, %s, %s)"
+    )
+    said = Jsonb(["n8n says no"])
+    with psycopg.connect(postgres.owner, autocommit=True) as conn:
+        try:
+            conn.execute(drafted, (NOW,))
+            for number, kept in enumerate(
+                [
+                    (None, None, None, None),
+                    ("building", NOW, None, None),
+                    ("built", NOW, "wf1", None),
+                    ("refused", NOW, None, said),
+                    ("not_answered", NOW, "wf1", None),
+                    ("removed", NOW, "wf1", None),
+                ],
+                start=1,
+            ):
+                conn.execute(revision, (number, NOW, *kept))
+            for wrong in (
+                ("built", NOW, None, None),
+                ("refused", NOW, "wf1", said),
+                ("refused", NOW, None, None),
+                ("built", None, "wf1", None),
+                ("building", NOW, None, said),
+                (None, None, "wf1", None),
+                (None, NOW, None, None),
+                ("lost", NOW, None, None),
+            ):
+                with pytest.raises(psycopg.errors.CheckViolation):
+                    conn.execute(revision, (9, NOW, *wrong))
+            conn.execute(
+                "UPDATE builder.drafted_workflows SET sandbox_sent_back = 4"
+                " WHERE drafted_id = 'dw_s'"
+            )
+            downgrade("builder", postgres.owner, "0028")
+            assert conn.execute(
+                "SELECT count(*) FROM information_schema.columns WHERE table_schema = 'builder'"
+                " AND table_name LIKE 'drafted_%' AND column_name LIKE 'sandbox%'"
+            ).fetchone() == (0,)
+            assert conn.execute(
+                "SELECT count(*) FROM builder.drafted_revisions WHERE drafted_id = 'dw_s'"
+            ).fetchone() == (6,)
+        finally:
+            upgrade("builder", postgres.owner)
+            conn.execute("DELETE FROM builder.drafted_revisions WHERE drafted_id = 'dw_s'")
+            conn.execute("DELETE FROM builder.drafted_workflows WHERE drafted_id = 'dw_s'")
+
+
+def test_builder_migration_0031_marks_only_a_built_copy_to_move_back_and_goes_back(
+    postgres: PostgresUrls,
+):
+    revision = (
+        "INSERT INTO builder.drafted_revisions (drafted_id, revision, asked_by, words,"
+        " started_at, state, sandbox, sandbox_at, sandbox_workflow_id, sandbox_move_back)"
+        " VALUES ('dw_m', %s, 'alice', 'w', %s, 'drafting', %s, %s, %s, %s)"
+    )
+    with psycopg.connect(postgres.owner, autocommit=True) as conn:
+        try:
+            conn.execute(
+                "INSERT INTO builder.drafted_workflows (drafted_id, owner, created_at, use_case_id)"
+                " VALUES ('dw_m', 'alice', %s, 'uc_m')",
+                (NOW,),
+            )
+            conn.execute(revision, (1, NOW, "built", NOW, "wf1", True))
+            conn.execute(
+                "INSERT INTO builder.drafted_revisions (drafted_id, revision, asked_by, words,"
+                " started_at, state) VALUES ('dw_m', 2, 'alice', 'w', %s, 'drafting')",
+                (NOW,),
+            )
+            for wrong in (("not_answered", NOW, "wf1", True), ("removed", NOW, "wf1", True)):
+                with pytest.raises(psycopg.errors.CheckViolation):
+                    conn.execute(revision, (9, NOW, *wrong))
+            assert conn.execute(
+                "SELECT revision, sandbox_move_back FROM builder.drafted_revisions"
+                " WHERE drafted_id = 'dw_m' ORDER BY revision"
+            ).fetchall() == [(1, True), (2, False)]
+            downgrade("builder", postgres.owner, "0030")
+            assert conn.execute(
+                "SELECT count(*) FROM information_schema.columns WHERE table_schema = 'builder'"
+                " AND column_name = 'sandbox_move_back'"
+            ).fetchone() == (0,)
+            assert conn.execute(
+                "SELECT sandbox, sandbox_workflow_id FROM builder.drafted_revisions"
+                " WHERE drafted_id = 'dw_m' AND revision = 1"
+            ).fetchone() == ("built", "wf1")
+        finally:
+            upgrade("builder", postgres.owner)
+            conn.execute("DELETE FROM builder.drafted_revisions WHERE drafted_id = 'dw_m'")
+            conn.execute("DELETE FROM builder.drafted_workflows WHERE drafted_id = 'dw_m'")
+
+
 def test_builder_migration_0025_copies_one_try_for_each_digest_and_keeps_the_drafted_table(
     postgres: PostgresUrls,
 ):
@@ -1448,3 +1550,36 @@ def test_builder_migration_0025_copies_one_try_for_each_digest_and_keeps_the_dra
                 "DELETE FROM builder.drafted_simulations WHERE drafted_id LIKE 'dw_copy_%'"
             )
             conn.execute("DELETE FROM builder.drafted_workflows WHERE drafted_id LIKE 'dw_copy_%'")
+
+
+def test_orchestration_migration_0034_adds_the_approval_switch_on_and_its_history_area(
+    postgres: PostgresUrls,
+):
+    change = (
+        "INSERT INTO orchestration.settings_changes (changed_at, area, changed_by, summary)"
+        " VALUES (%s, 'approval', 'bob', 'Bob turned approval off.')"
+    )
+    with psycopg.connect(postgres.owner, autocommit=True) as conn:
+        try:
+            downgrade("orchestration", postgres.owner, "0033")
+            with pytest.raises(psycopg.errors.CheckViolation):
+                conn.execute(change, (NOW,))
+            upgrade("orchestration", postgres.owner)
+            assert conn.execute(
+                "SELECT is_on, changed_by FROM orchestration.approval_switch"
+            ).fetchall() == [(True, None)]
+            with pytest.raises(psycopg.errors.CheckViolation):
+                conn.execute("UPDATE orchestration.approval_switch SET is_on = false")
+            with pytest.raises(psycopg.errors.UniqueViolation):
+                conn.execute("INSERT INTO orchestration.approval_switch (is_on) VALUES (true)")
+            conn.execute(change, (NOW,))
+            downgrade("orchestration", postgres.owner, "0033")
+            assert conn.execute(
+                "SELECT to_regclass('orchestration.approval_switch')"
+            ).fetchone() == (None,)
+            assert conn.execute(
+                "SELECT count(*) FROM orchestration.settings_changes WHERE area = 'approval'"
+            ).fetchone() == (0,)
+        finally:
+            upgrade("orchestration", postgres.owner)
+            conn.execute("DELETE FROM orchestration.settings_changes WHERE area = 'approval'")

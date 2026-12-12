@@ -7,25 +7,27 @@ text, and never a token, so it is safe to store and to show.
 
 Each result belongs to one identity: the practice copy, or the adapter with a one-way fingerprint
 of the address and the key it used. Only results of the identity in use now are read, so a new
-address or a new key starts with no history, and no screen shows what another copy found.
+address or a new key starts with no history, and no screen shows what another copy found. Jira
+and GitHub are checked with the System keys our blocks and the agents read with (DG13), which an
+Operator can change on Settings, Systems while the platform runs, so their identity is read at
+each check and view.
+
+The AI model is set up or not as its settings say on every view. Once set up, it is known from
+its real calls (`ModelUse`), as the agent runtime tells what they found, for the saved model they
+were made with. No check calls it, so none spends a paid call.
 """
 
 import asyncio
 import contextlib
+import json
 import logging
-from collections.abc import Awaitable, Mapping, Sequence
+from collections.abc import Awaitable, Callable, Mapping, Sequence
 from dataclasses import dataclass, replace
 from datetime import datetime, timedelta
 from typing import Any, Final, Literal, Protocol, cast
 
 from platform_api.db import Database, UnitOfWork
-from platform_api.orchestration.agents import (
-    AgentRejected,
-    AgentUnavailable,
-    GitHubCheckResult,
-    GitHubProblem,
-    GitHubWorking,
-)
+from platform_api.orchestration.agents import CallsFound, ModelAccess
 from platform_api.orchestration.confluence_rest import ConfluenceReach
 from platform_api.orchestration.dispatch import (
     PRACTICE,
@@ -34,9 +36,13 @@ from platform_api.orchestration.dispatch import (
     ApprovalOutcome,
     Identity,
     MessageRef,
+    identity_of,
 )
 from platform_api.orchestration.jira_rest import JiraReach
-from platform_api.orchestration.model_settings import SettingsOff, SettingsState
+from platform_api.orchestration.keys_in_use import KeyInUse, KeyUnusable
+from platform_api.orchestration.model_settings import SettingsOff, SettingsState, StoredModel
+from platform_api.orchestration.system_github import GitHubNotRead, GitHubReached, token_of
+from platform_api.orchestration.system_jira import secret_of
 
 log = logging.getLogger(__name__)
 
@@ -66,6 +72,12 @@ TEAMS_REFUSED: Final = "Teams did not take the last message."
 NOT_ANSWERING: Final = "{name} is not answering."
 TOKEN_REFUSED: Final = "{name} does not accept the key."
 CHECK_FAILED: Final = "The check of {name} did not finish."
+KEY_UNUSABLE: Final = (
+    "{name}’s key on Settings, Systems can’t be read with now. Add it again there."
+)
+FOR_APPROVED_CHANGES: Final = "Jira, for approved changes,"
+USED_UP: Final = "your credit or quota is used up."
+MODEL_USED_UP: Final = "{name} refused the last call: " + USED_UP
 
 
 @dataclass(frozen=True)
@@ -90,9 +102,11 @@ class Checked:
 
 
 @dataclass(frozen=True)
-class ReadFresh:
-    """Read on every view and never kept, because another screen owns the fact and a kept copy
-    could disagree with it."""
+class InUse:
+    """Set up or not as `probe` reads it on every view, because another screen owns that fact and
+    a kept copy could disagree with it. Once set up, known from real use: what its last calls
+    found, kept for the identity now. With no call yet, it reads as `probe` does. Check now and
+    the tick call nothing."""
 
     probe: Probe
 
@@ -113,19 +127,28 @@ class Unset:
     problem: str
 
 
-type Known = Checked | ReadFresh | Observed | Unset
+type Known = Checked | InUse | Observed | Unset
+type IdentityNow = Callable[[], Awaitable[Identity]]
+"""The identity in use now, for a connection whose key can change while the platform runs."""
+type KeyHint = Callable[[str | None], str | None]
 
 
 @dataclass(frozen=True)
 class Entry:
     id: ConnectionId
     name: str
-    identity: Identity
+    identity: Identity | IdentityNow
     known: Known
+    practice: Known | None = None
+    """How the practice copy is known, for a connection Settings may turn from the practice copy
+    into a real one while the platform runs, as Teams (ADR 0063)."""
 
-    @property
-    def practice(self) -> bool:
-        return self.identity == PRACTICE
+    async def identity_now(self) -> Identity:
+        identity = self.identity
+        return await identity() if callable(identity) else identity
+
+    def known_for(self, identity: Identity) -> Known:
+        return self.practice if identity == PRACTICE and self.practice is not None else self.known
 
 
 @dataclass(frozen=True)
@@ -191,7 +214,9 @@ class ConnectionCheck:
         )
 
 
-def fix_for(entry: Entry, state: ConnectionState, *, expiring: bool) -> str | None:
+def fix_for(
+    entry: Entry, state: ConnectionState, *, expiring: bool, problem: str | None = None
+) -> str | None:
     match entry.id, state:
         case _, "working":
             return (
@@ -199,10 +224,19 @@ def fix_for(entry: Entry, state: ConnectionState, *, expiring: bool) -> str | No
                 if expiring
                 else None
             )
+        case "model", "needs_attention" if problem is not None and problem.endswith(USED_UP):
+            return "Add credit with the provider, then try again."
+        case "model", "needs_attention":
+            return "Paste a new key under Settings, AI model."
+        case "model", "not_answering":
+            return "Nothing to change yet. Try again in a few minutes."
         case "model", _:
             return "Add an AI model under Settings, AI model."
         case "teams", "not_answering":
-            return "Ask whoever set up the Teams address to check that it still works."
+            return (
+                "An Operator can check the flow, or paste its address again under Settings, "
+                "Systems."
+            )
         case _, "needs_attention":
             return f"Ask whoever set up {entry.name} for a new key."
         case _, "not_answering":
@@ -287,24 +321,29 @@ class Connections:
         self._db = db
         self._entries: dict[ConnectionId, Entry] = {entry.id: entry for entry in entries}
         self._store = store or ConnectionStore()
-        self._identities: dict[ConnectionId, Identity] = {e.id: e.identity for e in entries}
 
     async def view(self) -> list[ConnectionCheck]:
         """Every connection with its last result. One the platform checks, and never checked with
         what it uses now, is checked now, once. That check only reads Jira or GitHub, but it keeps
         its result in connection_checks, so this read writes our own row for whoever asks."""
-        kept = await self._kept()
+        identities, kept = await self._kept()
         shown: dict[ConnectionId, Shown | None] = {}
+        fresh: set[ConnectionId] = set()
         for id, entry in self._entries.items():
-            match entry.known:
-                case ReadFresh(probe):
-                    shown[id] = await self._read_fresh(entry, probe)
+            match entry.known_for(identities[id]):
+                case InUse(probe):
+                    shown[id], read_now = await self._in_use(entry, probe, kept.get(id))
+                    if read_now:
+                        fresh.add(id)
                 case Checked(probe) if id not in kept:
-                    shown[id] = await self._check(entry, probe, at_once=True)
+                    shown[id] = await self._check(entry, identities[id], probe, at_once=True)
                 case _:
                     shown[id] = kept.get(id)
         now = self._db.clock()
-        return [self._present(entry, shown[id], now) for id, entry in self._entries.items()]
+        return [
+            self._present(entry, identities[id], shown[id], now, fresh=id in fresh)
+            for id, entry in self._entries.items()
+        ]
 
     async def check_now(self, id: str) -> ConnectionCheck | None:
         """Checks one connection and shows what was found. One known only from real use is shown
@@ -312,16 +351,19 @@ class Connections:
         entry = next((e for e in self._entries.values() if e.id == id), None)
         if entry is None:
             return None
-        match entry.known:
+        identity = await entry.identity_now()
+        fresh = False
+        match entry.known_for(identity):
             case Checked(probe):
-                shown = await self._check(entry, probe, at_once=True)
-            case ReadFresh(probe):
-                shown = await self._read_fresh(entry, probe)
+                shown = await self._check(entry, identity, probe, at_once=True)
+            case InUse(probe):
+                kept = (await self._kept())[1].get(entry.id)
+                shown, fresh = await self._in_use(entry, probe, kept)
             case Observed():
-                shown = (await self._kept()).get(entry.id)
+                shown = (await self._kept())[1].get(entry.id)
             case Unset():
                 shown = None
-        return self._present(entry, shown, self._db.clock())
+        return self._present(entry, identity, shown, self._db.clock(), fresh=fresh)
 
     async def check_forever(self, stop: asyncio.Event, every: timedelta = CHECK_EVERY) -> None:
         """Checks what is due every few minutes, as the schedule tick did before E10."""
@@ -335,31 +377,34 @@ class Connections:
 
     async def check_due(self) -> None:
         """Checks what is due, and lets nothing go wrong on the way."""
-        kept = await self._kept()
+        identities, kept = await self._kept()
         now = self._db.clock()
         waiting = [
-            (entry, entry.known.probe)
+            (entry, known.probe)
             for entry in self._entries.values()
-            if isinstance(entry.known, Checked) and due(kept.get(entry.id), now)
+            if isinstance(known := entry.known_for(identities[entry.id]), Checked)
+            and due(kept.get(entry.id), now)
         ]
-        await asyncio.gather(*(self._check(e, probe, at_once=False) for e, probe in waiting))
+        await asyncio.gather(
+            *(self._check(e, identities[e.id], probe, at_once=False) for e, probe in waiting)
+        )
 
     async def needing_attention(self) -> list[ConnectionCheck]:
         """Connections that do not work, and keys that run out soon. A checked connection is read
         from what was stored and asks nobody, so a fresh stack shows none until a check found
         something. The AI model is read from its own settings, as every view reads it, and is
         listed while it is not set up, because nothing that needs it can run."""
-        kept = await self._kept()
+        identities, kept = await self._kept()
         now = self._db.clock()
         found: list[ConnectionCheck] = []
         for id, entry in self._entries.items():
-            shown = (
-                await self._read_fresh(entry, entry.known.probe)
-                if isinstance(entry.known, ReadFresh)
-                else kept.get(id)
-            )
+            fresh = False
+            if isinstance(known := entry.known, InUse):
+                shown, fresh = await self._in_use(entry, known.probe, kept.get(id))
+            else:
+                shown = kept.get(id)
             if shown is not None:
-                found.append(self._present(entry, shown, now))
+                found.append(self._present(entry, identities[id], shown, now, fresh=fresh))
         trouble = [
             c for c in found if c.state in ("needs_attention", "not_answering", "not_set_up")
         ]
@@ -370,29 +415,38 @@ class Connections:
         order = {id: place for place, id in enumerate(CONNECTION_IDS)}
         return sorted(trouble, key=lambda c: order[c.id]) + ending
 
-    async def observe(self, id: ConnectionId, identity: Identity, reading: Reading) -> None:
+    async def observe(
+        self, id: ConnectionId, identity: Identity, reading: Reading, *, at_once: bool = False
+    ) -> None:
         """What real use found, such as a post to Teams, kept for the identity that made it. As on
-        a tick, a state changes only when two results in a row agree."""
+        a tick, a state changes only when two results in a row agree, unless `at_once`, for an
+        answer that one call settles, as a provider that refuses the account."""
         async with self._db.transaction("orchestration") as uow:
             shown = settle(
-                await self._store.lock(uow, id, identity), reading, uow.now, at_once=False
+                await self._store.lock(uow, id, identity), reading, uow.now, at_once=at_once
             )
             await self._store.save(uow, id, identity, shown)
 
-    async def _kept(self) -> dict[ConnectionId, Shown]:
+    async def _kept(self) -> tuple[dict[ConnectionId, Identity], dict[ConnectionId, Shown]]:
+        """Each connection's identity now, and the result kept for it."""
+        identities: dict[ConnectionId, Identity] = {
+            id: await entry.identity_now() for id, entry in self._entries.items()
+        }
         async with self._db.transaction("orchestration") as uow:
-            return await self._store.load(uow, self._identities)
+            return identities, await self._store.load(uow, identities)
 
-    async def _check(self, entry: Entry, probe: Probe, *, at_once: bool) -> Shown:
+    async def _check(
+        self, entry: Entry, identity: Identity, probe: Probe, *, at_once: bool
+    ) -> Shown:
         reading = await self._read(entry, probe)
         async with self._db.transaction("orchestration") as uow:
             shown = settle(
-                await self._store.lock(uow, entry.id, entry.identity),
+                await self._store.lock(uow, entry.id, identity),
                 reading,
                 uow.now,
                 at_once=at_once,
             )
-            await self._store.save(uow, entry.id, entry.identity, shown)
+            await self._store.save(uow, entry.id, identity, shown)
         return shown
 
     async def _read_fresh(self, entry: Entry, probe: Probe) -> Shown:
@@ -407,6 +461,15 @@ class Connections:
             reading.key_ends_in,
         )
 
+    async def _in_use(self, entry: Entry, probe: Probe, kept: Shown | None) -> tuple[Shown, bool]:
+        """What a connection known from real use shows, and whether it is the fresh read alone:
+        the fresh read while it isn't set up or nothing was kept, else what its calls found, with
+        the key's end the fresh read says."""
+        fresh = await self._read_fresh(entry, probe)
+        if fresh.state != "working" or kept is None:
+            return fresh, True
+        return replace(kept, key_ends_in=fresh.key_ends_in), False
+
     async def _read(self, entry: Entry, probe: Probe) -> Reading:
         try:
             async with asyncio.timeout(CHECK_DEADLINE_SECONDS):
@@ -416,16 +479,28 @@ class Connections:
             log.warning("the check of %s did not finish: %s", entry.id, type(error).__name__)
             return Reading("not_answering", CHECK_FAILED.format(name=entry.name))
 
-    def _present(self, entry: Entry, shown: Shown | None, now: datetime) -> ConnectionCheck:
-        if isinstance(entry.known, Unset):
+    def _present(
+        self,
+        entry: Entry,
+        identity: Identity,
+        shown: Shown | None,
+        now: datetime,
+        *,
+        fresh: bool = False,
+    ) -> ConnectionCheck:
+        """`fresh` for a result read just now and never kept, which has no time, so none implies
+        a test happened."""
+        practice = identity == PRACTICE
+        known = entry.known_for(identity)
+        if isinstance(known, Unset):
             return ConnectionCheck(
                 id=entry.id,
                 name=entry.name,
-                practice=entry.practice,
+                practice=practice,
                 state="not_set_up",
                 checked_at=None,
                 last_ok_at=None,
-                problem=entry.known.problem,
+                problem=known.problem,
                 key_ends_in=None,
                 expires_at=None,
                 fix=fix_for(entry, "not_set_up", expiring=False),
@@ -434,20 +509,19 @@ class Connections:
             return ConnectionCheck(
                 id=entry.id,
                 name=entry.name,
-                practice=entry.practice,
+                practice=practice,
                 state="not_checked",
                 checked_at=None,
                 last_ok_at=None,
-                problem=entry.known.waiting if isinstance(entry.known, Observed) else None,
+                problem=known.waiting if isinstance(known, Observed) else None,
                 key_ends_in=None,
                 expires_at=None,
                 fix=None,
             )
-        fresh = isinstance(entry.known, ReadFresh)
         check = ConnectionCheck(
             id=entry.id,
             name=entry.name,
-            practice=entry.practice,
+            practice=practice,
             state=shown.state,
             checked_at=None if fresh else shown.checked_at,
             last_ok_at=None if fresh else shown.last_ok_at,
@@ -460,7 +534,7 @@ class Connections:
         return replace(
             check,
             problem=check.problem or ("The key runs out soon." if soon else None),
-            fix=fix_for(entry, shown.state, expiring=soon),
+            fix=fix_for(entry, shown.state, expiring=soon, problem=shown.problem),
         )
 
 
@@ -472,12 +546,27 @@ class ConfluenceChecker(Protocol):
     async def check(self) -> ConfluenceReach: ...
 
 
-class GitHubChecker(Protocol):
-    async def check_github(self) -> GitHubCheckResult | AgentUnavailable | AgentRejected: ...
+class SystemKeyed(Protocol):
+    """A system our blocks and the agents read with its System key on Settings, Systems (DG13)."""
+
+    async def key_now(self) -> KeyInUse | KeyUnusable | None: ...
+
+
+class SystemJiraChecker(SystemKeyed, JiraChecker, Protocol): ...
+
+
+class SystemGitHubChecker(SystemKeyed, Protocol):
+    async def check(self) -> GitHubReached | GitHubNotRead: ...
 
 
 class ModelView(Protocol):
     async def view(self) -> SettingsState: ...
+
+
+class ModelInUse(ModelView, Protocol):
+    async def in_use(self, access: ModelAccess) -> StoredModel | None:
+        """The saved model, when `access` is exactly the one runs use now."""
+        ...
 
 
 def jira_probe(jira: JiraChecker, name: str, key_ends_in: str | None) -> Probe:
@@ -500,24 +589,76 @@ def confluence_probe(confluence: ConfluenceChecker, key_ends_in: str | None) -> 
     return jira_probe(confluence, "Confluence", key_ends_in)
 
 
-GITHUB_PROBLEMS: Final[dict[str, tuple[Found, str]]] = {
-    "token_refused": ("needs_attention", "GitHub does not accept the key."),
-    "unreachable": ("not_answering", "GitHub is not answering."),
-    "unexpected_answer": ("not_answering", "GitHub answered in a way the platform did not expect."),
-}
+def system_identity(
+    system: ConnectionId, keyed: SystemKeyed, without_key: Identity, practice_at: str | None
+) -> IdentityNow:
+    """The copy a connection checked with a System key reaches: `without_key` while the system
+    has none, the practice copy for a key at the practice Jira's address, else a one-way
+    fingerprint of the key's address and fields and of `without_key`, which Jira's check also
+    asks. So a new key starts with no history, and a key put back finds its own."""
+
+    async def now() -> Identity:
+        match await keyed.key_now():
+            case None:
+                return without_key
+            case KeyUnusable():
+                return identity_of(system, without_key, "unusable")
+            case KeyInUse(address=address) if address == practice_at:
+                return PRACTICE
+            case KeyInUse() as key:
+                fields = json.dumps(dict(key.data), sort_keys=True, default=str)
+                return identity_of(system, without_key, key.address, key.kind, fields)
+
+    return now
 
 
-def github_probe(runtime: GitHubChecker) -> Probe:
+def system_jira_probe(
+    reads: SystemJiraChecker, writer: JiraChecker, writer_ends_in: str | None, hint: KeyHint
+) -> Probe:
+    """Jira as our blocks and the agents read it, with Jira's System key now, and the write
+    connector's account, which makes approved changes (deploys.APPROVED_JIRA), so Home's Jira
+    works only when both do. With no System key the reads are the writer's, checked once."""
+
     async def probe() -> Reading:
-        match await runtime.check_github():
-            case GitHubWorking(expires_at=expires_at):
-                return Reading("working", expires_at=expires_at)
-            case GitHubProblem(reason=reason):
-                state, problem = GITHUB_PROBLEMS[reason]
-                return Reading(state, problem)
-            case _:
+        match await reads.key_now():
+            case KeyUnusable():
+                return Reading("needs_attention", KEY_UNUSABLE.format(name="Jira"))
+            case None:
+                return await jira_probe(writer, "Jira", writer_ends_in)()
+            case KeyInUse() as key:
+                read = await jira_probe(reads, "Jira", hint(secret_of(key)))()
+        if read.state != "working":
+            return read
+        written = await jira_probe(writer, FOR_APPROVED_CHANGES, writer_ends_in)()
+        return read if written.state == "working" else written
+
+    return probe
+
+
+def system_github_probe(github: SystemGitHubChecker, hint: KeyHint) -> Probe:
+    """GitHub as our blocks and the agents read it: with GitHub's System key now, or GitHub's
+    public API with no key."""
+
+    async def probe() -> Reading:
+        match await github.key_now():
+            case KeyUnusable():
+                return Reading("needs_attention", KEY_UNUSABLE.format(name="GitHub"))
+            case None:
+                token = None
+            case KeyInUse() as key:
+                token = token_of(key)
+        match await github.check():
+            case GitHubReached(expires_at=expires_at):
+                return Reading("working", expires_at=expires_at, key_ends_in=hint(token))
+            case GitHubNotRead(failure="refused") if token is not None:
+                return Reading("needs_attention", TOKEN_REFUSED.format(name="GitHub"))
+            case GitHubNotRead(failure="no_key"):
+                return Reading("needs_attention", KEY_UNUSABLE.format(name="GitHub"))
+            case GitHubNotRead(failure="unavailable" | "rate_limited"):
+                return Reading("not_answering", NOT_ANSWERING.format(name="GitHub"))
+            case GitHubNotRead():
                 return Reading(
-                    "not_answering", "The agent runtime did not answer, so GitHub was not checked."
+                    "not_answering", "GitHub answered in a way the platform did not expect."
                 )
 
     return probe
@@ -535,6 +676,50 @@ def model_probe(models: ModelView) -> Probe:
     return probe
 
 
+def model_identity(models: ModelView) -> IdentityNow:
+    """The saved model now, by a one-way fingerprint of its entry, which never holds the key. A
+    model saved again, even with the same key, starts with no history, since its save tested it."""
+
+    async def now() -> Identity:
+        active = (await models.view()).active
+        return Identity("model") if active is None else identity_of("model", active.digest)
+
+    return now
+
+
+def model_entry(models: ModelView) -> Entry:
+    return Entry("model", "AI model", model_identity(models), InUse(model_probe(models)))
+
+
+class ModelUse:
+    """What the AI model's real calls found, as the agent runtime tells it for each request
+    (`X-Model-Calls`), kept as the AI model's result for the saved model they were made with. A
+    call made with any other model or key is not the one Settings shows, so it changes nothing.
+    A refusal and an answer each settle it at once: a provider that refuses the key or the
+    account refuses every call. Nobody answering needs two calls in a row, as a tick does."""
+
+    def __init__(self, connections: Connections, models: ModelInUse) -> None:
+        self._connections = connections
+        self._models = models
+
+    async def seen_calls(self, access: ModelAccess, found: CallsFound) -> None:
+        active = await self._models.in_use(access)
+        if active is None:
+            return
+        name = active.provider
+        match found:
+            case "answered":
+                reading, at_once = Reading("working"), True
+            case "key_refused":
+                reading, at_once = Reading("needs_attention", TOKEN_REFUSED.format(name=name)), True
+            case "out_of_credit":
+                reading, at_once = Reading("needs_attention", MODEL_USED_UP.format(name=name)), True
+            case "unreachable":
+                reading, at_once = Reading("not_answering", NOT_ANSWERING.format(name=name)), False
+        identity = identity_of("model", active.digest)
+        await self._connections.observe("model", identity, reading, at_once=at_once)
+
+
 async def practice_teams() -> Reading:
     """The practice copy of Teams always takes a message."""
     return Reading("working")
@@ -548,13 +733,11 @@ class WatchedChannel:
         self._channel = channel
         self._connections = connections
 
-    @property
-    def name(self) -> str:
-        return self._channel.name
+    async def name_now(self) -> str:
+        return await self._channel.name_now()
 
-    @property
-    def identity(self) -> Identity:
-        return self._channel.identity
+    async def identity_now(self) -> Identity:
+        return await self._channel.identity_now()
 
     async def announce(self, notice: ApprovalNotice) -> MessageRef:
         return await self._watched(self._channel.announce(notice))
@@ -563,17 +746,21 @@ class WatchedChannel:
         await self._watched(self._channel.update(ref, outcome))
 
     async def _watched[T](self, post: Awaitable[T]) -> T:
+        identity = await self._channel.identity_now()
+        if identity == PRACTICE:
+            # The practice copy is checked, never known from use.
+            return await post
         try:
             result = await post
         except Exception:
-            await self._keep(Reading("not_answering", TEAMS_REFUSED))
+            await self._keep(identity, Reading("not_answering", TEAMS_REFUSED))
             raise
-        await self._keep(Reading("working"))
+        await self._keep(identity, Reading("working"))
         return result
 
-    async def _keep(self, reading: Reading) -> None:
+    async def _keep(self, identity: Identity, reading: Reading) -> None:
         try:
-            await self._connections.observe("teams", self._channel.identity, reading)
+            await self._connections.observe("teams", identity, reading)
         except Exception as error:
             # The post's own result stands either way: a post that went out and then failed its
             # outbox row would be posted again.

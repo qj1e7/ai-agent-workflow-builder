@@ -12,8 +12,8 @@ import { displayName } from '../../api/people'
 import type { CapabilitiesView } from '../../api/types'
 import { actionsOf, approverHeading, approverLine, drawnKeys, draftWords, groupOf, HOME_NEEDS_SHOWN, lineOf, needsOf, needsTotal, openPathOf, panelItemOf, pinnedOf, retriedFirstWords, retryProblem, suggestionsOf, waitingWords, wordsOf, type Need } from './home'
 
-/** Bob's Home without their set-up approval, which the tests of the set-up row bring in themselves. */
-const BOB: HomeOut = { ...(bobHome as HomeOut), setup_approvals: [] }
+/** Bob's Home without their deploy approval, which the tests of the deploy row bring in themselves. */
+const BOB: HomeOut = { ...(bobHome as HomeOut), deploy_approvals: [] }
 const ALICE = aliceHome as HomeOut
 const DAY_ONE = dayOne as HomeOut
 const DECLINED_TEST = declinedTest as HomeOut
@@ -47,8 +47,26 @@ describe('the order of what needs you', () => {
     expect(needs.shown.map((need) => need.kind)).toEqual(['stopped', 'approval', 'connection', 'reply', 'confirmation', 'confirmation'])
     expect(needs.total).toBe(needsTotal(home))
     const need = needs.shown.find((item) => item.kind === 'connection') as Need
-    expect(actionsOf(need)).toEqual([{ kind: 'open', label: 'See it in Settings', to: '/settings?tab=connections', item: { kind: 'connection', id: 'jira' } }])
+    expect(actionsOf(need)).toEqual([{ kind: 'open', label: 'See it in Settings', to: '/settings?tab=systems', item: { kind: 'connection', id: 'jira' } }])
     expect(wordsOf(need, NOW).title).toBe('Jira is not answering.')
+  })
+
+  it('sends an AI model that refuses its calls to Settings, AI model, in the platform’s words', () => {
+    const model: ConnectionItem = {
+      id: 'model',
+      name: 'AI model',
+      state: 'needs_attention',
+      problem: 'Anthropic refused the last call: your credit or quota is used up.',
+      fix: 'Add credit with the provider, then try again.',
+      checked_at: '2026-11-09T01:00:00Z',
+      last_ok_at: null,
+      expires_at: null,
+    }
+    const home: HomeOut = { ...BOB, approvals: [], approvals_total: 0, confirmations: [], connections: [model] }
+    const need = needsOf(home).shown.find((item) => item.kind === 'connection') as Need
+    expect(actionsOf(need)).toEqual([{ kind: 'open', label: 'See it in Settings', to: '/settings?tab=model', item: { kind: 'connection', id: 'model' } }])
+    expect(wordsOf(need, NOW).title).toBe(model.problem)
+    expect(wordsOf(need, NOW).note).toBe(model.fix)
   })
 
   it('words the platform’s no AI model row as the prototype does, in Do now, with Connect a model and Open going there', () => {
@@ -78,7 +96,7 @@ describe('the order of what needs you', () => {
   })
 
   it('lists a workflow that can’t run in Needs you, counts it, and opens what to fix', () => {
-    const fix = { use_case_id: 'uc_fix', use_case_name: 'LangGraph release check', why: 'needs_a_fix' } as const
+    const fix = { use_case_id: 'uc_fix', use_case_name: 'LangGraph release check', why: 'cant_run' } as const
     const home = { ...BOB, fixes: [fix], stopped: [STOP], stopped_total: 1 } as HomeOut
     const needs = needsOf(home)
     expect(needs.shown.map((need) => need.kind)).toEqual(['stopped', 'approval', 'fix', 'confirmation', 'confirmation'])
@@ -88,6 +106,31 @@ describe('the order of what needs you', () => {
     expect(groupOf(row)).toBe('now')
     expect(actionsOf(row), 'the workflow’s page says what to fix').toEqual([{ kind: 'open', label: 'See what to fix', to: '/workflows/uc_fix' }])
     expect(wordsOf(row, NOW).title).toBe('LangGraph release check needs a fix')
+  })
+
+  it('lists a workflow the platform turned off in Needs you, says why and its next step, and opens its page to turn it back on', () => {
+    const moved = { use_case_id: 'uc_moved', use_case_name: 'Weekly closed tickets to Teams', why: 'system_moved' } as const
+    const changed = { use_case_id: 'uc_changed', use_case_name: 'Software watchlist', why: 'changed_in_n8n' } as const
+    const home = { ...BOB, fixes: [moved, changed] } as HomeOut
+    expect(needsTotal(home)).toBe(needsTotal({ ...home, fixes: [] }) + 2)
+    const fixes = needsOf(home).shown.filter((need) => need.kind === 'fix')
+    const [first, second] = [fixes.find((need) => need.key === 'fix:uc_moved'), fixes.find((need) => need.key === 'fix:uc_changed')] as [Need, Need]
+    expect(groupOf(first)).toBe('now')
+    expect(lineOf(first, NOW)).toEqual({ tone: 'err', subject: 'Weekly closed tickets to Teams', rest: 'was turned off', short: 'turned off' })
+    expect(wordsOf(first, NOW)).toMatchObject({
+      title: 'Weekly closed tickets to Teams was turned off',
+      meta: 'Turned off',
+      why: 'A system it uses has another address or account now.',
+    })
+    expect(wordsOf(second, NOW)).toMatchObject({
+      title: 'Software watchlist was turned off',
+      why: 'Someone changed it in n8n outside the platform. Put it back to undo the change.',
+    })
+    expect(actionsOf(first)).toEqual([{ kind: 'open', label: 'Turn it back on', to: '/workflows/uc_moved' }])
+    expect(actionsOf(second)).toEqual([{ kind: 'open', label: 'Turn it back on', to: '/workflows/uc_changed' }])
+    // W9a's M2 follow-up: once the platform says the way back is a change through a sandbox copy, the button says that step.
+    expect(actionsOf(first, false, 'Change it through a sandbox copy')).toEqual([{ kind: 'open', label: 'Change it through a sandbox copy', to: '/workflows/uc_moved' }])
+    expect(actionsOf(second, false, 'Change it through a sandbox copy'), 'Put back is the way back for a change made in n8n').toEqual([{ kind: 'open', label: 'Turn it back on', to: '/workflows/uc_changed' }])
   })
 
   it('puts a reply from the team last of Do now, before the Set up group, and counts it', () => {
@@ -226,7 +269,7 @@ describe('each item in words', () => {
 
   it('names a schedule that started a run', () => {
     const scheduled = { ...approval, item: { ...ASK, trigger: 'schedule' } } as Need
-    expect(wordsOf(scheduled, NOW).meta).toBe("Software watchlist · Started by Alice's schedule, Today, 10:14")
+    expect(wordsOf(scheduled, NOW).meta).toBe("Software watchlist · Started by Alice’s schedule, Today, 10:14")
   })
 
   it('says a schedule or someone no longer on the list started a run when the platform names no one', () => {
@@ -249,7 +292,7 @@ describe('each item in words', () => {
       meta: 'Today, 10:14',
       lines: [],
       note: null,
-      why: "GitHub didn't answer. Retry the run. If it fails again, check whether that service is up.",
+      why: "GitHub didn’t answer. Retry the run. If it fails again, check whether that service is up.",
     })
   })
 
@@ -333,6 +376,17 @@ describe('a test run an Approver declined', () => {
     expect(actionsOf(need, true).map((action) => action.label)).toEqual(['See the run'])
     expect(wordsOf(need, NOW, true).note).toBe('Nothing was written. Reason: Something in it is wrong. A test run can start again once an AI model is connected.')
   })
+
+  /** Test 21 (ADR 0061, amended 6 Dec 2026): a draft's test run starts again only while the platform's check says it would. */
+  it('offers Do a test run again only when the platform says the start would go, and otherwise says why, with Deploy to live as the step', () => {
+    const declined = need as Extract<Need, { kind: 'declined' }>
+    const refused = 'Its last test was over 7 days ago. Deploy to live tests it again.'
+    const draft: Need = { ...declined, item: { ...declined.item, test_refused: refused } }
+    expect(actionsOf(draft).map((action) => action.label)).toEqual(['See the run'])
+    expect(wordsOf(draft, NOW).note).toBe(`Nothing was written. Reason: Something in it is wrong. ${refused}`)
+    expect(wordsOf(draft, NOW, true).note, 'the reason, not a test that can start once a model is back').toBe(`Nothing was written. Reason: Something in it is wrong. ${refused}`)
+    expect(actionsOf({ ...declined, item: { ...declined.item, test_refused: null } }).map((action) => action.label)).toEqual(['See the run', 'Do a test run again'])
+  })
 })
 
 describe('a retry the platform refused', () => {
@@ -375,6 +429,12 @@ describe('the Approver’s heading', () => {
     expect(approverLine({ ...BOB, confirmations: [], approvals_total: 1 })).toBe('1 change needs your approval.')
     expect(approverLine({ ...BOB, confirmations: [], approvals_total: 5 })).toBe('5 changes need your approval.')
     expect(approverLine({ ...BOB, approvals: [], approvals_total: 0, confirmations: [] })).toBe('Nothing needs your approval.')
+    const ask = BOB.approvals[0]
+    if (!ask) throw new Error('the fixture has no request')
+    const bare = { ...ask, changes: 0, first_changes: [] }
+    expect(approverLine({ ...BOB, confirmations: [], approvals: [bare], approvals_total: 1 })).toBe('1 request waits for your approval.')
+    expect(approverLine({ ...BOB, confirmations: [], approvals: [bare, bare], approvals_total: 2 })).toBe('2 requests wait for your approval.')
+    expect(wordsOf({ kind: 'approval', key: 'a', at: bare.started_at, item: bare }, NOW).title).toBe('A run’s next steps wait for your approval')
     expect(approverLine(BOB), 'a request and two confirmations').toBe('3 things need you.')
     expect(approverHeading({ ...BOB, confirmations: [], approvals_total: 1 })).toBe('1 change needs your approval')
     expect(approverHeading({ ...BOB, approvals: [], approvals_total: 0, confirmations: [] })).toBe('Nothing needs your approval')
@@ -472,7 +532,7 @@ describe('the pinned line', () => {
     const open = (home: HomeOut, key: string) => openPathOf(needsOf(home).shown.find((need) => need.key === key) as Need)
     expect(open(ALICE, 'stopped:run_01JB9')).toBe('/runs/run_01JB9')
     expect(open(BOB, 'approval:apr_01JB8')).toBe('/runs/run_01JB8')
-    expect(open(ALICE, 'connection:jira')).toBe('/settings?tab=connections')
+    expect(open(ALICE, 'connection:jira')).toBe('/settings?tab=systems')
     expect(open(ALICE, `address:${(ALICE.addresses[0] as AddressItem).software_id}`)).toBe(`/software/${(ALICE.addresses[0] as AddressItem).software_id}`)
   })
 })
@@ -564,27 +624,35 @@ describe('each row of Needs you in a few words', () => {
   })
 })
 
-describe('a set-up approval waiting for this person’s yes', () => {
+describe('a deploy approval waiting for this person’s yes', () => {
   const WITH_SETUP = bobHome as HomeOut
-  const [row] = WITH_SETUP.setup_approvals
+  const [row] = WITH_SETUP.deploy_approvals
 
   it('is one row of Do now, counted with the rest, so the counts agree', () => {
     const needs = needsOf(WITH_SETUP)
-    const setup = needs.shown.find((need) => need.kind === 'setup')
-    expect(setup?.key).toBe(`setup:${row?.approval_id ?? ''}`)
+    const setup = needs.shown.find((need) => need.kind === 'deploy')
+    expect(setup?.key).toBe(`deploy:${row?.approval_id ?? ''}`)
     expect(groupOf(setup as Need)).toBe('now')
     expect(needs.total).toBe(needsTotal(WITH_SETUP))
     expect(needsTotal(WITH_SETUP)).toBe(needsTotal(BOB) + 1)
     expect(needs.shown).toHaveLength(needs.total)
   })
 
-  it('says who asks for a one-time check, in the prototype’s words, and its one button, Check it, opens the approval page', () => {
-    const setup = needsOf(WITH_SETUP).shown.find((need) => need.kind === 'setup') as Need
-    expect(wordsOf(setup, NOW)).toMatchObject({ tone: 'wait', title: 'Release check', meta: 'Carol asks for a one-time check.' })
-    expect(lineOf(setup, NOW)).toEqual({ tone: 'wait', subject: 'Carol', rest: 'asks for a one-time check of Release check', short: 'asks for a one-time check' })
-    expect(actionsOf(setup)).toEqual([{ kind: 'open', label: 'Check it', to: row?.link }])
-    expect(openPathOf(setup)).toBe('/setup-approvals/apr_01JDRAFTRELEASE')
+  it('says whose draft it is in the approval page’s words, and its one button opens the approval page', () => {
+    const setup = needsOf(WITH_SETUP).shown.find((need) => need.kind === 'deploy') as Need
+    expect(wordsOf(setup, NOW)).toMatchObject({ tone: 'wait', title: 'Release check', meta: 'Deploy to live, from Carol’s draft' })
+    expect(lineOf(setup, NOW)).toEqual({ tone: 'wait', subject: 'Release check', rest: 'needs your approval to go live', short: 'needs your approval' })
+    const change = { ...setup, item: { ...(setup as Extract<Need, { kind: 'deploy' }>).item, name: 'a change to Release check' } } as Need
+    expect(lineOf(change, NOW).subject, 'a row starts with a capital, as a change’s name doesn’t (walk 4, minor 16)').toBe('A change to Release check')
+    expect(actionsOf(setup)).toEqual([{ kind: 'open', label: 'Review and decide', to: row?.link }])
+    expect(openPathOf(setup)).toBe('/deploy-approvals/apr_01JDRAFTRELEASE')
     expect(panelItemOf(setup)).toBeNull()
+  })
+
+  it('names the draft’s maker and who sent it, in the approval page’s words, when someone else pressed Deploy to live (walk, 12 Dec 2026)', () => {
+    const setup = needsOf(WITH_SETUP).shown.find((need) => need.kind === 'deploy') as Extract<Need, { kind: 'deploy' }>
+    const sent = { ...setup, item: { ...setup.item, made_by_name: 'Carol', sent_by_name: 'Alice' } }
+    expect(wordsOf(sent, NOW).meta).toBe('Deploy to live, from Carol’s draft, sent by Alice')
   })
 
   it('counts in the Approver’s line, which then says things instead of changes', () => {

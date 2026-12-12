@@ -1,0 +1,5 @@
+# check.sh's own logs of each step. Only platform-api's HARNESS_ lines and the runner's launcher
+# lines are evidence.
+raw/*.log
+!raw/platform-api-harness.log
+!raw/sandbox-runner.log

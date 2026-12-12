@@ -8,6 +8,7 @@ import uuid
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
+from pathlib import Path
 from typing import Any
 
 import httpx
@@ -15,6 +16,8 @@ import httpx
 OWNER_EMAIL = "owner@example.com"
 OWNER_PASSWORD = "Aa1-owner-password"
 OWNER_ID = "ef530bdb-d627-4255-ad0a-b678b6c7c5bb"
+OWNER_PROJECT = "proj-owner"
+"""The owner's own project, where the public API makes a workflow or a key unless told otherwise."""
 ACTIVATED = {"status": "published", "triggers": "activated"}
 NAME_TAKEN = {"code": 0, "message": "There is already an entry with this name"}
 """n8n 2.42.6's HTTP 500 for a second API key with a label its user already holds."""
@@ -69,6 +72,16 @@ class FakeN8n:
     retries: list[str] = field(default_factory=list[str])
     stops: list[str] = field(default_factory=list[str])
     """Each execution n8n was asked to stop."""
+    deletes: list[str] = field(default_factory=list[str])
+    """Each execution n8n was asked to delete."""
+    delete_answers: list[int] = field(default_factory=list[int])
+    refuse_deletes: set[str] = field(default_factory=set[str])
+    lose_draft_answers: int = 0
+    """How many draft runs next n8n runs whose answer never reaches our API."""
+    execution_list_answers: list[int] = field(default_factory=list[int])
+    """How n8n answers the next lists of executions, in turn. One it refuses lists nothing."""
+    """Executions whose delete n8n always refuses, with a 500."""
+    """How n8n answers the next deletes, in turn. One it refuses deletes nothing."""
     retry_answer: str = "stops"
     """How n8n answers a retry: "stops" once the retry stopped, "slow" never in time, "slow
     refusal" never in time and with no retry made, or with "succeeded" when the execution needs
@@ -103,6 +116,8 @@ class FakeN8n:
     """How many of the next transfers move the workflow but lose their answer."""
     unpublish_answers: list[int] = field(default_factory=list[int])
     """How n8n answers the next unpublishes, in turn. One it refuses leaves the workflow live."""
+    stop_answers: list[int] = field(default_factory=list[int])
+    """How n8n answers the next stops, in turn. One it refuses stops nothing."""
     list_page: int | None = None
     """How many workflows one page of a project's list holds. All of them unless a test says."""
     list_answers: list[int] = field(default_factory=list[int])
@@ -113,6 +128,11 @@ class FakeN8n:
     """Each key in n8n's credential store by its id: its name, type, data and owning project."""
     credential_tests: dict[str, tuple[str, str]] = field(default_factory=dict[str, tuple[str, str]])
     """How n8n's connection test of a key answers, by its id. OK unless a test says."""
+    test_answer: Callable[[dict[str, Any]], tuple[str, str] | int] | None = None
+    """How n8n's connection test answers a key by what it holds, as for a key under test whose id
+    the platform picks at random: a status and words, or an HTTP status for a test n8n failed."""
+    credential_types: list[dict[str, Any]] = field(default_factory=lambda: _credential_types())
+    """n8n 2.42.6's own description of the drawable System key types, from spike DG-S1."""
     ticks: int = 0
     """n8n's clock for when it made or last changed a key, a second a change."""
 
@@ -250,13 +270,24 @@ class FakeN8n:
         body: Any = json.loads(request.content) if request.content else None
         if path == "/rest/login":
             return self._login(body)
+        if path == "/types/credentials.json":
+            if "n8n-auth=owner" not in request.headers.get("cookie", ""):
+                return httpx.Response(401, json={"message": "Unauthorized"})
+            described = [
+                {k: v for k, v in t.items() if k != "_sendable"} for t in self.credential_types
+            ]
+            return httpx.Response(200, json=described)
         if path.startswith("/rest/"):
             if self.session_ends:
                 self.session_ends = False
                 return httpx.Response(401, json={"message": "Unauthorized"})
             if "n8n-auth=owner" not in request.headers.get("cookie", ""):
                 return httpx.Response(401, json={"message": "Unauthorized"})
-            return self._rest(request.method, path.removeprefix("/rest"), body)
+            answer = self._rest(request.method, path.removeprefix("/rest"), body)
+            if request.method == "POST" and path.endswith("/run") and self.lose_draft_answers:
+                self.lose_draft_answers -= 1
+                raise httpx.ReadTimeout("n8n's answer never came", request=request)
+            return answer
         if request.headers.get("X-N8N-API-KEY") not in self.keys:
             return httpx.Response(401, json={"message": "'X-N8N-API-KEY' header required"})
         return self._public(request, path.removeprefix("/api/v1"), body)
@@ -266,7 +297,7 @@ class FakeN8n:
             return httpx.Response(401, json={"message": "Wrong username or password."})
         self.logins += 1
         answer = {"data": {"id": OWNER_ID, "email": OWNER_EMAIL}}
-        return httpx.Response(200, json=answer, headers={"set-cookie": "n8n-auth=owner"})
+        return httpx.Response(200, json=answer, headers={"set-cookie": "n8n-auth=owner; Path=/"})
 
     def _rest(self, method: str, path: str, body: Any) -> httpx.Response:
         match method, path.strip("/").split("/"):
@@ -332,6 +363,9 @@ class FakeN8n:
                 return httpx.Response(200, json={"data": self.timeline.get(workflow_id, [])})
             case "GET", ["projects"]:
                 return httpx.Response(200, json={"data": self.projects})
+            case "GET", ["projects", "personal"]:
+                own = {"id": OWNER_PROJECT, "type": "personal", "creatorId": OWNER_ID}
+                return httpx.Response(200, json={"data": {**own, "name": OWNER_EMAIL}})
             case "POST", ["workflows", workflow_id, "run"] if workflow_id in self.workflows:
                 self.draft_runs.append((workflow_id, body))
                 item = body["triggerToStartFrom"]["data"]["data"]["main"][0][0]["json"]
@@ -405,8 +439,12 @@ class FakeN8n:
                 if "versionId" in body:
                     return httpx.Response(400, json={"message": "versionId is read-only"})
                 workflow = self.workflows[workflow_id]
+                before = {key: workflow.get(key) for key in ("nodes", "connections")}
                 workflow.update(self.keeps(json.loads(json.dumps(body))))
-                workflow["versionId"] = _new_version()
+                if any(workflow.get(key) != was for key, was in before.items()):
+                    # n8n 2.42.6 makes a new version only when the blocks or their wires
+                    # changed, and keeps the version id otherwise (workflow.service.js).
+                    workflow["versionId"] = _new_version()
                 workflow["checksum"] = _new_version()
                 self._remember(workflow_id)
                 if request.url.params.get("publishIfActive") != "false" and workflow["active"]:
@@ -439,6 +477,8 @@ class FakeN8n:
                 if "execution:stop" not in self.scopes.get(key, {"execution:stop"}):
                     return httpx.Response(403, json={"message": "Forbidden"})
                 self.stops.append(execution_id)
+                if self.stop_answers and (answer := self.stop_answers.pop(0)) != 200:
+                    return httpx.Response(answer, json={"message": "Bad Gateway"})
                 found = self.executions.get(execution_id)
                 if found is None:
                     return httpx.Response(404, json={"message": "Failed to find execution to stop"})
@@ -447,6 +487,24 @@ class FakeN8n:
                     return httpx.Response(409, json={"message": message})
                 found["status"] = "canceled"
                 return httpx.Response(200, json={"mode": found.get("mode"), "status": "canceled"})
+            case "DELETE", ["executions", execution_id]:
+                key = request.headers.get("X-N8N-API-KEY", "")
+                if "execution:delete" not in self.scopes.get(key, {"execution:delete"}):
+                    return httpx.Response(403, json={"message": "Forbidden"})
+                self.deletes.append(execution_id)
+                if execution_id in self.refuse_deletes:
+                    return httpx.Response(500, json={"message": "Internal Server Error"})
+                if self.delete_answers and (answer := self.delete_answers.pop(0)) != 200:
+                    return httpx.Response(answer, json={"message": "Bad Gateway"})
+                found = self.executions.get(execution_id)
+                if found is None:
+                    return httpx.Response(404, json={"message": "Not Found"})
+                if found["status"] == "running":
+                    message = "Cannot delete a running execution"
+                    return httpx.Response(400, json={"message": message})
+                del self.executions[execution_id]
+                deleted = {k: v for k, v in found.items() if k != "data"}
+                return httpx.Response(200, json={**deleted, "id": int(execution_id)})
             case "POST", ["executions", execution_id, "retry"]:
                 key = request.headers.get("X-N8N-API-KEY", "")
                 if "execution:retry" not in self.scopes.get(key, {"execution:retry"}):
@@ -489,6 +547,9 @@ class FakeN8n:
                     ],
                 )
             case "GET", ["users", user_id]:
+                # n8n takes an email in place of the id, as its public API says.
+                by_email = [i for i, u in self.users.items() if u["email"] == user_id]
+                user_id = by_email[0] if by_email else user_id
                 user = self.users.get(user_id)
                 if user is None:
                     return httpx.Response(404, json={"message": "Could not find user"})
@@ -549,7 +610,7 @@ class FakeN8n:
                     "data": dict(body["data"]),
                     "createdAt": at,
                     "updatedAt": at,
-                    "projectId": body.get("projectId", "proj-owner"),
+                    "projectId": body.get("projectId", OWNER_PROJECT),
                 }
                 return httpx.Response(200, json=self._credential_out(self.credentials[key]))
             case "GET", ["credentials", key] if key in self.credentials:
@@ -565,13 +626,31 @@ class FakeN8n:
                 self.credentials[key]["updatedAt"] = self._now()
                 return httpx.Response(204)
             case "POST", ["credentials", key, "test"] if key in self.credentials:
-                status, message = self.credential_tests.get(key, ("OK", "Connection successful!"))
+                answer = self.credential_tests.get(key)
+                if answer is None and self.test_answer is not None:
+                    found = self.test_answer(self.credentials[key]["data"])
+                    if isinstance(found, int):
+                        return httpx.Response(found, json={"message": "Internal server error"})
+                    answer = found
+                status, message = answer or ("OK", "Connection successful!")
                 return httpx.Response(200, json={"status": status, "message": message})
+            case "GET", ["credentials", "schema", kind]:
+                known = {t["name"]: t for t in self.credential_types}
+                sendable = (
+                    known[kind]["_sendable"]
+                    if kind in known
+                    else ["allowedDomains", "allowedHttpRequestDomains"]
+                )
+                return httpx.Response(200, json={"properties": {f: {} for f in sendable}})
             case "GET", ["executions", execution_id] if execution_id in self.executions:
                 if request.url.params.get("includeData") == "true":
                     self.data_reads.append(execution_id)
                 return httpx.Response(200, json=self.executions[execution_id])
             case "GET", ["executions"]:
+                if self.execution_list_answers and (
+                    (answer := self.execution_list_answers.pop(0)) != 200
+                ):
+                    return httpx.Response(answer, json={"message": "n8n could not list them"})
                 wanted = request.url.params.get("workflowId")
                 status = request.url.params.get("status")
                 found = [
@@ -636,6 +715,8 @@ class FakeN8n:
         retry_of: str | None = None,
         failed: tuple[str, str] | None = None,
         last_node: str | None = None,
+        wait_till: str | None = None,
+        started_at: str | None = None,
     ) -> None:
         run_data = (
             {}
@@ -653,6 +734,8 @@ class FakeN8n:
             "mode": mode,
             "retryOf": retry_of,
             "workflowVersionId": version_id,
+            "waitTill": wait_till,
+            "startedAt": started_at,
             "data": {"resultData": {"runData": run_data}},
         }
         result = self.executions[execution_id]["data"]["resultData"]
@@ -661,3 +744,8 @@ class FakeN8n:
         if failed is not None:
             node, message = failed
             result["error"] = {"message": message, "node": {"name": node, "type": "CUSTOM.wabRead"}}
+
+
+def _credential_types() -> list[dict[str, Any]]:
+    described = Path(__file__).with_name("n8n_credential_types.json").read_text(encoding="utf-8")
+    return json.loads(described)

@@ -18,7 +18,7 @@ from platform_api.orchestration import CodeWording, ExplainFact
 from tests.test_workflow_report import (
     CARDS,
     GOLDEN,
-    OVERRIDES,
+    NO_TELL_FLOW,
     TEAM,
     Doc,
     fastapi,
@@ -26,6 +26,7 @@ from tests.test_workflow_report import (
     node,
     react,
     report_of,
+    top_five_from_the_front_page,
 )
 
 QUOTED = re.compile(r"“([^”]*)”")
@@ -51,8 +52,8 @@ def holds(sentence: str, item: str, quoted: set[str]) -> bool:
 
 
 def negated(sentence: str) -> bool:
-    words = re.findall(r"[\w']+", QUOTED.sub(" ", sentence).lower())
-    return any(w in NEGATIONS or w.endswith("n't") for w in words)
+    words = re.findall(r"[\w'’]+", QUOTED.sub(" ", sentence).lower())
+    return any(w in NEGATIONS or w.endswith(("n't", "n’t")) for w in words)
 
 
 def test_the_fastapi_release_check_states_when_it_runs_what_it_reads_writes_and_changes():
@@ -75,18 +76,25 @@ def test_a_post_with_its_words_written_out_keeps_them_and_the_place():
         fact("runs", "Monday", "9:00"),
         fact("reads", "reads", "GitHub", "facebook/react"),
         fact("reads", "reads", "Jira", "WEB"),
-        fact("posts", "post", "Slack", "A new React release is out.", "C0RELEASES"),
+        fact("posts", "post", "Slack", "A new React release is out.", "C0RELEASES", negated=True),
         fact("changes", "changes", "nothing", negated=True),
-    ]
+    ], "n8n's own post runs with no approval on each run, which the wording must keep"
 
 
-def test_each_of_n8n_s_blocks_that_can_t_run_yet_is_a_negated_fact():
+def test_a_read_s_count_stays_with_its_system_so_a_smoother_keeps_it():
+    """The Hacker News draft lost the 5 the person asked for. A wording that drops it fails."""
+    facts = explain_facts(report_of(top_five_from_the_front_page()))
+
+    assert fact("reads", "reads", "Hacker News", "Front Page", "5") in facts
+
+
+def test_each_of_n8n_s_blocks_that_runs_unasked_or_can_t_run_is_a_negated_fact():
     assert explain_facts(report_of(made_in_n8n(), "n8n")) == [
         fact("runs", "Monday", "9:00"),
         fact("reads", "reads", "GitHub", "fastapi/fastapi"),
         fact("writes", "change", "Jira", "Open an issue", negated=True),
         fact("posts", "post", "Slack", "Read FastAPI", "C0TEAM", negated=True),
-        fact("writes", "change", "send", "Call the hook", negated=True),
+        fact("writes", "change", "send", "hooks.example", "Call the hook", negated=True),
         fact("changes", "changes", "nothing", "else", negated=True),
     ]
 
@@ -158,10 +166,14 @@ REPORTS = [
     pytest.param(lambda: report_of(fastapi()), id="fastapi"),
     pytest.param(lambda: report_of(react()), id="react"),
     pytest.param(lambda: report_of(made_in_n8n(), "n8n"), id="made-in-n8n"),
-    pytest.param(lambda: report_of(made_in_n8n(), "n8n", OVERRIDES), id="made-in-n8n-overrides"),
     pytest.param(lambda: report_of(no_start(), "n8n"), id="nothing-starts-it"),
     pytest.param(lambda: report_of(every_two_hours(), "n8n"), id="unshown-schedule"),
     pytest.param(lambda: report_of(from_the_portal()), id="from-the-portal"),
+    pytest.param(lambda: report_of(top_five_from_the_front_page()), id="hacker-news"),
+    pytest.param(
+        lambda: report_of(top_five_from_the_front_page(), team=NO_TELL_FLOW),
+        id="hacker-news-no-tell-flow",
+    ),
     pytest.param(
         lambda: workflow_report(
             Drafted(fastapi(), CARDS, (DraftSetting("Run time", Needed()),)), TEAM
@@ -192,3 +204,30 @@ def test_each_fact_sits_in_one_sentence_of_code_s_wording_with_its_negation(make
     assert to_smooth(report) == CodeWording(wording=wording, facts=facts), (
         "within what the agent runtime takes"
     )
+
+
+def test_i2_changes_lists_every_write_then_nothing_else_and_says_nothing_with_none():
+    """I2: the Changes row names each write in its own words, and says "Nothing else." only
+    after the last one. With no write it says "Nothing."; a post is what it does, not a change."""
+    from platform_api.builder.workflow_report import Touch, glance, quoted
+
+    reads = Touch(
+        "reads", "GitHub", quoted("a/b"), quoted("Read"), ("reads GitHub ", quoted("a/b"))
+    )
+    jira = Touch("writes", "Jira", quoted("MOCK"), quoted("Make"), ("can create Jira tickets",))
+    gitlab = Touch("writes", "GitLab", None, quoted("Close"), ("closes GitLab issues",))
+
+    def rows(*touches: Touch) -> dict[str, str]:
+        return {
+            label: "".join(w if isinstance(w, str) else f"“{w.text}”" for w in said)
+            for label, said in glance(("Every day at 8:00",), touches)
+        }
+
+    assert rows(reads, jira, gitlab)["Changes"] == (
+        "Can create Jira tickets. Closes GitLab issues. Nothing else."
+    )
+    assert rows(reads) == {
+        "When": "Every day at 8:00",
+        "Does": "Reads releases of GitHub repo “a/b”.",
+        "Changes": "Nothing.",
+    }

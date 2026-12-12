@@ -882,3 +882,53 @@ details.rule > p {
   outline: 3px solid var(--focus);
   outline-offset: 2px;
 }
+
+.bannerButtons {
+  grid-column: 2 / -1;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.bannerButtons:empty {
+  display: none;
+}
+
+.bannerMore {
+  grid-column: 2 / -1;
+  display: grid;
+  justify-items: start;
+  gap: 8px;
+}
+
+.bannerMore ul {
+  margin: 0;
+  padding-left: 18px;
+}
+
+.bannerMore p {
+  font-weight: var(--fw-regular);
+}
+
+/* What a sandbox change changed: plain lines, in line with the words above them. */
+.bannerMore .changeLines {
+  padding-left: 0;
+  list-style: none;
+}
+
+.banner > :nth-child(n + 4) {
+  grid-column: 2 / -1;
+  font-weight: var(--fw-regular);
+}
+
+.sandboxOpen {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 6px;
+}
+
+.sandboxOpen p {
+  margin: 0;
+}

@@ -5,10 +5,10 @@ import { useErrorWords } from '../../api/context'
 import { useLatch } from '../../api/latch'
 import { isOperator } from '../../api/me'
 import { useHome } from '../../api/homeQueries'
-import { useDrafts } from '../../api/plannerQueries'
+import { useDraftedList } from '../../api/draftedQueries'
 import { useDisplayName } from '../../api/people'
 import { useMe, useUseCases } from '../../api/queries'
-import type { DraftView, Me, UseCaseView } from '../../api/types'
+import type { DraftedItemView, Me, UseCaseView } from '../../api/types'
 import { useMoveWorkflow, useRereadWorkflow } from '../../api/workflowQueries'
 import { scheduleShort } from '../run/words'
 import { OperatorsNote } from '../../shell/OperatorsNote'
@@ -19,18 +19,17 @@ import { FROM_LIST } from '../../ui/fromList'
 import { IconSearch, IconX } from '../../ui/icons'
 import { OpenLink } from '../../ui/OpenItem'
 import { Toast, UNDO_ID, type ToastMessage } from '../../ui/Toast'
-import { draftPath, savedLeft } from '../home/card'
-import { draftWords } from '../home/home'
+import { draftedPath, draftedPill, draftedRowWords, type PillWords } from '../drafted/drafted'
 import { NeedRows } from '../home/NeedsSection'
 import { NeedsMore } from '../home/panels/NeedsMore'
 import { usePagedNeeds } from '../home/usePagedNeeds'
 import { useArrivalScroll } from './arrival'
-import { MadeInN8nSection } from './MadeInN8n'
+import { BuildInSandbox } from './BuildInSandbox'
 import { StatusPills } from './Status'
 import { RequestView } from './RequestView'
 import { REQUEST_PARAM } from './requests'
-import { draftItem, FollowingSection } from './Sections'
-import { changeProblem, changeWords, FILTERS, lastRunParts, meansOutOfDate, NO_RUNS, nextRunWords, pressChange, REFRESH_MS, rowsOf, runsOnlyByHand, viewerOf, workflowPath, type Filter, type Row } from './workflow'
+import { FollowingSection } from './Sections'
+import { changeProblem, changeWords, FILTERS, isOff, lastRunParts, meansOutOfDate, NO_RUNS, nextRunWords, pressChange, REFRESH_MS, rowsOf, runsOnlyByHand, viewerOf, workflowPath, type Filter, type Row } from './workflow'
 import styles from './Workflows.module.css'
 import { Pill } from '../../ui/Pill'
 
@@ -94,13 +93,13 @@ export function WorkflowRow({ row, index, arrive, now, nameOf }: RowProps) {
   const ids = useId()
   const link = { 'aria-labelledby': `${ids}-name`, 'aria-describedby': `${ids}-pill ${ids}-last ${ids}-when ${ids}-next` }
   const last = lastRunParts(useCase, now, nameOf)
-  const notes = [useCase.move_refused ? 'Not running' : null, useCase.held_in_n8n ? `${useCase.held_in_n8n.name} has it open in n8n` : null].filter(Boolean)
+  const notes = [useCase.move_refused ? 'Not running' : null].filter(Boolean)
   return (
     <li
       className={[styles['row'], arrive ? styles['arrive'] : ''].filter(Boolean).join(' ')}
       style={{ '--i': index } as CSSProperties}
       data-workflow-id={useCase.use_case_id}
-      data-paused={useCase.state === 'paused' || undefined}
+      data-paused={isOff(useCase.state) || undefined}
     >
       <OpenLink item={item} id={rowLinkId(useCase.use_case_id)} to={path} state={FROM_LIST} className={`${styles['rowLink']} ${styles['tableLink']}`} {...link}>
         <span id={`${ids}-pill`} className={styles['cState']}>
@@ -198,15 +197,27 @@ function NeedsYou({ now }: { now: Date }) {
   )
 }
 
-/** A saved draft, under All workflows like any workflow, with the pill Draft. It opens in the chat, where its card has Discard. */
-function DraftRow({ draft, index, arrive, now }: { draft: DraftView; index: number; arrive: boolean; now: Date }) {
-  const words = draftWords(draftItem(draft), now, savedLeft(draft))
+interface DraftRowProps {
+  readonly to: string
+  readonly words: { readonly name: string; readonly sub: string }
+  readonly index: number
+  readonly arrive: boolean
+  /** The data attribute that names the drafted workflow. */
+  readonly mark: { readonly 'data-drafted': string }
+  readonly pill: PillWords
+}
+
+/**
+ * A drafted workflow not set up yet, under All workflows like any workflow, with its card's own pill. Its one link opens its card in
+ * the chat. A Planner card that is not set up is never a row here: it stays in the Home chat (I5).
+ */
+function DraftRow({ to, words, index, arrive, mark, pill }: DraftRowProps) {
   const ids = useId()
   return (
-    <li className={arrive ? `${styles['row']} ${styles['arrive']}` : styles['row']} style={{ '--i': index } as CSSProperties} data-draft={draft.draft_id}>
-      <Link to={draftPath(draft.draft_id)} className={`${styles['rowLink']} ${styles['tableLink']}`} aria-labelledby={`${ids}-name`} aria-describedby={`${ids}-pill ${ids}-sub`}>
+    <li className={arrive ? `${styles['row']} ${styles['arrive']}` : styles['row']} style={{ '--i': index } as CSSProperties} {...mark}>
+      <Link to={to} className={`${styles['rowLink']} ${styles['tableLink']}`} aria-labelledby={`${ids}-name`} aria-describedby={`${ids}-pill ${ids}-sub`}>
         <span id={`${ids}-pill`} className={`${styles['pills']} ${styles['cState']}`}>
-          <Pill tone="off">Draft</Pill>
+          <Pill tone={pill.tone}>{pill.label}</Pill>
         </span>
         <span className={`${styles['cName']} ${styles['cDraft']}`}>
           <b id={`${ids}-name`}>{words.name}</b>
@@ -219,11 +230,8 @@ function DraftRow({ draft, index, arrive, now }: { draft: DraftView; index: numb
   )
 }
 
-/** The drafts a search or a filter keeps: only All shows them, since a draft has not run and can't be paused. */
-const draftsShown = (drafts: readonly DraftView[], filter: Filter, query: string): readonly DraftView[] => {
-  const words = query.trim().toLowerCase()
-  return filter === 'all' ? drafts.filter((draft) => (draftItem(draft).name ?? 'New workflow').toLowerCase().includes(words)) : []
-}
+/** Whether a search or a filter keeps a draft, by its name: only All shows drafts, since a draft has not run and can't be paused. */
+const draftShown = (name: string, filter: Filter, query: string): boolean => filter === 'all' && name.toLowerCase().includes(query.trim().toLowerCase())
 
 interface LoadedProps {
   readonly handedOver: Deleted | null
@@ -251,15 +259,17 @@ function Loaded({ handedOver, now, me, useCases }: LoadedProps) {
     document.getElementById(rowLinkId(restored ?? '')),
   )
 
-  const saved = useDrafts(viewer.operator).data
-  const drafts = viewer.operator ? (saved ?? []) : []
+  const unsent = useDraftedList({ enabled: viewer.operator, poll: REFRESH_MS }).data
+  const drafted: readonly DraftedItemView[] = viewer.operator ? (unsent ?? []) : []
 
   useEffect(() => {
     if (handedOver) document.getElementById(UNDO_ID)?.focus()
   }, [handedOver])
 
   const rows = rowsOf(useCases, viewer, filter, query)
-  const draftRows = draftsShown(drafts, filter, query)
+  const draftedRows = drafted.map((item) => ({ item, words: draftedRowWords(item, now) })).filter(({ words }) => draftShown(words.name, filter, query))
+  const listed = useCases.length + drafted.length
+  const shown = rows.length + draftedRows.length
   const searchable = useCases.length > SEARCH_AFTER
 
   function undo(row: Deleted) {
@@ -296,8 +306,8 @@ function Loaded({ handedOver, now, me, useCases }: LoadedProps) {
       <section className={styles['block']} aria-labelledby="all-workflows-h">
         <h2 id="all-workflows-h">All workflows</h2>
         {searchable ? <FindBar query={query} filter={filter} onQuery={setQuery} onFilter={setFilter} /> : null}
-        {useCases.length === 0 && drafts.length === 0 ? <Empty operator={viewer.operator} /> : null}
-        {useCases.length + drafts.length > 0 && rows.length + draftRows.length === 0 && searching ? (
+        {listed === 0 ? <Empty operator={viewer.operator} /> : null}
+        {listed > 0 && shown === 0 && searching ? (
           <div className={styles['quiet']}>
             <b>No workflows match</b>
             Try other words, or see them all.
@@ -314,21 +324,21 @@ function Loaded({ handedOver, now, me, useCases }: LoadedProps) {
             </div>
           </div>
         ) : null}
-        {rows.length + draftRows.length > 0 ? (
+        {shown > 0 ? (
           <div className={styles['table']}>
             <TableHead />
             <ul className={listClass(rows)} aria-label="Workflows">
               {rows.map((row, index) => (
                 <WorkflowRow key={row.useCase.use_case_id} row={row} index={index} arrive={!back} now={now} nameOf={nameOf} />
               ))}
-              {draftRows.map((draft, index) => (
-                <DraftRow key={draft.draft_id} draft={draft} index={rows.length + index} arrive={!back} now={now} />
+              {draftedRows.map(({ item, words }, index) => (
+                <DraftRow key={item.drafted_id} to={draftedPath(item.drafted_id)} words={words} index={rows.length + index} arrive={!back} mark={{ 'data-drafted': item.drafted_id }} pill={draftedPill(item.state, item.in_n8n)} />
               ))}
             </ul>
           </div>
         ) : null}
       </section>
-      <MadeInN8nSection me={me} />
+      <BuildInSandbox me={me} />
       <FollowingSection now={now} meId={me.id} />
       <Toast message={message} onDismiss={() => setNote(null)} focusAfter={() => document.getElementById('find-workflows') ?? document.querySelector<HTMLElement>('main h1')} />
     </>

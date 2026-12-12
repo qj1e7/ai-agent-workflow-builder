@@ -28,10 +28,30 @@ SIMULATION_SECONDS = 6 * 120 + 120
 
 
 def lead(simulation: Json) -> str:
-    """The card's first line, as the Portal words it (simulationLead in simulation.ts)."""
-    tried = simulation["tried"]
-    cases = "case" if tried == 1 else "cases"
-    return f"Tried {tried} {cases} on practice systems: {simulation['passed']} passed."
+    """What the practice run found, for the job's log: the steps practice never ran, then each
+    verdict's count. The card words it with practiceResult in simulation.ts."""
+    steps = [f"“{b['block']}”" for b in simulation["not_tried"]]
+    first = f"Not every step was tried: {' and '.join(steps)} never ran. " if steps else ""
+    verdicts = [c["verdict"] for c in simulation["cases"]]
+    counts = ", ".join(f"{verdicts.count(v)} {v.replace('_', ' ')}" for v in sorted(set(verdicts)))
+    return f"{first}Practice run: {counts}."
+
+
+def deployable(api: Api, drafted_id: str, seconds: float = 60) -> Json:
+    """With a sandbox n8n linked, Deploy to live can wait a moment after the last answer. The
+    first reason it waits is printed for the job's log."""
+    deadline = time.monotonic() + seconds
+    said = None
+    while True:
+        view = api.get("carol", f"/api/v1/drafted-workflows/{drafted_id}")
+        if view["can_deploy"]:
+            return view
+        if view["why_not_deploy"] != said:
+            said = view["why_not_deploy"]
+            print(f"\nDeploy to live waits: {said}")
+        if time.monotonic() > deadline:
+            fail(f"Deploy to live never showed for {drafted_id}: {said}")
+        time.sleep(1)
 
 
 def ended(read: Callable[[], Json], what: str) -> Json:
@@ -76,7 +96,8 @@ def test_a_drafted_workflow_is_tried_on_practice_systems_through_the_link(
     assert view["simulation"]["state"] == "waiting", "a revision with a blank waits to be tried"
 
     view = answer(api, "carol", view, APPROVERS, choice=ANY_APPROVER)
-    assert (view["needed"], view["can_send"]) == (0, True), view["report"]
+    assert view["needed"] == 0, view["report"]
+    view = deployable(api, drafted_id)
     assert view["simulation"]["state"] != "unavailable", "platform-api has no simulation gateway"
 
     simulation = simulated(api, drafted_id)
@@ -99,7 +120,6 @@ def test_a_workflow_the_planner_builds_from_our_blocks_is_tried_on_practice_syst
         "instruction": "Check LangGraph for new releases.",
         "agents": [{"card_id": "crd_version_checker", "values": LANGGRAPH}],
         "schedule": {"day": "every_day", "at": "08:00"},
-        "on": False,
     }
     made = api.post("carol", "/api/v1/agent-use-cases", body, expect=(201,)).json()
     use_case_id = made["use_case_id"]

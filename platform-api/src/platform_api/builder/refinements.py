@@ -25,7 +25,7 @@ failed on may come back unchanged once every case passed, and then nothing new i
 turns on, nothing is written, and no approval is skipped."""
 
 import logging
-from collections.abc import Mapping
+from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 from typing import Any, Final, Literal, LiteralString, Protocol, cast
@@ -45,11 +45,13 @@ from platform_api.builder.drafted_workflows import (
 from platform_api.builder.fix_parts import MOST_CALLS, FixRevisionOut, ModelCall, refine_token
 from platform_api.builder.fixes import (
     NotStored,
+    all_clear,
     changed_blocks,
     named_digest,
     plan_key,
     same_shape,
     settings_kept,
+    unreached,
 )
 from platform_api.builder.simulation_views import SimulationView
 from platform_api.builder.simulations import Simulations
@@ -81,18 +83,18 @@ REFINE_TIME_LIMIT: Final = timedelta(minutes=20)
 MOST_NAMED: Final = 10
 """As many failed cases and blocks no case reached as a refinement takes."""
 
-OFF: Final = "Refining isn't turned on here."
-NO_MODEL: Final = "No AI model is connected yet, so it can't be refined."
+OFF: Final = "Refining isn’t turned on here."
+NO_MODEL: Final = "No AI model is connected yet, so it can’t be refined."
 NOTHING_TO_REFINE: Final = (
-    "Every case passed and reached every block, so there's nothing to refine."
+    "Every case passed and reached every block, so there’s nothing to refine."
 )
-REFINING: Final = "It's being refined now."
+REFINING: Final = "It’s being refined now."
 TRIED: Final = "This draft was refined once already."
 ENDED: Final = "The refinement ended."
-SETTING: Final = "A refinement can't change a setting."
+SETTING: Final = "A refinement can’t change a setting."
 OUTSIDE: Final = "A refinement changes only the blocks where a case failed."
 UNPROVEN: Final = "Nothing here proved it on practice systems."
-NOT_STORED: Final = "The proposal names a version this refinement didn't keep."
+NOT_STORED: Final = "The proposal names a version this refinement didn’t keep."
 
 OFFERED_FAILED: Final = (
     "A case failed on practice systems. I can change the draft where it failed and try it again."
@@ -104,21 +106,28 @@ REFINING_SAID: Final = "Refining it on practice systems."
 UNCHANGED_SAID: Final = (
     "Tried more cases on practice systems. Every case passed, so nothing changed."
 )
-GAVE_UP_SAID: Final = "I couldn't refine it. {why}"
+GAVE_UP_SAID: Final = "I couldn’t refine it. {why}"
 WHY_SAID: Final[Mapping[str, str]] = {
-    "no_progress": "A change didn't make more cases pass.",
+    "no_progress": "A change didn’t make more cases pass or get further.",
     "widened": "A change went past the blocks where cases failed.",
     "round_limit": "It took more than 3 rounds.",
     "handoff_limit": "It took too many steps.",
     "cost_limit": "It reached its cost limit.",
     "time_limit": "It ran out of time.",
-    "no_answer": "The drafter didn't answer.",
-    "not_taken": "The AI service didn't start it, so nothing was tried.",
+    "no_answer": "The drafter didn’t answer.",
+    "not_taken": "The AI service didn’t start it, so nothing was tried.",
 }
 NOT_TAKEN: Final = "not_taken"
 """Why a refinement the agent runtime never took ended, kept by platform-api alone: its event is
 the log's hand-back that gave up."""
 OTHERWISE: Final = "Nothing it tried passed every case."
+NOTHING_TRIED: Final = "It stopped before it tried a change."
+NO_BLOCK_NAMED: Final = "No case that failed showed which block to change."
+NO_NEW_CASE: Final = "It found no new case that reaches every block."
+PASSED_NOT_KEPT: Final = "A change passed every case, but it stopped before keeping it."
+PASSED_NOT_REACHED: Final = "A change passed every case, but no case reached {blocks}."
+"""With the blocks of the failed part no case reached, each in quotes."""
+CANT_CHECK: Final = "It tried a change the platform can’t check."
 REFINE_AGAIN: Final = "To refine it again, ask for a change first."
 """A refined draft is never refined again. A change makes a new draft, which can be."""
 CALL_COLUMNS: Final[Mapping[ModelCall, LiteralString]] = {
@@ -130,7 +139,7 @@ CALL_COLUMNS: Final[Mapping[ModelCall, LiteralString]] = {
 def refined_said(rounds: int) -> str:
     return (
         f"Refined on practice systems in {rounds} {'round' if rounds == 1 else 'rounds'}. "
-        f"It's checked again like any draft. {REFINE_AGAIN}"
+        f"It’s checked again like any draft. {REFINE_AGAIN}"
     )
 
 
@@ -185,11 +194,75 @@ class RefineRow:
         return self.proposed_at is not None or self.handed_back_at is not None
 
 
-def proven(results: Mapping[str, Mapping[str, Any]] | None) -> bool:
-    """Every case that applies passed, and at least one applies. A refinement has no replay of a
-    stop, as there is no stopped run."""
-    applied = [r for r in (results or {}).values() if r.get("verdict") != "not_tried"]
-    return bool(applied) and all(r.get("verdict") == "passed" for r in applied)
+@dataclass(frozen=True)
+class Tried:
+    """What a refinement that ended tried, from its events."""
+
+    drafted: bool
+    """Whether the Fix drafter was asked for a change."""
+    widened_by: str | None
+    """How a change went too far, when that ended it."""
+
+
+async def tried(conn: Connection, events: LiteralString, fix_id: str) -> Tried:
+    """`events` is the table that keeps the refinement's events."""
+    rows = await (
+        await conn.execute(
+            f"SELECT kind, data FROM {events} WHERE fix_id = %s AND (kind = 'fix_handed_back'"
+            " OR (kind = 'fix_handoff' AND data->>'to' = 'fix_drafter'))",
+            (fix_id,),
+        )
+    ).fetchall()
+    backs = [cast(Mapping[str, Any], r["data"]) for r in rows if r["kind"] == "fix_handed_back"]
+    widened_by = backs[0].get("widened_by") if backs else None
+    return Tried(any(r["kind"] == "fix_handoff" for r in rows), widened_by)
+
+
+def gave_up_why(
+    why: str,
+    done: Tried,
+    rounds: Sequence[RefinementRoundView],
+    simulated: Mapping[str, Mapping[str, Any]],
+    part: Iterable[str] = (),
+) -> str:
+    """Why a refinement gave up, in words true of what it tried (walk of 12 Dec 2026): one that
+    never asked for a change never says a change didn't pass, one whose change passed every
+    case never says nothing did, and one whose change passed every case but no case reached a
+    block of the failed part (`part`) names that block."""
+    if why == "widened" and done.widened_by == "cant_check":
+        return CANT_CHECK
+    if why == "no_progress" and not done.drafted:
+        return NO_NEW_CASE
+    if why == "gave_up" and not done.drafted:
+        graded = [r for grades in simulated.values() for r in grades.values()]
+        failed = [r for r in graded if r.get("verdict") == "failed"]
+        named = any(r.get("step") for r in failed)
+        return NO_BLOCK_NAMED if failed and not named else NOTHING_TRIED
+    missed = _missed(simulated, list(part)) if why in ("gave_up", "no_progress") else []
+    if missed:
+        return PASSED_NOT_REACHED.format(blocks=_quoted(missed))
+    if why == "gave_up" and any(r.passed == r.scenarios for r in rounds):
+        return PASSED_NOT_KEPT
+    return WHY_SAID.get(why, OTHERWISE)
+
+
+def _missed(simulated: Mapping[str, Mapping[str, Any]], part: Sequence[str]) -> list[str]:
+    """The blocks of the part no case reached or ran on a plan whose every case passed, in the
+    part's order. A change only touches the part, and a case failed at each of its blocks, so
+    none is pinned or after a write: one no case ran is one no case reached."""
+    found = {
+        name
+        for grades in simulated.values()
+        if grades
+        and all(r.get("verdict") == "passed" and "not_reached" in r for r in grades.values())
+        for name in unreached(grades, part, part)
+    }
+    return [name for name in part if name in found]
+
+
+def _quoted(names: Sequence[str]) -> str:
+    quoted = [f"“{name}”" for name in names]
+    return quoted[0] if len(quoted) == 1 else f"{', '.join(quoted[:-1])} or {quoted[-1]}"
 
 
 def failed_at(results: Mapping[str, Mapping[str, Any]] | None) -> set[str]:
@@ -252,7 +325,7 @@ class Refinements:
         plan, digest = drafted
         gaps = await self._simulations.gaps(digest)
         blocks = {b.name for b in plan.blocks}
-        failed = [_checked(case, blocks) for case in gaps.failed][:MOST_NAMED]
+        failed = [checked_case(case, blocks) for case in gaps.failed][:MOST_NAMED]
         not_reached = [name for name in gaps.not_reached if name in blocks][:MOST_NAMED]
         if not failed and not not_reached:
             return Refused(NOTHING_TO_REFINE)
@@ -333,20 +406,25 @@ class Refinements:
     ) -> RefinementView | None:
         """The refinement of the newest revision, or of the one it came from, as it stands. Or
         the offer to an Operator, once the newest revision's simulation failed a case or reached
-        no case at a block, where refining is on and a model is connected."""
+        no case at a block, where refining is on and a model is connected. Where it would be
+        offered but refining is off here, the line that says so, in place of the button."""
         async with self._db.connection("builder") as conn:
             rows = await _rows_of(conn, drafted_id)
             row = rows[0] if rows else None
             if row is not None and newest in (row.revision, row.refined_revision):
                 return await self._view_of(conn, row)
         operator = viewer is not None and Role.OPERATOR in viewer.roles
-        if not (operator and self.available and editing and digest is not None):
+        if not (operator and editing and digest is not None):
             return None
         if simulation is None or simulation.state != "done":
             return None
         gaps = await self._simulations.gaps(digest)
         if not gaps or await self._models.access() is None:
             return None
+        if not self.available:
+            return RefinementView(
+                state="off", said=OFF, rounds=[], revision=None, ends_by=None, can_start=False
+            )
         return RefinementView(
             state="offered",
             said=OFFERED_FAILED if gaps.failed else OFFERED_GAP,
@@ -366,7 +444,12 @@ class Refinements:
                 said = UNCHANGED_SAID
             case "gave_up":
                 why = row.handed_back_why or "time_limit"
-                said = GAVE_UP_SAID.format(why=WHY_SAID.get(why, OTHERWISE))
+                done = await tried(conn, "builder.drafted_refinement_events", row.fix_id)
+                checked = await self._drafted.revision_plan(row.drafted_id, row.revision)
+                original = None if checked is None else row.simulated.get(plan_key(checked[0]))
+                part = sorted(failed_at(original))
+                why = gave_up_why(why, done, rounds, row.simulated, part)
+                said = GAVE_UP_SAID.format(why=why)
             case _:
                 said = REFINING_SAID
         return RefinementView(
@@ -385,7 +468,7 @@ class Refinements:
         events keep on a run: only while it runs, only the hand-back for time after its
         deadline, a repeat writes nothing, and a different repeat is a conflict. A proposal must
         name what this refinement kept."""
-        kind, number = _key(data)
+        kind, number = event_key(data)
         async with self._db.transaction("builder") as uow:
             row = await _row(uow.conn, fix_id, lock=True)
             if row is None or row.drafted_id != drafted_id:
@@ -442,14 +525,14 @@ class Refinements:
         if checked is None:
             raise NotStored(ENDED, 409)
         original, _ = checked
-        if not proven(row.simulated.get(key)):
+        part = set(cause.failed_part) if cause is not None else set[str]()
+        if not all_clear(row.simulated.get(key), changed_blocks(original, plan), part):
             raise NotStored(UNPROVEN, 409)
         if plan == original:
             await self._unchanged(fix_id)
             return FixRevisionOut(version=row.revision, digest=named_digest(row.digest))
         if not settings_kept(original, plan):
             raise NotStored(SETTING)
-        part = set(cause.failed_part) if cause is not None else set[str]()
         if (
             not part
             or not part <= failed_at(row.simulated.get(plan_key(original)))
@@ -469,6 +552,10 @@ class Refinements:
             )
         log.info("refinement %s: kept revision %d of %s", fix_id, number, drafted_id)
         return FixRevisionOut(version=number, digest=named_digest(digest))
+
+    async def time_zone(self, fix_id: str) -> str | None:
+        """A refinement is a drafted revision, laid out on the team's time zone."""
+        return None
 
     async def take_call(self, fix_id: str, kind: ModelCall) -> bool:
         column = CALL_COLUMNS[kind]
@@ -521,7 +608,7 @@ class Refinements:
             )
 
 
-def _checked(case: Mapping[str, Any], blocks: set[str]) -> CheckedCase:
+def checked_case(case: Mapping[str, Any], blocks: set[str]) -> CheckedCase:
     """A case the Check failed, with where it stopped only when that is a block of the draft."""
     step, why = case.get("step"), case.get("why")
     return CheckedCase(
@@ -540,7 +627,7 @@ def _names_what_was_kept(row: RefineRow, data: FixProposedData) -> bool:
     return row.unchanged and (data.version, data.digest) == (row.revision, named_digest(row.digest))
 
 
-def _key(data: FixData) -> tuple[str, int]:
+def event_key(data: FixData) -> tuple[str, int]:
     match data:
         case FixHandoffData(handoff=handoff):
             return "fix_handoff", handoff

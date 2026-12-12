@@ -5,6 +5,7 @@ from typing import Any
 import httpx
 import pytest
 from langchain_core.messages import AIMessage, ToolMessage
+from pydantic import ValidationError
 
 from agent_runtime.card_runner import (
     MAX_TURNS,
@@ -47,11 +48,13 @@ from tests.fakes import (
     ScriptedChat,
     asks,
     call,
+    github_from,
     langgraph_tags,
 )
 
 TODAY = date(2026, 10, 25)
 REPO = "langchain-ai/langgraph"
+NOT_FOUND = "GitHub couldn’t find that repository, or its key can’t see it"
 KEY = "sk-example-key-not-real-x7"
 
 
@@ -67,13 +70,22 @@ class Room:
         self.chat = chat
         self.source = source or FakeSource(langgraph_tags()[:8])
         self.jira = jira
+        self.jira_asked: list[str] = []
+        """The card each Jira reader was made for, which the code names, never the model."""
         self.seconds = 0.0
         self.runner = CardRunner(
-            self.source, lambda _: self.jira, sleep=self.clock.sleep, now=lambda: self.seconds
+            github_from(self.source),
+            self.jira_for,
+            sleep=self.clock.sleep,
+            now=lambda: self.seconds,
         )
         self.request = request or card_request("run_01JD1")
         self.delivered: list[Any] = []
         self.events = EventLog(self.clock, self.delivered.append)
+
+    def jira_for(self, request: TaskRequest, card: str) -> JiraReader | None:
+        self.jira_asked.append(card)
+        return self.jira
 
     def run(self) -> TaskResult:
         inputs = self.request.inputs
@@ -140,6 +152,51 @@ def test_a_card_run_tells_the_story_the_contract_fixture_records():
     result = room.run()
     assert isinstance(result, TaskFinished)
     assert without_timestamps(result) == without_timestamps(card_finished())
+
+
+def test_a_card_run_keeps_its_agent_s_whole_report_beside_the_one_line_summary():
+    """Walk 4, minor 10: the Ask an Approver page showed what the run read cut at 300 characters,
+    since the summary was the only text the run handed on."""
+    report = (
+        "I found one new release.\n\n- **Release:** 1.2.25\n" + "Checked in full. " * 30 + "Done."
+    )
+    result = Room(ScriptedChat(script=[AIMessage(report)]), request=request_with(None)).run()
+    assert isinstance(result, TaskFinished)
+    assert result.output.report == report.replace("**", "")
+    assert len(result.output.summary) <= 300 and "\n" not in result.output.summary
+
+
+def test_a_card_run_hands_on_its_report_as_plain_text():
+    """Walk 5, minor 10: what the run read showed the agent's Markdown, ** and all. The report
+    keeps its words and line breaks, and loses only the marks."""
+    report = (
+        "# Result\n"
+        "I found **one** new release of `langgraph`.\n\n"
+        "- **Release:** [1.2.25](https://github.com/langchain-ai/langgraph/releases/tag/1.2.25)\n"
+        "- __Jira:__ nothing found"
+    )
+    result = Room(ScriptedChat(script=[AIMessage(report)]), request=request_with(None)).run()
+    assert isinstance(result, TaskFinished)
+    assert result.output.report == (
+        "Result\n"
+        "I found one new release of langgraph.\n\n"
+        "- Release: 1.2.25 (https://github.com/langchain-ai/langgraph/releases/tag/1.2.25)\n"
+        "- Jira: nothing found"
+    )
+
+
+def test_a_report_past_1000_characters_is_cut_with_dots_and_the_contract_holds_none_longer():
+    """The Fable review of walk 4's fixes, minor 5: TaskOutput.report had no length limit. The
+    runner hands on a report cut at 1,000 characters, so the run finishes, and the contract
+    refuses a longer one."""
+    report = "Checked in full. " * 100
+    result = Room(ScriptedChat(script=[AIMessage(report)]), request=request_with(None)).run()
+    assert isinstance(result, TaskFinished)
+    kept = result.output.report
+    assert len(kept) <= 1_000 and kept.startswith("Checked in full.") and kept.endswith("...")
+
+    with pytest.raises(ValidationError):
+        result.output.model_validate({**result.output.model_dump(), "report": "x" * 1_001})
 
 
 def test_every_event_is_delivered_in_order_with_a_gapless_sequence():
@@ -237,9 +294,7 @@ def test_a_write_only_proposes_and_never_carries_a_target():
     assert set(intent.fields) == {"title", "body"}
     assert intent.subject == "crd_version_checker"
     assert intent.reason == version_checker_card().blocks[2].say
-    assert "Nothing is written until an Approver approves it" in json.dumps(
-        tool_answers(room.chat)[2]
-    )
+    assert "Proposed. The tool itself writes nothing." in json.dumps(tool_answers(room.chat)[2])
 
 
 def test_the_same_ticket_is_not_proposed_twice():
@@ -345,6 +400,23 @@ def test_a_model_error_fails_the_task_and_never_repeats_the_providers_words():
     assert isinstance(result.events[-1], AgentFailedEvent)
 
 
+class CreditUsedUp(Exception):
+    status_code = 400
+
+
+def test_a_model_that_refuses_the_call_stops_the_task_as_refused_in_plain_words():
+    words = f"Your credit balance is too low to access the Anthropic API. key {KEY}"
+    chat = ScriptedChat(script=[CreditUsedUp(words)])
+    result = Room(chat, jira=FakeJira()).run()
+    assert isinstance(result, TaskFailed)
+    assert result.error.type == "ModelRefused" and result.error.retryable
+    assert result.error.message == "The provider refused the call: your credit or quota is used up."
+    failed = result.events[-1]
+    assert isinstance(failed, AgentFailedEvent) and failed.data.error_type == "ModelRefused"
+    assert failed.summary.endswith("failed: the AI model refused the call.")
+    assert KEY not in json.dumps(result.model_dump(mode="json"))
+
+
 TICKET_WITHOUT_A_READING = call(
     "jira_create_ticket",
     {"title": "New release 1.2.14 of langchain-ai/langgraph", "body": "Proposed for MOCK."},
@@ -370,7 +442,7 @@ def test_releases_github_cannot_serve_stop_the_agent_before_it_can_propose():
     )
     result = Room(chat, source=source, jira=FakeJira()).run()
     assert isinstance(result, TaskFailed)
-    gave_up = "GitHub returned 503 Service Unavailable three times"
+    gave_up = "GitHub had a problem three times in a row"
     assert result.error == TaskError(
         type="UpstreamUnavailable", message=f"Could not check {REPO}: {gave_up}", retryable=True
     )
@@ -391,7 +463,7 @@ def test_releases_github_refuses_stop_the_agent_and_the_stop_cannot_be_retried()
     assert isinstance(result, TaskFailed)
     assert result.error == TaskError(
         type="UpstreamRejected",
-        message=f"Could not check {REPO}: GitHub answered 404 Not Found",
+        message=f"Could not check {REPO}: {NOT_FOUND}",
         retryable=False,
     )
     assert source.calls == [REPO]
@@ -686,6 +758,17 @@ def test_the_prompt_lists_the_card_the_values_and_the_rules():
     assert "Earlier: fine." in prompt
 
 
+def test_the_prompt_says_a_proposal_waits_only_at_the_workflows_ask_an_approver_step():
+    """ADR 0061: a write waits for an Approver only where the workflow has an Ask an Approver
+    step before it, so the agent is never told every proposal waits for approval."""
+    prompt = system_prompt(CardToRun(card=version_checker_card(), values=VALUES), [], TODAY)
+    assert "writes it only after approval" not in prompt
+    assert (
+        "Each one sends a proposal, which the workflow makes later. It waits for an Approver, who "
+        "decides in the Portal, only where the workflow has an Ask an Approver step before it."
+    ) in prompt
+
+
 def test_the_key_is_not_in_any_prompt_or_event():
     room = Room(ScriptedChat(script=releases_then_search_then_create()), jira=FakeJira())
     result = room.run()
@@ -911,3 +994,63 @@ def test_a_read_that_failed_says_so_with_its_source_repository_and_problem():
     assert read["repo"] == REPO
     assert "problem" in read
     assert "tags" not in read
+
+
+def test_each_agent_reads_jira_as_its_own_card_which_the_code_names():
+    """The platform reads only the Jira projects the reading card names, so the code names the
+    card, never the model, and an agent can't reach the project of another card of its run."""
+    tools = ("jira.search", "jira.read_ticket")
+    first = request_with(*tools).inputs.agents[0]  # type: ignore[union-attr]
+    second = first.card.model_copy(update={"id": "crd_second", "name": "Second agent"})
+    inputs = CardsInputs(
+        agents=[first, CardToRun(card=second, values={**VALUES, "Jira project": "OTHER"})]
+    )
+    request = card_request("run_01JD1").model_copy(update={"inputs": inputs})
+    jira = FakeJira()
+    chat = ScriptedChat(
+        script=[
+            asks(call("jira_search", {"project": "OTHER"}, "t1")),
+            asks(call("jira_read_ticket", {"key": "MOCK-1"}, "t2")),
+            AIMessage("Read it."),
+            asks(call("jira_search", {"project": "OTHER"}, "t3")),
+            AIMessage("Read it too."),
+        ]
+    )
+    room = Room(chat, jira=jira, request=request)
+
+    room.run()
+
+    assert room.jira_asked == [first.card.id, first.card.id, "crd_second"]
+    assert [search[0] for search in jira.searches] == ["MOCK", "OTHER"]
+    assert jira.reads == ["MOCK-1"]
+
+
+def test_each_agent_reads_github_as_its_own_card_which_the_code_names():
+    """The platform reads only the repositories the reading card names (DG13), so the code
+    names the card, never the model."""
+    second = version_checker_card().model_copy(update={"id": "crd_second", "name": "Second agent"})
+    first = card_request("run_01JD1").inputs.agents[0]  # type: ignore[union-attr]
+    inputs = CardsInputs(agents=[first, CardToRun(card=second, values=first.values)])
+    request = card_request("run_01JD1").model_copy(update={"inputs": inputs})
+    source = FakeSource(langgraph_tags()[:8])
+    asked: list[str | None] = []
+
+    def releases_for(task: TaskRequest, card: str | None) -> MovableSource:
+        asked.append(card)
+        return source
+
+    chat = ScriptedChat(
+        script=[
+            asks(call(READ, {"repo": REPO}, "t1")),
+            AIMessage("Read it."),
+            asks(call(READ, {"repo": REPO}, "t2")),
+            AIMessage("Read it too."),
+        ]
+    )
+    room = Room(chat, request=request)
+    room.runner = CardRunner(releases_for, lambda _, card: None, sleep=room.clock.sleep)
+
+    room.run()
+
+    assert asked == [first.card.id, "crd_second"]
+    assert source.calls == [REPO, REPO]

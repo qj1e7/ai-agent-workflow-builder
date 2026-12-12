@@ -8,7 +8,9 @@ run to a write through our blocks, and the write key each of n8n's own blocks th
 
 Five kinds are never guessed: the run time, the Jira project, a channel or an address a notice
 posts to, the Approvers and a write key. A place the class file names as where a notice posts,
-written out in the plan, becomes a setting too, so nothing there stands as a guess.
+written out in the plan, becomes a setting too, so nothing there stands as a guess. A team default
+is the one exception: it fills a Jira project or the Approvers as a guess the card shows, never a
+run time (DG14).
 
 Pure."""
 
@@ -21,6 +23,7 @@ from typing import Any, Final, Literal, cast
 from platform_api.builder.versions import SCHEDULE_TYPE, schedule_words
 from platform_api.orchestration import (
     NODE_CLASSES,
+    STEP_APPROVERS,
     TYPE_OF,
     Day,
     DrafterFacts,
@@ -37,13 +40,17 @@ from platform_api.orchestration import (
 from platform_api.shared import UserId
 
 type Kind = SettingKind | Literal["approvers", "key"]
-type How = Literal["words", "chose", "typed", "n8n"]
+type How = Literal["words", "chose", "typed", "n8n", "default", "link"]
 type Mark = SettingMark
 
 APPROVERS: Final = "approvers"
 ANY_APPROVER: Final = "Any Approver on the team"
-"""The one choice the platform can keep for now: a use case can't name its Approvers until ADR
-0024's names are built."""
+"""A use case can't name its Approvers until ADR 0024's names are built, so any Approver who
+isn't a party decides. Each Ask an Approver step keeps the count the plan gives it."""
+TWO_APPROVERS: Final = "2 Approvers, one after the other"
+"""Each Ask an Approver step asks two different Approvers, one after the other (DG-ASK). Offered
+only to a plan with a step to count (DG15)."""
+APPROVER_COUNTS: Final[Mapping[str, int]] = {ANY_APPROVER: 1, TWO_APPROVERS: 2}
 KEY_PREFIX: Final = "key:"
 PLACEHOLDER: Final = re.compile(r"<<([a-z][a-z0-9_]{0,39})>>")
 CHOOSERS: Final = frozenset({"select"})
@@ -86,16 +93,16 @@ TYPE_A_TIME: Final = "Type a time"
 TYPE_ONE: Final = "Type one"
 KEYS_LATER: Final = "It needs a write key. Write keys come in a later step."
 NO_CHANNEL: Final = (
-    "The platform's Slack key can't see any channel yet, so there is nothing to pick. An "
+    "The platform’s Slack key can’t see any channel yet, so there is nothing to pick. An "
     "Operator can check the Slack connection in Settings."
 )
 UNREAD: Final[Mapping[Kind, str]] = {
-    "run_time": "I couldn't read a time in that. Try 7:45 or 6pm.",
-    "jira_project": "That isn't one of the team's Jira projects.",
-    "channel": "That isn't a Slack channel the platform's key can see.",
-    "address": "That isn't an email address.",
+    "run_time": "I couldn’t read a time in that. Try 7:45 or 6pm.",
+    "jira_project": "That isn’t one of the team’s Jira projects.",
+    "channel": "That isn’t a Slack channel the platform’s key can see.",
+    "address": "That isn’t an email address.",
     "repository": "Write the repository as owner/name, like langchain-ai/langgraph.",
-    "confluence_page": "That isn't one of the team's Confluence pages.",
+    "confluence_page": "That isn’t one of the team’s Confluence pages.",
     "text": "Type a few words.",
     "approvers": "Pick one of the choices.",
     "key": KEYS_LATER,
@@ -105,6 +112,8 @@ PICK_THE_DAY: Final = "Pick how often it runs first."
 _TIME: Final = re.compile(r"^\s*(\d{1,2})(?::(\d{2}))?\s*(am|pm|a\.m\.|p\.m\.)?\s*$", re.IGNORECASE)
 _RUN_TIME: Final = re.compile(r"^([a-z_]+) (\d{2}):(\d{2})$")
 _REPOSITORY: Final = re.compile(r"^[A-Za-z0-9](?:[A-Za-z0-9-]{0,38})/[A-Za-z0-9._-]{1,100}$")
+PAGE_ID: Final = re.compile(r"\d{1,20}")
+"""A Confluence page outside the team's list is read by its id (DG13)."""
 _EMAIL: Final = re.compile(r"^[^@\s,;<>\"']{1,64}@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)+$")
 
 
@@ -115,6 +124,8 @@ class Source:
     value: str
     how: How
     by: UserId | None
+    name: str | None = None
+    """The system's own name for a value a pasted link gave, as a Confluence page's title."""
 
 
 type Sources = Mapping[str, Source]
@@ -133,6 +144,10 @@ class SettingNow:
     """How a filled value was given."""
     block: str | None = None
     """For the Approvers and a key: the block it is for, shown in quotes."""
+    writes: bool = False
+    """It fills where Propose a change writes, which takes only the team's own Jira projects."""
+    asks: bool = False
+    """For the Approvers: the plan has an Ask an Approver step, so two Approvers can be asked."""
 
 
 @dataclass(frozen=True)
@@ -172,7 +187,11 @@ def key_id(block: str) -> str:
 def settings_of(plan: WorkflowPlan, sources: Sources) -> tuple[SettingNow, ...]:
     """Every setting of the revision: the plan's, then a write key for each of n8n's own blocks
     that writes, then who says yes on each run to the writes through our blocks."""
-    settings = [_from_plan(s, sources.get(s.id)) for s in plan.settings]
+    proposes = {b.name for b in plan.blocks if b.type == TYPE_OF["propose"]}
+    settings = [
+        _from_plan(s, sources.get(s.id), any(f.block in proposes for f in s.fills))
+        for s in plan.settings
+    ]
     for block in plan.blocks:
         if _writes_with_a_key(block.type, block.version, block.parameters):
             settings.append(
@@ -181,34 +200,75 @@ def settings_of(plan: WorkflowPlan, sources: Sources) -> tuple[SettingNow, ...]:
                 )
             )
     writes = [b.name for b in plan.blocks if b.type == TYPE_OF["write"]]
-    if writes:
-        given = sources.get(APPROVERS)
-        filled = given is not None and given.value == ANY_APPROVER
+    asks = any(b.type == TYPE_OF["ask"] for b in plan.blocks)
+    given = sources.get(APPROVERS)
+    filled = given is not None and given.value in APPROVER_COUNTS
+    filled = filled and (asks or given is not None and given.value == ANY_APPROVER)
+    if writes or (asks and filled):
+        defaulted = given is not None and given.how == "default"
+        mark: Mark = "needed" if not filled else "guessed" if defaulted else "filled"
         settings.append(
             SettingNow(
                 APPROVERS,
                 "approvers",
                 "Who approves on each run",
-                ANY_APPROVER if filled else None,
-                "filled" if filled else "needed",
+                given.value if filled and given is not None else None,
+                mark,
                 given if filled else None,
                 writes[0] if len(writes) == 1 else None,
+                asks=asks,
             )
         )
     return tuple(settings)
 
 
-def _from_plan(setting: PlanSetting, given: Source | None) -> SettingNow:
+def counted(plan: WorkflowPlan, sources: Sources) -> WorkflowPlan:
+    """The plan as it is laid out: with the Approvers set to two, one after the other, each Ask an
+    Approver step asks two. A step is never laid out with fewer than the plan gives it, so one
+    the drafter set to two keeps two whatever the Approvers say."""
+    given = sources.get(APPROVERS)
+    if given is None or given.value != TWO_APPROVERS:
+        return plan
+    blocks = [
+        b.model_copy(update={"parameters": {**b.parameters, STEP_APPROVERS: 2}})
+        if b.type == TYPE_OF["ask"]
+        else b
+        for b in plan.blocks
+    ]
+    return plan.model_copy(update={"blocks": blocks})
+
+
+def as_read_back(plan: WorkflowPlan, sources: Sources) -> Sources:
+    """The sources of a plan read back from n8n: two Approvers is dropped when a step there asks
+    fewer, as a person who lowered it left it, so their change stands and the card asks again."""
+    if counted(plan, sources) == plan:
+        return sources
+    return {k: v for k, v in sources.items() if k != APPROVERS}
+
+
+RUN_TIME_LABEL: Final = "Run time"
+
+
+def _from_plan(setting: PlanSetting, given: Source | None, writes: bool) -> SettingNow:
     value, mark = setting.value, setting.mark
+    if setting.kind == "run_time":
+        # Code names it: the drafter's own label has been a block's name, "Every Monday at 9am".
+        setting = setting.model_copy(update={"label": RUN_TIME_LABEL})
     if setting.kind == "run_time":
         reading = run_time_of(value)
         if reading is None:
             day = value if value in DAYS_SAID else None
             value, mark = day, "needed"
+    if mark == "guessed" and given is not None and given.how == "default" and given.value == value:
+        return SettingNow(
+            setting.id, setting.kind, setting.label, value, mark, given, writes=writes
+        )
     if mark != "filled" or value is None:
-        return SettingNow(setting.id, setting.kind, setting.label, value, mark, None)
+        return SettingNow(setting.id, setting.kind, setting.label, value, mark, None, writes=writes)
     source = given if given is not None and given.value == value else Source(value, "words", None)
-    return SettingNow(setting.id, setting.kind, setting.label, value, "filled", source)
+    return SettingNow(
+        setting.id, setting.kind, setting.label, value, "filled", source, writes=writes
+    )
 
 
 def run_time_of(value: str | None) -> tuple[Day, str] | None:
@@ -257,7 +317,8 @@ def asking(setting: SettingNow, facts: DrafterFacts, listed_at: str | None = Non
             times = tuple(Choice(t, _clock(t)) for t in TIME_CHOICES)
             return Asking("When", f"{DAYS_SAID[day]}, at what time?", times, TYPE_A_TIME, None)
         case "jira_project":
-            return _pick("Jira", "Which Jira project should it use?", facts.jira_projects, False)
+            known = facts.jira_writes if setting.writes else facts.jira_projects
+            return _pick("Jira", "Which Jira project should it use?", known, False, facts.names)
         case "channel":
             if not facts.channels:
                 return Asking(
@@ -266,7 +327,7 @@ def asking(setting: SettingNow, facts: DrafterFacts, listed_at: str | None = Non
             words = "Which Slack channel should it post in?"
             if listed_at is not None:
                 words += (
-                    " Slack didn't answer just now, so these are the channels it listed at "
+                    " Slack didn’t answer just now, so these are the channels it listed at "
                     f"{listed_at}."
                 )
             return _pick("Slack", words, facts.channels, False)
@@ -275,9 +336,8 @@ def asking(setting: SettingNow, facts: DrafterFacts, listed_at: str | None = Non
                 "GitHub", "Which GitHub repository should it read?", facts.repositories, True
             )
         case "confluence_page":
-            return _pick(
-                "Confluence", "Which Confluence page should it read?", facts.confluence_pages, False
-            )
+            words = "Which Confluence page should it read?"
+            return _pick("Confluence", words, facts.confluence_pages, False, facts.names, False)
         case "address":
             return Asking("To", "Which email address should it send to?", (), TYPE_ONE, None)
         case "text":
@@ -285,17 +345,27 @@ def asking(setting: SettingNow, facts: DrafterFacts, listed_at: str | None = Non
         case "approvers":
             about = "its writes" if setting.block is None else f"“{setting.block}”"
             words = f"Who approves {about} on each run?"
-            return Asking("Approval from", words, (Choice(ANY_APPROVER, ANY_APPROVER),), None, None)
+            counts = (ANY_APPROVER, TWO_APPROVERS) if setting.asks else (ANY_APPROVER,)
+            return Asking("Approval from", words, tuple(Choice(c, c) for c in counts), None, None)
         case "key":
             return Asking(
                 "Key", f"Which write key should “{setting.block}” use?", (), None, KEYS_LATER
             )
 
 
-def _pick(key: str, words: str, known: Sequence[str], typed_too: bool) -> Asking:
-    """Up to four of the team's own, and a box to type in when there are more, or when any
-    value of the right shape may do."""
-    choices = tuple(Choice(v, v) for v in known[:4])
+def _pick(
+    key: str,
+    words: str,
+    known: Sequence[str],
+    typed_too: bool,
+    names: Mapping[str, str] | None = None,
+    with_value: bool = True,
+) -> Asking:
+    """Up to four of what the system's key reaches, each with the system's own name for it, as
+    "OPS, Operations", and a box to type in when there are more, or when any value of the right
+    shape may do."""
+    named = names or {}
+    choices = tuple(Choice(v, _named(v, named.get(v), with_value)) for v in known[:4])
     typed = TYPE_ONE if typed_too or len(known) > len(choices) else None
     if not choices and typed is None:
         return Asking(key, words, (), None, NONE_TO_PICK)
@@ -303,6 +373,14 @@ def _pick(key: str, words: str, known: Sequence[str], typed_too: bool) -> Asking
 
 
 NONE_TO_PICK: Final = "The team has none to pick from yet, so it waits."
+
+
+def _named(value: str, name: str | None, with_value: bool) -> str:
+    """A Jira project reads "OPS, Operations". A page's id means nothing to a person, so it
+    reads as its title alone."""
+    if not name or name == value:
+        return value
+    return f"{value}, {name}" if with_value else name
 
 
 def _clock(at: str) -> str:
@@ -325,7 +403,17 @@ def read_answer(
     if typed is None or question.typed is None:
         return Unread(NOT_A_CHOICE)
     read = typed_time(typed) if setting.kind == "run_time" else passes(setting.kind, typed, facts)
+    if read is not None and setting.kind == "jira_project" and _ours_only(setting, facts, read):
+        return Unread(NOT_OURS)
     return Unread(UNREAD[setting.kind]) if read is None else _given(setting, read)
+
+
+NOT_OURS: Final = "Propose a change writes only to the team’s own Jira projects. Pick one of them."
+
+
+def _ours_only(setting: SettingNow, facts: DrafterFacts, project: str) -> bool:
+    """A project Propose a change can't write to, for a setting that fills its place."""
+    return setting.writes and project not in facts.jira_writes
 
 
 def _given(setting: SettingNow, value: str) -> Answered:
@@ -349,7 +437,8 @@ def passes(kind: Kind, typed: str, facts: DrafterFacts) -> str | None:
         case "channel":
             return _one_of(facts.channels, typed if typed.startswith("#") else f"#{typed}")
         case "confluence_page":
-            return _one_of(facts.confluence_pages, typed)
+            listed = _one_of(facts.confluence_pages, typed)
+            return listed or (typed if PAGE_ID.fullmatch(typed) else None)
         case "repository":
             return typed if _REPOSITORY.fullmatch(typed) else None
         case "address":

@@ -64,7 +64,7 @@ locals {
         ingress      = { external = false, target_port = 5678 }
         # The broker its task runner calls, which only apps in this environment reach.
         internal_ports = [5679]
-        env = merge(local.n8n_guards, {
+        env = merge(local.n8n_guards, local.n8n_ssrf, {
           DB_TYPE                           = "postgresdb"
           DB_POSTGRESDB_HOST                = "sim-postgres"
           DB_POSTGRESDB_PORT                = "5432"
@@ -76,11 +76,15 @@ locals {
           N8N_VERSION_NOTIFICATIONS_ENABLED = "false"
           N8N_PERSONALIZATION_ENABLED       = "false"
           N8N_HIRING_BANNER_ENABLED         = "false"
-          N8N_DISABLED_MODULES              = "mcp-registry"
+          # The AI builder and agents add routes that save a key, which nobody may do here (P2).
+          N8N_DISABLED_MODULES              = "mcp-registry,instance-ai,agents"
           N8N_RUNNERS_BROKER_LISTEN_ADDRESS = "0.0.0.0"
           EXECUTIONS_DATA_SAVE_ON_SUCCESS   = "all"
           WAB_REQUEST_TIMEOUT_SECONDS       = local.n8n_request_timeout_seconds
           WAB_API_URL                       = local.simulation_url["sim-gateway"]
+          # SSRF protection allows by name the gateway, which our blocks call, and mock GitHub,
+          # which n8n's own GitHub block calls here.
+          N8N_SSRF_ALLOWED_HOSTNAMES = join(",", [for name in ["sim-gateway", "sim-mock-github"] : trimprefix(local.simulation_url[name], "https://")])
         })
         secrets = {
           DB_POSTGRESDB_PASSWORD = "n8n-db-password"
@@ -114,6 +118,9 @@ locals {
           WAB_NODE_KEY       = "node-key"
           WAB_START_SECRET   = "start-secret"
           N8N_OWNER_PASSWORD = "n8n-owner-password"
+          # Steers mock GitHub for a scenario. Only the gateway holds it, since any block in the
+          # simulation n8n reaches the mock too.
+          MOCK_GITHUB_ADMIN_TOKEN = "mock-github-admin-token"
         }
       }
 
@@ -128,7 +135,7 @@ locals {
         ingress        = { external = false, target_port = 8200 }
         internal_ports = []
         env            = {}
-        secrets        = {}
+        secrets        = { MOCK_ADMIN_TOKEN = "mock-github-admin-token" }
       }
     } : name => app if var.enable_simulation
   }
@@ -208,6 +215,7 @@ resource "random_password" "simulation" {
     "step-key",
     "node-key",
     "start-secret",
+    "mock-github-admin-token",
   ]) : toset([])
 
   length      = 48

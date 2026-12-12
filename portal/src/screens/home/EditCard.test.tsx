@@ -265,9 +265,19 @@ describe('the edit card once they have pressed', () => {
     expect(since).toBe('Changed again since.')
     expect(sinceUnversioned(phase.after, read(phase.after)), 'still what they saved').toBeNull()
     expect(sinceUnversioned(phase.after, { kind: 'reading' }), 'not read yet').toBeNull()
-    const now = { paused: false, next: 'Mon 23 Nov, 9:00' }
+    const now = { off: null, next: 'Mon 23 Nov, 9:00' }
     expect(doneSay(phase, now, since, undefined)).toBe('Saved. Changed again since.')
     expect(doneLine(phase, now, since)).toEqual({ words: 'Saved. Changed again since.', undo: false })
+  })
+
+  it('a save on a workflow the platform turned off never calls it paused or offers Resume', () => {
+    const target = { use_case_id: 'uc_off', name: 'Weekly closed tickets', watchlist: false, before: { day: 'friday' as const, at: '17:00' }, after: { day: 'friday' as const, at: '16:00' } }
+    const phase = { kind: 'saved' as const, target, after: target.after, version: 2 }
+    const now = { off: 'turned_off' as const, next: null }
+    expect(doneSay(phase, now, null, undefined)).toBe('Saved. Weekly closed tickets is turned off, so it won’t run until you turn it back on.')
+    expect(doneLine(phase, now, null).words).toBe('Saved as version 2. It’s turned off, so it won’t run until you turn it back on.')
+    const paused = { off: 'paused' as const, next: null }
+    expect(doneSay(phase, paused, null, undefined)).toBe('Saved. Weekly closed tickets is paused, so it won’t run until you resume it.')
   })
 
   it('never mind: Not changed, with no button', () => {
@@ -290,7 +300,7 @@ describe('saving and undoing from the card', () => {
       GET: (path: string) => (sent.push([path]), answered({ versions: [version(2, 'chat'), version(1, null)] })),
     } as unknown as ApiClient
     const options = chatScheduleOptions(client, queryClient, 'me')
-    const change = { useCaseId: 'uc_01JB8', schedule: { day: 'monday' as const, at: '08:00' }, known: 1 }
+    const change = { useCaseId: 'uc_01JB8', schedule: { day: 'monday' as const, at: '08:00' }, known: 1, seen: { day: 'weekdays' as const, at: '08:00' } }
 
     const saved = await options.mutationFn(change)
     options.onSuccess(saved)
@@ -298,7 +308,7 @@ describe('saving and undoing from the card', () => {
 
     expect(saved.newest).toEqual(version(2, 'chat'))
     expect(sent).toEqual([
-      ['/api/v1/use-cases/{use_case_id}/schedule', { params: { path: { use_case_id: 'uc_01JB8' } }, body: { day: 'monday', at: '08:00', via: 'chat', expected_version: 1 } }],
+      ['/api/v1/use-cases/{use_case_id}/schedule', { params: { path: { use_case_id: 'uc_01JB8' } }, body: { day: 'monday', at: '08:00', via: 'chat', expected_version: 1, expected_schedule: { day: 'weekdays', at: '08:00' } } }],
       ['/api/v1/use-cases/{use_case_id}/versions'],
     ])
     expect(queryClient.getQueryState(keys.useCase('me', 'uc_01JB8'))?.isInvalidated).toBe(true)
@@ -311,7 +321,7 @@ describe('saving and undoing from the card', () => {
     const refused = { error: { detail: CHANGED_SINCE_OPENED }, response: { ok: false, status: 409 } }
     const client = { PUT: () => Promise.resolve(refused), GET: () => Promise.reject(new Error('nothing to read')) } as unknown as ApiClient
     const options = chatScheduleOptions(client, queryClient, 'me')
-    const change = { useCaseId: 'uc_01JB8', schedule: { day: 'monday' as const, at: '08:00' }, known: 1 }
+    const change = { useCaseId: 'uc_01JB8', schedule: { day: 'monday' as const, at: '08:00' }, known: 1, seen: { day: 'weekdays' as const, at: '08:00' } }
 
     const failure = await options.mutationFn(change).catch((error: unknown) => error)
     options.onSettled(undefined, failure, change)
@@ -322,7 +332,7 @@ describe('saving and undoing from the card', () => {
     const now = editView(EDIT, NO_PICKS, read({ day: 'friday', at: '17:30' }, 2))
     expect(openSay(EDIT, now, null)).toBe('Morning new-ticket check changed since I read it, and runs every Friday at 17:30 now. Ask again to change it.')
     const same = editView(EDIT, NO_PICKS, read(WEEKDAYS, 2))
-    expect(pressSave(same, read(WEEKDAYS, 2)), 'read again with the same schedule, Save sends the version read now').toMatchObject({ kind: 'send', known: 2 })
+    expect(pressSave(same, read(WEEKDAYS, 2)), 'read again with the same schedule, Save sends the version and the schedule read now, as a draft keeps its version').toMatchObject({ kind: 'send', known: 2, seen: WEEKDAYS })
   })
 
   it('saves the watchlist’s schedule through its own route, with the version the card read', async () => {

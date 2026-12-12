@@ -4,10 +4,13 @@ again, and the drafter can still change it.
 
 What the platform adds to every layout is left out, since the layout adds it again: the Sticky
 Note, Start from the Portal, the keys, the pinned test output, the retries on our blocks and the
-workflow's own settings. Each setting's place is read: a placeholder left there is still needed,
-a value as the platform laid it out keeps its mark, and a value typed in n8n counts as filled by
-the person only once it passes the same check as in the chat. A place where one of n8n's notices
-posts, or a schedule, that no setting holds becomes a setting the same way.
+workflow's own settings. A wire the person drew from Start from the Portal to a block no trigger
+starts is kept, as a wire from `START`, since the layout joins Start from the Portal to what a
+trigger starts and to nothing else the plan doesn't hold. Each setting's place is read: a
+placeholder left there is still needed, a value as the platform laid it out keeps its mark, and a
+value typed in n8n counts as filled by the person only once it passes the same check as in the
+chat. A place where one of n8n's notices posts, or a schedule, that no setting holds becomes a
+setting the same way.
 
 A setting follows its block when the block is renamed in n8n, by the id n8n keeps, and follows
 its placeholder wherever the person moved it. A placeholder that no setting holds is refused with
@@ -40,11 +43,13 @@ from platform_api.builder.drafted_settings import (
     put_at,
 )
 from platform_api.builder.kept_keys import KeptPlace, keys_kept_out
+from platform_api.builder.layout import START
 from platform_api.builder.n8n_draft import BRANCH_EXITS
 from platform_api.builder.versions import schedule_of
-from platform_api.builder.workflow_report import KEY_SHAPE
 from platform_api.orchestration import (
     ASK_EXITS,
+    KEY_SHAPE,
+    OURS,
     TYPE_OF,
     DrafterFacts,
     PlanBlock,
@@ -53,19 +58,25 @@ from platform_api.orchestration import (
     SettingKind,
     SettingPlace,
     WorkflowPlan,
+    parameters_as_n8n_runs,
+    starts_runs,
 )
 from platform_api.shared import UserId
 
-LAID_OUT: Final = frozenset({"n8n-nodes-base.stickyNote", TYPE_OF["start"]})
-"""Blocks the layout adds again: the Sticky Note and Start from the Portal."""
+LAID_OUT: Final = frozenset({"n8n-nodes-base.stickyNote", TYPE_OF["start"], TYPE_OF["record"]})
+"""Blocks the layout adds again: the Sticky Note, Start from the Portal and Record the run."""
 NODE_FIELDS: Final = frozenset(
     {"id", "name", "type", "typeVersion", "position", "parameters", "credentials", "webhookId"}
 )
 RETRIES: Final = frozenset({"retryOnFail", "maxTries", "waitBetweenTries"})
 """What the layout gives our blocks. On one of n8n's own, a plan can't hold them."""
-AGAIN: Final = "Undo it in n8n, then press Done in n8n again."
-NOT_A_WORKFLOW: Final = "n8n gave back something that isn't a workflow, so nothing changed."
+AGAIN: Final = "Undo it in the sandbox, then press Done in the sandbox again."
+NOT_A_WORKFLOW: Final = "n8n gave back something that isn’t a workflow, so nothing changed."
 NO_BLOCKS: Final = f"It has no blocks left. {AGAIN}"
+START_TAKEN: Final = (
+    f"A block is named “{START}”, as the platform’s own block is, so a wire from it can’t be "
+    "told apart. Rename that block in the sandbox, then press Done in the sandbox again."
+)
 
 
 @dataclass(frozen=True)
@@ -109,7 +120,7 @@ def read_back_any(
     if not kept:
         return NotReadBack(NO_BLOCKS)
     if any(KEY_SHAPE.search(str(n["name"])) for n in kept):
-        return NotReadBack("A block's name holds a key, so nothing was read. Rename it in n8n.")
+        return NotReadBack("A block’s name holds a key, so nothing was read. Rename it in n8n.")
     names = [str(n["name"]) for n in kept]
     if twice := next((name for name in names if names.count(name) > 1), None):
         return NotReadBack(f"Two blocks in n8n are named “{twice}”, so nothing was read.")
@@ -118,7 +129,7 @@ def read_back_any(
             name=str(n["name"]),
             type=str(n["type"]),
             version=float(n.get("typeVersion") or 1),
-            parameters=deepcopy(cast(dict[str, Any], n.get("parameters") or {})),
+            parameters=_as_n8n_runs(n),
         )
         for n in kept
     }
@@ -129,11 +140,11 @@ def read_back_any(
     run_time = None if schedule is None else f"{schedule.day} {schedule.at}"
     name = str(document.get("name") or "Workflow")
     notes = [NAME_CUT] if len(name) > NAME_LIMIT else []
+    wires = _all_wires(cast(dict[str, Any], connections), cast(list[object], nodes), blocks)
+    if isinstance(wires, NotReadBack):
+        return wires
     plan = WorkflowPlan(
-        name=name[:NAME_LIMIT],
-        blocks=list(blocks.values()),
-        wires=_wires(cast(dict[str, Any], connections), blocks),
-        settings=[],
+        name=name[:NAME_LIMIT], blocks=list(blocks.values()), wires=wires, settings=[]
     )
     read = _with_places_typed(plan, {}, facts, None, run_time, notes)
     out = keys_kept_out(read.plan)
@@ -168,17 +179,19 @@ def read_back(
             name=str(n["name"]),
             type=str(n["type"]),
             version=float(n.get("typeVersion") or 1),
-            parameters=deepcopy(cast(dict[str, Any], n.get("parameters") or {})),
+            parameters=_as_n8n_runs(n),
         )
         for n in kept
     }
-    wires = _wires(cast(dict[str, Any], connections), blocks)
+    wires = _all_wires(cast(dict[str, Any], connections), cast(list[object], nodes), blocks)
+    if isinstance(wires, NotReadBack):
+        return wires
     laid_nodes = cast(list[dict[str, Any]], laid.get("nodes") or [])
     was = {str(n.get("name")): cast(dict[str, Any], n.get("parameters") or {}) for n in laid_nodes}
     if (twins := _shared_id(kept)) is not None:
         return NotReadBack(
-            f"“{twins[0]}” and “{twins[1]}” in n8n share one id, which n8n's editor never makes. "
-            "Delete one of them in n8n, then press Done in n8n again."
+            f"“{twins[0]}” and “{twins[1]}” in n8n share one id, which n8n’s editor never makes. "
+            "Delete one of them in the sandbox, then press Done in the sandbox again."
         )
     now_named = _renamed(kept, laid_nodes)
     held = placeholders(blocks.values())
@@ -215,7 +228,7 @@ def read_back(
             takes = place_kinds(blocks[block]).get(path)
             moved = (block, path) not in laid_out
             if (moved and takes != setting.kind) or (takes is not None and takes != setting.kind):
-                return NotReadBack(_moved_words(setting.id, block, takes))
+                return NotReadBack(_moved_words(setting.label, block, takes))
             fills.append(SettingPlace(block=block, parameter=path))
             then.append(place_at(was.get(old, {}), path))
         if not fills:
@@ -248,9 +261,16 @@ def read_back(
     return _with_places_typed(plan, sources, facts, by, run_time, notes)
 
 
+def _as_n8n_runs(node: Mapping[str, Any]) -> dict[str, Any]:
+    """A block's parameters with each default n8n's editor left out as it saved put back, so a
+    Read saved with only its place still reads GitHub releases."""
+    parameters = deepcopy(cast(dict[str, Any], node.get("parameters") or {}))
+    return parameters_as_n8n_runs(str(node["type"]), parameters)
+
+
 NAME_LIMIT: Final = 80
 NAME_CUT: Final = (
-    f"The name given in n8n is longer than {NAME_LIMIT} characters, so it's cut to fit."
+    f"The name given in n8n is longer than {NAME_LIMIT} characters, so it’s cut to fit."
 )
 SHOWN: Final = 60
 """The most of a typed value the card shows."""
@@ -291,19 +311,19 @@ def _typed(
     if setting.kind == "run_time":
         if run_time is None:
             return None, [
-                f"The schedule set in n8n for “{label}” is one the Portal can't show. "
-                "So it's asked again."
+                f"The schedule set in n8n for “{label}” is one the Portal can’t show. "
+                "So it’s asked again."
             ]
         return passes("run_time", run_time, facts), []
     if any(isinstance(t, str) and t.startswith("=") for t in typed):
         return None, [
             f"You put an expression in n8n where “{label}” goes. A setting takes a value "
-            "written out, so it's asked again."
+            "written out, so it’s asked again."
         ]
     texts = list(dict.fromkeys(t for t in typed if isinstance(t, str) and t))
     if not texts:
         return None, [
-            f"You changed “{label}” in n8n to something a setting can't hold. So it's asked again."
+            f"You changed “{label}” in n8n to something a setting can’t hold. So it’s asked again."
         ]
     notes: list[str] = []
     if len(texts) > 1:
@@ -322,7 +342,7 @@ def _not_counted(typed: str, label: str, kind: SettingKind) -> str:
     why = UNREAD[kind].rstrip(".")
     return (
         f"You typed “{_short(typed)}” in n8n for “{label}”, but {why[:1].lower()}{why[1:]}. "
-        "So it's asked again."
+        "So it’s asked again."
     )
 
 
@@ -330,42 +350,58 @@ def _short(text: str) -> str:
     return text if len(text) <= SHOWN else f"{text[:SHOWN]}…"
 
 
-def _moved_words(setting_id: str, block: str, takes: SettingKind | None) -> str:
+def _moved_words(label: str, block: str, takes: SettingKind | None) -> str:
     """Why a placeholder can't stand where the person moved it in n8n."""
     if takes is None:
         return (
-            f"<<{setting_id}>> moved to a place no setting fills, in “{block}”. Put it back, then "
-            "press Done in n8n again."
+            f"The “{label}” setting moved to a place no setting fills, in “{block}”. "
+            "Put it back, then press Done in the sandbox again."
         )
     what = PLACE_WORDS[takes]
     return (
-        f"<<{setting_id}>> moved to a place that takes {what}, in “{block}”. Put it back, or "
-        f"type the {what.removeprefix('a ').removeprefix('an ')} in n8n, then press Done in n8n "
-        "again."
+        f"The “{label}” setting moved to a place that takes {what}, in “{block}”. Put it back, or "
+        f"type the {what.removeprefix('a ').removeprefix('an ')} in the sandbox, then press Done "
+        "in the sandbox again."
     )
 
 
 def _key_picked(block: str) -> str:
     return (
-        f"The key picked on “{block}” in n8n isn't kept. The platform puts on only the keys "
+        f"The key picked on “{block}” in n8n isn’t kept. The platform puts on only the keys "
         "it may use."
     )
+
+
+def unheld_on(node: Mapping[str, Any]) -> str | None:
+    """A field n8n holds on the block that no layout gives it, in words that say where: anything
+    but what a block is made of, and retries on one of n8n's own. On one of ours that calls the
+    platform, such a field can let the blocks after it run when the platform says no."""
+    fields = set(node) - NODE_FIELDS
+    if str(node.get("type", "")).startswith(OURS):
+        fields -= RETRIES
+    if not fields:
+        return None
+    return (
+        f"“{node.get('name')}” has {', '.join(sorted(fields))} set in n8n, which the platform "
+        f"can’t read back yet. {AGAIN}"
+    )
+
+
+def unheld_on_ours(document: Mapping[str, Any]) -> str | None:
+    """The first block of ours with a field no layout gives it, for a copy read back whole, such
+    as a change's (ADR 0058, decision 5), where n8n's own blocks keep their fields."""
+    nodes = cast(list[Mapping[str, Any]], document.get("nodes") or [])
+    ours = (node for node in nodes if str(node.get("type", "")).startswith(OURS))
+    return next((words for node in ours if (words := unheld_on(node)) is not None), None)
 
 
 def _unheld(nodes: Sequence[dict[str, Any]], connections: Mapping[str, Any]) -> str | None:
     """What n8n holds that a plan can't, in words that say where."""
     for node in nodes:
         if not isinstance(node.get("name"), str) or not node["name"]:
-            return f"A block in n8n has no name, which the platform can't read back. {AGAIN}"
-        name = str(node.get("name"))
-        fields = set(node) - NODE_FIELDS
-        if str(node.get("type", "")).startswith("CUSTOM."):
-            fields -= RETRIES
-        if fields:
-            return (
-                f"“{name}” has {', '.join(sorted(fields))} set in n8n, which the platform can't "
-                f"read back yet. {AGAIN}"
-            )
+            return f"A block in n8n has no name, which the platform can’t read back. {AGAIN}"
+        if (words := unheld_on(node)) is not None:
+            return words
     for source, outputs in connections.items():
         if not isinstance(outputs, dict):
             return NOT_A_WORKFLOW
@@ -376,10 +412,73 @@ def _unheld(nodes: Sequence[dict[str, Any]], connections: Mapping[str, Any]) -> 
         )
         if others:
             return (
-                f"“{source}” is linked by {', '.join(others)}, which the platform can't read "
+                f"“{source}” is linked by {', '.join(others)}, which the platform can’t read "
                 f"back yet. {AGAIN}"
             )
     return None
+
+
+def _past_records(connections: Mapping[str, Any], nodes: Sequence[object]) -> dict[str, Any]:
+    """The links with each Record the run stepped over, so what led into one leads on to where
+    it led. The layout puts Record the run back after each trigger, so one that was moved or
+    deleted in n8n comes back where it belongs."""
+    records = frozenset(
+        str(cast(dict[str, Any], n).get("name"))
+        for n in nodes
+        if isinstance(n, dict) and cast(dict[str, Any], n).get("type") == TYPE_OF["record"]
+    )
+
+    def first_exit(name: str) -> list[dict[str, Any]]:
+        main = cast(list[Any], cast(dict[str, Any], connections.get(name) or {}).get("main") or [])
+        return cast(list[dict[str, Any]], (main or [[]])[0] or [])
+
+    def led_to(target: dict[str, Any], seen: frozenset[str]) -> list[dict[str, Any]]:
+        name = str(target.get("node"))
+        if name not in records:
+            return [target]
+        if name in seen:
+            return []
+        return [led for onward in first_exit(name) for led in led_to(onward, seen | {name})]
+
+    stepped: dict[str, Any] = {}
+    for source, outputs in connections.items():
+        exits: list[list[dict[str, Any]]] = []
+        for targets in cast(list[Any], cast(dict[str, Any], outputs).get("main") or []):
+            unique: dict[tuple[str, int], dict[str, Any]] = {}
+            for target in cast(list[dict[str, Any]], targets or []):
+                for led in led_to(target, frozenset()):
+                    unique.setdefault((str(led.get("node")), int(led.get("index") or 0)), led)
+            exits.append(list(unique.values()))
+        stepped[source] = {"main": exits}
+    return stepped
+
+
+def _all_wires(
+    connections: Mapping[str, Any], nodes: Sequence[object], blocks: Mapping[str, PlanBlock]
+) -> list[PlanWire] | NotReadBack:
+    """The plan's wires past each Record the run, and each wire a person drew from Start from
+    the Portal to a block no trigger starts, which the layout joins only because the plan holds
+    it (walk 8, major 3)."""
+    stepped = _past_records(connections, nodes)
+    wires = _wires(stepped, blocks)
+    started = {(w.to_block, w.input_index) for w in wires if starts_runs(blocks[w.from_block].type)}
+    starts = [
+        str(cast(dict[str, Any], n).get("name"))
+        for n in nodes
+        if isinstance(n, dict) and cast(dict[str, Any], n).get("type") == TYPE_OF["start"]
+    ]
+    drawn: dict[tuple[str, int], PlanWire] = {}
+    for start in starts:
+        main = cast(list[Any], cast(dict[str, Any], stepped.get(start) or {}).get("main") or [])
+        for target in cast(list[dict[str, Any]], (main or [[]])[0] or []):
+            to, index = str(target.get("node")), int(target.get("index") or 0)
+            if to in blocks and (to, index) not in started:
+                drawn[(to, index)] = PlanWire(
+                    from_block=START, exit="main", to_block=to, exit_index=0, input_index=index
+                )
+    if drawn and START in blocks:
+        return NotReadBack(START_TAKEN)
+    return [*wires, *drawn.values()]
 
 
 def _wires(connections: Mapping[str, Any], blocks: Mapping[str, PlanBlock]) -> list[PlanWire]:

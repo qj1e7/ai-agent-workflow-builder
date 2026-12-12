@@ -1,9 +1,9 @@
 import { connectorLabel } from '../../api/labels'
 import type { ApprovalActionView, ApprovalStepView, Refusal, WriteActionView } from '../../api/types'
 import { releasedOn, sinceWhen } from '../workflows/times'
-import { approvalTitle } from './approvalWords'
-import type { Release } from './runModel'
-import { andList, count, lockWords, runPill, type NameOf, type Party, type RunState, type StageFacts, type StageTone } from './words'
+import { approvalTitle, orList } from './approvalWords'
+import type { ReadItem, Release, RunModel, Station } from './runModel'
+import { andList, CHANGED_NOTHING, count, lockWords, runPill, type NameOf, type Party, type RunState, type StageFacts, type StageTone } from './words'
 
 /**
  * What the run page says first, each line built by code from the run's own facts. Nothing here is the agents' words: those wait
@@ -45,8 +45,38 @@ function inWhere(actions: readonly Pick<ApprovalActionView, 'connector'>[]): str
   return where.size === 1 ? ` in ${[...where].join('')}` : ''
 }
 
+/** The line over the next steps of a request that proposes nothing, once it no longer waits. */
+const NEXT_STEPS_LINE: Readonly<Record<Exclude<Tense, 'wants'>, string>> = {
+  doing: 'Its next steps are running.',
+  did: 'Its next steps ran after approval.',
+  wanted: 'Waited for approval.',
+}
+
+/** Who reads the request: whether they may decide the step it waits at now, and who they are. */
+export interface Reader {
+  readonly steps: readonly ApprovalStepView[]
+  readonly canDecide: boolean
+  readonly me: string | undefined
+}
+
+const stepAt = (steps: readonly ApprovalStepView[]) => steps.find((step) => step.status === 'open' || step.status === 'waiting')
+
+/**
+ * Whose approval the next steps wait for, true for the reader: theirs, the people the open step went to in Teams, or an Approver
+ * before it is in Teams. Someone who approved an earlier step reads that they did.
+ */
+function nextStepsWait({ steps, canDecide, me }: Reader): string {
+  if (canDecide) return 'Waiting for your approval.'
+  const open = stepAt(steps)
+  const before = new Set(steps.flatMap((step) => (open && step.index < open.index && step.decided_by ? [step.decided_by] : [])))
+  const names = open?.post === 'sent' ? (open.sent_to ?? []).filter((person) => person.id !== me && !before.has(person.id)).map((person) => person.display) : []
+  const whom = names.length > 0 ? orList(names) : 'an Approver'
+  return me !== undefined && before.has(me) ? `You approved. Now waiting for ${whom}.` : names.length > 0 ? `Waiting for ${whom} to approve.` : 'Waiting for an Approver.'
+}
+
 /** "This run wants to create 1 Jira ticket in MOCK:", the line over the ticket preview. */
-export function wantsLine(actions: readonly Pick<ApprovalActionView, 'connector' | 'operation' | 'target'>[], tense: Tense): string {
+export function wantsLine(actions: readonly Pick<ApprovalActionView, 'connector' | 'operation' | 'target'>[], tense: Tense, reader: Reader): string {
+  if (actions.length === 0) return tense === 'wants' ? nextStepsWait(reader) : NEXT_STEPS_LINE[tense]
   const tickets = actions.length > 0 && actions.every(isTicket)
   const projects = [...new Set(actions.flatMap((action) => (typeof action.target['project'] === 'string' ? [action.target['project']] : [])))]
   const where = tickets ? (projects.length === 1 ? ` in ${projects.join('')}` : '') : inWhere(actions)
@@ -88,10 +118,9 @@ function whyOf(whyNot: Refusal, party: Party | null): string | undefined {
   return WHY_NOT[whyNot]
 }
 
-const stepAt = (steps: readonly ApprovalStepView[]) => steps.find((step) => step.status === 'open' || step.status === 'waiting')
 
 /**
- * "An Approver decides in Teams (asked 9:01)." and, for someone who may not decide, why not them: the person who started the run
+ * "An Approver decides in the Portal (notice in Teams 9:01)." and, for someone who may not decide, why not them: the person who started the run
  * reads "You can’t approve your own run." The time is when the platform put it in Teams, and is left out until it has.
  */
 export function decidesLine({ steps, canDecide, whyNot, party, now }: { steps: readonly ApprovalStepView[]; canDecide: boolean; whyNot: Refusal | null; party: Party | null; now: Date }): string {
@@ -100,16 +129,17 @@ export function decidesLine({ steps, canDecide, whyNot, party, now }: { steps: r
     open?.post === 'failed'
       ? 'An Approver decides on this page. Teams could not be reached.'
       : open?.post === 'sent' && open.sent_at
-        ? `An Approver decides in Teams (asked ${sinceWhen(open.sent_at, now)}).`
-        : 'An Approver decides in Teams.'
+        ? `An Approver decides in the Portal (notice in Teams ${sinceWhen(open.sent_at, now)}).`
+        : 'An Approver decides in the Portal.'
   const why = !canDecide && whyNot !== null ? whyOf(whyNot, party) : undefined
   return why ? `${where} ${why}` : where
 }
 
 /** Who ran it, after the workflow's name on the top line: "run by Carol", or "run on its schedule". */
-export function runByWords(trigger: 'person' | 'schedule', startedBy: string | null, nameOf: NameOf): string {
-  if (trigger === 'schedule') return 'run on its schedule'
-  return startedBy ? `run by ${nameOf(startedBy)}` : 'run'
+export function runByWords(trigger: 'person' | 'schedule', startedBy: string | null, nameOf: NameOf, test = false): string {
+  const run = test ? 'test run' : 'run'
+  if (trigger === 'schedule') return `${run} on its schedule`
+  return startedBy ? `${run} by ${nameOf(startedBy)}` : run
 }
 
 /**
@@ -124,4 +154,38 @@ export function statusOf(facts: StageFacts, nameOf: NameOf): { readonly label: s
 /** What a run that has no approval says while it goes: the agents are working, or the run is trying again. */
 export function workingLine(facts: { readonly retried?: boolean }): string {
   return facts.retried ? 'Retrying. This page updates as the agents go.' : 'The agents are working. This page updates as they go.'
+}
+
+/** Whether the Planner took part in the run: it brought agents in or spoke. A run started with Run now on a workflow of n8n blocks has no agents, so the Planner had no part. */
+export function plannerTookPart(model: Pick<RunModel, 'agents' | 'chat'>): boolean {
+  return model.agents.length > 0 || model.chat.some((item) => item.kind === 'joined' || (item.kind === 'said' && item.speaker.id === 'planner'))
+}
+
+/** What a finished run that read says it did, from its own events, so nobody has to trust a green Done. */
+export interface RanWords {
+  /** What the Read found, or what followed from finding nothing. Null when the run read nothing. */
+  readonly lead: string | null
+  readonly items: readonly ReadItem[]
+  /** Where the notice went, in plain words. Null when no Tell step spoke. */
+  readonly where: string | null
+  /** That nothing was changed, in plain words. Null when the run's own words say it better. */
+  readonly changed: string | null
+}
+
+const NOT_CONNECTED = 'Teams isn’t connected, so nothing was posted.'
+
+/**
+ * The run page's lead for a run that read: the Read's own line, the tickets it found, and where the notice went. A Read that found
+ * nothing says that nothing was posted when the workflow has a Tell step, which then says why it did not run. "Changed nothing." comes
+ * last, in place of "Nothing to write", which hid the result.
+ */
+export function ranWords(model: Pick<RunModel, 'chat' | 'phase'>, stations: readonly Pick<Station, 'tell'>[]): RanWords {
+  const read = model.chat.findLast((item) => item.kind === 'read')
+  const told = model.chat.findLast((item) => item.kind === 'told')
+  const changed = model.phase.state === 'succeeded' && model.phase.outcome === 'nothing_to_write' ? CHANGED_NOTHING : null
+  if (read?.kind !== 'read') return { lead: null, items: [], where: null, changed }
+  const hasTell = stations.some((station) => station.tell === true)
+  const lead = read.found === 0 && told === undefined && hasTell ? `${read.line.replace(/\.$/, '')}, so nothing was posted.` : read.line
+  const where = told?.kind !== 'told' ? null : told.status === 'not_set_up' ? NOT_CONNECTED : told.line
+  return { lead, items: read.items, where, changed }
 }

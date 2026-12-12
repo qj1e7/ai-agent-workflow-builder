@@ -106,6 +106,8 @@ function Node({ node, size, arrives, opening, flash, ring, stopNote }: NodeProps
 interface RunStageProps {
   /** The run's own state, the one its pill says. The Planner's face follows it. */
   readonly phase: Phase['state']
+  /** Whether the Planner took part in the run. When it did not, its face shows no state, so it never contradicts the steps. Defaults to true. */
+  readonly plannerTookPart?: boolean
   /** One sentence under the stopped step. The run page leaves it out, since the AI troubleshooter's card under the stage says why. */
   readonly stopNote?: string | null
   readonly stations: readonly Station[]
@@ -119,7 +121,7 @@ interface RunStageProps {
  * to the plain step line. Every part comes from the run line, which comes from the run's events. It plays once when it opens, in about
  * five seconds, and after that only what changed moves. With reduced motion nothing moves and the same words and shapes say the same.
  */
-export function RunStage({ stations, arrivedLive, phase, stopNote }: RunStageProps) {
+export function RunStage({ stations, arrivedLive, phase, stopNote, plannerTookPart = true }: RunStageProps) {
   const stage = stageOf(stations)
   const sig = sigOf(stations)
   const [seen, setSeen] = useState<Seen>(() => seenOf(stations, stage, null))
@@ -165,7 +167,7 @@ export function RunStage({ stations, arrivedLive, phase, stopNote }: RunStagePro
             : null}
         </svg>
         <div className={styles['hub']}>
-          <AgentFace id="planner" display="Planner" size={FACE} state={plannerFaceOf(phase)} />
+          <AgentFace id="planner" display="Planner" size={FACE} state={plannerFaceOf(phase, plannerTookPart)} />
           <p className={styles['hubWho']}>Planner</p>
         </div>
         <ol className={styles['steps']} aria-label="Steps of this run">

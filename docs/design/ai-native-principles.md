@@ -57,16 +57,17 @@ One capability registry decides what every screen says the platform can do. A ca
 
 - **Check:** for each claim on the screen, name the code or registry entry that makes it true.
 
-### 6. People approve every write, on the record
+### 6. People approve each deploy to live, unless an Approver turned approval off
 
-These are the product's safety rules, and no design may weaken them (AGENTS.md):
-- No write runs without an Approver's yes. The safety checker denies by default.
-- Nobody approves their own work. The access review needs two Approvers, one after the other.
-- Teams only carries the request. Its one button opens the approval page, and nobody decides inside Teams.
-- The approval page shows exactly what will be written, taken from the server.
+These are the product's safety rules, and no design may weaken them (AGENTS.md, ADR 0061):
+- A workflow goes live only through Deploy to live. With the approval switch on, the default, an Approver who is not a party approves that exact version first. While it is off, every screen says so.
+- A run waits for an Approver only at an Ask an Approver step the workflow has. The Operator chooses the step, and the switch never turns it off.
+- Nobody approves their own work, a deploy included. Two Approvers, one after the other, come through the step, as in the access review.
+- A deploy may be decided in Teams. Approve and deploy shows only to an Approver who may decide, and posts the same decision as the approval page. Any other Teams card only carries the request, and its button opens the approval page.
+- The deploy approval page shows what the workflow reads, what it changes and what looks risky, in code's words. A run's approval page shows exactly what will be written, taken from the server.
 - **The AI's summary is help for the reader, never the check.** A person approves only what they can judge.
 
-- **Check:** for every path that ends in a write, who says yes, and where?
+- **Check:** for every path that goes live, who approves, where, and what did they read? For every write, which deployed version made it, and does a step ask first?
 
 ### 7. Honest states, one source per fact
 
@@ -119,7 +120,7 @@ A design is better when people finish tasks more easily, not when the screenshot
 
 Each of these breaks a principle above. None of them ships:
 
-- a write without an Approver's yes, self-approval, or approving inside Teams;
+- a version live without Deploy to live, self-approval, or a decision inside Teams on anything but a deploy;
 - an unbuilt feature shown as working, or a "Sent" or "all" the system can't back;
 - part of a request dropped silently;
 - the AI's summary used as the check;
@@ -132,7 +133,7 @@ Each of these breaks a principle above. None of them ships:
 | Principle | Prototype | Portal |
 |---|---|---|
 | 3, 5, 7, 11 | `docs/design/ai-native-redesign/checks/gates-*.cjs` and `validate-v4.cjs` | `portal/e2e/live/design-rules.spec.ts`, planned in `docs/design/ai-native-redesign/IMPLEMENTATION-PLAN.md` section 7.6 |
-| 6 | the gates' approval and Teams checks | `platform-api` approval tests and the safety checker's tests |
+| 6 | the gates' approval and Teams checks | `platform-api/tests/invariants/` (planned in `docs/design/chat-first/DEPLOY-GATE-PLAN.md`), the approval tests and the safety checker's tests |
 | 11 | `checks/quality.cjs` (axe, keyboard, a narrow 390 px window, reduced motion) | plan section 8 |
 | 1, 2, 4, 8, 9, 10, 12 | scenario paths in `checks/paths-v4.cjs`, and a person's review against this page | the same review, plus the click-through test |
 

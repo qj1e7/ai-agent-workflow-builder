@@ -1,8 +1,11 @@
 from typing import Annotated
 
-from fastapi import APIRouter, Body, HTTPException
+from fastapi import APIRouter, Body, Depends, HTTPException, Request
 
 from platform_api.auth import OPERATORS_ONLY, SIGNED_IN, CurrentPrincipal
+from platform_api.builder.deploys import NOT_AS_DRAWN, NotCarried
+from platform_api.builder.drafted_workflows import AN_APPROVER, NotFound, Refused
+from platform_api.builder.held_before import HeldBefore
 from platform_api.builder.http import NO_SUCH, NOT_FOUND, CurrentBuilder, WorkflowOperator
 from platform_api.builder.lifecycle import TooLate
 from platform_api.builder.models import (
@@ -15,9 +18,23 @@ from platform_api.builder.models import (
     VersionList,
 )
 from platform_api.builder.n8n_draft import DraftRefused, N8nNotReady, NotSafe
-from platform_api.builder.n8n_holds import HeldInN8n
+from platform_api.builder.planner_deploys import (
+    DEPLOYING,
+    NO_N8N,
+    PlannerDeployIn,
+    PlannerDeploys,
+    PlannerDeployView,
+)
+from platform_api.builder.redeploys import DEPLOYING as AGAIN_DEPLOYING
+from platform_api.builder.redeploys import NOTHING_MOVED, DeployAgainView, Redeploys
+from platform_api.builder.redeploys import WAITING as AGAIN_WAITING
 from platform_api.builder.service import (
+    NO_APPROVED_RECORD,
+    NOT_CHANGED_OUTSIDE,
     InN8nRefused,
+    NoApprovedRecord,
+    NotChangedOutside,
+    NotDeployed,
     Republished,
     ScheduleInN8n,
     ScheduleOnSoftwarePage,
@@ -28,6 +45,7 @@ from platform_api.builder.versions import (
     DeletedInN8n,
     InUseChanged,
     NoSuchVersion,
+    NotApproved,
     NotAScheduleChange,
     NotSafeToPublish,
 )
@@ -36,9 +54,9 @@ from platform_api.wire import error_response
 
 router = APIRouter(prefix="/api/v1", tags=["builder"])
 
-SCHEDULE_ON_SOFTWARE_PAGE = "The Software watchlist's schedule is saved on the Software page."
+SCHEDULE_ON_SOFTWARE_PAGE = "The Software watchlist’s schedule is saved on the Software page."
 SCHEDULE_IN_N8N = "This workflow was made in n8n, so change when it runs there, with Open in n8n."
-WATCHLIST_STAYS = "The Software watchlist can't be deleted. Remove its software instead."
+WATCHLIST_STAYS = "The Software watchlist can’t be deleted. Remove its software instead."
 NO_SUCH_VERSION = "No such version"
 CHANGED_SINCE = (
     "The workflow changed again since this version, so Undo would throw that change away."
@@ -47,7 +65,11 @@ NOT_A_SCHEDULE_CHANGE = "Only a change of when the workflow runs can be undone."
 NO_UNDO_BODY = UndoIn()
 NO_REPUBLISH_BODY = RepublishIn()
 IN_USE_CHANGED = "Another version is in use by now, so nothing changed."
-DELETED_IN_N8N = "This workflow was deleted in n8n, so it can't change there."
+NOT_APPROVED = (
+    "This version never went live through the platform, so it can’t be put in use again. Make "
+    "a sandbox copy to change the workflow, and deploy the change to live."
+)
+DELETED_IN_N8N = "This workflow was deleted in n8n, so it can’t change there."
 CHANGED_IN_N8N = "Changed again since, in n8n. Nothing was saved."
 CHANGED_SINCE_OPENED = "Changed since you opened it. Nothing was saved."
 N8N_NOT_READY = error_response(
@@ -56,6 +78,7 @@ N8N_NOT_READY = error_response(
 )
 N8N_CHANGED = error_response(CHANGED_IN_N8N)
 NOT_SAFE = "This version did not pass the safety check, so it cannot be turned on."
+DEPLOY_FIRST = "Only Deploy to live turns a draft on."
 
 
 NOT_PUT_IN_USE = "This version did not pass the safety check, so it was not put in use."
@@ -66,10 +89,12 @@ def not_safe_to_publish(findings: tuple[str, ...]) -> str:
 
 
 def refused_in_n8n(
-    refused: InN8nRefused | NotSafe | NotSafeToPublish | InUseChanged | DeletedInN8n,
+    refused: InN8nRefused | NotSafe | NotSafeToPublish | NotApproved | InUseChanged | DeletedInN8n,
 ) -> HTTPException:
     """Why an own workflow's change was not made, as the words the Portal shows."""
     match refused:
+        case NotApproved():
+            return HTTPException(409, NOT_APPROVED)
         case NotSafeToPublish(findings):
             return HTTPException(409, not_safe_to_publish(findings))
         case InUseChanged():
@@ -82,17 +107,19 @@ def refused_in_n8n(
             return HTTPException(409, CHANGED_IN_N8N)
         case NotSafe():
             return HTTPException(409, NOT_SAFE)
-        case HeldInN8n(words):
+        case HeldBefore(words):
             return HTTPException(409, words)
         case DraftRefused(findings):
             return HTTPException(422, [{"loc": ["body"], "msg": f.text} for f in findings])
+        case NotCarried(words):
+            return HTTPException(409, words)
 
 
-def _moved(found: UseCaseView | N8nNotReady | NotSafe | HeldInN8n | None) -> UseCaseView:
+def _moved(found: UseCaseView | N8nNotReady | NotSafe | HeldBefore | None) -> UseCaseView:
     match found:
         case None:
             raise HTTPException(404, NO_SUCH)
-        case N8nNotReady() | NotSafe() | HeldInN8n():
+        case N8nNotReady() | NotSafe() | HeldBefore():
             raise refused_in_n8n(found)
         case view:
             return view
@@ -125,19 +152,172 @@ async def resume_use_case(
 
 
 @router.post(
+    "/use-cases/{use_case_id}/put-back",
+    description="Put back the approved version (ADR 0058, as amended 3 Dec 2026), on a workflow "
+    "the drift check turned off because it was changed outside the platform. n8n runs the version "
+    "in use again, the one deployed to live, approved or with approval off (ADR 0061), written "
+    "over what n8n holds and read back by its run digest. The workflow is on again, or stays "
+    "paused if an Operator had paused it. It makes no new version and needs no sandbox n8n. "
+    "Asked again once done, it answers the same. 409 when the workflow wasn't changed outside, "
+    "when the version in use never went live through the platform, when the platform has no "
+    "copy of it it can write, or when that version doesn't pass the safety check now.",
+    responses={
+        **OPERATORS_ONLY,
+        404: NOT_FOUND,
+        409: error_response(f"{NOT_CHANGED_OUTSIDE} Or: {NOT_APPROVED} Or: {NO_APPROVED_RECORD}"),
+        503: N8N_NOT_READY,
+    },
+)
+async def put_back_approved(
+    use_case_id: str, principal: WorkflowOperator, builder: CurrentBuilder
+) -> UseCaseView:
+    match await builder.put_back_approved(use_case_id, principal):
+        case None:
+            raise HTTPException(404, NO_SUCH)
+        case NotChangedOutside():
+            raise HTTPException(409, NOT_CHANGED_OUTSIDE)
+        case NoApprovedRecord():
+            raise HTTPException(409, NO_APPROVED_RECORD)
+        case UseCaseView() as view:
+            return view
+        case refused:
+            raise refused_in_n8n(refused)
+
+
+@router.post(
     "/use-cases/{use_case_id}/turn-on",
-    description="Turns a draft on, publishing its version 1 (ADR 0044). Its next run is the next "
-    "slot of its schedule, and a slot that fell while it was a draft never starts. Turning on a "
-    "workflow that was turned on before, even one paused since, changes nothing. Not a write to "
-    "Jira or Teams, so it needs no approval. A workflow n8n carries is published in n8n, and "
-    "the answer says on only once n8n has every trigger live (ENGINE-PLAN 2.5). The caller is "
-    "its publisher, whose scheduled runs are their work and who can never approve them.",
-    responses={**OPERATORS_ONLY, 404: NOT_FOUND, 409: error_response(NOT_SAFE), 503: N8N_NOT_READY},
+    description="Turning on a workflow that was turned on before, even one paused since, changes "
+    "nothing: Resume turns a paused one back on. A draft that n8n would carry goes on only "
+    "through Deploy to live (ADR 0061), so it is refused with 409. A draft on the shared run "
+    "workflow, where the platform has no n8n, is turned on here, publishing its version 1 (ADR "
+    "0044). Not a write to Jira or Teams, so it needs no approval. The caller is its publisher, "
+    "whose scheduled runs are their work and who can never approve them.",
+    responses={
+        **OPERATORS_ONLY,
+        404: NOT_FOUND,
+        409: error_response(f"{DEPLOY_FIRST} Or: {NOT_SAFE}"),
+        503: N8N_NOT_READY,
+    },
 )
 async def turn_on_use_case(
     use_case_id: str, principal: WorkflowOperator, builder: CurrentBuilder
 ) -> UseCaseView:
-    return _moved(await builder.turn_on_use_case(use_case_id, principal))
+    turned = await builder.turn_on_use_case(use_case_id, principal)
+    if isinstance(turned, NotDeployed):
+        raise HTTPException(409, DEPLOY_FIRST)
+    return _moved(turned)
+
+
+def current_planner_deploys(request: Request) -> PlannerDeploys:
+    planner: PlannerDeploys = request.app.state.planner_deploys
+    return planner
+
+
+CurrentPlannerDeploys = Annotated[PlannerDeploys, Depends(current_planner_deploys)]
+NO_SUCH_LAYOUT = "No such workflow set up by the Planner"
+NOTHING_DRAWN = PlannerDeployIn()
+
+
+@router.get(
+    "/use-cases/{use_case_id}/deploy",
+    description="A workflow the Planner laid out, on its way to live (ADR 0061): whether Deploy "
+    "to live may be pressed now, its newest deploy, and the Ask an Approver step before each "
+    "write. 404 for a workflow the Planner didn't lay out, or one that is deleted.",
+    responses={**SIGNED_IN, 404: error_response(NO_SUCH_LAYOUT)},
+)
+async def get_planner_deploy(
+    use_case_id: str, principal: CurrentPrincipal, planner: CurrentPlannerDeploys
+) -> PlannerDeployView:
+    view = await planner.view(use_case_id, principal)
+    if view is None:
+        raise HTTPException(404, NO_SUCH_LAYOUT)
+    return view
+
+
+@router.post(
+    "/use-cases/{use_case_id}/deploy",
+    description="Deploy to live, for a workflow the Planner laid out (ADR 0061, section 1). With "
+    "the approval switch on, an Approver who didn't set it up or press it approves first. With "
+    "it off, it goes at once, and a press while an Approver's approval is awaited withdraws that "
+    "request. Then the platform moves the version into its n8n, runs the real test run, which "
+    "writes nothing, and turns it on in the presser's name if the test passes. Pressing again "
+    "while a deploy is on its way answers the same. The page sends the digest of the version it "
+    "drew, and the press goes only with that version. 409 when it can't be pressed now, with the "
+    "words to show.",
+    responses={
+        **OPERATORS_ONLY,
+        404: error_response(NO_SUCH_LAYOUT),
+        409: error_response(
+            f"{AN_APPROVER} Then why this person can’t decide it. Or: {DEPLOYING} Or: {NO_N8N}"
+            f" Or: {NOT_AS_DRAWN}"
+        ),
+    },
+)
+async def deploy_planner_layout(
+    use_case_id: str,
+    principal: WorkflowOperator,
+    planner: CurrentPlannerDeploys,
+    body: Annotated[PlannerDeployIn, Body()] = NOTHING_DRAWN,
+) -> PlannerDeployView:
+    match await planner.press(use_case_id, principal, body.digest):
+        case NotFound():
+            raise HTTPException(404, NO_SUCH_LAYOUT)
+        case Refused(words):
+            raise HTTPException(409, words)
+        case view:
+            return view
+
+
+def current_redeploys(request: Request) -> Redeploys:
+    redeploys: Redeploys = request.app.state.redeploys
+    return redeploys
+
+
+CurrentRedeploys = Annotated[Redeploys, Depends(current_redeploys)]
+NO_SUCH_IN_N8N = "No such workflow in the platform’s n8n"
+
+
+@router.get(
+    "/use-cases/{use_case_id}/deploy-again",
+    description="A workflow the versions sweep turned off because a system it uses has another "
+    "address or account now (ADR 0061, section 4): whether Deploy to live again may be pressed "
+    "now, each system that moved, and its newest Deploy to live again. 404 for a workflow the "
+    "platform's n8n doesn't carry, or one that is deleted.",
+    responses={**SIGNED_IN, 404: error_response(NO_SUCH_IN_N8N)},
+)
+async def get_deploy_again(
+    use_case_id: str, principal: CurrentPrincipal, redeploys: CurrentRedeploys
+) -> DeployAgainView:
+    view = await redeploys.view(use_case_id)
+    if view is None:
+        raise HTTPException(404, NO_SUCH_IN_N8N)
+    return view
+
+
+@router.post(
+    "/use-cases/{use_case_id}/deploy-again",
+    description="Deploy to live again, for a workflow a changed system turned off. It moves "
+    "nothing: the version in use, as n8n holds it, is recorded with the address and account "
+    "each system has now. With the approval switch on, an Approver who didn't press it and "
+    "isn't an author of the version approves first. Then the real test run, which writes "
+    "nothing, and the turn on, which clears the mark, in the presser's name. 409 when it can't "
+    "be pressed now, with the words to show.",
+    responses={
+        **OPERATORS_ONLY,
+        404: error_response(NO_SUCH_IN_N8N),
+        409: error_response(f"{AGAIN_WAITING} Or: {AGAIN_DEPLOYING} Or: {NOTHING_MOVED}"),
+    },
+)
+async def deploy_again(
+    use_case_id: str, principal: WorkflowOperator, redeploys: CurrentRedeploys
+) -> DeployAgainView:
+    match await redeploys.press(use_case_id, principal):
+        case NotFound():
+            raise HTTPException(404, NO_SUCH_IN_N8N)
+        case Refused(words):
+            raise HTTPException(409, words)
+        case view:
+            return view
 
 
 @router.delete(
@@ -161,7 +341,7 @@ async def delete_use_case(
             return deleted
         case WatchlistStays():
             raise HTTPException(409, WATCHLIST_STAYS)
-        case N8nNotReady() as refused:
+        case N8nNotReady() | HeldBefore() as refused:
             raise refused_in_n8n(refused)
         case None:
             raise HTTPException(404, NO_SUCH)
@@ -185,9 +365,9 @@ async def restore_use_case(
     match await builder.restore_use_case(use_case_id, principal):
         case TooLate():
             raise HTTPException(
-                410, "This workflow was deleted more than a day ago, so it can't be put back."
+                410, "This workflow was deleted more than a day ago, so it can’t be put back."
             )
-        case N8nNotReady() | NotSafe() as refused:
+        case N8nNotReady() | NotSafe() | HeldBefore() as refused:
             raise refused_in_n8n(refused)
         case None:
             raise HTTPException(404, NO_SUCH)
@@ -203,7 +383,8 @@ async def restore_use_case(
     "run it by saving its schedule. A new schedule publishes a new version of the workflow, "
     "which the answer names. Saving the same schedule again publishes none. A paused workflow "
     "stays paused. Saving is not a write to Jira or Confluence, so it needs no approval. With "
-    "expected_version, a save made from a version that is no longer in use saves nothing.",
+    "expected_version, a save made from a version that is no longer in use saves nothing. With "
+    "expected_schedule, neither does one made from a schedule the workflow no longer has.",
     responses={
         **OPERATORS_ONLY,
         404: NOT_FOUND,
@@ -224,7 +405,9 @@ async def save_schedule(
             raise HTTPException(409, SCHEDULE_IN_N8N)
         case ChangedSince():
             raise HTTPException(409, CHANGED_SINCE_OPENED)
-        case N8nNotReady() | ChangedInN8n() | DraftRefused() | HeldInN8n() as refused:
+        case (
+            N8nNotReady() | ChangedInN8n() | DraftRefused() | HeldBefore() | NotCarried()
+        ) as refused:
             raise refused_in_n8n(refused)
         case None:
             raise HTTPException(404, NO_SUCH)
@@ -252,11 +435,14 @@ async def list_versions(
     description="Undoes a change of when the workflow runs: publishes the schedule from before "
     "it again, as a new version, and makes the caller the schedule owner, as a save does. Only "
     "the newest version can be undone, so Undo never throws away a later change. Undoing it "
-    "again answers the same. Not a write to Jira or Confluence, so it needs no approval.",
+    "again answers the same. Not a write to Jira or Confluence, so it needs no approval. It "
+    "puts back the version before, so only one an Approver approved (ADR 0058, point 4).",
     responses={
         **OPERATORS_ONLY,
         404: error_response("No such workflow, or it is deleted, or no such version"),
-        409: error_response(f"{CHANGED_SINCE} Or: {NOT_A_SCHEDULE_CHANGE} Or: {CHANGED_IN_N8N}"),
+        409: error_response(
+            f"{CHANGED_SINCE} Or: {NOT_A_SCHEDULE_CHANGE} Or: {NOT_APPROVED} Or: {CHANGED_IN_N8N}"
+        ),
         503: N8N_NOT_READY,
     },
 )
@@ -276,7 +462,14 @@ async def undo_version(
             raise HTTPException(409, CHANGED_SINCE)
         case NotAScheduleChange():
             raise HTTPException(409, NOT_A_SCHEDULE_CHANGE)
-        case N8nNotReady() | ChangedInN8n() | DraftRefused() | HeldInN8n() as refused:
+        case (
+            NotApproved()
+            | N8nNotReady()
+            | ChangedInN8n()
+            | DraftRefused()
+            | HeldBefore()
+            | NotCarried()
+        ) as refused:
             raise refused_in_n8n(refused)
         case view:
             return view
@@ -297,6 +490,10 @@ def _republished(answer: Republished | None) -> UseCaseView:
 REPUBLISH_REFUSED = error_response(
     f"{IN_USE_CHANGED} Or: {CHANGED_IN_N8N} Or: {NOT_PUT_IN_USE} Or: {DELETED_IN_N8N}"
 )
+ROLLBACK_REFUSED = error_response(
+    f"{IN_USE_CHANGED} Or: {NOT_APPROVED} Or: {CHANGED_IN_N8N} Or: {NOT_PUT_IN_USE} Or: "
+    f"{DELETED_IN_N8N}"
+)
 
 
 @router.post(
@@ -305,14 +502,15 @@ REPUBLISH_REFUSED = error_response(
     "(ENGINE-PLAN 2.5). n8n publishes the version it still holds, or, after the day n8n keeps "
     "history for, the workflow the platform kept for it, each under the version compare: "
     'anything changed in n8n since the platform last looked answers 409 with "Changed again '
-    'since, in n8n." and changes nothing. Only a version that passes the safety check now is '
-    "put back. A paused workflow stays paused, and the version is in use once it is resumed. "
-    "The caller is its publisher, and whoever published the version it puts back joins every "
-    "run of it, so neither can approve one. Rolling back again answers the same.",
+    'since, in n8n." and changes nothing. Only a version an Approver approved (ADR 0058, point '
+    "4), and that passes the safety check now, is put back. A paused workflow stays paused, and "
+    "the version is in use once it is resumed. The caller is its publisher, and whoever "
+    "published the version it puts back joins every run of it, so neither can approve one. "
+    "Rolling back again answers the same.",
     responses={
         **OPERATORS_ONLY,
         404: error_response("No such workflow, or it is deleted, or no such version"),
-        409: REPUBLISH_REFUSED,
+        409: ROLLBACK_REFUSED,
         503: N8N_NOT_READY,
     },
 )
@@ -324,30 +522,6 @@ async def rollback_version(
     body: Annotated[RepublishIn, Body()] = NO_REPUBLISH_BODY,
 ) -> UseCaseView:
     return _republished(await builder.rollback_version(use_case_id, version, principal, body))
-
-
-@router.post(
-    "/use-cases/{use_case_id}/add-the-yes-back",
-    description="Puts Ask for approval back before each write that can run without one, in the "
-    "version in use, and publishes that as a new version under the version compare, as a roll "
-    "back does. When every write already waits for approval, nothing changes. When the version "
-    "still would not pass the safety check, nothing changes and the answer says why: undo it "
-    "instead. The caller is its publisher, and whoever published the version it changes joins "
-    "every run of it.",
-    responses={
-        **OPERATORS_ONLY,
-        404: NOT_FOUND,
-        409: REPUBLISH_REFUSED,
-        503: N8N_NOT_READY,
-    },
-)
-async def add_the_yes_back(
-    use_case_id: str,
-    principal: WorkflowOperator,
-    builder: CurrentBuilder,
-    body: Annotated[RepublishIn, Body()] = NO_REPUBLISH_BODY,
-) -> UseCaseView:
-    return _republished(await builder.add_the_yes_back(use_case_id, principal, body))
 
 
 @router.post(

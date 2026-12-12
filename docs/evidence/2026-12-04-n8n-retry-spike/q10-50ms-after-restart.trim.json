@@ -1,0 +1,60 @@
+{
+ "id": "18",
+ "status": "crashed",
+ "mode": "webhook",
+ "finished": false,
+ "retryOf": null,
+ "retrySuccessId": null,
+ "waitTill": null,
+ "resultData.lastNodeExecuted": "Slow after Yes",
+ "resultData.error": {
+  "name": "WorkflowCrashedError",
+  "message": "Workflow did not finish, possible out-of-memory issue",
+  "node.name": null
+ },
+ "executionData.nodeExecutionStack[*].node.name": [
+  "Slow after Yes"
+ ],
+ "runData": {
+  "Webhook": [
+   {
+    "startTime": 1796372713063,
+    "executionStatus": "success",
+    "error": null,
+    "items out by exit": [
+     1
+    ]
+   }
+  ],
+  "Ask an Approver": [
+   {
+    "startTime": 1796372713202,
+    "executionStatus": "success",
+    "error": null,
+    "items out by exit": [
+     0,
+     1,
+     0,
+     0
+    ]
+   }
+  ],
+  "Slow after Yes": [
+   {
+    "startTime": 1796372713,
+    "executionStatus": "crashed",
+    "error": "Execution stopped at this node",
+    "items out by exit": []
+   }
+  ]
+ },
+ "workflowData.nodes": [
+  "Webhook",
+  "Ask an Approver",
+  "Slow after Yes",
+  "Post after Yes",
+  "Post after No answer",
+  "Post after No"
+ ],
+ "workflowData.settings.saveExecutionProgress": true
+}

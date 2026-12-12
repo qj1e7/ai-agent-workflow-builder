@@ -222,7 +222,7 @@ async def _search(
     request: Request, practice: PracticeJira, version: str, jql: str, max_results: int
 ) -> dict[str, Any] | JSONResponse:
     try:
-        query = parse(jql, practice.time_zone)
+        query = parse(jql, practice.time_zone, practice.now())
     except JqlError as error:
         return _errors(400, [str(error)])
     tickets = await practice.newest_first()
@@ -405,6 +405,14 @@ async def myself(version: str, request: Request, practice: Practice) -> Response
             "timeZone": practice.time_zone,
         }
     )
+
+
+@router.get(API + "/project", include_in_schema=False)
+async def list_projects(version: str, request: Request, practice: Practice) -> Response:
+    if (refused := _gate(request, practice, version)) is not None:
+        return refused
+    listed = [{"id": key, "key": key, "name": key} for key in await practice.projects()]
+    return JSONResponse(listed)
 
 
 @router.get(API + "/project/{key}", include_in_schema=False)

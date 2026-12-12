@@ -1,0 +1,2 @@
+001 a test run of Trigger, HTTP Request, Record the run (the platform refuses the version): {"execution": "89", "order_the_stand_in_saw": ["/write/before", "/internal/v1/n8n/calls/record"], "record_error": "This version failed the check.", "status": "error"}
+002 the same as a live run of a published workflow, started by its webhook: {"activate": 200, "execution": "90", "order_the_stand_in_saw": ["/write/before-live", "/internal/v1/n8n/calls/record"], "status": "error", "webhook": 200}

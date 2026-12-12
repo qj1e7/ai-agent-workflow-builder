@@ -249,7 +249,7 @@
         "id": "crd_version_checker",
         "display": "Version checker"
       },
-      "text": "Agreed. I'll draft one ticket for an Approver to check."
+      "text": "Agreed. I\u2019ll draft one ticket for an Approver to check."
     }
   },
   {
@@ -455,7 +455,8 @@
       "approved_by": [
         "bob"
       ],
-      "url": "/jira/MOCK-150"
+      "url": "/jira/MOCK-150",
+      "deployed_by": null
     }
   },
   {
@@ -489,7 +490,8 @@
     "summary": "The run succeeded. 1 write action was done.",
     "kind": "run_succeeded",
     "data": {
-      "outcome": "written"
+      "outcome": "written",
+      "blocks": null
     }
   }
 ]

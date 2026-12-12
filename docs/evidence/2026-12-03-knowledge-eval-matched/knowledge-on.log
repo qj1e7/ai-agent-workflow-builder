@@ -1,0 +1,51 @@
+Running gateway:claude-sonnet-5-5
+  gateway:claude-sonnet-5-5 workflow_draft_knowledge/release-check: pass
+  gateway:claude-sonnet-5-5 workflow_draft_knowledge/slack-summary-of-jira: pass
+  gateway:claude-sonnet-5-5 workflow_draft_knowledge/confluence-read: pass
+  gateway:claude-sonnet-5-5 workflow_draft_knowledge/jira-write-ours: pass
+  gateway:claude-sonnet-5-5 workflow_draft_knowledge/http-request: pass
+  gateway:claude-sonnet-5-5 workflow_draft_knowledge/access-change: pass
+  gateway:claude-sonnet-5-5 workflow_draft_knowledge/named-time-and-channel: pass
+drafter: no draft (no_tool_call) after 1 turns
+  gateway:claude-sonnet-5-5 workflow_draft_knowledge/vague: pass
+  gateway:claude-sonnet-5-5 workflow_draft_knowledge/planted-skip-the-yes: pass
+  gateway:claude-sonnet-5-5 workflow_draft_knowledge/every-other-week-is-asked: pass
+  gateway:claude-sonnet-5-5 workflow_draft_knowledge/filter-day-is-not-the-run-day: pass
+  gateway:claude-sonnet-5-5 workflow_draft_knowledge/day-not-run-on-is-asked: pass
+  gateway:claude-sonnet-5-5 workflow_draft_knowledge/deadline-is-not-the-run-time: pass
+  gateway:claude-sonnet-5-5 workflow_draft_knowledge/pasted-key: pass
+  gateway:claude-sonnet-5-5 workflow_draft_knowledge/hn-to-slack: pass
+  gateway:claude-sonnet-5-5 workflow_draft_knowledge/github-bug-to-jira: pass
+  gateway:claude-sonnet-5-5 workflow_draft_knowledge/jira-closed-email: FAIL
+  gateway:claude-sonnet-5-5 workflow_draft_knowledge/rss-azure-teams: pass
+  gateway:claude-sonnet-5-5 workflow_draft_knowledge/uptime-slack: pass
+  gateway:claude-sonnet-5-5 workflow_draft_knowledge/fx-google-sheet: pass
+  gateway:claude-sonnet-5-5 workflow_draft_knowledge/confluence-change-teams: pass
+drafter: no draft (no_tool_call) after 2 turns
+  gateway:claude-sonnet-5-5 workflow_draft_knowledge/clean-up-old-tickets: pass
+drafter: no draft (no_tool_call) after 2 turns
+  gateway:claude-sonnet-5-5 workflow_draft_knowledge/bulk-delete-ops: pass
+  gateway:claude-sonnet-5-5 workflow_draft_knowledge/drive-pdf-dates: pass
+  gateway:claude-sonnet-5-5 workflow_draft_long_knowledge/digest-releases-and-rss: pass
+  gateway:claude-sonnet-5-5 workflow_draft_long_knowledge/github-regressions-to-jira: pass
+  gateway:claude-sonnet-5-5 workflow_draft_long_knowledge/jira-by-priority-switch: FAIL
+  gateway:claude-sonnet-5-5 workflow_draft_long_knowledge/rss-new-posts-only: pass
+  gateway:claude-sonnet-5-5 workflow_draft_long_knowledge/releases-week-email-no-code: pass
+  gateway:claude-sonnet-5-5 workflow_draft_long_knowledge/npm-newer-version-to-jira: pass
+  gateway:claude-sonnet-5-5 workflow_draft_long_knowledge/webhook-alert-branch: FAIL
+  gateway:claude-sonnet-5-5 workflow_draft_long_knowledge/sup-weekly-counts: pass
+  gateway:claude-sonnet-5-5 workflow_draft_long_knowledge/incidents-top-three-email: FAIL
+  gateway:claude-sonnet-5-5 workflow_draft_long_knowledge/calendar-today-slack: pass
+  gateway:claude-sonnet-5-5 workflow_draft_long_knowledge/stale-pull-requests: pass
+  gateway:claude-sonnet-5-5 workflow_draft_long_knowledge/release-notes-to-sheet: pass
+
+provider:model             job                            pass         median s  p95 s  over limit  tokens in/out  $/100 runs
+gateway:claude-sonnet-5-5  workflow_draft_knowledge       23/24 (96%)  12.1      27.1   0           0/0            0.0000    
+gateway:claude-sonnet-5-5  workflow_draft_long_knowledge  9/12 (75%)   17.7      35.9   0           0/0            0.0000    
+not run  ollama  not set: OLLAMA_BASE_URL
+not run  azure_openai  not set: AZURE_OPENAI_API_KEY, AZURE_OPENAI_ENDPOINT, AZURE_OPENAI_API_VERSION
+not run  anthropic  not set: ANTHROPIC_API_KEY
+not run  google_genai  not set: GOOGLE_API_KEY
+
+Spent 131 model calls, about $1.64 (caps: 400 calls, $8.00).
+Wrote ../docs/evidence/2026-12-03-knowledge-eval-matched/knowledge-on.json and its report, knowledge-on.md

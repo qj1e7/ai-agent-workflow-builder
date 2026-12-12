@@ -12,8 +12,17 @@ describe('the workflow’s own line, the run line before any run', () => {
     expect(line.map((step) => [step.label, step.under])).toEqual([
       ['Daily 8:00', { kind: 'note', text: 'No system access' }],
       ['Check release', { kind: 'note', text: 'Reads only' }],
-      ['Ask for approval', { kind: 'note', text: 'Waits for approval' }],
+      ['Ask an Approver', { kind: 'note', text: 'Waits for approval' }],
       ['Create Jira tickets', { kind: 'note', text: 'Writes after approval' }],
+    ])
+  })
+
+  it('says Writes after approval only where an Ask an Approver step stands before the write', () => {
+    const noGate = { ...AGENTS, plan: AGENTS.plan.filter((block) => block.kind !== 'approval') }
+    expect(templateLine(noGate).map((step) => step.under)).toEqual([
+      { kind: 'note', text: 'No system access' },
+      { kind: 'note', text: 'Reads only' },
+      { kind: 'note', text: 'Writes' },
     ])
   })
 

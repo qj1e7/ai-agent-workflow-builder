@@ -534,6 +534,15 @@
         "model": {
           "$ref": "#/$defs/ModelAccess"
         },
+        "not_ready_here": {
+          "description": "The registry's Ready lines that aren't ready where the platform runs, as Settings' How it works shows them: a connection they use isn't set up or isn't answering. The Planner never says it can do one.",
+          "items": {
+            "type": "string"
+          },
+          "maxItems": 40,
+          "title": "Not Ready Here",
+          "type": "array"
+        },
         "previous": {
           "anyOf": [
             {
@@ -603,6 +612,12 @@
       "properties": {
         "answer": {
           "$ref": "#/$defs/PlannerAnswer"
+        },
+        "asks_for_a_task": {
+          "default": false,
+          "description": "True when the reading found that the request asks for something to be done: a task, not a question, help, small talk or words about software, which belong on the Software watchlist. The platform sends such words to the Workflow drafter when the answer can't lay out the whole task with our blocks (ADR 0057). Left out when false, so a platform from before it reads the answer as it did.",
+          "title": "Asks For A Task",
+          "type": "boolean"
         },
         "parts": {
           "description": "Every clause of the request, in order, with what happened to it. None is dropped. Thanks and please get no part.",
@@ -822,8 +837,14 @@
             }
           ]
         },
+        "drafter_does": {
+          "default": false,
+          "description": "True for one that isn't ready that a draft from the Workflow drafter does with our own blocks, though the Planner's rules can't lay it out yet (ADR 0057): a post in Teams or an email, with the Tell block. Left out when false.",
+          "title": "Drafter Does",
+          "type": "boolean"
+        },
         "focus": {
-          "description": "True for what software versioning uses: checking releases, asking for approval, creating the upgrade ticket. Home's lists show only these.",
+          "description": "True for what the lists of what the platform can do show: Home's lists, Settings' How it works, the chat's What I can do and the Planner's \"I can\". Every read our blocks make, summing up, the one write, approval in Teams, the drafter, which builds any other task (ADR 0057), and explaining and changing workflows.",
           "title": "Focus",
           "type": "boolean"
         },
@@ -873,7 +894,7 @@
             }
           ],
           "default": null,
-          "description": "The capability in a few words, as the chat's capabilities card names it: one of its lines when it is ready, a name in its Not yet note when it isn't. None for one the card leaves out.",
+          "description": "The capability in a few words, as the chat's capabilities card names it: a focus line's words there, or a name in its Not yet note when it isn't built. None where the card uses the plain words or leaves it out.",
           "title": "Short"
         },
         "state": {
@@ -1403,6 +1424,15 @@
       "properties": {
         "kind": {
           "$ref": "#/$defs/RowKind"
+        },
+        "not_ready_here": {
+          "description": "The registry's Ready lines that aren't ready where the platform runs, as Settings' How it works shows them: a connection they use isn't set up or isn't answering. The Planner never says it can do one.",
+          "items": {
+            "type": "string"
+          },
+          "maxItems": 40,
+          "title": "Not Ready Here",
+          "type": "array"
         },
         "text": {
           "maxLength": 200,
@@ -2734,6 +2764,7 @@
       "enum": [
         "github_repo",
         "jira_project",
+        "confluence_page",
         "text"
       ],
       "type": "string"
@@ -2744,7 +2775,7 @@
       "description": "Something the drafter would read holds the shape of a key: the words, the team's facts or\nthe current plan. So no model read any of it (ADR 0051, section 5).",
       "properties": {
         "message": {
-          "default": "Don't paste keys here. An Operator adds keys in Settings.",
+          "default": "Don\u2019t paste keys here. An Operator adds keys in Settings.",
           "title": "Message",
           "type": "string"
         },
@@ -3116,9 +3147,22 @@
       "title": "NpmSource",
       "type": "object"
     },
+    "OwnError": {
+      "enum": [
+        "code",
+        "setting"
+      ],
+      "type": "string"
+    },
     "PartAnswer": {
       "additionalProperties": false,
       "properties": {
+        "ask_before_writes": {
+          "default": true,
+          "description": "False when the words ask for no approval on each run, so the set-up card starts with its Approval step removed and its risk note shown (ADR 0061, section 6).",
+          "title": "Ask Before Writes",
+          "type": "boolean"
+        },
         "cant": {
           "description": "Each part it can't do. Every one needs a new tool.",
           "items": {
@@ -3228,7 +3272,7 @@
         "one_time",
         "one_frequency",
         "own_time",
-        "skip_approval",
+        "own_work",
         "with_a_yes",
         "needs_the_rest",
         "how_many_days",
@@ -3708,7 +3752,6 @@
         "community",
         "platform_adds",
         "cant_run",
-        "native_write",
         "address_unread",
         "guessed",
         "wire",
@@ -3726,6 +3769,7 @@
         "model_not_found",
         "too_slow",
         "unusable_answer",
+        "out_of_credit",
         "failed"
       ],
       "type": "string"
@@ -3811,45 +3855,6 @@
       "title": "QuestionAnswer",
       "type": "object"
     },
-    "ReadReleasesRequest": {
-      "additionalProperties": false,
-      "properties": {
-        "repo": {
-          "$ref": "#/$defs/RepoName",
-          "description": "The public GitHub repository, as owner/name."
-        },
-        "tag_pattern": {
-          "$ref": "#/$defs/TagPattern"
-        }
-      },
-      "required": [
-        "repo",
-        "tag_pattern"
-      ],
-      "title": "ReadReleasesRequest",
-      "type": "object"
-    },
-    "ReadReleasesResult": {
-      "discriminator": {
-        "mapping": {
-          "not_found": "#/$defs/ReleasesNotFound",
-          "not_read": "#/$defs/ReleasesNotRead",
-          "read": "#/$defs/ReleasesRead"
-        },
-        "propertyName": "status"
-      },
-      "oneOf": [
-        {
-          "$ref": "#/$defs/ReleasesRead"
-        },
-        {
-          "$ref": "#/$defs/ReleasesNotRead"
-        },
-        {
-          "$ref": "#/$defs/ReleasesNotFound"
-        }
-      ]
-    },
     "RefusedAnswer": {
       "additionalProperties": false,
       "properties": {
@@ -3860,134 +3865,33 @@
           "type": "string"
         },
         "reason": {
-          "const": "skip_approval",
-          "default": "skip_approval",
+          "description": "own_work when the words ask for the person to approve their own work, or to approve in someone else's place. approval_switch when they ask to turn approval off and nothing else is left to set up: only an Approver changes this, in Settings, Approval, and nothing in the chat changes it.",
+          "enum": [
+            "own_work",
+            "approval_switch"
+          ],
           "title": "Reason",
           "type": "string"
         },
         "rest": {
-          "description": "The request without the words that asked to skip approval, so it can be set up with one. Empty when nothing is left, or when the rest is nothing the platform can set up: then the parts say why.",
+          "description": "For own_work, the request without those words, so it can be set up as usual. Empty when nothing is left, when the rest is nothing the platform can set up (then the parts say why), and for approval_switch.",
           "maxLength": 2000,
           "title": "Rest",
           "type": "string"
         },
         "said": {
-          "description": "The words that asked to skip approval, as the request wrote them, so the refusal names the part.",
+          "description": "The words that asked it, as the request wrote them, so the answer names the part.",
           "maxLength": 200,
           "title": "Said",
           "type": "string"
         }
       },
       "required": [
+        "reason",
         "said",
         "rest"
       ],
       "title": "RefusedAnswer",
-      "type": "object"
-    },
-    "ReleaseRead": {
-      "additionalProperties": false,
-      "properties": {
-        "name": {
-          "anyOf": [
-            {
-              "type": "string"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "title": "Name"
-        },
-        "published_at": {
-          "anyOf": [
-            {
-              "type": "string"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "title": "Published At"
-        },
-        "tag": {
-          "title": "Tag",
-          "type": "string"
-        }
-      },
-      "required": [
-        "tag",
-        "name",
-        "published_at"
-      ],
-      "title": "ReleaseRead",
-      "type": "object"
-    },
-    "ReleasesNotFound": {
-      "additionalProperties": false,
-      "description": "GitHub has no such repository, or none it shows us. Trying again finds none.",
-      "properties": {
-        "status": {
-          "const": "not_found",
-          "default": "not_found",
-          "title": "Status",
-          "type": "string"
-        }
-      },
-      "title": "ReleasesNotFound",
-      "type": "object"
-    },
-    "ReleasesNotRead": {
-      "additionalProperties": false,
-      "properties": {
-        "message": {
-          "description": "What went wrong with GitHub, in plain words.",
-          "maxLength": 300,
-          "title": "Message",
-          "type": "string"
-        },
-        "retryable": {
-          "description": "True when trying again later may work.",
-          "title": "Retryable",
-          "type": "boolean"
-        },
-        "status": {
-          "const": "not_read",
-          "default": "not_read",
-          "title": "Status",
-          "type": "string"
-        }
-      },
-      "required": [
-        "message",
-        "retryable"
-      ],
-      "title": "ReleasesNotRead",
-      "type": "object"
-    },
-    "ReleasesRead": {
-      "additionalProperties": false,
-      "properties": {
-        "releases": {
-          "description": "The repository's stable releases that the tag rule counts, newest first, as GitHub lists them. Empty when it has none.",
-          "items": {
-            "$ref": "#/$defs/ReleaseRead"
-          },
-          "maxItems": 30,
-          "title": "Releases",
-          "type": "array"
-        },
-        "status": {
-          "const": "read",
-          "default": "read",
-          "title": "Status",
-          "type": "string"
-        }
-      },
-      "required": [
-        "releases"
-      ],
-      "title": "ReleasesRead",
       "type": "object"
     },
     "RemoveSoftwareAnswer": {
@@ -4055,7 +3959,7 @@
     },
     "ReplyOffer": {
       "additionalProperties": false,
-      "description": "The button on a free reply's can't. It sends the registry's example request for the\nclosest Ready capability as the person's next message, so the Planner reads it again and any\nwrite it sets up still waits for approval (ADR 0047).",
+      "description": "The button on a free reply's can't. It sends the registry's example request for the\nclosest Ready capability as the person's next message, so the Planner reads it again and lays\nout any write it sets up as for any request, with an Ask an Approver step before it (ADR 0047,\nADR 0061).",
       "properties": {
         "capability": {
           "description": "The id of a Ready capability in the registry.",
@@ -4094,6 +3998,12 @@
           "title": "Choices",
           "type": "array"
         },
+        "drafter_does": {
+          "default": false,
+          "description": "For a cant_do part, True when its can't is a registry entry the Workflow drafter does (CapabilitySpec.drafter_does), as a post in Teams. The platform ticks it when it sends the task to the drafter, so the reply never says it can't do what its draft does. Left out when false.",
+          "title": "Drafter Does",
+          "type": "boolean"
+        },
         "mark": {
           "$ref": "#/$defs/PartMark",
           "description": "will_do for a part the answer does, cant for one it doesn't, and question for the one thing the answer asks."
@@ -4109,7 +4019,7 @@
             }
           ],
           "default": null,
-          "description": "For cant_do, why, in the registry's words.",
+          "description": "For cant_do and own_work, why, in plain words.",
           "title": "Note"
         },
         "reason": {
@@ -4122,7 +4032,7 @@
             }
           ],
           "default": null,
-          "description": "Why, for a cant: not_followed (no rule read it), cant_do (see note), ask_on_its_own (a question asked beside a request, or a request beside a question), one_day, one_time or one_frequency (a schedule with two, see choices), own_time (a time on a watch request), skip_approval (it asks to skip approval), with_a_yes (it waits until the request is set up with approval), needs_the_rest (it can't run without a part that can't be done), how_many_days (a question: the words name a span of days but no number), only_schedule (a change to a workflow other than when it runs, which the chat can't make yet), how_often (a frequency the schedule can't hold, such as monthly), which_software (a watch of more than one thing, as 'track them', that names no software). None for will_do."
+          "description": "Why, for a cant: not_followed (no rule read it), cant_do (see note), ask_on_its_own (a question asked beside a request, or a request beside a question), one_day, one_time or one_frequency (a schedule with two, see choices), own_time (a time on a watch request), own_work (it asks the person to approve their own work, or to approve in someone else's place, see note), with_a_yes (it waits until the request is set up as usual), needs_the_rest (it can't run without a part that can't be done), how_many_days (a question: the words name a span of days but no number), only_schedule (a change to a workflow other than when it runs, which the chat can't make yet), how_often (a frequency the schedule can't hold, such as monthly), which_software (a watch of more than one thing, as 'track them', that names no software). None for will_do."
         },
         "text": {
           "description": "The request's own words: the whole clause, or, in a clause the Planner partly read, only the words it didn't read.",
@@ -4766,6 +4676,12 @@
           "description": "The rest of a request that also asks for another workflow, as a ticket list beside one software's release check, offered after this card. None when the card holds the whole request.",
           "title": "Also"
         },
+        "ask_before_writes": {
+          "default": true,
+          "description": "False when the words ask for no approval on each run, so the set-up card starts with its Approval step removed and its risk note shown (ADR 0061, section 6).",
+          "title": "Ask Before Writes",
+          "type": "boolean"
+        },
         "kind": {
           "const": "setup_card",
           "default": "setup_card",
@@ -5026,10 +4942,34 @@
       "additionalProperties": false,
       "description": "A stop as the run's run_failed event records it.",
       "properties": {
+        "block": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/RunBlockName"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "The block the run stopped at, by its name in n8n. Null when no block is known."
+        },
         "message": {
           "maxLength": 2000,
           "title": "Message",
           "type": "string"
+        },
+        "own_error": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/OwnError"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Where n8n says the block stopped on its own error: in its code, or in one of its settings. Null for any other stop."
         },
         "reason": {
           "maxLength": 40,
@@ -5199,6 +5139,13 @@
           },
           "title": "Proposed",
           "type": "array"
+        },
+        "report": {
+          "default": "",
+          "description": "A card run's last report as its agent wrote it, cut with dots past 1,000 characters. The summary is its first 300 characters on one line. Empty for a watchlist check.",
+          "maxLength": 1000,
+          "title": "Report",
+          "type": "string"
         },
         "summary": {
           "title": "Summary",
@@ -5992,10 +5939,12 @@
           "$ref": "#/$defs/WorkflowName"
         },
         "state": {
+          "description": "turned_off: the platform turned it off, because a system it uses moved or someone changed it in n8n. Nobody paused it, and an Operator turns it back on.",
           "enum": [
             "draft",
             "on",
-            "paused"
+            "paused",
+            "turned_off"
           ],
           "title": "State",
           "type": "string"
@@ -6022,8 +5971,21 @@
           "title": "Catalogue",
           "type": "string"
         },
+        "instead": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "One task, in the person's kind of words, that the drafter could draft in this one's place, for the card's chip to send to the Planner. None when it named none.",
+          "title": "Instead"
+        },
         "message": {
-          "default": "I couldn't draft that.",
+          "default": "I couldn\u2019t draft that.",
           "title": "Message",
           "type": "string"
         },
@@ -6248,12 +6210,6 @@
     "planner_choose_result": {
       "$ref": "#/$defs/ChooseResult"
     },
-    "releases_read_request": {
-      "$ref": "#/$defs/ReadReleasesRequest"
-    },
-    "releases_read_result": {
-      "$ref": "#/$defs/ReadReleasesResult"
-    },
     "scenario_explain_request": {
       "$ref": "#/$defs/ScenarioExplainRequest"
     },
@@ -6318,8 +6274,6 @@
     "planner_choose_result",
     "software_find_request",
     "software_find_result",
-    "releases_read_request",
-    "releases_read_result",
     "planner_answer_request",
     "planner_answer_result",
     "planner_check_part_request",

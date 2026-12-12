@@ -1,5 +1,7 @@
 """Confluence through the platform, on the mock Confluence: the connection and its check, an agent
-reading the one page the platform may read, and a page it may not read.
+reading the listed page by its id, a page nobody listed by its id (DG13), and a page named by its
+title, which set-up refuses before Confluence is asked. An agent reads only the page ids its card's
+Confluence page detail holds, so a title never reaches Confluence (5bfe7367).
 
 Each run's workflow is deleted at the end, so nothing it leaves reaches Alice's Needs you, which
 the browser suite reads after this one."""
@@ -11,6 +13,8 @@ import pytest
 from harness import Api, Json, MockConfluence
 
 INVENTORY_ID = "424242"
+BOARD_SALARIES_ID = "434343"
+"""A page Confluence has that CONFLUENCE_PAGES doesn't list. Confluence's key may read it."""
 READ = "Page reader read the Confluence page Software inventory."
 PAGE_READER: Json = {
     "name": "Page reader",
@@ -19,9 +23,9 @@ PAGE_READER: Json = {
     "inputs": [
         {
             "name": "Confluence page",
-            "kind": "text",
-            "what": "The page, by its title or its id.",
-            "example": "Software inventory",
+            "kind": "confluence_page",
+            "what": "The page, by its id.",
+            "example": INVENTORY_ID,
         }
     ],
     "blocks": [
@@ -62,9 +66,9 @@ def read_page(api: Api, card_id: str, page: str, workflows: list[str]) -> str:
         "instruction": "Read the page.",
         "agents": [{"card_id": card_id, "values": {"Confluence page": page}}],
     }
-    made = api.post("alice", "/api/v1/agent-use-cases", body, expect=(201,)).json()
-    workflows.append(made["use_case_id"])
-    run_id, _ = api.start_run("alice", made["use_case_id"])
+    use_case_id = api.set_up("alice", body)
+    workflows.append(use_case_id)
+    run_id, _ = api.start_run("alice", use_case_id)
     return run_id
 
 
@@ -110,21 +114,33 @@ def test_reading_confluence_is_ready_and_an_agent_that_reads_a_page_uses_it(
 def test_an_agent_reads_the_allowed_page_and_asks_nobody(
     api: Api, confluence: MockConfluence, page_reader: str, workflows: list[str], mock_model: None
 ) -> None:
-    run_id = read_page(api, page_reader, "Software inventory", workflows)
+    run_id = read_page(api, page_reader, INVENTORY_ID, workflows)
     events = api.stream_until("alice", run_id, {"run_succeeded"})
     assert READ in [e["summary"] for e in events if e["kind"] == "agent_step_finished"]
     assert "approval_requested" not in [e["kind"] for e in events], "a read asks nobody"
-    assert confluence.reads() == [INVENTORY_ID]
+    # Deploy to live's own test run reads it too (ADR 0061), and no other page is read.
+    assert set(confluence.reads()) == {INVENTORY_ID}
 
 
-def test_a_page_the_platform_may_not_read_stops_the_run_and_leaves_nothing_in_needs_you(
+def test_an_agent_reads_a_page_nobody_listed_by_its_id(
     api: Api, confluence: MockConfluence, page_reader: str, workflows: list[str], mock_model: None
 ) -> None:
-    run_id = read_page(api, page_reader, "Board salaries", workflows)
-    events = api.stream_until("alice", run_id, {"run_failed"})
-    failed = [e for e in events if e["kind"] == "agent_failed"]
-    assert failed and "may not read that Confluence page" in failed[-1]["data"]["message"]
+    run_id = read_page(api, page_reader, BOARD_SALARIES_ID, workflows)
+    events = api.stream_until("alice", run_id, {"run_succeeded"})
+    summaries = [e["summary"] for e in events if e["kind"] == "agent_step_finished"]
+    assert "Page reader read the Confluence page Board salaries." in summaries
+    # Deploy to live's own test run reads it too (ADR 0061), and no other page is read.
+    assert set(confluence.reads()) == {BOARD_SALARIES_ID}
+
+
+def test_a_page_named_by_its_title_is_refused_at_set_up_before_confluence_is_asked(
+    api: Api, confluence: MockConfluence, page_reader: str, mock_model: None
+) -> None:
+    body: Json = {
+        "name": f"Read Board salaries {uuid.uuid4().hex[:6]}",
+        "instruction": "Read the page.",
+        "agents": [{"card_id": page_reader, "values": {"Confluence page": "Board salaries"}}],
+    }
+    refused = api.post("alice", "/api/v1/agent-use-cases", body, expect=(422,)).text
+    assert "page’s id" in refused, refused
     assert confluence.reads() == [], "Confluence was never asked for the page"
-    api.delete("alice", f"/api/v1/use-cases/{workflows.pop()}", expect=(200,))
-    stopped = [s["run_id"] for s in api.get("alice", "/api/v1/home")["stopped"]]
-    assert run_id not in stopped, "a deleted workflow's stopped run is not Alice's to act on"

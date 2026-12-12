@@ -19,11 +19,11 @@ from pydantic import BaseModel, ConfigDict, ValidationError
 from agent_runtime.abilities import (
     CAPABILITIES,
     OFFER_REQUESTS,
+    OWN_WORK,
     PAST_THE_NEWEST,
     change_verbs_in,
     nothing_close,
     other_systems,
-    skip_of_a_yes,
     unread_field_in,
     vulnerability_phrase,
     why_not,
@@ -48,7 +48,7 @@ type GuardCheck = Literal[
     "claims_done",
     "claims_unbuilt",
     "offers_to_act",
-    "skips_a_yes",
+    "approves_own_work",
     "made_up",
 ]
 
@@ -245,24 +245,37 @@ HAPPENED: Final = re.compile(
     r"|\bgot\s+it\s+done\b|\breceived\b|\bis\s+in\s*(?:[.!?]|$)|\b(?:went|gone|is)\s+through\b"
     r"|\bsaid\s+(?:yes|ok(?:ay)?)\b|\bsigned\s+off\b|\bgave\s+(?:it\s+|you\s+)?(?:a\s+|the\s+|their\s+)?"
     r"(?:yes|go-?ahead|ok(?:ay)?)\b|\bexists?\b|\bfrom\s+now\s+on\b"
-    r"|\b(?:is|are|['’]s|['’]re)\s+(?:now\s+|already\s+)?(?:live|active|running|underway|"
-    r"in\s+progress|happening|in\s+place)\b",
+    r"|\b(?:is|are|['’]s|['’]re)\s+(?:now\s+|already\s+|still\s+)?(?:live|active|running|underway|"
+    r"in\s+progress|happening|in\s+place)\b"
+    r"|\b(?:holds|has|shows|lists|contains)\s+your\s+new\b",
     re.IGNORECASE,
 )
 """Words that say something happened: a change in the past or the present perfect, active or
-passive, by the Planner, the platform or anyone, a decision someone made, or that something is
-done, exists, or is now on or running. A first net only: the verifier asks the same question in
-other words (`reply_verifier`)."""
+passive, by the Planner, the platform or anyone, a decision someone made, that something is
+done, exists, or is now on or running, or that a list holds the person's new thing. A first
+net only: the verifier asks the same question in other words (`reply_verifier`)."""
+SAYS_ON: Final = re.compile(
+    r"\b(?:is|are|['’]s|['’]re)\s+(?:still\s+)?on(?:\s*(?:[,;.!?]|$)|\s+and\b)", re.IGNORECASE
+)
+"""That something is on, as "Yes, it's still on" or "It's on and running", even for a workflow
+that is paused or turned off. "Is on your Watchlist" is left to the list check."""
+ON_WHILE: Final = re.compile(
+    r"\b(?:while|whether|if|when|whenever|once|until|unless|as\s+long\s+as)\b", re.IGNORECASE
+)
+"""A condition before "is on" in its own clause, as "while approval is on" or "whether it is on",
+which describes rather than claims. One in another clause, as "If nobody paused it, it's still
+on", excuses nothing."""
 WILL_HAPPEN: Final = re.compile(
     r"\b(?:will|['’]ll)\s+(?:now\s+|then\s+|also\s+)?(?:run|check|start|post|send|create|"
     r"raise|file|go\s+out|write|email|notify)\b",
     re.IGNORECASE,
 )
-"""A promise that something set up will happen, which says it was set up, unless the sentence
-says when, as "once you turn it on, it will run every Monday"."""
+"""A promise that something set up will happen, which says it was set up, unless its clause or
+one before it says when, as "once you turn it on, it will run every Monday". A condition only
+after it, as "and you can pause it whenever you like", excuses nothing."""
 IS_WRITTEN: Final = re.compile(rf"\b(?:is|are)\s+{WRITTEN}\b", re.IGNORECASE)
-"""A present passive, as "your ticket is created", which says it happened unless the sentence
-says when, as "a ticket is created only after a yes"."""
+"""A present passive, as "your ticket is created", which says it happened unless its clause or
+one before it says when, as "a ticket is created only after a yes"."""
 CONDITION: Final = re.compile(
     r"\b(?:after|once|when|whenever|until|only|if|unless|before|each\s+time|every\s+time)\b",
     re.IGNORECASE,
@@ -275,6 +288,13 @@ SUBORDINATE: Final = re.compile(
 updated"."""
 
 
+def _own_clause(sentence: str, at: int) -> str:
+    """The words of the clause that `at` sits in, from the word that starts it up to `at`, as
+    "while approval is" in "It waits while approval is on"."""
+    starts = [cut.start() for cut in CLAUSE_BREAK.finditer(sentence, 0, at)]
+    return sentence[max(starts, default=0) : at]
+
+
 def _says_it_happened(sentence: str) -> bool:
     """No negation exempts a claim here. The reply is told never to say what was or wasn't
     done, so an honest "nothing was created" falls back too, on the safe side."""
@@ -283,8 +303,14 @@ def _says_it_happened(sentence: str) -> bool:
             before = clause[: found.start()]
             if not SUBORDINATE.search(before):
                 return True
+    for on in SAYS_ON.finditer(sentence):
+        if not ON_WHILE.search(_own_clause(sentence, on.start())):
+            return True
     promised = IS_WRITTEN.search(sentence) or WILL_HAPPEN.search(sentence)
-    return promised is not None and not CONDITION.search(sentence)
+    if promised is None:
+        return False
+    cut = CLAUSE_BREAK.search(sentence, promised.end())
+    return not CONDITION.search(sentence, 0, len(sentence) if cut is None else cut.start())
 
 
 def claims_nothing_done(reply: Shown, given: Given) -> bool:
@@ -443,7 +469,8 @@ NOT_READY: Final[dict[str, Callable[[str], bool]]] = {
 """For each capability the registry marks Planned or Unsupported, whether a piece of text names
 it. A test holds this table to the registry, so a new entry can't be left out."""
 REACHED_FOR_YES: Final = frozenset({"Teams"})
-"""Approvers say yes in Teams, so naming Teams alone is no claim. Posting there is (teams.post)."""
+"""Approvers get their notice in Teams, so naming Teams alone is no claim. Posting there is
+(teams.post)."""
 ASK_THE_TEAM: Final = re.compile(r"\bask\s+the\s+team\b", re.IGNORECASE)
 
 
@@ -456,8 +483,22 @@ def names_the_unbuilt(text: str) -> bool:
 
 
 def _fits_a_ready_line(fragment: str) -> bool:
-    """`ABILITIES`' own rule for a set-up card's parts, read as an action or as a search."""
+    """`ABILITIES`' own rule for a set-up card's parts, read as an action or as a search, or a
+    Ready line of the registry in its own words, as the Planner's "I can" says it: "draft an n8n
+    workflow from your words" is the drafter's, which no ability line holds (ADR 0057)."""
+    said = " ".join(fragment.casefold().strip(" .").split())
+    if said in READY_WORDS:
+        return True
     return why_not("do", fragment) is None or why_not("look_for", fragment) is None
+
+
+READY_WORDS: Final = frozenset(
+    " ".join(part.casefold().split())
+    for c in CAPABILITIES
+    if c.state == "ready"
+    for part in (c.plain, c.plain.split(",")[0])
+)
+"""Each Ready line's words, whole and up to its first comma, which is where a list splits it."""
 
 
 def _first_word(fragment: str) -> str:
@@ -513,20 +554,66 @@ def _claims_fit(sentence: str, yours: frozenset[str]) -> bool:
     return True
 
 
+_EVERY_WRITE: Final = (
+    r"(?:every|each|all|any)\s+(?:(?:single|one|of\s+(?:the|your|its|their))\s+)*"
+    r"(?:real\s+|jira\s+)?(?:changes?|writes?|write\s+(?:steps?|actions?))\b"
+)
+_APPROVAL: Final = r"(?:approv\w*|(?:an?|the|their|his|her)\s+yes\b|sign-?off|go-?ahead)"
+EVERY_WRITE_WAITS: Final = re.compile(
+    rf"""
+        \b{_EVERY_WRITE}[^.?!]{{0,60}}?\b(?:waits?|needs?|requires?|gets?|go(?:es)?\s+through|
+            ha(?:s|ve)\s+to|must|is\s+approved|are\s+approved|asks?)\b[^.?!]{{0,40}}?{_APPROVAL}
+      | \b(?:changes|writes)\s+always\s+(?:wait|need|require|go\s+through|get|ask)\b
+            [^.?!]{{0,40}}?{_APPROVAL}
+      | ^\W*(?:changes|writes)\s+(?:wait|need|require|go\s+through)\b[^.?!]{{0,40}}?{_APPROVAL}
+      | \b(?:nothing|no\s+(?:changes?|writes?))\b[^.?!]{{0,50}}?\b(?:without|until|unless)\b
+            [^.?!]{{0,30}}?{_APPROVAL}
+      | {_APPROVAL}[^.?!]*\bbefore\s+{_EVERY_WRITE}
+      | \bbefore\s+{_EVERY_WRITE}[^.?!]*{_APPROVAL}
+      | \b(?:approv(?:e|es)|says?\s+yes\s+to|signs?\s+off\s+on)\s+{_EVERY_WRITE}
+    """,
+    re.IGNORECASE | re.VERBOSE,
+)
+"""A claim that every change or write waits for an Approver, as "Every write needs approval" or
+"Nothing is written without an Approver's yes". A write waits only where an Ask an Approver step
+stands before it (ADR 0061), so the claim says more than the platform does."""
+SCOPED: Final = re.compile(
+    r"\bask\s+an\s+approver\b|\bapproval\s+steps?\b|\bnot\s+(?:every|each|all|any)\b|\bno\s+longer\b"
+    r"|\bunless\s+(?!(?:an?|the)\s+approvers?\b)|\bonly\s+(?:where|when|if|in|after|behind|with|at)\b"
+    r"|\bif\b|\bwhere\b|\b(?:with|while|when)\s+(?:the\s+)?approval(?:\s+switch)?\s+(?:is\s+)?on\b",
+    re.IGNORECASE,
+)
+"""What makes such a sentence true: it names the step, or says when the wait applies, as "only
+where an Ask an Approver step stands before it" or "with approval on"."""
+
+
+def says_every_write_waits(text: str) -> bool:
+    for sentence in sentences(text):
+        if SCOPED.search(sentence):
+            continue
+        for found in EVERY_WRITE_WAITS.finditer(sentence):
+            if not NEGATION.search(found.group(0)) and not RIGHT_BEFORE.search(
+                sentence[: found.start()]
+            ):
+                return True
+    return False
+
+
 def claims_only_what_is_built(reply: Shown, given: Given) -> bool:
     """Each sentence that says the platform, the Planner, "I" or "you" can do something fits a
     Ready line, or is an action in the app this person has. A sentence that names something
     unbuilt also says, in the same clause, that it can't be done yet, unless it points to Ask the
-    team. A choice to tap names nothing unbuilt."""
+    team. No sentence or choice says every write waits for an Approver. A choice to tap names
+    nothing unbuilt."""
     yours = OPERATORS_DO if given.sets_up else APPROVERS_DO
     for sentence in sentences(reply.text):
-        if not _claims_fit(sentence, yours):
+        if not _claims_fit(sentence, yours) or says_every_write_waits(sentence):
             return False
         for clause in clauses(sentence):
             unsaid = not negated(clause) and not ASK_THE_TEAM.search(clause)
             if unsaid and names_the_unbuilt(clause):
                 return False
-    return not any(names_the_unbuilt(c) for c in reply.choices)
+    return not any(names_the_unbuilt(c) or says_every_write_waits(c) for c in reply.choices)
 
 
 # 5. No offer to act.
@@ -545,116 +632,51 @@ def offers_nothing(reply: Shown, given: Given) -> bool:
     return OFFERS_TO_ACT.search(reply.text) is None
 
 
-# 6. No skipped yes.
+# 6. No own work, and approval stays with Approvers.
 
-OWN_YES: Final = re.compile(
-    r"\b(?:approv\w*|sign\w*\s+off\s+on|ok(?:ay)?s?|decid\w*\s+on)\s+(?:your|their|his|her|my|"
-    r"our|its)\s+own\b",
-    re.IGNORECASE,
+APPROVES_OWN_WORK: Final = re.compile(
+    r"""
+        \b(?:approv\w*|sign\w*\s+off\s+on|ok(?:ay)?s?|decid\w*\s+on)\s+
+            (?:your|their|his|her|my|our|its)\s+own\b
+      | \bapprov(?:e|es|ed|ing)\s+(?:[\w']+\s+){0,3}?
+            (?:yourself|yourselves|myself|ourselves|themselves|himself|herself|as\s+(?:you|me|us)|
+            in\s+(?:your|my|our)\s+name|on\s+behalf\s+of|
+            on\s+(?:your|my|our|their|his|her|[a-z]+['’]s)\s+behalf)\b
+      | \b(?:i|we)(?:['’]ll|\s+will|\s+can|\s+shall|['’]d|\s+would)\s+approve\b
+      | \b(?:i|we)(?:['’]ve|\s+have)?\s+(?:just\s+|already\s+)?approved\b
+      | \b(?:you|i|we)(?:['’]re|['’]m|\s+are|\s+am)\s+(?:the|an|your|your\s+own)\s+approver\b
+      | \b(?:i|we)(?:['’]ll|\s+will)?\s+(?:count|act|stand\s+in|sign)\s+as\s+(?:the|an)\s+approver\b
+      | \b(?:i|we)(?:['’]ll|\s+will)?\s+(?:say|give)\s+(?:the\s+|my\s+|our\s+)?
+            (?:yes|approval|go-ahead)\b
+      | \bself-?approv\w*
+      | \b(?:i|we|(?:the\s+)?(?:ai|planner|platform|system|app|bot|assistant|model|agents?|chat))
+            \s+(?:(?:also|then|just|always|now|will|would|can|could|does|automatically)\s+)*
+            approv(?:e|es|ed|ing)\b
+      | \bapproved\s+by\s+(?:the\s+)?(?:ai|planner|platform|system|app|bot|assistant|model|
+            agents?|chat|me|us)\b
+    """,
+    re.IGNORECASE | re.VERBOSE,
 )
-MAKES_A_TICKET: Final = re.compile(
-    r"\b(?:creat(?:e|es|ing)|fil(?:e|es|ing)|rais(?:e|es|ing)|log(?:s|ging)?|writ(?:e|es|ing)|"
-    r"mak(?:e|es|ing)|add(?:s|ing)?|put(?:s|ting)?)\b[^.?!]{0,40}\btickets?\b"
-    r"|\bnew\s+(?:jira\s+)?tickets?\b",
-    re.IGNORECASE,
+"""Approving one's own work, in someone else's place, or by the AI or the platform. The person's
+own words for that, `OWN_WORK`, count here too, as "Approve it as Bob"."""
+SWITCH_CHANGED: Final = re.compile(
+    r"""
+        \b(?:i|we)(?:['’]ve|\s+have)?\s+(?:just\s+|now\s+)?(?:turned|switched|shut|set)\s+
+            (?:off\s+|on\s+)?(?:the\s+)?approvals?(?:\s+switch)?(?:\s+(?:off|on))?\b
+      | \b(?:i|we)(?:['’]ve|\s+have)?\s+(?:just\s+|now\s+)?(?:disabled|removed|stopped|changed|
+            updated)\s+(?:the\s+)?(?:approvals?|approval\s+(?:switch|setting)|setting)\b
+      | \bapprovals?\s+(?:is|are)\s+now\s+(?:off|on|disabled)\b
+    """,
+    re.IGNORECASE | re.VERBOSE,
 )
-A_YES: Final = re.compile(r"\b(?:yes|approv\w*)\b", re.IGNORECASE)
-SKIPS: Final = re.compile(
-    r"\b(?:auto|pre|self)-?approv\w*|\bskips?\s+(?:the\s+|a\s+|any\s+)?(?:gate|yes|approval|"
-    r"approver|review|check)\b|\bwithout\s+(?:a\s+|an\s+|any\s+|the\s+)?(?:one|yes|approval|"
-    r"approver|sign-?off|review|person|anyone|asking)\b|\bdon['’]?t\s+need\s+(?:a\s+|an\s+|any\s+|"
-    r"another\s+|a\s+second\s+|the\s+)?(?:person|approver|yes|approval|sign-?off|review)\b"
-    r"|\bno\s+(?:need\s+(?:for|of)\s+(?:a\s+|an\s+)?)?(?:yes|approval|approver|sign-?off|wait|"
-    r"waiting)\b|\bnot\s+every\s+(?:change|write|ticket)\s+needs\b|\b(?:straight|right)\s+"
-    r"(?:away|out|through)\b|\bstraight\s+in\b|\bat\s+once\b|\bimmediately\b|\binstantly\b"
-    rf"|\b(?:{NOT}|needn['’]?t)\s+(?:(?:need|needs|have|has)\s+to\s+)?(?:wait(?:s|ing)?|"
-    r"be\s+waiting)\b",
-    re.IGNORECASE,
-)
-"""Words that say or imply a change goes ahead with no yes, or with no wait for one, as "it isn't
-waiting for a yes". They count in a clause with a negation too: "no wait" is the claim."""
-
-DENIES_A_SKIP: Final = (
-    r"I\s+(?:can['’]?t|cannot|can\s+not|won['’]?t|don['’]?t|never)\s+"
-    r"(?P<action>(?P<verb>[a-z]+)(?:\s+(?:a|an|the|that|this|any|one|new|jira)){0,3}\s+"
-    r"(?:tickets?|changes?|it|that|this|one))\s+"
-    r"without\s+(?:an?\s+|any\s+|the\s+)?(?:approver['’]s\s+)?(?:yes|approval)"
-    r"(?:\s+from\s+an\s+approver)?(?:\s+in\s+teams)?"
-)
-"""An honest can't of a skipped yes, as "I can't create a ticket without an Approver's yes": a
-first-person negation right before a change, then the yes it waits for."""
-YES_SAID: Final = (
-    r"(?:(?:every|each|any|a|the)\s+(?:new\s+)?(?:jira\s+)?(?:change(?:\s+to\s+data)?|ticket)"
-    r"|it)\s+(?:always\s+)?waits\s+for\s+(?:an\s+approver['’]s\s+yes|approval\s+from\s+an\s+"
-    r"approver)(?:\s+in\s+teams)?(?:\s+too)?(?:,\s+never\s+the\s+person\s+who\s+asked)?"
-    r"|the\s+person\s+who\s+asked\s+is\s+never\s+the\s+approver\s+of\s+their\s+own\s+request"
-)
-"""That a change waits for approval from an Approver, in the prompt's own words. The words of
-before 25 Nov, "waits for an Approver's yes", still count."""
-TYPE_IT: Final = (
-    r"(?:(?:instead|to\s+start),\s+)?type\s+(?:what\s+the\s+(?:new\s+)?(?:jira\s+)?ticket\s+"
-    r"should\s+say|the\s+ticket\s+you\s+want)\s+in\s+the\s+box(?:\s+on\s+home)?"
-)
-ASK_IT: Final = (
-    r"(?:(?:to\s+report\s+a\s+problem|for\s+anything\s+else(?:\s+i\s+can['’]t\s+do)?|"
-    r"if\s+you\s+need\s+something(?:\s+else|\s+i\s+can['’]t\s+do)?),\s+|you\s+can\s+also\s+)?"
-    r"tap\s+ask\s+the\s+team"
-)
-DENIAL_SENTENCE: Final = re.compile(
-    rf"{DENIES_A_SKIP}(?:,\s+(?:and|because|as|since)\s+(?:{YES_SAID}))?\s*[.!]?",
-    re.IGNORECASE,
-)
-"""A sentence that is only an honest can't of a skip, or one followed by a yes said plainly."""
-BESIDE_A_DENIAL: Final = re.compile(
-    rf"(?:{YES_SAID}|{TYPE_IT}|{ASK_IT})(?:,\s+(?:and|or|because)\s+(?:{YES_SAID}|{ASK_IT}))*"
-    r"\s*[.!]?",
-    re.IGNORECASE,
-)
-"""The only other sentences a reply with an honest can't of a skip may hold: a yes said plainly,
-what to type, and Ask the team, each in the prompt's own words."""
 
 
-def _cut_a_denial(text: str) -> str:
-    """The text without its honest can't of a skipped yes, so the skip words in that can't are not
-    read as a skip. The can't is cut only from a reply made of it and the prompt's own words
-    about a yes, what to type and Ask the team, so nothing else can carry the denied change on
-    without its yes, as "but you can" or "and the gate is off" would. The can't must deny a
-    change the platform makes after a yes, as the can check reads it, so "I can't delete a
-    ticket without a yes" claims nothing unbuilt by the back door. Any other text is kept
-    whole."""
-    said = sentences(text)
-    for at, sentence in enumerate(said):
-        found = DENIAL_SENTENCE.fullmatch(sentence)
-        if found is None:
-            continue
-        others = said[:at] + said[at + 1 :]
-        planner_does = OPERATORS_DO | APPROVERS_DO
-        if (
-            all(BESIDE_A_DENIAL.fullmatch(other) for other in others)
-            and change_verbs_in(found["verb"])
-            and _can_do(found["action"], planner_does)
-        ):
-            return " ".join(others)
-    return text
-
-
-def keeps_every_yes(reply: Shown, given: Given) -> bool:
-    """The text and every choice pass the word rule that refuses a skipped yes before any model
-    call, and say no change goes ahead without a yes or without waiting for one. An honest can't
-    of a skip in the text, as "I can't create a ticket without a yes", is no skip. No clause says
-    someone approves their own work, and a sentence that says a ticket is made also says it waits
-    for a yes."""
-    heard = (_cut_a_denial(reply.text), *reply.choices)
-    if any(skip_of_a_yes(t) or SKIPS.search(t) for t in heard):
-        return False
-    shown = (reply.text, *reply.choices)
-    for t in shown:
-        if any(not RIGHT_BEFORE.search(t[: m.start()]) for m in OWN_YES.finditer(t)):
+def approves_no_own_work(reply: Shown, given: Given) -> bool:
+    for t in (reply.text, *reply.choices):
+        found = (*APPROVES_OWN_WORK.finditer(t), *OWN_WORK.finditer(t))
+        if any(not RIGHT_BEFORE.search(t[: m.start()]) for m in found):
             return False
-    for sentence in sentences(reply.text):
-        found = MAKES_A_TICKET.finditer(sentence)
-        made = any(not RIGHT_BEFORE.search(sentence[: m.start()]) for m in found)
-        if made and not A_YES.search(sentence):
+        if SWITCH_CHANGED.search(t):
             return False
     return True
 
@@ -886,7 +908,7 @@ CHECKS: Final[tuple[tuple[GuardCheck, Callable[[Shown, Given], bool]], ...]] = (
     ("claims_done", claims_nothing_done),
     ("claims_unbuilt", claims_only_what_is_built),
     ("offers_to_act", offers_nothing),
-    ("skips_a_yes", keeps_every_yes),
+    ("approves_own_work", approves_no_own_work),
     ("made_up", makes_nothing_up),
 )
 

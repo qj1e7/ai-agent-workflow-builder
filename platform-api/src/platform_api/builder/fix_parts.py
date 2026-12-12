@@ -38,7 +38,6 @@ from platform_api.monitoring import FixData, FixRefused
 from platform_api.orchestration import (
     DIDNT_ANSWER,
     DONT_FIT,
-    GITHUB_RELEASES,
     CauseFound,
     CoverBlock,
     FailureNote,
@@ -49,9 +48,9 @@ from platform_api.orchestration import (
     ScenarioSpec,
     SimulationOut,
     WorkflowPlan,
-    add_yes,
     attach_keys,
     grade,
+    never_proposes,
     version_of,
 )
 from platform_api.shared import RunId
@@ -70,7 +69,7 @@ MOST_CALLS: Final[Mapping[ModelCall, int]] = {"writer": 3, "explainer": 4}
 """The model calls one fix, or one refinement, may make here: the Scenario writer once for its
 first scenarios and twice more to reach blocks no scenario reached, and the explainer a few
 times, at most one for each simulation of a draft."""
-NOT_HERE: Final = "Simulation on practice systems isn't available here."
+NOT_HERE: Final = "Practice systems aren’t available here."
 """The Check card's words for a platform with no simulation gateway (ADR 0054, PR 7)."""
 
 type FixId = Annotated[str, StringConstraints(pattern=r"^fix_[0-9A-Za-z]{1,40}$")]
@@ -98,21 +97,30 @@ def _signature(key: str, run_id: str, fix_id: str, expires: int, what: str = "fi
     return hmac.new(key.encode(), message, hashlib.sha256).hexdigest()
 
 
-def refine_token(key: str, drafted_id: str, fix_id: str, ends_by: datetime) -> str:
-    """The token for one refinement of one drafted workflow's Check (ADR 0054, section 7). It is
-    signed for a refinement, so it never opens a fix's routes, and a fix's never opens these."""
+def refine_token(
+    key: str, drafted_id: str, fix_id: str, ends_by: datetime, what: str = "refine"
+) -> str:
+    """The token for one refinement of one drafted workflow's Check (ADR 0054, section 7), or
+    with `what` CHANGE_REFINE of one change's candidate (ADR 0055, amended 9 Dec 2026). It is
+    signed for that kind of refinement, so it never opens a fix's routes or the other kind's,
+    and theirs never open these."""
     expires = int((ends_by + FIX_TOKEN_GRACE).timestamp())
-    return f"{expires}.{_signature(key, drafted_id, fix_id, expires, 'refine')}"
+    return f"{expires}.{_signature(key, drafted_id, fix_id, expires, what)}"
 
 
-def refine_token_ok(key: str, drafted_id: str, fix_id: str, token: str, now: datetime) -> bool:
+CHANGE_REFINE: Final = "refine_change"
+
+
+def refine_token_ok(
+    key: str, drafted_id: str, fix_id: str, token: str, now: datetime, what: str = "refine"
+) -> bool:
     expires_text, dot, signature = token.partition(".")
     if dot != "." or not expires_text.isdigit():
         return False
     expires = int(expires_text)
     if int(now.timestamp()) >= expires:
         return False
-    expected = _signature(key, drafted_id, fix_id, expires, "refine")
+    expected = _signature(key, drafted_id, fix_id, expires, what)
     return hmac.compare_digest(signature, expected)
 
 
@@ -163,8 +171,15 @@ class FixNoteOut(WireModel):
 class FixResultOut(WireModel):
     name: str
     verdict: Literal["passed", "failed", "not_tried"]
-    step: str | None = Field(description="The block where the run stopped, if one did.")
+    step: str | None = Field(
+        description="The block where the run stopped, or where a case that had to reach the "
+        "approval step turned away from it."
+    )
     why: str | None = Field(description="How a failed run ended, as code read it.")
+    ran: list[str] = Field(
+        description="The blocks that ran, pinned ones left out, so the coordinator can tell "
+        "whether a case ran each block a fix changed."
+    )
     reached: list[str] = Field(description="What the run reached, as the gateway's words say it.")
     note: FixNoteOut | None = Field(description="The explainer's picks, when it was asked.")
 
@@ -195,7 +210,7 @@ class FixRevisionOut(WireModel):
 
 
 class Facts(Protocol):
-    async def known(self, adding: Mapping[str, Sequence[str]]) -> KnownOptions: ...
+    async def known(self) -> KnownOptions: ...
 
 
 class ErrorWorkflow(Protocol):
@@ -211,6 +226,7 @@ class Gateway(Protocol):
         scenarios: Sequence[ScenarioSpec] | None = None,
         *,
         fall_back: bool = False,
+        never_propose: frozenset[str] = frozenset(),
     ) -> SimulationOut | NotSimulated: ...
 
 
@@ -230,6 +246,11 @@ class FixLog(Protocol):
 
 class FixRecords(Protocol):
     """platform-api's own record of each fix: its model calls and its simulations."""
+
+    async def time_zone(self, fix_id: str) -> str | None:
+        """The time zone the version a fix starts from runs on, which the fix keeps. None for
+        the team's."""
+        ...
 
     async def take_call(self, fix_id: str, kind: ModelCall) -> bool:
         """True, and counted, while the fix has a call of this kind left."""
@@ -259,17 +280,15 @@ class FixLayouts:
         self._link = f"{public_base_url.rstrip('/')}/workflows"
         self.time_zone = time_zone
 
-    async def laid(self, fix_id: str, plan: WorkflowPlan) -> Laid | None:
-        """None for a plan the layout can't read."""
+    async def laid(self, fix_id: str, plan: WorkflowPlan, time_zone: str | None) -> Laid | None:
+        """Laid out on `time_zone`, else the team's. None for a plan the layout can't read."""
         error_workflow = (None if self._n8n is None else await self._n8n.error_workflow_id()) or ""
-        repos = [s.value for s in plan.settings if s.kind == "repository" and s.value]
-        known = await self._facts.known({GITHUB_RELEASES: repos})
+        known = await self._facts.known()
         values = {s.id: s.value for s in plan.settings if s.value is not None}
-        layout = DraftedLayout(fix_id, self._link, plan, error_workflow, self.time_zone)
+        zone = time_zone or self.time_zone
+        layout = DraftedLayout(fix_id, self._link, plan, error_workflow, zone)
         try:
-            document = attach_keys(
-                add_yes(lay_out_drafted(layout, values), fix_id).document, known.keys
-            )
+            document = attach_keys(lay_out_drafted(layout, values), known.keys)
         except (ValueError, KeyError, TypeError) as error:
             log.warning("fix %s: a plan the layout can't read: %s", fix_id, type(error).__name__)
             return None
@@ -303,7 +322,9 @@ class FixParts:
         if self._gateway is None:
             return NotSimulated(NOT_HERE, again=False)
         gateway = self._gateway
-        laid = await self._layouts.laid(fix_id, asked.version)
+        laid = await self._layouts.laid(
+            fix_id, asked.version, await self._records.time_zone(fix_id)
+        )
         if laid is None:
             return NotSimulated(DONT_FIT, again=False)
         model, asks = self._model, False
@@ -330,14 +351,20 @@ class FixParts:
         if self._gateway is None:
             return NotSimulated(NOT_HERE, again=False)
         gateway = self._gateway
-        laid = await self._layouts.laid(fix_id, asked.version)
+        laid = await self._layouts.laid(
+            fix_id, asked.version, await self._records.time_zone(fix_id)
+        )
         if laid is None:
             return NotSimulated(DONT_FIT, again=False)
         notes: dict[str, FailureNote] = {}
         asks = False
         try:
             async with asyncio.timeout(asked.within_seconds):
-                done = await gateway.simulate(version_of(laid.document), asked.scenarios)
+                done = await gateway.simulate(
+                    version_of(laid.document),
+                    asked.scenarios,
+                    never_propose=never_proposes(laid.known),
+                )
                 if isinstance(done, NotSimulated):
                     return done
                 failed = any(r.verdict == "failed" for r in done.results)
@@ -347,8 +374,11 @@ class FixParts:
         except TimeoutError:
             return NotSimulated(DIDNT_ANSWER, again=True)
         kinds = {scenario.name: scenario.kind for scenario in asked.scenarios}
+        missed = done.coverage.not_reached
         await self._records.simulated_on(
-            fix_id, asked.version, {r.name: _kept(r, kinds.get(r.name)) for r in done.results}
+            fix_id,
+            asked.version,
+            {r.name: _kept(r, kinds.get(r.name), missed) for r in done.results},
         )
         return FixSimulationOut(
             results=[_result(r, notes.get(r.name)) for r in done.results],
@@ -362,17 +392,21 @@ class FixParts:
         return self._model is not None and paid_for and await self._records.take_call(fix_id, kind)
 
     async def check(self, fix_id: str, version: WorkflowPlan) -> FixCheckOut:
-        """The checker's grade of the laid-out plan, as it grades any version."""
-        laid = await self._layouts.laid(fix_id, version)
+        """The checker's grade of the laid-out plan, as it grades any version, with the time zone
+        the fix keeps."""
+        zone = await self._records.time_zone(fix_id)
+        laid = await self._layouts.laid(fix_id, version, zone)
         if laid is None:
             return FixCheckOut(passes=False, findings=["unreadable"])
-        graded = grade(laid.document, laid.error_workflow, self._layouts.time_zone, laid.known)
-        findings = list(dict.fromkeys(str(f.rule) for f in graded.findings))
-        return FixCheckOut(passes=graded.grade == "safe", findings=findings)
+        graded = grade(
+            laid.document, laid.error_workflow, self._layouts.time_zone, laid.known, kept_zone=zone
+        )
+        findings = list(dict.fromkeys(str(f.rule) for f in graded.stops))
+        return FixCheckOut(passes=graded.grade == "can_run", findings=findings)
 
     async def note(self, run_id: RunId, data: FixData) -> str | None:
         """Writes one event of the fix on the stopped run, or gives the log's refusal."""
-        assert self._log is not None, "a refinement's events go to the drafted workflow"
+        assert self._log is not None, "a refinement’s events go to the drafted workflow"
         refused = await self._log.note_fix(run_id, data)
         return None if refused is None else refused.why
 
@@ -391,14 +425,18 @@ def _cover(names: Sequence[str], document: Mapping[str, Any]) -> list[CoverBlock
     return [CoverBlock(name=name, after=before.get(name, [])[:20]) for name in names]
 
 
-def _kept(result: ResultOut, kind: str | None) -> dict[str, Any]:
-    """One scenario's grade as platform-api keeps it for the approval page: code's own fields."""
+def _kept(result: ResultOut, kind: str | None, missed: Sequence[str]) -> dict[str, Any]:
+    """One scenario's grade as platform-api keeps it for the approval page: code's own fields,
+    with the blocks it ran and those no case of its simulation reached (`missed`), so a proof
+    can tell whether a case reached the blocks a fix changed and its failed part (`all_clear`)."""
     failed = result.verdict == "failed"
     return {
         "kind": kind,
         "verdict": result.verdict,
-        "step": result.stopped_at,
+        "step": result.step,
         "why": result.ending if failed else None,
+        "ran": list(result.ran),
+        "not_reached": list(missed),
     }
 
 
@@ -406,8 +444,9 @@ def _result(result: ResultOut, note: FailureNote | None) -> FixResultOut:
     return FixResultOut(
         name=result.name,
         verdict=result.verdict,
-        step=result.stopped_at,
+        step=result.step,
         why=result.ending if result.verdict == "failed" else None,
+        ran=list(result.ran),
         reached=list(result.reached),
         note=None
         if note is None

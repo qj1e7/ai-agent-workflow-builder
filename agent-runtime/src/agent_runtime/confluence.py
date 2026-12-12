@@ -42,10 +42,11 @@ class ConfluenceReader(Protocol):
     def read(self, page: str) -> ConfluencePage | None: ...
 
 
-type ConfluenceReaderFor = Callable[[TaskRequest], ConfluenceReader | None]
+type ConfluenceReaderFor = Callable[[TaskRequest, str], ConfluenceReader | None]
+"""One card's reader in a task, by the card's id, which code gives, never the model."""
 
 
-def no_confluence(request: TaskRequest) -> ConfluenceReader | None:
+def no_confluence(request: TaskRequest, card: str) -> ConfluenceReader | None:
     return None
 
 
@@ -58,16 +59,16 @@ def _detail(response: httpx.Response) -> str | None:
 
 
 class PlatformConfluence:
-    """Reads a page through the platform, by its id or its title. The task's callback token goes
-    only to the platform address it was set up with, no redirect is followed, and every call
-    times out."""
+    """Reads a page through the platform, for one card. The platform reads only a page that card
+    names, by its id. The task's callback token goes only to the platform address it was set up
+    with, no redirect is followed, and every call times out."""
 
     def __init__(
-        self, base_url: str, run_id: str, task_id: str, token: str, client: httpx.Client
+        self, base_url: str, run_id: str, task_id: str, card: str, token: str, client: httpx.Client
     ) -> None:
         run = quote(run_id, safe="")
         self._base = f"{base_url.rstrip('/')}/internal/v1/runs/{run}/confluence/pages"
-        self._task_id = task_id
+        self._asks = {"task": task_id, "card": card}
         self._headers = {TOKEN_HEADER: token}
         self._client = client
 
@@ -75,7 +76,7 @@ class PlatformConfluence:
         try:
             response = self._client.get(
                 f"{self._base}/{quote(page, safe='')}",
-                params={"task": self._task_id},
+                params=self._asks,
                 headers=self._headers,
                 follow_redirects=False,
                 timeout=TIMEOUT_SECONDS,
@@ -99,11 +100,12 @@ class PlatformConfluenceFor:
         self._base_url = base_url
         self._client = client or httpx.Client(timeout=TIMEOUT_SECONDS, follow_redirects=False)
 
-    def __call__(self, request: TaskRequest) -> ConfluenceReader | None:
+    def __call__(self, request: TaskRequest, card: str) -> ConfluenceReader | None:
         return PlatformConfluence(
             self._base_url,
             request.run_id,
             request.task_id,
+            card,
             request.callback.token,
             self._client,
         )

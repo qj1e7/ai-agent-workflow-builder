@@ -47,7 +47,7 @@ from tests.support import (
     schedule_owners_listed,
     watched,
 )
-from tests.test_n8n_calls import CARD_RUN
+from tests.test_n8n_calls import CARD_RUN, DEPLOYED
 from tests.test_n8n_wait import DAVE, ERIN, resume_url
 from tests.test_n8n_write import Writes, open_writes
 
@@ -151,7 +151,7 @@ async def test_a_check_github_would_not_answer_keeps_why_and_stops_safe_to_retry
     [langgraph] = (await page(wl)).software.values()
     assert langgraph.status == "cant_check"
     assert getattr(langgraph.facts.latest_check, "problem", None) == (
-        "GitHub returned 503 Service Unavailable three times."
+        "GitHub had a problem three times in a row."
     )
 
 
@@ -176,7 +176,7 @@ async def test_the_approver_is_told_which_software_the_check_could_not_read(wl: 
             "state": "cant_check",
             "newest": None,
             "new_versions": [],
-            "detail": "GitHub returned 404 Not Found.",
+            "detail": "GitHub couldn’t find that repository, or its key can’t see it.",
             "full_name": None,
             "not_found": True,
         }
@@ -218,7 +218,9 @@ async def test_the_schedule_owner_the_portal_names_never_approves_a_scheduled_ru
     """The version's publisher and the schedule's owner can be different people: saving the same
     schedule again writes no version, and a version saved while paused is published by whoever
     resumes it. Both are the run's own work."""
-    wl.workflows.versions = {"v1": RanVersion("safe", Publisher(publisher.user_id))}
+    wl.workflows.versions = {
+        "v1": RanVersion("can_run", Publisher(publisher.user_id), deployed=DEPLOYED)
+    }
     await schedule_owners_listed(wl.h.db, owner)
     await ScheduleBook(wl.h.db).save(
         SPEC.use_case_id, Schedule("tuesday", "07:30", TEAM_ZONE), owner

@@ -35,8 +35,8 @@ jobs:
       group: ci-checks-${{ matrix.project }}-${{ github.ref }}
       cancel-in-progress: true
     runs-on: ubuntu-latest
-    # The platform-api suite passed 3,000 tests and took 12 to 15 minutes on 15 Nov 2026.
-    timeout-minutes: 25
+    # The platform-api suite ran 9,600 tests in 18 minutes on 8 Dec 2026, and its job hit 25 minutes.
+    timeout-minutes: 40
     strategy:
       fail-fast: false
       matrix:
@@ -106,7 +106,8 @@ jobs:
         run: scripts/n8n-guards.sh
 
       # ADR 0054. The unit tests show the check fails on a real key or a way out. The check then
-      # reads deploy/compose.simulation.yaml and the platform's link file as compose renders them.
+      # reads deploy/compose.simulation.yaml, its editor file and the platform's link file as
+      # compose renders them.
       # The simulation and simulation-link jobs check the running stacks.
       - name: The simulation n8n holds no real key and reaches only the mocks, as compose renders it
         if: matrix.project == 'e2e'
@@ -114,6 +115,10 @@ jobs:
         run: |
           python3 -I -B -m unittest discover -s scripts -p test_simulation_isolation.py
           python3 -I -B scripts/simulation_isolation.py
+      - name: scripts/local-up.sh refuses a missing or empty setting before it starts anything
+        if: matrix.project == 'e2e'
+        working-directory: .
+        run: python3 -I -B -m unittest discover -s scripts -p test_local_up.py
 
       - name: Check import rules
         if: matrix.project == 'platform-api'
@@ -149,6 +154,8 @@ jobs:
             --volume "$PWD/contracts:/contracts:ro" \
             --env MOCK_OIDC_CONFIG=/mock-oidc/config.json \
             --volume "$PWD/deploy/mock-oidc:/mock-oidc:ro" \
+            --env DEPLOY_COMPOSE=/deploy/compose.yaml \
+            --volume "$PWD/deploy/compose.yaml:/deploy/compose.yaml:ro" \
             --env MOCK_GITHUB_DIR=/mock-github \
             --volume "$PWD/e2e/mock_github:/mock-github:ro" \
             ${{ matrix.project }}:test
@@ -261,12 +268,16 @@ jobs:
       - name: Unit tests
         run: npm test
 
-      - name: The image builds on the n8n pin in infra/public-images.json
+      - name: The image and n8n-mcp's database build on the n8n pin in infra/public-images.json
         working-directory: .
         run: |
           pin=$(jq -r '.n8n | "\(.repository):\(.tag)@\(.digest)"' infra/public-images.json)
           if ! grep -qxF "FROM $pin" deploy/n8n/Dockerfile; then
             echo "deploy/n8n/Dockerfile does not build on $pin from infra/public-images.json." >&2
+            exit 1
+          fi
+          if ! grep -qxF "FROM $pin AS n8n" deploy/n8n-mcp/Dockerfile; then
+            echo "deploy/n8n-mcp/Dockerfile does not rebuild from $pin in infra/public-images.json." >&2
             exit 1
           fi
 
@@ -281,6 +292,14 @@ jobs:
       - name: Pack smoke, n8n loads every built-in block but seven, the pin checks hold, and the catalogue is current
         working-directory: .
         run: scripts/pack-smoke.sh
+
+      # The drafter's knowledge tools (ADR 0060) describe the blocks and versions in the catalogue
+      # above, so a mismatch fails here, not in a draft.
+      - name: n8n-mcp's database holds the blocks and versions of our n8n
+        working-directory: .
+        run: |
+          python3 -I -B -m unittest discover -s scripts -p test_n8n_mcp_match.py
+          scripts/check-n8n-mcp-matches.sh
 
   # The simulation n8n (ADR 0054) on its own network, with keys made up at the start. deploy/.env
   # holds the platform's keys, made up too, so the check can show none of them reaches it.
@@ -297,8 +316,12 @@ jobs:
 
       # ADR 0054. Bootstrap, four scenarios run by hand through the simulation gateway and a
       # version's copy with only mock keys (scripts/simulation_drive.py), then the isolation check
-      # on the running stack, which also sees the mock keys the copy made.
+      # on the running stack, which also sees the mock keys the copy made. The sandbox n8n's
+      # editor is open on 127.0.0.1 (ADR 0058, decision 3), so the check also proves it is the one
+      # port and that nothing in the sandbox can open it.
       - name: The simulation n8n and its gateway hold no real key, reach only the mocks and play each scenario
+        env:
+          SIM_EDITOR_PORT: "5690"
         run: |
           deploy/make-env.sh
           scripts/simulation.sh test
@@ -417,7 +440,7 @@ jobs:
         run: scripts/gitleaks-commits.sh "$BASE" "$HEAD"
 
   # The end to end checks run as three jobs side by side, each on its own runner and stack: the API tests
-  # with the old-engine move and the load test, the browser suite in four parts, and DAST. In run
+  # with the old-engine move and the load test, the browser suite in five parts, and DAST. In run
   # 45977915310 they took 70 minutes one after the other in a single job.
   # Merges tell a full run by the old-engine step of the job named e2e, so keep that step in this job.
   e2e:
@@ -483,13 +506,14 @@ jobs:
       group: ci-e2e-browser-${{ matrix.part }}-${{ github.ref }}
       cancel-in-progress: true
     runs-on: ubuntu-latest
-    # In run 45977915310 the tests of each part took 7 to 11 minutes, and the stack about 5 to build and
-    # start. A live_grep run can pick the whole suite, which took 37 minutes there.
+    # In run 48835032335 the tests of rest-1, with half of the files outside fit.live.ts, took 15 minutes, and
+    # rest-2 ran out of time, so those files are three parts now. The stack takes about 5 to build and start.
+    # A live_grep run can pick the whole suite, which took 37 minutes in run 45977915310.
     timeout-minutes: ${{ matrix.part == 'grep' && 60 || 30 }}
     strategy:
       fail-fast: false
       matrix:
-        part: ${{ fromJSON(inputs.live_grep != '' && '["grep"]' || '["rest-1", "rest-2", "fit-1", "fit-2"]') }}
+        part: ${{ fromJSON(inputs.live_grep != '' && '["grep"]' || '["rest-1", "rest-2", "rest-3", "fit-1", "fit-2"]') }}
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
         with:

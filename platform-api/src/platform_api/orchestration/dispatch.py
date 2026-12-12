@@ -1,10 +1,11 @@
 import hashlib
 import hmac
+import json
 import re
-from collections.abc import Callable
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import datetime, timedelta
-from typing import Final, Literal, NewType, Protocol
+from typing import Any, Final, Literal, NewType, Protocol
 from urllib.parse import urlsplit
 
 import httpx
@@ -23,6 +24,9 @@ class RetryPolicy:
         timedelta(seconds=60),
     )
     operator_retry_delay: timedelta = timedelta(seconds=3)
+    list_check_wait: timedelta = timedelta(seconds=2)
+    """How long Home, the Workflows list and the run lists wait for the retry checks of their
+    stopped runs, which ask n8n. The run's own page and the press wait for theirs."""
     tick_interval: timedelta = timedelta(seconds=5)
     lease: timedelta = timedelta(minutes=1)
     """How long a tick holds an outbox row, so another replica does not send it too. Each row's
@@ -65,12 +69,27 @@ WAKE_POLICY = WakePolicy()
 type WakeDecision = Literal["yes", "no", "no_answer"]
 
 
+NO_ITEMS: Final = "[]"
+
+
+def passed_on(items: Sequence[Mapping[str, Any]]) -> str:
+    """The items a wake passes on, as the text its mac covers."""
+    return json.dumps(list(items), separators=(",", ":"), ensure_ascii=False)
+
+
 def wake_mac(
-    node_key: str, execution: N8nExecutionId, request: ApprovalId, decision: WakeDecision
+    node_key: str,
+    execution: N8nExecutionId,
+    request: ApprovalId,
+    decision: WakeDecision,
+    items: str = NO_ITEMS,
 ) -> str:
-    """The mac Ask for a yes checks: HMAC-SHA256 with WAB_NODE_KEY over the execution id, our
-    request id and the decision, one per line (n8n-node-pack/README.md)."""
-    message = "\n".join((execution, request, decision))
+    """The mac Ask an Approver checks: HMAC-SHA256 with WAB_NODE_KEY over the execution id, our
+    request id, the decision and the SHA-256 of the items it passes on, one per line
+    (n8n-node-pack/README.md). Yes passes on the items the Approvers saw, so the blocks right
+    after its Yes exit get exactly those."""
+    digest = hashlib.sha256(items.encode()).hexdigest()
+    message = "\n".join((execution, request, decision, digest))
     return hmac.new(node_key.encode(), message.encode(), hashlib.sha256).hexdigest()
 
 
@@ -109,7 +128,11 @@ type WakeAnswer = Delivered | Gone
 
 class Waker(Protocol):
     async def wake(
-        self, held: HeldWait, request_id: ApprovalId, decision: WakeDecision
+        self,
+        held: HeldWait,
+        request_id: ApprovalId,
+        decision: WakeDecision,
+        items: Sequence[Mapping[str, Any]] = (),
     ) -> WakeAnswer:
         """Raises DispatchFailure when n8n did not take it, to be tried again."""
         ...
@@ -118,6 +141,10 @@ class Waker(Protocol):
 class WakeLanding(Protocol):
     async def landed(self, execution_id: N8nExecutionId) -> bool:
         """Whether n8n shows the execution running or finished."""
+        ...
+
+    async def ended_well(self, execution_id: N8nExecutionId) -> bool:
+        """Whether n8n shows the execution finished with success, so it runs no further."""
         ...
 
 
@@ -170,12 +197,19 @@ class ApprovalNotice:
     steps: tuple[AskedStep, ...] = ()
     not_deciding: tuple[str, ...] = ()
     owner_name: str = ""
+    guards: tuple[str, ...] = ()
+    """The steps an Ask an Approver step guards, one line each (DG-ASK)."""
+    read: tuple[str, ...] = ()
+    """The first few items the run brought to the step, one line each, as data."""
+    read_count: int = 0
+    """How many items it brought."""
 
 
 @dataclass(frozen=True)
 class SetUpNotice:
-    """What the card for a set-up approval shows (ADR 0051): the workflow's name and In short in
-    code's own words, never a model's, who sent it, and who can't decide. No token or key."""
+    """What the card for a deploy approval shows (ADR 0061, section 3): the workflow's name and
+    In short in code's own words, never a model's, who sent it, and who can't decide. No token or
+    key."""
 
     approval_id: ApprovalId
     name: str
@@ -202,11 +236,13 @@ class MessageRef:
     identity: Identity
 
 
-type OutcomeVerdict = Literal["approved", "declined", "cancelled", "closed", "replaced", "expired"]
+type OutcomeVerdict = Literal[
+    "approved", "declined", "cancelled", "closed", "replaced", "expired", "withdrawn"
+]
 """cancelled: the workflow was deleted before an answer (ENGINE-PLAN D7). closed: an update
 ended the shared run workflow the run waited in (E11). replaced: a new revision of a drafted
 workflow replaced the one sent for its set-up approval. expired: nobody answered a set-up
-approval in time (ADR 0024)."""
+approval in time (ADR 0024). withdrawn: the drafted workflow was discarded before an answer."""
 
 
 @dataclass(frozen=True)
@@ -221,16 +257,19 @@ class ApprovalOutcome:
     """On a decline, the reason the Approver gave, if any."""
     nothing: str = "Nothing was written."
     """What a decline left undone, in words to show."""
+    after: str | None = None
+    """On a yes, what happened after it when that wasn't what the yes asked for, such as a
+    deploy whose test run didn't pass, so nothing went live. None otherwise."""
 
 
 class ApprovalChannel(Protocol):
-    """Teams, or its practice copy. An adapter raises DispatchFailure when the post fails."""
+    """Teams, or its practice copy. An adapter raises DispatchFailure when the post fails. Its
+    name and identity are read when asked, since an Operator may change the channel on Settings
+    while the platform runs (ADR 0063)."""
 
-    @property
-    def name(self) -> str: ...
+    async def name_now(self) -> str: ...
 
-    @property
-    def identity(self) -> Identity: ...
+    async def identity_now(self) -> Identity: ...
 
     async def announce(self, notice: ApprovalNotice) -> MessageRef: ...
 
@@ -241,8 +280,7 @@ class SetUpChannel(Protocol):
     """Where set-up approvals are posted: the same Teams channel as a run's, or its practice
     copy. An adapter raises DispatchFailure when the post fails."""
 
-    @property
-    def name(self) -> str: ...
+    async def identity_now(self) -> Identity: ...
 
     async def announce_set_up(self, notice: SetUpNotice) -> MessageRef: ...
 
@@ -262,11 +300,12 @@ class N8nWebhooks:
         self,
         base_url: str,
         path_for: Callable[[str, Leg], str],
-        client: httpx.AsyncClient | None = None,
+        client: httpx.AsyncClient,
     ) -> None:
+        """`client` reaches the platform's n8n, so only wiring.py builds it."""
         self._base_url = base_url.rstrip("/")
         self._path_for = path_for
-        self._client = client or httpx.AsyncClient(timeout=10.0)
+        self._client = client
 
     async def start_leg(self, workflow: str, leg: Leg, run_id: RunId) -> N8nExecutionId:
         url = f"{self._base_url}/webhook/{self._path_for(workflow, leg)}"
@@ -279,9 +318,9 @@ class N8nWebhooks:
         try:
             execution = str(response.json()["n8n_execution_id"])
         except (ValueError, KeyError, TypeError) as error:
-            raise DispatchFailure(f"n8n's 202 carried no execution id: {error!r}") from error
+            raise DispatchFailure(f"n8n’s 202 carried no execution id: {error!r}") from error
         if not execution:
-            raise DispatchFailure("n8n's 202 carried an empty execution id")
+            raise DispatchFailure("n8n’s 202 carried an empty execution id")
         return N8nExecutionId(execution)
 
     async def close(self) -> None:
@@ -297,25 +336,32 @@ class N8nWaker:
         base_url: str,
         node_key: str,
         box: Sealer,
-        client: httpx.AsyncClient | None = None,
+        client: httpx.AsyncClient,
     ) -> None:
+        """`client` reaches an n8n, so only wiring.py and the simulation gateway build it."""
         self._base_url = base_url.rstrip("/")
         self._node_key = node_key
         self._box = box
-        self._client = client or httpx.AsyncClient(timeout=10.0, follow_redirects=False)
+        self._client = client
 
     async def wake(
-        self, held: HeldWait, request_id: ApprovalId, decision: WakeDecision
+        self,
+        held: HeldWait,
+        request_id: ApprovalId,
+        decision: WakeDecision,
+        items: Sequence[Mapping[str, Any]] = (),
     ) -> WakeAnswer:
         url = self._box.open(held.sealed_url)
         path = None if url is None else resume_path(url, held.execution_id)
         if path is None:
             raise DispatchFailure("the resume address could not be opened")
-        mac = wake_mac(self._node_key, held.execution_id, request_id, decision)
+        text = passed_on(items)
+        mac = wake_mac(self._node_key, held.execution_id, request_id, decision, text)
         body = {
             "execution_id": held.execution_id,
             "request_id": request_id,
             "decision": decision,
+            "items": text,
             "mac": mac,
         }
         try:

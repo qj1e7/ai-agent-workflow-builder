@@ -1,28 +1,68 @@
 import asyncio
 import logging
-from collections.abc import Awaitable, Callable
+from collections.abc import Awaitable, Callable, Mapping
 from dataclasses import dataclass, replace
 from datetime import datetime
-from typing import Any, Literal
+from typing import Any, Final, Literal
 
 import httpx
 from fastapi import FastAPI
 
 from platform_api.auth import DEV_PEOPLE, DevAuth, OidcAuth
 from platform_api.builder import Builder, Home, PlannerFront, TeamRequests, Watchlist
+from platform_api.builder.beside_deploys import NEWER_CAME_FIRST, BesideDeploys, Trying, WentLive
+from platform_api.builder.change_refinements import ChangeRefinements
+from platform_api.builder.changes import Changes
+from platform_api.builder.deploys import (
+    APPROVED_JIRA,
+    GONE,
+    NOT_SAFE_NOW,
+    NOT_THE_MOVED_VERSION,
+    TEST_DIDNT_START,
+    TEST_FAILED,
+    TEST_NEEDS_A_MODEL,
+    Deploy,
+    Deploys,
+    HeldNow,
+    Live,
+    Passed,
+    Renewal,
+    Stop,
+    SystemPlace,
+    Systems,
+)
+from platform_api.builder.deploys import TELL_NONE as TELL_NOT_SET_UP
+from platform_api.builder.draft_tests import DraftTests
 from platform_api.builder.drafted_workflows import DraftedWorkflows
 from platform_api.builder.fix_parts import FixLayouts, FixParts
-from platform_api.builder.fixes import Fixes, FixLive, FixSettings, FixTrying
+from platform_api.builder.fixes import STALE, Fixes, FixSettings
+from platform_api.builder.held_before import HeldBefore
 from platform_api.builder.key_sweep import KeySweep
-from platform_api.builder.made_in_n8n import MadeInN8n
-from platform_api.builder.n8n_holds import Holding
+from platform_api.builder.models import UseCaseView
+from platform_api.builder.n8n_draft import N8nNotReady, NotSafe
 from platform_api.builder.n8n_view import InN8nViews
+from platform_api.builder.planner_deploys import PlannerDeploys
 from platform_api.builder.planner_facts import PlannerFactsReader
+from platform_api.builder.redeploys import Redeploys
 from platform_api.builder.refinements import Refinements, RefineSettings
+from platform_api.builder.service import (
+    NOT_TAKEN,
+    UNREAD_TEST,
+    DeployedVersion,
+    NoModelToRun,
+    NoTestRun,
+    NotMovedYet,
+    NotThatVersion,
+)
 from platform_api.builder.simulations import Simulations
+from platform_api.builder.team_defaults import TeamDefaults
+from platform_api.builder.tell_records import DeployTellRecords
 from platform_api.builder.use_case_simulations import UseCaseSimulations
 from platform_api.builder.watchlist import OnN8n
+from platform_api.builder.workflow_report import TellReach
 from platform_api.db import Database
+from platform_api.key_places import KeyPlaces
+from platform_api.legacy_n8n_drain import LegacyN8nDrain
 from platform_api.monitoring import (
     ActivityLog,
     Copier,
@@ -32,10 +72,10 @@ from platform_api.monitoring import (
     TraceScores,
     callback_for,
 )
-from platform_api.orchestration import self_test
+from platform_api.orchestration import KEYS, RunStarted, SystemGitHub, TryAgain, self_test
 from platform_api.orchestration.agents import HttpAgentRuntime, ModelAccess, PlatformReady
+from platform_api.orchestration.approval_switch import ApprovalSwitch
 from platform_api.orchestration.confluence_rest import (
-    CONFLUENCE_PAGE,
     ConfluencePages,
     confluence_identity,
     confluence_pages,
@@ -46,19 +86,22 @@ from platform_api.orchestration.connections import (
     ConfluenceChecker,
     Connections,
     Entry,
-    GitHubChecker,
     JiraChecker,
+    ModelUse,
     ModelView,
     Observed,
-    ReadFresh,
+    SystemGitHubChecker,
+    SystemJiraChecker,
     Unset,
     WatchedChannel,
     confluence_probe,
-    github_probe,
-    jira_probe,
-    model_probe,
+    model_entry,
     practice_teams,
+    system_github_probe,
+    system_identity,
+    system_jira_probe,
 )
+from platform_api.orchestration.deploy_approvals import DeployApprovals
 from platform_api.orchestration.dispatch import (
     PRACTICE,
     ApprovalChannel,
@@ -67,12 +110,17 @@ from platform_api.orchestration.dispatch import (
     N8nWebhooks,
     identity_of,
 )
+from platform_api.orchestration.ended_tests import EndedTestRuns, KeptExecutions
 from platform_api.orchestration.jira import JiraWriteConnector, jira_site
 from platform_api.orchestration.jira_rest import JiraAuth, JiraRestAdapter
+from platform_api.orchestration.jira_tickets import JiraTickets, JqlSearch
+from platform_api.orchestration.keys_in_use import KeyInUse, KeysNow, SettingsKeys
 from platform_api.orchestration.model_settings import KeyBox, ModelSettings
 from platform_api.orchestration.n8n import N8nApi, N8nExecutions, N8nWorkflows
 from platform_api.orchestration.n8n_call_service import NodeCalls
 from platform_api.orchestration.n8n_calls import (
+    CONFLUENCE_PAGE,
+    JIRA_TICKETS,
     NODE_WRITES,
     Ended,
     ExecutionFacts,
@@ -82,13 +130,13 @@ from platform_api.orchestration.n8n_calls import (
     NodeCatalog,
     NodeOption,
     PlatformWorkflow,
-    ReadSources,
+    SourceReads,
+    StartedExecution,
     TryLater,
     WriteEntry,
 )
 from platform_api.orchestration.n8n_credentials import PlatformKeys
 from platform_api.orchestration.n8n_run_view import RunsInN8n
-from platform_api.orchestration.n8n_staff import StaffAccounts
 from platform_api.orchestration.n8n_starts import N8nStarts
 from platform_api.orchestration.people_store import People
 from platform_api.orchestration.planning import (
@@ -98,6 +146,11 @@ from platform_api.orchestration.planning import (
     PlannerAnswers,
     ProjectFinding,
     WorkflowDrafting,
+)
+from platform_api.orchestration.platform_addresses import (
+    PlatformAddresses,
+    VettedTransport,
+    platform_addresses,
 )
 from platform_api.orchestration.run_causes import RunCauses
 from platform_api.orchestration.runs import (
@@ -110,15 +163,26 @@ from platform_api.orchestration.runs import (
     Skipped,
     Succeeded,
 )
+from platform_api.orchestration.sandbox_lists import Catalog, ListsGateway, SandboxLists
+from platform_api.orchestration.sandbox_staff import SandboxStaff
 from platform_api.orchestration.schedule_store import ScheduleBook
 from platform_api.orchestration.service import Orchestrator
-from platform_api.orchestration.setup_approvals import SetUpApprovals
 from platform_api.orchestration.simulation_driver import SimulationClient, SimulationDriver
 from platform_api.orchestration.simulation_model import SimulationModel, connected_model
+from platform_api.orchestration.slack_channels import WAITS as SLACK_WAITS
 from platform_api.orchestration.slack_channels import SlackChannels
-from platform_api.orchestration.team_request_card import TeamsRequestChannel
-from platform_api.orchestration.teams import TeamsStub, TeamsWorkflowsWebhook
-from platform_api.orchestration.tell import TellFlow, TellOutlet, TellPractice, TellSetup
+from platform_api.orchestration.system_jira import SettingsJira, SystemJira
+from platform_api.orchestration.system_keys import ApprovedChanges, SystemKeys
+from platform_api.orchestration.teams import TeamsStub
+from platform_api.orchestration.teams_posts import (
+    PracticeShows,
+    TeamsApprovals,
+    TeamsRequests,
+    TellOutlets,
+    tell_in_practice,
+)
+from platform_api.orchestration.teams_posts import upgrade as upgrade_teams
+from platform_api.orchestration.teams_setup import Connected, DeployTeams, FlowPoster, TeamsSetup
 from platform_api.orchestration.watch_store import WatchFacts
 from platform_api.orchestration.workflows import load_all
 from platform_api.orchestration.write_actions import WriteGateway
@@ -128,8 +192,8 @@ from platform_api.practice_jira import (
     practice_reader_token,
     practice_token,
 )
-from platform_api.settings import KeySystem, N8nKey, Settings
-from platform_api.shared import N8nExecutionId, Principal, RunId, TaskId, UserId
+from platform_api.settings import GITHUB_API, KeySystem, N8nKey, Settings
+from platform_api.shared import N8nExecutionId, Principal, RunId, TaskId, UseCaseId, UserId
 
 log = logging.getLogger(__name__)
 
@@ -148,37 +212,50 @@ class Services:
     drafted: DraftedWorkflows
     simulations: Simulations
     use_case_simulations: UseCaseSimulations
-    setup_approvals: SetUpApprovals
+    deploy_approvals: DeployApprovals
     home: Home
     watchlist: Watchlist
     team_requests: TeamRequests
-    request_channel: TeamsRequestChannel
+    request_channel: TeamsRequests
+    teams_setup: TeamsSetup
     teams_stub: TeamsStub
     jira: JiraRestAdapter
+    """The write connector's: the JIRA_ writer account, which nothing outside platform-api holds."""
     jira_client: httpx.AsyncClient
+    jira_reads: SystemJira
     model_settings: ModelSettings
     connections: Connections
     people: People
     confluence: ConfluencePages
-    staff: StaffAccounts
+    github: SystemGitHub
+    sandbox_staff: SandboxStaff
+    sandbox_lists: SandboxLists | None
     trace_scores: TraceScores
+    approval_switch: ApprovalSwitch
+    deploys: Deploys
+    planner_deploys: PlannerDeploys
+    redeploys: Redeploys
     copier: Copier | None = None
     cosmos: CosmosEvents | None = None
-    teams_webhook: TeamsWorkflowsWebhook | None = None
     waker: N8nWaker | None = None
     practice_jira: PracticeJira | None = None
     n8n: N8nApi | None = None
     starts: N8nStarts | None = None
-    tell_flow: TellFlow | None = None
     in_n8n: InN8nViews | None = None
-    made_in_n8n: MadeInN8n | None = None
     keys: PlatformKeys | None = None
+    system_keys: SystemKeys | None = None
     key_sweep: KeySweep | None = None
+    ended_tests: EndedTestRuns | None = None
+    legacy_drain: LegacyN8nDrain | None = None
     simulation_client: SimulationClient | None = None
     fix_parts: FixParts | None = None
     fixes: Fixes | None = None
+    changes: Changes | None = None
     refine_parts: FixParts | None = None
     refinements: Refinements | None = None
+    change_refine_parts: FixParts | None = None
+    change_refinements: ChangeRefinements | None = None
+    team_defaults: TeamDefaults | None = None
 
 
 def simulations_for(
@@ -188,9 +265,30 @@ def simulations_for(
     cases only with SIMULATION_MODEL on, since each is a paid call."""
     if settings.simulation is None:
         return None, Simulations(db, None)
-    client = SimulationClient(settings.simulation.url, settings.simulation.start_secret)
+    simulation = settings.simulation
+    client = SimulationClient(simulation.url, simulation.start_secret, simulation.sandbox_secret)
     driver = SimulationDriver(client, model if settings.simulation.uses_model else None)
     return client, Simulations(db, driver)
+
+
+type N8nEditingMode = Literal["sandbox", "none"]
+
+
+def sandbox_lists_for(
+    catalog: Catalog, client: ListsGateway | None, editing: N8nEditingMode
+) -> SandboxLists | None:
+    """What our blocks list in the sandbox editor goes to its gateway only where people edit in a
+    linked sandbox n8n (DG12)."""
+    return SandboxLists(catalog, client) if editing == "sandbox" and client is not None else None
+
+
+def n8n_editing_of(settings: Settings) -> N8nEditingMode:
+    """Where people edit in n8n: in the sandbox n8n where one is linked with an editor (ADR 0058,
+    decision 3), else nowhere. Never in the platform's own n8n (decision 5)."""
+    simulation = settings.simulation
+    if simulation is not None and simulation.editor_url and settings.settings_encryption_key:
+        return "sandbox"
+    return "none"
 
 
 JIRA_TIMEOUT_SECONDS = 10.0
@@ -209,20 +307,68 @@ def jira_for(
     platform-api serves itself, over HTTP at its own internal address, as it would call a real
     Jira. The practice Jira's token comes from the callback signing key."""
     jira = settings.jira
-    if jira.base_url is None:
-        token = practice_token(settings.callback_signing_key)
+    token = jira_writer_token(settings) or ""
+    practice = None
+    if jira.practice:
         reader = practice_reader_token(settings.callback_signing_key)
-        practice = PracticeJira(db, token, settings.public_base_url, reader)
-        base_url = f"{settings.platform_internal_url}/practice-jira"
-        auth = JiraAuth.of(jira.flavor, token, PRACTICE_EMAIL)
-    else:
-        practice = None
-        base_url = jira.base_url
-        auth = JiraAuth.of(jira.flavor, jira.token or "", jira.email)
+        practice = PracticeJira(
+            db, token, settings.public_base_url, reader, (settings.watchlist_jira_project,)
+        )
+    auth = JiraAuth.of(jira.flavor, token, jira_account(settings))
+    base_url = jira_address(settings)
     adapter = JiraRestAdapter(
         base_url, jira.flavor, auth, client, issue_type=jira.issue_type, browse_url=jira.browse_url
     )
     return adapter, practice
+
+
+def jira_writer_token(settings: Settings) -> str | None:
+    """The token the write connector signs in to Jira with: the practice Jira's own, made from
+    the callback signing key, or JIRA_API_TOKEN."""
+    return (
+        practice_token(settings.callback_signing_key)
+        if settings.jira.practice
+        else settings.jira.token
+    )
+
+
+def jira_address(settings: Settings) -> str:
+    """Where the write connector calls Jira: JIRA_BASE_URL, or the practice Jira platform-api
+    serves at its own address."""
+    return settings.jira.base_url or f"{settings.platform_internal_url}/practice-jira"
+
+
+def jira_account(settings: Settings) -> str | None:
+    """Who the write connector signs in to Jira as: the practice Jira's own account, or
+    JIRA_EMAIL. A Data Center token holds no account name, so it names none."""
+    return PRACTICE_EMAIL if settings.jira.practice else settings.jira.email
+
+
+def key_in_use(system: KeySystem, key: N8nKey) -> KeyInUse:
+    """A key the platform's settings give, as our blocks read with it."""
+    return KeyInUse(system, key.kind, key.data, key.asks, account_of(key), from_settings=True)
+
+
+def account_of(key: N8nKey) -> str | None:
+    return key.data.get("email") or key.data.get("user") or None
+
+
+def system_jira(
+    settings: Settings,
+    keys: KeysNow | None,
+    writer: JiraRestAdapter,
+    addresses: PlatformAddresses,
+) -> SystemJira:
+    """Where our blocks read Jira: Jira's System key, or with no n8n, the key the settings give
+    n8n. With neither, the writer, which never leaves platform-api."""
+    client = httpx.AsyncClient(timeout=JIRA_TIMEOUT_SECONDS, follow_redirects=False)
+    vetted = httpx.AsyncClient(
+        transport=VettedTransport(addresses), timeout=JIRA_TIMEOUT_SECONDS, follow_redirects=False
+    )
+    given = n8n_keys(settings).get("jira")
+    found = keys or SettingsKeys({} if given is None else {"jira": key_in_use("jira", given)})
+    told = SettingsJira(settings.jira.issue_type, jira_address(settings), settings.jira.browse_url)
+    return SystemJira(found, told, client, vetted, writer)
 
 
 def install(app: FastAPI, services: Services) -> None:
@@ -243,20 +389,29 @@ def install(app: FastAPI, services: Services) -> None:
     app.state.watchlist = services.watchlist
     app.state.team_requests = services.team_requests
     app.state.teams_stub = services.teams_stub
-    app.state.teams_webhook = services.teams_webhook
-    app.state.jira = services.jira
+    app.state.teams_setup = services.teams_setup
+    app.state.jira = services.jira_reads
     app.state.practice_jira = services.practice_jira
     app.state.model_settings = services.model_settings
     app.state.connections = services.connections
     app.state.people = services.people
+    app.state.approval_switch = services.approval_switch
+    app.state.system_keys = services.system_keys
+    app.state.team_defaults = services.team_defaults
+    app.state.deploys = services.deploys
+    app.state.planner_deploys = services.planner_deploys
+    app.state.redeploys = services.redeploys
     app.state.confluence = services.confluence
-    app.state.staff = services.staff
+    app.state.github = services.github
+    app.state.n8n_editing = services.sandbox_staff
     app.state.in_n8n = services.in_n8n
-    app.state.made_in_n8n = services.made_in_n8n
     app.state.fix_parts = services.fix_parts
     app.state.fixes = services.fixes
+    app.state.changes = services.changes
     app.state.refine_parts = services.refine_parts
     app.state.refinements = services.refinements
+    app.state.change_refine_parts = services.change_refine_parts
+    app.state.change_refinements = services.change_refinements
 
 
 class ConnectedModel:
@@ -270,44 +425,255 @@ class ConnectedModel:
 
 
 class BuilderTries:
-    """Turn back on (ADR 0055, section 7): the builder tries a fix with the one real test run
-    and puts it live, and the orchestrator says how that test run ended."""
+    """A change's or a fix's deploy (ADR 0061, DG6): the builder tries the new version beside the
+    one in use with the one real test run, and puts it in use, in a deploy's terms. n8n not
+    answering is tried again, and a newer version of the workflow ends the deploy."""
+
+    def __init__(self, builder: Builder) -> None:
+        self._builder = builder
+
+    async def try_beside(
+        self,
+        use_case_id: str,
+        document: dict[str, Any],
+        by: Principal,
+        stopped_version: int,
+        key: str | None = None,
+    ) -> Trying | Stop | TryAgain:
+        return _as_step(
+            await self._builder.try_beside(use_case_id, document, by, stopped_version, key)
+        )
+
+    async def put_live(
+        self,
+        use_case_id: str,
+        trying: Trying,
+        document: dict[str, Any],
+        by: UserId,
+        authors: frozenset[UserId],
+        stopped_version: int,
+        made: Literal["fixed", "changed"] = "fixed",
+    ) -> WentLive | Stop | TryAgain:
+        return _as_step(
+            await self._builder.put_tried_live(
+                use_case_id, trying, document, by, authors, stopped_version, made
+            )
+        )
+
+    async def put_back_in_use(self, use_case_id: str, tried: str, deploy_id: str) -> None:
+        await self._builder.put_in_use_back(use_case_id, tried, deploy_id)
+
+
+def _as_step[T](answer: T | str) -> T | Stop | TryAgain:
+    if not isinstance(answer, str):
+        return answer
+    if answer in (NOT_TAKEN, UNREAD_TEST):
+        return TryAgain(answer)
+    return Stop(NEWER_CAME_FIRST if answer == STALE else answer)
+
+
+class BuilderTrials:
+    """Deploy to live's test run and turn on (ADR 0061, section 1): the builder starts the real
+    test run of the draft it moved, which writes nothing, the orchestrator says how it ended, and
+    the builder turns the workflow on in the name of the person who pressed."""
 
     def __init__(self, builder: Builder, runs: Orchestrator) -> None:
         self._builder = builder
         self._runs = runs
 
-    async def try_fixed(
-        self, use_case_id: str, document: dict[str, Any], by: Principal, stopped_version: int
-    ) -> FixTrying | str:
-        return await self._builder.try_fixed(use_case_id, document, by, stopped_version)
+    async def start(
+        self, use_case_id: str, by: Principal, key: str, marked: bool = False
+    ) -> str | Stop:
+        started = await self._builder.start_run(
+            UseCaseId(use_case_id), by, key, test=True, marked=marked, by_deploy=True
+        )
+        match started:
+            case RunStarted(run_id=run_id):
+                return run_id
+            case NoTestRun(words) | NotMovedYet(words):
+                return Stop(words)
+            case NoModelToRun():
+                return Stop(TEST_NEEDS_A_MODEL)
+            case _:
+                return Stop(TEST_DIDNT_START)
 
-    async def tried_outcome(self, run_id: str) -> Literal["passed", "failed"] | None:
-        """passed once the test run reached the yes, or found nothing to write. Every other end
-        is failed, and a run still going is None."""
+    async def outcome(self, run_id: str) -> Passed | Stop | None:
+        """Passed once the test run reached the Ask an Approver step, or found nothing to write.
+        Every other end is a failed test, and a run still going is None."""
         detail = await self._runs.get_run(RunId(run_id))
         if detail is None:
-            return "failed"
+            return Stop(TEST_FAILED)
         match detail.record.state:
             case Succeeded(outcome=Outcome.TEST_PASSED | Outcome.NOTHING_TO_WRITE):
-                return "passed"
+                return Passed()
             case Succeeded() | Failed() | Rejected() | Skipped() | Expired() | Lost():
-                return "failed"
+                return Stop(TEST_FAILED)
             case _:
                 return None
 
-    async def put_live(
-        self,
-        use_case_id: str,
-        trying: FixTrying,
-        document: dict[str, Any],
-        by: UserId,
-        authors: frozenset[UserId],
-        stopped_version: int,
-    ) -> FixLive | str:
-        return await self._builder.put_fixed_live(
-            use_case_id, trying, document, by, authors, stopped_version
+    async def turn_on(self, deploy: Deploy, by: Principal) -> Live | Stop | TryAgain:
+        assert deploy.version is not None and deploy.n8n_version_id is not None
+        deployed = DeployedVersion(deploy.version, deploy.n8n_version_id)
+        return _turned_on(
+            deploy, await self._builder.turn_on_deployed(deploy.use_case_id, by, deployed)
         )
+
+
+class BuilderTurnsOnAgain:
+    """Deploy to live again's turn on: the version in use goes live again, and the sweep's mark
+    is cleared, in the name of the person who pressed."""
+
+    def __init__(self, builder: Builder) -> None:
+        self._builder = builder
+
+    async def turn_on(self, deploy: Deploy, by: Principal) -> Live | Stop | TryAgain:
+        assert deploy.version is not None and deploy.n8n_version_id is not None
+        deployed = DeployedVersion(deploy.version, deploy.n8n_version_id)
+        return _turned_on(
+            deploy, await self._builder.turn_on_again(deploy.use_case_id, by, deployed)
+        )
+
+
+def _turned_on(
+    deploy: Deploy,
+    answer: UseCaseView | N8nNotReady | NotSafe | HeldBefore | NotThatVersion | None,
+) -> Live | Stop | TryAgain:
+    assert deploy.version is not None and deploy.n8n_version_id is not None
+    match answer:
+        case N8nNotReady(detail):
+            return TryAgain(detail)
+        case NotSafe():
+            return Stop(NOT_SAFE_NOW)
+        case NotThatVersion():
+            return Stop(NOT_THE_MOVED_VERSION)
+        case HeldBefore(words):
+            return Stop(words)
+        case None:
+            return Stop(GONE)
+        case _:
+            return Live(deploy.version, deploy.n8n_version_id)
+
+
+def deploy_systems(settings: Settings, keys: Mapping[KeySystem, N8nKey]) -> dict[str, SystemPlace]:
+    """Each system's address and account as the platform's settings and these keys hold them,
+    by the name the workflow report gives it, for the deploy record (ADR 0061, section 4). A key's
+    place is where platform-api reads the system with it, which its System key names too
+    (n8n_credentials.adopt). With System keys, each key's row is read over these (`SystemsHeld`).
+
+    Jira has two identities (DG13). Jira is where n8n's Jira block and our reads go, with Jira's
+    key. APPROVED_JIRA is where approved changes go, as the JIRA_ writer account, which only the
+    write connector holds. With no Jira key, our reads go as that writer too, so Jira names it."""
+    writer = SystemPlace(APPROVED_JIRA, jira_address(settings), jira_account(settings))
+    held = {
+        APPROVED_JIRA: writer,
+        "Jira": SystemPlace("Jira", writer.address, writer.account),
+        "Confluence": SystemPlace(
+            "Confluence", settings.confluence.base_url, settings.confluence.email
+        ),
+    }
+    for system, key in keys.items():
+        said = KEYS[system].said
+        held[said] = SystemPlace(said, key.asks, account_of(key))
+    # With no GitHub key, our reads and the agents' read GitHub's public API with none
+    # (system_github), so the record names it there. A record naming a system with no address
+    # never runs (deploys.still_in_place), and the release check reads GitHub.
+    held.setdefault("GitHub", SystemPlace("GitHub", GITHUB_API, None))
+    # A Tell's places are Settings, Teams posts' (`WithTell`), read when asked (ADR 0063).
+    return held
+
+
+async def system_keys_of(
+    settings: Settings,
+    db: Database,
+    keys: PlatformKeys | None,
+    api: N8nApi | None,
+    workflows: N8nWorkflows | None,
+    people: People,
+) -> SystemKeys | None:
+    """Settings, Systems (DG9). Each key Key Vault gives through the settings becomes its
+    system's System key first, at the place where platform-api reads the system with it."""
+    if keys is None or api is None or workflows is None:
+        return None
+    await keys.adopt()
+    return SystemKeys(
+        db,
+        keys,
+        api,
+        platform_addresses(settings),
+        people,
+        workflows.n8n_version,
+        ApprovedChanges(APPROVED_JIRA, jira_address(settings), jira_account(settings)),
+        jira_writer_token(settings),
+    )
+
+
+@dataclass(frozen=True)
+class SystemsHeld:
+    """The Systems port read from System keys (DG9): each added system's address and account,
+    over what the platform's settings hold for the systems no key names, such as Confluence,
+    GitHub's public API, the Tell flow's host and where approved Jira changes go. Our own blocks
+    read each system with the key of the same row (keys_in_use, DG13)."""
+
+    keys: SystemKeys
+    settings_hold: Mapping[str, SystemPlace]
+
+    async def held(self) -> Mapping[str, SystemPlace]:
+        held = dict(self.settings_hold)
+        for said, (address, account) in (await self.keys.places()).items():
+            held[said] = SystemPlace(said, address, account)
+        return held
+
+    async def renewals(self) -> Mapping[str, Renewal]:
+        return {said: Renewal(by, at) for said, (by, at) in (await self.keys.renewals()).items()}
+
+    async def key_savers(self) -> Mapping[str, UserId]:
+        return await self.keys.savers()
+
+
+TELL_SYSTEMS: Final = ("Teams", "email", "Teams and email")
+"""The systems the workflow report names for a Tell (builder/workflow_report.py, TELL_PLACES)."""
+
+
+@dataclass(frozen=True)
+class WithTell:
+    """The Systems port with a Tell's three places as Settings, Teams posts holds them now, read
+    when asked (ADR 0063, section 5): the Tell flow's one-way mark, never its address, or no flow.
+    Whoever connected the flow is its saver, so a party of each deploy it causes (DG15), and its
+    renewal pauses nothing but is said on the deploy card and the workflow."""
+
+    systems: Systems
+    setup: TeamsSetup
+
+    async def _tell(self) -> Connected | None:
+        tell = (await self.setup.now()).tell
+        return tell if isinstance(tell, Connected) else None
+
+    async def held(self) -> Mapping[str, SystemPlace]:
+        held = dict(await self.systems.held())
+        tell = await self._tell()
+        for said in TELL_SYSTEMS:
+            held[said] = (
+                SystemPlace(said, TELL_NOT_SET_UP, None)
+                if tell is None
+                else SystemPlace(said, tell.flow.mark, None, end=tell.flow.end)
+            )
+        return held
+
+    async def renewals(self) -> Mapping[str, Renewal]:
+        renewals = dict(await self.systems.renewals())
+        tell = await self._tell()
+        if tell is not None and tell.renewed_at is not None:
+            for said in TELL_SYSTEMS:
+                renewals[said] = Renewal(tell.renewed_by_name or "Someone", tell.renewed_at)
+        return renewals
+
+    async def key_savers(self) -> Mapping[str, UserId]:
+        savers = dict(await self.systems.key_savers())
+        tell = await self._tell()
+        if tell is not None and tell.connected_by is not None:
+            for said in TELL_SYSTEMS:
+                savers[said] = tell.connected_by
+        return savers
 
 
 class NoN8nReads:
@@ -326,6 +692,14 @@ class NoN8nReads:
     async def ended(self, execution_id: N8nExecutionId) -> Ended | None:
         return None
 
+    async def started_by(
+        self, workflow_id: str, nonce: str, since: datetime
+    ) -> StartedExecution | TryLater | None:
+        return TryLater("The platform cannot reach n8n.")
+
+    async def stop(self, execution_id: N8nExecutionId) -> bool | TryLater:
+        return TryLater("The platform cannot reach n8n.")
+
     async def failure(self, execution_id: N8nExecutionId) -> FailedExecution | None:
         return None
 
@@ -339,6 +713,12 @@ class N8nParts:
     failures: N8nFailures
 
 
+def _n8n_http() -> httpx.AsyncClient:
+    """A client for the platform's n8n webhooks: starts, legs and wake-ups. Only wiring builds
+    one, so tests/test_live_change_paths.py can hold every way into the platform's n8n."""
+    return httpx.AsyncClient(timeout=10.0, follow_redirects=False)
+
+
 def n8n_api_of(settings: Settings) -> N8nApi | None:
     """One per process: the owner's sign-in and API key are shared by every part that calls n8n."""
     return None if settings.n8n_owner is None else N8nApi(settings.n8n_base_url, settings.n8n_owner)
@@ -347,43 +727,103 @@ def n8n_api_of(settings: Settings) -> N8nApi | None:
 def n8n_parts(settings: Settings, db: Database, api: N8nApi | None) -> N8nParts:
     if api is None:
         return N8nParts(None, NoN8nReads(), None, None, NoN8nReads())
+    api.read_kept_from(KeptExecutions(db))
     executions = N8nExecutions(api)
     workflows = N8nWorkflows(api, db)
     return N8nParts(api, executions, workflows, executions, workflows)
 
 
+def jira_projects(settings: Settings) -> tuple[str, ...]:
+    """The team's Jira projects, where a Jira write may land: WATCHLIST_JIRA_PROJECT. A Read
+    block reads any project Jira's key can see (DG13)."""
+    return (settings.watchlist_jira_project,)
+
+
 def node_writes(settings: Settings) -> list[WriteEntry]:
-    """The writes a Propose a change block may name (`NODE_WRITES`), each in the Jira project the
-    platform writes to, since each is a Jira write."""
-    project = NodeOption(settings.watchlist_jira_project, settings.watchlist_jira_project)
-    return [replace(write, places=(project,)) for write in NODE_WRITES]
+    """The writes a Propose a change block may name (`NODE_WRITES`), each in the team's Jira
+    projects, since each is a Jira write."""
+    places = tuple(NodeOption(project, project) for project in jira_projects(settings))
+    return [replace(write, places=places) for write in NODE_WRITES]
 
 
-def request_channel_for(settings: Settings) -> TeamsRequestChannel:
-    """Where new team requests are announced (ADR 0038): TEAMS_REQUESTS_WEBHOOK_URL, else the
-    approvals channel's webhook, else nowhere. The request is kept either way."""
-    return TeamsRequestChannel(settings.teams_requests_webhook_url or settings.teams_webhook_url)
+GITHUB_TIMEOUT_SECONDS = 10.0
 
 
-def approval_channel(
-    settings: Settings, practice: TeamsStub, client: httpx.AsyncClient | None = None
-) -> tuple[ApprovalChannel, TeamsWorkflowsWebhook | None]:
-    """Where approval cards go (ADR 0036): the practice copy, or real Teams when
-    TEAMS_WEBHOOK_URL is set. Returns the channel, and the webhook adapter to close on shutdown."""
-    if settings.teams_webhook_url is None:
-        return practice, None
-    webhook = TeamsWorkflowsWebhook(settings.teams_webhook_url, settings.teams_channel, client)
-    return webhook, webhook
+def system_github(
+    settings: Settings, keys: PlatformKeys | None, addresses: PlatformAddresses
+) -> SystemGitHub:
+    """The GitHub our Read block and the agents read (DG13): GitHub's System key, or with no
+    n8n, the settings' key, or none. Nothing writes to GitHub, so it is the key n8n's GitHub
+    block holds too."""
+    client = httpx.AsyncClient(timeout=GITHUB_TIMEOUT_SECONDS, follow_redirects=False)
+    vetted = httpx.AsyncClient(
+        transport=VettedTransport(addresses), timeout=GITHUB_TIMEOUT_SECONDS, follow_redirects=False
+    )
+    given = settings.n8n_keys.get("github")
+    found = keys or SettingsKeys({} if given is None else {"github": key_in_use("github", given)})
+    return SystemGitHub(found, client, vetted)
 
 
-def tell_outlet(settings: Settings, db: Database) -> tuple[TellOutlet, TellFlow | None]:
-    """Where a Tell goes: the practice copy, or the team's Tell flow when TEAMS_TELL_WEBHOOK_URL
-    is set. Returns the outlet, and the flow to close on shutdown."""
-    setup = TellSetup(settings.teams_channel, settings.tell_email_to, settings.public_base_url)
-    if settings.teams_tell_webhook_url is None:
-        return TellPractice(db, setup), None
-    flow = TellFlow(settings.teams_tell_webhook_url, setup)
-    return flow, flow
+def read_sources(jira: JqlSearch, confluence: ConfluencePages) -> dict[str, SourceReads]:
+    """The Read block's sources besides GitHub's releases, which the builder reads itself."""
+    return {CONFLUENCE_PAGE: confluence, JIRA_TICKETS: JiraTickets(jira)}
+
+
+def deploy_teams(settings: Settings) -> DeployTeams:
+    """The deploy's own Teams values, a starting value only: a save on Settings wins (ADR 0063,
+    section 7)."""
+    return DeployTeams(
+        settings.teams_webhook_url,
+        settings.teams_requests_webhook_url,
+        settings.teams_tell_webhook_url,
+        settings.teams_channel,
+        settings.tell_email_to,
+    )
+
+
+def teams_setup_for(
+    settings: Settings,
+    db: Database,
+    people: People,
+    vault: KeyBox | None,
+    transport: httpx.AsyncBaseTransport | None = None,
+) -> TeamsSetup:
+    """Settings, Teams posts (ADR 0063): every sender reads it when it posts. Each post goes
+    through DG-NET's vetted transport, which looks the name up as it connects."""
+    addresses = platform_addresses(settings)
+    return TeamsSetup(
+        db,
+        vault,
+        addresses,
+        people,
+        deploy_teams(settings),
+        settings.teams_flow_hosts,
+        settings.tell_email_domains,
+        FlowPoster(transport or VettedTransport(addresses)),
+    )
+
+
+def approval_channel(setup: TeamsSetup, practice: TeamsStub) -> TeamsApprovals:
+    """Where approval cards go (ADR 0036, ADR 0063): the flow Settings names, else the practice
+    copy."""
+    return TeamsApprovals(setup, practice)
+
+
+def tell_outlets(settings: Settings, db: Database, setup: TeamsSetup) -> TellOutlets:
+    """Where a Tell goes, read when it sends: the Tell flow Settings names, else the practice
+    copy."""
+    return TellOutlets(db, setup, settings.public_base_url, settings.teams_channel)
+
+
+@dataclass(frozen=True)
+class TellReachOf:
+    """Whether a Tell has a flow now, for the workflow report, read when it is drawn."""
+
+    setup: TeamsSetup
+
+    async def now(self) -> TellReach:
+        now = await self.setup.now()
+        return TellReach(isinstance(now.tell, Connected), tell_in_practice(now))
 
 
 def trace_scores_for(settings: Settings) -> TraceScores:
@@ -417,14 +857,18 @@ def confluence_entry(settings: Settings, confluence: ConfluenceChecker | None) -
 def connections_for(
     settings: Settings,
     db: Database,
+    reads: SystemJiraChecker,
     jira: JiraChecker,
     channel: ApprovalChannel,
-    agents: GitHubChecker,
+    github: SystemGitHubChecker,
     models: ModelView,
     confluence: ConfluenceChecker | None = None,
 ) -> tuple[Connections, ApprovalChannel]:
+    """Home's checks. Jira and GitHub are checked with the System keys our blocks and the agents
+    read with (DG13), and Jira also with `jira`, the write connector's account for approved
+    changes."""
     jira_settings = settings.jira
-    jira_identity = (
+    writer_identity = (
         PRACTICE
         if jira_settings.base_url is None
         else identity_of(
@@ -435,10 +879,13 @@ def connections_for(
             jira_settings.token or "",
         )
     )
-    teams = (
-        Entry("teams", "Teams", PRACTICE, Checked(practice_teams))
-        if settings.teams_webhook_url is None
-        else Entry("teams", "Teams", channel.identity, Observed(TEAMS_NOT_CHECKED))
+    practice_jira = jira_address(settings) if jira_settings.practice else None
+    teams = Entry(
+        "teams",
+        "Teams",
+        channel.identity_now,
+        Observed(TEAMS_NOT_CHECKED),
+        practice=Checked(practice_teams),
     )
     connections = Connections(
         db,
@@ -446,19 +893,20 @@ def connections_for(
             Entry(
                 "jira",
                 "Jira",
-                jira_identity,
-                Checked(jira_probe(jira, "Jira", key_hint(jira_settings.token))),
+                system_identity("jira", reads, writer_identity, practice_jira),
+                Checked(system_jira_probe(reads, jira, key_hint(jira_settings.token), key_hint)),
             ),
-            # GitHub's address and key are the agent runtime's settings, which platform-api cannot
-            # see, so a change there is found by the next check, not here.
-            Entry("github", "GitHub", Identity("github"), Checked(github_probe(agents))),
+            Entry(
+                "github",
+                "GitHub",
+                system_identity("github", github, Identity("github"), None),
+                Checked(system_github_probe(github, key_hint)),
+            ),
             teams,
             confluence_entry(settings, confluence),
-            Entry("model", "AI model", Identity("model"), ReadFresh(model_probe(models))),
+            model_entry(models),
         ],
     )
-    if teams.practice:
-        return connections, channel
     return connections, WatchedChannel(channel, connections)
 
 
@@ -483,8 +931,6 @@ async def build(settings: Settings) -> Services:
     jira_client = httpx.AsyncClient(timeout=JIRA_TIMEOUT_SECONDS, follow_redirects=False)
     jira, practice_jira = jira_for(settings, db, jira_client)
     site = jira_site(settings.jira.base_url)
-    teams = TeamsStub(db, settings.teams_channel)
-    channel, webhook = approval_channel(settings, teams)
 
     def mint(run_id: RunId, task_id: TaskId, expires_at: datetime) -> tuple[str, str]:
         callback = callback_for(
@@ -505,38 +951,40 @@ async def build(settings: Settings) -> Services:
     secret = settings.settings_encryption_key
     box = KeyBox(secret) if secret else None
     model_settings = ModelSettings(db, agents, box, people=people)
+    teams_setup = teams_setup_for(settings, db, people, box)
+    teams = TeamsStub(db, settings.teams_channel, shows_notices=PracticeShows(teams_setup))
+    channel = teams_channel = approval_channel(teams_setup, teams)
     n8n_api = n8n_api_of(settings)
-    keys = None if n8n_api is None else PlatformKeys(db, n8n_api, n8n_keys(settings))
-    staff = StaffAccounts(
-        db, n8n_api, box, settings.n8n_staff_access, settings.n8n_editor_url, keys
-    )
-    people.changed = staff.nudge
+    keys = None if n8n_api is None else PlatformKeys(db, n8n_api, n8n_keys(settings), box)
+    jira_reads = system_jira(settings, keys, jira, platform_addresses(settings))
+    editing = n8n_editing_of(settings)
+    in_sandbox = editing == "sandbox"
+    editor_url = settings.simulation.editor_url if settings.simulation is not None else None
     waker = None
     if settings.node_key is not None and box is not None:
-        waker = N8nWaker(settings.n8n_base_url, settings.node_key, box)
+        waker = N8nWaker(settings.n8n_base_url, settings.node_key, box, _n8n_http())
     confluence = confluence_pages(settings.confluence)
+    github = system_github(settings, keys, platform_addresses(settings))
     connections, channel = connections_for(
-        settings, db, jira, channel, agents, model_settings, confluence
+        settings, db, jira_reads, jira, channel, github, model_settings, confluence
     )
+    agents.watch_model_calls(ModelUse(connections, model_settings))
     gateway = WriteGateway(db, [JiraWriteConnector(jira, db, site)])
     n8n = n8n_parts(settings, db, n8n_api)
     key_sweep = (
-        None if n8n.drafts is None or keys is None else KeySweep(db, keys, n8n.drafts, staff)
-    )
-    holding = (
         None
-        if n8n.drafts is None
-        else Holding(db, n8n.drafts, staff, settings.team_time_zone, key_sweep)
+        if n8n.drafts is None or keys is None
+        else KeySweep(db, keys, n8n.drafts, platform_addresses(settings))
     )
     starts = (
         None
         if n8n.api is None
-        else N8nStarts(db, n8n.api, settings.n8n_base_url, settings.start_secret)
+        else N8nStarts(db, n8n.api, settings.n8n_base_url, settings.start_secret, _n8n_http())
     )
     orchestrator = Orchestrator(
         db,
         activity,
-        N8nWebhooks(settings.n8n_base_url, path_for),
+        N8nWebhooks(settings.n8n_base_url, path_for, _n8n_http()),
         channel,
         agents,
         gateway,
@@ -558,13 +1006,54 @@ async def build(settings: Settings) -> Services:
         schedules,
         settings.watchlist_jira_project,
         ProjectFinding(agents),
-        None if n8n.drafts is None else OnN8n(n8n.drafts, watch_facts, software_page, holding),
+        None if n8n.drafts is None else OnN8n(n8n.drafts, watch_facts, software_page),
         time_zone=settings.team_time_zone,
     )
     await watchlist.adopt_ticket_project()
     simulation_model = SimulationModel(agents, connected_model(db, model_settings))
     simulation_client, simulations = simulations_for(settings, db, simulation_model)
+    sandbox_staff = SandboxStaff(
+        db, simulation_client if in_sandbox else None, box, editor_url if in_sandbox else None
+    )
+
+    people.changed = sandbox_staff.nudge
     use_case_simulations = UseCaseSimulations(db, simulations)
+    system_keys = await system_keys_of(settings, db, keys, n8n_api, n8n.drafts, people)
+    systems = WithTell(
+        (
+            HeldNow(deploy_systems(settings, n8n_keys(settings)))
+            if system_keys is None
+            else SystemsHeld(system_keys, deploy_systems(settings, n8n_keys(settings)))
+        ),
+        teams_setup,
+    )
+    teams_setup.serve(DeployTellRecords(db))
+    await upgrade_teams(teams_setup)
+    # DG14: what the team's keys reach, for the defaults a new draft copies in and the checks
+    # before any version goes live (walk 6, M1).
+    slack_keys = keys or SettingsKeys(
+        {}
+        if (slack := settings.n8n_keys.get("slack")) is None
+        else {"slack": key_in_use("slack", slack)}
+    )
+    slack_channels = SlackChannels(
+        slack_keys,
+        httpx.AsyncClient(timeout=SLACK_WAITS, follow_redirects=False),
+        httpx.AsyncClient(
+            transport=VettedTransport(platform_addresses(settings)),
+            timeout=SLACK_WAITS,
+            follow_redirects=False,
+        ),
+    )
+    places = KeyPlaces(
+        jira_reads,
+        confluence,
+        github,
+        slack_channels,
+        system_keys,
+        systems.held,
+        practice=None if simulation_client is None else simulation_client.practice_hosts,
+    )
     builder = Builder(
         db,
         orchestrator,
@@ -574,15 +1063,18 @@ async def build(settings: Settings) -> Services:
         schedules,
         orchestrator,
         n8n=n8n.drafts,
-        releases=agents,
+        github=github,
         writes=node_writes(settings),
         requests=orchestrator,
         open_runs=watch_facts,
-        accounts=staff,
-        holding=holding,
         time_zone=settings.team_time_zone,
         keys=keys,
         simulations=use_case_simulations,
+        tell=TellReachOf(teams_setup),
+        reads=read_sources(jira_reads, confluence),
+        systems=systems,
+        addresses=platform_addresses(settings),
+        places=places,
     )
     # Before any run can start: a run left on the shared run workflow, whose blocks are off, ends
     # first (E11), so the workflows it held back can move.
@@ -593,6 +1085,7 @@ async def build(settings: Settings) -> Services:
         log.info("restored to n8n: %s", await builder.moves.restore_if_asked())
         log.info("moved to n8n: %s", await builder.moves.move_all())
     if builder.sweep is not None:
+        builder.sweep.settles_with(teams_setup.settle)
         # This release's rules, such as a block the class file now turns off, grade every
         # workflow before any of its runs starts (ENGINE-PLAN E11). A look that fails here is
         # made again by the sweep every minute, until every version carries this release's mark.
@@ -601,14 +1094,18 @@ async def build(settings: Settings) -> Services:
         except Exception:
             log.exception("could not sweep the workflows before any run")
     facts = builder.facts
-    sources = ReadSources({CONFLUENCE_PAGE: confluence}, facts)
-    tells, tell_flow = tell_outlet(settings, db)
+    simulations.knows_agents_from(facts.known)
+    if starts is not None:
+        starts.check_versions_with(facts)
+    sources = facts.sources
+    tells = tell_outlets(settings, db, teams_setup)
+    catalog = NodeCatalog(facts, sources, node_writes(settings))
     node_calls = NodeCalls(
         db,
         activity,
         agents,
         mint,
-        NodeCatalog(facts, sources, node_writes(settings)),
+        catalog,
         facts,
         n8n.reads,
         sources,
@@ -622,42 +1119,100 @@ async def build(settings: Settings) -> Services:
         switch=n8n.drafts,
         nudge=orchestrator.nudge,
     )
-    request_channel = request_channel_for(settings)
+    orchestrator.serve_retries(node_calls)
+    sandbox_lists = sandbox_lists_for(catalog, simulation_client, editing)
+    request_channel = TeamsRequests(teams_setup)
     team_requests = TeamRequests(
         db, request_channel, orchestrator, activity, settings.public_base_url
     )
-    setup_approvals = SetUpApprovals(
-        db, webhook or teams, people, settings.public_base_url, settings.team_time_zone
+    deploy_approvals = DeployApprovals(
+        db, teams_channel, people, settings.public_base_url, settings.team_time_zone
     )
+    teams_setup.counts_deploys(deploy_approvals.waiting)
     home = Home(
-        builder, orchestrator, people, team_requests, connections, watchlist, setup_approvals
+        builder, orchestrator, people, team_requests, connections, watchlist, deploy_approvals
     )
     trace_scores = trace_scores_for(settings)
     # One fact for the card, the capabilities and the Planner's prompts (ADR 0054, PR 7).
     ready_here: tuple[PlatformReady, ...] = ("workflows.simulate",) if simulations.available else ()
+    team_defaults = TeamDefaults(db, places, jira_projects(settings), settings.team_time_zone.key)
+    await team_defaults.seed(settings.watchlist_jira_project)
     drafted = DraftedWorkflows(
         db,
         WorkflowDrafting(db, model_settings, agents),
-        setup_approvals,
+        deploy_approvals,
         facts,
         n8n.drafts,
         settings.public_base_url,
         settings.team_time_zone.key,
-        SlackChannels(settings.n8n_keys.get("slack")),
-        staff,
-        settings.n8n_editor_url,
+        slack_channels,
+        # People edit a draft's copy in the sandbox n8n, never the platform's (ADR 0058, decision
+        # 3), and only where its editor is linked.
+        sandbox_staff,
         simulations=simulations,
+        sandbox=simulation_client,
+        tell=TellReachOf(teams_setup),
+        places=places,
+        defaults=team_defaults,
+        practice_jira_address=(
+            jira_address(settings) if settings.practice_systems and settings.jira.practice else None
+        ),
     )
-    setup_approvals.serve(drafted)
+    deploy_approvals.serve(drafted)
+    home.counts_drafted(drafted.how_many_listed)
+    home.reads_makers(drafted.makers)
+    approval_switch = ApprovalSwitch(db, people)
+    deploys = Deploys(
+        db,
+        deploy_approvals,
+        approval_switch,
+        people,
+        BuilderTrials(builder, orchestrator),
+        builder,
+        systems,
+    )
+    drafted.serve_deploys(deploys)
+    draft_tests = DraftTests(
+        db, deploys, approval_switch, systems, BuilderTrials(builder, orchestrator)
+    )
+    deploys.also_each_round(draft_tests.work_once)
+    builder.serve_draft_tests(draft_tests)
+    watchlist.carried = deploys.fill_missing
+    if builder.moves is not None:
+        builder.moves.carried = deploys.fill_missing
+    planner_deploys = PlannerDeploys(
+        db,
+        deploy_approvals,
+        deploys,
+        builder,
+        n8n.drafts,
+        places=places,
+        simulations=use_case_simulations,
+    )
+    builder.when_deleted(planner_deploys.deleted)
+    builder.when_draft_changed(planner_deploys.draft_changed)
+    drafted.serve_side(planner_deploys.side)
+    redeploys = Redeploys(
+        db,
+        deploy_approvals,
+        deploys,
+        builder,
+        systems,
+        n8n.drafts,
+        BuilderTurnsOnAgain(builder),
+        places=places,
+    )
+    drafted.serve_side(redeploys.side)
+    builder.serve_way_back(redeploys)
     fixes = Fixes(
         db,
         activity,
         RunsInN8n(db, n8n.landing),
         drafted,
-        setup_approvals,
+        deploy_approvals,
         agents,
         ConnectedModel(connected_model(db, model_settings)),
-        BuilderTries(builder, orchestrator),
+        deploys,
         FixSettings(
             on=settings.fix_model,
             signing_key=settings.callback_signing_key,
@@ -665,7 +1220,25 @@ async def build(settings: Settings) -> Services:
         ),
         ExplainWordings(db, model_settings, agents),
     )
-    drafted.serve_fixes(fixes)
+    drafted.serve_side(fixes)
+    BesideDeploys(db, fixes, BuilderTries(builder), deploys)
+    # A live workflow changes only through a sandbox copy n8n and Deploy to live (ADR 0058, decision
+    # 5, and ADR 0061), so only where the sandbox's editor is linked.
+    changes = Changes(
+        db,
+        deploy_approvals,
+        sandbox_staff,
+        simulation_client if in_sandbox else None,
+        simulations,
+        builder,
+        deploys,
+        settings.team_time_zone.key,
+        places=places,
+        schedules=schedules,
+    )
+    changes.when_draft_changed(planner_deploys.draft_changed)
+    drafted.serve_side(changes)
+    BesideDeploys(db, changes, BuilderTries(builder), deploys)
     uses_model = settings.simulation is not None and settings.simulation.uses_model
     refinements = Refinements(
         db,
@@ -680,6 +1253,17 @@ async def build(settings: Settings) -> Services:
         ),
     )
     drafted.serve_refinements(refinements)
+    # Fix it for me when a change's practice cases fail (ADR 0055, amended 9 Dec 2026).
+    change_refinements = ChangeRefinements(
+        db,
+        drafted,
+        simulations,
+        agents,
+        ConnectedModel(connected_model(db, model_settings)),
+        refinements.settings,
+    )
+    change_refinements.serve(changes)
+    changes.serve_refinements(change_refinements)
     fix_layouts = FixLayouts(
         facts, n8n.drafts, settings.public_base_url, settings.team_time_zone.key
     )
@@ -697,7 +1281,6 @@ async def build(settings: Settings) -> Services:
             CapabilityRegistry(agents),
             connections,
             PlannerFactsReader(watchlist, builder, home),
-            staff,
             scores=trace_scores,
             pseudonym_key=settings.trace_pseudonym_key,
             drafted=drafted,
@@ -717,6 +1300,7 @@ async def build(settings: Settings) -> Services:
             fixes,
         ),
         fixes=fixes,
+        changes=changes,
         refine_parts=FixParts(
             fix_layouts,
             simulation_client,
@@ -725,57 +1309,75 @@ async def build(settings: Settings) -> Services:
             refinements,
         ),
         refinements=refinements,
-        setup_approvals=setup_approvals,
+        change_refine_parts=FixParts(
+            fix_layouts,
+            simulation_client,
+            simulation_model if uses_model else None,
+            None,
+            change_refinements,
+        ),
+        change_refinements=change_refinements,
+        deploy_approvals=deploy_approvals,
         home=home,
         watchlist=watchlist,
         team_requests=team_requests,
         request_channel=request_channel,
+        teams_setup=teams_setup,
         teams_stub=teams,
         jira=jira,
         jira_client=jira_client,
+        jira_reads=jira_reads,
         practice_jira=practice_jira,
         model_settings=model_settings,
         connections=connections,
         people=people,
         confluence=confluence,
-        staff=staff,
+        github=github,
+        sandbox_staff=sandbox_staff,
+        sandbox_lists=sandbox_lists,
         trace_scores=trace_scores,
+        approval_switch=approval_switch,
+        deploys=deploys,
+        planner_deploys=planner_deploys,
+        redeploys=redeploys,
         copier=copier,
         cosmos=cosmos,
-        teams_webhook=webhook,
         waker=waker,
         n8n=n8n.api,
         starts=starts,
-        tell_flow=tell_flow,
-        in_n8n=(
+        in_n8n=(None if n8n.drafts is None else InN8nViews(db, people, RunsInN8n(db, n8n.landing))),
+        keys=keys,
+        system_keys=system_keys,
+        team_defaults=team_defaults,
+        key_sweep=key_sweep,
+        ended_tests=(
+            None if n8n.api is None else EndedTestRuns(db, n8n.api, settings.n8n_execution_age)
+        ),
+        legacy_drain=(
             None
-            if holding is None
-            else InN8nViews(
+            if n8n_api is None or n8n.drafts is None or keys is None
+            else LegacyN8nDrain(
                 db,
-                holding,
-                staff,
-                RunsInN8n(db, n8n.landing),
-                settings.n8n_editor_url,
+                n8n_api,
+                n8n.drafts,
+                keys,
+                settings.team_time_zone.key,
+                platform_addresses(settings),
             )
         ),
-        made_in_n8n=(
-            None
-            if holding is None or n8n.drafts is None
-            else MadeInN8n(db, n8n.drafts, staff, holding, facts, settings.team_time_zone)
-        ),
-        keys=keys,
-        key_sweep=key_sweep,
     )
 
 
 def n8n_keys(settings: Settings) -> dict[KeySystem, N8nKey]:
     """The keys Key Vault gives, and with none for Jira while the practice Jira serves, its
-    browse-only account, so n8n's Jira block reads the practice Jira as it would a real one."""
+    browse-only account, so n8n's Jira block reads the practice Jira as it would a real one. n8n
+    reaches it at its door, and platform-api asks it at its own address."""
     keys = dict(settings.n8n_keys)
     if "jira" not in keys and settings.jira.practice:
         url = f"{settings.platform_internal_url}/practice-jira"
+        door = url if settings.blocks_api is None else f"{settings.blocks_api.url}/practice-jira"
         token = practice_reader_token(settings.callback_signing_key)
-        data = {"domain": url, "personalAccessToken": token}
+        data = {"domain": door, "personalAccessToken": token}
         keys["jira"] = N8nKey("jiraSoftwareServerPatApi", data, url)
     return keys
 
@@ -798,32 +1400,40 @@ class Runner:
             self._tasks.append(asyncio.create_task(moves.move_forever(self._stop)))
         if (key_sweep := self._services.key_sweep) is not None:
             self._tasks.append(asyncio.create_task(key_sweep.sweep_forever(self._stop)))
-        if (holding := self._services.builder.holding) is not None:
-            settle = self._services.staff.settle_forever(self._stop, holding.release, holding.holds)
-            self._tasks.append(asyncio.create_task(settle))
+        if (ended_tests := self._services.ended_tests) is not None:
+            self._tasks.append(asyncio.create_task(ended_tests.sweep_forever(self._stop)))
+        if (drain := self._services.legacy_drain) is not None:
+            self._tasks.append(asyncio.create_task(drain.drain_forever(self._stop)))
         self._tasks.append(
             asyncio.create_task(self._services.connections.check_forever(self._stop))
         )
         self._tasks.append(
-            asyncio.create_task(self._services.setup_approvals.work_forever(self._stop))
+            asyncio.create_task(self._services.deploy_approvals.work_forever(self._stop))
         )
+        self._tasks.append(asyncio.create_task(self._services.deploys.work_forever(self._stop)))
         if (fixes := self._services.fixes) is not None:
             self._tasks.append(asyncio.create_task(fixes.work_forever(self._stop)))
+        if (changes := self._services.changes) is not None and changes.offered:
+            self._tasks.append(asyncio.create_task(changes.work_forever(self._stop)))
+        if (copies := self._services.drafted.copies).available:
+            self._tasks.append(asyncio.create_task(copies.sweep_forever(self._stop)))
+        if (sandbox_staff := self._services.sandbox_staff).offered:
+            self._tasks.append(asyncio.create_task(sandbox_staff.settle_forever(self._stop)))
+        if (sandbox_lists := self._services.sandbox_lists) is not None:
+            self._tasks.append(asyncio.create_task(sandbox_lists.send_forever(self._stop)))
 
     async def stop(self) -> None:
         self._stop.set()
         self._services.orchestrator.nudge()
-        self._services.staff.nudge()
-        self._services.setup_approvals.nudge()
+        self._services.sandbox_staff.nudge()
+        self._services.deploy_approvals.nudge()
+        self._services.deploys.nudge()
         # A simulation takes minutes. Past its limit an unfinished one shows as not finished.
         self._services.simulations.cancel()
         await self._services.drafted.settle()
         for task in self._tasks:
             await task
-        if self._services.tell_flow is not None:
-            await self._services.tell_flow.close()
-        if self._services.teams_webhook is not None:
-            await self._services.teams_webhook.close()
+        await self._services.teams_setup.poster.close()
         if self._services.waker is not None:
             await self._services.waker.close()
         if self._services.starts is not None:
@@ -834,13 +1444,14 @@ class Runner:
             await self._services.n8n.close()
         if self._services.simulation_client is not None:
             await self._services.simulation_client.close()
-        await self._services.request_channel.close()
         await self._services.trace_scores.close()
         if self._services.copier is not None:
             await self._services.copier.stop()
         await self._services.activity_log.stop()
         await self._services.jira_client.aclose()
+        await self._services.jira_reads.close()
         await self._services.confluence.close()
         if self._services.cosmos is not None:
             await self._services.cosmos.close()
+        await self._services.github.close()
         await self._services.db.close()

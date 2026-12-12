@@ -34,12 +34,14 @@ from agent_runtime.contracts import (
 from agent_runtime.events import EventLog
 from agent_runtime.github import GitHubReleaseSource
 from agent_runtime.planner import FixedPlanner, run_task
-from agent_runtime.release_source import MovableSource, Release
+from agent_runtime.release_source import MovableSource, Release, SourceUnreadable
 from agent_runtime.summary import ModelSummarizer, Summarizer, TemplateSummarizer
 from agent_runtime.version_checker import VersionChecker
-from tests.fakes import FakeClock, FakeSource, RepoSource, langgraph_tags
+from tests.fakes import FakeClock, FakeSource, RepoSource, github_from, langgraph_tags
 
 LANGGRAPH = "langchain-ai/langgraph"
+NOT_FOUND = "GitHub couldn’t find that repository, or its key can’t see it"
+REFUSED = "GitHub refused the read. Check GitHub’s key on Settings, Systems."
 REDIS = "redis/redis"
 FASTAPI = "fastapi/fastapi"
 PYDANTIC = "pydantic/pydantic"
@@ -53,7 +55,7 @@ class Room:
         self.clock = FakeClock()
         self.log = EventLog(self.clock, lambda event: None)
         self.checker = VersionChecker(
-            source, summarizer or TemplateSummarizer(), sleep=self.clock.sleep
+            github_from(source), summarizer or TemplateSummarizer(), sleep=self.clock.sleep
         )
 
     def run(self, request: TaskRequest) -> TaskResult:
@@ -193,6 +195,20 @@ def test_a_refusal_other_than_not_found_is_not_flagged_not_found():
 
 def test_a_name_github_would_not_give_is_unknown_and_the_check_still_reads_the_releases():
     source = RepoSource(TAGS, renamed={"tiangolo/fastapi": FASTAPI}, name_down={"tiangolo/fastapi"})
+    old = software(FASTAPI_ID, "FastAPI", "tiangolo/fastapi", "0.114.0")
+    found = finding(finished(Room(source).run(request_for(old))), FASTAPI_ID)
+    assert (found.state, found.full_name, found.not_found) == ("behind", None, False)
+
+
+class NameRefused(RepoSource):
+    """The platform refuses the name lookup, as it does for a GitHub key it can't use (DG13)."""
+
+    def current_name(self, repo: str) -> str:
+        raise SourceUnreadable("has a key on Settings, Systems that the platform can’t use now")
+
+
+def test_a_name_the_platform_would_not_look_up_is_unknown_and_the_check_still_reads_the_releases():
+    source = NameRefused(TAGS, renamed={"tiangolo/fastapi": FASTAPI})
     old = software(FASTAPI_ID, "FastAPI", "tiangolo/fastapi", "0.114.0")
     found = finding(finished(Room(source).run(request_for(old))), FASTAPI_ID)
     assert (found.state, found.full_name, found.not_found) == ("behind", None, False)
@@ -373,15 +389,14 @@ def test_one_source_that_answers_404_is_reported_and_the_rest_carry_on():
     result = finished(Room(source).run(request_for(fastapi("0.115.0"), langgraph("1.2.14"))))
     broken = finding(result, FASTAPI_ID)
     assert (broken.state, broken.newest) == ("cant_check", None)
-    assert broken.detail == "GitHub answered 404 Not Found."
+    assert broken.detail == f"{NOT_FOUND}."
     assert finding(result, LANGGRAPH_ID).state == "behind"
     assert source.calls == [FASTAPI, LANGGRAPH]
     said = [
         e for e in result.events if isinstance(e, AgentMessageEvent) and e.agent.id != "planner"
     ]
     assert [e.data.text for e in said][0] == (
-        "I could not read FastAPI's releases: GitHub answered 404 Not Found. "
-        "I will carry on with the rest."
+        f"I could not read FastAPI’s releases: {NOT_FOUND}. I will carry on with the rest."
     )
     assert result.output.summary.endswith("FastAPI could not be checked.")
 
@@ -392,13 +407,11 @@ def test_a_source_that_stays_down_is_tried_three_times_then_given_up_while_the_r
     result = finished(room.run(request_for(fastapi("0.115.0"), redis("8.2.0"))))
     assert source.calls == [FASTAPI, FASTAPI, FASTAPI, REDIS]
     assert room.clock.slept == [2.0, 2.0]
-    assert (
-        finding(result, FASTAPI_ID).detail == "GitHub returned 503 Service Unavailable three times."
-    )
+    assert finding(result, FASTAPI_ID).detail == "GitHub had a problem three times in a row."
     assert finding(result, REDIS_ID).state == "behind"
     tries = [s for s in summaries(result.events) if "(try " in s]
     assert tries == [
-        f"Version checker reported that GitHub answered 503 (try {n} of 3)." for n in (1, 2, 3)
+        f"Version checker reported that GitHub had a problem (try {n} of 3)." for n in (1, 2, 3)
     ]
 
 
@@ -407,9 +420,7 @@ def test_every_software_unreadable_fails_the_task_and_can_be_retried_after_an_ou
     result = Room(source).run(request_for(fastapi("0.115.0"), redis("8.2.1")))
     assert isinstance(result, TaskFailed)
     assert (result.error.type, result.error.retryable) == ("UpstreamUnavailable", True)
-    assert result.error.message == (
-        "None of the 2 watched software could be checked. GitHub answered 404 Not Found"
-    )
+    assert result.error.message == (f"None of the 2 watched software could be checked. {NOT_FOUND}")
     assert result.events[-1].kind == "agent_failed"
 
 
@@ -451,8 +462,18 @@ def test_a_task_that_could_check_nothing_still_gives_each_software_its_own_reaso
     result = Room(source).run(request_for(fastapi("0.115.0"), redis("8.2.1"), langgraph("1.2.14")))
     assert isinstance(result, TaskFailed)
     assert [(f.software_id, f.state, f.newest, f.detail) for f in result.findings] == [
-        (FASTAPI_ID, "cant_check", None, "GitHub answered 404 Not Found."),
-        (REDIS_ID, "cant_check", None, "GitHub answered 403 Forbidden."),
+        (
+            FASTAPI_ID,
+            "cant_check",
+            None,
+            f"{NOT_FOUND}.",
+        ),
+        (
+            REDIS_ID,
+            "cant_check",
+            None,
+            REFUSED,
+        ),
         (LANGGRAPH_ID, "cant_check", None, "No release has a plain version number."),
     ]
 
@@ -476,7 +497,7 @@ def test_each_software_reports_its_state_in_a_read_source_step_in_input_order():
             "newest": None,
             "software": "FastAPI",
             "source": "GitHub",
-            "problem": "GitHub answered 404 Not Found.",
+            "problem": f"{NOT_FOUND}.",
         },
         {
             "software_id": REDIS_ID,
@@ -540,7 +561,9 @@ def test_the_tasks_route_runs_a_watchlist():
     clock = FakeClock()
     callbacks = HttpCallbacks(transport=httpx.MockTransport(lambda r: httpx.Response(204)))
     checker = VersionChecker(
-        RepoSource(TAGS, refused={FASTAPI: 404}), TemplateSummarizer(), sleep=clock.sleep
+        github_from(RepoSource(TAGS, refused={FASTAPI: 404})),
+        TemplateSummarizer(),
+        sleep=clock.sleep,
     )
     runtime = Runtime(checker=checker, planner=FixedPlanner(), clock=clock, callbacks=callbacks)
     settings = Settings.from_env(

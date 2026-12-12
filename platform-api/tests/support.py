@@ -40,6 +40,8 @@ FIXTURES = Path(os.environ.get("CONTRACT_FIXTURES") or CONTRACTS / "fixtures")
 MOCK_OIDC_CONFIG = Path(
     os.environ.get("MOCK_OIDC_CONFIG") or REPO / "deploy" / "mock-oidc" / "config.json"
 )
+COMPOSE = Path(os.environ.get("DEPLOY_COMPOSE") or REPO / "deploy" / "compose.yaml")
+"""The test image has no deploy/ folder either, so CI mounts compose.yaml and names it here."""
 
 ALICE = Principal(UserId("alice"), frozenset({Role.OPERATOR, Role.APPROVER}), "Alice")
 BOB = Principal(UserId("bob"), frozenset({Role.APPROVER}), "Bob")
@@ -79,7 +81,7 @@ def watched(
 SUMMARY = "LangGraph has a new release: 1.2.16."
 TICKET_TITLE = "Upgrade LangGraph from 1.2.14 to 1.2.16"
 INSTRUCTION = (
-    "Check the team's watched software for new releases and raise an upgrade ticket for each "
+    "Check the team’s watched software for new releases and raise an upgrade ticket for each "
     "one that is behind."
 )
 
@@ -132,3 +134,33 @@ async def schedule_owners_listed(db: Database, *owners: Principal) -> None:
         for p in owners
     ]
     assert await People(db).seed_dev(seed)
+
+
+async def deploy_requests(db: Database, subject: str) -> list[tuple[str, str | None]]:
+    """Every deploy approval made for a drafted workflow, a layout, a change or a fix, with how
+    each ended."""
+    async with db.connection("orchestration") as conn:
+        rows = await (
+            await conn.execute(
+                "SELECT approval_id, ended FROM orchestration.setup_requests"
+                " WHERE drafted_id = %s ORDER BY created_at, approval_id",
+                (subject,),
+            )
+        ).fetchall()
+    return [(row["approval_id"], row["ended"]) for row in rows]
+
+
+async def stopped_before_it_was_kept(db: Database, approval_id: str) -> None:
+    """As when the platform stops after a press's request is sent and before its deploy keeps it:
+    the request waits, and the deploy still reads pressed and names no request."""
+    async with db.transaction("builder") as uow:
+        cut = await uow.conn.execute(
+            "UPDATE builder.deploys SET state = 'pressed', approval_id = NULL"
+            " WHERE approval_id = %s AND state = 'waiting'",
+            (approval_id,),
+        )
+        assert cut.rowcount == 1
+
+
+RESENT = ("before the resend", "after the resend")
+"""When Bob decides a request its press sent and the platform stopped before keeping."""

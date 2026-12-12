@@ -1,4 +1,4 @@
-import type { ApprovalStepStatus, ApproverRef, BlockKind, FailureReason, FailureStage, RunOutcome, Trigger, Verdict } from '../../api/types'
+import type { ApprovalStepStatus, ApproverRef, BlockKind, FailureReason, FailureStage, N8nBlockView, N8nRunState, RunBlocksView, RunOutcome, RunView, Trigger, UseCaseView, Verdict } from '../../api/types'
 import { runId as asRunId, type RunTime } from '../../stream/brand'
 import { parseEvent, type DataOf, type EventOf, type RunEvent } from '../../stream/parse'
 import type { StepIcon, StepState } from '../../ui/StepLine'
@@ -35,6 +35,8 @@ export type Spot =
   | { readonly at: 'started' }
   | { readonly at: 'planner' }
   | { readonly at: 'agent'; readonly index: number }
+  /** Any other block of a workflow drawn from its n8n blocks, such as a Read or a Tell. */
+  | { readonly at: 'step' }
   | { readonly at: 'gate' }
   | { readonly at: 'write' }
   | { readonly at: 'done' }
@@ -64,6 +66,9 @@ export interface Written {
 /** Why a fix was handed back, as the hand-back event's code says it. */
 export type FixHandBack = DataOf<'fix_handed_back'>['why']
 
+/** What a fix spent on AI models, as its end event says it. */
+export type FixSpent = NonNullable<DataOf<'fix_handed_back'>['spent']>
+
 /** A sub-agent a fix brought in, and the event that brought it, so one that arrives live can rise in. */
 export interface BroughtIn {
   readonly agent: AgentRef
@@ -83,6 +88,8 @@ export interface FixState {
   readonly rounds: readonly string[]
   /** The hand-back's reason code, once an event gave it. */
   readonly why: FixHandBack | null
+  /** What it spent on AI models, once its end gave it. Null for an end that didn't count it. */
+  readonly spent: FixSpent | null
 }
 
 /** How a fix ended by now: as an event said, or handed back once its deadline passed with no event, as the platform counts it. */
@@ -98,7 +105,8 @@ export type ChatItem = { readonly seq: number; readonly at: RunTime } & (
   | { readonly kind: 'said'; readonly speaker: AgentRef; readonly text: string; readonly bad: boolean }
   /** A request for a yes. Once the platform says it was posted to Teams, who may decide each step, in step order. */
   | { readonly kind: 'asked'; readonly channel: string | null; readonly posted: boolean | null; readonly sentTo: readonly (readonly ApproverRef[])[] }
-  | { readonly kind: 'decided'; readonly by: string; readonly verdict: Verdict; readonly step: string | null }
+  /** `step` is which of two or more steps was decided, counted from 1. Null for a run with one step. */
+  | { readonly kind: 'decided'; readonly by: string; readonly verdict: Verdict; readonly step: { readonly number: number; readonly of: number } | null }
   | {
       readonly kind: 'written'
       readonly connector: string
@@ -108,7 +116,14 @@ export type ChatItem = { readonly seq: number; readonly at: RunTime } & (
     }
   | { readonly kind: 'denied' }
   | { readonly kind: 'retried'; readonly by: string | null }
-  | { readonly kind: 'finished'; readonly outcome: RunOutcome; readonly count: number; readonly operation: string | null }
+  | {
+      readonly kind: 'finished'
+      readonly outcome: RunOutcome
+      readonly count: number
+      readonly operation: string | null
+      /** For may_have_changed, n8n's own blocks that ran and may have changed data in another system. Null when the platform can't tell which ran. */
+      readonly blocks: readonly string[] | null
+    }
   | { readonly kind: 'declined'; readonly record: Declined }
   | { readonly kind: 'stopped'; readonly stage: FailureStage }
   | { readonly kind: 'reported'; readonly by: string; readonly requestId: string }
@@ -117,14 +132,33 @@ export type ChatItem = { readonly seq: number; readonly at: RunTime } & (
    * (an empty string when the platform gave no reason), and is never the same as a read that found nothing. `source` is where it
    * read, such as npm, Maven Central or GitHub, and `software` which software or repository.
    */
-  | { readonly kind: 'checked'; readonly newest: string | null; readonly problem: string | null; readonly reason: string | null; readonly source: string | null; readonly software: string | null }
+  | {
+      readonly kind: 'checked'
+      readonly newest: string | null
+      readonly problem: string | null
+      readonly reason: string | null
+      readonly source: string | null
+      readonly software: string | null
+      /** What the software check made of the newest release, such as up_to_date or starting_point. Null for a card's read, which only finds it. */
+      readonly state: string | null
+    }
   /** The agents drafted these writes for approval. */
   | { readonly kind: 'drafted'; readonly count: number; readonly connector: string | null; readonly operation: string | null; readonly allTickets: boolean }
-  /** What a Tell block did, in the platform's own words: sent, not confirmed, what a test run would have sent, or nothing to report. */
-  | { readonly kind: 'told'; readonly line: string; readonly bad: boolean }
+  /** What a Tell block did, in the platform's own words: sent, not confirmed, what a test run would have sent, nothing to report, or kept by the practice copy as Teams isn't connected. */
+  | { readonly kind: 'told'; readonly line: string; readonly bad: boolean; readonly block: string; readonly status: DataOf<'told'>['status'] }
+  /** What a Read block found, in the platform's own words. */
+  | { readonly kind: 'read'; readonly line: string; readonly block: string; readonly found: number; readonly items: readonly ReadItem[] }
+  /** A key the version uses was renewed after it was deployed, in the platform's own words. A renewal pauses nothing, so this only says it. */
+  | { readonly kind: 'renewed'; readonly line: string }
   /** A step of a fix, in the sentence the platform wrote from its fields. The speaker is the agent, or nobody for who asked. */
   | { readonly kind: 'fix'; readonly speaker: AgentRef | null; readonly text: string; readonly tone: 'plain' | 'bad' | 'wait' }
 )
+
+/** One thing a Read passed on, by its own key and title. */
+export interface ReadItem {
+  readonly key: string
+  readonly title?: string
+}
 
 /** A spot the run reached, and when. */
 export interface Reached {
@@ -145,6 +179,8 @@ export interface RunModel {
   readonly reached: readonly Reached[]
   readonly agents: readonly AgentRef[]
   readonly failedAt: Spot | null
+  /** The block the run stopped at, by its name in n8n, when the stop names one. */
+  readonly stoppedBlock: string | null
   readonly approvalId: string | null
   readonly steps: readonly ApprovalStep[]
   readonly proposed: number
@@ -182,9 +218,10 @@ interface ReadOf {
   readonly reason: string | null
   readonly source: string | null
   readonly software: string | null
+  readonly state: string | null
 }
 
-const NOT_A_READ: ReadOf = { read: false, release: null, problem: null, reason: null, source: null, software: null }
+const NOT_A_READ: ReadOf = { read: false, release: null, problem: null, reason: null, source: null, software: null, state: null }
 
 function readOf(data: { readonly step: string; readonly result: Readonly<Record<string, unknown>> }): ReadOf {
   const { step, result } = data
@@ -192,13 +229,14 @@ function readOf(data: { readonly step: string; readonly result: Readonly<Record<
   const text = (key: string) => (typeof result[key] === 'string' && result[key] !== '' ? result[key] : null)
   const source = text('source') ?? (step === 'github_read_releases' ? 'GitHub' : null)
   const software = text('software') ?? text('repo')
+  const state = text('state')
   const problem = typeof result['problem'] === 'string' ? result['problem'] : null
   const reason = typeof result['reason'] === 'string' ? result['reason'] : result['state'] === 'cant_check' && problem === null ? '' : null
   const tags = Array.isArray(result['tags']) ? result['tags'] : []
   const newest = typeof result['newest'] === 'string' ? result['newest'] : tags.find((tag): tag is string => typeof tag === 'string')
-  if (problem !== null || reason !== null || newest === undefined || newest === '') return { read: true, release: null, problem, reason, source, software }
+  if (problem !== null || reason !== null || newest === undefined || newest === '') return { read: true, release: null, problem, reason, source, software, state }
   const day = result['newest_published_at']
-  return { read: true, release: { version: newest, at: typeof day === 'string' && day !== '' ? day : null }, problem: null, reason: null, source, software }
+  return { read: true, release: { version: newest, at: typeof day === 'string' && day !== '' ? day : null }, problem: null, reason: null, source, software, state }
 }
 
 export const emptyModel: RunModel = {
@@ -212,6 +250,7 @@ export const emptyModel: RunModel = {
   reached: [],
   agents: [],
   failedAt: null,
+  stoppedBlock: null,
   approvalId: null,
   steps: [],
   proposed: 0,
@@ -229,7 +268,7 @@ export const emptyModel: RunModel = {
   chat: [],
 }
 
-const RANK: Readonly<Record<Spot['at'], number>> = { started: 0, planner: 1, agent: 2, gate: 3, write: 4, done: 5 }
+const RANK: Readonly<Record<Spot['at'], number>> = { started: 0, planner: 1, step: 1.5, agent: 2, gate: 3, write: 4, done: 5 }
 
 function rank(spot: Spot): number {
   return RANK[spot.at] + (spot.at === 'agent' ? spot.index / 1000 : 0)
@@ -324,8 +363,8 @@ function decided(model: RunModel, event: EventOf<'approval_decided'>): RunModel 
   const steps = model.steps.map((s) =>
     s.index === step ? { ...s, status: verdict === 'approve' ? ('approved' as const) : ('declined' as const), by } : s,
   )
-  const label = steps.length > 1 ? (steps.find((s) => s.index === step)?.label ?? null) : null
-  let next = say({ ...model, steps }, { kind: 'decided', seq: event.seq, at: event.at, by, verdict, step: label })
+  const which = steps.length > 1 ? { number: step + 1, of: steps.length } : null
+  let next = say({ ...model, steps }, { kind: 'decided', seq: event.seq, at: event.at, by, verdict, step: which })
   if (verdict === 'approve') {
     next = { ...next, approvedBy: next.approvedBy.includes(by) ? next.approvedBy : [...next.approvedBy, by] }
     const allApproved = steps.length === 0 || steps.every((s) => s.status === 'approved')
@@ -353,6 +392,7 @@ function retried(model: RunModel, event: EventOf<'run_retried'>): RunModel {
   const base: RunModel = {
     ...model,
     failedAt: null,
+    stoppedBlock: null,
     retriedBy: by === null || model.retriedBy.includes(by) ? model.retriedBy : [...model.retriedBy, by],
     spot,
     spotSeq: event.seq,
@@ -391,7 +431,7 @@ const REFUSED: ReadonlySet<DataOf<'fix_handoff'>['found']> = new Set(['not_in_ve
 type FixEvent = EventOf<'fix_started' | 'fix_handoff' | 'fix_round' | 'fix_proposed' | 'fix_handed_back' | 'fix_decided' | 'fix_tried'>
 
 function fixOf(fix: FixState | null, event: FixEvent): FixState | null {
-  if (event.kind === 'fix_started') return { id: event.data.fix_id, agents: [], ended: null, endsBy: Date.parse(event.data.ends_by) as RunTime, rounds: [], why: null }
+  if (event.kind === 'fix_started') return { id: event.data.fix_id, agents: [], ended: null, endsBy: Date.parse(event.data.ends_by) as RunTime, rounds: [], why: null, spent: null }
   if (fix === null || fix.id !== event.data.fix_id) return fix
   switch (event.kind) {
     case 'fix_handoff': {
@@ -400,9 +440,9 @@ function fixOf(fix: FixState | null, event: FixEvent): FixState | null {
       return { ...fix, agents: [...fix.agents, { agent, seq: event.seq }] }
     }
     case 'fix_proposed':
-      return { ...fix, ended: 'proposed' }
+      return { ...fix, ended: 'proposed', spent: event.data.spent ?? null }
     case 'fix_handed_back':
-      return { ...fix, ended: 'handed_back', why: event.data.why }
+      return { ...fix, ended: 'handed_back', why: event.data.why, spent: event.data.spent ?? null }
     case 'fix_round':
       return { ...fix, rounds: [...fix.rounds, event.summary] }
     case 'fix_decided':
@@ -459,9 +499,9 @@ function apply(model: RunModel, event: RunEvent): RunModel {
       return touch(model, actorRef(event), event)
     case 'agent_step_finished': {
       const touched = touch(model, actorRef(event), event)
-      const { read, release, problem, reason, source, software } = readOf(event.data)
+      const { read, release, problem, reason, source, software, state } = readOf(event.data)
       if (!read) return touched
-      return say({ ...touched, release: release ?? touched.release }, { kind: 'checked', seq: event.seq, at: event.at, newest: release?.version ?? null, problem, reason, source, software })
+      return say({ ...touched, release: release ?? touched.release }, { kind: 'checked', seq: event.seq, at: event.at, newest: release?.version ?? null, problem, reason, source, software, state })
     }
     case 'agent_failed': {
       const touched = touch(model, actorRef(event), event)
@@ -499,6 +539,7 @@ function apply(model: RunModel, event: RunEvent): RunModel {
         outcome: event.data.outcome,
         count: model.written.length,
         operation: model.written[0]?.operation ?? null,
+        blocks: event.data.blocks ?? null,
       })
     }
     case 'run_rejected': {
@@ -510,7 +551,7 @@ function apply(model: RunModel, event: RunEvent): RunModel {
     case 'run_failed': {
       const { stage, reason, retryable, message } = event.data
       return say(
-        { ...model, failedAt: failedSpot(model, stage), phase: { state: 'failed', stage, reason, retryable, message } },
+        { ...model, failedAt: failedSpot(model, stage), stoppedBlock: event.data.block ?? null, phase: { state: 'failed', stage, reason, retryable, message } },
         { kind: 'stopped', seq: event.seq, at: event.at, stage },
       )
     }
@@ -524,8 +565,12 @@ function apply(model: RunModel, event: RunEvent): RunModel {
     }
     case 'support_reported':
       return reported(model, event)
+    case 'key_renewed':
+      return say(model, { kind: 'renewed', seq: event.seq, at: event.at, line: event.summary })
     case 'told':
-      return say(model, { kind: 'told', seq: event.seq, at: event.at, line: event.data.line, bad: event.data.status === 'not_confirmed' })
+      return say(model, { kind: 'told', seq: event.seq, at: event.at, line: event.data.line, bad: event.data.status === 'not_confirmed', block: event.data.block, status: event.data.status })
+    case 'read':
+      return say(model, { kind: 'read', seq: event.seq, at: event.at, line: event.data.line, block: event.data.block, found: event.data.found, items: event.data.items ?? [] })
     case 'fix_started':
     case 'fix_handoff':
     case 'fix_round':
@@ -577,6 +622,41 @@ export interface PlanBlock {
   readonly key: string
   readonly name: string
   readonly kind: BlockKind
+  /** A step's picture, from what its n8n block is. */
+  readonly icon?: StepIcon
+  /** Whether the block posts a notice to Teams, which a run may leave unrun when nothing was found. */
+  readonly tell?: boolean
+}
+
+/** Each n8n block's picture on a step line. */
+export const BLOCK_ICON: Readonly<Record<N8nBlockView['kind'], StepIcon>> = {
+  schedule: 'schedule',
+  start: 'person',
+  manual: 'person',
+  error: 'read',
+  record: 'read',
+  read: 'read',
+  agent: 'read',
+  propose: 'read',
+  ask: 'gate',
+  write: 'write',
+  tell: 'write',
+  report: 'write',
+  branch: 'read',
+  merge: 'read',
+  end: 'read',
+  other: 'read',
+  off: 'read',
+}
+
+/** The steps a run of the workflow draws, each step of a line drawn from n8n blocks with its block's picture. */
+export function planOf(useCase: Pick<UseCaseView, 'plan' | 'blocks'> | undefined): PlanBlock[] | null {
+  if (!useCase) return null
+  const kinds = new Map((useCase.blocks ?? []).map((block) => [block.name, block.kind]))
+  return useCase.plan.map((block) => {
+    const kind = block.kind === 'step' ? kinds.get(block.name) : undefined
+    return { key: block.key, name: block.name, kind: block.kind, ...(kind ? { icon: BLOCK_ICON[kind] } : {}), ...(kind === 'tell' ? { tell: true } : {}) }
+  })
 }
 
 export type FaceState = 'idle' | 'thinking' | 'working' | 'waiting' | 'success' | 'error' | 'stopped'
@@ -599,26 +679,40 @@ export interface Station {
   readonly icon: StepIcon
   /** The agent above an agent's step, once it joined. */
   readonly agent: AgentRef | null
+  /** A step drawn from a Tell block. */
+  readonly tell?: boolean
   readonly state: StepState
   readonly face: FaceState
   readonly under: Under | null
 }
 
-type Skeleton = Pick<Station, 'key' | 'spot' | 'label' | 'icon' | 'agent'>
+type Skeleton = Pick<Station, 'key' | 'spot' | 'label' | 'icon' | 'agent' | 'tell'>
+
+/** A plan with no agent was drawn from the workflow's n8n blocks: each block a run meets, by its own name. */
+const fromBlocks = (plan: readonly PlanBlock[] | null): boolean => plan !== null && plan.length > 0 && !plan.some((block) => block.kind === 'agent')
+
+function blockStep(block: PlanBlock): Skeleton {
+  if (block.kind === 'approval') return { key: block.key, spot: { at: 'gate' }, label: block.name, icon: 'gate', agent: null }
+  if (block.kind === 'write_action') return { key: block.key, spot: { at: 'write' }, label: block.name, icon: 'write', agent: null }
+  return { key: block.key, spot: { at: 'step' }, label: block.name, icon: block.icon ?? 'read', agent: null, ...(block.tell ? { tell: true } : {}) }
+}
 
 function skeleton(model: RunModel, plan: readonly PlanBlock[] | null, trigger: string): Skeleton[] {
+  const start: Skeleton = { key: 'trigger', spot: { at: 'started' }, label: trigger, icon: model.trigger === 'schedule' ? 'schedule' : 'person', agent: null }
+  if (plan && fromBlocks(plan)) return [start, ...plan.map(blockStep)]
   const agentBlocks = plan?.filter((block) => block.kind === 'agent') ?? []
   const writeBlock = plan?.find((block) => block.kind === 'write_action')
   const hasGate = plan === null || plan.some((block) => block.kind === 'approval')
   const hasWrite = plan === null || writeBlock !== undefined
-  const count = Math.max(agentBlocks.length, model.agents.length, 1)
+  // Only a line whose plan is unknown keeps a step for the agents the Planner may yet bring in. A known plan draws the agents it holds.
+  const count = Math.max(agentBlocks.length, model.agents.length, plan === null ? 1 : 0)
   const agents = Array.from({ length: count }, (_, index): Skeleton => {
     const agent = model.agents[index] ?? null
     const block = agentBlocks[index]
     return { key: `agent:${index}`, spot: { at: 'agent', index }, label: block ? stepWords(block) : (agent?.display ?? 'Agent'), icon: 'read', agent }
   })
   return [
-    { key: 'trigger', spot: { at: 'started' }, label: trigger, icon: model.trigger === 'schedule' ? 'schedule' : 'person', agent: null },
+    start,
     ...agents,
     ...(hasGate ? [{ key: 'gate', spot: { at: 'gate' }, label: GATE_STEP, icon: 'gate', agent: null } as const] : []),
     ...(hasWrite ? [{ key: 'write', spot: { at: 'write' }, label: writeBlock ? stepWords(writeBlock) : writeLabel(model.connector), icon: 'write', agent: null } as const] : []),
@@ -640,31 +734,68 @@ function stationOf(stations: readonly Skeleton[], spot: Spot | null): number {
 /** The step a stop is drawn at. A stop at the start stays on the start step. */
 const stopStationOf = (stations: readonly Skeleton[], spot: Spot | null): number => (spot?.at === 'started' ? 0 : stationOf(stations, spot))
 
-function stateOf(model: RunModel, station: Skeleton, index: number, current: number, failed: number): StepState {
+/**
+ * Where a stop is drawn on a line of n8n blocks: at the block it names, or on the start when that block is no step, as Record the run
+ * and the triggers never are. A stop that names no block is drawn where the run's stage puts it.
+ */
+function stoppedStationOf(stations: readonly Skeleton[], plan: readonly PlanBlock[] | null, model: RunModel): number {
+  const block = model.stoppedBlock
+  // A run refused at its start ran nothing, so the stop stays on the start step whichever block the refusal names.
+  if (model.failedAt?.at === 'started' || block === null || !fromBlocks(plan)) return stopStationOf(stations, model.failedAt)
+  return Math.max(0, stations.findIndex((station) => station.key !== 'trigger' && station.label === block))
+}
+
+/** What a step says when a test run stopped at it. A test run stops at the Ask an Approver step by design, so this is no failure. */
+export const TEST_STOPS_HERE = 'The test run stops here and asks nobody.'
+
+const testPassed = (model: RunModel): boolean => model.phase.state === 'succeeded' && model.phase.outcome === 'test_passed'
+
+/**
+ * How far along a line of n8n blocks the run's events show it went: the gate once it asked, a write it made, and each block a Read
+ * or a Tell names. A passed test run stops at the gate. The events say nothing of n8n's own blocks, so a block past this is drawn not
+ * reached until n8n's record says whether it ran.
+ */
+function provenOf(model: RunModel, stations: readonly Skeleton[]): number {
+  const named = new Set(model.chat.flatMap((item) => (item.kind === 'read' || item.kind === 'told' ? [item.block] : [])))
+  const tested = testPassed(model)
+  return stations.reduce((furthest, station, index) => {
+    const { at } = station.spot
+    const shown = (at === 'gate' && (model.approvalId !== null || tested)) || (at === 'write' && model.written.length > 0) || (at === 'step' && named.has(station.label))
+    return shown ? index : furthest
+  }, 0)
+}
+
+function stateOf(model: RunModel, station: Skeleton, index: number, current: number, failed: number, proven: number): StepState {
   const { phase } = model
   const at = station.spot.at
   const unfilled = at === 'agent' && station.agent === null
   if (at === 'started') return phase.state === 'failed' && index === failed ? 'err' : 'done'
+  const passed: StepState = at === 'step' ? (index <= proven ? 'done' : 'todo') : unfilled ? 'skip' : 'done'
   switch (phase.state) {
     case 'failed':
       if (index === failed) return 'err'
       return index < failed ? (unfilled ? 'skip' : 'done') : 'todo'
     case 'succeeded':
-      if (phase.outcome !== 'written' && (at === 'gate' || at === 'write')) return 'skip'
-      return unfilled ? 'skip' : 'done'
+      if (at === 'gate') return model.approvalId !== null ? 'done' : 'skip'
+      if (at === 'write') return phase.outcome === 'written' ? 'done' : 'skip'
+      return passed
     case 'rejected':
       if (at === 'gate') return 'no'
       if (at === 'write') return 'skip'
-      return unfilled ? 'skip' : 'done'
+      return passed
     case 'skipped':
       return 'skip'
     case 'expired':
     case 'lost':
       if (at === 'gate') return phase.state === 'lost' ? 'done' : 'skip'
       if (at === 'write') return 'skip'
-      return unfilled ? 'skip' : 'done'
+      return passed
     case 'awaiting_approval':
       if (at === 'gate') return 'wait'
+      break
+    case 'acting':
+      if (at === 'gate') return 'done'
+      if (at === 'step') return passed
       break
     default:
       break
@@ -673,7 +804,13 @@ function stateOf(model: RunModel, station: Skeleton, index: number, current: num
   return index === current ? 'now' : 'todo'
 }
 
-const FACE: Readonly<Record<StepState, FaceState>> = { todo: 'idle', now: 'working', wait: 'waiting', done: 'success', err: 'error', no: 'idle', skip: 'stopped' }
+/** Which of a run's blocks ran, as GET /api/v1/runs/{run_id}/blocks answers it. */
+export type BlocksRan = Pick<RunBlocksView, 'states' | 'from_n8n'>
+
+/** A block's state in n8n's own record of the ended run. A block it doesn't name never ran. */
+const RAN_AS: Readonly<Record<N8nRunState | 'none', StepState>> = { done: 'done', failed: 'err', running: 'now', waiting: 'wait', none: 'notrun' }
+
+const FACE: Readonly<Record<StepState, FaceState>> = { todo: 'idle', now: 'working', wait: 'waiting', done: 'success', err: 'error', no: 'idle', skip: 'stopped' , notrun: 'idle' }
 const PLANNER: AgentRef = { id: PLANNER_ID, display: 'Planner' }
 
 /** Before any agent joins, the Planner is picking them under the first step, so its face is the one at work there, or stopped. */
@@ -710,21 +847,60 @@ function underOf(model: RunModel, stations: readonly Skeleton[], index: number, 
   }
   const written = model.written.filter((write) => write.ref !== '')
   if (at === 'write' && state === 'done' && written.length > 0) return { kind: 'tickets', written }
-  const tested = model.phase.state === 'succeeded' && model.phase.outcome === 'test_passed'
+  const tested = testPassed(model)
+  if (at === 'gate' && state === 'skip' && tested) return { kind: 'note', text: TEST_STOPS_HERE }
   if (at === 'write' && state === 'skip' && (model.phase.state === 'rejected' || tested)) return { kind: 'note', text: 'Nothing written' }
+  if (state === 'done' && toldStatus(model, stations[index]) === 'posted_in_practice') return { kind: 'note', text: 'Posted in the practice Teams copy' }
+  const unsent = state === 'skip' ? sentNothing(model, stations[index]) : null
+  if (unsent) return { kind: 'note', text: unsent === 'not_set_up' ? 'Teams isn’t connected' : 'Nothing sent' }
+  if (stations[index]?.tell === true && (state === 'todo' || state === 'notrun') && model.phase.state === 'succeeded' && foundNothing(model)) return { kind: 'note', text: 'Nothing to post' }
   return null
+}
+
+/** Whether the run's last Read passed on nothing, which is why a Tell after it had nothing to post. */
+const foundNothing = (model: RunModel): boolean => model.chat.findLast((item) => item.kind === 'read')?.found === 0
+
+/** The Tell statuses that sent nothing: a test run's, one with nothing to report, and one the practice copy kept as Teams isn't connected. */
+const SENT_NOTHING: ReadonlySet<string> = new Set(['would_have_sent', 'nothing_to_report', 'not_set_up'])
+
+/** What a step drawn from a Tell block last said it did, or null when it never said. */
+function toldStatus(model: RunModel, station: Skeleton | undefined): DataOf<'told'>['status'] | null {
+  if (station?.spot.at !== 'step') return null
+  const told = model.chat.findLast((item) => item.kind === 'told' && item.block === station.label)
+  return told?.kind === 'told' ? told.status : null
+}
+
+/** Why a step drawn from a Tell block sent nothing, by its last word, or null when it sent or never said. Such a step is never drawn Done. */
+function sentNothing(model: RunModel, station: Skeleton | undefined): DataOf<'told'>['status'] | null {
+  const status = toldStatus(model, station)
+  return status !== null && SENT_NOTHING.has(status) ? status : null
+}
+
+/**
+ * A step as n8n's record has it, with the two Ask steps the record can't tell apart: the one that was declined, which n8n ran, and the
+ * one a test run stopped at, which n8n records as failed.
+ */
+function recordedStateOf(model: RunModel, station: Skeleton, declined: boolean, ran: StepState): StepState {
+  if (declined) return 'no'
+  return station.spot.at === 'gate' && ran === 'err' && testPassed(model) ? 'skip' : ran
 }
 
 /**
  * The run line: the workflow's blocks and nothing else. What started the run, one step per agent, the gate and the write.
  * The plan, when known, names the steps and fixes how many there are, so the line does not grow as agents join.
  */
-export function stationsOf(model: RunModel, plan: readonly PlanBlock[] | null, trigger: string): Station[] {
+export function stationsOf(model: RunModel, plan: readonly PlanBlock[] | null, trigger: string, ran: BlocksRan | null = null): Station[] {
   const stations = skeleton(model, plan, trigger)
   const current = stationOf(stations, model.spot)
-  const failed = model.phase.state === 'failed' ? stopStationOf(stations, model.failedAt) : -1
+  const failed = model.phase.state === 'failed' ? stoppedStationOf(stations, plan, model) : -1
+  const proven = provenOf(model, stations)
+  const record = ran?.from_n8n && fromBlocks(plan) ? ran.states : null
+  // n8n ran the Ask step that was declined, so its record reads it done. The run's events say it was declined.
+  const declined = record && model.phase.state === 'rejected' ? stations.findLastIndex((station) => station.spot.at === 'gate' && record[station.label] !== undefined) : -1
   return stations.map((station, index) => {
-    const state = stateOf(model, station, index, current, failed)
+    const recorded = record && station.key !== 'trigger' ? recordedStateOf(model, station, index === declined, RAN_AS[record[station.label] ?? 'none']) : null
+    const reached = recorded ?? stateOf(model, station, index, current, failed, proven)
+    const state = reached === 'done' && sentNothing(model, station) !== null ? 'skip' : reached
     const agent = faceAgent(model, station, state)
     const face = agent === null ? 'idle' : agent.id === PLANNER_ID && state === 'now' ? 'thinking' : FACE[state]
     return { ...station, agent, state, face, under: underOf(model, stations, index, state) }
@@ -737,6 +913,6 @@ export function declinedOf(model: RunModel): Declined | null {
   return phase.state === 'rejected' ? { by: phase.by, approvedBy: model.approvedBy, reason: model.declineReason } : null
 }
 
-export function isFinished(phase: Phase): boolean {
+export function isFinished(phase: Pick<Phase, 'state'> | { readonly state: RunView['state'] }): boolean {
   return ['succeeded', 'rejected', 'failed', 'skipped', 'expired', 'lost'].includes(phase.state)
 }

@@ -11,7 +11,8 @@ import { softwareInWorkflow } from '../software/software'
 import { workflowPath } from '../workflows/workflow'
 import { WorkflowPanel } from '../workflows/WorkflowPanel'
 import { BuildPanel } from './BuildPanel'
-import { CONNECTIONS_PATH, ConnectionPanel, connectionTitle } from './panels/ConnectionPanel'
+import { connectionPath } from './home'
+import { ConnectionPanel, connectionTitle } from './panels/ConnectionPanel'
 import { WatchlistPanel, WorkflowsPanel } from './panels/ListPanel'
 import { NeedsPanel } from './panels/NeedsPanel'
 import { OpensBeside } from './panels/Opens'
@@ -57,7 +58,7 @@ function useHead(item: PanelItem): PanelHead {
     }
     case 'connection': {
       const connection = home.data?.connections.find((found) => found.id === item.id)
-      return { title: connection ? connectionTitle(connection) : 'Connection', page: CONNECTIONS_PATH }
+      return { title: connection ? connectionTitle(connection) : 'Connection', page: connectionPath(item.id) }
     }
   }
 }

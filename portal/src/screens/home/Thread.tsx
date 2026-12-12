@@ -10,12 +10,12 @@ import { CardMemoryContext, NO_MEMORY, type CardMemory } from './cardMemory'
 import { Leftovers } from './PartsList'
 import { AskPlanner, CardLive, NewestAnswer } from './primary'
 import { SetupCard } from './SetupCard'
-import { sayOf, whoOf, wordsOnly } from './answers'
+import { readOut, sayOf, whoOf, wordsOnly } from './answers'
 import { useAsker } from './asker'
 import { DraftedCard } from '../drafted/DraftedCard'
 import { RunCardMessage } from './RunCard'
 import { BehindAnswer, CheckWorkflowsAnswer, DecideAnswer, DecidedAnswer, IdeasSentence, NeedsMeAnswer, OperatorsAnswer, RequestsToOpen, useSaidOnce, type Say } from './StateAnswers'
-import { isAnswer, type Message, type Thread as ThreadState } from './threadState'
+import { isAnswer, sayInRegion, type Message, type Said, type Thread as ThreadState } from './threadState'
 import { Waiting } from './Waiting'
 import styles from './Planner.module.css'
 
@@ -58,7 +58,7 @@ function ReplyBody({ message, now, page, say, about, focus }: { message: Extract
   // The card says how many parts are open as it changes, so the line above it and its footer count the same.
   const open = useSyncExternalStore(memory.open.subscribe, memory.open.get, () => undefined)
   const sentence = sayOf(reply, asker, open === undefined ? undefined : { plan: null, matches: [], open })
-  useSaidOnce(sentence, say)
+  useSaidOnce(readOut(reply, sentence), say)
   const words = wordsOnly(reply, asker)
   return (
     <div className={words ? styles['words'] : styles['cards']}>
@@ -70,7 +70,7 @@ function ReplyBody({ message, now, page, say, about, focus }: { message: Extract
         <span className="visually-hidden">Planner: </span>
       )}
       {sentence !== null ? <p>{sentence}</p> : null}
-      <Leftovers reply={reply} ask={page.ask} />
+      <Leftovers reply={reply} ask={page.ask} typed={message.typed} />
       {reply.answer === 'check_workflows' ? <CheckWorkflowsAnswer useCaseId={reply.use_case_id} now={now} say={say} /> : null}
       {reply.answer === 'ideas' ? <IdeasSentence say={say} /> : null}
       {reply.answer === 'needs_me' ? <NeedsMeAnswer now={now} say={say} /> : null}
@@ -79,21 +79,21 @@ function ReplyBody({ message, now, page, say, about, focus }: { message: Extract
       {reply.answer === 'decided' ? <DecidedAnswer only={reply.only} now={now} say={say} /> : null}
       {reply.answer === 'decide' ? <DecideAnswer say={say} /> : null}
       {reply.answer === 'reply' ? <AboutRows about={reply.about} now={now} /> : null}
-      <Answer reply={reply} typed={message.typed} page={page} focus={focus} />
+      <Answer reply={reply} typed={message.typed} page={page} focus={focus} pressed={message.pressed} />
       {reply.answer === 'refused' && asker === 'approver' ? <RequestsToOpen /> : null}
     </div>
   )
 }
 
 /**
- * The person's messages and the Planner's answers, newest last. One polite region reads each answer's sentence once, and a
+ * The person's messages and the Planner's answers, newest last. One polite region reads the newest answer's sentence as it is now, and a
  * newer answer replaces the older one there. The thread lives on the page and is never saved.
  */
 export function Thread({ thread, now, page, memory }: ThreadProps) {
-  const [said, setSaid] = useState<{ id: number; text: string } | null>(null)
+  const [said, setSaid] = useState<Said | null>(null)
   const newest = thread.messages.at(-1)?.id ?? 0
   const panel = useContext(OpensInPanel)?.shown ?? null
-  const sayFor = (id: number): Say => (text) => setSaid((now) => (now?.id === id ? now : { id, text }))
+  const sayFor = (id: number): Say => (text) => setSaid((now) => sayInRegion(now, id, text))
   return (
     <AskPlanner.Provider value={page.ask}>
       <h2 className="visually-hidden" id="thread-h">

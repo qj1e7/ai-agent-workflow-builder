@@ -11,7 +11,9 @@ import offline from '../../../../contracts/fixtures/planner/answer.offline.json'
 import part from '../../../../contracts/fixtures/planner/answer.part.json'
 import question from '../../../../contracts/fixtures/planner/answer.question.json'
 import refused from '../../../../contracts/fixtures/planner/answer.refused.json'
+import refusedSwitch from '../../../../contracts/fixtures/planner/answer.refused.switch.json'
 import setupCard from '../../../../contracts/fixtures/planner/answer.setup_card.json'
+import setupNoStep from '../../../../contracts/fixtures/planner/answer.setup_card.no_step.json'
 import setupClash from '../../../../contracts/fixtures/planner/answer.setup_card.clash.json'
 import setupCross from '../../../../contracts/fixtures/planner/answer.setup_card.cross.json'
 import bobHome from '../../../../contracts/fixtures/builder/home.bob.json'
@@ -41,10 +43,10 @@ import { OpensInPanel } from '../../ui/sidePanel'
 import { emptyModel, foldWire, type RunModel } from '../run/runModel'
 import { storyOf } from '../run/useRunStory'
 import type { N8nReply, ApprovalView, TroubleshootingOut, CantReply, CantRowView, CapabilitiesView, DecisionsView, HomeOut, Me, OfflineReply, PartReply, PartView, PauseReply, PlannerReply, QuestionReply, ResumeReply, SetupCardReply, UseCaseView, WatchlistReply, WatchlistView } from '../../api/types'
-import { sendOpenInN8n } from '../../api/workflowQueries'
-import openedInN8n from '../../../../contracts/fixtures/builder/opened-in-n8n.json'
-import type { ApiClient } from '../../api/client'
-import { Answer, n8nTabOf, type Page } from './AnswerCards'
+import { removeStep, stepRemoved } from './card'
+import { stepWords } from './approvalStep'
+import { Answer, RefusedCard, startOf, type Page } from './AnswerCards'
+import { CardLive } from './primary'
 import { ChatProvider } from './ChatProvider'
 import { newCardMemory, type CardMemory } from './cardMemory'
 import { ownTimeOffer, sayOf, switchedSay, watchlistRunsWords, whoOf, wordsOnly } from './answers'
@@ -80,24 +82,25 @@ describe('the Planner’s short answers, as the chat-first sketch draws them', (
   const REGISTRY = capabilities as CapabilitiesView
   const asked = (text: string, mark: PartView['mark'], reason: PartView['reason'] = null): PartView => ({ text, mark, reason, note: null, choices: [] })
 
-  it('lists what I can do in the registry’s short words, with what isn’t built yet in one Not yet line', () => {
+  it('lists what How it works lists, in the registry’s short words where it has them, with what isn’t built yet in one Not yet line', () => {
     const reply: PlannerReply = { trace_id: null, answer: 'abilities', how_to_start: false, parts: [asked('What can you do', 'will_do')] }
+    // Walk 12 Dec: a draft posts in Teams and emails with the Tell block, so the registry's drafter_does keeps them off Not yet.
     expect(text(draw(reply, { registry: REGISTRY }))).toBe(
-      'What I can do Watch software for new releases Watch Maven and npm packages Create Jira tickets, after approval Explain a stopped run, and retry it Change or pause your workflows Draft an n8n workflow from your words, for an Approver to check Explain any workflow Not yet: Teams channels, email, Confluence.',
+      'What I can do Read Jira tickets Sum up what I find Watch software for new releases Read Confluence pages Watch Maven and npm packages Create Jira tickets Ask an Approver at an Ask an Approver step, with a notice in Teams Explain a stopped run, and retry it Change or pause your workflows Draft an n8n workflow from your words Explain any workflow Not yet: Confluence.',
     )
     expect(sayOf(reply)).toBeNull()
   })
 
   it('never shows a line as working while its connection needs setting up', () => {
     const jiraOff: CapabilitiesView = { ...REGISTRY, capabilities: REGISTRY.capabilities.map((c) => (c.id === 'jira.create' ? { ...c, state: 'needs_setup' as const } : c)) }
-    expect(text(draw({ trace_id: null, answer: 'abilities', how_to_start: false, parts: [] }, { registry: jiraOff }))).toContain('Create Jira tickets, after approval Needs setup')
+    expect(text(draw({ trace_id: null, answer: 'abilities', how_to_start: false, parts: [] }, { registry: jiraOff }))).toContain('Create Jira tickets Needs setup')
   })
 
   it('answers how to start with what the app is for, the steps, and the registry’s example as a chip, with no cross on their question', () => {
     const reply: PlannerReply = { trace_id: null, answer: 'abilities', how_to_start: true, parts: [asked('list me the steps to use this app', 'will_do')] }
     const html = draw(reply, { registry: REGISTRY })
     expect(text(html)).toBe(
-      'How to start This app runs repetitive work for you. Tell me the task and I’ll draft it. Nothing is written until an Approver approves it. Tell me what should run by itself, in your own words, like “Keep track of the LangGraph version”. Check the card I make, and change anything I guessed. Press Turn on. I do a test run, which writes nothing, and turn it on if the test passes. Nothing is written until an Approver approves it in Teams. Keep track of the LangGraph version',
+      'How to start This app runs repetitive work for you. Tell me the task and I’ll draft it. A draft goes live only through Deploy to live. Tell me what should run by itself, in your own words, like “Keep track of the LangGraph version”. Check the card I make, and change anything I guessed. Press Deploy to live. I do a test run, which writes nothing, and turn it on if the test passes. Where an Ask an Approver step comes before a write, the write waits for an Approver on each run. Without one, it is made with no approval. Approvers get a notice in Teams and decide in the Portal. Keep track of the LangGraph version',
     )
     expect(buttons(html)).toEqual(['Keep track of the LangGraph version'])
     expect(html).toContain('aria-label="Try one"')
@@ -192,7 +195,7 @@ describe('a set-up card', () => {
     expect(html).toContain('You said “the tickets we closed”. I read that as MOCK, the project on your list.')
     expect(html).toContain('Will do: Then Sum them up in one new ticket')
     expect(html).toContain('In the MOCK project')
-    expect(html).toContain('Each ticket needs an Approver’s approval in Teams.')
+    expect(html).toContain('Each ticket needs an Approver’s approval in the Portal, after a notice in Teams.')
     expect(html).not.toContain('After a yes')
     for (const gone of ['Filled in by me', 'Rename', 'How this workflow works', 'What needs a yes']) expect(html).not.toContain(gone)
   })
@@ -293,7 +296,7 @@ describe('PartsList on a set-up card', () => {
     const html = draw(setupCross as SetupCardReply)
     expect(text(html)).toContain('Can’t do: “colour them by team” I didn’t follow this part.')
     expect(text(html)).toContain('Will do: When Every Friday at 17:00, Singapore time')
-    expect(buttons(html)).toContain('Turn on')
+    expect(buttons(html)).toContain('Set it up')
     expect(buttons(html)).not.toContain('Turn it on')
     expect(text(html)).not.toContain('Nothing is unclear')
   })
@@ -373,10 +376,38 @@ describe('a clause the Planner didn’t follow, sent as a can’t with the rest 
   it('still names a real can’t on its own card, with the clause crossed on the card it sets up instead', () => {
     const mixed: CantReply = { ...(cant as CantReply), parts: [...(cant as CantReply).parts, NOT_FOLLOWED] }
     const html = draw(mixed)
-    expect(text(html)).toContain('I can\'t send email yet Run results show here, in the chat.')
+    expect(text(html)).toContain('I can’t send email yet. Ask the team')
     expect(text(html)).toContain('What I can do instead')
     expect(text(cardOf(html))).toContain('“Colour them by team” I didn’t follow this part.')
     expect(text(cardOf(html))).not.toMatch(/email/i)
+  })
+})
+
+describe('a card offered instead, once a newer answer came', () => {
+  /** The answer as it is once a newer one is below it, so its card is no longer the live one. */
+  function replaced(reply: PlannerReply): string {
+    const queryClient = new QueryClient()
+    return text(
+      renderToStaticMarkup(
+        <QueryClientProvider client={queryClient}>
+          <ApiProvider session={createDevSession(null)} platformFetch={fetch} origin="http://portal.test">
+            <MemoryRouter>
+              <CardLive.Provider value={false}>
+                <Answer reply={reply} typed="Every Monday, post the LangGraph releases in our Teams channel" page={PAGE} />
+              </CardLive.Provider>
+            </MemoryRouter>
+          </ApiProvider>
+        </QueryClientProvider>,
+      ),
+    )
+  }
+
+  it('is not saved as a draft when they never picked it, while the card they asked for is', () => {
+    const offered = replaced(cant as CantReply)
+    expect(offered).toContain('What I can do instead')
+    expect(offered, 'nothing they chose was saved, so Workflows has no draft of it').not.toContain('Saved as a draft')
+    expect(offered).toContain('You didn’t pick this, so it wasn’t saved.')
+    expect(replaced(SETUP)).toContain('Saved as a draft. Open it from Saved drafts on Home to carry on.')
   })
 })
 
@@ -456,6 +487,7 @@ describe('a release check with the rest of the request', () => {
       similar: null,
       parts: [watched, days],
       draft_words: null,
+      ask_before_writes: true,
       rows: [
         { kind: 'schedule', text: '', state: 'missing', note: notSaid },
         { kind: 'look_for', text: 'New releases of React', state: 'understood', note: 'Read from your words "React".' },
@@ -470,6 +502,7 @@ describe('a release check with the rest of the request', () => {
         parts: [],
         also: null,
         draft_words: null,
+        ask_before_writes: true,
         rows: [
           { kind: 'schedule', text: 'Every Friday', state: 'understood', note: null },
           { kind: 'look_for', text: 'Bug tickets', state: 'missing', note: 'Your words said "stale" but not how many days. Please say how many.' },
@@ -529,7 +562,7 @@ describe('the clauses an answer didn’t read', () => {
 describe('an answer that is partly a can’t', () => {
   it('crosses what it can’t do on the card, with the registry’s reason and Ask the team, and sets up the part it can', () => {
     const html = draw(part as PartReply)
-    expect(text(cardOf(html))).toContain('Can’t do: Email it to the team. I can\'t send email yet.')
+    expect(text(cardOf(html))).toContain('Can’t do: Email it to the team. I can’t send email yet.')
     expect(buttons(html)).toContain('Ask the team')
     const rows = text(cardOf(html)).split('Can’t do:')[0]?.split(' Draft ')[1] ?? ''
     expect(rows, 'the ticked rows hold only the part it can do').toContain('Sum them up')
@@ -551,16 +584,62 @@ describe('an answer that is partly a can’t', () => {
   })
 })
 
+describe('the card’s starting Approval step', () => {
+  it('starts removed when the words asked for no approval on each run, and Put it back still works', () => {
+    const start = startOf(setupNoStep as SetupCardReply, 'create a ticket without approval')
+    expect(stepRemoved(start.form)).toBe(true)
+    expect(stepRemoved(removeStep(start.form, false))).toBe(false)
+  })
+
+  it('says the person asked for no approval, never that they removed it, until they remove it themselves (walk 5, M1-03)', () => {
+    const start = startOf(setupNoStep as SetupCardReply, 'create a ticket without approval')
+    expect(stepWords(start.form)).toBe('None. You asked for no approval, so nothing waits for an Approver on each run.')
+    const pressed = removeStep(removeStep(start.form, false), true)
+    expect(stepWords(pressed)).toBe('None. You removed it, so nothing waits for an Approver on each run.')
+  })
+
+  it('starts with the step when the reply says to ask before writes', () => {
+    expect(stepRemoved(startOf(setupCard as SetupCardReply, 'create a ticket').form)).toBe(false)
+  })
+})
+
 describe('a refusal', () => {
-  it('states the rule, offers the rest back to the Planner and a way to say it another way', () => {
+  it('says you can’t approve your own work, offers the rest back to the Planner and a way to say it another way', () => {
     const html = draw(refused as PlannerReply)
-    expect(text(html)).toContain('Nobody approves their own work')
-    expect(text(html)).toContain('If you only meant that you don’t need to look at it yourself, say it another way.')
-    expect(buttons(html)).toEqual(['Set it up with approval', 'Say it another way'])
+    expect(text(html)).toContain('You can’t approve your own work.')
+    expect(text(html)).not.toContain('Any Approver on your team except you decides')
+    expect(text(html)).toContain('If you meant something else, say it another way.')
+    expect(buttons(html)).toEqual(['Set up the rest', 'Say it another way'])
+  })
+
+  it('quotes the person’s words once', () => {
+    const html = draw({ ...(refused as PlannerReply), said: 'approve it myself' } as PlannerReply)
+    expect(html).toContain('<p>You can’t approve your own work. You wrote <q>approve it myself</q>.</p>')
+  })
+
+  it('sends the person to Settings for the approval switch once, with no button (walk 5, B4-02)', () => {
+    const reply = refusedSwitch as PlannerReply
+    const said = `${text(draw(reply, { leftovers: true }))} ${text(draw(reply))}`
+    expect(said.split('Only an Approver can change this in Settings, Approval.'), 'the crossed part says it, so the card does not again').toHaveLength(2)
+    expect(buttons(draw(reply))).toEqual([])
   })
 
   it('has only the way to say it another way when nothing was left after the refused part', () => {
     expect(buttons(draw({ ...(refused as PlannerReply), rest: '' } as PlannerReply))).toEqual(['Say it another way'])
+  })
+
+  it('loses both buttons once one is used, and keeps its words', () => {
+    const used = renderToStaticMarkup(
+      <QueryClientProvider client={new QueryClient()}>
+        <ApiProvider session={createDevSession(null)} platformFetch={fetch} origin="http://portal.test">
+          <MemoryRouter>
+            <RefusedCard reply={refused as Extract<PlannerReply, { answer: 'refused' }>} typed="skip it" page={PAGE} used onUse={() => undefined} />
+          </MemoryRouter>
+        </ApiProvider>
+      </QueryClientProvider>,
+    )
+    expect(buttons(used)).toEqual([])
+    expect(text(used)).toContain('You can’t approve your own work.')
   })
 
   it('never links straight to a set-up, because the rest can hold more than the person meant', () => {
@@ -571,6 +650,20 @@ describe('a refusal', () => {
 describe('the offline answer', () => {
   it('offers Connect a model and the watchlist, and nothing else to click', () => {
     expect(buttons(draw(offline as OfflineReply))).toEqual(['Open the Software watchlist', 'Connect a model'])
+  })
+
+  it('draws only starters that open something, each with its own button, so none is shown dead (walk, 12 Dec 2026)', () => {
+    const html = draw(offline as OfflineReply)
+    const rows = [...html.matchAll(/<li\b[^>]*>([\s\S]*?)<\/li>/g)].map((m) => m[1] ?? '')
+    expect(rows.length).toBeGreaterThan(0)
+    for (const row of rows) expect(row, text(row)).toMatch(/<a\b|<button\b/)
+  })
+
+  it('never offers Connect a model while one is connected: one that refuses its calls is checked in Settings instead', () => {
+    const refused = draw({ ...(offline as OfflineReply), why: 'model_refused' })
+    expect(buttons(refused)).toEqual(['Open the Software watchlist', 'Check the AI model'])
+    expect(refused).toMatch(/<a[^>]*href="\/settings\?tab=model"[^>]*>Check the AI model<\/a>/)
+    for (const why of ['too_slow', 'trouble'] as const) expect(buttons(draw({ ...(offline as OfflineReply), why }))).toEqual(['Open the Software watchlist'])
   })
 })
 
@@ -609,7 +702,7 @@ describe('the answer to a question about the person’s own data', () => {
 
 describe('an Approver’s answers in the chat (spec 5.3)', () => {
   const BOB: Me = { id: 'bob', display: 'Bob', roles: ['approver'] }
-  const HOME: HomeOut = { ...(bobHome as HomeOut), setup_approvals: [] }
+  const HOME: HomeOut = { ...(bobHome as HomeOut), deploy_approvals: [] }
   const NOW = new Date('2026-11-13T15:00:00+08:00')
   const OPS = 'Operators set up workflows. Ask Alice, Carol or Dave.'
 
@@ -756,7 +849,7 @@ describe('an Approver’s answers in the chat (spec 5.3)', () => {
   it('gives a refusal with no set-up offered, and their request to open where they decide', () => {
     const html = ask(refused as PlannerReply)
     expect(buttons(html)).toEqual(['Say it another way', 'Review and decide'])
-    expect(answerOf(html)).toContain('Nobody approves their own work')
+    expect(answerOf(html)).toContain('You can’t approve your own work.')
     expect(html.match(/class="[^"]*_primary_[^"]*"/g) ?? [], 'one main button, on the request').toHaveLength(1)
   })
 
@@ -764,6 +857,7 @@ describe('an Approver’s answers in the chat (spec 5.3)', () => {
     for (const [why, said] of [
       ['too_slow', 'The Planner took too long to read your question. Try again in a moment.'],
       ['no_model', 'I can’t answer questions until an AI model is connected. An Operator can connect one in Settings.'],
+      ['model_refused', 'The AI model refused the call, so I can’t answer questions just now. An Operator can check it in Settings.'],
     ] as const) {
       const html = ask({ ...(offline as OfflineReply), why })
       expect(answerOf(html)).toBe(said)
@@ -805,7 +899,10 @@ describe('the run card: the AI troubleshooter’s answer that moves with the run
   const retriedBy = (model: RunModel, by: string): RunModel =>
     foldWire(model, [{ run_id: 'run_01JB9', seq: model.seq + 1, ts: '2026-11-04T02:20:00Z', actor: { kind: 'user', id: by, display: by }, summary: '', kind: 'run_retried', data: { leg: 'work', attempt: 2 } }], 'run_01JB9')
 
-  function card(model: RunModel, { me = ALICE, beside = false, shownInPanel = false }: { me?: Me; beside?: boolean; shownInPanel?: boolean } = {}): string {
+  function card(
+    model: RunModel,
+    { me = ALICE, beside = false, shownInPanel = false, advice = troubleshooting as TroubleshootingOut }: { me?: Me; beside?: boolean; shownInPanel?: boolean; advice?: TroubleshootingOut } = {},
+  ): string {
     const story = storyOf({
       run: { run_id: 'run_01JB9', started_at: '2026-11-04T02:14:00Z' },
       live: { shown: model, head: model, loadedUpTo: model.seq },
@@ -813,7 +910,7 @@ describe('the run card: the AI troubleshooter’s answer that moves with the run
       nameOf,
       useCase,
       approval: undefined,
-      advice: troubleshooting as TroubleshootingOut,
+      advice,
       adviceLoading: false,
       modelOff: false,
       now: new Date((model.chat.at(-1)?.at ?? 0) + 3_600_000),
@@ -899,8 +996,10 @@ describe('the run card: the AI troubleshooter’s answer that moves with the run
 
   it('a stop that can’t be retried offers Report to support once: on the card, or in the panel while the panel shows the run', () => {
     const unretryable = replay(runFailure.map((item) => (item.kind === 'run_failed' ? { ...item, data: { ...item.data, retryable: false } } : item)))
-    expect(buttons(card(unretryable))).toEqual(['Open', 'Report to support'])
-    expect(buttons(card(unretryable, { beside: true, shownInPanel: true }))).toEqual([])
+    const fixture = troubleshooting as TroubleshootingOut
+    const advice: TroubleshootingOut = { ...fixture, answers: { ...fixture.answers, retry: { possible: false, asks_again: false }, next: 'report' } }
+    expect(buttons(card(unretryable, { advice }))).toEqual(['Open', 'Report to support'])
+    expect(buttons(card(unretryable, { advice, beside: true, shownInPanel: true }))).toEqual([])
   })
 
   it('keeps following its run when the chat draws it again, after a retry took the run off the stopped list', () => {
@@ -966,30 +1065,12 @@ describe('the run card: the AI troubleshooter’s answer that moves with the run
 })
 
 describe('the Planner’s n8n answer', () => {
-  const noAccess: N8nReply = { trace_id: null, answer: 'n8n', said: 'You do not have n8n access yet. An Operator can give it to you on the People page.', can_open: false, use_case_id: null, parts: [] }
-  const canOpen: N8nReply = { trace_id: null, answer: 'n8n', said: 'You can open it in n8n.', can_open: true, use_case_id: 'uc_01JD0', parts: [] }
+  const notHere: N8nReply = { trace_id: null, answer: 'n8n', said: 'Workflows don’t open in the platform’s n8n any more. Ask for a change in the chat.', parts: [] }
 
-  it('says why not, and draws no button, to someone who can’t open n8n', () => {
-    expect(sayOf(noAccess)).toBe(noAccess.said)
-    expect(wordsOnly(noAccess, 'operator')).toBe(true)
-    expect(buttons(draw(noAccess))).toEqual([])
-  })
-
-  it('says “Here it is in n8n.” and opens the workflow on its In n8n tab, as the sketch does, with no button of its own', () => {
-    expect(sayOf(canOpen)).toBe(canOpen.said)
-    expect(wordsOnly(canOpen, 'operator')).toBe(true)
-    expect(buttons(draw(canOpen))).toEqual([])
-    expect(n8nTabOf(canOpen)).toBe('/workflows/uc_01JD0?view=n8n')
-    expect(n8nTabOf(noAccess), 'nothing opens for someone who can’t').toBeNull()
-    expect(n8nTabOf({ ...canOpen, use_case_id: null }), 'nor when the words named no one workflow').toBeNull()
-  })
-
-  it('asks the platform to open the workflow and gets the editor address back', async () => {
-    const sent: unknown[] = []
-    const client = { POST: (path: string, init: unknown) => (sent.push([path, init]), Promise.resolve({ data: openedInN8n, response: { ok: true, status: 200 } })) } as unknown as ApiClient
-    const held = await sendOpenInN8n(client, 'uc_01JD0')
-    expect(sent).toEqual([['/api/v1/use-cases/{use_case_id}/open-in-n8n', { params: { path: { use_case_id: 'uc_01JD0' } } }]])
-    expect(held.editor_url).toBe(openedInN8n.editor_url)
+  it('says why, in words only, with no button', () => {
+    expect(sayOf(notHere)).toBe(notHere.said)
+    expect(wordsOnly(notHere, 'operator')).toBe(true)
+    expect(buttons(draw(notHere))).toEqual([])
   })
 })
 
@@ -998,7 +1079,7 @@ describe('the core release check, already on the watchlist', () => {
   const LANGGRAPH = { name: 'LangGraph', software_id: 'sw_01JBW00000000000000000002' }
   const asked = (words: string, mark: PartView['mark'], reason: PartView['reason'] = null): PartView => ({ text: words, mark, reason, note: null, choices: [] })
   const watch = (more: Partial<WatchlistReply> = {}): WatchlistReply => ({ trace_id: null, answer: 'watchlist', word: 'releases', software: 'LangGraph', already_listed: LANGGRAPH, also: null, covers: [], parts: [], ...more })
-  const OWN_TIME: CantRowView = { kind: 'schedule', text: 'Every day at 9am', note: 'The Software watchlist checks all your software together, on one schedule. I can\'t give one software its own time yet.', needs: 'new_tool', system: null, instead: null, unsupported: false }
+  const OWN_TIME: CantRowView = { kind: 'schedule', text: 'Every day at 9am', note: 'The Software watchlist checks all your software together, on one schedule. I can’t give one software its own time yet.', needs: 'new_tool', system: null, instead: null, unsupported: false }
   const EVERY_DAY = 'Every day at 9am, check LangGraph for new releases'
   const everyDay: CantReply = { trace_id: null, answer: 'cant', cant: [OWN_TIME], alternative: watch(), draft_words: EVERY_DAY, parts: [asked('Every day at 9am', 'cant', 'own_time'), asked('check LangGraph for new releases', 'will_do')] }
   const CORE = 'Every Monday, check LangGraph for a new release and create a Jira ticket'
@@ -1108,7 +1189,7 @@ describe('the core release check, already on the watchlist', () => {
       )
     }
     expect(inChat(everyDay)).not.toContain('Build it with any n8n block')
-    const email: CantRowView = { kind: 'where', text: 'email me', note: 'I can\'t send email yet.', needs: 'new_system', system: 'email', instead: null, unsupported: false }
+    const email: CantRowView = { kind: 'where', text: 'email me', note: 'I can’t send email yet.', needs: 'new_system', system: 'email', instead: null, unsupported: false }
     expect(inChat({ ...everyDay, cant: [OWN_TIME, email], parts: [...everyDay.parts, asked('email me', 'cant', 'cant_do')] })).toContain('Build it with any n8n block')
     expect(inChat({ ...everyDay, alternative: watch({ already_listed: null }) }), 'the watch card says it too').not.toContain('Build it with any n8n block')
   })
@@ -1159,7 +1240,7 @@ describe('a can’t a card already names', () => {
   })
 
   it('keeps a time of its own on the card of a software that isn’t watched yet, and off the What I can’t do yet card', () => {
-    const own: CantReply = { trace_id: null, answer: 'cant', cant: [row('every day at 8am', 'The Software watchlist checks all your software together, on one schedule. I can\'t give one software its own time yet.')], alternative: alternative(false), draft_words: null, parts: [crossed('every day at 8am', 'own_time')] }
+    const own: CantReply = { trace_id: null, answer: 'cant', cant: [row('every day at 8am', 'The Software watchlist checks all your software together, on one schedule. I can’t give one software its own time yet.')], alternative: alternative(false), draft_words: null, parts: [crossed('every day at 8am', 'own_time')] }
     expect(buttons(draw(own, { leftovers: true })), 'the card holds the time, never a line above it').toEqual([])
     expect(text(draw(own)), 'while the watchlist isn’t read, the card keeps the cross’s words').toContain('I can’t give one software its own time yet.')
     expect(text(draw(own))).not.toContain('What I can’t do yet')

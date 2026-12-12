@@ -8,7 +8,7 @@ from fastapi import APIRouter, Depends, HTTPException, Request
 
 from platform_api.auth import OPERATORS_ONLY, SIGNED_IN, CurrentPrincipal
 from platform_api.builder.drafted_workflows import NotFound, Refused
-from platform_api.builder.fixes import FixAnswerIn, Fixes, FixView
+from platform_api.builder.fixes import YES_FIRST, FixAnswerIn, Fixes, FixView
 from platform_api.builder.http import operators_only
 from platform_api.shared import Principal, RunId
 from platform_api.wire import error_response
@@ -18,7 +18,7 @@ router = APIRouter(prefix="/api/v1", tags=["builder"])
 ASK_FOR_FIXES = "Only an Operator can ask for a fix. Ask an Operator on the team."
 NO_SUCH_FIX = "No such fix"
 NO_SUCH_RUN = "No such run"
-NOT_HERE = "Fix it for me isn't set up here."
+NOT_HERE = "Fix it for me isn’t set up here."
 
 FixAsker = Annotated[Principal, Depends(operators_only(ASK_FOR_FIXES))]
 
@@ -79,28 +79,51 @@ async def read_a_fix(fix_id: str, principal: CurrentPrincipal, fixes: CurrentFix
 
 
 @router.post(
-    "/fixes/{fix_id}/turn-back-on",
+    "/fixes/{fix_id}/deploy",
     status_code=202,
-    description="Only after an Approver approved the fix's version: tries it with the one real "
-    "test run, which stops at the approval step and writes nothing, and turns the workflow back on "
-    "with it only once that passed. Asking again answers the fix as it stands. A fix an Approver "
-    "said no to stays off.",
+    description="Deploy to live (ADR 0061), once the fix is ready. With the approval switch on, "
+    "one Approver who isn't a party approves it first: whoever asked for the fix, answered its "
+    "question or wrote the stopped version, and the person who pressed. A fix approved before "
+    "Deploy to live needs no new approval. With the switch off, it goes at once. Either way the "
+    "fix goes in beside the version in use, its test run tries it, which writes nothing, and the "
+    "workflow goes back on with it only once that passed. Pressing again while it is on its way "
+    "is refused with where it stands, unless approval was turned off since or a step gave up. "
+    "A fix an Approver said no to never goes live.",
     responses={
         **OPERATORS_ONLY,
         404: error_response(NO_SUCH_FIX),
-        409: error_response("An Approver must approve it first."),
+        409: error_response(YES_FIRST),
         503: error_response(NOT_HERE),
     },
 )
-async def turn_a_fix_back_on(fix_id: str, principal: FixAsker, fixes: CurrentFixes) -> FixView:
-    return _answered(await _here(fixes).turn_back_on(fix_id, principal))
+async def deploy_a_fix(fix_id: str, principal: FixAsker, fixes: CurrentFixes) -> FixView:
+    return _answered(await _here(fixes).deploy(fix_id, principal))
+
+
+@router.post(
+    "/fixes/{fix_id}/discard",
+    description="Discard: drops a fix nobody has decided on yet, as a change's discard does. A "
+    "deploy approval still waiting is withdrawn, so no Approver can approve it, and the fix and "
+    "its deploy keep who discarded it. 409, with words to show, while it is being drafted, once "
+    "an Approver decided on it, or while it is being deployed. Discarding one that is over "
+    "answers it as it is. The workflow stays as it was.",
+    responses={
+        **OPERATORS_ONLY,
+        404: error_response(NO_SUCH_FIX),
+        409: error_response("Why the fix can't be discarded now"),
+        503: error_response(NOT_HERE),
+    },
+)
+async def discard_a_fix(fix_id: str, principal: FixAsker, fixes: CurrentFixes) -> FixView:
+    return _answered(await _here(fixes).discard(fix_id, principal))
 
 
 @router.post(
     "/fixes/{fix_id}/answers",
     description="The answer to the question a handed-back fix asks: the one setting a fix never "
     "changes itself. Code puts it in the stopped version, with no model, and the version it makes "
-    "waits for approval, as any fix does. The person who answers is a party to it.",
+    "goes live only through Deploy to live, as any fix does. The person who answers is a party "
+    "to it.",
     responses={
         **OPERATORS_ONLY,
         404: error_response(NO_SUCH_FIX),

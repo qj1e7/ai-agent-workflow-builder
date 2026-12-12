@@ -1,13 +1,15 @@
 import json
 from pathlib import Path
-from typing import Any, Literal, TypeAliasType, get_args
+from typing import Any, Literal, TypeAliasType, cast, get_args
 
 import pytest
 from pydantic import TypeAdapter
 
-from platform_api.auth import DevUsers
+from platform_api.auth import DevUsers, Me
 from platform_api.builder import TEMPLATES
-from platform_api.builder.drafted_workflows import DraftedWorkflowView, SetUpApprovalView
+from platform_api.builder.changes import ChangeView, WorkflowChangeOut
+from platform_api.builder.drafted_views import DraftAnswerIn, DraftedListView, PlaceChoicesOut
+from platform_api.builder.drafted_workflows import DeployApprovalView, DraftedWorkflowView
 from platform_api.builder.home import HomeOut
 from platform_api.builder.http import SuggestOut, TemplateList, UseCaseView
 from platform_api.builder.models import (
@@ -31,7 +33,6 @@ from platform_api.builder.models import (
     WatchlistOut,
     WatchlistView,
 )
-from platform_api.builder.n8n_http import HoldOut
 from platform_api.builder.n8n_view import RunN8nView, UseCaseN8nView
 from platform_api.builder.planner import (
     AnswerIn,
@@ -40,7 +41,10 @@ from platform_api.builder.planner import (
     PartChecked,
     PlannerReply,
 )
+from platform_api.builder.planner_deploys import PlannerDeployView
+from platform_api.builder.redeploys import DeployAgainView
 from platform_api.builder.simulation_views import UseCaseSimulationView
+from platform_api.builder.team_defaults_http import TeamDefaultIn, TeamDefaultsOut
 from platform_api.monitoring.agent_events import AgentEventPost
 from platform_api.monitoring.events import DeniedReason, WireVerdict, activity_events_adapter
 from platform_api.monitoring.http import TroubleshootingOut
@@ -58,7 +62,6 @@ from platform_api.orchestration.agents import (
     FixAccepted,
     FixStartRequest,
     ModelAccess,
-    ReadReleasesRequest,
     RefineStartRequest,
     ScenarioExplainRequest,
     ScenarioWriteRequest,
@@ -76,7 +79,6 @@ from platform_api.orchestration.agents import (
     find_software_result_adapter,
     github_check_result_adapter,
     model_test_result_adapter,
-    read_releases_result_adapter,
     scenario_explain_result_adapter,
     scenario_write_result_adapter,
     task_result_adapter,
@@ -93,7 +95,6 @@ from platform_api.orchestration.http import (
     RefusalOut,
     StepResponseOut,
     TeamsStubMessages,
-    WorkflowFailureIn,
     run_view_adapter,
 )
 from platform_api.orchestration.people_http import (
@@ -108,17 +109,26 @@ from platform_api.orchestration.people_http import (
     PersonOut,
     SettingsHistoryOut,
 )
-from platform_api.orchestration.runs import FailureReason, Leg, Stage, StepName
+from platform_api.orchestration.runs import FailureReason, Leg, Outcome, Stage, StepName
 from platform_api.orchestration.settings_http import (
+    ApprovalSwitchIn,
+    ApprovalSwitchView,
     ConnectionOut,
     ConnectionsView,
     ModelSettingsView,
     SaveOut,
 )
+from platform_api.orchestration.systems_http import SavedOut as SystemSavedOut
+from platform_api.orchestration.systems_http import (
+    SystemFormOut,
+    SystemIn,
+    SystemOut,
+    SystemsView,
+)
 from platform_api.orchestration.write_actions import DenyReason
 from platform_api.practice_jira.http import MockJiraTicket, MockJiraTickets
 from platform_api.wire import FailureReason as WireFailureReason
-from platform_api.wire import FailureStage
+from platform_api.wire import FailureStage, RunOutcome
 from platform_api.wire import Leg as WireLeg
 from platform_api.wire import StepName as WireStepName
 from tests.support import FIXTURES
@@ -154,19 +164,20 @@ PARSERS: dict[str, TypeAdapter[Any]] = {
     "agent/key-shapes.json": TypeAdapter(
         dict[Literal["shapes", "kept", "secret_name_ends", "code_parameters"], list[str] | str]
     ),
+    "agent/fix-scope.json": TypeAdapter(dict[Literal["may_change"], dict[str, list[str]]]),
     "agent/planner-choose-request.json": TypeAdapter(ChooseRequest),
     "agent/planner-chosen.json": choose_result_adapter,
     "agent/software-find-request.json": TypeAdapter(FindSoftwareRequest),
     "agent/software-found.json": find_software_result_adapter,
     "agent/software-found-by-search.json": find_software_result_adapter,
-    "agent/releases-read-request.json": TypeAdapter(ReadReleasesRequest),
-    "agent/releases-read.json": read_releases_result_adapter,
     "agent/planner-answer-request.json": TypeAdapter(AnswerRequest),
     "agent/planner-answered-card.json": answer_result_adapter,
     "agent/planner-answered-card-24-hour.json": answer_result_adapter,
+    "agent/planner-answered-card-no-step.json": answer_result_adapter,
     "agent/planner-answered-cant.json": answer_result_adapter,
     "agent/planner-answered-watchlist.json": answer_result_adapter,
     "agent/planner-answered-refused.json": answer_result_adapter,
+    "agent/planner-answered-refused-switch.json": answer_result_adapter,
     "agent/planner-answered-edit.json": answer_result_adapter,
     "agent/planner-answered-pause.json": answer_result_adapter,
     "agent/planner-answered-remove.json": answer_result_adapter,
@@ -207,6 +218,8 @@ PARSERS: dict[str, TypeAdapter[Any]] = {
     "approvals/apr_01JB8.bob.json": TypeAdapter(ApprovalView),
     "approvals/apr_01JB8.alice.asked.json": TypeAdapter(ApprovalView),
     "approvals/apr_01JB8.bob.answered.json": TypeAdapter(ApprovalView),
+    "approvals/access_review.bob.json": TypeAdapter(ApprovalView),
+    "approvals/access_review.erin.json": TypeAdapter(ApprovalView),
     "approvals/question.asked.json": TypeAdapter(QuestionView),
     "approvals/question.answered.json": TypeAdapter(QuestionView),
     "approvals/decision.approved.json": TypeAdapter(DecisionOut),
@@ -231,6 +244,8 @@ PARSERS: dict[str, TypeAdapter[Any]] = {
     "planner/answer.watchlist.own_time.json": TypeAdapter(PlannerReply),
     "planner/answer.which_software.json": TypeAdapter(PlannerReply),
     "planner/answer.refused.json": TypeAdapter(PlannerReply),
+    "planner/answer.refused.switch.json": TypeAdapter(PlannerReply),
+    "planner/answer.setup_card.no_step.json": TypeAdapter(PlannerReply),
     "planner/answer.abilities.json": TypeAdapter(PlannerReply),
     "planner/answer.abilities.how_to_start.json": TypeAdapter(PlannerReply),
     "planner/answer.ideas.json": TypeAdapter(PlannerReply),
@@ -271,6 +286,9 @@ PARSERS: dict[str, TypeAdapter[Any]] = {
     "planner/capabilities.json": TypeAdapter(CapabilitiesView),
     "planner/capabilities.trouble.json": TypeAdapter(CapabilitiesView),
     "builder/use-case.paused.json": TypeAdapter(UseCaseView),
+    "builder/use-case.changed-outside.json": TypeAdapter(UseCaseView),
+    "builder/use-case.changed-outside.approval-off.json": TypeAdapter(UseCaseView),
+    "builder/use-case.put-back.json": TypeAdapter(UseCaseView),
     "builder/use-case.held.json": TypeAdapter(UseCaseView),
     "builder/use-case.declined.json": TypeAdapter(UseCaseView),
     "builder/use-case.waiting.json": TypeAdapter(UseCaseView),
@@ -281,7 +299,6 @@ PARSERS: dict[str, TypeAdapter[Any]] = {
     "builder/schedule.in.json": TypeAdapter(UseCaseScheduleIn),
     "builder/undo.in.json": TypeAdapter(UndoIn),
     "builder/use-case.versioned.json": TypeAdapter(UseCaseView),
-    "builder/use-case.open-in-n8n.json": TypeAdapter(UseCaseView),
     "builder/use-case.undone.json": TypeAdapter(UseCaseView),
     "builder/versions.json": TypeAdapter(VersionList),
     "builder/versions.undone.json": TypeAdapter(VersionList),
@@ -289,13 +306,13 @@ PARSERS: dict[str, TypeAdapter[Any]] = {
     "builder/agent-use-case.off.created.json": TypeAdapter(UseCaseCreated),
     "builder/use-case.draft.json": TypeAdapter(UseCaseView),
     "builder/use-case.turned-on.json": TypeAdapter(UseCaseView),
+    "builder/use-case.live-approval-off.json": TypeAdapter(UseCaseView),
     "builder/home.bob.json": TypeAdapter(HomeOut),
     "builder/home.alice.json": TypeAdapter(HomeOut),
     "builder/home.alice.declined-test.json": TypeAdapter(HomeOut),
     "builder/home.alice.question.json": TypeAdapter(HomeOut),
     "builder/home.day-one.json": TypeAdapter(HomeOut),
     "internal/step-responses.json": TypeAdapter(list[StepResponseOut]),
-    "internal/workflow-failure.json": TypeAdapter(WorkflowFailureIn),
     "stubs/dev-users.json": TypeAdapter(DevUsers),
     "stubs/teams-messages.json": TypeAdapter(TeamsStubMessages),
     "stubs/teams-messages.decided.json": TypeAdapter(TeamsStubMessages),
@@ -333,6 +350,26 @@ PARSERS: dict[str, TypeAdapter[Any]] = {
     "settings/save.saved.json": TypeAdapter(SaveOut),
     "settings/save.awaiting_confirmation.json": TypeAdapter(SaveOut),
     "settings/save.too_slow.json": TypeAdapter(SaveOut),
+    "settings/approval.on.carol.json": TypeAdapter(ApprovalSwitchView),
+    "settings/approval.off.bob.json": TypeAdapter(ApprovalSwitchView),
+    "settings/approval.off.carol.json": TypeAdapter(ApprovalSwitchView),
+    "settings/approval.off.in.json": TypeAdapter(ApprovalSwitchIn),
+    "settings/approval.on.in.json": TypeAdapter(ApprovalSwitchIn),
+    "settings/history.approval.json": TypeAdapter(SettingsHistoryOut),
+    "settings/me.approval_off.json": TypeAdapter(Me),
+    "settings/team-defaults.alice.json": TypeAdapter(TeamDefaultsOut),
+    "settings/team-defaults.bob.json": TypeAdapter(TeamDefaultsOut),
+    "settings/team-default.in.json": TypeAdapter(TeamDefaultIn),
+    "settings/team-default.ask.in.json": TypeAdapter(TeamDefaultIn),
+    "settings/systems.alice.json": TypeAdapter(SystemsView),
+    "settings/systems.bob.json": TypeAdapter(SystemsView),
+    "settings/system.form.zendesk.json": TypeAdapter(SystemFormOut),
+    "settings/system.form.postgres.json": TypeAdapter(SystemFormOut),
+    "settings/system.form.pagerduty.json": TypeAdapter(SystemFormOut),
+    "settings/system.in.json": TypeAdapter(SystemIn),
+    "settings/system.saved.json": TypeAdapter(SystemSavedOut),
+    "settings/system.saved.not_available.json": TypeAdapter(SystemSavedOut),
+    "settings/system.not_working.json": TypeAdapter(SystemOut),
     "watchlist/none.json": TypeAdapter(WatchlistOut),
     "watchlist/empty.json": TypeAdapter(WatchlistView),
     "watchlist/statuses.json": TypeAdapter(WatchlistView),
@@ -362,27 +399,97 @@ PARSERS: dict[str, TypeAdapter[Any]] = {
     "people/me-n8n.invited.json": TypeAdapter(MyN8nOut),
     "people/me-n8n.ready.json": TypeAdapter(MyN8nOut),
     "builder/use-case.n8n.json": TypeAdapter(UseCaseN8nView),
-    "builder/use-case.n8n.held.json": TypeAdapter(UseCaseN8nView),
     "builder/use-case.simulation.json": TypeAdapter(UseCaseSimulationView),
-    "builder/opened-in-n8n.json": TypeAdapter(HoldOut),
     "builder/run.n8n.waiting.json": TypeAdapter(RunN8nView),
     "builder/run.n8n.ended.json": TypeAdapter(RunN8nView),
+    **{
+        f"builder/planner-deploy.{state}.json": TypeAdapter(PlannerDeployView)
+        for state in (
+            "ready",
+            "approval-off",
+            "waiting",
+            "deploying",
+            "on",
+            "on-approval-off",
+            "test-failed",
+            "declined",
+            "checks",
+        )
+    },
+    **{
+        f"builder/deploy-again.{state}.json": TypeAdapter(DeployAgainView)
+        for state in (
+            "ready",
+            "approval-off",
+            "waiting",
+            "deploying",
+            "changed-in-n8n",
+            "on",
+            "test-failed",
+            "nothing-moved",
+        )
+    },
     **{
         f"builder/drafted.{state}.json": TypeAdapter(DraftedWorkflowView)
         for state in (
             "drafting",
             "ready",
+            "sandbox-built",
+            "sandbox-open",
+            "sandbox-read-back",
+            "sandbox-refused",
+            "sandbox-unavailable",
             "simulating",
             "simulated",
             "question",
             "in-n8n",
             "not-drafted",
             "waiting",
-            "set-up",
+            "deployed",
+            "deployed-off",
+            "deploying",
+            "approval-off",
+            "waiting-approval-off",
+            "test-failed",
+            "declined",
+            "discarded",
+            "defaults",
+            "defaults-two",
+            "link",
+            "checks",
+            "check-not-found",
         )
     },
-    "builder/setup-approval.bob.json": TypeAdapter(SetUpApprovalView),
-    "builder/setup-approval.carol.json": TypeAdapter(SetUpApprovalView),
+    "builder/drafted.answer.link.json": TypeAdapter(DraftAnswerIn),
+    "builder/place-choices.github_repo.json": TypeAdapter(PlaceChoicesOut),
+    "builder/place-choices.confluence_page.json": TypeAdapter(PlaceChoicesOut),
+    "builder/drafted.list.json": TypeAdapter(DraftedListView),
+    "builder/deploy-approval.bob.json": TypeAdapter(DeployApprovalView),
+    "builder/deploy-approval.change.bob.json": TypeAdapter(DeployApprovalView),
+    "builder/deploy-approval.again.bob.json": TypeAdapter(DeployApprovalView),
+    "builder/workflow-change.json": TypeAdapter(WorkflowChangeOut),
+    "builder/workflow-change.unavailable.json": TypeAdapter(WorkflowChangeOut),
+    **{
+        f"builder/change.{state}.json": TypeAdapter(ChangeView)
+        for state in (
+            "open",
+            "read-back",
+            "checked",
+            "failed-practice",
+            "fix-offered",
+            "fixing",
+            "fixed",
+            "flagged",
+            "checks",
+            "waiting",
+            "approval-off",
+            "deploying-approval-off",
+            "live",
+            "declined",
+        )
+    },
+    "builder/deploy-approval.carol.json": TypeAdapter(DeployApprovalView),
+    "builder/deploy-approval.withdrawn.json": TypeAdapter(DeployApprovalView),
     **{
         f"builder/explain-wording.{path.stem}.json": TypeAdapter(CodeWording)
         for path in GOLDEN.glob("*.json")
@@ -398,6 +505,21 @@ def load(relative: str) -> object:
 @pytest.mark.parametrize("relative", sorted(PARSERS))
 def test_fixture_parses(relative: str):
     PARSERS[relative].validate_python(load(relative))
+
+
+@pytest.mark.parametrize(
+    ("story", "answered"),
+    [
+        ("planner/answer.refused.json", "agent/planner-answered-refused.json"),
+        ("planner/answer.refused.switch.json", "agent/planner-answered-refused-switch.json"),
+    ],
+)
+def test_the_planner_stories_say_the_runtimes_notes(story: str, answered: str):
+    def notes(relative: str) -> set[str]:
+        parts = cast(dict[str, list[dict[str, str | None]]], load(relative))["parts"]
+        return {p["note"] for p in parts if p["note"] is not None}
+
+    assert notes(story) == notes(answered)
 
 
 def test_the_watchlist_sends_the_tag_pattern_the_agent_api_was_recorded_with():
@@ -564,6 +686,7 @@ def test_wire_sets_cover_the_domain_enums():
     assert {s.value for s in Stage} == _literal_values(FailureStage)
     assert {s.value for s in StepName} == _literal_values(WireStepName)
     assert {leg.value for leg in Leg} == _literal_values(WireLeg)
+    assert {o.value for o in Outcome} == _literal_values(RunOutcome)
 
 
 def test_the_schedule_fixtures_show_the_owner_and_the_next_check():
@@ -657,3 +780,30 @@ def test_the_people_fixtures_follow_the_second_person_rule():
     assert dave.pending_approver.confirmation_id == bob.confirmations[0].confirmation_id
     history = SettingsHistoryOut.model_validate(load("settings/history.json"))
     assert (history.changes[0].by, history.changes[0].confirmed_by) == ("alice", "bob")
+
+
+def test_an_ask_with_nothing_proposed_shows_what_it_guards_and_every_item_in_full():
+    """DG-ASK: the Portal draws the access review's approval page from these."""
+    erin = ApprovalView.model_validate(load("approvals/access_review.erin.json"))
+    bob = ApprovalView.model_validate(load("approvals/access_review.bob.json"))
+    assert erin.actions == [] and [s.label for s in erin.steps] == [
+        "Team approver",
+        "Second approver",
+    ]
+    assert [g.block for g in erin.guards if g.changes] == ["Remove from group"]
+    assert erin.you_can_decide and not bob.you_can_decide
+    assert [len(item.fields) for item in erin.read] == [5, 5]
+    assert {f.kind for item in erin.read for f in item.fields} == {"text", "number", "list"}
+    groups = [field for field in erin.read[0].fields if field.name == "memberOf"]
+    assert [f.label for f in erin.read[0].fields] == [
+        "Id",
+        "User principal name",
+        "Display name",
+        "Days since sign in",
+        "Member of",
+    ]
+    assert [[row.label for row in part] for part in groups[0].parts] == [
+        ["Group id", "Display name", "Roles"],
+        ["Group id", "Display name", "Roles"],
+    ], "a list of fields reads as rows, one group per entry, every field kept"
+    assert [f.parts for f in erin.read[1].fields if f.name == "memberOf"] == [[]]

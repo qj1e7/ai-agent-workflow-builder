@@ -68,7 +68,7 @@ export function ToolsTab({ tools: all, ...shared }: { tools: readonly ToolView[]
   const tools = focusTools(all, shared.capabilities)
   return (
     <>
-      <Group title="Tools that change data" sub="Each one waits for approval, every time." tools={tools.filter((tool) => tool.kind === 'write')} {...shared} />
+      <Group title="Tools that change data" sub="A run waits for an Approver only at an Ask an Approver step." tools={tools.filter((tool) => tool.kind === 'write')} {...shared} />
       <Group title="Tools that only read" sub="They never change anything, so they do not need approval." tools={tools.filter((tool) => tool.kind === 'read')} {...shared} />
     </>
   )

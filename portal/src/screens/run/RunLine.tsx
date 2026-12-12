@@ -67,6 +67,12 @@ interface RunLineProps {
   readonly hidden?: ReadonlySet<string>
   /** The step the safety checker added, ringed in its colour. */
   readonly added?: string | null
+  /** The steps of a draft: nothing has run, so the line does not say each step is not reached. */
+  readonly noRun?: boolean
+  /** Steps nothing leads into, such as a block left unconnected in n8n: the line draws no link into them. */
+  readonly unjoined?: ReadonlySet<string>
+  /** A small line that wraps onto more rows in a narrow card rather than scroll sideways, as a drafted card's does. */
+  readonly wraps?: boolean
 }
 
 /** How a run ended, as the one line the page, the panel and the card keep for it. */
@@ -79,7 +85,7 @@ export function SettledLine({ settled }: { settled: Settled }) {
   )
 }
 
-export function RunLine({ stations, arrivedLive, settled, small = false, hidden, added = null }: RunLineProps) {
+export function RunLine({ stations, arrivedLive, settled, small = false, hidden, added = null, noRun = false, unjoined, wraps = false }: RunLineProps) {
   const pauseUnseen = usePauseUnseen()
   const moving = motionAllowed()
   const [replaying, setReplaying] = useState(() => moving && stations.some((station) => station.state === 'err'))
@@ -90,14 +96,14 @@ export function RunLine({ stations, arrivedLive, settled, small = false, hidden,
   }, [replaying])
   const arrived = stations.findIndex((station) => station.key === arrivedLive)
   return (
-    <div className={cx(styles['line'], small ? styles['small'] : styles['large'])}>
+    <div className={cx(styles['line'], small ? styles['small'] : styles['large'], wraps && styles['wraps'])}>
       {/* The steps scroll sideways when the line is too long for its space, so the keyboard can reach them (axe: scrollable-region-focusable). */}
       {/* eslint-disable-next-line jsx-a11y/no-noninteractive-tabindex */}
       <div className={styles['scroll']} tabIndex={0} role="group" aria-label="Steps">
-        <ol className={styles['track']} style={{ '--n': stations.length } as CSSProperties} aria-label="Steps of this run" ref={pauseUnseen}>
+        <ol className={styles['track']} style={{ '--n': stations.length } as CSSProperties} aria-label={noRun ? 'Steps in order' : 'Steps of this run'} ref={pauseUnseen}>
           {stations.map((station, index) => {
             const next = stations[index + 1]
-            const link = next ? LINK_INTO[next.state] : null
+            const link = next && !unjoined?.has(next.key) ? LINK_INTO[next.state] : null
             const grows = link === 'solid' && arrived >= 0 && (index === arrived - 1 || index === arrived - 2)
             const { state } = station
             const StepPicture = STEP_ICON[station.icon]
@@ -137,7 +143,7 @@ export function RunLine({ stations, arrivedLive, settled, small = false, hidden,
                   </span>
                 </span>
                 <span className={styles['label']}>
-                  <span className="visually-hidden">{STEP_STATE_WORDS[state]}</span>
+                  {noRun ? null : <span className="visually-hidden">{STEP_STATE_WORDS[state]}</span>}
                   {station.label}
                 </span>
                 {station.under ? (

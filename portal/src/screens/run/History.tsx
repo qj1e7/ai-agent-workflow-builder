@@ -17,12 +17,14 @@ interface HistoryProps {
 }
 
 /**
- * "Run history (3 steps)", open while the agents work, and folded once the run needs the person or is over, a stopped run included.
+ * "Run history (3 updates)", open while the agents work, and folded once the run needs the person or is over, a stopped run included.
  * The agents' own words stay one more click away, for support, so the AI's report is never read as the check or repeated as a step.
  */
 export function History({ rows, messages, loadedUpTo, open, onToggle, line, listRef }: HistoryProps) {
   const [said, setSaid] = useState(false)
   const listId = useId()
+  // Nothing to list: no heading with a count of 0, which the picture of the steps above it would contradict.
+  if (rows.length === 0 && messages.length === 0 && !line) return null
   return (
     <section className={styles['history']}>
       <details open={open}>
@@ -32,7 +34,7 @@ export function History({ rows, messages, loadedUpTo, open, onToggle, line, list
             onToggle(!open)
           }}
         >
-          Run history ({count(rows.length, 'step')})
+          Run history{rows.length > 0 ? ` (${count(rows.length, 'update')})` : ''}
         </summary>
         <div className={styles['historyBody']}>
           {line}

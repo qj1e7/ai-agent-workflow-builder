@@ -1,32 +1,55 @@
 """A drafted release check (ADR 0051, build steps 6 and 7), as the draft card and the set-up
 approval page read it: drafting, with a question left, ready to send, open in n8n, waiting for a
-yes as Alice and as Bob see it, and set up. Built from the same layout, settings and report code
-the routes use."""
+yes as Alice and as Bob see it, and set up. Its copy in the sandbox n8n (ADR 0058) is built and
+editable, open for editing there, read back by Done as a new revision whose copy it stays, or
+refused after n8n's words went back to the drafter once, or unavailable where there is no sandbox
+n8n, which hides Edit in n8n. Built from the same layout, settings and report code the routes
+use."""
 
 from datetime import UTC, datetime, timedelta
 
+from platform_api.builder.checks_before_deploy import fix_first
+from platform_api.builder.deploys import ASKED_WORDS, TEST_FAILED, never_live
+from platform_api.builder.drafted_sandbox import sent_back_words
 from platform_api.builder.drafted_settings import (
     ANY_APPROVER,
     APPROVERS,
+    TWO_APPROVERS,
     Source,
+    Sources,
+    counted,
     next_question,
     settings_of,
 )
+from platform_api.builder.drafted_views import (
+    CheckView,
+    DeploySystemView,
+    DeployView,
+    DeployWriteView,
+    DraftAnswerIn,
+    DraftChoiceView,
+    DraftedItemView,
+    DraftedListView,
+    DraftedSandboxView,
+    PlaceChoicesOut,
+)
 from platform_api.builder.drafted_workflows import (
+    DISCARDED,
     IN_N8N_NOW,
+    READ_BACK,
     STILL_DRAFTING,
+    DeployApprovalView,
     DraftedApprovalView,
     DraftedInN8nView,
-    DraftedSetUpView,
     DraftedWorkflowView,
-    SetUpApprovalView,
     answer_first,
     report_settings,
     setting_views,
 )
 from platform_api.builder.explain import view_of
 from platform_api.builder.layout import DraftedLayout, lay_out_drafted
-from platform_api.builder.n8n_draft import blocks_of
+from platform_api.builder.models import ApprovalStepView
+from platform_api.builder.n8n_draft import approval_steps, blocks_of
 from platform_api.builder.simulation_views import (
     SimulatedCaseView,
     SimulationState,
@@ -39,9 +62,8 @@ from platform_api.orchestration import (
     DrafterFacts,
     KnownOptions,
     WorkflowPlan,
-    add_yes,
     attach_keys,
-    set_up_link,
+    deploy_link,
     workflow_digest,
 )
 from platform_api.orchestration.agents import FailureNote
@@ -64,17 +86,20 @@ STARTED = datetime(2026, 11, 17, 1, 0, tzinfo=UTC)
 SENT = STARTED + timedelta(minutes=3)
 KNOWN = KnownOptions(
     frozenset(),
-    {"github_releases": frozenset({"langchain-ai/langgraph"})},
     {"jira.create_ticket": frozenset({"MOCK"})},
     {},
     {},
 )
 OPTIONS = DrafterFacts(
-    jira_projects=["MOCK"],
+    jira_projects=["MOCK", "SUP"],
+    jira_writes=["MOCK"],
     repositories=["langchain-ai/langgraph"],
     channels=["#support", "#eng-housekeeping"],
 )
 CAROL = UserId("carol")
+SANDBOX_COPY = "wfSandboxCopy01"
+SANDBOX_EDITOR = "http://sandbox.localhost:5690"
+"""Where people open the sandbox n8n's editor on a laptop (compose.simulation-editor.yaml)."""
 NAMES = {CAROL: "Carol"}
 
 
@@ -120,10 +145,10 @@ def release_check(run_time: str | None) -> WorkflowPlan:
                     "CUSTOM.wabProposeChange",
                     action="jira.create_ticket",
                     place="<<jira_project>>",
-                    title="={{ 'New release ' + $json.tag }}",
-                    subject="={{ $json.tag }}",
+                    title="={{ 'New release ' + $json.id }}",
+                    subject="={{ $json.id }}",
                 ),
-                _block("Ask for approval", "CUSTOM.wabAskForYes"),
+                _block("Ask an Approver", "CUSTOM.wabAskForYes"),
                 _block("Make the ticket", "CUSTOM.wabMakeApprovedChanges"),
             ],
             "wires": [
@@ -131,8 +156,8 @@ def release_check(run_time: str | None) -> WorkflowPlan:
                 for a, e, b, i in (
                     ("Every Monday", "main", "Read new releases", 0),
                     ("Read new releases", "main", "Propose a ticket", 0),
-                    ("Propose a ticket", "main", "Ask for approval", 0),
-                    ("Ask for approval", "Yes", "Make the ticket", 1),
+                    ("Propose a ticket", "main", "Ask an Approver", 0),
+                    ("Ask an Approver", "Yes", "Make the ticket", 1),
                 )
             ],
             "settings": [
@@ -158,22 +183,24 @@ def release_check(run_time: str | None) -> WorkflowPlan:
     )
 
 
-def _drafted(run_time: str | None) -> tuple[WorkflowPlan, dict[str, object]]:
+def drafted_release_check(
+    run_time: str | None, sources: Sources | None = None
+) -> tuple[WorkflowPlan, dict[str, object]]:
     plan = release_check(run_time)
     laid = lay_out_drafted(
         DraftedLayout(
             USE_CASE_ID,
             f"https://portal.example/workflows/{USE_CASE_ID}",
-            plan,
+            counted(plan, sources or {}),
             ERROR_WORKFLOW,
             ZONE,
         ),
         {s.id: s.value for s in plan.settings if s.value is not None},
     )
-    return plan, attach_keys(add_yes(laid, USE_CASE_ID).document, KNOWN.keys)
+    return plan, attach_keys(laid, KNOWN.keys)
 
 
-def _simulation(state: SimulationState, **changes: object) -> SimulationView:
+def simulation(state: SimulationState, **changes: object) -> SimulationView:
     """The newest revision tried on practice systems. Unavailable is where there is no
     simulation n8n, as on Azure today."""
     view = SimulationView(
@@ -188,6 +215,16 @@ def _simulation(state: SimulationState, **changes: object) -> SimulationView:
         can_try_again=False,
     )
     return view.model_copy(update=changes)
+
+
+def _sandbox(**changes: object) -> DraftedSandboxView:
+    """The newest revision's copy in the sandbox n8n. Unavailable is where there is none, as on
+    Azure today."""
+    view = DraftedSandboxView(state="unavailable", workflow_id=None, findings=[], sent_back=False)
+    return view.model_copy(update=changes)
+
+
+N8N_SAYS = 'Could not find property option "every" for the block "Every Monday".'
 
 
 def _case(kind: str, verdict: str, happened: str, note: str | None = None) -> SimulatedCaseView:
@@ -210,14 +247,19 @@ NOT_FOUND_NOTE = note_words(
     FailureNote(scenario="source_not_found", block=READ, kind="stopped", source=READ, detail=None),
     [PlayOut(block=READ, serve="not_found")],
 )
-SIMULATED = _simulation(
+SIMULATED = simulation(
     "done",
     tried=5,
     passed=4,
     cases=[
         _case("happy_path", "passed", REACHED_YES),
         _case("nothing_new", "passed", "It ended with nothing new and proposed nothing."),
-        _case("source_not_found", "failed", "It failed, and n8n names no block.", NOT_FOUND_NOTE),
+        _case(
+            "source_not_found",
+            "failed",
+            "n8n stopped it before any block ran, and gave no reason.",
+            NOT_FOUND_NOTE,
+        ),
         _case("timeout", "not_tried", NOT_PLAYED),
         _case("approver_says_no", "passed", "It ended as Declined, with nothing written."),
         _case("odd_data", "passed", REACHED_YES),
@@ -225,19 +267,50 @@ SIMULATED = _simulation(
 )
 
 
-def _view(run_time: str | None, answered: bool = True, **changes: object) -> DraftedWorkflowView:
-    """Carol's drafted release check. Her words named the run time, or only its day, and she
-    chose who says yes on each run, or hasn't yet."""
-    plan, document = _drafted(run_time)
+def _view(
+    run_time: str | None,
+    answered: bool = True,
+    typed_in_n8n: tuple[str, ...] = (),
+    defaulted: bool = False,
+    linked: bool = False,
+    who: str = ANY_APPROVER,
+    **changes: object,
+) -> DraftedWorkflowView:
+    """Carol's drafted release check, its copy built in the sandbox n8n. Her words named the run
+    time, or only its day, or she typed a setting in the sandbox n8n, and she chose who says yes
+    on each run, or hasn't yet. Or the team's defaults filled the Jira project and who approves
+    (DG14), as any Approver or two, one after the other, at its step (DG15), or she pasted a
+    link to the repository."""
+    plan, document = drafted_release_check(
+        run_time, {APPROVERS: Source(who, "default", None)} if defaulted else None
+    )
+    if defaulted:
+        plan = plan.model_copy(
+            update={
+                "settings": [
+                    s.model_copy(update={"mark": "guessed"}) if s.id == "jira_project" else s
+                    for s in plan.settings
+                ]
+            }
+        )
     sources = {
-        s.id: Source(str(s.value), "words", CAROL) for s in plan.settings if s.mark == "filled"
+        s.id: Source(str(s.value), "n8n" if s.id in typed_in_n8n else "words", CAROL)
+        for s in plan.settings
+        if s.mark == "filled"
     }
-    if answered:
+    if defaulted:
+        sources["jira_project"] = Source("MOCK", "default", None)
+        sources[APPROVERS] = Source(who, "default", None)
+    elif answered:
         sources[APPROVERS] = Source(ANY_APPROVER, "chose", CAROL)
+    if linked:
+        sources["repository"] = Source(
+            "langchain-ai/langgraph", "link", CAROL, "langchain-ai/langgraph"
+        )
     settings = settings_of(plan, sources)
     report = workflow_report(
         Drafted(document, {}, report_settings(settings, CAROL, NAMES)),
-        Team(ERROR_WORKFLOW, ZONE, KNOWN),
+        Team(ERROR_WORKFLOW, ZONE, KNOWN, tell_flow=True),
     )
     needed = report.needs_an_answer
     question = next_question(settings, OPTIONS)
@@ -254,18 +327,25 @@ def _view(run_time: str | None, answered: bool = True, **changes: object) -> Dra
         blocks=blocks_of(document),
         report=view_of(report, USE_CASE_ID, plan.name),
         needed=needed,
-        flags=len(report.flags),
+        risky=report.risky,
+        approval_steps=[
+            ApprovalStepView(write=step.write, kept=step.kept, words=step.words)
+            for step in approval_steps(document)
+        ],
         settings=setting_views(settings, OPTIONS, CAROL, NAMES),
         question=None if question is None else question.id,
         notes=[],
         in_n8n=None,
         can_edit_in_n8n=True,
-        can_send=needed == 0 and not report.flags,
-        why_not_send=answer_first(needed) if needed else None,
+        can_deploy=needed == 0 and not report.stops,
+        can_discard=True,
+        why_not_deploy=answer_first(needed) if needed else None,
         replaced_waiting=False,
         approval=None,
-        set_up=None,
-        simulation=_simulation("waiting") if needed else _simulation("unavailable"),
+        deploy=None,
+        approval_off=False,
+        simulation=simulation("waiting") if needed else simulation("unavailable"),
+        sandbox=_sandbox(state="built", workflow_id=SANDBOX_COPY),
     )
     return view.model_copy(update=changes)
 
@@ -275,7 +355,7 @@ def _approval(status: str, posted: str = "sent") -> DraftedApprovalView:
     return DraftedApprovalView.model_validate(
         {
             "approval_id": APPROVAL_ID,
-            "link": set_up_link(ApprovalId(APPROVAL_ID)),
+            "link": deploy_link(ApprovalId(APPROVAL_ID)),
             "status": status,
             "sent_by": "Carol",
             "sent_at": SENT,
@@ -288,70 +368,203 @@ def _approval(status: str, posted: str = "sent") -> DraftedApprovalView:
     )
 
 
+def _deploy(state: str, approval: str = "asked", words: str | None = None) -> DeployView:
+    approved = state in ("approved", "moved", "tested", "on") and approval == "asked"
+    return DeployView.model_validate(
+        {
+            "deploy_id": DEPLOY_ID,
+            "state": state,
+            "approval": approval,
+            "pressed_by": "Carol",
+            "approved_by": "Bob" if approved else None,
+            "approval_off_by": "Bob" if approval == "off" else None,
+            "use_case_id": USE_CASE_ID
+            if state in ("moved", "tested", "on", "test_failed")
+            else None,
+            "words": words,
+            "stuck": False,
+        }
+    )
+
+
+DEPLOY_ID = "dep_01JDRAFTRELEASE"
+
+
 def drafted_fixtures() -> dict[str, WireModel]:
     ready = _view("monday 09:00")
-    _, document = _drafted("monday 09:00")
+    _, document = drafted_release_check("monday 09:00")
     assert ready.report is not None
     waiting = ready.model_copy(
         update={
             "state": "waiting",
-            "can_send": False,
+            "can_deploy": False,
             "can_edit_in_n8n": False,
-            "why_not_send": "Waiting for an Approver. You can't approve your own draft.",
+            "why_not_deploy": "Waiting for an Approver. You can’t approve your own draft.",
             "approval": _approval("waiting"),
+            "deploy": _deploy("waiting"),
         }
     )
-    set_up = ready.model_copy(
+    deployed = ready.model_copy(
         update={
-            "state": "approved",
-            "can_send": False,
+            "state": "deployed",
+            "can_deploy": False,
+            "can_discard": False,
             "can_edit_in_n8n": False,
-            "why_not_send": "Approved.",
+            "why_not_deploy": "It’s on Workflows now. Change it from there.",
             "approval": _approval("approved"),
-            "set_up": DraftedSetUpView(state="set_up", use_case_id=USE_CASE_ID, words=None),
+            "deploy": _deploy("on"),
+            "sandbox": _sandbox(state="removed"),
         }
     )
-    page = SetUpApprovalView(
+    page = DeployApprovalView(
         approval_id=APPROVAL_ID,
         drafted_id=DRAFTED_ID,
         revision=2,
         name="Release check",
         digest=workflow_digest(document),
         approval=_approval("waiting"),
+        made_by="Carol",
         report=ready.report,
         you_can_decide=True,
         why_not=None,
         decline_reasons=list(DECLINE_REASONS),
-        set_up=None,
+        deploy=_deploy("waiting"),
+        systems=[
+            DeploySystemView(system="GitHub", address="https://api.github.com", account=None),
+            DeploySystemView(
+                system="Jira", address="https://jira.example.test", account="bot@example.test"
+            ),
+        ],
+        writes=[DeployWriteView(block="Make the ticket", asked=True, words=ASKED_WORDS)],
+        after_yes=None,
     )
     return {
         "builder/drafted.drafting.json": ready.model_copy(
             update={
                 "name": None,
                 "state": "drafting",
+                "can_discard": False,
                 "blocks": [],
                 "report": None,
                 "needed": 0,
-                "flags": 0,
+                "risky": 0,
+                "approval_steps": [],
                 "settings": [],
                 "question": None,
                 "can_edit_in_n8n": False,
-                "can_send": False,
-                "why_not_send": STILL_DRAFTING,
+                "can_deploy": False,
+                "why_not_deploy": STILL_DRAFTING,
                 "revision": 1,
                 "made_by": "drafter",
                 "simulation": None,
+                "sandbox": None,
             }
         ),
         "builder/drafted.ready.json": ready,
+        "builder/drafted.sandbox-built.json": ready,
+        "builder/drafted.sandbox-open.json": ready.model_copy(
+            update={
+                "in_n8n": DraftedInN8nView(
+                    by=CAROL,
+                    by_name="Carol",
+                    since=SENT,
+                    revision=2,
+                    editor_url=f"{SANDBOX_EDITOR}/workflow/{SANDBOX_COPY}",
+                ),
+                "can_edit_in_n8n": False,
+                "can_deploy": False,
+                "can_discard": False,
+                "why_not_deploy": IN_N8N_NOW,
+            }
+        ),
+        "builder/drafted.sandbox-read-back.json": _view(
+            "monday 17:00",
+            typed_in_n8n=("run_time",),
+            revision=3,
+            card_revision=3,
+            made_by="n8n",
+            words=READ_BACK,
+            simulation=simulation("running"),
+        ),
+        "builder/drafted.sandbox-refused.json": _view(
+            "monday 09:00",
+            answered=False,
+            revision=2,
+            card_revision=2,
+            words=sent_back_words((N8N_SAYS,)),
+            can_edit_in_n8n=False,
+            sandbox=_sandbox(state="refused", findings=[N8N_SAYS], sent_back=True),
+        ),
+        "builder/drafted.sandbox-unavailable.json": ready.model_copy(
+            update={"can_edit_in_n8n": False, "sandbox": _sandbox()}
+        ),
         "builder/drafted.simulating.json": ready.model_copy(
-            update={"simulation": _simulation("running")}
+            update={"simulation": simulation("running")}
         ),
         "builder/drafted.simulated.json": ready.model_copy(update={"simulation": SIMULATED}),
         "builder/use-case.simulation.json": UseCaseSimulationView(
             use_case_id=USE_CASE_ID, version=1, simulation=SIMULATED
         ),
         "builder/drafted.question.json": _view("monday", answered=False),
+        "builder/drafted.defaults.json": _view("monday 09:00", answered=False, defaulted=True),
+        "builder/drafted.defaults-two.json": _view(
+            "monday 09:00", answered=False, defaulted=True, who=TWO_APPROVERS
+        ),
+        "builder/drafted.link.json": _view("monday 09:00", linked=True),
+        "builder/drafted.checks.json": _view(
+            "monday 09:00",
+            linked=True,
+            can_deploy=False,
+            why_not_deploy=fix_first(1),
+            checks=[
+                CheckView(
+                    state="passed",
+                    words="GitHub repository langchain-ai/langgraph found",
+                    system="GitHub",
+                    system_id=None,
+                    setting="repository",
+                ),
+                CheckView(
+                    state="not_added",
+                    words="Slack isn’t added yet, so the workflow can’t reach it.",
+                    system="Slack",
+                    system_id="slack",
+                    setting=None,
+                ),
+            ],
+        ),
+        "builder/drafted.check-not-found.json": _view(
+            "monday 09:00",
+            can_deploy=False,
+            why_not_deploy=fix_first(1),
+            checks=[
+                CheckView(
+                    state="not_found",
+                    words="GitHub repository langchain-ai/langgraph not found.",
+                    system="GitHub",
+                    system_id=None,
+                    setting="repository",
+                )
+            ],
+        ),
+        "builder/place-choices.github_repo.json": PlaceChoicesOut(
+            kind="github_repo",
+            choices=[
+                DraftChoiceView(value="langchain-ai/langgraph", label="langchain-ai/langgraph"),
+                DraftChoiceView(value="codesparks/ops-runbooks", label="codesparks/ops-runbooks"),
+            ],
+            why_short=None,
+        ),
+        "builder/place-choices.confluence_page.json": PlaceChoicesOut(
+            kind="confluence_page",
+            choices=[DraftChoiceView(value="123456", label="Software inventory")],
+            why_short="Confluence could not list the pages (503).",
+        ),
+        "builder/drafted.answer.link.json": DraftAnswerIn(
+            revision=2,
+            setting="repository",
+            link="https://github.com/langchain-ai/langgraph",
+        ),
         "builder/drafted.in-n8n.json": ready.model_copy(
             update={
                 "in_n8n": DraftedInN8nView(
@@ -362,37 +575,119 @@ def drafted_fixtures() -> dict[str, WireModel]:
                     editor_url="https://n8n.example/workflow/wfDraftEdit01",
                 ),
                 "can_edit_in_n8n": False,
-                "can_send": False,
-                "why_not_send": IN_N8N_NOW,
+                "can_deploy": False,
+                "can_discard": False,
+                "why_not_deploy": IN_N8N_NOW,
             }
         ),
         "builder/drafted.not-drafted.json": ready.model_copy(
             update={
                 "name": None,
                 "state": "not_drafted",
-                "said": "I couldn't draft that.",
+                "can_discard": False,
+                "said": "I couldn’t draft that.",
                 "blocks": [],
                 "report": None,
                 "settings": [],
                 "question": None,
                 "can_edit_in_n8n": False,
-                "can_send": False,
-                "why_not_send": None,
+                "can_deploy": False,
+                "why_not_deploy": None,
                 "revision": 1,
                 "made_by": "drafter",
                 "simulation": None,
+                "sandbox": None,
             }
         ),
         "builder/drafted.waiting.json": waiting,
-        "builder/drafted.set-up.json": set_up,
-        "builder/setup-approval.bob.json": page,
-        "builder/setup-approval.carol.json": page.model_copy(
+        "builder/drafted.discarded.json": waiting.model_copy(
+            update={
+                "state": "discarded",
+                "can_discard": False,
+                "why_not_deploy": DISCARDED,
+                "approval": _approval("withdrawn"),
+            }
+        ),
+        "builder/drafted.list.json": DraftedListView(
+            drafted=[
+                DraftedItemView(
+                    drafted_id="dw_01JDRAFTDIGEST",
+                    use_case_id="uc_01JDRAFTDIGEST",
+                    name="Morning Hacker News digest",
+                    state="draft",
+                    in_n8n=False,
+                    saved_at=SENT + timedelta(minutes=20),
+                    sent_at=None,
+                ),
+                DraftedItemView(
+                    drafted_id=DRAFTED_ID,
+                    use_case_id=USE_CASE_ID,
+                    name="Release check",
+                    state="waiting",
+                    in_n8n=False,
+                    saved_at=STARTED,
+                    sent_at=SENT,
+                ),
+                DraftedItemView(
+                    drafted_id="dw_01JDRAFTLEAVERS",
+                    use_case_id="uc_01JDRAFTLEAVERS",
+                    name="Send leavers to the HR API",
+                    state="declined",
+                    in_n8n=False,
+                    saved_at=STARTED - timedelta(hours=1),
+                    sent_at=None,
+                    declined_by="Bob",
+                    reason="Not needed",
+                ),
+            ]
+        ),
+        "builder/drafted.deployed.json": deployed,
+        "builder/drafted.deployed-off.json": deployed.model_copy(
+            update={"approval": None, "deploy": _deploy("on", "off"), "approval_off": True}
+        ),
+        "builder/drafted.deploying.json": deployed.model_copy(
+            update={
+                "state": "deploying",
+                "why_not_deploy": "It’s being deployed to live now.",
+                "deploy": _deploy("moved"),
+            }
+        ),
+        "builder/drafted.approval-off.json": ready.model_copy(update={"approval_off": True}),
+        "builder/drafted.waiting-approval-off.json": waiting.model_copy(
+            update={"approval_off": True, "can_deploy": True, "why_not_deploy": None}
+        ),
+        "builder/drafted.test-failed.json": ready.model_copy(
+            update={
+                "can_edit_in_n8n": False,
+                "can_discard": False,
+                "approval": _approval("approved"),
+                "deploy": _deploy("test_failed", words=never_live(TEST_FAILED)),
+                "moved_revision": ready.revision,
+            }
+        ),
+        # W16h A2: a declined draft stays a draft, with every way forward.
+        "builder/drafted.declined.json": ready.model_copy(
+            update={
+                "approval": _approval("declined"),
+                "deploy": _deploy("declined", words="Not needed"),
+            }
+        ),
+        "builder/deploy-approval.bob.json": page,
+        "builder/deploy-approval.carol.json": page.model_copy(
             update={
                 "you_can_decide": False,
                 "why_not": (
-                    "You can't approve it. You asked for it, changed it, answered its questions "
+                    "You can’t approve it. You asked for it, changed it, answered its questions "
                     "or sent it."
                 ),
+            }
+        ),
+        "builder/deploy-approval.withdrawn.json": page.model_copy(
+            update={
+                "approval": _approval("withdrawn"),
+                "deploy": _deploy("withdrawn"),
+                "you_can_decide": False,
+                "why_not": "It’s not waiting for approval any more.",
             }
         ),
     }

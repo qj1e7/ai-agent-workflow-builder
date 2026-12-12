@@ -168,7 +168,7 @@ export type PlanView =
   | { readonly kind: 'cannot'; readonly reason: string; readonly missing: readonly string[] }
   | { readonly kind: 'trouble'; readonly message: string }
 
-const INPUT_KINDS: readonly InputKind[] = ['github_repo', 'jira_project', 'text']
+const INPUT_KINDS: readonly InputKind[] = ['github_repo', 'jira_project', 'confluence_page', 'text']
 const PROJECT_IN = /\b(?:project|in)\s+([A-Z][A-Z0-9_]{1,9})\b/
 
 function foundIn(rows: readonly Row[], kind: InputKind): string | null {
@@ -236,6 +236,8 @@ export const valueKey = (agent: number, input: string) => `${agent}:${input}`
 
 /** The Jira project picked on the card for the whole request, kept in `typed` beside each agent's own values. */
 export const JIRA_CHOICE = 'jira_project'
+/** Where the picked project came from: the team's default, or a hand. Absent until something fills it. */
+export const JIRA_SOURCE = 'jira_project_source'
 
 export function valueOf(form: Form, agent: PlanAgent, input: string): string {
   const kind = agent.inputs.find((one) => one.name === input)?.kind
@@ -256,6 +258,18 @@ export function valueOf(form: Form, agent: PlanAgent, input: string): string {
 
 /** The repository picked on the card, or chosen for them by the finder's one clear match. An empty value means Change cleared it. */
 export const REPO_CHOICE = 'github_repo'
+/** The Operator removed the Approval step on the card. It is kept in `typed` so the draft, a resumed card and the built card all say the same. */
+export const STEP_REMOVED = 'approval_step_removed'
+/** '1' when the person pressed Remove the step, and 'words' when their own words asked for no approval. */
+const BY_WORDS = 'words'
+export const stepRemoved = (form: Form): boolean => form.typed[STEP_REMOVED] !== undefined
+export const stepRemovedByWords = (form: Form): boolean => form.typed[STEP_REMOVED] === BY_WORDS
+export function removeStep(form: Form, removed: boolean, byWords = false): Form {
+  const typed = { ...form.typed }
+  if (removed) typed[STEP_REMOVED] = byWords ? BY_WORDS : '1'
+  else delete typed[STEP_REMOVED]
+  return { ...form, typed }
+}
 /** '1' when the software finder filled the repository, so the row can say where it was found. */
 export const REPO_FOUND = 'github_repo_found'
 
@@ -345,11 +359,15 @@ export function normalised(kind: InputKind, value: string): string {
   return kind === 'jira_project' ? text.toUpperCase() : text
 }
 
+// A page is found by its id, the digits after /pages/ in its address (1 to 20, as the platform reads it).
+const PAGE_ID = /^[0-9]{1,20}$/
+
 export function valueProblem(kind: InputKind, value: string): string | null {
   const text = normalised(kind, value)
   if (text === '') return 'Fill this in.'
   if (kind === 'github_repo') return checkRepo(text).ok ? null : 'Write it as owner/name, such as langchain-ai/langgraph.'
   if (kind === 'jira_project') return PROJECT.test(text) ? null : 'Write the project key, such as MOCK.'
+  if (kind === 'confluence_page') return PAGE_ID.test(text) ? null : 'Write the page id, the digits after /pages/ in its address, such as 123456.'
   return text.length <= VALUE_LIMIT && !/[\r\n]/.test(text) ? null : `Write one line of up to ${VALUE_LIMIT} characters.`
 }
 
@@ -519,11 +537,12 @@ const ASK_ROW: Readonly<Record<RowKind, string>> = {
   where: 'Where should the result go?',
 }
 /** What the Then part says about a write: who has to say yes, and where. */
-export const EACH_TICKET_WAITS = 'Each ticket needs an Approver’s approval in Teams.'
+export const EACH_TICKET_WAITS = 'Each ticket needs an Approver’s approval in the Portal, after a notice in Teams.'
 export const ASK_PROJECT = 'Create 1 Jira ticket in which project?'
 /** The label of the box a key is typed in, after Another project. */
 export const PROJECT_BOX = 'Which Jira project should the ticket go in?'
 export const ASK_REPO = 'Which repository should I watch?'
+export const PAGE_HINT = 'The page’s id, the digits after /pages/ in its address.'
 export const REPO_HINT = 'The public repository to watch, as owner/name.'
 export const ASK_DAYS = 'Your words don’t say how many days. Change which tickets it finds to say.'
 
@@ -551,10 +570,10 @@ function timeQuestion(form: Form): Question {
   return { kind: 'when', field: 'at', words: hour === null ? 'At what time?' : `At ${orList(choices.map((choice) => choice.label))}?`, choices }
 }
 
-/** The name of another workflow like one they have: the next number after it, so no two share a name. */
-export function secondName(name: string): string {
-  const numbered = /^(.*\S) (\d+)$/.exec(name.trim())
-  return numbered ? `${numbered[1] ?? ''} ${String(Number(numbered[2]) + 1)}` : `${name.trim()} 2`
+const ASK_INPUT: Readonly<Partial<Record<InputKind, string>>> = {
+  jira_project: ASK_PROJECT,
+  github_repo: 'Which GitHub repository should it read?',
+  confluence_page: 'Which Confluence page should it read?',
 }
 
 /** Every value an agent needs that no part of the card holds yet: a project or a repository is a button question, anything else a line. */
@@ -564,7 +583,7 @@ function inputQuestions(form: Form, plan: PlanView | null, projects: readonly st
     agent.inputs.flatMap((input): Question[] => {
       if (valueProblem(input.kind, valueOf(form, agent, input.name)) === null) return []
       if ((input.kind === 'jira_project' && skip.jira) || (input.kind === 'github_repo' && skip.repo)) return []
-      const words = input.kind === 'jira_project' ? ASK_PROJECT : input.kind === 'github_repo' ? 'Which GitHub repository should it read?' : `What should the ${lowerFirst(input.name)} be?`
+      const words = ASK_INPUT[input.kind] ?? `What should the ${lowerFirst(input.name)} be?`
       return [{ kind: 'input', agent: agent.index, input: input.name, words, ...(input.kind === 'jira_project' ? { choices: projects } : {}) }]
     }),
   )
@@ -589,6 +608,7 @@ export const isChosenProject = (row: Row, form: Form): boolean => row.kind === '
 
 /** Change on a picked project: the part about where the result goes is asked again, and nothing is guessed. */
 export function clearProject(form: Form): Form {
+  form = { ...form, typed: { ...form.typed, [JIRA_SOURCE]: 'hand' } }
   const rows = form.rows.map((row): Row => (isChosenProject(row, form) ? { kind: 'where', text: '', state: 'missing', note: null, planner: null } : row))
   const typed = { ...form.typed }
   delete typed[JIRA_CHOICE]
@@ -601,7 +621,20 @@ export function chooseProject(form: Form, key: string): Form {
     if (row.kind !== 'where' || row.state !== 'missing') return row
     return { kind: 'where', text: `In the ${key} project`, state: 'edited', note: null, planner: row.planner ?? { text: row.text, state: 'missing', note: row.note } }
   })
-  return { ...form, rows, typed: { ...form.typed, [JIRA_CHOICE]: key } }
+  return { ...form, rows, typed: { ...form.typed, [JIRA_CHOICE]: key, [JIRA_SOURCE]: 'hand' } }
+}
+
+export const FROM_TEAM_DEFAULT = 'From your team’s defaults.'
+export const isDefaultProject = (form: Form): boolean => form.typed[JIRA_SOURCE] === 'default' && form.typed[JIRA_CHOICE] !== undefined
+
+/**
+ * The team's Jira project, as a guess the card shows and Change can undo. It fills once, when the plan writes a ticket and the
+ * project is one the platform may use. A project picked or cleared by hand is never overwritten.
+ */
+export function fillProjectDefault(form: Form, plan: PlanView | null, projects: readonly string[], team: string | null): Form {
+  if (team === null || !projects.includes(team) || form.typed[JIRA_SOURCE] !== undefined || !hasTicketWrite(plan)) return form
+  const chosen = chooseProject(form, team)
+  return { ...chosen, typed: { ...chosen.typed, [JIRA_SOURCE]: 'default' } }
 }
 
 /**
@@ -723,7 +756,8 @@ export function checkedRows(form: Form): Checked[] {
   })
 }
 
-export function createBody(form: Form, plan: PlanView, savedDrafts: Readonly<Record<number, string>>): CreateAgentUseCase {
+/** `askBeforeWrites` false is the Operator removing the Approval step on the set-up card: the layout then has no Ask an Approver before its write. */
+export function createBody(form: Form, plan: PlanView, savedDrafts: Readonly<Record<number, string>>, askBeforeWrites = true): CreateAgentUseCase {
   const agents = plan.kind === 'agents' ? plan.agents : []
   return {
     name: nameOf(form, plan),
@@ -734,7 +768,7 @@ export function createBody(form: Form, plan: PlanView, savedDrafts: Readonly<Rec
     })),
     schedule: scheduleOf(form.when),
     left_out: leftOutOf(form),
-    on: false,
+    ask_before_writes: askBeforeWrites,
   }
 }
 
@@ -779,7 +813,7 @@ export interface SetUpDone {
  * Set up: saves each drafted agent once, then the workflow as a draft that isn't on yet (ADR 0044), then drops the card's saved
  * draft, since the workflow now holds what it said. A failure keeps the agents it saved, so the next press reuses them.
  */
-export async function setUp(form: Form, plan: PlanView, draftId: string | null, cards: Map<string, string>, calls: SetUpCalls): Promise<SetUpDone> {
+export async function setUp(form: Form, plan: PlanView, draftId: string | null, cards: Map<string, string>, calls: SetUpCalls, askBeforeWrites = true): Promise<SetUpDone> {
   const task = taskWithoutSchedule(form.rows)
   const saved: Record<number, string> = {}
   for (const agent of plan.kind === 'agents' ? plan.agents : []) {
@@ -789,7 +823,7 @@ export async function setUp(form: Form, plan: PlanView, draftId: string | null, 
     cards.set(key, id)
     saved[agent.index] = id
   }
-  const made = await calls.create(createBody(form, plan, saved))
+  const made = await calls.create(createBody(form, plan, saved, askBeforeWrites))
   const draftKept = draftId !== null && (await calls.deleteDraft(draftId).then(() => false, () => true))
   return { useCaseId: made.use_case_id, draftKept }
 }
@@ -844,7 +878,7 @@ const REASONS: readonly unknown[] = Object.keys({
   one_time: true,
   one_frequency: true,
   own_time: true,
-  skip_approval: true,
+  own_work: true,
   with_a_yes: true,
   needs_the_rest: true,
   how_many_days: true,
@@ -1015,8 +1049,8 @@ export function leftWords({ choices }: Left): string {
   return other === undefined ? '' : (NOT_QUESTIONS[other] ?? '')
 }
 
-/** The one main button: Turn on. A part it can't do is crossed on the card, so the button needn't change its name. */
-export const setUpWords = (): string => 'Turn on'
+/** The one main button: Set it up, which lays the workflow out as a Draft. Deploy to live comes after. A part it can't do is crossed on the card, so the button needn't change its name. */
+export const setUpWords = (): string => 'Set it up'
 
 /** “Pick 1 more to finish”, shown in place of the main button while a question is open. Null when none is. */
 export function answerFirst({ choices }: Left): string | null {

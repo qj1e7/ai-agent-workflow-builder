@@ -14,13 +14,12 @@ import bobHome from '../../../../contracts/fixtures/builder/home.bob.json'
 import questionHome from '../../../../contracts/fixtures/builder/home.alice.question.json'
 import declinedHome from '../../../../contracts/fixtures/builder/home.alice.declined-test.json'
 import capabilities from '../../../../contracts/fixtures/planner/capabilities.json'
-import setupCardFixture from '../../../../contracts/fixtures/planner/answer.setup_card.json'
-import { cardFrom, draftContent } from '../home/card'
 import draftsFixture from '../../../../contracts/fixtures/builder/drafts.json'
 import peopleList from '../../../../contracts/fixtures/people/list.json'
-import type { DraftView, HomeOut, Me, PersonOut, ReplyView, TeamRequestView, UnderstoodRowView, UseCaseView } from '../../api/types'
+import type { DraftedItemView, DraftView, HomeOut, Me, PersonOut, ReplyView, TeamRequestView, UseCaseView } from '../../api/types'
+import { EVERY_BLOCK_WORKS } from './n8nChange'
+import { BUILT_THERE } from './sandboxChange'
 import type { LastRun } from './workflow'
-import type { MadeInN8nView } from '../../api/madeInN8nQueries'
 import { needsTotal, pinnedOf } from '../home/home'
 
 const ALICE: Me = { id: 'alice', display: 'Alice', roles: ['operator', 'approver'] }
@@ -45,11 +44,11 @@ interface Setup {
   readonly state?: unknown
   readonly home?: HomeOut
   readonly drafts?: DraftView[]
+  /** The drafted workflows not set up yet that the person described, as GET /api/v1/drafted-workflows lists them. */
+  readonly drafted?: DraftedItemView[]
   readonly request?: { readonly id: string; readonly data?: TeamRequestView | Error }
   /** The page to open. Home reads the same Needs you, so a test can compare the two. */
   readonly path?: string
-  /** What the platform answers for workflows made in n8n that wait to be set up. */
-  readonly made?: MadeInN8nView[]
   /** The watchlist's workflow id, when there is a watchlist. */
   readonly watchlistId?: string
 }
@@ -62,7 +61,7 @@ const asSeenBy = (me: Me, useCase: UseCaseView): UseCaseView =>
       ? { ...useCase, needs_you: me.id === 'alice' ? 'stopped' : null, last_run: { ...useCase.last_run, you_can_open: me.id === 'alice' } } // Only Alice started the stopped run.
       : useCase
 
-function render({ me = ALICE, useCases = [STOPPED_BUGS, WAITING_WATCHLIST, LANGGRAPH], state, home, drafts, request, path = '/workflows', made, watchlistId }: Setup = {}): string {
+function render({ me = ALICE, useCases = [STOPPED_BUGS, WAITING_WATCHLIST, LANGGRAPH], state, home, drafts, drafted, request, path = '/workflows', watchlistId }: Setup = {}): string {
   const session = createDevSession(null)
   const scope = session.cacheScope()
   const queryClient = new QueryClient({ defaultOptions: { queries: { retryOnMount: false } } })
@@ -73,7 +72,7 @@ function render({ me = ALICE, useCases = [STOPPED_BUGS, WAITING_WATCHLIST, LANGG
   queryClient.setQueryData(['watchlist', scope], { software: [], ...(watchlistId ? { use_case_id: watchlistId } : {}) })
   if (home) queryClient.setQueryData(['home', scope], home)
   if (drafts) queryClient.setQueryData(['drafts', scope], drafts)
-  if (made) queryClient.setQueryData(['made-in-n8n', scope], made)
+  if (drafted) queryClient.setQueryData(['drafted', scope, 'list', null], drafted)
   if (request?.data instanceof Error) queryClient.getQueryCache().build(queryClient, { queryKey: ['team-request', scope, request.id] }).setState({ status: 'error', error: request.data, fetchStatus: 'idle' })
   else if (request?.data) queryClient.setQueryData(['team-request', scope, request.id], request.data)
   if (useCases instanceof Error) queryClient.getQueryCache().build(queryClient, { queryKey: ['use-cases', scope] }).setState({ status: 'error', error: useCases, fetchStatus: 'idle' })
@@ -139,9 +138,9 @@ describe('the Workflows list', () => {
   })
 
   it('says why a run n8n would not start stopped, and when it last stopped, as the run and Needs you do', () => {
-    const noStart = { at: '2026-11-04T04:06:57Z', what_happened: "The workflow has no Start from the Portal block, so the Portal couldn't start it." }
+    const noStart = { at: '2026-11-04T04:06:57Z', what_happened: "The workflow has no Start from the Portal block, so the Portal couldn’t start it." }
     const html = render({ useCases: [{ ...BUGS, schedule: { day: 'every_day', at: '03:05', time_zone: 'Asia/Singapore', owner_name: null, held: null }, last_run: lr({ state: 'failed', at: '2026-11-02T06:53:05Z', reason: 'DispatchFailed', stop: noStart }) }] })
-    expect(rowText(html, 'uc_bugs')).toContain("Last run Today 12:06 The workflow has no Start from the Portal block, so the Portal couldn't start it When Daily 3:05")
+    expect(rowText(html, 'uc_bugs')).toContain("Last run Today 12:06 The workflow has no Start from the Portal block, so the Portal couldn’t start it When Daily 3:05")
   })
 
   it('says no schedule and no runs yet for a workflow that never ran, with only the On or Paused pill', () => {
@@ -470,9 +469,9 @@ describe('the rest of the page under Needs you', () => {
   const HOME = aliceHome as HomeOut
   const DRAFTS = draftsFixture.drafts as DraftView[]
 
-  it('come in order: Needs you, All workflows with its drafts after the workflows, Following up', () => {
+  it('come in order: Needs you, All workflows, Following up', () => {
     const html = mainOf(render({ home: HOME, drafts: DRAFTS }))
-    const at = ['>Needs you</h2>', 'aria-labelledby="all-workflows-h"', 'data-workflow-id="', 'data-draft="', 'data-section="following"'].map((marker) => html.indexOf(marker))
+    const at = ['>Needs you</h2>', 'aria-labelledby="all-workflows-h"', 'data-workflow-id="', 'data-section="following"'].map((marker) => html.indexOf(marker))
     expect(at.every((index) => index >= 0)).toBe(true)
     expect(at).toEqual([...at].sort((a, b) => a - b))
   })
@@ -481,26 +480,46 @@ describe('the rest of the page under Needs you', () => {
     expect(mainOf(render({ home: HOME }))).not.toContain('Waiting on others')
   })
 
-  it('lists a draft under All workflows as a row like a workflow’s, with the pill Draft, one link that opens it in the chat, where its card has Discard', () => {
-    const html = mainOf(render({ home: HOME, drafts: DRAFTS }))
-    const draft = /<li[^>]*data-draft="drf-7f3a2c"[\s\S]*?<\/li>/.exec(html)?.[0] ?? ''
-    expect(text(draft)).toBe('Draft Nudge stale tickets Only your words are saved. Last saved Today, 14:24.')
-    expect(draft).toMatch(/<a[^>]*href="\/\?draft=drf-7f3a2c"/)
-    expect(draft).not.toContain('<button')
-    expect(html.indexOf('data-draft=')).toBeGreaterThan(html.indexOf('aria-label="Workflows"'))
+  it('I5: lists no Planner card that is not set up, so its rows are the workflows the rail counts', () => {
+    const one = { ...HOME, workflows: 1 }
+    const html = mainOf(render({ home: one, useCases: [LANGGRAPH], drafts: DRAFTS }))
+    expect(DRAFTS.length, 'the fixture has saved cards to leave out').toBeGreaterThan(0)
+    expect(html).not.toContain('data-draft=')
+    expect(html).not.toContain('?draft=')
+    expect([...html.matchAll(/<li[^>]*data-workflow-id="/g)], 'one row, as the rail’s count of 1').toHaveLength(one.workflows)
   })
 
-
-  it('gives a saved card’s draft the reason setupLeft gives, the same words as the card’s footer', () => {
-    const card = cardFrom('Weekly summary', setupCardFixture.rows as UnderstoodRowView[], 'Every Friday, sum up the closed tickets')
-    const saved: DraftView = { ...(DRAFTS[0] as DraftView), step: null, content: draftContent(card, null) }
-    const html = mainOf(render({ home: HOME, drafts: [saved] }))
-    expect(text(html)).toContain('Needs when it runs and the Planner to choose the agents. Last saved')
-    expect(text(html)).not.toContain('Step ')
+  it('I5: shows Nothing here yet when the only unfinished things are Planner cards, which stay in the Home chat', () => {
+    const html = mainOf(render({ home: HOME, useCases: [], drafts: DRAFTS }))
+    expect(text(html)).toContain('Nothing here yet')
+    expect(html).not.toContain('data-draft=')
   })
 
-  it('shows no draft without drafts, and none to an Approver who is not an Operator', () => {
-    expect(render({ home: HOME, drafts: [] })).not.toContain('data-draft=')
+  it('lists a drafted workflow not set up yet as a row whose one link opens its card in the chat, with the card’s own pill and where it stands', () => {
+    const unsent: DraftedItemView = { drafted_id: 'dw_01', use_case_id: 'uc_dw01', name: 'Weekly LangGraph releases to Teams', state: 'draft', in_n8n: false, saved_at: '2026-11-04T06:24:00Z', sent_at: null }
+    const sent: DraftedItemView = { ...unsent, drafted_id: 'dw_02', use_case_id: 'uc_dw02', name: 'Morning Hacker News digest', state: 'waiting', sent_at: '2026-11-04T06:30:00Z' }
+    const declined: DraftedItemView = { ...unsent, drafted_id: 'dw_03', use_case_id: 'uc_dw03', name: 'Weekly closed tickets digest', state: 'declined', declined_by: 'Bob', reason: 'Not needed' }
+    const open: DraftedItemView = { ...unsent, drafted_id: 'dw_04', use_case_id: 'uc_dw04', name: 'Patch notes digest', in_n8n: true }
+    const html = mainOf(render({ home: HOME, drafted: [unsent, sent, declined, open] }))
+    const row = (id: string) => new RegExp(`<li[^>]*data-drafted="${id}"[\\s\\S]*?</li>`).exec(html)?.[0] ?? ''
+    expect(text(row('dw_01'))).toBe('Draft Weekly LangGraph releases to Teams Last saved Today, 14:24.')
+    expect(row('dw_01')).toMatch(/<a[^>]*href="\/\?drafted=dw_01"/)
+    expect(row('dw_01')).not.toContain('<button')
+    expect(text(row('dw_02'))).toBe('Waiting for approval Morning Hacker News digest Sent for approval Today, 14:30.')
+    expect(text(row('dw_03')), 'a declined draft is still a Draft (W16h A2)').toBe('Draft Weekly closed tickets digest Bob declined it: Not needed.')
+    expect(text(row('dw_04'))).toBe('In n8n Patch notes digest Last saved Today, 14:24.')
+    expect(html.indexOf('data-drafted=')).toBeGreaterThan(html.indexOf('aria-label="Workflows"'))
+  })
+
+  it('shows a drafted workflow instead of Nothing here yet when it is the only one', () => {
+    const only: DraftedItemView = { drafted_id: 'dw_01', use_case_id: 'uc_dw01', name: null, state: 'drafting', in_n8n: false, saved_at: '2026-11-04T06:24:00Z', sent_at: null }
+    const html = mainOf(render({ home: HOME, useCases: [], drafted: [only] }))
+    expect(text(html)).not.toContain('Nothing here yet')
+    expect(html).toContain('data-drafted="dw_01"')
+    expect(render({ me: BOB, home: bobHome as HomeOut, drafted: [only] })).not.toContain('data-drafted=')
+  })
+
+  it('shows no Planner card to an Approver who is not an Operator either', () => {
     expect(render({ me: BOB, home: bobHome as HomeOut, drafts: DRAFTS })).not.toContain('data-draft=')
   })
 
@@ -612,66 +631,19 @@ describe('a request opened by its link', () => {
   })
 })
 
-describe('workflows made in n8n, for someone with n8n access', () => {
+describe('Build it in the sandbox', () => {
   const MAINTAINER: Me = { ...CAROL, n8n_access: true }
-  const SAFE: MadeInN8nView = { workflow_id: 'wf7', name: 'Morning check', made_by: 'carol', published: true, grade: 'safe', findings: [], fixed_for_you: [], set_up_notes: [], can_set_up: true, why_not: null }
-  const NO_YES: MadeInN8nView = { ...SAFE, workflow_id: 'wf8', name: 'Quick fix', published: false, grade: 'writes_refused', findings: ['"Create ticket" can run without a yes.'], can_set_up: false, why_not: 'Fix it in n8n first. It isn’t published there, and only a workflow that passes the check can be turned on.' }
-  const madeRow = (html: string, id: string) => new RegExp(`<li[^>]*data-made-in-n8n="${id}"[\\s\\S]*?</li>`).exec(html)?.[0] ?? ''
+  const sectionOf = (html: string) => /<section[^>]*data-section="build-in-sandbox"[\s\S]*?<\/section>/.exec(html)?.[0] ?? ''
 
-  it('lists each one as the plan says it, with who made it, its grade in words and Set up', () => {
-    const html = render({ me: MAINTAINER, made: [SAFE] })
-    const row = madeRow(html, 'wf7')
-    expect(text(row)).toContain('Morning check is in n8n but not registered')
-    expect(text(row)).toContain('Made in n8n by Carol. Safe: every change waits for approval. Published in n8n, so it runs once set up.')
-    expect(row).toMatch(/data-tone="ok"[^>]*>Safe<\/span>/)
-    expect(labelsOf(row, 'Set up')).toHaveLength(1)
-    expect(mainOf(html)).toMatch(/<h2[^>]*>Made in n8n<\/h2>/)
+  it('is one button that opens the sandbox in a new tab, with the lines that say what it starts and that every block works', () => {
+    const section = sectionOf(render({ me: MAINTAINER }))
+    expect(section.match(/<button\b/g)).toHaveLength(1)
+    expect(text(section)).toContain('Build it in the sandbox (opens in a new tab)')
+    expect(text(section)).toContain(`${BUILT_THERE} ${EVERY_BLOCK_WORKS}`)
+    expect(text(section)).not.toContain('until an Approver says yes')
   })
 
-  it('names what to fix, and offers no Set up for a draft that fails the check', () => {
-    const row = madeRow(render({ me: MAINTAINER, made: [NO_YES] }), 'wf8')
-    expect(text(row).replaceAll('&quot;', '"')).toContain('Writes refused: "Create ticket" can run without a yes. Fix it in n8n first.')
-    expect(row).toMatch(/data-tone="bad"[^>]*>Writes refused<\/span>/)
-    expect(labelsOf(row, 'Set up')).toHaveLength(0)
-  })
-
-  it('says what set up puts right, which is never its maker’s job', () => {
-    const fixed = ['sends its failures to the platform’s error workflow', 'runs it on Singapore time', 'adds Start from the Portal for Run now']
-    const row = madeRow(render({ me: MAINTAINER, made: [{ ...SAFE, fixed_for_you: fixed }] }), 'wf7')
-    expect(text(row)).toContain(
-      'Safe: every change waits for approval. Set up also sends its failures to the platform’s error workflow, runs it on Singapore time and adds Start from the Portal for Run now. Published in n8n, so it runs once set up.',
-    )
-  })
-
-  it('says what set up drops, or can’t add, before anyone presses it', () => {
-    const notes = ['Set up starts from the published version, so changes saved in n8n since then are dropped.']
-    const row = madeRow(render({ me: MAINTAINER, made: [{ ...SAFE, fixed_for_you: ['keeps its test runs'], set_up_notes: notes }] }), 'wf7')
-    expect(text(row)).toContain(`Set up also keeps its test runs. ${notes[0]} Published in n8n, so it runs once set up.`)
-  })
-
-  it('names every finding that is left, not only the first', () => {
-    const findings = ['"Read" reads a place the platform does not allow.', '"Schedule Trigger" leaves its hour or minute for n8n to pick.']
-    const row = madeRow(render({ me: MAINTAINER, made: [{ ...SAFE, grade: 'needs_a_fix', findings }] }), 'wf7')
-    expect(text(row).replaceAll('&quot;', '"')).toContain(`Needs a fix: ${findings.join(' ')}`)
-    const writes = ['"Create ticket" can run without a yes.', '"Close ticket" can run without a yes.']
-    const refused = madeRow(render({ me: MAINTAINER, made: [{ ...SAFE, grade: 'writes_refused', findings: writes }] }), 'wf7')
-    expect(text(refused).replaceAll('&quot;', '"')).toContain(`Writes refused: ${writes.join(' ')}`)
-  })
-
-  it('says a safe one that is not published is set up as a draft', () => {
-    const row = madeRow(render({ me: MAINTAINER, made: [{ ...SAFE, published: false }] }), 'wf7')
-    expect(text(row)).toContain('It is set up as a draft, since it isn’t published in n8n.')
-  })
-
-  it('shows nothing of it to anyone without n8n access', () => {
-    for (const me of [CAROL, BOB]) {
-      const html = render({ me, made: [SAFE] })
-      expect(html).not.toContain('data-made-in-n8n')
-      expect(html).not.toContain('>Made in n8n<')
-    }
-  })
-
-  it('shows nothing while none waits', () => {
-    expect(render({ me: MAINTAINER, made: [] })).not.toContain('>Made in n8n<')
+  it('is not drawn for anyone who can’t edit in the sandbox n8n here, so nobody sees it where there is no sandbox', () => {
+    for (const me of [CAROL, BOB, { ...BOB, n8n_access: true }]) expect(render({ me })).not.toContain('data-section="build-in-sandbox"')
   })
 })

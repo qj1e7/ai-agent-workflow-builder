@@ -37,6 +37,20 @@ The copier checks the copy every 5 seconds, even when nothing new is logged. If 
 
 At each start, the emulator's own start script upgrades its packages from packages.microsoft.com (`tdnf distro-sync`). That needs the internet, which DevNet does not have. It also writes about 585 MB into the container, and it means the image digest no longer pins what runs. So compose points packages.microsoft.com at 127.0.0.1 for the `cosmos` service (`extra_hosts`). The upgrade then finds nothing to do, and the emulator runs exactly the pinned image. CI's emulator gets the same mapping.
 
+## Upgrading to DG13 (builder 0044)
+
+Builder migration 0044 describes Jira again on every deploy record that names it, now that Jira has two identities: Jira, where our reads and n8n's Jira blocks go, and "Jira, for approved changes", the `JIRA_` account. It keeps every other system at the place the record named. [ADR 0061](../docs/adr/0061-the-only-approval-is-at-deploy-to-live-and-an-approval-switch-in-settings-can-turn-it-off.md) has the full note.
+
+- Don't change `JIRA_` or `N8N_KEY_` settings in the same restart as this upgrade.
+- First check the keys an Operator added for Jira or GitHub, which our reads use since DG13. Remove or accept each row:
+
+  ```sh
+  docker compose -f deploy/compose.yaml exec postgres psql -U postgres -d platform -c \
+    "SELECT system, address FROM orchestration.system_keys WHERE source = 'operator' AND system IN ('jira', 'github')"
+  ```
+
+- A deploy that waited for an Approver at the upgrade stays off. Press Deploy to live again.
+
 ## The simulation n8n
 
 The simulation n8n (ADR 0054) is a second n8n where a workflow version will be tried against mock systems before its test run. `compose.simulation.yaml` runs it as a stack of its own, never as part of the platform's:
@@ -46,7 +60,7 @@ The simulation n8n (ADR 0054) is a second n8n where a workflow version will be t
 - the simulation gateway, which our blocks there call in place of platform-api;
 - mock GitHub, and mock Slack under the name `slack.com`, as in `compose.e2e.yaml`.
 
-Every network in it is internal and nothing publishes a port, so nothing in it reaches the internet, the host or the platform's stack. The gateway also sits on `link`, a network that only platform-api joins, and only when you link the two stacks (below). The platform's n8n can never reach the gateway.
+Every network in it is internal and nothing publishes a port, unless you open the sandbox n8n's editor (below), so nothing in it reaches the internet, the host or the platform's stack. The gateway also sits on `link`, a network that only platform-api joins, and only when you link the two stacks (below). The platform's n8n can never reach the gateway.
 
 ```sh
 scripts/simulation.sh up      # makes up every key, starts it and waits for bootstrap
@@ -70,9 +84,11 @@ It holds only the simulation's node key and start secret, the simulation n8n's o
 
 The simulation's driver uses four more routes, each signed with the simulation's start secret. `POST /simulation/v1/simulations` runs a whole simulation (ADR 0054, section 5): it takes a workflow version, and scenarios or none, which runs code's six templates, and recorded samples, which it scrubs first. It runs each scenario on a copy of its own, steers mock GitHub for it, grades it from the gateway's record and n8n's, then deletes the copy and sets mock GitHub back. It answers each verdict in plain words, what no scenario reached and what was not tried. `POST /simulation/v1/copies` takes a workflow version and makes its copy in the simulation n8n (ADR 0054, section 4): n8n's own GitHub and Slack blocks get mock keys that point at the mocks, Teams, Outlook, Gmail and (until a mock Jira runs here) Jira get pinned output, and a block the class file doesn't turn on is refused, with nothing made. It answers how each block runs, and lists the pinned ones as not tried. `POST /simulation/v1/starts` takes a workflow id and a scenario and answers the start item for n8n's run by hand. `GET /simulation/v1/runs/{nonce}` answers that run's record for the grader: each call in order, what was proposed, what Ask for a yes got, and how much the write would have made. The signature is in the module's docstring. `scripts/simulation_drive.py` uses all four, from inside the gateway's container. Its caller deletes a copy `/copies` made, as the drive does.
 
-The simulation n8n's own environment holds the start secret too, because Start from the Portal checks a start with it. A workflow there can't read it: n8n keeps expressions from reading its environment, Code runs in the task runner, which holds none of n8n's settings, and the copies route refuses HTTP Request and Code.
+The builder uses nine more routes for drafts built in the sandbox n8n (ADR 0058, decision 3 and points 1 to 3 and 7). They are signed with their own secret, `SANDBOX_ROUTES_SECRET`, which only platform-api and the gateway hold, never the sandbox n8n or its task runner, as people sign in to its editor. Each refuses the start secret and the node key, and a gateway without the secret refuses them all. Each draft route names the copy's owner and the revision's digest. The owner is an opaque key the caller names, such as `drafted:<drafted_id>`, in lower-case letters, a colon, and up to 64 letters, digits, `_` or `-`. Two drafted workflows with the same plan share a digest, so the gateway keeps copies by owner and digest and acts only on the owner's own copy. `POST /simulation/v1/drafts/{owner}/{digest}` takes the revision's document and makes its copy for editing, once for each owner and digest: it keeps every block n8n loads, drops every key reference and the platform's settings, takes no pinned output, and is never run. The gateway reads it back and compares it with the revision in sandbox form, and removes it when n8n kept something else. `GET` and `DELETE /simulation/v1/drafts/{owner}/{digest}` read it as n8n holds it now and remove it. `GET` and `DELETE /simulation/v1/drafts/{owner}/{digest}/copies/{workflow_id}` do the same for the copy the builder kept, by its id, so they still work after the gateway restarts and no copy is left behind. `POST /simulation/v1/drafts/{owner}/{digest}/move` moves it into an Operator's own space for Edit in n8n. When the Operator presses Done, the builder keeps what they made as a new revision, and `POST /simulation/v1/drafts/{owner}/{digest}` with `adopt` changes their copy in place to that revision, so each drafted workflow keeps one copy. `POST /simulation/v1/drafts/{owner}/{digest}/copies/{workflow_id}/return` then moves it back to the gateway's own space, so the Operator can't keep changing a copy the platform no longer tracks. No route reads, adopts, moves or removes a workflow the gateway knows as another owner's copy. `POST /simulation/v1/accounts` makes an Operator's member account by email, or answers the one there with n8n's password link while it waits, and `POST /simulation/v1/accounts/end` ends it. The gateway keeps which copy and account it made in memory. When the sandbox n8n restarts, each is made again the next time it is asked for. No new network or port comes with them.
 
-platform-api drives the gateway only when `SIMULATION_URL` and `SIMULATION_START_SECRET` are set (ADR 0054, PR 7). Then it tries each drafted revision with nothing still needed, and the drafted card shows the result. `SIMULATION_MODEL=on` lets the model write the cases and explain each failure, which are paid calls, so it stays off until the team lead sets a budget. With it on and a model connected, an Operator can also press Refine it on a drafted card whose Check failed a case or reached no case at a block (ADR 0054, section 7). A refinement has a fix's caps: $2 in the runtime, and 3 Scenario writer calls and 4 explainer calls in platform-api. Only a stack linked to the simulation sets the first two (below). Anywhere else the card says simulation isn't available here.
+The simulation n8n's own environment holds the start secret too, because Start from the Portal checks a start with it. A workflow there can't read it: n8n keeps expressions from reading its environment, Code runs in the task runner, which holds none of n8n's settings, and the copies route refuses HTTP Request and Code. A draft's copy keeps them, but nothing runs it. A probe of what a person in the editor can read found none of the stack's secrets, and no way to the draft or account routes ([the evidence](../docs/evidence/2026-12-03-sandbox-editor-isolation/README.md)).
+
+platform-api drives the gateway only when `SIMULATION_URL` and `SIMULATION_START_SECRET` are set (ADR 0054, PR 7). Then it tries each drafted revision with nothing still needed, and the drafted card shows the result. `SIMULATION_MODEL=on` lets the model write the cases and explain each failure, which are paid calls, so it stays off until the team lead sets a budget. Set it in `deploy/.env`. With it on and a model connected, an Operator can also press Refine it on a drafted card whose Check failed a case or reached no case at a block (ADR 0054, section 7), and Fix it for me on a change whose practice cases failed (ADR 0055, amended 9 Dec). A refinement has a fix's caps: $2 in the runtime, and 3 Scenario writer calls and 4 explainer calls in platform-api. Only a stack linked to the simulation sets the first two (below). Anywhere else the card says simulation isn't available here.
 
 `FIX_MODEL=on` lets an Operator ask for Fix it for me on a stopped run (ADR 0055). Each fix makes paid calls, so it stays off until the team lead sets a budget. The cap has two parts. In the agent runtime, the coordinator counts every call it makes, with the AI troubleshooter's and the Fix drafter's, and stops the fix at $2. It also counts each call it asks platform-api to make at that call's most. In platform-api, each fix may ask the Scenario writer 3 times, once for its first cases and twice to reach blocks no case reached, and the explainer at most 4 times, whatever the runtime says. A fix proves its change on the simulation, so it needs the stack linked to the simulation too.
 
@@ -85,13 +101,13 @@ platform-api drives the gateway only when `SIMULATION_URL` and `SIMULATION_START
 On a laptop and in CI, platform-api can drive the gateway, so the Check card shows a real result, such as "Tried 6 cases on practice systems: 6 passed." (ADR 0054, "What the link chose"). Azure stays unlinked.
 
 - The simulation makes `link`, its network for the gateway alone. `compose.simulation-link.yaml` joins platform-api to it, gives platform-api `SIMULATION_URL=http://simulation-gateway:8600`, and changes nothing else. The platform's n8n, PostgreSQL and agent runtime never join it, and the simulation n8n never leaves its own networks.
-- The start secret is the one value both stacks hold. `deploy/make-env.sh` adds `SIMULATION_START_SECRET` to `deploy/.env`, 64 characters long. The link file gives it to platform-api, and `SIM_LINK=<platform's project> scripts/simulation.sh up` gives the same value to the simulation n8n and the gateway. Nothing prints it. platform-api and the gateway refuse to start with a start secret shorter than 32 characters.
-- `SIMULATION_MODEL` stays off, so code's six templates run and no model is asked.
+- The start secret and the sandbox routes' secret are the values both stacks hold. `deploy/make-env.sh` adds `SIMULATION_START_SECRET` and `SANDBOX_ROUTES_SECRET` to `deploy/.env`, 64 characters each. The link file gives both to platform-api, and `SIM_LINK=<platform's project> scripts/simulation.sh up` gives the start secret to the simulation n8n and the gateway, and the sandbox routes' secret to the gateway alone. Nothing prints them. platform-api and the gateway refuse either one shorter than 32 characters, and the two being the same.
+- `SIMULATION_MODEL` stays off unless `deploy/.env` turns it on, so code's six templates run and no model is asked.
 
 To link the team lead's `wab` stack, run these from the checkout it runs from, once this change is in that checkout:
 
 ```sh
-deploy/make-env.sh                         # adds SIMULATION_START_SECRET to deploy/.env, once
+deploy/make-env.sh                         # adds the two shared secrets to deploy/.env, once
 SIM_LINK=wab scripts/simulation.sh up      # starts wab-sim, with the link wab-sim_link
 docker compose -p wab -f deploy/compose.yaml -f deploy/compose.simulation-link.yaml \
   up --detach --no-deps --build platform-api
@@ -111,6 +127,26 @@ With `SIM_LINK` set, `check` adds `--platform`. From inside the simulation n8n i
 
 `E2E_SIMULATION=on scripts/e2e.sh` does all of this on stacks of its own, as the `simulation-link` CI job runs it: it starts the simulation, then the platform with the link file, drafts the release check with the mock model, waits for the card's result, runs the check on both stacks, and removes both, the platform first.
 
+### The sandbox n8n's editor
+
+To run this checkout locally with the sandbox and its editor, use `scripts/local-up.sh` (`--dry-run` prints the steps, `--check-env` only checks `deploy/.env`). It does the three commands below and more. First it refuses to start anything unless `deploy/.env` holds `SIMULATION_START_SECRET` and `SANDBOX_ROUTES_SECRET` (32 characters or more, and different), a `SANDBOX_EDITOR_URL` that platform-api accepts, and `N8N_MCP_AUTH_TOKEN` when `DRAFTER_KNOWLEDGE_URL` is set. `deploy/make-env.sh` writes `SANDBOX_EDITOR_URL=http://sandbox.localhost:5690` and fills it in an old `.env` that holds it blank. Then it starts the stack, links platform-api, runs `scripts/simulation.sh check`, and fails when a smoke check misses: the Portal and `/healthz` answer 200, the editor answers 200 at `/signin` and 421 for a wrong Host, platform-api holds the same `SANDBOX_EDITOR_URL` as `deploy/.env`, and, with knowledge on, the agent runtime holds `DRAFTER_KNOWLEDGE_URL` and n8n-mcp's telemetry is off. It ends by listing which Operators can edit in the sandbox, and says to give an Operator n8n access on Settings, People when none can. platform-api also logs a warning at start when `SIMULATION_URL` is set and `SANDBOX_EDITOR_URL` is empty.
+
+People edit drafts in the sandbox n8n, never in the platform's (ADR 0058, decision 3). On a laptop its editor opens on one port, at its own host name:
+
+```sh
+# In deploy/.env, set SANDBOX_EDITOR_URL=http://sandbox.localhost:5690
+SIM_LINK=wab SIM_EDITOR_PORT=5690 scripts/simulation.sh up
+docker compose -p wab -f deploy/compose.yaml -f deploy/compose.simulation-link.yaml \
+  up --detach --no-deps --build platform-api
+```
+
+- `SIM_EDITOR_PORT` lays `compose.simulation-editor.yaml` over the stack. Without it the sandbox publishes no port. CI's `simulation` job opens it, so its check covers it.
+- Open it at `http://sandbox.localhost:5690`. Browsers send a host name's cookies whatever the port, so the editor has a name of its own, and the real n8n's sign-in, for `localhost` or `127.0.0.1`, never reaches it. n8n 2.42.6 can't rename its sign-in cookie (`n8n-auth`), so the name is what keeps the two apart. Don't change it to `localhost` or an address, and if anyone overrides the host name, don't open the sandbox editor and the real n8n in one browser profile. platform-api refuses a `SANDBOX_EDITOR_URL` at `localhost` or an IP address.
+- Docker publishes no port from an internal network, so a small forwarder, the `editor` service, sits on the sandbox's network and on one of its own, published on 127.0.0.1 alone. It runs platform-api's image with only `platform_api.orchestration.sandbox_editor`, holds no setting, and takes one checked request per connection: Host must be `sandbox.localhost:<port>` (421 otherwise), an Origin its own (403), the path's first part one the editor needs (404 otherwise, so n8n's webhooks, forms, MCP and public API are never reached from a browser), and anything it can't read is 400. The sandbox n8n stays on its internal networks and reaches nothing outside its stack.
+- Settings shows each Operator with n8n access their account there. Asking makes it through the gateway, by their email, and the password link is sealed in `orchestration.sandbox_accounts` and shown at `SANDBOX_EDITOR_URL`. An account whose person loses access is ended within 15 seconds. `SANDBOX_EDITOR_URL` needs `SIMULATION_URL` and `SETTINGS_ENCRYPTION_KEY`.
+- Where no sandbox editor is linked, as on Azure today, nobody edits in n8n, and Settings says so.
+- Nobody edits a draft or a live workflow in the platform's own n8n, and only the platform's own account works there (ADR 0058, decision 5). The platform makes no staff account there and opens no workflow there for anyone. What staff access left from before, a workflow held in someone's space or a staff account, is taken back and ended at start and each minute after by `platform_api/legacy_n8n_drain.py`, which logs "the legacy n8n drain has nothing left" and stops once it is done.
+
 ## Langfuse
 
 The agent runtime traces each Planner turn and agent task in Langfuse, which we host ourselves (ADR 0050). Langfuse is off by default, behind the `langfuse` profile. Its images are about 2.6 GB on disk, and the profile peaked at 3.3 GiB of memory beside the stack's 1.3 GiB, so check `docker system df` first.
@@ -128,3 +164,21 @@ docker compose -f deploy/compose.yaml --profile langfuse up --build --wait
 - ClickHouse is capped at 1.5 GiB and uses `langfuse/clickhouse.xml`. The Azure VM uses the same cap and file, and `infra/scripts/check-langfuse-images.sh` fails when the VM's images or this file differ from here.
 - Telemetry to Langfuse is off. Langfuse's update check, a GitHub badge and onboarding videos still reach the internet.
 - `docker compose -f deploy/compose.yaml --profile langfuse down -v` deletes the traces with the rest.
+
+## n8n-mcp for the workflow drafter
+
+The workflow drafter may read n8n's community templates and block docs through n8n-mcp's knowledge tools (ADR 0060). It is off by default, behind the `knowledge` profile.
+
+```sh
+deploy/make-env.sh                       # adds N8N_MCP_AUTH_TOKEN to an old .env
+# In deploy/.env, set DRAFTER_KNOWLEDGE_URL=http://n8n-mcp:3000/mcp
+docker compose -f deploy/compose.yaml --profile knowledge up --build --wait
+```
+
+- The drafter keeps its own three tools until `DRAFTER_KNOWLEDGE_URL` is set. The token follows it, so the agent runtime gets both or neither.
+- `n8n-mcp` runs our image, `wab/n8n-mcp`, in HTTP mode with telemetry off, no n8n address and no key. `DISABLED_TOOLS` turns off every tool but the seven knowledge tools, and it answers only with the token.
+- `deploy/n8n-mcp/Dockerfile` rebuilds n8n-mcp's database from the blocks of our pinned n8n, so it gives the drafter the block versions our n8n runs. `scripts/check-n8n-mcp-matches.sh` fails when the two disagree, and CI runs it. The agent runtime also keeps the knowledge tools off when n8n-mcp gives other versions of a few blocks than its catalogue.
+- It sits on the `knowledge` network alone with the agent runtime. The network is internal, so it has no way out, and nothing publishes its port.
+- Its file system is read-only. The image's start script copies its database of about 45 MB into a memory-backed folder at each start.
+- A knowledge call that fails or takes over 10 seconds comes back to the drafter as "Not used", and the draft goes on with our catalogue.
+- Azure doesn't run it yet.

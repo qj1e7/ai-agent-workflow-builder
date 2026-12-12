@@ -1,6 +1,6 @@
-import { useContext, useEffect, useState, type ReactNode } from 'react'
+import { useContext, useState, type ReactNode } from 'react'
 import { Link } from '../../ui/Link'
-import type { AbilitiesReply, N8nReply, CantReply, CantRowView, CapabilitiesView, FreeReply, OfflineReply, PartReply, PartView, PauseReply, PlannerReply, QuestionReply, ResumeReply, SetupCardReply, SwitchChoice, WatchlistReply, WatchlistView, WatchPart } from '../../api/types'
+import type { AbilitiesReply, CantReply, CantRowView, CapabilitiesView, FreeReply, OfflineReply, PartReply, PartView, PauseReply, PlannerReply, QuestionReply, ResumeReply, SetupCardReply, SwitchChoice, WatchlistReply, WatchlistView, WatchPart } from '../../api/types'
 import { useErrorWords } from '../../api/context'
 import { useCapabilities } from '../../api/plannerQueries'
 import { useMoveWorkflow } from '../../api/workflowQueries'
@@ -10,24 +10,21 @@ import { Pill } from '../../ui/Pill'
 import { Card, CardFold } from '../../ui/Card'
 import { OpenButton } from '../../ui/OpenItem'
 import { useWatchlist } from '../../api/queries'
-import { sentenceFor, softwarePath, stateOf } from '../software/software'
-import { upgradeTicketWords } from '../workflows/workflow'
-import { ChangedInN8nAnswer } from './ChangedCard'
+import { sentenceFor, softwarePath, stateOf, upgradeTicketWords } from '../software/software'
 import { AskTheTeam } from './AskTheTeam'
 import { useAsker } from './asker'
-import { cantLines, capabilityCard, notCheckingWords, offerLabel, oneLine, ownTimeOffer, questionActions, refusalNext, SAY_ANOTHER_WAY, START_LEAD, startingPoints, startSteps, stateWords, switchedSay, unwatchedSay, watchChoice, watchlistRunsWords, watchlistSwitchNote, type Asker, type WatchChoice } from './answers'
-import { cardFrom, upperFirst } from './card'
+import { cantLines, capabilityCard, cardWords, notCheckingWords, offerLabel, oneLine, ownTimeOffer, questionActions, refusalNext, SAY_ANOTHER_WAY, START_LEAD, startingPoints, startSteps, stateWords, switchedSay, unwatchedSay, watchChoice, watchlistRunsWords, watchlistSwitchNote, type Asker, type WatchChoice } from './answers'
+import { cardFrom, removeStep, upperFirst } from './card'
 import { asksOnCard, cantOnCard, crossesInstead, crossesOnCard, followedNothing, isOwnTime, onlyOwnTime, ownTimeOnCard } from './parts'
 import { PartsList, type Part } from './PartsList'
 import { SetupCard, type CardStart } from './SetupCard'
-import { AskPlanner, CardLive, NewestAnswer, useMainButton } from './primary'
-import { CardMemoryContext } from './cardMemory'
-import { useChatNavigate } from '../../ui/fromChat'
+import { AskPlanner, NewestAnswer, useMainButton } from './primary'
 import { AddToWatchlist, WhichSoftware } from './WatchlistCard'
 import { SoftwareActions } from './WatchlistActions'
 import { ExplainAnswer } from '../explain/ExplainAnswer'
 import { RemoveSoftwareAnswer } from './RemoveSoftware'
 import { AnyBlockLink } from '../drafted/AnyBlockLink'
+import { HandsOver } from './handOver'
 import { DraftedCard } from '../drafted/DraftedCard'
 import partsStyles from './PartsList.module.css'
 import styles from './Planner.module.css'
@@ -54,8 +51,9 @@ function partsOf(reply: SetupCardReply | PartReply): readonly PartView[] {
 const withCrosses = <T extends PlannerReply>(inner: T, outer: PlannerReply, keep: (part: PartView) => boolean): T => ({ ...inner, parts: outer.parts.filter(keep) })
 
 /** A set-up card from the Planner’s rows and parts. The person’s own words go with it, so a saved draft keeps them. */
-function startOf(reply: SetupCardReply | PartReply, typed: string): CardStart {
-  return { form: cardFrom(reply.name, reply.rows, typed, partsOf(reply)), plan: null, draftId: null, similar: reply.similar }
+export function startOf(reply: SetupCardReply | PartReply, typed: string, offered = false): CardStart {
+  const form = cardFrom(reply.name, reply.rows, typed, partsOf(reply))
+  return { form: reply.ask_before_writes === false ? removeStep(form, true, true) : form, plan: null, draftId: null, similar: reply.similar, offered }
 }
 
 /** A set-up card, and a part answer as one: what it can’t do is a cross on the card itself, with Ask the team. */
@@ -68,7 +66,7 @@ export function SetupCardAnswer({ reply, typed, anyBlock }: { reply: SetupCardRe
  * platform won’t do gets Ask the team, so no can’t is ever bare (ADR 0047): the team can still hear that someone needs it.
  */
 function OneLineCant({ row, typed }: { row: CantRowView; typed: string }) {
-  const why = row.unsupported ? 'It won\'t do this' : 'It can\'t do this yet'
+  const why = row.unsupported ? 'It won’t do this' : 'It can’t do this yet'
   return (
     <Card title={row.note.replace(/\.$/, '')} foot={<AskTheTeam capability={row.system ?? row.text} starter={`I asked the Planner for: ${typed}\n\n${why}: ${row.text}`} />}>
       <p className="muted">{row.instead}</p>
@@ -86,7 +84,7 @@ export function CantAnswer({ reply, typed }: { reply: CantReply; typed: string }
   // A time of its own is said on the watched software's card, or above software not watched yet, so never on this card too.
   const named = reply.cant.filter((row) => row.needs !== null && !isOwnTime(reply, row))
   const rows = cantLines(named.filter((row) => !oneLine(row)))
-  const card = alternative?.answer === 'setup_card' ? <SetupCard start={startOf(withCrosses(alternative, reply, crossesInstead), typed)} /> : null
+  const card = alternative?.answer === 'setup_card' ? <SetupCard start={startOf(withCrosses(alternative, reply, crossesInstead), typed, true)} /> : null
   const watch = alternative?.answer === 'watchlist' ? <WatchlistAnswer reply={withCrosses(alternative, reply, asksOnCard)} typed={typed} ownTime={ownTimeOnCard(reply)} /> : null
   // With no can’t of its own, the card would be empty: the clauses it didn’t follow are drawn above it.
   if (named.length === 0) return card ?? watch
@@ -101,7 +99,7 @@ export function CantAnswer({ reply, typed }: { reply: CantReply; typed: string }
           foot={
             <AskTheTeam
               capability={reply.cant.find((row) => row.system && !oneLine(row))?.system ?? rows[0]?.text ?? 'something new'}
-              starter={`I asked the Planner for: ${typed}\n\nIt can't do this yet: ${rows.map((line) => line.text).join('; ')}`}
+              starter={`I asked the Planner for: ${typed}\n\nIt can’t do this yet: ${rows.map((line) => line.text).join('; ')}`}
               secondary={alternative !== null}
             />
           }
@@ -246,7 +244,7 @@ function WatchCard({ name, choice, parts, operator }: { name: string; choice: Wa
 function coveredParts(covers: readonly WatchPart[], view: WatchlistView | null | undefined): Part[] {
   if (!view) return []
   return covers.flatMap((covered): Part[] => {
-    if (covered === 'ticket') return [{ key: 'Then', mark: 'ok', label: 'Then', body: upperFirst(upgradeTicketWords(view.ticket_project)) }]
+    if (covered === 'ticket') return [{ key: 'Then', mark: 'ok', label: 'Then', body: upperFirst(upgradeTicketWords(view.ticket_project, true)) }]
     if (!view.schedule) return []
     const stopped = notCheckingWords(view)
     return [{ key: 'When', mark: stopped === null ? 'ok' : 'no', label: 'When', body: stopped ?? upperFirst(watchlistRunsWords(view.schedule)) }]
@@ -284,32 +282,53 @@ function RestOfRequest({ reply, typed }: { reply: WatchlistReply | SetupCardRepl
 const NO_PAGE: Page = { ask: () => undefined, edit: () => undefined, box: () => undefined }
 
 function RefusedAnswer({ reply, typed, page }: { reply: Extract<PlannerReply, { answer: 'refused' }>; typed: string; page: Page }) {
+  // Once one button is used the card keeps its words and loses both, as the watch card does after its choice.
+  const [used, setUsed] = useState(false)
+  return <RefusedCard reply={reply} typed={typed} page={page} used={used} onUse={() => setUsed(true)} />
+}
+
+export function RefusedCard({ reply, typed, page, used, onUse }: { reply: Extract<PlannerReply, { answer: 'refused' }>; typed: string; page: Page; used: boolean; onUse: () => void }) {
   // Someone who isn't an Operator sets nothing up, so the refusal offers them no set-up with a yes. Their main button is the request
   // to open, drawn under the card.
   const operator = useAsker() === 'operator'
   const { rest } = operator ? refusalNext(reply) : { rest: null }
   const newest = useMainButton()
   const main = operator ? newest : 'secondary'
+  // The crossed part above says who changes the approval switch and where, so no card says it again.
+  if (reply.reason === 'approval_switch') return null
   return (
     <Card
       title="How approvals work"
       actions={
-        <>
-          {rest ? (
-            <Button variant={main} onClick={() => page.ask(rest)}>
-              Set it up with approval
+        used ? undefined : (
+          <>
+            {rest ? (
+              <Button
+                variant={main}
+                onClick={() => {
+                  onUse()
+                  page.ask(rest)
+                }}
+              >
+                Set up the rest
+              </Button>
+            ) : null}
+            <Button
+              variant={rest ? 'secondary' : main}
+              onClick={() => {
+                onUse()
+                page.edit(typed)
+              }}
+            >
+              Say it another way
             </Button>
-          ) : null}
-          <Button variant={rest ? 'secondary' : main} onClick={() => page.edit(typed)}>
-            Say it another way
-          </Button>
-        </>
+          </>
+        )
       }
     >
       <p>
-        You asked me to skip approval: <q>{reply.said}</q>.
+        You can’t approve your own work. You wrote <q>{reply.said}</q>.
       </p>
-      <p>Any Approver on your team except you decides on your requests, in Teams. Nobody approves their own work, and nothing approves itself.</p>
       <CardFold summary="Details">
         <p className="muted">{SAY_ANOTHER_WAY}</p>
       </CardFold>
@@ -415,7 +434,7 @@ function NotLoaded({ list, failed, loading }: NotLoadedProps) {
   )
 }
 
-/** What I can do, in the registry’s short words with the platform’s state of each, or how to start when that was asked, or that it followed none of the request. */
+/** What I can do, the lines How it works lists with the platform’s state of each, or how to start when that was asked, or that it followed none of the request. */
 function AbilitiesAnswer({ reply, typed, page }: { reply: AbilitiesReply; typed: string; page: Page }) {
   const asker = useAsker()
   const nothing = followedNothing(reply)
@@ -425,7 +444,7 @@ function AbilitiesAnswer({ reply, typed, page }: { reply: AbilitiesReply; typed:
   if (!capabilities.data) return <NotLoaded list={capabilities} failed="I couldn’t load what I can do just now." loading="Loading what I can do" />
   if (reply.how_to_start) return <HowToStart view={capabilities.data} page={page} />
   const { can, notYet } = capabilityCard(capabilities.data)
-  return <WhatICanDo lines={can.map((entry) => ({ key: entry.id, text: entry.short, state: stateWords(entry) }))} notYet={notYet} />
+  return <WhatICanDo lines={can.map((entry) => ({ key: entry.id, text: cardWords(entry), state: stateWords(entry) }))} notYet={notYet} />
 }
 
 const MOST_CHOICES = 5
@@ -496,8 +515,17 @@ function IdeasAnswer({ page }: { page: Page }) {
   )
 }
 
+/** The page each fallback starter opens. A starter always opens one, so none is drawn without its button (walk, 12 Dec 2026). */
+const STARTER_PAGES: Readonly<Record<OfflineReply['starters'][number]['opens'], { readonly to: string; readonly label: string }>> = {
+  software_watchlist: { to: '/software', label: 'Open the Software watchlist' },
+}
+
+/** The one button to Settings, AI model: Connect a model only while none is, and a check of the one that refuses its calls. A slow or a failed answer needs nothing there. */
+const MODEL_BUTTON: Partial<Record<OfflineReply['why'], string>> = { no_model: 'Connect a model', model_refused: 'Check the AI model' }
+
 export function OfflineAnswer({ reply }: { reply: OfflineReply }) {
   const main = useMainButton()
+  const button = MODEL_BUTTON[reply.why]
   return (
     <>
       <ul className={styles['starters']}>
@@ -507,15 +535,17 @@ export function OfflineAnswer({ reply }: { reply: OfflineReply }) {
               <b>{starter.name}</b>
               <span className={styles['note']}>{starter.what}</span>
             </div>
-            {starter.opens === 'software_watchlist' ? <ButtonLink to="/software">Open the Software watchlist</ButtonLink> : null}
+            <ButtonLink to={STARTER_PAGES[starter.opens].to}>{STARTER_PAGES[starter.opens].label}</ButtonLink>
           </li>
         ))}
       </ul>
-      <div className={styles['buttons']}>
-        <ButtonLink variant={main} to="/settings?tab=model">
-          Connect a model
-        </ButtonLink>
-      </div>
+      {button ? (
+        <div className={styles['buttons']}>
+          <ButtonLink variant={main} to="/settings?tab=model">
+            {button}
+          </ButtonLink>
+        </div>
+      ) : null}
     </>
   )
 }
@@ -598,52 +628,39 @@ function Dismissable({ children }: { children: (never: () => void) => ReactNode 
   return gone ? <p className="muted">All right, never mind.</p> : children(() => setGone(true))
 }
 
-/** Where the Planner's n8n answer opens: the workflow's page on its In n8n tab, or nowhere when it named none it may open. */
-export function n8nTabOf(reply: N8nReply): string | null {
-  return reply.can_open && reply.use_case_id !== null ? `/workflows/${reply.use_case_id}?view=n8n` : null
-}
-
-/** The sketch's "Here it is in n8n.": the newest such answer opens its workflow's In n8n tab, once. Coming back to the chat never opens it again. */
-function N8nAnswer({ reply }: { reply: N8nReply }) {
-  const memory = useContext(CardMemoryContext)
-  const newest = useContext(CardLive)
-  const go = useChatNavigate()
-  const to = n8nTabOf(reply)
-  useEffect(() => {
-    if (to === null || !newest || memory.beside.kept()) return
-    memory.beside.keep(true)
-    go(to)
-  }, [to, newest, memory, go])
-  return null
-}
-
 interface AnswerProps {
   readonly reply: PlannerReply
   readonly typed: string
   readonly page: Page
   readonly focus?: string | null
+  /** When the person sent what this answers, so a draft it started counts its time from the press. */
+  readonly pressed?: number | null
 }
 
 /** The body of one Planner answer, past its sentence. The state answers are in StateAnswers, and the edit card draws its own sentence. */
-export function Answer({ reply, typed, page, focus = null }: AnswerProps) {
+export function Answer({ reply, typed, page, focus = null, pressed = null }: AnswerProps) {
   const asker = useAsker()
   switch (reply.answer) {
     case 'setup_card':
       return (
-        <>
+        <HandsOver>
           {/* A question the rest's card asks, as how many days, is never asked on this card too. */}
           <SetupCardAnswer reply={reply.also ? withCrosses(reply, reply, (part) => !asksOnCard(part)) : reply} typed={typed} anyBlock={<AnyBlockLink words={reply.draft_words} />} />
           <RestOfRequest reply={reply} typed={typed} />
-        </>
+        </HandsOver>
       )
     case 'part':
-      return <SetupCardAnswer reply={reply} typed={typed} anyBlock={<AnyBlockLink words={reply.draft_words} />} />
+      return (
+        <HandsOver>
+          <SetupCardAnswer reply={reply} typed={typed} anyBlock={<AnyBlockLink words={reply.draft_words} />} />
+        </HandsOver>
+      )
     case 'cant':
       return (
-        <>
+        <HandsOver>
           <CantAnswer reply={reply} typed={typed} />
           {onlyOwnTime(reply) ? null : <AnyBlockLink words={reply.draft_words} />}
-        </>
+        </HandsOver>
       )
     case 'watchlist':
       return <WatchlistAnswer reply={reply} typed={typed} />
@@ -678,10 +695,7 @@ export function Answer({ reply, typed, page, focus = null }: AnswerProps) {
       return <FreeReplyAnswer reply={reply} typed={typed} page={page} />
     case 'didnt_follow':
       return <DidntFollowCard typed={typed} page={page} />
-    case 'changed_in_n8n':
-      return <ChangedInN8nAnswer reply={reply} />
     case 'n8n':
-      return <N8nAnswer reply={reply} />
     case 'edit':
     case 'check_workflows':
     case 'why_stopped':
@@ -691,7 +705,7 @@ export function Answer({ reply, typed, page, focus = null }: AnswerProps) {
     case 'decide':
       return null
     case 'draft_started':
-      return reply.drafted_id === null ? null : <DraftedCard draftedId={reply.drafted_id} revision={1} />
+      return reply.drafted_id === null ? null : <DraftedCard draftedId={reply.drafted_id} revision={1} pressed={pressed} />
   }
 }
 

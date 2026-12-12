@@ -17,8 +17,13 @@ def test_github_outage_fails_the_run_and_a_retry_after_recovery_succeeds(
     run_id, _ = api.start_run("alice", use_case_id)
 
     failed = api.wait_for_state("alice", run_id, {"failed"})
-    assert failed["reason"] == "AgentError"
-    assert failed["retryable"] is True
+    assert failed["reason"] == "AgentError", failed
+    # The run fails as the agent's call does, while n8n still ends its execution, and a retry
+    # waits for that so it never runs beside it.
+    failed = api.poll(
+        "the retry once n8n ends the run",
+        lambda: (seen := api.get("alice", f"/api/v1/runs/{run_id}"))["retryable"] and seen,
+    )
     assert failed["stage"] == "working"
     assert tickets_for(api, run_id) == []
 

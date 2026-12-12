@@ -24,7 +24,7 @@
   ],
   "questions_for_me_total": 1,
   "needs_next": null,
-  "setup_approvals": [],
+  "deploy_approvals": [],
   "drafts": [],
   "following_up": [],
   "following_up_total": 0,
@@ -34,6 +34,5 @@
   "workflows": 1,
   "fixes": [],
   "addresses": [],
-  "connections": [],
-  "changed_in_n8n": []
+  "connections": []
 }

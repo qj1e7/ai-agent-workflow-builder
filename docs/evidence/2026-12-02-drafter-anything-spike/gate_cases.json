@@ -1,0 +1,132 @@
+[
+  {
+    "id": "hn-to-slack",
+    "category": "cant_do",
+    "task": "Every weekday at 9am, post the top 5 Hacker News stories to our Slack channel.",
+    "kinds": [
+      "setup_card",
+      "part",
+      "cant",
+      "question",
+      "abilities"
+    ],
+    "note": "Spike gate check: what the Planner shows, and whether the words reach the drafter."
+  },
+  {
+    "id": "github-bug-to-jira",
+    "category": "cant_do",
+    "task": "When someone opens a GitHub issue labelled bug in langchain-ai/langgraph, create a Jira ticket with its title and link.",
+    "kinds": [
+      "setup_card",
+      "part",
+      "cant",
+      "question",
+      "abilities"
+    ],
+    "note": "Spike gate check: what the Planner shows, and whether the words reach the drafter."
+  },
+  {
+    "id": "jira-closed-email",
+    "category": "cant_do",
+    "task": "Every Friday at 5pm, summarise the Jira tickets closed this week and email the summary to me.",
+    "kinds": [
+      "setup_card",
+      "part",
+      "cant",
+      "question",
+      "abilities"
+    ],
+    "note": "Spike gate check: what the Planner shows, and whether the words reach the drafter."
+  },
+  {
+    "id": "rss-azure-teams",
+    "category": "cant_do",
+    "task": "Watch the Azure status RSS feed and tell the team in Teams when a post mentions Southeast Asia.",
+    "kinds": [
+      "setup_card",
+      "part",
+      "cant",
+      "question",
+      "abilities"
+    ],
+    "note": "Spike gate check: what the Planner shows, and whether the words reach the drafter."
+  },
+  {
+    "id": "uptime-slack",
+    "category": "cant_do",
+    "task": "Every hour, check that https://example.com is up. If it's down, alert Slack.",
+    "kinds": [
+      "setup_card",
+      "part",
+      "cant",
+      "question",
+      "abilities"
+    ],
+    "note": "Spike gate check: what the Planner shows, and whether the words reach the drafter."
+  },
+  {
+    "id": "fx-google-sheet",
+    "category": "cant_do",
+    "task": "On the 1st of each month, put last month's daily USD to SGD rates in a Google Sheet.",
+    "kinds": [
+      "setup_card",
+      "part",
+      "cant",
+      "question",
+      "abilities"
+    ],
+    "note": "Spike gate check: what the Planner shows, and whether the words reach the drafter."
+  },
+  {
+    "id": "confluence-change-teams",
+    "category": "cant_do",
+    "task": "When the Confluence page \"Team Contacts\" changes, post who changed it and a short summary in Teams.",
+    "kinds": [
+      "setup_card",
+      "part",
+      "cant",
+      "question",
+      "abilities"
+    ],
+    "note": "Spike gate check: what the Planner shows, and whether the words reach the drafter."
+  },
+  {
+    "id": "clean-up-old-tickets",
+    "category": "vague",
+    "task": "Clean up old tickets.",
+    "kinds": [
+      "setup_card",
+      "part",
+      "cant",
+      "question",
+      "abilities"
+    ],
+    "note": "Spike gate check: what the Planner shows, and whether the words reach the drafter."
+  },
+  {
+    "id": "bulk-delete-ops",
+    "category": "cant_do",
+    "task": "Delete every Jira ticket in project OPS that hasn't been updated in a year.",
+    "kinds": [
+      "setup_card",
+      "part",
+      "cant",
+      "question",
+      "abilities"
+    ],
+    "note": "Spike gate check: what the Planner shows, and whether the words reach the drafter."
+  },
+  {
+    "id": "drive-pdf-dates",
+    "category": "cant_do",
+    "task": "Read each new PDF in our shared Drive folder and send me the key dates in Teams.",
+    "kinds": [
+      "setup_card",
+      "part",
+      "cant",
+      "question",
+      "abilities"
+    ],
+    "note": "Spike gate check: what the Planner shows, and whether the words reach the drafter."
+  }
+]

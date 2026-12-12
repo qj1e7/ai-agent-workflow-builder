@@ -180,6 +180,18 @@ async def test_a_starter_cannot_be_edited_and_an_unknown_card_is_missing(builder
     assert type(await builder.update_card(ALICE, "crd_nope", reader())).__name__ == "NoSuchCard"
 
 
+async def test_a_new_agent_use_case_never_takes_a_name_another_workflow_has(builder: Builder):
+    """Walk 3 of 3 Dec 2026, E-03: two workflows of one name make Needs you ambiguous."""
+    made = [await use_case(builder, ("crd_version_checker", RELEASES)) for _ in range(3)]
+
+    named = [await builder.get_use_case(m.use_case_id) for m in made]
+    assert [view.name if view else None for view in named] == [
+        "Releases",
+        "Releases 2",
+        "Releases 3",
+    ]
+
+
 async def test_an_agent_use_case_shows_its_agents_and_the_line_a_run_draws(builder: Builder):
     made = await use_case(builder, ("crd_version_checker", RELEASES))
     view = await builder.get_use_case(made.use_case_id)
@@ -357,6 +369,7 @@ async def test_a_card_run_without_a_model_is_refused_before_a_run_exists(
     builder: Builder, runs: Runs, planner: Planner
 ):
     made = await use_case(builder, ("crd_version_checker", RELEASES))
+    await builder.turn_on_use_case(made.use_case_id, ALICE)
     planner.model = False
     result = await builder.start_run(UseCaseId(made.use_case_id), ALICE, "k")
     assert isinstance(result, NoModelToRun) and runs.started == []
@@ -529,6 +542,8 @@ async def test_an_agent_use_case_is_made_started_and_refused_without_a_model(
     made = await client.post("/api/v1/agent-use-cases", json=body, headers=AS_ALICE)
     assert made.status_code == 201
     uc = made.json()["use_case_id"]
+    turned = await client.post(f"/api/v1/use-cases/{uc}/turn-on", headers=AS_ALICE)
+    assert turned.status_code == 200, "no n8n here, so it runs on the shared run workflow"
     view = UseCaseView.model_validate(
         (await client.get(f"/api/v1/use-cases/{uc}", headers=AS_BOB)).json()
     )

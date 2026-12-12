@@ -1,24 +1,65 @@
 from datetime import UTC, datetime
 
+from platform_api.auth import ApprovalSwitchChange, Me
+from platform_api.builder.drafted_settings import ANY_APPROVER, TWO_APPROVERS
+from platform_api.builder.team_defaults_http import (
+    ASKED as ASKED_EACH_TIME,
+)
+from platform_api.builder.team_defaults_http import (
+    TEAMS_CHANNEL,
+    TIME_ZONE,
+    DefaultChangeOut,
+    DefaultChoiceOut,
+    TeamDefaultIn,
+    TeamDefaultOut,
+    TeamDefaultsOut,
+)
 from platform_api.orchestration.agents import Connected, FoundModel, ModelProblem
+from platform_api.orchestration.approval_switch import Flip, Off, On
+from platform_api.orchestration.confirmations import SettingsChange
 from platform_api.orchestration.model_settings import (
     ModelChange,
     SettingsState,
     StoredModel,
 )
+from platform_api.orchestration.n8n_credentials import KeyState
+from platform_api.orchestration.people_http import history_out
+from platform_api.orchestration.people_store import HistoryLine
 from platform_api.orchestration.settings_http import (
+    ApprovalSwitchIn,
     AwaitingConfirmationOut,
     ConnectionOut,
     ConnectionsView,
     SavedOut,
     TellSetupOut,
+    approval_view,
     view_of,
 )
+from platform_api.orchestration.system_catalogue import (
+    CATALOGUE,
+    Form,
+    NeedsSetup,
+    SystemForm,
+    SystemId,
+    form_of,
+    uses_of,
+)
+from platform_api.orchestration.system_keys import ApprovedChanges, SystemRow
+from platform_api.orchestration.systems_http import (
+    OfferedOut,
+    SystemIn,
+    SystemsView,
+    approved_changes_out,
+    form_out,
+    system_out,
+)
+from platform_api.orchestration.systems_http import SavedOut as SystemSavedOut
 from platform_api.shared import Principal, Role, UserId
 from platform_api.wire import WireModel
 
 ALICE = Principal(UserId("alice"), frozenset({Role.OPERATOR, Role.APPROVER}), "Alice")
 BOB = Principal(UserId("bob"), frozenset({Role.APPROVER}), "Bob")
+CAROL = Principal(UserId("carol"), frozenset({Role.OPERATOR}), "Carol")
 TURNED_ON = datetime(2026, 11, 2, 6, 2, tzinfo=UTC)
 ASKED = datetime(2026, 11, 9, 3, 40, tzinfo=UTC)
 SENTENCE = "Two new LangGraph releases came out after 1.2.14: 1.2.16 and 1.2.15."
@@ -63,6 +104,24 @@ PENDING_STATE = SettingsState(True, ACTIVE, PENDING, [ASKED_CHANGE, TURNED_ON_CH
 
 
 CHECKED = datetime(2026, 11, 9, 1, 0, tzinfo=UTC)
+
+APPROVAL_ON = datetime(2026, 12, 2, 1, 30, tzinfo=UTC)
+APPROVAL_OFF = datetime(2026, 12, 3, 2, 12, tzinfo=UTC)
+BOB_TURNED_IT_OFF = Flip(BOB.user_id, BOB.display, APPROVAL_OFF)
+
+
+def approval_history() -> list[HistoryLine]:
+    flips = [(APPROVAL_OFF, BOB, "off"), (APPROVAL_ON, ALICE, "on"), (ASKED, BOB, "off")]
+    return [
+        HistoryLine(
+            SettingsChange(
+                at, "approval", who.user_id, None, None, f"{who.display} turned approval {to}."
+            ),
+            who.display,
+            None,
+        )
+        for at, who, to in flips
+    ]
 
 
 def connections_view() -> ConnectionsView:
@@ -138,12 +197,239 @@ def connections_view() -> ConnectionsView:
     )
 
 
+SYSTEM_ADDED = datetime(2026, 12, 3, 2, 2, tzinfo=UTC)
+SYSTEM_UPDATED = datetime(2026, 12, 3, 2, 7, tzinfo=UTC)
+SECRET = {"typeOptions": {"password": True}}
+DESCRIBED: dict[str, dict[str, object]] = {
+    "zendeskApi": {
+        "name": "zendeskApi",
+        "properties": [
+            {"displayName": "Subdomain", "name": "subdomain", "type": "string", "default": ""},
+            {"displayName": "Email", "name": "email", "type": "string", "default": ""},
+            {"displayName": "API Token", "name": "apiToken", "type": "string", "default": ""}
+            | SECRET,
+        ],
+    },
+    "postgres": {
+        "name": "postgres",
+        "properties": [
+            {"displayName": "Host", "name": "host", "type": "string", "default": "localhost"},
+            {
+                "displayName": "Database",
+                "name": "database",
+                "type": "string",
+                "default": "postgres",
+            },
+            {"displayName": "User", "name": "user", "type": "string", "default": "postgres"},
+            {"displayName": "Password", "name": "password", "type": "string", "default": ""}
+            | SECRET,
+            {
+                "displayName": "Ignore SSL Issues (Insecure)",
+                "name": "allowUnauthorizedCerts",
+                "type": "boolean",
+                "default": False,
+            },
+            {
+                "displayName": "SSL",
+                "name": "ssl",
+                "type": "options",
+                "default": "disable",
+                "options": [
+                    {"name": "Allow", "value": "allow"},
+                    {"name": "Disable", "value": "disable"},
+                    {"name": "Require", "value": "require"},
+                ],
+                "displayOptions": {"show": {"allowUnauthorizedCerts": [False]}},
+            },
+            {"displayName": "Port", "name": "port", "type": "number", "default": 5432},
+            {"displayName": "SSH Tunnel", "name": "sshTunnel", "type": "boolean", "default": False},
+        ],
+    },
+    "pagerDutyApi": {
+        "name": "pagerDutyApi",
+        "properties": [
+            {"displayName": "API Token", "name": "apiToken", "type": "string", "default": ""}
+            | SECRET
+        ],
+    },
+}
+"""n8n 2.42.6's own descriptions of three types, as spike DG-S1 read them."""
+
+
+def system_form(system: SystemId) -> SystemForm:
+    drawn = form_of(CATALOGUE[system], DESCRIBED)
+    assert drawn is not None
+    return drawn
+
+
+def system_row(
+    system: SystemId,
+    address: str,
+    account: str | None = None,
+    from_settings: bool = False,
+    state: KeyState = "working",
+    state_words: str | None = None,
+    updated: Principal | None = None,
+) -> SystemRow:
+    return SystemRow(
+        CATALOGUE[system],
+        address=address,
+        account=account,
+        from_settings=from_settings,
+        state=state,
+        state_words=state_words,
+        tested_at=None if state == "not_tested" else SYSTEM_UPDATED,
+        added_by=None if from_settings else ALICE.user_id,
+        added_by_name=None if from_settings else ALICE.display,
+        added_at=SYSTEM_ADDED,
+        updated_by=None if updated is None else updated.user_id,
+        updated_by_name=None if updated is None else updated.display,
+        updated_at=None if updated is None else SYSTEM_UPDATED,
+        uses=uses_of(CATALOGUE[system]),
+    )
+
+
+JIRA_ROW = system_row(
+    "jira",
+    "https://codesparks.atlassian.net",
+    "workflows@codesparks.example",
+    from_settings=True,
+    updated=CAROL,
+)
+ZENDESK_ROW = system_row("zendesk", "https://codesparks.zendesk.com", "ops@codesparks.example")
+PAGERDUTY_ROW = system_row("pagerduty", "https://api.pagerduty.com", state="not_tested")
+ADDED = (
+    JIRA_ROW,
+    system_row("slack", "https://slack.com/api", from_settings=True),
+    ZENDESK_ROW,
+    PAGERDUTY_ROW,
+)
+
+
+def systems_view(principal: Principal) -> SystemsView:
+    added = {row.system.id for row in ADDED}
+    return SystemsView(
+        added=[system_out(row) for row in ADDED],
+        offered=[
+            OfferedOut(
+                system=system.id,
+                name=system.name,
+                added=system.id in added,
+                needs_setup=system.setup.why if isinstance(system.setup, NeedsSetup) else None,
+                tested=isinstance(system.setup, Form) and system.setup.tested,
+            )
+            for system in CATALOGUE.values()
+        ],
+        you_can_change=Role.OPERATOR in principal.roles,
+        approved_changes=approved_changes_out(APPROVED_CHANGES),
+    )
+
+
+APPROVED_CHANGES = ApprovedChanges(
+    "Jira, for approved changes", "https://codesparks.atlassian.net", "changes@codesparks.example"
+)
+"""The JIRA_ account approved changes are written with, apart from Jira's read key (DG13)."""
+
+DEFAULT_CHANGED = datetime(2026, 12, 4, 2, 5, tzinfo=UTC)
+
+
+def team_defaults(principal: Principal) -> TeamDefaultsOut:
+    """The team's defaults as an Operator, Alice, or an Approver, Bob, reads them (DG14): the
+    Jira project from the watchlist's, who approves asked each time."""
+    can = Role.OPERATOR in principal.roles
+    projects = [("MOCK", "Practice board"), ("SUP", "Support"), ("OPS", "Operations")]
+    return TeamDefaultsOut(
+        rows=[
+            TeamDefaultOut(
+                key="jira_project",
+                label="Jira project",
+                value="OPS",
+                words="Operations",
+                choices=[DefaultChoiceOut(value=k, label=f"{k}, {n}") for k, n in projects],
+                can_change=can,
+                why_short=None,
+            ),
+            TeamDefaultOut(
+                key="approvers",
+                label="Who approves",
+                value=None,
+                words=ASKED_EACH_TIME,
+                choices=[
+                    DefaultChoiceOut(value=who, label=who) for who in (ANY_APPROVER, TWO_APPROVERS)
+                ],
+                can_change=can,
+                why_short=None,
+            ),
+            TeamDefaultOut(
+                key="teams_channel",
+                label="Teams channel",
+                value=None,
+                words=TEAMS_CHANNEL,
+                choices=[],
+                can_change=False,
+                why_short=None,
+            ),
+            TeamDefaultOut(
+                key="time_zone",
+                label="Time zone",
+                value="Asia/Singapore",
+                words=TIME_ZONE,
+                choices=[],
+                can_change=False,
+                why_short=None,
+            ),
+        ],
+        you_can_change=can,
+        changes=[
+            DefaultChangeOut(summary="Alice set the Jira project to OPS.", at=DEFAULT_CHANGED)
+        ],
+    )
+
+
 def settings_fixtures() -> dict[str, WireModel]:
     return {
+        "settings/team-defaults.alice.json": team_defaults(ALICE),
+        "settings/team-defaults.bob.json": team_defaults(BOB),
+        "settings/team-default.in.json": TeamDefaultIn(value="OPS"),
+        "settings/team-default.ask.in.json": TeamDefaultIn(value=None),
+        "settings/systems.alice.json": systems_view(ALICE),
+        "settings/systems.bob.json": systems_view(BOB),
+        "settings/system.form.zendesk.json": form_out(system_form("zendesk")),
+        "settings/system.form.postgres.json": form_out(system_form("postgres")),
+        "settings/system.form.pagerduty.json": form_out(system_form("pagerduty")),
+        "settings/system.in.json": SystemIn(
+            fields={"subdomain": "codesparks", "email": "ops@codesparks.example", "apiToken": "…"}
+        ),
+        "settings/system.saved.json": SystemSavedOut(system=system_out(ZENDESK_ROW), test="passed"),
+        "settings/system.saved.not_available.json": SystemSavedOut(
+            system=system_out(PAGERDUTY_ROW), test="not_available"
+        ),
+        "settings/system.not_working.json": system_out(
+            system_row(
+                "zendesk",
+                "https://codesparks.zendesk.com",
+                "ops@codesparks.example",
+                state="not_working",
+                state_words="Zendesk didn’t accept it. n8n said: Couldn't connect with these "
+                "settings",
+            )
+        ),
         "settings/model.empty.json": view_of(SettingsState(True, None, None, []), ALICE),
         "settings/model.active.json": view_of(ACTIVE_STATE, ALICE),
         "settings/model.pending.alice.json": view_of(PENDING_STATE, ALICE),
         "settings/model.pending.bob.json": view_of(PENDING_STATE, BOB),
+        "settings/approval.on.carol.json": approval_view(On(None), CAROL),
+        "settings/approval.off.bob.json": approval_view(Off(BOB_TURNED_IT_OFF), BOB),
+        "settings/approval.off.carol.json": approval_view(Off(BOB_TURNED_IT_OFF), CAROL),
+        "settings/approval.off.in.json": ApprovalSwitchIn(on=False, confirmed=True),
+        "settings/approval.on.in.json": ApprovalSwitchIn(on=True),
+        "settings/history.approval.json": history_out(approval_history()),
+        "settings/me.approval_off.json": Me(
+            id=ALICE.user_id,
+            display=ALICE.display,
+            roles=[Role.OPERATOR, Role.APPROVER],
+            approval_off=ApprovalSwitchChange(by=BOB.user_id, by_name=BOB.display, at=APPROVAL_OFF),
+        ),
         "settings/connections.json": connections_view(),
         "settings/connection.checked.json": connections_view().connections[0],
         "settings/connection.not_checked.json": ConnectionOut(

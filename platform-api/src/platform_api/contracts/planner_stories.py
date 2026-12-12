@@ -7,8 +7,10 @@ fixtures first when its registry changes.
 """
 
 import asyncio
+from collections.abc import Sequence
 from datetime import UTC, datetime
 from pathlib import Path
+from typing import Final
 
 from platform_api.builder.cards import VERSION_CHECKER, sorted_for_library
 from platform_api.builder.models import CardList, UnderstoodRowView, UseCaseList, Via
@@ -92,6 +94,9 @@ def crossed(text: str, reason: ReplyReason, *choices: str, note: str | None = No
     return PartView(text=text, mark="cant", reason=reason, note=note, choices=list(choices))
 
 
+OWN_WORK_NOTE: Final = "You can’t approve your own work."
+APPROVAL_SWITCH_NOTE: Final = "Only an Approver can change this in Settings, Approval."
+
 EDIT = EditReply(
     use_case_id="uc_01JB8",
     name="Morning new-ticket check",
@@ -139,10 +144,10 @@ CLASH_ROWS = [
 EMAIL = CantRowView(
     kind="do",
     text="email it to the team",
-    note="I can't send email yet.",
+    note="I can’t send email yet.",
     needs="new_system",
     system="email",
-    instead="Run results show here, in the chat.",
+    instead=None,
     unsupported=False,
 )
 
@@ -177,10 +182,13 @@ class _Answers:
         previous: PreviousTurn | None = None,
         changes_workflows: bool = True,
         trace: TurnTrace | None = None,
+        not_ready_here: Sequence[str] = (),
     ) -> NoModel:
         return NoModel()
 
-    async def check_part(self, kind: str, text: str) -> CheckPartResult | RuntimeDown:
+    async def check_part(
+        self, kind: str, text: str, not_ready_here: Sequence[str] = ()
+    ) -> CheckPartResult | RuntimeDown:
         return RuntimeDown("not asked")
 
 
@@ -203,6 +211,9 @@ class _Connections:
 class _Workflows:
     async def list_use_cases(self) -> UseCaseList:
         return UseCaseList(use_cases=[])
+
+    async def names_in_use(self) -> list[str]:
+        return []
 
     async def get_use_case(self, use_case_id: str) -> None:
         return None
@@ -335,7 +346,7 @@ def planner_fixtures(root: Path) -> dict[str, WireModel]:
                     kind="schedule",
                     text="Every day at 9am",
                     note="The Software watchlist checks all your software together, on one "
-                    "schedule. I can't give one software its own time yet.",
+                    "schedule. I can’t give one software its own time yet.",
                     needs="new_tool",
                     system=None,
                     instead=None,
@@ -363,9 +374,29 @@ def planner_fixtures(root: Path) -> dict[str, WireModel]:
         ),
         "planner/answer.which_software.json": WhichSoftwareReply(word="version"),
         "planner/answer.refused.json": RefusedReply(
-            reason="skip_approval",
-            said="without waiting for approval",
+            reason="own_work",
+            said="I'll approve it myself",
             rest="Create the ticket",
+            parts=[
+                crossed("Create the ticket", "with_a_yes"),
+                crossed("I'll approve it myself", "own_work", note=OWN_WORK_NOTE),
+            ],
+        ),
+        "planner/answer.refused.switch.json": RefusedReply(
+            reason="approval_switch",
+            said="Turn approval off",
+            rest="",
+            parts=[crossed("Turn approval off", "cant_do", note=APPROVAL_SWITCH_NOTE)],
+        ),
+        "planner/answer.setup_card.no_step.json": SETUP_CARD.model_copy(
+            update={
+                "ask_before_writes": False,
+                "parts": [
+                    does("Every Friday"),
+                    does("sum up the tickets we closed this week"),
+                    does("no approval needed"),
+                ],
+            }
         ),
         "planner/answer.abilities.json": AbilitiesReply(),
         "planner/answer.abilities.how_to_start.json": AbilitiesReply(
@@ -603,9 +634,9 @@ def planner_fixtures(root: Path) -> dict[str, WireModel]:
         "planner/answer.offline.too_slow.json": offline("too_slow"),
         "planner/check-part.in.json": CheckPartIn(kind="do", text="Email the list to the team"),
         "planner/check-part.cant.json": PartCheckCantDo(
-            note="I can't email the list to the team. I can only read Jira tickets, sum up what "
+            note="I can’t email the list to the team. I can only read Jira tickets, sum up what "
             "I find, check software for new releases, create a Jira ticket after approval, and ask "
-            "Approvers for approval in Teams.",
+            "Approvers for approval in the Portal.",
             needs="new_system",
             system="email",
         ),

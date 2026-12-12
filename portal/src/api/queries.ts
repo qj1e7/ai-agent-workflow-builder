@@ -16,6 +16,7 @@ import type {
   SaveIn,
   ScheduleSaveIn,
   ToolList,
+  TroubleshootingOut,
   WatchlistView,
 } from './types'
 
@@ -32,16 +33,20 @@ export const keys = {
   useCase: (user: string, useCaseId: string) => ['use-case', user, useCaseId] as const,
   /** Under the workflow's own key, so whatever reads the workflow again reads this again too. */
   useCaseInN8n: (user: string, useCaseId: string) => ['use-case', user, useCaseId, 'n8n'] as const,
+  /** Under the workflow's own key, so whatever reads the workflow again reads its sandbox change again too. */
+  useCaseChange: (user: string, useCaseId: string) => ['use-case', user, useCaseId, 'change'] as const,
   /** Under the workflow's own key, so a workflow read again, as after a new schedule, reads its Check's try again too. */
   useCaseSimulation: (user: string, useCaseId: string) => ['use-case', user, useCaseId, 'simulation'] as const,
   /** One per event of the run, so each new event reads the blocks' states again. */
   runInN8n: (user: string, runId: string, seq: number) => ['run', user, runId, 'n8n', seq] as const,
+  runBlocks: (user: string, runId: string, seq: number) => ['run', user, runId, 'blocks', seq] as const,
   versions: (user: string, useCaseId: string, version: number) => ['versions', user, useCaseId, version] as const,
   setUp: (user: string, useCaseId: string) => ['set-up', user, useCaseId] as const,
   made: (user: string, press: string) => ['set-up-made', user, press] as const,
   templates: () => ['templates'] as const,
   tools: () => ['tools'] as const,
   softwareFind: (user: string, name: string) => ['software-find', user, name] as const,
+  placeChoices: (user: string, kind: string) => ['place-choices', user, kind] as const,
   agentCards: (user: string) => ['agent-cards', user] as const,
   approval: (user: string, approvalId: string) => ['approval', user, approvalId] as const,
   troubleshoot: (user: string, runId: string, attempt: number) => ['troubleshoot', user, runId, attempt] as const,
@@ -75,13 +80,17 @@ export function useDevUsers() {
   })
 }
 
-export function useMe(enabled = true) {
+/** How often the shell reads who is signed in again, so a fact on it that another person changes (the approval switch) shows without a reload. */
+export const ME_REFRESH_MS = 15_000
+
+export function useMe(enabled = true, refreshMs?: number) {
   const client = useApiClient()
   const user = useCacheScope()
   return useQuery({
     queryKey: keys.me(user),
     queryFn: async () => unwrap(await client.GET('/api/v1/me')),
     staleTime: 60_000,
+    refetchInterval: refreshMs ?? false,
     enabled,
   })
 }
@@ -404,6 +413,13 @@ async function retriedSinceTheStop(client: ApiClient, runId: string): Promise<st
   }
 }
 
+export const N8N_ENDS_POLL_MS = 3000
+
+/** While n8n still runs a stopped run, the answers are read again, so Retry shows once n8n ends it. */
+export function askAgainWhileN8nRuns(advice: TroubleshootingOut | undefined): number | false {
+  return advice?.answers.next === 'wait' ? N8N_ENDS_POLL_MS : false
+}
+
 /** Keyed by attempt, so a second failure never shows the first one's cached advice. */
 export function useTroubleshoot(runId: string, enabled: boolean, attempt: number) {
   const client = useApiClient()
@@ -412,6 +428,7 @@ export function useTroubleshoot(runId: string, enabled: boolean, attempt: number
     queryKey: keys.troubleshoot(user, runId, attempt),
     queryFn: async () =>
       unwrap(await client.GET('/api/v1/runs/{run_id}/troubleshoot', { params: { path: { run_id: runId } } })),
+    refetchInterval: (query) => askAgainWhileN8nRuns(query.state.data),
     enabled,
   })
 }
@@ -484,6 +501,22 @@ export function useSoftwareFind(name: string | null, allowed: boolean) {
     // Only an Operator may ask, so nobody else's card calls it.
     enabled: allowed && name !== null && name !== '',
     staleTime: Infinity,
+    retry: false,
+  })
+}
+
+/**
+ * The places the key can reach, for a question that asks for one: the repositories, or the Confluence pages with their titles. Only an
+ * Operator may ask. The platform keeps its own lookup for a short time, so a card read again doesn't ask the system again.
+ */
+export function usePlaceChoices(kind: 'github_repo' | 'confluence_page', allowed: boolean) {
+  const client = useApiClient()
+  const user = useCacheScope()
+  return useQuery({
+    queryKey: keys.placeChoices(user, kind),
+    queryFn: async () => unwrap(await client.GET('/api/v1/place-choices/{kind}', { params: { path: { kind } } })),
+    enabled: allowed,
+    staleTime: 30_000,
     retry: false,
   })
 }
@@ -642,9 +675,10 @@ export function useModelSettings() {
   })
 }
 
+/** A model saved, turned off or confirmed starts with no calls behind it, so what its connection, the lines that need it and Home say is read again too. */
 function refreshModelSettings(queryClient: QueryClient): Promise<unknown> {
   return Promise.all(
-    ['model-settings', 'settings-history', 'confirmations'].map((key) => queryClient.invalidateQueries({ queryKey: [key] })),
+    ['model-settings', 'settings-history', 'confirmations', 'connections', 'capabilities', 'home'].map((key) => queryClient.invalidateQueries({ queryKey: [key] })),
   )
 }
 

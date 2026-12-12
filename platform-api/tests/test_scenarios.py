@@ -41,7 +41,7 @@ PROPOSE = {
     "subject": "langgraph",
 }
 EXITS = ("No answer", "Make the approved changes", "Declined", "Nothing to change")
-HOW_PINNED = "Its output is pinned, so a simulation can't play it as {how}."
+HOW_PINNED = "It gets a stand-in answer in practice, so practice can’t play it as {how}."
 
 
 def block(name: str, node_type: str, version: float = 1, **parameters: Any) -> dict[str, Any]:
@@ -95,8 +95,8 @@ def release_check(
     write: bool = True,
 ) -> dict[str, Any]:
     """A release check of our blocks with a Propose a change block: the reads in a line, then
-    Compare, Propose a change, Ask for approval, and on Yes Make the approved changes and Tell.
-    Each other exit of Ask for approval ends at a block of its own. The Planner lays its release
+    Compare, Propose a change, Ask an Approver, and on Yes Make the approved changes and Tell.
+    Each other exit of Ask an Approver ends at a block of its own. The Planner lays its release
     check out otherwise (test_simulations.PLANNERS_RELEASE_CHECK)."""
     line = [ours(START, "StartFromPortal"), *([our_read()] if reads is None else reads)]
     inputs = {"input": [{"name": "release", "value": "={{ $json.id }}"}]}
@@ -106,10 +106,10 @@ def release_check(
     nodes = list(line)
     edges: dict[str, Any] = {a["name"]: to(b["name"]) for a, b in zip(line, line[1:], strict=False)}
     if ask:
-        nodes.append(ours("Ask for approval", "AskForYes"))
-        edges[line[-1]["name"]] = to("Ask for approval")
+        nodes.append(ours("Ask an Approver", "AskForYes"))
+        edges[line[-1]["name"]] = to("Ask an Approver")
         exits = [*EXITS] if write else [EXITS[0], "Done", *EXITS[2:]]
-        edges["Ask for approval"] = {
+        edges["Ask an Approver"] = {
             "main": [[{"node": e, "type": "main", "index": 0}] for e in exits]
         }
         nodes += [block(e, "n8n-nodes-base.noOp") for e in exits if e != EXITS[1]]
@@ -124,10 +124,10 @@ def to(target: str) -> dict[str, Any]:
     return {"main": [[{"node": target, "type": "main", "index": 0}]]}
 
 
-def planned(version: dict[str, Any]) -> SimulationPlan:
+def planned(version: dict[str, Any], never_propose: frozenset[str] = frozenset()) -> SimulationPlan:
     setup = plan_copy(version, mock_keys(GITHUB_URL, None, SLACK_TOKEN), {})
     assert isinstance(setup, MockSetup), setup
-    plan = plan_of(version, setup.blocks)
+    plan = plan_of(version, setup.blocks, never_propose)
     assert isinstance(plan, SimulationPlan), plan
     return plan
 
@@ -153,7 +153,7 @@ def test_the_plan_gives_each_block_its_role_its_mode_and_what_it_reads() -> None
         "Tidy": ("other", "runs", None),
         "Compare": ("agent", "ours", None),
         "Propose a change": ("propose", "ours", None),
-        "Ask for approval": ("ask", "ours", None),
+        "Ask an Approver": ("ask", "ours", None),
         "No answer": ("other", "runs", None),
         "Declined": ("other", "runs", None),
         "Nothing to change": ("other", "runs", None),
@@ -209,7 +209,7 @@ def test_a_version_with_no_start_from_the_portal_is_refused_in_words() -> None:
     setup = plan_copy(version, mock_keys(GITHUB_URL, None, None), {})
     assert isinstance(setup, MockSetup)
     assert plan_of(version, setup.blocks) == (
-        "A simulation starts a version from Start from the Portal, and this one has none."
+        "Practice starts a workflow from Start from the Portal, and this one has none."
     )
 
 
@@ -220,15 +220,13 @@ def test_every_kind_applies_to_a_release_check() -> None:
     assert kinds_that_apply(planned(release_check())) == KINDS
 
 
-@pytest.mark.parametrize("gate", ["Ask for approval", "Ask for a yes"])
+@pytest.mark.parametrize("gate", ["Ask an Approver", "Ask for a yes"])
 def test_the_ask_is_known_by_its_type_under_today_s_name_and_the_one_before_25_nov(
     gate: str,
 ) -> None:
-    """New workflows name it Ask for approval. One set up before 25 Nov 2026 keeps Ask for a yes,
+    """New workflows name it Ask an Approver. One set up before 25 Nov 2026 keeps Ask for a yes,
     and gets the same scenarios, Approver says no included."""
-    version = json.loads(
-        json.dumps(release_check()).replace('"Ask for approval"', json.dumps(gate))
-    )
+    version = json.loads(json.dumps(release_check()).replace('"Ask an Approver"', json.dumps(gate)))
     assert kinds_that_apply(planned(version)) == KINDS
 
 
@@ -296,70 +294,71 @@ def test_a_pinned_read_is_never_played_as_not_found_or_too_slow() -> None:
     [
         (
             spec("happy_path", reads={"Nowhere": {"serve": "recorded"}}),
-            'The version has no block "Nowhere" that reads a source.',
+            "The version has no block “Nowhere” that reads a source.",
         ),
         (
             spec("happy_path", reads={"Compare": {"serve": "recorded"}}),
-            'The version has no block "Compare" that reads a source.',
+            "The version has no block “Compare” that reads a source.",
         ),
         (
             spec("happy_path", agents={"Propose a change": {}}),
-            'The version has no Agent block "Propose a change".',
+            "The version has no Agent block “Propose a change”.",
         ),
         (
             spec("happy_path", reads={"Read releases": {"serve": "recorded", "sample": "nope"}}),
-            'There is no recorded sample "nope".',
+            "There is no recorded sample “nope”.",
         ),
         (
             spec(
                 "happy_path",
                 reads={"Read releases": {"serve": "recorded", "sample": "made_up.read.page"}},
             ),
-            'The sample "made_up.read.page" is not what "Read releases" reads.',
+            "The sample “made_up.read.page” is not what “Read releases” reads.",
         ),
         (
             spec("odd_data", reads={"Read releases": {"serve": "varied"}}),
-            '"Read releases" is varied, so it names how to vary it.',
+            "“Read releases” is varied, so it names how to vary it.",
         ),
         (
             spec("happy_path", reads={"Read releases": {"serve": "recorded", "vary": ["suffix"]}}),
-            '"Read releases" is not varied, so it names no way to vary it.',
+            "“Read releases” is not varied, so it names no way to vary it.",
         ),
         (
             spec(
                 "odd_data",
                 reads={"Read releases": {"serve": "varied", "vary": ["suffix", "suffix"]}},
             ),
-            '"Read releases" names "suffix" twice.',
+            "“Read releases” names “suffix” twice.",
         ),
         (
             spec("nothing_new", reads={"Read releases": {"serve": "recorded"}}),
-            '"Nothing new" serves every read empty.',
+            "“Nothing new to report” serves every read empty.",
         ),
         (
             spec("source_not_found", reads={"Read releases": {"serve": "recorded"}}),
-            '"Source not found" plays at least one read as not found, and serves every other '
+            "“Source can’t be found” plays at least one read as not found, and serves every other "
             "as recorded.",
         ),
         (
             spec("timeout", reads={"Read releases": {"serve": "not_found"}}),
-            '"Timeout" plays at least one read as too slow, and serves every other as recorded.',
+            "“Source too slow” plays at least one read as too slow, and serves every other as "
+            "recorded.",
         ),
         (
             spec("happy_path", reads={"Read releases": {"serve": "empty"}}),
-            '"Happy path" serves every read as recorded.',
+            "“Normal run” serves every read as recorded.",
         ),
         (
             spec("approver_says_no", reads={"Read releases": {"serve": "too_slow"}}),
-            '"Approver says no" serves every read as recorded.',
+            "“An Approver says no” serves every read as recorded.",
         ),
         (
             spec("odd_data", reads={"Read releases": {"serve": "empty"}}),
-            '"Odd data" varies at least one read, and serves every other as recorded.',
+            "“Unusual data” varies at least one read, and serves every other as recorded.",
         ),
         (
             spec("happy_path", agents={"Compare": {"serve": "too_slow"}}),
-            'Only "Timeout" plays an agent as too slow.',
+            "Only “Source too slow” plays an agent as too slow.",
         ),
     ],
 )
@@ -374,18 +373,18 @@ def test_a_variation_the_sample_has_no_field_for_is_refused() -> None:
     plan = planned(version)
     given = spec("odd_data", reads={"Read the page": {"serve": "varied", "vary": ["suffix"]}})
     assert check(given, plan, RecordedSamples()) == (
-        'A Confluence page has no version to vary with "suffix".',
+        "A Confluence page has no version to vary with “suffix”.",
     )
 
 
 def test_a_kind_that_does_not_apply_is_refused() -> None:
     no_ask = planned(release_check(ask=False, write=False))
     assert check(spec("approver_says_no"), no_ask, RecordedSamples()) == (
-        '"Approver says no" needs an Ask for approval block, and this version has none.',
+        "“An Approver says no” needs an Ask an Approver block, and this version has none.",
     )
     no_read = planned(release_check([]))
     assert check(spec("timeout"), no_read, RecordedSamples()) == (
-        '"Timeout" needs a block that reads a source, and this version has none.',
+        "“Source too slow” needs a block that reads a source, and this version has none.",
     )
 
 
@@ -405,8 +404,8 @@ def test_every_problem_names_its_scenario_and_names_are_kept_apart() -> None:
     bad = spec("happy_path", name="first", reads={"Nowhere": {"serve": "recorded"}})
     again = spec("nothing_new", name="first")
     assert check_all([bad, again], plan, samples) == (
-        'first: The version has no block "Nowhere" that reads a source.',
-        'Two scenarios are named "first".',
+        "first: The version has no block “Nowhere” that reads a source.",
+        "Two scenarios are named “first”.",
     )
 
 
@@ -528,7 +527,7 @@ def test_each_block_offers_the_plays_a_simulation_can_make_of_it() -> None:
     assert found["GitHub releases"] == every
     assert found["Read the issue"] == ("recorded", "varied", "empty")
     assert found["Compare"] == ("recorded", "too_slow")
-    assert found["Ask for approval"] == found[START] == ()
+    assert found["Ask an Approver"] == found[START] == ()
 
 
 def test_listed_samples_are_the_recorded_newest_first_then_the_made_up_ones() -> None:

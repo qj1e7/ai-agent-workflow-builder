@@ -4,7 +4,7 @@ This file is the single source of team rules. Claude Code reads it through `CLAU
 
 ## The project
 
-Our sponsor is CODESparks, a team in NCS. Their support staff are not technical and repeat the same Jira and Confluence work. We are building a platform where they describe a task in plain English, a Planner agent decides which specialist agents to bring in, and the work runs with human approval in Microsoft Teams before any write action.
+Our sponsor is CODESparks, a team in NCS. Their support staff are not technical and repeat the same Jira and Confluence work. We are building a platform where they describe a task in plain English, a Planner agent decides which specialist agents to bring in, and a workflow goes live through one Deploy to live, which an Approver approves in the app or in Microsoft Teams.
 
 - The AI workflow builder is the main product.
 - The live activity view shows agents talking, hand-offs, and where a run failed. It is the demo layer for the professor.
@@ -48,17 +48,21 @@ Do not assume an answer. Ask, or propose an ADR.
 
 ## Product safety rules
 
-These come from the sponsor and from our October feasibility test. Do not weaken one without an ADR.
+These come from our October feasibility test and from ADR 0061. ADR 0061 made the sponsor's approval rules into options a team chooses, the approval switch and the Ask an Approver step, so they never limit what a workflow may do. Change a rule only through an ADR.
 
-- No write action runs without approval in Teams. The safety checker denies write actions by default.
-- An Approver can never approve their own work. The access review needs two Approvers, one after the other.
+- A new version reaches the platform's n8n through Deploy to live, or through a path on ADR 0058's point 4 list, such as Save schedule, that makes it from a deployed version and records which. With the approval switch on, the default, one Approver who is not a party approves each Deploy to live first. Only an Approver turns the switch off. Each flip is logged, and every screen shows a banner while it is off.
+- Only a deployed version runs in the platform's n8n. A version is deployed when its run digest matches a deploy record of its workflow, and each system that record names keeps its address and account. The drift check turns off any other.
+- The safety checker explains what a workflow reads, changes and risks. It refuses only what would open the platform or can't run as written, as ADR 0061, section 5, lists it. Among them are a block n8n never loads, a held block, one of our steps set to go on past a stop, an address of the platform's own services, and a value shaped like a key.
+- An Approver never approves their own work, a deploy included. A run waits for Approvers only at an Ask an Approver step the workflow has, such as the access review's two Approvers, one after the other.
 - Approval tokens key off our own request ID, never n8n's execution ID.
 - n8n error workflows must be active, or n8n skips them.
 - Wait a short delay before a retry.
-- Log every agent action with who approved it.
-- n8n holds no write key. Only our own node writes to Jira or Confluence, through the write gateway, which checks every approval against our records at the moment of writing (ADR 0026). One of n8n's own nodes may not write until ADR 0045's write proxy exists for that system.
-- n8n loads all its built-in blocks except those that reach its own secrets, disk or host (Execute Command, Local File Trigger, Function, Function Item, LangChain Code and Git), and no community nodes. It runs a workflow's code only in its external task runner, which holds none of n8n's secrets, and bootstrap refuses to start the platform without the settings that keep it so (ADR 0051). In the platform's n8n project, n8n's own nodes may only read, or post a notice under the Tell rule: a node or an operation runs there only when `node_classes.json` classes it, and a version with any other block is never live. Only the platform creates credentials in n8n, scoped to reading or sending (ADR 0045).
-- A notice that only reports what was read may go out without approval, under the Tell rule in ADR 0026. A change to data always needs approval.
+- Log every action with who did it, and every deploy with who deployed it and who approved it, or that approval was off.
+- Real keys never go into the sandbox n8n. The platform alone creates credentials in its own n8n, from the keys on Settings, Systems, when a system is added. n8n lets any workflow there use any key there, so the guard is that only a deployed version runs there. Until the write proxy is built, n8n holds the real key for every system, GitLab and Jira Data Center included. A change to a system's address or account pauses each live workflow that uses it until it is deployed again.
+- Our own blocks write to Jira and Confluence through the write gateway. At the moment of writing it checks that the run is of a deployed version, and, for a write the deploy recorded with an Ask an Approver step before it on every path, that an Approver approved it (ADR 0026).
+- n8n loads all its built-in blocks except those that reach its own secrets, disk or host (Execute Command, Local File Trigger, Function, Function Item, LangChain Code and Git), and no community nodes. It runs a workflow's code only in its external task runner, which holds none of n8n's secrets, and bootstrap refuses to start the platform without the settings that keep it so (ADR 0051). A block reaches none of the platform's own services except the routes our blocks call (ADR 0059, ADR 0061).
+- A test run writes nothing and posts nothing. Code pins every block that isn't ours and isn't known to only read, and a test run doesn't start while one is unpinned.
+- A notice that only reports what was read may go out without approval, under the Tell rule in ADR 0026.
 
 ## Designing screens
 
@@ -76,7 +80,7 @@ Every new or changed screen, component or flow follows `docs/design/ai-native-pr
 3. **One primary action per state.** A destructive action sits last and always asks to confirm.
 4. **Infer, but show it.** Every guess is visible and can be changed. A time is never guessed, and no part of a request is dropped.
 5. **Never claim more than the platform can do.** One capability registry decides what every screen says. Nothing unbuilt is shown as working.
-6. **People approve every write.** The AI's summary is help for the reader, never the check.
+6. **People approve each deploy to live, unless an Approver turned approval off.** The AI's summary is help for the reader, never the check.
 7. **Honest states, one source per fact.** The same words mean the same state everywhere, and counts never disagree.
 8. **Show what the AI is doing.** Plain step names, and the live activity view while a run is going.
 9. **The person stays in control.** They can review, correct, pause, retry, discard and delete, and no button is shown dead.

@@ -1,5 +1,6 @@
 import hmac
 import logging
+from dataclasses import asdict
 from datetime import datetime
 from typing import Annotated, Any, Literal, Protocol, Self, TypedDict
 
@@ -8,7 +9,7 @@ from fastapi.responses import JSONResponse
 from pydantic import Field, TypeAdapter, model_validator
 
 from platform_api.auth import OPERATORS_ONLY, SIGNED_IN, CurrentPrincipal
-from platform_api.monitoring import what_happened
+from platform_api.monitoring import CanRetry, what_happened
 from platform_api.orchestration.approvals import (
     ApprovalRequest,
     Approved,
@@ -19,6 +20,7 @@ from platform_api.orchestration.approvals import (
     why_not,
 )
 from platform_api.orchestration.connections import Connections
+from platform_api.orchestration.n8n_calls import ShownField, ValueKind
 from platform_api.orchestration.questions import AnswerRefusal, Question, QuestionId
 from platform_api.orchestration.runs import (
     Acting,
@@ -100,6 +102,77 @@ class ApprovalActionView(WriteActionView):
     )
 
 
+class GuardedStepView(WireModel):
+    block: str = Field(description="The block's name in the workflow, as its maker wrote it.")
+    words: str = Field(
+        description='What it does, in code\'s words, such as "Could change data in GitLab".'
+    )
+    system: str | None = Field(description="The system it reaches, when code can tell.")
+    changes: bool = Field(
+        description="It is one of n8n's own blocks that could change something, which is why the "
+        "step asks even when nothing was proposed."
+    )
+
+
+class ReadRowView(WireModel):
+    label: str | None = Field(
+        description="The field's name in plain words, or null for an entry of a list on its own."
+    )
+    value: str = Field(
+        description="The exact value: a string as it is, anything else as compact JSON."
+    )
+    kind: ValueKind = Field(description="What the value is, as for a field.")
+    name: str | None = Field(
+        description="The field's own name, as the run's data holds it, or null for an entry of a "
+        "list on its own."
+    )
+    as_written: bool = Field(
+        description="True when the label is the name as it is written, as for a field."
+    )
+
+
+class ReadFieldView(WireModel):
+    name: str = Field(description="The field's name, as n8n holds it.")
+    value: str = Field(
+        description="The whole value, as text: a string as it is, anything else as compact JSON. "
+        "It is the run's data. Nothing is hidden: an item with anything shaped like a key stops "
+        "the run before anyone is asked."
+    )
+    kind: ValueKind = Field(
+        description='What the value is, so the page tells the number 5 from the text "5": text, '
+        "a number, true or false, empty (null), a list, or fields of their own."
+    )
+    label: str = Field(
+        description='The field\'s name in plain words, such as "Software id" for software_id, or '
+        "its own name as it is written when two fields side by side would read alike: quoted, "
+        "with every character outside plain ASCII as its code, so no two labels look the same."
+    )
+    parts: list[list[ReadRowView]] = Field(
+        description="A list or fields with something in them, as rows to read in place of the "
+        "JSON: fields are one group, and each entry of a list is its own. The rows hold every "
+        "field and the exact values of value. Empty for anything else."
+    )
+    as_written: bool = Field(
+        description="True when the label is the name as it is written, since plain words would "
+        "read like another label there. The name then needs no other place on the page."
+    )
+
+
+class ReadItemView(WireModel):
+    fields: list[ReadFieldView]
+
+
+def read_field_view(field: ShownField) -> ReadFieldView:
+    return ReadFieldView(
+        name=field.name,
+        value=field.value,
+        kind=field.kind,
+        label=field.label,
+        parts=[[ReadRowView(**asdict(row)) for row in part] for part in field.parts],
+        as_written=field.as_written,
+    )
+
+
 class ProposalView(WireModel):
     proposal_id: ProposalId
     digest: Digest
@@ -118,6 +191,11 @@ class WriteDoneView(WireModel):
     external_reference: str
     approved_by: list[UserId]
     url: str | None = None
+    deployed_by: UserId | None = Field(
+        default=None,
+        description="Who deployed the version that made it with no approval on this run (ADR "
+        "0061). None when an Approver approved it on this run.",
+    )
 
 
 class _RunBase(WireModel):
@@ -159,7 +237,10 @@ class AwaitingApprovalView(_RunBase):
 class ActingView(_RunBase):
     state: Literal["acting"] = "acting"
     proposal: ProposalView
-    approval: ApprovalRef
+    approval: ApprovalRef | None = Field(
+        description="The request whose yes it makes its changes under. None when it makes them "
+        "with no request on this run, under its version's deploy (ADR 0061)."
+    )
 
 
 class SucceededView(_RunBase):
@@ -301,6 +382,18 @@ class ApprovalView(WireModel):
         description="What Approvers asked the requester, the first asked first. A question "
         "decides nothing. Once the request is decided they stay here, read only."
     )
+    guards: list[GuardedStepView] = Field(
+        description="The next steps the run's Ask an Approver step guards: the blocks after its "
+        "Yes exit before the next such step, in the workflow's order, leaving out blocks that "
+        "only route items, and those that reshape them after the last of n8n's changes. A block "
+        "that can change the items on their way to such a change is listed. Empty for a request "
+        "made before they were kept. With no actions, these are what the Approver approves."
+    )
+    read: list[ReadItemView] = Field(
+        description="What the run brought to the step, every field of every item in full. "
+        "Approving passes exactly these items to the blocks right after the step, so the page "
+        "shows them all before the Approver decides. Empty when it brought none."
+    )
 
 
 class DecisionIn(WireIn):
@@ -349,22 +442,16 @@ class RetryLater(WireModel):
     detail: str
 
 
-class WorkflowFailureIn(WireIn):
-    execution_id: str
-    workflow: str
-    last_node: str
-    message: str
-    execution_url: str
-
-
 class TeamsStubMessage(WireModel):
     id: str
     ts: datetime
     channel: str
     text: str
     link: str
-    run_id: RunId | None = Field(description="Null for a set-up approval, which has no run.")
-    approval_id: ApprovalId
+    run_id: RunId | None = Field(description="Null for a deploy approval, which has no run.")
+    approval_id: ApprovalId | None = Field(
+        description="Null for a Tell notice, which asks for nothing and has no approval."
+    )
     card: AdaptiveCard | None = Field(
         description="The Adaptive Card a real Teams channel gets, with its outcome on top once "
         "decided. Null only for a message posted before cards."
@@ -489,11 +576,13 @@ def run_view(detail: RunDetail, viewer: Principal) -> RunView:
                 you_can_decide=why_not(detail.approval, detail.decisions, viewer) is None,
             )
         case Acting():
-            assert detail.proposal is not None and detail.approval is not None
+            assert detail.proposal is not None
             return ActingView(
                 **base,
                 proposal=proposal_view(detail.proposal),
-                approval=approval_ref(detail.approval, detail.decisions, detail.post),
+                approval=None
+                if detail.approval is None
+                else approval_ref(detail.approval, detail.decisions, detail.post),
             )
         case Succeeded():
             return SucceededView(
@@ -506,6 +595,7 @@ def run_view(detail: RunDetail, viewer: Principal) -> RunView:
                         external_reference=w.external_reference,
                         url=w.url,
                         approved_by=list(w.approved_by),
+                        deployed_by=w.deployed_by,
                     )
                     for w in state.written
                 ],
@@ -524,7 +614,7 @@ def run_view(detail: RunDetail, viewer: Principal) -> RunView:
                 **base,
                 stage=state.stage.value,
                 reason=state.failure.reason.value,
-                retryable=state.failure.retryable,
+                retryable=isinstance(detail.retry, CanRetry),
                 message=state.failure.message,
                 what_happened=what_happened(failed_data(state.stage, state.failure)),
             )
@@ -616,7 +706,7 @@ async def with_fix_offer(view: RunView, fixes: FixOffers | None, run_id: RunId) 
         log.warning("fix offer for %s: couldn't be read", run_id, exc_info=True)
         offer = FixOffer(
             can=False,
-            why_not="The platform couldn't tell whether a fix can start. Try again soon.",
+            why_not="The platform couldn’t tell whether a fix can start. Try again soon.",
         )
     return view.model_copy(update={"fix_offer": offer})
 
@@ -694,6 +784,10 @@ async def get_approval(
         not_checked=list(detail.not_checked),
         requester=detail.requester,
         questions=[question_view(q) for q in detail.questions],
+        guards=[GuardedStepView(**asdict(step)) for step in detail.asked.guards],
+        read=[
+            ReadItemView(fields=[read_field_view(f) for f in item]) for item in detail.asked.shown
+        ],
     )
 
 
@@ -852,22 +946,6 @@ async def run_step(
     except RetryLaterError as error:
         return _json(503, RetryLater(detail=str(error)))
     return StepResponseOut(proceed=reply.proceed, outcome=reply.outcome, detail=reply.detail)
-
-
-@router.post(
-    "/internal/v1/workflow-failures",
-    status_code=202,
-    tags=["internal"],
-    response_class=Response,
-    responses={401: error_response("Bad step key")},
-)
-async def report_workflow_failure(
-    body: WorkflowFailureIn, step_key: StepKey, request: Request, orchestrator: CurrentOrchestrator
-) -> None:
-    check_step_key(request, step_key)
-    await orchestrator.on_workflow_failure(
-        N8nExecutionId(body.execution_id), body.workflow, body.last_node, body.message
-    )
 
 
 @router.get("/api/v1/teams-stub/messages", tags=["stubs"], responses=SIGNED_IN)

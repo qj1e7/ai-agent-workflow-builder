@@ -1,0 +1,29 @@
+$ scripts/check-n8n-mcp-matches.sh ghcr.io/czlonkowski/n8n-mcp:2.104.2@sha256:4473ab16c90c8b9da76b6ef25b888e5afe95e8109944eb0ccbdfb15a49a798c5
+The image has no stamp, so it was not built from deploy/n8n-mcp/Dockerfile.
+@n8n/n8n-nodes-langchain.agent: n8n-mcp has versions 1, 1.1, 1.2, 1.3, 1.4, 1.5, 1.6, 1.7, 1.8, 1.9, 2, 2.1, 2.2, 2.3, 3, 3.1, our n8n has 1, 1.1, 1.2, 1.3, 1.4, 1.5, 1.6, 1.7, 1.8, 1.9, 2, 2.1, 2.2, 3, 3.1.
+@n8n/n8n-nodes-langchain.chatHubVectorStorePGVector: n8n-mcp has versions 1, 1.1, 1.2, 1.3, 1.4, our n8n has 1, 1.1, 1.2, 1.3.
+@n8n/n8n-nodes-langchain.chatHubVectorStorePinecone: n8n-mcp has versions 1, 1.1, 1.2, 1.3, 1.4, our n8n has 1, 1.1, 1.2, 1.3.
+@n8n/n8n-nodes-langchain.chatHubVectorStoreQdrant: n8n-mcp has versions 1, 1.1, 1.2, 1.3, 1.4, our n8n has 1, 1.1, 1.2, 1.3.
+@n8n/n8n-nodes-langchain.lmChatAzureOpenAi: n8n-mcp has versions 1, 1.1, our n8n has 1.
+@n8n/n8n-nodes-langchain.vectorStoreAzureAISearch: n8n-mcp has versions 1, 1.1, 1.2, 1.3, 1.4, our n8n has 1, 1.1, 1.2, 1.3.
+@n8n/n8n-nodes-langchain.vectorStoreChromaDB: n8n-mcp has versions 1, 1.1, 1.2, 1.3, 1.4, our n8n has 1, 1.1, 1.2, 1.3.
+@n8n/n8n-nodes-langchain.vectorStoreDatabricks: n8n-mcp has versions 1, 1.1, 1.2, 1.3, 1.4, our n8n has 1, 1.1, 1.2, 1.3.
+@n8n/n8n-nodes-langchain.vectorStoreInMemory: n8n-mcp has versions 1, 1.1, 1.2, 1.3, 1.4, our n8n has 1, 1.1, 1.2, 1.3.
+@n8n/n8n-nodes-langchain.vectorStoreMilvus: n8n-mcp has versions 1, 1.1, 1.2, 1.3, 1.4, our n8n has 1, 1.1, 1.2, 1.3.
+@n8n/n8n-nodes-langchain.vectorStoreMongoDBAtlas: n8n-mcp has versions 1, 1.1, 1.2, 1.3, 1.4, our n8n has 1, 1.1, 1.2, 1.3.
+@n8n/n8n-nodes-langchain.vectorStoreOracleDBVector: n8n-mcp has versions 1, 1.1, 1.2, 1.3, 1.4, our n8n has 1, 1.1, 1.2, 1.3.
+@n8n/n8n-nodes-langchain.vectorStorePGVector: n8n-mcp has versions 1, 1.1, 1.2, 1.3, 1.4, our n8n has 1, 1.1, 1.2, 1.3.
+@n8n/n8n-nodes-langchain.vectorStorePinecone: n8n-mcp has versions 1, 1.1, 1.2, 1.3, 1.4, our n8n has 1, 1.1, 1.2, 1.3.
+@n8n/n8n-nodes-langchain.vectorStoreQdrant: n8n-mcp has versions 1, 1.1, 1.2, 1.3, 1.4, our n8n has 1, 1.1, 1.2, 1.3.
+@n8n/n8n-nodes-langchain.vectorStoreRedis: n8n-mcp has versions 1, 1.1, 1.2, 1.3, 1.4, our n8n has 1, 1.1, 1.2, 1.3.
+@n8n/n8n-nodes-langchain.vectorStoreSupabase: n8n-mcp has versions 1, 1.1, 1.2, 1.3, 1.4, our n8n has 1, 1.1, 1.2, 1.3.
+@n8n/n8n-nodes-langchain.vectorStoreWeaviate: n8n-mcp has versions 1, 1.1, 1.2, 1.3, 1.4, our n8n has 1, 1.1, 1.2, 1.3.
+@n8n/n8n-nodes-langchain.vectorStoreZep: n8n-mcp has versions 1, 1.1, 1.2, 1.3, 1.4, our n8n has 1, 1.1, 1.2, 1.3.
+n8n-nodes-base.autopilot: n8n-mcp has versions 1, 1.1, our n8n has 1.
+n8n-nodes-base.autopilotTool: n8n-mcp has versions 1.1, our n8n has 1.
+n8n-nodes-base.awsLambda: n8n-mcp has versions 1, 1.1, our n8n has 1.
+n8n-nodes-base.awsLambdaTool: n8n-mcp has versions 1.1, our n8n has 1.
+n8n-nodes-base.circleCi: n8n-mcp has versions 1, 1.1, our n8n has 1.
+And 3076 more.
+n8n-mcp's database doesn't match our n8n 2.42.6, with 3101 problems. Build deploy/n8n-mcp/Dockerfile again.
+exit 1

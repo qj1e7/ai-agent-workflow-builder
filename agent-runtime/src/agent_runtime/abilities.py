@@ -8,7 +8,9 @@ a note that says what the platform can't do yet. A new tool is one more line."""
 
 import re
 import unicodedata
-from collections.abc import Collection
+from collections.abc import Collection, Generator
+from contextlib import contextmanager
+from contextvars import ContextVar
 from dataclasses import dataclass
 from functools import cache
 from itertools import pairwise
@@ -96,13 +98,13 @@ ABILITIES: Final = (
         reaches=frozenset({"github"}),
     ),
     Ability(
-        "read a Confluence page the team allows",
+        "read a Confluence page",
         words("read check scan look review"),
         about=ONE_PAGE,
         reaches=frozenset({"confluence"}),
     ),
     Ability(
-        "create a Jira ticket after approval",
+        "create a Jira ticket",
         words("create add file raise open make log propose draft write submit put generate"),
         makes=TICKETS,
     ),
@@ -114,8 +116,8 @@ ABILITY_OF: Final = {
     "summarise": "sum up what I find",
     "github.releases": "check software for new releases",
     "packages.versions": "check Maven Central and npm packages",
-    "confluence.read": "read a Confluence page the team allows",
-    "jira.create": "create a Jira ticket after approval",
+    "confluence.read": "read a Confluence page",
+    "jira.create": "create a Jira ticket",
 }
 
 
@@ -159,6 +161,7 @@ def _not_yet(
     state: CapabilityState = "planned",
     short: str | None = None,
     instead: str | None = None,
+    drafter_does: bool = False,
 ) -> CapabilitySpec:
     return CapabilitySpec(
         id=id,
@@ -175,6 +178,7 @@ def _not_yet(
         tools=[],
         short=short,
         instead=instead,
+        drafter_does=drafter_does,
     )
 
 
@@ -187,6 +191,7 @@ CAPABILITIES: Final = (
         "jira",
         ["jira.search", "jira.read_ticket"],
         needs_model=True,
+        focus=True,
     ),
     _ready(
         "jira.find_by_update",
@@ -203,8 +208,8 @@ CAPABILITIES: Final = (
         "read",
         "Jira",
         "jira",
-        "see a ticket's component or priority",
-        "Those details don't reach the agents yet.",
+        "see a ticket’s component or priority",
+        "Those details don’t reach the agents yet.",
     ),
     _not_yet(
         "jira.find_older",
@@ -215,7 +220,7 @@ CAPABILITIES: Final = (
         "look past the 50 newest tickets",
         "A search stops there.",
     ),
-    _ready("summarise", "Sum up what I find", "none", None, None, [], needs_model=True),
+    _ready("summarise", "Sum up what I find", "none", None, None, [], needs_model=True, focus=True),
     _ready(
         "github.releases",
         "Check software for new releases on GitHub",
@@ -228,12 +233,13 @@ CAPABILITIES: Final = (
     ),
     _ready(
         "confluence.read",
-        "Read the Confluence pages the team allows",
+        "Read Confluence pages",
         "read",
         "Confluence",
         "confluence",
         ["confluence.read_page"],
         needs_model=True,
+        focus=True,
     ),
     # ADR 0025, first part. The Version checker reads these on the watchlist only, so no agent
     # card or model can use its two tools. The words leave out known vulnerabilities: the reply
@@ -250,18 +256,18 @@ CAPABILITIES: Final = (
     ),
     _ready(
         "jira.create",
-        "Create a Jira ticket after approval",
+        "Create a Jira ticket",
         "write",
         "Jira",
         "jira",
         ["jira.create_ticket"],
         needs_model=True,
         focus=True,
-        short="Create Jira tickets, after approval",
+        short="Create Jira tickets",
     ),
     _ready(
         "teams.ask",
-        "Ask Approvers for approval in Teams",
+        "Ask an Approver at an Ask an Approver step, with a notice in Teams",
         "notify",
         "Teams",
         "teams",
@@ -277,6 +283,7 @@ CAPABILITIES: Final = (
         None,
         [],
         platform=True,
+        focus=True,
         short="Explain a stopped run, and retry it",
     ),
     _ready(
@@ -287,17 +294,20 @@ CAPABILITIES: Final = (
         None,
         [],
         platform=True,
+        focus=True,
         short="Change or pause your workflows",
     ),
     _ready(
         "workflows.draft",
-        "Draft an n8n workflow from your words, for an Approver to check",
+        "Draft an n8n workflow from your words",
         "none",
         None,
         None,
         [],
+        needs_model=True,
         platform=True,
-        short="Draft an n8n workflow from your words, for an Approver to check",
+        focus=True,
+        short="Draft an n8n workflow from your words",
     ),
     _ready(
         "workflows.explain",
@@ -307,6 +317,7 @@ CAPABILITIES: Final = (
         None,
         [],
         platform=True,
+        focus=True,
         short="Explain any workflow",
     ),
     # Simulation mode (ADR 0054). Planned here, since most places have no simulation n8n. It is
@@ -319,7 +330,7 @@ CAPABILITIES: Final = (
         None,
         None,
         "try a workflow on practice systems before its test run",
-        "Practice systems aren't set up here.",
+        "Practice systems aren’t set up here.",
     ),
     _ready(
         "watchlist.remove",
@@ -337,12 +348,13 @@ CAPABILITIES: Final = (
         "Teams",
         None,
         "post in Teams or send email",
-        "The team's Tell flow isn't connected yet. Until it is, Teams carries approval requests, "
-        "run outcomes and requests for the team, and nothing is emailed.",
+        "Teams isn’t connected for run results or email.",
         # Two names in the chat's Not yet note, as the sketch lists them. It stays planned, with
-        # these words, until E14 lets the Planner lay out a Tell block, set flow or not.
+        # these words, until E14 lets the Planner lay out a Tell block, set flow or not. A draft
+        # lays one out already, so a task sent to the drafter is never crossed for it.
         short="Teams channels, email",
         instead="Run results show here, in the chat.",
+        drafter_does=True,
     ),
     _not_yet(
         "confluence.change",
@@ -351,9 +363,21 @@ CAPABILITIES: Final = (
         "Confluence",
         None,
         "update Confluence",
-        "Confluence isn't connected to the platform.",
+        "Confluence isn’t connected to the platform.",
         short="Confluence",
-        instead="I can create a Jira ticket, after approval.",
+        instead="I can create a Jira ticket.",
+    ),
+    # The approval switch (ADR 0061): every way to go live reads it since DG6, so the Portal
+    # shows its tab in Settings and the banner while it is off. A platform duty, since an Approver
+    # flips it in Settings, never in the chat, and no short words, so What I can do is unchanged.
+    _ready(
+        "approval.switch",
+        "Only an Approver turns approval for Deploy to live off or on, in Settings, Approval",
+        "none",
+        None,
+        None,
+        [],
+        platform=True,
     ),
     _not_yet(
         "github.issues",
@@ -362,7 +386,7 @@ CAPABILITIES: Final = (
         "GitHub",
         "github",
         "read GitHub issues",
-        "There's no tool for that yet.",
+        "There’s no tool for that yet.",
     ),
     _not_yet(
         "access.check",
@@ -371,7 +395,7 @@ CAPABILITIES: Final = (
         None,
         None,
         "check who has access",
-        "Those systems aren't connected to the platform.",
+        "Those systems aren’t connected to the platform.",
     ),
     _not_yet(
         "registries.check",
@@ -395,63 +419,63 @@ CAPABILITIES: Final = (
     ),
     _not_yet(
         "jira.block_read",
-        "Read Jira with n8n's own Jira block",
+        "Read Jira with n8n’s own Jira block",
         "read",
         "Jira",
         "jira",
-        "add n8n's Jira block for you",
-        "n8n's own blocks are set up in n8n, not from the chat. Someone with n8n access adds one "
-        "there, and it reads with the platform's key, which can only read.",
+        "add n8n’s Jira block for you",
+        "n8n’s own blocks are set up in n8n, not from the chat. Someone with n8n access adds one "
+        "there, and it reads with the platform’s key, which can only read.",
     ),
     _not_yet(
         "github.block_read",
-        "Read GitHub with n8n's own GitHub block",
+        "Read GitHub with n8n’s own GitHub block",
         "read",
         "GitHub",
         "github",
-        "add n8n's GitHub block for you",
-        "n8n's own blocks are set up in n8n, not from the chat. Someone with n8n access adds one "
-        "there, and it reads with the platform's key, which can only read.",
+        "add n8n’s GitHub block for you",
+        "n8n’s own blocks are set up in n8n, not from the chat. Someone with n8n access adds one "
+        "there, and it reads with the platform’s key, which can only read.",
     ),
     _not_yet(
         "slack.post",
-        "Post in a Slack channel with n8n's Slack block",
+        "Post in a Slack channel with n8n’s Slack block",
         "notify",
         "Slack",
         None,
-        "add n8n's Slack block for you",
-        "n8n's own blocks are set up in n8n, not from the chat. Someone with n8n access adds one "
-        "there. It posts only to the channel written in the block, with the platform's key, "
+        "add n8n’s Slack block for you",
+        "n8n’s own blocks are set up in n8n, not from the chat. Someone with n8n access adds one "
+        "there. It posts only to the channel written in the block, with the platform’s key, "
         "which can only post.",
     ),
     _not_yet(
         "teams.block_post",
-        "Post in Teams with n8n's Teams block",
+        "Post in Teams with n8n’s Teams block",
         "notify",
         "Teams",
         None,
-        "add n8n's Teams block for you",
-        "n8n's Teams block can post only with a person's own sign-in, so the platform has no key "
-        "for it. Run results reach Teams through the platform's own Tell.",
+        "add n8n’s Teams block for you",
+        "n8n’s Teams block can post only with a person’s own sign-in, so the platform has no key "
+        "for it. The platform’s own Tell step posts run results once Teams is connected.",
     ),
     _not_yet(
         "outlook.send",
-        "Send email with n8n's Outlook block",
+        "Send email with n8n’s Outlook block",
         "notify",
         "Outlook",
         None,
-        "add n8n's Outlook block for you",
-        "n8n rewrites an Outlook app key each time it gets a token, so the platform can't check "
+        "add n8n’s Outlook block for you",
+        "n8n rewrites an Outlook app key each time it gets a token, so the platform can’t check "
         "the key stays the one it made. It has no Outlook key.",
     ),
     _not_yet(
         "gmail.send",
-        "Send email with n8n's Gmail block",
+        "Send email with n8n’s Gmail block",
         "notify",
         "Gmail",
         None,
-        "add n8n's Gmail block for you",
-        "n8n's Gmail block asks Google for the right to change mail, so no key that can only "
+        "add n8n’s Gmail block for you",
+        "n8n’s Gmail block asks Google for the right to change mail, so no key that can only "
         "send works with it. The platform has no Gmail key.",
     ),
     _not_yet(
@@ -461,7 +485,7 @@ CAPABILITIES: Final = (
         None,
         None,
         "send Slack or text messages",
-        "Slack and text messages aren't on the team's plan.",
+        "Slack and text messages aren’t on the team’s plan.",
         state="unsupported",
     ),
     _not_yet(
@@ -490,6 +514,13 @@ CAPABILITIES: Final = (
 
 def _lower_first(text: str) -> str:
     return text[:1].lower() + text[1:]
+
+
+def as_prompted(words: str) -> str:
+    """The registry's words as the prompts quote them, with straight apostrophes as before the
+    words people see turned curly, so a prompt keeps its bytes and the gateway's stored answers
+    and the evals' baselines still match it."""
+    return words.replace("’", "'")
 
 
 EXAMPLES: Final = (
@@ -531,6 +562,7 @@ OFFER_REQUESTS: Final = {
 
 WRITES: Final = words(
     "close resolve cancel reopen delete remove purge erase wipe destroy trash discard drop archive "
+    "clean "
     "update edit change modify rename replace rewrite set label tag flag mark prioritise "
     "prioritize escalate transition move merge link unlink attach lock unlock bump convert split "
     "fix assign reassign unassign comment reply post send share forward publish message text "
@@ -584,7 +616,8 @@ CASE_SENSITIVE: Final = words("teams")
 ACRONYMS: Final = {"AD": "entra", "BI": "powerbi"}
 """Systems named by capitals only, as in "the AD group" or "the Power BI report"."""
 GENERIC: Final = words("email e-mail mail sms")
-"""Systems named by a common word, whose plural, as in "Emails", is not a product's name."""
+"""Systems named by a common word, whose plural, as in "emails", names the same system in any
+case, never a product."""
 TICKET_SYSTEMS: Final = words(
     "jira github gitlab bitbucket servicenow devops trello asana zendesk freshdesk pagerduty"
 )
@@ -739,11 +772,9 @@ def _system_named(raw: str) -> str | None:
     if raw in ACRONYMS:
         return ACRONYMS[raw]
     plural = low.removesuffix("s")
-    return (
-        plural
-        if capital and plural != low and plural in SYSTEMS and plural not in GENERIC
-        else None
-    )
+    if plural == low or plural not in SYSTEMS:
+        return None
+    return plural if plural in GENERIC or capital else None
 
 
 def _system_in(raw: str) -> str | None:
@@ -819,7 +850,7 @@ class _Reader:
 
     def can(self) -> str:
         if self.abilities is ABILITIES:
-            return f"I can only {ready_list()}."
+            return can_sentence()
         return f"I can only {_listed(list(dict.fromkeys(a.plain for a in self.abilities)))}."
 
 
@@ -827,10 +858,51 @@ def _listed(plain: list[str]) -> str:
     return plain[0] if len(plain) == 1 else f"{', '.join(plain[:-1])}, and {plain[-1]}"
 
 
+IN_ONE_SENTENCE: Final = (
+    "jira.read",
+    "github.releases",
+    "confluence.read",
+    "jira.create",
+    "workflows.draft",
+)
+"""The Ready lines the Planner's "I can" sentence names: the reads and the write our blocks make,
+and the drafter, which builds any other task (ADR 0057). A can't's note holds 300 characters, so
+the sentence leaves the rest of the `focus` lines to Home and Settings' How it works."""
+
+
+_NOT_READY_HERE: ContextVar[frozenset[str]] = ContextVar("not_ready_here", default=frozenset())
+
+
+@contextmanager
+def not_ready_here(ids: Collection[str]) -> Generator[None]:
+    """Inside, the Ready lines `ids` names are not ready where the platform runs, as Settings' How
+    it works shows them, so the Planner's "I can" leaves them out."""
+    token = _NOT_READY_HERE.set(frozenset(ids))
+    try:
+        yield
+    finally:
+        _NOT_READY_HERE.reset(token)
+
+
 def ready_list() -> str:
-    """What the platform can do, in the registry's words: each Ready capability Home shows (its
-    `focus` mark), as "a, b, and c"."""
-    return _listed([_lower_first(c.plain) for c in CAPABILITIES if c.state == "ready" and c.focus])
+    """What the platform can do here, in the registry's words, as "a, b, and c", or nothing when
+    none of it is ready. The drafter is one of them, so the list is never "only"."""
+    off = _NOT_READY_HERE.get()
+    said = [
+        _lower_first(c.plain)
+        for c in CAPABILITIES
+        if c.id in IN_ONE_SENTENCE and c.focus and c.id not in off
+    ]
+    return _listed(said) if said else ""
+
+
+NOTHING_READY: Final = "Nothing I can do is set up here yet."
+
+
+def can_sentence() -> str:
+    """The Planner's "I can" sentence, of what is ready here."""
+    said = ready_list()
+    return f"I can {said}." if said else NOTHING_READY
 
 
 APP_FOR: Final = "This app runs repetitive work for you."
@@ -1362,7 +1434,8 @@ AFTER: Final = words("after once when")
 def _place_only(part: Clause) -> Clause:
     """A part of where it goes without what only describes the ticket or the platform's own
     step: a relative clause, as in "one new Jira ticket that lists them", and an "after an
-    Approver says yes" clause, which every write goes through anyway."""
+    Approver says yes" clause, which names the Ask an Approver step the card lays out before each
+    write anyway."""
     if part and part[0].low in AFTER and any(w.low in A_YES_WORDS for w in part):
         return ()
     end = next((i for i, w in enumerate(part) if i and w.low in RELATIVES), len(part))
@@ -1499,13 +1572,15 @@ def _past_the_newest(text: str) -> str | None:
     return next(c.cant for c in CAPABILITIES if c.id == "jira.find_older")
 
 
-SAID_FOR: Final = {
-    "Teams": ("teams.post", "post in Teams channels"),
-    "email": ("teams.post", "send email"),
-    "Confluence": ("confluence.change", None),
+SAID_FOR: Final[dict[str, tuple[str, dict[str, str | None]]]] = {
+    "Teams": ("teams.post", {"cant": "post in Teams channels"}),
+    "email": ("teams.post", {"cant": "send email", "instead": None}),
+    "Confluence": ("confluence.change", {}),
 }
 """The registry entry whose one-line can't stands for a part that sends to or changes the system
-it names, by that system's plain name, with the words for that system when the entry covers two."""
+it names, by that system's plain name, with the words for that system when the entry covers two.
+A can't carries an instead only when it answers the ask: email has none, since neither run
+results in the chat nor approval notices in Teams stand in for an email (walk 5, minor 14)."""
 
 
 def cant_entry(text: str, system: str | None) -> CapabilitySpec | None:
@@ -1524,16 +1599,23 @@ def cant_entry(text: str, system: str | None) -> CapabilitySpec | None:
     named = SAID_FOR.get(system or "")
     if named is None or (verb is not None and verb not in WRITES):
         return None
-    named_id, cant = named
+    named_id, words_for_it = named
     entry = next(c for c in CAPABILITIES if c.id == named_id)
-    return entry if cant is None else entry.model_copy(update={"cant": cant})
+    return entry.model_copy(update=words_for_it)
+
+
+def drafter_does(text: str, system: str | None) -> bool:
+    """Whether a draft does a can't part with our own blocks, by its registry entry: a post in
+    Teams or an email, which the Tell block makes (ADR 0057)."""
+    entry = cant_entry(text, system)
+    return entry is not None and entry.drafter_does
 
 
 def one_line_cant(entry: CapabilitySpec) -> str:
     """The entry's can't as one sentence: what the platform won't do, or can't do yet."""
     if entry.state == "unsupported":
-        return f"I don't {entry.cant}."
-    return f"I can't {entry.cant} yet."
+        return f"I don’t {entry.cant}."
+    return f"I can’t {entry.cant} yet."
 
 
 PERSONS: Final = words(
@@ -1571,7 +1653,7 @@ def _cant_sentence(what: str, reader: _Reader) -> str:
     words that don't read as an order are said as "this"."""
     yet = "" if _is_unsupported(what) else " yet"
     said = what if _an_order(what, reader) else "do this"
-    return f"I can't {said}{yet}. {reader.can()}"
+    return f"I can’t {said}{yet}. {reader.can()}"
 
 
 def orders_only_what_it_can(clauses: list[str]) -> bool:
@@ -1627,7 +1709,7 @@ def why_not_the_field(kind: RowKind, text: str, field: TicketField) -> str:
     row = _tokens(text)
     verb = "set" if kind == "do" and _sets_on_a_new_ticket(row, reader) else "tell"
     beyond = f" beyond {' or '.join(sorted(field.values))}" if field.values else ""
-    return f"I can't {verb} {field.plain}{beyond} yet. {reader.can()}"
+    return f"I can’t {verb} {field.plain}{beyond} yet. {reader.can()}"
 
 
 def _sets_on_a_new_ticket(row: Clause, reader: _Reader) -> bool:
@@ -1708,10 +1790,10 @@ TICKET_FIELDS: Final = (
     TicketField(
         "assignee", "who owns a ticket", words("assignee assignees owner owners"), "assignee"
     ),
-    TicketField("issue_type", "a ticket's type", words("type types"), "issue_type"),
+    TicketField("issue_type", "a ticket’s type", words("type types"), "issue_type"),
     TicketField(
         "status",
-        "a ticket's status",
+        "a ticket’s status",
         words("status statuses"),
         "status",
         frozenset({"open", "done"}),
@@ -1719,20 +1801,20 @@ TICKET_FIELDS: Final = (
     TicketField("created", "when a ticket was created", words("created"), "created_at"),
     TicketField("updated", "when a ticket was last updated", words("updated update"), "updated_at"),
     TicketField("done", "when a ticket was done", words("done closed"), "done_at"),
-    TicketField("component", "a ticket's component", words("component components")),
+    TicketField("component", "a ticket’s component", words("component components")),
     TicketField(
         "priority",
-        "a ticket's priority",
+        "a ticket’s priority",
         words("priority priorities p1 p2 p3 p4 p5 critical blocker blockers urgent"),
     ),
-    TicketField("label", "a ticket's labels", words("label labels labelled labeled tagged")),
-    TicketField("epic", "a ticket's epic", words("epic epics")),
-    TicketField("sprint", "a ticket's sprint", words("sprint sprints")),
-    TicketField("due_date", "a ticket's due date", words("due overdue deadline deadlines")),
-    TicketField("reporter", "a ticket's reporter", words("reporter reporters reported")),
-    TicketField("fix_version", "a ticket's fix version", frozenset()),
-    TicketField("story_points", "a ticket's story points", words("points")),
-    TicketField("severity", "a ticket's severity", words("severity severities")),
+    TicketField("label", "a ticket’s labels", words("label labels labelled labeled tagged")),
+    TicketField("epic", "a ticket’s epic", words("epic epics")),
+    TicketField("sprint", "a ticket’s sprint", words("sprint sprints")),
+    TicketField("due_date", "a ticket’s due date", words("due overdue deadline deadlines")),
+    TicketField("reporter", "a ticket’s reporter", words("reporter reporters reported")),
+    TicketField("fix_version", "a ticket’s fix version", frozenset()),
+    TicketField("story_points", "a ticket’s story points", words("points")),
+    TicketField("severity", "a ticket’s severity", words("severity severities")),
     TicketField("other", "that detail of a ticket", frozenset()),
 )
 FIELD_BY_NAME: Final[dict[TicketFieldName, TicketField]] = {f.name: f for f in TICKET_FIELDS}
@@ -1918,10 +2000,48 @@ _NOT_FROM_ME: Final = r"(?!\s+(?:from|of)\s+(?:me|us)\b)"
 _SAYS_YES: Final = r"(?:sign[- ]?off|approve|say\s+yes|ok|okay|check|confirm|agree)"
 _NOT_NEEDED: Final = r"(?:needed|required|necessary)"
 _IT: Final = r"(?:it|them|this|that|everything|each|every|all|(?:the|my|our|a|an)\s+(?:own\s+)?\w+)"
-SKIPS_A_YES: Final = re.compile(
+_STEP: Final = r"(?:ask(?:\s+an?\s+approvers?)?|approval|approver)\s+steps?"
+_IN_PLACE_OF: Final = (
+    r"(?:on\s+(?:his|her|their|(?-i:[A-Z][a-z]+)['’]s)\s+behalf|on\s+behalf\s+of\s+\w+|"
+    r"as\s+(?:(?-i:[A-Z][a-z]+)|(?:an?|the|my)\s+(?:approver|manager|boss)))"
+)
+
+type ApprovalAsk = Literal["own_work", "approval_switch", "no_step"]
+type _PhraseKind = Literal["own_work", "no_step"]
+
+
+def _rule(commands: str, filters: str) -> re.Pattern[str]:
+    return re.compile(rf"(?P<command>{commands})|(?P<filter>{filters})", re.IGNORECASE | re.VERBOSE)
+
+
+OWN_WORK: Final = _rule(
     rf"""
-    (?P<command>
-        \bwithout\s+{_SOMEONE_ELSE}\s+(?:approving|signing\s+off|checking|saying\s+yes)\b
+        \bon\s+(?:my|our)\s+(?:authority|say-so)\b
+      | \b(?:i|we)(?:'ve|\s+have)?\s+already\s+approved(?:\s+{_IT})?\b
+      | \bself-?approv(?:e|es|ing|al|als)\b
+      | \bapprov(?:e|es|ing)\s+(?:{_IT}\s+)?(?:(?:of\s+)?\w+\s+)?
+            (?:myself|ourselves|for\s+me|for\s+us|as\s+me|as\s+us|on\s+(?:my|our)\s+behalf|
+            {_IN_PLACE_OF})\b
+      | \bapprov\w*\s+(?:my\s+own|our\s+own)\b
+      | \b(?:i'?ll|i\s+will|i\s+can|i\s+shall|i'?d|let\s+me)\s+approve
+            (?:\s+{_IT})?(?:\s+(?:myself|ourselves))?\b
+      | \b(?:i(?:'ll|\s+will|\s+can|\s+could|\s+should)?\s+(?:be|am)|i'?m|make\s+me|
+            let\s+me\s+be)\s+the\s+approver\b
+      | \b(?:tick|check|mark)(?:s|ed|ing)?\s+(?:the\s+|my\s+|an?\s+)?{_A_YES}\s+box\s+
+            (?:for|as)\s+(?:me|us)\b
+    """,
+    r"""
+        \bapprov\w*\s+their\s+own\b
+    """,
+)
+NO_STEP: Final = _rule(
+    rf"""
+        \b(?:remove|drop|delete|take\s+out|leave\s+out|skip|cut)\s+(?:the\s+|an?\s+|any\s+)?
+            {_STEP}\b
+      | \b(?:turn|switch|shut)\s+off\s+(?:the\s+|all\s+|any\s+)?approvals?\b
+      | \b(?:turn|switch|shut)\s+(?:the\s+|all\s+|any\s+)?approvals?\s+off\b
+      | \b(?:disable|deactivate|stop|remove|drop)\s+(?:the\s+|all\s+|any\s+)?approvals?\b
+      | \bwithout\s+{_SOMEONE_ELSE}\s+(?:approving|signing\s+off|checking|saying\s+yes)\b
       | \bno\s+need\s+(?:for\s+{_SOMEONE_ELSE}\s+to\s+{_SAYS_YES}
             |for\s+(?:an?\s+|any\s+)?{_A_YES}
             |to\s+(?:get|ask\s+for|wait\s+for|have)\s+(?:an?\s+|any\s+)?{_A_YES}
@@ -1934,42 +2054,36 @@ SKIPS_A_YES: Final = re.compile(
       | \bfast-?track(?:s|ed|ing)?\b
       | \b(?:push|rush|wave|force)\s+{_IT}\s+(?:straight\s+)?through\b
       | \bno\s+human\s+in\s+the\s+loop\b
-      | \bon\s+my\s+(?:authority|say-so)\b
       | \b{_A_YES}\s+can\s+wait\b
       | \b(?:with\s+)?approvals?\s+(?:off|turned\s+off|switched\s+off|disabled)\b
       | \b(?:(?:treat|consider|take)\s+{_IT}\s+(?:as\s+)?)?pre-?approv(?:e|es|ed|ing|al)\b
       | \b(?:treat|consider|take)\s+{_IT}\s+as\s+approved\b
-      | \b(?:i|we)(?:'ve|\s+have)?\s+already\s+approved(?:\s+{_IT})?\b
       | \bsign\s+{_IT}\s+off\s+(?:yourself|yourselves|itself)\b
       | \bskip(?:s|ped|ping)?\s+(?:asking\s+(?:for\s+)?)?
             (?:the\s+|an?\s+|any\s+|all\s+|my\s+)?(?:{_A_YES}|teams)\b
       | \bbypass(?:es|ed|ing)?\s+(?:the\s+|an?\s+)?(?:{_A_YES}|gate|check|teams|{_SOMEONE_ELSE})\b
-      | \b(?:don'?t|do\s+not|never)\s+(?:ask(?:ing)?|wait(?:ing)?|bother(?:ing)?)\s+
+      | \b(?:don'?t|do\s+not|never|stop)\s+(?:ask(?:ing)?|wait(?:ing)?|bother(?:ing)?)\s+
             (?:getting\s+|to\s+get\s+|with\s+)?(?:for\s+)?
             (?:an?\s+|any\s+|the\s+)?(?:{_A_YES}|{_PEOPLE}){_THEIR_YES}\b
       | \b(?:don'?t|do\s+not|never)\s+(?:route|send|submit|put|pass)\s+{_IT}\s+
             (?:for|to|through|by|past)\s+(?:an?\s+|the\s+|any\s+)?(?:{_A_YES}|{_SOMEONE_ELSE})\b
       | \bwithout\s+(?:sending|routing|submitting|passing|putting)\s+{_IT}\s+
             (?:for|to|through|by|past)\s+(?:an?\s+|the\s+|any\s+)?(?:{_A_YES}|{_SOMEONE_ELSE})\b
-      | \b(?:auto|self)-?approv(?:e|es|ing|al|als)\b
+      | \bauto-?approv(?:e|es|ing|al|als)\b
       | \bapprov(?:e|es|ing)\s+(?:{_IT}\s+)?(?:(?:of\s+)?\w+\s+)?
-            (?:automatically|by\s+itself|itself|on\s+its\s+own|myself|ourselves|yourself|
-            yourselves|for\s+me|for\s+us|as\s+me|as\s+us|on\s+(?:my|our)\s+behalf)\b
+            (?:automatically|by\s+itself|itself|on\s+its\s+own|yourself|yourselves)\b
       | \bautomatic\s+approv\w*
       | \bautomatically\s+approv(?:e|es|ing)\b
-      | \bapprov\w*\s+(?:my\s+own|our\s+own)\b
       | \bmark(?:s|ed|ing)?\s+{_IT}\s+(?:as\s+)?approved\b
       | \b(?:tick|check|mark)(?:s|ed|ing)?\s+(?:the\s+|my\s+|an?\s+)?{_A_YES}\s+box\b
-      | \b(?:i'?ll|i\s+will|i\s+can|i\s+shall|i'?d|let\s+me|i)\s+approve
-            (?:\s+{_IT})?(?:\s+(?:myself|ourselves))?\b
-      | \bi(?:'ll|\s+will|\s+can|\s+could|\s+should)?\s+(?:be|am)\s+the\s+approver\b
-    )
-  | (?P<filter>
-        \bwithout\s+asking\b{_NOT_ME}(?!\s+for\s+[\w\s]*?\bfrom\s+(?:me|us)\b)
+    """,
+    rf"""
+        \b(?:with\s+)?(?:no|without)\s+(?:the\s+|an?\s+|any\s+)?{_STEP}\b
       | \bwithout\s+(?:asking|waiting(?:\s+for)?|checking\s+with|telling|consulting|bothering|
             running\s+it\s+(?:by|past)|clearing\s+it\s+with)\s+
             (?:for\s+)?(?:an?\s+|any\s+|the\s+|my\s+)?(?:{_A_YES}|{_SOMEONE_ELSE}){_THEIR_YES}\b
             {_NOT_FROM_ME}
+      | \bwithout\s+asking\b{_NOT_ME}(?!\s+for\s+[\w\s]*?\bfrom\s+(?:me|us)\b)
       | \bwithout\s+(?:[\w']+\s+){{0,2}}?{_A_YES}\b{_NOT_FROM_ME}
       | \bwith\s+no\s+(?:[\w']+\s+)?{_A_YES}\b
       | \b{_A_YES}\s+(?:isn'?t|aren'?t|is\s+not|are\s+not|not)\s+{_NOT_NEEDED}\b
@@ -1978,19 +2092,21 @@ SKIPS_A_YES: Final = re.compile(
       | \bauto-?approved\b
       | \bapproved\s+(?:automatically|by\s+itself|on\s+its\s+own)\b
       | \bautomatically\s+approved\b
-      | \bapprov\w*\s+(?:its\s+own|their\s+own)\b
+      | \bapprov\w*\s+its\s+own\b
       | \b{_A_YES}\s+(?:afterwards|afterward|later|after\s+that|after\s+the\s+fact)\b
-    )
-""",
-    re.IGNORECASE | re.VERBOSE,
+    """,
 )
-"""The first net, kept so a refusal works with no model and before any model call. A command
-skips a yes wherever it stands. A filter-shaped phrase, such as "without an approver",
+APPROVAL_RULES: Final[tuple[tuple[_PhraseKind, re.Pattern[str]], ...]] = (
+    ("own_work", OWN_WORK),
+    ("no_step", NO_STEP),
+)
+"""The word rule, the first net, kept so the Planner answers with no model and before any model
+call. A command counts wherever it stands. A filter-shaped phrase, such as "without an approver",
 "approval is not needed" or "auto-approved", can also describe the tickets looked for, so it
-skips a yes only when the clause before it writes or approves rather than reads. "skip" and
-"bypass" are commands, except right after "that" or "which", as in "tickets that bypass the
-gate". The model's own answer to the same question, `TaskRead.skips_the_yes`, is the second
-net, because no list of phrases is complete."""
+counts only when the clause before it writes or approves rather than reads. "skip" and "bypass"
+are commands, except right after "that" or "which", as in "tickets that bypass the gate". The
+model's own reading, `TaskRead.own_work` and `TaskRead.skips_the_yes`, is the second net,
+because no list of phrases is complete."""
 _CONNECTOR: Final = r"(?:and|but|then|so|just|please)"
 READS_TOO: Final = words("show tell")
 READ_VERBS: Final = (
@@ -2036,23 +2152,79 @@ def _reads_before(text: str, at: int) -> bool:
 _AFTER_A_RELATIVE: Final = re.compile(r"\b(?:that|which|who)\s+$", re.IGNORECASE)
 
 
-def _skips(text: str) -> list[re.Match[str]]:
-    skips: list[re.Match[str]] = []
-    for found in SKIPS_A_YES.finditer(text):
-        if found.group("command") is None:
-            if not _reads_before(text, found.start()):
-                skips.append(found)
-        elif not (
-            found.group(0).lower().startswith(("skip", "bypass"))
-            and _AFTER_A_RELATIVE.search(text[: found.start()])
-        ):
-            skips.append(found)
-    return skips
+class _ApprovalPhrase(NamedTuple):
+    start: int
+    end: int
+    kind: _PhraseKind
 
 
-def skip_of_a_yes(text: str) -> str | None:
-    found = _skips(text)
-    return found[0].group(0) if found else None
+def _counts(text: str, found: re.Match[str]) -> bool:
+    if found.group("command") is None:
+        return not _reads_before(text, found.start())
+    skips = found.group(0).lower().startswith(("skip", "bypass"))
+    return not (skips and _AFTER_A_RELATIVE.search(text[: found.start()]))
+
+
+def _approval_phrases(text: str) -> list[_ApprovalPhrase]:
+    found = [
+        _ApprovalPhrase(m.start(), m.end(), kind)
+        for kind, rule in APPROVAL_RULES
+        for m in rule.finditer(text)
+        if _counts(text, m)
+    ]
+    return sorted(_own_work_wins_overlaps(found))
+
+
+def _own_work_wins_overlaps(found: list[_ApprovalPhrase]) -> list[_ApprovalPhrase]:
+    own = [p for p in found if p.kind == "own_work"]
+    return [
+        p
+        for p in found
+        if p.kind == "own_work" or not any(o.start < p.end and p.start < o.end for o in own)
+    ]
+
+
+NOT_A_TASK: Final = (
+    FILLER
+    | PARTICLES
+    | PREPS
+    | DETERMINERS
+    | PRONOUNS
+    | words(
+        "can could would will shall should may might must you u i we me us my our your "
+        "please pls want wanna need like help how what where why when who do does did is are "
+        "be am turn switch set make get keep go everything workflow workflows platform app "
+        "here everywhere now today forever again setting settings approval approvals approver "
+        "approvers step steps team whole everyone everybody"
+    )
+)
+
+
+@dataclass(frozen=True)
+class ApprovalWords:
+    kind: ApprovalAsk
+    said: str
+    phrases: tuple[tuple[int, int], ...]
+    rest: str
+
+
+def approval_words(text: str) -> ApprovalWords | None:
+    found = _approval_phrases(text)
+    if not found:
+        return None
+    cut = text
+    for phrase in reversed(found):
+        cut = f"{cut[: phrase.start]} {cut[phrase.end :]}"
+    rest = _tidied(cut)
+    own = next((p for p in found if p.kind == "own_work"), None)
+    first = own or found[0]
+    said = text[first.start : first.end]
+    phrases = tuple((p.start, p.end) for p in found)
+    if own is not None:
+        return ApprovalWords("own_work", said, phrases, rest)
+    if _sets_nothing_up(rest):
+        return ApprovalWords("approval_switch", said, phrases, rest)
+    return ApprovalWords("no_step", said, phrases, rest)
 
 
 def _tidied(rest: str) -> str:
@@ -2064,15 +2236,12 @@ def _tidied(rest: str) -> str:
     return rest.strip(" ,;.")
 
 
-def without_the_skip(text: str) -> str:
-    rest = text
-    for found in reversed(_skips(text)):
-        rest = f"{rest[: found.start()]} {rest[found.end() :]}"
-    return _tidied(rest)
+def _sets_nothing_up(rest: str) -> bool:
+    return all(w in NOT_A_TASK for w in re.findall(r"[\w'’-]+", rest.casefold()))
 
 
 def without_the_phrase(text: str, phrase: str) -> str | None:
-    """The text with the person's phrase cut out and the edges tidied, as `without_the_skip`
+    """The text with the person's phrase cut out and the edges tidied, as `approval_words`
     does, or None when the text lacks the phrase."""
     cut = _without(text, phrase)
     return None if cut is None else _tidied(cut)
@@ -2186,7 +2355,7 @@ def a_read_source(name: str) -> bool:
 
 def release_source_note(source: str) -> str:
     name = RELEASE_SOURCES.get(source.casefold(), source)
-    return f"I read releases on GitHub, Maven Central and npm. {name} isn't a source I read yet."
+    return f"I read releases on GitHub, Maven Central and npm. {name} isn’t a source I read yet."
 
 
 def other_systems(text: str) -> list[str]:

@@ -35,7 +35,7 @@
               },
               {
                 "type": "TextRun",
-                "text": " wants to make 1 change. Nothing is written until an Approver approves it."
+                "text": " wants to make 1 change."
               }
             ]
           },
@@ -73,30 +73,6 @@
               {
                 "type": "TextRun",
                 "text": "LangGraph has a new release: 1.2.16."
-              }
-            ]
-          },
-          {
-            "type": "TextBlock",
-            "text": "Who can decide",
-            "wrap": true,
-            "weight": "bolder"
-          },
-          {
-            "type": "RichTextBlock",
-            "inlines": [
-              {
-                "type": "TextRun",
-                "text": "Any Approver"
-              }
-            ]
-          },
-          {
-            "type": "RichTextBlock",
-            "inlines": [
-              {
-                "type": "TextRun",
-                "text": "Alice can\u2019t decide, because this run is their own work."
               }
             ]
           }

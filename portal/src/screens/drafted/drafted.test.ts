@@ -1,38 +1,69 @@
 import { describe, expect, it } from 'vitest'
+import deployApproval from '../../../../contracts/fixtures/builder/deploy-approval.bob.json'
 import ready from '../../../../contracts/fixtures/builder/drafted.ready.json'
-import type { DraftedWorkflowView } from '../../api/types'
+import listed from '../../../../contracts/fixtures/builder/drafted.list.json'
+import type { AfterYesView, DraftedItemView, DraftedWorkflowView, DeployApprovalView } from '../../api/types'
 import { EMPTY_DESK, desksReducer } from '../home/chatState'
-import { EMPTY, threadReducer } from '../home/threadState'
-import { addedWords, CHANGED_SINCE_CHECK, changingWords, checkedOnceWords, declinedWords, draftedPill, draftedTitle, ONE_TIME_CHECK, setUpLine, settledWords, stationsOf, TURN_ON_NOW, WAITING_FOR_CHECK } from './drafted'
-import { stillMoving } from '../../api/draftedQueries'
+import { draftedIn, EMPTY, threadReducer } from '../home/threadState'
+import deployed from '../../../../contracts/fixtures/builder/drafted.deployed.json'
+import deployedOff from '../../../../contracts/fixtures/builder/drafted.deployed-off.json'
+import deploying from '../../../../contracts/fixtures/builder/drafted.deploying.json'
+import approvalOff from '../../../../contracts/fixtures/builder/drafted.approval-off.json'
+import waitingOff from '../../../../contracts/fixtures/builder/drafted.waiting-approval-off.json'
+import testFailed from '../../../../contracts/fixtures/builder/drafted.test-failed.json'
+import declined from '../../../../contracts/fixtures/builder/drafted.declined.json'
+import waiting from '../../../../contracts/fixtures/builder/drafted.waiting.json'
+import { addedWords, changingWords, declinedWords, deployLines, draftedPath, draftedPill, draftedRowWords, draftedTitle, settledWords, stepLineOf, type DeployLine } from './drafted'
+import { deployMoving, stillMoving } from '../../api/draftedQueries'
 
 describe('drafted workflow words', () => {
-  it('reads Draft until it is on, as ADR 0053’s four states say, whatever its one-time check stands at', () => {
+  it('reads Draft until it is deployed, then the approval’s own pill while it waits or was declined, as the sketch draws it', () => {
     expect(draftedPill('drafting')?.label).toBe('Drafting')
     expect(draftedPill('draft')?.label).toBe('Draft')
-    expect(draftedPill('waiting')?.label).toBe('Draft')
-    expect(draftedPill('approved')?.label).toBe('Draft')
-    expect(draftedPill('declined')?.label).toBe('Draft')
+    expect(draftedPill('waiting')).toEqual({ label: 'Waiting for approval', tone: 'wait' })
+    expect(draftedPill('declined'), 'a declined draft is still a Draft (W16h A2)').toEqual(draftedPill('draft'))
+    expect(draftedPill('deploying')).toEqual({ label: 'Deploying', tone: 'wait' })
     expect(draftedPill('not_drafted')).toBeNull()
   })
 
-  it('reads as the workflow it was set up as, once that is on or paused', () => {
-    expect(draftedPill('approved', false, 'draft')?.label).toBe('Draft')
-    expect(draftedPill('approved', false, 'on')?.label).toBe('On')
-    expect(draftedPill('approved', false, 'paused')?.label).toBe('Paused')
-  })
-
-  it('names the one-time check in the prototype’s words, and who gave it', () => {
-    expect(ONE_TIME_CHECK).toBe('An Approver checks it once before it first runs.')
-    expect(checkedOnceWords('Bob')).toBe('Bob checked it once.')
-    expect(WAITING_FOR_CHECK).toBe('Waiting for an Approver to check it.')
-    expect(TURN_ON_NOW).toBe('Press Turn on. I do a test run, which writes nothing, and turn it on if the test passes.')
+  it('reads as the workflow it went live as: On, until it is paused since', () => {
+    expect(draftedPill('deployed')?.label).toBe('On')
+    expect(draftedPill('deployed', false, 'on')?.label).toBe('On')
+    expect(draftedPill('deployed', false, 'paused')?.label).toBe('Paused')
+    expect(draftedPill('deployed', false, 'changed_outside')).toEqual({ label: 'Turned off', tone: 'bad' })
   })
 
   it('leaves Start from the Portal out of the step line', () => {
-    const labels = stationsOf((ready as DraftedWorkflowView).blocks).map((station) => station.label)
+    const labels = stepLineOf((ready as DraftedWorkflowView).blocks).stations.map((station) => station.label)
     expect(labels[0]).toBe('Every Monday')
     expect(labels).not.toContain('Start from the Portal')
+  })
+
+  it('leaves Record the run out of the step line, since the platform adds it after every trigger', () => {
+    const blocks = (ready as DraftedWorkflowView).blocks
+    const record = { name: 'Record the run', kind: 'record', badge: 'ours', tag: null, next: [] } as unknown as (typeof blocks)[number]
+    const labels = stepLineOf([blocks[0]!, record, ...blocks.slice(1)]).stations.map((station) => station.label)
+    expect(labels).not.toContain('Record the run')
+    expect(labels[0]).toBe('Every Monday')
+  })
+
+  it('draws a link only into a step something leads into, through Record the run (walk 8, major 3)', () => {
+    type Block = DraftedWorkflowView['blocks'][number]
+    const block = (name: string, kind: string, ...to: string[]): Block => ({ name, kind, badge: 'n8n', tag: null, next: to.map((target) => ({ exit: null, to: target })) }) as unknown as Block
+    const manual = block('When clicking ‘Execute workflow’', 'manual')
+    const unwired = stepLineOf([block('Start from the Portal', 'start'), manual, block('Edit Fields', 'other')])
+    expect(unwired.stations.map((station) => station.label)).toEqual(['When clicking ‘Execute workflow’', 'Edit Fields'])
+    expect([...unwired.unjoined]).toEqual(unwired.stations.map((station) => station.key))
+
+    const fromStart = stepLineOf([block('Start from the Portal', 'start', 'Record the run'), manual, block('Record the run', 'record', 'Edit Fields'), block('Edit Fields', 'other')])
+    // The line starts from Start from the Portal and draws its real wire to Edit Fields. The unwired trigger sits last, with no link (walk 9, m3).
+    expect(fromStart.stations.map((station) => station.label)).toEqual(['Start from the Portal', 'Edit Fields', 'When clicking ‘Execute workflow’'])
+    const [start, edit, trigger] = fromStart.stations
+    expect(fromStart.unjoined.has(edit!.key)).toBe(false)
+    expect(fromStart.unjoined.has(trigger!.key) && fromStart.unjoined.has(start!.key)).toBe(true)
+
+    const { stations, unjoined } = stepLineOf((ready as DraftedWorkflowView).blocks)
+    expect(stations.slice(1).every((station) => !unjoined.has(station.key))).toBe(true)
   })
 
   it('names what the check added only when it added something', () => {
@@ -41,29 +72,73 @@ describe('drafted workflow words', () => {
     expect(addedWords(3)).toBe('Added 3 things every workflow needs.')
   })
 
-  it('says a decline in lower case, and what an older card and the box say', () => {
-    expect(declinedWords({ decided_by: 'Bob', reason: 'Not needed' } as never)).toBe('Declined by Bob: not needed. Nothing was set up.')
+  it('says a decline in the Approver’s own words, and what an older card and the box say', () => {
+    expect(declinedWords({ decided_by: 'Bob', reason: 'Not needed' })).toBe('Bob declined it: Not needed. Nothing went live.')
     expect(settledWords(1, 2)).toBe('Revision 1. Revision 2 is below.')
     expect(changingWords('Release check', 1)).toBe('Changing “Release check”, revision 1')
     expect(draftedTitle({ name: null, state: 'drafting' })).toBe('Drafting it as an n8n workflow')
   })
 
-  it('reads an approved draft as setting up until n8n holds it', () => {
-    expect(setUpLine(null).words).toBe('Setting it up in n8n.')
-    expect(setUpLine({ state: 'set_up', use_case_id: 'uc', words: null })).toMatchObject({ kind: 'set_up', words: 'Set up as a draft.' })
-  })
-
-  it('says a version changed after the check in the platform’s own words, which name the button beside them', () => {
-    expect(CHANGED_SINCE_CHECK).toBe('Changed since it was approved. Press Turn on to ask for the check again.')
-    expect(setUpLine({ state: 'refused', use_case_id: null, words: null }).words).toBe(CHANGED_SINCE_CHECK)
-  })
-
   it('keeps reading while the platform moves it, and stops once it settles', () => {
-    expect(stillMoving({ state: 'drafting', set_up: null })).toBe(true)
-    expect(stillMoving({ state: 'waiting', set_up: null })).toBe(true)
-    expect(stillMoving({ state: 'approved', set_up: null })).toBe(true)
-    expect(stillMoving({ state: 'approved', set_up: { state: 'set_up', use_case_id: 'uc', words: null } })).toBe(false)
-    expect(stillMoving({ state: 'draft', set_up: null })).toBe(false)
+    expect(stillMoving({ state: 'drafting' })).toBe(true)
+    expect(stillMoving({ state: 'waiting' })).toBe(true)
+    expect(stillMoving({ state: 'deploying' })).toBe(true)
+    expect(stillMoving({ state: 'deployed' })).toBe(false)
+    expect(stillMoving({ state: 'draft' })).toBe(false)
+  })
+
+  it('keeps reading while a deploy that began is still on its way to live, whatever the card’s own state says, until it ends', () => {
+    const deploy = (state: NonNullable<DeployApprovalView['deploy']>['state'], stuck = false) => ({ ...(deployApproval.deploy as NonNullable<DeployApprovalView['deploy']>), state, stuck })
+    for (const state of ['pressed', 'approved', 'approval_off', 'moved', 'tested'] as const) expect(stillMoving({ state: 'draft', deploy: deploy(state) }), state).toBe(true)
+    for (const state of ['on', 'test_failed', 'failed', 'declined'] as const) expect(stillMoving({ state: 'draft', deploy: deploy(state) }), state).toBe(false)
+    expect(stillMoving({ state: 'draft', deploy: deploy('moved', true) }), 'a deploy n8n didn’t take stands still').toBe(false)
+  })
+
+  it('reads an approval page again while what came after the yes still moves, and stops once it settles', () => {
+    const approved = (after_yes: AfterYesView | null, deploy: DeployApprovalView['deploy'] = null) => ({ approval: { status: 'approved' as const }, deploy, after_yes })
+    const at = (state: NonNullable<DeployApprovalView['deploy']>['state']) => ({ ...(deployApproval.deploy as NonNullable<DeployApprovalView['deploy']>), state })
+    expect(deployMoving(approved({ state: 'approved', words: '' }))).toBe(true)
+    expect(deployMoving(approved({ state: 'testing', words: '' }))).toBe(true)
+    expect(deployMoving(approved({ state: 'test_failed', words: '' }))).toBe(false)
+    expect(deployMoving(approved({ state: 'live', words: '' }))).toBe(false)
+    for (const moving of ['pressed', 'approved', 'approval_off', 'moved', 'tested'] as const) expect(deployMoving(approved(null, at(moving))), moving).toBe(true)
+    for (const settled of ['on', 'test_failed', 'failed', 'declined'] as const) expect(deployMoving(approved(null, at(settled))), settled).toBe(false)
+    expect(deployMoving(approved(null)), 'null is not deploying').toBe(false)
+  })
+
+  it('reads a waiting approval page again, so a withdrawal or another decision shows without a press (walkthrough 3, D2-07)', () => {
+    const page = (status: DeployApprovalView['approval']['status']) => ({ approval: { status }, deploy: null, after_yes: null })
+    expect(deployMoving(page('waiting'))).toBe(true)
+    for (const ended of ['withdrawn', 'declined', 'expired', 'replaced'] as const) expect(deployMoving(page(ended)), ended).toBe(false)
+  })
+
+  it('keeps reading while the sandbox builds its copy, so Building turns to Built without a reload', () => {
+    const sandbox = (state: 'building' | 'built') => ({ state, workflow_id: null, findings: [], sent_back: false })
+    expect(stillMoving({ state: 'draft', sandbox: sandbox('building') })).toBe(true)
+    expect(stillMoving({ state: 'draft', sandbox: sandbox('built') })).toBe(false)
+  })
+})
+
+describe('a drafted workflow not set up yet, found again on Workflows', () => {
+  const [unsent, sent] = listed.drafted as DraftedItemView[]
+  const NOW = new Date('2026-11-17T12:00:00+08:00')
+
+  it('says where it stands in the card’s words, with when it was saved or sent', () => {
+    if (!unsent || !sent) throw new Error('the fixture lists two')
+    expect(draftedRowWords(unsent, NOW)).toEqual({ name: 'Morning Hacker News digest', sub: 'Last saved Today, 9:23.' })
+    expect(draftedRowWords(sent, NOW)).toEqual({ name: 'Release check', sub: 'Sent for approval Today, 9:03.' })
+    expect(draftedRowWords({ ...unsent, in_n8n: true }, NOW).sub, 'its pill says In n8n').toBe('Last saved Today, 9:23.')
+    expect(draftedRowWords({ ...unsent, state: 'declined', declined_by: 'Bob', reason: 'Not needed' }, NOW).sub, 'its pill says Draft').toBe('Bob declined it: Not needed.')
+    expect(draftedRowWords({ ...unsent, state: 'deploying' }, NOW).sub).toBe('It’s being deployed to live now.')
+    expect(draftedRowWords({ ...unsent, name: null, state: 'drafting' }, NOW), 'its pill says Drafting').toEqual({ name: 'Drafting it as an n8n workflow', sub: 'Last saved Today, 9:23.' })
+  })
+
+  it('opens its card in the chat, which knows the card by the drafted workflow it shows', () => {
+    expect(draftedPath('dw_01')).toBe('/?drafted=dw_01')
+    const started = threadReducer(EMPTY, { type: 'arrived', reply: { answer: 'draft_started', drafted_id: 'dw_01', refused: null, parts: [], trace_id: null } })
+    const revised = threadReducer(started, { type: 'draft_card', draftedId: 'dw_02', revision: 3 })
+    expect(revised.messages.map(draftedIn)).toEqual(['dw_01', 'dw_02'])
+    expect(draftedIn({ kind: 'me', id: 9, text: 'hello' })).toBeNull()
   })
 })
 
@@ -88,5 +163,58 @@ describe('asking for a change', () => {
 
   it('starts a desk with no change in progress', () => {
     expect(EMPTY_DESK.changing).toBeNull()
+  })
+})
+
+describe('the deploy line, a function of the deploy, the switch and the card', () => {
+  const lines = (fixture: unknown): DeployLine[] => deployLines(fixture as DraftedWorkflowView)
+  const words = (fixture: unknown): string[] => lines(fixture).map((line) => line.words)
+
+  it('says nothing before the first press, and the approval-off line beside Deploy to live while the switch is off', () => {
+    expect(lines(ready)).toEqual([])
+    expect(words(approvalOff)).toEqual(['Approval is off, so it goes live as soon as you deploy it.'])
+  })
+
+  it('says a waiting deploy waits for an Approver, and keeps the off line when a second press would go at once', () => {
+    expect(words(waiting)).toEqual(['Waiting for an Approver. You can’t approve your own draft.'])
+    expect(words(waitingOff)).toEqual(['Waiting for an Approver. You can’t approve your own draft.', 'Approval is off, so it goes live as soon as you deploy it.'])
+  })
+
+  it('says why the person reading can’t decide a waiting deploy, in the platform’s words (walk, 12 Dec 2026)', () => {
+    const sent = 'Waiting for an Approver. You sent it, and only an Approver can decide it.'
+    expect(words({ ...(waiting as object), why_not_deploy: sent }), 'Alice sent Carol’s draft and isn’t an Approver').toEqual([sent])
+    expect(words({ ...(waiting as object), why_not_deploy: 'It waits for your approval.' })).toEqual(['It waits for your approval.'])
+  })
+
+  it('says a deploy on its way is being deployed, in the platform’s words', () => {
+    expect(words(deploying), 'the platform’s own words, with a curly apostrophe (walk 5)').toEqual(['It’s being deployed to live now.'])
+    expect(words({ ...(deploying as object), why_not_deploy: null })).toEqual(['It’s being deployed to live now.'])
+  })
+
+  it('names who approved a deploy that is on, with the way to the workflow, and says so when approval was off', () => {
+    expect(lines(deployed)).toEqual([{ tone: 'ok', words: 'Approved by Bob, and deployed to live. The test run passed, so it’s on.', useCaseId: 'uc_01JDRAFTRELEASE' }])
+    expect(words(deployedOff)).toEqual(['Deployed to live with approval off. The test run passed, so it’s on.'])
+  })
+
+  it('says why a deploy that did not go live never went live, and that a new workflow has nothing to stay as', () => {
+    expect(words(testFailed)).toEqual(['The test run stopped, so it never went live.'])
+  })
+
+  it('says a decline with who and why, as the card and the approval page both do', () => {
+    expect(words(declined)).toEqual(['Bob declined it: Not needed. Nothing went live.'])
+  })
+
+  it('says what n8n did not take, and leaves the press to try it again', () => {
+    const stuck = { ...(deploying as object), can_deploy: true, deploy: { ...(deploying.deploy as object), state: 'moved', stuck: true, words: 'n8n didn’t take it.' } }
+    expect(words(stuck)).toEqual(['n8n didn’t take it.'])
+  })
+
+  it('has a line for every stage of a deploy', () => {
+    const stages = ['pressed', 'waiting', 'approved', 'approval_off', 'moved', 'tested', 'on', 'test_failed', 'failed', 'declined', 'withdrawn', 'expired'] as const
+    for (const state of stages) {
+      const only = deployLines({ approval: null, approval_off: false, can_deploy: false, why_not_deploy: null, deploy: { ...(deployed.deploy as object), state, words: null, stuck: false } as never })
+      expect(only, state).toHaveLength(1)
+      expect(only[0]?.words.length, state).toBeGreaterThan(0)
+    }
   })
 })

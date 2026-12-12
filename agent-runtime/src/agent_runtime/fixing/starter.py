@@ -83,7 +83,9 @@ class FixStart(WireModel):
     token: str = Field(min_length=1, max_length=200, description="The fix's own token.")
 
 
-type DraftedIdText = Annotated[str, StringConstraints(pattern=r"^dw_[0-9A-Za-z]{1,40}$")]
+type DraftedIdText = Annotated[str, StringConstraints(pattern=r"^(dw|chg)_[0-9A-Za-z]{1,40}$")]
+"""A drafted workflow's id, or a change's for Fix it for me on its practice cases (ADR 0055,
+amended 9 Dec 2026)."""
 
 
 class RefineStart(WireModel):
@@ -198,7 +200,7 @@ def hand_back_again(
     why: FixHandBack = outcome.why
     while now() < until:
         try:
-            refused = recorder.note(FixHandedBackData(fix_id=fix_id, why=why))
+            refused = recorder.note(FixHandedBackData(fix_id=fix_id, why=why, spent=outcome.spent))
         except Exception as error:
             log.warning("fix %s: the log took no hand-back yet: %s", fix_id, type(error).__name__)
             sleep(every)
@@ -250,7 +252,7 @@ def run_fix(
         drafter=ModelFixDrafter(coordinating, blocks, body.facts, drafting),
         scenario_writer=platform,
         simulation=platform,
-        scope=PlanScope(),
+        scope=PlanScope(blocks),
         checker=platform,
         revisions=platform,
         recorder=platform,
@@ -301,7 +303,7 @@ def run_refinement(
         drafter=ModelFixDrafter(coordinating, blocks, body.facts, drafting),
         scenario_writer=platform,
         simulation=platform,
-        scope=PlanScope(),
+        scope=PlanScope(blocks),
         checker=platform,
         revisions=platform,
         recorder=platform,

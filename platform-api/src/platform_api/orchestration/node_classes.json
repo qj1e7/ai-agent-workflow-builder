@@ -1,5 +1,6 @@
 {
   "CUSTOM.wabStartFromPortal": {"block": "start", "rows": [{"versions": [1], "class": "read"}]},
+  "CUSTOM.wabRecordTheRun": {"block": "record", "rows": [{"versions": [1], "class": "read"}]},
   "CUSTOM.wabRead": {"block": "read", "rows": [{"versions": [1], "class": "read"}]},
   "CUSTOM.wabAgent": {"block": "agent", "rows": [{"versions": [1], "class": "read"}]},
   "CUSTOM.wabProposeChange": {"block": "propose", "rows": [{"versions": [1], "class": "read"}]},
@@ -100,6 +101,30 @@
     "rows": [{"versions": [1, 1.1], "by": "operation", "default": "save", "operations": {"save": "read"}}]
   },
   "n8n-nodes-base.stopAndError": {"block": "shape", "rows": [{"versions": [1], "class": "read"}]},
+  "n8n-nodes-base.extractFromFile": {
+    "block": "shape",
+    "rows": [
+      {
+        "versions": [1, 1.1],
+        "by": "operation",
+        "default": "csv",
+        "operations": {
+          "binaryToPropery": "read",
+          "csv": "read",
+          "fromIcs": "read",
+          "fromJson": "read",
+          "html": "read",
+          "ods": "read",
+          "pdf": "read",
+          "rtf": "read",
+          "text": "read",
+          "xls": "read",
+          "xlsx": "read",
+          "xml": "read"
+        }
+      }
+    ]
+  },
 
   "n8n-nodes-base.jira": {
     "block": "system",
@@ -152,7 +177,7 @@
   },
   "n8n-nodes-base.microsoftTeams": {
     "block": "system",
-    "simulated": {"pinned": "Teams calls Microsoft at a fixed address and signs in with Microsoft, so no mock stands in for it yet."},
+    "simulated": {"pinned": "Teams calls Microsoft at a fixed address and signs in with Microsoft, so no practice system stands in for it yet."},
     "rows": [
       {
         "versions": [2],
@@ -180,7 +205,7 @@
   },
   "n8n-nodes-base.microsoftOutlook": {
     "block": "system",
-    "simulated": {"pinned": "Outlook calls Microsoft at a fixed address and signs in with Microsoft, so no mock stands in for it yet."},
+    "simulated": {"pinned": "Outlook calls Microsoft at a fixed address and signs in with Microsoft, so no practice system stands in for it yet."},
     "rows": [
       {
         "versions": [2],
@@ -208,7 +233,7 @@
   },
   "n8n-nodes-base.gmail": {
     "block": "system",
-    "simulated": {"pinned": "Gmail calls Google at a fixed address and signs in with Google, so no mock stands in for it yet."},
+    "simulated": {"pinned": "Gmail calls Google at a fixed address and signs in with Google, so no practice system stands in for it yet."},
     "rows": [
       {
         "versions": [2, 2.1, 2.2],
@@ -257,9 +282,125 @@
       {"versions": [1], "class": "off"}
     ]
   },
+  "n8n-nodes-base.hackerNews": {
+    "block": "system",
+    "simulated": {"pinned": "Hacker News is read at a fixed address with no key, and no practice system stands in for it yet."},
+    "rows": [
+      {
+        "versions": [1],
+        "by": ["resource", "operation"],
+        "default": "article",
+        "resources": {
+          "all": {"default": "getAll", "operations": {"getAll": "read"}},
+          "article": {"default": "get", "operations": {"get": "read"}},
+          "user": {"default": "get", "operations": {"get": "read"}}
+        },
+        "tag": "Reads Hacker News",
+        "says": "Reads Hacker News",
+        "target": ["articleId", "username", "additionalFields.keyword", "additionalFields.tags"],
+        "labels": {
+          "additionalFields.tags": {
+            "ask_hn": "Ask HN",
+            "comment": "Comment",
+            "front_page": "Front Page",
+            "poll": "Poll",
+            "show_hn": "Show HN",
+            "story": "Story"
+          }
+        },
+        "approvers_min": 1
+      }
+    ]
+  },
+  "n8n-nodes-base.rssFeedRead": {
+    "block": "system",
+    "simulated": {"pinned": "RSS Read reads the address written in it, and no practice feed stands in for it yet."},
+    "rows": [
+      {
+        "versions": [1, 1.1, 1.2],
+        "class": "read",
+        "tag": "Reads an RSS feed",
+        "says": "Reads the items of an RSS feed",
+        "target": ["url"],
+        "address": ["url"],
+        "insecure": ["options.ignoreSSL"],
+        "approvers_min": 1
+      }
+    ]
+  },
+  "n8n-nodes-base.googleDrive": {
+    "block": "system",
+    "simulated": {"pinned": "Google Drive calls Google at a fixed address and signs in with Google, so no practice system stands in for it yet."},
+    "rows": [
+      {
+        "versions": [3],
+        "by": ["resource", "operation"],
+        "default": "file",
+        "resources": {
+          "__CUSTOM_API_CALL__": "off",
+          "drive": {"default": "create", "operations": {"create": "off", "deleteDrive": "off", "get": "read", "list": "read", "update": "off", "__CUSTOM_API_CALL__": "off"}},
+          "file": {"default": "upload", "operations": {"copy": "off", "createFromText": "off", "deleteFile": "off", "download": "read", "move": "off", "share": "off", "update": "off", "upload": "off", "__CUSTOM_API_CALL__": "off"}},
+          "fileFolder": {"default": "search", "operations": {"search": "read", "__CUSTOM_API_CALL__": "off"}},
+          "folder": {"default": "create", "operations": {"create": "off", "deleteFolder": "off", "share": "off", "__CUSTOM_API_CALL__": "off"}}
+        },
+        "tag": "Reads Google Drive",
+        "says": "Reads files in Google Drive",
+        "target": ["fileId", "driveId", "queryString", "filter.driveId", "filter.folderId"],
+        "approvers_min": 1
+      },
+      {
+        "versions": [1, 2],
+        "by": ["resource", "operation"],
+        "default": "file",
+        "resources": {
+          "drive": {"default": "create", "operations": {"create": "off", "delete": "off", "get": "read", "list": "read", "update": "off"}},
+          "file": {"default": "upload", "operations": {"copy": "off", "delete": "off", "download": "read", "list": "read", "share": "off", "update": "off", "upload": "off"}},
+          "folder": {"default": "create", "operations": {"create": "off", "delete": "off", "share": "off"}}
+        },
+        "tag": "Reads Google Drive",
+        "says": "Reads files in Google Drive",
+        "target": ["fileId", "driveId", "queryString"],
+        "approvers_min": 1
+      }
+    ]
+  },
+  "n8n-nodes-base.googleSheets": {
+    "block": "system",
+    "simulated": {"pinned": "Google Sheets calls Google at a fixed address and signs in with Google, so no practice system stands in for it yet."},
+    "rows": [
+      {
+        "versions": [3, 4, 4.1, 4.2, 4.3, 4.4, 4.5, 4.6, 4.7],
+        "by": ["resource", "operation"],
+        "default": "sheet",
+        "resources": {
+          "sheet": {"default": "read", "operations": {"append": "off", "appendOrUpdate": "off", "clear": "off", "create": "off", "delete": "off", "read": "read", "remove": "off", "update": "off"}},
+          "spreadsheet": {"default": "create", "operations": {"create": "off", "deleteSpreadsheet": "off"}}
+        },
+        "tag": "Reads Google Sheets",
+        "says": "Reads rows in Google Sheets",
+        "target": ["documentId", "sheetName"],
+        "approvers_min": 1
+      },
+      {
+        "versions": [1, 2],
+        "by": ["resource", "operation"],
+        "default": "sheet",
+        "resources": {
+          "sheet": {"default": "read", "operations": {"append": "off", "clear": "off", "create": "off", "delete": "off", "lookup": "off", "read": "read", "remove": "off", "update": "off", "upsert": "off"}},
+          "spreadsheet": {"default": "create", "operations": {"create": "off"}}
+        },
+        "tag": "Reads Google Sheets",
+        "says": "Reads rows in Google Sheets",
+        "target": ["sheetId", "range"],
+        "approvers_min": 1
+      }
+    ]
+  },
 
-  "n8n-nodes-base.httpRequest": {"off": "It can send what a run read to any address (P6 Q5)."},
+  "n8n-nodes-base.httpRequest": {"off": "It can send what a run read to any address (P6 Q5).", "address": ["url"]},
   "n8n-nodes-base.code": {"off": "It runs code a person writes."},
+  "n8n-nodes-base.graphql": {"off": "It sends a query to any address.", "address": ["endpoint"]},
+  "n8n-nodes-base.httpRequestTool": {"off": "An AI agent's tool, which n8n makes from HTTP Request. It can send what a run read to any address.", "address": ["url"]},
   "n8n-nodes-base.webhook": {"off": "It opens an address anyone can call. Start from the Portal starts runs instead (D6)."},
   "n8n-nodes-base.wait": {"off": "It opens addresses of its own and takes credentials (P7 Q10)."},
   "n8n-nodes-base.executeWorkflow": {"off": "It runs another workflow, also one fetched from an address (P7 Q10)."},
@@ -273,6 +414,10 @@
   "n8n-nodes-base.microsoftOutlookTool": {"off": "An AI agent's tool, which n8n makes from Microsoft Outlook. AI agents are off (ADR 0023)."},
   "n8n-nodes-base.gmailTool": {"off": "An AI agent's tool, which n8n makes from Gmail. AI agents are off (ADR 0023)."},
   "n8n-nodes-base.slackTool": {"off": "An AI agent's tool, which n8n makes from Slack. AI agents are off (ADR 0023)."},
+  "n8n-nodes-base.hackerNewsTool": {"off": "An AI agent's tool, which n8n makes from Hacker News. AI agents are off (ADR 0023)."},
+  "n8n-nodes-base.rssFeedReadTool": {"off": "An AI agent's tool, which n8n makes from RSS Read. AI agents are off (ADR 0023).", "address": ["url"]},
+  "n8n-nodes-base.googleDriveTool": {"off": "An AI agent's tool, which n8n makes from Google Drive. AI agents are off (ADR 0023)."},
+  "n8n-nodes-base.googleSheetsTool": {"off": "An AI agent's tool, which n8n makes from Google Sheets. AI agents are off (ADR 0023)."},
   "n8n-nodes-base.gmailHitlTool": {"off": "An AI agent's tool that sends and waits for a person's answer, which n8n makes from Gmail. AI agents are off (ADR 0023)."},
   "n8n-nodes-base.microsoftOutlookHitlTool": {"off": "An AI agent's tool that sends and waits for a person's answer, which n8n makes from Microsoft Outlook. AI agents are off (ADR 0023)."},
   "n8n-nodes-base.microsoftTeamsHitlTool": {"off": "An AI agent's tool that sends and waits for a person's answer, which n8n makes from Microsoft Teams. AI agents are off (ADR 0023)."},

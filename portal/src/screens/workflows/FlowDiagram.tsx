@@ -64,7 +64,7 @@ export function FlowDiagram({ flow }: { flow: Flow }) {
                 </div>
                 {note ? (
                   <p className={styles['note']} data-note={note.tone}>
-                    {note.tone === 'err' ? <IconX /> : <IconGate />}
+                    {note.tone === 'err' ? <IconX /> : note.tone === 'wait' ? <IconGate /> : null}
                     <span>{note.text}</span>
                   </p>
                 ) : null}

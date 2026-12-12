@@ -23,6 +23,7 @@ from agent_runtime.contract import (
     ModelAccess,
     ModelProblem,
     PlanBlock,
+    PlanWire,
     WorkflowDrafted,
     WorkflowDraftRequest,
     WorkflowNotDrafted,
@@ -35,13 +36,14 @@ from agent_runtime.version_checker import VersionChecker
 from agent_runtime.workflow_drafter import (
     BRIEFING,
     DEFAULT_DRAFTER_MODEL,
+    KNOWLEDGE_BRIEFING,
     MOST_TURNS,
     _bound,  # pyright: ignore[reportPrivateUsage]
     _system,  # pyright: ignore[reportPrivateUsage]
     draft_workflow,
     drafting,
 )
-from tests.fakes import FakeClock, FakeSource, ScriptedChat, asks, call, langgraph_tags
+from tests.fakes import FakeClock, FakeSource, ScriptedChat, asks, call, github_from, langgraph_tags
 from tests.test_api import BASE_ENV, KEY
 
 CATALOGUE = Path(__file__).resolve().parents[2] / "contracts" / "n8n" / "catalogue.json"
@@ -177,6 +179,91 @@ def test_a_turn_with_no_tool_call_ends_the_draft(catalogue: Catalogue):
 
     assert isinstance(result, WorkflowNotDrafted)
     assert (result.why, result.turns) == ("no_tool_call", 1)
+
+
+def test_a_draft_it_can_t_make_says_what_the_drafter_needs_to_know(catalogue: Catalogue):
+    """ADR 0057, decision 3: the person sees more than "I couldn't draft that"."""
+    needs = "Which tickets count as old, and should I close them or delete them?"
+    chat = scripted(AIMessage(content=f"  {needs}\n"))
+
+    result = draft_workflow(request(), lambda _: chat, catalogue)
+
+    assert isinstance(result, WorkflowNotDrafted)
+    assert result.message == f"{COULDNT_DRAFT} {needs}"
+
+
+CLEAN_UP = (
+    "I couldn't draft this because the only Jira change I can make is creating a ticket. I can't "
+    "close, delete or edit old tickets, so I'd need to know whether you want something else, such "
+    "as a list or report of old tickets."
+)
+"""The drafter's own reply to "Clean up old tickets" in the second browser walkthrough (B4-02)."""
+
+
+def test_a_draft_it_can_t_make_says_it_couldn_t_once(catalogue: Catalogue):
+    chat = scripted(AIMessage(content=CLEAN_UP))
+
+    result = draft_workflow(request(), lambda _: chat, catalogue)
+
+    assert isinstance(result, WorkflowNotDrafted)
+    assert result.message.casefold().count("couldn’t draft") == 1, result.message
+    assert result.message == (
+        f"{COULDNT_DRAFT} The only Jira change I can make is creating a ticket. I can't close, "
+        "delete or edit old tickets, so I'd need to know whether you want something else, such "
+        "as a list or report of old tickets."
+    )
+
+
+def test_a_task_the_drafter_could_draft_instead_comes_apart_from_why(catalogue: Catalogue):
+    """The card offers it as a chip that sends it, so it is the task alone, on one line."""
+    said = (
+        "I can't close or delete tickets, only create one after approval.\n"
+        "Instead: Every Monday at 9am, list the tickets not updated for 90 days in a new ticket"
+    )
+    chat = scripted(AIMessage(content=said))
+
+    result = draft_workflow(request(), lambda _: chat, catalogue)
+
+    assert isinstance(result, WorkflowNotDrafted)
+    assert result.message == (
+        f"{COULDNT_DRAFT} I can't close or delete tickets, only create one after approval."
+    )
+    assert result.instead == (
+        "Every Monday at 9am, list the tickets not updated for 90 days in a new ticket"
+    )
+
+
+@pytest.mark.parametrize(
+    "offered", ["Close the tickets older than a year", "Post the old tickets in Teams"]
+)
+def test_a_task_instead_that_asks_for_a_change_no_block_makes_is_never_offered(
+    catalogue: Catalogue, offered: str
+):
+    chat = scripted(AIMessage(content=f"I can't close tickets.\nInstead: {offered}"))
+
+    result = draft_workflow(request(), lambda _: chat, catalogue)
+
+    assert isinstance(result, WorkflowNotDrafted) and result.instead is None
+
+
+def test_no_task_instead_when_the_drafter_names_none(catalogue: Catalogue):
+    chat = scripted(AIMessage(content="Which tickets count as old?"))
+
+    result = draft_workflow(request(), lambda _: chat, catalogue)
+
+    assert isinstance(result, WorkflowNotDrafted) and result.instead is None
+
+
+def test_a_reason_with_the_shape_of_a_key_is_never_shown(catalogue: Catalogue):
+    chat = scripted(
+        AIMessage(
+            content="I can't use the key sk-" + "ant-api03-abcdefghijklmnopqrstuvwxyz0123456789."
+        )
+    )
+
+    result = draft_workflow(request(), lambda _: chat, catalogue)
+
+    assert isinstance(result, WorkflowNotDrafted) and result.message == COULDNT_DRAFT
 
 
 def test_it_stops_when_it_runs_out_of_turns(catalogue: Catalogue):
@@ -326,6 +413,63 @@ def test_an_edit_sends_the_current_plan_as_data(catalogue: Catalogue):
     assert (run_time.value, run_time.mark) == ("monday 17:00", "filled")
 
 
+def test_an_edit_keeps_a_wire_a_person_drew_from_the_platform_s_own_start(catalogue: Catalogue):
+    """Walk 8, major 3: a person wired Start from the Portal to a block in the sandbox. The
+    platform adds that block to every layout, so the plan holds only the wire, from a block the
+    plan doesn't hold. The drafter never sees it, and code carries it through any edit, whether
+    the model leaves it out or copies it."""
+    first = draft_workflow(request(), lambda _: scripted(submit(GOOD, 1)), catalogue)
+    assert isinstance(first, WorkflowDrafted)
+    drawn = PlanWire(
+        from_block="Start from the Portal",
+        exit="main",
+        to_block="Tell the team",
+        exit_index=0,
+        input_index=0,
+    )
+    current = first.plan.model_copy(update={"wires": [*first.plan.wires, drawn]})
+    copied = GOOD | {
+        "wires": [
+            *GOOD["wires"],
+            {"from_block": "Start from the Portal", "exit": "main", "to_block": "Tell the team"},
+        ]
+    }
+    for proposed in (GOOD, copied):
+        chat = scripted(submit(proposed, 1))
+        edit = WorkflowDraftRequest(
+            words="post at 17:00 instead", facts=FACTS, model=ACCESS, current=current
+        )
+
+        result = draft_workflow(edit, lambda _, chat=chat: chat, catalogue)
+
+        assert "Start from the Portal" not in str(chat.calls[0][1].content)
+        assert isinstance(result, WorkflowDrafted), result
+        assert result.sent_back == []
+        assert result.plan.wires.count(drawn) == 1
+
+
+def test_a_wire_drawn_from_start_goes_with_the_block_it_led_to(catalogue: Catalogue):
+    first = draft_workflow(request(), lambda _: scripted(submit(GOOD, 1)), catalogue)
+    assert isinstance(first, WorkflowDrafted)
+    drawn = PlanWire(
+        from_block="Start from the Portal",
+        exit="main",
+        to_block="Tell the team",
+        exit_index=0,
+        input_index=0,
+    )
+    current = first.plan.model_copy(update={"wires": [*first.plan.wires, drawn]})
+    without = GOOD | {"blocks": GOOD["blocks"][:2], "wires": GOOD["wires"][:1]}
+    edit = WorkflowDraftRequest(
+        words="stop telling the team", facts=FACTS, model=ACCESS, current=current
+    )
+
+    result = draft_workflow(edit, lambda _: scripted(submit(without, 1)), catalogue)
+
+    assert isinstance(result, WorkflowDrafted), result
+    assert drawn not in result.plan.wires
+
+
 def test_anthropic_gets_strict_tools_and_the_prompt_cache():
     model = ChatAnthropic(
         model_name="claude-sonnet-5-5", api_key=SecretStr("unused"), stop=None, timeout=60.0
@@ -364,7 +508,7 @@ def app(chat: ScriptedChat, env: dict[str, str], asked: list[ModelAccess]) -> Te
 
     runtime = Runtime(
         checker=VersionChecker(
-            FakeSource(langgraph_tags()), TemplateSummarizer(), sleep=clock.sleep
+            github_from(FakeSource(langgraph_tags())), TemplateSummarizer(), sleep=clock.sleep
         ),
         planner=FixedPlanner(),
         clock=clock,
@@ -439,3 +583,21 @@ def test_the_route_fails_clearly_when_the_catalogue_s_digest_is_unknown(
 
 def test_the_image_s_path_is_the_default():
     assert Settings.from_env(BASE_ENV).n8n_catalogue == Path("/app/contracts/n8n/catalogue.json")
+
+
+ASK_LINES = (
+    "and before each of n8n's own blocks that changes something",
+    "A block after the Yes exit reads only $json or $input, never $('a block before the step').",
+    "Two steps of 1 in a row are not two different Approvers, so use one step set to 2.",
+    "For a change to who has access, such as removing people from a group or changing their "
+    "permissions, set approvers to 2 and name the block Ask 2 Approvers.",
+)
+
+
+def test_the_briefing_says_ask_an_approver_guards_n8n_s_own_blocks_and_how_to_ask_two():
+    """DG-ASK and the Fable review of it, minor 3: the step now guards n8n's own blocks, a block
+    after it must take its data from the step's items, and only one step set to 2 gets two
+    different Approvers, as the sponsor's access review needs."""
+    for briefing in (BRIEFING, KNOWLEDGE_BRIEFING):
+        assert "never guards one of n8n's own blocks" not in briefing
+        assert all(line in briefing for line in ASK_LINES)

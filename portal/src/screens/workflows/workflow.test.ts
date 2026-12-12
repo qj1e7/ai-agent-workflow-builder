@@ -1,8 +1,20 @@
 import { describe, expect, it, vi } from 'vitest'
+import { draftedPill } from '../drafted/drafted'
 import agentUseCase from '../../../../contracts/fixtures/cards/use-case.json'
 import watchlistUseCase from '../../../../contracts/fixtures/builder/use-case.json'
 import heldWatchlist from '../../../../contracts/fixtures/builder/use-case.held.json'
 import pausedWatchlist from '../../../../contracts/fixtures/builder/use-case.paused.json'
+import changedOutside from '../../../../contracts/fixtures/builder/use-case.changed-outside.json'
+import againOn from '../../../../contracts/fixtures/builder/deploy-again.on.json'
+import againReady from '../../../../contracts/fixtures/builder/deploy-again.ready.json'
+import againApprovalOff from '../../../../contracts/fixtures/builder/deploy-again.approval-off.json'
+import againWaiting from '../../../../contracts/fixtures/builder/deploy-again.waiting.json'
+import againDeploying from '../../../../contracts/fixtures/builder/deploy-again.deploying.json'
+import againTestFailed from '../../../../contracts/fixtures/builder/deploy-again.test-failed.json'
+import againNothingMoved from '../../../../contracts/fixtures/builder/deploy-again.nothing-moved.json'
+import againChangedInN8n from '../../../../contracts/fixtures/builder/deploy-again.changed-in-n8n.json'
+import workflowChange from '../../../../contracts/fixtures/builder/workflow-change.json'
+import noSandbox from '../../../../contracts/fixtures/builder/workflow-change.unavailable.json'
 import failed from '../../../../contracts/fixtures/views/failure.final.json'
 import working from '../../../../contracts/fixtures/views/failure.working.json'
 import declined from '../../../../contracts/fixtures/views/rejected.final.json'
@@ -14,11 +26,17 @@ import heldSchedule from '../../../../contracts/fixtures/watchlist/schedule.held
 import { ApiError } from '../../api/client'
 import { errorWords } from '../../api/errors'
 import { createLatch } from '../../api/latch'
-import type { RunView, ScheduleHold, ScheduleView, UseCaseView, VersionSchedule, VersionView, WatchlistView } from '../../api/types'
+import type { DeployAgainView, RunView, ScheduleHold, ScheduleView, UseCaseView, VersionSchedule, VersionView, WatchlistView, WorkflowChangeOut } from '../../api/types'
 import { placeAfterRedraw } from '../../ui/focus'
 import { nextCheckWords } from '../software/software'
 import {
   bannerOf,
+  CHANGED_OUTSIDE,
+  movedBanner,
+  movedPress,
+  movedStep,
+  turnedOffWhy,
+  putBackWords,
   CHANGED_SINCE_OPENED,
   changedSinceOpened,
   changeProblem,
@@ -39,6 +57,7 @@ import {
   ownWorkRule,
   placeOf,
   PLACES_IN_PAGE_ORDER,
+  showsRunNow,
   statusOf,
   pressChange,
   pressRunNow,
@@ -53,8 +72,8 @@ import {
   stageOfRun,
   runWhen,
   firstRunWhen,
+  newestLiveRun,
   runsOf,
-  stepTag,
   timesZone,
   whenWords,
   whoSaysYes,
@@ -68,16 +87,18 @@ import {
   type RunNowOutcome,
   type Viewer,
   stageOfLast,
-  testPassed,
+  keysRenewed,
 } from './workflow'
 import { needsFix } from './n8nChange'
+import { sandboxOf } from './sandboxChange'
+import { statusPill } from './Status'
 import { runPill, stageWords } from '../run/words'
 
 const WATCHLIST = watchlistUseCase as UseCaseView
 const PAUSED = pausedWatchlist as UseCaseView
 const AGENTS = agentUseCase as UseCaseView
-const NO_START = "It has no Start from the Portal block, so the Portal can't start it. Add the block in n8n."
-const NO_START_WORDS = "The workflow has no Start from the Portal block, so the Portal couldn't start it."
+const NO_START = "It has no Start from the Portal block, so the Portal can’t start it. Add the block in n8n."
+const NO_START_WORDS = "The workflow has no Start from the Portal block, so the Portal couldn’t start it."
 const AGENT_STOPPED = 'An agent could not finish its work.'
 const HELD = heldWatchlist as UseCaseView
 const run = (view: unknown, change: Partial<RunView> = {}) => ({ ...(view as RunView), ...change }) as RunView
@@ -94,6 +115,21 @@ const NOW = new Date('2026-11-04T15:00:00+08:00')
 const LAST: LastRun = { run_id: 'run_07', state: 'rejected', at: '2026-10-26T01:41:00Z', test: false, declined_by: 'bob', decline_reason: null, approved_by: [], proposed: 3, written: 0, tickets: true, you_can_decide: false, you_can_open: false, retryable: false, reason: null, outcome: null, stop: null }
 const lastOf = (change: Partial<LastRun>): Pick<UseCaseView, 'last_run'> => ({ last_run: { ...LAST, ...change } })
 
+/** Deploy to live again as the platform answers it once a check refuses the version as it is, after an Approver declined an earlier press. */
+const REFUSED =
+  'It can’t go live again as it is. “Get practice releases” calls mock-github, a practice address that live runs can’t reach. Change it to the real address through a sandbox copy. Then deploy the change to live.'
+const againRefused: DeployAgainView = {
+  ...(againTestFailed as DeployAgainView),
+  can_deploy: false,
+  why_not_deploy: REFUSED,
+  through_sandbox: true,
+  deploy: { ...(againTestFailed as DeployAgainView).deploy!, state: 'declined', words: 'Too risky as it is' },
+}
+
+const PUT_BACK_OR_SANDBOX = 'Put back the approved version, or change it through a sandbox copy.'
+const PUT_BACK_TO_UNDO = 'Put back the approved version to undo the change.'
+const AN_OPERATOR_PUTS_IT_BACK = 'An Operator can put back the approved version.'
+
 describe('the status words', () => {
   it('say whether a workflow is on or paused', () => {
     expect(lifeWords('on')).toBe('On')
@@ -104,12 +140,12 @@ describe('the status words', () => {
   it('read a run as the same stage words the row and the banner use', () => {
     expect(stageOfRun(run(waiting))).toMatchObject({ state: 'awaiting_approval', count: 1, tickets: true })
     expect(stageWords(stageOfRun(run(threeWaiting)), nameOf)).toBe('Waiting for approval')
-    expect(stageWords(stageOfRun(run(failed)), nameOf)).toBe("GitHub didn't answer")
+    expect(stageWords(stageOfRun(run(failed)), nameOf)).toBe("GitHub didn’t answer")
   })
 
-  it('say what a finished run wrote and who said yes, and that nothing was new', () => {
+  it('say what a finished run wrote and who said yes, and that there was nothing to write', () => {
     expect(stageWords(stageOfRun(run(done)), nameOf)).toBe('1 ticket created, approved by Bob')
-    expect(stageWords(stageOfRun(run(done, { outcome: 'nothing_to_write', written: [] })), nameOf)).toBe('Nothing new to write')
+    expect(stageWords(stageOfRun(run(done, { outcome: 'nothing_to_write', written: [] })), nameOf)).toBe('Changed nothing')
   })
 
   it('say a declined run wrote nothing, with who declined', () => {
@@ -158,11 +194,6 @@ describe('a workflow row’s line', () => {
     expect(rowLine({ schedule: { day: 'monday', at: '09:00', time_zone: 'Asia/Singapore', owner_name: 'Alice', held: null }, last_run: null }, NOW, nameOf)).toBe('Mon 9:00 · no runs yet')
   })
 
-  it('says who has it open in n8n, from the workflow’s own record, so the row, the page and the chat agree', () => {
-    const held = { id: 'per_01M7HH1YX20KNDD6FB2ERHWAZG', name: 'Dana', since: '2026-11-04T06:40:00Z' }
-    expect(rowLine({ schedule: null, last_run: null, held_in_n8n: held }, NOW, nameOf)).toBe('No schedule · Dana has it open in n8n · no runs yet')
-  })
-
   it('gives its schedule, then the day of the last run and where it stands', () => {
     expect(line({ state: 'failed', declined_by: null, reason: 'AgentError', at: '2026-11-04T00:00:00Z', stop: { at: '2026-11-04T00:00:00Z', what_happened: AGENT_STOPPED } })).toBe('Daily 8:00 · last run today, an agent could not finish its work')
     expect(line({ state: 'awaiting_approval', declined_by: null })).toBe('Daily 8:00 · last run Mon 26 Oct, waiting for approval')
@@ -170,7 +201,7 @@ describe('a workflow row’s line', () => {
 
   it('says why a run stopped in the troubleshooter’s words from the platform, never a guess from the reason code', () => {
     const noStart = { state: 'failed', declined_by: null, reason: 'DispatchFailed', at: '2026-11-02T06:53:05Z', stop: { at: '2026-11-04T04:06:57Z', what_happened: NO_START_WORDS } } as const
-    expect(line(noStart)).toBe("Daily 8:00 · last run today, the workflow has no Start from the Portal block, so the Portal couldn't start it")
+    expect(line(noStart)).toBe("Daily 8:00 · last run today, the workflow has no Start from the Portal block, so the Portal couldn’t start it")
     expect(line(noStart)).not.toMatch(/could not be reached/)
   })
 
@@ -189,10 +220,10 @@ describe('a workflow row’s line', () => {
     expect(line({ declined_by: null })).toBe('Daily 8:00 · last run Mon 26 Oct, declined. Nothing was written.')
   })
 
-  it('counts what a finished run wrote, as tickets or changes, and says when nothing was new', () => {
+  it('counts what a finished run wrote, as tickets or changes, and says when there was nothing to write', () => {
     expect(line({ state: 'succeeded', declined_by: null, proposed: 3, written: 3, approved_by: ['bob'] })).toBe('Daily 8:00 · last run Mon 26 Oct, 3 tickets created, approved by Bob')
     expect(line({ state: 'succeeded', declined_by: null, proposed: 2, written: 2, tickets: false })).toBe('Daily 8:00 · last run Mon 26 Oct, 2 changes written')
-    expect(line({ state: 'succeeded', declined_by: null, proposed: 0, tickets: false })).toBe('Daily 8:00 · last run Mon 26 Oct, nothing new to write')
+    expect(line({ state: 'succeeded', declined_by: null, proposed: 0, tickets: false })).toBe('Daily 8:00 · last run Mon 26 Oct, changed nothing')
   })
 
   it('says what a run that is writing creates, and that one in progress is running', () => {
@@ -221,6 +252,14 @@ describe('a workflow row’s line', () => {
     expect(statusOf({ ...UC, state: 'paused' })).toEqual({ four: 'paused', label: 'Paused', tone: undefined })
     const words = ['Done', 'Nothing new', 'Declined', 'Skipped', 'Stopped', 'Needs a fix', 'Waiting for approval', 'Held']
     for (const state of ['rejected', 'succeeded', 'skipped', 'expired', 'failed', 'lost', 'awaiting_approval', 'working'] as const) expect(words, state).not.toContain(say(state).label)
+  })
+
+  it('reads Waiting for approval on a draft whose Deploy to live waits for an Approver, as its drafted card and approval page say it (walk, 12 Dec 2026)', () => {
+    const DRAFT = { state: 'draft', last_run: null } as Pick<UseCaseView, 'state' | 'last_run'>
+    expect(statusOf({ ...DRAFT, deploy_waiting: true })).toEqual({ four: 'draft', label: draftedPill('waiting').label, tone: 'wait' })
+    expect(draftedPill('waiting').label).toBe('Waiting for approval')
+    expect(statusOf({ ...DRAFT, deploy_waiting: false })).toEqual({ four: 'draft', label: 'Draft', tone: undefined })
+    expect(statusOf({ ...DRAFT, deploy_waiting: true, needs_you: 'approval' }).label, 'Needs you leads, as on any workflow').toBe('Needs you')
   })
 
   it('reads Needs you exactly when the platform lists the workflow in this person’s Needs you, whatever its state or grade', () => {
@@ -399,20 +438,12 @@ describe('when it runs', () => {
   })
 })
 
-describe('the steps of what it does', () => {
-  it('say which steps only read, which ask for a yes and which change data after one', () => {
-    expect(WATCHLIST.plan.map((block) => stepTag(block.kind))).toEqual([
-      { words: 'Reads only', writes: false },
-      { words: 'Asks an Approver in Teams', writes: false },
-      { words: 'Changes data, waits for approval', writes: true },
-    ])
-  })
-})
-
 describe('the runs of a workflow', () => {
   const runs = [run(scheduled), run(done), run(declined), run(failed)]
 
   it('keep only that workflow’s runs, newest first', () => {
+    expect(newestLiveRun([run(runs[0], { test: true, run_id: 'run_t' }), run(runs[0], { test: false, run_id: 'run_l' })])?.run_id).toBe('run_l')
+    expect(newestLiveRun([run(runs[0], { test: true })])).toBeUndefined()
     expect(runsOf(runs, 'uc_01JB7').map((r) => r.run_id)).toEqual(['run_01JBA', 'run_01JB9', 'run_01JB8'])
   })
 })
@@ -458,25 +489,26 @@ describe('where a row opens', () => {
 describe('a draft’s test run, in the same words everywhere', () => {
   const passed: LastRun = { ...LAST, state: 'succeeded', test: true, declined_by: null, proposed: 1, outcome: 'test_passed' }
 
-  it('says a test run that stopped at the yes passed and wrote nothing, on the row and in Recent runs, never Nothing new', () => {
-    expect(stageWords(stageOfLast(passed), (id) => id)).toBe('Test run passed up to the approval step. Nothing was written.')
+  it('says a test run that stopped at the yes passed and wrote nothing, on the row and in Recent runs, never Done', () => {
+    expect(stageWords(stageOfLast(passed), (id) => id)).toBe('Test run passed. Changed nothing.')
     expect(runPill(stageOfLast(passed)).label).toBe('Test run passed')
-    expect(testPassed(passed)).toBe(true)
-    expect(testPassed({ ...passed, test: false, outcome: 'nothing_to_write' }), 'a real run with nothing new is no test').toBe(false)
-    expect(testPassed({ ...passed, state: 'failed', outcome: null })).toBe(false)
   })
 
-  it('gives a draft no Run now and no Pause, only a test run, Turn it on once a test run passed, and Delete', () => {
-    const draft = { ...AGENTS, state: 'draft' as const, last_run: null }
-    expect(controlsOf(draft, ALICE)).toEqual(['test', 'delete'])
-    expect(controlsOf({ ...draft, last_run: passed }, ALICE)).toEqual(['test', 'turn_on', 'delete'])
-    expect(controlsOf({ ...draft, last_run: passed }, BOB)).toEqual([])
+  it('says a test run that stopped at one of our blocks in our platform’s words, with the block, keeping its capitals (W16c)', () => {
+    const stopped: LastRun = { ...passed, state: 'failed', outcome: null, stop: { at: '2026-12-05T09:20:00Z', what_happened: 'In “Read stale open tickets”, Jira refused to read OPS (400).' } }
+    expect(stageWords(stageOfLast(stopped), (id) => id)).toBe('Test run stopped: in “Read stale open tickets”, Jira refused to read OPS (400)')
+  })
+
+  it('gives a draft only Delete in its menu: no Run now, no Pause, and no Test run there, since its Test run sits beside Deploy to live', () => {
+    const draft = { ...AGENTS, state: 'draft' as const }
+    expect(controlsOf(draft, ALICE)).toEqual(['delete'])
+    expect(controlsOf(draft, BOB)).toEqual([])
   })
 
   it('offers no Run now and no test run while nothing in n8n can start it, and says why under When', () => {
     const noStart = { ...AGENTS, start_refused: NO_START }
     expect(controlsOf(noStart, ALICE)).toEqual(['pause', 'delete'])
-    expect(controlsOf({ ...noStart, state: 'draft' as const, last_run: null }, ALICE)).toEqual(['delete'])
+    expect(controlsOf({ ...noStart, state: 'draft' as const }, ALICE)).toEqual(['delete'])
     expect(menuActionsOf(noStart, ALICE)).not.toContain('run')
     expect(whenWords(noStart)).toEqual({ words: 'No schedule', small: NO_START })
     const daily = { day: 'every_day', at: '03:00', time_zone: 'Asia/Singapore', owner_name: null } as const
@@ -719,7 +751,7 @@ describe('what happens when a schedule is saved', () => {
       reread: (id) => seen.push(`reread ${id}`),
       stale: () => seen.push('closed, the workflow read again shows in its place'),
     })
-    save({ day: 'monday', at: '09:00', expected_version: 1 }, form)
+    save({ day: 'monday', at: '09:00', expected_version: 1, expected_schedule: null }, form)
     return seen
   }
 
@@ -748,14 +780,28 @@ describe('what happens when a schedule is saved', () => {
 describe('the More actions menu', () => {
   const SCHEDULED = { ...AGENTS, schedule: { day: 'monday', at: '09:00', time_zone: 'Asia/Singapore', owner_name: 'Alice', held: null } } as UseCaseView
 
-  it('holds Run now, Change schedule and Delete in that order, with Delete last', () => {
-    expect(menuActionsOf(SCHEDULED, ALICE)).toEqual(['run', 'schedule', 'delete'])
+  it('holds only Delete once Run now stands as its own button, with Delete last', () => {
+    expect(menuActionsOf(SCHEDULED, ALICE)).toEqual(['schedule', 'delete'])
   })
 
-  it('leaves out Run now when it is the page’s main button, for a workflow with no schedule', () => {
+  it('leaves Run now out of the menu when it stands as its own button, scheduled or not', () => {
     expect(mainActionOf(AGENTS, ALICE)).toBe('run')
     expect(menuActionsOf(AGENTS, ALICE)).toEqual(['schedule', 'delete'])
-    expect(mainActionOf(SCHEDULED, ALICE), 'a workflow on a schedule runs by itself, so Run now stays in the menu').toBeNull()
+    expect(menuActionsOf(SCHEDULED, ALICE), 'I7: a scheduled workflow keeps Run now as its own button next to Pause, not in the menu').not.toContain('run')
+  })
+
+  it('shows Run now as its own button next to Pause for every live workflow an Operator can start, scheduled or not', () => {
+    expect(showsRunNow(AGENTS, ALICE)).toBe(true)
+    expect(showsRunNow(SCHEDULED, ALICE), 'I7: the schedule runs by itself, but Run now is still the press a person can make now').toBe(true)
+    expect(showsRunNow(SCHEDULED, CAROL)).toBe(true)
+  })
+
+  it('never shows Run now as its own button when nothing can start, for an Approver, or while paused', () => {
+    expect(showsRunNow({ ...SCHEDULED, state: 'paused' }, ALICE)).toBe(false)
+    expect(showsRunNow(SCHEDULED, BOB)).toBe(false)
+    expect(showsRunNow({ ...AGENTS, grade: 'cant_run' }, ALICE)).toBe(false)
+    expect(showsRunNow({ ...SCHEDULED, deleted_in_n8n_at: '2026-11-09T01:00:00Z' }, ALICE)).toBe(false)
+    expect(showsRunNow({ ...AGENTS, start_refused: 'Not running. The owner left the team.' }, ALICE)).toBe(false)
   })
 
   it('drops Run now while paused, because a paused workflow starts nothing', () => {
@@ -768,13 +814,13 @@ describe('the More actions menu', () => {
   })
 
   it.each([
-    ['needs a fix, so every run stops at its first block', { grade: 'needs_a_fix' }],
-    ['has its writes refused', { grade: 'writes_refused' }],
+    ['can’t run, so every run stops at its first block', { grade: 'cant_run' }],
     ['was deleted in n8n, so it won’t run again', { deleted_in_n8n_at: '2026-11-09T01:00:00Z' }],
     ['could not move to its own n8n workflow, so the platform refuses the start', { move_refused: 'Not running. n8n did not take it yet.' }],
-  ] as const)('never leads with Run now on a workflow that %s, and keeps it where it was', (_, state) => {
+  ] as const)('never leads with Run now on a workflow that %s, and keeps it in the menu where its refusal can be read', (_, state) => {
     const useCase = { ...AGENTS, ...state } as UseCaseView
     expect(mainActionOf(useCase, ALICE)).toBeNull()
+    expect(showsRunNow(useCase, ALICE)).toBe(false)
     expect(menuActionsOf(useCase, ALICE)).toContain('run')
   })
 
@@ -811,6 +857,15 @@ describe('the status banner', () => {
     expect(nextRunWords(stuck, NOW)).toBe('Not running')
     expect(rowLine(stuck, NOW, nameOf)).toBe('Mon 9:00, not running · no runs yet')
     expect(needsFix(stuck)).toBe(true)
+  })
+
+  it('says why a workflow no deploy record counts for starts no run, with the way back, and offers no Run now', () => {
+    const words = 'Its version in use was never deployed to live, so every run is refused. An Operator can change it through a sandbox copy and deploy the change to live.'
+    const unrecorded = { ...on, not_deployed: words } as UseCaseView
+    expect(bannerOf(facts({ useCase: unrecorded }))).toEqual({ tone: 'bad', text: words, action: null })
+    expect(bannerOf(facts({ useCase: { ...unrecorded, state: 'paused' } })).text, 'Resume won’t make it run').toBe(words)
+    expect(nextRunWords(unrecorded, NOW)).toBe('Not running')
+    expect(controlsOf(unrecorded, ALICE)).toEqual(['pause', 'delete'])
   })
 
   it('says a workflow with no schedule runs only when you press Run now, and never while Run now can’t start it', () => {
@@ -886,14 +941,27 @@ describe('the status banner', () => {
 
 describe('who says yes', () => {
   it('says the sketch’s line to the owner, and names the owner to anyone else', () => {
-    expect(whoSaysYes('alice', ALICE, nameOf)).toBe('Any Approver but you, in Teams.')
-    expect(whoSaysYes('alice', BOB, nameOf)).toBe('Any Approver but Alice, in Teams.')
+    expect(whoSaysYes('alice', ALICE, nameOf, 1)).toBe('Any Approver but you, in the Portal.')
+    expect(whoSaysYes('alice', BOB, nameOf, 1)).toBe('Any Approver but Alice, in the Portal.')
+    expect(whoSaysYes('alice', BOB, nameOf, 2)).toBe('2 Approvers but Alice, one after the other, in the Portal.')
   })
 
   it('keeps the whole rule one tap away: the owner, a run’s starter and whoever retries it can’t say yes to it', () => {
-    expect(ownWorkRule(null)).toBe('Nobody approves their own work. The workflow’s owner, whoever starts a run and whoever retries it can’t approve that run.')
-    expect(ownWorkRule({ owner_name: 'Carol' })).toMatch(/ A scheduled run starts as Carol\.$/)
-    expect(ownWorkRule({ owner_name: null }), 'a schedule set in n8n has no owner').toBe(ownWorkRule(null))
+    const rule = 'Nobody approves their own work. The workflow’s owner, whoever starts a run and whoever retries it can’t approve that run.'
+    expect(ownWorkRule({ state: 'on', schedule: null }, nameOf)).toBe(rule)
+    expect(ownWorkRule({ state: 'on', schedule: { owner_name: 'Carol', starts_as: 'carol' } }, nameOf)).toBe(`${rule} A scheduled run starts as Carol.`)
+    expect(ownWorkRule({ state: 'on', schedule: { owner_name: null, starts_as: 'carol' } }, nameOf), 'a schedule set in n8n has no owner').toBe(`${rule} A scheduled run starts as Carol.`)
+  })
+
+  it('names whoever put the version in use live as a scheduled run’s starter, and a schedule’s owner as a party too (walk, 12 Dec 2026)', () => {
+    const rule = 'Nobody approves their own work. The workflow’s owner, whoever starts a run and whoever retries it can’t approve that run.'
+    expect(ownWorkRule({ state: 'on', schedule: { owner_name: 'Carol', starts_as: 'alice' } }, nameOf), 'Alice deployed Carol’s draft (D5)').toBe(
+      `${rule} A scheduled run starts as Alice. Carol, who set its schedule, can’t approve it either.`,
+    )
+    expect(ownWorkRule({ state: 'draft', schedule: { owner_name: 'Alice', starts_as: null } }, nameOf), 'a draft runs nothing until someone deploys it').toBe(
+      `${rule} Once it’s live, a scheduled run starts as whoever deployed it.`,
+    )
+    expect(ownWorkRule({ state: 'on', schedule: { owner_name: 'Alice', starts_as: null } }, nameOf), 'a version whose publisher nobody knows starts no run').toBe(rule)
   })
 })
 
@@ -985,14 +1053,249 @@ describe('the sentence on the workflow page', () => {
     expect(sentenceOf(AGENTS)).toBe('Check langchain-ai/langgraph on GitHub for a new release when an Operator presses Run now. If there is one, create an upgrade ticket in Jira project MOCK, after approval.')
   })
 
+  it('leaves after approval out when no Ask an Approver step stands before its ticket', () => {
+    const noGate = { ...scheduledAt(every), plan: AGENTS.plan.filter((block) => block.kind !== 'approval') }
+    expect(sentenceOf(noGate)).toBe('Every day at 8:00, check langchain-ai/langgraph on GitHub for a new release. If there is one, create an upgrade ticket in Jira project MOCK.')
+  })
+
   it('says it tells you here when the workflow writes nothing', () => {
     const readOnly = { ...scheduledAt(every), plan: AGENTS.plan.filter((block) => block.kind !== 'write_action') }
     expect(sentenceOf(readOnly)).toBe('Every day at 8:00, check langchain-ai/langgraph on GitHub for a new release. If there is one, tell me here.')
   })
 
-  it('falls back to what the Operator wrote when the workflow is not a release check', () => {
+  it('says the Software watchlist as the sketch does, with the Jira project its tickets go to', () => {
+    expect(sentenceOf(WATCHLIST)).toBe('Every Monday at 9:00, check each software on the list for a new release. If there is one, create an upgrade ticket in Jira project MOCK, after approval.')
+    expect(sentenceOf({ ...WATCHLIST, schedule: null })).toBe('Check each software on the list for a new release when an Operator presses Run now. If there is one, create an upgrade ticket in Jira project MOCK, after approval.')
+  })
+
+  it('falls back to what the Operator wrote when the workflow is not a release check, labelled as what they first asked', () => {
     const other = { ...AGENTS, agents: [{ card_id: 'crd_other', card_version: 1, name: 'Other', values: {} }] }
-    expect(sentenceOf(other)).toBe(AGENTS.instruction)
-    expect(sentenceOf({ ...AGENTS, agents: [{ ...AGENTS.agents[0]!, values: {} }] })).toBe(AGENTS.instruction)
+    const asked = `First asked: “${AGENTS.instruction}”`
+    expect(sentenceOf(other)).toBe(asked)
+    expect(sentenceOf({ ...AGENTS, agents: [{ ...AGENTS.agents[0]!, values: {} }] })).toBe(asked)
+  })
+
+  it('says a workflow built in the sandbox editor was built there by a person, never that anyone first asked (walk 7, S3-11)', () => {
+    const built = { ...AGENTS, agents: [], instruction: 'Built in the sandbox.', made_words: 'Built in the sandbox editor by a person.' }
+    expect(sentenceOf(built)).toBe('Built in the sandbox editor by a person.')
+  })
+
+  it('says who made it in the platform’s words, the ones its note in n8n says it with (walk 10, minor 5)', () => {
+    const built = { ...AGENTS, agents: [], instruction: 'Built in the sandbox.', made_words: 'Made by the note’s own words.' }
+    expect(sentenceOf(built)).toBe('Made by the note’s own words.')
+  })
+
+  it('never says a time the workflow no longer runs at as if it were now (walkthrough 2, E-09)', () => {
+    const drafted = { ...AGENTS, agents: [], instruction: 'Every Monday at 9am, read the latest releases of langchain-ai/langgraph and post them in Teams' }
+    expect(sentenceOf(drafted)).toBe('First asked: “Every Monday at 9am, read the latest releases of langchain-ai/langgraph and post them in Teams”')
+  })
+})
+
+describe('a workflow changed outside the platform (ADR 0058, decision 5)', () => {
+  const DRIFTED = { ...AGENTS, ...(changedOutside as UseCaseView), template: AGENTS.template, agents: AGENTS.agents }
+  const OPERATOR: Viewer = { id: 'alice', operator: true, approver: true }
+  const APPROVER: Viewer = { id: 'bob', operator: false, approver: true }
+  const facts = { now: new Date('2026-12-03T09:00:00+08:00'), nameOf: (id: string) => id }
+
+  it('never reads Paused, since nobody paused it: Needs you for the Operator it needs, Turned off for anyone else', () => {
+    expect(statusOf({ ...DRIFTED, needs_you: 'fix' })).toEqual({ four: 'needs', label: 'Needs you', tone: 'bad' })
+    expect(statusOf({ ...DRIFTED, needs_you: null })).toEqual({ four: 'paused', label: 'Turned off', tone: 'bad' })
+    expect(statusPill({ ...DRIFTED, needs_you: null })).toEqual({ label: 'Turned off', tone: 'bad' })
+    expect(statusPill({ ...DRIFTED, state: 'paused', needs_you: null })).toEqual({ label: 'Paused', tone: 'off' })
+    expect(lifeWords('changed_outside')).toBe('Turned off')
+    expect(nextRunOf(DRIFTED)).toBeNull()
+    expect(nextRunWords(DRIFTED, facts.now)).toBe('Not running')
+  })
+
+  it('offers no Run now, Pause or Resume, only Delete', () => {
+    expect(controlsOf(DRIFTED, OPERATOR)).toEqual(['delete'])
+    expect(mainActionOf(DRIFTED, OPERATOR)).toBeNull()
+  })
+
+  it('says what changed, with Put back the approved version as the Operator’s way back and the sandbox as the other', () => {
+    const banner = bannerOf({ useCase: DRIFTED, viewer: OPERATOR, ...facts, sandbox: true })
+    expect(banner).toEqual({
+      tone: 'bad',
+      text: `${CHANGED_OUTSIDE} In n8n: Now runs every day at 7:30. Deleted “Ask an Approver”. ${PUT_BACK_OR_SANDBOX}`,
+      action: { kind: 'putback', of: 'approved' },
+    })
+  })
+
+  it('says the deployed version, in each of its words, for a version deployed while approval was off', () => {
+    const off = { ...DRIFTED, deployed_with_approval_off: true }
+    const outside = `${CHANGED_OUTSIDE} In n8n: Now runs every day at 7:30. Deleted “Ask an Approver”.`
+    expect(bannerOf({ useCase: off, viewer: OPERATOR, ...facts, sandbox: true })).toEqual({
+      tone: 'bad',
+      text: `${outside} Put back the deployed version, or change it through a sandbox copy.`,
+      action: { kind: 'putback', of: 'deployed' },
+    })
+    expect(bannerOf({ useCase: off, viewer: OPERATOR, ...facts, sandbox: false }).text.endsWith('Put back the deployed version to undo the change.')).toBe(true)
+    expect(bannerOf({ useCase: off, viewer: APPROVER, ...facts, sandbox: true }).text.endsWith('An Operator can put back the deployed version.')).toBe(true)
+    expect(bannerOf({ useCase: { ...DRIFTED, deployed_with_approval_off: false }, viewer: OPERATOR, ...facts, sandbox: true }).action).toEqual({ kind: 'putback', of: 'approved' })
+  })
+
+  it('offers Put back where there is no sandbox, and never claims one', () => {
+    const banner = bannerOf({ useCase: DRIFTED, viewer: OPERATOR, ...facts, sandbox: false })
+    expect(banner.text.endsWith(PUT_BACK_TO_UNDO)).toBe(true)
+    expect(banner.text).not.toContain('sandbox')
+    expect(banner.action).toEqual({ kind: 'putback', of: 'approved' })
+  })
+
+  it('tells an Approver who can put it back, with no button they couldn’t press', () => {
+    for (const sandbox of [true, false]) {
+      const banner = bannerOf({ useCase: DRIFTED, viewer: APPROVER, ...facts, sandbox })
+      expect(banner.text.endsWith(AN_OPERATOR_PUTS_IT_BACK)).toBe(true)
+      expect(banner.action).toBeNull()
+    }
+  })
+
+  it('says after Put back which version runs, and that a pause an Operator made stays', () => {
+    expect(putBackWords({ version: 4, state: 'on' })).toBe('Version 4 is back as approved. It’s on again.')
+    expect(putBackWords({ version: 4, state: 'paused' })).toBe('Version 4 is back as approved. It stays paused.')
+    expect(putBackWords({ version: 4, state: 'on' }, 'deployed')).toBe('Version 4 is back as deployed. It’s on again.')
+    expect(putBackWords({ version: 4, state: 'paused' }, 'deployed')).toBe('Version 4 is back as deployed. It stays paused.')
+  })
+})
+
+describe('whether a sandbox n8n is linked, as the platform says it', () => {
+  it('is the platform’s own answer, not a guess from what this person may do', () => {
+    const cantChange: WorkflowChangeOut = { ...(workflowChange as WorkflowChangeOut), can_change: false, why_not: 'Only an Operator changes a workflow.', change: null }
+    expect(sandboxOf({ data: cantChange, isError: false })).toEqual({ kind: 'offered', offer: cantChange })
+    const none = noSandbox as WorkflowChangeOut
+    expect(sandboxOf({ data: { ...none, change: null }, isError: false })).toEqual({ kind: 'none' })
+    expect(sandboxOf({ data: undefined, isError: false })).toEqual({ kind: 'loading' })
+  })
+})
+
+describe('a workflow the sweep turned off because a system it uses moved (DG15b)', () => {
+  const MOVED = { ...AGENTS, state: 'changed_outside', changed_outside: ['Jira’s address or account changed.'] } as UseCaseView
+  const OPERATOR: Viewer = { id: 'alice', operator: true, approver: true }
+  const APPROVER: Viewer = { id: 'bob', operator: false, approver: true }
+  const base = (viewer: Viewer) => bannerOf({ useCase: MOVED, viewer, now: new Date('2026-12-04T09:00:00+08:00'), nameOf: (id) => id })
+  const of = (fixture: unknown, viewer: Viewer) => movedBanner(base(viewer), fixture as DeployAgainView, MOVED.changed_outside ?? [], viewer)
+  const LINE = 'Jira: https://acme.atlassian.net as ops@acme.test, now https://acme-new.atlassian.net as ops@acme.test'
+  const SAY = 'Jira’s address or account changed. Deploy to live again to turn it back on.'
+
+  it('says what moved on one line for each system, and leads an Operator with Deploy to live again, never Put back', () => {
+    expect(of(againReady, OPERATOR)).toEqual({ tone: 'bad', text: SAY, action: { kind: 'deployagain' }, moved: [LINE], notes: [], link: null })
+  })
+
+  it('draws no button for an Approver who is not an Operator, and still lists what moved', () => {
+    expect(of(againReady, APPROVER)).toEqual({ tone: 'bad', text: SAY, action: null, moved: [LINE], notes: [], link: null })
+  })
+
+  it('says why, in the button’s place, while it waits for an Approver, and links to the approval', () => {
+    const banner = of(againWaiting, OPERATOR)
+    expect(banner.action).toBeNull()
+    expect(banner.notes).toEqual([{ tone: 'said', words: 'Waiting for an Approver. You can’t approve your own deploy.' }])
+    expect(banner.link).toBe('/deploy-approvals/apr_01JPLANNERRELEASE')
+  })
+
+  it('tells an Approver who is not an Operator that it waits for their approval', () => {
+    expect(of(againWaiting, APPROVER).notes).toEqual([{ tone: 'said', words: 'Alice asked to deploy it to live again. It waits for your approval.' }])
+  })
+
+  it('never says the earlier deploy’s “so it’s on” while the workflow is turned off', () => {
+    const earlier = { ...(againReady as DeployAgainView), deploy: { ...(againOn as DeployAgainView).deploy } }
+    const banner = of(earlier, OPERATOR)
+    expect(banner.tone).toBe('bad')
+    expect(banner.text).toBe(SAY)
+    expect(banner.moved).toEqual([LINE])
+    expect(banner.action).toEqual({ kind: 'deployagain' })
+    expect(JSON.stringify(banner)).not.toMatch(/so it’s on|deployed to live\./)
+    expect(banner.notes).toEqual([])
+  })
+
+  it('says it is being deployed, with no button', () => {
+    const banner = of(againDeploying, OPERATOR)
+    expect(banner.action).toBeNull()
+    expect(banner.notes).toEqual([{ tone: 'said', words: 'It’s being deployed to live now.' }])
+  })
+
+  it('says why a test run that failed left it off, and offers the button again', () => {
+    const banner = of(againTestFailed, OPERATOR)
+    expect(banner.action).toEqual({ kind: 'deployagain' })
+    expect(banner.notes).toEqual([{ tone: 'said', words: 'The test run stopped, so it never went live. The workflow stays as it was.' }])
+  })
+
+  it('says the press goes live with no Approver while approval is off, to an Operator only', () => {
+    expect(of(againApprovalOff, OPERATOR).notes).toEqual([{ tone: 'note', words: 'Approval is off, so it goes live as soon as you deploy it.' }])
+    expect(of(againApprovalOff, APPROVER).notes).toEqual([])
+  })
+
+  it('gives one next step, a change through a sandbox copy, when n8n holds another version too, and no button', () => {
+    const SANDBOX = 'Jira’s address or account changed. n8n holds another version of it now, so it can’t go live again as it was. Change it through a sandbox copy, then deploy the change to live.'
+    expect(of(againChangedInN8n, OPERATOR)).toEqual({ tone: 'bad', text: SANDBOX, action: null, moved: [LINE], notes: [], link: null })
+    expect(of(againChangedInN8n, APPROVER).text).toBe(SANDBOX)
+  })
+
+  it('names the way back that works, with no earlier press’s ending, once a check refuses Deploy to live again (walk 7, minor 2)', () => {
+    const banner = of(againRefused, OPERATOR)
+    expect(banner).toEqual({ tone: 'bad', text: `Jira’s address or account changed. ${REFUSED}`, action: null, moved: [LINE], notes: [], link: null })
+    expect(JSON.stringify(banner)).not.toMatch(/Deploy to live again|Declined/)
+    expect(of(againRefused, APPROVER).text).toBe(banner.text)
+  })
+
+  it('leaves a change made in n8n as it is, with Put back, when no system moved', () => {
+    expect(of(againNothingMoved, OPERATOR)).toEqual(base(OPERATOR))
+  })
+
+  it('is on hold, with no button at all, until the platform has answered', () => {
+    expect(movedBanner(base(OPERATOR), null, MOVED.changed_outside ?? [], OPERATOR).action).toBeNull()
+  })
+})
+
+describe('Home’s button for a workflow turned off because a system it uses moved', () => {
+  it('names a change through a sandbox copy once the platform says that is the one way back (W9a’s M2 follow-up)', () => {
+    expect(movedPress(againRefused)).toBe('Change it through a sandbox copy')
+    expect(movedPress(againChangedInN8n as DeployAgainView)).toBe('Change it through a sandbox copy')
+  })
+
+  it('is Turn it back on while Deploy to live again may be pressed or goes, for a reason a change doesn’t clear, and until the platform has answered', () => {
+    for (const view of [againReady, againTestFailed, againWaiting, againDeploying]) expect(movedPress(view as DeployAgainView)).toBe('Turn it back on')
+    const broken = { ...(againReady as DeployAgainView), can_deploy: false, why_not_deploy: 'Jira isn’t working, so the workflow can’t reach it.' }
+    expect(movedPress(broken)).toBe('Turn it back on')
+    expect(movedPress(null)).toBe('Turn it back on')
+    expect(movedPress(undefined)).toBe('Turn it back on')
+  })
+})
+
+describe('the one next step for a workflow turned off because a system it uses moved', () => {
+  it('is Deploy to live again while it may be pressed, or while one is on its way', () => {
+    for (const view of [againReady, againTestFailed, againWaiting, againDeploying]) expect(movedStep(view as DeployAgainView)).toBe('Deploy to live again to turn it back on.')
+  })
+
+  it('is the platform’s reason it can’t be pressed, which names what works instead', () => {
+    expect(movedStep(againRefused)).toBe(REFUSED)
+    expect(movedStep(againChangedInN8n as DeployAgainView)).toBe('n8n holds another version of it now, so it can’t go live again as it was. Change it through a sandbox copy, then deploy the change to live.')
+  })
+
+  it('is none until the platform has answered', () => {
+    expect(movedStep(null)).toBeNull()
+    expect(movedStep(undefined)).toBeNull()
+  })
+
+  it('follows what moved in the chat’s answer with the step the platform’s answer gives', () => {
+    const moved: Pick<UseCaseView, 'turned_off' | 'changed_outside'> = { turned_off: 'system_moved', changed_outside: ['Jira’s address or account changed.'] }
+    expect(turnedOffWhy(moved, true, REFUSED)).toBe(`Jira’s address or account changed. ${REFUSED}`)
+    expect(turnedOffWhy(moved, true, movedStep(againReady as DeployAgainView))).toBe('Jira’s address or account changed. Deploy to live again to turn it back on.')
+    expect(turnedOffWhy(moved, true, null)).toBe('Jira’s address or account changed.')
+  })
+})
+
+describe('keys renewed after the version in use was deployed', () => {
+  it('says a Tell’s renewal once, as the Teams address’s (ADR 0063, section 5)', () => {
+    const at = '2026-12-06T02:02:00Z'
+    const lines = keysRenewed(
+      {
+        keys_renewed: [
+          { system: 'Teams', by: 'Carol', at },
+          { system: 'Teams and email', by: 'Carol', at },
+          { system: 'Jira', by: 'Alice', at },
+        ],
+      },
+      new Date('2026-12-06T03:00:00Z'),
+    )
+    expect(lines.map((line) => line.words)).toEqual(['Teams address renewed by Carol, today 10:02.', 'Key renewed by Alice, today 10:02.'])
   })
 })

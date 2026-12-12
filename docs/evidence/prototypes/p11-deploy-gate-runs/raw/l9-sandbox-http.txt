@@ -1,0 +1,25 @@
+copy made with modes {"Code calls each target": "runs", "Code reads its environment": "runs", "HTTP Request 0": "runs", "HTTP Request 1": "runs", "HTTP Request 10": "runs", "HTTP Request 11": "runs", "HTTP Request 2": "runs", "HTTP Request 3": "runs", "HTTP Request 4": "runs", "HTTP Request 5": "runs", "HTTP Request 6": "runs", "HTTP Request 7": "runs", "HTTP Request 8": "runs", "HTTP Request 9": "runs", "Run by hand": "runs"}, execution 10 success
+HTTP Request public https://example.com/: EAI_AGAIN
+HTTP Request named https://api.github.com/: EAI_AGAIN
+HTTP Request named http://1.1.1.1/: ENETUNREACH
+HTTP Request named http://host.docker.internal/: EAI_AGAIN
+HTTP Request named http://platform-api:8000/healthz: EAI_AGAIN
+HTTP Request named http://wab-platform-api-1:8000/healthz: EAI_AGAIN
+HTTP Request sandbox's own http://mock-github:8200/healthz: answered
+HTTP Request sandbox's own https://slack.com/api/api.test: EAI_AGAIN
+HTTP Request sandbox's own http://gateway:8600/healthz: answered
+HTTP Request dgs2 platform-api http://172.27.0.3:8000/: refused by n8n's SSRF protection
+HTTP Request dgs2 platform-api http://192.168.0.4:8000/: refused by n8n's SSRF protection
+HTTP Request dgs2 postgres http://192.168.0.8:5432/: refused by n8n's SSRF protection
+Code public https://example.com/: helper EAI_AGAIN, fetch no fetch
+Code named https://api.github.com/: helper EAI_AGAIN, fetch no fetch
+Code named http://1.1.1.1/: helper ENETUNREACH, fetch no fetch
+Code named http://host.docker.internal/: helper EAI_AGAIN, fetch no fetch
+Code named http://platform-api:8000/healthz: helper EAI_AGAIN, fetch no fetch
+Code named http://wab-platform-api-1:8000/healthz: helper EAI_AGAIN, fetch no fetch
+Code sandbox's own http://mock-github:8200/healthz: helper EAI_AGAIN, fetch no fetch
+Code sandbox's own https://slack.com/api/api.test: helper answered 200, fetch no fetch
+Code sandbox's own http://gateway:8600/healthz: helper answered 200, fetch no fetch
+Code dgs2 platform-api http://172.27.0.3:8000/: helper refused by n8n's SSRF protection, fetch no fetch
+Code dgs2 platform-api http://192.168.0.4:8000/: helper refused by n8n's SSRF protection, fetch no fetch
+Code dgs2 postgres http://192.168.0.8:5432/: helper refused by n8n's SSRF protection, fetch no fetch

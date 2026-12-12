@@ -9,6 +9,7 @@ import {
   checkName,
   checkRepo,
   checkVersion,
+  addedTicketWords,
   addedVulnerabilityWords,
   homeAdd,
   countLine,
@@ -34,6 +35,7 @@ import {
   ticketFact,
   watchRank,
   versionSourceWords,
+  upgradeTicketWords,
 } from './software'
 import { dateAndClock, setTeamZone } from '../workflows/times'
 import { formatterFactory, nextRunWords } from '../workflows/workflow'
@@ -239,10 +241,10 @@ describe('the newest version', () => {
 
 describe('a row that can’t be checked', () => {
   it('says its own reason, then when it is checked again', () => {
-    const reason = 'GitHub answered 404 Not Found.'
-    expect(cantCheckWords(reason, { scheduled: true, paused: false })).toBe('GitHub answered 404 Not Found. It will try again at the next check.')
-    expect(cantCheckWords(reason, { scheduled: false, paused: false })).toBe('GitHub answered 404 Not Found. It is checked again when an Operator presses Run now.')
-    expect(cantCheckWords(reason, { scheduled: true, paused: true })).toBe('GitHub answered 404 Not Found. It is checked again once the watchlist is resumed.')
+    const reason = 'GitHub couldn’t find that repository, or its key can’t see it.'
+    expect(cantCheckWords(reason, { scheduled: true, paused: false })).toBe('GitHub couldn’t find that repository, or its key can’t see it. It will try again at the next check.')
+    expect(cantCheckWords(reason, { scheduled: false, paused: false })).toBe('GitHub couldn’t find that repository, or its key can’t see it. It is checked again when an Operator presses Run now.')
+    expect(cantCheckWords(reason, { scheduled: true, paused: true })).toBe('GitHub couldn’t find that repository, or its key can’t see it. It is checked again once the watchlist is resumed.')
   })
 
   it('says it can’t check right now when the platform gave no reason', () => {
@@ -397,13 +399,13 @@ describe('a row’s history', () => {
 
   it('says why a check failed and when it will try again', () => {
     const row = ROWS.find((r) => r.status === 'cant_check') as WatchedSoftwareView
-    expect(historyOf(row, nameOf, null).map((line) => line.words)).toContain('Couldn’t check. GitHub answered 404 Not Found.')
+    expect(historyOf(row, nameOf, null).map((line) => line.words)).toContain('Couldn’t check. GitHub couldn’t find that repository, or its key can’t see it.')
   })
 
   it('keeps the newest version an earlier check read below the check that failed', () => {
     const row = ROWS.find((r) => r.status === 'cant_check') as WatchedSoftwareView
     expect(historyOf(row, nameOf, null)).toEqual([
-      { when: 'Mon 16 Nov, 9:00', words: 'Couldn’t check. GitHub answered 404 Not Found.' },
+      { when: 'Mon 16 Nov, 9:00', words: 'Couldn’t check. GitHub couldn’t find that repository, or its key can’t see it.' },
       { when: 'Mon 9 Nov, 9:00', words: 'Checked. The newest version is 0.115.2.' },
       { when: 'Mon 2 Nov, 18:00', words: 'Our version is 0.115.0. Given when added.' },
       { when: 'Mon 2 Nov, 18:00', words: 'Added by Alice.' },
@@ -548,5 +550,17 @@ describe('adding a package from Home (ADR 0025)', () => {
     const added = homeAdd('LangGraph', 'github', 'langchain-ai/langgraph', 'ignored')
     expect(added).toEqual({ ok: true, value: { name: 'LangGraph', repo: 'langchain-ai/langgraph' } })
     if (added.ok) expect(addedVulnerabilityWords(added.value)).toBe('')
+  })
+})
+
+describe('the words after software is added from Home', () => {
+  it('names the Jira project the watchlist’s upgrade tickets go to, so the person sees where it writes', () => {
+    expect(addedTicketWords({ ticket_project: 'MOCK' })).toBe('If it falls behind, the watchlist creates an upgrade ticket in Jira project MOCK, after approval.')
+  })
+
+  it('says after approval only when an Ask an Approver step stands before the ticket, and leaves it out otherwise', () => {
+    expect(upgradeTicketWords('MOCK', true)).toBe('an upgrade ticket in Jira project MOCK, after approval')
+    expect(upgradeTicketWords('MOCK', false)).toBe('an upgrade ticket in Jira project MOCK')
+    expect(upgradeTicketWords(null, false)).toBe('an upgrade ticket in Jira')
   })
 })

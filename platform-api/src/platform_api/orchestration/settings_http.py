@@ -4,8 +4,15 @@ from typing import Annotated, Literal, Self
 from fastapi import APIRouter, Depends, HTTPException, Request, Response
 from pydantic import Field, model_validator
 
-from platform_api.auth import OPERATORS_ONLY, SIGNED_IN, CurrentPrincipal
+from platform_api.auth import OPERATORS_ONLY, SIGNED_IN, ApprovalSwitchChange, CurrentPrincipal
 from platform_api.orchestration.agents import ConnectResult, ModelProblem, ModelStyle
+from platform_api.orchestration.approval_switch import (
+    ApprovalSwitch,
+    NotConfirmed,
+    Off,
+    OnlyAnApprover,
+    SwitchState,
+)
 from platform_api.orchestration.connections import (
     ConnectionCheck,
     ConnectionId,
@@ -30,6 +37,7 @@ from platform_api.orchestration.model_settings import (
     SettingsState,
     StoredModel,
 )
+from platform_api.orchestration.teams_setup import Connected, TeamsSetup
 from platform_api.settings import Settings
 from platform_api.shared import Principal, Role, UserId
 from platform_api.wire import WireIn, WireModel, error_response
@@ -104,7 +112,8 @@ class ConnectionOut(WireModel):
 
 class TellSetupOut(WireModel):
     flow_set: bool = Field(
-        description="Whether the Tell flow's address is set. The address is a secret and is "
+        description="Whether the address that posts a Tell to Teams and emails it is set. The "
+        "address is a secret and is "
         "never shown."
     )
     channel: str = Field(description="The Teams channel every Tell posts in.")
@@ -118,7 +127,7 @@ class ConnectionsView(WireModel):
     connections: list[ConnectionOut]
     you_can_check: bool = Field(description="True for an Operator.")
     tell: TellSetupOut = Field(
-        description="Where every Tell goes. Fixed in the platform's settings, so read only here."
+        description="Where every Tell goes, as Settings, Teams posts holds it now (ADR 0063)."
     )
 
 
@@ -357,11 +366,19 @@ def connection_out(check: ConnectionCheck) -> ConnectionOut:
     )
 
 
-def tell_out(settings: Settings) -> TellSetupOut:
+async def tell_out(settings: Settings, setup: TeamsSetup | None) -> TellSetupOut:
+    """Read when asked, since an Operator sets it on Settings, Teams posts (ADR 0063)."""
+    if setup is None:
+        return TellSetupOut(
+            flow_set=settings.teams_tell_webhook_url is not None,
+            channel=settings.teams_channel,
+            email_to=list(settings.tell_email_to),
+        )
+    tell = (await setup.now()).tell
     return TellSetupOut(
-        flow_set=settings.teams_tell_webhook_url is not None,
-        channel=settings.teams_channel,
-        email_to=list(settings.tell_email_to),
+        flow_set=isinstance(tell, Connected),
+        channel=tell.channel or settings.teams_channel,
+        email_to=list(tell.email_to),
     )
 
 
@@ -372,14 +389,16 @@ def current_settings(request: Request) -> Settings:
 
 @router.get("/api/v1/settings/connections", tags=["settings"], responses=SIGNED_IN)
 async def get_connections(
+    request: Request,
     principal: CurrentPrincipal,
     connections: CurrentConnections,
     settings: Annotated[Settings, Depends(current_settings)],
 ) -> ConnectionsView:
+    setup: TeamsSetup | None = getattr(request.app.state, "teams_setup", None)
     return ConnectionsView(
         connections=[connection_out(c) for c in await connections.view()],
         you_can_check=Role.OPERATOR in principal.roles,
-        tell=tell_out(settings),
+        tell=await tell_out(settings, setup),
     )
 
 
@@ -399,3 +418,81 @@ async def check_connection(
     if checked is None:
         raise HTTPException(status_code=404, detail="No such connection")
     return connection_out(checked)
+
+
+class ApprovalSwitchView(WireModel):
+    on: bool = Field(description="Whether Deploy to live waits for an Approver.")
+    last_change: ApprovalSwitchChange | None = Field(
+        description="Who last turned it off or on, and when. Null while it is on as the platform "
+        "was set up."
+    )
+    you_can_change: bool = Field(description="True for an Approver.")
+
+
+class ApprovalSwitchIn(WireIn):
+    on: bool
+    confirmed: bool = Field(
+        default=False,
+        description="Turning approval off needs true, sent once the person confirmed. Turning it "
+        "on needs nothing.",
+    )
+
+
+def current_approval_switch(request: Request) -> ApprovalSwitch:
+    switch: ApprovalSwitch = request.app.state.approval_switch
+    return switch
+
+
+CurrentApprovalSwitch = Annotated[ApprovalSwitch, Depends(current_approval_switch)]
+
+
+def approval_view(state: SwitchState, principal: Principal) -> ApprovalSwitchView:
+    last = state.last
+    return ApprovalSwitchView(
+        on=not isinstance(state, Off),
+        last_change=None
+        if last is None
+        else ApprovalSwitchChange(by=last.by, by_name=last.by_name, at=last.at),
+        you_can_change=Role.APPROVER in principal.roles,
+    )
+
+
+@router.get(
+    "/api/v1/settings/approval",
+    tags=["settings"],
+    description="The approval switch (ADR 0061): whether Deploy to live waits for an Approver.",
+    responses=SIGNED_IN,
+)
+async def get_approval(
+    principal: CurrentPrincipal, switch: CurrentApprovalSwitch
+) -> ApprovalSwitchView:
+    return approval_view(await switch.state(), principal)
+
+
+@router.put(
+    "/api/v1/settings/approval",
+    tags=["settings"],
+    description="Turns the approval switch off or on. Only an Approver may, alone. Turning it "
+    "off needs `confirmed`. Each flip is in the settings history with who made it, and a repeat "
+    "changes nothing.",
+    responses={
+        **SIGNED_IN,
+        403: error_response("Not an Approver, or not on the People list"),
+        409: error_response("Turning approval off without the confirm"),
+    },
+)
+async def set_approval(
+    body: ApprovalSwitchIn, principal: CurrentPrincipal, switch: CurrentApprovalSwitch
+) -> ApprovalSwitchView:
+    flipped = (
+        await switch.turn_on(principal)
+        if body.on
+        else await switch.turn_off(principal, body.confirmed)
+    )
+    match flipped:
+        case OnlyAnApprover(message):
+            raise HTTPException(status_code=403, detail=message)
+        case NotConfirmed(message):
+            raise HTTPException(status_code=409, detail=message)
+        case state:
+            return approval_view(state, principal)

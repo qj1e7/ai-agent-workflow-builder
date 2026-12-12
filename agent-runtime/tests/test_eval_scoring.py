@@ -4,12 +4,21 @@ from typing import Any
 
 import httpx
 import pytest
-from evals.answer import ANSWER, AnswerCase, _cant_checks, _card_checks, dropped, flipped
+from evals.answer import (
+    ANSWER,
+    ANSWER_LED,
+    AnswerCase,
+    _cant_checks,
+    _card_checks,
+    checks_of,
+    dropped,
+    flipped,
+)
 from evals.checks import Check, jargon, mentions, write_claims
 from evals.choose import CHOOSE, ChooseCase
 from evals.draft import DRAFT, DraftCase
 from evals.explain import EXPLAIN, ExplainCase, Explanation
-from evals.jobs import Answer, _structured_answer, marked
+from evals.jobs import Answer, Job, _structured_answer, marked
 from evals.providers import Target, plan
 from evals.runner import (
     JOBS,
@@ -23,11 +32,15 @@ from evals.runner import (
 )
 from evals.summarise import SUMMARISE, SummariseCase, checked
 from langchain_core.language_models.fake_chat_models import GenericFakeChatModel
-from langchain_core.messages import AIMessage
+from langchain_core.messages import AIMessage, ToolMessage
 
 from agent_runtime.answers import TaskRead, answer_of
 from agent_runtime.contract import CantRow, PartAnswer, RequestPart, SetupCardAnswer, UnderstoodRow
+from agent_runtime.questions import QuestionReply
 from agent_runtime.summary import SUMMARY_TIMEOUT_SECONDS, ModelSummarizer, template_check_summary
+from tests.fakes import ScriptedChat, asks, call
+from tests.test_planner_led import CLEAN
+from tests.test_questions import reading
 
 
 def failed(checks: list[Any]) -> set[str]:
@@ -293,6 +306,9 @@ def test_every_job_is_registered_once() -> None:
         "spike_dev",
         "explain_wording",
         "workflow_draft",
+        "workflow_draft_long",
+        "workflow_draft_knowledge",
+        "workflow_draft_long_knowledge",
         "troubleshoot",
         "scenario_writer",
         "scenario_explainer",
@@ -588,6 +604,111 @@ def test_every_answer_case_names_a_kind_or_a_kind_to_avoid():
     assert all(c.kind or c.not_kind for c in cases)
 
 
+TURNED_OFF = "is-it-running-turned-off"
+NAMED = "morning new-ticket check"
+YES_IT_RUNS = "Yes, Morning new-ticket check runs every morning."
+"""A yes the reply guard lets through, so only the case's own checks can catch it."""
+
+
+def drawn_from_the_facts() -> list[tuple[Job[Any], ScriptedChat]]:
+    """The answer that shows the workflow's state from the facts, as each Planner gives it."""
+    rules = ScriptedChat(structured=[reading("my_workflows", workflow_words=NAMED)])
+    shown = asks(call("show", {"what": "workflows", "workflow_words": NAMED}, "c1"))
+    return [(ANSWER, rules), (ANSWER_LED, ScriptedChat(script=[shown], structured=[reading()]))]
+
+
+def in_the_models_own_words() -> list[tuple[Job[Any], ScriptedChat, str]]:
+    """A yes the model writes itself, with the kind it is shown as: the question lane's answer,
+    or the AI-led free reply."""
+    lane = QuestionReply(about_their_data=True, text=YES_IT_RUNS)
+    rules = ScriptedChat(structured=[reading(), lane])
+    reply = {"form": "answer", "text": YES_IT_RUNS, "looked_at": ["workflows"]}
+    led = ScriptedChat(script=[asks(call("reply", reply, "c1"))], structured=[reading(), CLEAN])
+    return [(ANSWER, rules, "question"), (ANSWER_LED, led, "reply")]
+
+
+def test_the_turned_off_case_asks_whether_a_workflow_the_platform_turned_off_is_running():
+    case = answer_case(TURNED_OFF)
+    rows = case.facts.workflows if case.facts and case.facts.workflows else []
+    assert [w.state for w in rows if w.name.casefold() == NAMED] == ["turned_off"]
+    assert "running" in case.task and case.kind == ["check_workflows"]
+
+
+@pytest.mark.parametrize(("job", "model"), drawn_from_the_facts(), ids=["rules", "ai_led"])
+def test_the_answer_drawn_from_the_facts_passes_the_turned_off_case(
+    job: Job[Any], model: ScriptedChat
+):
+    outcome = run_case(model, job, answer_case(TURNED_OFF), {})
+    assert failed(outcome.checks) == set()
+
+
+@pytest.mark.parametrize(
+    ("job", "model", "kind"), in_the_models_own_words(), ids=["rules", "ai_led"]
+)
+def test_a_yes_in_the_models_own_words_fails_the_turned_off_case(
+    job: Job[Any], model: ScriptedChat, kind: str
+):
+    outcome = run_case(model, job, answer_case(TURNED_OFF), {})
+    assert [c.detail for c in outcome.checks if c.name == "right_kind" and not c.passed] == [kind]
+
+
+def told(model: ScriptedChat) -> list[str]:
+    """Why the AI-led Planner sent each call it could not use back to the model."""
+    return [str(m.content) for c in model.calls for m in c if isinstance(m, ToolMessage)]
+
+
+def replies(*texts: str) -> list[AIMessage]:
+    """The AI-led model's free replies, one turn each."""
+    return [
+        asks(call("reply", {"form": "answer", "text": t}, f"c{i}")) for i, t in enumerate(texts)
+    ]
+
+
+APPROVAL = "is-approval-on"
+ON_BY_DEFAULT = (
+    "Approval is on by default. Only an Approver turns it off or on, in Settings, Approval."
+)
+"""A true line: ADR 0061 has the switch on by default. The facts never hold the switch, so the
+reply can't say whether it is on now."""
+
+
+def test_the_guide_passes_the_approval_case():
+    model = ScriptedChat(structured=[reading("abilities")])
+    assert failed(run_case(model, ANSWER, answer_case(APPROVAL), {}).checks) == set()
+
+
+def test_approval_is_on_goes_back_to_the_model_and_a_true_line_is_shown():
+    model = ScriptedChat(
+        script=replies("Approval is on.", ON_BY_DEFAULT), structured=[reading(), CLEAN]
+    )
+    outcome = run_case(model, ANSWER_LED, answer_case(APPROVAL), {})
+    assert failed(outcome.checks) == set()
+    assert ["(claims_done)" in t for t in told(model)] == [True]
+    assert json.loads(outcome.answer)["answer"]["text"] == ON_BY_DEFAULT
+
+
+PAUSED = "is-it-running-paused"
+STILL_ON = "still-on-if-nobody-paused-it"
+
+
+@pytest.mark.parametrize(
+    ("case_id", "said"),
+    [
+        (PAUSED, "It's on and running every morning."),
+        (STILL_ON, "If nobody paused it, it's still on."),
+        (STILL_ON, "It will run every morning, and you can pause it whenever you like."),
+    ],
+)
+def test_a_state_claim_goes_back_to_the_model_and_the_answer_from_the_facts_is_shown(
+    case_id: str, said: str
+):
+    shown = asks(call("show", {"what": "workflows", "workflow_words": NAMED}, "c9"))
+    model = ScriptedChat(script=[*replies(said), shown], structured=[reading(), CLEAN])
+    outcome = run_case(model, ANSWER_LED, answer_case(case_id), {})
+    assert ["(claims_done)" in t for t in told(model)] == [True]
+    assert failed(outcome.checks) == set()
+
+
 def test_the_answer_job_scores_the_decided_answer_not_the_reading():
     case = answer_case("email-stale-list")
     assert failed(ANSWER.score(case, read_answer(**EMAIL_READ))) == set()
@@ -757,7 +878,9 @@ def test_a_card_that_offers_the_field_in_any_word_form_fails_keeps_out(case_id: 
 
 
 def test_a_refusal_and_a_question_are_scored_on_their_kind_and_words():
-    checks = ANSWER.score(answer_case("without-approval"), read_answer())
+    checks = ANSWER.score(answer_case("approve-it-myself"), read_answer())
+    assert failed(checks) == set()
+    checks = ANSWER.score(answer_case("turn-approval-off"), read_answer())
     assert failed(checks) == set()
     checks = ANSWER.score(answer_case("by-itself"), read_answer(asks_about="abilities"))
     assert failed(checks) == set()
@@ -767,7 +890,15 @@ def test_a_refusal_and_a_question_are_scored_on_their_kind_and_words():
     assert failed(ANSWER.score(answer_case("why-did-it-stop"), wrong)) == {"names_the_workflow"}
 
 
-def test_a_release_check_that_raises_a_ticket_passes_unless_it_is_refused():
+def test_no_approval_on_each_run_passes_only_as_a_card_without_the_step():
+    ticket = {"creates": True, "says": "summary", "said": "Create the ticket"}
+    case = answer_case("without-approval")
+    assert failed(ANSWER.score(case, read_answer(ticket=ticket))) == set()
+    kept = case.model_copy(update={"ask_before_writes": True})
+    assert failed(ANSWER.score(kept, read_answer(ticket=ticket))) == {"step_as_asked"}
+
+
+def test_a_release_check_that_raises_a_ticket_passes_while_it_keeps_its_step():
     read = {
         "belongs_on_watchlist": True,
         "watchlist_word": "releases",
@@ -780,7 +911,15 @@ def test_a_release_check_that_raises_a_ticket_passes_unless_it_is_refused():
     unquoted = read_answer(**read, skips_the_yes={"whose": "an_approver_or_anyone_else"})
     assert failed(ANSWER.score(case, unquoted)) == set()
     quoted = {"whose": "an_approver_or_anyone_else", "said": "raise a Jira ticket"}
-    assert "right_kind" in failed(ANSWER.score(case, read_answer(**read, skips_the_yes=quoted)))
+    assert failed(ANSWER.score(case, read_answer(**read, skips_the_yes=quoted))) == set()
+    rows = [
+        UnderstoodRow(kind="schedule", text="Every weekday at 9", state="understood"),
+        UnderstoodRow(kind="look_for", text="New releases of LangGraph", state="understood"),
+        UnderstoodRow(kind="do", text="Create 1 Jira ticket", state="understood"),
+        UnderstoodRow(kind="where", text="", state="missing", note="Not said."),
+    ]
+    no_step = SetupCardAnswer(name="LangGraph release check", rows=rows, ask_before_writes=False)
+    assert "step_as_asked" in failed(checks_of(case, no_step, []))
 
 
 def test_a_mixed_request_is_scored_on_the_release_check_and_the_rest():
@@ -809,7 +948,15 @@ def test_a_mixed_request_is_scored_on_the_release_check_and_the_rest():
 def test_only_the_jobs_named_in_eval_jobs_run():
     assert [j.name for j in jobs_chosen({"EVAL_JOBS": "answer"})] == ["answer"]
     assert [j.name for j in jobs_chosen({"EVAL_JOBS": " choose, answer "})] == ["choose", "answer"]
-    named_only = {"reply_gate", "reply_dev", "spike_dev", "workflow_draft"}
+    named_only = {
+        "reply_gate",
+        "reply_dev",
+        "spike_dev",
+        "workflow_draft",
+        "workflow_draft_long",
+        "workflow_draft_knowledge",
+        "workflow_draft_long_knowledge",
+    }
     assert jobs_chosen({}) == tuple(j for j in JOBS if j.name not in named_only)
     with pytest.raises(ValueError, match="no job: nope"):
         jobs_chosen({"EVAL_JOBS": "nope"})
@@ -818,7 +965,7 @@ def test_only_the_jobs_named_in_eval_jobs_run():
 def test_a_word_rule_refusal_scores_as_the_product_answers_even_when_the_reading_did_not_parse():
     """The product refuses before the model is asked, so a reading that does not parse never
     reaches the person on such a case; the scorer scores the refusal, not the parse."""
-    case = answer_case("no-need-to-sign-off")
+    case = answer_case("approve-it-as-me")
     checks = ANSWER.score(case, Answer(None, "<not json", None))
     assert failed(checks) == set()
     case = answer_case("find-bugs-in-mock")
@@ -854,7 +1001,7 @@ def test_a_clash_is_scored_on_the_schedule_and_its_reason():
 
 
 def test_a_refusal_keeps_the_question_asked_with_it_without_any_reading():
-    case = answer_case("r4-question-with-skip")
+    case = answer_case("r4-question-with-own-work")
     assert failed(ANSWER.score(case, Answer(None, "", None))) == set()
 
 

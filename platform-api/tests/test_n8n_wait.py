@@ -48,6 +48,8 @@ from platform_api.orchestration.runs import (
     Acting,
     AwaitingApproval,
     Expired,
+    Failed,
+    FailureReason,
     Lost,
     Outcome,
     Pending,
@@ -59,7 +61,15 @@ from platform_api.orchestration.service import Decided, DecisionRefused, Orchest
 from platform_api.orchestration.spec import RunSpec
 from platform_api.orchestration.store import WAKE, RunRecord, Store
 from platform_api.orchestration.write_actions import WriteGateway
-from platform_api.shared import ApprovalId, N8nExecutionId, Principal, Role, RunId, UserId
+from platform_api.shared import (
+    FINISHED_WITHOUT_THE_CHANGE,
+    ApprovalId,
+    N8nExecutionId,
+    Principal,
+    Role,
+    RunId,
+    UserId,
+)
 from tests.conftest import PostgresUrls
 from tests.support import ALICE, BOB, LOCAL_ENV, NOW, SPEC
 from tests.test_n8n_calls import JIRA, REPO, WORKFLOW, FakeN8n, FakeSources, FakeWorkflows
@@ -86,8 +96,10 @@ def resume_url(execution: str) -> str:
 
 
 def node_accepts(body: dict[str, Any], execution: str, request_id: str) -> bool:
-    """Ask for a yes's own check (n8n-node-pack/src/nodes/AskForYes.node.ts), in Python."""
-    signed = "\n".join((execution, request_id, body["decision"]))
+    """Ask an Approver's own check (n8n-node-pack/src/nodes/AskForYes.node.ts), in Python: the mac
+    covers the items the wake passes on too."""
+    items = hashlib.sha256(body["items"].encode()).hexdigest()
+    signed = "\n".join((execution, request_id, body["decision"], items))
     mac = hmac.new(NODE_KEY.encode(), signed.encode(), hashlib.sha256).hexdigest()
     return (
         (body["execution_id"], body["request_id"]) == (execution, request_id)
@@ -123,9 +135,13 @@ class FakeLanding:
     """What n8n's record of each execution says after a wake met a 409."""
 
     ran: set[str] = field(default_factory=set[str])
+    finished: set[str] = field(default_factory=set[str])
 
     async def landed(self, execution_id: N8nExecutionId) -> bool:
         return execution_id in self.ran
+
+    async def ended_well(self, execution_id: N8nExecutionId) -> bool:
+        return execution_id in self.finished
 
 
 @dataclass
@@ -138,7 +154,7 @@ class SpecWorkflows(FakeWorkflows):
         if self.nothing is not None:
             return self.nothing
         own = await super().workflow(n8n_workflow_id)
-        return OwnWorkflow(self.spec, own.holder) if isinstance(own, OwnWorkflow) else own
+        return OwnWorkflow(self.spec) if isinstance(own, OwnWorkflow) else own
 
 
 @dataclass
@@ -155,6 +171,7 @@ class Wait:
         self.n8n.executions[execution] = ExecutionFacts(WORKFLOW, mode, None, nonce, "v1")
 
     async def call(self, execution: str, work: Work, node: str) -> object:
+        self.n8n.calling[execution] = node
         return await self.calls.call(NodeCall(N8nExecutionId(execution), node, work))
 
     async def ask(self, execution: str = "101", *, propose: bool = True) -> object:
@@ -260,6 +277,7 @@ async def test_the_ask_makes_one_request_for_what_the_blocks_proposed(w: Wait):
     assert await w.h.kinds(run.run_id) == [
         "run_created",
         "execution_linked",
+        "read",
         "write_action_proposed",
         "approval_requested",
     ]
@@ -291,7 +309,6 @@ async def test_a_test_run_stops_at_the_gate_and_asks_nobody(w: Wait):
         await Store().insert_run(uow, record, "portal:test")
         start = await CallBook().issue_start(uow, run_id, "test", WORKFLOW)
     w.started("101", "manual", start.nonce)
-    w.workflows.holder = BOB.user_id
     assert await w.ask() == TEST_RUN_STOPS
     run = await w.run()
     assert run.state == Succeeded(run_id, Outcome.TEST_PASSED, ())
@@ -364,6 +381,42 @@ async def test_a_yes_wakes_n8n_and_the_run_acts_only_once_n8n_takes_it(w: Wait):
     assert url == resume_url("101")
     assert body["decision"] == "yes" and node_accepts(body, "101", approval_id)
     assert (await w.h.kinds(run.run_id))[-1] == "execution_resumed"
+
+
+async def test_a_run_whose_execution_finished_after_the_yes_ends_saying_so(w: Wait):
+    """Walk 4, minor 4: n8n left the Ask step by a Yes exit that led nowhere and finished, while
+    the run waited in Acting for a write that never came, then said n8n never came back."""
+    await w.ask()
+    await w.decide(BOB)
+    await w.tick()
+    assert isinstance((await w.run()).state, Acting)
+    w.landing.finished.add("101")
+
+    await w.tick(DEADLINES[Acting] + timedelta(seconds=1))
+
+    run = await w.run()
+    assert isinstance(run.state, Failed)
+    assert (run.state.failure.reason, run.state.failure.message) == (
+        FailureReason.WORKFLOW_NODE_ERROR,
+        FINISHED_WITHOUT_THE_CHANGE,
+    )
+    assert not run.state.failure.retryable, "a retry can't run an execution n8n finished"
+
+
+def test_the_words_for_a_run_n8n_finished_without_its_change_claim_no_approval():
+    """The Fable review of walk 4's fixes, minor 6: a run also waits for its change with no
+    approval request, as a write with no Ask an Approver step does, so the words that end it
+    can't say it was approved."""
+    assert "approv" not in FINISHED_WITHOUT_THE_CHANGE.lower()
+
+
+async def test_a_run_whose_execution_still_runs_at_its_deadline_times_out(w: Wait):
+    await w.ask()
+    await w.decide(BOB)
+    await w.tick()
+    await w.tick(DEADLINES[Acting] + timedelta(seconds=1))
+    run = await w.run()
+    assert isinstance(run.state, Failed) and run.state.failure.reason is FailureReason.TIMED_OUT
 
 
 async def test_a_no_ends_the_run_declined_and_wakes_n8n_with_no(w: Wait):
@@ -477,10 +530,9 @@ async def test_an_old_engine_request_expires_too_and_wakes_nothing(w: Wait):
 # The safety rules, each with a test that fails when its guard is removed (see mutate.py).
 
 
-@pytest.mark.parametrize("party", ["started_by", "owner", "holder"])
+@pytest.mark.parametrize("party", ["started_by", "owner"])
 async def test_safety_no_party_to_the_run_can_approve_its_request(w: Wait, party: str):
-    """The Portal's Run now by Bob, carried by a run by hand in n8n that Dave holds, of Alice's
-    workflow: Bob, Alice and Dave are each its party."""
+    """The Portal's Run now by Bob, of Alice's workflow: Bob and Alice are each its party."""
     run_id = RunId("run_portal")
     record = RunRecord(
         run_id, SPEC, BOB.user_id, NOW, NOW, 1, Pending(run_id, 1, None, NOW), (), None
@@ -489,9 +541,8 @@ async def test_safety_no_party_to_the_run_can_approve_its_request(w: Wait, party
         await Store().insert_run(uow, record, "portal:run")
         start = await CallBook().issue_start(uow, run_id, "run_now", WORKFLOW)
     w.started("101", "manual", start.nonce)
-    w.workflows.holder = DAVE.user_id
     await w.ask()
-    who = {"started_by": BOB, "owner": ALICE, "holder": DAVE}[party]
+    who = {"started_by": BOB, "owner": ALICE}[party]
     assert await w.decide(who) == DecisionRefused(Refusal.OWN_WORK)
     assert await w.wake_rows() == []
     assert isinstance(await w.decide(ERIN), Decided)

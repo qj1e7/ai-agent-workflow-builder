@@ -32,14 +32,20 @@ n8n's hidden second adds up to a minute."""
 
 
 def set_up(api: Api, name: str, *, on: bool, at: str = "09:00") -> Json:
+    """Carol sets it up. With `on`, Carol deploys it to live and Bob approves. Without, it stays
+    a draft that the platform's n8n doesn't hold (ADR 0061)."""
     body: Json = {
         "name": name,
         "instruction": "Check LangGraph for new releases.",
         "agents": [{"card_id": "crd_version_checker", "values": LANGGRAPH}],
         "schedule": {"day": "every_day", "at": at},
-        "on": on,
     }
-    return api.post("carol", "/api/v1/agent-use-cases", body, expect=(201,)).json()
+    made: Json = api.post("carol", "/api/v1/agent-use-cases", body, expect=(201,)).json()
+    if on:
+        api.deploy("carol", made["use_case_id"])
+        n8n = api.in_n8n(made["use_case_id"])
+        made["n8n_workflow_id"] = n8n["workflow_id"]
+    return made
 
 
 def ticket_count(api: Api) -> int:
@@ -73,31 +79,18 @@ def langgraph(github: MockGithub) -> Iterator[MockGithub]:
 
 def test_the_sketch_flow_runs_on_the_workflow_s_own_n8n_workflow(api: Api, mock_model: None):
     created = set_up(api, "e2e engine sketch", on=False)
-    use_case_id, workflow_id = created["use_case_id"], created["n8n_workflow_id"]
-    runs = f"/api/v1/use-cases/{use_case_id}/runs"
+    use_case_id = created["use_case_id"]
     tickets = ticket_count(api)
+    refused = api.post("alice", f"/api/v1/use-cases/{use_case_id}/turn-on", expect=(409,))
+    assert refused.json()["detail"] == ("Only Deploy to live turns a draft on.")
 
-    test_run = api.post(
-        "carol",
-        runs,
-        {"test": True},
-        expect=(201,),
-        headers={"Idempotency-Key": f"e2e-test-{use_case_id}"},
-    )
-    test_id = test_run.json()["run_id"]
-    events = api.stream_until("carol", test_id, {"run_succeeded"})
-    kinds = [e["kind"] for e in events]
-    assert linked_modes(events) == ["manual"], "the draft ran by hand in n8n"
-    assert "write_action_proposed" in kinds and "approval_requested" not in kinds
-    finished = api.wait_for_state("carol", test_id, {"succeeded"})
-    assert (finished["outcome"], finished["written"]) == ("test_passed", [])
-    assert ticket_count(api) == tickets, "a test run writes nothing"
-    assert in_n8n(workflow_id)["activeVersionId"] is None, "a test run publishes nothing"
+    api.deploy("alice", use_case_id)
 
-    turned_on = api.post("alice", f"/api/v1/use-cases/{use_case_id}/turn-on", expect=(200,))
-    view = turned_on.json()
+    workflow_id = api.in_n8n(use_case_id)["workflow_id"]
+    view = api.get("alice", f"/api/v1/use-cases/{use_case_id}")
     status = publication(workflow_id)
     assert view["state"] == "on"
+    assert ticket_count(api) == tickets, "the deploy's test run writes nothing"
     assert status["status"] == "published", "On only once n8n has published it"
     assert status["triggers"] and all(t["status"] == "activated" for t in status["triggers"])
     assert status["liveVersionId"] == in_n8n(workflow_id)["activeVersionId"]
@@ -127,7 +120,7 @@ def test_a_retry_after_github_was_down_picks_up_at_read(
     stopped = api.wait_for_state("carol", run_id, {"failed", "awaiting_approval"})
     assert stopped["state"] == "failed", "a check that read nothing never asks for a yes"
     assert (stopped["reason"], stopped["retryable"]) == ("WorkflowNodeError", True)
-    assert '"Read release" failed in n8n' in stopped["message"]
+    assert "In “Read release”, " in stopped["message"]
     before = api.events_after("carol", run_id)
 
     langgraph.set_mode("ok")
@@ -174,14 +167,16 @@ def test_resume_url_alone_writes_nothing(api: Api, mock_model: None):
 
 
 def test_gate_removed(api: Api, mock_model: None):
-    """Someone deletes Ask for approval in n8n and publishes. A run of that version writes nothing:
-    our records never graded it, so it stops at its first call, and the gateway would refuse a
-    write with no yes anyway (ENGINE-PLAN 2.3.11)."""
+    """Someone deletes Ask an Approver in n8n and publishes. A run of that version writes nothing:
+    no deploy record makes it deployed, so it stops at its first call (DG7). Were it deployed, its
+    record asks an Approver for that write on every path, so the gateway would refuse it with no
+    approved request anyway (ADR 0061, section 4)."""
     created = set_up(api, "e2e engine gate removed", on=True)
     use_case_id, workflow_id = created["use_case_id"], created["n8n_workflow_id"]
     held = N8N_OWNER.call("GET", f"/workflows/{workflow_id}")
-    nodes = [node for node in held["nodes"] if node["name"] != "Ask for approval"]
-    connections = {k: v for k, v in held["connections"].items() if k != "Ask for approval"}
+    [ask] = [node["name"] for node in held["nodes"] if node["type"] == "CUSTOM.wabAskForYes"]
+    nodes = [node for node in held["nodes"] if node["name"] != ask]
+    connections = {k: v for k, v in held["connections"].items() if k != ask}
     connections["Newer?"]["main"][0] = [{"node": "Create ticket", "type": "main", "index": 0}]
     body = {"nodes": nodes, "connections": connections, "versionId": held["versionId"]}
     draft = N8N_OWNER.call("PATCH", f"/workflows/{workflow_id}", body)
@@ -201,20 +196,27 @@ def test_gate_removed(api: Api, mock_model: None):
 
 
 def test_publisher_cannot_approve(api: Api, mock_model: None):
-    """Carol sets it up and Alice turns it on, so Alice published it. Its schedule fires in n8n,
+    """Carol sets it up and Alice deploys it to live, so Alice published it. Its schedule fires in
+    n8n,
     and the run is Alice's work: they can never approve it, and Bob can."""
     early = datetime.now(SINGAPORE) + timedelta(minutes=2)
     slot = early + timedelta(minutes=-early.minute % 5)
     soon = slot.strftime("%H:%M")
     created = set_up(api, "e2e engine publisher", on=False, at=soon)
     use_case_id = created["use_case_id"]
-    api.post("alice", f"/api/v1/use-cases/{use_case_id}/turn-on", expect=(200,))
+    api.deploy("alice", use_case_id)
 
     deadline = time.monotonic() + SCHEDULE_WAIT_SECONDS
     run: Json | None = None
     while run is None and time.monotonic() < deadline:
         listed = api.get("alice", "/api/v1/runs")["runs"]
-        ours = [r for r in listed if r["use_case_name"] == "e2e engine publisher"]
+        # Deploy to live's own test run is Alice's too, started by a person (ADR 0061), so the
+        # run to wait for is the one the schedule started.
+        ours = [
+            r
+            for r in listed
+            if r["use_case_name"] == "e2e engine publisher" and r["trigger"] == "schedule"
+        ]
         run = ours[0] if ours else None
         time.sleep(2)
     if run is None:
