@@ -589,6 +589,15 @@ Where to click: play "Draft a workflow", press Edit in the sandbox, then Done in
 
 New words: "Once it’s approved, it’s tested once more before it goes live. That test changes nothing." "Nothing to save. Sticky notes aren’t kept." "Nothing to save. Where blocks sit isn’t kept." "Nothing to save. The time zone isn’t kept." "Nothing to save. Sticky notes and where blocks sit aren’t kept." "Nothing to save. Sticky notes, where blocks sit and the time zone aren’t kept."
 
+## What Done doesn't keep, 13 Dec 2026 (I28)
+
+- **A live workflow's change, tidied only.** A change's Done keeps no sticky note and no block's place, as a draft's Done doesn't. A copy that changed only those leads with "Nothing to save." and names them in the draft's words, such as "Nothing to save. Sticky notes and where blocks sit aren’t kept." A change keeps its copy's time zone, so it is never named there.
+- **A draft's Done that keeps a revision.** The layout puts the time zone back as the team's, also when Done keeps a revision. The revision's notes say "The time zone isn’t kept.", the words Done uses when nothing is kept.
+
+Where to click: play "Tidy a live workflow in the sandbox" and "Set a time zone in the sandbox".
+
+New words: none. Both reuse the 12 Dec lines.
+
 ## An AI model that refuses its calls, 12 Dec 2026 (walk)
 
 When the saved AI model's provider refuses its calls, every screen that says the model's state says so. The agent runtime tells the platform what each request's model calls found, and the platform never calls the model only to check it. A refusal shows at once. One answered call puts everything back. A model saved again starts with no history.
