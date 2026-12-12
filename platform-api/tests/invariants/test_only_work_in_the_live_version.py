@@ -11,11 +11,14 @@ import pytest
 from platform_api.builder.deploys import Deploys, HeldNow, Passed
 from platform_api.builder.service import Builder
 from platform_api.builder.watchlist import MovedToN8n, ScheduleSaveIn, WatchlistView
+from platform_api.builder.work import settle
+from platform_api.db import json
 from platform_api.shared import UserId
 from tests.invariants.test_no_self_approval_of_a_moved_time import (
     dave_takes_it_over,
     erin_is_an_operator,
     live_with_the_time_dave_took_over,
+    lost_after_the_save,
     none_approves_a_scheduled_run,
     saves_a_new_time,
     saves_the_time,
@@ -26,7 +29,7 @@ from tests.test_draft_sandbox_edit import c, now_an_approver
 from tests.test_drafted_workflows import HELD, Rules
 from tests.test_n8n_builder import BODY, as_linked
 from tests.test_n8n_lifecycle import Workflows
-from tests.test_n8n_versions import lab, v
+from tests.test_n8n_versions import lab, v, without_start_from_the_portal
 from tests.test_watchlist_n8n import Starts, World, watchlist_before_the_move, world
 
 __all__ = ["c", "lab", "v", "world"]
@@ -183,3 +186,96 @@ async def checks_parties(world: World, workflow_id: str, version: int) -> frozen
     ran = await as_linked(world.db, facts, workflow_id, row["n8n_version_id"])
     assert ran is not None
     return frozenset(ran.parties)
+
+
+async def test_who_only_deleted_a_block_approves_no_scheduled_run_of_the_version_without_it(
+    c: ChangeLab,
+):
+    """Security review, 13 Dec 2026: on Carol's live workflow, Alice's change only deletes a
+    block nothing leads to, Start from the Portal, and Carol presses its Deploy to live. The
+    live version holds Alice's removal, so she is a party to its scheduled runs, and Bob may
+    decide them."""
+    created = await c.call("carol", "POST", "/api/v1/agent-use-cases", BODY)
+    assert created.status_code == 201, created.text
+    use_case_id = created.json()["use_case_id"]
+    planner = c.v.own.planner
+    await planner.approval_off()
+    assert (await planner.press(use_case_id, "carol")).status_code == 200
+    await planner.work()
+    await c.switch.turn_on(BOB)
+    change = await c.open(use_case_id, "alice")
+    c.edit(change, without_start_from_the_portal)
+    await c.done(change, "alice")
+    deployed = await c.deploy(change, "carol")
+    assert (await c.decide(deployed["approval_id"], "bob")).status_code == 201
+    c.trials.answer = Passed()
+    await c.work()
+    assert (await c.change(deployed["change_id"]))["state"] == "live"
+
+    await none_approves_a_scheduled_run(c, use_case_id, ("alice",))
+
+
+async def test_who_only_reset_a_setting_is_an_author_while_it_stays_reset(c: ChangeLab):
+    """Security review, 13 Dec 2026: Erin's version only drops a setting, and Carol's next one
+    changes a block. Both versions hold Erin's removal, so she is one of their authors."""
+    use_case_id = await live_with_the_time_dave_took_over(c)
+    async with c.v.own.lab.h.db.transaction("builder") as uow:
+        for version, made_by, edit in ((3, "erin", "drop"), (4, "carol", "rename")):
+            await uow.conn.execute(
+                "INSERT INTO builder.use_case_versions (use_case_id, version, template, name,"
+                " instruction, params, created_at, n8n_version_id, grade, document, digest,"
+                " also, work) SELECT use_case_id, %s, template, name, instruction, params,"
+                " created_at, n8n_version_id, grade, document, digest, also, work"
+                " FROM builder.use_case_versions"
+                " WHERE use_case_id = %s AND version = %s",
+                (version, use_case_id, version - 1),
+            )
+            row = await (
+                await uow.conn.execute(
+                    "SELECT document FROM builder.use_case_versions"
+                    " WHERE use_case_id = %s AND version = %s",
+                    (use_case_id, version),
+                )
+            ).fetchone()
+            assert row is not None
+            document = row["document"]
+            if edit == "drop":
+                assert document["settings"].pop("saveExecutionProgress") is True
+            else:
+                renamed_read(document)
+            await uow.conn.execute(
+                "UPDATE builder.use_case_versions SET document = %s"
+                " WHERE use_case_id = %s AND version = %s",
+                (json(document), use_case_id, version),
+            )
+            await settle(uow.conn, use_case_id, version, version - 1, [UserId(made_by)])
+
+    for version in (3, 4):
+        row = await c.v.own.row(
+            "SELECT also FROM builder.use_case_versions WHERE use_case_id = %s AND version = %s",
+            use_case_id,
+            version,
+        )
+        assert row is not None
+        assert "erin" in {a["by"] for a in row["also"]}, version
+
+
+async def test_who_took_the_time_over_stays_a_party_when_the_save_is_lost_after_it_went(
+    c: ChangeLab,
+):
+    """Security review, 13 Dec 2026: Erin saves the time Dave took over, before the platform
+    kept who took a time over. The schedule saves, in its own transaction, and the page's save
+    is then lost. Dave, who owned it, stays a party to its scheduled runs."""
+    use_case_id = await live_with_the_time_dave_took_over(c)
+    await erin_is_an_operator(c)
+    async with c.v.own.lab.h.db.transaction("builder") as uow:
+        await uow.conn.execute(
+            "UPDATE builder.use_case_versions SET also = '[]', work = NULL"
+            " WHERE use_case_id = %s AND version = 2",
+            (use_case_id,),
+        )
+    with lost_after_the_save(), pytest.raises(RuntimeError):
+        await saves_the_time(c, use_case_id, "erin", 2)
+    assert (await c.v.view(use_case_id))["schedule"]["owner_name"] == "Erin", "the save went"
+
+    await none_approves_a_scheduled_run(c, use_case_id, ("dave", "erin"))
