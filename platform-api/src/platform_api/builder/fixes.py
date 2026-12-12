@@ -34,7 +34,7 @@ import asyncio
 import hashlib
 import json as plain_json
 import logging
-from collections.abc import Mapping, Sequence
+from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from datetime import datetime, timedelta
 from typing import Any, Final, Literal, LiteralString, Protocol, cast
@@ -312,7 +312,10 @@ CHECK_WORDS: Final[Mapping[str, str]] = {
 }
 FAILED_CHECK_WORDS: Final[Mapping[str, str]] = {
     "inside_the_failed_part": "The change reaches past the blocks where the run stopped.",
-    "every_scenario_passed": "Practice didn’t show that every case passed and every step ran.",
+    "every_scenario_passed": (
+        "Practice didn’t show that every case passed and that a case ran the blocks where the "
+        "run stopped."
+    ),
     "safety_check": "It fails the safety check.",
     "settings_unchanged": "A setting a person filled changed.",
     "approvers_kept": "An Ask an Approver step was removed or asks fewer Approvers.",
@@ -643,22 +646,32 @@ def plan_key(plan: WorkflowPlan) -> str:
     return hashlib.sha256(plan.model_dump_json().encode()).hexdigest()
 
 
-def all_clear(results: Mapping[str, Mapping[str, Any]] | None) -> bool:
-    """Every case was tried and passed, and a case reached every step practice could run: the
-    rule a Check's all clear follows (walk 12 Dec 2026), for a plan's simulations here. Each
-    case keeps what it ran and what no case of its simulation reached. A step one simulation
-    missed is reached when a case kept now ran it, and a case that doesn't say proves nothing."""
+def unreached(results: Mapping[str, Mapping[str, Any]] | None, reach: Iterable[str]) -> set[str]:
+    """The blocks of `reach` no case reached on a plan: a simulation of it named the block as one
+    no case reached, and no case kept now ran it. A pinned block, or one after a write, is one
+    practice never runs, so it is never named. A case that doesn't say what it ran and missed
+    leaves every block of `reach` unreached."""
     found = list((results or {}).values())
-    if not found or any(r.get("verdict") != "passed" or "not_reached" not in r for r in found):
-        return False
+    if any("not_reached" not in r for r in found):
+        return set(reach)
     missed = {str(name) for r in found for name in r["not_reached"]}
-    return not missed - {str(name) for r in found for name in r.get("ran", ())}
+    ran = {str(name) for r in found for name in r.get("ran", ())}
+    return (missed - ran) & set(reach)
 
 
-def proven(results: Mapping[str, Mapping[str, Any]] | None) -> bool:
+def all_clear(results: Mapping[str, Mapping[str, Any]] | None, reach: Iterable[str]) -> bool:
+    """The one rule a fix or a refinement is proven by, as the team lead chose on 12 Dec 2026:
+    every case was tried and passed, and a case reached each block of `reach`, the blocks it
+    changed and the failed part. Any other step no case reached doesn't count."""
+    found = list((results or {}).values())
+    passed = bool(found) and all(r.get("verdict") == "passed" for r in found)
+    return passed and not unreached(results, reach)
+
+
+def proven(results: Mapping[str, Mapping[str, Any]] | None, reach: Iterable[str]) -> bool:
     """All clear, the coordinator's replay of the stop among the cases that passed."""
     replayed = (results or {}).get(REPLAY_THE_STOP, {}).get("verdict") == "passed"
-    return replayed and all_clear(results)
+    return replayed and all_clear(results, reach)
 
 
 def _reads(plan: WorkflowPlan) -> set[str]:
@@ -1306,7 +1319,9 @@ class Fixes:
                 return FixRevisionOut(version=locked.version, digest=named_digest(digest))
             if locked.proposed_at is not None or fix_state(locked, uow.now) != "drafting":
                 raise NotStored(ENDED, 409)
-            if not proven(locked.simulated.get(plan_key(plan))):
+            if not proven(
+                locked.simulated.get(plan_key(plan)), part | changed_blocks(ran.plan, plan)
+            ):
                 raise NotStored(UNPROVEN, 409)
             version = locked.stopped_version + 1
             await uow.conn.execute(
@@ -1966,7 +1981,7 @@ class Fixes:
         in_use = await self._in_use(row, ran)
         checks = [("inside_the_failed_part", changed <= set(part))]
         if drafter:
-            checks.append(("every_scenario_passed", proven(results)))
+            checks.append(("every_scenario_passed", proven(results, {*part, *changed})))
         checks.append(("safety_check", laid.grade == "can_run"))
         if drafter:
             kept = in_use is not None and settings_kept(in_use.plan, row.plan)

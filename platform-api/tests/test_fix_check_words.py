@@ -11,7 +11,8 @@ from platform_api.builder.fixes import CHECK_WORDS, fix_check_words
         ("inside_the_failed_part", "The change reaches past the blocks where the run stopped."),
         (
             "every_scenario_passed",
-            "Practice didn’t show that every case passed and every step ran.",
+            "Practice didn’t show that every case passed and that a case ran the blocks where "
+            "the run stopped.",
         ),
         ("safety_check", "It fails the safety check."),
         ("settings_unchanged", "A setting a person filled changed."),

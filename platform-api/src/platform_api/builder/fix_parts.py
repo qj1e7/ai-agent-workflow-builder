@@ -424,7 +424,7 @@ def _cover(names: Sequence[str], document: Mapping[str, Any]) -> list[CoverBlock
 def _kept(result: ResultOut, kind: str | None, missed: Sequence[str]) -> dict[str, Any]:
     """One scenario's grade as platform-api keeps it for the approval page: code's own fields,
     with the blocks it ran and those no case of its simulation reached (`missed`), so a proof
-    can tell whether every step was reached (`all_clear`)."""
+    can tell whether a case reached the blocks a fix changed and its failed part (`all_clear`)."""
     failed = result.verdict == "failed"
     return {
         "kind": kind,

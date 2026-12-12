@@ -1325,22 +1325,27 @@ async def test_a_fix_is_proven_only_once_its_replay_of_the_stop_passed(fix_lab: 
     assert (await fix_lab.store()).status_code == 200
 
 
-async def test_a_fix_is_proven_only_once_every_case_was_tried_and_every_step_reached(
+async def test_a_fix_is_proven_only_once_every_case_was_tried_and_the_failed_part_reached(
     fix_lab: FixLab,
 ):
-    """Safety review of 12 Dec 2026, the rule of a Check's all clear: a case no block could play,
-    or a step no case reached, proves nothing about the fix."""
+    """Safety review of 12 Dec 2026, as the team lead chose: every case tried and passed, and a
+    case reached each block the fix changed and each block of the failed part. A step outside
+    them that no case reached, as the release check's “Nothing to change”, doesn't count."""
     await fix_lab.set_up_and_stop()
     view = await fix_lab.ask()
     plan = fixed(fix_lab.stopped())
-    untried = {**ALL_PASSED["happy_path"], "kind": "odd_data", "verdict": "not_tried"}
-    await fix_lab.fixes.simulated_on(view["fix_id"], plan, {**ALL_PASSED, "odd_data": untried})
-    assert (await fix_lab.store()).status_code == 409
-    unreached = {**ALL_PASSED["happy_path"], "kind": "odd_data", "not_reached": ["Tell"]}
-    await fix_lab.fixes.simulated_on(view["fix_id"], plan, {"odd_data": unreached})
-    assert (await fix_lab.store()).status_code == 409
-    reached = {**ALL_PASSED["happy_path"], "ran": [PROPOSE, "Tell"]}
-    await fix_lab.fixes.simulated_on(view["fix_id"], plan, {"happy_path": reached})
+    nowhere = {**PASSED, "kind": "happy_path", "ran": [], "not_reached": [PROPOSE, "Tell"]}
+    both = {"happy_path": nowhere, "replay_the_stop": nowhere}
+    await fix_lab.fixes.simulated_on(view["fix_id"], plan, both)
+    assert (await fix_lab.store()).status_code == 409, "no case reached the failed part"
+    untried = {**nowhere, "kind": "odd_data", "verdict": "not_tried"}
+    reached = {**nowhere, "ran": [PROPOSE]}
+    await fix_lab.fixes.simulated_on(
+        view["fix_id"], plan, {"happy_path": reached, "odd_data": untried}
+    )
+    assert (await fix_lab.store()).status_code == 409, "a case wasn't tried"
+    elsewhere = {**nowhere, "kind": "odd_data", "not_reached": ["Tell"]}
+    await fix_lab.fixes.simulated_on(view["fix_id"], plan, {"odd_data": elsewhere})
     assert (await fix_lab.store()).status_code == 200
 
 
