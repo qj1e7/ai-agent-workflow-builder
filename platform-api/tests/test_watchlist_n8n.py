@@ -287,12 +287,12 @@ async def test_a_new_schedule_changes_the_trigger_in_n8n_first(world: World):
 
 
 @pytest.mark.parametrize("off_first", [False, True], ids=["new-time", "off-then-same-time"])
-async def test_who_owned_the_schedule_stays_a_party_once_another_takes_it_over(
+async def test_who_owned_the_schedule_is_a_party_while_their_time_runs(
     world: World, off_first: bool
 ):
-    """Review of the fix, 13 Dec 2026: Alice saves a new time over Carol's, or turns Carol's
-    off and saves Carol's time again, so Alice owns the schedule and publishes the version in
-    use. Carol, who owned it before, stays a party to its scheduled checks, and Bob, who took no
+    """Alice saves a new time over Carol's, or turns Carol's off and saves Carol's time again,
+    so Alice owns the schedule and publishes the version in use. Carol is a party to its
+    scheduled checks only while her time runs (ADR 0061, amended for I28), and Bob, who took no
     part, may decide them."""
     await watchlist_before_the_move(world)
     moved = await world.on_n8n.move_to_n8n()
@@ -317,7 +317,8 @@ async def test_who_owned_the_schedule_stays_a_party_once_another_takes_it_over(
     facts = Builder(world.db, Starts(), world.on_n8n, "", systems=HeldNow(HELD)).facts
     ran = await as_linked(world.db, facts, moved.workflow_id, row["n8n_version_id"])
     assert ran is not None
-    assert {ALICE.user_id, CAROL.user_id} <= set(ran.parties)
+    assert ALICE.user_id in ran.parties
+    assert (CAROL.user_id in ran.parties) == off_first
     assert BOB.user_id not in ran.parties
 
 
