@@ -193,6 +193,9 @@ function approvalWords(item: ApprovalItem, now: Date): ItemWords {
   }
 }
 
+/** A change's or a fix's name is a phrase, so its row starts with a capital. A workflow's own name stays as it is written everywhere (walk, 12 Dec 2026). */
+const startsAWord = (name: string): string => (/^an? (change|fix)\b/.test(name) ? upperFirst(name) : name)
+
 /** A drafted workflow's deploy approval, in the page's own words, as the Approvers who can say yes read it. */
 const NEEDS_YOUR_YES_TO_GO_LIVE = 'needs your approval to go live'
 
@@ -406,7 +409,7 @@ export function lineOf(need: Need, now: Date): NeedLine {
     case 'approval':
       return line('wait', need.item.use_case_name, 'needs your approval')
     case 'deploy':
-      return line('wait', upperFirst(need.item.name), NEEDS_YOUR_YES_TO_GO_LIVE, 'needs your approval')
+      return line('wait', startsAWord(need.item.name), NEEDS_YOUR_YES_TO_GO_LIVE, 'needs your approval')
     case 'connection':
       return connectionLine(need.item, now)
     case 'address':

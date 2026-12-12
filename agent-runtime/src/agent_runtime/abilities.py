@@ -364,7 +364,7 @@ CAPABILITIES: Final = (
         None,
         "update Confluence",
         "Confluence isn’t connected to the platform.",
-        short="Confluence",
+        short="Confluence changes",
         instead="I can create a Jira ticket.",
     ),
     # The approval switch (ADR 0061): every way to go live reads it since DG6, so the Portal

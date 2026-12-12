@@ -828,8 +828,15 @@ export function wentLiveWords(useCase: Pick<UseCaseView, 'went_live'>, now: Date
  * Who says yes, as the sketch has it, with the count its step asks and where they decide: "Any Approver but you, in the Portal." Nobody
  * says yes to their own work, so the owner is named, as "you" when it is the person reading. The whole rule is one tap away, in `ownWorkRule`.
  */
-export function whoSaysYes(owner: string, viewer: Pick<Viewer, 'id'>, nameOf: NameOf, approvers: number): string {
-  const but = owner === viewer.id ? 'you' : nameOf(owner)
+export function whoSaysYes(owner: string, viewer: Pick<Viewer, 'id'>, nameOf: NameOf, approvers: number, schedule: Scheduled | null = null): string {
+  const shown = (id: string) => (id === viewer.id ? 'you' : nameOf(id))
+  // The rule below names the people on a scheduled run too, so this line names the same ones (walk, 12 Dec 2026).
+  const names = [shown(owner)]
+  const starter = schedule?.starts_as ? shown(schedule.starts_as) : null
+  if (starter !== null && !names.includes(starter)) names.push(starter)
+  const setBy = schedule?.owner_name
+  if (setBy && !names.includes(setBy) && !(setBy === nameOf(owner) || setBy === starter)) names.push(setBy)
+  const but = names.length === 1 ? names[0] : `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}`
   return approvers === 1 ? `Any Approver but ${but}, in the Portal.` : `${approvers} Approvers but ${but}, one after the other, in the Portal.`
 }
 

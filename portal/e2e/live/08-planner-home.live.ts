@@ -832,7 +832,7 @@ test.describe('with the AI model on', () => {
     await page.keyboard.type('What can you do?')
     await page.keyboard.press('Enter')
     await expect(thread(page).getByRole('heading', { name: 'What I can do', exact: true })).toBeVisible()
-    await expect(thread(page), 'a draft posts in Teams and emails, so they are never Not yet').toContainText('Not yet: Confluence.')
+    await expect(thread(page), 'a draft posts in Teams and emails, so they are never Not yet').toContainText('Not yet: Confluence changes.')
     await page.getByRole('button', { name: 'New chat' }).focus()
     await page.keyboard.press('Enter')
     await expect(thread(page)).toHaveCount(0)

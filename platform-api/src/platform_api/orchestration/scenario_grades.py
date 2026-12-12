@@ -385,6 +385,10 @@ def grade(
     happened = seen.happened if problem is None else problem
     stopped_at = seen.at if seen.ending in ("stopped", "failed") else None
     turned = _turned_at(plan, staged.kind, seen.ending, ran) if verdict == "failed" else None
+    if verdict == "failed" and seen.ending == "finished" and happened == seen.happened and ran:
+        # A bare "It ran to the end." on a failed case leaves out the way it took (walk, 12 Dec).
+        way = f"turning away at “{turned}”" if turned is not None else f"last at “{ran[-1]}”"
+        happened = f"It ran to the end, {way}."
     return Graded(
         staged.name,
         staged.kind,

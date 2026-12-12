@@ -29,6 +29,7 @@ from platform_api.builder.service import NO_START, TURNED_OFF
 from platform_api.builder.sweep import ASKED_GAP, UNNAMED, Drifted, Regraded, VersionsSweep
 from platform_api.builder.use_case_simulations import UseCaseSimulations
 from platform_api.builder.versions import (
+    NO_CHANGE,
     SHOWN_SETTINGS,
     Held,
     Made,
@@ -434,6 +435,20 @@ def test_safety_a_set_value_a_condition_operand_and_a_query_value_are_never_show
             changes_between(_set_block(condition("old"), kind), _set_block(condition(secret), kind))
         )
         assert secret not in line and "old" not in line and "conditions changed" in line
+
+
+def test_the_filter_version_n8n_s_editor_writes_in_an_if_is_no_change_to_its_conditions():
+    """Walk 12 Dec: our If layout writes the filter's version 2 and n8n's editor its newer one
+    whenever a condition is touched, which read as "conditions changed"."""
+
+    def kept(version: int, left: str = "a") -> dict[str, object]:
+        options = {"caseSensitive": True, "typeValidation": "loose", "version": version}
+        return {"conditions": {"options": options, "conditions": [{"leftValue": left}]}}
+
+    kind = "n8n-nodes-base.if"
+    assert changes_between(_set_block(kept(2), kind), _set_block(kept(3), kind)) == [NO_CHANGE]
+    said = changes_between(_set_block(kept(2), kind), _set_block(kept(3, "b"), kind))
+    assert said == ["Changed “Edit Fields”: conditions changed."]
 
 
 def _fields(*named: tuple[str, str, str]) -> dict[str, object]:

@@ -31,6 +31,8 @@ export const HAPPENED = 'What happened:'
 /** The explainer's sentence is help for the reader. Code's grade above it is the verdict. */
 export const AI_NOTE = 'The AI’s note:'
 /** Said of a step practice gave a stand-in answer for, or never reached, before the platform's reason (W16h A4). */
+/** Under a passed case while a step never ran in any case: its tick says the ending was right, never that every step worked. */
+export const PASSED_BUT_UNPROVEN = 'Passed, but some steps never ran, so this is no proof of them.'
 export const NOT_RUN = (block: string): string => `Practice didn’t run “${block}”.`
 
 const plural = (n: number, one: string) => `${n} ${one}${n === 1 ? '' : 's'}`
