@@ -217,6 +217,41 @@ async def test_who_took_a_draft_s_schedule_over_stays_a_party_when_done_is_lost_
     await none_approves_a_scheduled_run(c, use_case_id, ("dave", "carol"))
 
 
+async def test_who_took_the_schedule_over_approves_no_scheduled_run_after_a_new_time_on_the_page(
+    c: ChangeLab,
+):
+    """Review of the fix, 13 Dec 2026: Carol saves a new time on the workflow's page over the
+    schedule Dave took over, so she owns it and puts its new version live. Dave, who owned it
+    before, stays a party to its scheduled runs, and Bob may decide them."""
+    use_case_id = await live_with_the_time_dave_took_over(c)
+    assert (await saves_a_new_time(c, use_case_id, "carol", 2)).status_code == 200
+    view = await c.v.view(use_case_id)
+    assert (view["version"], view["schedule"]["owner_name"]) == (3, "Carol")
+
+    await none_approves_a_scheduled_run(c, use_case_id, ("dave", "carol"))
+
+
+async def live_with_the_time_dave_took_over(c: ChangeLab) -> str:
+    """Carol's live workflow, whose time Alice set and Dave took over. Its id."""
+    created = await c.call("carol", "POST", "/api/v1/agent-use-cases", BODY)
+    assert created.status_code == 201, created.text
+    use_case_id = created.json()["use_case_id"]
+    planner = c.v.own.planner
+    await planner.approval_off()
+    assert (await planner.press(use_case_id, "carol")).status_code == 200
+    await planner.work()
+    await c.switch.turn_on(BOB)
+    assert (await saves_the_time(c, use_case_id, "alice", 1)).status_code == 200
+    await dave_takes_it_over(c, use_case_id, 2)
+    return str(use_case_id)
+
+
+async def saves_a_new_time(c: ChangeLab, use_case_id: str, user: str, version: int) -> Any:
+    path = f"/api/v1/use-cases/{use_case_id}/schedule"
+    body = {"day": "monday", "at": "08:00", "expected_version": version}
+    return await c.call(user, "PUT", path, body)
+
+
 async def dave_takes_it_over(c: ChangeLab, use_case_id: str, version: int) -> None:
     """Alice, who set the time, can no longer run workflows, so her schedule is held, and Dave,
     an Operator and Approver, takes it over by saving the same schedule, which publishes no
