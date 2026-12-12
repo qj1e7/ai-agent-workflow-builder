@@ -66,7 +66,6 @@ from platform_api.builder.drafted_workflows import (
     KEY_IN_N8N,
     NOT_OPENED,
     NOT_READ,
-    NOTHING_CHANGED,
     Editors,
     Forbidden,
     NotFound,
@@ -76,6 +75,7 @@ from platform_api.builder.drafted_workflows import (
     cant_edit,
     holds_a_key,
     made_of,
+    nothing_kept,
 )
 from platform_api.builder.explain import view_of, wording_of
 from platform_api.builder.layout import NoteLine, record_runs, with_note_line
@@ -904,16 +904,13 @@ class Changes:
                 return await self._put_back(uow.conn, locked, held, person, Refused(KEY_IN_N8N))
             if (unheld := unheld_on_ours(copy)) is not None:
                 return await self._put_back(uow.conn, locked, held, person, Refused(unheld))
+            unchanged = Refused(nothing_kept(copy, base, self._zone))
             if sandbox_digest(copy) == sandbox_digest(base):
-                return await self._put_back(
-                    uow.conn, locked, held, person, Refused(NOTHING_CHANGED)
-                )
+                return await self._put_back(uow.conn, locked, held, person, unchanged)
             note = NoteLine(await made_of(uow.conn, row.use_case_id), changer)
             candidate = candidate_of(copy, base, team.known.keys, row.use_case_id, note)
             if runs_as(base, candidate):
-                return await self._put_back(
-                    uow.conn, locked, held, person, Refused(NOTHING_CHANGED)
-                )
+                return await self._put_back(uow.conn, locked, held, person, unchanged)
             graded = grade(candidate, team.error_workflow, team.time_zone, team.known)
             if draft:
                 if graded.grade != "can_run":

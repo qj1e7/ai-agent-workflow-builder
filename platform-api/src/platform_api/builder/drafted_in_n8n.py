@@ -271,13 +271,10 @@ def not_kept(document: Mapping[str, Any], laid: Mapping[str, Any], team_zone: st
     nodes = cast(list[Mapping[str, Any]], document.get("nodes") or [])
     laid_nodes = cast(list[Mapping[str, Any]], laid.get("nodes") or [])
     was = _places(laid_nodes)
-    settings = cast(Mapping[str, Any], document.get("settings") or {})
-    laid_settings = cast(Mapping[str, Any], laid.get("settings") or {})
     changed = {
         "sticky notes": _stickies(nodes) != _stickies(laid_nodes),
         "where blocks sit": any(was.get(b, at) != at for b, at in _places(nodes).items()),
-        "the time zone": settings.get("timezone") is not None
-        and zone_name(settings, team_zone) != zone_name(laid_settings, team_zone),
+        "the time zone": zone_not_kept(document, laid, team_zone),
     }
     named = [name for name, was_changed in changed.items() if was_changed]
     if not named:
@@ -285,6 +282,21 @@ def not_kept(document: Mapping[str, Any], laid: Mapping[str, Any], team_zone: st
     said = named[0] if len(named) == 1 else f"{', '.join(named[:-1])} and {named[-1]}"
     are = "aren’t" if len(named) > 1 or named == ["sticky notes"] else "isn’t"
     return f"{said[:1].upper()}{said[1:]} {are} kept."
+
+
+TIME_ZONE_NOT_KEPT: Final = "The time zone isn’t kept."
+"""A revision's note when Done keeps it and the layout put the team's time zone back over the one
+set in the sandbox (I28), in the words `not_kept` uses when nothing is kept."""
+
+
+def zone_not_kept(document: Mapping[str, Any], laid: Mapping[str, Any], team_zone: str) -> bool:
+    """Whether the person set a time zone in n8n that `laid` doesn't run on. n8n's "DEFAULT" runs
+    on the team's zone, so it counts as `laid`'s when that is the team's."""
+    settings = cast(Mapping[str, Any], document.get("settings") or {})
+    laid_settings = cast(Mapping[str, Any], laid.get("settings") or {})
+    return settings.get("timezone") is not None and zone_name(settings, team_zone) != zone_name(
+        laid_settings, team_zone
+    )
 
 
 def _stickies(nodes: Sequence[Mapping[str, Any]]) -> list[str]:
