@@ -22,6 +22,9 @@ from agent_runtime.fixing.replay import REPLAY
 NEEDS_A_REPLAY: Final = "a replay of the stop that fails on the stopped version"
 NEEDS_A_CHANGE: Final = "a draft that changes the failed part"
 NEEDS_THE_GAPS: Final = "a scenario that reaches each block no scenario reached"
+NEEDS_THE_PART: Final = (
+    "a scenario that reaches each block changed and each block of the failed part"
+)
 NEEDS_EVERY_CASE_TRIED: Final = "every scenario tried, as one no block could play proves nothing"
 ENDED: Final = frozenset({"reached_yes", "finished", "nothing_new", "declined", "no_answer"})
 """platform-api's grade of a run that ended past every block, rather than stopping at one."""
@@ -127,17 +130,30 @@ class Ledger:
         """The rounds the Fix drafter drafted, round 0 of a refinement left out."""
         return [draft for draft in self.drafts if draft.round >= 1]
 
+    def to_reach(self) -> frozenset[str]:
+        """The blocks code still needs a scenario to reach on the current draft. A refinement's
+        round 0, the draft unchanged, needs each block no case of the Check reached. A changed
+        draft needs each block it changed and each block of the failed part, the rule the team
+        lead chose on 12 Dec 2026, as platform-api's `all_clear` holds it: another block no
+        scenario reached doesn't count. Until a simulation ran every scenario on the draft, all
+        of them."""
+        draft = self.current()
+        if draft is None:
+            return frozenset()
+        part = self.cause.failed_part if self.cause is not None else ()
+        wanted = self.gaps if draft.round == 0 else frozenset({*draft.changed, *part})
+        return wanted if draft.not_reached is None else wanted & draft.not_reached
+
     def done_needs(self) -> list[str]:
         """What code still needs before the fix is done, or nothing when it is: a confirmed
         cause, a draft that changes the failed part and stays inside it, every scenario run on
-        that draft, each one tried and passing, a scenario that reached each block practice could
-        run, code's replay of the stop failing on the stopped version, and the checker's pass.
-        platform-api stores a fix by the same rule (`all_clear`), the one a Check's all clear
-        follows (safety review of 12 Dec 2026).
+        that draft, each one tried and passing, a scenario that reached each block it changed
+        and each block of the failed part (`to_reach`), code's replay of the stop failing on the
+        stopped version, and the checker's pass.
 
         A refinement needs no confirmed cause and no replay. Its round 0, the draft unchanged,
-        is done only when no scenario failed on it. Any later round must change a block where a
-        scenario failed."""
+        is done only when no scenario failed on it and a scenario reached each block no case of
+        the Check reached. Any later round must change a block where a scenario failed."""
         if self.cause is None and not self.of_a_draft:
             return ["a confirmed cause"]
         draft = self.current()
@@ -146,8 +162,8 @@ class Ledger:
         needs: list[str] = []
         if draft.round >= 1 and not draft.changed or draft.round == 0 and self.cause is not None:
             needs.append(NEEDS_A_CHANGE)
-        elif draft.not_reached is None or draft.not_reached:
-            needs.append(NEEDS_THE_GAPS)
+        elif draft.not_reached is None or self.to_reach():
+            needs.append(NEEDS_THE_GAPS if draft.round == 0 else NEEDS_THE_PART)
         if not self.scenarios:
             needs.append("scenarios")
         elif any(name not in draft.results for name in self.scenarios):
@@ -166,13 +182,14 @@ class Ledger:
         return needs
 
     def every_scenario_passed(self) -> bool:
-        """Every scenario ran on the current draft, one applies, none failed, and no block waits
-        for a scenario to reach it: another scenario can change nothing, so none is asked for."""
+        """Every scenario ran on the current draft, one applies, none failed, and no block code
+        needs reached waits for a scenario to reach it: another scenario can change nothing, so
+        none is asked for."""
         draft = self.current()
         if draft is None or not self.scenarios or not draft.applies() or draft.failed():
             return False
         ran = all(name in draft.results for name in self.scenarios)
-        return ran and NEEDS_THE_GAPS not in self.done_needs()
+        return ran and draft.not_reached is not None and not self.to_reach()
 
     def simulated_before(self, draft: DraftTried) -> DraftTried | None:
         """The last draft before this one that the simulation ran."""

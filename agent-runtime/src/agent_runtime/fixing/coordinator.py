@@ -269,7 +269,8 @@ BRIEFING: Final = (
     "- check_version has the platform's checker grade the current draft.\n"
     "- hand_in hands the current draft in as the fix. The platform refuses it until the change "
     "stays inside the failed part, every scenario was tried and passes, a scenario reached each "
-    "block, and the checker passes. Then an Approver decides.\n"
+    "block the draft changed and each block of the failed part, and the checker passes. Then an "
+    "Approver decides.\n"
     "- hand_back ends the fix without one. The person gets the cause and what was tried.\n\n"
     "How to work:\n"
     "- Find the cause first. Then write scenarios, draft, simulate and check.\n"
@@ -311,9 +312,10 @@ DRAFT_BRIEFING: Final = (
     "block where a scenario failed, with the scenarios that failed as evidence.\n"
     "- check_version has the platform's checker grade the current draft.\n"
     "- hand_in hands the current draft in as the refined draft. The platform refuses it until "
-    "every scenario was tried and passes, a scenario reached each block, the checker passes, "
-    "and the change stays inside the blocks where a scenario failed. A draft no scenario failed "
-    "on may go in unchanged. Then it goes through the normal check again.\n"
+    "every scenario was tried and passes, a scenario reached each block the draft changed and "
+    "each block where a scenario failed, the checker passes, and the change stays inside the "
+    "blocks where a scenario failed. A draft no scenario failed on may go in unchanged once a "
+    "scenario reached each block no case reached. Then it goes through the normal check again.\n"
     "- hand_back ends the refinement without one. The person gets what was tried.\n\n"
     "How to work:\n"
     "- Write scenarios and simulate the draft first, so the platform names what failed. Then "
@@ -828,6 +830,7 @@ class _Fix:
         reached = (
             [name for name in simulated.not_reached if name in ledger.blocks] if simulated else []
         )
+        needed = ledger.to_reach()
         answer = {
             "found": "ran",
             "passed": [r.name for r in results.values() if r.verdict == "passed"],
@@ -835,7 +838,7 @@ class _Fix:
                 r.model_dump(exclude={"verdict"}) for r in results.values() if r.verdict == "failed"
             ],
             "not_tried": [r.name for r in results.values() if r.verdict == "not_tried"],
-            "not_reached": [] if ledger.every_scenario_passed() else reached,
+            "not_reached": reached if draft.failed() else [n for n in reached if n in needed],
             "still_needed": ledger.done_needs(),
         }
         return self._then(state, call_id, answer)
@@ -1203,8 +1206,8 @@ _NOT_JSON: Final = "Not used: the arguments are not valid JSON."
 _NO_CAUSE: Final = "Not used: there is no confirmed cause yet. Use find_cause first."
 _NO_DRAFT: Final = "Not used: there is no draft inside the failed part yet."
 _ALL_PASSED: Final = (
-    "Not used: every scenario passed on the current draft and a scenario reached each block, so "
-    "no more are needed."
+    "Not used: every scenario passed on the current draft and reached the blocks it must, so no "
+    "more are needed."
 )
 _NO_COVER: Final = (
     "Not used: the Scenario writer brought no scenario for those blocks, so none was added."
