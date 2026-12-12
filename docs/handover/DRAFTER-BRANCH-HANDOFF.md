@@ -97,7 +97,7 @@ scripts/local-up.sh                  # builds and starts the app and the sandbox
 - **Fixed in this branch:**
   - A live change's Done names sticky notes and moved blocks as not kept, and a kept revision says its time zone isn't kept.
   - A release's new digest of the same stored version keeps a deploy's yes, and moves an ended deploy and a put-back draft's record with it (ADR 0061, amended for I28).
-  - Only work in the version in use makes an author. Each version keeps whose work each part is, so a roll back gets earlier authors back, the watchlist lets an old owner go once a new time is live, and a refused save adds nobody. A takeover joins in the save's own transaction.
+  - Only work in the version in use makes an author. Each version keeps whose work each part is, so a roll back gets earlier authors back, the watchlist lets an old owner go once a new time is live, and a refused save adds nobody. A removal is its maker's work while it stays removed. A takeover's join commits before the schedule saves, so a lost save keeps the old owner a party.
 - **Status:** Fixed in `fix/handoff-issues-13-dec` (13 Dec), with #467, #468 and #469 on `main`
 
 ### I27: What the Fix it for me walk and its last safety review left
@@ -450,6 +450,7 @@ Each is small. None writes anything or weakens approval. Fix them one PR at a ti
 - "Daily 8:00", "Now runs…" and "stopped at 10:57" stay as recorded.
 - `scripts/test_local_up.py` fails 18 checks on Windows. It is not confirmed whether its bash reaches WSL.
 - A draft's authors grow until it first goes live. The team lead kept this, and it fails closed.
+- A schedule takeover's join takes a second database connection while the workflow lock is held, so many saves at once could wait for the pool (fails closed, like I20's cross-workflow case).
 - Whether the AI Singapore gateway supports the new structured-output method. The lead checks it live.
 - A withdrawn deploy's Teams card says only "Nothing went live."
 
