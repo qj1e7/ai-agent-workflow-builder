@@ -612,3 +612,9 @@ A browser walk found two claims the platform's own results didn't back.
 Where to click: pick "Send leavers to the HR API". "Send to the HR API" never ran, so its card leads with that step, and once sent the Approver's page shows the line with no tick. Make a sandbox copy of a live workflow, send it, and open it as Bob for a change's practice line.
 
 New words: "Not every step was tried: “Send to the HR API” never ran.", "Practice run: all 6 cases passed.", "Practice run: the case passed.", "Practice run: 1 of 6 cases failed, 1 not tried.", "Practice run: 2 of 4 cases passed, 2 not tried.", "Practice run: no case could be tried." and, under the cases, "Practice didn’t run “Tell the team”. No case reached it." or, where no case can, "No case can reach it, as practice has nothing for “Read open tickets” to read." They replace "Tried 6 cases on practice systems: 6 passed" and its ", but practice didn’t run …".
+
+## A change whose details can't be read, 13 Dec 2026 (I27)
+
+A change's practice result counts only once the platform can read the workflow's details: which of its agents can propose a change. When it can't, nothing runs on practice systems, so the change no longer says "Trying it on practice systems." beside Deploy to live. It says why Deploy to live waits. The page reads the change again every few seconds, and each read tries again, so the person has nothing to press. Deploy to live stays refused until the details can be read. The sketch doesn't draw this state, as it draws a change after Done only once it is checked.
+
+New words: "The platform can’t read this workflow’s details right now, so Deploy to live waits. It tries again by itself."
