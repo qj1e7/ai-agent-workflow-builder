@@ -612,3 +612,13 @@ A browser walk found two claims the platform's own results didn't back.
 Where to click: pick "Send leavers to the HR API". "Send to the HR API" never ran, so its card leads with that step, and once sent the Approver's page shows the line with no tick. Make a sandbox copy of a live workflow, send it, and open it as Bob for a change's practice line.
 
 New words: "Not every step was tried: “Send to the HR API” never ran.", "Practice run: all 6 cases passed.", "Practice run: the case passed.", "Practice run: 1 of 6 cases failed, 1 not tried.", "Practice run: 2 of 4 cases passed, 2 not tried.", "Practice run: no case could be tried." and, under the cases, "Practice didn’t run “Tell the team”. No case reached it." or, where no case can, "No case can reach it, as practice has nothing for “Read open tickets” to read." They replace "Tried 6 cases on practice systems: 6 passed" and its ", but practice didn’t run …".
+
+## What Fix it for me changed, 13 Dec 2026 (I27)
+
+When Fix it for me made a change's candidate, the Approver's page and the change panel said only what differs from the version in use, such as "Changed the note.". Nothing said the AI made it, or what it set. Now each block the fix changed gets one line after the code's own lines, in the same list: the block, then what it set, with "again" when that is what the version in use has. The code's lines stay as they are and still list everything that differs from the version in use. The fix's line is help for the reader, never the check (principle 6). The Teams card's In short names it too.
+
+A value shows as the code's own lines show one: cut at 40 characters, and hidden when it is shaped like a key. A condition's comparison is said in n8n's own words, such as "is true". At most 3 settings show for a block, and the rest are counted.
+
+Where to click: Tours, "Bob approves a fixed change".
+
+New words: "Fix it for me changed “Newer?”: the check is “is true” again.", and for the other settings a fix may change, "the value the check compares with", "what the check reads", "a field’s value", "where it reads", "where it proposes", "the title", "the details", "the subject", "what it posts", "what the agent is given", "the address", "a query value", "the owner", "the repository" and "the message", each followed by "is …", or "changed" when its value can't be shown, or "was removed".
