@@ -768,7 +768,7 @@ describe('the page as the sketch lays it out', () => {
     for (const last of [undefined, { test: true }]) {
       const html = mainOf(render({ useCase: DRAFT, ...(last ? { last } : {}) }))
       expect(text(html)).not.toMatch(/\bTest run\b(?! stopped| passed)/)
-      expect(html, 'a draft’s Change is in More, not a second button').not.toContain('href="/?change=')
+      expect(html.match(/>Change<\/a>/g), 'a draft keeps its quiet Change link, and More does not repeat it').toHaveLength(1)
       expect(html.search(MORE), 'More is in the title row').toBeLessThan(at(html, 'Check release'))
     }
   })

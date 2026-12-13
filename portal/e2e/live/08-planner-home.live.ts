@@ -8,7 +8,7 @@ import { connectMockModel } from './support/settings'
 import { SettingsApi } from './support/settings'
 import { REDIS, type Backend } from './support/stack'
 import { expect, test } from './support/test'
-import { devContext, needsOnWorkflows, OUT, showEvery, shot } from './support/ui'
+import { devContext, needsOnWorkflows, openFold, OUT, showEvery, shot } from './support/ui'
 import { askAndWait, editCard, newestAnswer, rereadOf, scheduledWorkflow, shown, tag, versionsOf } from './support/edit'
 
 /** The sketch's question, Alice's Home heading; her greeting is the line above it. */
@@ -378,7 +378,10 @@ test.describe('with the AI model on', () => {
     expect([workflow?.state, workflow?.schedule, workflow?.next_run_at]).toEqual(['on', null, null])
     await page.goto(`/workflows/${workflow?.use_case_id ?? ''}`)
     await expect(main(page)).toContainText('Runs only when you press Run now.')
-    await expect(page.getByRole('button', { name: 'Run now' })).toBeVisible()
+    await expect(page.getByRole('button', { name: 'Run now' }), 'Run now is an item in More').toHaveCount(0)
+    await page.getByRole('main').getByRole('button', { name: 'More', exact: true }).click()
+    await expect(page.getByRole('menuitem', { name: 'Run now' })).toBeVisible()
+    await page.keyboard.press('Escape')
     await shot(page, info, 'only-when-i-run-it')
     assertClean(watch)
     await context.close()
@@ -1455,6 +1458,7 @@ test.describe('the edit card (spec 6.7)', () => {
     await rail.getByRole('link', { name: /^Workflows/ }).click()
     await main(page).getByRole('link', { name: morning.name, exact: true }).click()
     await expect(page).toHaveURL(new RegExp(`/workflows/${morning.id}$`))
+    await openFold(page, 'History')
     await expect(page.getByRole('list', { name: 'Versions, newest first' }).getByRole('listitem').first()).toContainText(/Version 3, in use\s*Today, \d{1,2}:\d\d\. Alice changed when it runs from every weekday at 8:00 to every Monday at 8:00\./)
     await rail.getByRole('link', { name: /^Home/ }).click()
     const kept = newestAnswer(page)

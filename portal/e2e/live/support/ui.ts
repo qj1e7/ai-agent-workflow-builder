@@ -106,3 +106,15 @@ export async function showRun(page: Page, opener: Locator): Promise<void> {
   if ((page.viewportSize()?.width ?? 0) > 900) await expect(page.locator('#side-panel'), 'on a wide screen the run opens beside the chat by itself').toBeVisible({ timeout: 20_000 })
   else await opener.click()
 }
+
+/** Opens the workflow page's More menu and picks one item. Run now, Pause, Roll back, Open in n8n and Delete are all in it (ADR 0066, point 4). */
+export async function pickFromMore(page: Page, name: string): Promise<void> {
+  await page.getByRole('main').getByRole('button', { name: 'More', exact: true }).click()
+  await page.getByRole('menuitem', { name }).click()
+}
+
+/** Opens History or Who approves on a workflow page. They are folded, so their rows are out of the accessibility tree until then. */
+export async function openFold(page: Page, summary: 'History' | 'Who approves'): Promise<void> {
+  const fold = page.getByRole('main').locator('details').filter({ has: page.locator('summary', { hasText: summary }) })
+  if ((await fold.getAttribute('open')) === null) await fold.locator('summary').click()
+}

@@ -250,6 +250,8 @@ function WorkflowView({ useCase, me, now, onReread }: ViewProps) {
   const button = isDraft ? null : page.button
   // A change's Done or Deploy to live takes the main button only where the page has none of its own.
   const changeLeads = offer !== null && leadingPress(offer.change) !== null && (isDraft ? !leadsThePage(banner.action) : button === null)
+  // A draft keeps its quiet Change link until the Planner's card PR gives it its button.
+  const draftChange = isDraft && mayChange
   const canOpenN8n = n8nAccess && offer !== null && offer.can_change
   const mayRollBack = viewer.operator && !isDraft && useCase.version >= 2
 
@@ -344,7 +346,7 @@ function WorkflowView({ useCase, me, now, onReread }: ViewProps) {
       },
     },
   }
-  const items = moreOf({ controls, nothingToRun, changeIsButton: button?.kind === 'change', mayChange, mayRollBack, canWithdraw: !isDraft && waiting?.can_discard === true && viewer.operator, canOpenN8n }).map((key) => MENU[key])
+  const items = moreOf({ controls, nothingToRun, changeIsButton: button?.kind === 'change' || draftChange, mayChange, mayRollBack, canWithdraw: !isDraft && waiting?.can_discard === true && viewer.operator, canOpenN8n }).map((key) => MENU[key])
 
   const say = (text: string) => setSaid((before) => ({ id: (before?.id ?? 0) + 1, text }))
   // The Software watchlist is a workflow like the rest. Its list, and each software's page, are drawn inside it.
@@ -368,6 +370,7 @@ function WorkflowView({ useCase, me, now, onReread }: ViewProps) {
         <div className={styles['titleActions']}>
           {draft?.buttons}
           {deciding ? <ButtonLink to={deciding.link}>Review</ButtonLink> : null}
+          {draftChange ? <ButtonLink to={changePath(id)}>Change</ButtonLink> : null}
           {button ? (
             <PageButtonView
               button={button}

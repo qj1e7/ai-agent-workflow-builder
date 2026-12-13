@@ -10,20 +10,25 @@ import { devContext, expectReadOnly, OUT, shot } from './support/ui'
 const heading = (page: Page) => page.getByRole('heading', { level: 1 })
 const rowOf = (page: Page, useCaseId: string) => page.locator(`li[data-workflow-id="${useCaseId}"]`)
 const ownLink = (row: Locator) => row.getByRole('link', { name: /^(?!Explain )/ })
-const whenSection = (page: Page) => page.locator('section', { has: page.getByRole('heading', { name: 'When', exact: true }) })
-const nextRunSection = (page: Page) => page.locator('section', { has: page.getByRole('heading', { name: 'Next run', exact: true }) })
-const nextRun = (page: Page) => nextRunSection(page).locator('p')
-const changeWhen = (page: Page) => page.getByRole('button', { name: /^(Change|Set) when it runs$/ })
+/** The page's one line on where the workflow stands, under the title row (ADR 0066, point 4). */
+const line = (page: Page) => page.getByRole('main').locator('div[data-tone]:not([data-change]) > p').first()
+/** History and Who approves are folded, so a test opens the one it reads. */
+async function open(page: Page, summary: 'History' | 'Who approves'): Promise<void> {
+  const fold = page.locator('details', { has: page.locator('summary', { hasText: summary }) })
+  if ((await fold.getAttribute('open')) === null) await fold.locator('summary').click()
+}
+const changeLink = (page: Page) => page.getByRole('link', { name: 'Change', exact: true })
 const versionsList = (page: Page) => page.getByRole('list', { name: 'Versions, newest first' })
 
 /** Versions sit beside Recent runs, in view, from the second version on. */
 async function openVersions(page: Page): Promise<void> {
+  await open(page, 'History')
   await expect(versionsList(page)).toBeVisible()
 }
-const moreActions = (page: Page) => page.getByRole('button', { name: 'More actions' })
+const moreActions = (page: Page) => page.getByRole('button', { name: 'More', exact: true })
 const menuItem = (page: Page, name: string) => page.getByRole('menuitem', { name })
 
-/** Opens More actions with the mouse and picks one item. */
+/** Opens More with the mouse and picks one item. */
 async function pickFromMenu(page: Page, name: string): Promise<void> {
   await moreActions(page).click()
   await menuItem(page, name).click()
@@ -78,10 +83,8 @@ test('alice opens a workflow from Workflows, presses Run now, and lands on the n
   await expect(heading(page)).toHaveText(workflow.name)
   await shot(page, info, 'p9-04-workflow-page')
 
-  await moreActions(page).click()
-  await expect(menuItem(page, 'Run now'), 'with no schedule, Run now is the page’s main button, not a menu item').toHaveCount(0)
-  await page.keyboard.press('Escape')
-  await page.getByRole('button', { name: 'Run now' }).click()
+  await expect(page.getByRole('button', { name: 'Run now' }), 'Run now is an item in More, not a second button on the page').toHaveCount(0)
+  await pickFromMenu(page, 'Run now')
   await expect(page).toHaveURL(/\/runs\/run_[A-Za-z0-9]+$/)
   const runId = new URL(page.url()).pathname.split('/').at(-1) ?? ''
   const run = await backend.run(runId)
@@ -101,32 +104,36 @@ test('alice presses Change on a workflow’s page, and its edit card opens in th
   const page = await context.newPage()
   await page.goto(`/workflows/${workflow.id}`)
   await expect(heading(page)).toHaveText(workflow.name)
-  await page.getByRole('link', { name: 'Change', exact: true }).click()
-  await expect(page).toHaveURL(/\/$/)
+  await changeLink(page).click()
+  await expect(page).toHaveURL(/\/\?change=/)
   await expect(page.getByRole('main')).toContainText(`Change ${workflow.name}`)
   await expect(page.getByRole('main')).toContainText('Which day should it run?')
   await context.close()
 })
 
-test('alice pauses a workflow, its next run reads Paused and Run now goes, and resuming brings them back', async ({ browser, backend }) => {
+test('alice pauses a workflow from More, its line reads Paused with Resume as the one button, and resuming brings Run now and Pause back', async ({ browser, backend }) => {
   const workflow = await liveWorkflow(backend, 'pause')
   const context = await devContext(browser, 'alice')
   const page = await context.newPage()
   await page.goto(`/workflows/${workflow.id}`)
   await expect(heading(page)).toHaveText(workflow.name)
-  await expect(whenSection(page)).toContainText('Runs only when you press Run now.')
-  await expect(nextRunSection(page), 'a workflow with no schedule has no next run to give').toHaveCount(0)
+  await expect(line(page)).toHaveText('Live. Runs only when you press Run now.')
+  await expect(page.getByRole('heading', { name: 'Next run', exact: true }), 'the line says the next run, with no section of its own').toHaveCount(0)
 
-  await page.getByRole('button', { name: 'Pause' }).click()
-  await expect(nextRun(page)).toHaveText('Paused')
+  await pickFromMenu(page, 'Pause')
+  await expect(line(page)).toHaveText('Paused. It won’t run until you resume it.')
   await expect(page.getByRole('main').locator('span[data-life]').first()).toHaveText('Paused')
   await expect(page.getByRole('button', { name: 'Resume' })).toBeFocused()
-  await expect(page.getByRole('button', { name: 'Pause' })).toHaveCount(0)
-  await expect(page.getByRole('button', { name: 'Run now' })).toHaveCount(0)
+  await moreActions(page).click()
+  await expect(menuItem(page, 'Pause')).toHaveCount(0)
+  await expect(menuItem(page, 'Run now')).toHaveCount(0)
+  await page.keyboard.press('Escape')
   await page.getByRole('button', { name: 'Resume' }).click()
-  await expect(nextRunSection(page)).toHaveCount(0)
-  await expect(page.getByRole('button', { name: 'Pause' })).toBeFocused()
-  await expect(page.getByRole('button', { name: 'Run now' })).toBeVisible()
+  await expect(line(page)).toHaveText('Live. Runs only when you press Run now.')
+  await expect(moreActions(page), 'the press that took Resume away hands focus to More').toBeFocused()
+  await page.keyboard.press('Enter')
+  await expect(menuItem(page, 'Run now')).toBeVisible()
+  await expect(menuItem(page, 'Pause')).toBeVisible()
   await context.close()
 })
 
@@ -146,6 +153,7 @@ test('every workflow row, Needs you row and Recent runs row is a target of at le
       expect(box?.height ?? 0, `row ${String(index)} is at least 44 px tall at ${phone ? 390 : 1440} px`).toBeGreaterThanOrEqual(44)
     }
     await page.goto(`/workflows/${workflow.id}`)
+    await open(page, 'History')
     const runs = page.getByRole('region', { name: 'Recent runs' }).getByRole('link')
     await expect(runs.first()).toBeVisible()
     for (const box of await Promise.all((await runs.all()).map((link) => link.boundingBox()))) expect(box?.height ?? 0, 'a Recent runs row is at least 44 px tall').toBeGreaterThanOrEqual(44)
@@ -167,7 +175,7 @@ test('alice deletes a workflow, it leaves the list, and Undo puts it back', asyn
   await expect(dialog.getByRole('button', { name: 'Cancel' })).toBeFocused()
   await dialog.getByRole('button', { name: 'Cancel' }).click()
   await expect(dialog).toHaveCount(0)
-  await expect(moreActions(page), 'Cancel hands focus back to More actions').toBeFocused()
+  await expect(moreActions(page), 'Cancel hands focus back to More').toBeFocused()
   await expect(heading(page)).toHaveText(name)
   await pickFromMenu(page, 'Delete')
   await dialog.getByRole('button', { name: 'Delete workflow' }).click()
@@ -192,10 +200,13 @@ test('bob sees who may approve and the recent runs, with no Run now, Pause or De
   const page = await context.newPage()
   await page.goto(`/workflows/${workflow.id}`)
   await expect(heading(page)).toHaveText(workflow.name)
-  await expect(page.getByRole('region', { name: 'Who approves' })).toContainText('Any Approver but Alice, in the Portal.')
-  await expect(page.getByRole('region', { name: 'Who approves' }), 'the whole own-work rule is in the section').toContainText('The workflow’s owner, whoever starts a run and whoever retries it can’t approve that run.')
+  await open(page, 'Who approves')
+  const who = page.locator('details', { has: page.locator('summary', { hasText: 'Who approves' }) })
+  await expect(who).toContainText('Any Approver but Alice, in the Portal.')
+  await expect(who, 'the whole own-work rule is in the fold').toContainText('The workflow’s owner, whoever starts a run and whoever retries it can’t approve that run.')
+  await open(page, 'History')
   await expect(page.getByRole('region', { name: 'Recent runs' }).getByRole('link').first()).toBeVisible()
-  for (const name of ['Run now', 'Pause', 'Resume', 'Delete', 'More actions', 'Change when it runs', 'Set when it runs']) await expect(page.getByRole('button', { name })).toHaveCount(0)
+  for (const name of ['Run now', 'Pause', 'Resume', 'Delete', 'More', 'Change']) await expect(page.getByRole('button', { name })).toHaveCount(0)
   await expectReadOnly(page, 'this workflow')
   await shot(page, info, 'p9-04-approver')
   await page.goto('/workflows')
@@ -222,7 +233,7 @@ test('the Software watchlist opens on its workflow page, from its row and from i
   await context.close()
 })
 
-test('scenario H: alice changes the schedule, pauses and deletes through the page, every menu step by keyboard', async ({ browser, backend, request }, info) => {
+test('scenario H: alice opens Change, pauses and deletes through the page, every menu step by keyboard', async ({ browser, backend, request }, info) => {
   const workflow = await liveWorkflow(backend, 'scenario h')
   const context = await devContext(browser, 'alice')
   const page = await context.newPage()
@@ -231,44 +242,49 @@ test('scenario H: alice changes the schedule, pauses and deletes through the pag
 
   const order = await page.evaluate(() => {
     const at = (needle: string) => document.body.innerText.indexOf(needle)
-    return ['Pause', 'Runs only when you press Run now.', 'Who approves', 'Recent runs'].map(at)
+    return ['Change', 'Live. Runs only when you press Run now.', 'Steps', 'History', 'Who approves'].map(at)
   })
-  expect(order.every((place) => place >= 0), 'every section is on the page').toBe(true)
-  expect(order, 'the buttons in the title row, then When, who approves and recent runs, as the sketch orders them').toEqual([...order].sort((a, b) => a - b))
+  expect(order.every((place) => place >= 0), 'every part is on the page').toBe(true)
+  expect(order, 'the one button, the line, the steps, then History and Who approves folded, as the sketch orders them').toEqual([...order].sort((a, b) => a - b))
   await expect(page.getByRole('main').getByText('Agents', { exact: true }), 'the agents are on the step line, with no section of their own').toHaveCount(0)
+  for (const gone of ['Summary', 'In n8n']) await expect(page.getByRole('button', { name: gone, exact: true }), `no ${gone} tab`).toHaveCount(0)
+  await expect(page.getByRole('main')).not.toContainText(/sandbox/i)
 
   await moreActions(page).focus()
   await expect(moreActions(page)).toHaveAttribute('aria-haspopup', 'menu')
   await expect(moreActions(page)).toHaveAttribute('aria-expanded', 'false')
   await page.keyboard.press('Enter')
   await expect(moreActions(page)).toHaveAttribute('aria-expanded', 'true')
-  await expect(menuItem(page, 'Delete'), 'Run now is the main button with no schedule, so Delete is the one item').toBeFocused()
-  await expect(menuItem(page, 'Run now')).toHaveCount(0)
+  await expect(menuItem(page, 'Run now'), 'Run now leads the menu').toBeFocused()
+  await expect(menuItem(page, 'Change'), 'Change is the page’s button, so it is not in the menu too').toHaveCount(0)
   await page.keyboard.press('ArrowDown')
-  await expect(menuItem(page, 'Delete'), 'the arrow keys wrap').toBeFocused()
-  await page.keyboard.press('Home')
+  await expect(menuItem(page, 'Pause')).toBeFocused()
+  await page.keyboard.press('ArrowDown')
+  await expect(menuItem(page, 'Delete'), 'Delete is last').toBeFocused()
+  await page.keyboard.press('ArrowDown')
+  await expect(menuItem(page, 'Run now'), 'the arrow keys wrap').toBeFocused()
+  await page.keyboard.press('End')
   await expect(menuItem(page, 'Delete')).toBeFocused()
+  await page.keyboard.press('Home')
+  await expect(menuItem(page, 'Run now')).toBeFocused()
   await expectAccessible(page, path.join(OUT, 'axe'), 'workflow-page-menu-open')
   await shot(page, info, 'n16-menu-open')
   await page.keyboard.press('Escape')
   await expect(moreActions(page)).toHaveAttribute('aria-expanded', 'false')
   await expect(moreActions(page), 'Escape returns focus to the button').toBeFocused()
 
-  await changeWhen(page).focus()
+  await changeLink(page).focus()
   await page.keyboard.press('Enter')
-  await expect(page.getByRole('form', { name: 'Change when it runs' })).toBeVisible()
-  await expect(page.getByLabel('Day')).toBeFocused()
-  await page.getByLabel('Day').selectOption('monday')
-  await page.getByLabel('Time, Singapore').fill('09:00')
-  await page.getByRole('button', { name: 'Save', exact: true }).click()
-  await expect(page.getByRole('form', { name: 'Change when it runs' })).toHaveCount(0)
-  await expect(page.getByRole('main')).toContainText('Every Monday at 9:00')
-  await expect(page.getByRole('main')).toContainText('Set by Alice.')
-  await expect(changeWhen(page), 'focus returns to Change, the control that opened the editor').toBeFocused()
+  await expect(page).toHaveURL(/\/\?change=/)
+  await page.goBack()
+  await expect(heading(page)).toHaveText(workflow.name)
 
-  await page.getByRole('button', { name: 'Pause' }).focus()
+  await moreActions(page).focus()
   await page.keyboard.press('Enter')
-  await expect(nextRun(page)).toHaveText('Paused')
+  await page.keyboard.press('ArrowDown')
+  await expect(menuItem(page, 'Pause')).toBeFocused()
+  await page.keyboard.press('Enter')
+  await expect(line(page)).toHaveText('Paused. It won’t run until you resume it.')
   await expect(page.getByRole('button', { name: 'Resume' })).toBeFocused()
   await shot(page, info, 'n16-paused')
 
@@ -315,10 +331,8 @@ test('alice’s schedule changes publish versions the page lists read only, an U
   await expect(heading(page)).toHaveText(workflow.name)
   await expect(versionsList(page), 'one version shows no list').toHaveCount(0)
 
-  await changeWhen(page).click()
-  await page.getByLabel('Day').selectOption('weekdays')
-  await page.getByLabel('Time, Singapore').fill('08:00')
-  await page.getByRole('button', { name: 'Save', exact: true }).click()
+  await saveSchedule(request, 'alice', workflow.id, { day: 'weekdays', at: '08:00', via: 'page' })
+  await page.reload()
   await openVersions(page)
   const newest = versionsList(page).getByRole('listitem').first()
   await expect(versionsList(page).getByRole('listitem')).toHaveCount(2)
@@ -336,7 +350,7 @@ test('alice’s schedule changes publish versions the page lists read only, an U
   await page.reload()
   await openVersions(page)
   await expect(newest).toContainText('Alice undid version 3, so it runs every weekday at 8:00 again.')
-  await expect(page.getByRole('main')).toContainText('Every weekday at 8:00')
+  await expect(line(page)).toContainText('Next run')
   await expect(page.getByRole('button', { name: /^Undo/ }), 'the page only reads: Undo is on the chat’s edit card').toHaveCount(0)
 
   await saveSchedule(request, 'carol', workflow.id, { day: 'friday', at: '17:30' })
@@ -370,35 +384,19 @@ test('alice’s schedule changes publish versions the page lists read only, an U
   await context.close()
 })
 
-// A draft keeps its version while its schedule changes, so its page sends the schedule it opened on as well.
+// The page no longer has a schedule editor: Change opens the Planner's edit card. A save from an old read is still refused by the platform.
 for (const draft of [false, true]) {
-  test(`a schedule saved from an old read of ${draft ? 'a draft' : 'a live workflow'} is refused, says so, and shows carol’s schedule in its place`, async ({ browser, backend, request }, info) => {
+  test(`a schedule saved from an old read of ${draft ? 'a draft' : 'a live workflow'} is refused, says so, and keeps carol’s schedule`, async ({ backend, request }) => {
     const workflow = draft ? await draftWorkflow(request, 'changed since') : await liveWorkflow(backend, 'changed since')
-    const context = await devContext(browser, 'alice')
-    const page = await context.newPage()
-    await page.goto(`/workflows/${workflow.id}`)
-    await expect(heading(page)).toHaveText(workflow.name)
-    await changeWhen(page).click()
-    await page.getByLabel('Day').selectOption('monday')
-    await page.getByLabel('Time, Singapore').fill('09:00')
-
+    const headers = { 'X-Dev-User': 'alice' }
+    const read = (await (await request.get(`/api/v1/use-cases/${workflow.id}`, { headers })).json()) as { version: number }
     await saveSchedule(request, 'carol', workflow.id, { day: 'friday', at: '17:30' })
-    await page.getByRole('button', { name: 'Save', exact: true }).click()
-
-    await expect(page.getByRole('main').getByRole('alert')).toHaveText('Changed since you opened it. Nothing was saved.')
-    await expect(page.getByRole('form', { name: 'Change when it runs' }), 'the editor gives way to the schedule read again').toHaveCount(0)
-    await expect(page.getByRole('main')).toContainText('Every Friday at 17:30')
-    await expect(page.getByRole('main')).toContainText('Set by Carol.')
-    await expect(changeWhen(page), 'focus returns to Change, which opens on carol’s schedule').toBeFocused()
-    await shot(page, info, `sched-changed-since${draft ? '-draft' : ''}`)
-    const kept = await request.get(`/api/v1/use-cases/${workflow.id}`, { headers: { 'X-Dev-User': 'alice' } })
+    const stale = await request.put(`/api/v1/use-cases/${workflow.id}/schedule`, { headers, data: { day: 'monday', at: '09:00', expected_version: read.version, via: 'page' } })
+    expect(stale.status(), 'alice’s save from the old read is refused').toBe(409)
+    expect(await stale.json()).toEqual({ detail: 'Changed since you opened it. Nothing was saved.' })
+    const kept = await request.get(`/api/v1/use-cases/${workflow.id}`, { headers })
     const view = (await kept.json()) as { version: number; schedule: { day: string; owner_name: string } }
     expect([view.version, view.schedule.day, view.schedule.owner_name], 'alice’s stale save changed nothing').toEqual([draft ? 1 : 2, 'friday', 'Carol'])
-
-    await changeWhen(page).click()
-    await expect(page.getByLabel('Day')).toHaveValue('friday')
-    await expect(page.getByRole('main').getByRole('alert'), 'opening the editor again clears the refusal').toHaveCount(0)
-    await context.close()
   })
 }
 
@@ -416,12 +414,14 @@ for (const phone of [false, true]) {
     const animating = await page.evaluate(() => document.getAnimations().filter((a) => a.effect?.getTiming().iterations === Infinity).length)
     expect(animating, 'no infinite animation runs under reduced motion').toBe(0)
     await expectAccessible(page, path.join(OUT, 'axe'), `workflow-page-menu-${phone ? 'phone' : 'desktop'}`)
-    for (const name of ['Run now', 'Pause', 'More actions', 'Delete']) {
-      const box = await page.getByRole(name === 'Delete' ? 'menuitem' : 'button', { name }).first().boundingBox()
+    for (const name of ['Run now', 'Pause', 'Delete']) {
+      const box = await page.getByRole('menuitem', { name }).first().boundingBox()
       expect(box?.height ?? 0, `${name} is at least 44 px tall`).toBeGreaterThanOrEqual(44)
     }
-    const set = await changeWhen(page).boundingBox()
-    expect(set?.height ?? 0, 'Set when it runs is at least 44 px tall').toBeGreaterThanOrEqual(44)
+    for (const control of [moreActions(page), changeLink(page)]) {
+      const box = await control.boundingBox()
+      expect(box?.height ?? 0, 'More and Change are at least 44 px tall').toBeGreaterThanOrEqual(44)
+    }
     const widths = await page.evaluate(() => [document.documentElement.scrollWidth, document.documentElement.clientWidth])
     expect(widths[0], 'the page does not scroll sideways').toBeLessThanOrEqual(widths[1] ?? 0)
     await shot(page, info, `n16-workflow-${phone ? 'phone' : 'desktop'}`)
