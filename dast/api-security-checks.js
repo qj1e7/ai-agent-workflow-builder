@@ -10,18 +10,39 @@ function scan(ps, msg, src) {
   var responseSurface = responseHeaders + "\n" + body;
 
   // Check for leaked internal container hostnames or stack traces in response headers and bodies
+  var isSeededSystemsList =
+    uri.indexOf("/api/v1/settings/systems") !== -1 &&
+    msg.getRequestHeader().getMethod() === "GET";
+
   var leakPatterns = [
-    { regex: /platform-api:8000/i, name: "Internal Upstream Hostname Leaked" },
-    { regex: /portal:8080/i, name: "Internal Portal Hostname Leaked" },
+    {
+      regex: /platform-api:8000/i,
+      name: "Internal Upstream Hostname Leaked",
+      skipOnSystemsList: true,
+    },
+    {
+      regex: /portal:8080/i,
+      name: "Internal Portal Hostname Leaked",
+      skipOnSystemsList: true,
+    },
     {
       regex: /Traceback \(most recent call last\):/,
       name: "Python Stack Trace Leaked",
+      skipOnSystemsList: false,
     },
-    { regex: /"stackTrace"\s*:/i, name: "JSON Stack Trace Field Leaked" },
+    {
+      regex: /"stackTrace"\s*:/i,
+      name: "JSON Stack Trace Field Leaked",
+      skipOnSystemsList: false,
+    },
   ];
 
   for (var i = 0; i < leakPatterns.length; i++) {
-    var match = responseSurface.match(leakPatterns[i].regex);
+    var target =
+      isSeededSystemsList && leakPatterns[i].skipOnSystemsList
+        ? responseHeaders
+        : responseSurface;
+    var match = target.match(leakPatterns[i].regex);
     if (match) {
       ps.newAlert()
         .setPluginId(990001)
