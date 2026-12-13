@@ -120,7 +120,7 @@ describe('a draft on its page and in the panel', () => {
   })
 
   it('says a passed check puts nothing live, in place of the failed deploy’s words, and keeps Check again', () => {
-    const passed = 'Test run passed. Deploy to live puts it live.'
+    const passed = 'Check passed. Deploy to live puts it live.'
     const html = draw({ ...DRAFT, test_run_refused: null, test_run_passed: passed }, ALICE, testFailed)
     expect(buttons(html)).toEqual(['Check again'])
     expect(text(html)).toContain(passed)

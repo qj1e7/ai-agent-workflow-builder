@@ -46,9 +46,9 @@ type Failed = Extract<Phase, { state: 'failed' }>
 
 export const OPERATORS_RETRY = 'An Operator can retry the run.'
 export const OPERATORS_REPORT = 'An Operator can report this to support.'
-export const OPERATORS_TEST_AGAIN = 'An Operator can do a test run again.'
+export const OPERATORS_TEST_AGAIN = 'An Operator can check it again.'
 export { CHANGE_IT }
-export const OPERATORS_CHANGE = 'An Operator can change it through a sandbox copy.'
+export const OPERATORS_CHANGE = 'An Operator can change it.'
 
 /** Safe to retry while no AI model is connected: a retry would fail again, so the platform's Yes is not yet true (spec 5.4). */
 export const N8N_STILL_RUNS = 'Retry shows here once n8n ends the run.'
@@ -94,24 +94,22 @@ export function AnswerList({ answers, children }: { answers: readonly Answer[]; 
 }
 
 /**
- * The AI troubleshooter's three answers: What happened, Affected and Safe to retry. What happened is its one sentence; the likely
- * cause and the platform's failure text wait behind Details. Until it answers, there is no answer to give, only the note and the failure
- * text. `named` is for a card that already says AI troubleshooter. Someone who isn't an Operator reads the answers, and a note where the buttons are.
+ * The AI troubleshooter's answer says one thing: one sentence on the cause, then one on what to do, as Safe to retry answers it.
+ * What it affected and the likely cause, with the platform's failure text, wait behind Details. Until it answers, there is no answer
+ * to give, only the note and the failure text. `named` is for a card that already says AI troubleshooter. Someone who isn't an
+ * Operator reads the answer, and a note where the buttons are.
  */
 export function StopAnswers({ failure, advice, loading, modelOff = false, safeId, named = false }: Pick<TroubleshootingProps, 'failure' | 'advice' | 'loading' | 'modelOff'> & { safeId: string; named?: boolean }) {
   const cause = advice ? withCurrentNames(advice.advice.likely_cause) : ''
   const waitsForModel = advice?.answers.retry.possible === true && modelOff
-  const details = [cause, failureLine(failure.message)].filter((part) => part !== '')
+  const details = [advice?.answers.what_affected ?? '', cause, failureLine(failure.message)].filter((part) => part !== '')
   return (
     <>
       {advice ? (
-        <dl className={styles['answers']}>
-          <Qa name="What happened">{withCurrentNames(advice.answers.what_happened)}</Qa>
-          <Qa name="Affected">{advice.answers.what_affected}</Qa>
-          <Qa name="Safe to retry" id={safeId}>
-            {waitsForModel ? NOT_YET_NO_MODEL : withCurrentNames(advice.answers.safe_to_retry)}
-          </Qa>
-        </dl>
+        <div className={styles['answer']}>
+          <p>{withCurrentNames(advice.answers.what_happened)}</p>
+          <p id={safeId}>{waitsForModel ? NOT_YET_NO_MODEL : withCurrentNames(advice.answers.safe_to_retry)}</p>
+        </div>
       ) : (
         <p className={styles['note']} role="status">
           {loading ? `${named ? 'Looking' : 'The AI troubleshooter is looking'} at what happened.` : `${named ? 'Could' : 'The AI troubleshooter could'} not explain this one.`}
@@ -148,6 +146,8 @@ export function StopNext({ runId, useCaseId, failure, advice, loading = false, m
   const checking = advice === undefined && loading && failure.retryable
   if (waitsForModel || beside || checking) return null
   if (retry) {
+    // With a fix leading the page, the Operator's Retry waits in More.
+    if (quiet && me?.operator) return null
     return me?.operator ? <RetryButton runId={runId} label="Retry" primary={!quiet} describedBy={safeId} /> : <p className={styles['note']}>{OPERATORS_RETRY}</p>
   }
   if (next === 'wait') return <p className={styles['note']}>{N8N_STILL_RUNS}</p>

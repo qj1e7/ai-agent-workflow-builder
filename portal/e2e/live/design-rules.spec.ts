@@ -306,6 +306,37 @@ test('a declined run never claims a write, on its page, in its chat, on Workflow
 })
 
 /**
+ * ADR 0066, point 4, last paragraph: a run's page leads with what happened and has no more than one primary button. A run waiting
+ * for an Approver has Approve for the Approver who may decide and none for its author, and a run that is over has none. No state has
+ * an In n8n tab. A stopped run's one button is covered by its unit tests and the run page spec, which stop a run on purpose.
+ */
+test('a run’s page has at most one primary button in each of its states, and no In n8n tab', async ({ browser, backend }) => {
+  const { runId, approvalId } = await backend.waitingRun('alice')
+  const view = async (user: string, state: string, primaries: number | null) => {
+    const context = await devContext(browser, user)
+    const page = await context.newPage()
+    await page.goto(`/runs/${runId}`)
+    await expect(page.getByRole('heading', { level: 1 })).toBeVisible()
+    await expect(page.locator('[data-run-pill]')).toBeVisible()
+    await onePrimary(page, state)
+    if (primaries !== null) expect(await main(page).locator('[class*="_primary_"]:visible').count(), `${state}: its primary buttons`).toBe(primaries)
+    await noDeadButtons(page, state)
+    await noOverclaim(page, state)
+    await expect(main(page).getByRole('group', { name: 'View' }), `${state}: no tabs`).toHaveCount(0)
+    await expect(main(page).getByRole('button', { name: 'In n8n', exact: true }), `${state}: no In n8n tab`).toHaveCount(0)
+    await expect(main(page), `${state}: no retired words`).not.toContainText(/test run|practice run|sandbox/i)
+    await context.close()
+  }
+  await view('alice', 'a run waiting for approval, as its author', 0)
+  await view('bob', 'a run waiting for approval, as an Approver who may decide', 1)
+  const { digest } = await backend.get<{ digest: string }>('bob', `/api/v1/approvals/${approvalId}`)
+  await backend.post('bob', `/api/v1/approvals/${approvalId}/decisions`, { step: 0, verdict: 'decline', digest, reason: 'Wrong version' }, undefined, [201])
+  await backend.waitForState(runId, ['rejected'])
+  // A declined check offers Check again as its one button, so only the at-most-one rule applies.
+  await view('alice', 'a declined run', null)
+})
+
+/**
  * ADR 0066, point 4: a workflow's page has one button for each state, and the rest is in More. Each state runs the rules, so a second
  * primary button, a dead button or a claim the platform can't back fails here by the principle it breaks.
  */

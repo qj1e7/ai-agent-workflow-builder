@@ -57,14 +57,14 @@
 }
 
 /* Steps and In n8n, under the heading. */
-.views {
-  margin-top: 16px;
+.more {
+  align-self: center;
 }
 
-/* The canvas in place of the run line, with the run line's room around it. */
-.inN8n {
-  min-width: 0;
-  margin: 20px 0 24px;
+.problem {
+  margin: 8px 0 0;
+  color: var(--red-ink);
+  font-weight: var(--fw-semi);
 }
 
 .status {

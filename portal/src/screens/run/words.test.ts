@@ -294,11 +294,11 @@ describe('the stage words, one function for the row, the banner, the strip and R
   })
 
   it('says a stopped test run is a test run, in the words and the pill', () => {
-    expect(stage({ state: 'failed', test: true, whyStopped: 'A step in the workflow engine failed.' })).toBe('Test run stopped: a step in the workflow engine failed')
-    expect(stage({ state: 'failed', test: true, whyStopped: 'GitHub didn’t answer.' })).toBe('Test run stopped: GitHub didn’t answer')
-    expect(stage({ state: 'failed', test: true, whyStopped: 'GitHub didn’t answer.' })).toBe('Test run stopped: GitHub didn’t answer')
-    expect(stage({ state: 'failed', test: true })).toBe('Test run stopped')
-    expect(runPill(factsOf('failed', { test: true })).label).toBe('Test run stopped')
+    expect(stage({ state: 'failed', test: true, whyStopped: 'A step in the workflow engine failed.' })).toBe('Check stopped: a step in the workflow engine failed')
+    expect(stage({ state: 'failed', test: true, whyStopped: 'GitHub didn’t answer.' })).toBe('Check stopped: GitHub didn’t answer')
+    expect(stage({ state: 'failed', test: true, whyStopped: 'GitHub didn’t answer.' })).toBe('Check stopped: GitHub didn’t answer')
+    expect(stage({ state: 'failed', test: true })).toBe('Check stopped')
+    expect(runPill(factsOf('failed', { test: true })).label).toBe('Check stopped')
     expect(runPill(factsOf('failed')).label).toBe('Stopped')
   })
 
@@ -339,16 +339,16 @@ describe('the stage words, one function for the row, the banner, the strip and R
   })
 
   it('says a test run passed and wrote nothing, never that it is done or found nothing new', () => {
-    expect(stage({ outcome: 'test_passed' }), 'a test run of a workflow with no Ask an Approver step reaches none (walk 4, major 1)').toBe('Test run passed. Changed nothing.')
-    expect(stage({ outcome: 'nothing_to_write', test: true })).toBe('Test run passed. Changed nothing.')
-    expect(runPill({ ...base, outcome: 'test_passed' })).toEqual({ label: 'Test run passed', tone: 'ok' })
-    expect(runPill({ ...base, outcome: 'nothing_to_write', test: true })).toEqual({ label: 'Test run passed', tone: 'ok' })
+    expect(stage({ outcome: 'test_passed' }), 'a test run of a workflow with no Ask an Approver step reaches none (walk 4, major 1)').toBe('Check passed. Changed nothing.')
+    expect(stage({ outcome: 'nothing_to_write', test: true })).toBe('Check passed. Changed nothing.')
+    expect(runPill({ ...base, outcome: 'test_passed' })).toEqual({ label: 'Check passed', tone: 'ok' })
+    expect(runPill({ ...base, outcome: 'nothing_to_write', test: true })).toEqual({ label: 'Check passed', tone: 'ok' })
   })
 
   it('reads a test run’s outcome from its own events', () => {
     const end = { run_id: 'run_01JB8', seq: 9, ts: '2026-11-03T02:14:06Z', actor: { kind: 'platform', id: 'platform', display: 'Platform' }, summary: '', kind: 'run_succeeded', data: { outcome: 'test_passed' } }
     const passed = foldWire(emptyModel, [...success.slice(0, 8), end], 'run_01JB8')
-    expect(stageWords(stageFactsOf(passed), (id) => id)).toBe('Test run passed. Changed nothing.')
+    expect(stageWords(stageFactsOf(passed), (id) => id)).toBe('Check passed. Changed nothing.')
   })
 
   it('has one pill for each run state, in the sketch’s words', () => {

@@ -715,7 +715,7 @@ export function stageWords(run: StageFacts, nameOf: NameOf): string {
     case 'failed': {
       const why = run.whyStopped ? run.whyStopped.replace(/\.$/, '') : null
       // A test run says it is one, so a stop in a copy that never went live is never read as the live workflow's.
-      if (run.test === true) return why ? `Test run stopped: ${lowerStart(why)}` : 'Test run stopped'
+      if (run.test === true) return why ? `Check stopped: ${lowerStart(why)}` : 'Check stopped'
       return why ?? 'Stopped'
     }
     case 'awaiting_approval':
@@ -735,7 +735,7 @@ export function stageWords(run: StageFacts, nameOf: NameOf): string {
       if (run.writes === false) return 'Running'
       return run.tickets ? `Creating the ${run.count > 1 ? 'tickets' : 'ticket'}` : 'Writing the changes'
     case 'succeeded': {
-      if (testPassed(run)) return 'Test run passed. Changed nothing.'
+      if (testPassed(run)) return 'Check passed. Changed nothing.'
       if (run.outcome === 'may_have_changed') return MAY_HAVE_CHANGED
       // Writing nothing is no sign the run found nothing new: a workflow that reads and tells has no step that writes.
       if (run.count === 0) return CHANGED_NOTHING.replace(/\.$/, '')
@@ -750,11 +750,11 @@ export function stageWords(run: StageFacts, nameOf: NameOf): string {
 
 export type StageTone = 'ok' | 'wait' | 'bad' | 'new' | 'quiet'
 
-/** The one pill a run has: Stopped, Running, Waiting for approval, Done, Test run passed or Declined. */
+/** The one pill a run has: Stopped, Running, Waiting for approval, Done, Check passed or Declined. */
 export function runPill(run: StageFacts): { readonly label: string; readonly tone: StageTone } {
   switch (run.state) {
     case 'failed':
-      return { label: run.test === true ? 'Test run stopped' : 'Stopped', tone: 'bad' }
+      return { label: run.test === true ? 'Check stopped' : 'Stopped', tone: 'bad' }
     case 'awaiting_approval':
       return { label: 'Waiting for approval', tone: 'wait' }
     case 'pending':
@@ -763,7 +763,7 @@ export function runPill(run: StageFacts): { readonly label: string; readonly ton
     case 'acting':
       return { label: 'Running', tone: 'new' }
     case 'succeeded':
-      if (testPassed(run)) return { label: 'Test run passed', tone: 'ok' }
+      if (testPassed(run)) return { label: 'Check passed', tone: 'ok' }
       return { label: 'Done', tone: 'ok' }
     case 'rejected':
       return { label: 'Declined', tone: 'quiet' }

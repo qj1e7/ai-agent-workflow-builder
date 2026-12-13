@@ -494,13 +494,13 @@ describe('a draft’s test run, in the same words everywhere', () => {
   const passed: LastRun = { ...LAST, state: 'succeeded', test: true, declined_by: null, proposed: 1, outcome: 'test_passed' }
 
   it('says a test run that stopped at the yes passed and wrote nothing, on the row and in Recent runs, never Done', () => {
-    expect(stageWords(stageOfLast(passed), (id) => id)).toBe('Test run passed. Changed nothing.')
-    expect(runPill(stageOfLast(passed)).label).toBe('Test run passed')
+    expect(stageWords(stageOfLast(passed), (id) => id)).toBe('Check passed. Changed nothing.')
+    expect(runPill(stageOfLast(passed)).label).toBe('Check passed')
   })
 
   it('says a test run that stopped at one of our blocks in our platform’s words, with the block, keeping its capitals (W16c)', () => {
     const stopped: LastRun = { ...passed, state: 'failed', outcome: null, stop: { at: '2026-12-05T09:20:00Z', what_happened: 'In “Read stale open tickets”, Jira refused to read OPS (400).' } }
-    expect(stageWords(stageOfLast(stopped), (id) => id)).toBe('Test run stopped: in “Read stale open tickets”, Jira refused to read OPS (400)')
+    expect(stageWords(stageOfLast(stopped), (id) => id)).toBe('Check stopped: in “Read stale open tickets”, Jira refused to read OPS (400)')
   })
 
   it('gives a draft only Delete in its menu: no Run now, no Pause, and no Test run there, since its Test run sits beside Deploy to live', () => {

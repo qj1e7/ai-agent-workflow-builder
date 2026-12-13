@@ -2,7 +2,7 @@ import type { Latch } from '../../api/latch'
 import { isOperator } from '../../api/me'
 import type { Me, RunView } from '../../api/types'
 
-export const TEST_AGAIN = 'Do a test run again'
+export const TEST_AGAIN = 'Check again'
 
 /**
  * The workflow a declined test run may be tested again as, or null. Only an Operator starts runs, and with no AI model the new test

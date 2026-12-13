@@ -13,7 +13,7 @@ import { askFix, DISCARD_FIX, fixLeads, fixLine, fixStageOf, HANDED_BACK_HEAD, h
 import type { FixSpent, FixState } from './runModel'
 import styles from './FixPanel.module.css'
 
-const ASK_HINT = 'Drafts a change to the failed block, and proves it on practice systems. Nothing changes until it is deployed to live.'
+const ASK_HINT = 'Drafts a change to the failed block, and proves it on practice copies. Nothing changes until it is deployed to live.'
 const NO_ROUND = 'No round finished.'
 
 /** What a fix spent on AI models, in one plain line. Calls the platform made for it count at the most they can cost, so the cost is about. */

@@ -160,11 +160,11 @@ describe('the flow after a test run, which stops at the Ask an Approver step by 
   const tested = run([event(1, 'run_created', { use_case_id: 'uc_nw11', use_case_version: 1, started_by: 'carol', trigger: 'person' }), event(2, 'run_succeeded', { outcome: 'test_passed' })])
   const record = { states: { 'Edit Fields': 'done' as const, 'Ask an Approver': 'failed' as const }, from_n8n: true }
 
-  it('never marks the Ask step stopped beside Test run passed, and says the test run stops there and asks nobody', () => {
+  it('never marks the Ask step stopped beside Check passed, and says the test run stops there and asks nobody', () => {
     for (const flow of [flowOf(NW11, { ...tested, ran: record }, NOW), flowOf(NW11, tested, NOW)]) {
       expect(flowKeyOf(flow)).not.toContain('err')
       expect(flow.steps[2]?.state).toBe('skip')
-      expect(flow.note).toEqual({ key: flow.steps[2]?.key, tone: 'quiet', text: 'The test run stops here and asks nobody.' })
+      expect(flow.note).toEqual({ key: flow.steps[2]?.key, tone: 'quiet', text: 'The check stops here and asks nobody.' })
     }
     expect(flowOf(NW11, { ...tested, ran: record }, NOW).steps.map((step) => step.state)).toEqual(['done', 'done', 'skip', 'notrun'])
   })

@@ -26,7 +26,7 @@ const draw = (node: React.ReactNode) =>
     </QueryClientProvider>,
   )
 
-describe('Do a test run again, wherever a declined test run is opened', () => {
+describe('Check again, wherever a declined test run is opened', () => {
   it('is offered to an Operator under what happens next, on the run page and in the side panel, which both draw the declined next step', () => {
     const testAgain = testAgainOf(DECLINED_TEST, ALICE, false)
     expect(testAgain).toBe('uc_test')
@@ -34,7 +34,7 @@ describe('Do a test run again, wherever a declined test run is opened', () => {
     const panel = draw(<DeclinedNext words={NEXT} testAgain={testAgain} />)
     for (const html of [page, panel]) {
       expect(text(html)).toContain(NEXT)
-      expect(buttons(html)).toEqual(['Do a test run again'])
+      expect(buttons(html)).toEqual(['Check again'])
       const said = /<p id="([^"]+)"/.exec(html)?.[1]
       expect(html, 'the button is described by what happens next').toContain(`aria-describedby="${said ?? 'the next step'}"`)
     }

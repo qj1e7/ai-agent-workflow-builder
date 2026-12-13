@@ -2,11 +2,11 @@ import { renderToStaticMarkup } from 'react-dom/server'
 import { describe, expect, it } from 'vitest'
 import { RunBody } from './RunBody'
 import type { Station } from './runModel'
-import { stopPointer } from './stage'
+import { stoppedAt } from './stage'
 
-const html = (below: boolean, view: 'main' | 'n8n' = 'main') =>
+const html = (below: boolean) =>
   renderToStaticMarkup(
-    <RunBody view={view} stage={<i data-stage-here />} below={below ? <b data-card /> : null} side={<u data-side />} />,
+    <RunBody stage={<i data-stage-here />} below={below ? <b data-card /> : null} side={<u data-side />} />,
   )
 
 const outer = (markup: string) => /^<div class="([^"]*)"/.exec(markup)?.[1]
@@ -26,17 +26,16 @@ describe('the run page body keeps one shape, so the stage never jumps', () => {
     expect(html(false)).not.toContain('data-card')
   })
 
-  it('draws no stage in the n8n view', () => {
-    expect(html(false, 'n8n')).not.toContain('data-stage-here')
+  it('always draws the stage, with no n8n view to take its place', () => {
+    expect(html(false)).toContain('data-stage-here')
   })
 })
 
 const station = (state: Station['state']): Station => ({ key: state + Math.random(), spot: { at: 'gate' }, label: 'x', icon: 'gate', agent: null, state, face: 'idle', under: null })
 
 describe('what the notch points at', () => {
-  it('is the stopped step on the main view, and nothing in the n8n view where no stage is drawn', () => {
+  it('is the stopped step', () => {
     const line = [station('done'), station('err'), station('todo')]
-    expect(stopPointer('main', line)).toBeCloseTo(0.5, 5)
-    expect(stopPointer('n8n', line)).toBeNull()
+    expect(stoppedAt(line)).toBeCloseTo(0.5, 5)
   })
 })

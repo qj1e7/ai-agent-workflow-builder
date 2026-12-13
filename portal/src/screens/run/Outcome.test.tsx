@@ -46,20 +46,16 @@ const withAnswers = (over: Partial<TroubleshootingOut['answers']>, retry: Troubl
   answers: { ...ADVICE.answers, ...over, retry, next: retry.possible ? 'retry' : 'report' },
 })
 
-describe('the three answers', () => {
-  it('names them in order, answers Safe to retry, and has no fourth answer', () => {
-    const html = text(draw(failed(), ADVICE))
-    const at = ['What happened', 'Affected', 'Safe to retry'].map((name) => html.indexOf(name))
-    expect(at.every((index) => index >= 0)).toBe(true)
-    expect(at).toEqual([...at].sort((a, b) => a - b))
-    expect(html).toContain(ADVICE.answers.what_affected)
-    expect(html).toContain(ADVICE.answers.safe_to_retry)
-    expect(html).not.toContain('What should you do')
-    expect(html).not.toContain('Can it be fixed safely')
-    expect((draw(failed(), ADVICE).match(/<dt/g) ?? []).length).toBe(3)
+describe('the answer says one thing', () => {
+  it('gives the cause in one sentence, then what to do in one, and no list of questions', () => {
+    const html = draw(failed(), ADVICE)
+    const lines = [...html.matchAll(/<div class="[^"]*answer[^"]*"[^>]*>([\s\S]*?)<\/div>/g)].flatMap((match) => [...(match[1] ?? '').matchAll(/<p[^>]*>([\s\S]*?)<\/p>/g)].map((line) => text(line[1] ?? '')))
+    expect(lines).toEqual([ADVICE.answers.what_happened, ADVICE.answers.safe_to_retry])
+    expect(html).not.toContain('<dt')
+    expect(text(html)).not.toMatch(/What happened|Affected|Safe to retry/)
   })
 
-  it('puts the next step under the answers', () => {
+  it('puts the next step under the answer', () => {
     const html = text(draw(failed(), ADVICE))
     expect(html.indexOf('Retry')).toBeGreaterThan(html.indexOf(ADVICE.answers.safe_to_retry))
   })
@@ -73,11 +69,11 @@ describe('the three answers', () => {
     expect(html).not.toContain('UpstreamUnavailable')
   })
 
-  it('answers What happened in the one sentence the troubleshooter wrote, and keeps the likely cause for Details', () => {
+  it('says the troubleshooter’s one sentence as the cause, and keeps what it affected and the likely cause for Details', () => {
     const html = draw(failed(), ADVICE)
     const details = /<details[^>]*>([\s\S]*?)<\/details>/.exec(html)?.[1] ?? ''
-    const answer = /<dt>What happened<\/dt><dd[^>]*>([\s\S]*?)<\/dd>/.exec(html)?.[1] ?? ''
-    expect(text(answer)).toBe(ADVICE.answers.what_happened)
+    expect(html.replace(details, '')).toContain(ADVICE.answers.what_happened)
+    expect(text(details)).toContain(ADVICE.answers.what_affected)
     expect(text(details)).toContain(ADVICE.advice.likely_cause)
   })
 })
@@ -140,17 +136,17 @@ describe('the next step', () => {
     )
   }
 
-  it('offers Do a test run again, and neither Retry nor Report to support, when the platform names a new test run', () => {
+  it('offers Check again, and neither Retry nor Report to support, when the platform names a new test run', () => {
     const html = drawFor('test_again')
     expect(html).toContain('data-test-again="uc_1"')
-    expect(text(html)).toContain('Do a test run again')
+    expect(text(html)).toContain('Check again')
     expect(html).not.toContain('>Retry<')
     expect(html).not.toContain('data-report')
     expect(text(drawFor('test_again', APPROVER))).toContain(OPERATORS_TEST_AGAIN)
   })
 
   /** Test 21 (ADR 0061, amended 6 Dec 2026): the step shows only when the platform's check says the start would go. */
-  it('says why in place of Do a test run again when the platform says a new test run would make no run, with Deploy to live as the step', () => {
+  it('says why in place of Check again when the platform says a new test run would make no run, with Deploy to live as the step', () => {
     const refused = 'Its last test was over 7 days ago. Deploy to live tests it again.'
     for (const me of [OPERATOR, APPROVER]) {
       const html = drawFor('test_again', me, { refused })

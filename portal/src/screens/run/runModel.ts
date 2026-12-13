@@ -746,7 +746,7 @@ function stoppedStationOf(stations: readonly Skeleton[], plan: readonly PlanBloc
 }
 
 /** What a step says when a test run stopped at it. A test run stops at the Ask an Approver step by design, so this is no failure. */
-export const TEST_STOPS_HERE = 'The test run stops here and asks nobody.'
+export const TEST_STOPS_HERE = 'The check stops here and asks nobody.'
 
 const testPassed = (model: RunModel): boolean => model.phase.state === 'succeeded' && model.phase.outcome === 'test_passed'
 
