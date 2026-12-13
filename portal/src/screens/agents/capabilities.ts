@@ -86,7 +86,11 @@ export function toolHealth(tool: Pick<ToolView, 'id'>, capabilities: readonly Ca
   const carrying = (capabilities ?? []).filter((c) => c.tools.includes(tool.id))
   const worst = carrying.reduce<CapabilityView | null>((found, c) => (found === null || RANK[c.state] > RANK[found.state] ? c : found), null)
   if (worst === null) return null
-  if (worst.state === 'down') return { ok: false, label: 'Not working right now', text: [worst.system ? `${worst.system} isn’t answering.` : null, worst.last_ok_at ? `Last seen working ${when(worst.last_ok_at, now)}.` : null].filter(Boolean).join(' ') }
+  if (worst.state === 'down') {
+    // Why in the registry's words, which name the AI model when its calls fail, not the system the tool reads (#476).
+    const why = worst.why ? dot(worst.why) : worst.system ? `${worst.system} isn’t answering.` : null
+    return { ok: false, label: 'Not working right now', text: [why, worst.last_ok_at ? `Last seen working ${when(worst.last_ok_at, now)}.` : null].filter(Boolean).join(' ') }
+  }
   if (worst.state === 'needs_setup') return { ok: false, label: 'Needs setup', text: worst.fix ? dot(worst.fix) : '' }
   return { ok: true, label: 'Ready', text: worst.last_ok_at ? `Last seen working ${when(worst.last_ok_at, now)}.` : '' }
 }

@@ -1,4 +1,5 @@
 import logging
+import re
 from dataclasses import dataclass
 from datetime import date, datetime
 from typing import Annotated, Any, Final, Literal, Protocol, Self
@@ -1432,23 +1433,37 @@ class AgentRuntime(Protocol):
 AGENT_KEY_HEADER = "X-Agent-Key"
 MODEL_CALLS_HEADER: Final = "X-Model-Calls"
 """What the model calls of one request found, which the agent runtime says on its answer
-(`agent_runtime/model_calls.py`): one of `CALLS_FOUND`, or nothing when it made no call that
-says anything about the connection."""
+(`agent_runtime/model_calls.py`): one of `CALLS_FOUND`, `failed` with a status and a model's
+name, or nothing when it made no call that says anything about the connection."""
 type CallsFound = Literal["answered", "key_refused", "out_of_credit", "unreachable"]
 CALLS_FOUND: Final[frozenset[CallsFound]] = frozenset(
     {"answered", "key_refused", "out_of_credit", "unreachable"}
 )
+FAILED_CALL: Final = re.compile(r"failed ([45]\d\d) ([A-Za-z0-9._:/@+-]{1,200})")
+
+
+@dataclass(frozen=True)
+class CallsFailed:
+    """A call the provider answered with an error status the runtime has no plain reason for, as
+    a 400 for a request it calls invalid (#476), and the model it was made with."""
+
+    status: int
+    model: str
 
 
 class ModelCallWatch(Protocol):
     """Told what a request's model calls found, with the model access the request carried."""
 
-    async def seen_calls(self, access: ModelAccess, found: CallsFound) -> None: ...
+    async def seen_calls(self, access: ModelAccess, found: CallsFound | CallsFailed) -> None: ...
 
 
-def calls_found(response: httpx.Response) -> CallsFound | None:
-    """The header's word, when it is one of the four. Anything else is never read further."""
+def calls_found(response: httpx.Response) -> CallsFound | CallsFailed | None:
+    """The header's word, when it is one of the four, or a failed call's status and model.
+    Anything else is never read further."""
     said = response.headers.get(MODEL_CALLS_HEADER)
+    failed = FAILED_CALL.fullmatch(said or "")
+    if failed is not None:
+        return CallsFailed(int(failed[1]), failed[2])
     return next((found for found in CALLS_FOUND if found == said), None)
 
 

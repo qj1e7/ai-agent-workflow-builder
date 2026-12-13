@@ -275,3 +275,29 @@ def test_each_answer_says_what_its_model_calls_found_and_never_the_providers_wor
     assert gone.headers[MODEL_CALLS_HEADER] == "unreachable"
     # No model call, no word about the model.
     assert MODEL_CALLS_HEADER not in make_app(None).get("/v1/tools").headers
+
+
+class InvalidRequest(Exception):
+    """What a client raises when the provider calls the request invalid, as a 400."""
+
+    status_code = 400
+
+
+class NamedChat(ScriptedChat):
+    """A scripted chat with a model's name, as every real client has."""
+
+    model: str = "claude-sonnet-5-5"
+
+
+def test_a_call_the_provider_failed_says_its_status_and_model_and_never_its_words():
+    """#476: every call answered 400 and nothing said so. The status and the model are said, so
+    platform-api keeps them for the saved model only."""
+    words = f"messages: invalid request. key {EXAMPLE_KEY}"
+    failed = make_app(NamedChat(script=[InvalidRequest(words)])).post("/v1/tasks", json=card_body())
+    assert failed.headers[MODEL_CALLS_HEADER] == "failed 400 claude-sonnet-5-5"
+    assert EXAMPLE_KEY not in str(failed.headers) and "invalid" not in str(failed.headers)
+    # Without a model's name, nothing says which model failed, so nothing is said.
+    unnamed = make_app(ScriptedChat(script=[InvalidRequest(words)])).post(
+        "/v1/tasks", json=card_body()
+    )
+    assert MODEL_CALLS_HEADER not in unnamed.headers

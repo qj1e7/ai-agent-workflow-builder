@@ -7,7 +7,7 @@ from datetime import timedelta
 import pytest
 
 from platform_api.db import Database
-from platform_api.orchestration.agents import ModelAccess
+from platform_api.orchestration.agents import CallsFailed, ModelAccess
 from platform_api.orchestration.connections import Connections, ModelUse, model_entry
 from platform_api.orchestration.model_settings import SettingsState, StoredModel
 from tests.test_settings_http import ACTIVE, KEY
@@ -109,6 +109,46 @@ async def test_nobody_answering_shows_only_once_two_calls_in_a_row_agree(model: 
     await model.use.seen_calls(ACCESS, "unreachable")
     now = await model.now()
     assert (now.state, now.problem) == ("not_answering", "Anthropic is not answering.")
+
+
+async def test_calls_the_provider_fails_say_its_answer_once_two_agree_and_end_on_an_answer(
+    model: Model,
+):
+    """#476: every call answered 400, and Settings still said the model worked."""
+    failed = CallsFailed(400, ACCESS.model)
+    await model.use.seen_calls(ACCESS, "answered")
+    await model.use.seen_calls(ACCESS, failed)
+    assert (await model.now()).state == "working"
+    await model.use.seen_calls(ACCESS, failed)
+    now = await model.now()
+    assert (now.state, now.problem, now.fix) == (
+        "needs_attention",
+        "Anthropic answered 400 to the last call.",
+        "Connect again under Settings, AI model, and save to test it.",
+    )
+    assert now.last_ok_at is not None
+    assert [c.id for c in await model.connections.needing_attention()] == ["model"]
+    await model.use.seen_calls(ACCESS, "answered")
+    assert ((await model.now()).state, (await model.now()).problem) == ("working", None)
+
+
+@pytest.mark.parametrize("status", [429, 503])
+async def test_a_busy_or_broken_provider_is_not_working_right_now(model: Model, status: int):
+    for _ in range(2):
+        await model.use.seen_calls(ACCESS, CallsFailed(status, ACCESS.model))
+    now = await model.now()
+    assert (now.state, now.problem, now.fix) == (
+        "not_answering",
+        f"Anthropic answered {status} to the last call.",
+        "Nothing to change yet. Try again in a few minutes.",
+    )
+
+
+async def test_a_failed_call_with_another_model_changes_nothing(model: Model):
+    # The drafter calls its own model with the saved key, which says nothing of the saved model.
+    for _ in range(2):
+        await model.use.seen_calls(ACCESS, CallsFailed(400, "claude-sonnet-5-5"))
+    assert (await model.now()).state == "working"
 
 
 async def test_a_call_with_another_model_or_key_changes_nothing(model: Model):

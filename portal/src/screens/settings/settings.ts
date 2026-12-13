@@ -182,8 +182,10 @@ export function whenWords(at: string): string {
   return shortDateTime().format(new Date(at))
 }
 
-export function activeModelWords(active: ModelOut): string {
-  return `${keyEndingWords(active.key_hint)}. Saved by ${active.by_name} on ${shortDate().format(new Date(active.at))}. It answered the test in ${secondsWords(active.test_seconds)}.`
+/** The saved model's key and who saved it, and the test it passed then. While its calls fail, that test claims nothing about now, so it is left out (#476). */
+export function activeModelWords(active: ModelOut, failing = false): string {
+  const saved = `${keyEndingWords(active.key_hint)}. Saved by ${active.by_name} on ${shortDate().format(new Date(active.at))}.`
+  return failing ? saved : `${saved} It answered the test in ${secondsWords(active.test_seconds)}.`
 }
 
 export function secondsWords(seconds: number): string {
