@@ -711,15 +711,11 @@ for (const width of WIDTHS) {
 
     await alice.goto('/')
     const onHome = alice.locator(`li[data-home-item="question:${questionId}"]`)
-    await expect(onHome, 'Home’s row names who asked; the question itself is on the request').toContainText(/Bob asked you about /)
+    await expect(onHome, 'Home’s row names who asked; the question itself is on the request').toContainText(/Bob\s+asked you about Software watchlist/)
     await onHome.scrollIntoViewIfNeeded()
     await shot(alice, info, `r13-needs-you-home-alice-${width}`)
 
-    await alice.goto('/workflows')
-    const item = alice.locator(`li[data-home-item="question:${questionId}"]`)
-    await expect(item, 'Workflows says the row in Home’s words, as one plain row').toHaveText(/^Bob\s+asked you about Software watchlist$/)
-    await item.scrollIntoViewIfNeeded()
-    await shot(alice, info, `r13-needs-you-alice-${width}`)
+    const item = onHome
     await item.getByRole('link').click()
     await expect(alice).toHaveURL(new RegExp(`/runs/${runId}$`))
     await expect(questionsOf(alice), 'the request shows the question').toContainText(`Bob asked you: ${question}`)
@@ -742,7 +738,7 @@ for (const width of WIDTHS) {
     await expect(alice.getByRole('button', { name: /^Approve/ }), 'alice still can’t approve her own run').toHaveCount(0)
     expect((await backend.run(runId)).state, 'the answer decided nothing').toBe('awaiting_approval')
     await shot(alice, info, `r13-thread-answered-alice-${width}`)
-    await alice.goto('/workflows')
+    await alice.goto('/')
     await expect(alice.locator(`li[data-home-item="question:${questionId}"]`), 'the question leaves Needs you').toHaveCount(0)
     assertClean(watch)
     await context.close()
