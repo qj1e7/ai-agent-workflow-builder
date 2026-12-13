@@ -1,5 +1,5 @@
 ---
-status: accepted
+status: accepted, amended by ADR 0031
 ---
 
 # Keep the activity log in PostgreSQL behind a port until we pick the NoSQL store
