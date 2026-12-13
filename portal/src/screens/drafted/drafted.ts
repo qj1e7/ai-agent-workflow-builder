@@ -93,7 +93,7 @@ export function draftedRowWords(item: DraftedItemView, now: Date): { readonly na
 /** An older revision's card settles into this one line, so only the newest card asks anything. */
 export const settledWords = (revision: number, newest: number): string => `${revisionWords(revision)}. ${revisionWords(newest)} is below.`
 
-export const IN_N8N_WORDS = 'Open in the sandbox editor, with practice keys only.'
+export const IN_N8N_WORDS = 'Open in n8n, with practice keys only.'
 /** The page draws the revision its deploy moved. A newer one waits on its card, whose Deploy to live puts it into the same workflow (W16h A1). */
 export const newerRevisionWords = (revision: number): string => `Revision ${String(revision)} is newer than this page. Deploy it from its card.`
 export const OPEN_THE_DRAFT = 'Open the draft'
@@ -101,6 +101,8 @@ export const inN8nByWords = (name: string): string => `${name} has it open in th
 
 export const EDIT_IN_SANDBOX = 'Edit in the sandbox'
 export const DONE_IN_SANDBOX = 'Done in the sandbox'
+/** The one button on a draft open in the sandbox: it reads the copy back (ADR 0066, amended 13 Dec 2026, point 6). */
+export const DONE = 'Done in n8n'
 export const STOP_EDITING = 'Stop editing'
 export const SURE_STOP_EDITING = 'Stop editing? What you changed in the sandbox isn’t kept.'
 
@@ -153,7 +155,8 @@ export const sandboxTryAgain = (view: Pick<DraftedWorkflowView, 'sandbox' | 'why
 export function inN8nWords(view: Pick<DraftedWorkflowView, 'state' | 'in_n8n'>): string | null {
   const held = view.in_n8n
   if (held === null || view.state !== 'draft') return null
-  return held.editor_url === null ? inN8nByWords(held.by_name) : IN_N8N_WORDS
+  if (held.editor_url === null) return inN8nByWords(held.by_name)
+  return held.by_name ? `${held.by_name} has it open in n8n, with practice keys only.` : IN_N8N_WORDS
 }
 
 /** The setting the server asks now, or null. */

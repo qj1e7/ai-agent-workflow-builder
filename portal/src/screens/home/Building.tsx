@@ -1,5 +1,4 @@
 import { useEffect, useRef, useState, type ComponentProps, type ReactNode } from 'react'
-import { useNavigate } from 'react-router'
 import { useDeployPlanner, usePlannerDeploy } from '../../api/draftedQueries'
 import { useUseCase } from '../../api/queries'
 import { useSetUp, useUseCaseSimulateAgain, useUseCaseSimulation, type SetUp } from '../../api/workflowQueries'
@@ -15,8 +14,7 @@ import { useShownInPanel } from '../../ui/sidePanel'
 import { CheckLines } from '../drafted/ChecksBeforeDeploy'
 import { deployLines, deployWords, type DeployLine } from '../drafted/drafted'
 import { useSend } from '../drafted/SendDraft'
-import { CHECK_AGAIN } from '../drafted/send'
-import { changePath } from './edit'
+import { CHECK_AGAIN, PLATFORM_TEAM_FIXES } from '../drafted/send'
 import { TestAgainButton } from './HomeItem'
 import { RunLine } from '../run/RunLine'
 import { emptyModel, stationsOf } from '../run/runModel'
@@ -127,7 +125,6 @@ export function Building({ useCaseId, title, parts, newAgents, draftKept }: Buil
   const deploy = useDeployPlanner(useCaseId)
   const practice = useUseCaseSimulation(useCaseId)
   const simulateAgain = useUseCaseSimulateAgain(useCaseId)
-  const navigate = useNavigate()
   const main = useMainButton()
 
   const log = setUp?.created.build_log ?? []
@@ -147,14 +144,16 @@ export function Building({ useCaseId, title, parts, newAgents, draftKept }: Buil
     start: simulation?.can_try_again && practice.data ? () => simulateAgain.mutateAsync(practice.data.version) : null,
     read: () => practice.refetch().then((read) => read.data?.simulation),
     deploy: () => deploy.mutateAsync(drawn),
-    // A Planner layout of our blocks is never refined (ADR 0054, section 7), so a failed check offers Change.
+    // A Planner layout of our blocks is never refined (ADR 0054, section 7), so a failed check has no button, and the line says who fixes it.
     fix: null,
-    change: () => void navigate(changePath(useCaseId)),
+    change: null,
+    noFix: { button: null, words: PLATFORM_TEAM_FIXES },
     variant: main,
     disabled: drawn === null,
   })
   // The deploy's own check on the real systems stopped: Check again, with no new approval, for 7 days (ADR 0061, amended 6 Dec 2026). After that the card is sent again.
-  const checkAgain = stage.kind === 'stopped' && useCase !== undefined && (useCase.test_run_refused ?? null) === null
+  const passed = stage.kind === 'stopped' && useCase !== undefined ? (useCase.test_run_passed ?? null) : null
+  const checkAgain = stage.kind === 'stopped' && useCase !== undefined && (useCase.test_run_refused ?? null) === null && passed === null
   const more = useRef<HTMLButtonElement>(null)
   const press = checkAgain ? (
     <TestAgainButton useCaseId={useCaseId} label={CHECK_AGAIN} primary={main === 'primary'} describedBy="" />
@@ -194,7 +193,7 @@ export function Building({ useCaseId, title, parts, newAgents, draftKept }: Buil
       break
     case 'stopped':
     case 'declined':
-      status = <span className={styles['bad']}>{send.line ?? said}</span>
+      status = <span className={passed === null ? styles['bad'] : undefined}>{send.line ?? passed ?? said}</span>
       actions = canDeploy ? press : undefined
       break
     case 'on':

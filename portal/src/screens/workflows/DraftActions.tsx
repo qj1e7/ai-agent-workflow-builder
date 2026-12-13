@@ -2,14 +2,12 @@ import { useId, useState, type ReactNode } from 'react'
 import { useDeployDrafted, useDeployPlanner, useDrafted, usePlannerDeploy, useRefine, useSimulateAgain } from '../../api/draftedQueries'
 import type { UseCaseView } from '../../api/types'
 import { useUseCaseSimulateAgain, useUseCaseSimulation } from '../../api/workflowQueries'
-import { useNavigate } from 'react-router'
 import type { MenuItem } from '../../ui/ActionMenu'
 import { ButtonLink } from '../../ui/Button'
 import { EditInN8n, InN8nActions } from '../drafted/DraftedCard'
-import { deployWords, draftedPath, IN_N8N_WORDS, newerRevisionWords, OPEN_THE_DRAFT } from '../drafted/drafted'
+import { deployWords, draftedPath, IN_N8N_WORDS, inN8nWords, newerRevisionWords, OPEN_THE_DRAFT } from '../drafted/drafted'
 import { useSend } from '../drafted/SendDraft'
-import { CHECK_AGAIN } from '../drafted/send'
-import { changePath } from '../home/edit'
+import { ASK_N8N_ACCESS, CHECK_AGAIN, PLATFORM_TEAM_FIXES } from '../drafted/send'
 import { TestAgainButton } from '../home/HomeItem'
 import type { Viewer } from './workflow'
 import styles from './Workflows.module.css'
@@ -61,7 +59,6 @@ export function useDraft(useCase: UseCaseView, viewer: Viewer): Draft | null {
   const simulateLayout = useUseCaseSimulateAgain(useCase.use_case_id)
   const planner = usePlannerDeploy(useCase.use_case_id, isDraft && !useCase.drafted_id).data
   const layoutPractice = useUseCaseSimulation(isDraft && !useCase.drafted_id ? useCase.use_case_id : '')
-  const navigate = useNavigate()
   const [problem, setProblem] = useState<string | null>(null)
   const wordsId = useId()
   const viaDrafted = Boolean(useCase.drafted_id)
@@ -83,7 +80,10 @@ export function useDraft(useCase: UseCaseView, viewer: Viewer): Draft | null {
     deploy: () =>
       viaDrafted && drafted ? deployDrafted.mutateAsync({ revision: drafted.revision, digest: useCase.digest ?? null }) : deployPlanner.mutateAsync(useCase.digest ?? null),
     fix: offered && drafted ? () => refine.mutateAsync(drafted.revision) : null,
-    change: () => void navigate(changePath(useCase.use_case_id)),
+    // A failed check here is fixed in n8n where this person may open the copy, else by whoever can (ADR 0066, amended 13 Dec 2026, point 1).
+    // The page's Change only changes the schedule, so it is no way to fix a step.
+    change: null,
+    noFix: { button: null, words: !viaDrafted ? PLATFORM_TEAM_FIXES : drafted?.can_edit_in_n8n ? '' : ASK_N8N_ACCESS },
     describedBy: wordsId,
   })
   if (useCase.state !== 'draft' || !viewer.operator || useCase.start_refused) return null
@@ -93,7 +93,8 @@ export function useDraft(useCase: UseCaseView, viewer: Viewer): Draft | null {
 
   const refused = useCase.test_run_refused ?? null
   const passed = failed ? (useCase.test_run_passed ?? null) : null
-  const checkAgain = failed && refused === null
+  // A pass puts nothing live: the draft stays a Draft and its button is Send for approval again (ADR 0066, amended 13 Dec 2026, point 2).
+  const checkAgain = failed && refused === null && passed === null
   const problems = (
     problem || send.problem ? (
       <p className={styles['problem']} role="alert">
@@ -102,7 +103,7 @@ export function useDraft(useCase: UseCaseView, viewer: Viewer): Draft | null {
     ) : null
   )
   if (drafted && viaDrafted && drafted.state === 'draft' && drafted.in_n8n) {
-    return { words: IN_N8N_WORDS, wordsId, buttons: <InN8nActions view={drafted} onProblem={setProblem} />, problem: problems, anyway: null, changeIsButton: false }
+    return { words: inN8nWords(drafted) ?? IN_N8N_WORDS, wordsId, buttons: <InN8nActions view={drafted} onProblem={setProblem} />, problem: problems, anyway: null, changeIsButton: false }
   }
   const moved = drafted && viaDrafted ? (drafted.moved_revision ?? null) : null
   if (drafted && moved !== null && drafted.revision !== moved) {

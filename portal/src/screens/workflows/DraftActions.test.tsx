@@ -77,11 +77,10 @@ describe('a draft on its page and in the panel', () => {
       expect(buttons(draw(DRAFT, ALICE, ready, withPractice({ ...sim, state: 'unavailable', cases: [], tried: 0, passed: 0, not_tried: [] })))).toEqual(['Send for approval'])
     })
 
-    it('is Change when a case failed and nothing is sent, with the failed line leading and the one main button', () => {
+    it('has no button when a case failed on a Planner layout of our blocks, and the line says the platform team must fix it (amended 13 Dec, point 1)', () => {
       const html = draw(DRAFT, ALICE, ready, withPractice(sim))
-      expect(buttons(html)).toEqual(['Change'])
-      expect(text(html)).toMatch(/^Check failed at [^.]+\./)
-      expect(primaries(html)).toBe(1)
+      expect(buttons(html), 'Change only changes the schedule, so it is no way to fix a step').toEqual([])
+      expect(text(html)).toMatch(/^Check failed at [^.]+\. The platform team needs to fix it\./)
     })
 
     it('is Try again when the practice copies didn’t answer, so nothing was tried and nothing is sent', () => {
@@ -91,9 +90,9 @@ describe('a draft on its page and in the panel', () => {
       expect(text(html)).toContain('The practice copies didn’t answer, so nothing was tried.')
     })
 
-    it('is Deploy to live while approval is off, and a failed case still leaves Change', () => {
+    it('is Deploy to live while approval is off, and a failed case leaves no button', () => {
       expect(buttons(draw(DRAFT, ALICE, approvalOff, withPractice(clear)))).toEqual(['Deploy to live'])
-      expect(buttons(draw(DRAFT, ALICE, approvalOff, withPractice(sim)))).toEqual(['Change'])
+      expect(buttons(draw(DRAFT, ALICE, approvalOff, withPractice(sim)))).toEqual([])
     })
 
     it('gives no one but an Operator a button', () => {
@@ -119,10 +118,15 @@ describe('a draft on its page and in the panel', () => {
     }
   })
 
-  it('says a passed check puts nothing live, in place of the failed deploy’s words, and keeps Check again', () => {
+  it('keeps Check again while the deploy’s check failed and has not passed', () => {
+    expect(buttons(draw({ ...DRAFT, test_run_refused: null, test_run_passed: null }, ALICE, testFailed))).toEqual(['Check again'])
+  })
+
+  it('says a passed check puts nothing live, in place of the failed deploy’s words, and the button is Send for approval again (amended 13 Dec, point 2)', () => {
     const passed = 'Check passed. Deploy to live puts it live.'
     const html = draw({ ...DRAFT, test_run_refused: null, test_run_passed: passed }, ALICE, testFailed)
-    expect(buttons(html)).toEqual(['Check again'])
+    expect(buttons(html)).toEqual(['Send for approval'])
+    expect(buttons(draw({ ...DRAFT, test_run_refused: null, test_run_passed: passed }, ALICE, { ...testFailed, approval_off: true }))).toEqual(['Deploy to live'])
     expect(text(html)).toContain(passed)
     expect(text(html)).not.toContain('didn’t pass')
   })

@@ -839,16 +839,15 @@ describe('the set-up card tried on practice copies (ADR 0054)', () => {
       expect(text(html)).toContain('Practice copies aren’t set up here.')
     })
 
-    it('is Change, with Send anyway in More and the line leading, when a case failed', () => {
+    it('has no Change when a case failed, only Send anyway in More, and the line says the platform team must fix it (amended 13 Dec, point 1)', () => {
       const html = building({ simulation: tried(DONE) })
-      expect(buttons(html)).toEqual(['Change', 'More'])
-      expect(text(html)).toMatch(/Check failed at [^.]+\./)
-      expect(html.match(/class="[^"]*_primary_[^"]*"/g)?.length).toBe(1)
+      expect(buttons(html)).toEqual(['More'])
+      expect(text(html)).toMatch(/Check failed at [^.]+\. The platform team needs to fix it\./)
     })
 
-    it('is Deploy to live while approval is off, and a failed case leaves Change with Deploy anyway in More', () => {
+    it('is Deploy to live while approval is off, and a failed case leaves only Deploy anyway in More', () => {
       expect(buttons(building({ planner: view(approvalOff), simulation: tried(clear) }))).toEqual(['Deploy to live'])
-      expect(buttons(building({ planner: view(approvalOff), simulation: tried(DONE) }))).toEqual(['Change', 'More'])
+      expect(buttons(building({ planner: view(approvalOff), simulation: tried(DONE) }))).toEqual(['More'])
     })
   })
 })

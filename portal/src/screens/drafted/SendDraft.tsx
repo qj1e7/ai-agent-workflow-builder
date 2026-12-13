@@ -17,6 +17,11 @@ export interface SendWay {
   readonly fix: (() => Promise<unknown>) | null
   /** Null where nothing can be changed from here, so no dead button is drawn. */
   readonly change: (() => void) | null
+  /**
+   * Where a failed check has no fix and no Change that does anything (a live workflow's page, a Planner layout): the button to open the
+   * copy in n8n, or null for none, and the words on who can help (ADR 0066, amended 13 Dec 2026, point 1). Ignored where `change` is set.
+   */
+  readonly noFix?: { readonly button: ReactNode; readonly words: string }
   readonly variant?: 'primary' | 'secondary'
   /** The one button waits, as the set-up card does until it knows the version it drew. */
   readonly disabled?: boolean
@@ -93,7 +98,9 @@ export function useSend(way: SendWay): Send {
         <Button {...common} onClick={change}>
           {CHANGE}
         </Button>
-      ) : null
+      ) : (
+        (way.noFix?.button ?? null)
+      )
     } else if (kind === 'again') {
       button = (
         <Button {...common} loading={phase !== 'idle'} onClick={() => press(false)}>
@@ -108,7 +115,8 @@ export function useSend(way: SendWay): Send {
       )
     }
   }
-  const line = phase === 'checking' ? CHECKING : sent !== null ? sent : stopped ? check.line : null
+  const why = stopped && kind === 'change' && way.change === null ? (way.noFix?.words ?? '') : ''
+  const line = phase === 'checking' ? CHECKING : sent !== null ? sent : stopped ? [check.line, why].filter(Boolean).join(' ') : null
   return {
     line,
     working: phase !== 'idle',

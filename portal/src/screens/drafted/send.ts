@@ -138,3 +138,7 @@ export async function trySend(deps: SendDeps): Promise<Sent> {
   const answer = await deps.deploy()
   return { check, sent: true, live: isLive(answer) }
 }
+
+/** What a failed check says when nothing here can fix it: a Planner layout of our blocks is the platform team's to fix (ADR 0054), and a draft this person can't open in n8n is for someone who can. */
+export const PLATFORM_TEAM_FIXES = 'The platform team needs to fix it.'
+export const ASK_N8N_ACCESS = 'Someone with n8n access can fix it.'
