@@ -1,5 +1,5 @@
 ---
-status: accepted
+status: accepted, amended by ADR 0066
 ---
 
 # Simulation mode tries each workflow on mock systems in a separate n8n, before the real test run
