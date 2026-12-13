@@ -1069,6 +1069,7 @@ describe('the workflow page with a sandbox n8n', () => {
     expect(text(mainOf(html))).toContain('Waiting for an Approver. Version 1 keeps running until an Approver says yes.')
     expect(mainOf(html)).toContain('href="/deploy-approvals/apr_01JCHANGERELEASE"')
     expect(text(mainOf(html))).toContain('See what changed')
+    expect(text(mainOf(html)), 'the change banner says it waits, so the status line does not say it again').not.toContain('A change waits for approval.')
     expect(buttons(html)).not.toContain(MAKE)
     expect(buttons(html)).not.toContain('Deploy to live')
     expect(mainOf(html)).not.toContain('data-held')
