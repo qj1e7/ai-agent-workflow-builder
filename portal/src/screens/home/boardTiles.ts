@@ -3,7 +3,7 @@ import type { StepDraw } from '../../ui/StepLine'
 import { emptyModel, foldWire, stationsOf } from '../run/runModel'
 import { planOf } from '../run/useRunStory'
 import { triggerWords, type NameOf } from '../run/words'
-import { nextRunWords, statusOf } from '../workflows/workflow'
+import { nextRunWords } from '../workflows/workflow'
 
 /**
  * How many tiles Home's board draws: two rows of three. Each tile reads its last run from the run's own events, so the board asks for
@@ -34,7 +34,7 @@ const SENT: ReadonlySet<DraftedItemView['state']> = new Set(['waiting', 'deployi
 
 /** The person's workflows, the ones that need them first, then as the platform lists them, then their drafted workflows sent for approval. */
 export function boardOf(useCases: readonly UseCaseView[], now: Date, drafted: readonly DraftedItemView[] = []): Board {
-  const needs = (useCase: UseCaseView) => (statusOf(useCase).four === 'needs' ? 0 : 1)
+  const needs = (useCase: UseCaseView) => (useCase.needs_you ? 0 : 1)
   const sorted = useCases.map((useCase, index) => ({ useCase, index })).sort((a, b) => needs(a.useCase) - needs(b.useCase) || a.index - b.index)
   const tiles = sorted.slice(0, BOARD_SHOWN).map(({ useCase }): Tile => ({ useCase, next: useCase.state === 'on' ? nextRunWords(useCase, now) : null, lastRunId: useCase.last_run?.run_id ?? null }))
   const sent = drafted.filter((item) => SENT.has(item.state))

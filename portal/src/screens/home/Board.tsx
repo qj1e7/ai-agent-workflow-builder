@@ -60,7 +60,7 @@ function WorkflowTile({ tile, steps, now, nameOf }: TileProps) {
 function DraftedTile({ item, now }: { item: DraftedItemView; now: Date }) {
   const ids = useId()
   const { name, sub } = draftedRowWords(item, now)
-  const pill = draftedPill(item.state, item.in_n8n)
+  const pill = draftedPill(item.state)
   return (
     <li className={styles['cell']} data-drafted-id={item.drafted_id}>
       <Link to={draftedPath(item.drafted_id)} className={styles['tile']} aria-labelledby={`${ids}-name`} aria-describedby={`${ids}-meta`}>

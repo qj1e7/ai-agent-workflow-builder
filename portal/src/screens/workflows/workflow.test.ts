@@ -46,6 +46,8 @@ import {
   changeWords,
   heldNote,
   lifeWords,
+  lastRunLine,
+  lastRunParts,
   lastRunWords,
   nextRunOf,
   lineWhen,
@@ -93,6 +95,7 @@ import {
 import { needsFix } from './n8nChange'
 import { sandboxOf } from './sandboxChange'
 import { statusPill } from './Status'
+import { STATE_LABEL } from './stateWords'
 import { runPill, stageWords } from '../run/words'
 
 const WATCHLIST = watchlistUseCase as UseCaseView
@@ -133,9 +136,9 @@ const AN_OPERATOR_PUTS_IT_BACK = 'An Operator can put back the approved version.
 
 describe('the status words', () => {
   it('say whether a workflow is on or paused', () => {
-    expect(lifeWords('on')).toBe('On')
-    expect(lifeWords('paused')).toBe('Paused')
-    expect(lifeWords('draft'), 'a workflow set up but not turned on never reads On').toBe('Draft')
+    expect(lifeWords('on')).toBe('on')
+    expect(lifeWords('paused')).toBe('paused')
+    expect(lifeWords('draft'), 'a workflow set up but not turned on never reads on').toBe('draft')
   })
 
   it('read a run as the same stage words the row and the banner use', () => {
@@ -241,39 +244,39 @@ describe('a workflow row’s line', () => {
     expect(words({ state: 'failed', declined_by: null, at: '2026-10-26T01:41:00Z', reason: 'AgentError', stop: { at: '2026-11-04T00:00:00Z', what_happened: AGENT_STOPPED } })).toBe('Today 8:00: An agent could not finish its work')
   })
 
-  it('shows four states only: On, Paused, Draft and Needs you, and the run results stay in Recent runs', () => {
+  it('shows four states only: Draft, Waiting for approval, Live and Paused, and the run results stay in Recent runs', () => {
     const UC = { state: 'on', last_run: null } as Pick<UseCaseView, 'state' | 'last_run'>
-    const say = (state: LastRun['state'], change: Partial<LastRun> = {}) => statusOf({ ...UC, last_run: { ...LAST, state, ...change } })
-    expect(say('failed'), 'a stopped run the platform does not list is only a note').toEqual({ four: 'on', label: 'On · last run stopped', tone: 'ok' })
-    expect(say('lost')).toEqual({ four: 'on', label: 'On', tone: undefined })
-    expect(say('awaiting_approval', { you_can_decide: false })).toEqual({ four: 'on', label: 'On · waiting for approval', tone: 'wait' })
-    expect(say('working')).toEqual({ four: 'on', label: 'On', tone: undefined })
-    for (const state of ['rejected', 'succeeded', 'skipped', 'expired'] as const) expect(say(state), state).toEqual({ four: 'on', label: 'On', tone: undefined })
-    expect(statusOf({ ...UC, state: 'draft' })).toEqual({ four: 'draft', label: 'Draft', tone: undefined })
-    expect(statusOf({ ...UC, state: 'paused' })).toEqual({ four: 'paused', label: 'Paused', tone: undefined })
-    const words = ['Done', 'Nothing new', 'Declined', 'Skipped', 'Stopped', 'Needs a fix', 'Waiting for approval', 'Held']
-    for (const state of ['rejected', 'succeeded', 'skipped', 'expired', 'failed', 'lost', 'awaiting_approval', 'working'] as const) expect(words, state).not.toContain(say(state).label)
+    const say = (state: LastRun['state'], change: Partial<LastRun> = {}) => statusOf({ ...UC, last_run: { ...LAST, state, ...change } } as Pick<UseCaseView, 'state'>)
+    const live = { state: 'live', label: 'Live', tone: undefined }
+    for (const state of ['failed', 'lost', 'awaiting_approval', 'working', 'rejected', 'succeeded', 'skipped', 'expired'] as const) expect(say(state), `${state} is said on the last-run line, not in the state`).toEqual(live)
+    expect(statusOf({ ...UC, state: 'draft' })).toEqual({ state: 'draft', label: 'Draft', tone: undefined })
+    expect(statusOf({ ...UC, state: 'paused' })).toEqual({ state: 'paused', label: 'Paused', tone: undefined })
+    expect(Object.values(STATE_LABEL)).toEqual(['Draft', 'Waiting for approval', 'Live', 'Paused'])
+  })
+
+  it('reads Live for a live workflow whose last run stopped, and the last-run line still says it stopped', () => {
+    const useCase = { state: 'on', last_run: { ...LAST, state: 'failed', reason: 'AgentError', stop: { at: '2026-11-04T00:00:00Z', what_happened: AGENT_STOPPED } } } as Pick<UseCaseView, 'state' | 'last_run'>
+    expect(statusOf(useCase).label).toBe('Live')
+    expect(lastRunLine(useCase, new Date('2026-11-04T01:00:00Z'), nameOf)).toContain('an agent could not finish its work')
+    expect(lastRunParts(useCase, new Date('2026-11-04T01:00:00Z'), nameOf)).toMatchObject({ stopped: true })
+  })
+
+  it('reads Live while a run waits at an Ask an Approver step, and the last-run line says it waits', () => {
+    const useCase = { state: 'on', last_run: { ...LAST, state: 'awaiting_approval' } } as Pick<UseCaseView, 'state' | 'last_run'>
+    expect(statusOf(useCase).label).toBe('Live')
+    expect(lastRunLine(useCase, new Date('2026-11-04T01:00:00Z'), nameOf)).toContain('waiting for approval')
   })
 
   it('reads Waiting for approval on a draft whose Deploy to live waits for an Approver, as its drafted card and approval page say it (walk, 12 Dec 2026)', () => {
     const DRAFT = { state: 'draft', last_run: null } as Pick<UseCaseView, 'state' | 'last_run'>
-    expect(statusOf({ ...DRAFT, deploy_waiting: true })).toEqual({ four: 'draft', label: draftedPill('waiting').label, tone: 'wait' })
+    expect(statusOf({ ...DRAFT, deploy_waiting: true })).toEqual({ state: 'waiting', label: draftedPill('waiting').label, tone: 'wait' })
     expect(draftedPill('waiting').label).toBe('Waiting for approval')
-    expect(statusOf({ ...DRAFT, deploy_waiting: false })).toEqual({ four: 'draft', label: 'Draft', tone: undefined })
-    expect(statusOf({ ...DRAFT, deploy_waiting: true, needs_you: 'approval' }).label, 'Needs you leads, as on any workflow').toBe('Needs you')
+    expect(statusOf({ ...DRAFT, deploy_waiting: false })).toEqual({ state: 'draft', label: 'Draft', tone: undefined })
   })
 
-  it('reads Needs you exactly when the platform lists the workflow in this person’s Needs you, whatever its state or grade', () => {
+  it('never reads Needs you: that is a field Home sorts by, not a state', () => {
     const base = { state: 'on', last_run: null } as Pick<UseCaseView, 'state' | 'last_run'>
-    for (const reason of ['approval', 'stopped', 'declined', 'question', 'fix'] as const) {
-      for (const state of ['on', 'paused', 'draft'] as const) expect(statusOf({ ...base, state, needs_you: reason }).four, `${reason} ${state}`).toBe('needs')
-    }
-    expect(statusOf({ ...base, needs_you: 'approval' }).tone).toBe('wait')
-    expect(statusOf({ ...base, needs_you: 'stopped' }).tone).toBe('bad')
-    expect(statusOf({ ...base, needs_you: 'fix' }), 'a workflow that can’t run: Home has a row for it').toEqual({ four: 'needs', label: 'Needs you', tone: 'bad' })
-    expect(statusOf({ ...base, needs_you: null }).four, 'no row in Home, so On').toBe('on')
-    expect(statusOf({ ...base, last_run: { ...LAST, state: 'failed' }, needs_you: null }).four, 'Carol’s workflow: a stopped run that is not hers').toBe('on')
-    expect(statusOf({ ...base, last_run: { ...LAST, state: 'failed' } }).four, 'no Needs you from the platform').toBe('on')
+    for (const state of ['on', 'paused', 'draft', 'changed_outside'] as const) expect(statusOf({ ...base, state, needs_you: 'stopped' } as Pick<UseCaseView, 'state'>).label, state).not.toBe('Needs you')
   })
 })
 
@@ -564,12 +567,13 @@ describe('the rows of the list', () => {
     expect(rowsOf(useCasesFor(ALICE), ALICE, 'all', '', new Set(['run_bugs'])).map((row) => row.action)).toEqual([null, null, null])
   })
 
-  it('filter to what needs the person and what is paused', () => {
-    expect(ids(rowsOf(useCasesFor(ALICE), ALICE, 'needs', ''))).toEqual(['uc_bugs'])
-    expect(ids(rowsOf(useCasesFor(CAROL), CAROL, 'needs', '')), 'Carol is an Operator but the run is not hers').toEqual([])
-    expect(ids(rowsOf(useCasesFor(BOB), BOB, 'needs', '')), 'an Approver cannot open a stopped run').not.toContain('uc_bugs')
-    expect(ids(rowsOf(useCasesFor(BOB), BOB, 'on', ''))).toContain('uc_bugs')
+  it('filter by the state, whoever asks', () => {
+    expect(ids(rowsOf(useCasesFor(ALICE), ALICE, 'live', ''))).toContain('uc_bugs')
+    expect(ids(rowsOf(useCasesFor(BOB), BOB, 'live', ''))).toContain('uc_bugs')
+    expect(ids(rowsOf(useCasesFor(CAROL), CAROL, 'live', ''))).toContain('uc_bugs')
     expect(ids(rowsOf(useCasesFor(BOB), BOB, 'paused', ''))).toEqual(['uc_nudge'])
+    expect(ids(rowsOf(useCasesFor(BOB), BOB, 'draft', ''))).toEqual([])
+    expect(ids(rowsOf(useCasesFor(BOB), BOB, 'waiting', ''))).toEqual([])
   })
 
   it('find a workflow by words in its name or what it does, in any case', () => {
@@ -917,26 +921,26 @@ describe('the status banner', () => {
 
   /** Every state a run can end its stage in, with the workflow's pill and banner the page draws for it. They must say the same state. */
   const EVERY_STATE: Record<LastRun['state'], { readonly pill: string; readonly banner: string; readonly tone: string; readonly opens: boolean }> = {
-    awaiting_approval: { pill: 'On · waiting for approval', banner: 'Waiting for approval.', tone: 'wait', opens: true },
-    failed: { pill: 'Needs you', banner: 'Stopped today at 8:00. An agent could not finish its work.', tone: 'bad', opens: true },
-    lost: { pill: 'On', banner: 'Lost today at 8:00. Approved, but the run stopped before it could make the change. Nothing was written.', tone: 'bad', opens: true },
-    expired: { pill: 'On', banner: 'On. Next run Mon 9 Nov, 9:00.', tone: 'ok', opens: false },
-    skipped: { pill: 'On', banner: 'On. Next run Mon 9 Nov, 9:00.', tone: 'ok', opens: false },
-    rejected: { pill: 'On', banner: 'On. Next run Mon 9 Nov, 9:00.', tone: 'ok', opens: false },
-    succeeded: { pill: 'On', banner: 'On. Next run Mon 9 Nov, 9:00.', tone: 'ok', opens: false },
-    pending: { pill: 'On', banner: 'Running now.', tone: 'new', opens: true },
-    working: { pill: 'On', banner: 'Running now.', tone: 'new', opens: true },
-    proposed: { pill: 'On', banner: 'Running now.', tone: 'new', opens: true },
-    acting: { pill: 'On', banner: 'Creating the tickets now.', tone: 'new', opens: true },
+    awaiting_approval: { pill: 'Live', banner: 'Waiting for approval.', tone: 'wait', opens: true },
+    failed: { pill: 'Live', banner: 'Stopped today at 8:00. An agent could not finish its work.', tone: 'bad', opens: true },
+    lost: { pill: 'Live', banner: 'Lost today at 8:00. Approved, but the run stopped before it could make the change. Nothing was written.', tone: 'bad', opens: true },
+    expired: { pill: 'Live', banner: 'On. Next run Mon 9 Nov, 9:00.', tone: 'ok', opens: false },
+    skipped: { pill: 'Live', banner: 'On. Next run Mon 9 Nov, 9:00.', tone: 'ok', opens: false },
+    rejected: { pill: 'Live', banner: 'On. Next run Mon 9 Nov, 9:00.', tone: 'ok', opens: false },
+    succeeded: { pill: 'Live', banner: 'On. Next run Mon 9 Nov, 9:00.', tone: 'ok', opens: false },
+    pending: { pill: 'Live', banner: 'Running now.', tone: 'new', opens: true },
+    working: { pill: 'Live', banner: 'Running now.', tone: 'new', opens: true },
+    proposed: { pill: 'Live', banner: 'Running now.', tone: 'new', opens: true },
+    acting: { pill: 'Live', banner: 'Creating the tickets now.', tone: 'new', opens: true },
   }
 
   it.each(Object.entries(EVERY_STATE))('gives a %s run the pill and the banner that say the same state', (state, want) => {
     const stopped = state === 'failed'
     const useCase = withLast({ state: state as LastRun['state'], you_can_open: stopped, at: '2026-11-04T00:00:00Z', reason: stopped ? 'AgentError' : null, stop: stopped ? { at: '2026-11-04T00:00:00Z', what_happened: AGENT_STOPPED } : null })
-    const pill = statusOf({ ...useCase, needs_you: stopped ? 'stopped' : null }).label
+    const pill = statusOf(useCase).label
     const banner = bannerOf(facts({ useCase }))
     expect({ pill, banner: banner.text, tone: banner.tone, opens: banner.action?.kind === 'open' }).toEqual(want)
-    expect(['On', 'Needs you'].includes(pill) || pill.startsWith('On · '), 'the pill is one of the four').toBe(true)
+    expect(Object.values(STATE_LABEL), 'the pill is one of the four').toContain(pill)
   })
 })
 
@@ -1104,12 +1108,11 @@ describe('a workflow changed outside the platform (ADR 0058, decision 5)', () =>
   const APPROVER: Viewer = { id: 'bob', operator: false, approver: true }
   const facts = { now: new Date('2026-12-03T09:00:00+08:00'), nameOf: (id: string) => id }
 
-  it('never reads Paused, since nobody paused it: Needs you for the Operator it needs, Turned off for anyone else', () => {
-    expect(statusOf({ ...DRIFTED, needs_you: 'fix' })).toEqual({ four: 'needs', label: 'Needs you', tone: 'bad' })
-    expect(statusOf({ ...DRIFTED, needs_you: null })).toEqual({ four: 'paused', label: 'Turned off', tone: 'bad' })
-    expect(statusPill({ ...DRIFTED, needs_you: null })).toEqual({ label: 'Turned off', tone: 'bad' })
-    expect(statusPill({ ...DRIFTED, state: 'paused', needs_you: null })).toEqual({ label: 'Paused', tone: 'off' })
-    expect(lifeWords('changed_outside')).toBe('Turned off')
+  it('reads Paused in the bad tone, since the platform turned it off, and its list row and page say why', () => {
+    expect(statusOf(DRIFTED)).toEqual({ state: 'paused', label: 'Paused', tone: 'bad' })
+    expect(statusPill(DRIFTED)).toEqual({ label: 'Paused', tone: 'bad' })
+    expect(statusPill({ ...DRIFTED, state: 'paused' })).toEqual({ label: 'Paused', tone: 'off' })
+    expect(lifeWords('changed_outside')).toBe('turned off')
     expect(nextRunOf(DRIFTED)).toBeNull()
     expect(nextRunWords(DRIFTED, facts.now)).toBe('Not running')
   })

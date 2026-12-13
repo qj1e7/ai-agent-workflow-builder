@@ -26,6 +26,7 @@ import { usePagedNeeds } from '../home/usePagedNeeds'
 import { useArrivalScroll } from './arrival'
 import { BuildInSandbox } from './BuildInSandbox'
 import { StatusPills } from './Status'
+import { STATE_LABEL } from './stateWords'
 import { RequestView } from './RequestView'
 import { REQUEST_PARAM } from './requests'
 import { FollowingSection } from './Sections'
@@ -82,6 +83,9 @@ const Label = ({ children }: { children: string }) => (
   <span className={styles['cellLabel']}>{children}</span>
 )
 
+/** Said under When on a row the platform turned off, since its Paused pill no longer says it (ADR 0066, point 3). */
+const TURNED_OFF_NOTE = 'Turned off by the platform'
+
 /**
  * One workflow, as the sketch's table draws it: its state, its name, its last run, when it runs and its next run. The whole row is one
  * link of 44 px or more. In the chat the same workflow is a row of its own, which opens it in the side panel.
@@ -93,7 +97,7 @@ export function WorkflowRow({ row, index, arrive, now, nameOf }: RowProps) {
   const ids = useId()
   const link = { 'aria-labelledby': `${ids}-name`, 'aria-describedby': `${ids}-pill ${ids}-last ${ids}-when ${ids}-next` }
   const last = lastRunParts(useCase, now, nameOf)
-  const notes = [useCase.move_refused ? 'Not running' : null].filter(Boolean)
+  const notes = [useCase.move_refused ? 'Not running' : null, useCase.state === 'changed_outside' ? TURNED_OFF_NOTE : null].filter(Boolean)
   return (
     <li
       className={[styles['row'], arrive ? styles['arrive'] : ''].filter(Boolean).join(' ')}
@@ -230,8 +234,9 @@ function DraftRow({ to, words, index, arrive, mark, pill }: DraftRowProps) {
   )
 }
 
-/** Whether a search or a filter keeps a draft, by its name: only All shows drafts, since a draft has not run and can't be paused. */
-const draftShown = (name: string, filter: Filter, query: string): boolean => filter === 'all' && name.toLowerCase().includes(query.trim().toLowerCase())
+/** Whether a search or a filter keeps a drafted workflow: by its name, and by its pill's one word, which is the filter's own. */
+const draftShown = (name: string, pill: string | undefined, filter: Filter, query: string): boolean =>
+  (filter === 'all' || pill === STATE_LABEL[filter]) && name.toLowerCase().includes(query.trim().toLowerCase())
 
 interface LoadedProps {
   readonly handedOver: Deleted | null
@@ -267,7 +272,7 @@ function Loaded({ handedOver, now, me, useCases }: LoadedProps) {
   }, [handedOver])
 
   const rows = rowsOf(useCases, viewer, filter, query)
-  const draftedRows = drafted.map((item) => ({ item, words: draftedRowWords(item, now) })).filter(({ words }) => draftShown(words.name, filter, query))
+  const draftedRows = drafted.map((item) => ({ item, words: draftedRowWords(item, now) })).filter(({ item, words }) => draftShown(words.name, draftedPill(item.state)?.label, filter, query))
   const listed = useCases.length + drafted.length
   const shown = rows.length + draftedRows.length
   const searchable = useCases.length > SEARCH_AFTER
@@ -332,7 +337,7 @@ function Loaded({ handedOver, now, me, useCases }: LoadedProps) {
                 <WorkflowRow key={row.useCase.use_case_id} row={row} index={index} arrive={!back} now={now} nameOf={nameOf} />
               ))}
               {draftedRows.map(({ item, words }, index) => (
-                <DraftRow key={item.drafted_id} to={draftedPath(item.drafted_id)} words={words} index={rows.length + index} arrive={!back} mark={{ 'data-drafted': item.drafted_id }} pill={draftedPill(item.state, item.in_n8n)} />
+                <DraftRow key={item.drafted_id} to={draftedPath(item.drafted_id)} words={words} index={rows.length + index} arrive={!back} mark={{ 'data-drafted': item.drafted_id }} pill={draftedPill(item.state)} />
               ))}
             </ul>
           </div>

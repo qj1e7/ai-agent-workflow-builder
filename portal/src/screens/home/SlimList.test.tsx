@@ -33,10 +33,9 @@ describe('the slim list beside the chat', () => {
     expect(html).not.toContain('data-look="err"')
   })
 
-  it('draws a workflow the platform turned off as Turned off with the red cross, never as Paused', () => {
+  it('draws a workflow the platform turned off as Paused with the red cross', () => {
     const html = draw([made('a', { state: 'changed_outside', needs_you: null })])
-    expect(html).toMatch(/aria-label="Turned off"[^>]*data-look="err"|data-look="err"[^>]*aria-label="Turned off"/)
-    expect(html).not.toContain('aria-label="Paused"')
+    expect(html).toMatch(/aria-label="Paused"[^>]*data-look="err"|data-look="err"[^>]*aria-label="Paused"/)
   })
 
   it('names the list Workflows for someone who only approves', () => {
@@ -45,7 +44,7 @@ describe('the slim list beside the chat', () => {
 
   it('says each state with a mark that is one picture with the pill’s words, and no pill, no step line and no words of its own', () => {
     const html = draw([made('a', { needs_you: 'stopped' }), made('b', { state: 'paused' }), made('c', { state: 'draft' }), made('d', { state: 'on' })])
-    expect([...html.matchAll(/role="img"[^>]*aria-label="([^"]*)"/g)].map((m) => m[1])).toEqual(['Needs you', 'Paused', 'Draft', 'On'])
+    expect([...html.matchAll(/role="img"[^>]*aria-label="([^"]*)"/g)].map((m) => m[1])).toEqual(['Live', 'Paused', 'Draft', 'Live'])
     expect(html).not.toContain('data-tone=')
     expect(html).not.toMatch(/Last run|Next run|No runs yet/)
   })
@@ -91,7 +90,7 @@ describe('a drafted workflow sent for approval in the slim list', () => {
       </MemoryRouter>,
     )
     expect(html.match(/<li/g)).toHaveLength(2)
-    expect([...html.matchAll(/role="img"[^>]*aria-label="([^"]*)"/g)].map((m) => m[1])).toEqual(['On', 'Waiting for approval'])
+    expect([...html.matchAll(/role="img"[^>]*aria-label="([^"]*)"/g)].map((m) => m[1])).toEqual(['Live', 'Waiting for approval'])
     expect(html.indexOf('Workflow a')).toBeLessThan(html.indexOf('Release check'))
     expect(html).toContain(`href="/?drafted=${sent.drafted_id}"`)
   })

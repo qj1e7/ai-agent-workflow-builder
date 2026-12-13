@@ -194,7 +194,7 @@ describe('Edit in the sandbox', () => {
 
   it('shows the person who opened it a link to the sandbox editor, Done in the sandbox and, last, Stop editing, in place of Send and Ask for a change', () => {
     const html = card(IN_N8N)
-    expect(text(html)).toContain('Revision 2 In n8n')
+    expect(text(html)).toContain('Revision 2 Draft')
     expect(text(html)).toContain('Open in the sandbox editor, with practice keys only.')
     expect(html).toContain('href="http://sandbox.localhost:5690/workflow/wfSandboxCopy01"')
     expect(html).toContain('target="_blank"')
@@ -220,8 +220,7 @@ describe('Edit in the sandbox', () => {
     expect(buttons(html), 'nothing for its author to press').toEqual([])
   })
 
-  it('has its own pill, while the server state stays draft', () => {
-    expect(draftedPill('draft', true)).toEqual({ label: 'In n8n', tone: 'quiet' })
+  it('reads Draft on its pill, and its card says it is open', () => {
     expect(draftedPill('draft')).toEqual({ label: 'Draft', tone: 'quiet' })
     expect(inN8nWords(READY)).toBeNull()
   })

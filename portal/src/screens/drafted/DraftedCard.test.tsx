@@ -71,7 +71,7 @@ describe('the drafted workflow card', () => {
   it('shows Drafting with time going while the drafter works, and no steps the platform did not report', () => {
     const html = card(drafting as DraftedWorkflowView)
     expect(text(html)).toContain('Drafting it as an n8n workflow')
-    expect(text(html)).toContain('Revision 1 Drafting')
+    expect(text(html)).toContain('Revision 1 Draft')
     expect(html).not.toContain('aria-label="Steps"')
     expect(buttons(html)).toEqual([])
   })
@@ -220,7 +220,7 @@ describe('the drafted workflow card', () => {
 
   it('says a deploy on its way is being deployed, with nothing to press but Discard', () => {
     const html = card(deploying as DraftedWorkflowView)
-    expect(text(html)).toContain('Revision 2 Deploying')
+    expect(text(html)).toContain('Revision 2 Draft')
     expect(text(html)).toContain('being deployed to live now.')
     expect(buttons(html)).not.toContain('Deploy to live')
     expect(html).not.toContain('disabled')
@@ -229,7 +229,7 @@ describe('the drafted workflow card', () => {
   it('after the yes and a passing test run, it says who approved it, reads On, and offers Open it', () => {
     const html = render(<DraftedCard draftedId={DEPLOYED.drafted_id} revision={DEPLOYED.card_revision} />, { view: DEPLOYED, useCase: LIVE })
     const words = text(html)
-    expect(words).toContain('Revision 2 On')
+    expect(words).toContain('Revision 2 Live')
     expect(words).toContain('Approved by Bob, and deployed to live. The test run passed, so it’s on.')
     expect(buttons(html)).toEqual(['Open it'])
     expect(html).toContain('href="/workflows/uc_01JDRAFTRELEASE"')

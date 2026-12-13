@@ -105,15 +105,13 @@ describe('the workflow page’s banner for a graded version', () => {
 })
 
 describe('the state pill', () => {
-  const pill = (props: { state: UseCaseView['state']; needsYou: NonNullable<UseCaseView['needs_you']> | null }) =>
-    text(renderToStaticMarkup(<StatusPills useCase={{ state: props.state, last_run: null, needs_you: props.needsYou }} />))
-  it('reads Needs you while the platform lists the workflow in the person’s Needs you', () => {
-    expect(pill({ state: 'on', needsYou: 'stopped' })).toBe('Needs you')
-    expect(pill({ state: 'on', needsYou: null })).toBe('On')
+  const pill = (state: UseCaseView['state']) => text(renderToStaticMarkup(<StatusPills useCase={{ state }} />))
+  it('reads Live or Paused, and Needs you is no state word', () => {
+    expect(pill('on')).toBe('Live')
+    expect(pill('paused')).toBe('Paused')
   })
-  it('puts Needs you before Paused, as Home has a row for it', () => {
-    expect(pill({ state: 'paused', needsYou: 'stopped' })).toBe('Needs you')
-    expect(pill({ state: 'paused', needsYou: null })).toBe('Paused')
+  it('reads Paused for a workflow the platform turned off', () => {
+    expect(pill('changed_outside')).toBe('Paused')
   })
 })
 

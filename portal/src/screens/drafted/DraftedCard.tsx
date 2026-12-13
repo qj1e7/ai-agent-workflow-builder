@@ -79,7 +79,7 @@ function Elapsed({ since }: { since: number | null }) {
 }
 
 function Head({ view, revision, life }: { view: Pick<DraftedWorkflowView, 'state'> & { in_n8n?: DraftedWorkflowView['in_n8n'] }; revision: number; life?: UseCaseState | undefined }) {
-  const pill = draftedPill(view.state, view.in_n8n != null, life)
+  const pill = draftedPill(view.state, life)
   return (
     <span className={styles['headEnd']}>
       <span className={styles['revision']}>{revisionWords(revision)}</span>

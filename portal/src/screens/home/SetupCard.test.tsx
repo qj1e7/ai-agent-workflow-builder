@@ -611,9 +611,9 @@ describe('a workflow that runs only when someone presses Run now', () => {
     expect(partText(html, 'When')).toBe('Will do: When Only when I run it')
   })
 
-  it('says On, and that it runs only when you press Run now, once it is on', () => {
+  it('says Live, and that it runs only when you press Run now, once it is on', () => {
     const html = building({ planner: view(deployed), useCase: { ...ON, schedule: null, next_run_at: null } })
-    expect(pill(html)).toBe('On')
+    expect(pill(html)).toBe('Live')
     expect(text(html)).toContain('The test run passed, so it’s on. Runs only when you press Run now.')
   })
 })
@@ -720,21 +720,21 @@ describe('the set-up card after Set up', () => {
 
   it('says it is being deployed, with the Tester at work and no button, while the platform moves, tests and turns it on', () => {
     const html = building({ planner: view(deploying) })
-    expect(pill(html)).toBe('Deploying')
+    expect(pill(html)).toBe('Draft')
     expect(text(html)).toContain('being deployed to live now.')
     expect(buttons(html)).toEqual([])
   })
 
-  it('says On only once the platform says so, with who approved it, that the test run passed and when it first runs', () => {
+  it('says Live only once the platform says so, with who approved it, that the test run passed and when it first runs', () => {
     const html = building({ planner: view(deployed), useCase: ON })
-    expect(pill(html)).toBe('On')
+    expect(pill(html)).toBe('Live')
     expect(text(html)).toMatch(/Approved by Bob, and deployed to live\. The test run passed, so it’s on\. First run (today|tomorrow|[A-Z][a-z]+day|[A-Z][a-z]{2} \d+ [A-Z][a-z]{2}), 8:00\./)
     expect(buttons(html)).toEqual([])
     expect(text(building({ planner: view(deployedApprovalOff), useCase: ON }))).toContain('Deployed to live with approval off. The test run passed, so it’s on.')
   })
 
-  it('is not On while the workflow is read as a draft and the deploy has not finished', () => {
-    expect(pill(building({ planner: view(deploying), useCase: DRAFT }))).toBe('Deploying')
+  it('is not Live while the workflow is read as a draft and the deploy has not finished', () => {
+    expect(pill(building({ planner: view(deploying), useCase: DRAFT }))).toBe('Draft')
   })
 
   it('stays a Draft when the test run didn’t pass, says nothing went live, and offers Deploy to live again', () => {
@@ -843,9 +843,9 @@ describe('The build panel', () => {
     expect(text(render(<BuildPanel id={CREATED.use_case_id} />, { planner: view(approvalOff) }))).toContain('Approval is off, so it goes live as soon as you deploy it.')
   })
 
-  it('says On, version 1, published in n8n, only once the platform says so', () => {
+  it('says Live, version 1, published in n8n, only once the platform says so', () => {
     const html = text(render(<BuildPanel id={CREATED.use_case_id} />, { useCase: ON, planner: view(deployed) }))
-    expect(html).toContain('On. Version 1, published in n8n.')
+    expect(html).toContain('Live. Version 1, published in n8n.')
     expect(html).toContain('Set up. Version 1.')
     expect(html).not.toContain('Setting it up…')
   })

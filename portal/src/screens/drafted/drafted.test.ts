@@ -18,19 +18,19 @@ import { deployMoving, stillMoving } from '../../api/draftedQueries'
 
 describe('drafted workflow words', () => {
   it('reads Draft until it is deployed, then the approval’s own pill while it waits or was declined, as the sketch draws it', () => {
-    expect(draftedPill('drafting')?.label).toBe('Drafting')
+    expect(draftedPill('drafting')?.label, 'a passing moment of a draft').toBe('Draft')
     expect(draftedPill('draft')?.label).toBe('Draft')
     expect(draftedPill('waiting')).toEqual({ label: 'Waiting for approval', tone: 'wait' })
     expect(draftedPill('declined'), 'a declined draft is still a Draft (W16h A2)').toEqual(draftedPill('draft'))
-    expect(draftedPill('deploying')).toEqual({ label: 'Deploying', tone: 'wait' })
+    expect(draftedPill('deploying')).toEqual({ label: 'Draft', tone: 'wait' })
     expect(draftedPill('not_drafted')).toBeNull()
   })
 
-  it('reads as the workflow it went live as: On, until it is paused since', () => {
-    expect(draftedPill('deployed')?.label).toBe('On')
-    expect(draftedPill('deployed', false, 'on')?.label).toBe('On')
-    expect(draftedPill('deployed', false, 'paused')?.label).toBe('Paused')
-    expect(draftedPill('deployed', false, 'changed_outside')).toEqual({ label: 'Turned off', tone: 'bad' })
+  it('reads as the workflow it went live as: Live, until it is paused since', () => {
+    expect(draftedPill('deployed')?.label).toBe('Live')
+    expect(draftedPill('deployed', 'on')?.label).toBe('Live')
+    expect(draftedPill('deployed', 'paused')?.label).toBe('Paused')
+    expect(draftedPill('deployed', 'changed_outside'), 'turned off by the platform is Paused too').toEqual({ label: 'Paused', tone: 'bad' })
   })
 
   it('leaves Start from the Portal out of the step line', () => {
@@ -127,10 +127,10 @@ describe('a drafted workflow not set up yet, found again on Workflows', () => {
     if (!unsent || !sent) throw new Error('the fixture lists two')
     expect(draftedRowWords(unsent, NOW)).toEqual({ name: 'Morning Hacker News digest', sub: 'Last saved Today, 9:23.' })
     expect(draftedRowWords(sent, NOW)).toEqual({ name: 'Release check', sub: 'Sent for approval Today, 9:03.' })
-    expect(draftedRowWords({ ...unsent, in_n8n: true }, NOW).sub, 'its pill says In n8n').toBe('Last saved Today, 9:23.')
+    expect(draftedRowWords({ ...unsent, in_n8n: true }, NOW).sub, 'its pill says Draft, so its line says it is open').toBe('Open for editing in n8n. Last saved Today, 9:23.')
     expect(draftedRowWords({ ...unsent, state: 'declined', declined_by: 'Bob', reason: 'Not needed' }, NOW).sub, 'its pill says Draft').toBe('Bob declined it: Not needed.')
     expect(draftedRowWords({ ...unsent, state: 'deploying' }, NOW).sub).toBe('It’s being deployed to live now.')
-    expect(draftedRowWords({ ...unsent, name: null, state: 'drafting' }, NOW), 'its pill says Drafting').toEqual({ name: 'Drafting it as an n8n workflow', sub: 'Last saved Today, 9:23.' })
+    expect(draftedRowWords({ ...unsent, name: null, state: 'drafting' }, NOW), 'its pill says Draft, so its line says it is being drafted').toEqual({ name: 'Drafting it as an n8n workflow', sub: 'It’s being drafted now.' })
   })
 
   it('opens its card in the chat, which knows the card by the drafted workflow it shows', () => {

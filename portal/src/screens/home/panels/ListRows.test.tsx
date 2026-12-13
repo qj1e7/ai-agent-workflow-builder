@@ -120,7 +120,7 @@ describe('a list in the chat says what its page says', () => {
     const said = rowsIn(html, 'data-workflow-id')
       .map(([, row]) => row)
       .join(' | ')
-    for (const state of ['No runs yet', 'Paused', 'Needs you', 'On · waiting for approval', 'Declined by Bob', 'approved by Bob']) expect(said).toContain(state)
+    for (const state of ['No runs yet', 'Paused', 'Live', 'Waiting for approval', 'Stopped', 'Declined by Bob', 'approved by Bob']) expect(said).toContain(state)
     expect(stateRowsIn(panel({ kind: 'workflows' }))).toEqual(page)
   })
 
