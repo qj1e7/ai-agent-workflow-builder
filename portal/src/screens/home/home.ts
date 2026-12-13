@@ -302,7 +302,7 @@ function declinedWords(item: DeclinedItem, now: Date, modelOff: boolean): ItemWo
   const refused = item.test_refused ?? null
   return {
     tone: 'off',
-    title: `${item.declined_by_name ?? 'An Approver'} declined your test`,
+    title: `${item.declined_by_name ?? 'An Approver'} declined your check`,
     meta: `${item.use_case_name} · ${runWhen(item.declined_at, now)}`,
     lines: [],
     note: refused !== null ? `${tail} ${refused}` : modelOff ? `${tail} ${CAN_TEST_AGAIN}` : tail,
@@ -427,7 +427,7 @@ export function lineOf(need: Need, now: Date): NeedLine {
         ? line('wait', need.item.about_name ?? 'A new person', 'waits to be confirmed as an Approver', 'waits to be confirmed')
         : line('wait', 'A new AI model address', 'waits to be confirmed')
     case 'declined':
-      return line('wait', need.item.declined_by_name ?? 'An Approver', `declined your test of ${need.item.use_case_name}`, 'declined your test')
+      return line('wait', need.item.declined_by_name ?? 'An Approver', `declined your check of ${need.item.use_case_name}`, 'declined your check')
     case 'question':
       return line('wait', need.item.asked_by_name ?? 'An Approver', `asked you about ${need.item.use_case_name}`, 'asked you a question')
     case 'reply':
@@ -528,7 +528,7 @@ export const NO_MODEL_TITLE = NO_MODEL.title
 export const isModelNeed = (need: Need): boolean => need.kind === 'connection' && need.item.id === 'model'
 
 export const CAN_RUN_AGAIN = 'Can run again once an AI model is connected.'
-export const CAN_TEST_AGAIN = 'A test can start again once an AI model is connected.'
+export const CAN_TEST_AGAIN = 'A check can start again once an AI model is connected.'
 
 /**
  * A declined test run opens the run, and lets its owner, an Operator, try the workflow again as a new test run. With no AI model
