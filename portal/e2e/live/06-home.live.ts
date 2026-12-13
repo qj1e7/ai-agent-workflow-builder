@@ -4,7 +4,7 @@ import { expectAccessible } from '../support/axe'
 import { assertClean, watchPage } from '../support/test'
 import { expect, test } from './support/test'
 import { connectMockModel } from './support/settings'
-import { devContext, needsOnWorkflows, OUT, shot } from './support/ui'
+import { devContext, needsHeadingCount, needsOnHome, OUT, shot } from './support/ui'
 
 test.beforeAll(async ({ baseURL }) => {
   await connectMockModel(String(baseURL))
@@ -46,57 +46,29 @@ test('bob sees the run alice started at the top of Home, and its row opens the r
   await context.close()
 })
 
-test('Home’s board lists the workflows as tiles under Needs you, each one link with its one pill, and a workflow that needs Bob says why only in Needs you', async ({ browser, backend }, info) => {
+test('Home is the box, its chips and one Needs you list: no board of workflow tiles, no group headings, and each item once (ADR 0066, point 5)', async ({ browser, backend }, info) => {
   const { approvalId } = await backend.waitingRun('alice')
   const context = await devContext(browser, 'bob')
   const page = await context.newPage()
   await page.goto('/')
   await expect(itemOf(page, approvalId)).toBeVisible()
-  const board = page.locator('ul[data-board]')
-  const tile = board.locator('li[data-workflow-id]').filter({ hasText: 'Software watchlist' })
-  await expect(tile.getByRole('link')).toHaveAttribute('href', /^\/workflows\/.+/)
-  await expect(tile, 'its one pill is Live, whatever its last run did').toContainText('Live')
-  await expect(tile, 'the reason is in Needs you, not on the tile').not.toContainText('needs your approval')
-  await expect(board.getByText('needs your approval'), 'no tile says it').toHaveCount(0)
+  await expect(page.locator('ul[data-board]'), 'the board of workflow tiles is gone').toHaveCount(0)
+  await expect(page.getByRole('main').getByText('Your workflows', { exact: true }), 'no board heading').toHaveCount(0)
+  await expect(page.getByRole('main').getByRole('heading', { name: /^(Do now|Set up)$/ }), 'Needs you has no group headings').toHaveCount(0)
   await expect(itemOf(page, approvalId), 'Needs you says it once').toHaveCount(1)
-  const edges = await page.evaluate(() => ['form', 'ul[aria-label="Needs you"]', 'ul[data-board]'].map((query) => document.querySelector(query)?.getBoundingClientRect().left ?? -1))
-  expect(Math.max(...edges) - Math.min(...edges), 'the box, Needs you and the board start at one left edge').toBeLessThanOrEqual(1)
+  const keys = await needsYou(page).locator('li[data-home-item]').evaluateAll((all) => all.map((li) => li.getAttribute('data-home-item')))
+  expect(new Set(keys).size, 'each item shows once').toBe(keys.length)
+  const edges = await page.evaluate(() => ['form', 'ul[aria-label="Needs you"]'].map((query) => document.querySelector(query)?.getBoundingClientRect().left ?? -1))
+  expect(Math.max(...edges) - Math.min(...edges), 'the box and Needs you start at one left edge').toBeLessThanOrEqual(1)
   for (const width of [1280, 800]) {
     await page.setViewportSize({ width, height: 900 })
-    const fit = await page.evaluate(() => {
-      const tiles = [...document.querySelectorAll('ul[data-board] > li[data-workflow-id]')]
-      const pills = tiles.flatMap((item) => [...item.querySelectorAll('[data-life]')]).map((pill) => pill.getBoundingClientRect().height)
-      const lines = tiles.flatMap((item) => {
-        const line = item.querySelector('[role="img"]')
-        return line ? [{ row: Math.round(item.getBoundingClientRect().top), inTile: Math.round(line.getBoundingClientRect().top - item.getBoundingClientRect().top) }] : []
-      })
-      return { tallest: Math.max(0, ...pills), lines }
+    const gap = await page.evaluate(() => {
+      const rows = [...document.querySelectorAll('ul[aria-label="Needs you"] li[data-home-item]')].map((row) => row.getBoundingClientRect())
+      const across = rows.find((row, index) => index > 0 && row.top === rows[0]?.top)
+      return across && rows[0] ? across.left - rows[0].right : 16
     })
-    expect(fit.tallest, `every board pill is one line at ${String(width)} px`).toBeLessThan(34)
-    for (const row of new Set(fit.lines.map((line) => line.row))) {
-      const heights = new Set(fit.lines.filter((line) => line.row === row).map((line) => line.inTile))
-      expect(heights.size, `step lines in one row share a top edge at ${String(width)} px`).toBe(1)
-    }
+    expect(gap, `tiles are apart at ${String(width)} px`).toBeGreaterThan(0)
   }
-  const spacing = await page.evaluate(() => {
-    const top = (query: string) => document.querySelector(query)?.getBoundingClientRect().top ?? -1
-    const bottom = (query: string) => document.querySelector(query)?.getBoundingClientRect().bottom ?? -1
-    const needsHead = bottom('section[aria-labelledby] > h2')
-    const boardHead = bottom('section:has(ul[data-board]) h2')
-    const groups = [...document.querySelectorAll('ul[aria-label="Needs you"] > li > h3')]
-    const firstList = document.querySelector('ul[aria-label="Needs you"] > li > ul')
-    const rows = [...document.querySelectorAll('ul[aria-label="Needs you"] li[data-home-item]')].map((row) => row.getBoundingClientRect())
-    const across = rows.find((row, index) => index > 0 && row.top === rows[0]?.top)
-    return {
-      needsGap: top('ul[aria-label="Needs you"]') - needsHead,
-      boardGap: top('ul[data-board]') - boardHead,
-      headToList: (firstList?.getBoundingClientRect().top ?? 0) - (groups[0]?.getBoundingClientRect().bottom ?? 0),
-      tileGap: across && rows[0] ? across.left - rows[0].right : 16,
-    }
-  })
-  expect(spacing.boardGap, 'the Needs you heading sits as far above its list as the board’s does above its own').toBeGreaterThan(0)
-  expect(Math.abs(spacing.needsGap - spacing.boardGap), 'heading to list is equal for Needs you and the board').toBeLessThanOrEqual(1)
-  expect(spacing.tileGap, 'tiles are 16 px apart').toBeGreaterThan(0)
   await shot(page, info, 'mc-board-bob-home')
   await context.close()
 })
@@ -161,7 +133,7 @@ test('a yes from the Teams card’s link takes the item off Home at once, withou
   await context.close()
 })
 
-test('what needs an Approver is one number on Home, on Home in the rail and on Workflows, and the rail shows totals beside it (principle 7)', async ({ browser, backend }) => {
+test('what needs an Approver is one number on Home, on Home in the rail and in its rows, and Workflows has none (principle 7)', async ({ browser, backend }) => {
   const { approvalId } = await backend.waitingRun('alice')
   const context = await devContext(browser, 'bob')
   const page = await context.newPage()
@@ -171,11 +143,14 @@ test('what needs an Approver is one number on Home, on Home in the rail and on W
   const onHome = Number((await page.getByRole('heading', { level: 1 }).innerText()).replace(/\D/g, ''))
   expect(onHome, 'his Home’s heading counts what needs him').toBeGreaterThan(0)
   await expect(menu.getByRole('link', { name: `Home, ${onHome === 1 ? '1 thing needs' : `${String(onHome)} things need`} you` }), 'Home in the rail carries the same count').toBeVisible()
-  await expect(menu.getByRole('link', { name: /^Workflows, \d+ in all$/ }), 'Workflows counts the team’s workflows').toBeVisible()
+  expect(await needsOnHome(page), 'his heading is the Needs you rows on Home, every one reached with Show more').toBe(onHome)
+  expect(await needsHeadingCount(page), 'an Approver’s Needs you heading adds no second number').toBeNull()
 
   await menu.getByRole('link', { name: /^Workflows/ }).click()
   await expect(page).toHaveURL(/\/workflows$/)
-  expect(await needsOnWorkflows(page), 'his heading is the Needs you rows on Workflows, every one reached with Show more').toBe(onHome)
+  await expect(menu.getByRole('link', { name: 'Workflows', exact: true }), 'only Home’s rail item has a count').toBeVisible()
+  await expect(page.getByRole('main').getByRole('heading', { name: /^Needs you/ }), 'Workflows has no Needs you').toHaveCount(0)
+  await expect(page.getByRole('main').locator('li[data-home-item]'), 'Workflows lists no need').toHaveCount(0)
   await context.close()
 })
 

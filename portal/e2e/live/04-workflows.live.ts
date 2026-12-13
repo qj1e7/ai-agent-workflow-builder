@@ -137,7 +137,7 @@ test('alice pauses a workflow from More, its line reads Paused with Resume as th
   await context.close()
 })
 
-test('every workflow row, Needs you row and Recent runs row is a target of at least 44 px, at 1440 and 390 px', async ({ browser, backend }) => {
+test('every workflow row, every Needs you row on Home and Recent runs row is a target of at least 44 px, at 1440 and 390 px', async ({ browser, backend }) => {
   const workflow = await liveWorkflow(backend, 'targets')
   await backend.checkNow('alice', workflow.id)
   for (const phone of [false, true]) {
@@ -145,13 +145,17 @@ test('every workflow row, Needs you row and Recent runs row is a target of at le
     const page = await context.newPage()
     await page.goto('/workflows')
     await expect(rowOf(page, workflow.id)).toBeVisible()
-    const links = page.getByRole('main').locator('li[data-workflow-id] > a, li[data-home-item] > a')
+    const links = page.getByRole('main').locator('li[data-workflow-id] > a')
     const count = await links.count()
     expect(count, 'the page has rows to measure').toBeGreaterThan(0)
     for (let index = 0; index < count; index += 1) {
       const box = await links.nth(index).boundingBox()
       expect(box?.height ?? 0, `row ${String(index)} is at least 44 px tall at ${phone ? 390 : 1440} px`).toBeGreaterThanOrEqual(44)
     }
+    await page.goto('/')
+    await expect(page.locator('[data-hero]')).toBeVisible()
+    const needs = page.getByRole('main').locator('li[data-home-item] > a')
+    for (const box of await Promise.all((await needs.all()).map((link) => link.boundingBox()))) expect(box?.height ?? 0, 'a Needs you row on Home is at least 44 px tall').toBeGreaterThanOrEqual(44)
     await page.goto(`/workflows/${workflow.id}`)
     await open(page, 'History')
     const runs = page.getByRole('region', { name: 'Recent runs' }).getByRole('link')

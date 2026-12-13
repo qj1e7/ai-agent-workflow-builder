@@ -3,7 +3,7 @@ import { connectMockModel } from './support/settings'
 import { SettingsApi } from './support/settings'
 import type { Backend } from './support/stack'
 import { expect, test } from './support/test'
-import { devContext, needsOnWorkflows } from './support/ui'
+import { devContext, needsHeadingCount, needsOnHome } from './support/ui'
 import { askAndWait, editCard, scheduledWorkflow, tag } from './support/edit'
 
 /**
@@ -115,7 +115,6 @@ test('Home keeps the design rules in each of its states', async ({ browser, back
   await allRules(page, capabilities, 'the abilities answer')
 
   await ask(page, 'Check my workflows')
-  // The slim list has the same name from 1080 px and is there before the answer, so the answer's list is found in the conversation.
   await expect(main(page).getByRole('region', { name: 'Conversation' }).getByRole('list', { name: 'Your workflows' })).toBeVisible()
   await allRules(page, capabilities, 'the Check my workflows answer')
 
@@ -193,33 +192,36 @@ test('the edit card keeps the design rules in each of its states', async ({ brow
 
 const rail = (page: Page) => page.getByRole('navigation', { name: 'Browse' }).filter({ visible: true })
 
-/** The count a rail item's accessible name carries, such as "Workflows, 6 in all" or "Home, 2 things need you". No count is 0. */
+/** The count a rail item's accessible name carries, such as "Home, 2 things need you". No count is 0. */
 async function railCount(page: Page, label: string): Promise<number> {
   const name = (await rail(page).getByRole('link', { name: new RegExp(`^${label}`) }).getAttribute('aria-label')) ?? ''
-  return Number(/, (\d+) (?:in all|thing needs you|things need you)$/.exec(name)?.[1] ?? 0)
+  return Number(/, (\d+) (?:thing needs|things need) you$/.exec(name)?.[1] ?? 0)
 }
 
-test('the Needs you rows on Workflows are the number the Planner’s answer, the strip and Home on the rail say, the rail shows totals, and the count line is its rows', async ({ browser, backend }) => {
+test('Needs you counts the same on Home’s rail item, Home’s heading, its rows, the strip and the Planner’s answer, and Workflows shows no Needs you', async ({ browser, backend }) => {
   await backend.waitingRun('alice')
   await jiraAnswers(backend, false)
   const context = await devContext(browser, 'alice')
   const page = await context.newPage()
-  await page.goto('/workflows')
-  const total = await needsOnWorkflows(page)
-  const { workflows } = await backend.get<{ workflows: number }>('alice', '/api/v1/home')
-  expect(await railCount(page, 'Workflows'), 'Principle 7 (one source per fact): the rail’s Workflows count is how many workflows the team has').toBe(workflows)
+  await page.goto('/')
+  const total = await needsOnHome(page)
+  expect(await needsHeadingCount(page), 'Principle 7 (one source per fact): the number in the Needs you heading is its rows').toBe(total)
   expect(await railCount(page, 'Home'), 'Principle 7: Home’s count on the rail is the Needs you count').toBe(total)
 
-  await rail(page).getByRole('link', { name: /^Home/ }).click()
   await ask(page, 'What needs me?')
   await expect(main(page), 'Principle 7: the Planner’s answer').toContainText(`${String(total)} ${total === 1 ? 'thing needs' : 'things need'} you`)
-  // From 1080 px the slim list says the count beside the chat. Under it, the strip does.
-  await expect(page.getByRole('complementary', { name: 'Needs you and your workflows' }).getByRole('button', { name: `Needs you ${String(total)}`, exact: true }), 'Principle 7: the slim list shows the count while something needs her').toBeVisible()
-  await page.setViewportSize({ width: 1000, height: 900 })
   const strip = main(page).getByRole('region', { name: 'Needs you', exact: true })
   await expect(strip, 'Principle 7: the strip is there while something needs her').toBeVisible()
   const more = (await strip.getByRole('button', { name: /more that need you/ }).count()) === 0 ? 0 : Number((await strip.getByRole('button', { name: /more that need you/ }).innerText()).replace(/\D/g, ''))
   expect(more + 1, 'Principle 7: the strip’s N more plus the one it names is the count everywhere').toBe(total)
+
+  await rail(page).getByRole('link', { name: /^Workflows/ }).click()
+  await expect(page.getByRole('main').getByRole('heading', { level: 1, name: 'Workflows' })).toBeVisible()
+  await expect(main(page).getByRole('list', { name: 'Workflows' }), 'the list of workflows is drawn').toBeVisible()
+  await expect(main(page).getByRole('heading', { name: /^Needs you/ }), 'ADR 0066: Workflows has no Needs you section').toHaveCount(0)
+  await expect(main(page).locator('li[data-home-item]'), 'ADR 0066: no Needs you row on Workflows').toHaveCount(0)
+  expect(await railCount(page, 'Workflows'), 'ADR 0066: only Home’s rail item has the count').toBe(0)
+  expect(await railCount(page, 'Home'), 'Principle 7: Home’s count stays on the rail while she is on Workflows').toBe(total)
 
   await page.goto('/software')
   await expect(page.getByRole('heading', { level: 1, name: 'Software watchlist' })).toBeVisible()
@@ -237,7 +239,7 @@ test('the Needs you rows on Workflows are the number the Planner’s answer, the
   await context.close()
 })
 
-test('an Approver who is not an Operator has his Needs you count in his heading and on Home in the rail, beside the rail’s totals', async ({ browser, backend }) => {
+test('an Approver who is not an Operator has his Needs you count in his heading and on Home in the rail, and Workflows has none', async ({ browser, backend }) => {
   await backend.waitingRun('alice')
   const context = await devContext(browser, 'bob')
   const page = await context.newPage()
@@ -245,10 +247,12 @@ test('an Approver who is not an Operator has his Needs you count in his heading 
   const onHome = Number((await main(page).getByRole('heading', { level: 1 }).innerText()).replace(/\D/g, ''))
   expect(onHome, 'his heading counts what needs him').toBeGreaterThan(0)
   expect(await railCount(page, 'Home'), 'Principle 7: Home’s count on the rail is the number in his heading').toBe(onHome)
-  expect(await railCount(page, 'Workflows'), 'Principle 7: the rail shows the team’s workflows').toBeGreaterThan(0)
+  expect(await needsOnHome(page), 'Principle 7: his heading and the Needs you rows on Home, with the rest its note counts, agree').toBe(onHome)
   await rail(page).getByRole('link', { name: /^Workflows/ }).click()
   await expect(page).toHaveURL(/\/workflows$/)
-  expect(await needsOnWorkflows(page), 'Principle 7: his heading and the Needs you rows on Workflows, with the rest its note counts, agree').toBe(onHome)
+  await expect(main(page).getByRole('heading', { name: /^Needs you/ }), 'ADR 0066: Workflows has no Needs you section').toHaveCount(0)
+  await expect(main(page).locator('li[data-home-item]'), 'ADR 0066: no Needs you row on Workflows').toHaveCount(0)
+  expect(await railCount(page, 'Workflows'), 'ADR 0066: only Home’s rail item has the count').toBe(0)
   await context.close()
 })
 

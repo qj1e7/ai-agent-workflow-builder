@@ -457,7 +457,7 @@ async function showMoreByKeyboard(page: Page, total: number): Promise<void> {
 }
 
 for (const width of [1440, 390]) {
-  test(`PANEL-needs at ${String(width)} px: its way to Needs you (the slim list’s count, or the strip’s N more) opens it beside the chat, a row opens beside it with Back, More details is the full page, and Escape puts focus back on it`, async ({ browser, backend }, info) => {
+  test(`PANEL-needs at ${String(width)} px: the strip’s N more opens Needs you beside the chat, a row opens beside it with Back, its More details is the full page, and Escape puts focus back on it`, async ({ browser, backend }, info) => {
     const tag = randomUUID().slice(0, 6)
     const [stop] = await stoppedRuns(backend, [`Needs panel ${tag}`])
     if (!stop) throw new Error('a stopped run')
@@ -470,8 +470,8 @@ for (const width of [1440, 390]) {
     await ask(page, 'What can you do?')
     const total = await platformNeeds(backend, 'alice')
     expect(total).toBeGreaterThan(1)
-    // From 1080 px the slim list's Needs you count opens the panel. Narrower, the strip's N more does. The count is read from the platform each time.
-    const opener = (now: number) => (width >= 1080 ? page.getByRole('complementary', { name: 'Needs you and your workflows' }).getByRole('button', { name: `Needs you ${String(now)}`, exact: true }) : strip(page).getByRole('button', { name: `${String(now - 1)} more that need you` }))
+    // The strip's N more opens the panel at every width (the slim list is gone). The count is read from the platform each time.
+    const opener = (now: number) => strip(page).getByRole('button', { name: `${String(now - 1)} more that need you` })
     await expect(async () => {
       await expect(opener(await platformNeeds(backend, 'alice')), 'the way to Needs you beside the chat is a button that opens the panel').toBeVisible({ timeout: 2_000 })
     }).toPass({ timeout: 20_000 })
@@ -486,8 +486,8 @@ for (const width of [1440, 390]) {
     if (first < held) await showMoreByKeyboard(page, held)
     const rows = await panel(page).locator('li[data-home-item]').count()
     expect(rows, 'the panel holds every need, and the strip’s N more plus one is the count').toBe(held)
-    await expect(panel(page).getByRole('heading', { name: 'Do now' })).toBeVisible()
-    await expect(panel(page).getByRole('link', { name: 'More details' })).toHaveAttribute('href', '/workflows')
+    await expect(panel(page).getByRole('heading', { name: /^(Do now|Set up)$/ }), 'Needs you is one list, with no group headings').toHaveCount(0)
+    await expect(panel(page).getByRole('link', { name: 'More details' }), 'Workflows no longer lists Needs you, so the panel has no page to go to').toHaveCount(0)
     await expectBesideOrCovering(page, width)
     await expectAccessible(page, path.join(OUT, 'axe'), `side-panel-needs-${String(width)}`)
     await shot(page, info, `c4-needs-${String(width)}`)

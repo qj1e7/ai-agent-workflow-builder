@@ -48,11 +48,11 @@ async function loaded(page: Page): Promise<void> {
   await expect(main.getByRole('group', { name: /^(Suggestions|Starting points)$/ }).getByRole('button').first()).toBeVisible()
 }
 
-/** A rail link's text. The count sits beside the name, so a reused stack with something waiting reads “Workflows2”. */
-const linkText = (label: string) => new RegExp(`^${label}\\d*$`)
+/** A rail link's text. Home's count sits beside its name, so a reused stack with something waiting reads “Home2”. No other item has a count. */
+const linkText = (label: string) => new RegExp(label === 'Home' ? '^Home\\d*$' : `^${label}$`)
 
-/** A rail link's name, which carries its count once known: Home's Needs you, and the others' totals (ADR 0052). */
-const linkName = (label: string) => new RegExp(label === 'Home' ? '^Home(, (1 thing needs|\\d+ things need) you)?$' : `^${label}(, \\d+ in all)?$`)
+/** A rail link's name, which carries its count once known: Home's Needs you, and no other item's (ADR 0066, point 5). */
+const linkName = (label: string) => new RegExp(label === 'Home' ? '^Home(, (1 thing needs|\\d+ things need) you)?$' : `^${label}$`)
 
 test('Home greets the signed-in person and the rail reads Home, Workflows', async ({ page }, info) => {
   await page.goto('/')

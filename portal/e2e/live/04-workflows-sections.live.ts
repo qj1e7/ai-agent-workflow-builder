@@ -10,7 +10,7 @@ import { devContext, OUT, shot } from './support/ui'
 const replyItem = (page: Page, requestId: string) => page.locator(`li[data-home-item="reply:${requestId}"]`)
 const followingRow = (page: Page, requestId: string) => page.locator(`li[data-request="${requestId}"]`)
 const draftRow = (page: Page, draftId: string) => page.locator(`li[data-draft="${draftId}"]`)
-/** The rows in Needs you. The page shows every one of them, so this is the number the tab counts. */
+/** The rows in Needs you. Only Home lists them (ADR 0066, point 5), and it shows every one of them. */
 const countInHeading = (page: Page): Promise<number> => page.getByRole('main').locator('li[data-home-item]').count()
 
 interface Made {
@@ -44,12 +44,15 @@ test('a reply is in the asker’s Needs you until they open it, then it stays un
   const context = await devContext(browser, 'alice')
   const page = await context.newPage()
   const watch = watchPage(page)
-  await page.goto('/workflows')
+  await page.goto('/')
   await expect(replyItem(page, requestId)).toBeVisible()
   await expect(replyItem(page, requestId)).toContainText('Bob replied to your request')
-  await expect(followingRow(page, requestId)).toContainText('Not on the plan yet')
   const before = await countInHeading(page)
+  await page.goto('/workflows')
+  await expect(replyItem(page, requestId), 'Workflows has no Needs you, so the reply is not a row there').toHaveCount(0)
+  await expect(followingRow(page, requestId)).toContainText('Not on the plan yet')
   await expect(followingRow(page, requestId)).toContainText(note)
+  await page.goto('/')
   await shot(page, info, 'n9b-asker-needs-you')
 
   await replyItem(page, requestId).getByRole('link').click()
@@ -64,9 +67,9 @@ test('a reply is in the asker’s Needs you until they open it, then it stays un
   await expect(page).toHaveURL(/\/workflows$/)
   await expect(followingRow(page, requestId)).toBeVisible()
   await expect(replyItem(page, requestId)).toHaveCount(0)
-  await expect.poll(() => countInHeading(page), { message: 'Needs you went down by one' }).toBeLessThanOrEqual(before - 1)
   await page.goto('/')
   await expect(replyItem(page, requestId), 'Home agrees').toHaveCount(0)
+  await expect.poll(() => countInHeading(page), { message: 'Needs you went down by one' }).toBeLessThanOrEqual(before - 1)
   assertClean(watch)
   await context.close()
 })
@@ -206,7 +209,7 @@ test('a connection that does not answer sends Alice to the Systems tab, where Ch
   const context = await devContext(browser, 'alice')
   const page = await context.newPage()
   try {
-    await page.goto('/workflows')
+    await page.goto('/')
     const item = page.locator('li[data-home-item="connection:jira"]')
     await expect(item).toBeVisible()
     await expect(item.getByRole('button')).toHaveCount(0)
@@ -221,7 +224,7 @@ test('a connection that does not answer sends Alice to the Systems tab, where Ch
     await answering(true)
     await card.getByRole('button', { name: 'Check now for Jira' }).click()
     await expect(card.getByRole('status')).toHaveText('Checked just now. Jira answered.')
-    await page.goto('/workflows')
+    await page.goto('/')
     await expect(page.locator('li[data-home-item="connection:jira"]')).toHaveCount(0)
     await expect.poll(() => countInHeading(page)).toBe(before - 1)
   } finally {
@@ -370,7 +373,6 @@ for (const user of ['alice', 'bob']) {
         await page.goto('/')
         await page.getByRole('textbox').fill('Check my workflows')
         await page.keyboard.press('Enter')
-        // From 1080 px the slim list has the same name, so the card's list is found in the conversation.
         const card = page.getByRole('main').getByRole('region', { name: 'Conversation' }).getByRole('list', { name: 'Your workflows' })
         await expect(card).toBeVisible()
         const shown = await card.locator('li[data-workflow-id]').count()
