@@ -16,13 +16,14 @@ each resource's own default operation.
 A row of one of n8n's own nodes for an outside system (block `system`) also says what the block
 is to a person and to the checker (`Use`): its tag and what it does, the parameters that name
 where it reads or posts, and how many Approvers a change by it needs. Such a node may read, or
-post a notice when its row names where it posts, so the checker can hold it to the Tell rule. It
-never writes until the write proxy exists (ADR 0045, E18). A node that calls an address written
-in it, such as RSS Read, names that parameter (`address`), and it is off unless the workflow
-writes the address out in full, since an expression there could send what a run read anywhere
-(ADR 0059). A switch that turns off a check the block makes, such as RSS Read's ignoreSSL, is
-named too (`insecure`): the block is off when the switch is on, as when its `by` picks an
-operation that is off, or when an expression sets the switch.
+post a notice when its row names where it posts, so the checker can hold it to the Tell rule. The
+file classes none of its writes until the write proxy exists (ADR 0045, E18), but a deployed
+version still runs them, and the checker says they could change data (ADR 0061). A node that
+calls an address written in it, such as RSS Read, names that parameter (`address`), and it is off
+unless the workflow writes the address out in full, since an expression there could send what a
+run read anywhere (ADR 0059). A switch that turns off a check the block makes, such as RSS Read's
+ignoreSSL, is named too (`insecure`): the block is off when the switch is on, as when its `by`
+picks an operation that is off, or when an expression sets the switch.
 
 Such a node also says how a simulation stands in for it (`simulated`, ADR 0054): a mock of its
 system, which it reaches with a mock key, or no mock yet, so a simulation pins its output, and
@@ -586,9 +587,9 @@ def _check(types: Mapping[str, OnType | OffType]) -> None:
 
 
 def _check_n8ns_own(name: str, entry: OnType) -> None:
-    """n8n's own nodes read, and a node for an outside system may post a notice when its row
-    names where it posts, which the checker then holds to literals (the Tell rule). None writes
-    until the write proxy exists (ADR 0045, E18)."""
+    """n8n's own nodes are classed to read, and a node for an outside system may be classed to post
+    a notice when its row names where it posts, which the checker then holds to literals (the Tell
+    rule). None is classed to write until the write proxy exists (ADR 0045, E18)."""
     system = entry.block == "system"
     if not system and entry.uses:
         raise ValueError(f"{name}: only a block for an outside system says what it does")
@@ -603,9 +604,9 @@ def _check_n8ns_own(name: str, entry: OnType) -> None:
             continue
         if on != {"notice"} or use is None or not use.target or not use.text:
             raise ValueError(
-                f"{name} version {key}: n8n’s own nodes only read, or post where their row says "
-                "and what their row names as its text, until the write proxy (ADR 0045, E18) "
-                "exists"
+                f"{name} version {key}: n8n’s own nodes are classed only to read, or to post "
+                "where their row says and what their row names as its text, until the write proxy "
+                "(ADR 0045, E18) exists"
             )
 
 
