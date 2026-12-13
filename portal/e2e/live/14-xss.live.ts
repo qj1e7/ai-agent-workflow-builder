@@ -1,5 +1,5 @@
 import { expect, test } from "./support/test";
-import type { Route } from "@playwright/test";
+import type { Dialog, Route } from "@playwright/test";
 
 const PAYLOADS = [
   '<img src=x onerror="alert(1)">',
@@ -49,6 +49,12 @@ const messages = [...cardMessages, plainMessage];
 test("untrusted card text stays text in the browser and the live page sends a strict CSP", async ({
   page,
 }) => {
+  const dialogs: string[] = [];
+  page.on("dialog", (dialog: Dialog) => {
+    dialogs.push(`${dialog.type()}: ${dialog.message()}`);
+    void dialog.dismiss();
+  });
+
   await page.route("**/api/v1/teams-stub/messages", (route: Route) =>
     route.fulfill({ json: { messages } }),
   );
@@ -72,4 +78,6 @@ test("untrusted card text stays text in the browser and the live page sends a st
       0,
     );
   }
+
+  expect(dialogs).toEqual([]);
 });
