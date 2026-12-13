@@ -1,8 +1,10 @@
 ---
-status: proposed
+status: accepted
 ---
 
 # Score model providers with an eval-only dependency group
+
+**Accepted on 13 Dec 2026, as built (ADR status sweep).**
 
 The AI model provider is still an open decision. To choose one on evidence, we score every candidate on the same golden set through LangChain's chat model interface. That needs one LangChain package per provider: `langchain-ollama` 1.1.0, `langchain-openai` 1.6.7 (for Azure OpenAI), `langchain-anthropic` 1.7.5 and `langchain-google-genai` 4.4.0. Each was at least two weeks old when we added it. We put them in an `evals` dependency group in `agent-runtime/pyproject.toml` and build them only into the `evals` stage of the agent runtime's Dockerfile. The runtime image does not get them. Once the team picks a provider, the PR that wires it in moves that one package into the runtime dependencies, with its own ADR.
 

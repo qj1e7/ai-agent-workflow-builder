@@ -1,8 +1,10 @@
 ---
-status: proposed
+status: accepted, amended by ADRs 0027, 0051 and 0061
 ---
 
 # Agents are cards that the model drafts and an Operator saves, and they use only tools we build
+
+**Accepted on 13 Dec 2026, as built (ADR status sweep).**
 
 > Amended by ADR 0061 (3 Dec 2026): two Approvers for an access tool apply inside an Ask an Approver step, when the workflow has one.
 

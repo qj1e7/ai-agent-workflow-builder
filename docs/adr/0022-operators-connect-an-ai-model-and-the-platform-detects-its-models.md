@@ -1,8 +1,10 @@
 ---
-status: proposed
+status: accepted
 ---
 
 # Operators connect an AI model in the Portal, and the platform detects its models
+
+**Accepted on 13 Dec 2026, as built (ADR status sweep).**
 
 The sponsor wants staff to fix routine problems without a technical person. With ADR 0021, changing the model or replacing an expired key means editing `deploy/.env` and restarting containers, or changing Key Vault on Azure. So the Portal gets a Settings page behind a gear icon, and the AI model is its first section. An Operator picks a known provider or types another address, pastes the key and presses Connect. The agent runtime then works out how to talk to that address and which models the key can use. It reads the provider's model list (`GET /v1/models`, which most providers and gateways answer) and tries the two call styles we support until one answers. The Operator picks a model from the list and presses Test and save. The setting is saved only after one real answer that arrives within the summary's 10 seconds. The key is write-only: after saving, the Portal shows only its last two characters.
 

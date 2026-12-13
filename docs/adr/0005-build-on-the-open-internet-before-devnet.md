@@ -1,8 +1,10 @@
 ---
-status: proposed
+status: accepted, amended by ADR 0035
 ---
 
 # Build and prove everything on the open internet before moving to DevNet
+
+**Accepted on 13 Dec 2026, as built (ADR status sweep).**
 
 CODESparks runs inside DevNet, NCS's private network. Access to DevNet depends on the sponsor. We build, test and demo on the open internet first. We use public data, such as a public GitHub repo, and mock Jira, Confluence and Teams services where we lack real access. We adapt the platform to DevNet after it works end to end.
 

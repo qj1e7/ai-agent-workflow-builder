@@ -1,8 +1,10 @@
 ---
-status: proposed
+status: accepted
 ---
 
 # A live workflow reads the GitHub repository that was approved, by its id
+
+**Accepted on 13 Dec 2026, as built (ADR status sweep).**
 
 **Proposed on 13 Dec 2026** for I18 in the drafter branch's handoff. The team lead chose "Pin and tell" on 13 Dec 2026. This ADR amends ADR 0061, section 4, which says what a deploy record holds, and builds on I10 (#445), which taught the GitHub check to follow a repository that moved.
 

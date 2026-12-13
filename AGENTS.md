@@ -34,7 +34,7 @@ Other commit scopes: `infra`, `ci`, `docs`.
 - Agents use LangChain and LangGraph, traced with Langfuse, which we host ourselves and which keeps traces inside (ADR 0050). The backend is Python.
 - PostgreSQL is the relational store.
 - Infrastructure as code is Terraform, kept working under OpenTofu (ADR 0013).
-- Azure first (Container Apps, Static Web Apps, PostgreSQL, Azure OpenAI, Key Vault, App Insights), behind ports and adapters so it can move to AWS.
+- Azure first (Container Apps, PostgreSQL, Azure OpenAI, Key Vault, App Insights), behind ports and adapters so it can move to AWS.
 - Build and prove everything on the open internet first. DevNet (the NCS private network) comes later.
 - Keep agents clean and reusable, so they can go into NCS's internal agent hub.
 

@@ -1,8 +1,10 @@
 ---
-status: proposed
+status: accepted
 ---
 
 # Watch software in one list, with one run and one approval request per check
+
+**Accepted on 13 Dec 2026, as built (ADR status sweep).**
 
 CODESparks staff keep many tools up to date. Today each tool needs its own use case, typed into the builder with its GitHub name and the last version seen, and each run sends its own approval request. With 40 tools that is 40 use cases to set up and up to 40 Teams cards a week. So a team keeps its tools in one watchlist instead. The watchlist is a use case of a new template, and a check is one run of it. The work leg reads the newest version of every watched software, and the proposal holds one ticket for each software that is behind and has no open ticket yet. The Approver approves all of a check's tickets with one decision, which is what the glossary already means by one request covering one proposal.
 

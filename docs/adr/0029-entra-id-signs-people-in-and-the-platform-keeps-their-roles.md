@@ -1,8 +1,10 @@
 ---
-status: proposed
+status: accepted
 ---
 
 # Entra ID signs people in, and the platform keeps their roles
+
+**Accepted on 13 Dec 2026, as built (ADR status sweep).**
 
 ADR 0018 takes each person's roles from the `roles` claim in their Entra token. Someone with rights in the Entra tenant assigns the app roles Operator and Approver, and platform-api reads them on every request. The prototype instead changes roles in the Portal, under Settings, People and roles. Its rules come from the sponsor's concern that nobody approves their own work:
 

@@ -1,8 +1,10 @@
 ---
-status: proposed
+status: accepted
 ---
 
 # Approvers decide under their own sign-in, and Teams carries the request
+
+**Accepted on 13 Dec 2026, as built (ADR status sweep).**
 
 This changes the approval gate, so `AGENTS.md` requires an ADR. The sponsor wants approvals in Teams. Our [prototypes](../evidence/prototypes/README.md) showed that n8n accepts any approver name on resume, so a decision must come from a person we have identified. The approval request goes out in Teams. The decision is recorded by one function in our API, under the Approver's own sign-in, which checks the rules (not their own work, steps in order, a different person for each step). For the skeleton, a stub stands in for Teams and links to the approval page in our Portal. Later, a Teams message links to the same page, and a Teams bot can call the same function with the identity Teams gives it.
 

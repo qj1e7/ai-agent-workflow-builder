@@ -1,8 +1,10 @@
 ---
-status: proposed
+status: accepted, amended by ADR 0061
 ---
 
 # A draft is tried with a test run that stops at the yes, then turned on
+
+**Accepted on 13 Dec 2026, as built (ADR status sweep).**
 
 > Amended by ADR 0061 (3 Dec 2026): a Planner layout goes through Deploy to live, which runs the test that writes nothing and turns the workflow on if it passes, in one press.
 

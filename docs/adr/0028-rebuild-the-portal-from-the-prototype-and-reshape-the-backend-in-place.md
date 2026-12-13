@@ -1,8 +1,10 @@
 ---
-status: proposed
+status: accepted, amended by ADR 0043
 ---
 
 # Rebuild the Portal from the prototype, and reshape the backend in place
+
+**Accepted on 13 Dec 2026, as built (ADR status sweep).**
 
 On 29 Oct the team lead decided that the app follows the workflow builder prototype, [`docs/design/portal-routines/prototype.html`](../design/portal-routines/prototype.html), and will be rebuilt from it. The prototype changes what people see: the menu, the names, and the flow from Home to a run. It does not change the safety rules underneath. A check of today's code on 29 Oct found two very different halves:
 

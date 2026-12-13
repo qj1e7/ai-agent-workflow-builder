@@ -1,8 +1,10 @@
 ---
-status: proposed
+status: accepted
 ---
 
 # Host the Portal as a Container App, not on Static Web Apps
+
+**Accepted on 13 Dec 2026, as built (ADR status sweep).**
 
 ADR 0004 and the walking skeleton design put the Portal on Azure Static Web Apps. The Portal is more than static files, though. Its nginx sends `/api` to platform-api with buffering off, so the live activity view can stream server-sent events (SSE) for up to an hour. It also sets a strict Content Security Policy and other security headers on every response.
 

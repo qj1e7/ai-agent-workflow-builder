@@ -1,8 +1,10 @@
 ---
-status: proposed
+status: accepted, amended by ADRs 0027 and 0051
 ---
 
 # Open n8n's editor on Azure, with an optional list of allowed addresses
+
+**Accepted on 13 Dec 2026, as built (ADR status sweep).**
 
 ADR 0027 (proposed) has staff maintain each workflow in n8n, through "Open in n8n". On Azure, n8n has internal ingress, so nobody outside the Container Apps environment can open its editor. The team needs the editor on Azure to try that flow and to fix n8n workflows during tests.
 
