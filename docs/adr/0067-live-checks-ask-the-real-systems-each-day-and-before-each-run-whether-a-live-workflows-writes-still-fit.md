@@ -1,5 +1,5 @@
 ---
-status: accepted
+status: accepted, amended by ADR 0066's 13 Dec amendment
 ---
 
 # Live checks ask the real systems, each day and before each run, whether a live workflow's writes still fit
@@ -57,6 +57,7 @@ The team lead chose on 13 Dec 2026 to check a live workflow's writes against the
    - **n8n's own blocks.** The button is Change, which opens the Planner with the problem filled in. The field's name is text from Jira, so it goes in as capped data from an allow list of the field names Jira's answer gave, as ADR 0055 does for one name from a stop. The fix goes live through Deploy to live.
    - **Fix it for me** (ADR 0055) isn't offered for these stops. It needs a block that failed, and no block ran.
    - This amends ADR 0066's table, which has the row. For a live workflow whose live check doesn't fit, the button is Change for n8n's blocks, and none for our block.
+   - **Amended by ADR 0066 on 13 Dec 2026.** Change edits only a workflow's schedule today. Until the Planner can change a live workflow's steps, the button for n8n's blocks is Open in n8n where the platform lets this person open the copy, and otherwise none, with the line saying who can fix it.
 
 9. **What doesn't change.** The approval switch, the safety checker, the write gateway's checks at the moment of writing, the drift check and the write's own 400 stop (ADR 0035) stay as they are.
 
