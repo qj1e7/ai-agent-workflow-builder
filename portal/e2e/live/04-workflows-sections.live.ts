@@ -285,7 +285,7 @@ for (const phone of [false, true]) {
     }
     const name = phone ? 'phone' : 'desktop'
     await page.goto('/workflows')
-    await expect(replyItem(page, requestId)).toBeVisible()
+    await expect(replyItem(page, requestId), 'Workflows has no Needs you (ADR 0066, point 5)').toHaveCount(0)
     await expect(followingRow(page, requestId)).toBeVisible()
     await page.waitForFunction(() => document.getAnimations().length === 0)
     await expectAccessible(page, path.join(OUT, 'axe'), `workflows-sections-${name}`)

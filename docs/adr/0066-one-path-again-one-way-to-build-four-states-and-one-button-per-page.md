@@ -1,8 +1,10 @@
 ---
-status: proposed, amended by ADR 0067
+status: accepted, amended by ADR 0067
 ---
 
 # One path again: one way to build, four states and one button per page
+
+**Accepted on 13 Dec 2026 by the team lead, with the sketch's New words, before it is built.**
 
 On 12 Dec 2026 the team lead said the app feels overwhelming from start to end: too many steps, too much on each page, and sub pages that look poor. A walk of the local stack as Carol (Operator) and Bob (Approver) found:
 

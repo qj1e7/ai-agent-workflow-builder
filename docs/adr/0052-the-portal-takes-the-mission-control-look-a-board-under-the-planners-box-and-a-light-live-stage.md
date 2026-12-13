@@ -1,5 +1,5 @@
 ---
-status: accepted
+status: accepted, amended by ADR 0066
 ---
 
 # The Portal takes the Mission control look: a board under the Planner's box, and a light live stage
