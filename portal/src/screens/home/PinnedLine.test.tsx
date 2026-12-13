@@ -40,10 +40,10 @@ describe('the needs strip', () => {
     expect(draw(BOB)).toMatch(/data-tone="wait"/)
   })
 
-  it('offers Open, to the item’s own page, and “N more” to Workflows, the two with Back to the chat', () => {
+  it('offers Open, to the item’s own page, and “N more” to the rest of Needs you, the two with Back to the chat', () => {
     const html = draw(ALICE)
     expect(links(html)).toEqual([
-      [`${String(needsTotal(ALICE) - 1)} more that need you`, '/workflows'],
+      [`${String(needsTotal(ALICE) - 1)} more that need you`, '/'],
       ['Open : Software watchlist stopped', '/runs/run_01JB9'],
     ])
   })

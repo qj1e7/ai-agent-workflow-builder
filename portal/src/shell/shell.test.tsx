@@ -192,12 +192,12 @@ const linkNames = (html: string) => {
 describe('the rail’s counts', () => {
   const needs = needsTotal(ALICE_HOME)
 
-  it('are Home’s Needs you count, and Workflows’ total, in each link’s name', () => {
+  it('are Home’s Needs you count in its link’s name, and no other link has one (ADR 0066, point 5)', () => {
     const html = render({ home: ALICE_HOME })
-    expect(linkNames(html)).toEqual([`Home, ${String(needs)} things need you`, `Workflows, ${String(ALICE_HOME.workflows)} in all`])
+    expect(linkNames(html)).toEqual([`Home, ${String(needs)} things need you`, 'Workflows'])
   })
 
-  it('turn Home’s count red while anything needs the person, and leave Workflows’ quiet', () => {
+  it('turn Home’s count red while anything needs the person, and leave Workflows without one', () => {
     const html = railOf(render({ home: ALICE_HOME }))
     expect(html.match(/data-tone="alert"/g)).toHaveLength(1)
     expect(/<a\b[^>]*aria-label="Home, [^"]*"[\s\S]*?data-tone="alert"[\s\S]*?<\/a>/.test(html)).toBe(true)
@@ -205,17 +205,16 @@ describe('the rail’s counts', () => {
 
   it('are the same numbers an Approver who is not an Operator reads on their Home', () => {
     const html = render({ me: BOB, home: BOB_HOME })
-    expect(linkNames(html)).toEqual([`Home, ${String(needsTotal(BOB_HOME))} things need you`, `Workflows, ${String(BOB_HOME.workflows)} in all`])
+    expect(linkNames(html)).toEqual([`Home, ${String(needsTotal(BOB_HOME))} things need you`, 'Workflows'])
   })
 
   it('start the link’s name with its visible label, and show the number once', () => {
     const html = render({ home: ALICE_HOME })
-    expect(html.match(/<a\b[^>]*aria-label="Workflows, 1 in all"/g)).toHaveLength(1)
-    expect(plain(railOf(html))).toContain('Workflows1')
+    expect(html.match(/<a\b[^>]*aria-label="Home, \d+ things? needs? you"/g)).toHaveLength(1)
+    expect(plain(railOf(html))).not.toMatch(/Workflows\d/)
   })
 
   it('show nothing for none, or before the numbers have loaded', () => {
-    expect(linkNames(render({ home: { ...ALICE_HOME, workflows: 0, deploy_approvals: [], approvals_total: 0 } })).filter((name) => name.startsWith('Workflows'))).toEqual(['Workflows'])
     expect(linkNames(render())).toEqual(['Home', 'Workflows'])
   })
 
@@ -227,14 +226,13 @@ describe('the rail’s counts', () => {
     expect(linkNames(render({ home: calm }))[0]).toBe('Home')
   })
 
-  it('follow one rule for every item', () => {
-    expect(railCountFor('home', { needs: 3, workflows: 5 })).toBe(3)
-    expect(railCountFor('home', { needs: 0, workflows: 5 })).toBeNull()
-    expect(railCountFor('workflows', { needs: 3, workflows: 5 })).toBe(5)
-    expect(railCountFor('workflows', { workflows: 0 })).toBeNull()
+  it('follow one rule for every item: only Home has a count', () => {
+    expect(railCountFor('home', { needs: 3 })).toBe(3)
+    expect(railCountFor('home', { needs: 0 })).toBeNull()
+    expect(railCountFor('workflows', { needs: 3 })).toBeNull()
     expect(railCountFor('workflows', {})).toBeNull()
     expect(railNameFor('home', 1)).toBe('Home, 1 thing needs you')
-    expect(railNameFor('workflows', 4)).toBe('Workflows, 4 in all')
+    expect(railNameFor('workflows', 4)).toBeUndefined()
     expect(railNameFor('home', null)).toBeUndefined()
   })
 })

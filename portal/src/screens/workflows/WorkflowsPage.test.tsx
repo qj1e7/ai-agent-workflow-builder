@@ -17,8 +17,6 @@ import capabilities from '../../../../contracts/fixtures/planner/capabilities.js
 import draftsFixture from '../../../../contracts/fixtures/builder/drafts.json'
 import peopleList from '../../../../contracts/fixtures/people/list.json'
 import type { DraftedItemView, DraftView, HomeOut, Me, PersonOut, ReplyView, TeamRequestView, UseCaseView } from '../../api/types'
-import { EVERY_BLOCK_WORKS } from './n8nChange'
-import { BUILT_THERE } from './sandboxChange'
 import type { LastRun } from './workflow'
 import { needsTotal, pinnedOf } from '../home/home'
 
@@ -354,67 +352,35 @@ describe('each row', () => {
   })
 })
 
-describe('Workflows has no button of its own to press', () => {
-  it('keeps every row a link, and offers no primary button while Needs you lists a stopped run', () => {
+describe('Workflows has no main button of its own to press', () => {
+  it('keeps every row a link, and offers no primary button even while a run has stopped', () => {
     const html = render({ home: aliceHome as HomeOut, useCases: [{ ...WATCHLIST, last_run: lr({ run_id: 'run_01JB9', state: 'failed', retryable: true, reason: 'AgentError' }) }] })
     expect(primaries(mainOf(html))).toBe(0)
     expect(rowOf(html, 'uc_01JB7')).not.toMatch(/See why it stopped|Review and decide|Retry/)
   })
 
-  it('lists the Approver’s approval once, as a row that opens its run', () => {
+  it('draws no approval to decide on, since Needs you is only on Home', () => {
     const html = render({ me: BOB, home: bobHome as HomeOut })
     expect(primaries(mainOf(html))).toBe(0)
-    expect(mainOf(html)).toMatch(/data-home-item="approval:[^"]+"/)
+    expect(mainOf(html)).not.toMatch(/data-home-item=/)
     expect(labelsOf(html, 'Review and decide')).toHaveLength(0)
   })
 })
 
-describe('Needs you at the top of Workflows', () => {
+describe('New workflow', () => {
+  it('opens the Planner, which is Home, for an Operator, as a quiet link and never a second main button', () => {
+    const html = mainOf(render({ me: ALICE }))
+    expect([...html.matchAll(/<a\b[^>]*href="([^"]*)"[^>]*>\s*New workflow\s*<\/a>/g)].map((m) => m[1])).toEqual(['/'])
+    expect(primaries(html)).toBe(0)
+  })
+
+  it('is not drawn for an Approver who is not an Operator, who sets nothing up', () => {
+    expect(mainOf(render({ me: BOB }))).not.toContain('New workflow')
+  })
+})
+
+describe('Workflows has no Needs you (ADR 0066, point 5)', () => {
   const HOME = aliceHome as HomeOut
-
-  it('lists what needs the person in full as plain rows, each ending in a chevron, with the tab’s total beside them', () => {
-    const html = render({ home: HOME })
-    const total = needsTotal(HOME)
-    const section = /<section[^>]*aria-labelledby="[^"]*"[\s\S]*?<\/section>/.exec(html)?.[0] ?? ''
-    expect(text(section)).toContain('Needs you')
-    expect(section).toContain('data-home-item="stopped:run_01JB9"')
-    expect(navNames(html).filter((name) => name.startsWith('Workflows'))).toEqual([`Workflows, ${String(HOME.workflows)} in all`])
-    expect(html.indexOf('>Needs you</h2>')).toBeLessThan(html.indexOf('aria-label="Workflows"'))
-    expect([...section.matchAll(/data-home-item="/g)]).toHaveLength(total)
-  })
-
-  it('says what stopped, in the sketch’s words, and opens the run', () => {
-    const html = mainOf(render({ home: HOME }))
-    expect(html).toMatch(/<a[^>]*href="\/runs\/run_01JB9"[^>]*>[\s\S]*?<b>Software watchlist<\/b> stopped (at |\w{3} \d+ \w{3} at )\d+:\d\d/)
-  })
-
-  it('says software GitHub can’t find, and opens that software’s own page', () => {
-    const html = mainOf(render({ home: HOME, watchlistId: 'uc_01JB7' }))
-    const address = (HOME.addresses[0] as { software_id: string }).software_id
-    expect(html).toContain(`href="/workflows/uc_01JB7?software=${address}"`)
-    expect(html).not.toContain('href="/software')
-  })
-
-  it('opens Workflows, where the old address lands, when there is no watchlist to name', () => {
-    const html = mainOf(render({ home: HOME }))
-    const address = (HOME.addresses[0] as { software_id: string }).software_id
-    expect(html).toMatch(new RegExp(`data-home-item="address:${address}"[^>]*>\\s*<a[^>]*href="/workflows"`))
-  })
-
-  it('groups the list into Do now and Set up, as Home does, with the same rows in each', () => {
-    const html = mainOf(render({ home: HOME }))
-    const names = [...html.matchAll(/<h3 id="[^"]*">(Do now|Set up)<\/h3>/g)].map((m) => m[1])
-    expect(names).toEqual(['Do now', 'Set up'])
-    const keys = [...html.matchAll(/data-home-item="([^"]+)"/g)].map((m) => m[1])
-    expect(keys.indexOf('stopped:run_01JB9')).toBeLessThan(keys.indexOf('address:' + (HOME.addresses[0] as { software_id: string }).software_id))
-    expect(keys).toHaveLength(needsTotal(HOME))
-  })
-
-  it('shows no section when nothing needs the person', () => {
-    const quiet: HomeOut = { ...HOME, approvals: [], approvals_total: 0, confirmations: [], stopped: [], stopped_total: 0, replied: [], connections: [], addresses: [] }
-    expect(render({ home: quiet })).not.toContain('>Needs you</h2>')
-    expect(render()).not.toContain('>Needs you</h2>')
-  })
 
   /** Every kind of need at once: Alice's stop, connections, addresses and reply, Bob's approval and confirmations, a question and a declined test run. */
   const EVERY_KIND: HomeOut = {
@@ -432,29 +398,36 @@ describe('Needs you at the top of Workflows', () => {
       [...mainOf(html).matchAll(/<li data-home-item="([^"]+)" data-kind="([^"]+)" data-tone="([^"]+)">([\s\S]*?)<\/li>/g)].map((m) => [m[1] ?? '', { kind: m[2] ?? '', tone: m[3] ?? '', words: text(m[4] ?? '') }]),
     )
 
-  it('says every kind of need in the same words and tone as Home', () => {
+  it('has no Needs you section, no Do now or Set up, and no row of any kind of need, however much needs the person', () => {
+    const html = mainOf(render({ me: BOB, home: EVERY_KIND }))
+    expect(html).not.toContain('>Needs you</h2>')
+    expect(html).not.toContain('data-home-item=')
+    expect(text(html)).not.toMatch(/Do now|Set up/)
+    expect(mainOf(render({ home: HOME }))).not.toContain('>Needs you</h2>')
+  })
+
+  it('has no count of Needs you anywhere: not in the Workflows rail item, not in its heading', () => {
+    const html = render({ home: HOME })
+    expect(navNames(html).filter((name) => name.startsWith('Workflows')), 'its rail item carries no number').toEqual([])
+    expect(navNames(html).filter((name) => name.startsWith('Home'))).toEqual([`Home, ${String(needsTotal(HOME))} things need you`])
+    expect(/<h1\b[^>]*>([\s\S]*?)<\/h1>/.exec(html)?.[1]).toBe('Workflows')
+  })
+
+  it('has Needs you only on Home, every kind of need in its words and tone, once each', () => {
     const onWorkflows = rowsOfNeeds(render({ me: BOB, home: EVERY_KIND }))
     const onHome = rowsOfNeeds(render({ me: BOB, home: EVERY_KIND, path: '/' }))
-    expect(new Set(Object.values(onWorkflows).map((row) => row.kind))).toEqual(new Set(['stopped', 'approval', 'connection', 'address', 'confirmation', 'declined', 'question', 'reply']))
-    expect(Object.keys(onWorkflows)).toHaveLength(needsTotal(EVERY_KIND))
-    expect(onWorkflows).toEqual(onHome)
-  })
-
-  it('says the rows the review found in two words in Home’s words, and colours an address amber, as Home and the sketch do', () => {
-    const rows = Object.values(rowsOfNeeds(render({ home: EVERY_KIND })))
-    const words = rows.map((row) => row.words)
+    expect(onWorkflows).toEqual({})
+    expect(new Set(Object.values(onHome).map((row) => row.kind))).toEqual(new Set(['stopped', 'approval', 'connection', 'address', 'confirmation', 'declined', 'question', 'reply']))
+    expect(Object.keys(onHome)).toHaveLength(needsTotal(EVERY_KIND))
+    const words = Object.values(onHome).map((row) => row.words)
     expect(words).toEqual(expect.arrayContaining(['Jira isn’t answering', 'GitHub key expires Wed 18 Nov', 'FastAPI moved to fastapi/fastapi on GitHub', 'Dave waits to be confirmed as an Approver', 'LangServe can’t be found on GitHub']))
-    expect(rows.filter((row) => row.kind === 'address').map((row) => row.tone)).toEqual(['wait', 'wait'])
   })
 
-  it('lists the same needs the strip counts, so the strip’s “N more” plus its one row is the number of rows here', () => {
-    const html = mainOf(render({ home: HOME, drafts: draftsFixture.drafts }))
-    const needsYou = /<section[^>]*>\s*<h2[^>]*>Needs you<\/h2>[\s\S]*?<\/section>/.exec(html)?.[0] ?? ''
-    expect([...needsYou.matchAll(/data-home-item="/g)]).toHaveLength((pinnedOf(HOME)?.more ?? -1) + 1)
-    expect(needsYou, 'a draft is listed under All workflows, which the strip does not count').not.toContain('data-draft=')
+  it('lists on Home the rows the strip counts, so the strip’s “N more” plus its one row is the number of rows there', () => {
+    const html = mainOf(render({ home: HOME, drafts: draftsFixture.drafts, path: '/' }))
+    expect([...html.matchAll(/data-home-item="/g)]).toHaveLength((pinnedOf(HOME)?.more ?? -1) + 1)
   })
 })
-
 
 const REPLY: ReplyView = { replied_by: 'bob', replied_by_name: 'Bob', replied_at: '2026-11-04T08:30:00Z', text: 'Looking into it.', status: 'answered' }
 const REQUEST: TeamRequestView = {
@@ -476,9 +449,9 @@ describe('the rest of the page under Needs you', () => {
   const HOME = aliceHome as HomeOut
   const DRAFTS = draftsFixture.drafts as DraftView[]
 
-  it('come in order: Needs you, All workflows, Following up', () => {
+  it('come in order: All workflows, Following up', () => {
     const html = mainOf(render({ home: HOME, drafts: DRAFTS }))
-    const at = ['>Needs you</h2>', 'aria-labelledby="all-workflows-h"', 'data-workflow-id="', 'data-section="following"'].map((marker) => html.indexOf(marker))
+    const at = ['aria-labelledby="all-workflows-h"', 'data-workflow-id="', 'data-section="following"'].map((marker) => html.indexOf(marker))
     expect(at.every((index) => index >= 0)).toBe(true)
     expect(at).toEqual([...at].sort((a, b) => a - b))
   })
@@ -547,18 +520,20 @@ describe('the rest of the page under Needs you', () => {
     expect(all).not.toContain('Show more')
   })
 
-  it('shows a reply the person has not opened in Needs you', () => {
-    const html = render({ home: HOME })
-    expect(mainOf(html)).toContain('data-home-item="reply:trq_01JD5RP"')
-    expect(text(mainOf(html))).toContain('Bob replied to your report')
-    expect(mainOf(html)).toMatch(/<li[^>]*data-home-item="reply:trq_01JD5RP"[^>]*><a[^>]*href="\/workflows\?request=trq_01JD5RP"/)
-    expect(navNames(html).filter((name) => name.startsWith('Workflows'))).toEqual([`Workflows, ${String(HOME.workflows)} in all`])
+  it('shows a reply the person has not opened in Needs you on Home, and under Following up here', () => {
+    const home = mainOf(render({ home: HOME, path: '/' }))
+    expect(home).toContain('data-home-item="reply:trq_01JD5RP"')
+    expect(text(home)).toContain('Bob replied to your report')
+    expect(home).toMatch(/<li[^>]*data-home-item="reply:trq_01JD5RP"[^>]*><a[^>]*href="\/workflows\?request=trq_01JD5RP"/)
+    const html = mainOf(render({ home: HOME }))
+    expect(html).not.toContain('data-home-item=')
+    expect(html).toContain('data-request="trq_01JD5RP"')
   })
 
-  it('leaves a request in Following up but not in Needs you once the person has opened it', () => {
+  it('leaves a request in Following up but not in Needs you on Home once the person has opened it', () => {
     const opened: HomeOut = { ...HOME, replied: [] }
     const html = mainOf(render({ home: opened }))
-    expect(html).not.toContain('reply:trq_01JD5RP')
+    expect(mainOf(render({ home: opened, path: '/' }))).not.toContain('reply:trq_01JD5RP')
     expect(html).toContain('data-request="trq_01JD5RP"')
   })
 })
@@ -638,19 +613,12 @@ describe('a request opened by its link', () => {
   })
 })
 
-describe('Build it in the sandbox', () => {
-  const MAINTAINER: Me = { ...CAROL, n8n_access: true }
-  const sectionOf = (html: string) => /<section[^>]*data-section="build-in-sandbox"[\s\S]*?<\/section>/.exec(html)?.[0] ?? ''
-
-  it('is one button that opens the sandbox in a new tab, with the lines that say what it starts and that every block works', () => {
-    const section = sectionOf(render({ me: MAINTAINER }))
-    expect(section.match(/<button\b/g)).toHaveLength(1)
-    expect(text(section)).toContain('Build it in the sandbox (opens in a new tab)')
-    expect(text(section)).toContain(`${BUILT_THERE} ${EVERY_BLOCK_WORKS}`)
-    expect(text(section)).not.toContain('until an Approver says yes')
-  })
-
-  it('is not drawn for anyone who can’t edit in the sandbox n8n here, so nobody sees it where there is no sandbox', () => {
-    for (const me of [CAROL, BOB, { ...BOB, n8n_access: true }]) expect(render({ me })).not.toContain('data-section="build-in-sandbox"')
+describe('the sandbox is not started from Workflows (ADR 0066, point 5)', () => {
+  it('has no Build it in the sandbox, for anyone, even a person with n8n access', () => {
+    for (const me of [{ ...CAROL, n8n_access: true }, CAROL, BOB, { ...BOB, n8n_access: true }]) {
+      const html = render({ me })
+      expect(html).not.toContain('data-section="build-in-sandbox"')
+      expect(text(html)).not.toMatch(/Build it in the sandbox|sandbox/i)
+    }
   })
 })

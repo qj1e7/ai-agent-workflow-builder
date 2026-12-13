@@ -110,8 +110,8 @@ const pill = (html: string) => text(/<span[^>]*data-draft-pill[^>]*>([\s\S]*?)<\
 const view = (fixture: unknown) => fixture as PlannerDeployView
 const READY = view(ready)
 
-function building(world: World = {}, askedNoApproval = false): string {
-  return render(<Building useCaseId={CREATED.use_case_id} title="LangGraph release check" parts={[{ key: 'When', mark: 'ok', label: 'When', body: 'Every Monday at 8:00' }]} newAgents={[]} draftKept={false} askedNoApproval={askedNoApproval} />, { planner: READY, ...world })
+function building(world: World = {}): string {
+  return render(<Building useCaseId={CREATED.use_case_id} title="LangGraph release check" parts={[{ key: 'When', mark: 'ok', label: 'When', body: 'Every Monday at 8:00' }]} newAgents={[]} draftKept={false} />, { planner: READY, ...world })
 }
 
 describe('the set-up card before Set up', () => {
@@ -306,8 +306,9 @@ describe('the Jira step of the set-up card', () => {
 
   it('keeps the same sentence once Set up is pressed', () => {
     const form = cardFrom(reply.name, ROWS, TICKET, [])
-    const words = text(renderToStaticMarkup(<PartsList parts={frozenParts(form, null, null, null)} />))
-    expect(words).toContain('Each ticket needs an Approver’s approval in the Portal, after a notice in Teams.')
+    const words = text(renderToStaticMarkup(<PartsList parts={frozenParts(form, null, null)} />))
+    expect(words).toContain('Changes Create a Jira ticket for each new one')
+    expect(words, 'who approves is the card’s Approves row, not a sentence under Changes').not.toContain('Each ticket needs an Approver’s approval')
     expect(words).not.toContain('After a yes')
   })
 
@@ -607,7 +608,7 @@ describe('a workflow that runs only when someone presses Run now', () => {
 
   it('keeps Only when I run it under When once Set it up is pressed', () => {
     const form = cardFrom(BY_HAND.name, BY_HAND.rows, TYPED_BY_HAND, BY_HAND.parts)
-    const html = render(<PartsList parts={frozenParts(form, null, null, null)} />)
+    const html = render(<PartsList parts={frozenParts(form, null, null)} />)
     expect(partText(html, 'When')).toBe('Will do: When Only when I run it')
   })
 
@@ -629,14 +630,13 @@ describe('what the card knows about the software it watches', () => {
   })
 
   it('names the repository once after Set up, not again as a value', () => {
-    const html = renderToStaticMarkup(<PartsList parts={frozenParts(form, planView(planUseOne as PlanOut, form.rows), true, null)} short />)
+    const html = renderToStaticMarkup(<PartsList parts={frozenParts(form, planView(planUseOne as PlanOut, form.rows), null)} short />)
     expect(text(html)).toContain('New releases of langchain-ai/langgraph')
     expect(text(html)).not.toContain('GitHub repository: langchain-ai/langgraph')
   })
 })
 
 describe('the set-up card after Set up', () => {
-  const stepRows = (html: string) => [...html.matchAll(/<li[^>]*data-part="approval-step-\d+"[^>]*>([\s\S]*?)<\/li>/g)].map((m) => text(m[1] ?? '').replace(/^Will do: /, ''))
 
   it('shows nothing of the line before the build log says the blocks were added, and no button before it has replayed', () => {
     const html = building({ setUp: { ...HELD, at: Date.now() + 60_000 } })
@@ -663,44 +663,30 @@ describe('the set-up card after Set up', () => {
     expect(text(html), 'nothing is tested or turned on until the person decides').not.toContain('Test run…')
   })
 
-  it('has an Approval step row for each write, with Ask an Approver and what it does, and no way to remove it yet', () => {
+  const approvesRow = (html: string) => text(/<li[^>]*data-part="Approves"[^>]*>([\s\S]*?)<\/li>/.exec(html)?.[1] ?? '').replace(/^Will do: /, '')
+  const unkept = { write: 'Make the ticket', kept: false, words: 'Nothing waits for an Approver on each run before each ticket is made.', from_words: false }
+
+  it('says in its Approves row that an Approver approves once, and then each run, when an Ask an Approver step stands before a write', () => {
     const html = building()
-    expect(stepRows(html)).toEqual(['Approval step Ask an Approver It waits for an Approver on each run, before each ticket is made.'])
+    expect(approvesRow(html)).toBe('Approves An Approver, once, before it goes live. Then any Approver except you, on each run.')
+    expect(text(html)).not.toContain('Approval step')
     expect(text(html)).not.toContain('Remove the step')
     expect(text(html)).not.toContain('Put it back')
-    const two = { ...READY, approval_steps: [...READY.approval_steps, { write: 'Post to Teams', kept: true, words: 'It waits for an Approver on each run, before each post is made.', from_words: false }] }
-    expect(stepRows(building({ planner: two })), 'one row for each write').toHaveLength(2)
   })
 
-  it('draws a step that is not kept as None with the risk note, and no button, since the layout is made', () => {
-    const removed = { ...READY, approval_steps: [{ write: 'Make the ticket', kept: false, words: 'Nothing waits for an Approver on each run before each ticket is made.', from_words: false }] }
-    const html = building({ planner: removed })
-    expect(stepRows(html)).toEqual(['! Risk note: Approval step None. You removed it, so nothing waits for an Approver on each run.'])
-    expect(text(html)).toContain('Risk note: Creates each ticket with no approval on each run')
-    expect(html).toMatch(/data-mark="note"/)
-    expect(text(html)).not.toContain('Put it back')
-    expect(text(html)).not.toContain('Remove the step')
+  it('says its runs ask nobody when no step stands before a write, and the person’s words make no difference', () => {
+    expect(approvesRow(building({ planner: { ...READY, approval_steps: [unkept] } }))).toBe('Approves An Approver, once, before it goes live. Its runs ask nobody.')
+    expect(approvesRow(building({ planner: { ...READY, approval_steps: [] } }))).toBe('Approves An Approver, once, before it goes live. Its runs ask nobody.')
   })
 
-  it('says a step the person’s words left out in their terms, never that they removed it (walk 5, M1-03)', () => {
-    const asked = { ...READY, approval_steps: [{ write: 'Make the ticket', kept: false, words: 'Nothing waits for an Approver on each run before each ticket is made.', from_words: true }] }
-    expect(stepRows(building({ planner: asked }))).toEqual(['! Risk note: Approval step None. You asked for no approval, so nothing waits for an Approver on each run.'])
-  })
-
-  it('keeps saying the person asked for no approval after Set it up, when the card said it before, and the platform names no source (walk 6, S5-12)', () => {
-    const removed = { ...READY, approval_steps: [{ write: 'Make the ticket', kept: false, words: 'Nothing waits for an Approver on each run before each ticket is made.', from_words: false }] }
-    expect(stepRows(building({ planner: removed }, true))).toEqual(['! Risk note: Approval step None. You asked for no approval, so nothing waits for an Approver on each run.'])
-    expect(stepRows(building({ planner: removed }, false))).toEqual(['! Risk note: Approval step None. You removed it, so nothing waits for an Approver on each run.'])
-  })
-
-  it('shows the Approval step rows from what Set up answered before Deploy to live is read, and none while the log replays', () => {
-    const html = render(<Building useCaseId={CREATED.use_case_id} title="LangGraph release check" parts={[]} newAgents={[]} draftKept={false} />)
-    expect(stepRows(html)).toHaveLength(1)
-    expect(stepRows(building({ setUp: { ...HELD, at: Date.now() + 60_000 } }))).toEqual([])
+  it('leaves the Approves row out until the platform has said where Deploy to live stands, and while the log replays', () => {
+    expect(approvesRow(render(<Building useCaseId={CREATED.use_case_id} title="LangGraph release check" parts={[]} newAgents={[]} draftKept={false} />))).toBe('')
+    expect(approvesRow(building({ setUp: { ...HELD, at: Date.now() + 60_000 } }))).toBe('')
   })
 
   it('says the approval is off beside Deploy to live while the switch is off, and the one button is Deploy to live', () => {
     const html = building({ planner: view(approvalOff) })
+    expect(approvesRow(html)).toMatch(/^Approves Nobody\b.*Approval is off\./)
     expect(text(html)).toContain('Approval is off, so it goes live as soon as you deploy it.')
     expect(buttons(html)).toEqual(['Deploy to live'])
   })
@@ -792,7 +778,7 @@ describe('the set-up card after Set up', () => {
     const html = building({ setUp: null })
     expect(pill(html)).toBe('Draft')
     expect(buttons(html)).toEqual(['Send for approval'])
-    expect(stepRows(html)).toHaveLength(1)
+    expect(approvesRow(html)).toMatch(/^Approves /)
   })
 })
 

@@ -922,17 +922,6 @@ details.rule > p {
   font-weight: var(--fw-regular);
 }
 
-.sandboxOpen {
-  display: flex;
-  flex-direction: column;
-  align-items: flex-start;
-  gap: 6px;
-}
-
-.sandboxOpen p {
-  margin: 0;
-}
-
 /* History and Who approves, folded under the steps (ADR 0066, point 4). */
 .fold {
   margin-top: 8px;
@@ -952,4 +941,11 @@ details.rule > p {
   margin: 0 0 12px;
   color: var(--muted);
   font-size: var(--fs-small);
+}
+
+.listHead {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
 }

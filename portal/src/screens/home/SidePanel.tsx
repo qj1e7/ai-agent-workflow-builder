@@ -36,7 +36,7 @@ function useHead(item: PanelItem): PanelHead {
   const home = useHome({ enabled: item.kind === 'connection' })
   switch (item.kind) {
     case 'needs':
-      return { title: 'Needs you', page: '/workflows' }
+      return { title: 'Needs you', page: null }
     case 'workflows':
       return { title: 'Workflows', page: '/workflows' }
     case 'watchlist':

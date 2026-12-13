@@ -9,9 +9,6 @@ import { lineWhen, runWhen, STILL_READS, TURN_IT_BACK_ON } from '../workflows/wo
 import type { PanelItem } from '../../ui/sidePanel'
 import { TEST_AGAIN } from '../run/testAgain'
 
-/** Home for an Operator shows the most urgent five, then “N more”, which leads to Workflows. Workflows, the panel, and Home for someone who is not an Operator show every row, a page at a time with Show more. */
-export const HOME_NEEDS_SHOWN = 5
-
 /** Where Settings holds a connection: the AI model has its own tab, and every other connection is under Systems. */
 export const connectionPath = (id: string): string => (id === 'model' ? '/settings?tab=model' : '/settings?tab=systems')
 
@@ -35,13 +32,8 @@ export interface Needs {
 
 const KIND_ORDER: Record<Need['kind'], number> = { stopped: 0, approval: 1, deploy: 1, question: 2, fix: 2, declined: 3, connection: 4, address: 5, moved: 5, confirmation: 6, reply: 7 }
 
-/** Needs you is grouped wherever it is listed in full (spec 3.5): what to do now, then what to set up. */
+/** Needs you is one list with no headings (ADR 0066, point 5). Inside it, what to act on comes before what to set up. */
 export type NeedGroup = 'now' | 'set'
-
-export const NEED_GROUPS: readonly (readonly [NeedGroup, string])[] = [
-  ['now', 'Do now'],
-  ['set', 'Set up'],
-]
 
 /**
  * Stops, approvals, declined test runs and replies are Do now, and so is a connection that doesn't work, because it stops every run (no AI model,
@@ -68,8 +60,8 @@ export function groupOf(need: Need): NeedGroup {
 
 const GROUP_ORDER: Record<NeedGroup, number> = { now: 0, set: 1 }
 
-/** The keys of the rows in the order Needs you draws them, Do now and then Set up. */
-export const drawnKeys = (needs: readonly Need[]): string[] => NEED_GROUPS.flatMap(([group]) => needs.filter((need) => groupOf(need) === group).map((need) => need.key))
+/** The keys of the rows in the order Needs you draws them. */
+export const drawnKeys = (needs: readonly Need[]): string[] => [...needs].sort((a, b) => GROUP_ORDER[groupOf(a)] - GROUP_ORDER[groupOf(b)]).map((need) => need.key)
 
 /** No AI model leads Do now, as in the prototype, because nothing that needs the model can run until it is connected. */
 const rankOf = (need: Need): number => (need.kind === 'connection' && noModel(need.item) ? -1 : KIND_ORDER[need.kind])
