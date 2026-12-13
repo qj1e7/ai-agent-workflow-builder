@@ -42,7 +42,7 @@ const WAITING = waiting as DraftedWorkflowView
 
 describe('Discard on a drafted workflow’s card', () => {
   it('sits last among a draft’s buttons for the person who drafted it', () => {
-    expect(buttons(card(READY))).toEqual(['Ask for a change', 'Edit in the sandbox', 'Deploy to live', 'Discard'])
+    expect(buttons(card(READY))).toEqual(['Ask for a change', 'Edit in the sandbox', 'Send for approval', 'Discard'])
   })
 
   it('stays while it waits for approval, as the only button, since discarding withdraws the approval', () => {

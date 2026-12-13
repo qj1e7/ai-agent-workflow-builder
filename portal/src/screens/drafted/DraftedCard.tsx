@@ -1,11 +1,12 @@
-import { useContext, useEffect, useState, type ReactNode } from 'react'
+import { Fragment, useContext, useEffect, useRef, useState, type ReactNode } from 'react'
 import { useErrorWords } from '../../api/context'
-import { useChangeDrafted, useDiscardDrafted, useDoneInN8n, useDrafted, useEditInN8n, useDeployDrafted, useSimulateAgain, useStopInN8n } from '../../api/draftedQueries'
+import { useChangeDrafted, useDiscardDrafted, useDoneInN8n, useDrafted, useEditInN8n, useDeployDrafted, useRefine, useSimulateAgain, useStopInN8n } from '../../api/draftedQueries'
 import { pressOnce, useLatch, whenAnswered } from '../../api/latch'
 import { isOperator } from '../../api/me'
 import { useMe, useUseCase } from '../../api/queries'
 import type { DraftedWorkflowView, ExplainFlag, SimulationView, UseCaseState } from '../../api/types'
 import { Button, ButtonAnchor, ButtonLink } from '../../ui/Button'
+import { ActionMenu } from '../../ui/ActionMenu'
 import { Card, CardFold } from '../../ui/Card'
 import { Link } from '../../ui/Link'
 import { ConfirmLine } from '../../ui/ConfirmLine'
@@ -26,7 +27,6 @@ import { workingWords } from '../run/words'
 import {
   addedWords,
   CANCELLED_WAITING_WORDS,
-  DEPLOY_TO_LIVE,
   deployLines,
   DISCARD,
   DISCARDED_WORDS,
@@ -49,12 +49,12 @@ import {
   STOP_EDITING,
   sureDiscard,
   SURE_STOP_EDITING,
-  TEST_RUN,
   YES_DISCARD,
 } from './drafted'
 import { ChecksBeforeDeploy } from './ChecksBeforeDeploy'
 import { DraftedSettings } from './DraftedSettings'
 import { Refinement } from './Refinement'
+import { useSend, type Send } from './SendDraft'
 import { SimulationResult } from './SimulationResult'
 import styles from './Drafted.module.css'
 
@@ -225,27 +225,6 @@ export function EditInN8n({ view, onProblem }: { view: DraftedWorkflowView; onPr
   )
 }
 
-/**
- * I6 (ADR 0061, amended 9 Dec 2026): Test run on a draft tries its practice cases again, in the sandbox n8n only: on the card, and on the
- * page of a draft set up before. The result shows where the practice result already is. Nothing unless the platform says this person
- * can start one now, so it is never shown dead (principle 9).
- */
-export function TestRunDrafted({ view, describedBy, onProblem }: { view: DraftedWorkflowView; describedBy?: string; onProblem: (words: string | null) => void }) {
-  const words = useErrorWords()
-  const again = useSimulateAgain(view.drafted_id)
-  const latch = useLatch()
-  if (view.simulation?.state !== 'done' || !view.simulation.can_try_again) return null
-  return (
-    <Button
-      loading={again.isPending}
-      aria-describedby={describedBy}
-      onClick={() => pressOnce(latch, (outcome) => again.mutate(view.revision, outcome), { onSuccess: () => onProblem(null), onError: (error) => onProblem(words(error)) })}
-    >
-      {TEST_RUN}
-    </Button>
-  )
-}
-
 /** The sandbox did not answer: reading the draft again asks it again (ADR 0058, decision 2). */
 function SandboxTryAgain({ draftedId }: { draftedId: string }) {
   const query = useDrafted(draftedId)
@@ -256,20 +235,18 @@ function SandboxTryAgain({ draftedId }: { draftedId: string }) {
   )
 }
 
-function Foot({ view, onProblem }: { view: DraftedWorkflowView; onProblem: (words: string | null) => void }) {
-  const main = useMainButton()
-  const words = useErrorWords()
-  const deploy = useDeployDrafted(view.drafted_id)
-  const latch = useLatch()
+function Foot({ view, send, onProblem }: { view: DraftedWorkflowView; send: Send; onProblem: (words: string | null) => void }) {
   const askForChange = useAskForChange()
   const open = liveAs(view)
   const actions: ReactNode[] = []
   const inN8n = view.state === 'draft' && view.in_n8n !== null
+  const more = useRef<HTMLButtonElement>(null)
   if (inN8n) {
     actions.push(<InN8nActions key="in-n8n" view={view} onProblem={onProblem} />)
   } else {
     if (view.state === 'draft') {
-      if (askForChange) {
+      // The one button is Change when practice found nothing to fix it with, so a second one isn't drawn.
+      if (askForChange && !send.changeIsButton) {
         actions.push(
           <Button
             key="change"
@@ -283,19 +260,11 @@ function Foot({ view, onProblem }: { view: DraftedWorkflowView; onProblem: (word
         )
       }
       if (view.can_edit_in_n8n) actions.push(<EditInN8n key="edit" view={view} onProblem={onProblem} />)
-      if (view.can_deploy) actions.push(<TestRunDrafted key="test" view={view} onProblem={onProblem} />)
     }
-    // One press. An Approver's yes comes after it when approval is on, and the platform says why it can't, with the sandbox's hold after every other reason (ADR 0058, ADR 0061).
+    // One press. It tries the version on practice copies first when it hasn't been tried, then asks an Approver, or deploys with approval off. The platform says why it can't, with the sandbox's hold after every other reason (ADR 0058, ADR 0061, ADR 0066).
     actions.push(
       view.can_deploy ? (
-        <Button
-          key="deploy"
-          variant={main}
-          loading={deploy.isPending}
-          onClick={() => pressOnce(latch, (outcome) => deploy.mutate({ revision: view.revision }, outcome), { onSuccess: () => onProblem(null), onError: (error) => onProblem(words(error)) })}
-        >
-          {DEPLOY_TO_LIVE}
-        </Button>
+        <Fragment key="send">{send.button}</Fragment>
       ) : view.state === 'draft' && sandboxTryAgain(view) ? (
         <SandboxTryAgain key="sandbox-again" draftedId={view.drafted_id} />
       ) : view.state === 'draft' && view.why_not_deploy ? (
@@ -304,6 +273,7 @@ function Foot({ view, onProblem }: { view: DraftedWorkflowView; onProblem: (word
         </span>
       ) : null,
     )
+    if (send.anyway) actions.push(<ActionMenu key="more" label="More" items={[send.anyway]} buttonRef={more} />)
   }
   if (open !== null) {
     actions.push(
@@ -319,15 +289,36 @@ function Foot({ view, onProblem }: { view: DraftedWorkflowView; onProblem: (word
 /** Whether the foot shows a Deploy to live button, as the buttons there decide. The words about what it does stand only with it. */
 const deployShown = (view: DraftedWorkflowView): boolean => view.can_deploy && view.in_n8n === null
 
-/** The newest revision tried on practice systems. Try again asks for this revision, so a newer one is never tried by it. */
-function DraftedSimulation({ view, simulation, deploy }: { view: DraftedWorkflowView; simulation: SimulationView; deploy: boolean }) {
-  const again = useSimulateAgain(view.drafted_id)
-  return <SimulationResult simulation={simulation} closing={deploy ? 'deploy' : 'none'} fold tryAgain={{ pending: again.isPending, press: (outcome) => again.mutate(view.revision, outcome) }} />
+/** The newest revision tried on practice copies. The draft's one button tries it again, so the result has none of its own. */
+function DraftedSimulation({ simulation, deploy }: { simulation: SimulationView; deploy: boolean }) {
+  return <SimulationResult simulation={simulation} closing={deploy ? 'deploy' : 'none'} fold />
 }
 
 /** A revision that has been read: the step line, In short, what was added, the flags, and where it stands. */
 function Revision({ view }: { view: DraftedWorkflowView }) {
   const [problem, setProblem] = useState<string | null>(null)
+  const main = useMainButton()
+  const query = useDrafted(view.drafted_id)
+  const simulate = useSimulateAgain(view.drafted_id)
+  const deploy = useDeployDrafted(view.drafted_id)
+  const refine = useRefine(view.drafted_id)
+  const askForChange = useAskForChange()
+  const offered = view.refinement?.state === 'offered' && view.refinement.can_start
+  const send = useSend({
+    simulation: view.simulation,
+    approvalOff: view.approval_off,
+    start: view.simulation?.can_try_again ? () => simulate.mutateAsync(view.revision) : null,
+    read: () => query.refetch().then((read) => read.data?.simulation),
+    deploy: () => deploy.mutateAsync({ revision: view.revision }),
+    fix: offered ? () => refine.mutateAsync(view.revision) : null,
+    change: askForChange
+      ? () => {
+          askForChange({ draftedId: view.drafted_id, name: view.name ?? 'the workflow', revision: view.revision })
+          setTimeout(() => document.getElementById('planner-box')?.focus(), 0)
+        }
+      : null,
+    variant: main,
+  })
   const liveId = liveAs(view)
   const life = useUseCase(liveId ?? '', liveId !== null).data?.state
   const report = view.report
@@ -338,8 +329,8 @@ function Revision({ view }: { view: DraftedWorkflowView }) {
     <Card
       title={draftedTitle(view)}
       pill={<Head view={view} revision={view.revision} life={life} />}
-      status={inN8nWords(view) ?? undefined}
-      actions={<Foot view={view} onProblem={setProblem} />}
+      status={inN8nWords(view) ?? (send.line !== null ? <span role="status">{send.line}</span> : undefined)}
+      actions={<Foot view={view} send={send} onProblem={setProblem} />}
     >
       {stations.length > 0 ? <RunLine stations={stations} unjoined={unjoined} arrivedLive={null} settled={null} small noRun wraps /> : null}
       {report ? (
@@ -347,13 +338,13 @@ function Revision({ view }: { view: DraftedWorkflowView }) {
           <Words segments={report.in_short} />
         </p>
       ) : null}
-      {view.simulation ? <DraftedSimulation view={view} simulation={view.simulation} deploy={deployShown(view)} /> : null}
+      {view.simulation ? <DraftedSimulation simulation={view.simulation} deploy={deployShown(view)} /> : null}
       {sandbox ? (
         <p className={sandbox.refused ? styles['said'] : styles['note']} data-sandbox>
           {sandbox.words}
         </p>
       ) : null}
-      {view.refinement ? <Refinement view={view} refinement={view.refinement} /> : null}
+      {view.refinement ? <Refinement view={view} refinement={view.refinement} fixIsButton={send.fixIsButton} /> : null}
       {added ? <p className={styles['note']}>{added}</p> : null}
       <ApprovalSteps view={view} onProblem={setProblem} />
       <RiskNotes view={view} />
@@ -371,9 +362,9 @@ function Revision({ view }: { view: DraftedWorkflowView }) {
       ) : null}
       <DraftedSettings view={view} />
       <ChecksBeforeDeploy view={view} />
-      {problem ? (
+      {problem ?? send.problem ? (
         <p className={styles['problem']} role="alert">
-          {problem}
+          {problem ?? send.problem}
         </p>
       ) : null}
     </Card>

@@ -246,12 +246,10 @@ function WorkflowView({ useCase, me, now, onReread }: ViewProps) {
   const deciding = useHome({ enabled: waitsForMe }).data?.deploy_approvals.find((item) => item.drafted_id === useCase.drafted_id)
   const waiting = offer?.change && offer.change.state === 'sent' ? offer.change : null
   const page = pageOf({ banner, viewer, state: useCase.state, mayChange, changeWaits: !isDraft && waiting?.approval_id ? changeLink(waiting.approval_id) : null })
-  // A draft keeps its own buttons until the Planner's card PR, so only a workflow that isn't a draft has a page button here.
+  // A draft's one button is the Planner's card's, from useDraft, so only a workflow that isn't a draft has a page button here.
   const button = isDraft ? null : page.button
   // A change's Done or Deploy to live takes the main button only where the page has none of its own.
   const changeLeads = offer !== null && leadingPress(offer.change) !== null && (isDraft ? !leadsThePage(banner.action) : button === null)
-  // A draft keeps its quiet Change link until the Planner's card PR gives it its button.
-  const draftChange = isDraft && mayChange
   const canOpenN8n = n8nAccess && offer !== null && offer.can_change
   const mayRollBack = viewer.operator && !isDraft && useCase.version >= 2
 
@@ -346,7 +344,9 @@ function WorkflowView({ useCase, me, now, onReread }: ViewProps) {
       },
     },
   }
-  const items = moreOf({ controls, nothingToRun, changeIsButton: button?.kind === 'change' || draftChange, mayChange, mayRollBack, canWithdraw: !isDraft && waiting?.can_discard === true && viewer.operator, canOpenN8n }).map((key) => MENU[key])
+  const items = moreOf({ controls, nothingToRun, changeIsButton: button?.kind === 'change' || draft?.changeIsButton === true, mayChange, mayRollBack, canWithdraw: !isDraft && waiting?.can_discard === true && viewer.operator, canOpenN8n }).map((key) => MENU[key])
+  // Send anyway sits in More while a practice result stopped the press, so a result never blocks a deploy.
+  if (draft?.anyway) items.unshift(draft.anyway)
 
   const say = (text: string) => setSaid((before) => ({ id: (before?.id ?? 0) + 1, text }))
   // The Software watchlist is a workflow like the rest. Its list, and each software's page, are drawn inside it.
@@ -354,7 +354,7 @@ function WorkflowView({ useCase, me, now, onReread }: ViewProps) {
   const software = useSearchParams()[0].get('software')
   if (listed && software !== null) return <SoftwareRoute now={now} rowId={software} />
   const message: ToastMessage | null = said ? { id: said.id, text: said.text } : null
-  // A draft keeps the banner it had until the Planner's card PR. Any other workflow's one sentence is the page's line, with the banner's notes under it.
+  // A draft keeps the banner it had. Any other workflow's one sentence is the page's line, with the banner's notes under it.
   const draftBanner = isDraft && !bannerRepeatsThePage(banner, useCase)
   return (
     <>
@@ -370,7 +370,6 @@ function WorkflowView({ useCase, me, now, onReread }: ViewProps) {
         <div className={styles['titleActions']}>
           {draft?.buttons}
           {deciding ? <ButtonLink to={deciding.link}>Review</ButtonLink> : null}
-          {draftChange ? <ButtonLink to={changePath(id)}>Change</ButtonLink> : null}
           {button ? (
             <PageButtonView
               button={button}

@@ -15,10 +15,15 @@ const world = vi.hoisted(() => ({ useCase: undefined as UseCaseView | undefined,
 
 vi.mock('../../api/draftedQueries', () => ({
   usePlannerDeploy: () => ({ data: world.planner, isError: false }),
-  useDeployPlanner: () => ({ isPending: false, mutate: (input: unknown) => world.sent.push(input) }),
+  useDeployPlanner: () => ({ isPending: false, mutateAsync: (input: unknown) => Promise.resolve(world.sent.push(input)) }),
 }))
 vi.mock('../../api/queries', () => ({ useUseCase: () => ({ data: world.useCase, isError: false }) }))
-vi.mock('../../api/workflowQueries', () => ({ useSetUp: () => ({ created: { build_log: [], approval_steps: [] }, at: 0 }) as unknown as SetUp }))
+vi.mock('../../api/workflowQueries', () => ({
+  useSetUp: () => ({ created: { build_log: [], approval_steps: [] }, at: 0 }) as unknown as SetUp,
+  useUseCaseSimulation: () => ({ data: undefined, refetch: () => Promise.resolve({ data: undefined }) }),
+  useUseCaseSimulateAgain: () => ({ mutateAsync: () => Promise.resolve(undefined) }),
+}))
+vi.mock('react-router', () => ({ useNavigate: () => () => undefined }))
 vi.mock('../../api/context', () => ({ useErrorWords: () => () => 'Something went wrong.' }))
 vi.mock('../../ui/motion', () => ({ motionAllowed: () => false }))
 vi.mock('../../ui/sidePanel', () => ({ useShownInPanel: () => false }))
@@ -27,7 +32,7 @@ vi.mock('./primary', () => ({ useMainButton: () => 'primary' }))
 
 const DRAWN = 'the digest of the version the card drew'
 
-describe('Deploy to live on the set-up card', () => {
+describe('Send for approval on the set-up card', () => {
   beforeEach(() => {
     testHooks.reset()
     world.sent.length = 0

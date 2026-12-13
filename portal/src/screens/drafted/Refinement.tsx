@@ -18,16 +18,16 @@ export function roundWords(round: RefinementView['rounds'][number]): string {
 /**
  * Refining the newest revision's Check on practice systems (ADR 0054, section 7). The platform's own words lead: offered,
  * refining, refined, unchanged, or given up with why. Each round shows as code counted it. Only an Operator who can start it
- * sees the button, and it never stands in for the Check, the set-up approval or the real test run.
+ * sees the button, and it never stands in for the Check, the approval or the deploy's own check. When practice failed, the card's one button is Fix it and starts the same refining.
  */
-export function Refinement({ view, refinement }: { view: DraftedWorkflowView; refinement: RefinementView }) {
+export function Refinement({ view, refinement, fixIsButton = false }: { view: DraftedWorkflowView; refinement: RefinementView; fixIsButton?: boolean }) {
   const refine = useRefine(view.drafted_id)
   const words = useErrorWords()
   const latch = useLatch()
   const [problem, setProblem] = useState<string | null>(null)
   const refining = refinement.state === 'refining'
   return (
-    <section className={styles['simulation']} aria-label="Refining on practice systems" data-refinement={refinement.state}>
+    <section className={styles['simulation']} aria-label="Refining on practice copies" data-refinement={refinement.state}>
       <p className={styles['said']} role={refining ? 'status' : undefined}>
         {refinement.said}
       </p>
@@ -43,19 +43,21 @@ export function Refinement({ view, refinement }: { view: DraftedWorkflowView; re
       {refinement.state === 'offered' && refinement.can_start ? (
         <>
           <p className={styles['note']}>{REFINE_NEVER}</p>
-          <p>
-            <Button
-              loading={refine.isPending}
-              onClick={() =>
-                pressOnce(latch, (outcome) => refine.mutate(view.revision, outcome), {
-                  onSuccess: () => setProblem(null),
-                  onError: (error) => setProblem(words(error)),
-                })
-              }
-            >
-              {REFINE_IT}
-            </Button>
-          </p>
+          {fixIsButton ? null : (
+            <p>
+              <Button
+                loading={refine.isPending}
+                onClick={() =>
+                  pressOnce(latch, (outcome) => refine.mutate(view.revision, outcome), {
+                    onSuccess: () => setProblem(null),
+                    onError: (error) => setProblem(words(error)),
+                  })
+                }
+              >
+                {REFINE_IT}
+              </Button>
+            </p>
+          )}
         </>
       ) : null}
       {problem ? (

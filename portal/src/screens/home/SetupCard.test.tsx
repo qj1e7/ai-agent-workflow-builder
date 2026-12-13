@@ -659,7 +659,7 @@ describe('the set-up card after Set up', () => {
     expect(text(html)).toContain('I added an approval step. Before each ticket is made, an Approver must approve it in the Portal.')
     expect(text(html)).toContain('Ready to deploy to live.')
     expect(html, 'the yes the safety checker added is ringed').toContain('data-added="true"')
-    expect(buttons(html)).toEqual(['Deploy to live'])
+    expect(buttons(html)).toEqual(['Send for approval'])
     expect(text(html), 'nothing is tested or turned on until the person decides').not.toContain('Test run…')
   })
 
@@ -699,15 +699,15 @@ describe('the set-up card after Set up', () => {
     expect(stepRows(building({ setUp: { ...HELD, at: Date.now() + 60_000 } }))).toEqual([])
   })
 
-  it('says the approval is off beside Deploy to live while the switch is off', () => {
+  it('says the approval is off beside Deploy to live while the switch is off, and the one button is Deploy to live', () => {
     const html = building({ planner: view(approvalOff) })
     expect(text(html)).toContain('Approval is off, so it goes live as soon as you deploy it.')
     expect(buttons(html)).toEqual(['Deploy to live'])
   })
 
-  it('says it can’t read the workflow, with Try again, and offers no Deploy to live while it doesn’t know', () => {
+  it('says it can’t read the workflow, with Try again, and offers no Send for approval while it doesn’t know', () => {
     const html = building({ unread: true })
-    expect(text(html)).toContain('I couldn’t read the workflow just now, so Deploy to live waits.')
+    expect(text(html)).toContain('I couldn’t read the workflow just now, so it can’t be sent.')
     expect(buttons(html)).toEqual(['Try again'])
   })
 
@@ -737,18 +737,23 @@ describe('the set-up card after Set up', () => {
     expect(pill(building({ planner: view(deploying), useCase: DRAFT }))).toBe('Draft')
   })
 
-  it('stays a Draft when the test run didn’t pass, says nothing went live, and offers Deploy to live again', () => {
+  it('stays a Draft when the deploy’s check didn’t pass, says nothing went live, and the one button is Check again (ADR 0066)', () => {
     const html = building({ planner: view(testFailed) })
     expect(pill(html)).toBe('Draft')
     expect(text(html)).toContain('The test run stopped, so it never went live.')
-    expect(buttons(html)).toEqual(['Deploy to live'])
+    expect(buttons(html)).toEqual(['Check again'])
+  })
+
+  it('goes back to Send for approval once Check again is no longer offered, after the 7 days', () => {
+    const html = building({ planner: view(testFailed), useCase: { ...DRAFT, test_run_refused: 'Its last test was over 7 days ago.' } })
+    expect(buttons(html)).toEqual(['Send for approval'])
   })
 
   it('says who declined it and why, and offers Deploy to live again', () => {
     const html = building({ planner: view(declined) })
     expect(pill(html), 'a declined draft is still a Draft (W16h A2)').toBe('Draft')
     expect(text(html)).toContain('An Approver declined it: Too risky as it is. Nothing went live.')
-    expect(buttons(html)).toEqual(['Deploy to live'])
+    expect(buttons(html)).toEqual(['Send for approval'])
   })
 
   it('puts the reason in place of Deploy to live when it can’t be pressed, never a dead button', () => {
@@ -786,41 +791,79 @@ describe('the set-up card after Set up', () => {
   it('draws Deploy to live even when the set-up is gone from this visit, since the platform holds where it stands', () => {
     const html = building({ setUp: null })
     expect(pill(html)).toBe('Draft')
-    expect(buttons(html)).toEqual(['Deploy to live'])
+    expect(buttons(html)).toEqual(['Send for approval'])
     expect(stepRows(html)).toHaveLength(1)
   })
 })
 
-describe('the set-up card tried on practice systems (ADR 0054)', () => {
+describe('the set-up card tried on practice copies (ADR 0054)', () => {
   const DONE = (simulated as DraftedWorkflowView).simulation as SimulationView
   const tried = (simulation: SimulationView | null): UseCaseSimulationView => ({ use_case_id: CREATED.use_case_id, version: 1, simulation })
-  const STILL_TESTS = 'Deploy to live tests it once more first. That test changes nothing.'
+  const STILL_TESTS = 'It’s tested once more before it goes live. That test changes nothing.'
 
   it('leads with the result as the drafted card does, code’s grade first, and never stands in for the test run', () => {
     const words = text(building({ simulation: tried(DONE) }))
-    expect(words).toContain('Practice run: 1 of 6 cases failed, 1 not tried.')
+    expect(words).toContain('Checked on practice copies: 1 of 6 cases failed, 1 not tried.')
     expect(words.indexOf('Failed Source can’t be found')).toBeLessThan(words.indexOf('Passed Normal run'))
-    expect(words).toContain('A failed case doesn’t stop Deploy to live. You decide.')
+    expect(words).toContain('A failed case doesn’t stop it. You decide.')
     expect(words).toContain(STILL_TESTS)
   })
 
   it('says so while it is being tried, with each case’s limit, and claims no result', () => {
     const running: SimulationView = { ...DONE, state: 'running', tried: 0, passed: 0, cases: [] }
     const words = text(building({ simulation: tried(running) }))
-    expect(words).toContain('Trying it on practice systems. Each case can take up to 2 minutes.')
+    expect(words).toContain('Trying it on practice copies. Each case can take up to 2 minutes.')
     expect(words).not.toContain('passed')
   })
 
-  it('offers Try again only to whoever can start it, never a dead button', () => {
-    const notRun: SimulationView = { ...DONE, state: 'not_run', tried: 0, passed: 0, cases: [], said: 'The practice systems didn’t answer, so nothing was tried.', can_try_again: true }
-    expect(buttons(building({ simulation: tried(notRun) }))).toContain('Try again')
+  it('offers Try again as the one button when nothing was tried, only to whoever can start it, never a dead button', () => {
+    const notRun: SimulationView = { ...DONE, state: 'not_run', tried: 0, passed: 0, cases: [], said: 'The practice copies didn’t answer, so nothing was tried.', can_try_again: true }
+    const again = building({ simulation: tried(notRun) })
+    expect(buttons(again)).toEqual(['Try again', 'More'])
+    expect(buttons(again)).not.toContain('Send for approval')
     const bob = building({ simulation: tried({ ...notRun, can_try_again: false }) })
-    expect(text(bob)).toContain('The practice systems didn’t answer, so nothing was tried.')
+    expect(text(bob)).toContain('The practice copies didn’t answer, so nothing was tried.')
     expect(buttons(bob)).not.toContain('Try again')
   })
 
   it('says nothing of practice systems for a workflow with nothing to try', () => {
     expect(text(building({ simulation: tried(null) }))).not.toContain('practice systems')
+  })
+
+  /** ADR 0066, point 2. A Planner layout of our blocks is never refined, so a failed case offers Change, never Fix it. */
+  describe('the one button', () => {
+    const passed = DONE.cases.filter((one) => one.verdict === 'passed')
+    const clear: SimulationView = { ...DONE, cases: passed, tried: passed.length, passed: passed.length, not_tried: [] }
+
+    it('is Send for approval alone once every case passed and every step ran, with one main button', () => {
+      const html = building({ simulation: tried(clear) })
+      expect(buttons(html)).toEqual(['Send for approval'])
+      expect(html.match(/class="[^"]*_primary_[^"]*"/g)?.length).toBe(1)
+    })
+
+    it('is Send for approval when a step never ran, since that still sends, and the line says so only after the press', () => {
+      const untried: SimulationView = { ...clear, not_tried: [{ block: 'Send to the HR API', why: 'It calls a real address.' }] }
+      expect(buttons(building({ simulation: tried(untried) }))).toEqual(['Send for approval'])
+    })
+
+    it('is Send for approval where practice isn’t set up here, never a tick', () => {
+      const none: SimulationView = { ...DONE, state: 'unavailable', cases: [], tried: 0, passed: 0, not_tried: [] }
+      const html = building({ simulation: tried(none) })
+      expect(buttons(html)).toEqual(['Send for approval'])
+      expect(text(html)).toContain('Practice copies aren’t set up here.')
+    })
+
+    it('is Change, with Send anyway in More and the line leading, when a case failed', () => {
+      const html = building({ simulation: tried(DONE) })
+      expect(buttons(html)).toEqual(['Change', 'More'])
+      expect(text(html)).toMatch(/Check failed at [^.]+\./)
+      expect(html.match(/class="[^"]*_primary_[^"]*"/g)?.length).toBe(1)
+    })
+
+    it('is Deploy to live while approval is off, and a failed case leaves Change with Deploy anyway in More', () => {
+      expect(buttons(building({ planner: view(approvalOff), simulation: tried(clear) }))).toEqual(['Deploy to live'])
+      expect(buttons(building({ planner: view(approvalOff), simulation: tried(DONE) }))).toEqual(['Change', 'More'])
+    })
   })
 })
 

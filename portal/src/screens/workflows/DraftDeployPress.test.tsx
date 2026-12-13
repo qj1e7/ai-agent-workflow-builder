@@ -6,7 +6,7 @@ import type { DraftedWorkflowView, PlannerDeployView, UseCaseView } from '../../
 import { Button } from '../../ui/Button'
 import { testHooks } from '../../ui/testHooks'
 import { buttonIn, elementsOf, press } from '../../ui/testing'
-import { DEPLOY_TO_LIVE } from '../drafted/drafted'
+import { SEND_FOR_APPROVAL } from '../drafted/send'
 import { useDraft } from './DraftActions'
 import type { Viewer } from './workflow'
 
@@ -20,14 +20,22 @@ const world = vi.hoisted(() => ({
 }))
 
 vi.mock('../../api/draftedQueries', () => {
-  const pressing = (to: string) => () => ({ isPending: false, mutate: (input: unknown) => world.sent.push({ to, input }) })
+  const pressing = (to: string) => () => ({ isPending: false, mutateAsync: (input: unknown) => Promise.resolve(world.sent.push({ to, input })) })
+  const idle = () => ({ isPending: false, mutateAsync: () => Promise.resolve(undefined) })
   return {
-    useDrafted: () => ({ data: world.drafted }),
+    useDrafted: () => ({ data: world.drafted, refetch: () => Promise.resolve({ data: world.drafted }) }),
+    useRefine: idle,
+    useSimulateAgain: idle,
     usePlannerDeploy: () => ({ data: world.planner }),
     useDeployDrafted: pressing('drafted'),
     useDeployPlanner: pressing('planner'),
   }
 })
+vi.mock('../../api/workflowQueries', () => ({
+  useUseCaseSimulation: () => ({ data: undefined, refetch: () => Promise.resolve({ data: undefined }) }),
+  useUseCaseSimulateAgain: () => ({ mutateAsync: () => Promise.resolve(undefined) }),
+}))
+vi.mock('react-router', () => ({ useNavigate: () => () => undefined }))
 vi.mock('../../api/queries', () => ({ useStartRun: () => ({ isPending: false, mutate: () => undefined }) }))
 vi.mock('../../api/context', () => ({ useErrorWords: () => () => 'Something went wrong.' }))
 vi.mock('../../ui/fromChat', () => ({ useChatNavigate: () => () => undefined }))
@@ -38,10 +46,10 @@ const DRAFT = { ...(draft as UseCaseView), digest: DRAWN }
 
 const pressDeploy = (useCase: UseCaseView) => {
   const shown = testHooks.draw(() => useDraft(useCase, ALICE))
-  press(buttonIn(elementsOf(shown?.buttons, [Button]), DEPLOY_TO_LIVE))
+  press(buttonIn(elementsOf(shown?.buttons, [Button]), SEND_FOR_APPROVAL))
 }
 
-describe('Deploy to live on a draft’s page', () => {
+describe('Send for approval on a draft’s page', () => {
   beforeEach(() => {
     testHooks.reset()
     world.sent.length = 0

@@ -41,74 +41,95 @@ const text = (html: string) => html.replace(/<[^>]*>/g, ' ').replaceAll('&#x27;'
 const buttons = (html: string) => [...html.matchAll(/<button\b[^>]*>([\s\S]*?)<\/button>/g)].map((m) => text(m[1] ?? ''))
 
 describe('a draft on its page and in the panel', () => {
-  it('has no Test run before its deploy, since Deploy to live tests it first, and says so', () => {
+  it('has no button before the platform says it can be sent, and says what checking does', () => {
     const html = draw(DRAFT)
     expect(buttons(html)).toEqual([])
-    expect(text(html)).toContain('A draft. Deploy to live runs a test run first, which writes nothing.')
+    expect(text(html)).toContain('A draft. It is checked before it goes live, and the check writes nothing.')
   })
 
-  it('offers Deploy to live for a workflow the Planner laid out, and never Turn it on', () => {
+  it('offers Send for approval for a workflow the Planner laid out, and never Turn it on', () => {
     const html = draw(DRAFT, ALICE, ready)
-    expect(buttons(html)).toEqual(['Deploy to live'])
-    expect(buttons(draw({ ...DRAFT, last_run: PASSED }, ALICE, ready)), 'a passed test run no longer turns it on').toEqual(['Deploy to live'])
+    expect(buttons(html)).toEqual(['Send for approval'])
+    expect(buttons(draw({ ...DRAFT, last_run: PASSED }, ALICE, ready)), 'a passed test run no longer turns it on').toEqual(['Send for approval'])
   })
 
-  /** I6 (ADR 0061, amended 9 Dec 2026): Test run on every draft tries it on practice systems again, beside Deploy to live. */
-  describe('Test run on a fresh draft', () => {
+  /** ADR 0066, point 2: a draft has one button, and no Test run. */
+  describe('the one button, by what practice showed', () => {
     const done = tried as UseCaseSimulationView
-    const mayTry: UseCaseSimulationView = { ...done, use_case_id: DRAFT.use_case_id, simulation: { ...done.simulation!, can_try_again: true } }
+    const withPractice = (simulation: UseCaseSimulationView['simulation']): UseCaseSimulationView => ({ ...done, use_case_id: DRAFT.use_case_id, simulation })
+    const sim = done.simulation!
+    const passed = sim.cases.filter((one) => one.verdict === 'passed')
+    const clear = { ...sim, cases: passed, tried: passed.length, passed: passed.length, not_tried: [] }
+    const primaries = (html: string) => html.match(/class="[^"]*_primary_[^"]*"/g)?.length
 
-    it('offers Test run beside Deploy to live once its practice try finished, with Deploy to live the one main button', () => {
-      const html = draw(DRAFT, ALICE, ready, mayTry)
-      expect(buttons(html)).toEqual(['Test run', 'Deploy to live'])
-      expect(html.match(/class="[^"]*_primary_[^"]*"/g)?.length).toBe(1)
+    it('is Send for approval, the one main button, when every case passed and every step ran', () => {
+      const html = draw(DRAFT, ALICE, ready, withPractice(clear))
+      expect(buttons(html)).toEqual(['Send for approval'])
+      expect(primaries(html)).toBe(1)
     })
 
-    it('offers no Test run while the platform says it can’t start one, or to someone who isn’t an Operator', () => {
-      expect(buttons(draw(DRAFT, ALICE, ready, { ...mayTry, simulation: { ...mayTry.simulation!, can_try_again: false } }))).toEqual(['Deploy to live'])
-      expect(buttons(draw(DRAFT, ALICE, ready, { ...mayTry, simulation: { ...mayTry.simulation!, state: 'running' } }))).toEqual(['Deploy to live'])
-      expect(buttons(draw(DRAFT, BOB, ready, mayTry))).toEqual([])
+    it('has no Test run, whatever the platform says about trying again', () => {
+      for (const can_try_again of [true, false]) expect(buttons(draw(DRAFT, ALICE, ready, withPractice({ ...clear, can_try_again })))).not.toContain('Test run')
     })
 
-    it('offers one Test run after a failed deploy: the platform’s own while that would start, else this one when the draft changed since', () => {
-      expect(buttons(draw({ ...DRAFT, test_run_refused: null }, ALICE, testFailed, mayTry)), 'never two').toEqual(['Test run', 'Deploy to live'])
-      const changed = { ...DRAFT, test_run_refused: 'It changed since its last test. Deploy to live tests it again.' }
-      expect(buttons(draw(changed, ALICE, testFailed, mayTry))).toEqual(['Test run', 'Deploy to live'])
+    it('is still Send for approval when a step never ran, or practice isn’t set up, since both are sent', () => {
+      expect(buttons(draw(DRAFT, ALICE, ready, withPractice({ ...clear, not_tried: [{ block: 'Send to the HR API', why: 'It calls a real address.' }] })))).toEqual(['Send for approval'])
+      expect(buttons(draw(DRAFT, ALICE, ready, withPractice({ ...sim, state: 'unavailable', cases: [], tried: 0, passed: 0, not_tried: [] })))).toEqual(['Send for approval'])
+    })
+
+    it('is Change when a case failed and nothing is sent, with the failed line leading and the one main button', () => {
+      const html = draw(DRAFT, ALICE, ready, withPractice(sim))
+      expect(buttons(html)).toEqual(['Change'])
+      expect(text(html)).toMatch(/^Check failed at [^.]+\./)
+      expect(primaries(html)).toBe(1)
+    })
+
+    it('is Try again when the practice copies didn’t answer, so nothing was tried and nothing is sent', () => {
+      const silent = { ...sim, state: 'not_run' as const, cases: [], tried: 0, passed: 0, not_tried: [], said: 'It did not answer.', can_try_again: true }
+      const html = draw(DRAFT, ALICE, ready, withPractice(silent))
+      expect(buttons(html)).toEqual(['Try again'])
+      expect(text(html)).toContain('The practice copies didn’t answer, so nothing was tried.')
+    })
+
+    it('is Deploy to live while approval is off, and a failed case still leaves Change', () => {
+      expect(buttons(draw(DRAFT, ALICE, approvalOff, withPractice(clear)))).toEqual(['Deploy to live'])
+      expect(buttons(draw(DRAFT, ALICE, approvalOff, withPractice(sim)))).toEqual(['Change'])
+    })
+
+    it('gives no one but an Operator a button', () => {
+      expect(buttons(draw(DRAFT, BOB, ready, withPractice(clear)))).toEqual([])
     })
   })
 
-  /** Test 21 (ADR 0061, amended 6 Dec 2026, which replaces W16c's refusal). */
-  it('offers Test run beside Deploy to live once the deploy’s test run didn’t pass, while the platform says the start would go', () => {
+  it('offers Check again, the one button, once the deploy’s test run didn’t pass, while the platform says the start would go', () => {
     const html = draw({ ...DRAFT, test_run_refused: null }, ALICE, testFailed)
-    expect(buttons(html)).toEqual(['Test run', 'Deploy to live'])
-    expect(html.match(/class="[^"]*_primary_[^"]*"/g)?.length, 'Deploy to live stays the one main button').toBe(1)
-    const said = text(html)
-    expect(said).toContain(
-      'The test run stopped, so it never went live. Open the run to see why. Test run tries it again and writes nothing.',
-    )
+    expect(buttons(html)).toEqual(['Check again'])
+    expect(html.match(/class="[^"]*_primary_[^"]*"/g)?.length, 'Check again is the one main button').toBe(1)
+    expect(text(html)).toContain('The test run stopped, so it never went live. Open the run to see why. Check again tries it again and writes nothing.')
     const wordsId = /<p class="muted" id="([^"]+)"/.exec(html)?.[1]
-    expect(html, 'Test run is described by the words').toContain(`aria-describedby="${wordsId ?? 'the words'}"`)
+    expect(html, 'Check again is described by the words').toContain(`aria-describedby="${wordsId ?? 'the words'}"`)
   })
 
-  it('says a passed test run puts nothing live, in place of the failed deploy’s words, and keeps both buttons', () => {
+  it('goes back to Send for approval after the 7 days, or while the platform says Check again would make no run', () => {
+    for (const refused of ['Its last test was over 7 days ago. Deploy to live tests it again.', 'A test run is already going.']) {
+      const html = draw({ ...DRAFT, test_run_refused: refused }, ALICE, testFailed)
+      expect(buttons(html)).toEqual(['Send for approval'])
+      expect(text(html)).toContain(`The test run stopped, so it never went live. ${refused}`)
+      expect(text(html)).not.toContain('Check again tries it again')
+    }
+  })
+
+  it('says a passed check puts nothing live, in place of the failed deploy’s words, and keeps Check again', () => {
     const passed = 'Test run passed. Deploy to live puts it live.'
     const html = draw({ ...DRAFT, test_run_refused: null, test_run_passed: passed }, ALICE, testFailed)
-    expect(buttons(html)).toEqual(['Test run', 'Deploy to live'])
+    expect(buttons(html)).toEqual(['Check again'])
     expect(text(html)).toContain(passed)
     expect(text(html)).not.toContain('didn’t pass')
   })
 
-  it('says why in place of Test run when the platform says the start would make no run, and Deploy to live is the step', () => {
-    for (const refused of ['Its last test was over 7 days ago. Deploy to live tests it again.', 'A test run is already going.']) {
-      const html = draw({ ...DRAFT, test_run_refused: refused }, ALICE, testFailed)
-      expect(buttons(html)).toEqual(['Deploy to live'])
-      expect(text(html)).toContain(`The test run stopped, so it never went live. ${refused}`)
-      expect(text(html)).not.toContain('Test run tries it again')
-    }
-  })
-
-  it('says the approval is off beside Deploy to live while the switch is off', () => {
+  it('says the approval is off while the switch is off, and the one button deploys', () => {
     expect(text(draw(DRAFT, ALICE, approvalOff))).toContain('Approval is off, so it goes live as soon as you deploy it.')
+    expect(buttons(draw(DRAFT, ALICE, approvalOff))).toEqual(['Deploy to live'])
   })
 
   it('puts where the deploy stands in place of the button while it waits for an Approver', () => {

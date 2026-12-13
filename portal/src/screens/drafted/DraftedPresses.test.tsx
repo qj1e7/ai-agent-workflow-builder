@@ -12,7 +12,7 @@ import { ConfirmLine } from '../../ui/ConfirmLine'
 import { testHooks } from '../../ui/testHooks'
 import { buttonIn, press, wordsOf, type Drawn } from '../../ui/testing'
 import { DraftedCard } from './DraftedCard'
-import { DONE_IN_SANDBOX, EDIT_IN_SANDBOX, STOP_EDITING, TEST_RUN } from './drafted'
+import { DONE_IN_SANDBOX, EDIT_IN_SANDBOX, STOP_EDITING } from './drafted'
 
 vi.mock('react', async (importOriginal) => (await import('../../ui/testHooks')).withTestHooks(await importOriginal<object>()))
 
@@ -63,6 +63,7 @@ vi.mock('../../api/draftedQueries', () => {
     useDiscardDrafted: mutation('discard'),
     useDeployDrafted: mutation('deploy'),
     useSimulateAgain: mutation('simulate again'),
+    useRefine: mutation('refine'),
   }
 })
 vi.mock('../../api/context', () => ({ useErrorWords: () => (error: unknown) => (error instanceof Error ? error.message : 'Something went wrong.') }))
@@ -172,12 +173,19 @@ describe('a press on the drafted card whose answer draws its button away', () =>
     expect(alerts(draw())).toEqual([])
   })
 
-  it('Test run asks for this revision’s practice cases again, and says so when the platform refuses (I6)', async () => {
-    world.view = { ...SIMULATED, simulation: { ...SIMULATED.simulation!, can_try_again: true } }
-    press(buttonIn(draw(), TEST_RUN))
+  it('Send for approval asks for the deploy of this revision once practice passed, and says so when the platform refuses (ADR 0066)', async () => {
+    const passed = SIMULATED.simulation!.cases.filter((one) => one.verdict === 'passed')
+    world.view = { ...SIMULATED, simulation: { ...SIMULATED.simulation!, cases: passed, tried: passed.length, passed: passed.length, not_tried: [] } }
+    press(buttonIn(draw(), 'Send for approval'))
+    expect(world.asked.map((asked) => asked.hook), 'no Test run first: the practice result was already clear').toEqual(['deploy'])
+    await refuse(new Error('It’s on its way to live, so it stays as it is.'))
+    expect(alerts(draw())).toEqual(['It’s on its way to live, so it stays as it is.'])
+  })
+
+  it('Try again asks this revision’s practice again when nothing was tried, and sends nothing', () => {
+    world.view = { ...SIMULATED, simulation: { ...SIMULATED.simulation!, state: 'not_run', said: 'It did not answer.', cases: [], tried: 0, passed: 0, not_tried: [], can_try_again: true } }
+    press(buttonIn(draw(), 'Try again'))
     expect(world.asked.map((asked) => asked.hook)).toEqual(['simulate again'])
-    await refuse(new Error('It’s on its way to live, so its practice result stays as it is.'))
-    expect(alerts(draw())).toEqual(['It’s on its way to live, so its practice result stays as it is.'])
   })
 
   it('Remove the step asks for the change in words, as a typed change does, and puts the new revision in the chat', async () => {

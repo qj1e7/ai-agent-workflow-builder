@@ -48,7 +48,7 @@ describe('the approval page for a change to a live workflow', () => {
     const words = text(draw(CHANGE))
     expect(words, 'the practice run’s count says it once').not.toContain('All practice cases passed.')
     expect(words).toContain('Passed It passes the safety check.')
-    expect(words).toContain('Practice run: 1 of 6 cases failed, 1 not tried.')
+    expect(words).toContain('Checked on practice copies: 1 of 6 cases failed, 1 not tried.')
     expect(words, 'Turn on is not the next step here').not.toContain('Turn on')
   })
 
@@ -56,35 +56,35 @@ describe('the approval page for a change to a live workflow', () => {
     const passed = { kind: 'happy_path', verdict: 'passed', expected: 'e', happened: 'h', note: null } as const
     const simulation = { ...CHANGE.change!.simulation, tried: 6, passed: 6, cases: Array.from({ length: 6 }, () => passed), not_tried: [] }
     const clear = draw({ ...CHANGE, change: { ...CHANGE.change!, simulation } })
-    expect(text(clear)).toContain('Practice run: all 6 cases passed.')
+    expect(text(clear)).toContain('Checked on practice copies: all 6 cases passed.')
     expect(text(clear)).not.toContain('Tried 6 cases')
     expect(clear, 'all clear folds the cases under the tick').toContain('See cases')
     const step = { ...simulation, not_tried: [{ block: 'Tell the team', why: 'No case reached it.' }] }
     const gap = draw({ ...CHANGE, change: { ...CHANGE.change!, simulation: step } })
-    expect(text(gap)).toContain('Not every step was tried: “Tell the team” never ran. Practice run: all 6 cases passed.')
+    expect(text(gap)).toContain('Not every step was tried: “Tell the team” never ran. Checked on practice copies: all 6 cases passed.')
     expect(gap, 'a step practice never ran earns no tick').not.toContain('See cases')
   })
 
   it('never says a practice check did not pass beside a practice run that never happened', () => {
     const unavailable = { ...CHANGE.change!.simulation, state: 'unavailable' as const, tried: 0, passed: 0, cases: [] }
     const words = text(draw({ ...CHANGE, change: { ...CHANGE.change!, simulation: unavailable } }))
-    expect(words).toContain('Practice systems aren’t available here.')
+    expect(words).toContain('Practice copies aren’t set up here.')
     expect(words).not.toContain('practice cases')
   })
 
   it('puts the practice run above the buttons, so a failed case is read before the yes (12 Dec walk)', () => {
     const words = text(draw(CHANGE))
     const at = (said: string) => words.indexOf(said)
-    expect(at('Practice run: 1 of 6 cases failed, 1 not tried')).toBeGreaterThan(at('Nothing looks risky.'))
-    expect(at('Practice run: 1 of 6 cases failed, 1 not tried')).toBeLessThan(at('Approve and deploy'))
-    expect(words.split('Practice run:').length - 1, 'said once, not again under the checks').toBe(1)
+    expect(at('Checked on practice copies: 1 of 6 cases failed, 1 not tried')).toBeGreaterThan(at('Nothing looks risky.'))
+    expect(at('Checked on practice copies: 1 of 6 cases failed, 1 not tried')).toBeLessThan(at('Approve and deploy'))
+    expect(words.split('Checked on practice copies:').length - 1, 'said once, not again under the checks').toBe(1)
     expect(words).toContain('Once it’s approved, it’s tested once more before it goes live.')
   })
 
   it('no longer says what Deploy to live will do once the Approver decided (12 Dec walk)', () => {
     const approved = { ...CHANGE, approval: { ...CHANGE.approval, status: 'approved' as const, decided_by: 'Bob' }, you_can_decide: false, set_up: null, after_yes: { state: 'live' as const, words: 'Version 2 is live.' } }
     const words = text(draw(approved))
-    expect(words).toContain('Practice run: 1 of 6 cases failed, 1 not tried')
+    expect(words).toContain('Checked on practice copies: 1 of 6 cases failed, 1 not tried')
     expect(words).not.toContain('Deploy to live tests it once more first.')
     expect(words).not.toContain('You decide.')
   })
