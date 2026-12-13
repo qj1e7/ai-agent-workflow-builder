@@ -171,7 +171,7 @@ describe('a workflow page', () => {
     const html = render()
     expect(text(/<h1\b[^>]*>([\s\S]*?)<\/h1>/.exec(html)?.[1] ?? '')).toBe('LangGraph release check')
     expect(text(mainOf(html))).toContain('Workflow LangGraph release check')
-    expect(mainOf(html)).toMatch(/data-life="on"[^>]*>.*On<\/span>/)
+    expect(mainOf(html)).toMatch(/data-life="on"[^>]*>.*Live<\/span>/)
   })
 
   it('says why a workflow that could not move to n8n starts no run, and never gives a next run', () => {
@@ -500,9 +500,9 @@ describe('a workflow page', () => {
     }
   })
 
-  it('for a run n8n lost, keeps the pill On, says Lost in Recent runs, and opens the run from the title row', () => {
+  it('for a run n8n lost, keeps the pill Live, says Lost in Recent runs, and opens the run from the title row', () => {
     const html = render({ last: { state: 'lost', reason: null }, runs: [{ ...(failed as RunView), use_case_id: 'uc_01JD0', state: 'lost' } as RunView] })
-    expect(mainOf(html)).toMatch(/data-life="on"[^>]*>.*On<\/span>/)
+    expect(mainOf(html)).toMatch(/data-life="on"[^>]*>.*Live<\/span>/)
     expect(mainOf(html)).not.toMatch(/Needs you<\/span>/)
     noBanner(html)
     expect(recentOf(html)).toContain('Lost')
@@ -613,8 +613,10 @@ describe('the rest of the workflow page', () => {
     expect(mainOf(render())).not.toContain('>Versions<')
   })
 
-  it('reads On · last run stopped on the page of an Operator whose work the run is not, as in the list', () => {
-    expect(text(mainOf(render({ last: { you_can_open: false } })))).toContain('On · last run stopped')
+  it('reads Live on the page of an Operator whose work the run is not, with no state word for the stop, as in the list', () => {
+    const words = text(mainOf(render({ last: { you_can_open: false } })))
+    expect(words).toContain('Live')
+    expect(words).not.toContain('last run stopped')
   })
 
   it('says the one approval rule where the page names who says yes', () => {
@@ -1121,11 +1123,11 @@ describe('a workflow changed outside the platform', () => {
   const DRIFTED: UseCaseView = { ...AGENTS, state: 'changed_outside', turned_off: 'changed_in_n8n', needs_you: 'fix', next_run_at: null, changed_outside: (changedOutside as UseCaseView).changed_outside ?? [] }
   const named = (html: string) => buttons(html).map((b) => b.replace(/ \(opens in a new tab\)/, ''))
 
-  it('reads Needs you for the Operator it needs, says what changed in n8n, and leads with Put back the approved version, the sandbox copy second', () => {
+  it('reads Paused in the bad tone, says what changed in n8n, and leads with Put back the approved version, the sandbox copy second', () => {
     const html = render({ me: withN8n, useCase: DRIFTED, change: OFFER })
     const words = text(mainOf(html))
     expect(words).toContain(`${CHANGED_OUTSIDE} In n8n: Now runs every day at 7:30. Deleted “Ask an Approver”. ${PUT_BACK_OR_SANDBOX}`)
-    expect(mainOf(html)).toMatch(/data-life="changed_outside"[^>]*>Needs you</)
+    expect(mainOf(html)).toMatch(/data-life="changed_outside"[^>]*>Paused</)
     expect(named(html).filter((name) => name === PUT_BACK)).toHaveLength(1)
     expect(named(html).filter((name) => name === MAKE)).toHaveLength(1)
     expect(named(html).some((name) => name === 'Resume' || name === 'Run now' || name === 'Pause')).toBe(false)

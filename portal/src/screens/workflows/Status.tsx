@@ -15,16 +15,16 @@ export function useChanges(value: string): number {
   return times
 }
 
-type Statused = Pick<UseCaseView, 'state' | 'last_run'> & Partial<Pick<UseCaseView, 'needs_you' | 'deploy_waiting'>>
+type Statused = Pick<UseCaseView, 'state'> & Partial<Pick<UseCaseView, 'deploy_waiting'>>
 
 /** A workflow's one status as its pill draws it: its words and its tone. The pill and the slim list's mark both come from here. */
 export function statusPill(useCase: Statused): { readonly label: string; readonly tone: PillTone } {
-  const { four, label, tone } = statusOf(useCase)
-  return { label, tone: tone === 'wait' ? 'wait' : four === 'needs' || tone === 'bad' ? 'bad' : four === 'on' ? 'on' : 'off' }
+  const { state, label, tone } = statusOf(useCase)
+  return { label, tone: tone === 'wait' ? 'wait' : tone === 'bad' ? 'bad' : state === 'live' ? 'on' : 'off' }
 }
 
 /**
- * One status, in the four words ADR 0053 allows: On, Paused, Draft or Needs you, and nothing beside it. A test run is said in the last
+ * One status, in the four words ADR 0066 allows: Draft, Waiting for approval, Live or Paused, and nothing beside it. A test run is said in the last
  * run's words, as on the Workflows page, since a mark beside the status reads as a step to take.
  */
 export function StatusPills({ useCase, large = false }: { useCase: Statused; large?: boolean }) {

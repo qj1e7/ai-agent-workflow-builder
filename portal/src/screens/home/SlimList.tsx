@@ -9,6 +9,7 @@ import { Link } from '../../ui/Link'
 import { OpenLink } from '../../ui/OpenItem'
 import { StateMark } from '../../ui/StateMark'
 import { statusPill } from '../workflows/Status'
+import { STATE_LABEL } from '../workflows/stateWords'
 import { draftedPath, draftedPill } from '../drafted/drafted'
 import { REFRESH_MS, workflowPath } from '../workflows/workflow'
 import { boardOf, type Board } from './boardTiles'
@@ -64,7 +65,7 @@ export function SlimList({ board, needs, operator, problem }: SlimListProps) {
 function WorkflowRow({ useCase }: { useCase: Board['tiles'][number]['useCase'] }) {
   const pill = statusPill(useCase)
   // Paused is one quiet mark here. Why a workflow stopped is said on its own page.
-  const tone = pill.label === 'Paused' ? undefined : pill.tone
+  const tone = pill.label === STATE_LABEL.paused && pill.tone !== 'bad' ? undefined : pill.tone
   const { label } = pill
   return (
     <li>
@@ -78,7 +79,7 @@ function WorkflowRow({ useCase }: { useCase: Board['tiles'][number]['useCase'] }
 
 /** A drafted workflow sent for approval: its card's pill as a mark, and its name. It opens its card in the chat. */
 function DraftedRow({ item }: { item: DraftedItemView }) {
-  const pill = draftedPill(item.state, item.in_n8n)
+  const pill = draftedPill(item.state)
   return (
     <li>
       <Link to={draftedPath(item.drafted_id)} className={styles['row']}>

@@ -86,7 +86,7 @@ describe('a deploy approval after the yes', () => {
   it('says who approved it and that it is on, then where the workflow stands now, from the workflow itself', () => {
     const words = text(draw(SET_UP, workflow('on')))
     expect(words).toContain('Approved by Bob, and deployed to live. The test run passed, so it’s on.')
-    expect(words).toContain('Now On')
+    expect(words).toContain('Now Live')
   })
 
   it('says where it is paused when it was paused since', () => {

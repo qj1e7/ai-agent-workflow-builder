@@ -1,6 +1,6 @@
 import type { BuildLineView, DeployView, N8nBlockView, PlannerDeployView, UseCaseState } from '../../api/types'
 import type { Station } from '../run/runModel'
-import { draftedPill, ON, type DeployLine, type PillWords } from '../drafted/drafted'
+import { draftedPill, LIVE, type DeployLine, type PillWords } from '../drafted/drafted'
 import { edgeKey, type CanvasState, type EdgeState, type NodeState } from '../../ui/canvasLayout'
 
 /** The sketch's step between two blocks of the build, which the replay keeps between two lines of the log at the least. */
@@ -78,7 +78,7 @@ const PILLS: Readonly<Record<BuildStage['kind'], PillWords>> = {
   deploying: draftedPill('deploying'),
   stopped: draftedPill('draft'),
   declined: draftedPill('declined'),
-  on: ON,
+  on: LIVE,
 }
 
 export const draftPill = (stage: BuildStage): PillWords => PILLS[stage.kind]
@@ -98,7 +98,7 @@ export function statusOf(stage: BuildStage, shown: readonly BuildLineView[], lai
     case 'laying_out':
       return lastStatus(shown) ?? 'Starting…'
     case 'on':
-      return `On. Version ${String(laid.version)}, published in n8n.`
+      return `Live. Version ${String(laid.version)}, published in n8n.`
     case 'ready':
     case 'waiting':
     case 'deploying':

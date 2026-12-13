@@ -98,38 +98,46 @@ describe('the Workflows list', () => {
   /** What the row says: its state, name, last run, schedule and next run, in the table's order. */
   const rowText = (html: string, id: string) => text(rowOf(html, id))
 
-  it('shows each workflow as its name, one line and one of four pills: Needs you, On, Paused or Draft', () => {
+  it('shows each workflow as its name, one line and one of four pills: Draft, Waiting for approval, Live or Paused', () => {
     const html = render()
     const bugs = rowOf(html, 'uc_bugs')
-    expect(bugs).toMatch(/data-life="on"[^>]*data-tone="bad"[^>]*>.*Needs you<\/span>/)
+    expect(bugs, 'a stopped last run leaves the state Live').toMatch(/data-life="on"[^>]*>.*Live<\/span>/)
     expect(bugs).not.toMatch(/Stopped<\/span>/)
+    expect(text(bugs), 'and the last-run line says it stopped').toContain('An agent could not finish its work')
+    expect(bugs).toMatch(/data-tone="bad"[^>]*>[\s\S]*An agent could not finish its work/)
     expect(text(bugs)).toContain('Morning bug report check')
     const watchlist = rowOf(html, 'uc_01JB7')
-    expect(text(watchlist), 'Alice may not decide, so the row stays On').toContain('On · waiting for approval')
-    expect(watchlist).not.toMatch(/data-life[^>]*>[^<]*Waiting for approval<\/span>/)
+    expect(text(watchlist), 'a run waiting at Ask an Approver is said on the last-run line').toContain('Last run Today')
+    expect(text(watchlist)).toContain('Waiting for approval')
+    expect(watchlist).toMatch(/data-life="on"[^>]*>.*Live<\/span>/)
     const paused = rowOf(html, 'uc_lang')
     expect(paused).toMatch(/data-life="paused"[^>]*>.*Paused<\/span>/)
   })
 
-  it('reads Needs you for the Approver who can decide a waiting run, and On for an Operator who is not allowed to', () => {
-    expect(rowOf(render({ me: BOB }), 'uc_01JB7')).toMatch(/data-tone="wait"[^>]*>.*Needs you<\/span>/)
-    expect(text(rowOf(render({ me: CAROL }), 'uc_01JB7'))).toContain('On · waiting for approval')
+  it('reads Live for everyone while a run waits, and says it waits on the last-run line', () => {
+    for (const me of [BOB, CAROL]) {
+      expect(rowOf(render({ me }), 'uc_01JB7')).toMatch(/data-life="on"[^>]*>.*Live<\/span>/)
+      expect(text(rowOf(render({ me }), 'uc_01JB7'))).toContain('Last run Today')
+      expect(text(rowOf(render({ me }), 'uc_01JB7'))).toContain('Waiting for approval')
+    }
   })
 
-  it('shows Carol, an Operator whose work the stopped run is not, On, and Alice, whose it is, Needs you', () => {
-    expect(text(rowOf(render({ me: CAROL }), 'uc_bugs'))).toContain('On · last run stopped')
-    expect(rowOf(render({ me: CAROL }), 'uc_bugs')).not.toMatch(/Needs you<\/span>/)
-    expect(rowOf(render({ me: ALICE }), 'uc_bugs')).toMatch(/Needs you<\/span>/)
+  it('shows Carol and Alice the same Live state for a stopped run, said on the last-run line', () => {
+    for (const me of [CAROL, ALICE]) {
+      expect(rowOf(render({ me }), 'uc_bugs')).toMatch(/data-life="on"[^>]*>.*Live<\/span>/)
+      expect(text(rowOf(render({ me }), 'uc_bugs'))).toContain('An agent could not finish its work')
+    }
   })
 
-  it('shows an Approver a stopped workflow as On, because only an Operator opens the run', () => {
-    expect(text(rowOf(render({ me: BOB }), 'uc_bugs'))).toContain('On · last run stopped')
+  it('shows an Approver a stopped workflow as Live, with the stop on its last-run line', () => {
+    expect(rowOf(render({ me: BOB }), 'uc_bugs')).toMatch(/data-life="on"[^>]*>.*Live<\/span>/)
+    expect(text(rowOf(render({ me: BOB }), 'uc_bugs'))).toContain('An agent could not finish its work')
   })
 
-  it('filters by the four states, with Needs you first', () => {
+  it('filters by the four states', () => {
     const many = Array.from({ length: 11 }, (_, n) => ({ ...BUGS, use_case_id: `uc_n${String(n)}`, name: `Workflow ${String(n)}` }))
     const filters = [...(/<div[^>]*aria-label="Show"[\s\S]*?<\/div>/.exec(mainOf(render({ useCases: many })))?.[0] ?? '').matchAll(/<button[^>]*>([^<]*)<\/button>/g)].map((m) => m[1])
-    expect(filters).toEqual(['All', 'Needs you', 'On', 'Paused', 'Draft'])
+    expect(filters).toEqual(['All', 'Draft', 'Waiting for approval', 'Live', 'Paused'])
   })
 
   it('says each row’s schedule and its last run, as the sketch does', () => {
@@ -143,16 +151,16 @@ describe('the Workflows list', () => {
     expect(rowText(html, 'uc_bugs')).toContain("Last run Today 12:06 The workflow has no Start from the Portal block, so the Portal couldn’t start it When Daily 3:05")
   })
 
-  it('says no schedule and no runs yet for a workflow that never ran, with only the On or Paused pill', () => {
+  it('says no schedule and no runs yet for a workflow that never ran, with only the Live or Paused pill', () => {
     const html = render({ useCases: [BUGS, LANGGRAPH] })
     expect(rowText(html, 'uc_bugs')).toContain('Last run No runs yet When No schedule Next run Not scheduled')
-    expect(rowOf(html, 'uc_bugs')).toMatch(/data-life="on"[^>]*>.*On<\/span>/)
+    expect(rowOf(html, 'uc_bugs')).toMatch(/data-life="on"[^>]*>.*Live<\/span>/)
   })
 
   it('names who declined, writes no ticket claim and gives no pill for it', () => {
     const html = render({ useCases: [DECLINED_WATCHLIST] })
     expect(rowText(html, 'uc_01JB7')).toMatch(/Last run Thu 5 Nov.* Declined by Bob\. Nothing was written\. When /)
-    expect(rowOf(html, 'uc_01JB7')).toMatch(/data-life="on"[^>]*>.*On<\/span>/)
+    expect(rowOf(html, 'uc_01JB7')).toMatch(/data-life="on"[^>]*>.*Live<\/span>/)
     expect(text(rowOf(html, 'uc_01JB7'))).not.toContain('Test run')
   })
 
@@ -165,9 +173,8 @@ describe('the Workflows list', () => {
     const paused = { ...STOPPED_BUGS, state: 'paused' } as UseCaseView
     const html = render({ me: CAROL, useCases: [paused] })
     expect(rowOf(html, 'uc_bugs')).toMatch(/data-life="paused"[^>]*>.*Paused<\/span>/)
-    expect(rowOf(html, 'uc_bugs')).not.toContain('Needs you</span>')
     expect(rowText(html, 'uc_bugs')).toMatch(/Last run .* An agent could not finish its work When /)
-    expect(rowOf(render({ useCases: [paused] }), 'uc_bugs'), 'Alice’s Home lists the stopped run, so the pill says so').toMatch(/Needs you<\/span>/)
+    expect(rowOf(render({ useCases: [paused] }), 'uc_bugs'), 'Home’s Needs you is no state: the pill stays Paused').toMatch(/data-life="paused"[^>]*>.*Paused<\/span>/)
   })
 
   it('reads the same for an Approver as for an Operator', () => {
@@ -507,7 +514,7 @@ describe('the rest of the page under Needs you', () => {
     expect(row('dw_01')).not.toContain('<button')
     expect(text(row('dw_02'))).toBe('Waiting for approval Morning Hacker News digest Sent for approval Today, 14:30.')
     expect(text(row('dw_03')), 'a declined draft is still a Draft (W16h A2)').toBe('Draft Weekly closed tickets digest Bob declined it: Not needed.')
-    expect(text(row('dw_04'))).toBe('In n8n Patch notes digest Last saved Today, 14:24.')
+    expect(text(row('dw_04'))).toBe('Draft Patch notes digest Open for editing in n8n. Last saved Today, 14:24.')
     expect(html.indexOf('data-drafted=')).toBeGreaterThan(html.indexOf('aria-label="Workflows"'))
   })
 

@@ -69,7 +69,7 @@ describe('where the set-up stands, from the replay, the platform’s deploy and 
 
   it('has the drafted card’s pill for each stage, so the same words mean the same state', () => {
     const kinds = ['laying_out', 'ready', 'waiting', 'deploying', 'stopped', 'declined', 'on'] as const
-    expect(kinds.map((kind) => draftPill({ kind }).label)).toEqual(['Building', 'Draft', 'Waiting for approval', 'Deploying', 'Draft', 'Draft', 'On'])
+    expect(kinds.map((kind) => draftPill({ kind }).label)).toEqual(['Building', 'Draft', 'Waiting for approval', 'Draft', 'Draft', 'Draft', 'Live'])
   })
 })
 
@@ -84,7 +84,7 @@ describe('the build panel’s status line and checks', () => {
     expect(statusOf({ kind: 'ready' }, LOG, laid, said('approval-off'))).toBe('Approval is off, so it goes live as soon as you deploy it.')
     expect(statusOf({ kind: 'waiting' }, LOG, laid, said('waiting'))).toBe('Waiting for an Approver. You can’t approve your own draft.')
     expect(statusOf({ kind: 'deploying' }, LOG, laid, said('deploying'))).toBe('It’s being deployed to live now.')
-    expect(statusOf({ kind: 'on' }, LOG, laid, said('on'))).toBe('On. Version 1, published in n8n.')
+    expect(statusOf({ kind: 'on' }, LOG, laid, said('on'))).toBe('Live. Version 1, published in n8n.')
   })
 
   it('lists the checks the builder passed, from its log alone', () => {

@@ -67,7 +67,7 @@ describe('Home’s board', () => {
 
   it('says why a workflow needs the person once, in Needs you: its tile has the pill and no sentence about the stop', () => {
     const html = draw([made('a', { needs_you: 'stopped', last_run: lastRun('failed', { stop: { at: '2026-11-27T00:00:00Z', what_happened: 'GitHub did not answer.' } }) })], new Map([['a', STEPS]]))
-    expect(html).toContain('Needs you')
+    expect(html, 'a stopped run no longer changes the state word (ADR 0066)').toContain('Live')
     expect(html).not.toContain('GitHub did not answer')
   })
 

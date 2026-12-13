@@ -9,8 +9,8 @@ import { faceId } from '../agents/agents'
 import { renewedWords } from '../settings/systems'
 import { heldWords, repeatWords, upgradeTicketWords } from '../software/software'
 import { againLines, curly, movedLine, proposalRule, type DeployLine } from '../drafted/drafted'
-import { WAITING } from '../run/approvalWords'
 import { DELETED_IN_N8N, madeWords, needsFix, needsFixBanner, UNKNOWN_PUBLISHER } from './n8nChange'
+import { STATE_LABEL, type WorkflowState } from './stateWords'
 import { lineWhen, nextRunAt, runWhen, scheduleZoneName, teamZone, zoneWords } from './times'
 
 export type Tone = 'ok' | 'wait' | 'bad' | 'new'
@@ -42,8 +42,8 @@ export interface Viewer {
   readonly approver: boolean
 }
 
-/** Nobody paused a workflow the platform turned off, because a system it uses moved or it was changed in n8n, so it never reads Paused. */
-const LIFE_WORDS: Readonly<Record<UseCaseView['state'], string>> = { on: 'On', paused: 'Paused', draft: 'Draft', changed_outside: 'Turned off' }
+/** The Planner's sentence words for a workflow's state, kept as they are until the Planner PR of ADR 0066. Not a state label: the pills read `STATE_LABEL`. */
+const LIFE_WORDS: Readonly<Record<UseCaseView['state'], string>> = { on: 'on', paused: 'paused', draft: 'draft', changed_outside: 'turned off' }
 
 /** Starts no run: paused by a person, or turned off because it was changed outside the platform. */
 export const isOff = (state: UseCaseView['state']): boolean => state === 'paused' || state === 'changed_outside'
@@ -78,37 +78,29 @@ export function approvalRule(writes = true, onlyWhenProposed = false): string {
   return 'The writes after the Ask an Approver step wait for that yes on each run. Approvers get a notice in Teams.'
 }
 
-export type Four = 'needs' | 'on' | 'paused' | 'draft'
-
 export interface Status {
-  readonly four: Four
+  readonly state: WorkflowState
   readonly label: string
   readonly tone: 'ok' | 'wait' | 'bad' | 'new' | undefined
 }
 
-export const WAITING_ON_AN_APPROVER = 'On · waiting for approval'
-export const LAST_RUN_STOPPED = 'On · last run stopped'
-
 /**
- * The workflow's one state, in the four words ADR 0053 allows: Needs you, Paused, Draft or On. The platform decides Needs you for the person
- * (`needs_you`), from the same lists Home draws its rows from, so the pill, the filter and Home cannot disagree, whatever the workflow's state.
- * Otherwise a workflow waiting on someone else's yes reads On, with that said, and a stopped run that is not this person's reads On with a note.
- * A lost run and a run's own result (Done, Declined, Skipped) stay in Recent runs.
+ * The workflow's one state, in the four words ADR 0066 allows: Draft, Waiting for approval, Live or Paused. A draft whose Deploy to live
+ * waits for an Approver is Waiting for approval. A live workflow reads Live whatever its last run did: a stopped run, or a run waiting at an
+ * Ask an Approver step, is said on the last-run line. One the platform turned off reads Paused, in the bad tone, and its line says why.
+ * `needs_you` is no state: Home's list sorts by it.
  */
-export function statusOf(useCase: Pick<UseCaseView, 'state' | 'last_run'> & Partial<Pick<UseCaseView, 'needs_you' | 'deploy_waiting'>>): Status {
-  if (useCase.needs_you) return { four: 'needs', label: 'Needs you', tone: useCase.needs_you === 'approval' ? 'wait' : 'bad' }
-  if (useCase.state === 'paused') return { four: 'paused', label: 'Paused', tone: undefined }
-  if (useCase.state === 'changed_outside') return { four: 'paused', label: LIFE_WORDS.changed_outside, tone: 'bad' }
-  // A draft whose Deploy to live waits for an Approver says so in a drafted workflow's words, and still counts as a Draft (walk, 12 Dec 2026).
-  if (useCase.state === 'draft') return useCase.deploy_waiting ? { four: 'draft', label: WAITING.label, tone: 'wait' } : { four: 'draft', label: 'Draft', tone: undefined }
-  const { last_run: last } = useCase
-  switch (last?.state) {
-    case 'failed':
-      return { four: 'on', label: LAST_RUN_STOPPED, tone: 'ok' }
-    case 'awaiting_approval':
-      return { four: 'on', label: WAITING_ON_AN_APPROVER, tone: 'wait' }
-    default:
-      return { four: 'on', label: 'On', tone: undefined }
+export function statusOf(useCase: Pick<UseCaseView, 'state'> & Partial<Pick<UseCaseView, 'deploy_waiting'>>): Status {
+  const say = (state: WorkflowState, tone: Status['tone']): Status => ({ state, label: STATE_LABEL[state], tone })
+  switch (useCase.state) {
+    case 'paused':
+      return say('paused', undefined)
+    case 'changed_outside':
+      return say('paused', 'bad')
+    case 'draft':
+      return useCase.deploy_waiting ? say('waiting', 'wait') : say('draft', undefined)
+    case 'on':
+      return say('live', undefined)
   }
 }
 
@@ -489,14 +481,14 @@ export function rowAction(last: LastRun | null): RowAction | null {
   return null
 }
 
-export type Filter = 'all' | 'needs' | 'on' | 'paused' | 'draft'
+export type Filter = 'all' | WorkflowState
 
 export const FILTERS: readonly (readonly [Filter, string])[] = [
   ['all', 'All'],
-  ['needs', 'Needs you'],
-  ['on', 'On'],
-  ['paused', 'Paused'],
-  ['draft', 'Draft'],
+  ['draft', STATE_LABEL.draft],
+  ['waiting', STATE_LABEL.waiting],
+  ['live', STATE_LABEL.live],
+  ['paused', STATE_LABEL.paused],
 ]
 
 export interface Row {
@@ -510,7 +502,7 @@ function kept(row: Row, filter: Filter, words: string): boolean {
     case 'all':
       return true
     default:
-      return statusOf(row.useCase).four === filter
+      return statusOf(row.useCase).state === filter
   }
 }
 

@@ -3,6 +3,7 @@ import { runWhen } from '../workflows/times'
 import { BLOCK_ICON, type Station } from '../run/runModel'
 import type { StageTone } from '../run/words'
 import { WAITING } from '../run/approvalWords'
+import { STATE_LABEL } from '../workflows/stateWords'
 
 /** The platform's own words with each straight apostrophe curled, as every other word on the page has it. */
 export const curly = (words: string): string => words.replaceAll("'", '’')
@@ -18,33 +19,34 @@ export const DRAFTING_TITLE = 'Drafting it as an n8n workflow'
 /** The quiet link on a card that sends its words to the drafter (ADR 0053, item 5). */
 export const ANY_BLOCK = 'Build it with any n8n block'
 
-const DRAFTING: PillWords = { label: 'Drafting', tone: 'new' }
+/** Drafting and Deploying are passing moments of a draft (ADR 0066): the word stays Draft, the tone says it is moving, and the line says which. */
+const DRAFTING: PillWords = { label: STATE_LABEL.draft, tone: 'new' }
 /** Draft: a drafted workflow before its check is asked for, and a saved card on Workflows. */
-export const DRAFT: PillWords = { label: 'Draft', tone: 'quiet' }
-const DEPLOYING_PILL: PillWords = { label: 'Deploying', tone: 'wait' }
-const IN_N8N: PillWords = { label: 'In n8n', tone: 'quiet' }
-export const ON: PillWords = { label: 'On', tone: 'on' }
-const PAUSED: PillWords = { label: 'Paused', tone: 'quiet' }
-const TURNED_OFF: PillWords = { label: 'Turned off', tone: 'bad' }
+export const DRAFT: PillWords = { label: STATE_LABEL.draft, tone: 'quiet' }
+const DEPLOYING_PILL: PillWords = { label: STATE_LABEL.draft, tone: 'wait' }
+export const LIVE: PillWords = { label: STATE_LABEL.live, tone: 'on' }
+const PAUSED: PillWords = { label: STATE_LABEL.paused, tone: 'quiet' }
+/** Turned off by the platform is Paused too, in the bad tone, and its line says why (ADR 0066, point 3). */
+const TURNED_OFF: PillWords = { label: STATE_LABEL.paused, tone: 'bad' }
 const DISCARDED: PillWords = { label: 'Discarded', tone: 'quiet' }
 
 /**
  * The one pill, on the card and wherever the drafted workflow is listed. While its one-time check waits, the approval's own pill, as
  * its approval page shows it to the person who asked. A declined draft is still a Draft (W16h A2): its line says who declined it. Once deployed, it reads as the workflow it went live as (`life`):
- * On, unless that is paused since. A draft that could not be made has none, and is never listed.
+ * Live, unless that is paused since. A draft that could not be made has none, and is never listed.
  */
-export function draftedPill(state: DraftedItemView['state'], inN8n?: boolean, life?: UseCaseState): PillWords
-export function draftedPill(state: DraftedWorkflowView['state'], inN8n?: boolean, life?: UseCaseState): PillWords | null
-export function draftedPill(state: DraftedWorkflowView['state'], inN8n = false, life?: UseCaseState): PillWords | null {
+export function draftedPill(state: DraftedItemView['state'], life?: UseCaseState): PillWords
+export function draftedPill(state: DraftedWorkflowView['state'], life?: UseCaseState): PillWords | null
+export function draftedPill(state: DraftedWorkflowView['state'], life?: UseCaseState): PillWords | null {
   switch (state) {
     case 'drafting':
       return DRAFTING
     case 'draft':
-      return inN8n ? IN_N8N : DRAFT
+      return DRAFT
     case 'deploying':
       return DEPLOYING_PILL
     case 'deployed':
-      return life === 'paused' ? PAUSED : life === 'changed_outside' ? TURNED_OFF : life === 'draft' ? DRAFT : ON
+      return life === 'paused' ? PAUSED : life === 'changed_outside' ? TURNED_OFF : life === 'draft' ? DRAFT : LIVE
     case 'waiting':
       return WAITING
     case 'declined':
@@ -78,9 +80,13 @@ export function draftedRowWords(item: DraftedItemView, now: Date): { readonly na
       ? `Sent for approval ${runWhen(item.sent_at ?? item.saved_at, now)}.`
       : item.state === 'deploying'
         ? DEPLOYING
-        : item.state === 'declined'
-          ? declinedHead(item.declined_by ?? null, item.reason ?? null)
-          : saved
+        : item.state === 'drafting'
+          ? DRAFTING_NOW
+          : item.state === 'declined'
+            ? declinedHead(item.declined_by ?? null, item.reason ?? null)
+            : item.in_n8n
+              ? `${OPEN_FOR_EDITING} ${saved}`
+              : saved
   return { name: draftedTitle(item), sub }
 }
 
@@ -296,6 +302,9 @@ export const askWho = (approvers: number, sentBy: string): string =>
 
 export const WAITING_FOR_APPROVER = 'Waiting for an Approver. You can’t approve your own draft.'
 export const APPROVAL_OFF_WORDS = 'Approval is off, so it goes live as soon as you deploy it.'
+/** The lines that say what a Draft pill no longer does (ADR 0066, point 3). */
+const DRAFTING_NOW = 'It’s being drafted now.'
+const OPEN_FOR_EDITING = 'Open for editing in n8n.'
 export const DEPLOYING = 'It’s being deployed to live now.'
 const TEST_PASSED = 'The test run passed, so it’s on.'
 const DID_NOT_FINISH = 'It didn’t finish going live.'
