@@ -4,10 +4,12 @@
 function scan(ps, msg, src) {
   var uri = msg.getRequestHeader().getURI().toString();
   var status = msg.getResponseHeader().getStatusCode();
+  var responseHeaders = msg.getResponseHeader().toString();
   var contentType = msg.getResponseHeader().getHeader("Content-Type") || "";
   var body = msg.getResponseBody().toString();
+  var responseSurface = responseHeaders + "\n" + body;
 
-  // Check for leaked internal container hostnames or stack traces in responses
+  // Check for leaked internal container hostnames or stack traces in response headers and bodies
   var leakPatterns = [
     { regex: /platform-api:8000/i, name: "Internal Upstream Hostname Leaked" },
     { regex: /portal:8080/i, name: "Internal Portal Hostname Leaked" },
@@ -19,16 +21,17 @@ function scan(ps, msg, src) {
   ];
 
   for (var i = 0; i < leakPatterns.length; i++) {
-    if (leakPatterns[i].regex.test(body)) {
+    var match = responseSurface.match(leakPatterns[i].regex);
+    if (match) {
       ps.newAlert()
         .setPluginId(990001)
         .setRisk(2) // Medium
         .setConfidence(3) // High
         .setName(leakPatterns[i].name)
         .setDescription(
-          "The response leaked internal infrastructure details or stack traces.",
+          "The response headers or body leaked internal infrastructure details or stack traces.",
         )
-        .setEvidence(body.match(leakPatterns[i].regex)[0])
+        .setEvidence(match[0])
         .setSolution(
           "Strip upstream hostnames and stack traces in nginx and API error handlers.",
         )
@@ -39,7 +42,10 @@ function scan(ps, msg, src) {
   }
 
   // Ensure authenticated JSON API responses disable caching
+  var isApiEndpoint =
+    uri.indexOf("/api/") !== -1 || uri.indexOf(":8000/") !== -1;
   if (
+    isApiEndpoint &&
     contentType.indexOf("application/json") !== -1 &&
     status >= 200 &&
     status < 300
