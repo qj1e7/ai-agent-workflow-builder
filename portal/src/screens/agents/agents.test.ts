@@ -43,8 +43,8 @@ describe('platform agents', () => {
     expect(PLATFORM_AGENTS.map((agent) => [agent.id, agent.reach])).toEqual([
       ['planner', 'It only plans.'],
       ['troubleshooter', 'It reads the run’s own record.'],
-      ['fix_drafter', 'It changes a copy on practice systems, never a real system.'],
-      ['scenario_writer', 'It writes scenarios for practice systems, never for a real system.'],
+      ['fix_drafter', 'It changes a copy, never a real system.'],
+      ['scenario_writer', 'It writes cases that touch no real system.'],
     ])
     expect(PLATFORM_AGENT_MARK).toBe('Platform agent')
   })

@@ -141,7 +141,7 @@ test('@lane1 alice connects the mock model, tests and saves it, and only the key
       const { pending } = await api.model('alice')
       own = {
         confirmButtons: await waiting.getByRole('button', { name: 'Confirm address' }).count(),
-        modelTab: await settingsTab(page, 'AI model').innerText(),
+        modelTab: await settingsTab(page, 'Advanced').innerText(),
         aliceDecides: (await api.send('alice', 'POST', '/api/v1/settings/model/address-decision', { verdict: 'confirm', digest: pending?.digest })).status,
       }
       await shotTo(page, 1, 'p10-own-address.png')
@@ -196,7 +196,7 @@ test('@lane2 with no model runs get 409; with a model in use, carol enters an ad
     await expect(waiting).toContainText('A new address is waiting for an Approver')
     await expect(waiting).toContainText('Entered by Carol')
     await expect(waiting.getByRole('button', { name: 'Confirm address' })).toHaveCount(0)
-    await expect(settingsTab(page, 'AI model'), 'carol entered it and cannot confirm it, so the tab does not say it needs her').not.toContainText('needs you')
+    await expect(settingsTab(page, 'Advanced'), 'carol entered it and cannot confirm it, so the tab does not say it needs her').not.toContainText('needs you')
     await expect(page.locator('#model-now'), 'the page still names the model in use').toContainText(MOCK_MODEL)
     await shotTo(page, 2, 'p10-pending-address.png')
     const after = await api.model('alice')
@@ -227,7 +227,7 @@ test('@lane3 bob confirms carol’s address, the Planner and agent runs use the 
     expect((await api.model('bob')).pending?.by, 'run lane 2 on this stack first').toBe('carol')
     const { context, page, watch } = await as(browser, 'bob')
     await openSettings(page)
-    await expect(settingsTab(page, 'AI model')).toContainText('needs you')
+    await expect(settingsTab(page, 'Advanced')).toContainText('needs you')
     await page.locator('#model-waiting').getByRole('button', { name: 'Confirm address' }).click()
     await expect(page.locator('#model-now')).toContainText(`Confirmed. Runs now use ${MOCK_MODEL}.`)
     await expect(page.locator('#model-now')).toBeFocused()
@@ -290,7 +290,7 @@ test('@lane5 alice ticks Approver for dave, and bob confirms it in Settings', as
     const bob = await as(browser, 'bob')
     await openSettings(bob.page, 'people')
     const row = personRow(bob.page, 'dave@example.test')
-    await expect(settingsTab(bob.page, 'People and permissions')).toContainText('needs you')
+    await expect(settingsTab(bob.page, 'People')).toContainText('needs you')
     await expect(row.getByRole('button', { name: 'Confirm Dave as an Approver' })).toBeVisible()
     await shotTo(bob.page, 5, 'p10-confirm-approver.png')
     await row.getByRole('button', { name: 'Confirm Dave as an Approver' }).click()
@@ -586,7 +586,7 @@ test('@signin-not-on-list carol signs in with real sign-in, is not on the list, 
     url: page.url(),
     main: await page.getByRole('main').innerText(),
     tabs: await page.getByRole('group', { name: 'Settings sections' }).count(),
-    settingsHeadings: await page.getByRole('heading', { level: 2, name: /AI model|People and permissions/ }).count(),
+    settingsHeadings: await page.getByRole('heading', { level: 2, name: /AI model|People/ }).count(),
     checkboxes: await page.getByRole('checkbox').count(),
   }
   await shotTo(page, 'signin', 'p10-not-on-list.png')
@@ -718,8 +718,8 @@ test('@lane10 after a key is saved, the full key is in no page source, no API re
     await expect(page.locator('#model-now')).toContainText(`API key ending ${key.slice(-2)}`)
     await page.getByText(/^Change history/).click()
     const afterReload = await everythingOnThePage(page)
-    await settingsTab(page, 'People and permissions').click()
-    await expect(page.getByRole('heading', { level: 2, name: 'People and permissions' })).toBeVisible()
+    await settingsTab(page, 'People').click()
+    await expect(page.getByRole('heading', { level: 2, name: 'People' })).toBeVisible()
     const peopleTab = await everythingOnThePage(page)
     const direct: Record<string, boolean> = {}
     for (const user of ['alice', 'bob', 'carol']) {
@@ -829,7 +829,7 @@ test('@review-video alice connects a model and asks for a new Approver, and bob 
     await page.getByRole('button', { name: 'Test and save' }).click()
     await expect(page.getByRole('button', { name: 'Connect', exact: true })).toBeVisible({ timeout: 30_000 })
     await page.waitForTimeout(4_500)
-    await settingsTab(page, 'People and permissions').click()
+    await settingsTab(page, 'People').click()
     await page.waitForTimeout(1_500)
     await roleBox(page, 'Approver', 'Mei Ling').click()
     await expect(page.locator('#people-notice')).toContainText('Another Approver must confirm Mei Ling as an Approver.')
@@ -842,7 +842,7 @@ test('@review-video alice connects a model and asks for a new Approver, and bob 
     await personRow(page, 'mei.ling@example.test').getByRole('button', { name: 'Confirm Mei Ling as an Approver' }).click()
     await expect(page.locator('#people-notice')).toContainText('Mei Ling is now an Approver.')
     await page.waitForTimeout(4_000)
-    await settingsTab(page, 'AI model').click()
+    await settingsTab(page, 'Advanced').click()
     const confirm = page.locator('#model-waiting').getByRole('button', { name: 'Confirm address' })
     if (await confirm.isVisible().catch(() => false)) {
       await page.waitForTimeout(4_000)

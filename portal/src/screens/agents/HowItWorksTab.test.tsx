@@ -137,11 +137,11 @@ describe('the Agents tab list', () => {
     expect(mainOf(render())).not.toMatch(/Suggest a change|Save as version|What should change/)
   })
 
-  it('is not offered to an Approver who is not an Operator, who gets Systems instead', () => {
+  it('is not offered to an Approver who is not an Operator, who gets Connections instead', () => {
     const forBob = render({ me: BOB })
     expect(tileNames(forBob)).toEqual([])
     expect(mainOf(forBob)).not.toContain('Platform agents')
-    expect(mainOf(forBob)).toContain('Systems')
+    expect(mainOf(forBob)).toContain('Connections')
   })
 })
 

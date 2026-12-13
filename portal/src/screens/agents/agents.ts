@@ -32,14 +32,14 @@ export const PLATFORM_AGENTS: readonly PlatformAgent[] = [
   {
     id: 'fix_drafter',
     what: 'When you ask for a fix, it drafts the smallest change to the block where a run stopped.',
-    reach: 'It changes a copy on practice systems, never a real system.',
-    steps: ['Read the cause and the failed block', 'Draft the smallest change to that block', 'Try again with what the practice systems showed'],
+    reach: 'It changes a copy, never a real system.',
+    steps: ['Read the cause and the failed block', 'Draft the smallest change to that block', 'Try again with what the check showed'],
     rules: ['Never changes a block outside the failed part', 'Never removes or moves an approval step', 'Never changes a setting a person filled in'],
   },
   {
     id: 'scenario_writer',
     what: 'When you ask for a fix, it writes the scenarios the fix is tried in.',
-    reach: 'It writes scenarios for practice systems, never for a real system.',
+    reach: 'It writes cases that touch no real system.',
     steps: ['Read the workflow and where the run stopped', 'Write scenarios that fit this workflow', 'Add a scenario when something is not covered'],
     rules: ['Never runs a scenario itself', 'Never uses a system the workflow does not use'],
   },

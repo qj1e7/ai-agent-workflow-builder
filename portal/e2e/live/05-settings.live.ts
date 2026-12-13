@@ -17,13 +17,13 @@ test.afterAll(async () => {
   await api.dispose()
 })
 
-test('Settings opens on Systems, and People and permissions lists everyone with their roles', async ({ page }, info) => {
+test('Settings opens on Connections, and People lists everyone with their roles', async ({ page }, info) => {
   await page.goto('/settings')
-  await expect(settingsTab(page, 'Systems')).toHaveAttribute('aria-pressed', 'true')
+  await expect(settingsTab(page, 'Connections')).toHaveAttribute('aria-pressed', 'true')
   await expect(page.getByRole('heading', { level: 2, name: 'Systems' })).toBeVisible()
-  await settingsTab(page, 'People and permissions').click()
+  await settingsTab(page, 'People').click()
   await expect(page).toHaveURL(/\/settings\?tab=people$/)
-  await expect(settingsTab(page, 'People and permissions')).toBeFocused()
+  await expect(settingsTab(page, 'People')).toBeFocused()
   for (const [email, name] of [
     ['alice@example.test', 'Alice'],
     ['bob@example.test', 'Bob'],
@@ -36,13 +36,13 @@ test('Settings opens on Systems, and People and permissions lists everyone with 
   await shot(page, info, 'p10-01-people')
 })
 
-test('while approval.switch is planned, Settings shows no Approval tab and its address opens Systems', async ({ page, backend }) => {
+test('while approval.switch is planned, People shows no Approval section and the old Approval address opens People', async ({ page, backend }) => {
   const registry = await backend.get<{ capabilities: { id: string; state: string }[] }>('alice', '/api/v1/capabilities')
   test.skip(registry.capabilities.find((capability) => capability.id === 'approval.switch')?.state !== 'planned', 'the approval switch is ready on this stack')
   await page.goto('/settings?tab=approval')
-  await expect(settingsTab(page, 'Systems')).toHaveAttribute('aria-pressed', 'true')
-  await expect(page.getByRole('heading', { level: 2, name: 'Systems' })).toBeVisible()
-  await expect(page.getByRole('button', { name: 'Approval', exact: true })).toHaveCount(0)
+  await expect(settingsTab(page, 'People')).toHaveAttribute('aria-pressed', 'true')
+  await expect(page.getByRole('heading', { level: 2, name: 'People' })).toBeVisible()
+  await expect(page.getByRole('heading', { level: 2, name: 'Approval', exact: true })).toHaveCount(0)
 })
 
 test('an Operator adds a person, asks for them as an Approver, and another Approver confirms it', async ({ browser }, info) => {
@@ -90,13 +90,13 @@ test('Systems shows the seeded systems with what each reads and changes, and an 
   await expect(page.getByRole('main')).toContainText(/\d+ of \d+ working\./)
   await shot(page, info, 'dg9-01-systems')
   await page.goto('/settings?tab=connections')
-  await expect(settingsTab(page, 'Systems')).toHaveAttribute('aria-pressed', 'true')
+  await expect(settingsTab(page, 'Connections')).toHaveAttribute('aria-pressed', 'true')
   await expect(page.getByRole('heading', { level: 2, name: 'Systems' })).toBeVisible()
 })
 
 test('Check now on a system says what it found, by keyboard alone', async ({ page }) => {
   await openSettings(page, 'systems')
-  await settingsTab(page, 'Systems').focus()
+  await settingsTab(page, 'Connections').focus()
   const check = page.getByRole('button', { name: 'Check now for Jira' })
   for (let presses = 0; presses < 12 && !(await check.evaluate((el) => el === document.activeElement)); presses += 1) await page.keyboard.press('Tab')
   await expect(check).toBeFocused()
@@ -128,7 +128,7 @@ test('an Operator adds Zendesk from the picker, and a wrong key shows the platfo
 
 test('Team defaults lists the four defaults for an Operator, and gives an Approver no button to change them', async ({ page, browser }) => {
   await openSettings(page, 'defaults')
-  await expect(settingsTab(page, 'Team defaults')).toHaveAttribute('aria-pressed', 'true')
+  await expect(settingsTab(page, 'Advanced')).toHaveAttribute('aria-pressed', 'true')
   const rows = page.getByRole('list', { name: 'Team defaults' }).getByRole('listitem')
   await expect(rows).toHaveCount(4)
   await expect(page.getByRole('main')).toContainText('It never guesses a time to run.')

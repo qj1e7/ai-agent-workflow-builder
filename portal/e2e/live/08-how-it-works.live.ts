@@ -7,8 +7,9 @@ import { OUT, shot } from './support/ui'
 const HOW = '/settings?tab=how'
 
 test('How it works opens on what it can do, with no Not yet group', async ({ page }, info) => {
-  await page.goto('/settings')
-  await settingsTab(page, 'How it works').click()
+  await page.goto('/settings?tab=advanced')
+  await page.getByRole('main').getByRole('link', { name: 'How it works' }).click()
+  await expect(settingsTab(page, 'Advanced')).toHaveAttribute('aria-pressed', 'true')
   await expect(page).toHaveURL(/\/settings\?tab=how$/)
   await expect(page.getByRole('button', { name: 'What it can do' })).toHaveAttribute('aria-pressed', 'true')
   const main = page.getByRole('main')
@@ -93,10 +94,11 @@ test('an Approver who is not an Operator is not offered How it works, and the ol
   const bob = await signedInAs(browser, 'bob')
   const page = await bob.newPage()
   await page.goto('/settings')
-  await expect(settingsTab(page, 'Systems')).toBeVisible()
-  await expect(page.getByRole('group', { name: 'Settings sections' }).getByRole('button', { name: 'How it works' })).toHaveCount(0)
+  await expect(settingsTab(page, 'Connections')).toBeVisible()
+  await page.goto('/settings?tab=advanced')
+  await expect(page.getByRole('main').getByRole('link', { name: 'How it works' }), 'an Approver who is not an Operator gets no link to it').toHaveCount(0)
   await page.goto(HOW)
-  await expect(settingsTab(page, 'Systems')).toHaveAttribute('aria-pressed', 'true')
+  await expect(settingsTab(page, 'Connections')).toHaveAttribute('aria-pressed', 'true')
   await page.goto('/agents', { waitUntil: 'commit' })
   await expect(page).toHaveURL(/\/$/)
   await bob.close()

@@ -149,7 +149,7 @@ function ModelPanel({ view, now }: { view: ModelSettingsView; now: Date }) {
 
   return (
     <section className={styles['panel']} aria-labelledby="model-heading">
-      <h2 id="model-heading" className="visually-hidden">
+      <h2 id="model-heading" className={styles['sectionTitle']}>
         AI model
       </h2>
       {!view.available ? <p className={styles['note']}>{SETTINGS_OFF_WORDS}</p> : !view.you_can_change ? <p className={styles['note']}>{MODEL_READ_ONLY_WORDS}</p> : null}

@@ -17,7 +17,7 @@ import { approvalSwitchReady, sendApproval } from '../../api/settingsQueries'
 import type { ApprovalSwitchView } from '../../api/types'
 import type { Me } from '../../api/types'
 import { ApprovalPanel, stepSwitch } from './ApprovalTab'
-import { settingsErrorWords, settingsTabsFor, tabFrom } from './settings'
+import { sectionFrom, settingsErrorWords, settingsTabsFor, tabFrom } from './settings'
 import { SettingsTabs } from './SettingsTabs'
 
 const BOB: Me = { id: 'bob', display: 'Bob', roles: ['approver'], on_list: true }
@@ -52,18 +52,17 @@ function render({ me = BOB, tab = 'approval', state = 'ready', view }: { me?: Me
 const text = (html: string) => html.replace(/<[^>]*>/g, ' ').replaceAll('&#x27;', "'").replace(/\s+/g, ' ').replace(/ ([,.])/g, '$1').trim()
 
 describe('the Approval tab while the capability is planned', () => {
-  it('is not in the tab list, and its address opens Systems', () => {
+  it('is not on People until the registry says ready, and its address opens People', () => {
     const html = render({ state: 'planned' })
     expect(html).not.toContain('>Approval<')
-    expect(html).toMatch(/<button type="button" aria-pressed="true">Systems/)
+    expect(html).toMatch(/<button type="button" aria-pressed="true">People/)
     expect(html).not.toContain('Approve each deploy to live')
   })
 
-  it('is offered and accepted only once the registry says ready', () => {
-    expect(settingsTabsFor(true, false).map((tab) => tab.id)).not.toContain('approval')
-    expect(settingsTabsFor(true, true).map((tab) => tab.id).slice(0, 3)).toEqual(['systems', 'defaults', 'approval'])
-    expect(tabFrom('approval', true, false)).toBe('systems')
-    expect(tabFrom('approval', false, true)).toBe('approval')
+  it('is a section of People, and its old address opens People and lands on it', () => {
+    expect(settingsTabsFor().map((tab) => tab.id)).toEqual(['connections', 'people', 'advanced'])
+    expect(tabFrom('approval', true)).toBe('people')
+    expect(sectionFrom('approval')).toBe('approval')
     expect(approvalSwitchReady(registry('planned').capabilities)).toBe(false)
     expect(approvalSwitchReady(registry('ready').capabilities)).toBe(true)
     expect(approvalSwitchReady(undefined)).toBe(false)
@@ -71,9 +70,9 @@ describe('the Approval tab while the capability is planned', () => {
 })
 
 describe('the Approval tab once it is ready', () => {
-  it('sits between Systems and People and permissions and opens from its address', () => {
+  it('sits under the people on the People tab and opens from its address', () => {
     const html = render()
-    expect(html).toMatch(/Systems.*<button type="button" aria-pressed="true">Approval.*People and permissions/s)
+    expect(html).toMatch(/<button type="button" aria-pressed="true">People.*id="settings-people".*id="settings-approval"/s)
     expect(html).toMatch(/<h2[^>]*>\s*Approval\s*<\/h2>/)
   })
 

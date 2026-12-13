@@ -582,3 +582,19 @@
 .connection > .buttons {
   margin-top: auto;
 }
+
+.sectionTitle {
+  margin: 0;
+  font-size: var(--fs-head);
+}
+
+.section {
+  display: grid;
+  gap: var(--space-5);
+}
+
+.sectionLink {
+  margin: 0;
+  color: var(--muted);
+  font-size: var(--fs-small);
+}
