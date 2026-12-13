@@ -1,5 +1,5 @@
 ---
-status: proposed
+status: proposed, amended by ADR 0067
 ---
 
 # One path again: one way to build, four states and one button per page
@@ -46,6 +46,7 @@ It amends ADR 0052 (Home's board), ADR 0053 (the four states, and Open in n8n in
    | Waiting for approval | Review, for an Approver who may decide. Its author gets none, and Withdraw sits in More |
    | Live, last run fine | Change |
    | Live, last run stopped | Open the run, which offers Fix it for me or Retry as today |
+   | Live, its live check doesn't fit (ADR 0067) | Change, when the write is an n8n block. None for our block, and the line says who can fix it |
    | Paused by an Operator | Resume |
    | Paused by the platform | Deploy to live again, or Put back the approved version |
 
