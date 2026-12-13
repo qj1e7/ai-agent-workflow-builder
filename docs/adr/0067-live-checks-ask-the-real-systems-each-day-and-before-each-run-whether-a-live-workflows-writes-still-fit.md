@@ -1,8 +1,10 @@
 ---
-status: proposed
+status: accepted
 ---
 
 # Live checks ask the real systems, each day and before each run, whether a live workflow's writes still fit
+
+**Accepted on 13 Dec 2026 by the team lead, before it is built.**
 
 On 13 Dec 2026 the team lead found a gap while reading ADR 0066. Once a workflow is live, nothing checks it again. Say a Jira project starts to need a Component on new tickets. Nobody knows until the next real run reaches its write. Jira then answers 400, the run stops and can't be retried (ADR 0035), and any step before it in that run has already run. A weekly workflow can sit broken for a week.
 
@@ -54,7 +56,7 @@ The team lead chose on 13 Dec 2026 to check a live workflow's writes against the
    - **Our block.** Its fields are set in code, so no change to the workflow can fix it. The row says what changed, and that a Jira admin can give the field a default or take it off the create screen. If the issue type name is missing, the row says the platform team sets it. There is no button, so no button is shown dead. A field map in our connector, so a workflow can fill a new field, needs its own ADR.
    - **n8n's own blocks.** The button is Change, which opens the Planner with the problem filled in. The field's name is text from Jira, so it goes in as capped data from an allow list of the field names Jira's answer gave, as ADR 0055 does for one name from a stop. The fix goes live through Deploy to live.
    - **Fix it for me** (ADR 0055) isn't offered for these stops. It needs a block that failed, and no block ran.
-   - This amends ADR 0066's table, in PR at the time of writing. For a live workflow whose live check doesn't fit, the button is Change for n8n's blocks, and none for our block.
+   - This amends ADR 0066's table, which has the row. For a live workflow whose live check doesn't fit, the button is Change for n8n's blocks, and none for our block.
 
 9. **What doesn't change.** The approval switch, the safety checker, the write gateway's checks at the moment of writing, the drift check and the write's own 400 stop (ADR 0035) stay as they are.
 
