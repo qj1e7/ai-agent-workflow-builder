@@ -53,8 +53,6 @@ const STILL_HERE: Record<string, string[]> = {
   'api/labels.ts': ['test run'],
   'screens/agents/agents.ts': ['practice system'],
   'screens/drafted/drafted.ts': ['practice system', 'sandbox', 'test run'],
-  'screens/home/HomeItem.tsx': ['test run'],
-  'screens/home/answers.ts': ['test run'],
   'screens/home/home.ts': ['Do now', 'test run'],
   'screens/run/FixPanel.tsx': ['practice system'],
   'screens/run/Outcome.tsx': ['sandbox', 'test run'],

@@ -90,7 +90,7 @@ export function RetryButton({ runId, label, primary, describedBy }: { runId: str
   )
 }
 
-/** Starts a new test run of the workflow, as Do a test run does, and opens it so the person sees it go. */
+/** Starts the check of the workflow again, as Check again does, and opens its run so the person sees it go. */
 export function TestAgainButton({ useCaseId, label, primary, describedBy }: { useCaseId: string; label: string; primary: boolean; describedBy: string }) {
   const navigate = useChatNavigate()
   const start = useStartRun()
@@ -105,7 +105,7 @@ export function TestAgainButton({ useCaseId, label, primary, describedBy }: { us
       </Button>
       {start.isError ? (
         <p className={styles['problem']} role="alert">
-          {`Could not start the test run. ${words(start.error)}`}
+          {`Could not start the check. ${words(start.error)}`}
         </p>
       ) : null}
     </>

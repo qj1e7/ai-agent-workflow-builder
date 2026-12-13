@@ -136,7 +136,7 @@ const AN_OPERATOR_PUTS_IT_BACK = 'An Operator can put back the approved version.
 
 describe('the status words', () => {
   it('say whether a workflow is on or paused', () => {
-    expect(lifeWords('on')).toBe('on')
+    expect(lifeWords('on')).toBe('live')
     expect(lifeWords('paused')).toBe('paused')
     expect(lifeWords('draft'), 'a workflow set up but not turned on never reads on').toBe('draft')
   })

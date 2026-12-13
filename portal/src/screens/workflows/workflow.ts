@@ -42,8 +42,8 @@ export interface Viewer {
   readonly approver: boolean
 }
 
-/** The Planner's sentence words for a workflow's state, kept as they are until the Planner PR of ADR 0066. Not a state label: the pills read `STATE_LABEL`. */
-const LIFE_WORDS: Readonly<Record<UseCaseView['state'], string>> = { on: 'on', paused: 'paused', draft: 'draft', changed_outside: 'turned off' }
+/** The Planner's sentence words for a workflow's state, Live for a workflow that is on (ADR 0066). Not a state label: the pills read `STATE_LABEL`. */
+const LIFE_WORDS: Readonly<Record<UseCaseView['state'], string>> = { on: 'live', paused: 'paused', draft: 'draft', changed_outside: 'turned off' }
 
 /** Starts no run: paused by a person, or turned off because it was changed outside the platform. */
 export const isOff = (state: UseCaseView['state']): boolean => state === 'paused' || state === 'changed_outside'
