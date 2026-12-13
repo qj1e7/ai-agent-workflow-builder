@@ -1,8 +1,10 @@
 ---
-status: proposed
+status: accepted, amended by ADR 0027
 ---
 
 # Use n8n for workflow plumbing and write our own code only where n8n falls short
+
+**Accepted on 13 Dec 2026, as built (ADR status sweep).**
 
 After the proposal review, the sponsor's biggest concern was maintenance after handover. CODESparks support staff are not technical, and the sponsor wants them to fix routine problems without writing code. We use n8n to run the workflow plumbing: triggers, waits, retries, error alerts and calls to other systems. Our own code goes into the parts n8n does not offer: the AI workflow builder, the Room lead, the live activity view and the AI troubleshooter. In an October sandbox, n8n 2.42.6 with LangGraph and mock GitHub, Jira and Teams services passed 12 end-to-end tests, including approval-gate pausing, self-approval rejection, error-workflow alerts and retry after a fix.
 

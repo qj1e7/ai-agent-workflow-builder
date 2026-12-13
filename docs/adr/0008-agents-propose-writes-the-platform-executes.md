@@ -1,8 +1,12 @@
 ---
-status: proposed
+status: accepted, amended by ADRs 0051 and 0061
 ---
 
 # Agents propose write actions, and only the platform's write gateway executes them
+
+**Accepted on 13 Dec 2026, as built (ADR status sweep).**
+
+> Changed by ADRs 0051 and 0061: n8n's own blocks in a deployed version write directly, with n8n's key. The write gateway carries out only our own blocks' writes, and it checks each at the moment of writing (ADR 0026).
 
 This changes how the approval gate and the safety checker work, so `AGENTS.md` requires an ADR. Agents return the writes they want as data and hold no write tools or write credentials. Our API binds each proposed write to a connector and a target from the use case, so the agent never picks the target system. The bound actions form a proposal with a digest, and the Approver's decision must quote that digest. The safety checker is a pure function that denies by default. It is the only code that can create the `AuthorizedWrite` value the write gateway needs, and the write gateway is the only code that holds connectors.
 

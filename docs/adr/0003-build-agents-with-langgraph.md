@@ -1,8 +1,10 @@
 ---
-status: proposed
+status: accepted, amended by ADR 0050
 ---
 
 # Build agents with LangGraph and trace them with LangSmith
+
+**Accepted on 13 Dec 2026, as built (ADR status sweep).**
 
 > Amended by ADR 0050 (16 Nov 2026): agents are traced with Langfuse, which we host ourselves, not with LangSmith. Traces stay on our servers, and later inside DevNet.
 

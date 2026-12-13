@@ -1,8 +1,10 @@
 ---
-status: proposed
+status: accepted
 ---
 
 # Ship the builder, orchestration and run monitoring in one container for now
+
+**Accepted on 13 Dec 2026, as built (ADR status sweep).**
 
 The rubric asks for microservices with DDD, and a reader may expect one service per bounded context. But an approval decision, the run's state change and the activity event that reports it must commit together, or the live view and the run can disagree. So for the walking skeleton, the use case builder, orchestration and run monitoring ship as one image, `platform-api`. The agent runtime ships as its own image, because it must run with no database and be reusable in NCS's agent hub. The boundaries are enforced, not just drawn. Each context has its own PostgreSQL schema and database role, so a query across contexts fails with a permission error. The one named exception lets orchestration's role insert into run monitoring's activity log, so a state change and its events commit together. Import-linter, a CI tool that fails the build on forbidden imports, stops one context from importing another's internals.
 

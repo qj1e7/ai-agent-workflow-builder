@@ -1,8 +1,10 @@
 ---
-status: proposed
+status: accepted
 ---
 
 # Set the Container Apps environment's mode with the azapi provider
+
+**Accepted on 13 Dec 2026, as built (ADR status sweep).**
 
 On the first deploys to Azure on 31 Oct 2026, Azure created our Container Apps environment as an *express* environment. Express runs no Container Apps jobs and reads no Key Vault references, and our deploy needs both: the `db-init` and `bootstrap` jobs, and every app's secrets come from Key Vault ([ADR 0013](0013-write-infrastructure-in-terraform.md), [the infra README](../../infra/README.md)). Azure picks express when the create request names no environment mode, even when it names a Consumption workload profile. The setting is `properties.environmentMode`. It exists only in preview API versions such as `2025-10-02-preview`, and the azurerm provider we pin (5.7.0) cannot set it. A PATCH that sets `environmentMode` to `WorkloadProfiles` converted the live environment in place, so the mode can change after creation.
 

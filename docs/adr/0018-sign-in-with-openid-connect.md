@@ -1,8 +1,10 @@
 ---
-status: proposed
+status: accepted, amended by ADR 0029
 ---
 
 # Sign in with OpenID Connect; Entra ID in Azure
+
+**Accepted on 13 Dec 2026, as built (ADR status sweep).**
 
 People sign in to the Portal with OpenID Connect, and platform-api trusts only the access token that the identity provider signs. In Azure the identity provider is Entra ID. Until now the only sign-in was the dev stub, where a person picks a name and the Portal sends `X-Dev-User`. platform-api refuses that mode on any host but localhost, so nothing could run on a shared deployment. ADR 0009 already said that Approvers need a real sign-in before any shared deployment.
 

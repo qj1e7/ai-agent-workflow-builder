@@ -1,8 +1,10 @@
 ---
-status: proposed
+status: accepted
 ---
 
 # Keep the activity log in Azure Cosmos DB for NoSQL
+
+**Accepted on 13 Dec 2026, as built (ADR status sweep).**
 
 The rubric asks for a relational database and a NoSQL database, and the first presentation must show the NoSQL design and its collections. ADR 0011 kept the activity log in PostgreSQL, behind a port, until the team picked a store, and named the log as the first candidate. No store has been compared or tried. The log fits a document store well:
 

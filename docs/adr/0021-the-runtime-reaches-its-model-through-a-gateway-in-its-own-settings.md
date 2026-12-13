@@ -1,8 +1,10 @@
 ---
-status: proposed
+status: accepted, amended by ADR 0022
 ---
 
 # The agent runtime reaches its model through a gateway named in its own settings
+
+**Accepted on 13 Dec 2026, as built (ADR status sweep).**
 
 The team lead has a key for AI Singapore's LLM gateway, which answers Anthropic's Messages API, and wants the app to use it for development and the November demo. ADR 0017 says the PR that wires a provider in moves that one package into the runtime, with its own ADR. So `langchain-anthropic` 1.7.5 moves from the `evals` group into the runtime's dependencies. The gateway's address and key come from two settings of the runtime's own, `AGENT_MODEL_BASE_URL` and `AGENT_MODEL_API_KEY`, and `AGENT_SUMMARY_MODEL` names the model, for example `anthropic:<model>`. The final provider choice still follows the bake-off and the sponsor's answer on DevNet (decision memo, section 3).
 

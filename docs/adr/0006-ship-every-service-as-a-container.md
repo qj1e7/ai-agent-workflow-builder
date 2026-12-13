@@ -1,8 +1,10 @@
 ---
-status: proposed
+status: accepted
 ---
 
 # Ship every service as a container image and run the stack locally with Docker Compose
+
+**Accepted on 13 Dec 2026, as built (ADR status sweep).**
 
 Five people work on different laptops, CI builds and tests the code, and Azure Container Apps runs it. If each of those runs the services a different way, a bug can appear in one place and not the others. Every deployable unit ships as a Docker image with pinned versions, including n8n and PostgreSQL. A teammate runs the whole stack with Docker Compose. CI and Azure Container Apps run the same images, and so could AWS.
 

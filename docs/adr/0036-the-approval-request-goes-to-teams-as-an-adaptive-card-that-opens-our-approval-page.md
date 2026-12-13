@@ -1,8 +1,10 @@
 ---
-status: proposed
+status: accepted, amended by ADRs 0061 and 0063
 ---
 
 # The approval request goes to Teams as an Adaptive Card that opens our approval page
+
+**Accepted on 13 Dec 2026, as built (ADR status sweep).**
 
 > Amended by ADR 0061 (3 Dec 2026): a deploy approval's card also offers Approve and deploy to an Approver who may decide. It posts the same decision as the page, bound to the same digest.
 

@@ -1,8 +1,10 @@
 ---
-status: proposed
+status: accepted
 ---
 
 # Operators look after setup, and the first deploy names the first people
+
+**Accepted on 13 Dec 2026, as built (ADR status sweep).**
 
 The platform needs setting up before anyone can use it: an AI model, keys for GitHub, Jira and Teams, and the people who use it. The team agreed on two roles only, Operator and Approver, and neither the glossary nor any ADR says who does setup. ADR 0022 lets Operators connect the AI model and asks an Approver to confirm a new address. The prototype goes further. Settings has four tabs, AI model, Connections, People and roles, and AI usage, and only Operators change them. Everyone can open Settings, and an Approver-only person sees it read-only. The sponsor's reason is in the October usability notes: a non-technical person should be able to fix an expired key, add a colleague and keep the AI cost in check.
 

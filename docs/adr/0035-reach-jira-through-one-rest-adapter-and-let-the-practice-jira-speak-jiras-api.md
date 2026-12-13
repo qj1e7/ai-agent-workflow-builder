@@ -1,8 +1,10 @@
 ---
-status: proposed
+status: accepted
 ---
 
 # Reach Jira through one REST adapter, and let the practice Jira speak Jira's API
+
+**Accepted on 13 Dec 2026, as built (ADR status sweep).**
 
 The operator asked on 1 Nov 2026 that every practice copy is built "as if it is linking with the actual app itself", so moving to the real one has no friction. Today the practice Jira is a table inside platform-api with our own routes and fields. Nothing speaks Jira's REST API, and there is no real adapter. So the move to a real Jira would mean new code that has never run, and the practice copy hides what a real Jira does: issue types, required fields, rate limits and its own errors. ADR 0005 asked for a mock adapter and a real adapter for every outside system. This ADR changes that for Jira: one real adapter, and two Jiras it can talk to.
 

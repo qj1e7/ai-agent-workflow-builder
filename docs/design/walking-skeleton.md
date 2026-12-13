@@ -435,7 +435,7 @@ A reader traces one run in three files: the workflow JSON, `orchestration/servic
 | Agent runtime | `agent_runtime/room.py` | `RoomLead`, `FixedRoomLead`, `run_task` | agent-runtime |
 | Agent runtime | `agent_runtime/release_checker.py` | the specialist graph, `ReleaseSource` | agent-runtime |
 | Agent runtime | `agent_runtime/api.py` | `POST /v1/tasks`, `GET /v1/agents`, `GET /healthz` | agent-runtime |
-| Portal | `portal/` | builder form, run page (a plain event list), approval page, Teams stub inbox | nginx locally, Static Web Apps on Azure |
+| Portal | `portal/` | builder form, run page (a plain event list), approval page, Teams stub inbox | nginx locally, a Container App on Azure (ADR 0016) |
 
 The agent runtime is a separate Python project with its own `pyproject.toml`, so platform-api cannot import it. Domain types are frozen dataclasses. Pydantic models live only in `http.py` and `contract.py`, where they parse the wire and generate the OpenAPI document. That way the domain does not change shape when the wire does (per boundary-discipline).
 
@@ -547,7 +547,7 @@ We build two images, both on a pinned `python:3.14-slim-bookworm@sha256:<pin>` b
 | agent-runtime | ours | | the Agent API on 8100. `RELEASE_SOURCE=github` locally, `fake` in CI. LangSmith is off unless its variables are set | a Container App, internal ingress |
 | bootstrap | the platform-api image, command `bootstrap` | postgres healthy, n8n healthy | runs once. Migrations, the n8n owner and API key, the workflow lint, the error workflow first, then the run workflows, then a read-back check. Exits non-zero on any failure | a Container Apps Job that CI runs after each deploy, before traffic moves |
 | platform-api | ours, command `serve` | bootstrap completed, agent-runtime healthy | builder, orchestration and monitoring on 8000, plus the `tick` loop every 5 s for the outbox and deadlines | a Container App, minimum 1 replica so `tick` keeps running |
-| portal | `node:22-alpine@sha256:<pin>` to build, `nginx:1.27-alpine@sha256:<pin>` to serve | platform-api | serves the built Portal on 8080 and proxies `/api` to platform-api, so there is no CORS setup in dev | Static Web Apps |
+| portal | `node:22-alpine@sha256:<pin>` to build, `nginx:1.27-alpine@sha256:<pin>` to serve | platform-api | serves the built Portal on 8080 and proxies `/api` to platform-api, so there is no CORS setup in dev | Container App (ADR 0016) |
 
 How things load at startup:
 
@@ -566,7 +566,7 @@ What stays outside Docker, and why:
 - Hosted services we call but do not run, such as GitHub's API, and LangSmith when tracing is on.
 - On Azure, PostgreSQL, Key Vault and App Insights are managed services. Secrets reach containers as environment variables through Container Apps secrets backed by Key Vault, so our code never calls a Key Vault SDK and an AWS move needs no code change.
 
-The Compose service list is also the resource list for the IaC tool, whichever the team picks: three Container Apps (n8n, agent-runtime, platform-api), one Container Apps Job (bootstrap), one PostgreSQL server, one Static Web App, Key Vault and App Insights.
+The Compose service list is also the resource list for the IaC tool, whichever the team picks: four Container Apps (n8n, agent-runtime, platform-api, portal), one Container Apps Job (bootstrap), one PostgreSQL server, Key Vault and App Insights.
 
 ## Synthesis decision
 
