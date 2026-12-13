@@ -104,7 +104,7 @@ test('alice presses Change on a workflow’s page, and its edit card opens in th
   const page = await context.newPage()
   await page.goto(`/workflows/${workflow.id}`)
   await expect(heading(page)).toHaveText(workflow.name)
-  await changeLink(page).click()
+  await pickFromMenu(page, 'Change')
   await expect(page).toHaveURL(/\/\?change=/)
   await expect(page.getByRole('main')).toContainText(`Change ${workflow.name}`)
   await expect(page.getByRole('main')).toContainText('Which day should it run?')
@@ -446,10 +446,11 @@ test('Escape on the delete dialog closes it at once, and the next Enter keeps fo
     await expect(dialog.getByRole('button', { name: 'Cancel' }), `round ${round}: Cancel has focus`).toBeFocused()
     await page.keyboard.press('Escape')
     await page.keyboard.press('Enter')
-    await expect(menuItem(page, 'Delete'), `round ${round}: the menu opened and has focus`).toBeFocused()
+    // A draft's More lists Change first (ADR 0066), so a menu that opens puts focus on Change.
+    await expect(menuItem(page, 'Change'), `round ${round}: the menu opened and has focus`).toBeFocused()
     await page.waitForTimeout(250)
     await expect(dialog, `round ${round}: the dialog stayed closed`).toHaveCount(0)
-    await expect(menuItem(page, 'Delete'), `round ${round}: nothing took focus out of the menu`).toBeFocused()
+    await expect(menuItem(page, 'Change'), `round ${round}: nothing took focus out of the menu`).toBeFocused()
     await page.keyboard.press('Escape')
     await expect(moreActions(page)).toBeFocused()
   }
