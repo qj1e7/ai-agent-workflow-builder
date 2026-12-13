@@ -88,8 +88,12 @@ Retired on 3 Dec 2026 (ADR 0061). It was an Approver's approval to set up one re
 _Avoid_: one-time check
 
 **Deploy to live**:
-One press that moves a version of a workflow from the sandbox n8n to the platform's n8n, where it runs with real keys, runs a test run that writes nothing, and turns the workflow on if the test passes. It is the only approval gate: with the approval switch on, it waits for a deploy approval, and with it off, it happens when the Operator presses it. A drafted workflow, a Planner layout, a change to a live workflow and a fix all go live through it (ADR 0061).
-_Avoid_: Publish, go live, set up, Send for approval, Turn on (for a version not yet live)
+One press that moves a version of a workflow from the sandbox n8n to the platform's n8n, where it runs with real keys, runs a test run that writes nothing, and turns the workflow on if the test passes. It is the only approval gate: with the approval switch on, it waits for a deploy approval, and with it off, it happens when the Operator presses it. A drafted workflow, a Planner layout, a change to a live workflow and a fix all go live through it (ADR 0061). While the approval switch is on, its button reads Send for approval (ADR 0066).
+_Avoid_: Publish, go live, set up, Turn on (for a version not yet live)
+
+**Send for approval**:
+The words on Deploy to live's button while the approval switch is on. It tries the practice cases first when the version hasn't passed them, then asks for a deploy approval. When a case fails, or nothing was tried, nothing is sent, and Send anyway sits in More. Nothing goes live until an Approver approves (ADR 0066).
+_Avoid_: Test run (for a draft), Submit
 
 **Deploy to live again**:
 Deploy to live for a workflow the platform turned off because a system it uses changed its address or account. It moves nothing: the version in use, exactly as n8n holds it, is recorded with the address and account each system has now, approved by an Approver who isn't a party while the approval switch is on, and tried with the real test run before it goes back on (DG15).
@@ -136,7 +140,7 @@ The mark beside each part of a request on the Planner's card: a tick for a part 
 _Avoid_: Chips (a chip is a value she can change), flags
 
 **Needs you**:
-The list of what waits on the signed-in person, grouped into Do now (stops, approvals) and Set up (keys, missing sources). One source feeds every place it shows, and it stays pinned at the top of a conversation.
+The list of what waits on the signed-in person: stops, approvals, keys and missing sources. It lives on Home, and Home's count in the rail is its count. One source feeds it, and it stays pinned at the top of a conversation. It is a list, never a workflow's state (ADR 0066).
 _Avoid_: Needs attention, inbox
 
 **Pinned line**:
@@ -167,8 +171,16 @@ A request someone saves for the team when the platform can't help: Ask the team,
 _Avoid_: Ticket (that is Jira), support email
 
 **Draft**:
-A workflow not deployed to live yet. It never runs on its schedule. Deploy to live tries it with a test run that writes nothing and turns it on if the test passes. Before that, an Operator may press Test run to try it on practice systems again, and may test-run it again for 7 days after its deploy's test run failed (ADR 0044, ADR 0061). Everyone sees it on Workflows. A set-up card that an Operator started and kept to come back to is a draft too, and only they see it. Always write "n8n draft" for an n8n workflow that is not published yet.
+A workflow not deployed to live yet. It never runs on its schedule. Its one button is Send for approval (Deploy to live while approval is off), which tries its practice cases first and then a test run that writes nothing, and turns it on if both pass. When a check fails, its button is Fix it (ADR 0061, ADR 0066). Everyone sees it on Workflows. A set-up card that an Operator started and kept to come back to is a draft too, and only they see it. Always write "n8n draft" for an n8n workflow that is not published yet.
 _Avoid_: Proposal (that is a run's write actions)
+
+**Live**:
+A workflow deployed to live and running on its schedule. Its last run shows as one line under the state, red when it stopped. One of four states, with Draft, Waiting for approval and Paused (ADR 0066).
+_Avoid_: On, enabled, active
+
+**Waiting for approval**:
+A draft or a change sent for approval, before an Approver decides. A run waiting at an Ask an Approver step is also waiting for approval, and its line says so (ADR 0066).
+_Avoid_: Pending, submitted
 
 **Paused**:
 A workflow an Operator has stopped for now. It starts no run, on its schedule or by hand, until an Operator resumes it. A run that has already started carries on.
@@ -269,7 +281,7 @@ One execution of a use case, from trigger to result.
 _Avoid_: Job, execution (n8n uses "execution" for its own internal runs)
 
 **Test run**:
-A run an Operator starts by hand to try a workflow, and the run Deploy to live makes before it turns a version on, and an Operator may test-run it again for 7 days after its deploy's test run failed. On a draft before Deploy to live, Test run tries its practice cases again in the sandbox n8n, never in the platform's n8n. It asks nobody, writes nothing and posts nothing (ADR 0044, ADR 0061, amended 9 Dec 2026).
+The run Deploy to live makes before it turns a version on. It asks nobody, writes nothing and posts nothing. Operators no longer start one by hand, and the word stays out of the app: a draft's card says what its check found (ADR 0044, ADR 0061, ADR 0066).
 _Avoid_: Dry run
 
 **May have changed data**:

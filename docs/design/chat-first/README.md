@@ -17,6 +17,69 @@
 - The lists under the window say what each flow is meant to show. The first, "Redrawn on 22 Nov 2026", covers the new look. "What's new in version 3" covers the flows, and its second part covers the workflow drafter screens from ADR 0051, added on 16 Nov 2026.
 - The sketch uses sample data only. The demo bar, Play, Speed, Tracing and New words are for the sketch, not the app.
 
+## One path, 12 Dec 2026 (ADR 0066)
+
+The sketch now draws one way to build and four states. Turn on New words to see each new label and sentence marked in place. Older sections below describe earlier versions. Where they mention the board, the slim list, the In n8n tab, Test run or the sandbox, this section wins.
+
+### Four states, one button
+
+- Every workflow is Draft, Waiting for approval, Live or Paused. "On" is now "Live".
+- Needs you is no longer a state. It is only Home's list. Its count shows on Home's rail item and nowhere else.
+- A workflow's last run is one line under its state. It turns red when the run stopped.
+- Each state has one main button. Draft: Send for approval (Deploy to live while the Approval switch is off), or Fix it when its practice check failed, or Try again when nothing was tried, with Send anyway in More. Waiting for approval: none for the drafter, Review for an Approver. Live: Change, or Fix it when the last run stopped. Paused: Resume. Drifted: Deploy to live again.
+
+### Home
+
+- Home is the Planner's box with its chips, Saved drafts and Needs you. The board of workflow tiles and the slim list are gone.
+- Needs you is one list. The "Do now" and "Set up" headings are gone.
+
+### Workflows
+
+- One calm list: name, state, when, and the last run line.
+- Filter chips: All, Draft, Waiting for approval, Live, Paused.
+- "New workflow" opens the Planner. The Needs you section and "Build it in the sandbox" are gone.
+
+### A workflow's page, status first
+
+- Name, state pill, one sentence on where it stands, and the one button.
+- The steps sit on one line. History (runs and versions) and Who approves are folded.
+- More holds Run now, Pause or Resume, Change (when it is not the button), Roll back, Open in n8n (only for people with n8n access) and Delete last. Delete asks in the menu.
+- Gone: the In n8n tab, the Summary tab, "Make a sandbox copy to change", "Edit in the sandbox", the "Opens in n8n as" lines and the long Who approves paragraph.
+- The Software watchlist uses the same page and keeps its own list section.
+- The page holds about 45 words and 4 controls when the last run stopped.
+
+### The Planner's card
+
+- Four rows: When, Does, Changes, Approves, one line each.
+- One button: Send for approval, or Deploy to live while the Approval switch is off. A quiet Never mind link sits beside it while the card is asking.
+- Pressing it shows "Checking...". Then one line: "Worked on practice copies. Sent to Approvers." Or "Check failed at Read release." with Fix it.
+- Gone: Test run, the side panel with n8n blocks, and the words "practice run", "practice cases" and "practice systems".
+- The drafted-workflow card ("Draft a workflow") works the same way. A change made in n8n comes back as a card with the same four rows and the same one button.
+
+### A run's page
+
+- One line on what happened and one button. The In n8n tab is gone.
+- The troubleshooter says one thing.
+
+### Settings
+
+- Three tabs: Connections (Systems and Teams), People (people, roles, the approval switch) and Advanced (AI model, team defaults).
+- How it works leaves Settings. It stays in the guided tour.
+
+### Play flows
+
+- "Change in n8n" (was "Change in the sandbox") goes through More, then Open in n8n, and ends with Send for approval.
+- "Draft a workflow" and "Ask in my words" end with Send for approval.
+- Bob's approval flows land on the same pages with the new words.
+- The demo bar's old Test run control is gone. "Deploy's check" sets whether the check passes or fails. "n8n build" sets whether n8n built the draft.
+
+### New words
+
+- States: Live, Waiting for approval.
+- Card rows: Does, Changes, Approves.
+- Buttons: Send for approval, Deploy to live, Fix it, Try again, Send anyway (in More), Done in n8n, Keep it, Withdraw, Discard.
+- Lines: "Checking...", "Worked on practice copies. Sent to Approvers.", "Check failed at Read release.", "Any Approver except you, on each run.", "Approval is off, so it goes live as soon as it is checked.", "Open in n8n is in the More menu on its page."
+
 ## Matched to the app, 27 Nov 2026
 
 The team lead asked for the sketch to match what main decided since 13 Nov. These changed:
