@@ -1,5 +1,5 @@
 ---
-status: accepted
+status: accepted, amended by ADR 0066
 ---
 
 # The only approval is at Deploy to live, and an approval switch in Settings can turn it off
