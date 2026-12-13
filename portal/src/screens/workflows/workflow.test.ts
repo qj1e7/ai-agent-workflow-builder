@@ -54,6 +54,8 @@ import {
   meansOutOfDate,
   mainActionOf,
   menuActionsOf,
+  moreOf,
+  pageOf,
   nextRunAt,
   nextRunWords,
   ownWorkRule,
@@ -533,11 +535,12 @@ describe('the manage controls of a workflow page', () => {
     expect(controlsOf({ ...AGENTS, state: 'paused' }, BOB)).toEqual([])
   })
 
-  it('keep Pause and Resume in one place, and Run now and Delete in the menu, so a press that finds the workflow changed hands focus to a control still on the page', () => {
+  it('keep Resume in the title row, and Run now, Pause and Delete in the menu, so a press that finds the workflow changed hands focus to a control still on the page', () => {
     const shown = (useCase: UseCaseView) => controlsOf(useCase, ALICE).map(placeOf)
     expect(shown({ ...AGENTS, state: 'paused' })).toEqual(['switch', 'more'])
     expect(placeAfterRedraw(PLACES_IN_PAGE_ORDER, placeOf('run'), shown({ ...AGENTS, state: 'paused' }))).toBe('more')
-    expect(placeAfterRedraw(PLACES_IN_PAGE_ORDER, placeOf('pause'), shown({ ...AGENTS, state: 'paused' }))).toBe('switch')
+    expect(placeAfterRedraw(PLACES_IN_PAGE_ORDER, placeOf('pause'), shown({ ...AGENTS, state: 'paused' }))).toBe('more')
+    expect(placeAfterRedraw(PLACES_IN_PAGE_ORDER, placeOf('resume'), shown({ ...AGENTS, state: 'paused' }))).toBe('switch')
   })
 
   it('give the Software watchlist the same Pause and Resume as any workflow, and no Delete, and Run now like any workflow', () => {
@@ -852,7 +855,7 @@ describe('the status banner', () => {
   const stoppedAt = (change: Partial<LastRun> = {}) => withLast({ run_id: 'run_stop', state: 'failed', at: '2026-11-04T00:00:00Z', reason: 'AgentError', stop: { at: '2026-11-04T00:00:00Z', what_happened: AGENT_STOPPED }, ...change })
 
   it('says a workflow that is on has its next run, and offers no button', () => {
-    expect(bannerOf(facts({}))).toEqual({ tone: 'ok', text: 'On. Next run Mon 9 Nov, 9:00.', action: null })
+    expect(bannerOf(facts({}))).toEqual({ tone: 'ok', text: 'Live. Next run Mon 9 Nov, 9:00.', action: null })
   })
 
   it('says why a workflow that could not move to n8n starts no run, and never that it runs', () => {
@@ -874,8 +877,8 @@ describe('the status banner', () => {
   })
 
   it('says a workflow with no schedule runs only when you press Run now, and never while Run now can’t start it', () => {
-    expect(bannerOf(facts({ useCase: AGENTS })).text).toBe('On. Runs only when you press Run now.')
-    expect(bannerOf(facts({ useCase: { ...AGENTS, start_refused: NO_START } })).text).toBe('On.')
+    expect(bannerOf(facts({ useCase: AGENTS })).text).toBe('Live. Runs only when you press Run now.')
+    expect(bannerOf(facts({ useCase: { ...AGENTS, start_refused: NO_START } })).text).toBe('Live.')
   })
 
   it('holds Resume for an Operator while paused, and tells an Approver an Operator resumes it, with no action', () => {
@@ -924,10 +927,10 @@ describe('the status banner', () => {
     awaiting_approval: { pill: 'Live', banner: 'Waiting for approval.', tone: 'wait', opens: true },
     failed: { pill: 'Live', banner: 'Stopped today at 8:00. An agent could not finish its work.', tone: 'bad', opens: true },
     lost: { pill: 'Live', banner: 'Lost today at 8:00. Approved, but the run stopped before it could make the change. Nothing was written.', tone: 'bad', opens: true },
-    expired: { pill: 'Live', banner: 'On. Next run Mon 9 Nov, 9:00.', tone: 'ok', opens: false },
-    skipped: { pill: 'Live', banner: 'On. Next run Mon 9 Nov, 9:00.', tone: 'ok', opens: false },
-    rejected: { pill: 'Live', banner: 'On. Next run Mon 9 Nov, 9:00.', tone: 'ok', opens: false },
-    succeeded: { pill: 'Live', banner: 'On. Next run Mon 9 Nov, 9:00.', tone: 'ok', opens: false },
+    expired: { pill: 'Live', banner: 'Live. Next run Mon 9 Nov, 9:00.', tone: 'ok', opens: false },
+    skipped: { pill: 'Live', banner: 'Live. Next run Mon 9 Nov, 9:00.', tone: 'ok', opens: false },
+    rejected: { pill: 'Live', banner: 'Live. Next run Mon 9 Nov, 9:00.', tone: 'ok', opens: false },
+    succeeded: { pill: 'Live', banner: 'Live. Next run Mon 9 Nov, 9:00.', tone: 'ok', opens: false },
     pending: { pill: 'Live', banner: 'Running now.', tone: 'new', opens: true },
     working: { pill: 'Live', banner: 'Running now.', tone: 'new', opens: true },
     proposed: { pill: 'Live', banner: 'Running now.', tone: 'new', opens: true },
@@ -1314,5 +1317,56 @@ describe('a repository that moved since the workflow was approved (ADR 0065)', (
   it('says where it went and that the workflow still reads it', () => {
     expect(repositoriesMoved({ repositories_moved: ['facebook/react moved to react/react.'] })).toEqual(['facebook/react moved to react/react. It still reads the same repository.'])
     expect(repositoriesMoved({ repositories_moved: [] })).toEqual([])
+  })
+})
+
+describe('the one button of a workflow page (ADR 0066, point 4)', () => {
+  const live = { tone: 'ok', text: 'Live. Next run Mon 9 Nov, 9:00.', action: null } as const
+  const stopped = { tone: 'bad', text: 'Stopped today at 8:00.', action: { kind: 'open', runId: 'run_1' } } as const
+  const page = (banner: Parameters<typeof pageOf>[0]['banner'], over: Partial<Parameters<typeof pageOf>[0]> = {}) => pageOf({ banner, viewer: ALICE, state: 'on', mayChange: true, changeWaits: null, ...over })
+
+  it('gives Live with a fine last run Change, and Live with a stopped one Open the run', () => {
+    expect(page(live).button).toEqual({ kind: 'change' })
+    expect(page(stopped).button).toEqual({ kind: 'open', runId: 'run_1' })
+  })
+
+  it('gives Paused by an Operator Resume, and Paused by the platform Put back or Deploy to live again', () => {
+    expect(page({ tone: 'off', text: 'Paused.', action: { kind: 'resume' } }, { state: 'paused' }).button).toEqual({ kind: 'resume' })
+    expect(page({ tone: 'bad', text: 'Changed outside.', action: { kind: 'putback', of: 'approved' } }, { state: 'changed_outside' }).button).toEqual({ kind: 'putback', of: 'approved' })
+    expect(page({ tone: 'bad', text: 'A system moved.', action: { kind: 'deployagain' } }, { state: 'changed_outside' }).button).toEqual({ kind: 'deployagain' })
+  })
+
+  it('gives no button to an Approver who is not an Operator on a calm page, and none where the platform deleted the workflow in n8n', () => {
+    expect(page(live, { viewer: BOB, mayChange: false }).button).toBeNull()
+    expect(page({ tone: 'off', text: 'Deleted in n8n.', action: null }).button).toBeNull()
+  })
+
+  it('keeps a live workflow with a change waiting Live, says so, and gives Review to an Approver and nothing to its author', () => {
+    const waits = { changeWaits: '/deploy-approvals/apr_1' }
+    expect(page(live, waits)).toEqual({ line: 'A change waits for approval.', tone: 'wait', button: null })
+    expect(page(live, { ...waits, viewer: BOB, mayChange: false }).button).toEqual({ kind: 'review', to: '/deploy-approvals/apr_1' })
+    expect(page(stopped, { ...waits, viewer: BOB }).line, 'a stopped run still waits for an Approver’s Review').toBe('A change waits for approval.')
+  })
+
+  it('leaves a paused or platform-paused workflow’s own sentence when a change waits', () => {
+    expect(page({ tone: 'off', text: 'Paused.', action: { kind: 'resume' } }, { state: 'paused', changeWaits: '/deploy-approvals/apr_1' }).line).toBe('Paused.')
+  })
+})
+
+describe('the More menu of a workflow page', () => {
+  const facts = { controls: ['run', 'pause', 'delete'] as const, nothingToRun: false, changeIsButton: false, mayChange: true, mayRollBack: true, canWithdraw: true, canOpenN8n: true }
+
+  it('holds each item the platform does for this person, in the sketch’s order with Delete last', () => {
+    expect(moreOf(facts)).toEqual(['run', 'pause', 'change', 'roll', 'withdraw', 'n8n', 'delete'])
+  })
+
+  it('leaves Change out where it is the button, and everything the person may not do', () => {
+    expect(moreOf({ ...facts, changeIsButton: true, mayRollBack: false, canWithdraw: false, canOpenN8n: false })).toEqual(['run', 'pause', 'delete'])
+    expect(moreOf({ ...facts, controls: [], mayChange: false, mayRollBack: false, canWithdraw: false, canOpenN8n: false })).toEqual([])
+  })
+
+  it('leaves Run now out for a watchlist with nothing to check, and Pause out for a paused workflow', () => {
+    expect(moreOf({ ...facts, nothingToRun: true })).not.toContain('run')
+    expect(moreOf({ ...facts, controls: ['resume', 'delete'] })).toEqual(['change', 'roll', 'withdraw', 'n8n', 'delete'])
   })
 })

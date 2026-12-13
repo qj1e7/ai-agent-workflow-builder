@@ -263,10 +263,10 @@ export function workflowPath(useCase: Pick<UseCaseView, 'use_case_id'>): string 
 
 export type Control = 'run' | 'pause' | 'resume' | 'delete'
 
-/** Pause and Resume sit apart from the More actions menu, which holds Delete, and Run now only where a start is refused. */
+/** Resume is the page's one button where it leads. Run now, Pause and Delete sit in the More menu. */
 export type Place = 'switch' | 'more'
 export const PLACES_IN_PAGE_ORDER: readonly Place[] = ['switch', 'more']
-const PLACE_OF: Record<Control, Place> = { run: 'more', pause: 'switch', resume: 'switch', delete: 'more' }
+const PLACE_OF: Record<Control, Place> = { run: 'more', pause: 'more', resume: 'switch', delete: 'more' }
 export const placeOf = (control: Control): Place => PLACE_OF[control]
 
 /** Only an Operator changes a schedule. The Software watchlist's is changed on the Software page, and one made in n8n is changed in n8n (ENGINE-PLAN section 12). */
@@ -431,7 +431,7 @@ export function showsRunNow(useCase: ActionFacts, viewer: Viewer): boolean {
   return !needsFix(useCase) && !useCase.deleted_in_n8n_at && controlsOf(useCase, viewer).includes('run')
 }
 
-/** What the More actions menu holds, in order. Delete is last. A workflow with none shows no menu. */
+/** What the More menu holds from the platform's controls, in order. Delete is last. A workflow with none shows no menu. */
 export type MenuAction = 'run' | 'schedule' | 'delete'
 
 export function menuActionsOf(useCase: ActionFacts, viewer: Viewer): readonly MenuAction[] {
@@ -806,8 +806,67 @@ export function bannerOf({ useCase, viewer, now, nameOf, sandbox = false }: Bann
   const held = heldNote(useCase)
   if (held) return { tone: 'ok', text: held, action: null }
   // With no Start from the Portal block, Run now can't start it either, so the banner claims no way it runs.
-  if (!useCase.schedule) return { tone: 'ok', text: runsOnlyByHand(useCase) ? `On. ${RUN_NOW_ONLY}` : 'On.', action: null }
-  return { tone: 'ok', text: `On. Next run ${nextRunWords(useCase, now)}.`, action: null }
+  if (!useCase.schedule) return { tone: 'ok', text: runsOnlyByHand(useCase) ? `Live. ${RUN_NOW_ONLY}` : 'Live.', action: null }
+  return { tone: 'ok', text: `Live. Next run ${nextRunWords(useCase, now)}.`, action: null }
+}
+
+/** The More menu's items, in the sketch's order. Delete is last. */
+export type MoreKey = 'run' | 'pause' | 'change' | 'roll' | 'withdraw' | 'n8n' | 'delete'
+
+export interface MoreFacts {
+  readonly controls: readonly Control[]
+  /** The watchlist has nothing to check, so Run now would start nothing. */
+  readonly nothingToRun: boolean
+  /** Change is the page's button, so it is not in the menu too. */
+  readonly changeIsButton: boolean
+  readonly mayChange: boolean
+  readonly mayRollBack: boolean
+  /** A change waits for approval and the platform's discard call can withdraw it. */
+  readonly canWithdraw: boolean
+  /** The person has n8n access and the platform offers them a sandbox copy. */
+  readonly canOpenN8n: boolean
+}
+
+/** What More holds, each item only where the platform already does it for this person (principle 5). */
+export function moreOf({ controls, nothingToRun, changeIsButton, mayChange, mayRollBack, canWithdraw, canOpenN8n }: MoreFacts): readonly MoreKey[] {
+  const keys: MoreKey[] = []
+  if (controls.includes('run') && !nothingToRun) keys.push('run')
+  if (controls.includes('pause')) keys.push('pause')
+  if (mayChange && !changeIsButton) keys.push('change')
+  if (mayRollBack) keys.push('roll')
+  if (canWithdraw) keys.push('withdraw')
+  if (canOpenN8n) keys.push('n8n')
+  if (controls.includes('delete')) keys.push('delete')
+  return keys
+}
+
+export const CHANGE_WAITS = 'A change waits for approval.'
+
+/** The one button of a workflow's page (ADR 0066, point 4): a banner action, Change, or Review of the change that waits. */
+export type PageButton = NonNullable<Banner['action']> | { readonly kind: 'change' } | { readonly kind: 'review'; readonly to: string }
+
+export interface PageFacts {
+  readonly banner: Banner
+  readonly viewer: Viewer
+  readonly state: UseCaseView['state']
+  /** Whether Change may open the Planner for this workflow. */
+  readonly mayChange: boolean
+  /** The approval of a change that waits for an Approver, once one was sent. */
+  readonly changeWaits: string | null
+}
+
+/**
+ * A live workflow's sentence and its one button. A change that waits for approval leaves it Live, says so, and gives an Approver who may
+ * decide Review and its author none (the sketch's wfStatus). Else the banner's own sentence leads and its action is the button, and a
+ * live workflow with nothing to open or fix has Change.
+ */
+export function pageOf({ banner, viewer, state, mayChange, changeWaits }: PageFacts): { readonly line: string; readonly tone: BannerTone; readonly button: PageButton | null } {
+  const calm = banner.action === null ? banner.tone === 'ok' : banner.action.kind === 'open' || banner.action.kind === 'decide'
+  if (changeWaits !== null && state === 'on' && calm) {
+    return { line: CHANGE_WAITS, tone: 'wait', button: viewer.approver && !viewer.operator ? { kind: 'review', to: changeWaits } : null }
+  }
+  if (banner.action !== null) return { line: banner.text, tone: banner.tone, button: banner.action }
+  return { line: banner.text, tone: banner.tone, button: mayChange && state === 'on' && banner.tone !== 'off' ? { kind: 'change' } : null }
 }
 
 /**

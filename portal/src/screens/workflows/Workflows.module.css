@@ -932,3 +932,24 @@ details.rule > p {
 .sandboxOpen p {
   margin: 0;
 }
+
+/* History and Who approves, folded under the steps (ADR 0066, point 4). */
+.fold {
+  margin-top: 8px;
+  border-top: 1px solid var(--rule);
+}
+
+.fold > summary {
+  display: flex;
+  align-items: center;
+  min-height: 44px;
+  font-weight: var(--fw-semi);
+  cursor: pointer;
+}
+
+.fold > p {
+  max-width: 68ch;
+  margin: 0 0 12px;
+  color: var(--muted);
+  font-size: var(--fs-small);
+}
