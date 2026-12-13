@@ -317,7 +317,7 @@ test('Workflows, a workflow, the Watchlist and a software page keep the design r
 
   await page.goto('/workflows')
   const row = main(page).locator('li[data-workflow-id]').filter({ hasText: 'Software watchlist' })
-  await expect(row).toContainText('On · waiting for approval')
+  await expect(row).toContainText(/Last run\s*Today \d+:\d\d\s*Waiting for approval/)
   await rules('Workflows')
   const onList = (await row.locator('span[data-life]').innerText()).trim()
   await row.getByRole('link', { name: /^(?!Explain )/ }).click()
@@ -344,7 +344,7 @@ test('Workflows, a workflow, the Watchlist and a software page keep the design r
     await rules('a workflow page')
     expect((await main(page).locator('div[class*="head"] span[data-life]').innerText()).trim(), 'Principle 7: a workflow reads the same on Workflows and on its page').toBe(rowPill)
   }
-  expect(onList, 'the waiting check reads On, with who it waits for').toBe('On · waiting for approval')
+  expect(onList, 'the waiting check reads Live, and its last-run line says it waits').toBe('Live')
   await context.close()
 })
 

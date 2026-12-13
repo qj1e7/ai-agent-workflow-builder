@@ -110,12 +110,12 @@ test.describe('Drafted workflow', () => {
     await shot(bob, info, 'deploy-approval-approved')
 
     await expect(card.getByText('Approved by Bob, and deployed to live. The test run passed, so it’s on.'), 'the same card says who approved it').toBeVisible({ timeout: 30_000 })
-    await expect(answer.locator('[data-draft-pill]').last(), 'the test run passed, so it is on').toHaveText('On', { timeout: 90_000 })
+    await expect(answer.locator('[data-draft-pill]').last(), 'the test run passed, so it is live').toHaveText('Live', { timeout: 90_000 })
     await shot(alice, info, 'drafted-on')
 
     await alice.goto('/workflows')
     const listed = alice.locator(`li[data-workflow-id="${useCaseId ?? ''}"]`)
-    await expect(listed.getByText('On', { exact: true }), 'Workflows lists it as On, as the card says').toBeVisible()
+    await expect(listed.getByText('Live', { exact: true }), 'Workflows lists it as Live, as the card says').toBeVisible()
     await shot(alice, info, 'drafted-on-workflows')
 
     assertClean(watchAlice)

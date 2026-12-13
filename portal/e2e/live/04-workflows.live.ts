@@ -71,7 +71,7 @@ test('alice opens a workflow from Workflows, presses Run now, and lands on the n
   await page.goto('/workflows')
   await expect(heading(page)).toHaveText('Workflows')
   const row = rowOf(page, workflow.id)
-  await expect(row).toContainText('On')
+  await expect(row).toContainText('Live')
   await expect(ownLink(row)).toContainText(workflow.name)
   await ownLink(row).click()
   await expect(page).toHaveURL(new RegExp(`/workflows/${workflow.id}$`))

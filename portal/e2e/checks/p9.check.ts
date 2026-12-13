@@ -177,11 +177,11 @@ test('@lane1 two seeded workflows, each with a run: On or Paused and the latest 
     await shotTo(page, 1, 'p9-list.png', true)
     save(1, 'p9-list.json', { target: TARGET, facts })
     const [onRow, pausedRow] = facts as { pills: string[]; line: string; next: string; link: string; id: string; runState: string }[]
-    expect(onRow?.pills[0]).toBe('On')
+    expect(onRow?.pills[0]).toBe('Live')
     expect(pausedRow?.pills[0]).toBe('Paused')
     for (const row of [onRow, pausedRow]) {
       expect(row?.line, 'the latest run line says when it ran and what happened').toMatch(/^Today \d{1,2}:\d{2}: \S/)
-      expect(row?.line, 'the latest run line is apart from the On or Paused pill').not.toMatch(/\b(On|Paused)\b/)
+      expect(row?.line, 'the latest run line is apart from the Live or Paused pill').not.toMatch(/\b(Live|Paused)\b/)
       if (row?.runState === 'awaiting_approval') expect(row.line).toContain('waiting for a yes')
       expect(row?.link).toBe(`/workflows/${row?.id ?? ''}`)
     }

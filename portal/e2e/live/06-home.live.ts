@@ -55,7 +55,7 @@ test('Home’s board lists the workflows as tiles under Needs you, each one link
   const board = page.locator('ul[data-board]')
   const tile = board.locator('li[data-workflow-id]').filter({ hasText: 'Software watchlist' })
   await expect(tile.getByRole('link')).toHaveAttribute('href', /^\/workflows\/.+/)
-  await expect(tile, 'its one pill is Needs you').toContainText('Needs you')
+  await expect(tile, 'its one pill is Live, whatever its last run did').toContainText('Live')
   await expect(tile, 'the reason is in Needs you, not on the tile').not.toContainText('needs your approval')
   await expect(board.getByText('needs your approval'), 'no tile says it').toHaveCount(0)
   await expect(itemOf(page, approvalId), 'Needs you says it once').toHaveCount(1)
@@ -101,7 +101,7 @@ test('Home’s board lists the workflows as tiles under Needs you, each one link
   await context.close()
 })
 
-test('alice sees no Waiting on others on Home or Workflows, and the run she started reads On, waiting for an Approver’s yes, on its workflow’s row', async ({ browser, backend }, info) => {
+test('alice sees no Waiting on others on Home or Workflows, and the run she started reads Live, waiting for an Approver’s yes, on its workflow’s row', async ({ browser, backend }, info) => {
   const { runId, approvalId } = await backend.waitingRun('alice')
   const context = await devContext(browser, 'alice')
   const page = await context.newPage()
@@ -112,7 +112,7 @@ test('alice sees no Waiting on others on Home or Workflows, and the run she star
   await expect(page.getByRole('button', { name: /^Approve/ })).toHaveCount(0)
   await shot(page, info, 'p11-06-alice-home')
   await page.goto('/workflows')
-  await expect(page.locator('li[data-workflow-id]').filter({ hasText: 'Software watchlist' })).toContainText('On · waiting for approval')
+  await expect(page.locator('li[data-workflow-id]').filter({ hasText: 'Software watchlist' })).toContainText(/Last run\s*Today \d+:\d\d\s*Waiting for approval/)
   const pill = page.locator('li[data-workflow-id]').filter({ hasText: 'Software watchlist' }).locator('[data-life]')
   expect((await pill.boundingBox())?.height ?? 99, 'the state column fits its longest pill on one line').toBeLessThan(34)
   await expect(waitingOnOthers(page)).toHaveCount(0)
