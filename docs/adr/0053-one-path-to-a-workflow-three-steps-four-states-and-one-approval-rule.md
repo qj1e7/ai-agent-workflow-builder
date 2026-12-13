@@ -1,5 +1,5 @@
 ---
-status: accepted
+status: accepted, amended by ADR 0066
 ---
 
 # One path to a workflow: three steps, four states and one approval rule

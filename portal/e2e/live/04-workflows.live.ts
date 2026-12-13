@@ -389,9 +389,9 @@ for (const draft of [false, true]) {
   test(`a schedule saved from an old read of ${draft ? 'a draft' : 'a live workflow'} is refused, says so, and keeps carol’s schedule`, async ({ backend, request }) => {
     const workflow = draft ? await draftWorkflow(request, 'changed since') : await liveWorkflow(backend, 'changed since')
     const headers = { 'X-Dev-User': 'alice' }
-    const read = (await (await request.get(`/api/v1/use-cases/${workflow.id}`, { headers })).json()) as { version: number }
+    const read = (await (await request.get(`/api/v1/use-cases/${workflow.id}`, { headers })).json()) as { version: number; schedule: unknown }
     await saveSchedule(request, 'carol', workflow.id, { day: 'friday', at: '17:30' })
-    const stale = await request.put(`/api/v1/use-cases/${workflow.id}/schedule`, { headers, data: { day: 'monday', at: '09:00', expected_version: read.version, via: 'page' } })
+    const stale = await request.put(`/api/v1/use-cases/${workflow.id}/schedule`, { headers, data: { day: 'monday', at: '09:00', expected_version: read.version, expected_schedule: read.schedule, via: 'page' } })
     expect(stale.status(), 'alice’s save from the old read is refused').toBe(409)
     expect(await stale.json()).toEqual({ detail: 'Changed since you opened it. Nothing was saved.' })
     const kept = await request.get(`/api/v1/use-cases/${workflow.id}`, { headers })
