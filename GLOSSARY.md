@@ -71,6 +71,10 @@ A place question's way to answer with a link to a Jira project, a Confluence pag
 One line for each place a version names and each system n8n's own blocks use, read only against the real systems through the team's keys. A system that isn't added offers its System form. Deploy to live waits until every line passes, and until then the card says Fix N checks first (DG14). A Planner layout, a change and a fix are checked the same way (DG15).
 _Avoid_: Checks before sending (the sketch's first words)
 
+**Live checks**:
+Checks before deploy, asked again of a live workflow once a day and at the start of each run, with a line for each write that says whether the real system still accepts it. A write that no longer fits puts a row on Needs you, and a run whose write doesn't fit, or whose system doesn't answer, stops before anything runs (ADR 0067).
+_Avoid_: Health check, preflight, validation
+
 **Drafted question**:
 What the draft card asks to fill one setting still needed, one at a time, in code's own words, with two to four choices from the team's own data and, where code can read it, a box to type in. Each answer makes the next revision, with no model (ADR 0051).
 _Avoid_: Clarifying question (that is the Planner's)
@@ -423,7 +427,7 @@ The Adaptive Card the platform posts in Teams for each approval request: what wo
 _Avoid_: Teams message, notification
 
 **Not checked**:
-The line on an approval that names what the run could not check, such as software it couldn't read or security advisories the platform can't read yet. It tells the Approver what their approval does not cover.
+The line on an approval that names what the run could not check, such as software it couldn't read or security advisories the platform can't read yet. It tells the Approver what their approval does not cover. On a live check, it marks a write the platform can't ask about, such as one to a system with no check yet or a value picked while the run runs (ADR 0067).
 _Avoid_: Warnings, caveats
 
 **Question on a request**:
