@@ -1,5 +1,5 @@
 ---
-status: accepted, amended by ADR 0061
+status: accepted, amended by ADRs 0061 and 0063
 ---
 
 # The approval request goes to Teams as an Adaptive Card that opens our approval page

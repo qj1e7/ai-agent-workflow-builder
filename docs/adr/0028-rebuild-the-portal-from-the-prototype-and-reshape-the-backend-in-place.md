@@ -6,6 +6,8 @@ status: accepted, amended by ADR 0043
 
 **Accepted on 13 Dec 2026, as built (ADR status sweep).**
 
+> Changed by ADR 0043: the build target is the chat-first sketch, not the portal-routines prototype. ADR 0026 replaced ADR 0007's path for runs.
+
 On 29 Oct the team lead decided that the app follows the workflow builder prototype, [`docs/design/portal-routines/prototype.html`](../design/portal-routines/prototype.html), and will be rebuilt from it. The prototype changes what people see: the menu, the names, and the flow from Home to a run. It does not change the safety rules underneath. A check of today's code on 29 Oct found two very different halves:
 
 - **The Portal.** About 15,300 lines of TypeScript, built around the old menu (Runs, Builder, Software, Approvals, Teams, Jira) and the old names. Its screens, tracker, tour and in-browser mock follow that shape. Only sign-in, the API client, the event stream reader, nginx, the colour tokens, the agent faces and the font fit the prototype.

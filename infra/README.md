@@ -32,7 +32,7 @@ One environment, `dev`, in the resource group `rg-wab-dev`. The region is Southe
 
 PostgreSQL 17 matches Compose and is listed as supported in [Azure's version list](https://learn.microsoft.com/en-us/azure/postgresql/configure-maintain/concepts-supported-versions). We did not check that the Southeast Asia region offers it, because nothing here contacts Azure. If the first deploy says it does not, set `version = "16"` in `modules/postgres/main.tf`.
 
-The Portal runs its existing nginx image as a Container App, not on Static Web Apps. Static Web Apps stops each API request after 45 seconds, which breaks the live view's event stream. Proposed [ADR 0016](../docs/adr/0016-host-the-portal-as-a-container-app.md) explains the choice.
+The Portal runs its existing nginx image as a Container App, not on Static Web Apps. Static Web Apps stops each API request after 45 seconds, which breaks the live view's event stream. [ADR 0016](../docs/adr/0016-host-the-portal-as-a-container-app.md) explains the choice.
 
 ### Layout
 

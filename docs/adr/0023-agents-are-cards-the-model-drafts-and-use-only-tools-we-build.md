@@ -58,3 +58,7 @@ Two throwaway prototypes back this, on the branch [`prototype/agent-cards`](http
 ## Changed on 13 Nov 2026
 
 ADR 0027 amends "one generic n8n workflow carries every card's runs": each use case is now its own n8n workflow, built from our node pack. The rest stands, including that the model never writes arbitrary n8n workflows: the Planner places only our nodes, and the node allow list enforces it.
+
+## Changed on 16 Nov 2026
+
+The workflow drafter (ADR 0051) may propose any block. Code lays it out, the checker flags it, and an Approver's set-up yes comes before it runs, or two Approvers' when it changes someone's access. n8n's AI agent blocks load, and the report flags that they can't go into NCS's agent hub.
