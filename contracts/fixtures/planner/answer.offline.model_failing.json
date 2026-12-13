@@ -1,0 +1,14 @@
+{
+  "parts": [],
+  "trace_id": null,
+  "answer": "offline",
+  "why": "model_failing",
+  "message": "The Planner can\u2019t read your task. AI Singapore gateway answered 400 to the last call. Connect again under Settings, AI model, and save to test it.",
+  "starters": [
+    {
+      "name": "Keep our software up to date",
+      "what": "Add the software your team runs. The Software watchlist checks each one for new releases, with one approval for all the upgrade tickets.",
+      "opens": "software_watchlist"
+    }
+  ]
+}

@@ -784,3 +784,14 @@ When the practice systems are busy and don't answer a change's try, the change n
 Where to click: set Practice systems to No answer, play "Change in the sandbox" and press Done. Try again shows the same line while No answer is set, and the practice run once Answer is set.
 
 New words: none. Each line is the app's own: "Read back from the sandbox", "The practice systems didn’t answer, so nothing was tried.", "It didn’t finish on practice systems in time, so there is no result.", "Trying it on practice systems." and "Try again".
+
+## The Planner when the AI model's calls fail, 14 Dec 2026 (#476)
+
+When the provider fails the saved AI model's calls, Settings, AI model says so with the provider's status. The Planner's fallback now says the same, word for word, in place of "The Planner couldn’t read your task just now." It does so only once Settings does, after two failed calls in a row. Any other failure keeps the old line.
+
+- An Operator reads "The Planner can’t read your task." and then Settings' reason and fix, such as "AI Singapore gateway answered 400 to the last call. Connect again under Settings, AI model, and save to test it." Check the AI model sits under the Software watchlist.
+- Anyone else reads "I can’t answer questions just now.", the same reason, and "Ask an Operator to fix the AI model in Settings.", with nothing to press. For a 5xx or a 429 the fix changes nothing in Settings, so everyone reads it: "Nothing to change yet. Try again in a few minutes."
+
+The sketch has no fallback answer, so its words are here. The provider's own words never show, only its status.
+
+New words: "The Planner can’t read your task.", "I can’t answer questions just now." and "Ask an Operator to fix the AI model in Settings."

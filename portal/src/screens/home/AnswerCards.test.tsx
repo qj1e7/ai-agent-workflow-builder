@@ -8,6 +8,8 @@ import ownTime from '../../../../contracts/fixtures/planner/answer.watchlist.own
 import statuses from '../../../../contracts/fixtures/watchlist/statuses.json'
 import heldSchedule from '../../../../contracts/fixtures/watchlist/schedule.held.json'
 import offline from '../../../../contracts/fixtures/planner/answer.offline.json'
+import modelFailing from '../../../../contracts/fixtures/planner/answer.offline.model_failing.json'
+import modelFailingBob from '../../../../contracts/fixtures/planner/answer.offline.model_failing.bob.json'
 import part from '../../../../contracts/fixtures/planner/answer.part.json'
 import question from '../../../../contracts/fixtures/planner/answer.question.json'
 import refused from '../../../../contracts/fixtures/planner/answer.refused.json'
@@ -665,6 +667,14 @@ describe('the offline answer', () => {
     expect(refused).toMatch(/<a[^>]*href="\/settings\?tab=model"[^>]*>Check the AI model<\/a>/)
     for (const why of ['too_slow', 'trouble'] as const) expect(buttons(draw({ ...(offline as OfflineReply), why }))).toEqual(['Open the Software watchlist'])
   })
+
+  it('while the provider fails the model’s calls, says what Settings says and sends an Operator there to fix it (#476)', () => {
+    const failing = modelFailing as OfflineReply
+    expect(sayOf(failing)).toBe('The Planner can’t read your task. AI Singapore gateway answered 400 to the last call. Connect again under Settings, AI model, and save to test it.')
+    const html = draw(failing)
+    expect(buttons(html)).toEqual(['Open the Software watchlist', 'Check the AI model'])
+    expect(html).toMatch(/<a[^>]*href="\/settings\?tab=model"[^>]*>Check the AI model<\/a>/)
+  })
 })
 
 describe('the answer to a question about the person’s own data', () => {
@@ -863,6 +873,12 @@ describe('an Approver’s answers in the chat (spec 5.3)', () => {
       expect(answerOf(html)).toBe(said)
       expect(buttons(html)).toEqual([])
     }
+  })
+
+  it('says what Settings says while the provider fails the model’s calls, and to ask an Operator, with nothing to press (#476)', () => {
+    const html = ask(modelFailingBob as OfflineReply)
+    expect(answerOf(html)).toBe('I can’t answer questions just now. AI Singapore gateway answered 400 to the last call. Ask an Operator to fix the AI model in Settings.')
+    expect(buttons(html)).toEqual([])
   })
 
   it('offers the newest three requests to open, and says how many more, never the whole of Needs you (fix 7)', () => {

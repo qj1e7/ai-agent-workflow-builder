@@ -52,6 +52,7 @@ from platform_api.builder.planner import (
     WatchlistReply,
     WhichSoftwareReply,
     WhyStoppedReply,
+    model_failing,
     offline,
 )
 from platform_api.orchestration import (
@@ -172,6 +173,15 @@ def check(
         expires_at=None,
         fix=fix,
     )
+
+
+FAILING_MODEL = check(
+    "model",
+    state="needs_attention",
+    problem="AI Singapore gateway answered 400 to the last call.",
+    fix="Connect again under Settings, AI model, and save to test it.",
+)
+"""The AI model as Settings showed it on 12 Dec 2026, when every call answered 400 (#476)."""
 
 
 class _Answers:
@@ -632,6 +642,10 @@ def planner_fixtures(root: Path) -> dict[str, WireModel]:
         ),
         "planner/answer.offline.json": offline("no_model"),
         "planner/answer.offline.too_slow.json": offline("too_slow"),
+        "planner/answer.offline.model_failing.json": model_failing(FAILING_MODEL, operator=True),
+        "planner/answer.offline.model_failing.bob.json": model_failing(
+            FAILING_MODEL, operator=False
+        ),
         "planner/check-part.in.json": CheckPartIn(kind="do", text="Email the list to the team"),
         "planner/check-part.cant.json": PartCheckCantDo(
             note="I can’t email the list to the team. I can only read Jira tickets, sum up what "

@@ -520,8 +520,11 @@ const STARTER_PAGES: Readonly<Record<OfflineReply['starters'][number]['opens'], 
   software_watchlist: { to: '/software', label: 'Open the Software watchlist' },
 }
 
-/** The one button to Settings, AI model: Connect a model only while none is, and a check of the one that refuses its calls. A slow or a failed answer needs nothing there. */
-const MODEL_BUTTON: Partial<Record<OfflineReply['why'], string>> = { no_model: 'Connect a model', model_refused: 'Check the AI model' }
+/**
+ * The one button to Settings, AI model: Connect a model only while none is, and a check of the one that refuses its calls or whose calls
+ * the provider fails (#476). A slow or a failed answer needs nothing there.
+ */
+const MODEL_BUTTON: Partial<Record<OfflineReply['why'], string>> = { no_model: 'Connect a model', model_refused: 'Check the AI model', model_failing: 'Check the AI model' }
 
 export function OfflineAnswer({ reply }: { reply: OfflineReply }) {
   const main = useMainButton()

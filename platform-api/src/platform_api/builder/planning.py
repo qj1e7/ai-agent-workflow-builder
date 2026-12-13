@@ -287,8 +287,15 @@ STARTERS: Final = (
 )
 """What the fallback offers in place of the Planner. Only a starter that opens a page: a task
 would go to the Planner, which just couldn't read one (walk, 12 Dec 2026)."""
-type FallbackWhy = Literal["no_model", "model_refused", "too_slow", "trouble"]
-FALLBACK_WORDS: Final[Mapping[FallbackWhy, str]] = {
+type FallbackWhy = Literal["no_model", "model_refused", "model_failing", "too_slow", "trouble"]
+type FixedFallback = Literal["no_model", "model_refused", "too_slow", "trouble"]
+"""Every fallback but `model_failing`, which says what Settings, AI model says (#476)."""
+CANT_READ_TASK: Final = "The Planner can’t read your task."
+CANT_ANSWER_QUESTIONS: Final = "I can’t answer questions just now."
+"""The lead for someone who isn't an Operator, who asks questions only, as the Portal's own
+offline lines say it."""
+ASK_AN_OPERATOR: Final = "Ask an Operator to fix the AI model in Settings."
+FALLBACK_WORDS: Final[Mapping[FixedFallback, str]] = {
     "no_model": "No AI model is connected, so the Planner can’t read your task yet. Connect a "
     "model in Settings, or start from the Software watchlist.",
     "model_refused": f"{MODEL_REFUSED}, so the Planner can’t read your task. Check the AI model "
