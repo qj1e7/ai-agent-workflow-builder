@@ -354,6 +354,46 @@ test('a workflow’s page has at most one primary button in each of its states, 
   await alice.close()
 })
 
+/**
+ * ADR 0066, point 2: a draft has one button, Send for approval, and no Test run. Each state a draft's page can be in runs the rules, so a
+ * second primary button, a dead button or a claim the platform can't back fails here by the principle it breaks. A draft that practice
+ * stopped (a failed case, or no answer) needs practice copies this stack lacks, so unit tests hold those states.
+ */
+test('a draft’s page has one primary button in each of its states, and no Test run', async ({ browser, backend }) => {
+  test.slow()
+  const made = await backend.post<{ use_case_id: string }>(
+    'alice',
+    '/api/v1/agent-use-cases',
+    { name: `Draft states ${tag()}`, instruction: 'Check LangGraph for a new release and raise a ticket in MOCK.', agents: [{ card_id: 'crd_version_checker', values: { 'GitHub repository': 'langchain-ai/langgraph', 'Jira project': 'MOCK' } }], schedule: { day: 'monday', at: '09:00' } },
+    undefined,
+    [201],
+  )
+  const alice = await devContext(browser, 'alice')
+  const page = await alice.newPage()
+  const primaryOf = async () => (await main(page).locator('[class*="_primary_"]:visible').allInnerTexts()).map((label) => label.trim())
+
+  await page.goto(`/workflows/${made.use_case_id}`)
+  await expect(main(page).getByRole('button', { name: 'Send for approval', exact: true })).toBeVisible()
+  await allRules(page, [], 'a draft, as Alice')
+  expect(await primaryOf(), 'Draft: Send for approval').toEqual(['Send for approval'])
+  await expect(main(page).getByRole('button', { name: 'Test run' }), 'a draft has no Test run').toHaveCount(0)
+
+  const bob = await devContext(browser, 'bob')
+  const bobPage = await bob.newPage()
+  await bobPage.goto(`/workflows/${made.use_case_id}`)
+  await expect(bobPage.getByRole('heading', { level: 1 })).toBeVisible()
+  await allRules(bobPage, [], 'a draft, as an Approver who is not an Operator')
+  await expect(main(bobPage).locator('[class*="_primary_"]:visible'), 'an Approver has no button on a draft').toHaveCount(0)
+
+  await main(page).getByRole('button', { name: 'Send for approval', exact: true }).click()
+  await expect(main(page), 'with approval on, it waits for an Approver').toContainText('Waiting for an Approver. You can’t approve your own draft.', { timeout: 30_000 })
+  await onePrimary(page, 'a draft waiting for approval, as Alice')
+  await noDeadButtons(page, 'a draft waiting for approval, as Alice')
+  expect(await primaryOf(), 'Waiting for approval: its author has none').toEqual([])
+  await bob.close()
+  await alice.close()
+})
+
 /** The words a state had before the sketch. They are gone from every page, so a state reads one way everywhere. */
 const RETIRED_STATE_WORDS = /\bNew version\b|\bNot checked yet\b|\bTicket waiting for a yes\b|\bNothing newer yet\b|\bSoftware we watch\b|\bWaiting on others\b|\bRecent activity\b/
 

@@ -122,7 +122,7 @@ export function useDraft(useCase: UseCaseView, viewer: Viewer): Draft | null {
   const edit = drafted && viaDrafted && drafted.can_edit_in_n8n ? <EditInN8n view={drafted} onProblem={setProblem} /> : null
   const delivered = passed !== null && refused === null ? passed : failed ? `${said} ${refused ?? AFTER_A_FAILED_TEST}` : said
   return {
-    words: failed ? delivered : (send.line ?? (said === '' ? DRAFT_WORDS : said)),
+    words: failed ? delivered : send.sent ? [send.line, said].filter(Boolean).join(' ') : (send.line ?? (said === '' ? DRAFT_WORDS : said)),
     wordsId,
     buttons:
       deployable || edit ? (

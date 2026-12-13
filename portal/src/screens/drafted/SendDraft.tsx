@@ -27,6 +27,8 @@ export interface Send {
   /** The one line: Checking..., what practice showed once sent, or why nothing was sent. Null when there is nothing to say. */
   readonly line: string | null
   readonly working: boolean
+  /** The press sent it, so the platform's own words about where it stands follow the line. */
+  readonly sent: boolean
   readonly button: ReactNode
   /** Send anyway, or Deploy anyway, for a menu. Only while a practice result stopped the press. */
   readonly anyway: MenuItem | null
@@ -110,6 +112,7 @@ export function useSend(way: SendWay): Send {
   return {
     line,
     working: phase !== 'idle',
+    sent: sent !== null,
     button,
     anyway: stopped ? { key: 'anyway', label: anywayWord(way.approvalOff), onSelect: () => press(true) } : null,
     problem,

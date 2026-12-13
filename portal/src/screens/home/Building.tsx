@@ -26,7 +26,6 @@ import { firstRunWhen } from '../workflows/times'
 import { RUN_NOW_ONLY, runsOnlyByHand } from '../workflows/workflow'
 import { UseCaseSimulation } from '../workflows/UseCaseSimulation'
 import { buildLine, buildStage, draftPill, LINE_STEP_MS, notesOf, replayAt, shownOf, type BuildStage, type Replay } from './build'
-import { useShowBesideOnWide } from './autoOpen'
 import { approvalStepParts, STEP_ASKED_NONE_WORDS, STEP_REMOVED_WORDS } from './approvalStep'
 import { useMainButton } from './primary'
 import { PartsList, type Part } from './PartsList'
@@ -124,7 +123,6 @@ const stepParts = (steps: PlannerDeployView['approval_steps'], askedNoApproval: 
 export function Building({ useCaseId, title, parts, newAgents, draftKept, askedNoApproval = false }: BuildingProps) {
   const { setUp, useCase, planner, unread, replay, stage } = useBuilt(useCaseId)
   const beside = useShownInPanel({ kind: 'build', id: useCaseId })
-  useShowBesideOnWide({ kind: 'build', id: useCaseId })
   const [now] = useState(() => new Date())
   const deploy = useDeployPlanner(useCaseId)
   const practice = useUseCaseSimulation(useCaseId)
@@ -184,13 +182,13 @@ export function Building({ useCaseId, title, parts, newAgents, draftKept, askedN
       actions = canDeploy ? press : undefined
       break
     case 'waiting':
-      status = send.line ?? said
+      status = [send.line, said].filter(Boolean).join(' ')
       break
     case 'deploying':
       status = (
         <>
           <AgentFace id="tester" display="Tester" size={20} state="working" />
-          {send.line ?? said}
+          {[send.line, said].filter(Boolean).join(' ')}
         </>
       )
       break

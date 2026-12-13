@@ -197,14 +197,14 @@ test.describe('with the AI model on', () => {
   const card = (page: Page) => thread(page).locator('[data-card]')
   const left = (page: Page) => card(page).locator('[id$="-left"]')
   const setUp = (page: Page) => card(page).getByRole('button', { name: 'Set it up', exact: true })
-  const deployToLive = (page: Page) => card(page).last().getByRole('button', { name: 'Deploy to live', exact: true })
+  const deployToLive = (page: Page) => card(page).last().getByRole('button', { name: 'Send for approval', exact: true })
   const pillOf = (page: Page) => card(page).last().locator('[data-draft-pill]')
 
-  /** Deploy to live, then Bob's yes through the platform as his approval page sends it, so the card can say On. With approval on, the press only asks. */
+  /** Send for approval (the draft's one button, ADR 0066), then Bob's yes through the platform as his approval page sends it, so the card can say On. With approval on, the press only asks. */
   async function deployAndApprove(page: Page, backend: Backend, useCaseId: string): Promise<void> {
     const path = `/api/v1/use-cases/${useCaseId}/deploy`
     await deployToLive(page).click()
-    await expect(card(page).last(), 'with approval on, Deploy to live asks an Approver first').toContainText('Waiting for an Approver. You can’t approve your own draft.', { timeout: 30_000 })
+    await expect(card(page).last(), 'with approval on, Send for approval asks an Approver first').toContainText('Waiting for an Approver. You can’t approve your own draft.', { timeout: 30_000 })
     let link: string | null = null
     await expect.poll(async () => ((link = (await backend.get<{ approval_link: string | null }>('alice', path)).approval_link), link !== null), { message: 'the deploy approval has a page', timeout: 30_000 }).toBe(true)
     const approvalId = (link ?? '').split('/').at(-1) ?? ''
@@ -331,7 +331,7 @@ test.describe('with the AI model on', () => {
       const made = async () => (await backend.get<{ use_cases: { use_case_id: string; name: string; state: string }[] }>('alice', '/api/v1/use-cases')).use_cases
       await expect.poll(async () => (await made()).length, { message: 'one workflow was set up' }).toBe(before + 1)
       expect((await made())[0]?.state, 'nothing is on before Deploy to live').toBe('draft')
-      await expect(deployToLive(page), 'Deploy to live is the one button').toBeVisible()
+      await expect(deployToLive(page), 'Send for approval is the one button').toBeVisible()
       await expect(card(page).locator('[data-part^="approval-step"]'), 'an Approval step row for the write').toContainText('Ask an Approver')
       await expect(card(page), 'the step can be removed only from DG10').not.toContainText('Remove the step')
       await shot(page, info, `n11-ready-${phone ? '390' : '1440'}`)
@@ -387,23 +387,23 @@ test.describe('with the AI model on', () => {
     await context.close()
   })
 
-  // I6 (ADR 0061, amended 9 Dec): Test run on a fresh draft tries it on practice systems. This stack has none, so a press would start
-  // nothing and the page offers no Test run (principle 9). platform-api's tests and vitest cover it where there are practice systems.
-  test('a draft’s own page: no Pause and no Test run, then Deploy to live, which tests it first and writes nothing, an Approver’s yes and On only once the platform says so', async ({ browser, backend }) => {
+  // ADR 0066: a draft has one button and no Test run. Send for approval tries it on practice copies first. This stack has none, so the line says
+  // nothing was tried. platform-api's tests and vitest cover a try where there are practice copies.
+  test('a draft’s own page: no Pause and no Test run, then Send for approval, which checks it first and writes nothing, an Approver’s yes and On only once the platform says so', async ({ browser, backend }) => {
     const name = `Draft page ${randomUUID().slice(0, 6)}`
     const made = await backend.post<{ use_case_id: string }>('alice', '/api/v1/agent-use-cases', { name, instruction: 'Check LangGraph for a new release and raise a ticket in MOCK.', agents: [{ card_id: 'crd_version_checker', values: { 'GitHub repository': 'langchain-ai/langgraph', 'Jira project': 'MOCK' } }], schedule: { day: 'monday', at: '09:00' } }, undefined, [201])
     const context = await devContext(browser, 'alice')
     const page = await context.newPage()
     const watch = watchPage(page)
     await page.goto(`/workflows/${made.use_case_id}`)
-    await expect(main(page)).toContainText('A draft. Deploy to live runs a test run first, which writes nothing.')
+    await expect(main(page)).toContainText('A draft. It is checked before it goes live, and the check writes nothing.')
     await expect(main(page).getByRole('button', { name: 'Pause' }), 'pausing a draft would change nothing').toHaveCount(0)
     await expect(main(page).getByRole('button', { name: 'Turn it on' }), 'Turn it on is refused for a draft, so it is never offered').toHaveCount(0)
-    await expect(main(page).getByRole('button', { name: 'Test run', exact: true }), 'no practice systems on this stack, so no dead Test run').toHaveCount(0)
-    await expect(main(page).getByRole('button', { name: 'Deploy to live', exact: true }), 'Deploy to live is how a draft goes live').toBeVisible()
-    await main(page).getByRole('button', { name: 'Deploy to live', exact: true }).click()
+    await expect(main(page).getByRole('button', { name: 'Test run', exact: true }), 'a draft has no Test run (ADR 0066)').toHaveCount(0)
+    await expect(main(page).getByRole('button', { name: 'Send for approval', exact: true }), 'Send for approval is how a draft goes live').toBeVisible()
+    await main(page).getByRole('button', { name: 'Send for approval', exact: true }).click()
     await expect(main(page), 'with approval on, it waits for an Approver').toContainText('Waiting for an Approver. You can’t approve your own draft.', { timeout: 30_000 })
-    await expect(main(page).getByRole('button', { name: 'Deploy to live' }), 'the reason stands in place of the button').toHaveCount(0)
+    await expect(main(page).getByRole('button', { name: 'Send for approval' }), 'the reason stands in place of the button').toHaveCount(0)
     // Walk, 12 Dec 2026: while it waits, its pill says so in the words its card uses, here and on Workflows (principle 7).
     await expect(main(page).locator('div[class*="head"] span[data-life]'), 'the page pill says it waits').toHaveText('Waiting for approval')
     await page.goto('/workflows')
@@ -514,9 +514,9 @@ test.describe('with the AI model on', () => {
     await drafted.getByRole('button', { name: 'Any Approver on the team', exact: true }).click()
     await expect(drafted.getByText(who)).toHaveCount(0, { timeout: 30_000 })
     const pressed = page.waitForResponse((response) => response.request().method() === 'POST' && /\/api\/v1\/drafted-workflows\/[^/]+\/deploy$/.test(new URL(response.url()).pathname))
-    await drafted.getByRole('button', { name: 'Deploy to live', exact: true }).click()
+    await drafted.getByRole('button', { name: 'Send for approval', exact: true }).click()
     const sent = (await (await pressed).json()) as { drafted_id: string; approval: { approval_id: string } | null }
-    expect(sent.approval, 'with approval on, Deploy to live asks an Approver first').not.toBeNull()
+    expect(sent.approval, 'with approval on, Send for approval asks an Approver first').not.toBeNull()
     const approvalId = sent.approval?.approval_id ?? ''
     const { digest } = await backend.get<{ digest: string }>('bob', `/api/v1/deploy-approvals/${approvalId}`)
     await backend.post('bob', `/api/v1/deploy-approvals/${approvalId}/decisions`, { verdict: 'approve', digest }, undefined, [201])
@@ -1690,7 +1690,7 @@ test.describe('bob asks the Planner questions only', () => {
   const said = (page: Page) => newest(page).locator('p').first()
   const panel = (page: Page) => page.locator('#side-panel')
   const OPS = /^Operators set up workflows\. Ask .+\.$/
-  const CHANGES = [/^Turn it on$/, /^Turn on$/, /^Set up/, /^Set it up$/, /^Deploy to live$/, /^Watch it$/, /^Save/, /^Pause/, /^Resume/, /^Retry/, /^Run now$/, /^Check now$/, /^Add .*watchlist/i, /^Set it up with approval$/, /^Approve/, /^Decline/]
+  const CHANGES = [/^Turn it on$/, /^Turn on$/, /^Set up/, /^Set it up$/, /^Deploy to live$/, /^Send for approval$/, /^Watch it$/, /^Save/, /^Pause/, /^Resume/, /^Retry/, /^Run now$/, /^Check now$/, /^Add .*watchlist/i, /^Set it up with approval$/, /^Approve/, /^Decline/]
 
   async function bobAsks(page: Page, text: string): Promise<void> {
     const before = await thread(page).locator(':scope > li[data-answer]').count()
