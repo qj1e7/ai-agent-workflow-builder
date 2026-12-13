@@ -1,0 +1,576 @@
+[
+ {
+  "user": "carol",
+  "name": "home",
+  "url": "/",
+  "words": 94,
+  "buttons": [
+   "Send",
+   "Keep track of the LangGraph version",
+   "What can you do?"
+  ],
+  "links": [
+   "react js release check stopped at 11:06",
+   "react js release check 3 stopped at 10:57",
+   "react js release check 2 stopped at 10:50",
+   "react js release check 3 Needs you Last run Today 10:57",
+   "react js release check 2 Needs you Last run Today 10:50",
+   "react js release check Needs you Next run Sun 13 Dec, 9:00 Last run Today 11:06"
+  ],
+  "headings": [
+   "H1:What can I help you with today?",
+   "H2:Needs you 3",
+   "H3:Do now",
+   "H2:Your workflows 3"
+  ],
+  "sizes": [
+   "14px",
+   "16px",
+   "18px",
+   "36px"
+  ],
+  "boxes": 1,
+  "maxNest": 1,
+  "screens": 1.1
+ },
+ {
+  "user": "carol",
+  "name": "workflows",
+  "url": "/workflows",
+  "words": 161,
+  "buttons": [
+   "Build it in the sandbox (opens in a new tab)"
+  ],
+  "links": [
+   "react js release check stopped at 11:06",
+   "react js release check 3 stopped at 10:57",
+   "react js release check 2 stopped at 10:50",
+   "Needs you react js release check 3 Last run Today 10:57 Test run stopped: an agent could not finish its work When Daily 8:00 Next run Not scheduled",
+   "Needs you react js release check 2 Last run Today 10:50 Test run stopped: an agent could not finish its work When Daily 8:00 Next run Not scheduled",
+   "Needs you react js release check Last run Today 11:06 An agent could not finish its work When Daily 9:00 Next run Sun 13 Dec, 9:00"
+  ],
+  "headings": [
+   "H1:Workflows",
+   "H2:Needs you",
+   "H3:Do now",
+   "H2:All workflows"
+  ],
+  "sizes": [
+   "13px",
+   "14px",
+   "16px",
+   "26px"
+  ],
+  "boxes": 1,
+  "maxNest": 1,
+  "screens": 1
+ },
+ {
+  "user": "carol",
+  "name": "workflow-1",
+  "url": "/workflows/uc_01M9M2QA17V535GTAQCF12CHN4",
+  "words": 194,
+  "buttons": [
+   "Test run",
+   "Deploy to live",
+   "Edit in the sandbox (opens in a new tab)",
+   "More actions",
+   "Summary",
+   "In n8n",
+   "Change"
+  ],
+  "links": [
+   "Workflows",
+   "Open the run",
+   "Change",
+   "Today, 10:57 Test run stopped: an agent could not finish its work Test run stopped"
+  ],
+  "headings": [
+   "H1:react js release check 3",
+   "H2:When",
+   "H2:Who approves",
+   "H2:Next run",
+   "H2:Steps",
+   "H2:Recent runs",
+   "H2:Versions"
+  ],
+  "sizes": [
+   "14px",
+   "16px",
+   "26px"
+  ],
+  "boxes": 6,
+  "maxNest": 2,
+  "screens": 1.4
+ },
+ {
+  "user": "carol",
+  "name": "workflow-2",
+  "url": "/workflows/uc_01M9M2CZ4MKFSBFED9NE7XCPFT",
+  "words": 193,
+  "buttons": [
+   "Test run",
+   "Deploy to live",
+   "Edit in the sandbox (opens in a new tab)",
+   "More actions",
+   "Summary",
+   "In n8n",
+   "Change"
+  ],
+  "links": [
+   "Workflows",
+   "Open the run",
+   "Change",
+   "Today, 10:50 Test run stopped: an agent could not finish its work Test run stopped"
+  ],
+  "headings": [
+   "H1:react js release check 2",
+   "H2:When",
+   "H2:Who approves",
+   "H2:Next run",
+   "H2:Steps",
+   "H2:Recent runs"
+  ],
+  "sizes": [
+   "14px",
+   "16px",
+   "26px"
+  ],
+  "boxes": 6,
+  "maxNest": 2,
+  "screens": 1.4
+ },
+ {
+  "user": "carol",
+  "name": "workflow-3",
+  "url": "/workflows/uc_01M98ATYC2SVFB37HB4Y3VD3RN",
+  "words": 388,
+  "buttons": [
+   "Run now",
+   "Pause",
+   "Make a sandbox copy to change (opens in a new tab)",
+   "More actions",
+   "Summary",
+   "In n8n",
+   "Change",
+   "Roll back to version 3",
+   "Roll back to version 2",
+   "Roll back to version 1"
+  ],
+  "links": [
+   "Workflows",
+   "Open the run",
+   "Change",
+   "Today, 11:06 An agent could not finish its work Stopped",
+   "Today, 11:00 Test run stopped: an agent could not finish its work Test run stopped",
+   "Thu 10 Dec, 16:45 An agent could not finish its work Stopped",
+   "Wed 9 Dec, 9:33 An agent could not finish its work Stopped",
+   "Tue 8 Dec, 22:01 Test run stopped: \u201cNewer?\u201d failed Test run stopped",
+   "Mon 7 Dec, 23:56 Test run passed. Changed nothing. Test run passed",
+   "Mon 7 Dec, 23:22 1 ticket created, approved by Bob Done",
+   "Mon 7 Dec, 23:15 Test run passed. Changed nothing. Test run passed"
+  ],
+  "headings": [
+   "H1:react js release check",
+   "H2:When",
+   "H2:Who approves",
+   "H2:Next run",
+   "H2:Steps with today\u2019s 11:06 run",
+   "H2:Recent runs",
+   "H2:Versions"
+  ],
+  "sizes": [
+   "14px",
+   "16px",
+   "26px"
+  ],
+  "boxes": 7,
+  "maxNest": 2,
+  "screens": 1.9
+ },
+ {
+  "user": "carol",
+  "name": "run-1",
+  "url": "/runs/run_01M9M2YY8MGC2193AM1KG7DA2A",
+  "words": 98,
+  "buttons": [
+   "Steps",
+   "In n8n",
+   ""
+  ],
+  "links": [
+   "Back to the workflow"
+  ],
+  "headings": [
+   "H1:react js release check 3"
+  ],
+  "sizes": [
+   "13px",
+   "14px",
+   "16px",
+   "26px"
+  ],
+  "boxes": 7,
+  "maxNest": 2,
+  "screens": 1.1
+ },
+ {
+  "user": "carol",
+  "name": "run-2",
+  "url": "/runs/run_01M9M2HK1QFPJP2GHABBEXSBA8",
+  "words": 98,
+  "buttons": [
+   "Steps",
+   "In n8n",
+   ""
+  ],
+  "links": [
+   "Back to the workflow"
+  ],
+  "headings": [
+   "H1:react js release check 2"
+  ],
+  "sizes": [
+   "13px",
+   "14px",
+   "16px",
+   "26px"
+  ],
+  "boxes": 7,
+  "maxNest": 2,
+  "screens": 1.1
+ },
+ {
+  "user": "carol",
+  "name": "settings",
+  "url": "/settings",
+  "words": 201,
+  "buttons": [
+   "Systems",
+   "Team defaults",
+   "Approval",
+   "People and permissions",
+   "AI model",
+   "How it works",
+   "Add a system",
+   "Check now for Jira",
+   "Update Jira"
+  ],
+  "links": [],
+  "headings": [
+   "H1:Settings",
+   "H2:Systems",
+   "H3:Jira",
+   "H3:Jira, for approved changes",
+   "H3:Teams posts"
+  ],
+  "sizes": [
+   "14px",
+   "16px",
+   "18px",
+   "26px"
+  ],
+  "boxes": 3,
+  "maxNest": 1,
+  "screens": 1.4
+ },
+ {
+  "user": "carol",
+  "name": "jira",
+  "url": "/jira",
+  "words": 128,
+  "buttons": [
+   "Details of MOCK-6",
+   "Mark done MOCK-6",
+   "Details of MOCK-5",
+   "Mark done MOCK-5",
+   "Details of MOCK-3",
+   "Mark done MOCK-3",
+   "Details of MOCK-2",
+   "Mark done MOCK-2",
+   "Details of MOCK-4",
+   "Details of MOCK-1",
+   "Mark done MOCK-1"
+  ],
+  "links": [
+   "See the run that created MOCK-6"
+  ],
+  "headings": [
+   "H1:Practice Jira",
+   "H2:MOCK-6New React release: v19.3.1 (react/react)",
+   "H2:MOCK-5Check the backup job logs",
+   "H2:MOCK-3Remove leavers from the GitLab support group",
+   "H2:MOCK-2Renew SSL certificate for the status page",
+   "H2:MOCK-4Update the on-call rota page in Confluence",
+   "H2:MOCK-1Reset password for the support portal admin account"
+  ],
+  "sizes": [
+   "14px",
+   "16px",
+   "26px"
+  ],
+  "boxes": 6,
+  "maxNest": 1,
+  "screens": 1
+ },
+ {
+  "user": "bob",
+  "name": "home",
+  "url": "/",
+  "words": 65,
+  "buttons": [
+   "Send",
+   "What waits for me?",
+   "What did I decide?",
+   "What can you do?"
+  ],
+  "links": [
+   "react js release check 3 Draft Last run Today 10:57",
+   "react js release check 2 Draft Last run Today 10:50",
+   "react js release check On \u00b7 last run stopped Next run Sun 13 Dec, 9:00 Last run Today 11:06"
+  ],
+  "headings": [
+   "H1:Nothing needs your approval",
+   "H2:Workflows 3"
+  ],
+  "sizes": [
+   "14px",
+   "16px",
+   "18px",
+   "36px"
+  ],
+  "boxes": 1,
+  "maxNest": 1,
+  "screens": 1
+ },
+ {
+  "user": "bob",
+  "name": "workflows",
+  "url": "/workflows",
+  "words": 101,
+  "buttons": [],
+  "links": [
+   "Draft react js release check 3 Last run Today 10:57 Test run stopped: an agent could not finish its work When Daily 8:00 Next run Not scheduled",
+   "Draft react js release check 2 Last run Today 10:50 Test run stopped: an agent could not finish its work When Daily 8:00 Next run Not scheduled",
+   "On \u00b7 last run stopped react js release check Last run Today 11:06 An agent could not finish its work When Daily 9:00 Next run Sun 13 Dec, 9:00"
+  ],
+  "headings": [
+   "H1:Workflows",
+   "H2:All workflows"
+  ],
+  "sizes": [
+   "13px",
+   "14px",
+   "16px",
+   "26px"
+  ],
+  "boxes": 1,
+  "maxNest": 1,
+  "screens": 1
+ },
+ {
+  "user": "bob",
+  "name": "workflow-1",
+  "url": "/workflows/uc_01M9M2QA17V535GTAQCF12CHN4",
+  "words": 179,
+  "buttons": [],
+  "links": [
+   "Workflows",
+   "Open the run",
+   "Today, 10:57 Test run stopped: an agent could not finish its work Test run stopped"
+  ],
+  "headings": [
+   "H1:react js release check 3",
+   "H2:When",
+   "H2:Who approves",
+   "H2:Next run",
+   "H2:Steps",
+   "H2:Recent runs",
+   "H2:Versions"
+  ],
+  "sizes": [
+   "14px",
+   "16px",
+   "26px"
+  ],
+  "boxes": 6,
+  "maxNest": 2,
+  "screens": 1.2
+ },
+ {
+  "user": "bob",
+  "name": "workflow-2",
+  "url": "/workflows/uc_01M9M2CZ4MKFSBFED9NE7XCPFT",
+  "words": 178,
+  "buttons": [],
+  "links": [
+   "Workflows",
+   "Open the run",
+   "Today, 10:50 Test run stopped: an agent could not finish its work Test run stopped"
+  ],
+  "headings": [
+   "H1:react js release check 2",
+   "H2:When",
+   "H2:Who approves",
+   "H2:Next run",
+   "H2:Steps",
+   "H2:Recent runs"
+  ],
+  "sizes": [
+   "14px",
+   "16px",
+   "26px"
+  ],
+  "boxes": 6,
+  "maxNest": 2,
+  "screens": 1.2
+ },
+ {
+  "user": "bob",
+  "name": "workflow-3",
+  "url": "/workflows/uc_01M98ATYC2SVFB37HB4Y3VD3RN",
+  "words": 349,
+  "buttons": [],
+  "links": [
+   "Workflows",
+   "Open the run",
+   "Today, 11:06 An agent could not finish its work Stopped",
+   "Today, 11:00 Test run stopped: an agent could not finish its work Test run stopped",
+   "Thu 10 Dec, 16:45 An agent could not finish its work Stopped",
+   "Wed 9 Dec, 9:33 An agent could not finish its work Stopped",
+   "Tue 8 Dec, 22:01 Test run stopped: \u201cNewer?\u201d failed Test run stopped",
+   "Mon 7 Dec, 23:56 Test run passed. Changed nothing. Test run passed",
+   "Mon 7 Dec, 23:22 1 ticket created, approved by Bob Done",
+   "Mon 7 Dec, 23:15 Test run passed. Changed nothing. Test run passed"
+  ],
+  "headings": [
+   "H1:react js release check",
+   "H2:When",
+   "H2:Who approves",
+   "H2:Next run",
+   "H2:Steps with today\u2019s 11:06 run",
+   "H2:Recent runs",
+   "H2:Versions"
+  ],
+  "sizes": [
+   "14px",
+   "16px",
+   "26px"
+  ],
+  "boxes": 7,
+  "maxNest": 2,
+  "screens": 1.8
+ },
+ {
+  "user": "bob",
+  "name": "run-1",
+  "url": "/runs/run_01M9M2YY8MGC2193AM1KG7DA2A",
+  "words": 80,
+  "buttons": [
+   ""
+  ],
+  "links": [
+   "Back to the workflow"
+  ],
+  "headings": [
+   "H1:react js release check 3"
+  ],
+  "sizes": [
+   "13px",
+   "14px",
+   "16px",
+   "26px"
+  ],
+  "boxes": 7,
+  "maxNest": 2,
+  "screens": 1
+ },
+ {
+  "user": "bob",
+  "name": "run-2",
+  "url": "/runs/run_01M9M2HK1QFPJP2GHABBEXSBA8",
+  "words": 80,
+  "buttons": [
+   ""
+  ],
+  "links": [
+   "Back to the workflow"
+  ],
+  "headings": [
+   "H1:react js release check 2"
+  ],
+  "sizes": [
+   "13px",
+   "14px",
+   "16px",
+   "26px"
+  ],
+  "boxes": 7,
+  "maxNest": 2,
+  "screens": 1
+ },
+ {
+  "user": "bob",
+  "name": "settings",
+  "url": "/settings",
+  "words": 156,
+  "buttons": [
+   "Systems",
+   "Team defaults",
+   "Approval",
+   "People and permissions",
+   "AI model"
+  ],
+  "links": [],
+  "headings": [
+   "H1:Settings",
+   "H2:Systems",
+   "H3:Jira",
+   "H3:Jira, for approved changes",
+   "H3:Teams posts"
+  ],
+  "sizes": [
+   "14px",
+   "16px",
+   "18px",
+   "26px"
+  ],
+  "boxes": 3,
+  "maxNest": 1,
+  "screens": 1.3
+ },
+ {
+  "user": "bob",
+  "name": "jira",
+  "url": "/jira",
+  "words": 113,
+  "buttons": [
+   "Details of MOCK-6",
+   "Details of MOCK-5",
+   "Details of MOCK-3",
+   "Details of MOCK-2",
+   "Details of MOCK-4",
+   "Details of MOCK-1"
+  ],
+  "links": [
+   "See the run that created MOCK-6"
+  ],
+  "headings": [
+   "H1:Practice Jira",
+   "H2:MOCK-6New React release: v19.3.1 (react/react)",
+   "H2:MOCK-5Check the backup job logs",
+   "H2:MOCK-3Remove leavers from the GitLab support group",
+   "H2:MOCK-2Renew SSL certificate for the status page",
+   "H2:MOCK-4Update the on-call rota page in Confluence",
+   "H2:MOCK-1Reset password for the support portal admin account"
+  ],
+  "sizes": [
+   "14px",
+   "16px",
+   "26px"
+  ],
+  "boxes": 6,
+  "maxNest": 1,
+  "screens": 1
+ }
+]
