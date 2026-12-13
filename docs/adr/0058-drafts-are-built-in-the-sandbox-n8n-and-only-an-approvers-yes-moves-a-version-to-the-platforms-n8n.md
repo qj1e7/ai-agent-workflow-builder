@@ -1,5 +1,5 @@
 ---
-status: accepted
+status: accepted, amended by ADR 0066
 ---
 
 # Drafts are built in the sandbox n8n, and only an Approver's yes moves a version to the platform's n8n
