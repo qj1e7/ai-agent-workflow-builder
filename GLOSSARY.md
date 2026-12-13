@@ -72,7 +72,7 @@ One line for each place a version names and each system n8n's own blocks use, re
 _Avoid_: Checks before sending (the sketch's first words)
 
 **Live checks**:
-Checks before deploy, asked again of a live workflow once a day and at the start of each run, with a line for each write that says whether the real system still accepts it. A write that no longer fits puts a row on Needs you, and a run whose write doesn't fit, or whose system doesn't answer, stops before anything runs (ADR 0067).
+A line for each write of a version that asks the real system, read only, whether the write's fields still fit and the account may still write there. They run at Deploy to live, once a day for a live workflow, at the start of each run and when an Approver says yes to a waiting run. A run whose check doesn't pass stops before anything runs (ADR 0067).
 _Avoid_: Health check, preflight, validation
 
 **Drafted question**:
