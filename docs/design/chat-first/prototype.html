@@ -1096,11 +1096,13 @@ button.dneeds .dcount { background: #ffd7d2; color: #7d1209; }
   </div>
   <div class="demo">
     <div class="ctl"><span class="lbl" id="tasks-l">Play</span><div class="seg" id="tasks" role="group" aria-labelledby="tasks-l">
-      <button type="button" data-t="morning">Morning check</button><button type="button" data-t="words">Ask in my words</button><button type="button" data-t="edit">Change by talking</button><button type="button" data-t="cant">Something it can’t do</button><button type="button" data-t="decline">Bob declines</button><button type="button" data-t="browse">Browse</button><button type="button" data-t="n8n">Change in n8n</button><button type="button" data-t="tidychg">Tidy a live workflow in n8n</button><button type="button" data-t="draft">Draft a workflow</button><button type="button" data-t="tidy">Tidy a draft in n8n</button><button type="button" data-t="zone">Set a time zone in n8n</button><button type="button" data-t="setupyes">Bob approves a draft</button><button type="button" data-t="setupoff">Bob opens a draft, Slack not added</button><button type="button" data-t="setupsent">Bob opens a draft Carol sent</button><button type="button" data-t="psetup">Bob approves a set-up</button><button type="button" data-t="chgyes">Bob approves a change</button><button type="button" data-t="chgfix">Bob approves a fixed change</button><button type="button" data-t="access">Access review</button><button type="button" data-t="apoff">Bob turns approval off</button><button type="button" data-t="explain">Explain</button><button type="button" data-t="arun">Bob reviews an access review</button><button type="button" data-t="syschg">A system’s address changed</button>
+      <button type="button" data-t="morning">Morning check</button><button type="button" data-t="words">Ask in my words</button><button type="button" data-t="edit">Change by talking</button><button type="button" data-t="cant">Something it can’t do</button><button type="button" data-t="decline">Bob declines</button><button type="button" data-t="browse">Browse</button><button type="button" data-t="n8n">Change in n8n</button><button type="button" data-t="tidychg">Tidy a live workflow in n8n</button><button type="button" data-t="draft">Draft a workflow</button><button type="button" data-t="tidy">Tidy a draft in n8n</button><button type="button" data-t="zone">Set a time zone in n8n</button><button type="button" data-t="setupyes">Bob approves a draft</button><button type="button" data-t="setupoff">Bob opens a draft, Slack not added</button><button type="button" data-t="setupsent">Bob opens a draft Carol sent</button><button type="button" data-t="psetup">Bob approves a set-up</button><button type="button" data-t="chgyes">Bob approves a change</button><button type="button" data-t="chgfix">Bob approves a fixed change</button><button type="button" data-t="access">Access review</button><button type="button" data-t="apoff">Bob turns approval off</button><button type="button" data-t="explain">Explain</button><button type="button" data-t="arun">Bob reviews an access review</button><button type="button" data-t="syschg">A system’s address changed</button><button type="button" data-t="lcheck">A Jira project changed</button>
     </div></div>
     <div class="ctl"><span class="lbl" id="finder-l">Repository finder</span><div class="seg" id="finderSeg" role="group" aria-labelledby="finder-l"><button type="button" data-finder="one">One match</button><button type="button" data-finder="several">Several</button><button type="button" data-finder="none">None</button><button type="button" data-finder="looking">Looking</button><button type="button" data-finder="slow">Slow</button><button type="button" data-finder="reach">Can’t reach GitHub</button><button type="button" data-finder="unchecked">Not checked</button><button type="button" data-finder="operator">Not an Operator</button></div></div>
     <div class="ctl"><span class="lbl" id="cause-l">Why it stopped</span><div class="seg" id="causeSeg" role="group" aria-labelledby="cause-l"><button type="button" data-cause="quiet">No answer</button><button type="button" data-cause="moved">A field moved</button><button type="button" data-cause="refused">Refused the read</button><button type="button" data-cause="model">AI model refused</button><button type="button" data-cause="taken">Name taken</button></div></div>
     <div class="ctl"><span class="lbl" id="rmv-l">React’s repository</span><div class="seg" id="rmvSeg" role="group" aria-labelledby="rmv-l"><button type="button" data-rmv="same">In place</button><button type="button" data-rmv="moved">Moved</button></div></div>
+    <div class="ctl"><span class="lbl" id="lc-l">Live check of MOCK</span><div class="seg" id="lcSeg" role="group" aria-labelledby="lc-l"><button type="button" data-lc="fits">Fits</button><button type="button" data-lc="found">Doesn’t fit, found today</button><button type="button" data-lc="nofit">Doesn’t fit, run stopped</button><button type="button" data-lc="refused">Key refused</button><button type="button" data-lc="silent">No answer</button></div></div>
+    <div class="ctl"><span class="lbl" id="lcb-l">React writes with</span><div class="seg" id="lcbSeg" role="group" aria-labelledby="lcb-l"><button type="button" data-lcb="ours">Our block</button><button type="button" data-lcb="n8n">n8n’s block</button></div></div>
     <div class="ctl"><span class="lbl" id="fixp-l">Fix it for me</span><div class="seg" id="fixSeg" role="group" aria-labelledby="fixp-l"><button type="button" data-fixplan="ready">Ready</button><button type="button" data-fixplan="fails">Test fails</button><button type="button" data-fixplan="back">Handed back</button><button type="button" data-fixplan="change">Of a change</button><button type="button" data-fixplan="off">Off here</button></div></div>
     <button class="btn ghost sm" id="reset" type="button">Start over</button>
   </div>
@@ -1171,6 +1173,7 @@ button.dneeds .dcount { background: #ffd7d2; color: #7d1209; }
       <li>Ask an Approver with items: play “Bob reviews an access review”, then press Approve for step 2 of 2. Open the Teams drawer to see the short card.</li>
       <li>Settings, Connections shows Jira twice: its System key, and “Jira, for approved changes”, which is set in the platform’s settings.</li>
       <li>Discard for a fix: set “Why it stopped” to “A field moved”, open the run, press “Fix it for me”, then “Discard”.</li>
+      <li>Live checks (ADR 0067): play “A Jira project changed”. Or set “Live check of MOCK” and “React writes with”, then look at Home, the React release check, its run, and (as Bob) the approval. Press “Run now” on the React release check to start the check again.</li>
       <li>Deploy to live again: play “A system’s address changed”, press “Deploy to live again”, then switch “View as” to Bob. Set “Approval switch” to Off to see the one-press path.</li>
     </ul>
   </section>
@@ -1494,6 +1497,7 @@ const W = {};
 function resetWorld(over = {}) {
   Object.keys(W).forEach((k) => delete W[k]);
   Object.assign(W, clone(WORLD), { soft: clone(SOFT0) }, clone(over));
+  if (['nofit', 'refused', 'silent'].includes(LC.mode) && !over.cause) W.runs.lcSeed = { wf: 'react', rn: true, ...lcFields(lcRes()) };
 }
 const canEdit = () => W.user !== 'bob';
 /* Why the run stopped. 'quiet': GitHub didn’t answer, so a retry is safe. 'moved': GitHub answered, but a field the Read release block reads is gone, so a retry would stop again and Fix it for me is offered. */
@@ -1508,6 +1512,29 @@ const TAKEN = 'fastapi/fastapi is now a different GitHub repository than the one
 /* RMOVED: facebook/react, which the React release check reads, moved to react/react after Bob approved it. The same repository, by GitHub's id, so it keeps reading it, and the workflow's page and Needs you say so until a version that reads react/react goes live (ADR 0065). */
 let RMOVED = false;
 const RMOVED_LINE = 'facebook/react moved to react/react. It still reads the same repository.';
+/* Live checks (ADR 0067, 13 Dec 2026). The real Jira says whether the writes of the React release check, which creates a ticket in MOCK, still fit.
+   Four results: fits, nofit (the project needs a new field), refused (401) and silent (no answer). "found" is the daily check that raised the row before any run;
+   "nofit" is a run the check stopped at its start. The row and the stopped run are one item. Our block's fields are set in code, so only a Jira admin can fix a new
+   required field and there is no button. For n8n's own block the button is Change, which opens the Planner with the problem filled in. */
+let LC = { mode: 'fits', block: 'ours' };
+const lcRes = () => (LC.mode === 'found' || LC.mode === 'nofit' ? 'nofit' : LC.mode);
+const lcOn = () => LC.mode !== 'fits';
+const lcRow = () => LC.mode === 'found' || LC.mode === 'nofit';
+const lcOurs = () => LC.block === 'ours';
+const LC_FIELD = 'Jira project MOCK now needs Component on new tickets.';
+const LC_FIX = 'A Jira admin can give Component a default or take it off the create screen.';
+const LC_LINES = { nofit: LC_FIELD, refused: 'Jira refused the key. Check it on Settings, Systems.', silent: 'Jira didn’t answer, so nothing ran.' };
+const LC_YES = { nofit: 'Jira project MOCK now needs Component on new tickets, so your yes wasn’t taken.', refused: 'Jira refused the key, so your yes wasn’t taken. Check it on Settings, Systems.', silent: 'Jira didn’t answer, so your yes wasn’t taken. Try again in a minute.' };
+const LC_ASK = `${LC_FIELD} Change React release check so each new ticket sets Component.`;
+const lcFields = (res) => ({
+  lc: res, state: 'stopped', pill: ['Stopped', 'err'], kind: 'Today’s run, 8:00', first: 'Daily 8:00', steps: stepsOf('react'), states: { when: 'err' },
+  lead: res === 'nofit' ? `Stopped before anything ran. ${LC_FIELD}` : LC_LINES[res],
+  lastLine: res === 'nofit' ? `Last run stopped before anything ran. ${LC_FIELD}` : `Last run stopped. ${LC_LINES[res]}`,
+  where: res === 'nofit' && lcOurs() ? nw(LC_FIX) : '', items: [], changed: 'Nothing was read or changed.',
+  notes: { when: { tone: 'err', text: nw('Stopped by the live check') } },
+  log: [['8:00:00', 'Started on schedule.'], ['8:00:01', nw('Asked Jira whether the ticket still fits.')], ['8:00:02', nw(res === 'nofit' ? `Stopped before anything ran. ${LC_FIELD}` : LC_LINES[res]), 'bad']],
+});
+const lcRunKey = (id) => Object.keys(W.runs).filter((k) => W.runs[k].rn && W.runs[k].wf === id).pop();
 const stopWhy = () => (moved() ? 'GitHub answered without the “tag” field' : taken() ? nw('Another repository has the approved name') : refused() ? 'GitHub refused the read' : modelRefused() ? 'The AI model refused the call' : 'GitHub didn’t answer');
 /* 'off': Fix it for me isn't turned on here. Where it would be offered, the one line says so in place of the button, and nobody else reads anything (12 Dec 2026). */
 let FIXPLAN = 'ready';
@@ -1540,6 +1567,7 @@ function lastLine(id) {
   }
   if (chgWaits(id)) return [CHG_WAITS, 'wait'];
   const r = rnLast(id);
+  if (r && r.lc) return [r.lastLine, 'err'];
   if (r) return r.state === 'running' ? ['Running now.', ''] : r.state === 'stopped' ? [`Last run stopped. ${stopWhy()}.`, 'err'] : ['Last run done, nothing new.', ''];
   if (id === 'fastapi') return { stopped: [`Last run stopped today at 8:00 at Read release. ${stopWhy()}.`, 'err'], retrying: ['Last run is running again.', ''], waiting: ['Last run is waiting for Bob to approve.', 'wait'], writing: ['Last run is creating the ticket.', ''], done: ['Last run done, MOCK-22 created.', ''], declined: ['Last run declined. Nothing was written.', ''] }[W.stage];
   if (lastRun(id) === 'No runs yet') return ['Not run yet.', ''];
@@ -1560,12 +1588,16 @@ function needs() {
   if (W.user === 'bob') return [...fixNeeds(), ...arNeeds(), ...rdNeeds(), ...(W.appr === 'waiting' ? [{ g: 'now', t: '<b>FastAPI upgrade ticket</b> needs your approval', s: '<b>FastAPI ticket</b> needs your approval', sub: 'Upgrade FastAPI from 0.115.2 to 0.121.0', go: 'Review and decide', open: 'appr', tone: 'wait' }] : []), ...setupNeeds()];
   const l = [];
   if (W.order.includes('fastapi') && W.stage === 'stopped' && !W.paused.fastapi) l.push({ g: 'now', t: '<b>FastAPI release check</b> stopped at 8:00', s: '<b>FastAPI check</b> stopped', sub: stopWhy(), go: 'Open the run', open: 'run', tone: 'err' });
-  if (RMOVED && W.order.includes('react')) l.push({ g: 'set', t: '<b>React release check</b> reads a repository that moved', s: '<b>React check</b> repository moved', sub: nw(RMOVED_LINE), go: 'Open the workflow', open: 'wf:react', tone: 'wait' });
+  if (lcRow() && W.order.includes('react') && !W.paused.react) {
+    const stopped = !!(rnLast('react') && rnLast('react').lc);
+    l.push({ g: 'now', t: stopped ? '<b>React release check</b> was stopped before anything ran' : '<b>React release check</b> can’t write its tickets', s: '<b>React check</b> can’t write', sub: nw(`${LC_FIELD}${lcOurs() ? ` ${LC_FIX}` : ''}`), go: lcOurs() ? '' : 'Change', open: 'lcchange', tone: stopped ? 'err' : 'wait' });
+  }
+  if (RMOVED && !lcRow() && W.order.includes('react')) l.push({ g: 'set', t: '<b>React release check</b> reads a repository that moved', s: '<b>React check</b> repository moved', sub: nw(RMOVED_LINE), go: 'Open the workflow', open: 'wf:react', tone: 'wait' });
   if (!W.gone.langserve) l.push({ g: 'set', t: '<b>LangServe</b> can’t be found on GitHub', s: '<b>LangServe</b> not found', open: 'soft:langserve', tone: 'wait' });
   if (W.key) l.push({ g: 'set', t: '<b>Jira key</b> expires Friday', s: '<b>Jira key</b> expires Friday', open: 'key', tone: 'wait' });
   return l;
 }
-const needRow = (n) => `<div class="need" data-tone="${n.tone}"><span class="need-mark" aria-hidden="true">${n.tone === 'err' ? ICON.x : n.g === 'now' ? ICON.gate : ICON.alert}</span><div class="need-body"><p class="need-title">${n.t}</p>${n.sub ? `<p class="need-sub">${n.sub}</p>` : ''}</div><button class="btn sm" type="button" data-need="${n.open}" aria-label="${n.go || 'Open'}: ${n.t.replace(/<[^>]+>/g, '')}">${n.go || 'Open'}</button></div>`;
+const needRow = (n) => `<div class="need" data-tone="${n.tone}"><span class="need-mark" aria-hidden="true">${n.tone === 'err' ? ICON.x : n.g === 'now' ? ICON.gate : ICON.alert}</span><div class="need-body"><p class="need-title">${n.t}</p>${n.sub ? `<p class="need-sub">${n.sub}</p>` : ''}</div>${n.go === '' ? '' : `<button class="btn sm" type="button" ${n.open === 'lcchange' ? 'data-lcchange' : `data-need="${n.open}"`} aria-label="${n.go || 'Open'}: ${n.t.replace(/<[^>]+>/g, '')}">${n.go === 'Change' ? nw('Change') : n.go || 'Open'}</button>`}</div>`;
 function needsHTML(l) {
   if (!l.length) return '<p class="calm-line">Nothing needs you.</p>';
   return `<div class="ng-l">${l.map(needRow).join('')}</div>`;
@@ -2088,7 +2120,8 @@ function apprFoot() {
     if (W.user !== 'bob') return '<span class="c-left">Waiting for an Approver. You can’t approve your own work.</span>';
     if (W.apprUI === 'decline') return `<div class="why"><p><b>Why?</b> <span class="muted small">Optional. Alice will see it.</span></p><div class="pick">${REASONS.map((r) => `<button type="button" data-reason="${r}" aria-pressed="${W.reason === r}">${r}</button>`).join('')}</div><div class="c-act"><button class="btn ghost" type="button" data-appr-ui="">Back</button><button class="btn decline" type="button">Decline</button></div></div>`;
     if (W.apprUI === 'ask') return '<form class="askf" data-askf><input id="askIn" type="text" autocomplete="off" placeholder="Ask Alice a question" aria-label="Ask Alice a question"><button class="btn ghost" type="button" data-appr-ui="">Back</button><button class="btn" type="submit">Send</button></form>';
-    return '<button class="btn ghost" type="button" data-appr-ui="ask">Ask Alice</button><span class="c-act"><button class="btn ghost" type="button" data-appr-ui="decline">Decline</button><button class="btn approve" type="button">Approve</button></span>';
+    const btns = '<button class="btn ghost" type="button" data-appr-ui="ask">Ask Alice</button><span class="c-act"><button class="btn ghost" type="button" data-appr-ui="decline">Decline</button><button class="btn approve" type="button">Approve</button></span>';
+    return W.lcRefuse ? `<div class="why"><p class="note-line" role="alert">${nw(LC_YES[W.lcRefuse])}<br><span class="muted">${nw('The request stays open.')}</span></p><div class="c-act" style="justify-content:space-between">${btns}</div></div>` : btns;
   }
   if (W.appr === 'approved') return `<span class="c-left okline done-line">${ICON.check}Approved by Bob at 9:04.${W.stage === 'done' ? ' MOCK-22 created.<span class="stamp" aria-hidden="true">Created</span>' : ' Creating the ticket…'}</span>`;
   if (W.appr === 'declined') return `<span class="c-left">Declined by Bob at 9:04${W.reason ? `: ${lower(W.reason)}` : ''}. Nothing was written.</span>`;
@@ -2135,6 +2168,12 @@ function wfStatus(id) {
     Object.assign(s, { line: nw('Paused. It won’t run until you resume it.'), btn: op ? go('Resume', `data-pause="${id}"`) : '', change: op });
   } else if (chgWaits(id)) {
     Object.assign(s, { line: nw(CHG_WAITS), tone: 'wait', btn: !op ? go('Review', `data-open="chg:${id}"`) : '', pause: op, withdraw: op });
+  } else if (id === 'react' && lcOn()) {
+    const r = rnLast('react');
+    const kind = r && r.lc ? r.lc : 'nofit';
+    const fix = kind === 'nofit' && lcOurs() ? ` ${LC_FIX}` : '';
+    const btn = kind === 'nofit' ? (op && !lcOurs() ? go('Change', 'data-lcchange') : '') : go('Open the run', `data-open="lrun:${lcRunKey('react')}"`);
+    Object.assign(s, { line: nw(`${r && r.lc ? last : LC_FIELD}${fix}`), tone: r && r.lc ? 'err' : 'wait', btn, run: op, pause: op, change: op && kind !== 'nofit' });
   } else if (RMOVED && id === 'react' && ltone !== 'err') {
     Object.assign(s, { line: nw(RMOVED_LINE), btn: op ? go('Change', `data-change="${id}"`) : '', run: op, pause: op });
   } else if (!op) {
@@ -2200,13 +2239,14 @@ const wlPage = () => wfView('swl', true);
 /* ---------- A run that isn't today's FastAPI run: the watchlist's checks, and any run started with Run now ----------
    It leads with what was found, then the steps and the folded history, as a run's page does. */
 const RUN_PILL = { running: ['Running', 'run'], done: ['Nothing new', 'idle'], stopped: ['Stopped', 'err'] };
-const runFound = (r) => (r.state === 'running' ? 'Running now.' : r.state === 'stopped' ? `${stopWhy()}.` : 'Nothing new since the last check.');
-const runStates = (r) => (r.state === 'running' ? { when: 'done', read: 'now' } : r.state === 'stopped' ? { when: 'done', read: 'err' } : { when: 'done', read: 'done', compare: 'done' });
+const runFound = (r) => (r.lc ? r.lead : r.state === 'running' ? 'Running now.' : r.state === 'stopped' ? `${stopWhy()}.` : 'Nothing new since the last check.');
+const runStates = (r) => (r.lc ? r.states : r.state === 'running' ? { when: 'done', read: 'now' } : r.state === 'stopped' ? { when: 'done', read: 'err' } : { when: 'done', read: 'done', compare: 'done' });
 const rnLast = (id) => Object.values(W.runs).filter((r) => r.rn && r.wf === id).pop();
 const rnRows = (id) => Object.entries(W.runs).filter(([, r]) => r.rn && r.wf === id).reverse().map(([k, r]) => { const [t, s] = RUN_PILL[r.state]; return `<li><span><b>Today, just now</b><span class="s">${runFound(r)}</span></span><span class="pill" data-s="${s}">${t}</span><button class="btn ghost sm" type="button" data-open="lrun:${k}">Open</button></li>`; }).join('');
 const lrunView = (k) => `<div class="pv" data-live="lrun" data-k="${k}"><div class="pg-head"><div><p class="pv-kind">${W.runs[k].kind}</p><div class="title-row"><h3 class="page-title">${wfName(W.runs[k].wf)}</h3><span class="pill lg" data-live="lrun-pill"></span></div></div></div>
     <p class="d-found" data-live="lrun-found"></p>
     <div data-live="lrun-more"></div>
+    <div class="st-act" data-live="lrun-act"></div>
     <section class="pcard flow-card"><div data-live="lrun-flow"></div></section>
     <details class="d-fold"><summary data-live="lrun-sum"></summary><ol class="log" aria-label="Run history" data-live="lrun-log"></ol></details></div>`;
 function patchLrun(el) {
@@ -2215,14 +2255,23 @@ function patchLrun(el) {
   const p = $('[data-live="lrun-pill"]', el);
   p.textContent = t;
   p.dataset.s = s;
-  $('[data-live="lrun-found"]', el).textContent = r.lead || runFound(r);
+  if (r.lc) $('[data-live="lrun-found"]', el).innerHTML = nw(r.lead); else $('[data-live="lrun-found"]', el).textContent = r.lead || runFound(r);
+  $('[data-live="lrun-act"]', el).innerHTML = r.lc ? lcRunBtns(r) : '';
   const shown = (r.items || []).slice(0, 5), rest = (r.items || []).length - shown.length;
   $('[data-live="lrun-more"]', el).innerHTML = `${shown.length ? `<ul class="found-list" aria-label="What was found">${shown.map(([k, t]) => `<li><b>${k}</b>${t}</li>`).join('')}</ul>${rest > 0 ? `<p><button class="linkbtn" type="button" data-toast="The rest would open here.">Show all ${r.items.length}</button></p>` : ''}` : ''}${r.where ? `<p>${r.where}</p>` : ''}${r.changed ? `<p class="d-changed">${r.changed}</p>` : ''}`;
-  if (r.steps) { $('[data-live="lrun-flow"]', el).innerHTML = flowHTML(r.steps, r.states, { first: 'Run now', run: true, notes: r.notes }); } else
+  if (r.steps) { $('[data-live="lrun-flow"]', el).innerHTML = flowHTML(r.steps, r.states, { first: r.first || 'Run now', run: true, notes: r.notes }); } else
   $('[data-live="lrun-flow"]', el).innerHTML = flowHTML(stepsOf(r.wf), runStates(r), { first: short(W.wf[r.wf].sched), run: true, note: r.state === 'stopped' ? { id: 'read', tone: 'err', text: `Stopped. ${stopWhy()}` } : null });
   $('[data-live="lrun-sum"]', el).textContent = `Run history (${r.log.length} updates)`;
   $('[data-live="lrun-log"]', el).innerHTML = r.log.map(([x, y, c]) => `<li${c ? ` class="${c}"` : ''}><span class="t">${x}</span><span>${y}</span></li>`).join('');
 }
+/* A run the live check stopped can be started again with no new approval. Start again is the one button where a start may work: the key may be fixed or Jira may answer. Where the field is missing, Change is the one button for n8n's block, and Start again is quiet. */
+const lcRunBtns = (r) => {
+  if (!canEdit()) return '';
+  const again = (cls) => `<button class="btn${cls}" type="button" data-lcagain="${r.wf}">${nw('Start again')}</button>`;
+  if (r.lc === 'nofit') return `${lcOurs() ? '' : `<button class="btn" type="button" data-lcchange>${nw('Change')}</button>`}${again(' ghost')}`;
+  return again('');
+};
+async function lcChange() { await goHome(); cin.value = LC_ASK; cin.focus(); }
 let RN = 0;
 /* Run now opens the run it starts, as the app does. A FastAPI run stops the same way while GitHub still doesn't answer. */
 async function runNow(id) {
@@ -2232,6 +2281,7 @@ async function runNow(id) {
   await wait(1400);
   const r = W.runs[k];
   if (!r) return;
+  if (id === 'react' && lcOn() && lcRes() !== 'fits') { Object.assign(r, lcFields(lcRes()), { kind: 'Today’s run, just now', first: 'Run now', log: [['Now', 'Started by Alice with Run now.'], ...lcFields(lcRes()).log.slice(1)] }); refresh(); return; }
   r.state = id === 'fastapi' && W.stage === 'stopped' ? 'stopped' : 'done';
   r.log.push(r.state === 'stopped' ? ['Now', STOP_LOG(), 'bad'] : ['Now', 'Found nothing new, so nothing was written.']);
   refresh();
@@ -3094,6 +3144,9 @@ async function retry() {
 async function approve() {
   if (W.appr !== 'waiting') return;
   if (W.user !== 'bob') { toast('You can’t approve your own work. Another Approver has to approve it.'); return; }
+  /* ADR 0067, item 6: the live check runs as the Approver presses Approve. If it doesn't fit, the yes isn't taken and the request stays open. */
+  if (lcOn()) { W.lcRefuse = lcRes(); refresh(); return; }
+  W.lcRefuse = '';
   W.appr = 'approved';
   W.apprUI = null;
   W.stage = 'writing';
@@ -5092,6 +5145,29 @@ Object.assign(TASKS, {
       await showPage('arun', false, 'chat');
     },
   },
+  lcheck: {
+    start: () => { LC = { mode: 'found', block: 'ours' }; press($('#lcSeg'), 'data-lc', 'found'); press($('#lcbSeg'), 'data-lcb', 'ours'); scene({}, true); },
+    async run() {
+      await wait(600);
+      toast('Jira’s daily check ran. Jira project MOCK now needs Component on new tickets.');
+      await wait(2600);
+      setLC('found', 'n8n', 'alice');
+      await wait(1400);
+      await tap(vis('[data-lcchange]'));
+      await lcChange();
+      await wait(1800);
+      setLC('nofit', 'n8n', 'alice');
+      await wait(800);
+      await showPage(`lrun:lcSeed`, false, 'chat');
+      await wait(2000);
+      setLC('nofit', 'n8n', 'bob');
+      await wait(700);
+      await showPage('appr', false, 'chat');
+      await wait(1400);
+      await tap(vis('.approve'));
+      approve();
+    },
+  },
   syschg: {
     start: () => { SYSX = false; scene({}, true); },
     async run() {
@@ -5329,6 +5405,16 @@ const whoNow = () => $('#whoSeg [aria-pressed="true"]')?.dataset.u || 'alice';
 $('#speed').addEventListener('click', (e) => { const b = e.target.closest('button'); if (b) setSpeed(parseFloat(b.dataset.k)); });
 $('#tasks').addEventListener('click', (e) => { const b = e.target.closest('button'); if (b) playTask(b.dataset.t); });
 $('#whoSeg').addEventListener('click', (e) => { const b = e.target.closest('button'); if (b) { press($('#tasks'), 'data-t', ''); scene(whoWorld(b.dataset.u, true), true); } });
+function setLC(mode, block, u) {
+  LC = { mode, block: block || LC.block };
+  press($('#lcSeg'), 'data-lc', LC.mode);
+  press($('#lcbSeg'), 'data-lcb', LC.block);
+  scene(whoWorld(u || whoNow()), true);
+}
+$('#lcSeg').addEventListener('click', (e) => { const b = e.target.closest('button'); if (b) { press($('#tasks'), 'data-t', ''); setLC(b.dataset.lc); } });
+$('#lcbSeg').addEventListener('click', (e) => { const b = e.target.closest('button'); if (b) { press($('#tasks'), 'data-t', ''); setLC(LC.mode, b.dataset.lcb); } });
+press($('#lcSeg'), 'data-lc', 'fits');
+press($('#lcbSeg'), 'data-lcb', 'ours');
 $('#rmvSeg').addEventListener('click', (e) => { const b = e.target.closest('button'); if (b) { press($('#rmvSeg'), 'data-rmv', b.dataset.rmv); RMOVED = b.dataset.rmv === 'moved'; scene(whoWorld(whoNow()), true); } });
 $('#causeSeg').addEventListener('click', (e) => { const b = e.target.closest('button'); if (b) { press($('#causeSeg'), 'data-cause', b.dataset.cause); press($('#tasks'), 'data-t', ''); scene(whoWorld(whoNow()), true); } });
 $('#fixSeg').addEventListener('click', (e) => { const b = e.target.closest('button'); if (b) { FIXPLAN = b.dataset.fixplan; press($('#fixSeg'), 'data-fixplan', FIXPLAN); refresh(); } });
@@ -5338,7 +5424,7 @@ press($('#rmvSeg'), 'data-rmv', 'same');
 /* What the software finder says, for the Planner's card: one clear match, several, none, still looking, slow, or a trouble (25 Nov). */
 $('#finderSeg').addEventListener('click', (e) => { const b = e.target.closest('button'); if (!b) return; W.finder = b.dataset.finder; press($('#finderSeg'), 'data-finder', W.finder); $$('[data-parts]').forEach(patchParts); });
 press($('#finderSeg'), 'data-finder', 'one');
-$('#reset').addEventListener('click', () => { SYSX = false; RMOVED = false; press($('#rmvSeg'), 'data-rmv', 'same'); W.rd = ''; W.ar = ''; press($('#tasks'), 'data-t', ''); resetConn(); scene(whoWorld(whoNow()), true); });
+$('#reset').addEventListener('click', () => { SYSX = false; RMOVED = false; LC = { mode: 'fits', block: 'ours' }; press($('#lcSeg'), 'data-lc', 'fits'); press($('#lcbSeg'), 'data-lcb', 'ours'); press($('#rmvSeg'), 'data-rmv', 'same'); W.rd = ''; W.ar = ''; press($('#tasks'), 'data-t', ''); resetConn(); scene(whoWorld(whoNow()), true); });
 $('#composer').addEventListener('submit', (e) => {
   e.preventDefault();
   if (playing) return;
@@ -5393,6 +5479,8 @@ app.addEventListener('click', (e) => {
   if (pick('[data-topen]')) { closeTeams(); quiet(openView('appr')); return; }
   if (pick('[data-tclose-after]')) { const ok = pick('.approve'); closeTeams(); if (ok) quiet(approve()); else decline(); return; }
   if (pick('[data-focus-box]')) { cin.focus(); return; }
+  if (pick('[data-lcchange]')) { quiet(lcChange()); return; }
+  if (pick('[data-lcagain]')) { quiet(runNow(pick('[data-lcagain]').dataset.lcagain)); return; }
   if (pick('[data-newwf]')) { quiet(goHome().then(() => cin.focus())); return; }
   if (pick('[data-filter]')) { const [k, v] = pick('[data-filter]').dataset.filter.split('|'); W[k] = v; refresh(); return; }
   if (pick('[data-stab]')) { W.stab = +pick('[data-stab]').dataset.stab; renderPage(); $(`#stab${W.stab}`)?.focus(); return; }
