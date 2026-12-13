@@ -12,10 +12,10 @@ const passed = (n: number) => Array.from({ length: n }, () => one('happy_path', 
 
 describe('simulation words (ADR 0054, PR 7)', () => {
   it('says the practice run in one wording: how many cases passed, of how many', () => {
-    expect(practiceResult({ ...done, tried: 6, passed: 6, cases: passed(6), not_tried: [] })).toBe('Practice run: all 6 cases passed.')
-    expect(practiceResult({ ...done, tried: 1, passed: 1, cases: passed(1), not_tried: [] })).toBe('Practice run: the case passed.')
+    expect(practiceResult({ ...done, tried: 6, passed: 6, cases: passed(6), not_tried: [] })).toBe('Checked on practice copies: all 6 cases passed.')
+    expect(practiceResult({ ...done, tried: 1, passed: 1, cases: passed(1), not_tried: [] })).toBe('Checked on practice copies: the case passed.')
     const failed = [...passed(5), one('odd_data', 'failed')]
-    expect(practiceResult({ ...done, tried: 6, passed: 5, cases: failed, not_tried: [] })).toBe('Practice run: 1 of 6 cases failed.')
+    expect(practiceResult({ ...done, tried: 6, passed: 5, cases: failed, not_tried: [] })).toBe('Checked on practice copies: 1 of 6 cases failed.')
   })
 
   it('walk 12 Dec, 03b: leads with a step practice never ran, and counts the cases it couldn’t try', () => {
@@ -23,18 +23,18 @@ describe('simulation words (ADR 0054, PR 7)', () => {
     const why = 'Hacker News is read at a fixed address with no key, and no practice system stands in for it yet.'
     const cases = [one('happy_path', 'passed'), one('nothing_new', 'passed'), one('source_not_found', 'not_tried'), one('timeout', 'not_tried')]
     const hackerNews = { ...done, tried: 2, passed: 2, cases, not_tried: [{ block: 'Get top 5 stories', why }] }
-    expect(practiceResult(hackerNews)).toBe('Not every step was tried: “Get top 5 stories” never ran. Practice run: 2 of 4 cases passed, 2 not tried.')
+    expect(practiceResult(hackerNews)).toBe('Not every step was tried: “Get top 5 stories” never ran. Checked on practice copies: 2 of 4 cases passed, 2 not tried.')
     const two = { ...hackerNews, not_tried: [...hackerNews.not_tried, { block: 'Tell the team', why: 'No case reached it.' }] }
-    expect(practiceResult(two)).toBe('Not every step was tried: “Get top 5 stories” and “Tell the team” never ran. Practice run: 2 of 4 cases passed, 2 not tried.')
+    expect(practiceResult(two)).toBe('Not every step was tried: “Get top 5 stories” and “Tell the team” never ran. Checked on practice copies: 2 of 4 cases passed, 2 not tried.')
   })
 
   it('walk 12 Dec, 03e: a step no case reached leads, even when every case passed', () => {
     const jira = { ...done, tried: 4, passed: 4, cases: passed(4), not_tried: [{ block: 'Tell the team', why: 'No case reached it.' }] }
-    expect(practiceResult(jira)).toBe('Not every step was tried: “Tell the team” never ran. Practice run: all 4 cases passed.')
+    expect(practiceResult(jira)).toBe('Not every step was tried: “Tell the team” never ran. Checked on practice copies: all 4 cases passed.')
   })
 
   it('never counts a case no block could play: with none tried, it says so', () => {
-    expect(practiceResult({ ...done, tried: 0, passed: 0, cases: [one('timeout', 'not_tried')], not_tried: [] })).toBe('Practice run: no case could be tried.')
+    expect(practiceResult({ ...done, tried: 0, passed: 0, cases: [one('timeout', 'not_tried')], not_tried: [] })).toBe('Checked on practice copies: no case could be tried.')
   })
 
   it('has words only once there is a result', () => {

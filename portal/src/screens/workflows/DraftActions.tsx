@@ -1,105 +1,110 @@
 import { useId, useState, type ReactNode } from 'react'
-import { useErrorWords } from '../../api/context'
-import { pressOnce, useLatch } from '../../api/latch'
-import { useDeployDrafted, useDeployPlanner, useDrafted, usePlannerDeploy } from '../../api/draftedQueries'
+import { useDeployDrafted, useDeployPlanner, useDrafted, usePlannerDeploy, useRefine, useSimulateAgain } from '../../api/draftedQueries'
 import type { UseCaseView } from '../../api/types'
 import { useUseCaseSimulateAgain, useUseCaseSimulation } from '../../api/workflowQueries'
-import { Button, ButtonLink } from '../../ui/Button'
-import { EditInN8n, InN8nActions, TestRunDrafted } from '../drafted/DraftedCard'
-import { DEPLOY_TO_LIVE, deployWords, draftedPath, IN_N8N_WORDS, newerRevisionWords, OPEN_THE_DRAFT, TEST_RUN } from '../drafted/drafted'
+import { useNavigate } from 'react-router'
+import type { MenuItem } from '../../ui/ActionMenu'
+import { ButtonLink } from '../../ui/Button'
+import { EditInN8n, InN8nActions } from '../drafted/DraftedCard'
+import { deployWords, draftedPath, IN_N8N_WORDS, newerRevisionWords, OPEN_THE_DRAFT } from '../drafted/drafted'
+import { useSend } from '../drafted/SendDraft'
+import { CHECK_AGAIN } from '../drafted/send'
+import { changePath } from '../home/edit'
 import { TestAgainButton } from '../home/HomeItem'
 import type { Viewer } from './workflow'
 import styles from './Workflows.module.css'
 
-const DRAFT_WORDS = 'A draft. Deploy to live runs a test run first, which writes nothing.'
+const DRAFT_WORDS = 'A draft. It is checked before it goes live, and the check writes nothing.'
 /**
- * Once its deploy's test run didn't pass, an Operator may test-run the draft again for a while (ADR 0061, amended 6 Dec 2026), and the
- * page says so. When the platform says Test run would make no run, its words say why, and Deploy to live tests it again.
+ * Once its deploy's check on the real systems didn't pass, an Operator may check the draft again for a while (ADR 0061, amended 6
+ * Dec 2026), and the page says so. When the platform says Check again would make no run, its words say why, and sending checks it again.
  */
-export const AFTER_A_FAILED_TEST = 'Open the run to see why. Test run tries it again and writes nothing.'
-
-/**
- * I6 (ADR 0061, amended 9 Dec 2026): Test run on a Planner layout tries its practice cases again, in the sandbox n8n only, as a drafted
- * workflow's does (`TestRunDrafted`). Nothing unless the platform says this person can start one now, so it is never shown dead.
- */
-function TestRunLayout({ useCaseId, describedBy, onProblem }: { useCaseId: string; describedBy: string; onProblem: (problem: string | null) => void }) {
-  const tried = useUseCaseSimulation(useCaseId).data
-  const again = useUseCaseSimulateAgain(useCaseId)
-  const latch = useLatch()
-  const words = useErrorWords()
-  if (tried?.simulation?.state !== 'done' || !tried.simulation.can_try_again) return null
-  return (
-    <Button
-      loading={again.isPending}
-      aria-describedby={describedBy}
-      onClick={() => pressOnce(latch, (outcome) => again.mutate(tried.version, outcome), { onSuccess: () => onProblem(null), onError: (error) => onProblem(words(error)) })}
-    >
-      {TEST_RUN}
-    </Button>
-  )
-}
+export const AFTER_A_FAILED_TEST = 'Open the run to see why. Check again tries it again and writes nothing.'
 
 interface Draft {
-  /** The one sentence on where the draft stands: what Deploy to live does, or where its deploy stands. */
+  /** The one sentence on where the draft stands: the check's line, what sending does, or where its deploy stands. */
   readonly words: string
-  /** The id the words' paragraph carries, so Test run is described by them. */
+  /** The id the words' paragraph carries, so the button is described by them. */
   readonly wordsId: string
   readonly buttons: ReactNode
   readonly problem: ReactNode
+  /** Send anyway, or Deploy anyway, for the page's More menu, while a practice result stopped the press. */
+  readonly anyway: MenuItem | null
+  /** Whether the one button is Change, so More doesn't list it again. */
+  readonly changeIsButton: boolean
 }
 
 /**
- * A draft's own control: Deploy to live, the one way a draft goes live, and its test run, which Deploy to live runs first. Before that,
- * Test run tries its practice cases again, whenever the platform says it would start one (amended 9 Dec 2026). Once the deploy's test
- * run didn't pass, Test run beside it tries the draft again while the platform says the press would start a run (`test_run_refused`),
- * and Deploy to live stays the main button. Once such a test run passed, the platform's words say a pass puts nothing live
- * (`test_run_passed`) in place of the failed deploy's (ADR 0061, amended 6 Dec 2026). A Planner
- * layout's press and reason are its set-up card's, and a draft a drafted workflow set up, as one whose deploy's test run failed, has
- * its drafted workflow's, each from the same read as its card, so a draft that can't be deployed says why here in place of the button.
- * The workflow reads On only once the platform answers that it is on. A page puts the buttons in its title row and the words under the
- * sentence, and the panel puts all three together in DraftActions. Null for anyone but an Operator, and for a draft nothing in n8n can start.
+ * A draft's one button (ADR 0066, point 2): Send for approval, or Deploy to live while approval is off. A press tries the version on
+ * practice copies first when it hasn't been tried, then asks for the deploy approval or deploys, by the calls Deploy to live made
+ * before. The one line says what practice showed and nothing more. When a case failed, or nothing was tried, nothing is sent, and the
+ * button is Fix it (where a fix is offered), Try again or Change, with Send anyway in More. Once the deploy's check on the real
+ * systems didn't pass, the button is Check again, which runs it again with no new approval while the platform says it would (ADR 0061,
+ * amended 6 Dec 2026), and after that the draft is sent again. A Planner layout's press and reason are its set-up card's, and a draft a
+ * drafted workflow set up has its drafted workflow's, each from the same read as its card, so a draft that can't be sent says why here
+ * in place of the button. The workflow reads Live only once the platform answers that it is. A page puts the buttons in its title row
+ * and the words under the sentence, and the panel puts all three together in DraftActions. Null for anyone but an Operator, and for a
+ * draft nothing in n8n can start.
  *
- * W16h A1: an Operator with n8n access changes such a draft in the sandbox from here, with the card's own Edit in the sandbox, Done in
- * the sandbox and Stop editing. Done makes the draft's next revision, which this page doesn't draw, so the page then sends them to its
- * card, whose Deploy to live puts it into the same workflow.
+ * W16h A1: an Operator with n8n access changes such a draft in n8n from here, with the card's own Edit and Done buttons. Done makes
+ * the draft's next revision, which this page doesn't draw, so the page then sends them to its card.
  */
 export function useDraft(useCase: UseCaseView, viewer: Viewer): Draft | null {
-  const draftedId = useCase.state === 'draft' && viewer.operator ? (useCase.drafted_id ?? '') : ''
-  const drafted = useDrafted(draftedId).data
+  const isDraft = useCase.state === 'draft' && viewer.operator
+  const draftedId = isDraft ? (useCase.drafted_id ?? '') : ''
+  const draftedQuery = useDrafted(draftedId)
+  const drafted = draftedQuery.data
   const deployDrafted = useDeployDrafted(draftedId)
   const deployPlanner = useDeployPlanner(useCase.use_case_id)
-  const planner = usePlannerDeploy(useCase.use_case_id, useCase.state === 'draft' && viewer.operator && !useCase.drafted_id).data
-  const latch = useLatch()
-  const words = useErrorWords()
+  const refine = useRefine(draftedId)
+  const simulateDrafted = useSimulateAgain(draftedId)
+  const simulateLayout = useUseCaseSimulateAgain(useCase.use_case_id)
+  const planner = usePlannerDeploy(useCase.use_case_id, isDraft && !useCase.drafted_id).data
+  const layoutPractice = useUseCaseSimulation(isDraft && !useCase.drafted_id ? useCase.use_case_id : '')
+  const navigate = useNavigate()
   const [problem, setProblem] = useState<string | null>(null)
   const wordsId = useId()
+  const viaDrafted = Boolean(useCase.drafted_id)
+  const way = viaDrafted ? drafted : planner
+  const simulation = viaDrafted ? drafted?.simulation : layoutPractice.data?.simulation
+  const refinement = drafted?.refinement
+  const offered = viaDrafted && refinement?.state === 'offered' && refinement.can_start
+  const send = useSend({
+    simulation,
+    approvalOff: way?.approval_off === true,
+    start: !simulation?.can_try_again
+      ? null
+      : viaDrafted && drafted
+        ? () => simulateDrafted.mutateAsync(drafted.revision)
+        : layoutPractice.data
+          ? () => simulateLayout.mutateAsync(layoutPractice.data.version)
+          : null,
+    read: viaDrafted ? () => draftedQuery.refetch().then((read) => read.data?.simulation) : () => layoutPractice.refetch().then((read) => read.data?.simulation),
+    deploy: () =>
+      viaDrafted && drafted ? deployDrafted.mutateAsync({ revision: drafted.revision, digest: useCase.digest ?? null }) : deployPlanner.mutateAsync(useCase.digest ?? null),
+    fix: offered && drafted ? () => refine.mutateAsync(drafted.revision) : null,
+    change: () => void navigate(changePath(useCase.use_case_id)),
+    describedBy: wordsId,
+  })
   if (useCase.state !== 'draft' || !viewer.operator || useCase.start_refused) return null
-  const way = useCase.drafted_id ? drafted : planner
   const deployable = way?.can_deploy === true
   const failed = way?.deploy?.state === 'test_failed' && deployable
   const said = way ? deployWords(way) : ''
-  const deploying = deployDrafted.isPending || deployPlanner.isPending
-
-  const answers = { onSuccess: () => setProblem(null), onError: (error: unknown) => setProblem(words(error)) }
-  const goLive = () =>
-    drafted && useCase.drafted_id
-      ? pressOnce(latch, (outcome) => deployDrafted.mutate({ revision: drafted.revision, digest: useCase.digest ?? null }, outcome), answers)
-      : pressOnce(latch, (outcome) => deployPlanner.mutate(useCase.digest ?? null, outcome), answers)
 
   const refused = useCase.test_run_refused ?? null
   const passed = failed ? (useCase.test_run_passed ?? null) : null
-  const testAgain = failed && refused === null
+  const checkAgain = failed && refused === null
   const problems = (
-    problem ? (
+    problem || send.problem ? (
       <p className={styles['problem']} role="alert">
-        {problem}
+        {problem ?? send.problem}
       </p>
     ) : null
   )
-  if (drafted && useCase.drafted_id && drafted.state === 'draft' && drafted.in_n8n) {
-    return { words: IN_N8N_WORDS, wordsId, buttons: <InN8nActions view={drafted} onProblem={setProblem} />, problem: problems }
+  if (drafted && viaDrafted && drafted.state === 'draft' && drafted.in_n8n) {
+    return { words: IN_N8N_WORDS, wordsId, buttons: <InN8nActions view={drafted} onProblem={setProblem} />, problem: problems, anyway: null, changeIsButton: false }
   }
-  const moved = drafted && useCase.drafted_id ? (drafted.moved_revision ?? null) : null
+  const moved = drafted && viaDrafted ? (drafted.moved_revision ?? null) : null
   if (drafted && moved !== null && drafted.revision !== moved) {
     return {
       words: newerRevisionWords(drafted.revision),
@@ -110,32 +115,25 @@ export function useDraft(useCase: UseCaseView, viewer: Viewer): Draft | null {
         </ButtonLink>
       ),
       problem: problems,
+      anyway: null,
+      changeIsButton: false,
     }
   }
-  const edit = drafted && useCase.drafted_id && drafted.can_edit_in_n8n ? <EditInN8n view={drafted} onProblem={setProblem} /> : null
+  const edit = drafted && viaDrafted && drafted.can_edit_in_n8n ? <EditInN8n view={drafted} onProblem={setProblem} /> : null
+  const delivered = passed !== null && refused === null ? passed : failed ? `${said} ${refused ?? AFTER_A_FAILED_TEST}` : said
   return {
-    words: said === '' ? DRAFT_WORDS : passed !== null && refused === null ? passed : failed ? `${said} ${refused ?? AFTER_A_FAILED_TEST}` : said,
+    words: failed ? delivered : send.sent ? [send.line, said].filter(Boolean).join(' ') : (send.line ?? (said === '' ? DRAFT_WORDS : said)),
     wordsId,
     buttons:
       deployable || edit ? (
         <>
-          {deployable && testAgain ? <TestAgainButton useCaseId={useCase.use_case_id} label={TEST_RUN} primary={false} describedBy={wordsId} /> : null}
-          {deployable && !testAgain ? (
-            drafted && useCase.drafted_id ? (
-              <TestRunDrafted view={drafted} describedBy={wordsId} onProblem={setProblem} />
-            ) : (
-              <TestRunLayout useCaseId={useCase.use_case_id} describedBy={wordsId} onProblem={setProblem} />
-            )
-          ) : null}
           {edit}
-          {deployable ? (
-            <Button variant="primary" loading={deploying} onClick={goLive}>
-              {DEPLOY_TO_LIVE}
-            </Button>
-          ) : null}
+          {deployable ? checkAgain ? <TestAgainButton useCaseId={useCase.use_case_id} label={CHECK_AGAIN} primary describedBy={wordsId} /> : send.button : null}
         </>
       ) : null,
     problem: problems,
+    anyway: deployable && !checkAgain ? send.anyway : null,
+    changeIsButton: deployable && !checkAgain && send.changeIsButton,
   }
 }
 

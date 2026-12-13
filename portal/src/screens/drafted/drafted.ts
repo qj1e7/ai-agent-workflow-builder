@@ -100,8 +100,6 @@ export const OPEN_THE_DRAFT = 'Open the draft'
 export const inN8nByWords = (name: string): string => `${name} has it open in the sandbox.`
 
 export const EDIT_IN_SANDBOX = 'Edit in the sandbox'
-/** Tries a draft again and writes nothing: on practice systems before its deploy, and in the platform’s n8n once its deploy’s test run stopped (ADR 0061). */
-export const TEST_RUN = 'Test run'
 export const DONE_IN_SANDBOX = 'Done in the sandbox'
 export const STOP_EDITING = 'Stop editing'
 export const SURE_STOP_EDITING = 'Stop editing? What you changed in the sandbox isn’t kept.'
@@ -294,7 +292,7 @@ export const WHO_APPROVES_A_PROPOSAL = 'Who approves changes'
 /** What an Ask an Approver step after a proposal does, said once for the workflow page and the Approver's page (principle 7). */
 export const proposalRule = (): string =>
   `A run that proposes a change waits for that yes, and Approvers get a notice in Teams. A run that proposes nothing isn’t asked and skips the steps after Yes.`
-export const ON_PRACTICE_SYSTEMS = 'On practice systems'
+export const ON_PRACTICE_SYSTEMS = 'On practice copies'
 
 /** Who says yes on each run at the workflow's Ask an Approver step, as the workflow page says it, for the person who sent the draft. */
 export const askWho = (approvers: number, sentBy: string): string =>
@@ -306,7 +304,7 @@ export const APPROVAL_OFF_WORDS = 'Approval is off, so it goes live as soon as y
 const DRAFTING_NOW = 'It’s being drafted now.'
 const OPEN_FOR_EDITING = 'Open for editing in n8n.'
 export const DEPLOYING = 'It’s being deployed to live now.'
-const TEST_PASSED = 'The test run passed, so it’s on.'
+const TEST_PASSED = 'The check passed, so it’s live.'
 const DID_NOT_FINISH = 'It didn’t finish going live.'
 const NOT_TAKEN = 'n8n didn’t take it.'
 

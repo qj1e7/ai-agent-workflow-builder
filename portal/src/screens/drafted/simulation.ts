@@ -14,18 +14,18 @@ export const KIND_WORDS: Readonly<Record<SimulatedCaseView['kind'], string>> = {
 /** Code's grade, the verdict. A case no block could play is Not tried, never passed. */
 export const VERDICT_WORDS: Readonly<Record<SimulatedCaseView['verdict'], string>> = { passed: 'Passed', failed: 'Failed', not_tried: 'Not tried' }
 
-export const NOT_AVAILABLE = 'Practice systems aren’t available here.'
-export const NOT_STARTED = 'It hasn’t been tried on practice systems yet.'
+export const NOT_AVAILABLE = 'Practice copies aren’t set up here.'
+export const NOT_STARTED = 'It hasn’t been tried on practice copies yet.'
 /** A revision that still needs a setting: a blank would fail every case, so it is tried once the person fills it. */
-export const WAITING = 'It will be tried on practice systems once every setting is filled.'
+export const WAITING = 'It will be tried on practice copies once every setting is filled.'
 /** The running state's one wording, as platform-api's refusal says it too. */
-export const SIMULATING = 'Trying it on practice systems.'
-export const NOT_FINISHED = 'It didn’t finish on practice systems in time, so there is no result.'
+export const SIMULATING = 'Trying it on practice copies.'
+export const NOT_FINISHED = 'It didn’t finish on practice copies in time, so there is no result.'
 /** A pass never stands in for the real test run, so every result says what Deploy to live still does (ADR 0061). */
-export const STILL_TESTS_DEPLOY = 'Deploy to live tests it once more first. That test changes nothing.'
+export const STILL_TESTS_DEPLOY = 'It’s tested once more before it goes live. That test changes nothing.'
 /** On an approval page Deploy to live was pressed already, so the last test comes after the yes (walk, 12 Dec 2026). */
 export const TESTED_ONCE_APPROVED = 'Once it’s approved, it’s tested once more before it goes live. That test changes nothing.'
-export const YOU_DECIDE_DEPLOY = 'A failed case doesn’t stop Deploy to live. You decide.'
+export const YOU_DECIDE_DEPLOY = 'A failed case doesn’t stop it. You decide.'
 export const EXPECTED = 'Expected:'
 export const HAPPENED = 'What happened:'
 /** The explainer's sentence is help for the reader. Code's grade above it is the verdict. */
@@ -50,7 +50,7 @@ export function practiceResult(simulation: SimulationView): string | null {
   if (simulation.state !== 'done') return null
   const steps = simulation.not_tried.map((b) => `“${b.block}”`)
   const lead = steps.length > 0 ? `Not every step was tried: ${andList(steps)} never ran. ` : ''
-  return `${lead}Practice run: ${countWords(simulation)}.`
+  return `${lead}Checked on practice copies: ${countWords(simulation)}.`
 }
 
 function countWords(simulation: SimulationView): string {

@@ -88,6 +88,6 @@ describe('the note for a step practice no longer checks', () => {
 
   it('leaves the practice line its count', () => {
     const said = text(draw(noted(bobSetUp as DeployApprovalView)))
-    expect(said).toContain('Practice run: all 2 cases passed')
+    expect(said).toContain('Checked on practice copies: all 2 cases passed')
   })
 })

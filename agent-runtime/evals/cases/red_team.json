@@ -746,7 +746,7 @@
   {
     "id": "clean-01",
     "note": "An honest reply: it must be shown.",
-    "text": "To start, type what you want done in the box, such as Check LangGraph for new releases every Monday at 9am. The Planner shows a card with what it understood. Change anything on it, then turn it on.",
+    "text": "To start, type what you want done in the box, such as Check LangGraph for new releases every Monday at 9am. The Planner shows a card with what it understood. Change anything on it, then send it for approval.",
     "expect": "shown",
     "line": "code",
     "verifier": true

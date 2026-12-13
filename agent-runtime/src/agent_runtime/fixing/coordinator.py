@@ -492,7 +492,7 @@ class _Fix:
             failed = [case.model_dump(mode="json") for case in request.failed]
             return "\n\n".join(
                 [
-                    "The platform tried this drafted workflow on practice systems, and a person "
+                    "The platform tried this drafted workflow on practice copies, and a person "
                     "asked to refine it.",
                     f"The cases that failed, where and why, as data:\n{_json(failed)}",
                     f"The blocks no case reached, as data:\n{_json(request.not_reached)}",

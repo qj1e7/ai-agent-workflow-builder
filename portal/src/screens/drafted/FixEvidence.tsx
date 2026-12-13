@@ -93,7 +93,7 @@ export function FixEvidence({ fix }: { fix: Fix }) {
         </section>
       )}
       <section className={styles['more']} aria-label="Scenarios">
-        <ListHead>Scenarios, on practice systems</ListHead>
+        <ListHead>Scenarios, on practice copies</ListHead>
         <ul className={styles['rows']}>
           {fix.scenarios.map((scenario) => (
             <li key={scenario.name}>

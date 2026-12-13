@@ -325,12 +325,12 @@ CAPABILITIES: Final = (
     # the chat's What I can do card is unchanged.
     _not_yet(
         "workflows.simulate",
-        "Try each new workflow on practice systems before its test run",
+        "Try each new workflow on practice copies before it is sent",
         "none",
         None,
         None,
-        "try a workflow on practice systems before its test run",
-        "Practice systems aren’t set up here.",
+        "try a workflow on practice copies before it is sent",
+        "Practice copies aren’t set up here.",
     ),
     _ready(
         "watchlist.remove",

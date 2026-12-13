@@ -44,7 +44,7 @@ describe('the sandbox on the draft card', () => {
   it('built: says it has only practice keys, and offers Edit in the sandbox beside Deploy to live', () => {
     const html = card(BUILT)
     expect(text(html)).toContain('Built in the sandbox. It has only practice keys, which are fake logins, so nothing there reaches a real system.')
-    expect(buttons(html)).toEqual(['Ask for a change', 'Edit in the sandbox', 'Deploy to live', 'Discard'])
+    expect(buttons(html)).toEqual(['Ask for a change', 'Edit in the sandbox', 'Send for approval', 'Discard'])
   })
 
   it('read back from the sandbox reads like a built draft', () => {
@@ -67,7 +67,7 @@ describe('the sandbox on the draft card', () => {
     expect(text(html)).toContain('The sandbox refused it, even after I tried a fix. n8n said: “Could not find property option "every" for the block "Every Monday"”. Ask for a change and say what to do differently.')
     expect(text(html)).toContain('Ask for a change first')
     expect(buttons(html)).toContain('Ask for a change')
-    expect(buttons(html)).not.toContain('Deploy to live')
+    expect(buttons(html)).not.toContain('Send for approval')
   })
 
   it('refused before a fix was tried does not claim one', () => {
@@ -87,7 +87,7 @@ describe('the sandbox on the draft card', () => {
     expect(text(html)).toContain('The sandbox didn’t answer.')
     expect(text(html)).not.toContain(SANDBOX_DIDNT_ANSWER)
     expect(buttons(html)).toEqual(['Ask for a change', 'Try again', 'Discard'])
-    expect(buttons(html)).not.toContain('Deploy to live')
+    expect(buttons(html)).not.toContain('Send for approval')
   })
 
   it('no answer behind a question: the question comes first, as the platform says', () => {
@@ -99,7 +99,7 @@ describe('the sandbox on the draft card', () => {
   it('unavailable: says nothing about a sandbox and offers no sandbox button', () => {
     const html = card(unavailable as DraftedWorkflowView)
     expect(text(html)).not.toMatch(/sandbox/i)
-    expect(buttons(html)).toEqual(['Ask for a change', 'Deploy to live', 'Discard'])
+    expect(buttons(html)).toEqual(['Ask for a change', 'Send for approval', 'Discard'])
   })
 
   it('open: the person who opened it has the sandbox editor link, Done in the sandbox and Stop editing, and nothing else', () => {

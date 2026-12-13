@@ -1,11 +1,11 @@
-import { useEffect, useState, type ComponentProps, type ReactNode } from 'react'
-import { useErrorWords } from '../../api/context'
+import { useEffect, useRef, useState, type ComponentProps, type ReactNode } from 'react'
+import { useNavigate } from 'react-router'
 import { useDeployPlanner, usePlannerDeploy } from '../../api/draftedQueries'
-import { pressOnce, useLatch } from '../../api/latch'
 import { useUseCase } from '../../api/queries'
-import { useSetUp, type SetUp } from '../../api/workflowQueries'
+import { useSetUp, useUseCaseSimulateAgain, useUseCaseSimulation, type SetUp } from '../../api/workflowQueries'
 import type { PlannerDeployView, UseCaseView } from '../../api/types'
 import { AgentFace } from '../../ui/AgentFace'
+import { ActionMenu } from '../../ui/ActionMenu'
 import { Button } from '../../ui/Button'
 import { Card } from '../../ui/Card'
 import { Pill } from '../../ui/Pill'
@@ -13,7 +13,11 @@ import { IconCheck } from '../../ui/icons'
 import { motionAllowed } from '../../ui/motion'
 import { useShownInPanel } from '../../ui/sidePanel'
 import { CheckLines } from '../drafted/ChecksBeforeDeploy'
-import { DEPLOY_TO_LIVE, deployLines, deployWords, type DeployLine } from '../drafted/drafted'
+import { deployLines, deployWords, type DeployLine } from '../drafted/drafted'
+import { useSend } from '../drafted/SendDraft'
+import { CHECK_AGAIN } from '../drafted/send'
+import { changePath } from './edit'
+import { TestAgainButton } from './HomeItem'
 import { RunLine } from '../run/RunLine'
 import { emptyModel, stationsOf } from '../run/runModel'
 import { planOf } from '../run/useRunStory'
@@ -22,7 +26,6 @@ import { firstRunWhen } from '../workflows/times'
 import { RUN_NOW_ONLY, runsOnlyByHand } from '../workflows/workflow'
 import { UseCaseSimulation } from '../workflows/UseCaseSimulation'
 import { buildLine, buildStage, draftPill, LINE_STEP_MS, notesOf, replayAt, shownOf, type BuildStage, type Replay } from './build'
-import { useShowBesideOnWide } from './autoOpen'
 import { approvalStepParts, STEP_ASKED_NONE_WORDS, STEP_REMOVED_WORDS } from './approvalStep'
 import { useMainButton } from './primary'
 import { PartsList, type Part } from './PartsList'
@@ -72,7 +75,15 @@ export function useBuilt(useCaseId: string): Built {
   const planner = deploy.data
   const replay = useReplay(setUp)
   const unread = (read.isError && !useCase) || (deploy.isError && !planner) ? { retry: () => void Promise.all([read.refetch(), deploy.refetch()]) } : null
-  return { setUp, useCase, planner, unread, replay, stage: buildStage(replay.done, planner, useCase?.state), lines: planner ? deployLines(planner) : [] }
+  return {
+    setUp,
+    useCase,
+    planner,
+    unread,
+    replay,
+    stage: buildStage(replay.done, planner, useCase?.state),
+    lines: planner ? deployLines(planner) : [],
+  }
 }
 
 /** What follows the deploy's own words once it is on: when it first runs, or that it runs only when someone presses Run now. */
@@ -95,23 +106,28 @@ interface BuildingProps {
 
 /** One row for each write: the Ask an Approver step laid out before it, or its removal and the risk note. The layout is made, so there is no button here. */
 const stepParts = (steps: PlannerDeployView['approval_steps'], askedNoApproval: boolean): Part[] =>
-  approvalStepParts(steps.map((step, index) => ({ key: String(index), kept: step.kept, words: step.kept ? step.words : step.from_words || askedNoApproval ? STEP_ASKED_NONE_WORDS : STEP_REMOVED_WORDS })))
+  approvalStepParts(
+    steps.map((step, index) => ({
+      key: String(index),
+      kept: step.kept,
+      words: step.kept ? step.words : step.from_words || askedNoApproval ? STEP_ASKED_NONE_WORDS : STEP_REMOVED_WORDS,
+    })),
+  )
 
 /**
  * The set-up card once Set up made the workflow as a Draft the platform keeps. Its lines appear as the build log says the blocks
- * were added, then Deploy to live is its one button. A press goes to the platform, which moves it into n8n, runs the real test run
+ * were added, then Send for approval is its one button, or Deploy to live while approval is off (ADR 0066). A press goes to the platform, which moves it into n8n, runs the deploy's own check
  * (it writes nothing) and turns it on, after an Approver's yes while approval is on. The card only presses and then reads, and says
  * On only once the platform says the workflow is on.
  */
 export function Building({ useCaseId, title, parts, newAgents, draftKept, askedNoApproval = false }: BuildingProps) {
   const { setUp, useCase, planner, unread, replay, stage } = useBuilt(useCaseId)
   const beside = useShownInPanel({ kind: 'build', id: useCaseId })
-  useShowBesideOnWide({ kind: 'build', id: useCaseId })
   const [now] = useState(() => new Date())
-  const [problem, setProblem] = useState<string | null>(null)
   const deploy = useDeployPlanner(useCaseId)
-  const latch = useLatch()
-  const words = useErrorWords()
+  const practice = useUseCaseSimulation(useCaseId)
+  const simulateAgain = useUseCaseSimulateAgain(useCaseId)
+  const navigate = useNavigate()
   const main = useMainButton()
 
   const log = setUp?.created.build_log ?? []
@@ -124,47 +140,61 @@ export function Building({ useCaseId, title, parts, newAgents, draftKept, askedN
   const canDeploy = planner?.can_deploy === true
   // With no digest the platform checks no version, so the card waits until it knows the one it drew.
   const drawn = useCase?.digest ?? null
-  const press = (
-    <Button
-      variant={main}
-      loading={deploy.isPending}
-      disabled={drawn === null}
-      onClick={() => {
-        if (drawn !== null) pressOnce(latch, (outcome) => deploy.mutate(drawn, outcome), { onSuccess: () => setProblem(null), onError: (error) => setProblem(words(error)) })
-      }}
-    >
-      {DEPLOY_TO_LIVE}
-    </Button>
+  const simulation = practice.data?.simulation
+  const send = useSend({
+    simulation,
+    approvalOff: planner?.approval_off === true,
+    start: simulation?.can_try_again && practice.data ? () => simulateAgain.mutateAsync(practice.data.version) : null,
+    read: () => practice.refetch().then((read) => read.data?.simulation),
+    deploy: () => deploy.mutateAsync(drawn),
+    // A Planner layout of our blocks is never refined (ADR 0054, section 7), so a failed check offers Change.
+    fix: null,
+    change: () => void navigate(changePath(useCaseId)),
+    variant: main,
+    disabled: drawn === null,
+  })
+  // The deploy's own check on the real systems stopped: Check again, with no new approval, for 7 days (ADR 0061, amended 6 Dec 2026). After that the card is sent again.
+  const checkAgain = stage.kind === 'stopped' && useCase !== undefined && (useCase.test_run_refused ?? null) === null
+  const more = useRef<HTMLButtonElement>(null)
+  const press = checkAgain ? (
+    <TestAgainButton useCaseId={useCaseId} label={CHECK_AGAIN} primary={main === 'primary'} describedBy="" />
+  ) : send.anyway ? (
+    <>
+      {send.button}
+      <ActionMenu label="More" items={[send.anyway]} buttonRef={more} />
+    </>
+  ) : (
+    send.button
   )
 
   let status: ReactNode
   let actions: ReactNode
   switch (unread ? 'unread' : stage.kind) {
     case 'unread':
-      status = <span className={styles['bad']}>I couldn’t read the workflow just now, so Deploy to live waits.</span>
+      status = <span className={styles['bad']}>I couldn’t read the workflow just now, so it can’t be sent.</span>
       actions = <Button onClick={unread?.retry}>Try again</Button>
       break
     case 'laying_out':
       status = replay.lines.findLast((one) => one.kind === 'status')?.text ?? 'Starting…'
       break
     case 'ready':
-      status = said || (replay.lines.findLast((one) => one.kind === 'status')?.text ?? '')
+      status = send.line ?? (said || (replay.lines.findLast((one) => one.kind === 'status')?.text ?? ''))
       actions = canDeploy ? press : undefined
       break
     case 'waiting':
-      status = said
+      status = [send.line, said].filter(Boolean).join(' ')
       break
     case 'deploying':
       status = (
         <>
           <AgentFace id="tester" display="Tester" size={20} state="working" />
-          {said}
+          {[send.line, said].filter(Boolean).join(' ')}
         </>
       )
       break
     case 'stopped':
     case 'declined':
-      status = <span className={styles['bad']}>{said}</span>
+      status = <span className={styles['bad']}>{send.line ?? said}</span>
       actions = canDeploy ? press : undefined
       break
     case 'on':
@@ -192,9 +222,9 @@ export function Building({ useCaseId, title, parts, newAgents, draftKept, askedN
       <UseCaseSimulation useCaseId={useCaseId} closing="deploy" />
       {newAgents.length > 0 ? <p className="muted">{newAgents.length === 1 ? `The ${newAgents[0] ?? ''} is saved under How it works, in Settings.` : `${newAgents.join(' and ')} are saved under How it works, in Settings.`}</p> : null}
       {draftKept ? <p className="muted">{KEPT_DRAFT_STILL_SAVED}</p> : null}
-      {problem ? (
+      {send.problem ? (
         <p className={styles['problem']} role="alert">
-          {problem}
+          {send.problem}
         </p>
       ) : null}
     </Card>

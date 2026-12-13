@@ -1,0 +1,122 @@
+import { useRef, useState, type ReactNode } from 'react'
+import { useErrorWords } from '../../api/context'
+import type { SimulationView } from '../../api/types'
+import { Button } from '../../ui/Button'
+import type { MenuItem } from '../../ui/ActionMenu'
+import { anywayWord, CHANGE, checkOf, CHECKING, FIX_IT, sendWord, sentLine, stopButton, trySend, TRY_AGAIN } from './send'
+
+export interface SendWay {
+  readonly simulation: SimulationView | null | undefined
+  /** The approval switch: while it is off the one button deploys, and the line says it went live. */
+  readonly approvalOff: boolean
+  readonly start: (() => Promise<unknown>) | null
+  readonly read: () => Promise<SimulationView | null | undefined>
+  /** Asks for the deploy approval, or deploys with approval off, by the calls Deploy to live makes. */
+  readonly deploy: () => Promise<unknown>
+  /** A fix this draft is offered, or null: Fix it for me on a change, Refine it on a drafted workflow. Null shows Change instead. */
+  readonly fix: (() => Promise<unknown>) | null
+  /** Null where nothing can be changed from here, so no dead button is drawn. */
+  readonly change: (() => void) | null
+  readonly variant?: 'primary' | 'secondary'
+  /** The one button waits, as the set-up card does until it knows the version it drew. */
+  readonly disabled?: boolean
+  readonly describedBy?: string
+}
+
+export interface Send {
+  /** The one line: Checking..., what practice showed once sent, or why nothing was sent. Null when there is nothing to say. */
+  readonly line: string | null
+  readonly working: boolean
+  /** The press sent it, so the platform's own words about where it stands follow the line. */
+  readonly sent: boolean
+  readonly button: ReactNode
+  /** Send anyway, or Deploy anyway, for a menu. Only while a practice result stopped the press. */
+  readonly anyway: MenuItem | null
+  readonly problem: string | null
+  /** True while the one button is Change, so a page's More doesn't list it twice. */
+  readonly changeIsButton: boolean
+  /** True while the one button is Fix it, so the draft's own Fix it section doesn't draw a second. */
+  readonly fixIsButton: boolean
+}
+
+/**
+ * A draft's one button and its one line (ADR 0066, point 2). Send for approval, or Deploy to live with approval off, tries the
+ * version on practice copies first when it hasn't been tried. A failed case, or practice that gave no answer, sends nothing: the
+ * button is then Fix it where a fix is offered, Try again when nothing was tried, else Change, and Send anyway sits in More.
+ */
+export function useSend(way: SendWay): Send {
+  const words = useErrorWords()
+  const [phase, setPhase] = useState<'idle' | 'checking' | 'sending' | 'fixing'>('idle')
+  const [sent, setSent] = useState<string | null>(null)
+  const [problem, setProblem] = useState<string | null>(null)
+  // One press at a time, even two in one tick, before the phase draws.
+  const busy = useRef(false)
+  const check = checkOf(way.simulation)
+
+  const run = (task: () => Promise<void>, next: 'sending' | 'fixing') => {
+    if (busy.current) return
+    busy.current = true
+    setProblem(null)
+    setPhase(next)
+    task()
+      .catch((error: unknown) => setProblem(words(error)))
+      .finally(() => {
+        busy.current = false
+        setPhase('idle')
+      })
+  }
+  const press = (anyway: boolean) =>
+    way.disabled === true
+      ? undefined
+      : run(async () => {
+          const result = await trySend({ simulation: way.simulation, start: way.start, read: way.read, deploy: way.deploy, anyway, onChecking: () => setPhase('checking') })
+          setSent(result.sent ? sentLine(result.check, { approvalOff: way.approvalOff, anyway, live: result.live }) : null)
+        }, 'sending')
+
+  const stopped = check?.stops === true && sent === null
+  const kind = check && stopped ? stopButton(check, { fixOffered: way.fix !== null, canTryAgain: way.start !== null || way.simulation?.can_try_again === true }) : null
+  const variant = way.variant ?? 'primary'
+  const common = { variant, ...(way.describedBy ? { 'aria-describedby': way.describedBy } : {}) }
+
+  let button: ReactNode = null
+  if (sent === null) {
+    if (kind === 'fix' && way.fix) {
+      const fix = way.fix
+      button = (
+        <Button {...common} loading={phase === 'fixing'} onClick={() => run(async () => void (await fix()), 'fixing')}>
+          {FIX_IT}
+        </Button>
+      )
+    } else if (kind === 'change') {
+      const change = way.change
+      button = change ? (
+        <Button {...common} onClick={change}>
+          {CHANGE}
+        </Button>
+      ) : null
+    } else if (kind === 'again') {
+      button = (
+        <Button {...common} loading={phase !== 'idle'} onClick={() => press(false)}>
+          {TRY_AGAIN}
+        </Button>
+      )
+    } else {
+      button = (
+        <Button {...common} loading={phase !== 'idle'} disabled={way.disabled === true} onClick={() => press(false)}>
+          {sendWord(way.approvalOff)}
+        </Button>
+      )
+    }
+  }
+  const line = phase === 'checking' ? CHECKING : sent !== null ? sent : stopped ? check.line : null
+  return {
+    line,
+    working: phase !== 'idle',
+    sent: sent !== null,
+    button,
+    anyway: stopped ? { key: 'anyway', label: anywayWord(way.approvalOff), onSelect: () => press(true) } : null,
+    problem,
+    changeIsButton: kind === 'change' && way.change !== null,
+    fixIsButton: kind === 'fix',
+  }
+}

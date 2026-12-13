@@ -192,8 +192,8 @@ describe('the deploy line, a function of the deploy, the switch and the card', (
   })
 
   it('names who approved a deploy that is on, with the way to the workflow, and says so when approval was off', () => {
-    expect(lines(deployed)).toEqual([{ tone: 'ok', words: 'Approved by Bob, and deployed to live. The test run passed, so it’s on.', useCaseId: 'uc_01JDRAFTRELEASE' }])
-    expect(words(deployedOff)).toEqual(['Deployed to live with approval off. The test run passed, so it’s on.'])
+    expect(lines(deployed)).toEqual([{ tone: 'ok', words: 'Approved by Bob, and deployed to live. The check passed, so it’s live.', useCaseId: 'uc_01JDRAFTRELEASE' }])
+    expect(words(deployedOff)).toEqual(['Deployed to live with approval off. The check passed, so it’s live.'])
   })
 
   it('says why a deploy that did not go live never went live, and that a new workflow has nothing to stay as', () => {

@@ -236,7 +236,7 @@ describe('How to start, from the registry', () => {
     expect(startSteps(CAPS)).toEqual([
       'Tell me what should run by itself, in your own words, like “Keep track of the LangGraph version”.',
       'Check the card I make, and change anything I guessed.',
-      'Press Deploy to live. I do a test run, which writes nothing, and turn it on if the test passes.',
+      'Press Send for approval. I check it first, which writes nothing, and ask an Approver to say yes.',
       'Where an Ask an Approver step comes before a write, the write waits for an Approver on each run. Without one, it is made with no approval. Approvers get a notice in Teams and decide in the Portal.',
     ])
   })
@@ -292,7 +292,7 @@ describe('Check my workflows about the one workflow they have', () => {
     ({ name: PLANTED, state: 'on', last_run: null, next_run_at: null, schedule: null, ...fields }) as unknown as UseCaseView
 
   it('says plainly whether it is on and that it hasn’t run yet, with the name quoted as data', () => {
-    expect(oneWorkflowSay(one({}), NOW, nameOf)).toBe(`“${PLANTED}” is on. It hasn’t run yet. Runs only when you press Run now.`)
+    expect(oneWorkflowSay(one({}), NOW, nameOf)).toBe(`“${PLANTED}” is live. It hasn’t run yet. Runs only when you press Run now.`)
   })
 
   it('gives a draft with no schedule no next run, and no Run now it can’t have', () => {
@@ -302,7 +302,7 @@ describe('Check my workflows about the one workflow they have', () => {
   it('says when it runs next, in the panel’s own Next run words', () => {
     const schedule = { day: 'saturday', at: '09:00', time_zone: null, held: false } as unknown as UseCaseView['schedule']
     const said = oneWorkflowSay(one({ schedule, next_run_at: '2026-11-21T01:00:00Z' }), NOW, nameOf)
-    expect(said).toMatch(/^“.+” is on\. It hasn’t run yet\. Next run: .+\.$/)
+    expect(said).toMatch(/^“.+” is live\. It hasn’t run yet\. Next run: .+\.$/)
     expect(said).not.toContain('Not scheduled')
   })
 

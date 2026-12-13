@@ -136,7 +136,7 @@ def refine_ask(request: FixDraftRequest, facts: DrafterFacts) -> str:
     failed = [result.model_dump(exclude={"verdict", "ran"}) for result in request.failed]
     sections = [
         f"The team's facts, as data:\n{facts.model_dump_json(exclude_defaults=True) or '{}'}",
-        "The current plan, as data. The platform tried it on practice systems, and scenarios "
+        "The current plan, as data. The platform tried it on practice copies, and scenarios "
         "failed. Change only a place, a field the run reads, a condition or words people see, "
         "and only as much as the scenarios need. A new expression holds only plain words and "
         "the item's own fields, as ={{ 'New release ' + $json.release.tag }}. Leave each "

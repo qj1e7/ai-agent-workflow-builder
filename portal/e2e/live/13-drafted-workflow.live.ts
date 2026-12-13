@@ -28,7 +28,7 @@ test.describe('Drafted workflow', () => {
     if (useCaseId !== null) await backend.delete('alice', `/api/v1/use-cases/${useCaseId}`, [200, 404])
   })
 
-  test('DRAFTED-flow: Alice presses Deploy to live, Bob presses Approve and deploy from Needs you, and the card says it is on', async ({ browser, backend }, info) => {
+  test('DRAFTED-flow: Alice presses Send for approval, Bob presses Approve and deploy from Needs you, and the card says it is on', async ({ browser, backend }, info) => {
     const aliceContext = await devContext(browser, 'alice', { reducedMotion: true })
     const alice = await aliceContext.newPage()
     const watchAlice = watchPage(alice)
@@ -42,10 +42,10 @@ test.describe('Drafted workflow', () => {
     await expect(card.getByText('Start from the Portal'), 'the step line leaves the Portal start out').toHaveCount(0)
     const name = (await card.getByRole('heading', { level: 3 }).innerText()).trim()
     await expect(card.getByText('Who approves “Make the ticket” on each run?'), 'the card asks what it still needs').toBeVisible()
-    await expect(card.getByRole('button', { name: 'Deploy to live' }), 'Deploy to live stays off until nothing is needed').toHaveCount(0)
+    await expect(card.getByRole('button', { name: 'Send for approval' }), 'Send for approval stays off until nothing is needed').toHaveCount(0)
     await card.getByRole('button', { name: 'Any Approver on the team' }).click()
     await expect(card.getByText('Who approves “Make the ticket” on each run?')).toHaveCount(0)
-    await expect(card.getByRole('button', { name: 'Deploy to live' })).toBeVisible()
+    await expect(card.getByRole('button', { name: 'Send for approval' })).toBeVisible()
     await expect(card.getByRole('button', { name: 'Turn on' }), 'one button, no separate Turn on').toHaveCount(0)
     await expect(card.getByRole('button', { name: 'Ask for a change' })).toBeVisible()
     await expectAccessible(alice, path.join(OUT, 'axe'), 'drafted-card')
@@ -54,9 +54,9 @@ test.describe('Drafted workflow', () => {
     const setUpPosts = async () => (await backend.teamsMessages()).filter((message) => message.link.startsWith('/deploy-approvals/'))
     const postedBefore = new Set((await setUpPosts()).map((message) => message.id))
     const postedNow = async () => (await setUpPosts()).find((message) => !postedBefore.has(message.id))
-    await card.getByRole('button', { name: 'Deploy to live' }).click()
-    await expect(card.getByText('Waiting for an Approver. You can’t approve your own draft.'), 'Deploy to live asks an Approver first').toBeVisible({ timeout: 20_000 })
-    await expect(card.getByRole('button', { name: 'Deploy to live' })).toHaveCount(0)
+    await card.getByRole('button', { name: 'Send for approval' }).click()
+    await expect(card.getByText('Waiting for an Approver. You can’t approve your own draft.'), 'Send for approval asks an Approver first').toBeVisible({ timeout: 20_000 })
+    await expect(card.getByRole('button', { name: 'Send for approval' })).toHaveCount(0)
     await shot(alice, info, 'drafted-waiting')
 
     // The platform posts the request in Teams as a job of its own, so it can land a moment after the card says it waits.
@@ -103,13 +103,13 @@ test.describe('Drafted workflow', () => {
     await expectAccessible(bob, path.join(OUT, 'axe'), 'deploy-approval-bob')
     await shot(bob, info, 'deploy-approval-bob')
     await bob.getByRole('button', { name: 'Approve and deploy', exact: true }).click()
-    await expect(bob.getByText('Approved by Bob, and deployed to live. The test run passed, so it’s on.'), 'the page says where the deploy stands').toBeVisible({ timeout: 90_000 })
+    await expect(bob.getByText('Approved by Bob, and deployed to live. The check passed, so it’s live.'), 'the page says where the deploy stands').toBeVisible({ timeout: 90_000 })
     const open = bob.getByRole('link', { name: 'Open it' })
     const href = await open.getAttribute('href')
     useCaseId = href?.split('/').at(-1) ?? null
     await shot(bob, info, 'deploy-approval-approved')
 
-    await expect(card.getByText('Approved by Bob, and deployed to live. The test run passed, so it’s on.'), 'the same card says who approved it').toBeVisible({ timeout: 30_000 })
+    await expect(card.getByText('Approved by Bob, and deployed to live. The check passed, so it’s live.'), 'the same card says who approved it').toBeVisible({ timeout: 30_000 })
     await expect(answer.locator('[data-draft-pill]').last(), 'the test run passed, so it is live').toHaveText('Live', { timeout: 90_000 })
     await shot(alice, info, 'drafted-on')
 
@@ -135,7 +135,7 @@ test.describe('Drafted workflow', () => {
     const card = answer.locator('section', { has: alice.locator('[data-draft-pill]') })
     await expect(card.locator('[data-draft-pill]')).toHaveText('Draft', { timeout: 90_000 })
     await expect(card.getByText('Mondays, at what time?'), 'the words name no time, so it asks for one first').toBeVisible()
-    await expect(card.getByRole('button', { name: 'Deploy to live' })).toHaveCount(0)
+    await expect(card.getByRole('button', { name: 'Send for approval' })).toHaveCount(0)
     await shot(alice, info, 'drafted-question-time')
 
     await card.getByRole('button', { name: 'Type a time' }).click()
@@ -149,7 +149,7 @@ test.describe('Drafted workflow', () => {
     await expect(card.getByText('Mondays, at what time?')).toHaveCount(0)
     await expect(card.getByText('Who approves “Make the ticket” on each run?'), 'the next question comes up').toBeVisible()
     await card.getByRole('button', { name: 'Any Approver on the team' }).click()
-    await expect(card.getByRole('button', { name: 'Deploy to live' })).toBeVisible()
+    await expect(card.getByRole('button', { name: 'Send for approval' })).toBeVisible()
     await expectAccessible(alice, path.join(OUT, 'axe'), 'drafted-card-answered')
     await shot(alice, info, 'drafted-question-answered')
 

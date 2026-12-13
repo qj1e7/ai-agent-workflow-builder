@@ -13,13 +13,14 @@ HOW_TO: Final = (
     "The Planner is the assistant in the box on Home. You tell it a task your team does again "
     "and again, and it turns it into a workflow on a set-up card for you to check.",
     "Each part of the card has a tick, a cross, or a question for you to answer.",
-    "An Operator can change any part of the card, then press Set up for a test run that writes "
-    "nothing.",
-    "If the test run passes, the Operator presses Turn it on.",
+    "An Operator can change any part of the card, then press Set up, which makes the workflow "
+    "without putting it live.",
+    "Before it is live, the workflow has one button, Send for approval. It checks the workflow "
+    "first, then asks an Approver.",
     "A card you leave stays as a draft by itself. It shows on Workflows marked Draft, and "
     "opening it brings the card back to the chat.",
-    "A workflow goes live only through Deploy to live. With approval on, an Approver who didn't "
-    "make it approves it first.",
+    "A workflow goes live only through Send for approval, which asks an Approver who didn't "
+    "make it. While approval is off, the button reads Deploy to live.",
     "A run waits for an Approver only at an Ask an Approver step. The card puts one before each "
     "write unless you ask for none.",
     "An Approver never approves their own work, and only an Approver turns approval off or on, in "

@@ -76,7 +76,7 @@ describe('the drafted workflow card', () => {
     expect(buttons(html)).toEqual([])
   })
 
-  it('reads like any draft: its steps, In short, what was added, and one main button, Deploy to live, leaving Start from the Portal out', () => {
+  it('reads like any draft: its steps, In short, what was added, and one main button, Send for approval, leaving Start from the Portal out', () => {
     const html = card(ready as DraftedWorkflowView)
     const words = text(html)
     expect(words).toContain('Release check')
@@ -85,8 +85,8 @@ describe('the drafted workflow card', () => {
     expect(words).not.toContain('Start from the Portal')
     expect(html).toContain('data-in-short')
     expect(words).toMatch(/Added \d+ things? every workflow needs\./)
-    expect(buttons(html)).toEqual(['Ask for a change', 'Edit in the sandbox', 'Deploy to live', 'Discard'])
-    for (const retired of ['Turn on', 'Send for approval', 'Try again', 'An Approver checks it once']) expect(words, retired).not.toContain(retired)
+    expect(buttons(html)).toEqual(['Ask for a change', 'Edit in the sandbox', 'Send for approval', 'Discard'])
+    for (const retired of ['Turn on', 'Try again', 'An Approver checks it once']) expect(words, retired).not.toContain(retired)
   })
 
   it('wraps its step line onto more rows in a narrow card, so nothing scrolls sideways (team lead, 11 Dec 2026)', () => {
@@ -96,7 +96,7 @@ describe('the drafted workflow card', () => {
   it('puts the reason where Deploy to live would be when it cannot be pressed, never a dead button', () => {
     const html = card(question as DraftedWorkflowView)
     expect(text(html)).toContain('Answer this question, then 1 more')
-    expect(buttons(html)).not.toContain('Deploy to live')
+    expect(buttons(html)).not.toContain('Send for approval')
     expect(buttons(html).slice(-2)).toEqual(['Edit in the sandbox', 'Discard'])
     expect(html).not.toContain('disabled')
   })
@@ -104,7 +104,8 @@ describe('the drafted workflow card', () => {
   it('says the approval is off beside Deploy to live while the switch is off', () => {
     const html = card(approvalOff as DraftedWorkflowView)
     expect(text(html)).toContain(OFF_WORDS)
-    expect(buttons(html)).toContain('Deploy to live')
+    expect(buttons(html), 'with approval off the one button deploys').toContain('Deploy to live')
+    expect(buttons(html)).not.toContain('Send for approval')
     expect(text(card(ready as DraftedWorkflowView))).not.toContain(OFF_WORDS)
   })
 
@@ -222,7 +223,7 @@ describe('the drafted workflow card', () => {
     const html = card(deploying as DraftedWorkflowView)
     expect(text(html)).toContain('Revision 2 Draft')
     expect(text(html)).toContain('being deployed to live now.')
-    expect(buttons(html)).not.toContain('Deploy to live')
+    expect(buttons(html)).not.toContain('Send for approval')
     expect(html).not.toContain('disabled')
   })
 
@@ -230,7 +231,7 @@ describe('the drafted workflow card', () => {
     const html = render(<DraftedCard draftedId={DEPLOYED.drafted_id} revision={DEPLOYED.card_revision} />, { view: DEPLOYED, useCase: LIVE })
     const words = text(html)
     expect(words).toContain('Revision 2 Live')
-    expect(words).toContain('Approved by Bob, and deployed to live. The test run passed, so it’s on.')
+    expect(words).toContain('Approved by Bob, and deployed to live. The check passed, so it’s live.')
     expect(buttons(html)).toEqual(['Open it'])
     expect(html).toContain('href="/workflows/uc_01JDRAFTRELEASE"')
   })
@@ -243,7 +244,7 @@ describe('the drafted workflow card', () => {
   it('says it went live with approval off, and names no Approver', () => {
     const view = deployedOff as DraftedWorkflowView
     const words = text(render(<DraftedCard draftedId={view.drafted_id} revision={view.card_revision} />, { view, useCase: LIVE }))
-    expect(words).toContain('Deployed to live with approval off. The test run passed, so it’s on.')
+    expect(words).toContain('Deployed to live with approval off. The check passed, so it’s live.')
     expect(words).not.toContain('Approved by')
   })
 
@@ -251,8 +252,8 @@ describe('the drafted workflow card', () => {
     const html = card(testFailed as DraftedWorkflowView)
     expect(text(html)).toContain('The test run stopped, so it never went live.')
     expect(text(html)).not.toContain('The workflow stays as it was.')
-    expect(buttons(html), 'no Discard once a deploy moved it: Delete on its page removes it (W16h A1)').toEqual(['Ask for a change', 'Deploy to live'])
-    expect(buttons(card({ ...(testFailed as DraftedWorkflowView), can_edit_in_n8n: true }))).toEqual(['Ask for a change', 'Edit in the sandbox', 'Deploy to live'])
+    expect(buttons(html), 'no Discard once a deploy moved it: Delete on its page removes it (W16h A1)').toEqual(['Ask for a change', 'Send for approval'])
+    expect(buttons(card({ ...(testFailed as DraftedWorkflowView), can_edit_in_n8n: true }))).toEqual(['Ask for a change', 'Edit in the sandbox', 'Send for approval'])
   })
 
   it('after n8n did not take it, it says so and the same button tries it again', () => {
@@ -260,7 +261,7 @@ describe('the drafted workflow card', () => {
     const stuck = { ...base, state: 'draft', can_deploy: true, why_not_deploy: null, deploy: { ...base.deploy!, stuck: true, words: 'n8n didn’t take it. Press Deploy to live to try again.' } } as DraftedWorkflowView
     const html = card(stuck)
     expect(text(html)).toContain('n8n didn’t take it. Press Deploy to live to try again.')
-    expect(buttons(html)).toContain('Deploy to live')
+    expect(buttons(html)).toContain('Send for approval')
     expect(buttons(html)).not.toContain('Try again')
   })
 
@@ -271,7 +272,7 @@ describe('the drafted workflow card', () => {
     expect(text(html)).toContain('Bob declined it: Wrong project or channel. Nothing went live.')
     expect(text(html), 'a never-live draft has nothing to stay as (W16h B5)').not.toContain('stays as it was')
     expect(buttons(html)).toEqual(buttons(card(ready as DraftedWorkflowView)))
-    expect(buttons(html)).toContain('Deploy to live')
+    expect(buttons(html)).toContain('Send for approval')
   })
 
   it('says a new revision cancelled the waiting approval', () => {
@@ -332,10 +333,10 @@ describe('a flag for a key the platform does not hold', () => {
 })
 
 /** The simulated fixture's result in the one practice wording: 6 cases, 1 failed and 1 not tried. */
-const SIMULATED_LEAD = 'Practice run: 1 of 6 cases failed, 1 not tried.'
+const SIMULATED_LEAD = 'Checked on practice copies: 1 of 6 cases failed, 1 not tried.'
 
 describe('the drafted card’s simulation (ADR 0054, PR 7)', () => {
-  const STILL_TESTS = 'Deploy to live tests it once more first. That test changes nothing.'
+  const STILL_TESTS = 'It’s tested once more before it goes live. That test changes nothing.'
 
   it('leads with the result, then what failed: code’s grade first and the AI’s note after it, as help', () => {
     const view = simulated as DraftedWorkflowView
@@ -348,13 +349,13 @@ describe('the drafted card’s simulation (ADR 0054, PR 7)', () => {
     expect(at('Failed Source can’t be found')).toBeLessThan(at(`Expected: ${failed.expected}`))
     expect(at(`Expected: ${failed.expected}`)).toBeLessThan(at(`What happened: ${failed.happened}`))
     expect(at(`What happened: ${failed.happened}`)).toBeLessThan(at(`The AI’s note: ${failed.note!}`))
-    expect(words).toContain('A failed case doesn’t stop Deploy to live. You decide.')
+    expect(words).toContain('A failed case doesn’t stop it. You decide.')
     expect(words).toContain(STILL_TESTS)
   })
 
   it('keeps the Deploy to live words off a card with no Deploy to live button, and the step line says nothing ran', () => {
     const html = card({ ...(ready as DraftedWorkflowView), can_deploy: false })
-    expect(buttons(html)).not.toContain('Deploy to live')
+    expect(buttons(html)).not.toContain('Send for approval')
     expect(text(html)).not.toContain(STILL_TESTS)
     expect(html).not.toContain('Not reached yet')
   })
@@ -374,33 +375,50 @@ describe('the drafted card’s simulation (ADR 0054, PR 7)', () => {
     const cases = view.simulation!.cases.filter((c) => c.verdict === 'passed')
     const sim = { ...view.simulation!, tried: cases.length, passed: cases.length, cases, not_tried: [{ block: 'Append to sheet', why }] }
     const words = text(card({ ...view, blocks, simulation: sim }))
-    expect(words).toContain(`Not every step was tried: “Append to sheet” never ran. Practice run: all ${String(cases.length)} cases passed.`)
+    expect(words).toContain(`Not every step was tried: “Append to sheet” never ran. Checked on practice copies: all ${String(cases.length)} cases passed.`)
     expect(words).toContain(`Practice didn’t run “Append to sheet”. ${why}`)
     expect(words).not.toMatch(/(tried|run)[^.]*(Call the API|Tidy the data|HTTP Request|Code)/)
   })
 
-  it('never blocks Deploy to live: a failed case leaves the same buttons as no simulation at all', () => {
-    expect(buttons(card(simulated as DraftedWorkflowView))).toEqual(buttons(card(ready as DraftedWorkflowView)))
-    expect(buttons(card(simulated as DraftedWorkflowView)).slice(-2)).toEqual(['Deploy to live', 'Discard'])
-  })
+  const PASSED = (): DraftedWorkflowView => {
+    const view = simulated as DraftedWorkflowView
+    const cases = view.simulation!.cases.filter((c) => c.verdict === 'passed')
+    return { ...view, simulation: { ...view.simulation!, tried: cases.length, passed: cases.length, cases, not_tried: [] } }
+  }
 
-  /** I6 (ADR 0061, amended 9 Dec 2026): a drafted workflow has no page before its first deploy, so its card holds Test run. */
-  describe('Test run on a fresh draft', () => {
-    const may = (can_try_again: boolean, changes: Partial<DraftedWorkflowView> = {}): DraftedWorkflowView => {
-      const view = simulated as DraftedWorkflowView
-      return { ...view, simulation: { ...view.simulation!, can_try_again }, ...changes }
-    }
-
-    it('stands beside Deploy to live, the one main button, once the practice try finished', () => {
-      const html = card(may(true))
-      expect(buttons(html).slice(-3)).toEqual(['Test run', 'Deploy to live', 'Discard'])
+  /** ADR 0066, point 2: a draft has one button. Test run is gone, and a practice result never blocks a deploy. */
+  describe('the one button', () => {
+    it('is Send for approval once every case passed and every step ran, the only main button, and there is no Test run', () => {
+      const html = card(PASSED())
+      expect(buttons(html).slice(-2)).toEqual(['Send for approval', 'Discard'])
+      expect(buttons(html)).not.toContain('Test run')
       expect(html.match(/class="[^"]*_primary_[^"]*"/g)?.length).toBe(1)
     })
 
-    it('is never shown dead: not while the platform would refuse it, while a try is going, or where the draft can’t be deployed yet', () => {
-      expect(buttons(card(may(false)))).not.toContain('Test run')
-      expect(buttons(card(simulating as DraftedWorkflowView))).not.toContain('Test run')
-      expect(buttons(card(may(true, { can_deploy: false, why_not_deploy: 'Fix 1 check first' })))).not.toContain('Test run')
+    it('is Change when a case failed and no fix is offered, with Send anyway in More and nothing sent, so a result never blocks a deploy', () => {
+      const html = card(simulated as DraftedWorkflowView)
+      expect(buttons(html)).toEqual(['Edit in the sandbox', 'Change', 'More', 'Discard'])
+      expect(buttons(html)).not.toContain('Send for approval')
+      expect(text(html)).toMatch(/Check failed at [^.]+\./)
+      expect(html.match(/class="[^"]*_primary_[^"]*"/g)?.length).toBe(1)
+    })
+
+    it('is Fix it, not Refine it, when a case failed and a fix is offered, and the section keeps its words', () => {
+      const view = { ...(simulated as DraftedWorkflowView), refinement: { state: 'offered' as const, said: 'A case failed. I can change the draft where it failed.', rounds: [], revision: null, ends_by: null, can_start: true } }
+      const html = card(view)
+      expect(buttons(html)).toEqual(['Ask for a change', 'Edit in the sandbox', 'Fix it', 'More', 'Discard'])
+      expect(buttons(html)).not.toContain(REFINE_IT)
+      expect(text(html)).toContain(REFINE_NEVER)
+    })
+
+    it('is Deploy to live, and More says Deploy anyway, while approval is off', () => {
+      expect(buttons(card({ ...PASSED(), approval_off: true })).slice(-2)).toEqual(['Deploy to live', 'Discard'])
+      expect(buttons(card({ ...(simulated as DraftedWorkflowView), approval_off: true }))).toContain('More')
+    })
+
+    it('is never shown dead: not while a try is going, or where the draft can’t be deployed yet', () => {
+      expect(buttons(card({ ...(simulating as DraftedWorkflowView) }))).not.toContain('Test run')
+      expect(buttons(card({ ...PASSED(), can_deploy: false, why_not_deploy: 'Fix 1 check first' }))).not.toContain('Send for approval')
     })
   })
 
@@ -408,21 +426,21 @@ describe('the drafted card’s simulation (ADR 0054, PR 7)', () => {
     const view = simulated as DraftedWorkflowView
     const sim = { ...view.simulation!, not_tried: [{ block: 'Post the notice', why: 'It calls a real address, so practice used a stand-in answer.' }] }
     const words = text(card({ ...view, simulation: sim }))
-    expect(words).toContain('Not every step was tried: “Post the notice” never ran. Practice run: 1 of 6 cases failed, 1 not tried.')
+    expect(words).toContain('Not every step was tried: “Post the notice” never ran. Checked on practice copies: 1 of 6 cases failed, 1 not tried.')
     expect(words).toContain('Practice didn’t run “Post the notice”. It calls a real address, so practice used a stand-in answer.')
     expect(words, 'MOCK is a Jira project key').not.toMatch(/[Ss]imulation|\bmock|[Pp]inned|Not tried in any case/)
   })
 
   it('says so while it runs, with each case’s time limit, and claims no result', () => {
     const words = text(card(simulating as DraftedWorkflowView))
-    expect(words).toContain('Trying it on practice systems. Each case can take up to 2 minutes.')
+    expect(words).toContain('Trying it on practice copies. Each case can take up to 2 minutes.')
     expect(words).not.toContain('passed')
     expect(words).not.toContain(STILL_TESTS)
   })
 
   it('says simulation isn’t available here where there is no simulation n8n, and claims no result', () => {
     const words = text(card(ready as DraftedWorkflowView))
-    expect(words).toContain('Practice systems aren’t available here.')
+    expect(words).toContain('Practice copies aren’t set up here.')
     expect(words).toContain(STILL_TESTS)
     expect(words).not.toContain('Tried')
     expect(words).not.toContain('Trying it')
@@ -430,10 +448,12 @@ describe('the drafted card’s simulation (ADR 0054, PR 7)', () => {
 
   it('says why nothing was tried, and offers Try again only to whoever can start it, never a dead button', () => {
     const view = simulated as DraftedWorkflowView
-    const notRun = { ...view.simulation!, state: 'not_run' as const, tried: 0, passed: 0, cases: [], said: 'The practice systems didn’t answer, so nothing was tried.', can_try_again: true }
+    const notRun = { ...view.simulation!, state: 'not_run' as const, tried: 0, passed: 0, cases: [], said: 'The practice copies didn’t answer, so nothing was tried.', can_try_again: true }
     const html = card({ ...view, simulation: notRun })
-    expect(text(html)).toContain('The practice systems didn’t answer, so nothing was tried.')
-    expect(buttons(html)).toContain('Try again')
+    expect(text(html)).toContain('The practice copies didn’t answer, so nothing was tried.')
+    expect(buttons(html), 'nothing was tried, so nothing is sent: Try again is the one button').toContain('Try again')
+    expect(buttons(html)).not.toContain('Send for approval')
+    expect(text(html)).toContain('The practice copies didn’t answer, so nothing was tried.')
     const bob = card({ ...view, simulation: { ...notRun, can_try_again: false } })
     expect(buttons(bob)).not.toContain('Try again')
     expect(bob).not.toContain('disabled')
@@ -442,25 +462,25 @@ describe('the drafted card’s simulation (ADR 0054, PR 7)', () => {
   it('never shows running past the limit: it says it didn’t finish, with Try again', () => {
     const view = simulating as DraftedWorkflowView
     const html = card({ ...view, simulation: { ...view.simulation!, state: 'not_finished', can_try_again: true } })
-    expect(text(html)).toContain('It didn’t finish on practice systems in time, so there is no result.')
+    expect(text(html)).toContain('It didn’t finish on practice copies in time, so there is no result.')
     expect(text(html)).not.toContain('Trying it')
     expect(buttons(html)).toContain('Try again')
   })
 
-  it('says a revision was never tried, and offers Try it now, not Try again, to whoever can start it', () => {
+  it('says a revision was never tried, and sends it through the one button, which tries it first, with no Try it now beside it', () => {
     const view = simulating as DraftedWorkflowView
     const never = { ...view.simulation!, state: 'not_started' as const, started_at: null, can_try_again: true }
     const html = card({ ...view, simulation: never })
-    expect(text(html)).toContain('It hasn’t been tried on practice systems yet.')
-    expect(buttons(html)).toContain('Try it now')
+    expect(text(html)).toContain('It hasn’t been tried on practice copies yet.')
+    expect(buttons(html)).toContain('Send for approval')
+    expect(buttons(html)).not.toContain('Try it now')
     expect(buttons(html)).not.toContain('Try again')
-    expect(buttons(card({ ...view, simulation: { ...never, can_try_again: false } }))).not.toContain('Try it now')
   })
 
   it('says a revision still needing a setting will be tried once every setting is filled, never not available and never running', () => {
     const html = card(question as DraftedWorkflowView)
     const words = text(html)
-    expect(words).toContain('It will be tried on practice systems once every setting is filled.')
+    expect(words).toContain('It will be tried on practice copies once every setting is filled.')
     expect(words).not.toContain('isn’t available')
     expect(words).not.toContain('Trying it')
     expect(html).not.toContain('role="status" data-simulation')
@@ -479,8 +499,8 @@ describe('refining the drafted card’s Check (ADR 0054, section 7, PR 8)', () =
     expect(words).toContain(SIMULATED_LEAD)
     expect(words.indexOf(SIMULATED_LEAD)).toBeLessThan(words.indexOf('A case failed on practice systems.'))
     expect(words).toContain(REFINE_NEVER)
-    expect(buttons(html)).toContain(REFINE_IT)
-    expect(buttons(html).slice(-2)).toEqual(['Deploy to live', 'Discard'])
+    expect(buttons(html), 'the failed case’s one button is Fix it, so the section has no second').toContain('Fix it')
+    expect(buttons(html)).not.toContain(REFINE_IT)
   })
 
   it('never shows a dead button: no Refine it for someone who can’t start it', () => {
@@ -496,7 +516,7 @@ describe('refining the drafted card’s Check (ADR 0054, section 7, PR 8)', () =
     expect(words.indexOf(SIMULATED_LEAD)).toBeLessThan(words.indexOf('Refining isn’t turned on here.'))
     expect(words).not.toContain(REFINE_NEVER)
     expect(buttons(html)).not.toContain(REFINE_IT)
-    expect(buttons(html).slice(-2)).toEqual(['Deploy to live', 'Discard'])
+    expect(buttons(html), 'no fix is offered, so the one button is Change').toContain('Change')
   })
 
   it('says so while it refines, with each round as code counted it, and no button', () => {
@@ -639,7 +659,7 @@ describe('the deploy approval page', () => {
     const base = bobSetUp as DeployApprovalView
     const done: DeployApprovalView = { ...base, approval: { ...base.approval, status: 'approved', decided_by: 'Bob' }, you_can_decide: false, deploy: { ...base.deploy!, state: 'on', approved_by: 'Bob', use_case_id: 'uc_01JDRAFTRELEASE' } }
     const html = render(<DeployApproval view={done} />)
-    expect(text(html)).toContain('Approved by Bob, and deployed to live. The test run passed, so it’s on.')
+    expect(text(html)).toContain('Approved by Bob, and deployed to live. The check passed, so it’s live.')
     expect(buttons(html)).toContain('Open it')
   })
 })

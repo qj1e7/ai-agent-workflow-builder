@@ -88,7 +88,7 @@ class ModelNotes(BaseModel):
 
 SYSTEM: Final = (
     "You explain why scenarios of a simulation failed. The platform tried a workflow in short "
-    "scenarios against practice systems, and code graded each one. Code's grade is the verdict, "
+    "scenarios against practice copies, and code graded each one. Code's grade is the verdict, "
     "and you don't change it. For each failed scenario you pick, from fixed choices, where it "
     "went wrong and what led to it. You write no sentence: the platform writes one from your "
     "picks, after code checks each pick against the scenario's facts.\n\n"

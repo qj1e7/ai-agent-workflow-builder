@@ -2467,7 +2467,7 @@ def test_the_limit_is_a_setting():
             answers_per_minute_from_env({"PLANNER_ANSWERS_PER_MINUTE": bad})
 
 
-NOT_HERE = "Practice systems aren’t set up here."
+NOT_HERE = "Practice copies aren’t set up here."
 SIMULATE = spec(
     "workflows.simulate",
     kind="none",
@@ -2475,9 +2475,9 @@ SIMULATE = spec(
     connection=None,
     tools=[],
     state="planned",
-    cant="try a workflow on practice systems before its test run",
+    cant="try a workflow on practice copies before it is sent",
     why=NOT_HERE,
-    plain="Try each new workflow on practice systems before its test run",
+    plain="Try each new workflow on practice copies before it is sent",
 )
 
 

@@ -700,9 +700,9 @@ describe('a draft tried on practice systems (ADR 0054)', () => {
   it('shows its Check’s result on its page, for whoever reads it', () => {
     for (const me of [ALICE, BOB]) {
       const words = text(mainOf(render({ me, useCase: DRAFT, simulation: DONE })))
-      expect(words).toContain('Practice run: 1 of 6 cases failed, 1 not tried.')
+      expect(words).toContain('Checked on practice copies: 1 of 6 cases failed, 1 not tried.')
       if (me === ALICE) expect(words, 'one line says a test run comes first, the draft’s own').not.toContain('Turn on still runs the real test')
-      if (me === ALICE) expect(words).toContain('A draft. Deploy to live runs a test run first, which writes nothing.')
+      if (me === ALICE) expect(words).toContain('Check failed at')
     }
   })
 
@@ -764,25 +764,25 @@ describe('the page as the sketch lays it out', () => {
     expect(text(html)).not.toMatch(/Done Open/)
   })
 
-  it('gives a draft no Test run before its deploy tested it, since Deploy to live tests it first, and keeps More in the title row', () => {
+  it('gives a draft no Test run, since sending it checks it first, and keeps More in the title row', () => {
     for (const last of [undefined, { test: true }]) {
       const html = mainOf(render({ useCase: DRAFT, ...(last ? { last } : {}) }))
       expect(text(html)).not.toMatch(/\bTest run\b(?! stopped| passed)/)
-      expect(html.match(/>Change<\/a>/g), 'a draft keeps its quiet Change link, and More does not repeat it').toHaveLength(1)
       expect(html.search(MORE), 'More is in the title row').toBeLessThan(at(html, 'Check release'))
     }
   })
 
-  it('offers the drafted workflow’s Deploy to live on a draft whose deploy’s test run failed, with why it stayed off', () => {
+  it('offers Check again, then Send for approval, on a draft whose deploy’s test run failed, with why it stayed off', () => {
     const card = draftedTestFailed as DraftedWorkflowView
     const html = mainOf(render({ useCase: { ...DRAFT, drafted_id: card.drafted_id, test_run_refused: null }, card }))
-    expect(html).toMatch(/_primary_[^>]*>Deploy to live<\/button>/)
+    expect(html, 'Check again is the one button while it may start (ADR 0061, amended 6 Dec 2026)').toMatch(/_primary_[^>]*>Check again<\/button>/)
+    expect(html).not.toMatch(/>Send for approval<\/button>/)
     expect(text(html)).toMatch(/The test run stopped, so it never went live\./)
-    expect(text(html)).not.toContain('A draft. Deploy to live runs a test run first')
-    expect(html, 'Test run beside it while it may start (ADR 0061, amended 6 Dec 2026)').toMatch(/_secondary_[^>]*>Test run<\/button>/)
+    expect(text(html)).not.toContain('A draft. It is checked before it goes live')
     const refused = 'Its last test was over 7 days ago. Deploy to live tests it again.'
     const old = mainOf(render({ useCase: { ...DRAFT, drafted_id: card.drafted_id, test_run_refused: refused }, card }))
-    expect(old).not.toMatch(/>Test run<\/button>/)
+    expect(old).not.toMatch(/>Check again<\/button>/)
+    expect(old, 'after 7 days the button is Send for approval').toMatch(/_primary_[^>]*>Send for approval<\/button>/)
     expect(text(old)).toContain(refused)
   })
 
@@ -790,8 +790,8 @@ describe('the page as the sketch lays it out', () => {
     const card = { ...(draftedTestFailed as DraftedWorkflowView), can_edit_in_n8n: true }
     const page = { ...DRAFT, drafted_id: card.drafted_id, test_run_refused: null }
     const html = mainOf(render({ useCase: page, card }))
-    expect(buttons(html)).toEqual(expect.arrayContaining(['Test run', 'Edit in the sandbox', 'Deploy to live']))
-    expect(buttons(html).indexOf('Edit in the sandbox')).toBeLessThan(buttons(html).indexOf('Deploy to live'))
+    expect(buttons(html)).toEqual(expect.arrayContaining(['Edit in the sandbox', 'Check again']))
+    expect(buttons(html).indexOf('Edit in the sandbox')).toBeLessThan(buttons(html).indexOf('Check again'))
     expect(text(html), 'a never-live draft has nothing to stay as (W16h B5)').not.toContain('stays as it was')
     expect(buttons(mainOf(render({ useCase: page, card: { ...card, can_edit_in_n8n: false } })))).not.toContain('Edit in the sandbox')
 
@@ -799,14 +799,14 @@ describe('the page as the sketch lays it out', () => {
     const editing = mainOf(render({ useCase: page, card: open }))
     expect(text(editing)).toContain('Open in the sandbox editor, with practice keys only.')
     expect(buttons(editing)).toEqual(expect.arrayContaining(['Done in the sandbox', 'Stop editing']))
-    expect(buttons(editing)).not.toContain('Deploy to live')
+    expect(buttons(editing)).not.toContain('Send for approval')
     expect(buttons(editing)).not.toContain('Test run')
 
     const newer = { ...card, revision: card.revision + 1, moved_revision: card.revision, deploy: null, approval: null }
     const after = mainOf(render({ useCase: page, card: newer }))
     expect(text(after)).toContain(`Revision ${String(card.revision + 1)} is newer than this page. Deploy it from its card.`)
     expect(after).toMatch(new RegExp(`<a[^>]*href="/\\?drafted=${card.drafted_id}"[^>]*>Open the draft</a>`))
-    expect(buttons(after)).not.toContain('Deploy to live')
+    expect(buttons(after)).not.toContain('Send for approval')
     for (const shown of [editing, after]) expect(text(shown)).not.toContain('stays as it was')
   })
 
@@ -843,7 +843,7 @@ describe('the Change buttons and the Check on a draft', () => {
 describe('what a reader without a test to press sees of a draft’s Check', () => {
   it('keeps the line that a test run still comes first, since the draft’s own line is not shown to them', () => {
     const words = text(mainOf(render({ me: BOB, useCase: { ...AGENTS, state: 'draft' }, simulation: (simulated as DraftedWorkflowView).simulation as SimulationView })))
-    expect(words).toContain('Deploy to live tests it once more first. That test changes nothing.')
+    expect(words).toContain('It’s tested once more before it goes live. That test changes nothing.')
     expect(words).not.toContain('Turn on')
   })
 })
@@ -931,8 +931,8 @@ describe('the workflow page with a sandbox n8n', () => {
 
   it('shows a checked copy’s cases with their marks, and counts the one practice couldn’t try', () => {
     const shown = text(mainOf(render({ me: withN8n, change: asOffer(changechecked) })))
-    expect(shown).toContain('Practice run: 4 of 5 cases passed, 1 not tried.')
-    expect(shown).toContain('Deploy to live tests it once more first. That test changes nothing.')
+    expect(shown).toContain('Checked on practice copies: 4 of 5 cases passed, 1 not tried.')
+    expect(shown).toContain('It’s tested once more before it goes live. That test changes nothing.')
   })
 
   it('I3: says what changed under the practice result, one line per change, before Deploy to live, in the Approver page’s words', () => {
@@ -941,10 +941,10 @@ describe('the workflow page with a sandbox n8n', () => {
     const lines = (changechecked as { changes: string[] }).changes
     expect(lines.length, 'the fixture has a change to show').toBeGreaterThan(0)
     expect(lines, 'the same words the Approver reads on the deploy approval page').toEqual(approverChange.change.changes)
-    expect(shown).toContain('Practice run: 4 of 5 cases passed, 1 not tried.')
+    expect(shown).toContain('Checked on practice copies: 4 of 5 cases passed, 1 not tried.')
     for (const line of lines) {
       expect(shown).toContain(line)
-      expect(shown.indexOf(line), line).toBeGreaterThan(shown.indexOf('Practice run: 4 of 5 cases passed, 1 not tried.'))
+      expect(shown.indexOf(line), line).toBeGreaterThan(shown.indexOf('Checked on practice copies: 4 of 5 cases passed, 1 not tried.'))
     }
     expect(html, 'a list named for screen readers, with no heading over the lines').toMatch(/<ul[^>]*aria-label="What changed"/)
     expect(html).not.toMatch(/<h[1-6][^>]*>\s*What changed/)
@@ -961,9 +961,9 @@ describe('the workflow page with a sandbox n8n', () => {
     expect(shown).toContain(lead)
     expect(shown).not.toContain('Deploy it to live when it’s ready')
     const at = (s: string) => shown.indexOf(s)
-    expect(at(lead)).toBeLessThan(at('Practice run: 1 of 6 cases failed, 1 not tried.'))
-    expect(at('Practice run: 1 of 6 cases failed, 1 not tried.')).toBeLessThan(at('Failed Source can’t be found'))
-    expect(shown).toContain('A failed case doesn’t stop Deploy to live. You decide.')
+    expect(at(lead)).toBeLessThan(at('Checked on practice copies: 1 of 6 cases failed, 1 not tried.'))
+    expect(at('Checked on practice copies: 1 of 6 cases failed, 1 not tried.')).toBeLessThan(at('Failed Source can’t be found'))
+    expect(shown).toContain('A failed case doesn’t stop it. You decide.')
     expect(buttons(html)).toContain('Deploy to live')
   })
 
@@ -1021,8 +1021,8 @@ describe('the workflow page with a sandbox n8n', () => {
     expect(shown.split(reason)).toHaveLength(2)
     const at = (s: string) => shown.indexOf(s)
     expect(at(reason)).toBeLessThan(at('Discard'))
-    expect(at('Practice run: 4 of 5 cases passed, 1 not tried.')).toBeGreaterThan(0)
-    expect(at('Discard')).toBeLessThan(at('Practice run: 4 of 5 cases passed, 1 not tried.'))
+    expect(at('Checked on practice copies: 4 of 5 cases passed, 1 not tried.')).toBeGreaterThan(0)
+    expect(at('Discard')).toBeLessThan(at('Checked on practice copies: 4 of 5 cases passed, 1 not tried.'))
   })
 
   it('says approval is off beside Deploy to live while the switch is off, and not while it is on', () => {

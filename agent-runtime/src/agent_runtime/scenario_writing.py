@@ -95,7 +95,7 @@ ANSWERS: Final[dict[SampleAnswer, str]] = {
 
 SYSTEM: Final = (
     "You are the scenario writer. Before a workflow is turned on, the platform tries it in a "
-    "few short scenarios against practice systems, and nothing in them can reach a real system. "
+    "few short scenarios against practice copies, and nothing in them can reach a real system. "
     "You pick how each scenario serves the workflow's blocks, from fixed choices. You write no "
     "sentence. Code checks every pick, and runs its own scenarios instead if any pick breaks a "
     "rule below.\n\n"
