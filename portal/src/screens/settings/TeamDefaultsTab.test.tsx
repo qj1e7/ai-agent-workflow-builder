@@ -45,10 +45,9 @@ function tab(me: Me, view: TeamDefaultsOut): string {
 }
 
 describe('the Team defaults tab', () => {
-  it('is the second tab, and its link opens it', () => {
-    expect(settingsTabsFor(true, true).map((entry) => entry.id).slice(0, 3)).toEqual(['systems', 'defaults', 'approval'])
-    expect(settingsTabsFor(false).map((entry) => entry.id)).toContain('defaults')
-    expect(tabFrom('defaults', false)).toBe('defaults')
+  it('is a section of Advanced, and its old link opens Advanced', () => {
+    expect(settingsTabsFor().map((entry) => entry.id)).toContain('advanced')
+    expect(tabFrom('defaults', false)).toBe('advanced')
   })
 
   it('shows each default with its sub-line and its value, or Ask each time', () => {

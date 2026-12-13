@@ -17,7 +17,7 @@ describe('the agents that fix a stopped run', () => {
     for (const id of ['fix_drafter', 'scenario_writer']) {
       const agent = PLATFORM_AGENTS.find((one) => one.id === id)
       expect(agent?.rules.join(' ')).toMatch(/never/i)
-      expect(agent?.reach).toMatch(/practice/i)
+      expect(agent?.reach).toMatch(/real system/i)
     }
   })
 

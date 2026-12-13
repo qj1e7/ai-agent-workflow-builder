@@ -492,3 +492,25 @@ test('Principle 11: Home’s box shows where focus is, with an ink edge and a ha
   expect(focused.shadow).not.toBe(rest.shadow)
   await context.close()
 })
+
+/**
+ * ADR 0066, point 6: Settings has three tabs, Connections, People and Advanced, and each one keeps the rules for each person who may
+ * open it. An Approver who is not an Operator sees the same tabs with no button to change anything.
+ */
+test('Settings has three tabs, and each keeps the design rules for an Operator and for an Approver who is not an Operator', async ({ browser }) => {
+  for (const [user, role] of [['alice', 'an Operator'], ['bob', 'an Approver']] as const) {
+    const context = await devContext(browser, user)
+    const page = await context.newPage()
+    for (const [tab, label] of [['connections', 'Connections'], ['people', 'People'], ['advanced', 'Advanced']] as const) {
+      const state = `Settings, ${label}, as ${role}`
+      await page.goto(`/settings?tab=${tab}`)
+      await expect(page.getByRole('heading', { level: 1 })).toHaveText('Settings')
+      const tabs = page.getByRole('group', { name: 'Settings sections' }).getByRole('button')
+      await expect(tabs, `${state}: three tabs`).toHaveText([/^Connections/, /^People/, /^Advanced/])
+      await expect(page.getByRole('group', { name: 'Settings sections' }).getByRole('button', { name: new RegExp(`^${label}`) })).toHaveAttribute('aria-pressed', 'true')
+      await expect(main(page).getByRole('heading', { level: 2 }).first()).toBeVisible()
+      await allRules(page, [], state)
+    }
+    await context.close()
+  }
+})

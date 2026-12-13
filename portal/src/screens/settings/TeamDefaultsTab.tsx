@@ -103,7 +103,7 @@ export function TeamDefaultsTab() {
   const [problem, setProblem] = useState<string | undefined>()
   return (
     <section className={styles['panel']} aria-labelledby="defaults-heading">
-      <h2 id="defaults-heading" className="visually-hidden">
+      <h2 id="defaults-heading" className={styles['sectionTitle']}>
         Team defaults
       </h2>
       {view.isPending ? (

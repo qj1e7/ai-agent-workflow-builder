@@ -47,7 +47,7 @@ const approverOnly = (confirmations: { confirmations: unknown[] }) =>
 
 interface Setup {
   readonly me?: Me
-  readonly tab?: 'systems' | 'model' | 'people' | 'how'
+  readonly tab?: 'systems' | 'model' | 'people' | 'how' | 'defaults' | 'advanced'
   readonly systems?: SystemsView
   readonly address?: string
   readonly model?: unknown
@@ -95,23 +95,33 @@ const checkboxes = (html: string) => [...html.matchAll(/<input[^>]*type="checkbo
 const buttonsIn = (html: string) => [...html.matchAll(/<button\b[^>]*>([\s\S]*?)<\/button>/g)].map((match) => text(match[1] ?? ''))
 
 describe('the Settings tabs', () => {
-  it('offer Systems, People and permissions, the AI model and How it works to an Operator, in that order, with the one shown marked pressed', () => {
+  it('offer Connections, People and Advanced, in that order, with the one shown marked pressed', () => {
     const html = render({ tab: 'systems' })
     expect(html).toMatch(/role="group" aria-label="Settings sections"/)
-    expect(html).toMatch(
-      /<button type="button" aria-pressed="true">Systems.*<button type="button" aria-pressed="false">People and permissions.*<button type="button" aria-pressed="false">AI model.*<button type="button" aria-pressed="false">How it works/s,
-    )
-    expect(render({ tab: 'people' })).toMatch(/<button type="button" aria-pressed="true">People and permissions/)
-    expect(render({ tab: 'model' })).toMatch(/<button type="button" aria-pressed="true">AI model/)
-    expect(render({ tab: 'how' })).toMatch(/<button type="button" aria-pressed="true">How it works/)
+    expect(html).toMatch(/<button type="button" aria-pressed="true">Connections.*<button type="button" aria-pressed="false">People.*<button type="button" aria-pressed="false">Advanced/s)
+    expect(render({ tab: 'people' })).toMatch(/<button type="button" aria-pressed="true">People/)
+    expect(render({ tab: 'model' })).toMatch(/<button type="button" aria-pressed="true">Advanced/)
+    expect(render({ tab: 'defaults' })).toMatch(/<button type="button" aria-pressed="true">Advanced/)
+    expect(render({ tab: 'how' })).toMatch(/<button type="button" aria-pressed="true">Advanced/)
   })
 
-  it('leave How it works out for an Approver who is not an Operator, and open Systems if the address asks for it', () => {
+  it('keep How it works as one link from Advanced, for an Operator only', () => {
+    expect(render({ tab: 'model' })).toMatch(/<a href="\/settings\?tab=how"[^>]*>How it works<\/a>/)
+    expect(render({ me: BOB, tab: 'model' })).not.toContain('How it works')
+  })
+
+  it('keep the AI model and the team defaults on Advanced, and the approval switch with the people', () => {
+    const advanced = render({ tab: 'advanced' })
+    expect(advanced).toMatch(/id="model-heading".*id="defaults-heading"/s)
+    expect(advanced).not.toContain('id="people-heading"')
+    expect(render({ tab: 'people' })).toMatch(/id="people-heading"/)
+  })
+
+  it('leave How it works to Operators, and open Connections if the address asks for it', () => {
     const html = render({ me: BOB, tab: 'how' })
-    expect(buttonsIn(html).slice(0, 3)).toEqual(['Systems', 'Team defaults', 'Approval'])
-    expect(buttonsIn(html)).not.toContain('How it works')
-    expect(html).toContain('How it works is for Operators, so this shows Systems.')
-    expect(html).toMatch(/<button type="button" aria-pressed="true">Systems/)
+    expect(buttonsIn(html).slice(0, 3)).toEqual(['Connections', 'People', 'Advanced'])
+    expect(html).toContain('How it works is for Operators, so this shows Connections.')
+    expect(html).toMatch(/<button type="button" aria-pressed="true">Connections/)
   })
 
   it('put the Agent library’s tabs inside How it works', () => {
@@ -150,17 +160,17 @@ describe('the Settings tabs', () => {
   })
 })
 
-describe('the Systems tab mark', () => {
+describe('the Connections tab mark', () => {
   it('marks the tab when a system does not work, and not when all work or one only has no test', () => {
     const broken = withSystem('zendesk', { state: 'not_working', state_words: 'x' })
-    expect(render({ tab: 'people', systems: broken })).toMatch(/Systems[^<]*<span class="[^"]*dot[^"]*"/)
-    expect(render({ tab: 'people', systems: ALICE_SYSTEMS })).not.toMatch(/Systems[^<]*<span class="[^"]*dot[^"]*"/)
-    expect(render({ tab: 'people' })).not.toMatch(/Systems[^<]*<span class="[^"]*dot[^"]*"/)
+    expect(render({ tab: 'people', systems: broken })).toMatch(/Connections[^<]*<span class="[^"]*dot[^"]*"/)
+    expect(render({ tab: 'people', systems: ALICE_SYSTEMS })).not.toMatch(/Connections[^<]*<span class="[^"]*dot[^"]*"/)
+    expect(render({ tab: 'people' })).not.toMatch(/Connections[^<]*<span class="[^"]*dot[^"]*"/)
   })
 
   it('is what an old Connections address opens', () => {
     const html = render({ tab: 'systems', systems: ALICE_SYSTEMS, address: '/settings?tab=connections' })
-    expect(html).toMatch(/<button type="button" aria-pressed="true">Systems/)
+    expect(html).toMatch(/<button type="button" aria-pressed="true">Connections/)
     expect(text(html)).toContain('3 of 4 working.')
   })
 })
@@ -350,7 +360,7 @@ describe('the People and permissions tab', () => {
     expect(text(rowOf(html, 'Carol'))).toMatch(/Operator$/)
     expect(text(rowOf(html, 'Dave'))).toMatch(/Operator and Approver$/)
     expect(html).not.toContain('<form')
-    expect(buttonsIn(html).filter((name) => !['Systems', 'Team defaults', 'Approval', 'AI model', 'People and permissions'].includes(name))).toEqual([])
+    expect(buttonsIn(html).filter((name) => !['Connections', 'People', 'Advanced'].includes(name))).toEqual([])
   })
 
   it('explains the rules, two Approvers and one Operator among them', () => {
@@ -466,10 +476,10 @@ describe('n8n access on People and permissions', () => {
 })
 
 describe('the Settings tabs, in the taste pass', () => {
-  it('keep each tab name as a hidden heading, not a visible repeat', () => {
-    for (const [tab, name] of [['systems', 'Systems'], ['people', 'People and permissions'], ['model', 'AI model']] as const) {
-      const html = render({ tab })
-      expect(html).toMatch(new RegExp(`<h2[^>]*class="[^"]*visually-hidden[^"]*"[^>]*>${name}</h2>`))
+  it('keep the Connections name as a hidden heading, and show a heading for each section that shares a tab', () => {
+    expect(render({ tab: 'systems' })).toMatch(/<h2[^>]*class="[^"]*visually-hidden[^"]*"[^>]*>Systems<\/h2>/)
+    for (const [tab, name] of [['people', 'People'], ['model', 'AI model'], ['defaults', 'Team defaults']] as const) {
+      expect(render({ tab })).toMatch(new RegExp(`<h2[^>]*class="[^"]*sectionTitle[^"]*"[^>]*>${name}</h2>`))
     }
   })
 

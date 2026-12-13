@@ -230,8 +230,8 @@ export function PeoplePanel({ people, confirmations, me }: PanelProps) {
 
   return (
     <section className={styles['panel']} aria-labelledby="people-heading">
-      <h2 id="people-heading" className="visually-hidden">
-        People and permissions
+      <h2 id="people-heading" className={styles['sectionTitle']}>
+        People
       </h2>
       <p className={styles['note']}>{PEOPLE_LEAD}</p>
       {operator ? null : <p className={styles['note']}>{ONLY_OPERATORS_WORDS}</p>}

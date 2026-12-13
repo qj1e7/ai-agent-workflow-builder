@@ -186,7 +186,7 @@ describe('ending n8n access on People and permissions', () => {
     const carol = rowOf(panel(HOLDS), 'Carol')
     const group = questionIn(carol)
     expect(group?.props['aria-label']).toBe('End Carol’s n8n access')
-    expect(wordsOf(group)).toContain('End Carol’s n8n access? Their account in the sandbox n8n ends too.')
+    expect(wordsOf(group)).toContain('End Carol’s n8n access? Their n8n account ends too.')
     expect(box(carol, CAROL_BOX).checked).toBe(true)
     const labels = carol.filter((element) => element.type === 'button').map((element) => wordsOf(element))
     expect(labels.slice(-2)).toEqual(['Keep it', 'Yes, end n8n access'])

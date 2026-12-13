@@ -358,7 +358,7 @@ describe('a test run an Approver declined', () => {
   it('says who declined it and gives the rest of the declined record, with the reason, beside an X', () => {
     const words = wordsOf(need, NOW)
     expect(words.tone).toBe('off')
-    expect(words.title).toBe('Bob declined your test run')
+    expect(words.title).toBe('Bob declined your check')
     expect(words.meta).toMatch(/^Weekly closed-ticket summary · /)
     expect(words.note).toBe('Nothing was written. Reason: Something in it is wrong.')
   })
@@ -373,7 +373,7 @@ describe('a test run an Approver declined', () => {
 
   it('with no AI model offers only the run, and says when a test can start again', () => {
     expect(actionsOf(need, true).map((action) => action.label)).toEqual(['See the run'])
-    expect(wordsOf(need, NOW, true).note).toBe('Nothing was written. Reason: Something in it is wrong. A test run can start again once an AI model is connected.')
+    expect(wordsOf(need, NOW, true).note).toBe('Nothing was written. Reason: Something in it is wrong. A check can start again once an AI model is connected.')
   })
 
   /** Test 21 (ADR 0061, amended 6 Dec 2026): a draft's test run starts again only while the platform's check says it would. */
@@ -615,7 +615,7 @@ describe('each row of Needs you in a few words', () => {
 
   it('names who declined a test run, who asked a question and who replied, never claiming a write', () => {
     const [declined] = needsOf(DECLINED_TEST).shown as [Need]
-    expect(lineOf(declined, NOW)).toEqual({ tone: 'wait', subject: 'Bob', rest: 'declined your test run of Weekly closed-ticket summary', short: 'declined your test run' })
+    expect(lineOf(declined, NOW)).toEqual({ tone: 'wait', subject: 'Bob', rest: 'declined your check of Weekly closed-ticket summary', short: 'declined your check' })
     const [question] = needsOf(QUESTION_FOR_ALICE).shown as [Need]
     expect(lineOf(question, NOW)).toEqual({ tone: 'wait', subject: 'Bob', rest: 'asked you about Software watchlist', short: 'asked you a question' })
     const reply = need({ replied: ALICE.replied })

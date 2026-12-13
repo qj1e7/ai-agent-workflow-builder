@@ -123,7 +123,7 @@ export function ApprovalTab() {
 
   return (
     <section className={styles['panel']} aria-labelledby="approval-heading">
-      <h2 id="approval-heading" className="visually-hidden">
+      <h2 id="approval-heading" className={styles['sectionTitle']}>
         Approval
       </h2>
       {view.isPending ? (

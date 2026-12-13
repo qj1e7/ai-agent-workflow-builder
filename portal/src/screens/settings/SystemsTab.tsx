@@ -116,9 +116,11 @@ interface CardProps {
   readonly onOpen: () => void
   readonly onClose: () => void
   readonly onDone: (saved: SavedSystem) => void
+  /** The page keeps one primary button, so only the first broken system's Fix is one, and only while no form is open. */
+  readonly primaryFix?: boolean
 }
 
-export function SystemCard({ system, approved = null, canChange, now, open, onOpen, onClose, onDone }: CardProps) {
+export function SystemCard({ system, approved = null, canChange, now, open, onOpen, onClose, onDone, primaryFix = true }: CardProps) {
   const where = whereLine(system)
   const broken = system.state === 'not_working'
   return (
@@ -151,7 +153,7 @@ export function SystemCard({ system, approved = null, canChange, now, open, onOp
       <div className={styles['buttons']}>
         {canChange ? <CheckNow system={system} /> : null}
         {canChange && !open ? (
-          <Button small variant={broken ? 'primary' : 'secondary'} onClick={onOpen}>
+          <Button small variant={broken && primaryFix ? 'primary' : 'secondary'} onClick={onOpen}>
             {broken ? `Fix ${system.name}` : `Update ${system.name}`}
           </Button>
         ) : null}
@@ -227,6 +229,7 @@ export function SystemsTab({ now }: { now: Date }) {
   const [adding, setAdding] = useState<boolean | null>(null)
   const [fixing, setFixing] = useState<SystemId | null>(null)
   const [notice, setNotice] = useState<string | null>(null)
+  const [teamsFormOpen, setTeamsFormOpen] = useState(false)
   if (systems.isPending) {
     return (
       <p className="muted" role="status">
@@ -250,6 +253,7 @@ export function SystemsTab({ now }: { now: Date }) {
   const { added, offered, you_can_change: canChange, approved_changes: approved } = systems.data
   const besideAdded = approved !== null && added.some((system) => system.system === approved.system)
   const showAdd = canChange && (adding ?? params.get('add') === '1')
+  const firstBroken = added.find((system) => system.state === 'not_working')?.system
   const finished = (before: SystemOut | undefined) => (saved: SavedSystem) => {
     setNotice(doneWords(saved.system.name, standingOf(before), saved.test))
     setAdding(false)
@@ -270,7 +274,7 @@ export function SystemsTab({ now }: { now: Date }) {
           <b>{healthWords(added)}</b> {CHECK_READS_WORDS}
         </span>
         {canChange && !showAdd ? (
-          <Button small variant="primary" onClick={() => setAdding(true)} style={{ marginInlineStart: 'auto' }}>
+          <Button small onClick={() => setAdding(true)} style={{ marginInlineStart: 'auto' }}>
             Add a system
           </Button>
         ) : null}
@@ -293,6 +297,7 @@ export function SystemsTab({ now }: { now: Date }) {
                 canChange={canChange}
                 now={now}
                 open={fixing === system.system}
+                primaryFix={fixing === null && !showAdd && !teamsFormOpen && system.system === firstBroken}
                 onOpen={() => {
                   setNotice(null)
                   setFixing(system.system)
@@ -306,7 +311,7 @@ export function SystemsTab({ now }: { now: Date }) {
         })}
         {approved && !besideAdded ? <ApprovedChangesCard approved={approved} /> : null}
       </div>
-      <TeamsPosts now={now} />
+      <TeamsPosts now={now} onFormOpen={setTeamsFormOpen} />
     </section>
   )
 }

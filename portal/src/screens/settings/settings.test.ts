@@ -38,6 +38,7 @@ import {
   settingsErrorWords,
   settingsTabsFor,
   startingProvider,
+  sectionFrom,
   tabFrom,
   type NotFound,
   type PeopleSaid,
@@ -341,18 +342,22 @@ describe('the AI model', () => {
 })
 
 describe('the tabs', () => {
-  it('open on Systems unless the address names another tab, and send an old Connections link there', () => {
-    expect(tabFrom(null, true)).toBe('systems')
-    expect(tabFrom('connections', true)).toBe('systems')
+  it('open on Connections unless the address names another tab, and map each old address to its new tab and section', () => {
+    expect(tabFrom(null, true)).toBe('connections')
+    expect(tabFrom('connections', true)).toBe('connections')
+    expect(tabFrom('systems', true)).toBe('connections')
     expect(tabFrom('people', true)).toBe('people')
-    expect(tabFrom('model', true)).toBe('model')
-    expect(tabFrom('nonsense', true)).toBe('systems')
+    expect(tabFrom('approval', true)).toBe('people')
+    expect(tabFrom('model', true)).toBe('advanced')
+    expect(tabFrom('defaults', true)).toBe('advanced')
+    expect(tabFrom('advanced', true)).toBe('advanced')
+    expect(tabFrom('nonsense', true)).toBe('connections')
+    expect([sectionFrom('approval'), sectionFrom('model'), sectionFrom('defaults'), sectionFrom('systems'), sectionFrom(null)]).toEqual(['approval', 'model', 'defaults', null, null])
   })
 
   it('offer How it works to an Operator and to nobody else', () => {
     expect(tabFrom('how', true)).toBe('how')
-    expect(tabFrom('how', false)).toBe('systems')
-    expect(settingsTabsFor(true).map((tab) => tab.label)).toEqual(['Systems', 'Team defaults', 'People and permissions', 'AI model', 'How it works'])
-    expect(settingsTabsFor(false).map((tab) => tab.label)).toEqual(['Systems', 'Team defaults', 'People and permissions', 'AI model'])
+    expect(tabFrom('how', false)).toBe('connections')
+    expect(settingsTabsFor().map((tab) => tab.label)).toEqual(['Connections', 'People', 'Advanced'])
   })
 })

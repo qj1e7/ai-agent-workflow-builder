@@ -1,4 +1,4 @@
-import { useId, useState, type FormEvent } from 'react'
+import { useEffect, useId, useState, type FormEvent } from 'react'
 import { ApiError } from '../../api/client'
 import { useErrorWords } from '../../api/context'
 import { useDisconnectTeamsPost, useSaveTeamsPost, useTeamsPosts } from '../../api/teamsQueries'
@@ -191,7 +191,7 @@ function TeamsPostRow({ row, label, view, now, open, said, onOpen, onClose }: Ro
       {open || asking ? null : (
         <span className={own['acts']}>
           {canSave ? (
-            <Button small variant={connected && !paste ? 'secondary' : 'primary'} onClick={onOpen}>
+            <Button small onClick={onOpen}>
               {paste ? 'Paste it again' : connected ? 'Change' : 'Connect'}
               <span className="visually-hidden">{paste ? ` for ${name}` : ` ${name}`}</span>
             </Button>
@@ -235,8 +235,10 @@ function TeamsPostRow({ row, label, view, now, open, said, onOpen, onClose }: Ro
  * Teams posts, on Settings, Systems (ADR 0063): where the platform's own cards go. Any Operator connects each with no approval, and
  * every save sends a test post first. An Approver who isn't an Operator reads it with no button (principle 9). No address is ever on it.
  */
-export function TeamsPostsCard({ view, now, opened = null }: { view: TeamsPostsView; now: Date; opened?: PostsKind | null }) {
+export function TeamsPostsCard({ view, now, opened = null, onFormOpen }: { view: TeamsPostsView; now: Date; opened?: PostsKind | null; onFormOpen?: ((open: boolean) => void) | undefined }) {
   const [open, setOpen] = useState<PostsKind | null>(opened)
+  // The page keeps one primary button, so it needs to know while a form here holds it.
+  useEffect(() => onFormOpen?.(open !== null), [open, onFormOpen])
   const [said, setSaid] = useState<{ kind: PostsKind; words: string } | null>(null)
   const rows = new Map(view.rows.map((row) => [row.kind, row]))
   return (
@@ -291,7 +293,7 @@ export function TeamsPostsCard({ view, now, opened = null }: { view: TeamsPostsV
   )
 }
 
-export function TeamsPosts({ now }: { now: Date }) {
+export function TeamsPosts({ now, onFormOpen }: { now: Date; onFormOpen?: ((open: boolean) => void) | undefined }) {
   const posts = useTeamsPosts()
   const words = useErrorWords()
   if (posts.isPending) return null
@@ -302,5 +304,5 @@ export function TeamsPosts({ now }: { now: Date }) {
       </p>
     )
   }
-  return <TeamsPostsCard view={posts.data} now={now} />
+  return <TeamsPostsCard view={posts.data} now={now} onFormOpen={onFormOpen} />
 }

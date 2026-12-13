@@ -16,37 +16,42 @@ import type {
 } from '../../api/types'
 import { inTeamZone } from '../workflows/times'
 
-export type SettingsTab = 'systems' | 'defaults' | 'approval' | 'people' | 'model' | 'how'
+/** Three tabs (ADR 0066, point 6). How it works is reached by a link from Advanced, so it is a view and not a tab. */
+export type SettingsTab = 'connections' | 'people' | 'advanced' | 'how'
+/** What each tab holds, top to bottom. An old link's name picks one of these and the page scrolls to it. */
+export type SettingsSection = 'systems' | 'people' | 'approval' | 'model' | 'defaults'
 
 interface SettingsTabEntry {
-  readonly id: SettingsTab
+  readonly id: Exclude<SettingsTab, 'how'>
   readonly label: string
-  readonly operatorOnly?: true
-  readonly needsApprovalSwitch?: true
 }
 
 const SETTINGS_TAB_LIST: readonly SettingsTabEntry[] = [
-  { id: 'systems', label: 'Systems' },
-  { id: 'defaults', label: 'Team defaults' },
-  { id: 'approval', label: 'Approval', needsApprovalSwitch: true },
-  { id: 'people', label: 'People and permissions' },
-  { id: 'model', label: 'AI model' },
-  { id: 'how', label: 'How it works', operatorOnly: true },
+  { id: 'connections', label: 'Connections' },
+  { id: 'people', label: 'People' },
+  { id: 'advanced', label: 'Advanced' },
 ]
 
-/** How it works is for Operators. Approval waits until the registry says the switch is built. Nobody is offered a tab they can't use. */
-export function settingsTabsFor(operator: boolean, approvalSwitchReady = false): readonly SettingsTabEntry[] {
-  return SETTINGS_TAB_LIST.filter((tab) => (operator || tab.operatorOnly !== true) && (approvalSwitchReady || tab.needsApprovalSwitch !== true))
+export function settingsTabsFor(): readonly SettingsTabEntry[] {
+  return SETTINGS_TAB_LIST
 }
 
-/** Old links say connections. Systems is the tab that replaced it, so they open it. */
-export function tabFrom(param: string | null, operator: boolean, approvalSwitchReady = false): SettingsTab {
-  if (param === 'people' || param === 'model' || param === 'defaults') return param
-  if (param === 'approval' && approvalSwitchReady) return 'approval'
-  return param === 'how' && operator ? 'how' : 'systems'
+/**
+ * Each old tab's address still works: systems and connections open Connections, people and approval open People, and model and
+ * defaults open Advanced. How it works is for Operators, and says so to anyone else.
+ */
+export function tabFrom(param: string | null, operator: boolean): SettingsTab {
+  if (param === 'people' || param === 'approval') return 'people'
+  if (param === 'advanced' || param === 'model' || param === 'defaults') return 'advanced'
+  return param === 'how' && operator ? 'how' : 'connections'
 }
 
-export const HOW_IT_WORKS_OPERATORS_ONLY = 'How it works is for Operators, so this shows Systems.'
+/** The section an old address names, so the page lands on it. */
+export function sectionFrom(param: string | null): SettingsSection | null {
+  return param === 'approval' || param === 'model' || param === 'defaults' || param === 'people' ? param : null
+}
+
+export const HOW_IT_WORKS_OPERATORS_ONLY = 'How it works is for Operators, so this shows Connections.'
 export const ONLY_OPERATORS_WORDS = 'Only Operators change settings.'
 export const NOT_SIGNED_IN_WORDS = 'Hasn’t signed in yet'
 export const NO_KEY_IN_HISTORY_WORDS = 'The history never holds a key, only its last 2 characters.'
@@ -147,7 +152,7 @@ export function removalQuestion(person: Pick<PersonOut, 'display' | 'n8n_account
       yes: 'Yes, remove Approver',
     }
   }
-  const account = person.n8n_account === 'none' ? '' : ' Their account in the sandbox n8n ends too.'
+  const account = person.n8n_account === 'none' ? '' : ' Their n8n account ends too.'
   return { groupName: `End ${name}’s n8n access`, question: `End ${name}’s n8n access?${account}`, yes: 'Yes, end n8n access' }
 }
 
