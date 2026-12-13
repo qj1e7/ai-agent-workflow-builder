@@ -104,8 +104,8 @@ describe('the sandbox on the draft card', () => {
 
   it('open: the person who opened it has Done and More, which holds the editor link and Stop editing, and nothing else', () => {
     const html = card(open as DraftedWorkflowView)
-    expect(text(html)).toContain('is editing in the sandbox editor, with practice keys only.')
-    expect(buttons(html)).toEqual(['Done', 'More'])
+    expect(text(html)).toContain('has it open in n8n, with practice keys only.')
+    expect(buttons(html)).toEqual(['Done in n8n', 'More'])
   })
 
   it('open for someone else: only the words, no buttons', () => {

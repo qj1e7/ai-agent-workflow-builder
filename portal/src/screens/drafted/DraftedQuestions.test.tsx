@@ -195,8 +195,8 @@ describe('Edit in the sandbox', () => {
   it('shows the person who opened it Done as the one button, with the editor link and Stop editing in More, in place of Send and Ask for a change', () => {
     const html = card(IN_N8N)
     expect(text(html)).toContain('Revision 2 Draft')
-    expect(text(html)).toContain('Carol is editing in the sandbox editor, with practice keys only.')
-    expect(buttons(html)).toEqual(['Done', 'More'])
+    expect(text(html)).toContain('Carol has it open in n8n, with practice keys only.')
+    expect(buttons(html)).toEqual(['Done in n8n', 'More'])
     expect(text(html)).not.toContain('Answer')
   })
 
@@ -208,7 +208,7 @@ describe('Edit in the sandbox', () => {
     expect(text(html)).toContain('Opens in n8n as dana.n8ntest@example.test.')
     queryClient.setQueryData(['n8n-login', scope], null)
     const unknown = within(<DraftedCard draftedId={IN_N8N.drafted_id} revision={IN_N8N.card_revision} />, queryClient)
-    expect(unknown).toContain('Done')
+    expect(unknown).toContain('Done in n8n')
     expect(text(unknown)).not.toMatch(/Opens in n8n as/)
   })
 

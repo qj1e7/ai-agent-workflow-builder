@@ -797,8 +797,8 @@ describe('the page as the sketch lays it out', () => {
 
     const open = { ...card, can_edit_in_n8n: false, can_deploy: false, in_n8n: { by: 'alice', by_name: 'Alice', since: '2026-11-17T01:03:00Z', revision: card.revision, editor_url: 'http://sandbox.localhost:5690/workflow/wfSandboxCopy01' } }
     const editing = mainOf(render({ useCase: page, card: open }))
-    expect(text(editing)).toContain('Alice is editing in the sandbox editor, with practice keys only.')
-    expect(buttons(editing)).toEqual(expect.arrayContaining(['Done', 'More']))
+    expect(text(editing)).toContain('Alice has it open in n8n, with practice keys only.')
+    expect(buttons(editing)).toEqual(expect.arrayContaining(['Done in n8n', 'More']))
     expect(buttons(editing), 'the editor link and Stop editing sit in More').not.toContain('Stop editing')
     expect(buttons(editing)).not.toContain('Send for approval')
     expect(buttons(editing)).not.toContain('Test run')
