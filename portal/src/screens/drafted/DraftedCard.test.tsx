@@ -403,6 +403,11 @@ describe('the drafted card’s simulation (ADR 0054, PR 7)', () => {
       expect(html.match(/class="[^"]*_primary_[^"]*"/g)?.length).toBe(1)
     })
 
+    it('offers no Send anyway while the platform says it can’t deploy, since it skips only the practice result (amended 13 Dec, point 3)', () => {
+      const html = card({ ...(simulated as DraftedWorkflowView), can_deploy: false, why_not_deploy: 'Only an Operator can deploy this.' })
+      expect(buttons(html)).not.toContain('More')
+    })
+
     it('is Fix it, not Refine it, when a case failed and a fix is offered, and the section keeps its words', () => {
       const view = { ...(simulated as DraftedWorkflowView), refinement: { state: 'offered' as const, said: 'A case failed. I can change the draft where it failed.', rounds: [], revision: null, ends_by: null, can_start: true } }
       const html = card(view)

@@ -797,8 +797,9 @@ describe('the page as the sketch lays it out', () => {
 
     const open = { ...card, can_edit_in_n8n: false, can_deploy: false, in_n8n: { by: 'alice', by_name: 'Alice', since: '2026-11-17T01:03:00Z', revision: card.revision, editor_url: 'http://sandbox.localhost:5690/workflow/wfSandboxCopy01' } }
     const editing = mainOf(render({ useCase: page, card: open }))
-    expect(text(editing)).toContain('Open in the sandbox editor, with practice keys only.')
-    expect(buttons(editing)).toEqual(expect.arrayContaining(['Done in the sandbox', 'Stop editing']))
+    expect(text(editing)).toContain('Alice has it open in n8n, with practice keys only.')
+    expect(buttons(editing)).toEqual(expect.arrayContaining(['Done in n8n', 'More']))
+    expect(buttons(editing), 'the editor link and Stop editing sit in More').not.toContain('Stop editing')
     expect(buttons(editing)).not.toContain('Send for approval')
     expect(buttons(editing)).not.toContain('Test run')
 
@@ -1073,6 +1074,13 @@ describe('the workflow page with a sandbox n8n', () => {
     expect(buttons(html)).not.toContain(MAKE)
     expect(buttons(html)).not.toContain('Deploy to live')
     expect(mainOf(html)).not.toContain('data-held')
+  })
+
+  it('still says why it is paused while a change waits, so a reason that blocks is never hidden (amended 13 Dec, point 4)', () => {
+    const paused: UseCaseView = { ...AGENTS, state: 'paused', next_run_at: null }
+    const html = render({ me: withN8n, useCase: paused, change: asOffer(changewaiting, { can_change: false, why_not: 'Waiting for approval.' }) })
+    expect(text(mainOf(html))).toContain('Paused. It won’t run until you resume it.')
+    expect(text(mainOf(html))).toContain('Waiting for an Approver. Version 1 keeps running until an Approver says yes.')
   })
 
   it('shows a declined change in the platform’s words, and no Discard', () => {

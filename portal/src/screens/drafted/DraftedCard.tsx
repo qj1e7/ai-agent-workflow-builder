@@ -5,7 +5,7 @@ import { pressOnce, useLatch, whenAnswered } from '../../api/latch'
 import { isOperator } from '../../api/me'
 import { useMe, useUseCase } from '../../api/queries'
 import type { DraftedWorkflowView, ExplainFlag, SimulationView, UseCaseState } from '../../api/types'
-import { Button, ButtonAnchor, ButtonLink } from '../../ui/Button'
+import { Button, ButtonLink } from '../../ui/Button'
 import { ActionMenu } from '../../ui/ActionMenu'
 import { Card, CardFold } from '../../ui/Card'
 import { Link } from '../../ui/Link'
@@ -33,7 +33,7 @@ import {
   draftedPill,
   draftedTitle,
   notDraftedWords,
-  DONE_IN_SANDBOX,
+  DONE,
   EDIT_IN_SANDBOX,
   inN8nWords,
   KEEP_THE_DRAFT,
@@ -104,21 +104,45 @@ function DeployLines({ view }: { view: DraftedWorkflowView }) {
 /** The workflow a deploy went live as, once it is on. */
 const liveAs = (view: DraftedWorkflowView): string | null => (view.state === 'deployed' && view.deploy?.state === 'on' ? view.deploy.use_case_id : null)
 
-/** The buttons while the draft is open in the sandbox: for the person who opened it, a link to its editor, Done in the sandbox and, last, Stop editing, the way out when Done can't read it back. Anyone else has the words in the status. */
-/** Edit in the sandbox, Done in the sandbox and Stop editing, on the card and on the page of a draft whose test run stopped (W16h A1). */
+/**
+ * The buttons while the draft is open in the sandbox, for the person who opened it (ADR 0066, amended 13 Dec 2026, point 6): Done is the
+ * one button, and it reads the copy back. The link to the editor and Stop editing, last and asking first, sit in More. Anyone else has
+ * the words in the status. On the card and on the page of a draft whose test run stopped (W16h A1).
+ */
 export function InN8nActions({ view, onProblem }: { view: DraftedWorkflowView; onProblem: (words: string | null) => void }) {
   const main = useMainButton()
   const words = useErrorWords()
   const done = useDoneInN8n(view.drafted_id)
+  const stop = useStopInN8n(view.drafted_id)
   const latch = useLatch()
   const showRevision = useShowRevision()
+  const [confirming, setConfirming] = useState(false)
+  const more = useRef<HTMLButtonElement>(null)
   const editor = view.in_n8n?.editor_url ?? null
   if (editor === null) return null
+  if (confirming) {
+    return (
+      <ConfirmLine
+        groupName={STOP_EDITING}
+        question={SURE_STOP_EDITING}
+        keep="Keep editing"
+        yes="Yes, stop editing"
+        busy={stop.isPending}
+        onKeep={() => setConfirming(false)}
+        onYes={() =>
+          pressOnce<DraftedWorkflowView>(latch, (outcome) => whenAnswered(stop.mutateAsync(), outcome), {
+            onSuccess: () => onProblem(null),
+            onError: (error) => {
+              setConfirming(false)
+              onProblem(words(error))
+            },
+          })
+        }
+      />
+    )
+  }
   return (
     <>
-      <WithN8nLogin key="open-n8n">
-        <ButtonAnchor href={editor}>{EDIT_IN_SANDBOX}</ButtonAnchor>
-      </WithN8nLogin>
       <Button
         key="done"
         variant={main}
@@ -133,38 +157,19 @@ export function InN8nActions({ view, onProblem }: { view: DraftedWorkflowView; o
           })
         }
       >
-        {DONE_IN_SANDBOX}
+        {DONE}
       </Button>
-      <StopEditing key="stop" view={view} onProblem={onProblem} />
+      <WithN8nLogin key="more">
+        <ActionMenu
+          label="More"
+          buttonRef={more}
+          items={[
+            { key: 'editor', label: EDIT_IN_SANDBOX, onSelect: () => void window.open(editor, '_blank', 'noopener') },
+            { key: 'stop', label: STOP_EDITING, danger: true, onSelect: () => setConfirming(true) },
+          ]}
+        />
+      </WithN8nLogin>
     </>
-  )
-}
-
-/** Stop editing asks first, since what was changed in the sandbox isn't kept. */
-function StopEditing({ view, onProblem }: { view: DraftedWorkflowView; onProblem: (words: string | null) => void }) {
-  const [confirming, setConfirming] = useState(false)
-  const words = useErrorWords()
-  const stop = useStopInN8n(view.drafted_id)
-  const latch = useLatch()
-  if (!confirming) return <Button onClick={() => setConfirming(true)}>{STOP_EDITING}</Button>
-  return (
-    <ConfirmLine
-      groupName={STOP_EDITING}
-      question={SURE_STOP_EDITING}
-      keep="Keep editing"
-      yes="Yes, stop editing"
-      busy={stop.isPending}
-      onKeep={() => setConfirming(false)}
-      onYes={() =>
-        pressOnce<DraftedWorkflowView>(latch, (outcome) => whenAnswered(stop.mutateAsync(), outcome), {
-          onSuccess: () => onProblem(null),
-          onError: (error) => {
-            setConfirming(false)
-            onProblem(words(error))
-          },
-        })
-      }
-    />
   )
 }
 
@@ -273,7 +278,8 @@ function Foot({ view, send, onProblem }: { view: DraftedWorkflowView; send: Send
         </span>
       ) : null,
     )
-    if (send.anyway) actions.push(<ActionMenu key="more" label="More" items={[send.anyway]} buttonRef={more} />)
+    // Send anyway skips only the practice result, so it stays out while the platform refuses a send for another reason (ADR 0066, amended 13 Dec 2026, point 3).
+    if (send.anyway && view.can_deploy) actions.push(<ActionMenu key="more" label="More" items={[send.anyway]} buttonRef={more} />)
   }
   if (open !== null) {
     actions.push(
