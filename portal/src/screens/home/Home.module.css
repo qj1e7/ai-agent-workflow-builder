@@ -427,45 +427,13 @@
   }
 }
 
-.groups {
-  display: grid;
-  gap: 20px;
-  list-style: none;
-}
-
-.group {
-  display: grid;
-  gap: 8px;
-}
-
-.group > h3 {
-  color: var(--muted);
-  font-size: var(--fs-small);
-  font-weight: var(--fw-bold);
-}
-
-/* The sketch's Needs you on Home: plain rows under small group headings, each row one control. */
+/* The sketch's Needs you on Home: plain rows, each row one control. */
 .plain {
   display: grid;
   gap: 14px;
   width: 100%;
   margin-top: 8px;
   text-align: left;
-}
-
-.plain .groups {
-  gap: 14px;
-}
-
-.plain .group {
-  gap: 6px;
-}
-
-.group > h2 {
-  color: var(--muted);
-  font-size: var(--fs-small);
-  font-weight: var(--fw-bold);
-  line-height: 1.5;
 }
 
 .needRows {
@@ -544,14 +512,6 @@
 .plain.tiles {
   margin-top: 0;
   gap: var(--space-3);
-}
-
-.tiles .groups {
-  gap: var(--space-4);
-}
-
-.tiles .group {
-  gap: var(--space-2);
 }
 
 .tiles .need {
@@ -636,4 +596,8 @@
   color: var(--text-2);
   font-weight: var(--fw-regular);
   font-variant-numeric: tabular-nums;
+}
+
+.nothing {
+  text-align: center;
 }

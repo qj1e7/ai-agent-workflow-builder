@@ -1,7 +1,6 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { flushSync } from 'react-dom'
 import { useSearchParams } from 'react-router'
-import { Link } from '../../ui/Link'
 import { useCacheScope } from '../../api/context'
 import { useDrafted } from '../../api/draftedQueries'
 import { useHome, type Pager } from '../../api/homeQueries'
@@ -20,11 +19,11 @@ import { restoreDraft } from './card'
 import { changeReply } from './edit'
 import { NEEDS_YOU_ANCHOR, type Page } from './AnswerCards'
 import { CapabilityLists } from './CapabilityLists'
-import { APPROVER_SUGGESTIONS, approverHeading, approverLine, HOME_NEEDS_SHOWN, needsOf, needsTotal, suggestionsOf, type Needs } from './home'
+import { APPROVER_SUGGESTIONS, approverHeading, approverLine, needsOf, suggestionsOf, type Needs } from './home'
 import { NeedsMore } from './panels/NeedsMore'
 import { usePagedNeeds } from './usePagedNeeds'
 import { NeedsSection, useArrival } from './NeedsSection'
-import { HeroBoard } from './HeroBoard'
+import { NeedsBlock } from './NeedsBlock'
 import { SavedDrafts } from './SavedDrafts'
 import { ChatView, NEWEST } from './ChatView'
 import { foldSender, type Transition } from './fold'
@@ -95,11 +94,6 @@ const APPROVER_OFFLINE_HEADING = 'I can’t answer questions until an AI model i
 const APPROVER_OFFLINE_LEAD = 'An Operator can connect one in Settings.'
 const APPROVER_NOTE = 'You’re an Approver, so you decide on requests. Operators set up workflows.'
 
-/** Needs you on Home: the most urgent few of the grouped list. The count is the platform’s, and the model’s row stays, so every row counted is listed. */
-function needsHere(home: HomeOut): Needs {
-  return { ...needsOf(home, HOME_NEEDS_SHOWN), total: needsTotal(home) }
-}
-
 /** The fold's view transition: the box and its chips glide to the bottom. None when motion is reduced or the browser has none. */
 function viewTransition(): Transition | null {
   if (typeof document.startViewTransition !== 'function' || !motionAllowed()) return null
@@ -140,7 +134,7 @@ function PlannerHome({ greeting, home, now, operator }: { greeting: string; home
   const offline = model.data !== undefined && model.data.active === null
   const empty = thread.messages.length === 0
   const { needs: paged, pager } = usePagedNeeds(home)
-  const needs = useMemo(() => (operator ? needsHere(home) : (paged ?? needsOf(home))), [home, operator, paged])
+  const needs = useMemo(() => paged ?? needsOf(home), [home, paged])
   const arrival = useArrival(needs.shown.map((need) => need.key))
   const watchlist = useWatchlist({ enabled: operator })
   // The platform answers null until the first software is added, which is none watched, not still loading.
@@ -281,7 +275,7 @@ function PlannerHome({ greeting, home, now, operator }: { greeting: string; home
             {APPROVER_OFFLINE_LEAD} {approverLine(home)}
           </p>
         </div>
-        {needs.shown.length > 0 ? <NeedsHere needs={needs} now={now} arrival={arrival} pager={pager} full /> : null}
+        {needs.shown.length > 0 ? <NeedsHere needs={needs} now={now} arrival={arrival} pager={pager} /> : null}
         <p className={`muted ${styles['centred']}`}>{APPROVER_NOTE}</p>
       </div>
     )
@@ -375,29 +369,20 @@ function PlannerHome({ greeting, home, now, operator }: { greeting: string; home
         </div>
         {operator ? <SavedDrafts now={now} /> : null}
       </div>
-      <HeroBoard needs={needs.shown} total={needs.total} more={<More needs={needs} pager={pager} full={!operator} />} now={now} operator={operator} />
+      <NeedsBlock needs={needs.shown} total={needs.total} more={<More needs={needs} pager={pager} />} now={now} operator={operator} />
     </div>
   )
 }
 
-/** What Needs you has past its rows on Home: a link to the rest on Workflows, or, where Home lists every row, Show more for the next page. */
-function More({ needs, pager, full }: { needs: Needs; pager: Pager; full: boolean }) {
-  if (full) return <NeedsMore needs={needs} pager={pager} />
-  const left = needs.total - needs.shown.length
-  return left > 0 ? (
-    <p className={homeStyles['more']}>
-      <Link to="/workflows">
-        {left} more<span className="visually-hidden"> that need you</span>
-      </Link>
-    </p>
-  ) : null
+/** What Needs you has past its rows on Home: Show more for the next page. Workflows no longer lists Needs you (ADR 0066, point 5). */
+function More({ needs, pager }: { needs: Needs; pager: Pager }) {
+  return <NeedsMore needs={needs} pager={pager} />
 }
 
 /**
- * `quiet`: the page has its own main button, so Needs you has none. `full`: Home lists every row, as it does for someone who isn’t an
- * Operator, so the rest come with Show more here rather than a link to Workflows.
+ * `quiet`: the page has its own main button, so Needs you has none.
  */
-function NeedsHere({ needs, now, arrival, pager, quiet = false, connectAbove = false, full = false }: { needs: Needs; now: Date; arrival: ReturnType<typeof useArrival>; pager: Pager; quiet?: boolean; connectAbove?: boolean; full?: boolean }) {
+function NeedsHere({ needs, now, arrival, pager, quiet = false, connectAbove = false }: { needs: Needs; now: Date; arrival: ReturnType<typeof useArrival>; pager: Pager; quiet?: boolean; connectAbove?: boolean }) {
   return (
     <NeedsSection
       needs={needs}
@@ -406,7 +391,7 @@ function NeedsHere({ needs, now, arrival, pager, quiet = false, connectAbove = f
       quiet={quiet}
       connectAbove={connectAbove}
       anchor={NEEDS_YOU_ANCHOR}
-      more={<More needs={needs} pager={pager} full={full} />}
+      more={<More needs={needs} pager={pager} />}
       whenNone={null}
     />
   )

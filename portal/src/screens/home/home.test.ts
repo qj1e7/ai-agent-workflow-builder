@@ -10,7 +10,7 @@ import capabilities from '../../../../contracts/fixtures/planner/capabilities.js
 import missingRepo from '../../../../contracts/fixtures/troubleshooting/missing-repo.json'
 import { displayName } from '../../api/people'
 import type { CapabilitiesView } from '../../api/types'
-import { actionsOf, approverHeading, approverLine, drawnKeys, draftWords, groupOf, HOME_NEEDS_SHOWN, lineOf, needsOf, needsTotal, openPathOf, panelItemOf, pinnedOf, retriedFirstWords, retryProblem, suggestionsOf, waitingWords, wordsOf, type Need } from './home'
+import { actionsOf, approverHeading, approverLine, drawnKeys, draftWords, groupOf, lineOf, needsOf, needsTotal, openPathOf, panelItemOf, pinnedOf, retriedFirstWords, retryProblem, suggestionsOf, waitingWords, wordsOf, type Need } from './home'
 
 /** Bob's Home without their deploy approval, which the tests of the deploy row bring in themselves. */
 const BOB: HomeOut = { ...(bobHome as HomeOut), deploy_approvals: [] }
@@ -184,17 +184,16 @@ describe('the order of what needs you', () => {
     expect(needs.total).toBe(53)
   })
 
-  it(`shows ${HOME_NEEDS_SHOWN} on Home with the most urgent first, and counts the same total`, () => {
+  it('cuts the list to a limit with the most urgent first, and counts the same total', () => {
     const approvals = Array.from({ length: 7 }, (_, n) => ask(`run_${n}`, `2026-11-03T01:0${n}:00Z`))
     const home: HomeOut = { ...BOB, approvals, approvals_total: 7, stopped: [STOP], stopped_total: 1 }
-    const onHome = needsOf(home, HOME_NEEDS_SHOWN)
-    expect(HOME_NEEDS_SHOWN, 'Home shows up to five rows, then “N more”').toBe(5)
+    const onHome = needsOf(home, 5)
     expect(keys(onHome.shown)).toEqual(['stopped:run_01JB9', 'approval:apr_run_6', 'approval:apr_run_5', 'approval:apr_run_4', 'approval:apr_run_3'])
     expect(onHome.total).toBe(needsOf(home).total)
     expect(onHome.total).toBe(needsTotal(home))
   })
 
-  it('lists the keys Do now first and Set up after, as the rows are drawn', () => {
+  it('lists the keys with what to act on first and what to set up after, as the rows are drawn', () => {
     const needs = needsOf(BOB).shown
     expect(drawnKeys(needs)).toEqual([...needs.filter((need) => groupOf(need) === 'now'), ...needs.filter((need) => groupOf(need) === 'set')].map((need) => need.key))
   })
@@ -463,7 +462,7 @@ describe('the three suggestions under the box', () => {
   })
 })
 
-describe('Needs you in two groups', () => {
+describe('Needs you’s order: what to act on, then what to set up', () => {
   const [jira, github] = ALICE.connections as [ConnectionItem, ConnectionItem]
   const [moved, lost] = ALICE.addresses as [AddressItem, AddressItem]
   const reply = (ALICE.replied as [FollowingUpItem])[0]
@@ -506,7 +505,7 @@ describe('Needs you in two groups', () => {
 
   it('cuts Home’s five from the grouped list, so a Set up item never takes a place from a Do now item', () => {
     const home: HomeOut = { ...everything, approvals: [ask('run_a', '2026-11-03T01:00:00Z'), ask('run_b', '2026-11-03T02:00:00Z')], approvals_total: 2 }
-    expect(keys(needsOf(home, HOME_NEEDS_SHOWN).shown)).toEqual(['stopped:run_01JB9', 'approval:apr_run_b', 'approval:apr_run_a', 'connection:jira', 'reply:trq_01JD5RP'])
+    expect(keys(needsOf(home, 5).shown)).toEqual(['stopped:run_01JB9', 'approval:apr_run_b', 'approval:apr_run_a', 'connection:jira', 'reply:trq_01JD5RP'])
   })
 })
 

@@ -151,11 +151,12 @@ describe('the side panel', () => {
 })
 
 describe('the side panel’s views', () => {
-  it('shows Needs you as the sketch’s rows under Do now and Set up, every one the platform returned, with More details to Workflows', () => {
+  it('shows Needs you as one list of rows, every one the platform returned, with no More details, since Workflows no longer lists them', () => {
     const html = draw({ kind: 'needs' })
     expect(html).toMatch(/<h2[^>]*id="side-panel-h"[^>]*>Needs you<\/h2>/)
-    expect(links(html)[0]).toEqual(['More details', '/workflows'])
-    expect(text(html)).toMatch(/Do now[\s\S]*Software watchlist stopped[\s\S]*Set up/)
+    expect(links(html).map(([name]) => name)).not.toContain('More details')
+    expect(text(html)).toContain('Software watchlist stopped')
+    expect(text(html)).not.toMatch(/Do now|Set up/)
     expect(html.match(/data-home-item=/g)).toHaveLength(needsTotal(ALICE_HOME))
   })
 

@@ -36,8 +36,6 @@ export function madeWords(version: Pick<VersionView, 'made' | 'changes' | 'rolle
   }
 }
 
-/** The line beside the version in the In n8n tab. The checker explains instead of refusing, so every block works here (principle 5). */
-export const EVERY_BLOCK_WORKS = 'Every n8n block works here, HTTP Request and Code included.'
 export const NOT_OWN = 'This workflow has no n8n workflow of its own yet.'
 export const NOT_LOADED = 'The workflow in n8n could not be loaded.'
 

@@ -53,16 +53,22 @@ export async function showEvery(list: Locator, rows: Locator): Promise<number> {
 }
 
 /**
- * The rows of Needs you on Workflows, every one, after Show more has read each page. The heading carries no number, as in the
- * sketch, so this is the number the strip, the Planner's answer and an Approver's Home heading must match.
+ * The rows of Needs you on Home, every one, after Show more has read each page. Needs you is one list there, and Home is the only
+ * place that lists it (ADR 0066, point 5), so this is the number the heading, the rail, the strip and the Planner's answer must match.
  */
-export async function needsOnWorkflows(page: Page): Promise<number> {
-  // Home's strip is a region named Needs you too, so the rows are read only once Workflows has replaced Home (12 Dec: after a click on
-  // the rail, the address changed before the page did, and Home's rows were counted, then none).
-  await expect(page.getByRole('main').getByRole('heading', { level: 1, name: 'Workflows' })).toBeVisible()
-  const section = page.getByRole('main').getByRole('region', { name: 'Needs you' })
+export async function needsOnHome(page: Page): Promise<number> {
+  // Home draws its hero, and so its Needs you, once its box is there. After a click on the rail the address changes before the page does.
+  await expect(page.locator('[data-hero]')).toBeVisible()
+  const section = page.getByRole('main').getByRole('region', { name: /^Needs you/ })
   await expect(section.locator('li[data-home-item]').first()).toBeVisible()
   return showEvery(section, section.locator('li[data-home-item]'))
+}
+
+/** The number in Home's Needs you heading, such as "Needs you 6". An Approver's heading has none, so this is null there. */
+export async function needsHeadingCount(page: Page): Promise<number | null> {
+  const heading = page.getByRole('main').getByRole('heading', { level: 2, name: /^Needs you/ })
+  const digits = (await heading.innerText()).replace(/\D/g, '')
+  return digits === '' ? null : Number(digits)
 }
 
 /** A page someone who isn't an Operator reads: one note naming the Operators, and no control there that is dead. */

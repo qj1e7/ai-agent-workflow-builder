@@ -81,8 +81,6 @@ const headingsOf = (html: string) => [...html.matchAll(/<h1\b[^>]*>([\s\S]*?)<\/
 const primaries = (html: string) => (html.match(/class="[^"]*_primary_[^"]*"/g) ?? []).length
 const chipsOf = (html: string, name = 'Suggestions') => buttonsIn(new RegExp(`<div[^>]*role="group"[^>]*aria-label="${name}"[^>]*>([\\s\\S]*?)</div>`).exec(html)?.[1] ?? '')
 const keysOf = (html: string) => [...html.matchAll(/data-home-item="([^"]+)"/g)].map((m) => m[1])
-const groupsOf = (html: string) =>
-  [...html.matchAll(/<h3 id="[^"]*">(Do now|Set up)<\/h3><ul[^>]*>([\s\S]*?)<\/ul><\/li>/g)].map((m) => [m[1], [...(m[2] ?? '').matchAll(/data-home-item="([^"]+)"/g)].map((k) => k[1])] as const)
 
 describe('Home for an Operator in a normal week (A1 to A7)', () => {
   const html = mainOf(render(ALICE, ALICE_HOME, { watching: 2 }))
@@ -114,12 +112,12 @@ describe('Home for an Operator in a normal week (A1 to A7)', () => {
     expect(html).not.toMatch(/I can Check software/)
   })
 
-  it('lists what needs them as tiles under Do now and Set up, the most urgent five, each one link with the subject in bold, and no buttons', () => {
-    const [doNow, setUp] = groupsOf(html)
-    expect(doNow).toEqual(['Do now', ['stopped:run_01JB9', 'connection:jira', 'reply:trq_01JD5RP']])
-    expect(setUp?.[0]).toBe('Set up')
-    expect(setUp?.[1]).toHaveLength(2)
-    const rows = /<ul[^>]*aria-label="Needs you"[^>]*>([\s\S]*?)<\/ul><\/li><\/ul>/.exec(html)?.[1] ?? ''
+  it('lists what needs them as one list of tiles with no group headings, each one link with the subject in bold, and no buttons', () => {
+    expect(keysOf(html).slice(0, 3)).toEqual(['stopped:run_01JB9', 'connection:jira', 'reply:trq_01JD5RP'])
+    expect(keysOf(html), 'each item once').toHaveLength(new Set(keysOf(html)).size)
+    expect(keysOf(html)).toHaveLength(needsTotal(ALICE_HOME))
+    expect(text(html)).not.toMatch(/Do now|Set up/)
+    const rows = /<ul[^>]*aria-label="Needs you"[^>]*>([\s\S]*?)<\/ul>/.exec(html)?.[1] ?? ''
     expect(linksIn(rows).slice(0, 4)).toEqual([
       ['Software watchlist stopped Wed 4 Nov at 10:14', '/runs/run_01JB9'],
       ['Jira isn’t answering', '/settings?tab=systems'],
@@ -128,11 +126,11 @@ describe('Home for an Operator in a normal week (A1 to A7)', () => {
     ])
     expect(rows).toContain('<b>Software watchlist</b> stopped Wed 4 Nov at 10:14')
     expect(buttonsIn(rows)).toEqual([])
-    expect(linksIn(html), 'the sixth is one more, on Workflows').toContainEqual(['1 more that need you', '/workflows'])
+    expect(linksIn(html), 'Workflows no longer lists Needs you, so Home lists every row').not.toContainEqual(['1 more that need you', '/workflows'])
   })
 
   it('heads Needs you with its count, as the sketch does, and has no AI troubleshooter box on Home', () => {
-    expect(text(sectionOf(html, 'Needs you'))).toMatch(/^Needs you 6 Do now/)
+    expect(text(sectionOf(html, 'Needs you'))).toMatch(/^Needs you 6 /)
     expect(text(html)).not.toContain('AI troubleshooter')
   })
 
@@ -178,22 +176,19 @@ describe('Home for an Approver with a run waiting for their yes', () => {
   it('has the same box, the sketch’s three chips, then every row that needs them (ROLE-home)', () => {
     expect(html).toContain('placeholder="Ask, or describe a task"')
     expect(chipsOf(html)).toEqual(['What waits for me?', 'What did I decide?', 'What can you do?'])
-    const at = ['<textarea', 'What waits for me?', 'Do now'].map((mark) => html.indexOf(mark))
+    const at = ['<textarea', 'What waits for me?', 'data-home-item'].map((mark) => html.indexOf(mark))
     expect(at.every((place, index) => place >= 0 && (index === 0 || place > (at[index - 1] ?? 0)))).toBe(true)
     expect(keysOf(html)).toHaveLength(needsTotal(BOB_HOME))
   })
 
-  it('puts the waiting run first, under Do now, as a row that opens the run at the decision', () => {
-    expect(groupsOf(html)).toEqual([
-      ['Do now', ['approval:apr_01JB8']],
-      ['Set up', ['confirmation:cfm_01JADDR', 'confirmation:cfm_01JD4VE']],
-    ])
+  it('puts the waiting run first, as a row that opens the run at the decision', () => {
+    expect(keysOf(html)).toEqual(['approval:apr_01JB8', 'confirmation:cfm_01JADDR', 'confirmation:cfm_01JD4VE'])
     expect(linksIn(html)).toContainEqual(['Software watchlist needs your approval', '/runs/run_01JB8'])
     expect(linksIn(html)).toContainEqual(['Dave waits to be confirmed as an Approver', '/settings?tab=people'])
   })
 
   it('says what needs an Approver once: their heading has the count, and the Needs you heading under it has none', () => {
-    expect(text(sectionOf(html, 'Needs you'))).toMatch(/^Needs you Do now/)
+    expect(text(sectionOf(html, 'Needs you'))).toMatch(/^Needs you (?!\d)/)
   })
 
   it('never offers a decision on Home', () => {
@@ -358,11 +353,11 @@ describe('Home for an Operator with more than five things waiting', () => {
   const approvals = Array.from({ length: 5 }, (_, n): ApprovalItem => ({ ...(BOB_HOME.approvals[0] as ApprovalItem), run_id: `run_${n}`, approval_id: `apr_${n}`, started_at: `2026-11-03T01:0${n}:00Z` }))
   const busy: HomeOut = { ...ALICE_HOME, approvals, approvals_total: 5 }
 
-  it('shows the five most urgent, stopped runs first, and “N more” to the rest on Workflows', () => {
+  it('shows every row, stopped runs first, and no link to the rest on Workflows', () => {
     const html = mainOf(render(ALICE, busy))
-    expect(keysOf(html)).toEqual(['stopped:run_01JB9', 'approval:apr_4', 'approval:apr_3', 'approval:apr_2', 'approval:apr_1'])
-    expect(text(html)).toContain('Do now')
-    expect(linksIn(html)).toContainEqual([`${String(needsTotal(busy) - 5)} more that need you`, '/workflows'])
+    expect(keysOf(html).slice(0, 5)).toEqual(['stopped:run_01JB9', 'approval:apr_4', 'approval:apr_3', 'approval:apr_2', 'approval:apr_1'])
+    expect(keysOf(html)).toHaveLength(needsTotal(busy))
+    expect(linksIn(html).map(([name]) => name).filter((name) => /more that need you/.test(name ?? ''))).toEqual([])
   })
 
   it('shows an Approver who is not an Operator the whole list instead, with no link', () => {
@@ -376,13 +371,12 @@ describe('Needs you in two groups on Home', () => {
   const [jira] = ALICE_HOME.connections
   const busy: HomeOut = { ...ALICE_HOME, connections: [jira!, { ...ALICE_HOME.connections[1]! }], approvals_total: 0 }
 
-  it('shows Home’s five from Do now first, so a Set up item never takes the place of one to do now', () => {
+  it('lists what to act on before what to set up, in one list, so a Set up item never comes before one to do now', () => {
     const html = mainOf(render(BOB, { ...BOB_HOME, approvals: [], approvals_total: 0 }))
-    expect(groupsOf(html)).toEqual([['Set up', ['confirmation:cfm_01JADDR', 'confirmation:cfm_01JD4VE']]])
+    expect(keysOf(html)).toEqual(['confirmation:cfm_01JADDR', 'confirmation:cfm_01JD4VE'])
     const approvals = Array.from({ length: 3 }, (_, n): ApprovalItem => ({ ...(BOB_HOME.approvals[0] as ApprovalItem), run_id: `run_${n}`, approval_id: `apr_${n}`, started_at: `2026-11-03T01:0${n}:00Z` }))
     const all = mainOf(render(ALICE, { ...busy, approvals, approvals_total: 3 }))
-    expect(groupsOf(all)).toEqual([['Do now', ['stopped:run_01JB9', 'approval:apr_2', 'approval:apr_1', 'approval:apr_0', 'connection:jira']]])
-    expect(text(all)).toMatch(/\d+ more that need you/)
+    expect(keysOf(all).slice(0, 5)).toEqual(['stopped:run_01JB9', 'approval:apr_2', 'approval:apr_1', 'approval:apr_0', 'connection:jira'])
   })
 
   it('tints a row by what it needs: red for a stop or a broken connection, amber for the rest', () => {

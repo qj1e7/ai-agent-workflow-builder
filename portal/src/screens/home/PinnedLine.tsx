@@ -34,7 +34,7 @@ export function PinnedLine({ home, now }: { home: HomeOut; now: Date }) {
         <b>{subject}</b> {short}
       </span>
       {more > 0 ? (
-        <OpenLink item={{ kind: 'needs' }} to="/workflows" className={styles['more']}>
+        <OpenLink item={{ kind: 'needs' }} to="/" className={styles['more']}>
           {more} more<span className="visually-hidden"> that need you</span>
         </OpenLink>
       ) : null}

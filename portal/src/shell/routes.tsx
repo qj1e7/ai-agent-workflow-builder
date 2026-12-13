@@ -100,28 +100,22 @@ export function railCurrent(pathname: string): PageId | null {
   return null
 }
 
-/** What the rail counts, each from the query its page reads, so a count never disagrees with the page it leads to. */
+/** What the rail counts: Needs you, on Home's item and nowhere else (ADR 0066, point 5). */
 export interface RailCounts {
   /** Needs you's count, from `needsTotal`, the same as Home's Needs you. */
   readonly needs?: number | undefined
-  readonly workflows?: number | undefined
 }
 
-/**
- * Each rail item's count (ADR 0052): Home's is the Needs you count, and Workflows shows its total, how many workflows the
- * team has. None shows for nothing, or before the numbers have loaded.
- */
+/** Home's count is the Needs you count. None shows for nothing, or before the number has loaded, and no other item has one. */
 export function railCountFor(id: PageId, counts: RailCounts): number | null {
-  const count = id === 'home' ? counts.needs : id === 'workflows' ? counts.workflows : undefined
+  const count = id === 'home' ? counts.needs : undefined
   return count !== undefined && count > 0 ? count : null
 }
 
-/** The item's name with its count: "Home, 2 things need you", or "Workflows, 3 in all". */
+/** The item's name with its count: "Home, 2 things need you". */
 export function railNameFor(id: PageId, count: number | null): string | undefined {
-  if (count === null) return undefined
-  const label = PAGES[id].railLabel
-  if (id === 'home') return `${label}, ${count === 1 ? '1 thing needs' : `${String(count)} things need`} you`
-  return `${label}, ${String(count)} in all`
+  if (count === null || id !== 'home') return undefined
+  return `${PAGES[id].railLabel}, ${count === 1 ? '1 thing needs' : `${String(count)} things need`} you`
 }
 
 export function wordsOf(words: Words, context: PageContext): string {

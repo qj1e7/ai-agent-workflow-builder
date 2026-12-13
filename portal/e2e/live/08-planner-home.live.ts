@@ -8,7 +8,7 @@ import { connectMockModel } from './support/settings'
 import { SettingsApi } from './support/settings'
 import { REDIS, type Backend } from './support/stack'
 import { expect, test } from './support/test'
-import { devContext, needsOnWorkflows, openFold, OUT, showEvery, shot } from './support/ui'
+import { devContext, openFold, OUT, showEvery, shot } from './support/ui'
 import { askAndWait, editCard, newestAnswer, rereadOf, scheduledWorkflow, shown, tag, versionsOf } from './support/edit'
 
 /** The sketch's question, Alice's Home heading; her greeting is the line above it. */
@@ -332,7 +332,12 @@ test.describe('with the AI model on', () => {
       await expect.poll(async () => (await made()).length, { message: 'one workflow was set up' }).toBe(before + 1)
       expect((await made())[0]?.state, 'nothing is on before Deploy to live').toBe('draft')
       await expect(deployToLive(page), 'Send for approval is the one button').toBeVisible()
-      await expect(card(page).locator('[data-part^="approval-step"]'), 'an Approval step row for the write').toContainText('Ask an Approver')
+      // ADR 0066: once it is set up, the card is four rows, one line each. Approves says who approves going live and, with the step before the write, who approves each run.
+      const rows = card(page).getByRole('list', { name: 'Each part of your request' })
+      await expect.poll(() => rows.locator('[data-part]').evaluateAll((all) => all.map((row) => row.getAttribute('data-part'))), { message: 'the four rows' }).toEqual(['When', 'Watch', 'Then', 'Approves'])
+      await expect(rows.locator('[data-part="Approves"]'), 'Approves names who approves going live, and each run').toContainText('An Approver, once, before it goes live. Then any Approver except you, on each run.')
+      await expect(rows.locator('[data-part="Watch"]'), 'Watch is drawn as Does').toContainText('Does')
+      await expect(rows.locator('[data-part="Then"]'), 'Then is drawn as Changes').toContainText('Changes')
       await expect(card(page), 'the step can be removed only from DG10').not.toContainText('Remove the step')
       await shot(page, info, `n11-ready-${phone ? '390' : '1440'}`)
       const newestId = (await made())[0]?.use_case_id ?? ''
@@ -969,8 +974,6 @@ test.describe('with the AI model on', () => {
     await expect(box(page)).toBeVisible()
     // The suggestions draw once the watchlist and the registry have loaded, so the walk waits for the ones it checks.
     await expect(page.getByRole('group', { name: 'Suggestions' }).getByRole('button')).toHaveCount(3)
-    // The board under Needs you draws once the workflows have loaded, and its links are stops of the walk.
-    await expect(page.locator('ul[data-board] > li').first()).toBeVisible()
     const walk = await walkTabs(page)
     const labels = walk.stops.map((stop) => stop.label)
     for (const name of ['Ask, or describe a task', 'Send', 'Which software is behind?']) {
@@ -1025,7 +1028,7 @@ test.describe('with the AI model on', () => {
       const lines = await main(page).getByRole('heading', { level: 1 }).evaluate((h1: HTMLElement) => Math.round(h1.offsetHeight / parseFloat(getComputedStyle(h1).lineHeight)))
       // The team lead's question of 25 Nov, "What can I help you with today?", is longer than the sketch's, so a phone's narrow window balances it on two lines.
       expect(lines, phone ? 'the question takes two lines at most' : 'the question stays on one line').toBeLessThanOrEqual(phone ? 2 : 1)
-      // The sketch promises the box, the chips and Needs you in the first window. The board under them may be longer than the window and scrolls.
+      // The sketch promises the box, the chips and Needs you in the first window. Saved drafts under them may be longer than the window and scroll.
       const windowHeight = await page.evaluate(() => window.innerHeight)
       expect(face?.y ?? 0, 'the face sits inside the box').toBeGreaterThan((composer?.y ?? 0) - 1)
       expect((composer?.y ?? 0) + (composer?.height ?? 0), 'the box is in the first window').toBeLessThanOrEqual(windowHeight)
@@ -1142,7 +1145,7 @@ test.describe('the chat after the first message', () => {
     const repair = await jiraDown(backend)
     const context = await devContext(browser, 'alice')
     const page = await context.newPage()
-    // Under 1080 px the pinned line is the glance. From 1080 px the slim list docks beside the chat instead.
+    // The pinned line is the glance at every width. The slim list beside the chat is gone (ADR 0066, point 5).
     await page.setViewportSize({ width: 1000, height: 900 })
     await page.goto('/')
     await expect(box(page)).toBeVisible()
@@ -1168,11 +1171,10 @@ test.describe('the chat after the first message', () => {
       await expect(page.locator('#side-panel').getByRole('status').filter({ hasText: /^Showing / }), 'the panel says how many it shows of the count').toHaveText(`Showing ${String(held)} of ${String(total)}.`)
       expect(await showEvery(page.locator('#side-panel'), page.locator('#side-panel').locator('li[data-home-item]')), 'Show more reaches every need N more counts').toBe(total)
     }
-    await page.locator('#side-panel').getByRole('link', { name: 'More details' }).click()
-    await expect(page).toHaveURL(/\/workflows$/)
-    expect(await needsOnWorkflows(page), 'N more plus one is the Needs you rows on Workflows').toBe(total)
-    await expect(main(page).getByRole('heading', { name: 'Do now' })).toBeVisible()
-    await page.getByRole('link', { name: 'Back to the chat', exact: true }).click()
+    await expect(page.locator('#side-panel').getByRole('link', { name: 'More details' }), 'Workflows no longer lists Needs you, so the panel has no way there').toHaveCount(0)
+    await expect(page.locator('#side-panel').getByRole('heading', { name: /^(Do now|Set up)$/ }), 'the panel lists Needs you as one list').toHaveCount(0)
+    await page.keyboard.press('Escape')
+    await expect(page.locator('#side-panel')).toHaveCount(0)
     await expect(thread(page)).toContainText('What can you do?')
     await expect(pinned(page)).toBeVisible()
     await shot(page, info, 'r2-chat-pinned')
@@ -1180,36 +1182,20 @@ test.describe('the chat after the first message', () => {
     await context.close()
   })
 
-  test('SHELL-slim: from 1080 px the slim list docks beside the chat with the Needs you count and the workflows, and a narrower window has the pinned line instead', async ({ browser, backend }) => {
+  test('SHELL-glance: at every width the pinned line is the one glance at Needs you, and no list of workflows docks beside the chat', async ({ browser, backend }) => {
     await backend.freshWatchlist('alice', [REDIS])
     await teamReplied(backend)
     const repair = await jiraDown(backend)
     const context = await devContext(browser, 'alice', { reducedMotion: true })
     const page = await context.newPage()
-    await page.setViewportSize({ width: 1280, height: 900 })
-    await page.goto('/')
-    await ask(page, 'What can you do?')
-    const slim = page.getByRole('complementary', { name: 'Needs you and your workflows' })
-    await expect(slim, 'the slim list docks beside the chat').toBeVisible()
-    await expect(pinned(page), 'the pinned line gives way, so the glance is said once').toHaveCount(0)
-    const total = await platformNeeds(backend, 'alice')
-    await expect(slim.getByRole('button', { name: `Needs you ${String(total)}`, exact: true }), 'the count is the platform’s, and opens Needs you beside the chat').toBeVisible()
-    await expect(slim.getByRole('list', { name: 'Your workflows' }).locator('li').first(), 'each workflow is a row').toBeVisible()
-    const chat = await thread(page).boundingBox()
-    const list = await slim.boundingBox()
-    expect((chat?.x ?? 0) + (chat?.width ?? 0), 'the list docks to the right of the conversation').toBeLessThanOrEqual((list?.x ?? 0) + 1)
-    const row = slim.getByRole('list', { name: 'Your workflows' }).getByRole('button').first()
-    await row.click()
-    await expect(page.locator('#side-panel'), 'a row opens beside the chat, in the list’s place').toBeVisible()
-    await expect(slim).toHaveCount(0)
-    await expect(pinned(page), 'the pinned line comes back with the panel').toBeVisible()
-    await page.keyboard.press('Escape')
-    await expect(page.locator('#side-panel')).toHaveCount(0)
-    await expect(slim, 'Close brings the list back').toBeVisible()
-    await expect(row, 'focus goes back to the row that opened the panel').toBeFocused()
-    await page.setViewportSize({ width: 1000, height: 900 })
-    await expect(slim, 'a narrower window drops the list').toHaveCount(0)
-    await expect(pinned(page), 'and has the pinned line').toBeVisible()
+    for (const width of [1280, 1000]) {
+      await page.setViewportSize({ width, height: 900 })
+      await page.goto('/')
+      await ask(page, 'What can you do?')
+      await expect(pinned(page), `the pinned line is there at ${String(width)} px`).toBeVisible()
+      await expect(page.getByRole('complementary', { name: 'Needs you and your workflows' }), `no slim list at ${String(width)} px`).toHaveCount(0)
+      await expect(main(page).getByRole('list', { name: 'Your workflows' }), 'no list of workflows beside the chat').toHaveCount(0)
+    }
     await repair()
     await context.close()
   })

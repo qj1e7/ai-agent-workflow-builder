@@ -40,8 +40,7 @@ function RailLink({ id, current, count, label, name }: RailLinkProps) {
 
 /**
  * The dark rail (ADR 0052): Home and Workflows, then Teams, the practice Jira, Settings and the person at its foot. A column on
- * the left, and a bar across the top at 860 px and narrower. Home's count is the Needs you count, and Workflows' total comes from
- * the query its page reads, so each agrees with the page it leads to.
+ * the left, and a bar across the top at 860 px and narrower. Home's count is the Needs you count, and no other item has one.
  */
 export function Rail({ person }: { person: Me | null }) {
   const onList = person !== null && !notOnTheList(person)
@@ -50,7 +49,7 @@ export function Rail({ person }: { person: Me | null }) {
   const practiceJira = useJiraBrowseUrl() === null
   const { pathname } = useLocation()
   const current = railCurrent(pathname)
-  const counts = { needs: home.data ? needsTotal(home.data) : undefined, workflows: home.data?.workflows }
+  const counts = { needs: home.data ? needsTotal(home.data) : undefined }
   return (
     <nav className={styles['rail']} aria-label="Browse">
       <span className={styles['logo']} role="img" aria-label={PRODUCT}>

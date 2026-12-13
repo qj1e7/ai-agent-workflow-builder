@@ -4,7 +4,6 @@ import { Link } from '../../ui/Link'
 import { useErrorWords } from '../../api/context'
 import { useLatch } from '../../api/latch'
 import { isOperator } from '../../api/me'
-import { useHome } from '../../api/homeQueries'
 import { useDraftedList } from '../../api/draftedQueries'
 import { useDisplayName } from '../../api/people'
 import { useMe, useUseCases } from '../../api/queries'
@@ -13,18 +12,14 @@ import { useMoveWorkflow, useRereadWorkflow } from '../../api/workflowQueries'
 import { scheduleShort } from '../run/words'
 import { OperatorsNote } from '../../shell/OperatorsNote'
 import { PageHead, PageNote } from '../../shell/PageHead'
-import { Button } from '../../ui/Button'
+import { Button, ButtonLink } from '../../ui/Button'
 import { useFocusWhenReady } from '../../ui/focus'
 import { FROM_LIST } from '../../ui/fromList'
 import { IconSearch, IconX } from '../../ui/icons'
 import { OpenLink } from '../../ui/OpenItem'
 import { Toast, UNDO_ID, type ToastMessage } from '../../ui/Toast'
 import { draftedPath, draftedPill, draftedRowWords, type PillWords } from '../drafted/drafted'
-import { NeedRows } from '../home/NeedsSection'
-import { NeedsMore } from '../home/panels/NeedsMore'
-import { usePagedNeeds } from '../home/usePagedNeeds'
 import { useArrivalScroll } from './arrival'
-import { BuildInSandbox } from './BuildInSandbox'
 import { StatusPills } from './Status'
 import { STATE_LABEL } from './stateWords'
 import { RequestView } from './RequestView'
@@ -184,23 +179,6 @@ function useDeletedHandedOverOnce(): Deleted | null {
   return deleted
 }
 
-/**
- * Needs you, as the sketch draws it on Workflows: a heading, then Do now and Set up in the very rows Home and the strip read, so a row
- * says the same words in the same tone everywhere, and the strip's "N more" counts these rows, every one a page at a time. Nothing
- * shows while nothing needs the person.
- */
-function NeedsYou({ now }: { now: Date }) {
-  const { needs, pager } = usePagedNeeds(useHome().data)
-  const headingId = useId()
-  if (!needs || needs.shown.length === 0) return null
-  return (
-    <section className={styles['block']} aria-labelledby={headingId}>
-      <h2 id={headingId}>Needs you</h2>
-      <NeedRows needs={needs.shown} now={now} level={3} tiles more={<NeedsMore needs={needs} pager={pager} />} />
-    </section>
-  )
-}
-
 interface DraftRowProps {
   readonly to: string
   readonly words: { readonly name: string; readonly sub: string }
@@ -307,9 +285,15 @@ function Loaded({ handedOver, now, me, useCases }: LoadedProps) {
           {problem}
         </p>
       ) : null}
-      <NeedsYou now={now} />
       <section className={styles['block']} aria-labelledby="all-workflows-h">
-        <h2 id="all-workflows-h">All workflows</h2>
+        <div className={styles['listHead']}>
+          <h2 id="all-workflows-h">All workflows</h2>
+          {viewer.operator ? (
+            <ButtonLink to="/">
+              New workflow
+            </ButtonLink>
+          ) : null}
+        </div>
         {searchable ? <FindBar query={query} filter={filter} onQuery={setQuery} onFilter={setFilter} /> : null}
         {listed === 0 ? <Empty operator={viewer.operator} /> : null}
         {listed > 0 && shown === 0 && searching ? (
@@ -343,7 +327,6 @@ function Loaded({ handedOver, now, me, useCases }: LoadedProps) {
           </div>
         ) : null}
       </section>
-      <BuildInSandbox me={me} />
       <FollowingSection now={now} meId={me.id} />
       <Toast message={message} onDismiss={() => setNote(null)} focusAfter={() => document.getElementById('find-workflows') ?? document.querySelector<HTMLElement>('main h1')} />
     </>

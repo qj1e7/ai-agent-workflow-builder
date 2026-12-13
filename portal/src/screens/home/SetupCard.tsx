@@ -47,7 +47,6 @@ import {
   EACH_TICKET_WAITS,
   removeStep,
   stepRemoved,
-  stepRemovedByWords,
   isChosenProject,
   JIRA_CHOICE,
   PROJECT_BOX,
@@ -405,13 +404,16 @@ function PageDone({ value, onChange }: { value: string; onChange: () => void }) 
 }
 
 /** One of the card's three parts, from the pieces that belong to it. A part with nothing in it is left off. */
-function keyed(key: PartKey, pieces: readonly { readonly mark: Mark; readonly body: ReactNode }[]): Part[] {
+function keyed(key: PartKey, pieces: readonly { readonly mark: Mark; readonly body: ReactNode }[], label: string = key): Part[] {
   if (pieces.length === 0) return []
-  return [{ key, mark: partMark(pieces.map((piece) => piece.mark)), label: key, body: pieces.map((piece, at) => <span key={at} className={styles['piece']}>{piece.body}</span>) }]
+  return [{ key, mark: partMark(pieces.map((piece) => piece.mark)), label, body: pieces.map((piece, at) => <span key={at} className={styles['piece']}>{piece.body}</span>) }]
 }
 
-/** The parts once Set up is pressed: what it watches, when and what it does then, as words, each a tick. A value already in the words isn't said again. */
-export function frozenParts(form: Form, plan: PlanView | null, writes: boolean | null, youRun: string | null): Part[] {
+/**
+ * The parts once Set up is pressed, as the sketch's card rows (ADR 0066): When, Does and Changes, as words, each a tick. A value already in the
+ * words isn't said again. Approves is the card's fourth row, from the platform's deploy facts, so it is added by the card.
+ */
+export function frozenParts(form: Form, plan: PlanView | null, youRun: string | null): Part[] {
   const project = plan?.kind === 'agents' && plan.agents.some((agent) => agent.inputs.some((input) => input.kind === 'jira_project'))
   // Where it goes is said once: by the Jira project it was set up with, when an agent has one.
   const shown = (row: Row) => row.kind !== 'schedule' && row.text !== '' && !(row.kind === 'where' && project)
@@ -425,9 +427,9 @@ export function frozenParts(form: Form, plan: PlanView | null, writes: boolean |
       : []
   const line = (part: PartKey, extra: readonly string[] = []) => [...texts(part), ...values(part), ...extra].map((text) => ({ mark: 'ok' as const, body: text }))
   return [
-    ...keyed('Watch', line('Watch', youRun ? [`You run ${youRun}`] : [])),
     ...keyed('When', [{ mark: 'ok', body: whenSaid(form.when) ?? '' }]),
-    ...keyed('Then', line('Then', writes === false ? [] : [EACH_TICKET_WAITS])),
+    ...keyed('Watch', line('Watch', youRun ? [`You run ${youRun}`] : []), 'Does'),
+    ...keyed('Then', line('Then'), 'Changes'),
   ]
 }
 
@@ -839,7 +841,7 @@ function SettingUp({ start, anyBlock }: { start: CardStart; anyBlock: ReactNode 
   if (phase.kind === 'built')
     return (
       <div data-card={id}>
-        <Building useCaseId={phase.useCaseId} title={title} parts={[...frozenParts(form, plan, removed ? false : writes, youRun), ...crosses]} newAgents={phase.newAgents} draftKept={phase.draftKept} askedNoApproval={stepRemovedByWords(form)} />
+        <Building useCaseId={phase.useCaseId} title={title} parts={[...frozenParts(form, plan, youRun), ...crosses]} newAgents={phase.newAgents} draftKept={phase.draftKept} />
       </div>
     )
   if (!live) return <p className="muted">{SETTLED[keeping]}</p>

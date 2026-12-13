@@ -133,7 +133,7 @@ function lastRunOf(run: Run | undefined, me: Me): UseCaseView['last_run'] {
   }
 }
 
-function render(situation: Situation, runs: readonly Run[], home: HomeOut): string {
+function render(situation: Situation, runs: readonly Run[], home: HomeOut, path: '/' | '/workflows'): string {
   const session = createDevSession(null)
   const scope = session.cacheScope()
   const queryClient = new QueryClient({ defaultOptions: { queries: { retryOnMount: false } } })
@@ -146,7 +146,7 @@ function render(situation: Situation, runs: readonly Run[], home: HomeOut): stri
   return renderToStaticMarkup(
     <QueryClientProvider client={queryClient}>
       <ApiProvider session={session} platformFetch={fetch} origin="http://portal.test">
-        <MemoryRouter initialEntries={[{ pathname: '/workflows' }]}>
+        <MemoryRouter initialEntries={[{ pathname: path }]}>
           <App now={() => NOW} />
         </MemoryRouter>
       </ApiProvider>
@@ -199,15 +199,19 @@ interface Seen {
   readonly situation: Situation
   readonly runs: readonly Run[]
   readonly home: HomeOut
+  /** Home's controls: Needs you lives only there (ADR 0066, point 5). */
   readonly controls: readonly Control[]
+  /** Workflows' controls: its list has a row for each workflow and no Needs you. */
+  readonly listed: readonly Control[]
   readonly actions: readonly string[]
 }
 
 function see(situation: Situation): Seen {
   const runs = runsOf(situation)
   const home = platformHome(situation, runs)
-  const controls = controlsOf(render(situation, runs, home))
-  return { situation, runs, home, controls, actions: controls.map(actionOf).filter((action): action is string => action !== null) }
+  const controls = controlsOf(render(situation, runs, home, '/'))
+  const listed = controlsOf(render(situation, runs, home, '/workflows'))
+  return { situation, runs, home, controls, listed, actions: controls.map(actionOf).filter((action): action is string => action !== null) }
 }
 
 const reaches = (seen: Seen, run: string) => seen.actions.includes(`open ${run}`) || seen.actions.includes(`retry ${run}`)
@@ -235,13 +239,13 @@ function unreachable(seen: Seen): string[] {
 }
 
 /**
- * A workflow whose latest run needs the person has a row on the page, one link to the workflow's page. Its banner offers the run from there
- * (WorkflowPage.test.tsx). Needs you offers the run itself when the platform lists it.
+ * A workflow whose latest run needs the person has a row on Workflows, one link to the workflow's page. Its banner offers the run from there
+ * (WorkflowPage.test.tsx). Needs you on Home offers the run itself when the platform lists it.
  */
 function deadEnds(seen: Seen): string[] {
   return [...latestOf(seen.runs).values()]
     .filter((run) => youDecide(run) || (run.view.state === 'failed' && operator(seen.situation.me)))
-    .filter((run) => !reaches(seen, run.view.run_id) && !seen.controls.some((control) => control.href === `/workflows/${run.view.use_case_id}`))
+    .filter((run) => !reaches(seen, run.view.run_id) && !seen.listed.some((control) => control.href === `/workflows/${run.view.use_case_id}`))
     .map((run) => `${run.view.use_case_id}: its latest run ${run.view.run_id} (${run.view.state}) has no row that opens it`)
 }
 
@@ -337,7 +341,7 @@ function failing(check: (seen: Seen) => string[]): { readonly failing: number; r
 
 const NONE = { failing: 0, first: [] }
 
-describe(`Needs you on Workflows, in ${SITUATIONS.length} situations the platform can return`, () => {
+describe(`Needs you on Home and the list on Workflows, in ${SITUATIONS.length} situations the platform can return`, () => {
   it('covers the shapes that matter: more than 10 returned, older and newer requests on one workflow, lists the platform cut, an Approver only, confirmations', () => {
     const count = (test: (seen: Seen) => boolean) => SITUATIONS.filter(test).length
     const shapes = {
@@ -366,11 +370,16 @@ describe(`Needs you on Workflows, in ${SITUATIONS.length} situations the platfor
     expect(failing(deadEnds)).toEqual(NONE)
   })
 
+  it('has no Needs you on Workflows, however much the platform returns', () => {
+    const onWorkflows = (seen: Seen) => seen.listed.filter((control) => control.item !== null && control.item !== '').map((control) => `${control.text}: in ${control.item ?? ''}`)
+    expect(failing(onWorkflows)).toEqual(NONE)
+  })
+
   it('never offers the same run twice', () => {
     expect(failing(twice)).toEqual(NONE)
   })
 
-  it('has no primary button, because every row and every Needs you item is a plain link', () => {
+  it('has no primary button on Home’s Needs you, because every item is a plain link', () => {
     expect(failing(primaryProblem)).toEqual(NONE)
   })
 })

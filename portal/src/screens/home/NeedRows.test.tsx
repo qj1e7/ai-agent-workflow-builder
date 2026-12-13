@@ -16,21 +16,22 @@ const needs = needsOf(aliceHome as unknown as HomeOut).shown
 const draw = (tiles: boolean) =>
   renderToStaticMarkup(
     <MemoryRouter>
-      <NeedRows needs={needs} now={NOW} more={null} tiles={tiles} {...(tiles ? { level: 3 as const } : {})} />
+      <NeedRows needs={needs} now={NOW} more={null} tiles={tiles} />
     </MemoryRouter>,
   )
 
 describe('Needs you’s two looks', () => {
-  it('keeps the compact rows in the chat’s card and the side panel: level 2 group labels, a small dot, no tile mark', () => {
+  it('keeps the compact rows in the chat’s card and the side panel: one list, no group headings, a small dot, no tile mark', () => {
     const html = draw(false)
-    expect(html).toMatch(/<h2 id="[^"]*">Do now<\/h2>/)
+    expect(html).not.toMatch(/<h[23][^>]*>/)
+    expect(html).not.toMatch(/Do now|Set up/)
     expect(html).not.toMatch(/_tiles_|_mark_/)
     expect(html).toMatch(/_dot_/)
   })
 
-  it('draws bright tiles with a mark on Home and Workflows, under level 3 group labels', () => {
+  it('draws bright tiles with a mark on Home, in one list with no group headings', () => {
     const html = draw(true)
-    expect(html).toMatch(/<h3 id="[^"]*">Do now<\/h3>/)
+    expect(html).not.toMatch(/<h[23][^>]*>/)
     expect(html).toMatch(/_tiles_/)
     expect(html).toMatch(/_mark_/)
     expect(html).not.toMatch(/_dot_/)
@@ -46,7 +47,7 @@ describe('Needs you’s two looks', () => {
         <QueryClientProvider client={client}>
           <ApiProvider session={session} platformFetch={fetch} origin="http://portal.test">
             <MemoryRouter>
-              <NeedRows needs={needsOf(home).shown} now={NOW} more={null} tiles={tiles} {...(tiles ? { level: 3 as const } : {})} />
+              <NeedRows needs={needsOf(home).shown} now={NOW} more={null} tiles={tiles} />
             </MemoryRouter>
           </ApiProvider>
         </QueryClientProvider>,

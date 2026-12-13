@@ -19,7 +19,7 @@ async function watchlistId(backend: Backend): Promise<string> {
 }
 const listRow = (page: Page, name: string) => page.locator('li[data-status]').filter({ hasText: name })
 
-// A moved or missing repository stays in Operators' Needs you on Home and Workflows, so these tests leave no software behind for the lanes after them.
+// A moved or missing repository stays in Operators' Needs you on Home, so these tests leave no software behind for the lanes after them.
 test.afterEach(async ({ backend }) => {
   await backend.freshWatchlist('alice', [])
 })
@@ -179,7 +179,7 @@ test('a project that publishes no releases is not added: it says why and offers 
   await context.close()
 })
 
-test('while a yes waits, every row stays in the list, and the decision is in Needs you on Workflows', async ({ browser, backend }, info) => {
+test('while a yes waits, every row stays in the list, and the decision is in Needs you on Home', async ({ browser, backend }, info) => {
   const { approvalId } = await backend.waitingRun('alice', [
     { name: 'LangGraph', repo: 'langchain-ai/langgraph', our_version: '1.2.14' },
     { name: 'Redis', repo: 'redis/redis', our_version: '8.0.0' },
@@ -203,7 +203,7 @@ test('while a yes waits, every row stays in the list, and the decision is in Nee
   await expect(bobPage.getByRole('region', { name: 'Software we watch' }).locator('li')).toHaveCount(2)
   await expect(bobPage.getByRole('link', { name: 'Review and decide' }), 'the decision shows once, on the page’s banner').toHaveCount(1)
   await shot(bobPage, info, 'n21-03-waiting-bob')
-  await bobPage.goto('/workflows')
+  await bobPage.goto('/')
   const waiting = bobPage.getByRole('main').locator(`li[data-home-item="approval:${approvalId}"]`)
   await expect(waiting, 'this check’s one decision is one row, among any other runs waiting for bob').toHaveCount(1)
   await expect(waiting).toHaveText(/Software watchlist\s+needs your approval/)
@@ -347,7 +347,7 @@ for (const phone of [false, true]) {
     if (phone) expect(await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth), 'no sideways scroll at 390 px').toBe(true)
 
     const fastapiId = (await backend.get<{ watchlist: { software: { id: string }[] } }>('alice', '/api/v1/watchlist')).watchlist.software[0]?.id ?? ''
-    await page.goto('/workflows')
+    await page.goto('/')
     await expect(page.locator(`[data-home-item="address:${fastapiId}"]`)).toHaveCount(1)
     await expect(page.locator(`[data-home-item="address:${fastapiId}"]`), 'the row says what Home says, in its tone').toHaveText(/FastAPI\s+moved to fastapi\/fastapi on GitHub/)
     await expect(page.locator(`[data-home-item="address:${fastapiId}"]`)).toHaveAttribute('data-tone', 'wait')

@@ -73,9 +73,10 @@ const behind = threadReducer(EMPTY, { type: 'asked_behind', text: 'Which softwar
 describe('the Needs card (What needs me?)', () => {
   const html = draw(answered(needsMe as PlannerReply))
 
-  it('heads the card with the count in the sketch’s words, over the same Do now and Set up rows as Home', () => {
+  it('heads the card with the count in the sketch’s words, over the same one list of rows as Home', () => {
     expect(text(html)).toContain(`${String(needsTotal(aliceHome as HomeOut))} things need you`)
-    expect(text(html)).toMatch(/Do now[\s\S]*Software watchlist stopped[\s\S]*Set up/)
+    expect(text(html)).toContain('Software watchlist stopped')
+    expect(text(html)).not.toMatch(/Do now|Set up/)
     expect(html.match(/data-home-item=/g)).toHaveLength(needsTotal(aliceHome as HomeOut))
   })
 
