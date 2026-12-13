@@ -101,6 +101,8 @@ export const inN8nByWords = (name: string): string => `${name} has it open in th
 
 export const EDIT_IN_SANDBOX = 'Edit in the sandbox'
 export const DONE_IN_SANDBOX = 'Done in the sandbox'
+/** The one button on a draft open in the sandbox: it reads the copy back (ADR 0066, amended 13 Dec 2026, point 6). */
+export const DONE = 'Done'
 export const STOP_EDITING = 'Stop editing'
 export const SURE_STOP_EDITING = 'Stop editing? What you changed in the sandbox isn’t kept.'
 
@@ -153,7 +155,8 @@ export const sandboxTryAgain = (view: Pick<DraftedWorkflowView, 'sandbox' | 'why
 export function inN8nWords(view: Pick<DraftedWorkflowView, 'state' | 'in_n8n'>): string | null {
   const held = view.in_n8n
   if (held === null || view.state !== 'draft') return null
-  return held.editor_url === null ? inN8nByWords(held.by_name) : IN_N8N_WORDS
+  if (held.editor_url === null) return inN8nByWords(held.by_name)
+  return held.by_name ? `${held.by_name} is editing in the sandbox editor, with practice keys only.` : IN_N8N_WORDS
 }
 
 /** The setting the server asks now, or null. */

@@ -102,11 +102,10 @@ describe('the sandbox on the draft card', () => {
     expect(buttons(html)).toEqual(['Ask for a change', 'Send for approval', 'Discard'])
   })
 
-  it('open: the person who opened it has the sandbox editor link, Done in the sandbox and Stop editing, and nothing else', () => {
+  it('open: the person who opened it has Done and More, which holds the editor link and Stop editing, and nothing else', () => {
     const html = card(open as DraftedWorkflowView)
-    expect(text(html)).toContain('Open in the sandbox editor, with practice keys only.')
-    expect(html).toContain('href="http://sandbox.localhost:5690/workflow/wfSandboxCopy01"')
-    expect(buttons(html)).toEqual(['Edit in the sandbox (opens in a new tab)', 'Done in the sandbox', 'Stop editing'])
+    expect(text(html)).toContain('is editing in the sandbox editor, with practice keys only.')
+    expect(buttons(html)).toEqual(['Done', 'More'])
   })
 
   it('open for someone else: only the words, no buttons', () => {

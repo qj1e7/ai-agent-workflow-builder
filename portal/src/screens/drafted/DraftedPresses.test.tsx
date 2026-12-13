@@ -12,7 +12,7 @@ import { ConfirmLine } from '../../ui/ConfirmLine'
 import { testHooks } from '../../ui/testHooks'
 import { buttonIn, press, wordsOf, type Drawn } from '../../ui/testing'
 import { DraftedCard } from './DraftedCard'
-import { DONE_IN_SANDBOX, EDIT_IN_SANDBOX, STOP_EDITING } from './drafted'
+import { DONE, EDIT_IN_SANDBOX, STOP_EDITING } from './drafted'
 
 vi.mock('react', async (importOriginal) => (await import('../../ui/testHooks')).withTestHooks(await importOriginal<object>()))
 
@@ -153,9 +153,9 @@ describe('a press on the drafted card whose answer draws its button away', () =>
     expect(alerts(draw())).toEqual(['Set your password for the sandbox n8n first.'])
   })
 
-  it('Done in the sandbox puts the new revision in the chat, though the answer settles this card into one line', async () => {
+  it('Done puts the new revision in the chat, though the answer settles this card into one line', async () => {
     world.view = OPEN
-    press(buttonIn(draw(), DONE_IN_SANDBOX))
+    press(buttonIn(draw(), DONE))
     await answer(READ_BACK)
     expect(world.drawn.has('done'), 'the older card settled').toBe(false)
     expect(world.shown).toEqual([`${READ_BACK.drafted_id} revision ${String(READ_BACK.card_revision)}`])
@@ -163,10 +163,14 @@ describe('a press on the drafted card whose answer draws its button away', () =>
 
   it('Stop editing clears what an earlier press said went wrong, though the answer takes Stop editing away', async () => {
     world.view = OPEN
-    press(buttonIn(draw(), DONE_IN_SANDBOX))
+    press(buttonIn(draw(), DONE))
     await refuse(new Error('I couldn’t read it back from the sandbox.'))
     expect(alerts(draw())).toEqual(['I couldn’t read it back from the sandbox.'])
-    press(buttonIn(draw(), STOP_EDITING))
+    // Stop editing sits in More and asks first.
+    const stop = draw()
+      .flatMap((element) => (element.props['items'] as { key: string; label: string; onSelect: () => void }[] | undefined) ?? [])
+      .find((item) => item.label === STOP_EDITING)
+    stop?.onSelect()
     press(buttonIn(draw(), 'Yes, stop editing'))
     await answer({ ...OPEN, in_n8n: null, can_edit_in_n8n: true, can_deploy: true, can_discard: true })
     expect(world.drawn.has('stop'), 'the answer took Stop editing away').toBe(false)

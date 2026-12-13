@@ -57,6 +57,7 @@ import {
   ownWorkRule,
   pageOf,
   placeOf,
+  CHANGE_WAITS,
   PLACES_IN_PAGE_ORDER,
   pressChange,
   pressRunNow,
@@ -384,8 +385,8 @@ function WorkflowView({ useCase, me, now, onReread }: ViewProps) {
       </div>
       {offer ? <ChangeBanner useCaseId={id} offer={offer} primary={changeLeads} say={say} /> : null}
       {withdrawing && waiting ? <WithdrawChange useCaseId={id} change={waiting} say={say} onClose={() => setWithdrawing(false)} /> : null}
-      {/* A waiting change's banner already says it waits, with See what changed, so the status line doesn't say it twice (principle 7). */}
-      {isDraft || waiting ? null : (
+      {/* A waiting change's banner already says it waits, with See what changed, so the status line doesn't say that twice (principle 7). A reason that blocks the workflow still shows (ADR 0066, amended 13 Dec 2026, point 4). */}
+      {isDraft || (waiting && page.line === CHANGE_WAITS) ? null : (
         <StatusBanner banner={{ ...banner, text: page.line, tone: page.tone, action: null }} resuming={false} onResume={() => undefined} />
       )}
       {/* The sentence Explain answers with, so the chat and the page say the same thing (principle 7). */}
