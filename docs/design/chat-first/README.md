@@ -26,7 +26,7 @@ The sketch now draws one way to build and four states. Turn on New words to see 
 - Every workflow is Draft, Waiting for approval, Live or Paused. "On" is now "Live".
 - Needs you is no longer a state. It is only Home's list. Its count shows on Home's rail item and nowhere else.
 - A workflow's last run is one line under its state. It turns red when the run stopped.
-- Each state has one main button. Draft: Send for approval (Deploy to live while the Approval switch is off), or Fix it when its practice check failed, or Try again when nothing was tried, with Send anyway in More. Waiting for approval: none for the drafter, Review for an Approver. Live: Change, or Fix it when the last run stopped. Paused: Resume. Drifted: Deploy to live again.
+- Each state has one main button. Draft: Send for approval (Deploy to live while the Approval switch is off), or Fix it when its practice check failed and a fix is offered (else Change), or Try again when nothing was tried, with Send anyway in More (Deploy anyway while approval is off). After the deploy's test run fails: Check again, for 7 days. Waiting for approval: none for the drafter, Review for an Approver. Live: Change, or Open the run when the last run stopped. Paused by an Operator: Resume. Paused by the platform: Deploy to live again when a system changed, or Put back the approved version when the version changed outside.
 
 ### Home
 
@@ -50,9 +50,9 @@ The sketch now draws one way to build and four states. Turn on New words to see 
 
 ### The Planner's card
 
-- Four rows: When, Does, Changes, Approves, one line each.
+- Four rows: When, Does, Changes, Approves, one line each. Approves says who approves going live, and, only with an Ask an Approver step, who approves each run. A notice-only workflow reads "An Approver, once, before it goes live. Its runs ask nobody." With approval off: "Nobody. Approval is off."
 - One button: Send for approval, or Deploy to live while the Approval switch is off. A quiet Never mind link sits beside it while the card is asking.
-- Pressing it shows "Checking...". Then one line: "Worked on practice copies. Sent to Approvers." Or "Check failed at Read release." with Fix it.
+- Pressing it shows "Checking...". Then one line that claims only what practice showed: "Worked on practice copies. Sent to Approvers." when every step ran, "Not every step was tried: ... Sent to Approvers." when one didn't, "Practice copies aren't set up here, so nothing was tried." on an install without them, or "Check failed at Read release." with Fix it where a fix is offered.
 - Gone: Test run, the side panel with n8n blocks, and the words "practice run", "practice cases" and "practice systems".
 - The drafted-workflow card ("Draft a workflow") works the same way. A change made in n8n comes back as a card with the same four rows and the same one button.
 
@@ -77,7 +77,7 @@ The sketch now draws one way to build and four states. Turn on New words to see 
 
 - States: Live, Waiting for approval.
 - Card rows: Does, Changes, Approves.
-- Buttons: Send for approval, Deploy to live, Fix it, Try again, Send anyway (in More), Done in n8n, Keep it, Withdraw, Discard.
+- Buttons: Send for approval, Deploy to live, Fix it, Try again, Check again, Open the run, Send anyway and Deploy anyway (in More), Done in n8n, Keep it, Withdraw, Discard.
 - Lines: "Checking...", "Worked on practice copies. Sent to Approvers.", "Check failed at Read release.", "Any Approver except you, on each run.", "Approval is off, so it goes live as soon as it is checked.", "Open in n8n is in the More menu on its page."
 
 ## Matched to the app, 27 Nov 2026

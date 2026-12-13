@@ -1084,13 +1084,14 @@ button.dneeds .dcount { background: #ffd7d2; color: #7d1209; }
     <div class="ctl"><span class="lbl" id="speed-l">Speed</span><div class="seg" id="speed" role="group" aria-labelledby="speed-l"><button type="button" data-k="1">1x</button><button type="button" data-k="0.5">2x</button><button type="button" data-k="0">Instant</button></div></div>
     <div class="ctl"><span class="lbl" id="trace-l">Tracing</span><div class="seg" id="trace" role="group" aria-labelledby="trace-l"><button type="button" data-tr="on">On</button><button type="button" data-tr="off">Off</button></div></div>
     <div class="ctl"><span class="lbl" id="sbx-l">n8n build</span><div class="seg" id="sbxSeg" role="group" aria-labelledby="sbx-l"><button type="button" data-sbx="built">Built</button><button type="button" data-sbx="building">Building</button><button type="button" data-sbx="refused">Refused</button><button type="button" data-sbx="silent">No answer</button><button type="button" data-sbx="none">None here</button></div></div>
-    <div class="ctl"><span class="lbl" id="prac-l">Practice copies</span><div class="seg" id="pracSeg" role="group" aria-labelledby="prac-l"><button type="button" data-prac="answer">Answer</button><button type="button" data-prac="silent">No answer</button></div></div>
+    <div class="ctl"><span class="lbl" id="prac-l">Practice copies</span><div class="seg" id="pracSeg" role="group" aria-labelledby="prac-l"><button type="button" data-prac="answer">Answer</button><button type="button" data-prac="silent">No answer</button><button type="button" data-prac="untried">A step not run</button></div></div>
     <div class="ctl"><span class="lbl" id="drift-l">Changed outside</span><div class="seg" id="driftSeg" role="group" aria-labelledby="drift-l"><button type="button" data-drift="off">No</button><button type="button" data-drift="on">Yes</button></div></div>
     <div class="ctl"><span class="lbl" id="apv-l">Approval switch</span><div class="seg" id="apvSeg" role="group" aria-labelledby="apv-l"><button type="button" data-apv="on">On</button><button type="button" data-apv="off">Off</button></div></div>
     <div class="ctl"><span class="lbl" id="test-l">Test connection</span><div class="seg" id="testSeg" role="group" aria-labelledby="test-l"><button type="button" data-test="pass">Passes</button><button type="button" data-test="fail">Fails</button></div></div>
     <div class="ctl"><span class="lbl" id="tph-l">Teams environment</span><div class="seg" id="tphSeg" role="group" aria-labelledby="tph-l"><button type="button" data-tph="on">Named</button><button type="button" data-tph="off">Not named</button></div></div>
     <div class="ctl"><span class="lbl" id="dtest-l">Deploy’s check</span><div class="seg" id="dtestSeg" role="group" aria-labelledby="dtest-l"><button type="button" data-dtest="pass">Passes</button><button type="button" data-dtest="fail">Fails</button></div></div>
     <div class="ctl"><span class="lbl" id="presser-l">Who pressed</span><div class="seg" id="presserSeg" role="group" aria-labelledby="presser-l"><button type="button" data-presser="op">An Operator</button><button type="button" data-presser="gone">No longer an Operator</button></div></div>
+    <div class="ctl"><span class="lbl" id="dagain-l">Check again</span><div class="seg" id="dagainSeg" role="group" aria-labelledby="dagain-l"><button type="button" data-dagain="yes">Can start</button><button type="button" data-dagain="passed">Passed</button><button type="button" data-dagain="old">Over 7 days</button></div></div>
     <div class="ctl"><span class="lbl" id="nw-l">New words</span><div class="seg" id="nwSeg" role="group" aria-labelledby="nw-l"><button type="button" data-nwv="on">Show</button><button type="button" data-nwv="off">Hide</button></div><span class="nw-count" id="nwCount" aria-live="polite"></span></div>
   </div>
   <div class="demo">
@@ -1234,10 +1235,10 @@ button.dneeds .dcount { background: #ffd7d2; color: #7d1209; }
       <li>Every part of a request gets a tick or a cross, with a reason. Nothing is dropped, and a missing time is asked, never guessed.</li>
       <li>“Make the React check run on Mondays only” changes the workflow you have. You see before and after, and can undo.</li>
       <li>A run tells its story. Moving dashes flow into the step that is working, and turn slow and amber while the run waits for approval. The line into a step that stopped turns red. Retry picks up at the step that stopped, and a slow step shows how long it has been working. The approval step shows where the request went. The new ticket pops out at the end, and a finished run settles into one line. Play “Morning check”, then switch to Bob and approve.</li>
-      <li>The Planner’s test run flows the same way, block to block in n8n. Type “watch Kubernetes every Monday at 9am and create a Jira ticket”.</li>
+      <li><span class="nw">Send for approval checks the Planner’s workflow on practice copies first, then says in one line what practice showed. Type “watch Kubernetes every Monday at 9am and create a Jira ticket”.</span></li>
       <li>A stopped run answers three things: what happened, what was affected, and whether a retry is safe.</li>
       <li>Bob sees what will be written and what wasn’t checked, can ask Alice a question, and can decline with a reason. A declined record never says “created”.</li>
-      <li>Needs you is split into Do now and Set up, and stays pinned while you chat.</li>
+      <li><span class="nw">Needs you is one list on Home, under the Planner’s box. Its count shows on Home’s rail item.</span></li>
       <li>n8n views show only for people with n8n access. Switch “View as” to compare.</li>
       <li>“help”, “how do I start?”, “what is this app for?” or “list the steps to use this app” gets How to start: what the app is for, the steps from your words to approval, and an example to try. “What can you do?” still lists what it can do.</li>
       <li>Try typing “what needs my attention today?”, “is LangGraph up to date?”, “watch Kubernetes and email me”, “make it daily” or “pause the React check”.</li>
@@ -1361,7 +1362,8 @@ const quiet = (p) => p.catch((e) => { if (e !== STOP) throw e; });
 /* Sketch switches for the sandbox n8n (ADR 0058), kept across scenes. SBX is built, building, refused, silent or none (no sandbox here). DRIFT marks the FastAPI release check as changed outside the platform. */
 let SBX = 'built';
 /* PRAC: whether the practice copies answer the check that Send for approval runs first (I21). 'silent': they were busy, so nothing
-   was tried and nothing is sent. Try again checks again (ADR 0066, decision 2). */
+   was tried and nothing is sent. Try again checks again (ADR 0066, decision 2). 'untried': every case passed, but a case never
+   reached the last step, so the line leads with it and the tick goes (13 Dec 2026). */
 let PRAC = 'answer';
 let DRIFT = false;
 const drifted = (id) => DRIFT && id === 'fastapi';
@@ -1512,27 +1514,31 @@ let FIXPLAN = 'ready';
 /* 'change': the run that stopped was the test run of Carol's change, so the fix starts from her version and its page leads with
    everything that differs from the version in use, her change and the fix's part (ADR 0055, amended 6 Dec 2026). */
 const ofAChange = () => FIXPLAN === 'change';
-/* A workflow shows one of four states (ADR 0053, item 2): Needs you, On, Paused or Draft, as [words, tone, state]. Needs you is only for
-   the person who has something to do, the same rule as their Needs you list. Anyone else reads On, with what it waits on. */
+/* A workflow shows one of four states (ADR 0066, item 1): Draft, Waiting for approval, Live or Paused, as [words, tone, state].
+   Waiting for approval is only for a draft that was never live. A live workflow with a change waiting stays Live, and its line
+   says so (13 Dec 2026). */
 const NEEDS = 'Needs your approval';
 const stw = (t) => (t === 'Live' || t === 'Waiting for approval' ? nw(t) : t);
 function wfState(id) {
   if (drifted(id) || sysChanged(id)) return ['Paused', 'err', 'Paused'];
   if (W.paused[id]) return ['Paused', 'idle', 'Paused'];
-  if (W.chg && W.chg.id === id && W.chg.status === 'sent') return ['Waiting for approval', 'wait', 'Waiting for approval'];
   return ['Live', 'on', 'Live'];
 }
+const CHG_WAITS = 'A change waits for approval.';
+const chgWaits = (id) => !!(W.chg && W.chg.id === id && W.chg.status === 'sent');
 /* One line under the state: how the last run went, red when it stopped (ADR 0066, item 3). */
 function lastLine(id) {
   const d = W.dw[id];
   if (d) {
     if (d.status === 'live') return ['Not run yet.', ''];
-    if (d.status === 'draft' && d.miss) return [d.miss, 'err'];
+    if (d.status === 'draft' && chkStops(d.chk)) return [d.fix === 'failed' ? fixFailed(dFailAt(d)) : d.chk.line, 'err'];
     if (d.status === 'sent') return [`Sent for approval at ${d.sentAt}.`, ''];
-    if (d.status === 'test_failed' || d.movedRev) return ['The check stopped, so it never went live.', 'err'];
+    if (d.status === 'test_failed' && againOf(d) === 'passed') return [AGAIN_PASSED, ''];
+    if (d.status === 'test_failed' || d.movedRev) return [D_TEST_FAILED, 'err'];
     if (d.status === 'declined') return [dDeclined(d), ''];
     return ['Not run yet.', ''];
   }
+  if (chgWaits(id)) return [CHG_WAITS, 'wait'];
   const r = rnLast(id);
   if (r) return r.state === 'running' ? ['Running now.', ''] : r.state === 'stopped' ? [`Last run stopped. ${stopWhy()}.`, 'err'] : ['Last run done, nothing new.', ''];
   if (id === 'fastapi') return { stopped: [`Last run stopped today at 8:00 at Read release. ${stopWhy()}.`, 'err'], retrying: ['Last run is running again.', ''], waiting: ['Last run is waiting for Bob to approve.', 'wait'], writing: ['Last run is creating the ticket.', ''], done: ['Last run done, MOCK-22 created.', ''], declined: ['Last run declined. Nothing was written.', ''] }[W.stage];
@@ -2118,15 +2124,17 @@ function wfStatus(id) {
   const hasVers = (W.hist[id] || []).length > 1;
   const s = { line: '', tone: '', btn: '', run: false, pause: false, resume: false, change: false, roll: op && hasVers, withdraw: false, n8n: op && W.maint && sbxOn(), del: op && !f.list };
   const go = (label, attr, ghost = '') => `<button class="btn${ghost}" type="button" ${attr}>${nw(label)}</button>`;
+  /* A version changed outside the platform keeps main's words (ADR 0058, amended 3 Dec 2026): Put back the approved version needs no
+     new approval and no test run. Deploy to live again is only for a system's changed address or account (DG15). */
   if (drifted(id)) {
-    Object.assign(s, { line: nw(`It was changed outside the platform, so it was turned off.${op ? ' Deploy to live again puts the approved version back.' : ' An Operator can put back the approved version.'}`), tone: 'err', btn: op ? go('Deploy to live again', `data-putback="${id}"`) : '', change: op });
+    Object.assign(s, { line: nw(`It was changed outside the platform, so it was turned off.${op ? ' Putting back the approved version needs no new approval.' : ' An Operator can put back the approved version.'}`), tone: 'err', btn: op ? go('Put back the approved version', `data-putback="${id}"`) : '', change: op });
   } else if (sysChanged(id)) {
     const [line, tone, btn] = rdStatus();
     Object.assign(s, { line, tone, btn, change: op });
   } else if (W.paused[id]) {
     Object.assign(s, { line: nw('Paused. It won’t run until you resume it.'), btn: op ? go('Resume', `data-pause="${id}"`) : '', change: op });
-  } else if (W.chg && W.chg.id === id && W.chg.status === 'sent') {
-    Object.assign(s, { line: nw(`A change is waiting for an Approver. Version ${f.ver} keeps running until then.`), tone: 'wait', btn: !op ? go('Review', `data-open="chg:${id}"`) : '', pause: op, withdraw: op });
+  } else if (chgWaits(id)) {
+    Object.assign(s, { line: nw(CHG_WAITS), tone: 'wait', btn: !op ? go('Review', `data-open="chg:${id}"`) : '', pause: op, withdraw: op });
   } else if (RMOVED && id === 'react' && ltone !== 'err') {
     Object.assign(s, { line: nw(RMOVED_LINE), btn: op ? go('Change', `data-change="${id}"`) : '', run: op, pause: op });
   } else if (!op) {
@@ -2135,7 +2143,8 @@ function wfStatus(id) {
     else if (ltone === 'err') Object.assign(s, { line: nw(last), tone: 'err', btn: go('Open the run', 'data-open="run"') });
     else Object.assign(s, { line: nw(`${last} ${nxt}`) });
   } else if (ltone === 'err') {
-    Object.assign(s, { line: nw(last), tone: 'err', btn: go('Fix it', id === 'fastapi' ? 'data-open="run"' : `data-open="lrun:${Object.keys(W.runs).filter((k) => W.runs[k].rn && W.runs[k].wf === id).pop()}"`), run: true, pause: true, change: true });
+    /* The run page keeps main's Fix it for me or Retry, so the workflow's page only opens it (13 Dec 2026). */
+    Object.assign(s, { line: nw(last), tone: 'err', btn: go('Open the run', id === 'fastapi' ? 'data-open="run"' : `data-open="lrun:${Object.keys(W.runs).filter((k) => W.runs[k].rn && W.runs[k].wf === id).pop()}"`), run: true, pause: true, change: true });
   } else if (id === 'fastapi' && W.rd === 'on') {
     Object.assign(s, { line: rdDoneLine(), tone: 'ok', btn: go('Change', `data-change="${id}"`), run: true, pause: true });
   } else {
@@ -2395,7 +2404,7 @@ function rollback(id, v) {
 /* No new version: n8n runs the approved one again, and a workflow an Operator paused stays paused. */
 function putBack(id) {
   setDrift(false);
-  toast(`Version ${W.wf[id].ver} is back as approved. ${W.paused[id] ? 'It stays paused.' : 'It’s on again.'}`);
+  toast(`Version ${W.wf[id].ver} is back as approved. ${W.paused[id] ? 'It stays paused.' : 'It’s live again.'}`);
 }
 /* The approval of a change to a live workflow leads with what changed, in plain words (ADR 0058, decision 5), in the app's own lines (I3). */
 const chgLines = (n, sched, yes) => [
@@ -2422,7 +2431,7 @@ function chgView(id) {
     <div class="pv-sec"><h4>${nw('What changed')}</h4><ul class="caps">${[...c.lines, ...fixLines(c)].map(([k, t]) => `<li><b>${k}</b> ${t}</li>`).join('')}</ul><p class="small muted">${nw(`Version ${n.ver} keeps running until an Approver says yes.`)}</p></div>
     <div class="pv-sec"><h4>${nw('What looks risky')}</h4>${risk}</div>
     <!-- 12 Dec walk: the practice result sits above the buttons, as on a draft's page, so a failed case is read before the yes. -->
-    <div class="pv-ticks" role="group" aria-label="Practice check">${simTick([], c.miss)}</div>
+    <div class="pv-ticks" role="group" aria-label="Practice check">${simTick(chkSeen(c.chk, [], stepsOf(id).at(-1).short))}</div>
     <div class="pv-foot">${foot}</div>
     <div class="pv-sec"><h4>What the platform checked</h4><ul class="fx-sc"><li><span class="v ok">Passed</span><span>It passes the safety check.</span></li></ul></div>
   </div>`;
@@ -2486,36 +2495,43 @@ async function publishEdit() {
   W.chg = { id, status: 'checked', sched, yes, parts, lines: chgLines(n, sched, yes) };
   await showChat();
   await fold();
-  const said = [...W.chg.lines, ...fixLines(W.chg)].map(([verb, rest]) => `<dt>${nw(verb)}</dt><dd>${nw(rest)}</dd>`).join('');
-  return pushCard(`<div class="card" data-chgcard="${id}"><div class="c-head"><b>${n.name}</b><span class="pill" data-s="idle" data-chgpill>Draft</span></div><dl class="kv4">${said}</dl><p class="small muted">${nw(`Version ${n.ver} keeps running until the change is live.`)}</p><div class="c-foot"><span class="c-left" data-chgleft></span><span class="c-act" data-chgact><button class="btn" type="button" data-chgdeploy="${id}">${nw(sendWord())}</button></span></div></div>`, 'safety', nw('Here is what changed in n8n.'));
+  return pushCard(`<div class="card" data-chgcard="${id}"><div class="c-head"><b>${n.name}</b><span class="pill" data-s="on">${stw('Live')}</span></div><dl class="kv4" data-chgrows>${chgRows(W.chg, n)}</dl><p class="small muted">${nw(`Version ${n.ver} keeps running until the change is live.`)}</p><div class="c-foot"><span class="c-left" data-chgleft></span><span class="c-act" data-chgact><button class="btn" type="button" data-chgdeploy="${id}">${nw(sendWord())}</button></span></div></div>`, 'safety', nw('Here is what changed in n8n.'));
+}
+/* The change's card names the workflow, so its pill is the workflow's state, Live, and the foot says where the change stands (13 Dec 2026). */
+const chgRows = (g, n) => `${[...g.lines, ...fixLines(g)].map(([verb, rest]) => `<dt>${nw(verb)}</dt><dd>${nw(rest)}</dd>`).join('')}<dt>${nw('Approves')}</dt><dd>${nw(approvesLine(g.yes && n.then === 'jira' ? PER_TICKET : ''))}</dd>`;
+/* The foot once the change's check stopped, or while Fix it for me runs: the one button by stopActs, and Send anyway in More. */
+function paintChg(c) {
+  const g = W.chg;
+  const id = c.dataset.chgcard;
+  const left = $('[data-chgleft]', c);
+  const act = $('[data-chgact]', c);
+  left.className = 'c-left';
+  act.innerHTML = '';
+  if (g.fix === 'fixing') { left.innerHTML = spinHTML(FIXING); return; }
+  if (g.fix === 'made') { left.innerHTML = nw(fixMade('Read release')); act.innerHTML = `<button class="btn" type="button" data-chgdeploy="${id}">${nw(sendWord())}</button>`; return; }
+  left.className = 'c-left chk-line bad';
+  left.innerHTML = `${ICON.x}${nw(g.fix === 'failed' ? fixFailed('Read release') : g.chk.line)}`;
+  act.innerHTML = stopActs(g.chk, { again: `data-chgdeploy="${id}"`, fix: `data-chgfix="${id}"`, change: `data-editor="${id}"`, any: `data-chgany="${id}"`, tried: g.fixTried });
 }
 async function deployChange(id, anyway = false) {
   const n = W.wf[id];
   const g = W.chg;
-  if (!g || g.id !== id || g.status !== 'checked') return null;
+  if (!g || g.id !== id || g.status !== 'checked' || g.fix === 'fixing') return null;
   const c = $(`[data-chgcard="${id}"]`);
   const left = $('[data-chgleft]', c);
-  const act = $('[data-chgact]', c);
-  const pill = $('[data-chgpill]', c);
-  act.innerHTML = '';
+  $('[data-chgact]', c).innerHTML = '';
   left.className = 'c-left';
+  g.fix = null;
   if (!anyway) {
-    left.innerHTML = `<span class="chk-line" role="status"><i class="spin" aria-hidden="true"></i>${nw('Checking...')}</span>`;
+    left.innerHTML = spinHTML('Checking...');
     await wait(1000);
-    g.miss = checkMiss(g.fixedCheck, 'Read release');
-    if (g.miss) {
-      left.className = 'c-left chk-line bad';
-      left.innerHTML = `${ICON.x}${nw(g.miss)}`;
-      act.innerHTML = `${g.miss === CHK_SILENT ? `<button class="btn" type="button" data-chgdeploy="${id}">${nw('Try again')}</button>` : `<button class="btn" type="button" data-chgfix="${id}">${nw('Fix it')}</button>`}${anywayMenu(`data-chgany="${id}"`)}`;
-      return null;
-    }
+    g.chk = checkOf(g.fixedCheck, 'Read release', [], stepsOf(id).at(-1).short);
+    if (chkStops(g.chk)) { paintChg(c); return null; }
   }
-  const said = (t) => { if (g.miss) left.innerHTML = nw(`${g.miss} ${t}`); else { left.className = 'c-left okline'; left.innerHTML = `${ICON.check}${nw(`Worked on practice copies. ${t}`)}`; } };
+  const said = (t) => { const ok = g.chk.kind === 'ok'; left.className = ok ? 'c-left okline' : 'c-left'; left.innerHTML = `${ok ? ICON.check : ''}${nw(chkSaid(g.chk, t))}`; };
   if (APPR.on) {
     g.status = 'sent';
-    said(g.miss ? 'Sent to Approvers anyway.' : 'Sent to Approvers.');
-    pill.innerHTML = stw('Waiting for approval');
-    pill.dataset.s = 'wait';
+    said(chkStops(g.chk) ? 'Sent to Approvers anyway.' : 'Sent to Approvers.');
     refresh();
     return null;
   }
@@ -2523,9 +2539,21 @@ async function deployChange(id, anyway = false) {
   newVersion(id, { sched, yes }, `${parts.join(' and ')} in n8n`);
   W.chg = null;
   said(`Version ${n.ver} is live now.`);
-  pill.innerHTML = stw('Live');
-  pill.dataset.s = 'on';
   return null;
+}
+/* Fix it on a change is Fix it for me (ADR 0055, amended 9 Dec 2026): it shows Fixing it..., then a fix to check, or that it couldn't. */
+async function chgFix(id) {
+  const g = W.chg;
+  const c = $(`[data-chgcard="${id}"]`);
+  if (!g || g.id !== id || !c || g.status !== 'checked' || !chkStops(g.chk) || g.fixTried || !fixHere()) return;
+  Object.assign(g, { fix: 'fixing', fixTried: true });
+  paintChg(c);
+  await wait(1200);
+  if (fixWorks()) {
+    Object.assign(g, { fix: 'made', fixedCheck: true, fixed: [['“Read release”', 'it reads the newest release again']] });
+    $('[data-chgrows]', c).innerHTML = chgRows(g, W.wf[id]);
+  } else g.fix = 'failed';
+  paintChg(c);
 }
 function showTab(btn) {
   const box = btn.closest('.pv');
@@ -2718,7 +2746,7 @@ function patchWf(el) {
   const ran = lastRun(id) !== 'No runs yet';
   setH($('[data-live="wf-flow"]', el), `<div class="flow-lite">${flowHTML(steps, ran ? lastStates(id) : {}, { first: short(f.sched), run: ran })}</div>`);
   setH($('[data-live="wf-hist"]', el), wfHist(id));
-  $('[data-live="wf-who"]', el).textContent = f.then === 'jira' || f.list ? 'Any Approver except you, in Teams. Nobody approves their own work.' : 'Nothing here needs approval. It only tells you.';
+  setH($('[data-live="wf-who"]', el), nw(approvesLine(f.yes ? PER_TICKET : '')));
 }
 /* Saved drafts (I5): each set-up card someone left unfinished, theirs alone. Open puts it back in the chat as it was. Discard asks first,
    and Undo in the message after puts it back. They are never workflows, so Workflows and the rail's count leave them out. */
@@ -3102,7 +3130,7 @@ function pauseIt(id, on) {
   W.paused[id] = on;
   W.focus = id;
   refresh();
-  return pushText(on ? `Paused ${W.wf[id].name}. It won’t run until you resume it.` : `${W.wf[id].name} is on again.`);
+  return pushText(on ? `Paused ${W.wf[id].name}. It won’t run until you resume it.` : `${W.wf[id].name} is live again.`);
 }
 function saveSched(id) {
   const f = W.wf[id];
@@ -3196,11 +3224,9 @@ const thenSelect = (d) => `<select data-then="${d.key}" aria-label="Then">${Obje
 /* The Planner's set-up card keeps the approval step as a row of its own: Remove the step takes it out and Put it back undoes that (ADR 0061). */
 const P_RISK = 'Creates each ticket with no approval on each run';
 function pStepRow(d) {
-  if (d.then !== 'jira') return '';
-  const may = d.status === 'asking';
-  const act = (k, t) => (may ? ` <button class="linkbtn" type="button" data-pstep="${k}">${nw(t)}</button>` : '');
-  if (!d.noStep) return `<li class="pt" data-s="yes"><span class="ic" aria-hidden="true">${ICON.gate}</span><span class="k">${nw('Approves')}</span><span class="v"><span>${nw('Any Approver except you, before each ticket.')}${act('drop', 'Remove the step')}</span></span></li>`;
-  return `<li class="pt" data-s="guess"><span class="ic" aria-hidden="true">${ICON.gate}</span><span class="k">${nw('Approves')}</span><span class="v"><span>${nw('Nothing waits for an Approver on each run.')}${act('back', 'Put it back')}</span></span></li>`;
+  const jira = d.then === 'jira';
+  const act = (k, t) => (jira && d.status === 'asking' ? ` <button class="linkbtn" type="button" data-pstep="${k}">${nw(t)}</button>` : '');
+  return `<li class="pt" data-s="${jira && d.noStep ? 'guess' : 'yes'}"><span class="ic" aria-hidden="true">${ICON.gate}</span><span class="k">${nw('Approves')}</span><span class="v"><span>${nw(pApproves(d))}${d.noStep ? act('back', 'Put it back') : act('drop', 'Remove the step')}</span></span></li>`;
 }
 function partsRows(d) {
   const qs = d.status === 'asking' ? questions(d) : [];
@@ -3231,8 +3257,14 @@ const partsCard = (d) => `<div class="card" data-parts="${d.key}" data-spec="bui
 /* One path (ADR 0066, item 2): once it is sent, the card is four rows, one line each, and one button. */
 const pDoes = (d) => { const S = d.soft && (W.soft[d.soft] || EXTRA[d.soft]); return `Checks ${S ? S.name : 'it'} on ${S ? srcOf(S) : 'GitHub'} for a new release${d.then === 'tell' ? ' and tells you here' : ''}.`; };
 const pChanges = (d) => (d.then === 'jira' ? `Creates 1 Jira ticket in ${d.project || 'MOCK'}. Nothing else.` : 'Nothing. It only tells you here.');
-const pApproves = (d) => (d.then !== 'jira' ? 'Not needed. It changes nothing.' : d.noStep ? 'Nothing waits for an Approver on each run.' : 'Any Approver except you, before each ticket.');
-const pRows4 = (d) => `<dl class="kv4"><dt>When</dt><dd>${long(d.sched)}</dd><dt>${nw('Does')}</dt><dd>${pDoes(d)}</dd><dt>${nw('Changes')}</dt><dd>${pChanges(d)}</dd><dt>${nw('Approves')}</dt><dd>${pApproves(d)}</dd></dl>${d.cant.length ? `<ul class="parts">${d.cant.map(noRow).join('')}</ul>` : ''}`;
+/* The Approves row agrees with the button (13 Dec 2026): who approves going live, by the approval switch, then, only with an Ask an
+   Approver step, who approves on each run. */
+const PER_TICKET = 'any Approver except you, before each ticket.';
+const approvesLine = (perRun) => (APPR.on
+  ? `An Approver, once, before it goes live. ${perRun ? `Then ${perRun}` : 'Its runs ask nobody.'}`
+  : perRun ? `Nobody before it goes live. Approval is off. Then ${perRun}` : 'Nobody. Approval is off.');
+const pApproves = (d) => approvesLine(d.then === 'jira' && !d.noStep ? PER_TICKET : '');
+const pRows4 = (d) => `<dl class="kv4"><dt>When</dt><dd>${long(d.sched)}</dd><dt>${nw('Does')}</dt><dd>${pDoes(d)}</dd><dt>${nw('Changes')}</dt><dd>${pChanges(d)}</dd><dt>${nw('Approves')}</dt><dd>${nw(pApproves(d))}</dd></dl>${d.cant.length ? `<ul class="parts">${d.cant.map(noRow).join('')}</ul>` : ''}`;
 const sendWord = () => (APPR.on ? 'Send for approval' : 'Deploy to live');
 /* The Watch row in the app's words (#353): what it looks for, then the repository with where it was found and Change, then the version you run. */
 const watchRow = (d, S, asking) => {
@@ -3268,22 +3300,30 @@ function paintFoot(c) {
     left.innerHTML = n || APPR.on ? '' : nw('Approval is off, so it goes live as soon as it is checked.');
     act.innerHTML = `<button class="linkbtn" type="button" data-drop>Never mind</button>${n ? `<span class="waiting dwait">Pick ${n} more to finish</span>` : `<button class="btn" type="button" data-setup>${nw(sendWord())}</button>`}`;
   } else if (d.status === 'checking') {
-    left.innerHTML = `<span class="chk-line" role="status"><i class="spin" aria-hidden="true"></i>${nw(d.fixing ? 'Fixing it...' : 'Checking...')}</span>`;
+    left.innerHTML = spinHTML(d.againing ? 'Checking again...' : 'Checking...');
     act.innerHTML = '';
+  } else if (d.status === 'failed' && d.went) {
+    /* The deploy's check failed on the real systems: Check again for 7 days, never Fix it (13 Dec 2026). */
+    const a = againOf(d);
+    left.className = a === 'passed' ? 'c-left' : 'c-left chk-line bad';
+    left.innerHTML = a === 'passed' ? nw(AGAIN_PASSED) : `${ICON.x}${nw(a === 'old' ? againOld() : `Check failed at Read release. ${d.appr ? `Approved by ${d.appr}, but it` : 'It'} never went live.`)}`;
+    act.innerHTML = bob ? '' : againBtn(d, 'data-pagain', 'data-setup');
   } else if (d.status === 'failed') {
+    /* A layout of our blocks is never refined (ADR 0054, section 7), so a failed case is the team's fault to look at. */
     left.className = 'c-left chk-line bad';
-    left.innerHTML = `${ICON.x}${d.appr ? nw(`Check failed at Read release. Approved by ${d.appr}, but it never went live.`) : nw(d.miss)}`;
-    const fix = `<button class="btn" type="button" data-pfix>${nw('Fix it')}</button>`;
-    act.innerHTML = bob ? '' : d.appr ? fix : `${d.miss === CHK_SILENT ? `<button class="btn" type="button" data-setup>${nw('Try again')}</button>` : fix}${anywayMenu('data-panyway')}`;
+    left.innerHTML = `${ICON.x}${nw(d.chk.kind === 'failed' ? `${d.chk.line} ${OURS_FAULT}` : d.chk.line)}`;
+    act.innerHTML = bob ? '' : stopActs(d.chk, { again: 'data-setup', change: 'data-pchange', any: 'data-panyway', ours: true });
   } else if (d.status === 'sent') {
-    if (bob) { left.innerHTML = nw(`${d.miss ? `${d.miss} ` : ''}This needs your approval to go live.`); act.innerHTML = `<button class="btn" type="button" data-pappr="${d.key}">${nw('Approve and deploy')}</button>`; }
-    else { if (d.miss) left.innerHTML = nw(`${d.miss} Sent to Approvers anyway.`); else ok('Worked on practice copies. Sent to Approvers.'); act.innerHTML = ''; }
+    const c = chkSeen(d.chk, [], pSteps(d).at(-1).short);
+    if (bob) { left.innerHTML = nw(`${c.kind === 'ok' ? '' : `${c.line} `}This needs your approval to go live.`); act.innerHTML = `<button class="btn" type="button" data-pappr="${d.key}">${nw('Approve and deploy')}</button>`; }
+    else { const t = chkSaid(c, chkStops(c) ? 'Sent to Approvers anyway.' : 'Sent to Approvers.'); if (c.kind === 'ok') ok(t); else left.innerHTML = nw(t); act.innerHTML = ''; }
   } else if (d.status === 'testing') {
-    left.innerHTML = `<span class="chk-line" role="status"><i class="spin" aria-hidden="true"></i>${nw(`Approved by ${d.appr}. Checking once more...`)}</span>`;
+    left.innerHTML = spinHTML(`Approved by ${d.appr}. Checking once more...`);
     act.innerHTML = '';
   } else if (d.status === 'on') {
-    const live = `${d.appr ? `Approved by ${d.appr}. ` : ''}It is live now, first run ${firstRun(d.sched)}.`;
-    if (d.miss) left.innerHTML = nw(`${d.miss} ${live}`); else ok(`Worked on practice copies. ${live}`);
+    const c = chkSeen(d.chk, [], pSteps(d).at(-1).short);
+    const t = chkSaid(c, `${d.appr ? `Approved by ${d.appr}. ` : ''}It is live now, first run ${firstRun(d.sched)}.`);
+    if (c.kind === 'ok') ok(t); else left.innerHTML = nw(t);
     act.innerHTML = '';
   }
 }
@@ -3415,29 +3455,44 @@ function buildAsk(t) {
 const pSteps = (d) => stepsFor(d.then).filter((x) => x.id !== 'yes' || !d.noStep);
 async function setupDraft(c, anyway = false) {
   const d = W.drafts[c.dataset.parts];
-  if (!d || !(d.status === 'asking' || (d.status === 'failed' && !d.appr)) || question(d)) return;
+  if (!d || !(d.status === 'asking' || (d.status === 'failed' && (!d.went || againOf(d) !== 'yes'))) || question(d)) return;
+  Object.assign(d, { appr: null, went: false, againPassed: false });
   if (!anyway) {
     d.status = 'checking';
     patchParts(c);
     await wait(1100);
-    d.miss = checkMiss(d.fixed, 'Read release');
-    if (d.miss) { d.status = 'failed'; patchParts(c); scroll(); return; }
+    d.chk = checkOf(d.fixed, 'Read release', [], pSteps(d).at(-1).short);
+    if (chkStops(d.chk)) { d.status = 'failed'; patchParts(c); scroll(); return; }
   }
-  if (!APPR.on) { if (!anyway) await wait(300); d.status = 'ready'; turnOn(c); scroll(); return; }
+  if (!APPR.on) {
+    if (!anyway) await wait(300);
+    if (DTEST === 'fail' && !d.fixed) { Object.assign(d, { status: 'failed', went: true }); patchParts(c); scroll(); return; }
+    d.status = 'ready';
+    turnOn(c);
+    scroll();
+    return;
+  }
   Object.assign(d, { status: 'sent', sentAt: '9:05' });
   patchParts(c);
   refresh();
   scroll();
 }
-async function pFix(c) {
+/* Change puts the card's rows back, so the person can change what they asked. */
+function pChange(c) {
   const d = W.drafts[c.dataset.parts];
-  if (!d || d.status !== 'failed' || W.user === 'bob') return;
-  Object.assign(d, { status: 'checking', fixing: true });
+  if (!d || d.status !== 'failed' || d.went || W.user === 'bob') return;
+  Object.assign(d, { status: 'asking', chk: null });
   patchParts(c);
-  await wait(900);
-  Object.assign(d, { status: 'asking', fixing: false, fixed: true, appr: null, miss: '' });
+}
+/* Check again checks it on the real systems once more, with no new approval. A pass never puts it live (ADR 0061, amended 6 Dec 2026). */
+async function pAgain(c) {
+  const d = W.drafts[c.dataset.parts];
+  if (!d || d.status !== 'failed' || !d.went || W.user === 'bob' || againOf(d) !== 'yes') return;
+  Object.assign(d, { status: 'checking', againing: true });
   patchParts(c);
-  $('[data-p-left]', c).innerHTML = nw('Fixed. Press the button to check it again.');
+  await wait(1000);
+  Object.assign(d, { status: 'failed', againing: false, againPassed: DTEST !== 'fail' || !!d.fixed });
+  patchParts(c);
 }
 function partsStep(btn) {
   const c = btn.closest('[data-parts]');
@@ -3454,7 +3509,7 @@ async function pApprove(k) {
   Object.assign(d, { appr: 'Bob', at: '9:20', status: 'testing' });
   patchParts(c);
   await wait(1000);
-  if (DTEST === 'fail' && !d.fixed) { d.status = 'failed'; patchParts(c); scroll(); return; }
+  if (DTEST === 'fail' && !d.fixed) { Object.assign(d, { status: 'failed', went: true }); patchParts(c); scroll(); return; }
   d.status = 'ready';
   turnOn(c);
   scroll();
@@ -3465,8 +3520,8 @@ function turnOn(c) {
   d.status = 'on';
   const id = d.second ? `${d.soft}2` : d.soft;
   if (!W.soft[id]) W.soft[id] = { name: EXTRA[id].name, src: EXTRA[id].src, repo: EXTRA[id].repo, run: null };
-  W.wf[id] = { name: d.name, soft: id, sched: { ...d.sched }, then: d.then, ver: d.ver || 1, yes: d.then === 'jira', by: 'Alice', on: 'just now' };
-  W.hist[id] = [{ v: 1, what: 'Built by the Planner', by: 'Alice', on: 'just now', sched: { ...d.sched }, yes: d.then === 'jira' }];
+  W.wf[id] = { name: d.name, soft: id, sched: { ...d.sched }, then: d.then, ver: d.ver || 1, yes: d.then === 'jira' && !d.noStep, by: 'Alice', on: 'just now' };
+  W.hist[id] = [{ v: 1, what: 'Built by the Planner', by: 'Alice', on: 'just now', sched: { ...d.sched }, yes: d.then === 'jira' && !d.noStep }];
   W.order.push(id);
   W.focus = id;
   patchParts(c);
@@ -3883,17 +3938,60 @@ const simUntried = (untried) => untried.map((b) => `<p class="small muted">${nw(
 /* 12 Dec 2026 (walk): one wording for the practice result, on the card, the Approver's page and a change's page. A step practice
    never ran leads, so a count of passed cases never reads as a plain pass. The app also counts a step no case reached, and a case
    it couldn't try ("Checked on practice copies: 2 of 4 cases passed, 2 not tried."). */
-const simLine = (untried = []) => `${untried.length ? `Not every step was tried: ${andList(untried.map((b) => `“${b}”`))} never ran. ` : ''}Checked on practice copies: all 6 cases passed.`;
-/* The tick means all clear: every case passed and every step ran. Anything less is the same line, plain, with the cases open.
-   A version sent anyway shows the line its check ended on, with no tick. */
-const simTick = (untried = [], miss = '') => (miss ? `<p><b>${nw(miss)}</b></p>` : untried.length
-  ? `<p><b>${nw(simLine(untried))}</b></p><ul class="sim-cases">${SIM_KINDS.map((c) => `<li>${ICON.check}<b>Passed</b> ${c}</li>`).join('')}</ul>`
-  : `<details class="pv-cases"><summary><span class="tick">${ICON.check}${nw(simLine())}</span> <span class="muted">See cases</span></summary><ul class="sim-cases">${SIM_KINDS.map((c) => `<li>${ICON.check}<b>Passed</b> ${c}</li>`).join('')}</ul></details>`);
-/* ADR 0066, decision 2: a check that failed, or that the practice copies didn't answer (I21), sends nothing. The one button is Fix it,
-   or Try again, and Send anyway sits in More, so a practice result never blocks a deploy (ADR 0054, decision 1). */
+/* 13 Dec 2026 (team lead): the check line claims only what practice showed (principle 5). checkOf gives one result, kept as chk on
+   the Planner's draft, the drafted workflow and the change, and every card and page reads it. Only ok earns the tick. untried and
+   none are still sent. silent and failed send nothing: the one button is Fix it, Change or Try again, and Send anyway sits in More,
+   so a practice result never blocks a deploy (ADR 0054, decision 1, ADR 0066, decision 2). none is an install with no practice
+   copies, as on one with no SIMULATION_URL (ADR 0054, PR 7). */
+const CHK_OK = 'Worked on practice copies.';
+const CHK_NONE = 'Practice copies aren’t set up here, so nothing was tried.';
 const CHK_SILENT = 'The practice copies didn’t answer, so nothing was tried.';
-const checkMiss = (fixed, at) => (PRAC === 'silent' ? CHK_SILENT : DTEST === 'fail' && !fixed ? `Check failed at ${at}.` : '');
-const anywayMenu = (attr) => `<span class="menu-wrap"><button class="btn ghost" type="button" data-menu aria-haspopup="menu" aria-expanded="false">${nw('More')}</button><div class="menu" role="menu" aria-label="More" hidden><div data-items><button type="button" role="menuitem" ${attr}>${nw('Send anyway')}</button></div></div></span>`;
+function checkOf(fixed, at, untried, last) {
+  if (!sbxOn()) return { kind: 'none', line: CHK_NONE };
+  if (PRAC === 'silent') return { kind: 'silent', line: CHK_SILENT };
+  if (DTEST === 'fail' && !fixed) return { kind: 'failed', line: `Check failed at ${at}.` };
+  const u = untried.length ? untried : PRAC === 'untried' && last ? [last] : [];
+  return u.length ? { kind: 'untried', line: `Not every step was tried: ${andList(u.map(qn))} never ran.` } : { kind: 'ok', line: CHK_OK };
+}
+const chkStops = (c) => !!c && (c.kind === 'silent' || c.kind === 'failed');
+/* A version a scene sent kept no check, so it reads as the switches say now. */
+const chkSeen = (c, untried = [], last = '') => c || checkOf(true, '', untried, last);
+const chkSaid = (c, then) => `${c.kind === 'ok' ? CHK_OK : c.line} ${then}`;
+const SIM_CASES = `<ul class="sim-cases">${SIM_KINDS.map((c) => `<li>${ICON.check}<b>Passed</b> ${c}</li>`).join('')}</ul>`;
+/* The tick means all clear: every case passed and every step ran. A step that never ran leads, with the cases open. Anything
+   else is its line alone, plain. */
+const simTick = (c) => (c.kind === 'ok'
+  ? `<details class="pv-cases"><summary><span class="tick">${ICON.check}${nw(`${CHK_OK} All 6 cases passed.`)}</span> <span class="muted">See cases</span></summary>${SIM_CASES}</details>`
+  : c.kind === 'untried' ? `<p><b>${nw(`${c.line} Checked on practice copies: all 6 cases passed.`)}</b></p>${SIM_CASES}` : `<p><b>${nw(c.line)}</b></p>`);
+const spinHTML = (t) => `<span class="chk-line" role="status"><i class="spin" aria-hidden="true"></i>${nw(t)}</span>`;
+const anywayWord = () => (APPR.on ? 'Send anyway' : 'Deploy anyway');
+const anywayMenu = (attr) => `<span class="menu-wrap"><button class="btn ghost" type="button" data-menu aria-haspopup="menu" aria-expanded="false">${nw('More')}</button><div class="menu" role="menu" aria-label="More" hidden><div data-items><button type="button" role="menuitem" ${attr}>${nw(anywayWord())}</button></div></div></span>`;
+/* Fix it only where main offers a fix, and only while Fix it for me is on here (13 Dec 2026): Fix it for me on a change (ADR 0055,
+   amended 9 Dec 2026) and Refine it on a drafted workflow (ADR 0054, PR 8), offered, never automatic, once for each version. Off,
+   the button is Change, with main's line beside it. A Planner layout of our blocks is never refined (ADR 0054, section 7). Fix it
+   shows Fixing it..., then a fix to check, or that it couldn't: the demo bar's Test fails and Handed back. */
+const FIX_OFF = 'Fix it for me isn’t turned on here.';
+const OURS_FAULT = 'It’s a fault in our blocks, and the team looks at it.';
+const FIXING = 'Fixing it...';
+const fixHere = () => FIXPLAN !== 'off';
+const fixWorks = () => FIXPLAN !== 'fails' && FIXPLAN !== 'back';
+const fixMade = (at) => `I changed “${at}”. It’s checked again when you send it.`;
+const fixFailed = (at) => `I couldn’t fix “${at}”. A case still failed when it was checked again.`;
+const actBtn = (label, attr) => `<button class="btn" type="button" ${attr}>${nw(label)}</button>`;
+function stopBtn(c, a) {
+  if (c.kind === 'silent') return actBtn('Try again', a.again);
+  if (a.ours || a.tried) return actBtn('Change', a.change);
+  return fixHere() ? actBtn('Fix it', a.fix) : `<span class="small muted">${nw(FIX_OFF)}</span>${actBtn('Change', a.change)}`;
+}
+const stopActs = (c, a) => `${stopBtn(c, a)}${anywayMenu(a.any)}`;
+/* After the deploy's check failed on the real systems (W16c, W16d, ADR 0061, amended 6 Dec 2026, and 13 Dec 2026): for 7 days the
+   one button is Check again, which checks it once more with no new approval. It writes nothing, asks nobody and never puts it live.
+   After that, Send for approval checks it again. DAGAIN is the demo bar's Check again: yes, passed or old. */
+const againOf = (d) => (d.againPassed ? 'passed' : DAGAIN);
+const AGAIN_PASSED = 'Checked again, and it passed. It isn’t live yet.';
+const D_AGAIN = 'Check again needs no new approval and writes nothing.';
+const againOld = () => `Its check failed over 7 days ago, so ${sendWord()} checks it again.`;
+const againBtn = (d, again, send) => (againOf(d) === 'yes' ? actBtn('Check again', again) : actBtn(sendWord(), send));
 const DSTEPS = ['Reading what you asked', 'Choosing n8n blocks', 'Checking each block is in our n8n', 'Laying it out', 'Safety checker is checking it', 'Writing the report'];
 const RESTEPS = ['Checking each block is in our n8n', 'Laying it out', 'Safety checker is checking it', 'Writing the report'];
 const SREASONS = ['Too risky as it is', 'Wrong project or channel', 'Not needed'];
@@ -3932,17 +4030,13 @@ function dPill(d) {
 }
 /* 6 Dec 2026 (W16h A2): a declined draft stays a Draft, listed with what happened, and keeps every way forward: Ask for a change, Edit in the sandbox, Deploy to live and Discard. */
 const dDeclined = (d) => `Bob declined it: ${d.declWhy}.`;
-const dwListed = () => Object.keys(W.dw).filter((k) => ['sent', 'live', 'test_failed', 'declined'].includes(W.dw[k].status) || W.dw[k].movedRev || W.dw[k].miss);
+const dwListed = () => Object.keys(W.dw).filter((k) => ['sent', 'live', 'test_failed', 'declined'].includes(W.dw[k].status) || W.dw[k].movedRev || chkStops(W.dw[k].chk));
 /* A drafted workflow is a Draft until it goes live, and Needs you for an Approver who may decide its deploy (ADR 0053, item 2). Its line says where it stands. */
 const dwState = (k) => (W.dw[k].status === 'sent' ? ['Waiting for approval', 'wait', 'Waiting for approval'] : W.dw[k].status === 'live' ? ['Live', 'on', 'Live'] : ['Draft', 'idle', 'Draft']);
 const dwSub = (k) => (W.dw[k].status === 'live' ? `${dLiveLine(W.dw[k])} · check passed` : W.dw[k].status === 'test_failed' || W.dw[k].movedRev ? nw('Check stopped · never went live') : W.dw[k].status === 'declined' ? nw(dDeclined(W.dw[k])) : `Sent for approval at ${W.dw[k].sentAt}`);
-/* A deploy whose test run didn't pass leaves a draft (W16c, 6 Dec 2026). Since W16d (ADR 0061, amended 6 Dec 2026) an Operator may test-run it again with Test run, which writes nothing and asks nobody, for 7 days, until someone presses Deploy to live or the draft changes. Once it may no longer, Test run goes and the page says why: Deploy to live tests it again. Deploy to live stays the one main button. */
-/* A new workflow was never live, so it has nothing to stay as (W16h B5). A fix's or a change's words keep "The workflow stays as it was." */
+/* A deploy whose check didn't pass leaves a draft (W16c, 6 Dec 2026), and its one button is Check again for 7 days (againOf).
+   A new workflow was never live, so it has nothing to stay as (W16h B5). A fix's or a change's words keep "The workflow stays as it was." */
 const D_TEST_FAILED = 'The check stopped, so it never went live.';
-const D_AFTER_FAILED = 'Open the run to see why. Fix it, then send it again.';
-const D_TOO_OLD = 'Its last test was over 7 days ago. Deploy to live tests it again.';
-/* A pass puts nothing live, so the draft stays a draft and says so in place of the failed deploy's words. */
-const D_PASSED = 'Check passed. It can go live.';
 /* The page draws the revision its deploy moved. A newer one waits on its card, which deploys it into the same workflow (W16h A1). */
 const dNewer = (d) => `Revision ${d.rev} is newer than this page. Deploy it from its card.`;
 const dTestStop = (d) => {
@@ -4009,26 +4103,35 @@ function sbxLine() {
 }
 const sendBtn = (k) => `<button class="btn" type="button" data-dsend="${k}">${nw(sendWord())}</button>`;
 const dFailAt = (d) => (dBlocks(d).find((b) => b.kind !== 'read') || dBlocks(d)[0]).short;
+/* A drafted workflow's check: a step that calls a real address never runs in practice (untried), and the demo bar's "A step not
+   run" names its last step. */
+const dLast = (d) => dBlocks(d).filter((b) => !b.side).at(-1).short;
+const dCheck = (d) => checkOf(d.fixed, dFailAt(d), dT(d).untried || [], dLast(d));
+const dChk = (d) => chkSeen(d.chk, dT(d).untried || [], dLast(d));
+const dActs = (d) => ({ again: `data-dsend="${d.key}"`, fix: `data-dfix="${d.key}"`, change: `data-dchange="${d.key}"`, any: `data-danyway="${d.key}"`, tried: d.fixTried });
 function dFoot(d) {
   const k = d.key;
   const bad = (t) => `bad:${ICON.x}${t}`;
   if (d.status === 'inn8n' && d.stopAsk) return [nw('Stop editing? What you changed in n8n isn’t kept.'), `<button class="btn ghost sm" type="button" data-dkeep="${k}">${nw('Keep editing')}</button><button class="btn danger sm" type="button" data-dstopyes="${k}">${nw('Yes, stop editing')}</button>`];
   if (d.status === 'inn8n') return [nw('Open in n8n, with practice keys only.'), `<button class="btn" type="button" data-ddone="${k}">${nw('Done in n8n')}</button><button class="linkbtn" type="button" data-dstop="${k}">${nw('Stop editing')}</button>`];
   if (d.status === 'checking') return [`chk:${nw('Checking...')}`, ''];
-  const checked = (t) => (d.miss ? nw(`${d.miss} ${t}`) : `ok:${ICON.check}${nw(`Worked on practice copies. ${t}`)}`);
-  if (d.status === 'sent') return [checked(d.miss ? 'Sent to Approvers anyway.' : 'Sent to Approvers.'), canDecide(d) ? `<button class="btn" type="button" data-open="setup:${k}">${nw('Review')}</button>` : ''];
+  if (d.fix === 'fixing') return [`chk:${nw(FIXING)}`, ''];
+  if (d.againing) return [`chk:${nw('Checking again...')}`, ''];
+  const c = dChk(d);
+  const checked = (t) => (c.kind === 'ok' ? `ok:${ICON.check}${nw(chkSaid(c, t))}` : nw(chkSaid(c, t)));
+  if (d.status === 'sent') return [checked(chkStops(c) ? 'Sent to Approvers anyway.' : 'Sent to Approvers.'), canDecide(d) ? `<button class="btn" type="button" data-open="setup:${k}">${nw('Review')}</button>` : ''];
   if (d.status === 'live') return [checked(`${dLiveLine(d)}.`), `<button class="btn ghost sm" type="button" data-open="dw:${k}">Open it</button>`];
-  if (d.status === 'test_failed') return [bad(nw(`Check failed at ${dFailAt(d)}. It never went live.`)), W.user === 'bob' ? '' : `<button class="btn" type="button" data-dfix="${k}">${nw('Fix it')}</button>`];
+  if (d.status === 'test_failed') { const a = againOf(d); return [a === 'passed' ? nw(AGAIN_PASSED) : bad(nw(a === 'old' ? againOld() : `Check failed at ${dFailAt(d)}. It never went live.`)), W.user === 'bob' ? '' : againBtn(d, `data-dcheck="${k}"`, `data-dsend="${k}"`)]; }
   if (d.status === 'ended') return [bad(nw(`Cancelled before an answer. ${D_NOT_OPERATOR}`)), ''];
   if (d.status === 'failed') return [bad(nw(`Approved by ${d.appr}. ${D_NOT_OPERATOR}`)), ''];
-  if (d.status === 'draft' && d.miss) return [bad(nw(d.miss)), W.user === 'bob' ? '' : `${d.miss === CHK_SILENT ? `<button class="btn" type="button" data-dsend="${k}">${nw('Try again')}</button>` : `<button class="btn" type="button" data-dfix="${k}">${nw('Fix it')}</button>`}${anywayMenu(`data-danyway="${k}"`)}`];
+  if (d.status === 'draft' && chkStops(d.chk)) return [bad(nw(d.fix === 'failed' ? fixFailed(dFailAt(d)) : d.chk.line)), W.user === 'bob' ? '' : stopActs(d.chk, dActs(d))];
   const n = dNeeded(d).length;
   const asked = d.opAsked && dNeeded(d).some((s) => s.op) ? 1 : 0;
   const left = n - asked;
   const fails = chkFails(d);
   const wait = left ? (left === 1 ? 'Answer 1 question first' : `Answer this question, then ${left - 1} more`) : n ? 'Waiting for an Operator to add a key' : nw(`Fix ${fails} ${fails === 1 ? 'check' : 'checks'} first`);
   const off = APPR.on || n || fails ? '' : nw('Approval is off, so it goes live as soon as it is checked.');
-  const said = d.status === 'declined' ? nw(`${dDeclined(d)} Nothing went live.`) : d.cancelled ? nw('Withdrawn. Nothing waits for an Approver.') : off;
+  const said = d.status === 'declined' ? nw(`${dDeclined(d)} Nothing went live.`) : d.cancelled ? nw('Withdrawn. Nothing waits for an Approver.') : d.fix === 'made' ? nw(fixMade(dFailAt(d))) : off;
   return [said, n || fails ? `<span class="waiting dwait">${wait}</span>` : SBX === 'building' ? `<span class="waiting dwait">${nw('Waiting for n8n')}</span>` : SBX === 'refused' ? `<span class="waiting dwait">${nw('Ask for a change first')}</span>` : SBX === 'silent' ? `<button class="btn" type="button" data-sbxagain>${nw('Try again')}</button>` : sendBtn(k)];
 }
 /* Discard sits last on a draft its drafter can still drop, and asks first. It withdraws an approval still waiting, and the draft leaves every list. The record stays. Not while it is drafting, open in n8n, approved or set up. */
@@ -4037,7 +4140,7 @@ function dFootAll(d) {
   const k = d.key;
   if (d.discardAsk) return [nw(d.status === 'sent' ? 'Discard this draft? Its waiting approval is withdrawn, and you can’t get it back.' : 'Discard this draft? You can’t get it back.'), `<button class="btn ghost sm" type="button" data-ddiscardno="${k}">${nw('Keep the draft')}</button><button class="btn danger sm" type="button" data-ddiscardyes="${k}">${nw('Yes, discard it')}</button>`];
   const [left, act] = dFoot(d);
-  return [left, dCanDiscard(d) && d.status !== 'test_failed' && !d.miss ? `${act}<button class="linkbtn" type="button" data-ddiscard="${k}">${nw('Discard')}</button>` : act];
+  return [left, dCanDiscard(d) && d.status !== 'test_failed' && !chkStops(d.chk) ? `${act}<button class="linkbtn" type="button" data-ddiscard="${k}">${nw('Discard')}</button>` : act];
 }
 /* What looks risky, under See them. Each note says what, where and why, and blocks nothing. */
 const dRiskList = (d) => `<details class="dflags"><summary>See them</summary><ul class="caps">${dRisks(d).map((f) => `<li><b>${f.what}</b><span class="s">${dWhere(d, f)}${f.why}</span></li>`).join('')}</ul></details>`;
@@ -4050,7 +4153,7 @@ function dStepRow(d) {
 const dApprovesRow = (d) => {
   const b = dT(d).blocks.find((x) => x.said);
   const step = b && has(d, b.id);
-  const text = step ? (/2 Approvers/.test(dT(d).step || '') ? 'Two Approvers, one after the other, on each run.' : 'Any Approver except you, on each run.') : 'Any Approver except you, before it goes live.';
+  const text = approvesLine(step ? (/2 Approvers/.test(dT(d).step || '') ? 'two Approvers, one after the other, on each run.' : 'any Approver except you, on each run.') : '');
   const act = b && ['draft', 'declined'].includes(d.status) ? ` <button class="linkbtn" type="button" data-dstep="${d.key}|${step ? 'drop' : 'back'}">${nw(step ? 'Remove the step' : 'Put it back')}</button>` : '';
   return `${text}${act}`;
 };
@@ -4143,7 +4246,7 @@ async function draftAsk(t) {
   return m;
 }
 async function redraft(d, steps, lead) {
-  Object.assign(d, { rev: d.rev + 1, status: 'drafting', miss: '' });
+  Object.assign(d, { rev: d.rev + 1, status: 'drafting', chk: null, fix: null, fixTried: false, againPassed: false });
   const m = pushCard(dCardShell(d), 'drafter', `Revision ${d.rev}. ${lead}`);
   await draftSteps($('[data-live="dcard"]', m), d, steps);
   return m;
@@ -4194,18 +4297,40 @@ function dTyped(form) {
 }
 async function dSend(k, anyway = false) {
   const d = W.dw[k];
-  if (!d || !['draft', 'test_failed', 'declined'].includes(d.status) || dNeeded(d).length || chkFails(d)) return;
+  if (!d || !['draft', 'test_failed', 'declined'].includes(d.status) || dNeeded(d).length || chkFails(d) || d.fix === 'fixing' || d.againing) return;
+  Object.assign(d, { fix: null, againPassed: false });
   if (!anyway) {
     const was = d.status;
     d.status = 'checking';
     refresh();
     try { await wait(1000); } catch (e) { if (e !== STOP) throw e; d.status = was; refresh(); return; }
-    d.miss = checkMiss(d.fixed, dFailAt(d));
-    if (d.miss) { d.status = 'draft'; refresh(); return; }
+    d.chk = dCheck(d);
+    if (chkStops(d.chk)) { d.status = 'draft'; refresh(); return; }
   }
   if (APPR.on) Object.assign(d, { status: 'sent', sentAt: '09:05', appr: null, cancelled: false });
   else dWent(d, null, '9:05');
   refresh();
+}
+/* Fix it on a drafted workflow is Refine it (ADR 0054, PR 8): offered, never automatic, once for each revision. */
+async function dFix(k) {
+  const d = W.dw[k];
+  if (!d || d.status !== 'draft' || !d.chk || d.chk.kind !== 'failed' || d.fixTried || !fixHere() || W.user === 'bob') return;
+  Object.assign(d, { fix: 'fixing', fixTried: true });
+  refresh();
+  await wait(1200);
+  if (fixWorks()) Object.assign(d, { fix: 'made', fixed: true, chk: null });
+  else d.fix = 'failed';
+  refresh();
+}
+async function dCheckAgain(k) {
+  const d = W.dw[k];
+  if (!d || d.status !== 'test_failed' || d.againing || againOf(d) !== 'yes' || W.user === 'bob') return;
+  d.againing = true;
+  refresh();
+  await wait(1200);
+  Object.assign(d, { againing: false, againPassed: DTEST !== 'fail' || !!d.fixed });
+  refresh();
+  if (!d.againPassed) toast('It stopped again. Nothing was written.');
 }
 async function dDone(k) {
   const d = W.dw[k];
@@ -4264,8 +4389,8 @@ function setupView(k) {
     <div class="pv-head"><div><p class="pv-kind">${nw(dFrom(d))}</p><h3>${T.name}</h3></div><span class="pill lg" data-live="d-pill" data-k="${k}"></span></div>
     ${warn}
     <dl class="pv-glance">${F.glance.map(([k2, said]) => `<div><dt>${k2}</dt><dd>${said}</dd></div>`).join('')}</dl>
-    <div class="pv-ticks" role="group" aria-label="What looks risky">${n ? risk : `<span class="tick">${ICON.check}${nw('Nothing looks risky.')}</span>`}${simTick(T.untried || [], d.miss)}</div>
-    ${simUntried(T.untried || [])}
+    <div class="pv-ticks" role="group" aria-label="What looks risky">${n ? risk : `<span class="tick">${ICON.check}${nw('Nothing looks risky.')}</span>`}${simTick(dChk(d))}</div>
+    ${dChk(d).kind === 'untried' ? simUntried(T.untried || []) : ''}
     <div class="pv-foot" data-live="s-foot"></div>
     <details class="d-fold"><summary>${nw('Details')}</summary><div class="pv">
       <div class="pv-sec"><h4>${nw('Who approves')}</h4><p class="small">${T.perRun((id) => has(d, id))}</p>${d.status === 'sent' ? `<p class="small muted">${nw(ONCE_APPROVED)}</p>` : ''}</div>
@@ -4312,25 +4437,32 @@ function dwStatus(k) {
   if (d.status === 'discarded') s.line = nw('Discarded. Nothing was set up.');
   else if (d.status === 'inn8n' && d.stopAsk) Object.assign(s, { line: nw('Stop editing? What you changed in n8n isn’t kept.'), btn: `${btn('Keep editing', `data-dkeep="${k}"`, ' ghost')}${btn('Yes, stop editing', `data-dstopyes="${k}"`, ' danger')}` });
   else if (d.status === 'inn8n') Object.assign(s, { line: nw('Open in n8n, with practice keys only.'), btn: btn('Done in n8n', `data-ddone="${k}"`), stop: true });
-  else if (d.status === 'checking') s.line = nw('Checking...');
-  else if (d.status === 'sent') Object.assign(s, { line: nw(canDecide(d) ? `${d.miss ? `${d.miss} ` : ''}${d.sentBy || d.by} asks to deploy it to live. It waits for your approval.` : `${d.miss ? `${d.miss} Sent anyway at ${d.sentAt}.` : `Sent for approval at ${d.sentAt}.`} ${waitWhy(d)}`), tone: 'wait', btn: canDecide(d) ? btn('Review', `data-open="setup:${k}"`) : '', withdraw: op, discard: op });
+  else if (d.status === 'checking' || d.fix === 'fixing' || d.againing) s.line = nw(d.fix === 'fixing' ? FIXING : d.againing ? 'Checking again...' : 'Checking...');
+  else if (d.status === 'sent') {
+    const c = dChk(d);
+    const pre = c.kind === 'ok' ? '' : `${c.line} `;
+    Object.assign(s, { line: nw(canDecide(d) ? `${pre}${d.sentBy || d.by} asks to deploy it to live. It waits for your approval.` : `${pre}${chkStops(c) ? 'Sent anyway' : 'Sent for approval'} at ${d.sentAt}. ${waitWhy(d)}`), tone: 'wait', btn: canDecide(d) ? btn('Review', `data-open="setup:${k}"`) : '', withdraw: op, discard: op });
+  }
   else if (d.status === 'live') Object.assign(s, { line: nw(`${dLiveLine(d)}.`), tone: 'ok', btn: op ? btn('Change', `data-dchange="${k}"`) : '' });
-  else if (d.status === 'test_failed') Object.assign(s, { line: nw(`Check failed ${dTestStop(d)}. It never went live.`), tone: 'err', btn: op ? btn('Fix it', `data-dfix="${k}"`) : '', n8n: canN8n, discard: op });
+  else if (d.status === 'test_failed') {
+    const a = againOf(d);
+    Object.assign(s, { line: nw(a === 'passed' ? AGAIN_PASSED : a === 'old' ? againOld() : `Check failed ${dTestStop(d)}. It never went live. ${D_AGAIN}`), tone: a === 'passed' ? '' : 'err', btn: op ? againBtn(d, `data-dcheck="${k}"`, `data-dsend="${k}"`) : '', n8n: canN8n, discard: op });
+  }
   else if (d.status === 'declined') Object.assign(s, { line: nw(`${dDeclined(d)} Nothing went live.`), btn: op ? btn(sendWord(), `data-dsend="${k}"`) : '', n8n: canN8n, discard: op });
   else if (d.status === 'ended') Object.assign(s, { line: nw(`Cancelled before an answer. ${D_NOT_OPERATOR}`), tone: 'err' });
   else if (d.status === 'failed') Object.assign(s, { line: nw(`Approved by ${d.appr}. ${D_NOT_OPERATOR}`), tone: 'err' });
-  else if (d.status === 'draft' && d.miss) Object.assign(s, { line: nw(d.miss), tone: 'err', btn: op ? (d.miss === CHK_SILENT ? btn('Try again', `data-dsend="${k}"`) : btn('Fix it', `data-dfix="${k}"`)) : '', anyway: op, n8n: canN8n, discard: op });
+  else if (d.status === 'draft' && chkStops(d.chk)) Object.assign(s, { line: nw(d.fix === 'failed' ? fixFailed(dFailAt(d)) : d.chk.line), tone: 'err', btn: op ? stopBtn(d.chk, dActs(d)) : '', anyway: op, n8n: canN8n, discard: op });
   else if (newer) Object.assign(s, { line: nw(dNewer(d)), btn: op ? btn('Open the draft', 'data-toast="Opens its card in the chat."') : '' });
   else {
     const ready = !dNeeded(d).length && !chkFails(d);
-    Object.assign(s, { line: nw(ready ? 'Not sent yet. It runs only after it goes live.' : 'Answer its questions on its card first. It runs only after it goes live.'), btn: op && ready ? btn(sendWord(), `data-dsend="${k}"`) : '', n8n: canN8n, discard: op });
+    Object.assign(s, { line: nw(d.fix === 'made' ? fixMade(dFailAt(d)) : ready ? 'Not sent yet. It runs only after it goes live.' : 'Answer its questions on its card first. It runs only after it goes live.'), btn: op && ready ? btn(sendWord(), `data-dsend="${k}"`) : '', n8n: canN8n, discard: op });
   }
   return s;
 }
 function dwMore(k, s) {
   const it = [];
   const add = (label, attr, cls = '') => it.push(`<button type="button" role="menuitem"${cls ? ` class="${cls}"` : ''} ${attr}>${nw(label)}</button>`);
-  if (s.anyway) add('Send anyway', `data-danyway="${k}"`);
+  if (s.anyway) add(anywayWord(), `data-danyway="${k}"`);
   if (s.n8n) add('Open in n8n', `data-dn8n="${k}"`);
   if (s.stop) add('Stop editing', `data-dstop="${k}"`);
   if (s.withdraw) add('Withdraw', `data-dwithdraw="${k}"`);
@@ -4367,7 +4499,7 @@ function slogView(k) {
   const d = W.dw[k];
   const off = apOffBy();
   const steps = [['9:05', `Alice pressed Deploy to live for revision ${d.rev}.`], d.appr ? [d.at, `${d.appr} read ${dRisks(d).length} risk notes and approved it.`] : ['9:05', 'Approval was off, so no Approver was asked.'], [d.at, 'Deployed to live in n8n. Its digest matches the version Alice deployed.'], [d.at, 'The check passed. It changed nothing and sent nothing.'], [d.at, 'Turned on.']];
-  return `<div class="pv"><div class="pv-head"><div><p class="pv-kind">${nw('Deploy log')}</p><h3>${dT(d).name}</h3></div><span class="pill lg" data-s="ok">On</span></div>
+  return `<div class="pv"><div class="pv-head"><div><p class="pv-kind">${nw('Deploy log')}</p><h3>${dT(d).name}</h3></div><span class="pill lg" data-s="on">${stw('Live')}</span></div>
     <dl class="dl2"><div><dt>Version</dt><dd>Revision ${d.rev} <span class="muted small">digest a3f9 0c1e</span></dd></div><div><dt>${nw('Deployed')}</dt><dd>${nw(`By Alice, today at ${d.at}`)}</dd></div><div><dt>Approved</dt><dd>${d.appr ? `${d.appr}, today at ${d.at}` : nw(`Not asked. Approval was off${off ? `, turned off by ${off.by} ${off.at}` : ''}.`)}</dd></div><div><dt>Parties</dt><dd>Alice <span class="muted small">${nw('asked for it, answered its questions and deployed it')}</span></dd></div></dl>
     <div class="pv-sec"><h4>${nw('Risk notes at deploy')}</h4>${riskHTML(d)}</div>
     <div class="pv-sec"><h4>Step by step</h4><ol class="log">${steps.map(([t, x]) => `<li><span class="t">${t}</span><span>${nw(x)}</span></li>`).join('')}</ol></div></div>`;
@@ -4403,6 +4535,7 @@ function fbSend(form) { const v = $('input', form).value.trim(); form.outerHTML 
    One way to add a system. n8n says which fields each system needs, so one form is drawn from that, never designed per system. It starts in the chat when a draft needs a system that isn't added, and Settings, Connections has the full list with "Add a system". */
 let TESTRES = 'pass';
 let DTEST = 'pass';
+let DAGAIN = 'yes';
 let PRESSER = 'op';
 const ME = 'Alice';
 const TX = (l, p) => [l, 'text', p];
@@ -5253,7 +5386,8 @@ app.addEventListener('click', (e) => {
   if (pick('[data-tpappr]')) { const k = pick('[data-tpappr]').dataset.tpappr; closeTeams(); quiet(pApprove(k)); toast('Approved. It is going live.'); return; }
   if (pick('[data-tpopen]')) { const k = pick('[data-tpopen]').dataset.tpopen; closeTeams(); $(`[data-parts="${k}"]`)?.scrollIntoView({ block: 'center' }); return; }
   if (pick('[data-pstep]')) { partsStep(pick('[data-pstep]')); return; }
-  if (pick('[data-pfix]')) { quiet(pFix(pick('[data-parts]'))); return; }
+  if (pick('[data-pchange]')) { pChange(pick('[data-parts]')); return; }
+  if (pick('[data-pagain]')) { quiet(pAgain(pick('[data-parts]'))); return; }
   if (pick('[data-panyway]')) { quiet(setupDraft(pick('[data-parts]'), true)); return; }
   if (pick('[data-pappr]')) { quiet(pApprove(pick('[data-pappr]').dataset.pappr)); return; }
   if (pick('[data-topen]')) { closeTeams(); quiet(openView('appr')); return; }
@@ -5303,13 +5437,12 @@ app.addEventListener('click', (e) => {
   if (pick('[data-dchg]')) { const [k, id] = pick('[data-dchg]').dataset.dchg.split('|'); const d = W.dw[k]; d.picking = d.picking === id ? null : id; refresh(); return; }
   if (pick('[data-dstep]')) { const [k, a] = pick('[data-dstep]').dataset.dstep.split('|'); W.dwFocus = k; quiet(dChange(a === 'drop' ? 'remove the approval step' : 'put the approval step back')); return; }
   if (pick('[data-dsend]')) { quiet(dSend(pick('[data-dsend]').dataset.dsend)); return; }
-  /* I6 (ADR 0061, amended 9 Dec 2026): Test run on every draft before Deploy to live tries its practice cases again, in the sandbox n8n only. It writes nothing, and a pass puts nothing live. It goes while a deploy is on its way, so the result Bob decides beside stays. Once the deploy's test run stopped, Test run is the one on the workflow's page (W16d). */
   if (pick('[data-ddel]')) { const b = pick('[data-ddel]'); menuAsk(b, 'Discard this draft? You can’t get it back.', `data-ddiscardyes="${b.dataset.ddel}"`, 'Discard'); return; }
   if (pick('[data-dwithdraw]')) { const d = W.dw[pick('[data-dwithdraw]').dataset.dwithdraw]; Object.assign(d, { status: 'draft', cancelled: true, sentAt: null }); refresh(); toast('Withdrawn. Nothing waits for an Approver.'); return; }
-  if (pick('[data-dfix]')) { const d = W.dw[pick('[data-dfix]').dataset.dfix]; Object.assign(d, { status: 'draft', fixed: true, movedRev: null, miss: '' }); refresh(); toast('Fixed. Press the button to check it again.'); return; }
+  if (pick('[data-dfix]')) { quiet(dFix(pick('[data-dfix]').dataset.dfix)); return; }
   if (pick('[data-danyway]')) { quiet(dSend(pick('[data-danyway]').dataset.danyway, true)); return; }
   if (pick('[data-dchange]')) { const k = pick('[data-dchange]').dataset.dchange; W.dwFocus = k; quiet(showChat().then(() => { cin.placeholder = 'Say what to change, like “post at 9 instead”'; cin.focus(); })); return; }
-  if (pick('[data-dtest]')) { const d = W.dw[pick('[data-dtest]').dataset.dtest]; if (!d || d.simAgain) return; d.simAgain = true; refresh(); wait(1500).then(() => { d.simAgain = false; refresh(); }); return; }
+  if (pick('[data-dcheck]')) { quiet(dCheckAgain(pick('[data-dcheck]').dataset.dcheck)); return; }
   if (pick('[data-dask]')) { W.dwFocus = pick('[data-dask]').dataset.dask; cin.placeholder = 'Say what to change, like “post at 9 instead”'; cin.focus(); return; }
   if (pick('[data-ddiscard]')) { W.dw[pick('[data-ddiscard]').dataset.ddiscard].discardAsk = true; refresh(); vis(`[data-ddiscardno]`)?.focus(); return; }
   if (pick('[data-ddiscardno]')) { W.dw[pick('[data-ddiscardno]').dataset.ddiscardno].discardAsk = false; refresh(); return; }
@@ -5337,17 +5470,7 @@ app.addEventListener('click', (e) => {
   if (pick('[data-editor]')) { openEditor(pick('[data-editor]').dataset.editor); return; }
   if (pick('[data-nx-close]')) { closeEditor(); return; }
   if (pick('[data-publish]')) { quiet(publishEdit()); return; }
-  if (pick('[data-chgfix]')) {
-    const id = pick('[data-chgfix]').dataset.chgfix;
-    const c = $(`[data-chgcard="${id}"]`);
-    if (!W.chg || W.chg.id !== id || !c) return;
-    W.chg.fixedCheck = true;
-    const left = $('[data-chgleft]', c);
-    left.className = 'c-left';
-    left.innerHTML = nw('Fixed. Press the button to check it again.');
-    $('[data-chgact]', c).innerHTML = `<button class="btn" type="button" data-chgdeploy="${id}">${nw(sendWord())}</button>`;
-    return;
-  }
+  if (pick('[data-chgfix]')) { quiet(chgFix(pick('[data-chgfix]').dataset.chgfix)); return; }
   if (pick('[data-chgany]')) { quiet(deployChange(pick('[data-chgany]').dataset.chgany, true)); return; }
   if (pick('[data-chgdeploy]')) { quiet(deployChange(pick('[data-chgdeploy]').dataset.chgdeploy)); return; }
   if (pick('[data-delyes]')) { delYes(); return; }
@@ -5463,6 +5586,8 @@ press($('#testSeg'), 'data-test', TESTRES);
 $('#tphSeg').addEventListener('click', (e) => { const b = e.target.closest('button'); if (!b) return; TP.hosts = b.dataset.tph === 'on'; TP.open = ''; TP.ask = ''; TP.msg = null; press($('#tphSeg'), 'data-tph', b.dataset.tph); refresh(); });
 press($('#tphSeg'), 'data-tph', 'on');
 $('#dtestSeg').addEventListener('click', (e) => { const b = e.target.closest('button'); if (!b) return; DTEST = b.dataset.dtest; press($('#dtestSeg'), 'data-dtest', DTEST); });
+$('#dagainSeg').addEventListener('click', (e) => { const b = e.target.closest('button'); if (!b) return; DAGAIN = b.dataset.dagain; press($('#dagainSeg'), 'data-dagain', DAGAIN); refresh(); });
+press($('#dagainSeg'), 'data-dagain', DAGAIN);
 press($('#dtestSeg'), 'data-dtest', DTEST);
 $('#presserSeg').addEventListener('click', (e) => { const b = e.target.closest('button'); if (!b) return; PRESSER = b.dataset.presser; press($('#presserSeg'), 'data-presser', PRESSER); if (PRESSER === 'gone') Object.values(W.dw).forEach((d) => { if (d.status === 'sent') d.status = 'ended'; }); refresh(); });
 press($('#presserSeg'), 'data-presser', PRESSER);
