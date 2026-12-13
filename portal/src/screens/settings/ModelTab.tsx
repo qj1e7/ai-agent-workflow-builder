@@ -71,8 +71,8 @@ type Errors = Partial<Record<ModelField, string>>
 const describedBy = (...ids: (string | false | undefined)[]) => ids.filter(Boolean).join(' ') || undefined
 
 /**
- * What the saved model's real calls found, when that isn't that it works: the platform's words for a model that refuses its calls or
- * that nobody answers, as Home and How it works say them. Its test when saved stays history, never a claim that it works now.
+ * What the saved model's real calls found, when that isn't that it works: the platform's words for a model that refuses or fails its
+ * calls, or that nobody answers, as Home and How it works say them. Its test when saved is then left out, as no claim that it works now (#476).
  */
 export function modelTrouble(connection: ConnectionOut | undefined, now: Date): ConnectionWords | null {
   if (connection?.state !== 'needs_attention' && connection?.state !== 'not_answering') return null
@@ -183,7 +183,7 @@ function CurrentModel({ active, trouble, said }: { active: ModelOut | null; trou
               {active.provider} · {active.model}
             </b>
             {trouble ? <span>{trouble.text}</span> : null}
-            <span className={styles['small']}>{activeModelWords(active)}</span>
+            <span className={styles['small']}>{activeModelWords(active, trouble !== null)}</span>
           </div>
         </>
       ) : (

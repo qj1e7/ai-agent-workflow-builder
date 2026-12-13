@@ -282,7 +282,8 @@ describe('the Tools tab', () => {
     expect(ok).toContain('Ready. Last seen working today, 9:00.')
     expect(ok).not.toContain('Not working right now')
     const bad = mainOf(render({ path: `${HOW}&show=tools`, capabilities: TROUBLE }))
-    expect(bad).toContain('Not working right now. Jira isn’t answering. Last seen working today, 9:00.')
+    // The registry's own words, which name the AI model when its calls fail rather than the system the tool reads (#476).
+    expect(bad).toContain('Not working right now. Jira is not answering. Last seen working today, 9:00.')
   })
 
   it('offers no Draft button and no request for new tools', () => {

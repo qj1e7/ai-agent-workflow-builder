@@ -27,7 +27,7 @@ from datetime import datetime, timedelta
 from typing import Any, Final, Literal, Protocol, cast
 
 from platform_api.db import Database, UnitOfWork
-from platform_api.orchestration.agents import CallsFound, ModelAccess
+from platform_api.orchestration.agents import CallsFailed, CallsFound, ModelAccess
 from platform_api.orchestration.confluence_rest import ConfluenceReach
 from platform_api.orchestration.dispatch import (
     PRACTICE,
@@ -78,6 +78,10 @@ KEY_UNUSABLE: Final = (
 FOR_APPROVED_CHANGES: Final = "Jira, for approved changes,"
 USED_UP: Final = "your credit or quota is used up."
 MODEL_USED_UP: Final = "{name} refused the last call: " + USED_UP
+TO_THE_LAST_CALL: Final = " to the last call."
+MODEL_ANSWERED: Final = "{name} answered {status}" + TO_THE_LAST_CALL
+"""The provider's answer to a call it failed, as a 400 (#476): only its status, since its own
+words can quote the key."""
 
 
 @dataclass(frozen=True)
@@ -226,6 +230,10 @@ def fix_for(
             )
         case "model", "needs_attention" if problem is not None and problem.endswith(USED_UP):
             return "Add credit with the provider, then try again."
+        case "model", "needs_attention" if problem is not None and problem.endswith(
+            TO_THE_LAST_CALL
+        ):
+            return "Connect again under Settings, AI model, and save to test it."
         case "model", "needs_attention":
             return "Paste a new key under Settings, AI model."
         case "model", "not_answering":
@@ -696,18 +704,28 @@ class ModelUse:
     (`X-Model-Calls`), kept as the AI model's result for the saved model they were made with. A
     call made with any other model or key is not the one Settings shows, so it changes nothing.
     A refusal and an answer each settle it at once: a provider that refuses the key or the
-    account refuses every call. Nobody answering needs two calls in a row, as a tick does."""
+    account refuses every call. Nobody answering, or a call the provider failed (#476), needs two
+    calls in a row, as a tick does, since one request can fail alone. A 4xx says the request
+    as made is wrong, so it needs attention. A 5xx or a 429 is the provider's own trouble."""
 
     def __init__(self, connections: Connections, models: ModelInUse) -> None:
         self._connections = connections
         self._models = models
 
-    async def seen_calls(self, access: ModelAccess, found: CallsFound) -> None:
+    async def seen_calls(self, access: ModelAccess, found: CallsFound | CallsFailed) -> None:
         active = await self._models.in_use(access)
         if active is None:
             return
         name = active.provider
         match found:
+            case CallsFailed(model=model) if model != active.model:
+                # The drafter calls its own model with the saved key.
+                return
+            case CallsFailed(status=status):
+                busy = status >= 500 or status == 429
+                problem = MODEL_ANSWERED.format(name=name, status=status)
+                reading = Reading("not_answering" if busy else "needs_attention", problem)
+                at_once = False
             case "answered":
                 reading, at_once = Reading("working"), True
             case "key_refused":

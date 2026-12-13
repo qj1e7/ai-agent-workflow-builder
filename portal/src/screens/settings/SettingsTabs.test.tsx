@@ -199,13 +199,34 @@ describe('the AI model tab', () => {
     const refused = text(render({ connections: [model('needs_attention', 'Anthropic refused the last call: your credit or quota is used up.', 'Add credit with the provider, then try again.')] }))
     expect(refused).toContain('Needs attention')
     expect(refused).not.toContain('Connected')
-    expect(refused).toContain('Anthropic refused the last call: your credit or quota is used up. Add credit with the provider, then try again.')
+    expect(refused).toContain('Anthropic refused the last call: your credit or quota is used up. Last seen working Sun 8 Nov, 11:00. Add credit with the provider, then try again.')
     const quiet = text(render({ connections: [model('not_answering', 'Anthropic is not answering.', 'Nothing to change yet. Try again in a few minutes.')] }))
     expect(quiet).toContain('Not working right now')
     expect(quiet).toContain('Anthropic is not answering.')
     const back = text(render({ connections: [model('working', null, null)] }))
     expect(back).toContain('Connected')
     expect(back).not.toContain('Needs attention')
+  })
+
+  it('says when every call fails, with the provider’s answer and when it last worked, in place of the test it passed when saved (#476)', () => {
+    const failing: ConnectionOut = {
+      id: 'model',
+      name: 'AI model',
+      practice: false,
+      state: 'needs_attention',
+      checked_at: '2026-11-09T02:00:00Z',
+      last_ok_at: '2026-11-08T03:00:00Z',
+      problem: 'AI Singapore gateway answered 400 to the last call.',
+      key_ends_in: 'x7',
+      expires_at: null,
+      fix: 'Connect again under Settings, AI model, and save to test it.',
+    }
+    const main = text(render({ connections: [failing] }))
+    expect(main).toContain('Needs attention')
+    expect(main).not.toContain('Connected')
+    expect(main).toContain('AI Singapore gateway answered 400 to the last call. Last seen working Sun 8 Nov, 11:00. Connect again under Settings, AI model, and save to test it.')
+    expect(main).toContain('API key ending x7. Saved by Alice on Mon 2 Nov.')
+    expect(main).not.toContain('answered the test')
   })
 
   it('never shows more of a key than its last 2 characters', () => {

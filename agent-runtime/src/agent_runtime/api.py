@@ -561,7 +561,7 @@ def create_app(
             response = await call_next(request)
         found = calls.found()
         if found is not None:
-            response.headers[MODEL_CALLS_HEADER] = found
+            response.headers[MODEL_CALLS_HEADER] = str(found)
         return response
 
     key_header = APIKeyHeader(name=KEY_HEADER, auto_error=False)

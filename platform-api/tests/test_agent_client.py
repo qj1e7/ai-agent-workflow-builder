@@ -6,6 +6,7 @@ import pytest
 from platform_api.orchestration.agents import (
     AgentRejected,
     AgentUnavailable,
+    CallsFailed,
     Connected,
     ConnectRequest,
     GitHubProblem,
@@ -141,10 +142,10 @@ class Watch:
     """What the client tells about the connected model's calls."""
 
     def __init__(self, fails: bool = False) -> None:
-        self.seen: list[tuple[ModelAccess, str]] = []
+        self.seen: list[tuple[ModelAccess, str | CallsFailed]] = []
         self.fails = fails
 
-    async def seen_calls(self, access: ModelAccess, found: str) -> None:
+    async def seen_calls(self, access: ModelAccess, found: str | CallsFailed) -> None:
         self.seen.append((access, found))
         if self.fails:
             raise RuntimeError("the store is down")
@@ -194,6 +195,23 @@ async def test_a_call_with_no_model_or_no_word_about_it_tells_nothing():
     connect.watch_model_calls(watch)
     await connect.connect_model(ConnectRequest(base_url="https://x", api_key=KEY))
     assert watch.seen == []
+
+
+async def test_a_call_the_provider_failed_is_told_with_its_status_and_model():
+    """#476: the runtime says the status and the model of a call the provider failed, as a 400
+    it called invalid. Anything else after `failed` is never read."""
+    watch = Watch()
+    for calls in (
+        "failed 400 claude-haiku-5-5",
+        "failed 400",
+        "failed 200 claude-haiku-5-5",
+        "failed 400 claude haiku",
+        "failed 400 claude-haiku-5-5; the provider said: invalid",
+    ):
+        agents = answering(TESTED, calls)
+        agents.watch_model_calls(watch)
+        await agents.test_model(ACCESS)
+    assert watch.seen == [(ACCESS, CallsFailed(400, "claude-haiku-5-5"))]
 
 
 async def test_a_watch_that_fails_never_fails_the_call():

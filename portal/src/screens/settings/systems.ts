@@ -40,7 +40,8 @@ export function connectionWords(connection: ConnectionItem, now: Date): Connecti
   if (connection.state === 'not_checked') {
     return { label: 'Not checked', health: 'off', text: dot(connection.problem ?? `${connection.name} has not been checked yet.`), note: null, checked }
   }
-  const last = connection.state === 'not_answering' && connection.last_ok_at ? ` Last seen working ${when(connection.last_ok_at, now)}.` : ''
+  // When it last worked says when the trouble started, as Home and How it works say it (#476).
+  const last = connection.last_ok_at ? ` Last seen working ${when(connection.last_ok_at, now)}.` : ''
   return { ...SAYS[connection.state], text: `${problem}${last}${fix}`, note: null, checked }
 }
 
