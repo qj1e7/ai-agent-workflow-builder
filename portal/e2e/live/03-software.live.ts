@@ -3,7 +3,7 @@ import type { Backend } from './support/stack'
 import { assertClean, watchPage } from '../support/test'
 import { expectAccessible } from '../support/axe'
 import { expect, test } from './support/test'
-import { decline, devContext, expectReadOnly, OUT, shot } from './support/ui'
+import { decline, devContext, expectReadOnly, OUT, pickFromMore, shot } from './support/ui'
 import path from 'node:path'
 
 const countLine = (page: Page) => page.locator('[data-count-line]')
@@ -54,7 +54,7 @@ test('alice adds software by its name: Find it, a checked guess with where it ca
   await expect(page.getByRole('status').filter({ hasText: 'Added LangGraph' })).toBeVisible()
   await shot(page, info, 'n21-03-added')
 
-  await page.getByRole('button', { name: 'Run now' }).click()
+  await pickFromMore(page, 'Run now')
   await expect(page).toHaveURL(/\/runs\/[^/]+$/)
   const runId = page.url().split('/').at(-1) ?? ''
   await backend.waitForState(runId, ['succeeded'])
@@ -192,7 +192,7 @@ test('while a yes waits, every row stays in the list, and the decision is in Nee
   await expect(page.getByRole('main')).not.toContainText('Needs attention')
   await expect(page.locator('li[data-status="awaiting_approval"]')).toHaveCount(2)
   await expect(page.getByRole('link', { name: 'Review and decide' }), 'Alice started it, so the decision is not hers to make').toHaveCount(0)
-  await expect(page.getByRole('button', { name: 'Run now' })).not.toHaveClass(/primary/)
+  await expect(page.getByRole('button', { name: 'Run now' }), 'Run now is an item in More, never a second main button').toHaveCount(0)
   await shot(page, info, 'n21-03-waiting-alice')
   assertClean(watch)
   await alice.close()
@@ -327,7 +327,7 @@ for (const phone of [false, true]) {
     const fastapi = await softwareId(backend, 'FastAPI')
     const itemPage = `/workflows/${await watchlistId(backend)}?software=${fastapi}`
 
-    await page.getByRole('button', { name: 'Run now' }).click()
+    await pickFromMore(page, 'Run now')
     await expect(page).toHaveURL(/\/runs\/[^/]+$/)
     const runId = page.url().split('/').at(-1) ?? ''
     await backend.waitForState(runId, ['awaiting_approval'])
@@ -418,7 +418,7 @@ for (const phone of [false, true]) {
     await bob.close()
 
     await page.goto('/software')
-    await page.getByRole('button', { name: 'Run now' }).click()
+    await pickFromMore(page, 'Run now')
     await expect(page).toHaveURL(/\/runs\/[^/]+$/)
     const next = page.url().split('/').at(-1) ?? ''
     expect(next).not.toBe(runId)
@@ -446,7 +446,7 @@ for (const phone of [false, true]) {
     const page = await alice.newPage()
     const watch = watchPage(page)
     await page.goto('/software')
-    await page.getByRole('button', { name: 'Run now' }).click()
+    await pickFromMore(page, 'Run now')
     await expect(page).toHaveURL(/\/runs\/[^/]+$/)
     const runId = page.url().split('/').at(-1) ?? ''
     await backend.waitForState(runId, ['succeeded'])
@@ -495,7 +495,7 @@ test('an Approver sees that GitHub renamed a repository and that an Operator can
   await bob.close()
 })
 
-test('the Software watchlist page has Run now, Pause and Resume like any workflow, and each one works', async ({ browser, backend }) => {
+test('the Software watchlist page has Run now and Pause in More and Resume as its button, like any workflow, and each one works', async ({ browser, backend }) => {
   await backend.freshWatchlist('alice', [{ name: 'LangGraph', repo: 'langchain-ai/langgraph', our_version: '1.2.16' }])
   const state = async () => (await backend.get<{ watchlist: { state: string } }>('alice', '/api/v1/watchlist')).watchlist.state
   const context = await devContext(browser, 'alice')
@@ -503,20 +503,27 @@ test('the Software watchlist page has Run now, Pause and Resume like any workflo
   const watch = watchPage(page)
   await page.goto('/software')
   await expect(page.getByRole('heading', { level: 1 })).toHaveText('Software watchlist')
-  await expect(page.getByRole('button', { name: 'Run now' })).toBeVisible()
+  const more = page.getByRole('main').getByRole('button', { name: 'More', exact: true })
+  await more.click()
+  await expect(page.getByRole('menuitem', { name: 'Run now' })).toBeVisible()
+  await expect(page.getByRole('menuitem', { name: 'Pause' })).toBeVisible()
+  await expect(page.getByRole('menuitem', { name: 'Delete' }), 'the watchlist keeps no Delete').toHaveCount(0)
+  await page.keyboard.press('Escape')
   await expect(page.getByRole('button', { name: 'Check now' })).toHaveCount(0)
 
-  await page.getByRole('button', { name: 'Pause' }).click()
-  await expect(page.getByRole('button', { name: 'Resume' }).first()).toBeVisible()
+  await pickFromMore(page, 'Pause')
+  await expect(page.getByRole('button', { name: 'Resume' })).toBeVisible()
   expect(await state(), 'Pause paused the watchlist').toBe('paused')
-  await expect(page.getByRole('button', { name: 'Run now' }), 'no Run now while it is paused').toHaveCount(0)
+  await more.click()
+  await expect(page.getByRole('menuitem', { name: 'Run now' }), 'no Run now while it is paused').toHaveCount(0)
+  await page.keyboard.press('Escape')
   await expect(page.getByRole('button', { name: 'Resume' }), 'Resume once, not in the list as well').toHaveCount(1)
 
   await page.getByRole('button', { name: 'Resume' }).click()
-  await expect(page.getByRole('button', { name: 'Pause' })).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Resume' })).toHaveCount(0)
   expect(await state(), 'Resume put it back on').toBe('on')
 
-  await page.getByRole('button', { name: 'Run now' }).click()
+  await pickFromMore(page, 'Run now')
   await expect(page).toHaveURL(/\/runs\/[^/]+$/)
   await backend.waitForState(page.url().split('/').at(-1) ?? '', ['succeeded'])
   assertClean(watch)

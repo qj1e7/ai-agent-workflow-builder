@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef, useState, type MouseEvent } from 'react'
+import { useEffect, useId, useRef, useState, type MouseEvent, type RefObject } from 'react'
 import { Link, Navigate, useLocation, useNavigate, useParams, useSearchParams } from 'react-router'
 import { ApiError } from '../../api/client'
 import { useErrorWords } from '../../api/context'
@@ -8,7 +8,7 @@ import { useLatch } from '../../api/latch'
 import { useDisplayName } from '../../api/people'
 import { useMe, useRuns, useStartRun, useUseCase, useWatchlist } from '../../api/queries'
 import type { Me, UseCaseView } from '../../api/types'
-import { useDeleteWorkflow, useMoveWorkflow, useRereadWorkflow, useRollback, useSaveWorkflowSchedule, useSweepOnFocus, useUseCaseInN8n } from '../../api/workflowQueries'
+import { useDeleteWorkflow, useMoveWorkflow, useRereadWorkflow, useRollback, useSaveWorkflowSchedule, useSweepOnFocus } from '../../api/workflowQueries'
 import { OperatorsNote } from '../../shell/OperatorsNote'
 import { PageHead } from '../../shell/PageHead'
 import { ActionMenu, type MenuItem } from '../../ui/ActionMenu'
@@ -18,27 +18,25 @@ import { draftedPath } from '../drafted/drafted'
 import { useFocusAfterReread } from '../../ui/focus'
 import { useFromChat } from '../../ui/fromChat'
 import { openedFromList } from '../../ui/fromList'
-import { IconChevronLeft, IconPause, IconPlay, IconTrash } from '../../ui/icons'
+import { IconChevronLeft, IconExternal, IconPause, IconPlay, IconTrash } from '../../ui/icons'
 import { Toast, type ToastMessage } from '../../ui/Toast'
-import { useView, ViewTabs } from '../../ui/ViewTabs'
 import { SoftwareRoute } from '../software/SoftwarePage'
-import { bannerRepeatsThePage, leadsThePage, StatusBanner, titleRowAction } from './Banner'
+import { bannerRepeatsThePage, leadsThePage, StatusBanner } from './Banner'
 import { useArrivalScroll } from './arrival'
 import { FlowDiagram } from './FlowDiagram'
 import { flowOf } from './flow'
 import { useFlowRun } from './useFlowRun'
 import { RecentRuns } from './RecentRuns'
-import { backToVersionToast } from './n8nChange'
+import { backToVersionToast, SAVE_AGAIN, UNDO } from './n8nChange'
 import { StatusPills } from './Status'
 import { Versions } from './Versions'
 import { useDraft } from './DraftActions'
 import { UseCaseSimulation } from './UseCaseSimulation'
-import { ChangeBanner, MakeASandboxCopy } from './Change'
-import { leadingPress, sandboxOf } from './sandboxChange'
+import { ChangeBanner, useOpenSandbox, WithdrawChange } from './Change'
+import { changeLink, leadingPress, sandboxOf } from './sandboxChange'
+import { DEPLOY_AGAIN } from '../drafted/drafted'
 import { useWorkflowChange } from '../../api/changeQueries'
 import { useHome } from '../../api/homeQueries'
-import { WorkflowInN8n } from './InN8n'
-import { NextRun, When } from './When'
 import {
   approvalRule,
   askStepOf,
@@ -53,27 +51,32 @@ import {
   repositoriesMoved,
   leftOutWords,
   mayChangeSchedule,
-  menuActionsOf,
+  moreOf,
   movedBanner,
   nextRunWords,
   ownWorkRule,
+  pageOf,
   placeOf,
   PLACES_IN_PAGE_ORDER,
   pressChange,
   pressRunNow,
   showsRunNow,
+  putBackButton,
   putBackOf,
   putBackWords,
   REFRESH_MS,
   rereadWhenOutOfDate,
   runsOf,
   scheduleSavedWords,
-  sentenceOf,
   viewerOf,
   wentLiveWords,
   whoSaysYes,
+  type Banner,
+  type MoreKey,
+  type PageButton,
   type Place,
   newestLiveRun,
+  sentenceOf,
 } from './workflow'
 import styles from './Workflows.module.css'
 
@@ -164,6 +167,20 @@ function useRunNow(useCaseId: string, refused: (error: unknown) => void) {
   return { press, pending: start.isPending, error: start.error, reset: start.reset }
 }
 
+/** The control that took a press leaves the page, so focus follows to its replacement: Resume in the title row, or the More button. */
+function useFocusAfterSwitch(state: UseCaseView['state'], more: RefObject<HTMLButtonElement | null>): (to: UseCaseView['state']) => void {
+  const switchedTo = useRef<UseCaseView['state'] | null>(null)
+  useEffect(() => {
+    if (switchedTo.current !== state) return
+    switchedTo.current = null
+    const next = document.querySelector<HTMLElement>('main [data-place="switch"]')
+    ;(next ?? more.current)?.focus()
+  })
+  return (to) => {
+    switchedTo.current = to
+  }
+}
+
 interface Said {
   readonly id: number
   readonly text: string
@@ -192,31 +209,29 @@ function WorkflowView({ useCase, me, now, onReread }: ViewProps) {
   const rereadIfOutOfDate = rereadWhenOutOfDate(id, onReread, reread)
   const runNow = useRunNow(id, rereadIfOutOfDate('more'))
   const moreButton = useRef<HTMLButtonElement>(null)
+  const history = useRef<HTMLDetailsElement>(null)
   const [asking, setAsking] = useState(false)
+  const [withdrawing, setWithdrawing] = useState(false)
+  const [rollBacks, setRollBacks] = useState(0)
   const [problem, setProblem] = useState<string | null>(null)
   const [deleteProblem, setDeleteProblem] = useState<string | null>(null)
   const [said, setSaid] = useState<Said | null>(null)
-  const switchedTo = useRef<UseCaseView['state'] | null>(null)
+  const focusAfterSwitch = useFocusAfterSwitch(useCase.state, moreButton)
   const n8nAccess = me.n8n_access === true
-  const [view, showView] = useView()
-  const shownView = n8nAccess ? view : 'main'
-  const inN8n = useUseCaseInN8n(id, { enabled: n8nAccess && shownView === 'n8n' && (useCase.blocks?.length ?? 0) > 0, poll: REFRESH_MS })
   const sandbox = sandboxOf(useWorkflowChange(id))
   const offer = sandbox.kind === 'offered' ? sandbox.offer : null
+  const openSandbox = useOpenSandbox(id)
   useArrivalScroll()
   useSweepOnFocus(viewer.operator, id)
 
   const recent = runsOf(runs.data ?? [], id)
   const flow = flowOf(useCase, useFlowRun(newestLiveRun(recent), (useCase.blocks?.length ?? 0) > 0), now)
   const paused = isOff(useCase.state)
+  const isDraft = useCase.state === 'draft'
   const controls = controlsOf(useCase, viewer)
-  const menuActions = menuActionsOf(useCase, viewer)
   // The watchlist's Run now checks its list, so it waits for software to check, and is never drawn dead.
   const watching = useWatchlist({ enabled: isWatchlist(useCase) })
   const nothingToCheck = isWatchlist(useCase) && (watching.data?.software.length ?? 0) === 0
-  // I7: a live workflow an Operator may start shows Run now beside Pause, scheduled or not. Where it leads and where Pause or a change leads is the banner's and changeLeads' call.
-  const runNowShown = showsRunNow(useCase, viewer) && !nothingToCheck
-  const mayPause = controls.includes('pause')
   // The chat's edit card changes when it runs, the one thing the platform changes in a saved workflow. The watchlist and one made in n8n have their own places for it.
   const mayChange = mayChangeSchedule(useCase, viewer)
   const outside = useCase.state === 'changed_outside'
@@ -225,29 +240,36 @@ function WorkflowView({ useCase, me, now, onReread }: ViewProps) {
   const base = bannerOf({ useCase, viewer, now, nameOf, sandbox: offer !== null })
   const banner = outside && !again.isError ? movedBanner(base, again.data ?? null, useCase.changed_outside ?? [], viewer) : base
   const ask = askStepOf(useCase)
-  const wentLive = useCase.state === 'draft' ? null : wentLiveWords(useCase, now, nameOf)
+  const wentLive = isDraft ? null : wentLiveWords(useCase, now, nameOf)
   const draft = useDraft(useCase, viewer)
   // A draft that waits for an Approver says so, and an Approver who may decide it gets the way to its approval page (walk, 12 Dec 2026).
-  const waitsForMe = useCase.state === 'draft' && useCase.deploy_waiting === true && useCase.drafted_id != null && !viewer.operator
+  const waitsForMe = isDraft && useCase.deploy_waiting === true && useCase.drafted_id != null && !viewer.operator
   const deciding = useHome({ enabled: waitsForMe }).data?.deploy_approvals.find((item) => item.drafted_id === useCase.drafted_id)
-  const showBanner = !bannerRepeatsThePage(banner, useCase)
-  const runAction = banner.action !== null && titleRowAction(banner.action) ? banner.action : null
-  // The page has one main button. A change's Done or Send takes it from Run now, and gives way to a Resume or a decision the page leads with.
-  const changeLeads = offer !== null && leadingPress(offer.change) !== null && !leadsThePage(banner.action) && runAction?.kind !== 'resume'
+  const waiting = offer?.change && offer.change.state === 'sent' ? offer.change : null
+  const page = pageOf({ banner, viewer, state: useCase.state, mayChange, changeWaits: !isDraft && waiting?.approval_id ? changeLink(waiting.approval_id) : null })
+  // A draft keeps its own buttons until the Planner's card PR, so only a workflow that isn't a draft has a page button here.
+  const button = isDraft ? null : page.button
+  // A change's Done or Deploy to live takes the main button only where the page has none of its own.
+  const changeLeads = offer !== null && leadingPress(offer.change) !== null && (isDraft ? !leadsThePage(banner.action) : button === null)
+  // A draft keeps its quiet Change link until the Planner's card PR gives it its button.
+  const draftChange = isDraft && mayChange
+  const canOpenN8n = n8nAccess && offer !== null && offer.can_change
+  const mayRollBack = viewer.operator && !isDraft && useCase.version >= 2
 
-  // The control that took the press leaves the page, so focus follows to its replacement: Resume or Pause in the title row.
+  // Roll back goes to a version, so it opens History at the versions, where each one has its own Roll back.
   useEffect(() => {
-    if (switchedTo.current !== useCase.state) return
-    switchedTo.current = null
-    document.querySelector<HTMLElement>('main [data-place="switch"]')?.focus()
-  })
+    const fold = history.current
+    if (rollBacks === 0 || !fold) return
+    fold.open = true
+    fold.querySelector<HTMLElement>('[data-version] button')?.focus()
+  }, [rollBacks])
 
   function pauseOrResume(what: 'pause' | 'resume') {
     pressChange(changes, (outcome) => move.mutate({ move: what, useCaseId: id }, outcome), {
       onSuccess: (view: UseCaseView) => {
         setProblem(null)
         runNow.reset()
-        switchedTo.current = view.state
+        focusAfterSwitch(view.state)
         setSaid((before) => ({ id: (before?.id ?? 0) + 1, text: changeWords(what, view, now) }))
       },
       onError: (error) => {
@@ -306,34 +328,35 @@ function WorkflowView({ useCase, me, now, onReread }: ViewProps) {
     })
   }
 
-  const items: MenuItem[] = menuActions.flatMap((action): MenuItem[] => {
-    switch (action) {
-      case 'run':
-        return [{ key: 'run', label: 'Run now', icon: IconPlay, onSelect: runNow.press }]
-      case 'schedule':
-        return []
-      case 'delete':
-        return [
-          {
-            key: 'delete',
-            label: 'Delete',
-            icon: IconTrash,
-            danger: true,
-            onSelect: () => {
-              setDeleteProblem(null)
-              setAsking(true)
-            },
-          },
-        ]
-    }
-  })
+  const nothingToRun = showsRunNow(useCase, viewer) && nothingToCheck
+  const MENU: Record<MoreKey, MenuItem> = {
+    run: { key: 'run', label: 'Run now', icon: IconPlay, onSelect: runNow.press },
+    pause: { key: 'pause', label: 'Pause', icon: IconPause, onSelect: () => pauseOrResume('pause') },
+    change: { key: 'change', label: 'Change', onSelect: () => void navigate(changePath(id)) },
+    roll: { key: 'roll', label: 'Roll back', onSelect: () => setRollBacks((times) => times + 1) },
+    withdraw: { key: 'withdraw', label: 'Withdraw', onSelect: () => setWithdrawing(true) },
+    n8n: { key: 'n8n', label: 'Open in n8n', icon: IconExternal, onSelect: () => openSandbox.press() },
+    delete: {
+      key: 'delete',
+      label: 'Delete',
+      icon: IconTrash,
+      danger: true,
+      onSelect: () => {
+        setDeleteProblem(null)
+        setAsking(true)
+      },
+    },
+  }
+  const items = moreOf({ controls, nothingToRun, changeIsButton: button?.kind === 'change' || draftChange, mayChange, mayRollBack, canWithdraw: !isDraft && waiting?.can_discard === true && viewer.operator, canOpenN8n }).map((key) => MENU[key])
 
   const say = (text: string) => setSaid((before) => ({ id: (before?.id ?? 0) + 1, text }))
   // The Software watchlist is a workflow like the rest. Its list, and each software's page, are drawn inside it.
   const listed = isWatchlist(useCase)
   const software = useSearchParams()[0].get('software')
-  if (listed && software !== null && shownView === 'main') return <SoftwareRoute now={now} rowId={software} />
+  if (listed && software !== null) return <SoftwareRoute now={now} rowId={software} />
   const message: ToastMessage | null = said ? { id: said.id, text: said.text } : null
+  // A draft keeps the banner it had until the Planner's card PR. Any other workflow's one sentence is the page's line, with the banner's notes under it.
+  const draftBanner = isDraft && !bannerRepeatsThePage(banner, useCase)
   return (
     <>
       <BackToList />
@@ -345,130 +368,107 @@ function WorkflowView({ useCase, me, now, onReread }: ViewProps) {
             <StatusPills useCase={useCase} large />
           </div>
         </div>
-        {shownView === 'main' ? (
-          <div className={styles['titleActions']}>
-            {draft?.buttons}
-            {deciding ? <ButtonLink to={deciding.link}>Review and decide</ButtonLink> : null}
-            {runAction?.kind === 'resume' ? (
-              <Button variant="primary" icon={IconPlay} data-place="switch" loading={move.isPending} onClick={() => pauseOrResume('resume')}>
-                Resume
-              </Button>
-            ) : runAction ? (
-              <ButtonLink to={`/runs/${runAction.runId}`} variant={leadsThePage(runAction) ? 'primary' : 'secondary'}>
-                {runAction.kind === 'decide' ? 'Review and decide' : 'Open the run'}
-              </ButtonLink>
-            ) : null}
-            {runNowShown ? (
-              <Button variant={listed || changeLeads || leadsThePage(banner.action) ? 'secondary' : 'primary'} icon={IconPlay} data-place={placeOf('run')} loading={runNow.pending} onClick={runNow.press}>
-                Run now
-              </Button>
-            ) : null}
-            {mayPause ? (
-              <Button icon={IconPause} data-place={placeOf('pause')} loading={move.isPending} onClick={() => pauseOrResume('pause')}>
-                Pause
-              </Button>
-            ) : null}
-            {mayChange ? <ButtonLink to={changePath(id)}>Change</ButtonLink> : null}
-            {offer && banner.action?.kind !== 'putback' ? <MakeASandboxCopy useCaseId={id} offer={offer} leads={false} running={!paused} draft={useCase.state === 'draft'} /> : null}
-            {items.length > 0 ? <ActionMenu items={items} buttonRef={moreButton} busy={!runNowShown && runNow.pending} place={placeOf('delete')} /> : null}
-          </div>
-        ) : null}
-      </div>
-      {offer ? <ChangeBanner useCaseId={id} offer={offer} primary={changeLeads} say={say} /> : null}
-      {n8nAccess ? <ViewTabs main="Summary" shown={shownView} onShow={showView} className={styles['views']} /> : null}
-      {shownView === 'n8n' ? (
-        <WorkflowInN8n useCase={useCase} inN8n={inN8n} now={now} sandbox={sandbox} leadsWith={changeLeads ? 'change' : null} />
-      ) : (
-        <>
-          <p className={styles['sentence']}>{sentenceOf(useCase)}</p>
-          {leftOutWords(useCase.left_out) ? <p className={styles['leftOut']}>{leftOutWords(useCase.left_out)}</p> : null}
-          {repositoriesMoved(useCase).map((moved) => (
-            <p key={moved} className={styles['leftOut']}>
-              {moved}
-            </p>
-          ))}
-          {keysRenewed(useCase, now).map((key) => (
-            <p key={key.system} className={styles['leftOut']}>
-              <b>{key.system}</b> {key.words}
-            </p>
-          ))}
-          {viewer.operator ? null : (
-            <p className={styles['opsNote']}>
-              <OperatorsNote what="this workflow" />
-            </p>
-          )}
-          {draft ? (
-            <p className={`muted ${styles['draftWords'] ?? ''}`} id={draft.wordsId}>
-              {draft.words}
-            </p>
-          ) : null}
-          {wentLive ? <p className={`muted ${styles['draftWords'] ?? ''}`}>{wentLive}</p> : null}
-          {showBanner ? (
-            <StatusBanner
-              banner={banner}
-              resuming={move.isPending}
-              onResume={() => pauseOrResume('resume')}
-              onRepublish={republish}
-              republishing={rollback.isPending || saveAgain.isPending}
-              onPutBack={putBack}
-              puttingBack={move.isPending}
-              onDeployAgain={deployLiveAgain}
-              deployingAgain={deployAgain.isPending}
-              sandboxCopy={offer ? <MakeASandboxCopy useCaseId={id} offer={offer} leads={false} running={false} draft={useCase.state === 'draft'} /> : null}
+        <div className={styles['titleActions']}>
+          {draft?.buttons}
+          {deciding ? <ButtonLink to={deciding.link}>Review</ButtonLink> : null}
+          {draftChange ? <ButtonLink to={changePath(id)}>Change</ButtonLink> : null}
+          {button ? (
+            <PageButtonView
+              button={button}
+              busy={{ resuming: move.isPending, republishing: rollback.isPending || saveAgain.isPending, deployingAgain: deployAgain.isPending }}
+              act={{ resume: () => pauseOrResume('resume'), republish, putBack, deployAgain: deployLiveAgain }}
+              to={{ run: (runId) => `/runs/${runId}`, change: changePath(id) }}
             />
           ) : null}
-          {useCase.moving_to_n8n ? (
-            <p className="muted" role="status">
-              Moving to n8n after this run.
-            </p>
-          ) : null}
-          {runNow.error ? (
-            <p className={styles['problem']} role="alert">
-              {words(runNow.error)}
-            </p>
-          ) : null}
-          {problem ? (
-            <p className={styles['problem']} role="alert">
-              {problem}
-            </p>
-          ) : null}
-          {draft?.problem}
-          <div className={styles['strip']}>
-            {listed ? null : <When useCase={useCase} now={now} mayChange={mayChange} onSaved={say} />}
-            {ask ? (
-              <section className={styles['section']} aria-labelledby="who-approves">
-                <h2 id="who-approves">Who approves</h2>
-                <p>{whoSaysYes(useCase.owner, viewer, nameOf, ask.approvers, useCase.state === 'draft' ? null : useCase.schedule)}</p>
-                <p>{approvalRule(ask.writes, ask.onlyWhenProposed)}</p>
-                <p>{ownWorkRule(useCase, nameOf)}</p>
-              </section>
-            ) : null}
-            {listed ? null : <NextRun useCase={useCase} now={now} />}
-          </div>
-          <FlowDiagram flow={flow} />
-          {listed ? <SoftwareRoute now={now} rowId={null} /> : null}
-          <div className={useCase.version >= 2 ? styles['duo'] : undefined}>
-            {runs.data ? (
-              <RecentRuns runs={recent} now={now} nameOf={nameOf} firstRun={useCase.next_run_at && !paused ? nextRunWords(useCase, now) : null} />
-            ) : (
-              <section className={styles['section']}>
-                <h2>Recent runs</h2>
-                {runs.isError ? (
-                  <p>
-                    The runs could not be loaded. <Button onClick={() => void runs.refetch()}>Try again</Button>
-                  </p>
-                ) : (
-                  <p className="muted" role="status">
-                    Loading the runs
-                  </p>
-                )}
-              </section>
-            )}
-            {useCase.version >= 2 ? <Versions useCase={useCase} now={now} nameOf={nameOf} operator={viewer.operator} say={say} /> : null}
-          </div>
-          {useCase.state === 'draft' ? <UseCaseSimulation useCaseId={id} onWorkflowPage testLineShown={draft !== null} /> : null}
-        </>
+          {items.length > 0 ? <ActionMenu label="More" items={items} buttonRef={moreButton} busy={runNow.pending} place={placeOf('delete')} /> : null}
+        </div>
+      </div>
+      {offer ? <ChangeBanner useCaseId={id} offer={offer} primary={changeLeads} say={say} /> : null}
+      {withdrawing && waiting ? <WithdrawChange useCaseId={id} change={waiting} say={say} onClose={() => setWithdrawing(false)} /> : null}
+      {isDraft ? null : (
+        <StatusBanner banner={{ ...banner, text: page.line, tone: page.tone, action: null }} resuming={false} onResume={() => undefined} />
       )}
+      {/* The sentence Explain answers with, so the chat and the page say the same thing (principle 7). */}
+      <p className={styles['sentence']}>{sentenceOf(useCase)}</p>
+      {leftOutWords(useCase.left_out) ? <p className={styles['leftOut']}>{leftOutWords(useCase.left_out)}</p> : null}
+      {repositoriesMoved(useCase).map((moved) => (
+        <p key={moved} className={styles['leftOut']}>
+          {moved}
+        </p>
+      ))}
+      {keysRenewed(useCase, now).map((key) => (
+        <p key={key.system} className={styles['leftOut']}>
+          <b>{key.system}</b> {key.words}
+        </p>
+      ))}
+      {viewer.operator ? null : (
+        <p className={styles['opsNote']}>
+          <OperatorsNote what="this workflow" />
+        </p>
+      )}
+      {draft ? (
+        <p className={`muted ${styles['draftWords'] ?? ''}`} id={draft.wordsId}>
+          {draft.words}
+        </p>
+      ) : null}
+      {wentLive ? <p className={`muted ${styles['draftWords'] ?? ''}`}>{wentLive}</p> : null}
+      {draftBanner ? (
+        <StatusBanner banner={{ ...banner, action: null }} resuming={false} onResume={() => undefined} />
+      ) : null}
+      {useCase.moving_to_n8n ? (
+        <p className="muted" role="status">
+          Moving to n8n after this run.
+        </p>
+      ) : null}
+      {runNow.error ? (
+        <p className={styles['problem']} role="alert">
+          {words(runNow.error)}
+        </p>
+      ) : null}
+      {problem ? (
+        <p className={styles['problem']} role="alert">
+          {problem}
+        </p>
+      ) : null}
+      {openSandbox.problem ? (
+        <p className={styles['problem']} role="alert">
+          {openSandbox.problem}
+        </p>
+      ) : null}
+      {draft?.problem}
+      <FlowDiagram flow={flow} />
+      {listed ? <SoftwareRoute now={now} rowId={null} /> : null}
+      <details className={styles['fold']} ref={history}>
+        <summary>History</summary>
+        <div className={useCase.version >= 2 ? styles['duo'] : undefined}>
+          {runs.data ? (
+            <RecentRuns runs={recent} now={now} nameOf={nameOf} firstRun={useCase.next_run_at && !paused ? nextRunWords(useCase, now) : null} />
+          ) : (
+            <section className={styles['section']}>
+              <h2>Recent runs</h2>
+              {runs.isError ? (
+                <p>
+                  The runs could not be loaded. <Button onClick={() => void runs.refetch()}>Try again</Button>
+                </p>
+              ) : (
+                <p className="muted" role="status">
+                  Loading the runs
+                </p>
+              )}
+            </section>
+          )}
+          {useCase.version >= 2 ? <Versions useCase={useCase} now={now} nameOf={nameOf} operator={viewer.operator} say={say} /> : null}
+        </div>
+      </details>
+      {ask ? (
+        <details className={styles['fold']}>
+          <summary>Who approves</summary>
+          <p>{whoSaysYes(useCase.owner, viewer, nameOf, ask.approvers, isDraft ? null : useCase.schedule)}</p>
+          <p>{approvalRule(ask.writes, ask.onlyWhenProposed)}</p>
+          <p>{ownWorkRule(useCase, nameOf)}</p>
+        </details>
+      ) : null}
+      {isDraft ? <UseCaseSimulation useCaseId={id} onWorkflowPage testLineShown={draft !== null} /> : null}
       {asking ? (
         <DeleteDialog
           name={useCase.name}
@@ -485,6 +485,78 @@ function WorkflowView({ useCase, me, now, onReread }: ViewProps) {
       <Toast message={message} onDismiss={() => setSaid(null)} focusAfter={() => document.querySelector<HTMLElement>('main h1')} />
     </>
   )
+}
+
+interface PageButtonProps {
+  readonly button: PageButton
+  readonly busy: { readonly resuming: boolean; readonly republishing: boolean; readonly deployingAgain: boolean }
+  readonly act: {
+    readonly resume: () => void
+    readonly republish: (action: Extract<NonNullable<Banner['action']>, { kind: 'undo' | 'resave' }>) => void
+    readonly putBack: () => void
+    readonly deployAgain: () => void
+  }
+  readonly to: { readonly run: (runId: string) => string; readonly change: string }
+}
+
+/** The one button of the page, by state (ADR 0066, point 4). It is the page's only primary button. */
+function PageButtonView({ button, busy, act, to }: PageButtonProps) {
+  switch (button.kind) {
+    case 'resume':
+      return (
+        <Button variant="primary" icon={IconPlay} data-place="switch" loading={busy.resuming} onClick={act.resume}>
+          Resume
+        </Button>
+      )
+    case 'open':
+      return (
+        <ButtonLink to={to.run(button.runId)} variant="primary">
+          Open the run
+        </ButtonLink>
+      )
+    case 'decide':
+      return (
+        <ButtonLink to={to.run(button.runId)} variant="primary">
+          Review and decide
+        </ButtonLink>
+      )
+    case 'undo':
+      return (
+        <Button variant="primary" loading={busy.republishing} onClick={() => act.republish(button)}>
+          {UNDO}
+        </Button>
+      )
+    case 'resave':
+      return (
+        <Button variant="primary" loading={busy.republishing} onClick={() => act.republish(button)}>
+          {SAVE_AGAIN}
+        </Button>
+      )
+    case 'putback':
+      return (
+        <Button variant="primary" loading={busy.resuming} onClick={act.putBack}>
+          {putBackButton(button.of)}
+        </Button>
+      )
+    case 'deployagain':
+      return (
+        <Button variant="primary" loading={busy.deployingAgain} onClick={act.deployAgain}>
+          {DEPLOY_AGAIN}
+        </Button>
+      )
+    case 'review':
+      return (
+        <ButtonLink to={button.to} variant="primary">
+          Review
+        </ButtonLink>
+      )
+    case 'change':
+      return (
+        <ButtonLink to={to.change} variant="primary">
+          Change
+        </ButtonLink>
+      )
+  }
 }
 
 function notFound(error: unknown): boolean {

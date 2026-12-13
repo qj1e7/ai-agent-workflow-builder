@@ -6,7 +6,7 @@ import { askAndWait, tag } from './support/edit'
 import { connectMockModel } from './support/settings'
 import type { Backend } from './support/stack'
 import { expect, test } from './support/test'
-import { devContext, OUT, shot } from './support/ui'
+import { devContext, openFold, OUT, shot } from './support/ui'
 
 /**
  * Explain in the chat (ADR 0051, section 6): the Planner's answer to “explain the …” is the sentence the workflow's page shows,
@@ -70,6 +70,7 @@ test.describe('Explain this workflow', () => {
       await expect(row.getByRole('link', { name: /^Explain/ }), `${person}: no Explain on the row`).toHaveCount(0)
 
       await page.goto(`/workflows/${versioned.id}`)
+      await openFold(page, 'History')
       await expect(page.getByRole('list', { name: 'Versions, newest first' }).getByRole('listitem'), 'both versions are listed').toHaveCount(2)
       await expect(page.getByRole('main').getByRole('link', { name: /^Explain/ }), `${person}: no Explain on the page or a version`).toHaveCount(0)
       await expect(page.getByRole('main').getByRole('button', { name: /^Explain/ })).toHaveCount(0)

@@ -7,7 +7,7 @@ import type { Backend } from './support/stack'
 import { expect, test } from './support/test'
 import { devContext, OUT, shot } from './support/ui'
 
-// ENGINE-PLAN E8: the In n8n tabs, for people with n8n access only. The sketch's "Alice, with n8n access" is Carol here: the
+// ENGINE-PLAN E8: the In n8n tabs on a run, and Open in n8n in a workflow's More menu (ADR 0066), for people with n8n access only. The sketch's "Alice, with n8n access" is Carol here: the
 // stack's Alice is an Approver too, and an Approver can never hold n8n access. Alice gives Carol n8n access for this file and
 // takes it away again at the end, so no other spec meets a Carol who has it. People have n8n access only where they can edit
 // in the sandbox n8n (ADR 0058, decision 6), so on a stack with no sandbox editor linked these are skipped.
@@ -30,7 +30,7 @@ async function noSideways(page: Page): Promise<void> {
   expect(over, 'nothing wider than the window; the canvas scrolls inside its own box').toBeLessThanOrEqual(0)
 }
 
-test.describe('the In n8n tabs', () => {
+test.describe('the In n8n tab of a run and Open in n8n in a workflow’s More menu', () => {
   let useCaseId = ''
   let runId = ''
   let editable = false
@@ -53,31 +53,25 @@ test.describe('the In n8n tabs', () => {
     await backend.declineWaitingChecks(check)
   })
 
-  test('an Operator with n8n access sees Summary and In n8n on the workflow, with its canvas and what she may do in n8n', async ({ browser }, info) => {
+  test('an Operator with n8n access has no tabs on the workflow: Open in n8n is one item in More, and no sandbox copy button', async ({ browser }, info) => {
     const context = await devContext(browser, 'carol')
     const page = await context.newPage()
     const watch = watchPage(page)
     await page.goto(`/workflows/${useCaseId}`)
     await expect(page.getByRole('navigation', { name: 'Browse' })).toContainText('Carol, Operator, n8n access')
-    await expect(views(page).getByRole('button')).toHaveText(['Summary', 'In n8n'])
-    await expect(views(page).getByRole('button', { name: 'Summary' })).toHaveAttribute('aria-pressed', 'true')
-
-    await views(page).getByRole('button', { name: 'In n8n' }).focus()
-    await page.keyboard.press('Enter')
-    await expect(page, 'the tab is in the address, so a reload keeps it').toHaveURL(new RegExp(`/workflows/${useCaseId}\\?view=n8n$`))
     const main = page.getByRole('main')
-    await expect(main).toContainText(/Version 1, (published|saved as a draft) by Alice, /)
-    await expect(main).toContainText(EVERY_BLOCK_WORKS)
-    await expect(canvasTitle(page)).toHaveText(/ in n8n: .*Ask an Approver/)
-    const copy = main.getByRole('button', { name: /^Make a sandbox copy to change/ })
-    await expect(copy, 'a live workflow changes through a sandbox copy, never in the platform’s n8n').toBeVisible()
-    await expect(main.getByRole('button', { name: /^Open in n8n editor/ })).toHaveCount(0)
-    await expect(main.locator(':is(button, input, select, textarea):disabled, [aria-disabled="true"]')).toHaveCount(0)
-    await expectAccessible(page, path.join(OUT, 'axe'), 'e8-workflow-in-n8n')
-    await shot(page, info, 'e8-workflow-in-n8n-carol')
-
-    await page.reload()
-    await expect(views(page).getByRole('button', { name: 'In n8n' })).toHaveAttribute('aria-pressed', 'true')
+    await expect(views(page), 'no Summary and In n8n tabs on a workflow').toHaveCount(0)
+    await expect(main.locator('svg title'), 'no canvas on the workflow page').toHaveCount(0)
+    await expect(main).not.toContainText(EVERY_BLOCK_WORKS)
+    await expect(main).not.toContainText(/sandbox/i)
+    await expect(main.getByRole('button', { name: /Make a sandbox copy|Edit in the sandbox|Open in n8n editor/ }), 'no second way into n8n on the page').toHaveCount(0)
+    await expect(main.getByText(/^Opens in n8n as/), 'the login line goes with the button').toHaveCount(0)
+    await main.getByRole('button', { name: 'More', exact: true }).click()
+    await expect(page.getByRole('menuitem', { name: 'Open in n8n' }), 'with n8n access and a sandbox, More opens the workflow’s sandbox copy').toBeVisible()
+    await expect(page.getByRole('menuitem').last(), 'Delete is last').toHaveText('Delete')
+    await expectAccessible(page, path.join(OUT, 'axe'), 'e8-workflow-more-n8n')
+    await shot(page, info, 'e8-workflow-more-carol')
+    await page.keyboard.press('Escape')
     assertClean(watch)
     await context.close()
   })
@@ -95,13 +89,14 @@ test.describe('the In n8n tabs', () => {
     await context.close()
   })
 
-  test('Bob, an Approver, sees neither tab, and the address can’t open one for him; nor does Alice, who has no n8n access', async ({ browser }, info) => {
+  test('Bob, an Approver, has no Open in n8n and no tab on a workflow, and the address can’t open one for him; nor does Alice, who has no n8n access', async ({ browser }, info) => {
     const context = await devContext(browser, 'bob')
     const page = await context.newPage()
     await page.goto(`/workflows/${useCaseId}?view=n8n`)
     await expect(page.getByRole('heading', { level: 1 })).toBeVisible()
     await expect(views(page)).toHaveCount(0)
     await expect(page.getByRole('main')).not.toContainText(EVERY_BLOCK_WORKS)
+    await expect(page.getByRole('main').getByRole('button', { name: 'More', exact: true }), 'an Approver has nothing in More').toHaveCount(0)
     await shot(page, info, 'e8-workflow-bob')
     await page.goto(`/runs/${runId}?view=n8n`)
     await expect(page.getByRole('heading', { level: 1 })).toBeVisible()
@@ -113,14 +108,17 @@ test.describe('the In n8n tabs', () => {
     await hers.goto(`/workflows/${useCaseId}`)
     await expect(hers.getByRole('heading', { level: 1 })).toBeVisible()
     await expect(views(hers)).toHaveCount(0)
-    await expect(hers.getByRole('main').getByRole('button', { name: /^Open in n8n editor/ })).toHaveCount(0)
+    await hers.getByRole('main').getByRole('button', { name: 'More', exact: true }).click()
+    await expect(hers.getByRole('menuitem', { name: 'Open in n8n' }), 'Alice has no n8n access, so no item').toHaveCount(0)
     await alice.close()
   })
 
   test('at 390 px wide nothing spills sideways, and with reduced motion the canvas changes state without moving', async ({ browser }, info) => {
     const narrow = await devContext(browser, 'carol', { phone: true, reducedMotion: true })
     const page = await narrow.newPage()
-    for (const at of [`/workflows/${useCaseId}?view=n8n`, `/runs/${runId}?view=n8n`]) {
+    await page.goto(`/workflows/${useCaseId}`)
+    await noSideways(page)
+    for (const at of [`/runs/${runId}?view=n8n`]) {
       await page.goto(at)
       await expect(canvasTitle(page)).toBeAttached()
       await noSideways(page)

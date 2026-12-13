@@ -301,6 +301,59 @@ test('a declined run never claims a write, on its page, in its chat, on Workflow
   }
 })
 
+/**
+ * ADR 0066, point 4: a workflow's page has one button for each state, and the rest is in More. Each state runs the rules, so a second
+ * primary button, a dead button or a claim the platform can't back fails here by the principle it breaks.
+ */
+test('a workflow’s page has at most one primary button in each of its states, and the one the state asks for', async ({ browser, backend }) => {
+  test.slow()
+  const useCaseId = await backend.setUpLive('alice', {
+    name: `Page states ${tag()}`,
+    instruction: 'Check LangGraph for a new release and raise a ticket in MOCK.',
+    agents: [{ card_id: 'crd_version_checker', values: { 'GitHub repository': 'langchain-ai/langgraph', 'Jira project': 'MOCK' } }],
+  })
+  const { runId } = await backend.waitingRun('alice')
+  const alice = await devContext(browser, 'alice')
+  const page = await alice.newPage()
+  const primaryOf = async () => (await main(page).locator('[class*="_primary_"]:visible').allInnerTexts()).map((label) => label.trim())
+  const more = main(page).getByRole('button', { name: 'More', exact: true })
+
+  await page.goto(`/workflows/${useCaseId}`)
+  await expect(more).toBeVisible()
+  await allRules(page, [], 'a live workflow, last run fine, as Alice')
+  expect(await primaryOf(), 'Live, last run fine: Change').toEqual(['Change'])
+  await more.click()
+  await allRules(page, [], 'a live workflow with More open')
+  await page.keyboard.press('Escape')
+
+  await backend.post('alice', `/api/v1/use-cases/${useCaseId}/pause`, {})
+  await page.reload()
+  await expect(main(page).getByRole('button', { name: 'Resume' })).toBeVisible()
+  await allRules(page, [], 'a workflow paused by an Operator')
+  expect(await primaryOf(), 'Paused by an Operator: Resume').toEqual(['Resume'])
+  await backend.post('alice', `/api/v1/use-cases/${useCaseId}/resume`, {})
+
+  const bob = await devContext(browser, 'bob')
+  const bobPage = await bob.newPage()
+  await bobPage.goto(`/workflows/${useCaseId}`)
+  await expect(bobPage.getByRole('heading', { level: 1 })).toBeVisible()
+  await allRules(bobPage, [], 'a live workflow as an Approver who is not an Operator')
+  await expect(main(bobPage).locator('[class*="_primary_"]:visible'), 'an Approver has no button on a calm page').toHaveCount(0)
+
+  // The watchlist's check waits at its Ask an Approver step: Alice may open the run, and Bob may decide it.
+  const check = (await backend.run(runId)).use_case_id
+  await page.goto(`/workflows/${check}`)
+  await expect(page.getByRole('heading', { level: 1 })).toBeVisible()
+  await allRules(page, [], 'the watchlist with a run waiting, as Alice')
+  await bobPage.goto(`/workflows/${check}`)
+  await expect(bobPage.getByRole('heading', { level: 1 })).toBeVisible()
+  await allRules(bobPage, [], 'the watchlist with a run waiting, as Bob')
+  expect(await main(bobPage).locator('[class*="_primary_"]:visible').allInnerTexts(), 'a run waits for him: Review and decide').toEqual(['Review and decide'])
+  await backend.declineWaitingChecks(check)
+  await bob.close()
+  await alice.close()
+})
+
 /** The words a state had before the sketch. They are gone from every page, so a state reads one way everywhere. */
 const RETIRED_STATE_WORDS = /\bNew version\b|\bNot checked yet\b|\bTicket waiting for a yes\b|\bNothing newer yet\b|\bSoftware we watch\b|\bWaiting on others\b|\bRecent activity\b/
 

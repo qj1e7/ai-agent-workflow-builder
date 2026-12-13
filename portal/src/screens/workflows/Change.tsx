@@ -28,10 +28,10 @@ interface OpenProps {
 }
 
 /**
- * Make a sandbox copy to change: opens the change, then its copy in the sandbox n8n, in a new tab. Under it, the sketch's line that
- * the live version keeps running. It is drawn only where the platform says it works for this person.
+ * Opens the workflow's change, then its sandbox copy in n8n, in a new tab (ADR 0058, decision 5). The tab opens first, on the press, so the
+ * browser allows it, and closes again if the platform refuses. Open in n8n in the More menu and the run page's Change it both press it.
  */
-export function MakeASandboxCopy({ useCaseId, offer, leads, running, label, draft = false }: OpenProps) {
+export function useOpenSandbox(useCaseId: string) {
   const open = useOpenChange(useCaseId)
   const words = useErrorWords()
   const latch = useLatch()
@@ -45,7 +45,6 @@ export function MakeASandboxCopy({ useCaseId, offer, leads, running, label, draf
       close()
     }
   }, [])
-  if (!offer.can_change) return null
   const press = () => {
     const tab = openEditorTab(window)
     waiting.current = tab
@@ -64,16 +63,73 @@ export function MakeASandboxCopy({ useCaseId, offer, leads, running, label, draf
       },
     })
   }
+  return { press, pending: open.isPending, problem }
+}
+
+/**
+ * The run page's Change it: opens the change, then its copy in the sandbox n8n, in a new tab. Under it, the sketch's line that
+ * the live version keeps running. It is drawn only where the platform says it works for this person.
+ */
+export function MakeASandboxCopy({ useCaseId, offer, leads, running, label, draft = false }: OpenProps) {
+  const open = useOpenSandbox(useCaseId)
+  if (!offer.can_change) return null
   return (
     <div className={styles['sandboxOpen']}>
       <WithN8nLogin>
-        <Button variant={leads ? 'primary' : 'secondary'} loading={open.isPending} onClick={press}>
+        <Button variant={leads ? 'primary' : 'secondary'} loading={open.pending} onClick={open.press}>
           {label ?? (draft ? EDIT_IN_SANDBOX : openWords(offer.change))}
           <IconExternal size={16} />
           <span className="visually-hidden"> (opens in a new tab)</span>
         </Button>
       </WithN8nLogin>
       {running && !draft && !offer.change?.said.includes(KEEPS_RUNNING) ? <p className={styles['small']}>{KEEPS_RUNNING}</p> : null}
+      {open.problem ? (
+        <p className={styles['problem']} role="alert">
+          {open.problem}
+        </p>
+      ) : null}
+    </div>
+  )
+}
+
+interface WithdrawProps {
+  readonly useCaseId: string
+  readonly change: ChangeView
+  readonly say: (text: string) => void
+  readonly onClose: () => void
+}
+
+export const WITHDRAW_ASK = 'Withdraw this change? It leaves the Approver’s list and nothing changes.'
+export const WITHDREW = 'Withdrew the change. Nothing changed.'
+
+/** Withdraw, from the More menu, on a change that waits for approval. The platform's discard call withdraws the approval, so it asks first. */
+export function WithdrawChange({ useCaseId, change, say, onClose }: WithdrawProps) {
+  const press = useChangePress(useCaseId, change.change_id)
+  const latch = useLatch()
+  const words = useErrorWords()
+  const [problem, setProblem] = useState<string | null>(null)
+  return (
+    <div className={styles['banner']} data-tone="wait" role="group" aria-label="Withdraw the change">
+      <p>{WITHDRAW_ASK}</p>
+      <div className={styles['bannerButtons']}>
+        <Button
+          variant="danger-outline"
+          loading={press.isPending}
+          onClick={() => {
+            setProblem(null)
+            pressOnce<ChangeView>(latch, (outcome) => whenAnswered(press.mutateAsync('discard'), outcome), {
+              onSuccess: () => {
+                say(WITHDREW)
+                onClose()
+              },
+              onError: (error) => setProblem(words(error)),
+            })
+          }}
+        >
+          Withdraw
+        </Button>
+        <Button onClick={onClose}>Keep it</Button>
+      </div>
       {problem ? (
         <p className={styles['problem']} role="alert">
           {problem}
@@ -237,12 +293,12 @@ function ChangeButtons({ useCaseId, change, lead, say }: ButtonsProps) {
         </>
       ) : null}
       {change.state === 'sent' && change.approval_id ? <ButtonLink to={changeLink(change.approval_id)}>{SEE_WHAT_CHANGED}</ButtonLink> : null}
-      {change.can_discard && !asking ? (
+      {change.can_discard && change.state !== 'sent' && !asking ? (
         <Button variant="danger-outline" onClick={() => setAsking(true)}>
           {DISCARD}
         </Button>
       ) : null}
-      {change.can_discard && asking ? (
+      {change.can_discard && change.state !== 'sent' && asking ? (
         <>
           <span>{SURE_DISCARD}</span>
           <Button variant="danger-outline" loading={pending('discard')} onClick={() => go('discard')}>
