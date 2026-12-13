@@ -52,8 +52,6 @@ import {
   nextRunOf,
   lineWhen,
   meansOutOfDate,
-  mainActionOf,
-  menuActionsOf,
   moreOf,
   pageOf,
   nextRunAt,
@@ -515,7 +513,6 @@ describe('a draft’s test run, in the same words everywhere', () => {
     const noStart = { ...AGENTS, start_refused: NO_START }
     expect(controlsOf(noStart, ALICE)).toEqual(['pause', 'delete'])
     expect(controlsOf({ ...noStart, state: 'draft' as const }, ALICE)).toEqual(['delete'])
-    expect(menuActionsOf(noStart, ALICE)).not.toContain('run')
     expect(whenWords(noStart)).toEqual({ words: 'No schedule', small: NO_START })
     const daily = { day: 'every_day', at: '03:00', time_zone: 'Asia/Singapore', owner_name: null } as const
     expect(whenWords({ ...noStart, schedule: daily }).small).toBe(`Singapore time (SGT). ${NO_START}`)
@@ -788,16 +785,6 @@ describe('what happens when a schedule is saved', () => {
 describe('the More actions menu', () => {
   const SCHEDULED = { ...AGENTS, schedule: { day: 'monday', at: '09:00', time_zone: 'Asia/Singapore', owner_name: 'Alice', held: null } } as UseCaseView
 
-  it('holds only Delete once Run now stands as its own button, with Delete last', () => {
-    expect(menuActionsOf(SCHEDULED, ALICE)).toEqual(['schedule', 'delete'])
-  })
-
-  it('leaves Run now out of the menu when it stands as its own button, scheduled or not', () => {
-    expect(mainActionOf(AGENTS, ALICE)).toBe('run')
-    expect(menuActionsOf(AGENTS, ALICE)).toEqual(['schedule', 'delete'])
-    expect(menuActionsOf(SCHEDULED, ALICE), 'I7: a scheduled workflow keeps Run now as its own button next to Pause, not in the menu').not.toContain('run')
-  })
-
   it('shows Run now as its own button next to Pause for every live workflow an Operator can start, scheduled or not', () => {
     expect(showsRunNow(AGENTS, ALICE)).toBe(true)
     expect(showsRunNow(SCHEDULED, ALICE), 'I7: the schedule runs by itself, but Run now is still the press a person can make now').toBe(true)
@@ -812,38 +799,15 @@ describe('the More actions menu', () => {
     expect(showsRunNow({ ...AGENTS, start_refused: 'Not running. The owner left the team.' }, ALICE)).toBe(false)
   })
 
-  it('drops Run now while paused, because a paused workflow starts nothing', () => {
-    expect(menuActionsOf({ ...SCHEDULED, state: 'paused' }, ALICE)).toEqual(['schedule', 'delete'])
-    expect(mainActionOf({ ...AGENTS, state: 'paused' }, ALICE)).toBeNull()
-  })
-
-  it('gives an Approver who is not an Operator no Run now at all', () => {
-    expect(mainActionOf(AGENTS, BOB)).toBeNull()
-  })
-
   it.each([
     ['can’t run, so every run stops at its first block', { grade: 'cant_run' }],
     ['was deleted in n8n, so it won’t run again', { deleted_in_n8n_at: '2026-11-09T01:00:00Z' }],
     ['could not move to its own n8n workflow, so the platform refuses the start', { move_refused: 'Not running. n8n did not take it yet.' }],
   ] as const)('never leads with Run now on a workflow that %s, and keeps it in the menu where its refusal can be read', (_, state) => {
     const useCase = { ...AGENTS, ...state } as UseCaseView
-    expect(mainActionOf(useCase, ALICE)).toBeNull()
     expect(showsRunNow(useCase, ALICE)).toBe(false)
-    expect(menuActionsOf(useCase, ALICE)).toContain('run')
   })
 
-  it('is empty for an Approver who is not an Operator, and never holds Delete for the Software watchlist', () => {
-    expect(menuActionsOf(AGENTS, BOB)).toEqual([])
-    expect(menuActionsOf(WATCHLIST, ALICE)).not.toContain('delete')
-  })
-
-  it('leads the Software watchlist’s page with Run now, scheduled or not, so it is never inside the menu', () => {
-    expect(mainActionOf(WATCHLIST, ALICE)).toBe('run')
-    expect(mainActionOf({ ...WATCHLIST, schedule: null }, ALICE)).toBe('run')
-    expect(menuActionsOf(WATCHLIST, ALICE)).toEqual([])
-    expect(mainActionOf(WATCHLIST, BOB)).toBeNull()
-    expect(mainActionOf({ ...WATCHLIST, state: 'paused' }, ALICE)).toBeNull()
-  })
 })
 
 describe('the status banner', () => {
@@ -1122,7 +1086,6 @@ describe('a workflow changed outside the platform (ADR 0058, decision 5)', () =>
 
   it('offers no Run now, Pause or Resume, only Delete', () => {
     expect(controlsOf(DRIFTED, OPERATOR)).toEqual(['delete'])
-    expect(mainActionOf(DRIFTED, OPERATOR)).toBeNull()
   })
 
   it('says what changed, with Put back the approved version as the Operator’s way back and the sandbox as the other', () => {

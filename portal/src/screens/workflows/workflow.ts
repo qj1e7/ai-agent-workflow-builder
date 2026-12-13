@@ -414,33 +414,11 @@ type ActionFacts = Pick<UseCaseView, 'template' | 'state' | 'schedule'> &
   Partial<Pick<UseCaseView, 'start_refused' | 'not_deployed' | 'made_in_n8n_by' | 'grade' | 'deleted_in_n8n_at' | 'move_refused'>>
 
 /**
- * The page's own main button: Run now for a workflow with no schedule, since pressing it is the only way that workflow runs. Never for one
- * whose run can't go as asked: a version that needs a fix or has its writes refused, one deleted in n8n, or one that couldn't move to n8n.
- */
-export function mainActionOf(useCase: ActionFacts, viewer: Viewer): 'run' | null {
-  // The watchlist has one list on one schedule, and Run now is how it is checked by hand, so it leads the page scheduled or not.
-  const runs = (isWatchlist(useCase) || !useCase.schedule) && !needsFix(useCase) && !useCase.deleted_in_n8n_at
-  return runs && controlsOf(useCase, viewer).includes('run') ? 'run' : null
-}
-
-/**
  * Whether Run now stands on the page as its own button (I7): on every live workflow an Operator may start now, scheduled or not, beside Pause.
  * Where a start is refused it stays inside More actions instead, so the press reads back the reason rather than a button that can't run.
  */
 export function showsRunNow(useCase: ActionFacts, viewer: Viewer): boolean {
   return !needsFix(useCase) && !useCase.deleted_in_n8n_at && controlsOf(useCase, viewer).includes('run')
-}
-
-/** What the More menu holds from the platform's controls, in order. Delete is last. A workflow with none shows no menu. */
-export type MenuAction = 'run' | 'schedule' | 'delete'
-
-export function menuActionsOf(useCase: ActionFacts, viewer: Viewer): readonly MenuAction[] {
-  const controls = controlsOf(useCase, viewer)
-  const actions: MenuAction[] = []
-  if (controls.includes('run') && !showsRunNow(useCase, viewer)) actions.push('run')
-  if (mayChangeSchedule(useCase, viewer)) actions.push('schedule')
-  if (controls.includes('delete')) actions.push('delete')
-  return actions
 }
 
 /**
