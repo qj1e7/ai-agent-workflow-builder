@@ -366,7 +366,7 @@ describe('a test run an Approver declined', () => {
   it('opens the run, in the side panel from the chat, and offers a new test run of its workflow', () => {
     expect(actionsOf(need)).toEqual([
       { kind: 'open', label: 'See the run', to: '/runs/run_01JD7TS', item: { kind: 'run', id: 'run_01JD7TS' } },
-      { kind: 'test', label: 'Do a test run again', useCaseId: 'uc_01JD7TS' },
+      { kind: 'test', label: 'Check again', useCaseId: 'uc_01JD7TS' },
     ])
     expect(openPathOf(need)).toBe('/runs/run_01JD7TS')
   })
@@ -377,14 +377,14 @@ describe('a test run an Approver declined', () => {
   })
 
   /** Test 21 (ADR 0061, amended 6 Dec 2026): a draft's test run starts again only while the platform's check says it would. */
-  it('offers Do a test run again only when the platform says the start would go, and otherwise says why, with Deploy to live as the step', () => {
+  it('offers Check again only when the platform says the start would go, and otherwise says why, with Deploy to live as the step', () => {
     const declined = need as Extract<Need, { kind: 'declined' }>
     const refused = 'Its last test was over 7 days ago. Deploy to live tests it again.'
     const draft: Need = { ...declined, item: { ...declined.item, test_refused: refused } }
     expect(actionsOf(draft).map((action) => action.label)).toEqual(['See the run'])
     expect(wordsOf(draft, NOW).note).toBe(`Nothing was written. Reason: Something in it is wrong. ${refused}`)
     expect(wordsOf(draft, NOW, true).note, 'the reason, not a test that can start once a model is back').toBe(`Nothing was written. Reason: Something in it is wrong. ${refused}`)
-    expect(actionsOf({ ...declined, item: { ...declined.item, test_refused: null } }).map((action) => action.label)).toEqual(['See the run', 'Do a test run again'])
+    expect(actionsOf({ ...declined, item: { ...declined.item, test_refused: null } }).map((action) => action.label)).toEqual(['See the run', 'Check again'])
   })
 })
 

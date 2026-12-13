@@ -350,18 +350,6 @@ export function useUseCaseInN8n(useCaseId: string, { enabled, poll }: { readonly
 const RECORD_TRIES = 5
 const RECORD_EVERY_MS = 3_000
 
-/** A run as n8n carried it: read again at each new event of the run, keeping the last answer on screen meanwhile. */
-export function useRunInN8n(runId: string, seq: number, ended: boolean) {
-  const client = useApiClient()
-  const user = useCacheScope()
-  return useQuery({
-    queryKey: keys.runInN8n(user, runId, seq),
-    queryFn: async () => unwrap(await client.GET('/api/v1/runs/{run_id}/n8n', { params: { path: { run_id: runId } } })),
-    placeholderData: (before) => before,
-    refetchInterval: (query) => (ended && query.state.data?.from_n8n === false && query.state.dataUpdateCount < RECORD_TRIES ? RECORD_EVERY_MS : false),
-  })
-}
-
 /**
  * Which of a run's blocks ran, for the steps everyone reads, at the run's last event. Once the run ended it is read again a few times
  * until n8n's own record is in. Off for a run on the shared run workflow, whose steps are its agents.

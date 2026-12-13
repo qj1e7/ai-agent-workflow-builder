@@ -935,7 +935,8 @@ describe('the run card: the AI troubleshooter’s answer that moves with the run
     const html = card(replay(runFailure))
     expect(text(html)).toContain('LangGraph release check Stopped')
     expect(html).toContain('aria-label="Steps of this run"')
-    expect(labels(html)).toEqual(['What happened', 'Affected', 'Safe to retry'])
+    expect(labels(html), 'one cause and one thing to do, no list of questions').toEqual([])
+    expect(text(html)).toContain('a retry is safe.')
     expect(buttons(html)).toEqual(['Open', 'Retry'])
     expect(html, 'its title can take focus when a press takes Retry away').toMatch(/<h3 id="[^"]+" tabindex="-1">LangGraph release check<\/h3>/)
     expect(whoOf({ trace_id: null, answer: 'why_stopped', use_case_id: null, parts: [] })).toBe('troubleshooter')
@@ -943,7 +944,8 @@ describe('the run card: the AI troubleshooter’s answer that moves with the run
 
   it('stopped, asked by an Approver: the same answers, and who can retry in place of a button', () => {
     const html = card(replay(runFailure), { me: BOB_ })
-    expect(labels(html)).toEqual(['What happened', 'Affected', 'Safe to retry'])
+    expect(labels(html), 'one cause and one thing to do, no list of questions').toEqual([])
+    expect(text(html)).toContain('a retry is safe.')
     expect(buttons(html)).toEqual(['Open'])
     expect(text(html)).toContain('An Operator can retry the run.')
   })
@@ -985,7 +987,7 @@ describe('the run card: the AI troubleshooter’s answer that moves with the run
     const html = card(replay(runFailure), { beside: true, shownInPanel: true })
     expect(html).not.toContain('aria-label="Steps of this run"')
     expect(buttons(html)).toEqual([])
-    expect(labels(html)).toHaveLength(3)
+    expect(text(html)).toContain('a retry is safe.')
   })
 
   it('beside the chat when finished: drops its settled line too, which the panel keeps under its own line', () => {

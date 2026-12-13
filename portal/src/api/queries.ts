@@ -38,7 +38,6 @@ export const keys = {
   /** Under the workflow's own key, so a workflow read again, as after a new schedule, reads its Check's try again too. */
   useCaseSimulation: (user: string, useCaseId: string) => ['use-case', user, useCaseId, 'simulation'] as const,
   /** One per event of the run, so each new event reads the blocks' states again. */
-  runInN8n: (user: string, runId: string, seq: number) => ['run', user, runId, 'n8n', seq] as const,
   runBlocks: (user: string, runId: string, seq: number) => ['run', user, runId, 'blocks', seq] as const,
   versions: (user: string, useCaseId: string, version: number) => ['versions', user, useCaseId, version] as const,
   setUp: (user: string, useCaseId: string) => ['set-up', user, useCaseId] as const,

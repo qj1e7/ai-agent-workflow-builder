@@ -68,7 +68,7 @@ describe('why a fix was handed back', () => {
   it('is the platform’s words for the reason code the hand-back carried', () => {
     expect(handedBackWords(fix({ ended: 'handed_back', why: 'no_progress' }), undefined, BEFORE)).toBe('A round made no progress.')
     expect(handedBackWords(fix({ ended: 'handed_back', why: 'cost_limit' }), undefined, BEFORE)).toBe('I reached the cost limit for one fix.')
-    expect(handedBackWords(fix({ ended: 'handed_back', why: 'not_replayed' }), undefined, BEFORE)).toBe('The practice systems couldn’t replay the stop, so no fix could be proven.')
+    expect(handedBackWords(fix({ ended: 'handed_back', why: 'not_replayed' }), undefined, BEFORE)).toBe('The practice copies couldn’t replay the stop, so no fix could be proven.')
     expect(handedBackWords(fix({ ended: 'handed_back', why: 'widened' }), undefined, BEFORE)).toBe('The fix did more than a fix may do, so the platform refused it.')
   })
 

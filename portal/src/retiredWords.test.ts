@@ -54,19 +54,11 @@ const STILL_HERE: Record<string, string[]> = {
   'screens/agents/agents.ts': ['practice system'],
   'screens/drafted/drafted.ts': ['sandbox'],
   'screens/home/home.ts': ['test run'],
-  'screens/run/FixPanel.tsx': ['practice system'],
-  'screens/run/Outcome.tsx': ['sandbox', 'test run'],
   'screens/run/approvalWords.ts': ['Summary'],
-  'screens/run/fixCard.ts': ['practice system'],
-  'screens/run/happened.ts': ['test run'],
-  'screens/run/runModel.ts': ['test run'],
-  'screens/run/testAgain.ts': ['test run'],
-  'screens/run/words.ts': ['test run'],
   'screens/settings/settings.ts': ['sandbox'],
   'screens/workflows/n8nChange.ts': ['sandbox'],
   'screens/workflows/sandboxChange.ts': ['sandbox'],
   'screens/workflows/workflow.ts': ['In n8n', 'sandbox'],
-  'ui/ViewTabs.tsx': ['In n8n'],
 }
 
 function retiredIn(words: string): string[] {

@@ -42,7 +42,7 @@ describe('a test run’s story', () => {
     expect(story.stations.map((station) => station.state)).toEqual(['done', 'done', 'notrun'])
   })
 
-  it('says Test run passed on its page, as its row in Recent runs does (walkthrough 2, E-10)', () => {
+  it('says Check passed on its page, as its row in Recent runs does (walkthrough 2, E-10)', () => {
     const model = foldWire(
       emptyModel,
       [event(1, 'run_created', { trigger: 'person', started_by: 'carol', use_case_id: 'uc_1', use_case_version: 1 }), event(2, 'run_succeeded', { outcome: 'nothing_to_write' })],
@@ -60,8 +60,8 @@ describe('a test run’s story', () => {
       modelOff: false,
       now: new Date('2026-12-03T02:40:00Z'),
     })
-    expect(runPill(story.facts).label).toBe('Test run passed')
-    expect(stageWords(story.facts, (id) => id)).toBe('Test run passed. Changed nothing.')
+    expect(runPill(story.facts).label).toBe('Check passed')
+    expect(stageWords(story.facts, (id) => id)).toBe('Check passed. Changed nothing.')
   })
 
   it('tells one story when it would have posted: both facts stay, and nothing says there was nothing to write (walkthrough 3, E-08)', () => {
@@ -91,7 +91,7 @@ describe('a test run’s story', () => {
     const last = announcementOf(model.chat.at(-1), (id) => id, null)
     expect(rows).toEqual([would])
     expect(last).toMatch(/Done\. Changed nothing\.$/)
-    expect(stageWords(story.facts, (id) => id)).toBe('Test run passed. Changed nothing.')
+    expect(stageWords(story.facts, (id) => id)).toBe('Check passed. Changed nothing.')
     expect([...rows, last, stageWords(story.facts, (id) => id)].join(' ')).not.toMatch(/nothing (new )?to write/i)
   })
 })

@@ -10,7 +10,6 @@ import { PRODUCT } from '../../shell/product'
 import { Button } from '../../ui/Button'
 import { Toast, type ToastMessage } from '../../ui/Toast'
 import { useFromChat } from '../../ui/fromChat'
-import { useView, ViewTabs } from '../../ui/ViewTabs'
 import { motionAllowed } from '../../ui/motion'
 import { nextRunOf, workflowPath } from '../workflows/workflow'
 import { DECISION_ID, DecisionArea } from './Chat'
@@ -18,7 +17,8 @@ import { FixSection, useFixLeads } from './FixPanel'
 import { foundLine, plannerTookPart, ranWords, runByWords, statusOf, tenseOf, workingLine } from './happened'
 import { Ran } from './Ran'
 import { History } from './History'
-import { RunInN8n } from './InN8n'
+import { RunMore } from './RunMore'
+import { stoppedActions } from '../home/home'
 import { partyOf, useDecision } from './decision'
 import { POLL_FAILED_MS, useReconnectWhenBehind } from './follow'
 import { useLiveRun, type LiveRun } from './liveRun'
@@ -27,7 +27,7 @@ import { useQuestions } from './questions'
 import { RunDecision } from './RunDecision'
 import { RunStage } from './RunStage'
 import { RunBody } from './RunBody'
-import { stopPointer } from './stage'
+import { stoppedAt } from './stage'
 import { TroubleCard } from './TroubleCard'
 import { RunPill } from './RunPill'
 import { RunPlaceContext, type RunPlace } from './place'
@@ -172,10 +172,8 @@ function RunView({ run, useCase, live, fromApproval, detail }: RunViewProps) {
   const logList = useRef<HTMLOListElement>(null)
   const heading = useRef<HTMLHeadingElement>(null)
   const n8nAccess = me?.n8n_access === true
-  const [view, showView] = useView()
   /** Redrawn each minute, so a fix whose twenty minutes run out stops showing as at work. */
   const now = useNow(() => new Date()).getTime()
-  const shownView = n8nAccess ? view : 'main'
   const fixAsk = {
     runId: run.run_id,
     useCaseId: run.use_case_id,
@@ -186,6 +184,9 @@ function RunView({ run, useCase, live, fromApproval, detail }: RunViewProps) {
     approverId: me?.roles.includes('approver') ? me.id : null,
   }
   const fixLeading = useFixLeads({ ...fixAsk, fix: shown.fix })
+  const advice = story.stopped.advice
+  /** A fix holds the page's one button, so the stop's Retry waits in More. */
+  const retryInMore = fixLeading && story.stopped.me?.operator === true && story.stopped.modelOff !== true && stoppedActions(run.run_id, advice?.answers.retry.possible === true)[0]?.kind === 'retry'
 
   const waiting = shown.phase.state === 'awaiting_approval'
   const saidByMe = me ? shown.chat.findLast((item) => item.kind === 'decided' && item.by === me.id) : undefined
@@ -239,7 +240,7 @@ function RunView({ run, useCase, live, fromApproval, detail }: RunViewProps) {
   const tense = tenseOf(shown.phase.state)
   const requested = story.approvalId !== null && tense !== undefined
   /** A stop puts the AI troubleshooter's card under the stage, in the stage's column, as the sketch does. Without a drawn stage it stays in the side column. */
-  const at = stopPointer(shownView, stations)
+  const at = stoppedAt(stations)
   const stoppedBelow = failure !== null && at !== null
   const main = failure ? (
     <DecisionArea label="Why it stopped">
@@ -299,18 +300,12 @@ function RunView({ run, useCase, live, fromApproval, detail }: RunViewProps) {
         </h1>
         <span className={styles['by']}>{runByWords(shown.trigger, shown.startedBy, nameOf, run.test)}</span>
         <RunPill facts={facts} nameOf={nameOf} />
+        <RunMore runId={run.run_id} useCaseId={run.use_case_id} retry={retryInMore} n8n={n8nAccess} />
       </div>
-      {n8nAccess ? <ViewTabs main="Steps" shown={shownView} onShow={showView} className={styles['views']} /> : null}
       <p className={styles['status']} role="status">
         {statusWords(live)}
       </p>
-      {shownView === 'n8n' ? (
-        <div className={styles['inN8n']}>
-          <RunInN8n runId={run.run_id} name={run.use_case_name} seq={shown.seq} ended={modelFinished} />
-        </div>
-      ) : null}
       <RunBody
-        view={shownView}
         stage={<RunStage stations={stations} arrivedLive={arrivedLive} phase={shown.phase.state} plannerTookPart={plannerTookPart(shown)} />}
         below={stoppedBelow ? main : null}
         side={

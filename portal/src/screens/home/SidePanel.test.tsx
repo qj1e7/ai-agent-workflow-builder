@@ -107,10 +107,10 @@ describe('the side panel', () => {
     expect(links(html)).toEqual([])
   })
 
-  it('shows a stopped workflow’s three answers with Retry, its last and next run, Open the run, and Pause, to an Operator', () => {
+  it('shows a stopped workflow’s answer with Retry, its last and next run, Open the run, and Pause, to an Operator', () => {
     const html = draw({ kind: 'workflow', id: STOPPED.use_case_id })
     const shown = text(html)
-    expect(shown).toMatch(/What happened[\s\S]*Affected[\s\S]*Safe to retry[\s\S]*Last run/)
+    expect(shown).toMatch(/GitHub didn’t answer at 10:14\.[\s\S]*a retry is safe\.[\s\S]*Last run/)
     expect(shown, 'it has no schedule and runs only on Run now, so it has no Next run row').not.toContain('Next run')
     const scheduled: UseCaseView = { ...STOPPED, schedule: { day: 'monday', at: '09:00', time_zone: 'Asia/Singapore', owner_name: 'Alice', held: null, held_words: null }, next_run_at: '2026-11-09T01:00:00Z' }
     expect(text(draw({ kind: 'workflow', id: scheduled.use_case_id }, { useCase: scheduled }))).toMatch(/Last run[\s\S]*Next run/)
@@ -124,7 +124,7 @@ describe('the side panel', () => {
 
   it('gives an Approver who isn’t an Operator the same answers, and no control they can’t use', () => {
     const html = draw({ kind: 'workflow', id: STOPPED.use_case_id }, { me: BOB })
-    expect(text(html)).toContain('Safe to retry')
+    expect(text(html)).toContain('a retry is safe.')
     expect(text(html)).toContain('An Operator can retry the run.')
     expect(buttons(html)).toEqual(['Close'])
   })
@@ -138,7 +138,7 @@ describe('the side panel', () => {
   it('offers Resume on a paused workflow to an Operator only, as its page does', () => {
     const paused: UseCaseView = { ...STOPPED, state: 'paused' }
     expect(buttons(draw({ kind: 'workflow', id: paused.use_case_id }, { useCase: paused })), 'its last run stopped, but a paused workflow offers Resume, never Retry').toEqual(['Close', 'Resume'])
-    expect(text(draw({ kind: 'workflow', id: paused.use_case_id }, { useCase: paused })), 'and no stop answers, as its page’s banner').not.toContain('Safe to retry')
+    expect(text(draw({ kind: 'workflow', id: paused.use_case_id }, { useCase: paused })), 'and no stop answers, as its page’s banner').not.toContain('a retry is safe.')
     expect(buttons(draw({ kind: 'workflow', id: paused.use_case_id }, { useCase: paused, me: BOB }))).toEqual(['Close'])
     expect(text(draw({ kind: 'workflow', id: paused.use_case_id }, { useCase: paused, me: BOB }))).toContain('Next run Paused')
   })
@@ -198,7 +198,7 @@ describe('the side panel’s views', () => {
     expect(text(html)).toContain('1 workflow')
     expect(text(html)).toContain(`${STOPPED.name} `)
     expect(text(html), 'a stopped run leaves the state Live, and the line says it stopped').toContain('Live')
-    expect(text(html)).toContain('test run stopped')
+    expect(text(html)).toContain('check stopped')
     expect(html).toMatch(new RegExp(`<button[^>]*data-opens="workflow:${STOPPED.use_case_id}"`))
     expect(html, 'and nothing beside a row: no Explain').not.toMatch(/data-opens="explain:|>Explain/)
   })

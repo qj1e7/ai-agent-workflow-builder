@@ -30,7 +30,7 @@ export const HAND_BACK_WORDS: Readonly<Record<FixHandBack, string>> = {
   cost_limit: 'I reached the cost limit for one fix.',
   time_limit: 'I reached the time limit for one fix.',
   gave_up: 'I found no change that works.',
-  not_replayed: 'The practice systems couldn’t replay the stop, so no fix could be proven.',
+  not_replayed: 'The practice copies couldn’t replay the stop, so no fix could be proven.',
 }
 export const TIME_LIMIT = HAND_BACK_WORDS.time_limit
 

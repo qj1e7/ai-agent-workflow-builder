@@ -537,3 +537,15 @@
   font-weight: var(--fw-bold);
   transform: translateY(-50%) rotate(-8deg);
 }
+
+/* The troubleshooter's answer: the cause, then what to do, two plain sentences. */
+.answer {
+  display: grid;
+  gap: 6px;
+  min-width: 0;
+}
+
+.answer p {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
