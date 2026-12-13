@@ -103,13 +103,13 @@ test.describe('Drafted workflow', () => {
     await expectAccessible(bob, path.join(OUT, 'axe'), 'deploy-approval-bob')
     await shot(bob, info, 'deploy-approval-bob')
     await bob.getByRole('button', { name: 'Approve and deploy', exact: true }).click()
-    await expect(bob.getByText('Approved by Bob, and deployed to live. The test run passed, so it’s on.'), 'the page says where the deploy stands').toBeVisible({ timeout: 90_000 })
+    await expect(bob.getByText('Approved by Bob, and deployed to live. The check passed, so it’s live.'), 'the page says where the deploy stands').toBeVisible({ timeout: 90_000 })
     const open = bob.getByRole('link', { name: 'Open it' })
     const href = await open.getAttribute('href')
     useCaseId = href?.split('/').at(-1) ?? null
     await shot(bob, info, 'deploy-approval-approved')
 
-    await expect(card.getByText('Approved by Bob, and deployed to live. The test run passed, so it’s on.'), 'the same card says who approved it').toBeVisible({ timeout: 30_000 })
+    await expect(card.getByText('Approved by Bob, and deployed to live. The check passed, so it’s live.'), 'the same card says who approved it').toBeVisible({ timeout: 30_000 })
     await expect(answer.locator('[data-draft-pill]').last(), 'the test run passed, so it is live').toHaveText('Live', { timeout: 90_000 })
     await shot(alice, info, 'drafted-on')
 

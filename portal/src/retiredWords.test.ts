@@ -52,7 +52,7 @@ const LABELS = ['Ask for approval', 'In n8n', 'Summary']
 const STILL_HERE: Record<string, string[]> = {
   'api/labels.ts': ['test run'],
   'screens/agents/agents.ts': ['practice system'],
-  'screens/drafted/drafted.ts': ['practice system', 'sandbox', 'test run'],
+  'screens/drafted/drafted.ts': ['sandbox'],
   'screens/home/home.ts': ['Do now', 'test run'],
   'screens/run/FixPanel.tsx': ['practice system'],
   'screens/run/Outcome.tsx': ['sandbox', 'test run'],

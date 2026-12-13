@@ -614,7 +614,7 @@ describe('a workflow that runs only when someone presses Run now', () => {
   it('says Live, and that it runs only when you press Run now, once it is on', () => {
     const html = building({ planner: view(deployed), useCase: { ...ON, schedule: null, next_run_at: null } })
     expect(pill(html)).toBe('Live')
-    expect(text(html)).toContain('The test run passed, so it’s on. Runs only when you press Run now.')
+    expect(text(html)).toContain('The check passed, so it’s live. Runs only when you press Run now.')
   })
 })
 
@@ -725,12 +725,12 @@ describe('the set-up card after Set up', () => {
     expect(buttons(html)).toEqual([])
   })
 
-  it('says Live only once the platform says so, with who approved it, that the test run passed and when it first runs', () => {
+  it('says Live only once the platform says so, with who approved it, that the check passed and when it first runs', () => {
     const html = building({ planner: view(deployed), useCase: ON })
     expect(pill(html)).toBe('Live')
-    expect(text(html)).toMatch(/Approved by Bob, and deployed to live\. The test run passed, so it’s on\. First run (today|tomorrow|[A-Z][a-z]+day|[A-Z][a-z]{2} \d+ [A-Z][a-z]{2}), 8:00\./)
+    expect(text(html)).toMatch(/Approved by Bob, and deployed to live\. The check passed, so it’s live\. First run (today|tomorrow|[A-Z][a-z]+day|[A-Z][a-z]{2} \d+ [A-Z][a-z]{2}), 8:00\./)
     expect(buttons(html)).toEqual([])
-    expect(text(building({ planner: view(deployedApprovalOff), useCase: ON }))).toContain('Deployed to live with approval off. The test run passed, so it’s on.')
+    expect(text(building({ planner: view(deployedApprovalOff), useCase: ON }))).toContain('Deployed to live with approval off. The check passed, so it’s live.')
   })
 
   it('is not Live while the workflow is read as a draft and the deploy has not finished', () => {

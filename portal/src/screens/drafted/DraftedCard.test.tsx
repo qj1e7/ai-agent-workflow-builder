@@ -231,7 +231,7 @@ describe('the drafted workflow card', () => {
     const html = render(<DraftedCard draftedId={DEPLOYED.drafted_id} revision={DEPLOYED.card_revision} />, { view: DEPLOYED, useCase: LIVE })
     const words = text(html)
     expect(words).toContain('Revision 2 Live')
-    expect(words).toContain('Approved by Bob, and deployed to live. The test run passed, so it’s on.')
+    expect(words).toContain('Approved by Bob, and deployed to live. The check passed, so it’s live.')
     expect(buttons(html)).toEqual(['Open it'])
     expect(html).toContain('href="/workflows/uc_01JDRAFTRELEASE"')
   })
@@ -244,7 +244,7 @@ describe('the drafted workflow card', () => {
   it('says it went live with approval off, and names no Approver', () => {
     const view = deployedOff as DraftedWorkflowView
     const words = text(render(<DraftedCard draftedId={view.drafted_id} revision={view.card_revision} />, { view, useCase: LIVE }))
-    expect(words).toContain('Deployed to live with approval off. The test run passed, so it’s on.')
+    expect(words).toContain('Deployed to live with approval off. The check passed, so it’s live.')
     expect(words).not.toContain('Approved by')
   })
 
@@ -659,7 +659,7 @@ describe('the deploy approval page', () => {
     const base = bobSetUp as DeployApprovalView
     const done: DeployApprovalView = { ...base, approval: { ...base.approval, status: 'approved', decided_by: 'Bob' }, you_can_decide: false, deploy: { ...base.deploy!, state: 'on', approved_by: 'Bob', use_case_id: 'uc_01JDRAFTRELEASE' } }
     const html = render(<DeployApproval view={done} />)
-    expect(text(html)).toContain('Approved by Bob, and deployed to live. The test run passed, so it’s on.')
+    expect(text(html)).toContain('Approved by Bob, and deployed to live. The check passed, so it’s live.')
     expect(buttons(html)).toContain('Open it')
   })
 })
