@@ -38,10 +38,14 @@ from platform_api.builder.models import (
 from platform_api.builder.n8n_draft import N8nNotReady, NotSafe
 from platform_api.builder.names import free_name
 from platform_api.builder.planning import (
+    ASK_AN_OPERATOR,
+    CANT_ANSWER_QUESTIONS,
+    CANT_READ_TASK,
     FALLBACK_WORDS,
     REFUSED_REASONS,
     STARTERS,
     FallbackWhy,
+    FixedFallback,
 )
 from platform_api.builder.templates import SOFTWARE_WATCHLIST
 from platform_api.monitoring import (
@@ -97,6 +101,7 @@ from platform_api.orchestration import (
     WatchPart,
     WhichSoftwareAnswer,
     WhyStoppedAnswer,
+    calls_failing,
     no_access_words,
 )
 from platform_api.shared import Principal, Role
@@ -714,10 +719,15 @@ class DecideReply(Reply):
 class OfflineReply(Reply):
     answer: Literal["offline"] = "offline"
     why: FallbackWhy = Field(
-        description="no_model: none is connected. too_slow: it took too long. trouble: it "
-        "failed or gave an answer the platform could not use."
+        description="no_model: none is connected. model_refused: the provider refused the key or "
+        "the account. model_failing: the provider fails the saved model's calls, as Settings, AI "
+        "model says (#476). too_slow: it took too long. trouble: it failed or gave an answer the "
+        "platform could not use."
     )
-    message: str
+    message: str = Field(
+        description="For an Operator. For model_failing it is for whoever asked, in the words "
+        "Settings, AI model shows, with its fix for an Operator and, for anyone else, who to ask."
+    )
     starters: list[StarterView]
 
 
@@ -907,8 +917,19 @@ class RegistryUnavailable:
     """The runtime did not answer and no earlier registry is kept."""
 
 
-def offline(why: FallbackWhy) -> OfflineReply:
+def offline(why: FixedFallback) -> OfflineReply:
     return OfflineReply(why=why, message=FALLBACK_WORDS[why], starters=list(STARTERS))
+
+
+def model_failing(model: ConnectionCheck, operator: bool) -> OfflineReply:
+    """The fallback while the provider fails the saved model's calls (#476), in what Settings, AI
+    model says of them, word for word, so the two never disagree (principle 7). That says only
+    the provider's status, never its own words. Its fix goes to an Operator, and to anyone when
+    it changes nothing, as for a 5xx. Anyone else can't change Settings, so asks an Operator."""
+    fix = model.fix if operator or model.state == "not_answering" else ASK_AN_OPERATOR
+    lead = CANT_READ_TASK if operator else CANT_ANSWER_QUESTIONS
+    message = " ".join(words for words in (lead, model.problem, fix) if words)
+    return OfflineReply(why="model_failing", message=message, starters=list(STARTERS))
 
 
 def _cant_row(row: CantRow) -> CantRowView:
@@ -1260,7 +1281,10 @@ class PlannerFront:
                 return offline("trouble"), False, []
             case ModelProblem(reason=reason):
                 log.warning("The Planner's answer fell back to the starters: %s", reason)
-                why: FallbackWhy = (
+                failing = await self._model_failing() if reason == "failed" else None
+                if failing is not None:
+                    return model_failing(failing, Role.OPERATOR in viewer.roles), False, []
+                why: FixedFallback = (
                     "model_refused"
                     if reason in REFUSED_REASONS
                     else "too_slow"
@@ -1594,6 +1618,12 @@ class PlannerFront:
             ],
             examples=[_example(e) for e in registry.examples],
         )
+
+    async def _model_failing(self) -> ConnectionCheck | None:
+        """The AI model as Settings shows it, when the provider fails its calls. Read after the
+        runtime's answer, which told it what this request's calls found, so a call that failed
+        alone says nothing here, as it says nothing on Settings."""
+        return next((c for c in await self._connections.view() if calls_failing(c)), None)
 
     async def _not_ready_here(self) -> list[str]:
         """The registry's Ready lines that aren't ready here, by the rule How it works and What I

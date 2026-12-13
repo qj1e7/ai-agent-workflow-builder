@@ -80,8 +80,9 @@ from platform_api.orchestration import (
     WhichSoftwareAnswer,
     WhyStoppedAnswer,
 )
-from platform_api.orchestration.agents import HttpAgentRuntime
+from platform_api.orchestration.agents import CallsFailed, HttpAgentRuntime
 from platform_api.orchestration.approvals import Decision, Verdict
+from platform_api.orchestration.connections import Connections, ModelUse, model_entry
 from platform_api.orchestration.planning import CapabilityRegistry
 from platform_api.orchestration.run_gist import gist_of
 from platform_api.orchestration.runs import (
@@ -120,6 +121,8 @@ from platform_api.shared import (
 from platform_api.wire import Trigger
 from tests.declared import FakeConnections
 from tests.support import FIXTURES, LOCAL_ENV, SPEC
+from tests.test_model_state import ACCESS, FakeModels
+from tests.test_settings_http import KEY
 
 pytestmark = pytest.mark.anyio
 
@@ -1068,6 +1071,115 @@ async def test_a_model_that_refused_the_call_says_so_and_where_to_look(front: Fr
     assert reply["message"] == (
         "The AI model refused the call, so the Planner can’t read your task. Check the AI model "
         "in Settings, or start from the Software watchlist."
+    )
+
+
+@dataclass
+class ModelCalls:
+    """The AI model as Settings reads it, from what the agent runtime tells of its calls."""
+
+    connections: Connections
+    use: ModelUse
+
+    async def fail(self, status: int, calls: int = 1) -> None:
+        for _ in range(calls):
+            await self.use.seen_calls(ACCESS, CallsFailed(status, ACCESS.model))
+
+
+async def failing_calls(
+    front: Front, db: Database, monkeypatch: pytest.MonkeyPatch, status: int, calls: int
+) -> ModelCalls:
+    """The saved model, which worked, after `calls` requests in a row whose calls the provider
+    answered with `status` (#476). The Planner reads the same connections Settings does, and its
+    own call failed the same way."""
+    models = FakeModels()
+    connections = Connections(db, [model_entry(models)])
+    model = ModelCalls(connections, ModelUse(connections, models))
+    await model.use.seen_calls(ACCESS, "answered")
+    await model.fail(status, calls)
+    monkeypatch.setattr(front.states, "view", connections.view)
+    # The provider's own words, which can quote the key, as the runtime's problem carries them.
+    front.answers.result = ModelProblem(reason="failed", message=f"invalid request, key {KEY}")
+    return model
+
+
+async def asked_by_bob(front: Front) -> dict[str, object]:
+    r = await front.client.post(ANSWER, json={"text": FRIDAY}, headers=BOB)
+    assert r.status_code == 200, r.text
+    return cast(dict[str, object], r.json())
+
+
+async def test_a_model_whose_calls_fail_says_what_settings_says_and_who_can_fix_it(
+    front: Front, db: Database, monkeypatch: pytest.MonkeyPatch
+):
+    """#476: every call answered 400, and the Planner said it "couldn’t read your task just
+    now". It says what Settings, AI model says, word for word (principle 7): its fix to an
+    Operator, and to anyone else, who can't change Settings, to ask an Operator."""
+    model = await failing_calls(front, db, monkeypatch, 400, calls=2)
+    (settings,) = await model.connections.view()
+    assert (settings.state, settings.problem, settings.fix) == (
+        "needs_attention",
+        "Anthropic answered 400 to the last call.",
+        "Connect again under Settings, AI model, and save to test it.",
+    )
+    alice = await say(front)
+    assert (alice["answer"], alice["why"]) == ("offline", "model_failing")
+    assert alice["message"] == (
+        "The Planner can’t read your task. Anthropic answered 400 to the last call. "
+        "Connect again under Settings, AI model, and save to test it."
+    )
+    assert [s["name"] for s in cast(list[dict[str, str]], alice["starters"])] == [
+        "Keep our software up to date",
+    ]
+    bob = await asked_by_bob(front)
+    assert (bob["answer"], bob["why"]) == ("offline", "model_failing")
+    assert bob["message"] == (
+        "I can’t answer questions just now. Anthropic answered 400 to the last call. "
+        "Ask an Operator to fix the AI model in Settings."
+    )
+    for said in (alice, bob):
+        assert KEY not in str(said) and "invalid" not in str(said)
+
+
+@pytest.mark.parametrize("status", [429, 503])
+async def test_a_busy_or_broken_provider_tells_everyone_to_try_again_as_settings_does(
+    front: Front, db: Database, monkeypatch: pytest.MonkeyPatch, status: int
+):
+    """Settings says not working right now, with nothing to change, so nobody is sent to an
+    Operator who could change nothing either."""
+    await failing_calls(front, db, monkeypatch, status, calls=2)
+    said = (
+        f"Anthropic answered {status} to the last call. Nothing to change yet. Try again in a "
+        "few minutes."
+    )
+    alice, bob = await say(front), await asked_by_bob(front)
+    assert (alice["why"], alice["message"]) == (
+        "model_failing",
+        f"The Planner can’t read your task. {said}",
+    )
+    assert (bob["why"], bob["message"]) == (
+        "model_failing",
+        f"I can’t answer questions just now. {said}",
+    )
+
+
+async def test_the_planner_says_calls_fail_only_once_settings_does(
+    front: Front, db: Database, monkeypatch: pytest.MonkeyPatch
+):
+    """One failed call raises nothing on Settings, as one request can fail alone, so the
+    Planner keeps its plain words. So it does for a failure that isn't the model's calls."""
+    model = await failing_calls(front, db, monkeypatch, 400, calls=1)
+    (settings,) = await model.connections.view()
+    assert settings.state == "working"
+    assert (await say(front))["why"] == "trouble"
+    await model.fail(400)
+    assert (await say(front))["why"] == "model_failing"
+    front.answers.result = RuntimeDown("The agent runtime did not answer: ReadTimeout")
+    reply = await say(front)
+    assert (reply["why"], reply["message"]) == (
+        "trouble",
+        "The Planner couldn’t read your task just now. Try again, or start from the Software "
+        "watchlist.",
     )
 
 

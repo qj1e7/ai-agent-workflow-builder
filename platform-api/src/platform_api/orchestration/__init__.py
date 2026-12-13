@@ -141,6 +141,7 @@ from platform_api.orchestration.connections import (
     ConnectionId,
     Connections,
     ConnectionState,
+    calls_failing,
 )
 from platform_api.orchestration.deploy_approvals import (
     DECLINE_REASONS,
@@ -776,6 +777,7 @@ __all__ = [
     "ConnectionId",
     "ConnectionState",
     "Connections",
+    "calls_failing",
     "DeclinedTest",
     "DraftResult",
     "Drafted",

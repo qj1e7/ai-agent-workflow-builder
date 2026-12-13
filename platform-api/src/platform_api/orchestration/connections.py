@@ -218,6 +218,18 @@ class ConnectionCheck:
         )
 
 
+def calls_failing(check: ConnectionCheck) -> bool:
+    """Whether this is the AI model, and its calls are ones the provider failed with a status,
+    as Settings shows them (#476): needs attention for a 4xx, not working right now for a 5xx
+    or a 429. Its problem then says only the status, never the provider's own words."""
+    return (
+        check.id == "model"
+        and check.state in ("needs_attention", "not_answering")
+        and check.problem is not None
+        and check.problem.endswith(TO_THE_LAST_CALL)
+    )
+
+
 def fix_for(
     entry: Entry, state: ConnectionState, *, expiring: bool, problem: str | None = None
 ) -> str | None:

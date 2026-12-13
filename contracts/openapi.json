@@ -8509,6 +8509,7 @@
         "enum": [
           "no_model",
           "model_refused",
+          "model_failing",
           "too_slow",
           "trouble"
         ],
@@ -12775,6 +12776,7 @@
             "type": "string"
           },
           "message": {
+            "description": "For an Operator. For model_failing it is for whoever asked, in the words Settings, AI model shows, with its fix for an Operator and, for anyone else, who to ask.",
             "title": "Message",
             "type": "string"
           },
@@ -12807,7 +12809,7 @@
           },
           "why": {
             "$ref": "#/components/schemas/FallbackWhy",
-            "description": "no_model: none is connected. too_slow: it took too long. trouble: it failed or gave an answer the platform could not use."
+            "description": "no_model: none is connected. model_refused: the provider refused the key or the account. model_failing: the provider fails the saved model's calls, as Settings, AI model says (#476). too_slow: it took too long. trouble: it failed or gave an answer the platform could not use."
           }
         },
         "required": [
