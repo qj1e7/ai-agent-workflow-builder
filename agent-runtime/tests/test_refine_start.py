@@ -139,7 +139,7 @@ def test_the_fix_drafter_refines_a_draft_with_the_failed_scenarios_and_no_cause(
     )
     asked = FixDraftRequest(VERSION, cause, ("Read new releases",), (failed,), 1, of_a_draft=True)
     text = refine_ask(asked, DrafterFacts())
-    assert "practice systems" in text and "odd_data" in text
+    assert "practice copies" in text and "odd_data" in text
     assert "Why the run stopped" not in text
     assert "Why the run stopped" in fix_ask(asked, DrafterFacts())
 

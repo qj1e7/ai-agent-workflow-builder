@@ -12,8 +12,8 @@ from agent_runtime.planner_led import briefing
 from agent_runtime.reply_verifier import verify_messages
 from tests.test_free_reply import WEATHER, dead_end_of
 
-PLAIN = "Try each new workflow on practice systems before its test run"
-PLANNED = f"- workflows.simulate: {PLAIN}. Planned. Why: Practice systems aren't set up here."
+PLAIN = "Try each new workflow on practice copies before it is sent"
+PLANNED = f"- workflows.simulate: {PLAIN}. Planned. Why: Practice copies aren't set up here."
 READY = f"- workflows.simulate: {PLAIN}. Ready. Not an offer."
 SIMULATE = ["workflows.simulate"]
 
@@ -38,7 +38,7 @@ def test_the_free_reply_follows_the_same_rule():
 
 
 def test_the_verifier_counts_it_as_built_only_where_it_is_set_up():
-    reply = FreeReplyAnswer(form="answer", text="I can try it on practice systems first.")
+    reply = FreeReplyAnswer(form="answer", text="I can try it on practice copies first.")
     _, nowhere = verify_messages(reply)
     _, here = verify_messages(reply, SIMULATE)
     assert f"- {PLAIN}" not in nowhere

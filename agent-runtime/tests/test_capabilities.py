@@ -284,9 +284,9 @@ def test_simulation_mode_is_planned_until_the_platform_says_it_is_set_up_here():
         False,
         None,
     )
-    assert entry.plain == "Try each new workflow on practice systems before its test run"
-    assert entry.cant == "try a workflow on practice systems before its test run"
-    assert entry.why == "Practice systems aren’t set up here."
+    assert entry.plain == "Try each new workflow on practice copies before it is sent"
+    assert entry.cant == "try a workflow on practice copies before it is sent"
+    assert entry.why == "Practice copies aren’t set up here."
     assert capabilities_here(()) == CAPABILITIES
     here = {c.id: c for c in capabilities_here(["workflows.simulate"])}
     assert (here["workflows.simulate"].state, here["workflows.simulate"].platform) == (

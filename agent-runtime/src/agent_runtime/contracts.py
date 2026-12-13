@@ -1410,7 +1410,7 @@ def answered_reply() -> Answered:
     text = (
         "To start, type what you want done in the box, in your own words, such as Check "
         "LangGraph for new releases every Monday at 9am. The Planner shows a card with what it "
-        "understood. Change anything on it, then turn it on."
+        "understood. Change anything on it, then send it for approval."
     )
     return _free_reply(HOW_TO_START, ReplyEnvelope(form="answer", text=text))
 
