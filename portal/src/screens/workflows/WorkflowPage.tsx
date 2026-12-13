@@ -76,6 +76,7 @@ import {
   type PageButton,
   type Place,
   newestLiveRun,
+  sentenceOf,
 } from './workflow'
 import styles from './Workflows.module.css'
 
@@ -386,6 +387,8 @@ function WorkflowView({ useCase, me, now, onReread }: ViewProps) {
       {isDraft ? null : (
         <StatusBanner banner={{ ...banner, text: page.line, tone: page.tone, action: null }} resuming={false} onResume={() => undefined} />
       )}
+      {/* The sentence Explain answers with, so the chat and the page say the same thing (principle 7). */}
+      <p className={styles['sentence']}>{sentenceOf(useCase)}</p>
       {leftOutWords(useCase.left_out) ? <p className={styles['leftOut']}>{leftOutWords(useCase.left_out)}</p> : null}
       {repositoriesMoved(useCase).map((moved) => (
         <p key={moved} className={styles['leftOut']}>
