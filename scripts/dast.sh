@@ -78,7 +78,7 @@ run_zap() {
     # Git Bash on Windows rewrites Linux paths such as /work before docker sees them. MSYS_NO_PATHCONV stops that, and does nothing elsewhere.
     MSYS_NO_PATHCONV=1 docker run --rm --name "$zap_name" --network "$network" \
       --tmpfs /home/zap/.ZAP:rw,exec,uid=1000,gid=1000,size=1g --tmpfs /tmp:rw,exec,size=512m \
-      --volume "${root}/${stack_out}:/zap/wrk:rw" \
+      --volume "$root/$stack_out:/zap/wrk:rw" \
       "$ZAP_IMAGE" "$@" -P "$zap_port" -c "$rules" -z "$opts" \
       -r "$label.html" -J "$label.json" -w "$label.md" >"$stack_out/$label.log" 2>&1
     code=$?
@@ -90,7 +90,6 @@ run_zap() {
   done
   return "$code"
 }
-
 
 summary_line() {
   if grep -q "$proxy_failed" "$1"; then
@@ -150,7 +149,6 @@ report() {
     errored=$((errored + 1))
   fi
 }
-
 report "platform-api scan   " "$api_status" api
 report "API through nginx   " "$nginx_status" api-via-portal
 report "Portal baseline     " "$portal_status" portal
