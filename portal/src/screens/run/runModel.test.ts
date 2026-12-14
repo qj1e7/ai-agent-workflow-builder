@@ -3,6 +3,7 @@ import cardUseCase from '@contracts/fixtures/builder/use-case.versioned.json'
 import card from '@contracts/fixtures/runs/card.json'
 import expired from '@contracts/fixtures/runs/expired.json'
 import failure from '@contracts/fixtures/runs/failure.json'
+import liveCheck from '@contracts/fixtures/runs/live-check.json'
 import lost from '@contracts/fixtures/runs/lost.json'
 import rejected from '@contracts/fixtures/runs/rejected.json'
 import success from '@contracts/fixtures/runs/success.json'
@@ -10,7 +11,7 @@ import { describe, expect, it } from 'vitest'
 import type { BlockKind } from '../../api/types'
 import { runId } from '../../stream/brand'
 import { parseEvent, type RunEvent } from '../../stream/parse'
-import { emptyModel, fold, foldAll, isFinished, stationsOf, type PlanBlock, type RunModel, type Station } from './runModel'
+import { emptyModel, fold, foldAll, isFinished, LIVE_CHECK_STEP, stationsOf, type PlanBlock, type RunModel, type Station } from './runModel'
 import { lineOf } from './words'
 
 interface Raw {
@@ -582,3 +583,32 @@ describe('a declined run of n8n blocks, once n8n’s record is in (walk 10, mino
     expect(stationsOf(yes, plan, STARTED, ran).map((s) => s.state)).toEqual(['done', 'done', 'done', 'done'])
   })
 })
+
+const liveModel = replay(liveCheck)
+
+describe('a run the live check stopped', () => {
+  it('keeps the check’s result and its words, and ends failed with the reason LiveCheck', () => {
+    expect(liveModel.phase).toMatchObject({ state: 'failed', reason: 'LiveCheck', retryable: true })
+    expect(liveModel.liveCheck).toEqual({ result: 'doesnt_fit', words: 'Jira project MOCK now needs Component/s on new tickets.' })
+  })
+
+  it('says "Stopped by the live check" under the first step, which is where nothing ran', () => {
+    const [first] = stationsOf(liveModel, null, STARTED)
+    expect(first?.state).toBe('err')
+    expect(first?.under).toEqual({ kind: 'note', text: LIVE_CHECK_STEP })
+  })
+
+  it('logs the asking and the stop in the platform’s words, and no second "The run stopped."', () => {
+    const lines = liveModel.chat.flatMap((item) => (item.kind === 'liveCheck' ? [item.line] : []))
+    expect(lines).toEqual(['Asked Jira whether the ticket still fits.', 'Stopped before anything ran. Jira project MOCK now needs Component/s on new tickets.'])
+    expect(liveModel.chat.some((item) => item.kind === 'stopped')).toBe(false)
+    const said = liveModel.chat.filter((item) => item.kind === 'liveCheck').map((item) => lineOf(item, (id) => id, null))
+    expect(said.map((line) => line.tone)).toEqual(['plain', 'bad'])
+  })
+
+  it('forgets the stop once the run is retried', () => {
+    const retried = foldAll(emptyModel, [...parsed(liveCheck), event(6, 'run_retried', { leg: 'work', attempt: 2 }, { kind: 'user', id: 'alice', display: 'Alice' })])
+    expect(retried.liveCheck).toBeNull()
+  })
+})
+

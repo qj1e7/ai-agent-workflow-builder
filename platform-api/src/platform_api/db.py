@@ -46,6 +46,7 @@ class Database:
         self._clock = clock
         self._pools: dict[Context, AsyncConnectionPool[Connection]] = {}
         self._turns: weakref.WeakValueDictionary[str, asyncio.Lock] = weakref.WeakValueDictionary()
+        self._nesting = {context: asyncio.Semaphore(max(1, pool_size // 2)) for context in CONTEXTS}
 
     @property
     def clock(self) -> Clock:
@@ -77,6 +78,20 @@ class Database:
     async def transaction(self, context: Context) -> AsyncGenerator[UnitOfWork]:
         async with self.connection(context) as conn, conn.transaction():
             yield UnitOfWork(conn, self._clock())
+
+    @asynccontextmanager
+    async def nesting(self, context: Context) -> AsyncGenerator[UnitOfWork]:
+        """A transaction whose holder takes one more connection of the same pool at a time before
+        it ends, as a block's call does when it checks the version it runs: the systems held now
+        are read on a connection of their own. At most half the pool's connections are held so in
+        this process, and the rest wait their turn before they take one, so the one more each
+        holder asks for is soon free. Without the turn, as many calls at once as the pool holds
+        each held one and waited for another, and none moved until PoolTimeout (#506's load test).
+
+        Take it only where no turn is held yet: a holder waiting for a second turn could wait
+        forever."""
+        async with self._nesting[context], self.transaction(context) as uow:
+            yield uow
 
     @asynccontextmanager
     async def holding(self, context: Context, use_case_id: str) -> AsyncGenerator[UnitOfWork]:

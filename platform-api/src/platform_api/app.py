@@ -30,6 +30,7 @@ from platform_api.builder import (
 from platform_api.builder import http as builder_http
 from platform_api.builder.answer_limit import AnswerLimit
 from platform_api.db import Database
+from platform_api.dev_live_check import dev_router as live_check_dev_router
 from platform_api.monitoring import Copier
 from platform_api.monitoring import http as monitoring_http
 from platform_api.n8n_door import OnlyN8nRoutes, door_for
@@ -202,6 +203,7 @@ def create_app(env: Mapping[str, str] | None = None) -> FastAPI:
             app.include_router(auth.dev_router)
             if settings.practice_systems and settings.jira.practice:
                 app.include_router(practice_jira_dev_router)
+                app.include_router(live_check_dev_router)
         case auth.OidcAuth():
             pass
     return app

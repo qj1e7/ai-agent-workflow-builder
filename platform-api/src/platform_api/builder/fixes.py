@@ -179,6 +179,11 @@ CODE_IS_ITS_OWN: Final = (
 NOT_ITS_KIND: Final = (
     "A fix can’t change this kind of block. Change it through a sandbox copy instead."
 )
+STOPPED_BEFORE_ANY_STEP: Final = (
+    "The live check stopped this try before any step ran, so a fix can’t help. The stop says "
+    "who can fix it."
+)
+"""ADR 0067, section 8: a fix needs a block that failed, and no block ran."""
 NOT_LIVE_YET: Final = (
     "This version isn’t live yet, so a fix can’t help. Change it through a sandbox copy."
 )
@@ -966,6 +971,8 @@ class Fixes:
             as_said_now(failure.data.message) in NOT_DEPLOYED_STOPS
         ):
             return Refused(NOT_DEPLOYED)
+        if failure.data.reason == "LiveCheck":
+            return Refused(STOPPED_BEFORE_ANY_STEP)
         if not inside_the_workflow(failure.data):
             return Refused(NOT_IN_THE_WORKFLOW)
         if failure.data.own_error == "code":

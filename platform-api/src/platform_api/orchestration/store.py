@@ -105,6 +105,16 @@ class DecidedPage:
     total: int
 
 
+@dataclass(frozen=True)
+class HeldUnder:
+    """The n8n execution that holds a request's wait, and the deploy record its first call linked
+    it to (ADR 0067, section 6)."""
+
+    execution_id: N8nExecutionId
+    record: str | None
+    """None when the execution has no link, or its link found no record."""
+
+
 class Stale(Exception): ...
 
 
@@ -485,6 +495,22 @@ class Store:
         if row is None:
             return None
         return HeldWait(N8nExecutionId(row["execution_id"]), row["resume_url"])
+
+    async def held_under(self, uow: UnitOfWork, approval_id: ApprovalId) -> HeldUnder | None:
+        """The deploy record the run waiting for this request runs under, as the n8n execution
+        that holds the wait was linked. None when no n8n execution holds it, as for a run of the
+        old engine."""
+        row = await (
+            await uow.conn.execute(
+                "SELECT a.execution_id, e.deploy_record FROM orchestration.approval_requests a "
+                "LEFT JOIN orchestration.executions e ON e.execution_id = a.execution_id "
+                "WHERE a.approval_id = %s AND a.execution_id IS NOT NULL",
+                (approval_id,),
+            )
+        ).fetchone()
+        if row is None:
+            return None
+        return HeldUnder(N8nExecutionId(row["execution_id"]), row["deploy_record"])
 
     async def end_request(self, uow: UnitOfWork, approval_id: ApprovalId, ended: Ended) -> None:
         await uow.conn.execute(

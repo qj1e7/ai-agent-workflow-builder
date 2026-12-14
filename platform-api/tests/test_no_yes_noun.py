@@ -9,6 +9,7 @@ import re
 from pathlib import Path
 
 import platform_api
+from platform_api.orchestration import live_check_words
 
 YES_NOUN = re.compile(
     r"\b(?i:a|an|your|the|their|its|no|one|any|second) yes\b|['’]s yes\b|\byeses\b"
@@ -18,6 +19,15 @@ PACKAGE = Path(platform_api.__file__).parent
 STORED_BEFORE_THE_RULE = ("Too risky without a yes", "Ask for a yes")
 """Words stored before 25 Nov: a decline reason, which the platform reads back in today's words,
 and the gate block's name in a workflow set up before then, which n8n keeps."""
+CHOSEN_AFTER_THE_RULE = (
+    live_check_words.YES_NOT_TAKEN,
+    live_check_words.YES_KEY_REFUSED,
+    live_check_words.YES_CONFLUENCE_KEY_REFUSED,
+    live_check_words.YES_NO_ANSWER,
+    live_check_words.YES_CHECK_FAILED,
+)
+"""ADR 0067, section 6, accepted on 13 Dec, and the sketch's approval page the team lead kept that
+day: "..., so your yes wasn't taken." Only these lines, until the team lead says otherwise."""
 
 
 def _docstrings(tree: ast.AST) -> set[int]:
@@ -41,6 +51,7 @@ def said(path: Path) -> list[str]:
         and id(node) not in docs
         and YES_NOUN.search(node.value)
         and node.value not in STORED_BEFORE_THE_RULE
+        and node.value not in CHOSEN_AFTER_THE_RULE
     ]
 
 
