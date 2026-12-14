@@ -4,7 +4,7 @@
 - Our Propose a change, made by Make the approved changes, is a new Jira ticket in the project
   its place names, of the issue type the platform's settings name (JIRA_ISSUE_TYPE), asked by
   name as the writer account. It sends the project, summary, issue type and labels, and the
-  description when its details are set.
+  description when its details aren't empty, as the write does (jira_rest.create_issue).
 - n8n's Jira block creating an issue is a new Jira ticket in the project and of the issue type it
   names by id, asked with Jira's System key. Its settings map to Jira's field ids.
 - n8n's Confluence block updating or appending to a page names the page by its id, and creating a
@@ -193,7 +193,7 @@ def _ours(block: Block, issue_type: str) -> WriteLine:
     if isinstance(body, str) and _expression(body):
         maybe.add("description")
         parts.append(_part(words.SHOWN_NAMES["description"]))
-    elif isinstance(body, str) and body.strip():
+    elif isinstance(body, str) and body:
         sends.add("description")
     return JiraNewTicket(
         (block.name,),
