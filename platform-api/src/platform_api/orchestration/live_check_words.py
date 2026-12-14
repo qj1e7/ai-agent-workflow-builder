@@ -43,6 +43,9 @@ OTHER_SYSTEM: Final = (
     "Not checked. Only Jira and Confluence are checked, and “{block}” may write to {system}."
 )
 NAMED_BY_TITLE: Final = "Not checked. “{block}” names its Confluence page by its title."
+NO_PROJECT_NAMED: Final = (
+    "Not checked. “{block}” names no Jira project for the tickets it proposes."
+)
 OLD_JIRA: Final = (
     "Not checked. This Jira is older than 8.4, so it can’t say what a new ticket needs."
 )
@@ -52,6 +55,17 @@ PARTS_NOT_CHECKED: Final = "Fits. Not checked: {parts}."
 PART_SET_WHILE_RUNNING: Final = "{part}, set while the run runs"
 ADDING_PAGES: Final = "whether the account may add pages there"
 """A space a block adds pages to: only that it exists is checked (ADR 0067, section 2)."""
+
+TICKETS_FIT: Final = "New tickets in Jira project {project} fit"
+PAGE_FITS: Final = "Confluence page {page} can be updated"
+SPACE_FOUND: Final = "Confluence space {space} found"
+FITS_BUT: Final = "{fits}. Not checked: {parts}."
+CANT_CHECK: Final = "{system} didn’t answer, so I can’t check {what}."
+NEW_TICKETS: Final = "new tickets in Jira project {project}"
+PAGE: Final = "Confluence page {page}"
+NEW_PAGES: Final = "new pages in Confluence space {space}"
+"""A line among the checks before deploy, which no run is behind: what fits, and what a system
+that didn't answer leaves unchecked, as a place's line says it (ADR 0067, section 7)."""
 
 SHOWN_NAMES: Final = {
     "summary": "Summary",

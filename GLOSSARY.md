@@ -68,7 +68,7 @@ _Avoid_: Settings (the page), presets
 A place question's way to answer with a link to a Jira project, a Confluence page or a GitHub repository. The link must point at the system the team's key reaches, and it becomes the place by the system's own name, marked From your link. A link that names nothing the system holds is refused in words (DG14).
 
 **Checks before deploy**:
-One line for each place a version names and each system n8n's own blocks use, read only against the real systems through the team's keys. A system that isn't added offers its System form. Deploy to live waits until every line passes, and until then the card says Fix N checks first (DG14). A Planner layout, a change and a fix are checked the same way (DG15).
+One line for each place a version names and each system n8n's own blocks use, read only against the real systems through the team's keys. A system that isn't added offers its System form. Deploy to live waits until every line passes, and until then the card says Fix N checks first (DG14). A Planner layout, a change and a fix are checked the same way (DG15). Each write also gets a line from the live check: Doesn't fit waits and Not checked passes, and an Approver's yes to the deploy is refused while a write doesn't fit (ADR 0067).
 _Avoid_: Checks before sending (the sketch's first words)
 
 **Live checks**:

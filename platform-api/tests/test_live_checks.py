@@ -49,6 +49,8 @@ from platform_api.orchestration.live_checks import (
     LiveChecks,
     NoAnswer,
     NotChecked,
+    outcome_of,
+    said_before_deploy,
 )
 from platform_api.orchestration.system_jira import SettingsJira, SystemJira
 from platform_api.practice_jira import PRACTICE_EMAIL, practice_reader_token, practice_token
@@ -576,3 +578,53 @@ async def test_the_wired_check_asks_as_the_writer_and_with_jiras_system_key(db: 
         {"identity": f"writer:{writer_identity(settings)}", "project": "MOCK"},
         {"identity": f"system_key:{key_identity}", "project": "SUP"},
     ]
+
+
+def test_each_result_says_one_line_among_the_checks_before_deploy():
+    """ADR 0067, section 7: the same results as a run's start, in the words Checks before deploy
+    use. A part that fits says it fits, and No answer says what it couldn't check, as a place's
+    line does, since nothing ran."""
+    page, space = ConfluencePage(("Update",), "4821"), ConfluenceSpace(("New page",), "DOCS")
+    later = Fits(("Description, set while the run runs",))
+    gone = DoesntFit("Jira project MOCK now needs Components on new tickets.", ("Components",))
+    title = NotCheckedLine(("Named",), "Confluence", "Not checked. “Named” names its page.")
+    said = [
+        (OURS, Fits(), "fits", "New tickets in Jira project MOCK fit"),
+        (
+            OURS,
+            later,
+            "fits",
+            "New tickets in Jira project MOCK fit. Not checked: Description, set while the run "
+            "runs.",
+        ),
+        (page, Fits(), "fits", "Confluence page 4821 can be updated"),
+        (
+            space,
+            Fits(("whether the account may add pages there",)),
+            "fits",
+            "Confluence space DOCS found. Not checked: whether the account may add pages there.",
+        ),
+        (OURS, gone, "doesnt_fit", gone.words),
+        (OURS, KEY_REFUSED, "key_refused", KEY_REFUSED.words),
+        (
+            OURS,
+            NO_ANSWER,
+            "no_answer",
+            "Jira didn’t answer, so I can’t check new tickets in Jira project MOCK.",
+        ),
+        (
+            page,
+            NoAnswer("Confluence didn’t answer, so nothing ran."),
+            "no_answer",
+            "Confluence didn’t answer, so I can’t check Confluence page 4821.",
+        ),
+        (
+            space,
+            NoAnswer("Confluence didn’t answer, so nothing ran."),
+            "no_answer",
+            "Confluence didn’t answer, so I can’t check new pages in Confluence space DOCS.",
+        ),
+        (title, NotChecked(title.words), "not_checked", title.words),
+    ]
+    for line, result, outcome, words in said:
+        assert (outcome_of(result), said_before_deploy(line, result)) == (outcome, words)

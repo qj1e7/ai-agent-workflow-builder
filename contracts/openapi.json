@@ -4142,9 +4142,21 @@
         "title": "CheckPartIn",
         "type": "object"
       },
+      "CheckState": {
+        "enum": [
+          "passed",
+          "not_found",
+          "not_added",
+          "not_working",
+          "no_answer",
+          "doesnt_fit",
+          "not_checked"
+        ],
+        "type": "string"
+      },
       "CheckView": {
         "additionalProperties": false,
-        "description": "One line of Checks before deploy (DG14), read against the real system, read only.",
+        "description": "One line of Checks before deploy (DG14), read against the real system, read only. A\nwrite's line says whether the write still fits (ADR 0067, section 7): doesnt_fit waits, and\nnot_checked passes, as passed does.",
         "properties": {
           "setting": {
             "anyOf": [
@@ -4159,15 +4171,8 @@
             "title": "Setting"
           },
           "state": {
-            "enum": [
-              "passed",
-              "not_found",
-              "not_added",
-              "not_working",
-              "no_answer"
-            ],
-            "title": "State",
-            "type": "string"
+            "$ref": "#/components/schemas/CheckState",
+            "description": "passed and not_checked pass. not_found, not_added, not_working, no_answer and doesnt_fit wait, each with its words. A write's line that the system refused the key for is not_working."
           },
           "system": {
             "description": "As the workflow report names it, as Slack.",

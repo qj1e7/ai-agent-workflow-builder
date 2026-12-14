@@ -16,6 +16,7 @@ import pytest
 
 from platform_api.app import create_app
 from platform_api.auth import DEV_PEOPLE
+from platform_api.builder.checks_before_deploy import WriteLines
 from platform_api.builder.deploys import (
     APPROVED_JIRA,
     Deploy,
@@ -450,10 +451,14 @@ class Rules:
 
 
 def deploys_for(
-    db: Database, approvals: DeployApprovals, drafted: DraftedWorkflows, people: People
+    db: Database,
+    approvals: DeployApprovals,
+    drafted: DraftedWorkflows,
+    people: People,
+    writes: WriteLines | None = None,
 ) -> tuple[Deploys, Trials, ApprovalSwitch]:
     trials, switch = Trials(), ApprovalSwitch(db, people)
-    deploys = Deploys(db, approvals, switch, people, trials, Rules(), HeldNow(HELD))
+    deploys = Deploys(db, approvals, switch, people, trials, Rules(), HeldNow(HELD), writes=writes)
     drafted.serve_deploys(deploys)
     return deploys, trials, switch
 

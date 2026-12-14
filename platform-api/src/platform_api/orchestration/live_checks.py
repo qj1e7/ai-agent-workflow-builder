@@ -14,8 +14,10 @@ metadata, a missing project and an account that may create no ticket there don't
 Systems are asked side by side. Each ask has its own time limit, and one more try after a short
 wait when there was no answer. The whole check has one time limit, and a line not answered by
 then is No answer. A Fits reading of Jira from the last 10 minutes answers for any line of the same
-account, project and issue type, across replicas (live_check_store). A Data Center older than 8.4
-is known for a day once its version is read, so its lines say Not checked without asking."""
+account, project and issue type, across replicas (live_check_store), but only with Fits: a line
+it doesn't fit is asked of Jira again, so a field Jira takes now is never refused from memory.
+A Data Center older than 8.4 is known for a day once its version is read, so its lines say Not
+checked without asking."""
 
 import asyncio
 import time
@@ -125,6 +127,7 @@ class NotChecked:
 
 
 type LineResult = Fits | DoesntFit | KeyRefused | NoAnswer | NotChecked
+type Outcome = Literal["fits", "doesnt_fit", "key_refused", "no_answer", "not_checked"]
 type Stop = DoesntFit | KeyRefused | NoAnswer
 STOP_ORDER: Final = (DoesntFit, KeyRefused, NoAnswer)
 """Which result a stopped check gives first: what someone must change, then a key, then an
@@ -148,6 +151,59 @@ class LiveCheck:
                 if isinstance(result, kind):
                     return result
         return None
+
+
+def outcome_of(result: LineResult) -> Outcome:
+    match result:
+        case Fits():
+            return "fits"
+        case DoesntFit():
+            return "doesnt_fit"
+        case KeyRefused():
+            return "key_refused"
+        case NoAnswer():
+            return "no_answer"
+        case NotChecked():
+            return "not_checked"
+
+
+def said_before_deploy(line: WriteLine, result: LineResult) -> str:
+    """A line's result among the checks before deploy (ADR 0067, section 7). Doesn't fit, Key
+    refused and Not checked say what a run's line says. A line that fits says what fits, and No
+    answer says what it couldn't check, since no run is behind it."""
+    match result:
+        case Fits(not_checked=()):
+            return _fits(line)
+        case Fits(not_checked=parts):
+            return words.FITS_BUT.format(fits=_fits(line), parts=words.listed(parts))
+        case NoAnswer():
+            return words.CANT_CHECK.format(system=line.system, what=_what(line))
+        case DoesntFit(words=said) | KeyRefused(words=said) | NotChecked(words=said):
+            return said
+
+
+def _fits(line: WriteLine) -> str:
+    match line:
+        case JiraNewTicket():
+            return words.TICKETS_FIT.format(project=line.project)
+        case ConfluencePage():
+            return words.PAGE_FITS.format(page=line.page_id)
+        case ConfluenceSpace():
+            return words.SPACE_FOUND.format(space=line.space)
+        case NotCheckedLine():
+            return line.words
+
+
+def _what(line: WriteLine) -> str:
+    match line:
+        case JiraNewTicket():
+            return words.NEW_TICKETS.format(project=line.project)
+        case ConfluencePage():
+            return words.PAGE.format(page=line.page_id)
+        case ConfluenceSpace():
+            return words.NEW_PAGES.format(space=line.space)
+        case NotCheckedLine():
+            return line.system
 
 
 class CreateMetadata(Protocol):
@@ -205,10 +261,13 @@ class LiveChecks:
 
     async def check(self, lines: Sequence[WriteLine], *, fresh: bool = False) -> LiveCheck:
         """Each line's result. `fresh` reuses no reading made before this check began."""
-        asks: dict[Hashable, asyncio.Task[Reading | LineResult]] = {}
+        groups: dict[Hashable, list[Asked]] = {}
         for line in lines:
-            if not isinstance(line, NotCheckedLine) and _key(line) not in asks:
-                asks[_key(line)] = asyncio.create_task(self._asking(line, fresh))
+            if not isinstance(line, NotCheckedLine):
+                groups.setdefault(_key(line), []).append(line)
+        asks = {
+            key: asyncio.create_task(self._asking(group, fresh)) for key, group in groups.items()
+        }
         answers: dict[Hashable, Reading | LineResult] = {}
         if asks:
             done, pending = await asyncio.wait(asks.values(), timeout=self._limits.total_seconds)
@@ -218,16 +277,25 @@ class LiveChecks:
             answers = {key: task.result() for key, task in asks.items() if task in done}
         return LiveCheck(tuple((line, _result(line, answers)) for line in lines))
 
-    def _asking(self, line: Asked, fresh: bool) -> Coroutine[None, None, Reading | LineResult]:
+    def _asking(
+        self, group: Sequence[Asked], fresh: bool
+    ) -> Coroutine[None, None, Reading | LineResult]:
+        """One ask for every line of one key, which are all of one kind."""
+        line = group[0]
         match line:
             case JiraNewTicket():
-                return self._jira(line, fresh)
+                tickets = [each for each in group if isinstance(each, JiraNewTicket)]
+                return self._jira(line, tickets, fresh)
             case ConfluencePage():
                 return self._page(line.page_id)
             case ConfluenceSpace():
                 return self._space(line.space)
 
-    async def _jira(self, line: JiraNewTicket, fresh: bool) -> Reading | LineResult:
+    async def _jira(
+        self, line: JiraNewTicket, judged: Sequence[JiraNewTicket], fresh: bool
+    ) -> Reading | LineResult:
+        """A kept Fits reading answers only while every line of this ask fits it (ADR 0067,
+        sections 3 and 5). One that a line doesn't fit is read again, as a fresh check reads."""
         account = self._writer if line.asks_as == "writer" else await self._system_key()
         if account is None:
             return KeyRefused(words.KEY_REFUSED.format(system="Jira"))
@@ -242,8 +310,11 @@ class LiveChecks:
         while True:
             async with self._db.transaction("orchestration") as uow:
                 kept = await self._store.fits(uow, key, since)
-                if kept is not None:
+                if kept is not None and (since == began or _fits_all(judged, kept)):
                     return kept
+                if kept is not None:
+                    since = began
+                    continue
                 lease = await self._store.claim(uow, key, since, uow.now + limits.lease)
             if lease is not None or time.monotonic() >= waited_until:
                 break
@@ -389,6 +460,10 @@ def _kept_result(kept: Kept) -> LineResult:
             return NoAnswer(kept.words)
         case "not_checked":
             return NotChecked(kept.words)
+
+
+def _fits_all(lines: Sequence[JiraNewTicket], screen: Screen) -> bool:
+    return all(isinstance(_judged(line, screen), Fits) for line in lines)
 
 
 def _judged(line: JiraNewTicket, screen: Screen) -> LineResult:

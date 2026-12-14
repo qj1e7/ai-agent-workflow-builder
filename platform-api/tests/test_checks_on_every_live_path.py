@@ -17,8 +17,9 @@ import pytest
 from platform_api.builder.deploys import HeldNow, SystemPlace, again_of
 from platform_api.db import json
 from tests.fake_n8n import FakeN8n
+from tests.held_connections import tracked
 from tests.test_builder_lifecycle import Lab
-from tests.test_checks_before_deploy import FakePlaces
+from tests.test_checks_before_deploy import UNFIT, FakePlaces, unfit
 from tests.test_drafted_workflows import HELD
 from tests.test_n8n_builder import N8nLab, lab
 from tests.test_n8n_lifecycle import made, move
@@ -263,3 +264,135 @@ async def test_pause_needs_no_check(checked: Checked):
 
     assert paused.status_code == 200, paused.text
     assert live_now(c, workflow_id) is None
+
+
+# ADR 0067, section 7: each way to live waits while a write of the version it would put live no
+# longer fits, with the line's words. It asks the live check before it takes the workflow's lock
+# or a connection (#495): `unfit` fails a test whose check is asked while one is held.
+
+
+async def test_deploy_to_live_again_waits_while_a_write_doesn_t_fit(checked: Checked):
+    c = checked
+    use_case_id, _ = await off_for_jira(c.v, c.held)
+    asked = unfit(c.places)
+
+    with tracked():
+        shown = (await again(c.v, use_case_id)).json()
+        pressed = await again(c.v, use_case_id, method="POST")
+
+    assert (shown["can_deploy"], shown["why_not_deploy"]) == (False, UNFIT.words)
+    assert (pressed.status_code, pressed.json()["detail"]) == (409, UNFIT.words)
+    assert len(asked.asked) == 2, "the page and the press each asked"
+
+
+async def test_put_back_waits_while_a_write_doesn_t_fit(checked: Checked):
+    c = checked
+    use_case_id, workflow_id = await drifted(c.v)
+    asked = unfit(c.places)
+
+    with tracked():
+        answer = await put_back(c.v, use_case_id)
+
+    assert (answer.status_code, answer.json()["detail"]) == (409, UNFIT.words)
+    assert live_now(c, workflow_id) is None
+    assert asked.asked
+
+
+async def test_put_back_off_for_a_moved_system_names_the_write_deploy_again_waits_for(
+    checked: Checked,
+):
+    c = checked
+    use_case_id, _ = await off_for_jira(c.v, c.held)
+    unfit(c.places)
+
+    with tracked():
+        put = await put_back(c.v, use_case_id)
+
+    assert (put.status_code, put.json()["detail"]) == (
+        409,
+        f"Jira’s address or account changed. {UNFIT.words}",
+    )
+
+
+async def test_roll_back_waits_while_a_write_of_the_version_it_names_doesn_t_fit(
+    checked: Checked,
+):
+    c = checked
+    use_case_id, workflow_id = await made(c.v.own, on=True)
+    await monday_at_nine(c.v, use_case_id, 1)
+    live = live_now(c, workflow_id)
+    asked = unfit(c.places)
+
+    with tracked():
+        rolled = await c.v.rollback("carol", use_case_id, 1, in_use=2)
+
+    assert (rolled.status_code, rolled.json()["detail"]) == (409, UNFIT.words)
+    assert live_now(c, workflow_id) == live
+    assert len(asked.asked) == 1, "the version in use and the one it names, in one ask"
+
+
+async def test_undo_waits_while_a_write_doesn_t_fit(checked: Checked):
+    c = checked
+    use_case_id, workflow_id = await made(c.v.own, on=True)
+    await monday_at_nine(c.v, use_case_id, 1)
+    live = live_now(c, workflow_id)
+    unfit(c.places)
+
+    path = f"/api/v1/use-cases/{use_case_id}/versions/2/undo"
+    with tracked():
+        undone = await c.v.call("carol", "POST", path, {"via": "page"})
+
+    assert (undone.status_code, undone.json()["detail"]) == (409, UNFIT.words)
+    assert live_now(c, workflow_id) == live
+
+
+async def test_save_schedule_waits_while_a_write_doesn_t_fit(checked: Checked):
+    c = checked
+    use_case_id, workflow_id = await made(c.v.own, on=True)
+    live = live_now(c, workflow_id)
+    unfit(c.places)
+
+    path = f"/api/v1/use-cases/{use_case_id}/schedule"
+    body = {"day": "monday", "at": "09:00", "expected_version": 1}
+    with tracked():
+        saved = await c.v.call("carol", "PUT", path, body)
+
+    assert (saved.status_code, saved.json()["detail"]) == (409, UNFIT.words)
+    assert live_now(c, workflow_id) == live
+
+
+async def test_resume_waits_while_a_write_doesn_t_fit(checked: Checked):
+    c = checked
+    use_case_id, workflow_id = await made(c.v.own, on=True)
+    assert (await move(c.v.own, "pause", use_case_id)).status_code == 200
+    unfit(c.places)
+
+    with tracked():
+        resumed = await move(c.v.own, "resume", use_case_id)
+
+    assert (resumed.status_code, resumed.json()["detail"]) == (409, UNFIT.words)
+    assert live_now(c, workflow_id) is None
+
+
+async def test_restore_waits_while_a_write_doesn_t_fit(checked: Checked):
+    c = checked
+    use_case_id, _ = await made(c.v.own, on=True)
+    assert (await move(c.v.own, "delete", use_case_id)).status_code == 200
+    unfit(c.places)
+
+    with tracked():
+        restored = await move(c.v.own, "restore", use_case_id)
+
+    assert (restored.status_code, restored.json()["detail"]) == (409, UNFIT.words)
+
+
+async def test_pause_asks_nothing_about_writes(checked: Checked):
+    c = checked
+    use_case_id, _ = await made(c.v.own, on=True)
+    asked = unfit(c.places)
+
+    with tracked():
+        paused = await move(c.v.own, "pause", use_case_id)
+
+    assert paused.status_code == 200, paused.text
+    assert asked.asked == []
