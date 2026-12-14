@@ -374,3 +374,27 @@ async def test_the_check_is_never_asked_while_a_connection_is_held(w: Wait, live
     with tracked():
         async with w.h.db.transaction("orchestration"):
             assert HELD.get() == 1
+
+
+def test_the_platform_always_wires_the_check_into_the_yes():
+    """An unwired check lets a yes through unchecked, so the platform's one composition root must
+    bind it to the orchestrator unconditionally (#507 safety review, finding 2)."""
+    import ast
+    from pathlib import Path
+
+    import platform_api.wiring as wiring
+
+    tree = ast.parse(Path(wiring.__file__).read_text(encoding="utf-8"))
+    build = next(
+        node
+        for node in ast.walk(tree)
+        if isinstance(node, ast.AsyncFunctionDef) and node.name == "build"
+    )
+    bound = [
+        statement
+        for statement in build.body
+        if isinstance(statement, ast.Expr)
+        and isinstance(statement.value, ast.Call)
+        and ast.unparse(statement.value.func) == "orchestrator.check_writes_with"
+    ]
+    assert bound, "build() must call orchestrator.check_writes_with at its top level"
