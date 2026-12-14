@@ -9,6 +9,9 @@ import { devContext, shot } from './support/ui'
 /**
  * The live check's stops on the run page and the approval page (ADR 0067, sections 3, 5 and 6). The practice Jira's create screen is
  * changed through its dev route, so a live workflow's ticket no longer fits, and each test puts it right again.
+ *
+ * A run's start reuses a Fits reading of the same Jira project for 10 minutes (ADR 0067, section 5), and earlier specs keep one, so a
+ * change to the practice Jira is read fresh first, by the daily check's dev route (it only reads). An Approver's yes always reads fresh.
  */
 
 const AGENTS = [{ card_id: 'crd_version_checker', values: { 'GitHub repository': 'langchain-ai/langgraph', 'Jira project': 'MOCK' } }]
@@ -22,6 +25,9 @@ async function liveWorkflow(backend: Backend, label: string): Promise<string> {
 const makeRequired = (backend: Backend) => backend.post('alice', '/api/v1/dev/practice-jira/fields', { change: 'required', project: 'MOCK', issue_type: 'Task', field: FIELD }, undefined, [204])
 const putRight = (backend: Backend) => backend.post('alice', '/api/v1/dev/practice-jira/fields', { change: 'reset' }, undefined, [204])
 const answering = (backend: Backend, on: boolean) => backend.post('alice', '/api/v1/dev/practice-jira/answering', { answering: on })
+const readFresh = (backend: Backend, useCaseId: string) => backend.post('alice', `/api/v1/dev/live-check/${useCaseId}/now`, undefined, undefined, [204])
+/** As long as the Home spec waits for a run the live check stops. */
+const STOPS_WITHIN = 150_000
 
 test.describe('Live check stops', () => {
   test.beforeAll(async ({ baseURL }) => {
@@ -40,8 +46,9 @@ test.describe('Live check stops', () => {
   test('LIVE-run: a run stopped for a missing field says so, ran nothing, and offers Start again quietly with no Fix it for me', async ({ browser, backend }, info) => {
     const id = await liveWorkflow(backend, 'field')
     await makeRequired(backend)
+    await readFresh(backend, id)
     const runId = await backend.checkNow('alice', id)
-    await backend.waitForState(runId, ['failed'])
+    await backend.waitForState(runId, ['failed'], STOPS_WITHIN)
     const context = await devContext(browser, 'alice', { reducedMotion: true })
     const page = await context.newPage()
     const watch = watchPage(page)
@@ -62,8 +69,9 @@ test.describe('Live check stops', () => {
   test('LIVE-run-silent: a run stopped because Jira did not answer has Start again as its one main button, and starting again once Jira answers makes a new run', async ({ browser, backend }, info) => {
     const id = await liveWorkflow(backend, 'silent')
     await answering(backend, false)
+    await readFresh(backend, id)
     const runId = await backend.checkNow('alice', id)
-    await backend.waitForState(runId, ['failed'])
+    await backend.waitForState(runId, ['failed'], STOPS_WITHIN)
     const context = await devContext(browser, 'alice', { reducedMotion: true })
     const page = await context.newPage()
     await page.goto(`/runs/${runId}`)
