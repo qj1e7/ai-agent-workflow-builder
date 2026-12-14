@@ -581,7 +581,7 @@ async def its_test_passes(v: Versions, use_case_id: str) -> None:
 
 ON_ITS_WAY = [
     pytest.param(waiting_for_bob, approved_by_bob, "waiting", id="waiting for an Approver"),
-    pytest.param(moved_while_its_test_runs, its_test_passes, "moved", id="moved, its test running"),
+    pytest.param(moved_while_its_test_runs, its_test_passes, "moved", id="moved, its checkning"),
 ]
 
 
@@ -796,7 +796,7 @@ async def test_a_version_whose_system_moved_runs_only_as_its_deploy_again_test_u
     assert await facts.version(workflow_id, stored, ran) is None, "no live start"
     testing = await facts.version(workflow_id, stored, replace(ran, test_run=going.test_run_id))
     assert testing is not None and testing.deployed is None and testing.trial is not None
-    assert counted_for(testing, test=True) is testing, "its test run only"
+    assert counted_for(testing, test=True) is testing, "its check only"
 
     await its_test_passes(v, use_case_id)
     await v.own.planner.work()
@@ -1384,7 +1384,7 @@ async def test_a_change_s_deploy_that_ends_without_going_live_puts_the_version_i
     assert isinstance(await next_call(calls, FIRST), Answer), "it reads on"
     executions.calling[str(FIRST)] = "Ask an Approver"
     await calls.call(NodeCall(FIRST, "Ask an Approver", AskCall(resume_url("31"))))
-    assert await state_of(v, live) == "succeeded", "a test run's ask is its stop, as passed"
+    assert await state_of(v, live) == "succeeded", "a check's ask is its stop, as passed"
     async with v.own.lab.h.db.connection("orchestration") as conn:
         linked = await (
             await conn.execute(
@@ -1868,7 +1868,7 @@ async def test_a_record_whose_run_ended_never_counts_again_and_a_new_press_makes
     assert (second["run_id"], second["ended_at"]) == (again, None)
 
 
-@pytest.mark.parametrize("how", ["never moved", "ended before its test run", "failed to move"])
+@pytest.mark.parametrize("how", ["never moved", "ended before its check", "failed to move"])
 async def test_a_draft_no_deploy_tested_makes_no_run(v: Versions, how: str):
     """Test 5. A draft no deploy has moved, or whose deploy ended before its test run."""
     if how == "never moved":
@@ -1877,7 +1877,7 @@ async def test_a_draft_no_deploy_tested_makes_no_run(v: Versions, how: str):
         use_case_id, words = created.json()["use_case_id"], NOT_DEPLOYED_YET
     else:
         use_case_id, _ = await a_failed_draft(v)
-        changed = "test_run_id = NULL" if how == "ended before its test run" else "state = 'failed'"
+        changed = "test_run_id = NULL" if how == "ended before its check" else "state = 'failed'"
         async with v.own.lab.h.db.transaction("builder") as uow:
             await uow.conn.execute(
                 sql.SQL("UPDATE builder.deploys SET {} WHERE use_case_id = %s").format(
@@ -2000,6 +2000,6 @@ async def test_a_passing_draft_test_run_puts_nothing_live_and_the_draft_stays_a_
         assert await records_counted_for(conn, b.workflow_id, b.version) == []
     view = await v.view(b.use_case_id)
     assert (view["state"], view["test_run_refused"]) == ("draft", None)
-    assert view["test_run_passed"] == "Test run passed. Deploy to live puts it live.", (
+    assert view["test_run_passed"] == "Check passed. Deploy to live puts it live.", (
         "the page says a pass puts nothing live"
     )

@@ -207,9 +207,9 @@ async def test_a_block_that_calls_a_practice_address_only_the_sandbox_reaches_st
     assert (line.state, line.setting) == ("not_found", None)
     assert line.words == (
         "“HTTP Request” calls mock-github, a practice address that live runs can’t reach. Change "
-        "it to the real address through a sandbox copy."
+        "it to the real address with Open in n8n."
     )
-    assert line.words.count("sandbox") == 1, "W9a's open point 6: it said sandbox twice"
+    assert line.words.count("n8n") == 1, "W9a's open point 6: it said n8n twice"
     assert checks_wait(checks) == "Fix 1 check first"
 
     real = calling("https://api.github.com/repos/langchain-ai/langgraph/releases")
@@ -221,12 +221,12 @@ async def test_a_block_that_calls_a_practice_address_only_the_sandbox_reaches_st
     ]
     assert unsure.state == "no_answer"
     assert unsure.words == (
-        "The sandbox didn’t answer, so I can’t check that “HTTP Request” calls a real address."
+        "n8n didn’t answer, so I can’t check that “HTTP Request” calls a real address."
     )
 
 
 SANDBOX_WAITS = (
-    "The sandbox didn’t answer, so I can’t tell a practice address from a real one, and Deploy "
+    "n8n didn’t answer, so I can’t tell a practice address from a real one, and Deploy "
     "to live waits until I can."
 )
 

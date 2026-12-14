@@ -44,6 +44,11 @@ PLUMBING = ("Tell flow",)
 """Internal names a person never meets (W16d). Matched in any case. A Tell's run line says
 "Teams isn’t connected" instead."""
 
+LEGACY = "legacy_words.py"
+"""The one module that keeps the old words saved notes and rows still hold, so code can read them
+back (ADR 0066 changes what is written, never what is already saved). Nothing says them to a
+person."""
+
 NOT_OURS: dict[str, set[str]] = {"practice_jira/http.py": {"Summary"}}
 """Words a module says because another system does. The practice Jira copies Jira's REST answers,
 and "Summary" is the name of Jira's own field there, in the error it gives for a long one. The
@@ -140,7 +145,7 @@ def what_the_package_says() -> dict[str, set[str]]:
     files = [
         p
         for p in PACKAGE.rglob("*")
-        if p.suffix in (".py", ".json") and "migrations" not in p.parts
+        if p.suffix in (".py", ".json") and "migrations" not in p.parts and p.name != LEGACY
     ]
     assert len(files) > 100
     said: dict[str, set[str]] = {}

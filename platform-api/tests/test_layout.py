@@ -329,8 +329,8 @@ def test_the_release_check_may_tell_slack_with_the_platform_s_key_and_needs_no_y
         ("note", not_run_in_tests("Tell Slack")),
     )
     assert checked.document["pinData"] == {
-        "Tell Slack": [{"json": {"skipped": "Tell Slack skipped in the test run."}}]
-    }, "n8n uses the pinned output in a run by hand, a test run, and ignores it in every other run"
+        "Tell Slack": [{"json": {"skipped": "Tell Slack skipped in the check."}}]
+    }, "n8n uses the pinned output in a run by hand, a check, and ignores it in every other run"
     assert unpinned_for_tests(checked.document) == []
     del checked.document["pinData"]
     assert unpinned_for_tests(checked.document) == ["Tell Slack"]
@@ -408,7 +408,7 @@ def test_set_up_puts_right_each_setting_and_adds_the_start_beside_the_schedule()
     assert fixed.fixed == (
         "sends its failures to the platform’s error workflow",
         "runs it on Singapore time",
-        "keeps its test runs",
+        "keeps its checks",
         "saves its progress",
         ADDS_START,
     )

@@ -336,7 +336,7 @@ async def test_with_approval_off_one_press_takes_the_fix_live_in_the_presser_s_n
     assert pressed.status_code == 202, pressed.text
     assert pressed.json()["approval_id"] is None
     await fix_lab.work()
-    assert fix_lab.tries.done == ["test run"], "it goes at once, and waits for its test run"
+    assert fix_lab.tries.done == ["check"], "it goes at once, and waits for its check"
     fix_lab.trials.answer = Passed()
     await fix_lab.work()
 

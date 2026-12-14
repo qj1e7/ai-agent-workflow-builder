@@ -163,6 +163,7 @@ from platform_api.builder.workflow_report import (
     workflow_report,
 )
 from platform_api.db import Connection, Database, UnitOfWork, hold_workflow, json
+from platform_api.legacy_words import BUILT_IN_N8N_BEFORE
 from platform_api.orchestration import (
     CONFLUENCE_PAGE,
     DECLINE_REASONS,
@@ -331,7 +332,7 @@ FROM_NOTHING: Final = WorkflowPlan(
 )
 """The smallest plan n8n holds, one Manual Trigger, which a person builds on in the sandbox n8n,
 or replaces (ADR 0058, point 6)."""
-OPEN_IN_N8N: Final = "Open in n8n's editor, with practice keys only."
+OPEN_IN_N8N: Final = "Open in n8n, with practice keys only."
 DISCARDED: Final = "It was discarded."
 DISCARDED_NOT_SET_UP: Final = "It was discarded, so nothing went live."
 DISCARDABLE: Final[frozenset[DraftedState]] = frozenset({"draft", "waiting", "declined"})
@@ -503,7 +504,11 @@ class Kept:
 
 
 def _maker(made_by: str, words: str) -> Maker:
-    return "person" if made_by == "n8n" and words == BUILT_IN_SANDBOX else "drafter"
+    return (
+        "person"
+        if made_by == "n8n" and words in (BUILT_IN_SANDBOX, BUILT_IN_N8N_BEFORE)
+        else "drafter"
+    )
 
 
 async def made_of(conn: Connection, use_case_id: str) -> Maker | None:

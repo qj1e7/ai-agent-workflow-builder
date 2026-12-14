@@ -33,10 +33,10 @@ __all__ = ["lab"]
 GONE = "GitHub repository langchain-ai/langgraph not found."
 PRACTICE = (
     "“Get practice releases” calls mock-github, a practice address that live runs can’t reach. "
-    "Change it to the real address through a sandbox copy."
+    "Change it to the real address with Open in n8n."
 )
 AS_IT_IS = "It can’t go live again as it is."
-AGAIN_GONE = f"{AS_IT_IS} {GONE} Change it through a sandbox copy, then deploy the change to live."
+AGAIN_GONE = f"{AS_IT_IS} {GONE} Change it with Open in n8n, then deploy the change to live."
 AGAIN_PRACTICE = f"{AS_IT_IS} {PRACTICE} Then deploy the change to live."
 """Deploy to live again's refusal (walk 7, minor 2): only a change clears a place not found or a
 practice address, so it says why, then that way back, naming the sandbox once."""
@@ -131,7 +131,7 @@ async def test_deploy_to_live_again_never_asks_an_approver_for_a_version_calling
     assert (shown["can_deploy"], shown["why_not_deploy"]) == (False, AGAIN_PRACTICE)
     assert shown["through_sandbox"] is True, "Home's button names the way back (item 2)"
     assert (pressed.status_code, pressed.json()["detail"]) == (409, AGAIN_PRACTICE)
-    assert AGAIN_PRACTICE.count("sandbox") == 1
+    assert AGAIN_PRACTICE.count("n8n") == 1
     assert await c.v.own.planner.approvals.latest(again_of(use_case_id)) is None
 
 

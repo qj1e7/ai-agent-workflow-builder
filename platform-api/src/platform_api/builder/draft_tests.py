@@ -31,6 +31,7 @@ from platform_api.builder.deploys import (
 )
 from platform_api.builder.lifecycle import Draft, lifecycle_of
 from platform_api.db import Connection, Database, hold_workflow, json
+from platform_api.legacy_words import DRAFT_CHECK_PASSED_BEFORE
 from platform_api.orchestration import ApprovalOff, SettingsCheck
 from platform_api.shared import UserId, new_id
 
@@ -55,7 +56,7 @@ TEST_GOING: Final = "A check is already going."
 DEPLOY_TESTING: Final = "Deploy to live is testing it now."
 
 PASSED: Final = "Its check passed."
-TEST_RUN_PASSED: Final = "check passed. Deploy to live puts it live."
+TEST_RUN_PASSED: Final = "Check passed. Deploy to live puts it live."
 """What the draft's page says once its newest test run, after its deploy's test run failed,
 passed. A pass puts nothing live (ADR 0061, amended 6 Dec 2026)."""
 STOPPED: Final = "Its check stopped."
@@ -138,7 +139,11 @@ class DraftTests:
                     {"use_case": use_case_id},
                 )
             ).fetchone()
-        return TEST_RUN_PASSED if row is not None and row["ended_why"] == PASSED else None
+        return (
+            TEST_RUN_PASSED
+            if row is not None and row["ended_why"] in (PASSED, DRAFT_CHECK_PASSED_BEFORE)
+            else None
+        )
 
     async def press(
         self, use_case_id: str, by: UserId, n8n_version_id: str | None, pins: str | None
