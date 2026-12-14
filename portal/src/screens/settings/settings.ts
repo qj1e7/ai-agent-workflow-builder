@@ -1,4 +1,5 @@
 import { ApiError } from '../../api/client'
+import { canChangeSettings } from '../../api/me'
 import { errorWords } from '../../api/errors'
 import type { SessionKind } from '../../api/session'
 import type {
@@ -201,9 +202,7 @@ export function canChangeN8nAccess(person: Pick<PersonOut, 'operator' | 'approve
 }
 
 /** Settings are an Admin's (ADR 0069, section 2). Operators and Approvers read them only. */
-export function canChangeSettings(me: Me | undefined): boolean {
-  return me?.roles.includes('admin') ?? false
-}
+export { canChangeSettings }
 
 export function keyHint(hint: string): string {
   return hint.slice(-2)

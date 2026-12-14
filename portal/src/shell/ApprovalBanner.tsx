@@ -1,5 +1,5 @@
 import type { ReactNode } from 'react'
-import { isAdmin } from '../api/me'
+import { canChangeSettings } from '../api/me'
 import { ME_REFRESH_MS, useMe } from '../api/queries'
 import { useApprovalSwitchReady } from '../api/settingsQueries'
 import type { ApprovalSwitchChange } from '../api/types'
@@ -36,7 +36,7 @@ export function ApprovalBanner({ now }: { now: Date }) {
       <span>
         <b>Approval is off.</b> Workflows go live without an Approver. {turnedOffWords(off, when)}
       </span>
-      {isAdmin(me) ? (
+      {canChangeSettings(me) ? (
         <Link className={styles['go']} to="/settings?tab=approval">
           Change it in Settings
         </Link>

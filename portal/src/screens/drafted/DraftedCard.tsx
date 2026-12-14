@@ -2,7 +2,7 @@ import { Fragment, useContext, useEffect, useRef, useState, type ReactNode } fro
 import { useErrorWords } from '../../api/context'
 import { useChangeDrafted, useDiscardDrafted, useDoneInN8n, useDrafted, useEditInN8n, useDeployDrafted, useRefine, useSimulateAgain, useStopInN8n } from '../../api/draftedQueries'
 import { pressOnce, useLatch, whenAnswered } from '../../api/latch'
-import { isOperator } from '../../api/me'
+import { canChangeSettings } from '../../api/me'
 import { useMe, useUseCase } from '../../api/queries'
 import type { DraftedWorkflowView, ExplainFlag, SimulationView, UseCaseState } from '../../api/types'
 import { Button, ButtonLink } from '../../ui/Button'
@@ -485,12 +485,12 @@ function WayOut({ view }: { view: DraftedWorkflowView }) {
   )
 }
 
-/** A stop for a key the platform doesn't hold has one way out for an Operator: add the system. */
+/** A stop for a key the platform doesn't hold has one way out for an Admin, who changes Settings (ADR 0069): add the system. */
 function FlagRow({ flag }: { flag: ExplainFlag }) {
-  const operator = isOperator(useMe().data)
+  const admin = canChangeSettings(useMe().data)
   return (
     <Flag flag={flag}>
-      {flag.rule === 'no_platform_key' && operator ? (
+      {flag.rule === 'no_platform_key' && admin ? (
         <Link className={styles['linkButton']} to={ADD_SYSTEM_PATH}>
           Add it in Settings, Systems
         </Link>

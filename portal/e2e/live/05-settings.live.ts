@@ -69,7 +69,9 @@ test('an Admin adds a person, asks for them as an Approver, and a second Admin c
     await openSettings(bobPage, 'people')
     await personRow(bobPage, email).getByRole('button', { name: `Confirm ${name} as an Approver` }).click()
     await expect(bobPage.locator('#people-notice')).toContainText(`${name} is now an Approver.`)
-    await expect(personRow(bobPage, email).getByText('Operator and Approver', { exact: true })).toBeVisible()
+    // Bob is an Admin, so he sees the roles as boxes he can change (ADR 0069).
+    await expect(roleBox(bobPage, 'Operator', name)).toBeChecked()
+    await expect(roleBox(bobPage, 'Approver', name)).toBeChecked()
     await shot(bobPage, info, 'p10-03-confirmed')
     await bob.close()
     expect((await api.person(email))?.approver).toBe(true)
@@ -159,7 +161,7 @@ test('an Operator who is not an Admin sees every tab read-only', async ({ browse
   await carol.close()
 })
 
-const REMOVE_BOB = 'Remove Bob as an Approver? Another Approver has to confirm before they can approve again.'
+const REMOVE_BOB = 'Remove Bob as an Approver? It ends now. Making them an Approver again needs a second Admin.'
 
 /** Records each request that would change Bob's Approver role, by method. */
 function bobApproverRequests(page: Page): string[] {
@@ -212,7 +214,7 @@ test('removing an Approver when only two are left explains the rule and changes 
   expect(sent).toEqual(['DELETE'])
 })
 
-test('an Operator connects the mock model, and only the key’s last two characters ever show', async ({ page }, info) => {
+test('an Admin connects the mock model, and only the key’s last two characters ever show', async ({ page }, info) => {
   const before = await api.model()
   const key = `live-${Date.now().toString(36)}-not-a-real-key-zq`
   try {

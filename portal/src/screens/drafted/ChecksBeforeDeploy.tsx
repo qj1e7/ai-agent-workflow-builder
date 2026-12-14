@@ -1,6 +1,6 @@
 import { useQueryClient } from '@tanstack/react-query'
 import { useState, type ReactNode } from 'react'
-import { isAdmin } from '../../api/me'
+import { canChangeSettings } from '../../api/me'
 import { useMe } from '../../api/queries'
 import type { CheckView, DraftedWorkflowView } from '../../api/types'
 import { Button } from '../../ui/Button'
@@ -115,7 +115,7 @@ function CheckRow({ view, check, admin, notFound }: { view: DraftedWorkflowView 
  * change's button to its sandbox copy, drawn on the line itself.
  */
 export function CheckLines({ checks, view, notFound = null }: { checks: readonly CheckView[]; view?: DraftedWorkflowView; notFound?: ReactNode }) {
-  const admin = isAdmin(useMe().data)
+  const admin = canChangeSettings(useMe().data)
   if (checks.length === 0) return null
   return (
     <div className={styles['checks']}>
