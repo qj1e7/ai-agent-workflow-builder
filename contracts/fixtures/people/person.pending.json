@@ -4,6 +4,7 @@
   "email": "per_01JD4VE@example.test",
   "operator": true,
   "approver": false,
+  "admin": false,
   "pending_approver": {
     "confirmation_id": "cfm_01JD4VE",
     "asked_by": "alice",

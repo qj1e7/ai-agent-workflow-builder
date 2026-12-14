@@ -5,14 +5,16 @@
       "display": "Alice",
       "roles": [
         "operator",
-        "approver"
+        "approver",
+        "admin"
       ]
     },
     {
       "id": "bob",
       "display": "Bob",
       "roles": [
-        "approver"
+        "approver",
+        "admin"
       ]
     },
     {

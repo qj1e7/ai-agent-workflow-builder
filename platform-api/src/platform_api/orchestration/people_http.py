@@ -62,6 +62,10 @@ class PersonOut(WireModel):
     email: str
     operator: bool
     approver: bool
+    admin: bool = Field(
+        description="Whether this person holds the Admin role (ADR 0069). For now it changes "
+        "nothing they may do: Operators still change Settings."
+    )
     pending_approver: PendingApproverOut | None = Field(
         description="Set while another Approver has still to confirm this person as an Approver."
     )
@@ -215,6 +219,7 @@ def person_out(row: PersonRow, account: N8nAccountState) -> PersonOut:
         email=p.email,
         operator=p.is_operator,
         approver=p.is_approver,
+        admin=p.is_admin,
         pending_approver=(
             PendingApproverOut(
                 confirmation_id=row.pending.id,

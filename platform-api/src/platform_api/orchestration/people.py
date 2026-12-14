@@ -1,6 +1,6 @@
 """People and their roles (ADR 0029). The rules are pure; the store applies them under a lock."""
 
-from collections.abc import Callable, Iterable, Sequence
+from collections.abc import Callable, Collection, Iterable, Sequence
 from dataclasses import dataclass, replace
 from datetime import datetime
 from enum import Enum
@@ -10,13 +10,14 @@ from platform_api.shared import Principal, Role, SeedPerson, UserId, may_change_
 DEPLOY = UserId("deploy")
 MIN_OPERATORS = 1
 MIN_APPROVERS = 2
+MIN_ADMINS = 2
 MAX_EMAIL_CHARS = 254
 MAX_DISPLAY_CHARS = 120
 
 
-def roles_from(is_operator: bool, is_approver: bool) -> frozenset[Role]:
-    """The roles that a person's two flags on the People list give them."""
-    flags = ((Role.OPERATOR, is_operator), (Role.APPROVER, is_approver))
+def roles_from(is_operator: bool, is_approver: bool, is_admin: bool = False) -> frozenset[Role]:
+    """The roles that a person's flags on the People list give them."""
+    flags = ((Role.OPERATOR, is_operator), (Role.APPROVER, is_approver), (Role.ADMIN, is_admin))
     return frozenset(role for role, on in flags if on)
 
 
@@ -34,6 +35,7 @@ class Person:
     removed_at: datetime | None = None
     n8n_access: bool = False
     """Only an Operator who is no Approver holds it (ENGINE-PLAN 2.9)."""
+    is_admin: bool = False
 
     @property
     def on_list(self) -> bool:
@@ -41,7 +43,7 @@ class Person:
 
     @property
     def roles(self) -> frozenset[Role]:
-        return roles_from(self.is_operator, self.is_approver)
+        return roles_from(self.is_operator, self.is_approver, self.is_admin)
 
     @property
     def principal(self) -> Principal:
@@ -56,6 +58,7 @@ class PeopleRefusal(Enum):
     OWN_OPERATOR_ROLE = "own_operator_role"
     LAST_OPERATOR = "last_operator"
     TWO_APPROVERS = "two_approvers"
+    TWO_ADMINS = "two_admins"
     ALREADY_AN_APPROVER = "already_an_approver"
     ALREADY_ASKED = "already_asked"
     CONFIRMATION_WAITING = "confirmation_waiting"
@@ -73,6 +76,7 @@ REFUSAL_MESSAGES: dict[PeopleRefusal, str] = {
     PeopleRefusal.TWO_APPROVERS: (
         "At least two people must stay Approvers, so nobody approves their own work."
     ),
+    PeopleRefusal.TWO_ADMINS: "At least two people must stay Admins.",
     PeopleRefusal.ALREADY_AN_APPROVER: "This person is already an Approver.",
     PeopleRefusal.ALREADY_ASKED: "An Approver has already been asked to confirm this person.",
     PeopleRefusal.CONFIRMATION_WAITING: (
@@ -108,6 +112,13 @@ class Added:
     ask_approver: bool
 
 
+@dataclass(frozen=True)
+class MadeAdmins:
+    people: list[Person]
+    """Each to write: already on the list, back on it under its old id, or new."""
+    summary: str
+
+
 def on_list(people: Iterable[Person]) -> list[Person]:
     return [p for p in people if p.on_list]
 
@@ -118,6 +129,10 @@ def operators(people: Iterable[Person]) -> list[Person]:
 
 def approvers(people: Iterable[Person]) -> list[Person]:
     return [p for p in on_list(people) if p.is_approver]
+
+
+def admins(people: Iterable[Person]) -> list[Person]:
+    return [p for p in on_list(people) if p.is_admin]
 
 
 def valid_email(email: str) -> bool:
@@ -143,14 +158,23 @@ def _an_operator(actor: Person) -> Refused | None:
     return None
 
 
-def _role_words(operator: bool, approver: bool) -> str:
-    match (operator, approver):
-        case (True, True):
-            return "Operator and Approver"
-        case (True, False):
-            return "Operator"
-        case _:
-            return "Approver"
+ROLE_NAMES: dict[Role, str] = {
+    Role.OPERATOR: "Operator",
+    Role.APPROVER: "Approver",
+    Role.ADMIN: "Admin",
+}
+
+
+def role_words(roles: Collection[Role]) -> str:
+    """A mix of roles in one order, such as "Operator, Approver and Admin"."""
+    return _listed([ROLE_NAMES[role] for role in Role if role in roles])
+
+
+def _listed(words: Sequence[str]) -> str:
+    """Words as a sentence lists them: "a", "a and b", "a, b and c"."""
+    if not words:
+        return ""
+    return " and ".join(filter(None, [", ".join(words[:-1]), words[-1]]))
 
 
 def add_person(
@@ -175,7 +199,7 @@ def add_person(
     if existing is not None and existing.on_list:
         return Refused(PeopleRefusal.ALREADY_ON_THE_LIST)
     if existing is not None:
-        person = _restored(existing, email, display, operator, actor, now)
+        person = _restored(existing, email, display, operator, actor.id, now)
     else:
         person = Person(
             id=new_person_id(),
@@ -200,7 +224,7 @@ def add_person(
 
 
 def _restored(
-    removed: Person, email: str, display: str, operator: bool, actor: Person, now: datetime
+    removed: Person, email: str, display: str, operator: bool, by: UserId, now: datetime
 ) -> Person:
     """A removed person back on the list under the same id, unbound, so they sign in afresh."""
     return replace(
@@ -209,7 +233,8 @@ def _restored(
         display=display,
         is_operator=operator,
         is_approver=False,
-        added_by=actor.id,
+        is_admin=False,
+        added_by=by,
         added_at=now,
         entra_oid=None,
         bound_at=None,
@@ -235,7 +260,7 @@ def set_operator(
         return Changed(person, None)
     if len(operators(people)) - 1 < MIN_OPERATORS:
         return Refused(PeopleRefusal.LAST_OPERATOR)
-    if not person.is_approver:
+    if not person.roles - {Role.OPERATOR}:
         return Refused(PeopleRefusal.NO_ROLE)
     return Changed(
         replace(person, is_operator=False, n8n_access=False),
@@ -271,7 +296,7 @@ def remove_approver(
         return Changed(person, None)
     if len(approvers(people)) - 1 < MIN_APPROVERS:
         return Refused(PeopleRefusal.TWO_APPROVERS)
-    if not person.is_operator:
+    if not person.roles - {Role.APPROVER}:
         return Refused(PeopleRefusal.NO_ROLE)
     return Changed(
         replace(person, is_approver=False),
@@ -313,6 +338,8 @@ def remove_person(
         return Refused(PeopleRefusal.LAST_OPERATOR)
     if person.is_approver and len(approvers(people)) - 1 < MIN_APPROVERS:
         return Refused(PeopleRefusal.TWO_APPROVERS)
+    if person.is_admin and len(admins(people)) - 1 < MIN_ADMINS:
+        return Refused(PeopleRefusal.TWO_ADMINS)
     return Changed(
         _removed(person, now), f"{actor.display} removed {person.display} from the list."
     )
@@ -332,6 +359,7 @@ def _removed(person: Person, now: datetime) -> Person:
         person,
         is_operator=False,
         is_approver=False,
+        is_admin=False,
         n8n_access=False,
         entra_oid=None,
         bound_at=None,
@@ -356,11 +384,66 @@ def seed_people(seed: Iterable[SeedPerson], now: datetime) -> list[Person]:
             display=s.display,
             is_operator=Role.OPERATOR in s.roles,
             is_approver=Role.APPROVER in s.roles,
+            is_admin=Role.ADMIN in s.roles,
             added_by=DEPLOY,
             added_at=now,
         )
         for s in seed
     ]
+
+
+def first_admins(
+    people: Sequence[Person],
+    emails: tuple[str, str],
+    now: datetime,
+    new_person_id: Callable[[], UserId],
+) -> MadeAdmins | None:
+    """FIRST_ADMINS (ADR 0069, section 6): while nobody on the list is an Admin, the two named
+    people become Admins. Someone not on the list is added with that role alone, under their
+    old id when they were removed, as the email stays unique. None once anyone is an Admin, so a
+    later deploy can't hand the role out."""
+    if admins(people):
+        return None
+    made: list[Person] = []
+    added: list[Person] = []
+    for email in (e.strip() for e in emails):
+        existing = next((p for p in people if _same_email(p.email, email)), None)
+        if existing is not None and existing.on_list:
+            made.append(replace(existing, is_admin=True))
+            continue
+        if existing is not None:
+            person = _restored(existing, email, existing.display, False, DEPLOY, now)
+        else:
+            person = Person(
+                id=new_person_id(),
+                email=email,
+                display=display_from_email(email),
+                is_operator=False,
+                is_approver=False,
+                added_by=DEPLOY,
+                added_at=now,
+            )
+        person = replace(person, is_admin=True)
+        made.append(person)
+        added.append(person)
+    return MadeAdmins(made, _made_admins_summary(made, added))
+
+
+def dev_admins(people: Sequence[Person], seed: Iterable[SeedPerson]) -> MadeAdmins | None:
+    """A dev list seeded before the Admin role: the seed's Admins who are on it become Admins,
+    so a local stack still starts. None once anyone is an Admin."""
+    if admins(people):
+        return None
+    ids = {s.id for s in seed if Role.ADMIN in s.roles}
+    made = [replace(p, is_admin=True) for p in on_list(people) if p.id in ids]
+    return MadeAdmins(made, _made_admins_summary(made, [])) if made else None
+
+
+def _made_admins_summary(made: Sequence[Person], added: Sequence[Person]) -> str:
+    named = _listed([f"{p.display} ({p.email})" for p in made])
+    role = "Admins" if len(made) > 1 else "an Admin"
+    also = f", and added {_listed([p.display for p in added])} to the list" if added else ""
+    return f"The deploy made {named} {role}{also}."
 
 
 def first_people(
@@ -395,8 +478,5 @@ def display_from_email(email: str) -> str:
 
 
 def seed_summary(people: Sequence[Person]) -> str:
-    named = [
-        f"{p.display} ({p.email}, {_role_words(p.is_operator, p.is_approver)})" for p in people
-    ]
-    listed = " and ".join(filter(None, [", ".join(named[:-1]), named[-1]])) if named else ""
-    return f"The deploy put {listed} on the list."
+    named = [f"{p.display} ({p.email}, {role_words(p.roles)})" for p in people]
+    return f"The deploy put {_listed(named)} on the list."

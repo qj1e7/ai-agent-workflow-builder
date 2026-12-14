@@ -8,7 +8,7 @@ from typing import Any, Final, Literal
 import httpx
 from fastapi import FastAPI
 
-from platform_api.auth import DEV_PEOPLE, DevAuth, OidcAuth
+from platform_api.auth import DEV_PEOPLE, ConfigError, DevAuth, OidcAuth
 from platform_api.builder import Builder, Home, PlannerFront, TeamRequests, Watchlist
 from platform_api.builder.beside_deploys import NEWER_CAME_FIRST, BesideDeploys, Trying, WentLive
 from platform_api.builder.change_refinements import ChangeRefinements
@@ -944,6 +944,12 @@ def live_checks_for(
     return LiveChecks(db, JiraAccount(writer_id, writer), system_key, confluence.rest)
 
 
+NO_ADMIN = (
+    "Nobody holds the Admin role. Set FIRST_ADMINS to two work emails and start platform-api again."
+)
+"""ADR 0069, section 6: platform-api doesn't start without an Admin."""
+
+
 async def build(settings: Settings) -> Services:
     db = Database(settings.database)
     await db.open()
@@ -962,6 +968,9 @@ async def build(settings: Settings) -> Services:
             await people.seed_dev(DEV_PEOPLE)
         case OidcAuth():
             await people.seed_first(settings.first_people)
+    await people.seed_admins(settings.first_admins)
+    if not await people.has_admin():
+        raise ConfigError(NO_ADMIN)
     jira_client = httpx.AsyncClient(timeout=JIRA_TIMEOUT_SECONDS, follow_redirects=False)
     jira, practice_jira = jira_for(settings, db, jira_client)
     site = jira_site(settings.jira.base_url)

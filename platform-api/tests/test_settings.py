@@ -10,6 +10,7 @@ from platform_api.settings import (
     LangfuseSettings,
     SimulationSettings,
     bootstrap_settings_from_env,
+    first_admins_from_env,
     sandbox_editor_off_warning,
     settings_from_env,
 )
@@ -46,6 +47,37 @@ def test_activity_reader_cosmos_moves_the_readers():
 def test_bad_activity_settings_refuse_to_start(env: dict[str, str], reason: str):
     with pytest.raises(ConfigError, match=reason):
         settings_from_env({**LOCAL_ENV, **env})
+
+
+@pytest.mark.parametrize("raw", [None, "", "  ", " , "])
+def test_first_admins_unset_or_blank_names_nobody(raw: str | None):
+    env = {} if raw is None else {"FIRST_ADMINS": raw}
+    assert first_admins_from_env(env) is None
+    assert settings_from_env({**LOCAL_ENV, **env}).first_admins is None
+
+
+def test_first_admins_names_two_people():
+    env = {"FIRST_ADMINS": " Jo.Tan@ncs.example , mei@ncs.example "}
+    assert first_admins_from_env(env) == ("Jo.Tan@ncs.example", "mei@ncs.example")
+    assert settings_from_env({**LOCAL_ENV, **env}).first_admins == (
+        "Jo.Tan@ncs.example",
+        "mei@ncs.example",
+    )
+
+
+@pytest.mark.parametrize(
+    ("raw", "reason"),
+    [
+        pytest.param("jo@ncs.example", "two different people", id="one"),
+        pytest.param("a@ncs.example,b@ncs.example,c@ncs.example", "two different", id="three"),
+        pytest.param("jo@ncs.example,JO@ncs.example", "two different people", id="same twice"),
+        pytest.param("jo@ncs.example,mei", "'mei' in FIRST_ADMINS is not an email", id="no @"),
+        pytest.param("jo@ncs.example,mei@ncs", "is not an email", id="no dot"),
+    ],
+)
+def test_first_admins_that_cannot_work_refuse_to_start(raw: str, reason: str):
+    with pytest.raises(ConfigError, match=reason):
+        settings_from_env({**LOCAL_ENV, "FIRST_ADMINS": raw})
 
 
 def test_teams_stays_the_practice_copy_until_a_webhook_is_set():

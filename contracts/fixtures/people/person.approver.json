@@ -4,6 +4,7 @@
   "email": "per_01JD4VE@example.test",
   "operator": true,
   "approver": true,
+  "admin": false,
   "pending_approver": null,
   "signed_in": false,
   "n8n_access": false,

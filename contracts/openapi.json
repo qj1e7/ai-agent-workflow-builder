@@ -13655,6 +13655,7 @@
           "own_operator_role",
           "last_operator",
           "two_approvers",
+          "two_admins",
           "already_an_approver",
           "already_asked",
           "confirmation_waiting",
@@ -13693,6 +13694,11 @@
           "added_by": {
             "title": "Added By",
             "type": "string"
+          },
+          "admin": {
+            "description": "Whether this person holds the Admin role (ADR 0069). For now it changes nothing they may do: Operators still change Settings.",
+            "title": "Admin",
+            "type": "boolean"
           },
           "approver": {
             "title": "Approver",
@@ -13746,6 +13752,7 @@
           "email",
           "operator",
           "approver",
+          "admin",
           "pending_approver",
           "signed_in",
           "n8n_access",
@@ -16308,7 +16315,8 @@
       "Role": {
         "enum": [
           "operator",
-          "approver"
+          "approver",
+          "admin"
         ],
         "title": "Role",
         "type": "string"
