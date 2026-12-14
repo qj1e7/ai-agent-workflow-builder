@@ -11,13 +11,16 @@ import asyncio
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from datetime import datetime, timedelta
-from typing import Any
+from typing import Any, cast
 
+import httpx
 import psycopg
 import pytest
 
-from platform_api.builder.deploys import Deploy
+from platform_api.builder.deploys import Deploy, HeldNow
 from platform_api.builder.live_check_rows import LiveCheckRows
+from platform_api.builder.n8n_facts import BuilderWorkflowFacts
+from platform_api.db import json as db_json
 from platform_api.monitoring import CanRetry, RunFailedData, explain_failure
 from platform_api.orchestration.live_check_daily import LiveCheckFound
 from platform_api.orchestration.live_check_lines import (
@@ -30,6 +33,7 @@ from platform_api.orchestration.live_check_run_start import RunStartChecks, Star
 from platform_api.orchestration.live_checks import LIMITS, DoesntFit, Fits, LiveCheck
 from platform_api.orchestration.n8n_calls import (
     STILL_CHECKING,
+    Answer,
     ExecutionFacts,
     Publisher,
     RanVersion,
@@ -40,6 +44,7 @@ from platform_api.orchestration.n8n_calls import (
     run_stopped,
 )
 from platform_api.orchestration.n8n_starts import issue_start
+from platform_api.orchestration.people_store import People
 from platform_api.orchestration.runs import (
     Acting,
     Failed,
@@ -54,19 +59,23 @@ from platform_api.orchestration.schedule import Schedule
 from platform_api.orchestration.schedule_store import ScheduleBook
 from platform_api.orchestration.service import Retried
 from platform_api.orchestration.store import Store
+from platform_api.orchestration.teams_setup import FlowPoster
 from platform_api.shared import Principal, Role, RunId, UseCaseId, UserId
+from platform_api.wiring import WithTell
+from tests.conftest import PostgresUrls
 from tests.held_connections import HELD, tracked
 from tests.practice import PracticeKit
 from tests.support import ALICE as ALICE_PRESSES
-from tests.support import BOB, SPEC
+from tests.support import BOB, NOW, SPEC
 from tests.test_home import Lab, lab, workflow
 from tests.test_live_check_daily import Asked, live_record
 from tests.test_live_check_lines import JIRA, block, document, jira_create, locator
 from tests.test_live_checks import OURS, checks, createmeta_calls
-from tests.test_n8n_calls import ALICE, DEPLOYED, RECORD, WORKFLOW, Calls, t
+from tests.test_n8n_calls import ALICE, DEPLOYED, RECORD, RELEASE, WORKFLOW, Calls, t
 from tests.test_n8n_engine import READ_BLOCK, Engine, e
 from tests.test_n8n_wait import READ
-from tests.test_n8n_write import Writes, w
+from tests.test_n8n_write import HERE, Writes, w
+from tests.test_teams_setup import Flow, teams_setup
 
 pytestmark = pytest.mark.anyio
 
@@ -759,3 +768,70 @@ async def test_a_held_record_row_never_stalls_the_start_or_changes_its_result(
         await holder
 
     assert checked.stop == stop, "the check's own result, whatever the row's wait"
+
+
+# Many runs of one workflow start at once, as the load test starts them (#506's full CI).
+
+BURST = 16
+"""Twice the connections each context's pool holds, in the e2e stack as here (`Database`)."""
+
+
+def one_record(postgres: PostgresUrls) -> str:
+    """The deploy record that makes n8n's v1 of the workflow deployed, with its one Jira line,
+    as Deploy to live keeps it."""
+    with psycopg.connect(postgres.owner, autocommit=True) as conn:
+        conn.execute(
+            "INSERT INTO builder.use_cases (use_case_id, owner, created_at, current_version,"
+            " left_out, draft, engine, n8n_workflow_id) VALUES ('uc_burst', 'alice', %s, 1,"
+            " '{}', false, 'own', %s)",
+            (NOW, WORKFLOW),
+        )
+        conn.execute(
+            "INSERT INTO builder.use_case_versions (use_case_id, version, template, name,"
+            " instruction, params, created_at, n8n_version_id, grade, document, digest,"
+            " published_by, published_in) VALUES ('uc_burst', 1, 'agent_cards', 'n', 'i', '{}',"
+            " %s, 'v1', 'can_run', %s, 'digest1', 'alice', 'portal')",
+            (NOW, db_json({"settings": HERE})),
+        )
+        conn.execute(
+            "INSERT INTO builder.deploys (deploy_id, use_case_id, state, pressed_by, pressed_at,"
+            " approval, version, n8n_workflow_id, n8n_version_id, settings, run_digest, systems,"
+            " writes, asks, live_lines) VALUES ('dep_burst', 'uc_burst', 'on', 'alice', %s,"
+            " 'before_adr_0061', 1, %s, 'v1', %s, 'digest1', '[]', '[]', '{}', %s)",
+            (NOW, WORKFLOW, db_json(HERE), db_json(lines_json((OURS,)))),
+        )
+    return "dep_burst"
+
+
+async def test_many_first_calls_at_once_all_finish_without_running_out_of_connections(
+    t: Calls, postgres: PostgresUrls
+):
+    """#506's full CI: k6 starts 30 runs of one workflow at once, and their first calls came
+    together. Each call checks, as it links its run, the version it runs, which reads the
+    systems held now on a connection of its own (`WithTell`, as wiring builds it) while the call
+    holds one of the same pool. With as many calls at once as the pool holds, every connection
+    was held by a call waiting for one more: PoolTimeout after 30 seconds."""
+    one_record(postgres)
+    db = t.h.db
+    kit = PracticeKit(db)
+    setup = teams_setup(db, People(db), FlowPoster(httpx.MockTransport(Flow().handle)))
+    t.workflows.recorded = BuilderWorkflowFacts(
+        db, cast(Any, None), None, (), systems=WithTell(HeldNow({}), setup)
+    )
+    rows = LiveCheckRows(db)
+    t.calls.check_writes_with(RunStartChecks(Asked(checks(db, kit)), rows, db.clock))
+    executions = [str(500 + n) for n in range(BURST)]
+    for execution in executions:
+        t.started(execution)
+        t.n8n.executions[execution] = replace(t.n8n.executions[execution], settings=HERE)
+
+    with tracked():
+        async with asyncio.timeout(10):
+            answers = await asyncio.gather(*(t.call(execution) for execution in executions))
+
+    assert answers == [Answer((RELEASE,))] * BURST
+    assert len(await t.runs()) == BURST
+    assert createmeta_calls(kit) == [
+        "GET /rest/api/2/issue/createmeta/MOCK/issuetypes",
+        "GET /rest/api/2/issue/createmeta/MOCK/issuetypes/3",
+    ], "the checks shared one ask of Jira, by its lease"
