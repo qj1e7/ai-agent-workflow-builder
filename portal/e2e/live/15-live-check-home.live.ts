@@ -11,6 +11,8 @@ import { devContext, OUT, shot } from './support/ui'
 
 const AGENTS = [{ card_id: 'crd_version_checker', values: { 'GitHub repository': 'langchain-ai/langgraph', 'Jira project': 'MOCK' } }]
 const FIELDS = '/api/v1/dev/practice-jira/fields'
+// Runs the daily check of one workflow now and confirms it, so a doesn't-fit reading is a row at once (it only reads).
+const checkTheRow = (useCaseId: string) => `/api/v1/dev/live-check/${useCaseId}/now`
 const NOW_NEEDS = /^Jira project MOCK now needs .+ on new tickets\./
 
 test.describe('a write that no longer fits shows on Home and on the workflow page', () => {
@@ -30,6 +32,8 @@ test.describe('a write that no longer fits shows on Home and on the workflow pag
   test('one Needs you row says it was stopped before anything ran, and the page says the same with no button', async ({ backend, browser }, info) => {
     const made = await backend.send('POST', 'alice', FIELDS, { change: 'required', project: 'MOCK', issue_type: 'Task', field: 'components' })
     expect(made.status, `the practice Jira makes Component required: ${JSON.stringify(made.body)}`).toBe(204)
+    const read = await backend.send('POST', 'alice', checkTheRow(useCaseId))
+    expect(read.status, `the daily check reads and confirms: ${JSON.stringify(read.body)}`).toBe(204)
     const runId = await backend.checkNow('alice', useCaseId)
     await backend.waitForState(runId, ['failed'], 150_000)
 
@@ -50,6 +54,7 @@ test.describe('a write that no longer fits shows on Home and on the workflow pag
     await page.goto(`/workflows/${useCaseId}`)
     const main = page.getByRole('main')
     await expect(main.getByRole('heading', { level: 1, name })).toBeVisible()
+    await expect(main.getByText(/^Last run stopped before anything ran\. /), 'the page says the run was stopped').toHaveCount(1)
     await expect(main.getByText(NOW_NEEDS), 'the page says what no longer fits').toHaveCount(1)
     await expect(main.getByText(/A Jira admin can/), 'and who can fix it').toHaveCount(1)
     await expect(main.getByRole('button', { name: 'Open in n8n' }), 'our block has no button').toHaveCount(0)
@@ -63,12 +68,15 @@ test.describe('a write that no longer fits shows on Home and on the workflow pag
   test('once the field is put back, a new run is checked again and the row goes', async ({ backend, browser }) => {
     const reset = await backend.send('POST', 'alice', FIELDS, { change: 'reset' })
     expect(reset.status).toBe(204)
-    await backend.checkNow('alice', useCaseId)
+    const read = await backend.send('POST', 'alice', checkTheRow(useCaseId))
+    expect(read.status, `the daily check reads again: ${JSON.stringify(read.body)}`).toBe(204)
     const context = await devContext(browser, 'alice')
     const page = await context.newPage()
     await page.goto('/')
     await expect(page.getByRole('heading', { level: 1 })).toBeVisible()
-    await expect(page.locator(`li[data-home-item="live_check:${useCaseId}"]`)).toHaveCount(0, { timeout: 60_000 })
+    await expect(page.locator(`li[data-home-item="live_check:${useCaseId}"]`), 'a reading that fits clears the row').toHaveCount(0, { timeout: 60_000 })
+    await page.goto(`/workflows/${useCaseId}`)
+    await expect(page.getByRole('main').getByText(NOW_NEEDS), 'and the page line').toHaveCount(0)
     await context.close()
   })
 })
