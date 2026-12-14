@@ -1678,7 +1678,7 @@ class NodeCalls:
         shown = (proposal.id, proposal.digest, tuple(describe(action) for action in actions))
         test = record.spec.stops_at_gate or await self._book.started_as_test(uow, record.run_id)
         step = admitted.step
-        assert step is not None or test, "only a test run asks with no step its record names"
+        assert step is not None or test, "only a check asks with no step its record names"
         asked = Asked(() if step is None else step.guards, call.work.items)
         request = None
         result: AskAnswer | Refused

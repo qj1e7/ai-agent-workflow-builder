@@ -56,12 +56,12 @@ NO_START_BLOCK = "the workflow has no Start from the Portal block to start it"
 """Why n8n can't take a start from the Portal. The run stops at once, since trying again can't
 start it, and the troubleshooter names the block."""
 DRAFT_CHANGED = (
-    "The workflow changed in n8n after the platform checked it, so the test run didn’t start."
+    "The workflow changed in n8n after the platform checked it, so the check didn’t start."
 )
 """A test run runs only the draft the platform checked (ADR 0045, as amended). A retry would
 compare the same check again, so the run stops at once and a new test run checks it anew."""
-WOULD_RUN_FOR_REAL = "would run for real in a test run, so the test run did not start."
-GONE_FROM_N8N = "n8n no longer has the workflow, so the test run didn’t start."
+WOULD_RUN_FOR_REAL = "would run for real in a check, so the check did not start."
+GONE_FROM_N8N = "n8n no longer has the workflow, so the check didn’t start."
 FINISHED_WITHOUT_THE_CHANGE = (
     "n8n finished the run, but no step made the change it was waiting for."
 )

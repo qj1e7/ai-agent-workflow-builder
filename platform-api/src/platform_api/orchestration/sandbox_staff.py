@@ -46,11 +46,10 @@ APPROVERS_NO_ACCESS: Final = (
 )
 NO_SANDBOX: Final = "Editing in n8n isn’t available here."
 SET_PASSWORD: Final = (
-    "Set your password for the sandbox n8n first. "
-    "The link is under Settings, People and permissions."
+    "Set your password for n8n first. The link is under Settings, People and permissions."
 )
-NOT_MADE: Final = "The sandbox n8n made no account for you. Try again in a minute."
-DIDNT_ANSWER: Final = "The sandbox n8n didn’t answer. Try again in a minute."
+NOT_MADE: Final = "n8n made no account for you. Try again in a minute."
+DIDNT_ANSWER: Final = "n8n didn’t answer. Try again in a minute."
 
 
 def no_access_words(approver: bool) -> str:

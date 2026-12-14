@@ -93,8 +93,8 @@ NO_START = StartRefusal(
 DRAFT_MOVED = StartRefusal(
     DRAFT_CHANGED,
     CannotRetry(
-        f"The workflow changed in n8n after the platform checked it for this test run, "
-        f"{AT_THE_START} Do a test run again, so the platform checks it as n8n holds it now.",
+        f"The workflow changed in n8n after the platform checked it for this check, "
+        f"{AT_THE_START} Do a check again, so the platform checks it as n8n holds it now.",
         "test_again",
     ),
 )
@@ -115,8 +115,8 @@ def draft_refusal(draft: Mapping[str, Any] | None, target: N8nTarget) -> StartRe
     if unpinned := unpinned_for_tests(draft):
         names = " and ".join(f"“{name}”" for name in unpinned)
         retry = (
-            f"{names} would run for real in a test run, {AT_THE_START} Change it through a "
-            "sandbox copy."
+            f"{names} would run for real in a check, {AT_THE_START} Change it through a "
+            "copy in n8n."
         )
         return StartRefusal(would_run_for_real(unpinned), CannotRetry(retry, "change"))
     return None

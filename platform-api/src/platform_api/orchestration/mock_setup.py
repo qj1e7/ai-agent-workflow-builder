@@ -79,9 +79,9 @@ SIMULATION_SETTINGS = {"saveManualExecutions": True, "saveExecutionProgress": Tr
 MOCK_EMAIL = "simulation@simulation.example"
 NOT_PINNABLE = "A scenario may pin only a block with no mock."
 NO_SUCH_BLOCK = "The version has no block by this name."
-NO_MOCK = "No practice system stands in for it, so practice used a stand-in answer."
+NO_MOCK = "No practice copy stands in for it, so practice used a stand-in answer."
 NOT_ANSWERED = (
-    "Its practice system can’t answer what it is set to do, so practice used a stand-in answer."
+    "Its practice copy can’t answer what it is set to do, so practice used a stand-in answer."
 )
 CALLS_OUT = "It calls a real address, so practice used a stand-in answer."
 WRITTEN_OUT = re.compile(r"https?://([a-z0-9.-]+)(?::\d{1,5})?(?:[/?][^\s\\@#]*)?", re.IGNORECASE)

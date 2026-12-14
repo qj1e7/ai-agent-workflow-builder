@@ -171,16 +171,12 @@ NOT_IN_THE_WORKFLOW: Final = (
 )
 FAILED_THE_CHECK: Final = (
     "This version didn’t pass the safety check, so no run started. "
-    "A fix can’t help. Change the version through a sandbox copy instead."
+    "A fix can’t help. Change the version with Open in n8n instead."
 )
-CODE_IS_ITS_OWN: Final = (
-    "A fix can’t change a block’s code. Change it through a sandbox copy instead."
-)
-NOT_ITS_KIND: Final = (
-    "A fix can’t change this kind of block. Change it through a sandbox copy instead."
-)
+CODE_IS_ITS_OWN: Final = "A fix can’t change a block’s code. Change it with Open in n8n instead."
+NOT_ITS_KIND: Final = "A fix can’t change this kind of block. Change it with Open in n8n instead."
 NOT_LIVE_YET: Final = (
-    "This version isn’t live yet, so a fix can’t help. Change it through a sandbox copy."
+    "This version isn’t live yet, so a fix can’t help. Change it with Open in n8n."
 )
 NOT_DEPLOYED: Final = f"{VERSION_NOT_DEPLOYED.removesuffix('.')}, so a fix can’t help."
 """A run stopped at its first call because the version that ran isn't live (W16d, follow-up 8),
@@ -190,14 +186,14 @@ DRAFT_NOT_LIVE: Final = "This draft isn’t live yet, so a fix can’t help. Edi
 """A run of a new workflow's draft, which never went live: its own Edit changes it, and a fix goes
 live beside a version in use, which a draft doesn't have (ADR 0055, amended 6 Dec 2026)."""
 DRAFT_RAN_LIVE_NOW: Final = (
-    "This test ran a draft. The workflow is live now, so change it through a sandbox copy."
+    "This test ran a draft. The workflow is live now, so change it with Open in n8n."
 )
 """A draft's test run, after the workflow went live (the Fable review of D4, m2). It stays
 refused, since it ran no version that was ever in use, and the live workflow changes through a
 sandbox copy."""
 VERSION_UNKNOWN: Final = (
     "The platform can’t tell which version this run used, so a fix can’t start. Change it through "
-    "a sandbox copy instead."
+    "a copy in n8n instead."
 )
 CHANGE_INSTEAD: Final = frozenset(
     {
@@ -228,7 +224,7 @@ FIXABLE_KINDS: Final = frozenset(
 fixing/scope.py MAY_CHANGE, through contracts/fixtures/agent/fix-scope.json). A test holds the
 two together. A fix never changes code, a query or a command."""
 CANT_TELL_OFFER: Final = "The platform couldn’t tell whether a fix can start. Try again soon."
-STILL_ENDING: Final = "Its test run is still ending. Try again in a moment."
+STILL_ENDING: Final = "Its check is still ending. Try again in a moment."
 """A change's test run failed, but its deploy hasn't settled it as "The test run didn't pass"
 yet (the Fable review of D4, m4). It asks to wait, never to change it through a sandbox copy."""
 MODEL_CHECK_FOR: Final = timedelta(seconds=30)
@@ -243,18 +239,15 @@ NEWER: Final = (
 )
 BUSY: Final = "A fix for this workflow is already under way."
 DRAFTING: Final = "Drafting a fix. Nothing changes until it is deployed to live."
-READY: Final = (
-    "The fix is ready. Deploy it to live to try it with a test run, which writes nothing."
-)
+READY: Final = "The fix is ready. Deploy it to live to try it with a check, which writes nothing."
 WAITING: Final = "Waiting for approval. Nothing changes until an Approver approves it."
 APPROVED: Final = (
-    "An Approver approved it. Deploy it to live to try the fix with a test run, which writes "
-    "nothing."
+    "An Approver approved it. Deploy it to live to try the fix with a check, which writes nothing."
 )
-TESTING: Final = "Trying the fix with a test run, which writes nothing."
-ON: Final = "The fix passed its test run, so the workflow is back on with it."
+TESTING: Final = "Trying the fix with a check, which writes nothing."
+ON: Final = "The fix passed its check, so the workflow is back on with it."
 ON_PAUSED: Final = (
-    "The fix passed its test run and is saved. The workflow stays paused, so the fix runs once "
+    "The fix passed its check and is saved. The workflow stays paused, so the fix runs once "
     "someone resumes it."
 )
 READ_LIST: Final = (
@@ -264,9 +257,7 @@ READ_LIST: Final = (
 REPLAY_THE_STOP: Final = "replay_the_stop"
 """The coordinator's own replay of the stop (agent_runtime.fixing.replay.REPLAY)."""
 READ_BLOCK: Final = TYPE_OF["read"]
-TEST_FAILED: Final = (
-    "The test run stopped, so the fix wasn’t turned on. The workflow stays as it was."
-)
+TEST_FAILED: Final = "The check stopped, so the fix wasn’t turned on. The workflow stays as it was."
 HANDED_BACK: Final = "I couldn’t fix this. Here’s the cause and what I tried."
 """The team lead's own words (ADR 0055, section 5)."""
 DECLINED: Final = "An Approver said no, so the fix never went live. The workflow stays as it was."
@@ -287,7 +278,7 @@ FLAGGED: Final = (
     "fix again."
 )
 ENDED: Final = "The fix ended, so nothing was stored."
-UNPROVEN: Final = "No practice run here passed every case on this version, so it wasn’t stored."
+UNPROVEN: Final = "No check here passed every case on this version, so it wasn’t stored."
 SETTING: Final = "A fix can’t change a setting."
 OUTSIDE: Final = "The change reaches past the blocks where the run stopped, so it wasn’t stored."
 UNSAFE: Final = "It doesn’t pass the safety check, so it wasn’t stored."
@@ -297,15 +288,15 @@ NO_QUESTION: Final = "There’s no question to answer for this fix."
 IN_SHORT: Final = "A fix for a run that stopped."
 """The Teams card's In short, shown whether or not the card still asks, so it asks nothing. The
 card's own asking line says nothing goes live until an Approver approves it."""
-IN_SHORT_OF_A_CHANGE: Final = "A fix for a change that didn’t pass its test run."
+IN_SHORT_OF_A_CHANGE: Final = "A fix for a change that didn’t pass its check."
 """The In short of a fix of a change, which the change's own In short follows."""
-OF_A_CHANGE: Final = "Fixes a change that didn’t pass its test run."
+OF_A_CHANGE: Final = "Fixes a change that didn’t pass its check."
 """What the approval page says of a fix of a change, which leads with the change's edits."""
 FIX_NAME: Final = "a fix for {name}"
 """How the Teams card names it: "Alice asks to set up a fix for Release check."."""
 CHECK_WORDS: Final[Mapping[str, str]] = {
     "inside_the_failed_part": "The change stays inside the blocks where the run stopped.",
-    "every_scenario_passed": "All practice cases passed.",
+    "every_scenario_passed": "All cases passed.",
     "safety_check": "It passes the safety check.",
     "settings_unchanged": "No setting a person filled changed.",
     "approvers_kept": "No Ask an Approver step was removed or asks fewer Approvers.",
@@ -323,8 +314,8 @@ FAILED_CHECK_WORDS: Final[Mapping[str, str]] = {
 
 
 OF_A_CHANGE_CHECK_WORDS: Final[Mapping[bool, str]] = {
-    True: "The fix stays inside the blocks where the change’s test run stopped.",
-    False: "The fix reaches past the blocks where the change’s test run stopped.",
+    True: "The fix stays inside the blocks where the change’s check stopped.",
+    False: "The fix reaches past the blocks where the change’s check stopped.",
 }
 """The scope line of a fix of a change, which is about the fix against the change: the other lines
 are measured against the version in use, the change's edits included."""

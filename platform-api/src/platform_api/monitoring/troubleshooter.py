@@ -219,7 +219,7 @@ _NOT_LIVE = Advice(
     likely_cause="Only a version put live by Deploy to live can run. A version changed in n8n, "
     "or whose system moved, isn’t live either.",
     suggested_action="ask_maintainer",
-    suggestion="Deploy it again, or change it through a sandbox copy. If neither works, report "
+    suggestion="Deploy it again, or change it with Open in n8n. If neither works, report "
     "it to support.",
 )
 
@@ -230,7 +230,7 @@ SAFETY_STOPS: Mapping[str, Advice] = {
         likely_cause="The safety checker found a problem in this version, or hasn’t checked it "
         "yet. No run of it goes on until it passes.",
         suggested_action="ask_maintainer",
-        suggestion=f"{NOTHING_READ_OR_WRITTEN} Change this version through a sandbox copy, then "
+        suggestion=f"{NOTHING_READ_OR_WRITTEN} Change this version with Open in n8n, then "
         "start a new run once it passes the check. If that can’t be done, report it to support.",
     ),
     VERSION_NOT_DEPLOYED: _NOT_LIVE,
@@ -242,7 +242,7 @@ SAFETY_STOPS: Mapping[str, Advice] = {
         "on the People list. No run of it goes on.",
         suggested_action="ask_maintainer",
         suggestion=f"{NOTHING_READ_OR_WRITTEN} Put back the approved version, or change it "
-        "through a sandbox copy, then run it again. If neither works, report it to support.",
+        "with Open in n8n, then run it again. If neither works, report it to support.",
     ),
     DELETED_BEFORE_WORDS: Advice(
         explanation="The run stopped before it asked for approval, because the workflow was "
@@ -277,31 +277,31 @@ MISSING_START = Advice(
     explanation="The workflow has no Start from the Portal block, so the Portal couldn’t start it.",
     likely_cause="It was made or changed in n8n without that block.",
     suggested_action="ask_maintainer",
-    suggestion="Add Start from the Portal through a sandbox copy, then run it again. If you "
+    suggestion="Add Start from the Portal with Open in n8n, then run it again. If you "
     "can’t, report it to support.",
 )
 
 
 TEST_RUN_STOPS: Final[Mapping[str, Advice]] = {
     DRAFT_CHANGED: Advice(
-        explanation="The test run didn’t start, because the workflow changed in n8n after the "
+        explanation="The check didn’t start, because the workflow changed in n8n after the "
         "platform checked it.",
-        likely_cause="Someone saved it in n8n between the check and the start. A test run runs "
+        likely_cause="Someone saved it in n8n between the check and the start. A check runs "
         "only what the platform checked, so a retry would stop the same way.",
         suggested_action="test_again",
-        suggestion=f"{NOTHING_READ_OR_WRITTEN} Do a test run again, so the platform checks the "
+        suggestion=f"{NOTHING_READ_OR_WRITTEN} Do a check again, so the platform checks the "
         "workflow as n8n holds it now.",
     ),
     WOULD_RUN_FOR_REAL: Advice(
-        explanation="The test run didn’t start, because a block in it would run for real.",
-        likely_cause="A test run uses the pinned output of each block that could change or send "
+        explanation="The check didn’t start, because a block in it would run for real.",
+        likely_cause="A check uses the pinned output of each block that could change or send "
         "data. This block has none, which only an edit in n8n leaves.",
         suggested_action="change_it",
-        suggestion=f"{NOTHING_READ_OR_WRITTEN} Change it through a sandbox copy. The platform "
+        suggestion=f"{NOTHING_READ_OR_WRITTEN} Change it with Open in n8n. The platform "
         "pins each such block when it checks the change.",
     ),
     GONE_FROM_N8N: Advice(
-        explanation="The test run didn’t start, because n8n no longer has the workflow.",
+        explanation="The check didn’t start, because n8n no longer has the workflow.",
         likely_cause="It was deleted in n8n.",
         suggested_action="ask_maintainer",
         suggestion=f"{NOTHING_READ_OR_WRITTEN} This workflow is gone from n8n, so it can’t run. "
@@ -318,7 +318,7 @@ ENDED_WITHOUT_THE_CHANGE = Advice(
     likely_cause="No step after the Ask an Approver step made the change, as when its Yes exit "
     "leads nowhere, so the run waited for a change that never came.",
     suggested_action="change_it",
-    suggestion="Change it through a sandbox copy, so the Yes exit leads to the step that makes "
+    suggestion="Change it with Open in n8n, so the Yes exit leads to the step that makes "
     "the change. Then start a new run.",
 )
 """A run that waited for its approved change after n8n finished its execution. A retry can't run
@@ -531,7 +531,7 @@ def _read_refused(stop: OurBlockStop) -> Advice:
         explanation=stop.headline,
         likely_cause="A retry would be refused the same way.",
         suggested_action="change_it",
-        suggestion="Change the query or setting through a sandbox copy.",
+        suggestion="Change the query or setting with Open in n8n.",
     )
 
 

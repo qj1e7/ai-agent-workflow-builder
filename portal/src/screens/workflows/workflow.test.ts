@@ -1191,7 +1191,7 @@ describe('a workflow the sweep turned off because a system it uses moved (DG15b)
   it('says why a test run that failed left it off, and offers the button again', () => {
     const banner = of(againTestFailed, OPERATOR)
     expect(banner.action).toEqual({ kind: 'deployagain' })
-    expect(banner.notes).toEqual([{ tone: 'said', words: 'The test run stopped, so it never went live. The workflow stays as it was.' }])
+    expect(banner.notes).toEqual([{ tone: 'said', words: 'The check stopped, so it never went live. The workflow stays as it was.' }])
   })
 
   it('says the press goes live with no Approver while approval is off, to an Operator only', () => {
@@ -1200,7 +1200,7 @@ describe('a workflow the sweep turned off because a system it uses moved (DG15b)
   })
 
   it('gives one next step, a change through a sandbox copy, when n8n holds another version too, and no button', () => {
-    const SANDBOX = 'Jira’s address or account changed. n8n holds another version of it now, so it can’t go live again as it was. Change it through a sandbox copy, then deploy the change to live.'
+    const SANDBOX = 'Jira’s address or account changed. n8n holds another version of it now, so it can’t go live again as it was. Change it with Open in n8n, then deploy the change to live.'
     expect(of(againChangedInN8n, OPERATOR)).toEqual({ tone: 'bad', text: SANDBOX, action: null, moved: [LINE], notes: [], link: null })
     expect(of(againChangedInN8n, APPROVER).text).toBe(SANDBOX)
   })
@@ -1243,7 +1243,7 @@ describe('the one next step for a workflow turned off because a system it uses m
 
   it('is the platform’s reason it can’t be pressed, which names what works instead', () => {
     expect(movedStep(againRefused)).toBe(REFUSED)
-    expect(movedStep(againChangedInN8n as DeployAgainView)).toBe('n8n holds another version of it now, so it can’t go live again as it was. Change it through a sandbox copy, then deploy the change to live.')
+    expect(movedStep(againChangedInN8n as DeployAgainView)).toBe('n8n holds another version of it now, so it can’t go live again as it was. Change it with Open in n8n, then deploy the change to live.')
   })
 
   it('is none until the platform has answered', () => {

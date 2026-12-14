@@ -507,7 +507,7 @@ class LaidOut:
 PUT_BACK_TRIES: Final = 3
 """Rounds a put back that can't happen is tried before the platform gives it up: the workflow
 is no longer on or paused, or n8n's draft changed since (the Fable review of D5, m7)."""
-NOT_DEPLOYED_YET = "It isn’t in n8n yet. Deploy to live runs its test run, which writes nothing."
+NOT_DEPLOYED_YET = "It isn’t in n8n yet. Deploy to live runs its check, which writes nothing."
 
 
 @dataclass(frozen=True)
@@ -611,10 +611,10 @@ NO_START = (
 )
 NOT_DEPLOYED = (
     "Its version in use was never deployed to live, so every run is refused. An Operator can "
-    "change it through a sandbox copy and deploy the change to live."
+    "change it with Open in n8n and deploy the change to live."
 )
 STOPPED_TEST = "The draft in n8n can’t run on this platform: {found} Fix it in n8n, then test it."
-UNREAD_TEST = "n8n did not show the draft, so no test run started. Try again in a minute."
+UNREAD_TEST = "n8n did not show the draft, so no check started. Try again in a minute."
 NOT_SHOWN = "n8n did not show this version, so it stayed off. Try again in a minute."
 
 
@@ -710,10 +710,10 @@ CHANGED_IN_N8N = "Changed again since, in n8n, so nothing changed."
 NOT_KEPT_BEFORE = "The version before isn’t kept in n8n’s form, so Undo can’t put it back."
 NOT_ONE_SCHEDULE = (
     "This workflow doesn’t run on one schedule the Portal can change. Change it through a"
-    " sandbox copy."
+    " copy in n8n."
 )
 TURNED_OFF = (
-    "It was changed outside the platform, so it was turned off. Change it through a sandbox copy"
+    "It was changed outside the platform, so it was turned off. Change it with Open in n8n"
     " to run it again."
 )
 DELETED_IN_N8N = (

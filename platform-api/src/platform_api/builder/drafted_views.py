@@ -74,7 +74,7 @@ class DeployView(WireModel):
     ] = Field(
         description="pressed until its approval is sent; waiting for an Approver; approved, or "
         "approval_off when the switch was off at the press; moved into the platform's n8n; tested "
-        "once the real test run passed; on once it is live. It ends test_failed when the test run "
+        "once the real check passed; on once it is live. It ends test_failed when the check "
         "didn't pass, failed when n8n or today's check refused it, declined, withdrawn or expired. "
         "Nothing went live in any of those."
     )
@@ -92,7 +92,7 @@ class DeployView(WireModel):
     )
     words: str | None = Field(
         description="Why it ended as it did, in words to show: the decline's reason, or why the "
-        "test run or n8n didn't take it."
+        "check or n8n didn't take it."
     )
     stuck: bool = Field(
         description="n8n didn't answer after every try, so pressing Deploy to live tries again."
@@ -142,8 +142,8 @@ class AfterYesView(WireModel):
     words the workflow's page or the run's page shows for the same state."""
 
     state: AfterYes = Field(
-        description="approved until its test run starts: a change's starts on its own, a fix's "
-        "once an Operator turns the workflow back on. testing while the test run, which writes "
+        description="approved until its check starts: a change's starts on its own, a fix's "
+        "once an Operator turns the workflow back on. testing while the check, which writes "
         "nothing, tries it. live once it passed. test_failed when it didn't pass, so it never went "
         "live and the workflow stays as it was. ended when it was dropped."
     )
@@ -255,9 +255,9 @@ class DraftedInN8nView(WireModel):
     by: UserId
     by_name: str
     since: datetime
-    revision: int = Field(description="The revision that was opened in the sandbox n8n.")
+    revision: int = Field(description="The revision that was opened in n8n.")
     editor_url: str | None = Field(
-        description="Where the copy is in the sandbox n8n's editor, for the person who has it "
+        description="Where the copy is in n8n's editor, for the person who has it "
         "open. Null for anyone else, or when the editor's address isn't set."
     )
 
@@ -273,14 +273,14 @@ class DraftedSandboxView(WireModel):
     missing. The card's words for each state wait for the team lead's OK (point 9)."""
 
     state: SandboxState = Field(
-        description="building: asked for, with no answer yet. built: the sandbox n8n took it, "
+        description="building: asked for, with no answer yet. built: n8n took it, "
         "and its read-back matched the revision. refused: n8n refused it or kept something "
-        "else, with findings. not_answered: the sandbox didn't answer, so it is asked again when "
+        "else, with findings. not_answered: n8n didn't answer, so it is asked again when "
         "someone next reads the drafted workflow. removed: its version moved to the platform's "
-        "n8n, so the copy went. unavailable: there is no sandbox n8n here, so the card says "
+        "n8n, so the copy went. unavailable: there is no practice n8n here, so the card says "
         "nothing about it."
     )
-    workflow_id: str | None = Field(description="The copy's id in the sandbox n8n, once built.")
+    workflow_id: str | None = Field(description="The copy's id in n8n, once built.")
     findings: list[str] = Field(description="n8n's words, when refused.")
     sent_back: bool = Field(
         description="When refused: n8n's words went back to the drafter once already for this "
@@ -328,8 +328,8 @@ class DraftedWorkflowView(WireModel):
     )
     made_by: Literal["drafter", "answer", "n8n", "refined"] = Field(
         description="How the newest revision was made: by the drafter, by code from an answer, "
-        "by a person in the sandbox n8n (read back by Done, or the start of Build it in the "
-        "sandbox), or refined on practice systems."
+        "by a person in n8n (read back by Done, or the start of Build it in the "
+        "n8n), or refined on practice copies."
     )
     name: str | None = Field(description="The plan's name. Null until the first plan.")
     state: DraftedState = Field(
@@ -374,14 +374,14 @@ class DraftedWorkflowView(WireModel):
         "channel typed there that the platform can't post in, in words to show on the card."
     )
     in_n8n: DraftedInN8nView | None = Field(
-        description="Who has its copy open in their own space in the sandbox n8n, without the "
+        description="Who has its copy open in their own space in n8n, without the "
         "platform's keys. Done in n8n reads it back as a new revision."
     )
     can_edit_in_n8n: bool = Field(
         description="Whether Edit in n8n shows for this person now: an Operator with n8n access, "
-        "where a sandbox n8n with its editor is linked, on the newest revision of a draft that "
+        "where an n8n with its editor is linked, on the newest revision of a draft that "
         "nobody has open and no approval waits for, once its copy is built there. False, and "
-        "hidden, where there is no sandbox n8n."
+        "hidden, where there is no practice n8n."
     )
     can_deploy: bool = Field(
         description="Whether Deploy to live shows for this person now: on a draft with nothing "
@@ -391,7 +391,7 @@ class DraftedWorkflowView(WireModel):
     can_discard: bool = Field(
         description="Whether Discard shows for this person now: only the Operator who drafted it, "
         "while it is a draft, waits for approval or was declined, and nobody has it open in the "
-        "sandbox. Discarding withdraws an approval still waiting."
+        "n8n. Discarding withdraws an approval still waiting."
     )
     why_not_deploy: str | None = Field(
         description="Why Deploy to live can't be pressed now, in words shown in its place."
@@ -413,18 +413,18 @@ class DraftedWorkflowView(WireModel):
         description="The approval switch is off, so Deploy to live goes live at once."
     )
     simulation: SimulationView | None = Field(
-        description="The newest revision tried on practice systems. Null while drafting or when "
+        description="The newest revision tried on practice copies. Null while drafting or when "
         "not drafted. Waiting while a setting is still needed."
     )
     refinement: RefinementView | None = Field(
         default=None,
-        description="Refining the newest revision's Check on practice systems (ADR 0054, "
+        description="Refining the newest revision's Check on practice copies (ADR 0054, "
         "section 7): offered to an Operator, under way, refined, or given up with why. Null when "
         "there is nothing to refine, or refining isn't turned on here.",
     )
     sandbox: DraftedSandboxView | None = Field(
         default=None,
-        description="The newest revision's copy in the sandbox n8n (ADR 0058). Null while "
+        description="The newest revision's copy in n8n (ADR 0058). Null while "
         "drafting or when not drafted.",
     )
     moved_revision: int | None = Field(
@@ -449,7 +449,7 @@ class DraftedItemView(WireModel):
         description="As the draft card reads it. deploying until n8n takes it, when it moves to "
         "Workflows."
     )
-    in_n8n: bool = Field(description="Someone has it open in their own space in the sandbox n8n.")
+    in_n8n: bool = Field(description="Someone has it open in their own space in n8n.")
     saved_at: datetime = Field(description="When its newest revision was asked for.")
     sent_at: datetime | None = Field(
         description="When Deploy to live was pressed, while it waits for an Approver."
@@ -573,7 +573,7 @@ class ChangeEvidenceView(WireModel):
         description="The version in use it was made from, which keeps running until an Approver "
         "says yes."
     )
-    made_by: str = Field(description="The name of the person who changed the sandbox copy.")
+    made_by: str = Field(description="The name of the person who changed the copy in n8n.")
     changes: list[str] = Field(
         description="What differs from the live version, in plain words: each step added, "
         "deleted or changed, when it runs and its settings."
@@ -584,7 +584,7 @@ class ChangeEvidenceView(WireModel):
         "never the check.",
     )
     checks: list[ChangeCheckView]
-    simulation: SimulationView = Field(description="Its scenarios on practice systems.")
+    simulation: SimulationView = Field(description="Its scenarios on practice copies.")
 
 
 class MovedSystemView(WireModel):
@@ -649,7 +649,7 @@ class DeployApprovalView(WireModel):
     )
     change: ChangeEvidenceView | None = Field(
         default=None,
-        description="For a change to a live workflow made in the sandbox n8n (ADR 0058): what "
+        description="For a change to a live workflow made in n8n (ADR 0058): what "
         "differs from the live version, then code's checks and scenarios. Null otherwise.",
     )
     again: AgainEvidenceView | None = Field(
@@ -660,7 +660,7 @@ class DeployApprovalView(WireModel):
     simulation: SimulationView | None = Field(
         default=None,
         description="For a drafted workflow's deploy or a Planner layout's: the version tried "
-        "on practice systems, with each case's result, as the Operator saw it. Null for a fix, "
+        "on practice copies, with each case's result, as the Operator saw it. Null for a fix, "
         "a change or Deploy to live again, which have their own evidence.",
     )
     approvers: int | None = Field(
@@ -721,7 +721,7 @@ class DraftInN8nIn(WireIn):
 
 
 class DraftSimulationIn(WireIn):
-    revision: int = Field(ge=1, description="The newest revision, to try on practice systems.")
+    revision: int = Field(ge=1, description="The newest revision, to try on practice copies.")
 
 
 class DeployDecisionIn(WireIn):

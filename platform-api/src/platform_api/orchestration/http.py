@@ -205,7 +205,7 @@ class _RunBase(WireModel):
     use_case_version: int
     started_by: UserId
     trigger: Trigger
-    test: bool = Field(description="True when a person started it with Do a test run.")
+    test: bool = Field(description="True when a person started it with Do a check.")
     started_at: datetime
     updated_at: datetime
     last_seq: int

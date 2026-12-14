@@ -97,18 +97,18 @@ TRIED: Final = "This draft was refined once already."
 ENDED: Final = "The refinement ended."
 SETTING: Final = "A refinement can’t change a setting."
 OUTSIDE: Final = "A refinement changes only the blocks where a case failed."
-UNPROVEN: Final = "Nothing here proved it on practice systems."
+UNPROVEN: Final = "Nothing here proved it on practice copies."
 NOT_STORED: Final = "The proposal names a version this refinement didn’t keep."
 
 OFFERED_FAILED: Final = (
-    "A case failed on practice systems. I can change the draft where it failed and try it again."
+    "A case failed on practice copies. I can change the draft where it failed and try it again."
 )
 OFFERED_GAP: Final = (
     "No case reached every block. I can try more cases, and change the draft if one fails."
 )
-REFINING_SAID: Final = "Refining it on practice systems."
+REFINING_SAID: Final = "Refining it on practice copies."
 UNCHANGED_SAID: Final = (
-    "Tried more cases on practice systems. Every case passed, so nothing changed."
+    "Tried more cases on practice copies. Every case passed, so nothing changed."
 )
 GAVE_UP_SAID: Final = "I couldn’t refine it. {why}"
 WHY_SAID: Final[Mapping[str, str]] = {
@@ -142,7 +142,7 @@ CALL_COLUMNS: Final[Mapping[ModelCall, LiteralString]] = {
 
 def refined_said(rounds: int) -> str:
     return (
-        f"Refined on practice systems in {rounds} {'round' if rounds == 1 else 'rounds'}. "
+        f"Refined on practice copies in {rounds} {'round' if rounds == 1 else 'rounds'}. "
         f"It’s checked again like any draft. {REFINE_AGAIN}"
     )
 

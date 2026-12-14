@@ -106,9 +106,7 @@ FAILURES: Final[frozenset[Serve]] = frozenset({"not_found", "too_slow"})
 
 NO_START: Final = "Practice starts a workflow from Start from the Portal, and this one has none."
 PINNED_PLAY: Final = "It gets a stand-in answer in practice, so practice can’t play it as {how}."
-ONE_WAY_MOCK: Final = (
-    "Its practice system answers only one way, so practice can’t play it as {how}."
-)
+ONE_WAY_MOCK: Final = "Its practice copy answers only one way, so practice can’t play it as {how}."
 NO_ALLOW_LIST: Final = "No allow list covers what it reads, so practice can’t play it as {how}."
 
 SAMPLE_REPLY: Final[dict[str, JsonValue]] = {"summary": "An answer made up for a simulation."}

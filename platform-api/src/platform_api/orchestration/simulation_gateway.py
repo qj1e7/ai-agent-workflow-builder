@@ -200,13 +200,13 @@ def gateway_settings_from_env(env: Mapping[str, str]) -> GatewaySettings:
     if sandbox_secret is not None and sandbox_secret in (start_secret, env.get("WAB_NODE_KEY")):
         raise ConfigError(
             "SANDBOX_ROUTES_SECRET must differ from the start secret and the node key, which the "
-            "sandbox n8n holds."
+            "practice n8n holds."
         )
     admin_token = env.get("MOCK_GITHUB_ADMIN_TOKEN", "").strip() or None
     if admin_token is not None and admin_token in (start_secret, env.get("WAB_NODE_KEY")):
         raise ConfigError(
             "MOCK_GITHUB_ADMIN_TOKEN must differ from the start secret and the node key, which "
-            "the sandbox n8n holds."
+            "n8n holds."
         )
     return GatewaySettings(
         node_key=required("WAB_NODE_KEY"),
@@ -438,7 +438,7 @@ class SampleOut(WireModel):
 
 class PracticeHostsOut(WireModel):
     hosts: list[str] = Field(
-        description="The host names the mocks answer at that only the sandbox's network has, "
+        description="The host names the mocks answer at that only n8n's network has, "
         "such as mock-github. A block that calls one reaches nothing once it is live."
     )
 
@@ -530,7 +530,7 @@ Email = Annotated[
         min_length=3,
         max_length=MAX_EMAIL_CHARS,
         pattern=EMAIL_PATTERN,
-        description="The Operator's email, which their sandbox account is keyed by.",
+        description="The Operator's email, which their n8n account is keyed by.",
     ),
 ]
 
@@ -547,7 +547,7 @@ class DraftIn(WireIn):
         max_length=WORKFLOW_ID_CHARS,
         pattern=WORKFLOW_ID_PATTERN,
         description="The copy's id as the builder kept it. After the gateway restarts, it takes "
-        "that copy back when the sandbox n8n still holds it as the revision is.",
+        "that copy back when n8n still holds it as the revision is.",
     )
     adopt: bool = Field(
         default=False,
@@ -565,12 +565,12 @@ class DraftIn(WireIn):
 class DraftCopyOut(WireModel):
     owner: str = Field(description="Whose copy it is, as the caller named it.")
     digest: str
-    workflow_id: str = Field(description="The copy's id in the sandbox n8n.")
+    workflow_id: str = Field(description="The copy's id in n8n.")
     person: str | None = Field(
         description="The Operator, by email, whose own space holds the copy. None while it sits "
         "in the gateway's own space."
     )
-    made: bool = Field(description="False when the sandbox n8n held the revision's copy already.")
+    made: bool = Field(description="False when n8n held the revision's copy already.")
 
 
 class DocumentOut(WireModel):
@@ -588,7 +588,7 @@ class HeldCopyOut(WireModel):
     workflow_id: str
     person: str | None
     version_id: str = Field(description="n8n's id for the copy's version now.")
-    document: DocumentOut = Field(description="As the sandbox n8n holds it now.")
+    document: DocumentOut = Field(description="As n8n holds it now.")
 
 
 class DraftRefusedOut(WireModel):
@@ -648,8 +648,8 @@ class Health(WireModel):
 
 
 REFUSED = {401: error_response("Not signed with the simulation's start secret")}
-SANDBOX_REFUSED = {401: error_response("Not signed with the sandbox routes' secret")}
-SANDBOX_DOWN = error_response("The sandbox n8n did not answer")
+SANDBOX_REFUSED = {401: error_response("Not signed with n8n routes' secret")}
+SANDBOX_DOWN = error_response("n8n did not answer")
 CANT_COPY = "Practice can’t copy this version as it is."
 
 control = APIRouter(prefix="/simulation/v1", tags=["simulation"])
@@ -818,7 +818,7 @@ async def plan(body: SignedBody, simulations: CurrentSimulations) -> PlanOut | J
 @control.post(
     "/practice-hosts",
     response_model=PracticeHostsOut,
-    description="The host names the sandbox's mocks answer at that only its network has, from "
+    description="The host names n8n's mocks answer at that only its network has, from "
     "the mock keys the copies name. platform-api's checks before deploy stop a block that calls "
     "one. It makes nothing.",
     responses={**REFUSED},
@@ -905,14 +905,14 @@ DigestPath = Annotated[str, Path(pattern=DIGEST_PATTERN)]
 WorkflowIdPath = Annotated[
     str, Path(min_length=1, max_length=WORKFLOW_ID_CHARS, pattern=WORKFLOW_ID_PATTERN)
 ]
-NO_COPY = "The sandbox n8n holds no copy of this revision for this owner."
+NO_COPY = "n8n holds no copy of this revision for this owner."
 DRAFT = "/drafts/{owner}/{digest}"
 KEPT = f"{DRAFT}/copies/{{workflow_id}}"
 
 
 def _sandbox_down(what: str) -> JSONResponse:
     log.warning("the sandbox n8n did not answer while the gateway %s", what)
-    return JSONResponse(status_code=503, content={"detail": "The sandbox n8n did not answer."})
+    return JSONResponse(status_code=503, content={"detail": "n8n did not answer."})
 
 
 def _copy_out(copy: DraftCopy, made: bool) -> DraftCopyOut:
@@ -929,12 +929,12 @@ def _copy_out(copy: DraftCopy, made: bool) -> DraftCopyOut:
     DRAFT,
     status_code=201,
     response_model=DraftCopyOut,
-    description="Makes a revision's copy in the sandbox n8n for editing, keyed by its owner and "
+    description="Makes a revision's copy in n8n for editing, keyed by its owner and "
     "digest: every block, no key, no pinned output. It reads the copy back and compares it in "
-    "sandbox form. A second call for the owner and digest answers the copy there with 200, and "
-    "makes it again when the sandbox n8n no longer holds it. Another owner of the same digest "
+    "n8n form. A second call for the owner and digest answers the copy there with 200, and "
+    "makes it again when n8n no longer holds it. Another owner of the same digest "
     "gets a copy of its own. After the gateway restarts, it answers with 200 the copy named by "
-    "workflow_id when the sandbox n8n still holds it as the revision is. With adopt, it answers "
+    "workflow_id when n8n still holds it as the revision is. With adopt, it answers "
     "with 200 the copy named by workflow_id, changed in place to this version, unless another "
     "owner's copy is that workflow.",
     responses={
@@ -971,8 +971,7 @@ async def make_draft(
 @control.get(
     DRAFT,
     response_model=HeldCopyOut,
-    description="An owner's copy of a revision as the sandbox n8n holds it now, with what a "
-    "person changed.",
+    description="An owner's copy of a revision as n8n holds it now, with what a person changed.",
     responses={**SANDBOX_REFUSED, 404: error_response(NO_COPY), 503: SANDBOX_DOWN},
 )
 async def read_draft(
@@ -990,7 +989,7 @@ async def read_draft(
 @control.get(
     KEPT,
     response_model=HeldCopyOut,
-    description="The copy the builder kept for a revision, by its id, as the sandbox n8n holds it "
+    description="The copy the builder kept for a revision, by its id, as n8n holds it "
     "now, with what a person changed. It is found even after the gateway restarts, and never "
     "when it is another owner's copy.",
     responses={**SANDBOX_REFUSED, 404: error_response(NO_COPY), 503: SANDBOX_DOWN},
@@ -1026,7 +1025,7 @@ def _held_out(held: HeldCopy) -> HeldCopyOut:
 @control.delete(
     DRAFT,
     status_code=204,
-    description="Removes an owner's copy of a revision from the sandbox n8n, as when its version "
+    description="Removes an owner's copy of a revision from n8n, as when its version "
     "moves to the platform's n8n. Nothing to do when there is none.",
     responses={**SANDBOX_REFUSED, 503: SANDBOX_DOWN},
 )
@@ -1044,7 +1043,7 @@ async def remove_draft(
     KEPT,
     status_code=204,
     description="Removes the copy the builder kept for a revision, by its id, even after the "
-    "gateway restarts and knows no copy. Nothing to do when the sandbox n8n holds none, or it is "
+    "gateway restarts and knows no copy. Nothing to do when n8n holds none, or it is "
     "another owner's copy.",
     responses={**SANDBOX_REFUSED, 503: SANDBOX_DOWN},
 )
@@ -1065,12 +1064,12 @@ async def remove_kept_draft(
 @control.post(
     f"{DRAFT}/move",
     response_model=DraftCopyOut,
-    description="Moves an owner's copy of a revision into an Operator's own space in the sandbox "
+    description="Moves an owner's copy of a revision into an Operator's own space in n8n "
     "n8n, for them to edit. Their account must be there first.",
     responses={
         **SANDBOX_REFUSED,
         404: error_response(NO_COPY),
-        409: error_response("The sandbox n8n holds no account for this person"),
+        409: error_response("n8n holds no account for this person"),
         503: SANDBOX_DOWN,
     },
 )
@@ -1089,7 +1088,7 @@ async def move_draft(
         case None:
             return JSONResponse(status_code=404, content={"detail": NO_COPY})
         case NoAccount():
-            detail = "The sandbox n8n holds no account for this person."
+            detail = "n8n holds no account for this person."
             return JSONResponse(status_code=409, content={"detail": detail})
         case DraftCopy():
             return _copy_out(moved, made=False)
@@ -1098,7 +1097,7 @@ async def move_draft(
 @control.post(
     f"{KEPT}/return",
     status_code=204,
-    description="Moves the copy the builder kept back to the gateway's own space in the sandbox "
+    description="Moves the copy the builder kept back to the gateway's own space in n8n "
     "n8n, as when an account ends, so the person who edited it can no longer change it. Only "
     "that workflow moves, and never another owner's copy.",
     responses={**SANDBOX_REFUSED, 404: error_response(NO_COPY), 503: SANDBOX_DOWN},
@@ -1122,7 +1121,7 @@ async def return_kept_draft(
 @control.post(
     "/accounts",
     response_model=AccountOut,
-    description="Makes an Operator's member account in the sandbox n8n, keyed by their email, or "
+    description="Makes an Operator's member account in n8n, keyed by their email, or "
     "answers the one there. While it waits for its password, the answer holds a link to set it.",
     responses={
         **SANDBOX_REFUSED,
@@ -1142,7 +1141,7 @@ async def ensure_account(
     except N8nError, httpx.HTTPError:
         return _sandbox_down("made an account")
     if isinstance(account, NotMade):
-        detail = "The sandbox n8n made no account for this email."
+        detail = "n8n made no account for this email."
         return JSONResponse(status_code=409, content={"detail": detail})
     return AccountOut(
         email=account.email,
@@ -1155,7 +1154,7 @@ async def ensure_account(
 @control.post(
     "/accounts/end",
     status_code=204,
-    description="Ends an Operator's account in the sandbox n8n. The copies in their own space move "
+    description="Ends an Operator's account in n8n. The copies in their own space move "
     "to the gateway's own. Nothing to do when there is none.",
     responses={**SANDBOX_REFUSED, 503: SANDBOX_DOWN},
 )
@@ -1179,7 +1178,7 @@ async def end_account(
     "/editor-lists",
     status_code=204,
     description="Takes what n8n's editor lists for our blocks, as platform-api reads it, in place "
-    "of the lists the gateway held. The sandbox editor lists them by name.",
+    "of the lists the gateway held. n8n editor lists them by name.",
     responses={**SANDBOX_REFUSED},
 )
 async def keep_editor_lists(body: SandboxSignedBody, calls: CurrentCalls) -> Response:

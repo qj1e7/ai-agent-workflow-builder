@@ -10,12 +10,12 @@ const offer = (change: ChangeView): WorkflowChangeOut => ({ ...(workflowChange a
 
 describe('what a change says beside the workflow it changes', () => {
   it('says the platform’s words as they come, a turned-off workflow’s included', () => {
-    const said = 'Open in your sandbox copy. The workflow stays turned off.'
+    const said = 'Open in n8n. The workflow stays turned off.'
     expect(changeWords(offer({ ...(open as ChangeView), said }))?.text).toBe(said)
   })
 
   it('says it is ready to deploy only when the platform says so', () => {
-    expect(changeWords(offer(checks as ChangeView))?.text).toBe('Checked on practice systems.')
-    expect(changeWords(offer(checked as ChangeView))?.text).toBe('Checked on practice systems. Deploy it to live when it’s ready.')
+    expect(changeWords(offer(checks as ChangeView))?.text).toBe('Checked on practice copies.')
+    expect(changeWords(offer(checked as ChangeView))?.text).toBe('Checked on practice copies. Deploy it to live when it’s ready.')
   })
 })

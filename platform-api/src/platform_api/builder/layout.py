@@ -504,11 +504,11 @@ class DraftedLayout:
 type Maker = Literal["drafter", "person", "planner"]
 """Who first made a workflow laid out from a plan: the Workflow drafter, a person in the sandbox
 editor, or the Planner, whose layout a fix lays out again from its plan (ADR 0055)."""
-BUILT_IN_SANDBOX: Final = "Built in the sandbox."
+BUILT_IN_SANDBOX: Final = "Built in n8n."
 """The words the first revision of a workflow built from nothing in the sandbox n8n keeps, and
 so its use case's instruction."""
-BUILT_BY_HAND: Final = "Built by hand in the sandbox."
-OLD_BUILT_BY_HAND: Final = "Built in the sandbox editor by a person."
+BUILT_BY_HAND: Final = "Built by hand in n8n."
+OLD_BUILT_BY_HAND: Final = "Built in n8n's editor by a person."
 """What a note says on a workflow laid out before 6 Dec 2026: still read as the same maker."""
 MADE_BY: Final[Mapping[Maker, str]] = {
     "drafter": "Drafted by the Workflow drafter.",
@@ -516,7 +516,7 @@ MADE_BY: Final[Mapping[Maker, str]] = {
     "planner": "Laid out by the Planner.",
 }
 """Who made a workflow, as the line under its note's heading says it and its Portal page too."""
-CHANGED_BY: Final = "Changed by {who} in a sandbox copy."
+CHANGED_BY: Final = "Changed by {who} in n8n."
 
 
 def made_words(instruction: str) -> str | None:
@@ -828,7 +828,7 @@ def _records(node: Mapping[str, Any] | None) -> bool:
 FIXED_SETTINGS: Mapping[str, str] = {
     "errorWorkflow": "sends its failures to the platform’s error workflow",
     "timezone": "runs it on {zone}",
-    "saveManualExecutions": "keeps its test runs",
+    "saveManualExecutions": "keeps its checks",
     "saveExecutionProgress": "saves its progress",
 }
 ADDS_START = "adds Start from the Portal for Run now"

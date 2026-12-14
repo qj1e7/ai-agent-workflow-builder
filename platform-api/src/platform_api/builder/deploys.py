@@ -142,12 +142,12 @@ TWO_ASKED_WORDS: Final = "waits for 2 Approvers on each run, one after the other
 SKIPPED_WORDS: Final = "skips the Ask an Approver step on some paths"
 NO_STEP_WORDS: Final = "runs with no approval on each run"
 """Each reads after the write's quoted name, as one sentence on the approval page (W16h A3)."""
-TEST_FAILED: Final = "The test run stopped, so it never went live. The workflow stays as it was."
+TEST_FAILED: Final = "The check stopped, so it never went live. The workflow stays as it was."
 TEST_DIDNT_START: Final = (
-    "The test run didn’t start, so it never went live. The workflow stays as it was."
+    "The check didn’t start, so it never went live. The workflow stays as it was."
 )
 TEST_NEEDS_A_MODEL: Final = (
-    "The test run needs an AI model, and none is connected, so it never went live. The workflow "
+    "The check needs an AI model, and none is connected, so it never went live. The workflow "
     "stays as it was. Connect one in Settings, then press Deploy to live again."
 )
 """An agent workflow's test run asks the model, so with none connected it can't start (I17)."""

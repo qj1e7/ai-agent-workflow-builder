@@ -51,15 +51,15 @@ SYSTEM_MOVED: Final = "A system it uses changed since."
 APPROVAL_ON: Final = "Approval is on now."
 APPROVAL_TURNED_ON: Final = "Approval was turned on since."
 TOO_OLD: Final = "Its last test was over 7 days ago."
-TEST_GOING: Final = "A test run is already going."
+TEST_GOING: Final = "A check is already going."
 DEPLOY_TESTING: Final = "Deploy to live is testing it now."
 
-PASSED: Final = "Its test run passed."
-TEST_RUN_PASSED: Final = "Test run passed. Deploy to live puts it live."
+PASSED: Final = "Its check passed."
+TEST_RUN_PASSED: Final = "check passed. Deploy to live puts it live."
 """What the draft's page says once its newest test run, after its deploy's test run failed,
 passed. A pass puts nothing live (ADR 0061, amended 6 Dec 2026)."""
-STOPPED: Final = "Its test run stopped."
-NOT_STARTED: Final = "Its test run didn’t start."
+STOPPED: Final = "Its check stopped."
+NOT_STARTED: Final = "Its check didn’t start."
 DELETED: Final = "The workflow was deleted."
 
 
