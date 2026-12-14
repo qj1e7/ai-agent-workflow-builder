@@ -315,6 +315,51 @@ class TheGuard(unittest.TestCase):
         self.assertEqual(rec.leaks({"x": "JIRA.ACME.TEST"}, dc), ["the site's host name"])
 
 
+class TheCredentials(unittest.TestCase):
+    def test_an_email_saved_as_a_link_and_a_quoted_token_are_read_plain(self):
+        base = {
+            "JIRA_CONTRACT_URL": URL,
+            "JIRA_CONTRACT_FLAVOR": "cloud",
+            "JIRA_CONTRACT_PROJECT": "SCRUM",
+        }
+        for email in (EMAIL, f"[{EMAIL}](mailto:{EMAIL})", f"mailto:{EMAIL}", f" <{EMAIL}> "):
+            with self.subTest(email=email):
+                read = rec.Settings.read({**base, "JIRA_CONTRACT_EMAIL": email, "JIRA_CONTRACT_TOKEN": f"`{TOKEN}`"})
+                self.assertIsInstance(read, rec.Settings)
+                self.assertEqual((read.email, read.token), (EMAIL, TOKEN))
+        said = rec.Settings.read({**base, "JIRA_CONTRACT_EMAIL": "not an address", "JIRA_CONTRACT_TOKEN": TOKEN})
+        self.assertIn("JIRA_CONTRACT_EMAIL is missing, and Cloud needs it.", said)
+
+
+class TheDiagnosis(unittest.TestCase):
+    def test_a_failed_recording_says_yes_no_and_a_count_never_a_key_or_site(self):
+        def jira(path: str, params: dict) -> rec.Answer:
+            if path.endswith("/myself"):
+                return rec.Answer(200, {"accountId": ACCOUNT_ID, "emailAddress": EMAIL})
+            if path.endswith("/project/search"):
+                return rec.Answer(200, {"total": 3, "values": [{"key": "PAY", "name": "Payments team"}]})
+            return rec.Answer(404, {"errorMessages": ["No project could be found with key 'SCRUM'."]})
+
+        with tempfile.TemporaryDirectory() as out:
+            code, said = quiet(rec.record_to, jira, settings(), Path(out), ())
+        self.assertEqual(code, 1)
+        self.assertIn("The account signs in: yes.", said)
+        self.assertIn("Project SCRUM is visible to it: no (404).", said)
+        self.assertIn("It can see 3 project(s) in all.", said)
+        for secret in (HOST, EMAIL, TOKEN, ACCOUNT_ID, "PAY", "Payments team"):
+            self.assertNotIn(secret, said)
+
+    def test_a_refused_key_stops_the_diagnosis_there(self):
+        def jira(path: str, params: dict) -> rec.Answer:
+            return rec.Answer(401, {})
+
+        with tempfile.TemporaryDirectory() as out:
+            code, said = quiet(rec.record_to, jira, settings(), Path(out), ())
+        self.assertEqual(code, 1)
+        self.assertIn("The account signs in: no (401).", said)
+        self.assertNotIn("visible", said)
+
+
 class TheRecording(unittest.TestCase):
     def test_a_cloud_recording_writes_the_fixture_layout_scrubbed(self):
         with tempfile.TemporaryDirectory() as out:
@@ -437,6 +482,54 @@ class TheSettings(unittest.TestCase):
         ):
             with self.subTest(name=name, value=value):
                 self.assertIsInstance(rec.Settings.read({**base, name: value}), list)
+
+    def test_a_bare_site_name_is_read_as_https(self):
+        base = {
+            "JIRA_CONTRACT_FLAVOR": "cloud",
+            "JIRA_CONTRACT_TOKEN": TOKEN,
+            "JIRA_CONTRACT_EMAIL": EMAIL,
+            "JIRA_CONTRACT_PROJECT": "SCRUM",
+        }
+        for value in (HOST, HOST + "/", " " + HOST + " ", '"https://' + HOST + '"', "'https://" + HOST + "'", "<https://" + HOST + ">", "JIRA_URL=https://" + HOST, "\ufeffhttps://" + HOST, "[https://" + HOST + "](https://" + HOST + ")"):
+            with self.subTest(value=value):
+                settings = rec.Settings.read({**base, "JIRA_CONTRACT_URL": value})
+                self.assertIsInstance(settings, rec.Settings)
+                self.assertEqual(settings.url, "https://" + HOST)
+        for value in ("user@" + HOST, "ftp://" + HOST):
+            with self.subTest(value=value):
+                self.assertIsInstance(rec.Settings.read({**base, "JIRA_CONTRACT_URL": value}), list)
+
+    def test_a_cloud_page_address_keeps_only_its_site(self):
+        base = {
+            "JIRA_CONTRACT_FLAVOR": "cloud",
+            "JIRA_CONTRACT_TOKEN": TOKEN,
+            "JIRA_CONTRACT_EMAIL": EMAIL,
+            "JIRA_CONTRACT_PROJECT": "SCRUM",
+        }
+        page = "https://" + HOST + "/jira/software/projects/SCRUM/boards/1"
+        settings = rec.Settings.read({**base, "JIRA_CONTRACT_URL": page})
+        self.assertIsInstance(settings, rec.Settings)
+        self.assertEqual(settings.url, "https://" + HOST)
+        center = rec.Settings.read(
+            {**base, "JIRA_CONTRACT_FLAVOR": "datacenter", "JIRA_CONTRACT_URL": "https://" + HOST + "/jira"}
+        )
+        self.assertEqual(center.url, "https://" + HOST + "/jira", "a Data Center context path stays")
+
+    def test_a_wrong_address_says_which_part_is_wrong_never_the_value(self):
+        base = {
+            "JIRA_CONTRACT_FLAVOR": "cloud",
+            "JIRA_CONTRACT_TOKEN": TOKEN,
+            "JIRA_CONTRACT_EMAIL": EMAIL,
+            "JIRA_CONTRACT_PROJECT": "SCRUM",
+        }
+        said = rec.Settings.read({**base, "JIRA_CONTRACT_URL": "http://" + HOST})
+        self.assertEqual(said, ["JIRA_CONTRACT_URL must start with https://, not http://."])
+        said = rec.Settings.read({**base, "JIRA_CONTRACT_URL": "https://me@" + HOST})
+        self.assertEqual(said, ["JIRA_CONTRACT_URL must have no user name in it."])
+        said = rec.Settings.read({**base, "JIRA_CONTRACT_URL": "http://[" + HOST})
+        self.assertEqual(said, ["JIRA_CONTRACT_URL can't be read as an address."])
+        said = rec.Settings.read({**base, "JIRA_CONTRACT_URL": "`http://" + HOST})
+        self.assertEqual(said, ["JIRA_CONTRACT_URL must start with https:// (check for a stray character before it)."])
 
 
 class Redirects(BaseHTTPRequestHandler):
