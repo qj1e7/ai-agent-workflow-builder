@@ -63,7 +63,8 @@ def live_check_events() -> Timeline:
     tl.add(LiveCheckAsked, 0.41, asked.actor, asked.summary, asked.data)
     tl.add(LiveCheckStopped, 0.412, stopped.actor, stopped.summary, stopped.data)
     failed = run_failed(
-        Stage.WORKING, Failure(FailureReason.LIVE_CHECK, NEEDS, True, RECORD_THE_RUN)
+        Stage.WORKING,
+        Failure(FailureReason.LIVE_CHECK, NEEDS, True, RECORD_THE_RUN, live_check="doesnt_fit"),
     )
     tl.add(RunFailed, 0.413, failed.actor, failed.summary, failed.data)
     return tl

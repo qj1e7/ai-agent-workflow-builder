@@ -48,6 +48,7 @@ test.describe('Live check stops', () => {
     await page.goto(`/runs/${runId}`)
     const stop = page.getByRole('region', { name: 'Why it stopped' })
     await expect(stop).toContainText(/^Stopped before anything ran\. Jira project MOCK now needs .+ on new tickets\./)
+    await expect(stop, 'who can fix it follows the lead').toContainText(/A Jira admin can give .+ a default or take it off the create screen\./)
     await expect(stop).toContainText('Nothing was read or changed.')
     await expect(page.locator('li[data-state="err"]').first(), 'the first step says who stopped it').toContainText('Stopped by the live check')
     await expect(stop.getByRole('button', { name: 'Start again', exact: true }), 'one button, and it is Start again').toHaveCount(1)

@@ -1,28 +1,47 @@
 import { useId } from 'react'
-import { RetryButton } from '../home/HomeItem'
-import { liveCheckLead, type LiveCheckStop as Stop } from './runModel'
+import type { LiveCheckView } from '../../api/types'
+import { OpenInN8nButton, RetryButton } from '../home/HomeItem'
+import { liveCheckWho, opensInN8n, START_AGAIN, stopLead } from '../liveCheckWords'
+import { OPEN_IN_N8N } from './RunMore'
+import type { LiveCheckStop as Stop } from './runModel'
 import styles from './panels.module.css'
 
 export const NOTHING_CHANGED = 'Nothing was read or changed.'
-export const START_AGAIN = 'Start again'
+export { START_AGAIN }
 
 /** Start again leads the page for a refused key and no answer, and is quiet where a field is missing. */
 export const startAgainLeads = (stop: Stop): boolean => stop.result !== 'doesnt_fit'
 
+/** The check that says who can fix a write that no longer fits, which only a stop for a missing field reads (ADR 0067, point 8). */
+const whoCheck = (stop: Stop, check: LiveCheckView | null): LiveCheckView | null => (stop.result === 'doesnt_fit' ? check : null)
+
+/** Whether Open in n8n is this stop's main button: n8n's own block no longer fits, and this person may open the copy. */
+export const opensN8nFor = (stop: Stop, check: LiveCheckView | null, mayOpenN8n: boolean): boolean => {
+  const found = whoCheck(stop, check)
+  return found !== null && opensInN8n(found, mayOpenN8n)
+}
+
 /**
  * Under the stage when the live check stopped the run before any block ran. Start again is the one button for a refused key and no answer,
- * since starting again is the fix once the key or the system is back, and quiet where a field is missing, since someone must change the
- * workflow or Jira first. There is no Fix it for me: no block failed. A new run is checked again and needs no new approval.
+ * since starting again is the fix once the key or the system is back. Where a field is missing it is quiet, since someone must change the
+ * workflow or Jira first: a line says who can, and for n8n's own block Open in n8n is the main button. There is no Fix it for me: no block
+ * failed. A new run is checked again and needs no new approval.
  */
-export function LiveCheckStop({ runId, stop, retryable, operator }: { runId: string; stop: Stop; retryable: boolean; operator: boolean }) {
+export function LiveCheckStop({ runId, useCaseId, stop, check, mayOpenN8n, retryable, operator }: { runId: string; useCaseId: string; stop: Stop; check: LiveCheckView | null; mayOpenN8n: boolean; retryable: boolean; operator: boolean }) {
   const lead = useId()
+  const found = whoCheck(stop, check)
+  const who = found ? liveCheckWho(found, mayOpenN8n) : null
+  const opens = opensN8nFor(stop, check, mayOpenN8n)
+  const showRetry = retryable && operator
   return (
     <div className={styles['panel']}>
-      <p id={lead}>{liveCheckLead(stop)}</p>
+      <p id={lead}>{stopLead(stop)}</p>
+      {who ? <p>{who}</p> : null}
       <p>{NOTHING_CHANGED}</p>
-      {retryable && operator ? (
+      {showRetry || opens ? (
         <div className={styles['buttons']}>
-          <RetryButton runId={runId} label={START_AGAIN} primary={startAgainLeads(stop)} describedBy={lead} />
+          {opens ? <OpenInN8nButton useCaseId={useCaseId} label={OPEN_IN_N8N} primary={true} describedBy={lead} /> : null}
+          {showRetry ? <RetryButton runId={runId} label={START_AGAIN} primary={!opens && startAgainLeads(stop)} describedBy={lead} /> : null}
         </div>
       ) : null}
     </div>

@@ -620,8 +620,16 @@ def test_home_s_stopped_item_carries_the_check_s_words_for_a_run_the_check_stopp
     facts = RunFacts(RunId("run_1"), UseCaseId("uc_1"), "React", UserId("alice"), "manual", AT)  # pyright: ignore[reportArgumentType]
 
     def item(reason: str, message: str):
-        failure = RunFailedData(stage="pending", reason=reason, retryable=True, message=message)  # pyright: ignore[reportArgumentType]
+        failure = RunFailedData(
+            stage="pending",
+            reason=reason,  # pyright: ignore[reportArgumentType]
+            retryable=True,
+            message=message,
+            live_check="key_refused",
+        )
         return _stopped(Stopped(facts, AT, failure, None))
 
     assert item("LiveCheck", said).live_check_words == said
+    assert item("LiveCheck", said).live_check_result == "key_refused"
     assert item("AgentError", "GitHub had a problem").live_check_words is None
+    assert item("AgentError", "GitHub had a problem").live_check_result is None

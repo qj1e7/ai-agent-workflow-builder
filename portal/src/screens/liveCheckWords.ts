@@ -1,4 +1,4 @@
-import type { LiveCheckView } from '../api/types'
+import type { LiveCheckResult, LiveCheckView } from '../api/types'
 import { andList } from './run/words'
 
 /** The sketch's first words of a workflow's page line when the live check stopped its last run (ADR 0067). */
@@ -39,10 +39,12 @@ export const opensInN8n = (check: Pick<LiveCheckView, 'fix_by'>, mayOpenN8n: boo
 export const livePageLine = (check: Pick<LiveCheckView, 'words' | 'fix_by' | 'fields' | 'stopped_run_id'>, mayOpenN8n: boolean): string =>
   `${check.stopped_run_id ? `${LAST_RUN_STOPPED} ` : ''}${liveCheckLine(check, mayOpenN8n)}`
 
-const OWN_WORDS = /refused the key\.|didn’t answer, so nothing ran\.|couldn’t finish, so nothing ran\./
-
-/** The lead of a run the live check stopped, as the run page says it: what no longer fits follows "Stopped before anything ran." and the other two stops say their own words. */
-export const stopLead = (words: string): string => (OWN_WORDS.test(words) ? words : `${STOPPED_BEFORE} ${words}`)
+/**
+ * The lead of a run the live check stopped, chosen by what the check found and never by its words, on the run page, in its history and on
+ * Home: a write that no longer fits follows "Stopped before anything ran." and a refused key or no answer (a check that couldn't finish is
+ * no answer) says its own words.
+ */
+export const stopLead = (stop: { readonly result: LiveCheckResult; readonly words: string }): string => (stop.result === 'doesnt_fit' ? `${STOPPED_BEFORE} ${stop.words}` : stop.words)
 
 /** The button of a run the live check stopped: the check asks again before anything runs (ADR 0067). */
 export const START_AGAIN = 'Start again'

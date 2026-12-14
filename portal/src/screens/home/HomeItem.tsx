@@ -118,7 +118,7 @@ export function TestAgainButton({ useCaseId, label, primary, describedBy }: { us
 }
 
 /** Opens the workflow's copy in n8n, in a new tab, for the row of a write in n8n's block that no longer fits. */
-function OpenInN8nButton({ useCaseId, label, primary, describedBy }: { useCaseId: string; label: string; primary: boolean; describedBy: string }) {
+export function OpenInN8nButton({ useCaseId, label, primary, describedBy }: { useCaseId: string; label: string; primary: boolean; describedBy: string }) {
   const open = useOpenSandbox(useCaseId)
   return (
     <>
@@ -184,7 +184,7 @@ interface NeedProps {
 }
 
 /** Whether this person may open the workflow's copy in n8n, by the rule the workflow's page uses. Only asked for a live check row of n8n's block. */
-function useMayOpenInN8n(useCaseId: string | null, me: Me | undefined): boolean {
+export function useMayOpenInN8n(useCaseId: string | null, me: Me | undefined): boolean {
   const n8nAccess = me?.n8n_access === true
   const operator = me ? viewerOf(me).operator : false
   const sandbox = sandboxOf(useWorkflowChange(useCaseId ?? '', { enabled: useCaseId !== null && n8nAccess && operator }))

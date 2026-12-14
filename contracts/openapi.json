@@ -16864,6 +16864,17 @@
             "description": "The block the run stopped at, by its name in n8n: the block whose call the platform refused, or the one n8n says failed. Null when no block is known, such as when n8n never took the start, and on runs from before.",
             "title": "Block"
           },
+          "live_check": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/LiveCheckStop"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "What the live check found when it stopped the run (reason LiveCheck): a write that no longer fits, a key the system refused, or no answer. Null for any other stop, and on runs from before."
+          },
           "message": {
             "title": "Message",
             "type": "string"
@@ -18712,6 +18723,17 @@
           "advice": {
             "$ref": "#/components/schemas/Advice",
             "description": "The AI troubleshooter's reason and what to do."
+          },
+          "live_check_result": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/LiveCheckStop"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "What the check found when it stopped the run, so the lead is chosen from it and never from the words: a write that no longer fits, a key refused, or no answer (a check that couldn't finish is no answer). Null when the check didn't stop the run."
           },
           "live_check_words": {
             "anyOf": [
