@@ -99,7 +99,11 @@ from platform_api.orchestration.n8n_calls import (
     RetryFrom,
     StartKind,
 )
-from platform_api.orchestration.n8n_starts import RunStarts, StoppedByTheCheck
+from platform_api.orchestration.n8n_starts import (
+    RunStarts,
+    StoppedByTheCheck,
+    StoppedByTheLiveCheck,
+)
 from platform_api.orchestration.person_runs import (
     NeedsYouReason,
     PersonRuns,
@@ -779,6 +783,8 @@ class Orchestrator:
         self._starts = starts
         self._retries: RetryChecks | None = None
         self._wake = asyncio.Event()
+        self._starting: set[asyncio.Task[None]] = set()
+        """The starts being sent, each in a task of its own (`_start_aside`)."""
 
     def serve_retries(self, checks: RetryChecks) -> None:
         """The node calls' side, bound once both are built."""
@@ -1571,16 +1577,24 @@ class Orchestrator:
         self._wake.set()
 
     async def run_forever(self, stop: asyncio.Event) -> None:
+        """A tick never waits for the starts it set going, so a start's live check, which waits
+        on the real systems, never holds the next tick (ADR 0067, section 5)."""
         while not stop.is_set():
             try:
-                await self.tick()
+                await self._tick()
             except Exception:
                 log.exception("tick failed")
             self._wake.clear()
             with contextlib.suppress(TimeoutError):
                 await asyncio.wait_for(self._wake.wait(), self._retry.tick_interval.total_seconds())
+        await self._starts_sent()
 
     async def tick(self, now: datetime | None = None) -> None:
+        """One tick, which ends once the starts it set going were sent or stopped."""
+        await self._tick(now)
+        await self._starts_sent()
+
+    async def _tick(self, now: datetime | None = None) -> None:
         now = now or self._db.clock()
         async with self._db.transaction("orchestration") as uow:
             due = await self._store.take_due_outbox(uow, now, self._retry.lease, self._retry.batch)
@@ -1594,26 +1608,10 @@ class Orchestrator:
             if held is None:
                 log.info("another tick took outbox row %s, so this one leaves it", row.id)
                 continue
-            try:
-                await self._dispatch(held, now)
-            except Exception as error:
-                # One broken row must not stop the rest. It counts as a failed try, as a
-                # DispatchFailure does, so it waits, is given up after the usual tries, and its
-                # run hears so. Only the error's type is kept, as it may name an address.
-                log.error(
-                    "outbox row %s could not be sent: %s",
-                    row.id,
-                    without_addresses(traceback.format_exc()),
-                )
-                detail = f"the outbox could not send it ({type(error).__name__})"
-                try:
-                    await self._dispatch_failed(held, now, detail)
-                except Exception:
-                    log.error(
-                        "outbox row %s could not be retried: %s",
-                        row.id,
-                        without_addresses(traceback.format_exc()),
-                    )
+            if held.kind == START:
+                self._start_aside(held, now)
+            else:
+                await self._send(held, now)
         async with self._db.transaction("orchestration") as uow:
             overdue = await self._store.runs_past_deadline(uow, now)
         for run_id in overdue:
@@ -1622,6 +1620,41 @@ class Orchestrator:
             unanswered = await self._store.requests_past_expiry(uow, now)
         for run_id in unanswered:
             await self._expire_request(run_id, now)
+
+    def _start_aside(self, row: OutboxRow, now: datetime) -> None:
+        """A start is checked live before it is posted to n8n, which waits up to 10 seconds on
+        the real systems, so it is sent in a task of its own, and the rows behind it, such as a
+        wake after an Approver's yes, are not held. Its lease covers it: the check, n8n's read
+        and the post end well inside it, and no other tick takes the row meanwhile."""
+        task = asyncio.create_task(self._send(row, now))
+        self._starting.add(task)
+        task.add_done_callback(self._starting.discard)
+
+    async def _starts_sent(self) -> None:
+        while going := [task for task in self._starting if not task.done()]:
+            await asyncio.gather(*going, return_exceptions=True)
+
+    async def _send(self, row: OutboxRow, now: datetime) -> None:
+        try:
+            await self._dispatch(row, now)
+        except Exception as error:
+            # One broken row must not stop the rest. It counts as a failed try, as a
+            # DispatchFailure does, so it waits, is given up after the usual tries, and its run
+            # hears so. Only the error's type is kept, as it may name an address.
+            log.error(
+                "outbox row %s could not be sent: %s",
+                row.id,
+                without_addresses(traceback.format_exc()),
+            )
+            detail = f"the outbox could not send it ({type(error).__name__})"
+            try:
+                await self._dispatch_failed(row, now, detail)
+            except Exception:
+                log.error(
+                    "outbox row %s could not be retried: %s",
+                    row.id,
+                    without_addresses(traceback.format_exc()),
+                )
 
     async def _dispatch(self, row: OutboxRow, now: datetime) -> None:
         try:
@@ -1681,6 +1714,10 @@ class Orchestrator:
         except StoppedByTheCheck as stopped:
             await self._stopped_by_the_check(row, attempt, str(stopped))
             return
+        except StoppedByTheLiveCheck as stopped:
+            if await self._stopped_by_the_check(row, attempt, str(stopped), stopped):
+                await stopped.name_the_run(row.run_id)
+            return
         async with self._db.transaction("orchestration") as uow:
             await self._store.outbox_sent(uow, row.id)
             record = await self._store.load_run(uow, row.run_id, lock=True)
@@ -1695,18 +1732,31 @@ class Orchestrator:
                 case _:
                     pass
 
-    async def _stopped_by_the_check(self, row: OutboxRow, attempt: int, words: str) -> None:
+    async def _stopped_by_the_check(
+        self,
+        row: OutboxRow,
+        attempt: int,
+        words: str,
+        live: StoppedByTheLiveCheck | None = None,
+    ) -> bool:
         """The run stops as its first call would stop it, with the check's own words, and n8n
-        was asked for nothing."""
+        was asked for nothing. The live check's stop can be retried, and the retry is checked
+        again (ADR 0067, section 5). Whether the run stopped here."""
         async with self._db.transaction("orchestration") as uow:
             await self._store.outbox_give_up(uow, row.id, words)
             record = await self._store.load_run(uow, row.run_id, lock=True)
             if record is None or not _pending_at(record.state, attempt):
-                return
-            assert isinstance(record.state, Pending)
-            failure = Failure(FailureReason.SAFETY_DENIED, words, retryable=False)
-            await self._commit(uow, record, record.state.fail(failure))
+                return False
+            pending = record.state
+            assert isinstance(pending, Pending)
+            if live is None:
+                failure = Failure(FailureReason.SAFETY_DENIED, words, retryable=False)
+            else:
+                failure = Failure(FailureReason.LIVE_CHECK, words, retryable=True)
+                await self._activity.append(uow, row.run_id, live.checked.events(pending.attempt))
+            await self._commit(uow, record, pending.fail(failure))
             await self._store.cancel_outbox(uow, row.run_id)
+        return True
 
     async def _dispatch_retry(self, row: OutboxRow) -> None:
         """n8n answers its retry only once the retry stops, so the outbox waits on it a while and

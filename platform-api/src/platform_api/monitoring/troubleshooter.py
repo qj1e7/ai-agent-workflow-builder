@@ -107,6 +107,15 @@ ADVICE: Mapping[FailureReason, Advice] = {
         suggestion="Ask a maintainer to reload the workflow from git, then start a new "
         "run. Retrying would run the same edited workflow.",
     ),
+    "LiveCheck": Advice(
+        explanation="The live check stopped this try before any step ran, so it read and "
+        "changed nothing.",
+        likely_cause="A system the workflow writes to no longer takes what the workflow sends, "
+        "refused the key, or didn’t answer. The stop says which.",
+        suggested_action="retry",
+        suggestion="Fix what the stop names, or wait a few minutes if the system didn’t answer. "
+        "Then retry the run. The live check asks again before anything runs.",
+    ),
     "StoppedByUpdate": Advice(
         explanation="The platform was updated while this run was on the old shared workflow, "
         "which the update removed, so the run could not carry on.",

@@ -67,6 +67,16 @@ NEW_PAGES: Final = "new pages in Confluence space {space}"
 """A line among the checks before deploy, which no run is behind: what fits, and what a system
 that didn't answer leaves unchecked, as a place's line says it (ADR 0067, section 7)."""
 
+ASKED_TICKET: Final = "Asked Jira whether the ticket still fits."
+ASKED_TICKETS: Final = "Asked Jira whether the tickets still fit."
+ASKED: Final = "Asked {systems} whether the workflow’s writes still fit."
+STOPPED: Final = "Stopped by the live check. {words}"
+"""A run's start (ADR 0067, section 5): what the check asked, and the stop, as the run's activity
+and the refused block say them."""
+CHECK_FAILED: Final = "The live check couldn’t finish, so nothing ran."
+"""A run's start whose check broke or ran out of time on our side. It never passes (ADR 0067,
+section 5: a run that stops halfway is worse than one that doesn't start)."""
+
 SHOWN_NAMES: Final = {
     "summary": "Summary",
     "description": "Description",
@@ -91,6 +101,13 @@ def field_name(name: str) -> str:
     if len(flat) <= FIELD_NAME_LIMIT:
         return flat
     return flat[: FIELD_NAME_LIMIT - 1].rstrip() + "…"
+
+
+def asked(systems: Sequence[str], tickets: int) -> str:
+    """What a run's start asked: of Jira only about new tickets, or of every system it asked."""
+    if list(systems) == ["Jira"] and tickets:
+        return ASKED_TICKET if tickets == 1 else ASKED_TICKETS
+    return ASKED.format(systems=listed(systems))
 
 
 def listed(names: Sequence[str]) -> str:

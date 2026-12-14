@@ -124,6 +124,7 @@ from platform_api.orchestration.jira_rest import JiraAuth, JiraRestAdapter
 from platform_api.orchestration.jira_tickets import JiraTickets, JqlSearch
 from platform_api.orchestration.keys_in_use import KeyInUse, KeysNow, SettingsKeys
 from platform_api.orchestration.live_check_daily import DailyLiveChecks
+from platform_api.orchestration.live_check_run_start import RunStartChecks
 from platform_api.orchestration.live_checks import JiraAccount, LiveChecks
 from platform_api.orchestration.model_settings import KeyBox, ModelSettings
 from platform_api.orchestration.n8n import N8nApi, N8nExecutions, N8nWorkflows
@@ -1218,7 +1219,14 @@ async def build(settings: Settings) -> Services:
         writes=places,
     )
     drafted.serve_deploys(deploys)
-    live_check_daily = DailyLiveChecks(live_checks, LiveCheckRows(db, deploys), db.clock)
+    live_check_rows = LiveCheckRows(db, deploys)
+    live_check_daily = DailyLiveChecks(live_checks, live_check_rows, db.clock)
+    # ADR 0067, section 5: a run's first call, and Run now before its start goes, ask the live
+    # check of the record the run runs under.
+    run_start_checks = RunStartChecks(live_checks, live_check_rows, db.clock)
+    node_calls.check_writes_with(run_start_checks)
+    if starts is not None:
+        starts.check_writes_with(run_start_checks)
     draft_tests = DraftTests(
         db, deploys, approval_switch, systems, BuilderTrials(builder, orchestrator)
     )
