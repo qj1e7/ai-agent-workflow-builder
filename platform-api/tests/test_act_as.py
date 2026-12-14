@@ -25,6 +25,7 @@ CAROL = {"X-Dev-User": "carol"}
 """An Operator, no Admin."""
 
 ACT_AS_OFF = "Act as is off here."
+ONE_ACT_AS = "Send one X-Act-As header, with a person’s id."
 ONLY_ADMINS = "Only an Admin can act as someone."
 NOT_LISTED = "That person isn’t on the People list."
 RUNS = "/api/v1/runs"
@@ -109,6 +110,26 @@ def test_a_refused_act_as_answers_403_and_never_as_the_real_person(
     for path in (RUNS, ME):
         response = client.get(path, headers=headers)
         assert (response.status_code, response.json()) == (403, {"detail": words}), path
+
+
+@pytest.mark.parametrize(
+    ("env", "sent"),
+    [
+        pytest.param(ON, [("X-Act-As", "")], id="blank"),
+        pytest.param(ON, [("X-Act-As", "  ")], id="spaces"),
+        pytest.param({}, [("X-Act-As", "")], id="blank where act as is off"),
+        pytest.param(ON, [("X-Act-As", "carol"), ("X-Act-As", "bob")], id="two people"),
+        pytest.param(ON, [("X-Act-As", "alice"), ("X-Act-As", "bob")], id="yourself, then bob"),
+        pytest.param(ON, [("X-Act-As", ""), ("X-Act-As", "bob")], id="blank, then bob"),
+    ],
+)
+def test_a_blank_or_repeated_header_is_refused_never_answered_as_the_real_person(
+    env: dict[str, str], sent: list[tuple[str, str]]
+):
+    _, client = client_for(env)
+    for path in (RUNS, ME):
+        response = client.get(path, headers=[*ALICE.items(), *sent])
+        assert (response.status_code, response.json()) == (403, {"detail": ONE_ACT_AS}), path
 
 
 @pytest.mark.parametrize(

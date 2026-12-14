@@ -299,6 +299,7 @@ class SignedIn:
 ACT_AS_OFF = "Act as is off here."
 ONLY_ADMINS_ACT_AS = "Only an Admin can act as someone."
 NOT_LISTED_TO_ACT_AS = "That person isn’t on the People list."
+ONE_ACT_AS = "Send one X-Act-As header, with a person’s id."
 
 
 def act_as_on(request: Request) -> bool:
@@ -328,7 +329,7 @@ async def current_sign_in(
     request: Request,
     dev_declared: Annotated[str | None, Security(dev_user_scheme)],
     bearer_declared: Annotated[HTTPAuthorizationCredentials | None, Security(oidc_bearer_scheme)],
-    chosen: Annotated[str | None, Security(act_as_scheme)],
+    act_as_declared: Annotated[str | None, Security(act_as_scheme)],
 ) -> SignedIn:
     authenticator: Authenticator = request.app.state.authenticator
     identity = await authenticator(request)
@@ -337,7 +338,15 @@ async def current_sign_in(
     person = await directory.resolve(identity)
     if person is None and isinstance(identity, DevIdentity):
         raise _unknown_dev_user()
-    if chosen is None or (person is not None and chosen == person.user_id):
+    # Every copy of the header, as the declared one drops an empty value and all but the first.
+    # A blank or second header is refused, so the request never quietly answers as the real person.
+    sent = request.headers.getlist(ACT_AS_HEADER)
+    if not sent:
+        return SignedIn(identity, person)
+    if len(sent) != 1 or not sent[0].strip():
+        raise HTTPException(status_code=403, detail=ONE_ACT_AS)
+    chosen = sent[0]
+    if person is not None and chosen == person.user_id:
         return SignedIn(identity, person)
     return SignedIn(identity, await _acting_as(request, directory, person, chosen))
 
