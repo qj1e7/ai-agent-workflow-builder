@@ -2,7 +2,9 @@
 its own (ENGINE-PLAN 2.4 and 2.5): the Portal says On only once n8n has every trigger live, the
 person who turned it on is its publisher, and n8n runs exactly the version the records hold."""
 
+import asyncio
 from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
 from copy import deepcopy
 from datetime import datetime, timedelta
 from typing import Any
@@ -10,11 +12,13 @@ from zoneinfo import ZoneInfo
 
 import pytest
 
+from platform_api.builder import Builder
 from platform_api.builder.cards import VERSION_CHECKER_ID
+from platform_api.builder.deploys import HeldNow
 from platform_api.builder.http import UseCaseView
 from platform_api.builder.n8n_draft import N8nNotReady, NotSafe
 from platform_api.builder.service import DeployedVersion
-from platform_api.db import Database
+from platform_api.db import Database, hold_workflow
 from platform_api.orchestration import (
     AgentToRun,
     N8nTarget,
@@ -25,11 +29,22 @@ from platform_api.orchestration import (
 from platform_api.orchestration.n8n import N8nWorkflows
 from platform_api.orchestration.n8n_calls import ExecutionFacts, NewRun, decide_link
 from platform_api.shared import Principal, Role, UseCaseId, UserId
+from tests.conftest import PostgresUrls
 from tests.fake_n8n import FakeN8n
-from tests.support import NOW
-from tests.test_builder_lifecycle import Lab
+from tests.support import ALICE, NOW
+from tests.test_builder_lifecycle import Lab, ModelConnected
+from tests.test_checks_before_deploy import FakePlaces
+from tests.test_drafted_workflows import HELD
 from tests.test_n8n_api import Sleeps, api_for
-from tests.test_n8n_builder import BODY, ERROR_WORKFLOW, N8nLab, as_linked, lab, with_n8n
+from tests.test_n8n_builder import (
+    BODY,
+    ERROR_WORKFLOW,
+    WRITES,
+    N8nLab,
+    as_linked,
+    lab,
+    with_n8n,
+)
 
 pytestmark = pytest.mark.anyio
 
@@ -356,3 +371,124 @@ async def test_safety_only_a_version_that_can_run_ever_goes_live(own: N8nLab):
     await regrade(own, draft_id, "cant_run")
     assert isinstance(await deploy_turns_on(own, draft_id), NotSafe)
     assert own.n8n.workflows[draft_workflow]["activeVersionId"] is None
+
+
+@asynccontextmanager
+async def pool_of_two(
+    own: N8nLab, postgres: PostgresUrls
+) -> AsyncIterator[tuple[Database, Builder]]:
+    """The builder as the platform wires it, with every check before going live, on a database
+    whose pools hold two connections each."""
+    small = Database(postgres.contexts, pool_size=2)
+    await small.open()
+    try:
+        yield (
+            small,
+            Builder(
+                small,
+                own.lab.h.orchestrator,
+                own.lab.app.state.watchlist,
+                "https://portal.example",
+                ModelConnected(),
+                n8n=Workflows(own.n8n, small),
+                writes=WRITES,
+                systems=HeldNow(HELD),
+                places=FakePlaces(),
+            ),
+        )
+    finally:
+        await small.close()
+
+
+@asynccontextmanager
+async def lock_held(own: N8nLab, use_case_id: str) -> AsyncIterator[asyncio.Event]:
+    """The workflow's lock, held on a connection of another pool, as a press waiting on a slow
+    n8n holds it, until the test sets the event."""
+    taken, release = asyncio.Event(), asyncio.Event()
+
+    async def hold() -> None:
+        async with own.lab.h.db.transaction("builder") as uow:
+            await hold_workflow(uow.conn, use_case_id, alone=True)
+            taken.set()
+            await release.wait()
+
+    holder = asyncio.create_task(hold())
+    await asyncio.wait_for(taken.wait(), 5)
+    try:
+        yield release
+    finally:
+        release.set()
+        await holder
+
+
+async def waiting_for_locks(own: N8nLab, count: int) -> None:
+    """Until `count` connections wait in PostgreSQL for a workflow's lock."""
+    async with asyncio.timeout(5):
+        while True:
+            row = await own.row(
+                "SELECT count(*) AS n FROM pg_locks WHERE locktype = %s AND NOT granted",
+                "advisory",
+            )
+            if row is not None and row["n"] == count:
+                return
+            await asyncio.sleep(0.02)
+
+
+async def test_a_press_that_holds_the_lock_needs_no_second_connection(
+    own: N8nLab, postgres: PostgresUrls
+):
+    """#495: under the DAST scan, the press that held a workflow's lock, a resume, waited for a
+    second connection to read the agent library before it went live, while the requests waiting
+    for that lock held every other connection. Nothing moved for 30 seconds at a time, and every
+    route and worker that needed the database failed for 4 minutes. The press now reads on the
+    connection it holds."""
+    use_case_id, workflow_id = await made(own, on=True)
+    async with pool_of_two(own, postgres) as (small, builder):
+        assert isinstance(await builder.pause_use_case(use_case_id, ALICE), UseCaseView)
+
+        async def starts_a_run() -> None:
+            # Holds a connection while it waits for the lock, as a run's start does.
+            async with small.transaction("builder") as uow:
+                await hold_workflow(uow.conn, use_case_id, alone=False)
+
+        async with lock_held(own, use_case_id) as release:
+            resuming = asyncio.create_task(builder.resume_use_case(use_case_id, ALICE))
+            await waiting_for_locks(own, 1)
+            starting = asyncio.create_task(starts_a_run())
+            await waiting_for_locks(own, 2)
+            release.set()
+            resumed = await asyncio.wait_for(resuming, 10)
+            await asyncio.wait_for(starting, 10)
+
+    assert isinstance(resumed, UseCaseView), resumed
+    assert resumed.state == "on"
+    assert own.n8n.workflows[workflow_id]["activeVersionId"] is not None
+
+
+async def test_presses_waiting_their_turn_leave_the_pool_to_everyone_else(
+    own: N8nLab, postgres: PostgresUrls
+):
+    """#495: each press of pause, resume, Turn on and Restore took a connection, then waited for
+    the workflow's lock with it, so a few presses on one workflow used up the pool. They now wait
+    their turn first, as Deploy to live's presses do (I20), and other requests still get one."""
+    use_case_id, _ = await made(own, on=True)
+    async with (
+        pool_of_two(own, postgres) as (_, builder),
+        lock_held(own, use_case_id) as release,
+    ):
+        presses = [
+            asyncio.create_task(
+                (builder.resume_use_case if turn % 2 else builder.pause_use_case)(
+                    use_case_id, ALICE
+                )
+            )
+            for turn in range(6)
+        ]
+        await waiting_for_locks(own, 1)
+        await asyncio.sleep(0.2)
+        listed = await asyncio.wait_for(builder.list_cards(), 5)
+        release.set()
+        moved = await asyncio.wait_for(asyncio.gather(*presses), 10)
+
+    assert listed.cards, "another request got a connection while the presses waited"
+    assert all(isinstance(each, UseCaseView) for each in moved), moved
