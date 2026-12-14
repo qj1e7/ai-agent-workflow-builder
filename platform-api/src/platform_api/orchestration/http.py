@@ -43,6 +43,7 @@ from platform_api.orchestration.service import (
     DecisionRace,
     DecisionRefused,
     KeyAskedAnother,
+    LiveCheckRefused,
     NotFound,
     NotRetryable,
     Orchestrator,
@@ -804,7 +805,12 @@ async def get_approval(
             "description": "This person cannot decide this step, or is not on the People list",
         },
         404: error_response("No such approval"),
-        409: error_response("Another Approver decided this step first"),
+        409: {
+            "model": RefusalOut | ErrorBody,
+            "description": "Another Approver decided this step first, or the live check of the "
+            "run's writes didn't pass, so nothing was approved and the request stays open "
+            "(`live_check`, ADR 0067, section 6). Its message says why.",
+        },
     },
 )
 async def decide(
@@ -824,6 +830,8 @@ async def decide(
             return _decision_out(decided)
         case DecisionRefused(reason):
             return _json(403, RefusalOut(refusal=reason, message=REFUSAL_MESSAGES[reason]))
+        case LiveCheckRefused(words):
+            return _json(409, RefusalOut(refusal=Refusal.LIVE_CHECK, message=words))
         case DecisionRace():
             raise HTTPException(status_code=409, detail="Another Approver decided this step first")
         case NotFound():

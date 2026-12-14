@@ -1,0 +1,98 @@
+[
+  {
+    "run_id": "run_01JBC",
+    "seq": 1,
+    "ts": "2026-12-14T01:00:00Z",
+    "actor": {
+      "kind": "user",
+      "id": "alice",
+      "display": "Alice",
+      "real": null
+    },
+    "summary": "Alice\u2019s schedule started a check of the Software watchlist.",
+    "kind": "run_created",
+    "data": {
+      "use_case_id": "uc_01JB7",
+      "use_case_version": 1,
+      "started_by": "alice",
+      "trigger": "schedule"
+    }
+  },
+  {
+    "run_id": "run_01JBC",
+    "seq": 2,
+    "ts": "2026-12-14T01:00:00.004000Z",
+    "actor": {
+      "kind": "workflow",
+      "id": "n8n",
+      "display": "Workflow engine",
+      "real": null
+    },
+    "summary": "n8n execution 61 is carrying the run (trigger).",
+    "kind": "execution_linked",
+    "data": {
+      "execution_id": "61",
+      "mode": "trigger"
+    }
+  },
+  {
+    "run_id": "run_01JBC",
+    "seq": 3,
+    "ts": "2026-12-14T01:00:00.410000Z",
+    "actor": {
+      "kind": "platform",
+      "id": "platform",
+      "display": "Platform",
+      "real": null
+    },
+    "summary": "Asked Jira whether the ticket still fits.",
+    "kind": "live_check_asked",
+    "data": {
+      "systems": [
+        "Jira"
+      ]
+    }
+  },
+  {
+    "run_id": "run_01JBC",
+    "seq": 4,
+    "ts": "2026-12-14T01:00:00.412000Z",
+    "actor": {
+      "kind": "platform",
+      "id": "platform",
+      "display": "Platform",
+      "real": null
+    },
+    "summary": "Stopped by the live check. Jira project MOCK now needs Component/s on new tickets.",
+    "kind": "live_check_stopped",
+    "data": {
+      "result": "doesnt_fit",
+      "words": "Jira project MOCK now needs Component/s on new tickets.",
+      "fields": [
+        "Component/s"
+      ]
+    }
+  },
+  {
+    "run_id": "run_01JBC",
+    "seq": 5,
+    "ts": "2026-12-14T01:00:00.413000Z",
+    "actor": {
+      "kind": "platform",
+      "id": "platform",
+      "display": "Platform",
+      "real": null
+    },
+    "summary": "The run failed (LiveCheck): Jira project MOCK now needs Component/s on new tickets. You can retry.",
+    "kind": "run_failed",
+    "data": {
+      "stage": "working",
+      "reason": "LiveCheck",
+      "retryable": true,
+      "message": "Jira project MOCK now needs Component/s on new tickets.",
+      "block": "Record the run",
+      "live_check": "doesnt_fit",
+      "own_error": null
+    }
+  }
+]

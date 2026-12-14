@@ -17,6 +17,7 @@ import { FixSection, useFixLeads } from './FixPanel'
 import { foundLine, plannerTookPart, ranWords, runByWords, statusOf, tenseOf, workingLine } from './happened'
 import { Ran } from './Ran'
 import { History } from './History'
+import { useMayOpenInN8n } from '../home/HomeItem'
 import { RunMore } from './RunMore'
 import { stoppedActions } from '../home/home'
 import { partyOf, useDecision } from './decision'
@@ -25,6 +26,7 @@ import { useLiveRun, type LiveRun } from './liveRun'
 import { Outcome, StopAnswers, StopNext } from './Outcome'
 import { useQuestions } from './questions'
 import { RunDecision } from './RunDecision'
+import { LiveCheckStop, opensN8nFor } from './LiveCheckStop'
 import { RunStage } from './RunStage'
 import { RunBody } from './RunBody'
 import { stoppedAt } from './stage'
@@ -172,6 +174,7 @@ function RunView({ run, useCase, live, fromApproval, detail }: RunViewProps) {
   const logList = useRef<HTMLOListElement>(null)
   const heading = useRef<HTMLHeadingElement>(null)
   const n8nAccess = me?.n8n_access === true
+  const mayOpenN8n = useMayOpenInN8n(useCase?.live_check?.fix_by === 'n8n_copy' ? run.use_case_id : null, me)
   /** Redrawn each minute, so a fix whose twenty minutes run out stops showing as at work. */
   const now = useNow(() => new Date()).getTime()
   const fixAsk = {
@@ -242,7 +245,14 @@ function RunView({ run, useCase, live, fromApproval, detail }: RunViewProps) {
   /** A stop puts the AI troubleshooter's card under the stage, in the stage's column, as the sketch does. Without a drawn stage it stays in the side column. */
   const at = stoppedAt(stations)
   const stoppedBelow = failure !== null && at !== null
-  const main = failure ? (
+  const checked = failure?.reason === 'LiveCheck' ? shown.liveCheck : null
+  const main = failure && checked ? (
+    <DecisionArea label="Why it stopped">
+      <RunPlaceContext.Provider value={place}>
+        <LiveCheckStop runId={run.run_id} useCaseId={run.use_case_id} stop={checked} check={useCase?.live_check ?? null} mayOpenN8n={mayOpenN8n} retryable={failure.retryable} operator={story.stopped.me?.operator === true} />
+      </RunPlaceContext.Provider>
+    </DecisionArea>
+  ) : failure ? (
     <DecisionArea label="Why it stopped">
       <TroubleCard face={troubleFace} at={at}>
         <StopAnswers failure={failure} {...story.stopped} safeId={safeId} named />
@@ -300,7 +310,7 @@ function RunView({ run, useCase, live, fromApproval, detail }: RunViewProps) {
         </h1>
         <span className={styles['by']}>{runByWords(shown.trigger, shown.startedBy, nameOf, run.test)}</span>
         <RunPill facts={facts} nameOf={nameOf} />
-        <RunMore runId={run.run_id} useCaseId={run.use_case_id} retry={retryInMore} n8n={n8nAccess} />
+        <RunMore runId={run.run_id} useCaseId={run.use_case_id} retry={retryInMore} n8n={n8nAccess && !(checked !== null && opensN8nFor(checked, useCase?.live_check ?? null, mayOpenN8n))} />
       </div>
       <p className={styles['status']} role="status">
         {statusWords(live)}

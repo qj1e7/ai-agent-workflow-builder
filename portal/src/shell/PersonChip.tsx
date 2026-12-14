@@ -1,9 +1,12 @@
 import { useEffect, useId, useRef, useState, type KeyboardEvent } from 'react'
-import { useSession } from '../api/context'
+import { useNavigate } from 'react-router'
+import { useActAs, useSession } from '../api/context'
 import { rolesLabel } from '../api/labels'
-import type { Me } from '../api/types'
+import { usePeopleList } from '../api/settingsQueries'
+import type { Me, PersonOut, Role } from '../api/types'
 import type { OidcSession } from '../api/session'
-import { Button } from '../ui/Button'
+import { focusAfter } from '../ui/ActionMenu'
+import { cx } from '../ui/cx'
 import { personTone } from '../ui/personTone'
 import styles from './PersonChip.module.css'
 
@@ -16,21 +19,33 @@ export function menuTakesEscape(event: Pick<KeyboardEvent, 'key' | 'preventDefau
   return true
 }
 
-function Who({ person }: { person: Me }) {
-  const tone = personTone(person.display)
+function Initial({ name }: { name: string }) {
+  const tone = personTone(name)
   return (
-    <>
-      <span className={styles['initial']} style={{ background: tone.bg, color: tone.ink }} aria-hidden="true">
-        {person.display.charAt(0)}
-      </span>
-      <span className={styles['who']}>{titleOf(person)}</span>
-    </>
+    <span className={styles['initial']} style={{ background: tone.bg, color: tone.ink }} aria-hidden="true">
+      {name.charAt(0)}
+    </span>
   )
 }
 
 /** "Alice, Operator", or "Alice, Operator, n8n access", as the sketch's top bar names the person. */
 function titleOf(person: Me): string {
   return `${person.display}, ${rolesLabel(person.roles) || 'No role'}${person.n8n_access === true ? ', n8n access' : ''}`
+}
+
+/** What the round initial is called: "Alice, acting as Bob, Approver" while Alice acts as Bob. */
+export function chipName(person: Me): string {
+  const real = person.real_person
+  return real ? `${real.display}, acting as ${titleOf(person)}` : titleOf(person)
+}
+
+/** The roles on the People list, as the words the menu shows beside a name. */
+export function listedRoles(person: Pick<PersonOut, 'operator' | 'approver' | 'admin'>): string {
+  const roles: Role[] = []
+  if (person.operator) roles.push('operator')
+  if (person.approver) roles.push('approver')
+  if (person.admin) roles.push('admin')
+  return rolesLabel(roles) || 'No role'
 }
 
 // Safari does not focus a button on click, so a press on "Sign out" blurs with no related target. Only a move to a real element elsewhere counts as leaving.
@@ -43,13 +58,91 @@ export function PersonChip({ person }: { person: Me }) {
   return <SignOutChip person={person} session={session.kind === 'oidc' ? session : null} />
 }
 
-/** The person at the rail's foot, as a button that opens who they are. Real sign-in adds Sign out. The dev sign-in has none. */
+interface PanelProps {
+  readonly id: string
+  readonly person: Me
+  /** The People list, once read. Only an Admin's menu reads it. */
+  readonly people: readonly Pick<PersonOut, 'id' | 'display' | 'operator' | 'approver' | 'admin'>[] | null
+  readonly failed: boolean
+  readonly onActAs: (id: string | null) => void
+  readonly onSignOut: (() => void) | null
+}
+
+/** The person menu: who you are, Act as for an Admin, then Sign out. My notifications and Help and tour join when they are built. */
+export function PersonMenu({ id, person, people, failed, onActAs, onSignOut }: PanelProps) {
+  const groupLabel = `${id}-act-as`
+  const acting = person.real_person != null
+  const others = (people ?? []).filter((one) => one.id !== person.id)
+  return (
+    <div id={id} className={styles['panel']} role="menu" tabIndex={-1} aria-label="You">
+      <div className={styles['head']} role="none">
+        <Initial name={person.display} />
+        <span className={styles['headText']}>
+          <b>{person.display}</b>
+          <span className={styles['small']}>{rolesLabel(person.roles) || 'No role'}</span>
+          {person.real_person ? <span className={styles['small']}>{`${person.real_person.display}, acting as ${person.display}`}</span> : null}
+        </span>
+      </div>
+      {person.can_act_as === true ? (
+        <>
+          <span className={styles['sep']} role="separator" />
+          <div role="group" aria-labelledby={groupLabel}>
+            <p className={styles['section']} id={groupLabel}>
+              Act as
+            </p>
+            {acting ? (
+              <button type="button" role="menuitem" className={styles['item']} onClick={() => onActAs(null)}>
+                Back to me
+              </button>
+            ) : (
+              others.map((one) => (
+                <button key={one.id} type="button" role="menuitem" className={styles['item']} onClick={() => onActAs(one.id)}>
+                  <span className={styles['itemName']}>{one.display}</span>
+                  <span className="visually-hidden">, </span>
+                  <span className={styles['small']}>{listedRoles(one)}</span>
+                </button>
+              ))
+            )}
+          </div>
+        </>
+      ) : null}
+      {onSignOut ? (
+        <>
+          <span className={styles['sep']} role="separator" />
+          <button type="button" role="menuitem" className={styles['item']} onClick={onSignOut}>
+            Sign out
+          </button>
+        </>
+      ) : null}
+      {failed ? (
+        <p className={styles['failed']} role="alert">
+          {SIGN_OUT_FAILED_WORDS}
+        </p>
+      ) : null}
+    </div>
+  )
+}
+
+/** The person at the rail's foot, as a button that opens a menu. Real sign-in adds Sign out. An Admin on a test environment adds Act as. */
 function SignOutChip({ person, session }: { person: Me; session: OidcSession | null }) {
   const [open, setOpen] = useState(false)
   const [failed, setFailed] = useState(false)
   const root = useRef<HTMLDivElement>(null)
   const button = useRef<HTMLButtonElement>(null)
   const panelId = useId()
+  const act = useActAs()
+  const navigate = useNavigate()
+  const canActAs = person.can_act_as === true
+  // Only an Admin's menu reads the People list, and only while the menu is open.
+  const people = usePeopleList({ staleTime: 30_000, enabled: open && canActAs && person.real_person == null })
+
+  useEffect(() => {
+    if (!open) return
+    const menu = root.current?.querySelector<HTMLElement>('[role="menu"]')
+    // The list arriving later never pulls focus away from an item the person already reached.
+    if (menu?.contains(document.activeElement)) return
+    ;(menu?.querySelector<HTMLElement>('[role="menuitem"]') ?? menu)?.focus()
+  }, [open, people.data])
 
   useEffect(() => {
     if (!open) return
@@ -61,14 +154,30 @@ function SignOutChip({ person, session }: { person: Me; session: OidcSession | n
   }, [open])
 
   function onKeyDown(event: KeyboardEvent) {
-    if (!menuTakesEscape(event, open)) return
-    setOpen(false)
-    button.current?.focus()
+    if (menuTakesEscape(event, open)) {
+      setOpen(false)
+      button.current?.focus()
+      return
+    }
+    if (!open || !['ArrowDown', 'ArrowUp', 'Home', 'End'].includes(event.key)) return
+    const items = [...(root.current?.querySelectorAll<HTMLElement>('[role="menuitem"]') ?? [])]
+    if (items.length === 0) return
+    event.preventDefault()
+    const at = Math.max(0, items.indexOf(document.activeElement as HTMLElement))
+    items[focusAfter(event.key as 'ArrowDown' | 'ArrowUp' | 'Home' | 'End', at, items.length)]?.focus()
   }
 
   function signOut() {
     setFailed(false)
     session?.signOut().catch(() => setFailed(true))
+  }
+
+  function chooseActAs(id: string | null) {
+    setOpen(false)
+    button.current?.focus()
+    act.choose(id)
+    // Home, as in the sketch: the page you were on may not be one the other person can open.
+    void navigate('/')
   }
 
   return (
@@ -84,25 +193,17 @@ function SignOutChip({ person, session }: { person: Me; session: OidcSession | n
       <button
         ref={button}
         type="button"
-        className={`${styles['chip']} ${styles['trigger']}`}
-        title={titleOf(person)}
+        className={cx(styles['chip'], styles['trigger'], person.real_person != null && styles['acting'])}
+        title={chipName(person)}
+        aria-haspopup="menu"
         aria-expanded={open}
         aria-controls={open ? panelId : undefined}
         onClick={() => setOpen((value) => !value)}
       >
-        <Who person={person} />
+        <Initial name={person.display} />
+        <span className={styles['who']}>{chipName(person)}</span>
       </button>
-      {open ? (
-        <div id={panelId} className={styles['panel']}>
-          <p className={styles['signedIn']}>{titleOf(person)}</p>
-          {session ? <Button onClick={signOut}>Sign out</Button> : null}
-          {failed ? (
-            <p className={styles['failed']} role="alert">
-              {SIGN_OUT_FAILED_WORDS}
-            </p>
-          ) : null}
-        </div>
-      ) : null}
+      {open ? <PersonMenu id={panelId} person={person} people={people.data ?? null} failed={failed} onActAs={chooseActAs} onSignOut={session ? signOut : null} /> : null}
     </div>
   )
 }

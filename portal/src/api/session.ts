@@ -1,3 +1,5 @@
+import { ACT_AS_HEADER, ACT_AS_ENDED_WORDS, ACT_AS_WORDS, type ActAs } from './actAs'
+
 export type SessionKind = 'dev' | 'oidc'
 
 export type SessionStatus =
@@ -20,6 +22,8 @@ export class SignedOut extends Error {
 }
 
 interface SessionBase {
+  /** Present once Act as is laid over the session (withActAs). */
+  readonly actAs?: ActAs
   cacheScope(this: void): string
   /** One stable object per state, so useSyncExternalStore compares by identity. */
   status(this: void): SessionStatus
@@ -112,6 +116,32 @@ declare const signed: unique symbol
 /** The brand exists only in the type, and only authorizedFetch hands it out. */
 export type SignedFetch = typeof fetch & { readonly [signed]: true }
 
+async function detailOf(response: Response): Promise<string | null> {
+  try {
+    const body: unknown = await response.clone().json()
+    const detail = (body as { detail?: unknown } | null)?.detail
+    return typeof detail === 'string' && detail !== '' ? detail : null
+  } catch {
+    return null
+  }
+}
+
+/**
+ * A 403 on a request that sent X-Act-As may be the platform ending Act as (the person left the list, Act as was turned off, the
+ * real person lost Admin) or an ordinary refusal of what the chosen person may do. Asking "who am I" with the same header tells
+ * them apart, and a refusal there ends Act as with the platform's words. The chosen person is never kept after a refusal.
+ */
+async function endActAsIfRefused(actAs: ActAs, sent: string | null, response: Response, probe: () => Promise<Response>): Promise<void> {
+  if (actAs.current() !== sent) return
+  let words = await detailOf(response)
+  if (words === null || !ACT_AS_WORDS.has(words)) {
+    const check = await probe().catch(() => null)
+    if (check?.status !== 403) return
+    words = await detailOf(check)
+  }
+  if (actAs.current() === sent) actAs.refused(words ?? ACT_AS_ENDED_WORDS)
+}
+
 export function authorizedFetch(session: Session, fetchImpl: typeof fetch, origin: string): SignedFetch {
   const fetchSigned: typeof fetch = async (input, init) => {
     const request = requestFor(input, init, origin)
@@ -125,8 +155,12 @@ export function authorizedFetch(session: Session, fetchImpl: typeof fetch, origi
       throw error
     }
     for (const [name, value] of Object.entries(credentials)) request.headers.set(name, value)
+    const probe = () => fetchImpl(new Request(new URL('/api/v1/me', origin), { headers: request.headers }))
     const response = await fetchImpl(request)
     if (response.status === 401) session.refusedByPlatform()
+    else if (response.status === 403 && session.actAs && request.headers.has(ACT_AS_HEADER)) {
+      await endActAsIfRefused(session.actAs, request.headers.get(ACT_AS_HEADER), response, probe)
+    }
     return response
   }
   return fetchSigned as SignedFetch

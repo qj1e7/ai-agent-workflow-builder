@@ -1072,6 +1072,24 @@ button.dneeds .dcount { background: #ffd7d2; color: #7d1209; }
   #app *, #app *::before, #app *::after { animation: none !important; transition: none !important; }
   ::view-transition-group(*) { animation-duration: 0s; }
 }
+/* The person menu behind the round initial at the foot of the rail, and Act as (ADR 0069, proposed). */
+.rail-foot .menu-wrap { width: 100%; }
+.rail .me-menu { top: auto; bottom: 0; inset-inline-start: calc(100% + 14px); inset-inline-end: auto; min-width: 250px; color: var(--ink); }
+.rail .me-menu button { flex-direction: row; justify-content: flex-start; gap: 8px; width: 100%; color: var(--ink); }
+.rail .me-menu button:hover, .rail .me-menu button:focus-visible { background: var(--subtle); color: var(--ink); }
+.rail .me-menu :focus-visible { outline-color: var(--focus); }
+.me-head { display: flex; align-items: center; gap: 10px; padding: 8px 12px 10px; }
+.me-head b, .me-head .small { display: block; }
+.me-sec { margin: 0; padding: 8px 12px 2px; font-size: var(--fs-tiny); font-weight: 600; color: var(--text-2); }
+.me-sep { display: block; height: 1px; margin: 4px 6px; background: var(--line); }
+.me .person { transition: box-shadow .2s ease; }
+.me.acting .person { box-shadow: 0 0 0 2px var(--rail), 0 0 0 4px #f2c14e; }
+.apoff .ban { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; width: 100%; }
+.apoff .ban .linkbtn { margin-inline-start: auto; }
+.ntdlg fieldset { display: grid; gap: 8px; margin: 14px 0 18px; padding: 0; border: 0; }
+.ntdlg label { display: flex; align-items: center; gap: 10px; min-height: 36px; }
+@media (max-width: 860px) { .rail-foot .menu-wrap { width: auto; } .rail .me-menu { bottom: auto; top: calc(100% + 6px); inset-inline-start: auto; inset-inline-end: 0; } }
+@media (prefers-reduced-motion: reduce) { .me .person { transition: none; } }
 </style>
 
 <div class="wrap">
@@ -1086,6 +1104,7 @@ button.dneeds .dcount { background: #ffd7d2; color: #7d1209; }
     <div class="ctl"><span class="lbl" id="sbx-l">n8n build</span><div class="seg" id="sbxSeg" role="group" aria-labelledby="sbx-l"><button type="button" data-sbx="built">Built</button><button type="button" data-sbx="building">Building</button><button type="button" data-sbx="refused">Refused</button><button type="button" data-sbx="silent">No answer</button><button type="button" data-sbx="none">None here</button></div></div>
     <div class="ctl"><span class="lbl" id="prac-l">Practice copies</span><div class="seg" id="pracSeg" role="group" aria-labelledby="prac-l"><button type="button" data-prac="answer">Answer</button><button type="button" data-prac="silent">No answer</button><button type="button" data-prac="untried">A step not run</button></div></div>
     <div class="ctl"><span class="lbl" id="drift-l">Changed outside</span><div class="seg" id="driftSeg" role="group" aria-labelledby="drift-l"><button type="button" data-drift="off">No</button><button type="button" data-drift="on">Yes</button></div></div>
+    <div class="ctl"><span class="lbl" id="env-l">Environment</span><div class="seg" id="envSeg" role="group" aria-labelledby="env-l"><button type="button" data-env="test">Test, Act as on</button><button type="button" data-env="prod">Production</button></div></div>
     <div class="ctl"><span class="lbl" id="apv-l">Approval switch</span><div class="seg" id="apvSeg" role="group" aria-labelledby="apv-l"><button type="button" data-apv="on">On</button><button type="button" data-apv="off">Off</button></div></div>
     <div class="ctl"><span class="lbl" id="test-l">Test connection</span><div class="seg" id="testSeg" role="group" aria-labelledby="test-l"><button type="button" data-test="pass">Passes</button><button type="button" data-test="fail">Fails</button></div></div>
     <div class="ctl"><span class="lbl" id="tph-l">Teams environment</span><div class="seg" id="tphSeg" role="group" aria-labelledby="tph-l"><button type="button" data-tph="on">Named</button><button type="button" data-tph="off">Not named</button></div></div>
@@ -1118,7 +1137,7 @@ button.dneeds .dcount { background: #ffd7d2; color: #7d1209; }
         <button type="button" data-teams aria-haspopup="dialog"><svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M4 5h16v11H9l-5 4z"/></svg><span>Teams</span></button>
         <button type="button" data-rail="jira" aria-pressed="false" aria-label="Jira, practice copy" title="Jira, practice copy"><svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M4 8a2 2 0 0 0 0 4v0a2 2 0 0 0 0 4v2h16v-2a2 2 0 0 0 0-4v0a2 2 0 0 0 0-4V6H4zM9 6v12"/></svg><span class="nw">Jira</span></button>
         <button type="button" data-rail="settings" aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.39a2 2 0 0 0-.73-2.73l-.15-.08a2 2 0 0 1-1-1.74v-.5a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2z"/><circle cx="12" cy="12" r="3"/></svg><span>Settings</span></button>
-        <span class="me" id="me" title="Alice, Operator"><span class="person" id="av" aria-hidden="true">A</span><span class="vh" id="who">Alice, Operator</span></span>
+        <span class="menu-wrap"><button type="button" class="me" id="me" data-menu aria-haspopup="menu" aria-expanded="false" title="Alice, Operator and Admin"><span class="person" id="av" aria-hidden="true">A</span><span class="vh" id="who">Alice, Operator and Admin</span></button><div class="menu me-menu" id="meMenu" role="menu" aria-label="You" hidden></div></span>
       </div>
     </nav>
     <div class="main" id="main">
@@ -1146,12 +1165,24 @@ button.dneeds .dcount { background: #ffd7d2; color: #7d1209; }
     <div class="n8n" id="n8n" hidden aria-label="n8n editor"></div>
     <dialog class="tdrawer" id="teams" aria-labelledby="teamsH"></dialog>
     <dialog class="deldlg" id="delDlg" role="alertdialog" aria-labelledby="delH" aria-describedby="delT"></dialog>
+    <dialog class="deldlg ntdlg" id="ntDlg" aria-labelledby="ntH"></dialog>
     <div class="toast" id="toast" role="status" hidden></div>
     <div class="dock" id="dock">
       <form class="composer" id="composer"><span class="ask-face" id="askFace"></span><input id="cin" type="text" autocomplete="off" aria-label="Ask, or describe a task" placeholder="Ask, or describe a task"><button class="send" type="submit" aria-label="Send"></button></form>
       <div class="chips" id="chips"></div>
     </div>
   </div>
+
+  <section class="read" aria-labelledby="h-me">
+    <h2 id="h-me">The person menu and Act as, 15 Dec 2026 (proposed, ADR 0069)</h2>
+    <ul>
+      <li>Press the round initial at the foot of the rail. The menu shows your name and roles, then Act as, My notifications, Help and tour, and Sign out last.</li>
+      <li>In the sketch Alice is an Operator and an Admin, so she sees Act as. Pick Bob to see the app as Bob, without signing out. A banner says you’re acting as Bob, and “Back to me” is in the banner and the menu.</li>
+      <li>What you do while acting is recorded as Bob, with your name beside it. The rules see Bob, so you can draft as Alice and approve as Bob.</li>
+      <li>Set “Environment” to Production and Act as is gone. Bob isn’t an Admin, so his menu never has it.</li>
+      <li>My notifications asks where you hear about approvals and stopped workflows: Teams, Email, or both.</li>
+    </ul>
+  </section>
 
   <section class="read" aria-labelledby="h-deploy">
     <h2 id="h-deploy">Deploy to live and the approval switch, 3 Dec 2026 (proposed, ADR 0061)</h2>
@@ -1515,7 +1546,7 @@ const RMOVED_LINE = 'facebook/react moved to react/react. It still reads the sam
 /* Live checks (ADR 0067, 13 Dec 2026). The real Jira says whether the writes of the React release check, which creates a ticket in MOCK, still fit.
    Four results: fits, nofit (the project needs a new field), refused (401) and silent (no answer). "found" is the daily check that raised the row before any run;
    "nofit" is a run the check stopped at its start. The row and the stopped run are one item. Our block's fields are set in code, so only a Jira admin can fix a new
-   required field and there is no button. For n8n's own block the button is Change, which opens the Planner with the problem filled in. */
+   required field and there is no button. For n8n’s own block the button is Open in n8n, only for a person the platform lets open the copy, and anyone else has no button (ADR 0066, 13 Dec amendment). */
 let LC = { mode: 'fits', block: 'ours' };
 const lcRes = () => (LC.mode === 'found' || LC.mode === 'nofit' ? 'nofit' : LC.mode);
 const lcOn = () => LC.mode !== 'fits';
@@ -1523,14 +1554,17 @@ const lcRow = () => LC.mode === 'found' || LC.mode === 'nofit';
 const lcOurs = () => LC.block === 'ours';
 const LC_FIELD = 'Jira project MOCK now needs Component on new tickets.';
 const LC_FIX = 'A Jira admin can give Component a default or take it off the create screen.';
+const LC_N8N_FIX = 'Someone with n8n access can change the step.';
+/* n8n’s block: Open in n8n for people the platform lets open the copy (ADR 0066, 13 Dec amendment). Anyone else gets no button, and the line says who can help. */
+const lcN8n = () => !lcOurs() && canEdit() && W.maint && sbxOn();
+const lcWho = () => (lcOurs() ? LC_FIX : lcN8n() ? '' : LC_N8N_FIX);
 const LC_LINES = { nofit: LC_FIELD, refused: 'Jira refused the key. Check it on Settings, Systems.', silent: 'Jira didn’t answer, so nothing ran.' };
 const LC_YES = { nofit: 'Jira project MOCK now needs Component on new tickets, so your yes wasn’t taken.', refused: 'Jira refused the key, so your yes wasn’t taken. Check it on Settings, Systems.', silent: 'Jira didn’t answer, so your yes wasn’t taken. Try again in a minute.' };
-const LC_ASK = `${LC_FIELD} Change React release check so each new ticket sets Component.`;
 const lcFields = (res) => ({
   lc: res, state: 'stopped', pill: ['Stopped', 'err'], kind: 'Today’s run, 8:00', first: 'Daily 8:00', steps: stepsOf('react'), states: { when: 'err' },
   lead: res === 'nofit' ? `Stopped before anything ran. ${LC_FIELD}` : LC_LINES[res],
   lastLine: res === 'nofit' ? `Last run stopped before anything ran. ${LC_FIELD}` : `Last run stopped. ${LC_LINES[res]}`,
-  where: res === 'nofit' && lcOurs() ? nw(LC_FIX) : '', items: [], changed: 'Nothing was read or changed.',
+  where: res === 'nofit' && lcWho() ? nw(lcWho()) : '', items: [], changed: 'Nothing was read or changed.',
   notes: { when: { tone: 'err', text: nw('Stopped by the live check') } },
   log: [['8:00:00', 'Started on schedule.'], ['8:00:01', nw('Asked Jira whether the ticket still fits.')], ['8:00:02', nw(res === 'nofit' ? `Stopped before anything ran. ${LC_FIELD}` : LC_LINES[res]), 'bad']],
 });
@@ -1590,14 +1624,14 @@ function needs() {
   if (W.order.includes('fastapi') && W.stage === 'stopped' && !W.paused.fastapi) l.push({ g: 'now', t: '<b>FastAPI release check</b> stopped at 8:00', s: '<b>FastAPI check</b> stopped', sub: stopWhy(), go: 'Open the run', open: 'run', tone: 'err' });
   if (lcRow() && W.order.includes('react') && !W.paused.react) {
     const stopped = !!(rnLast('react') && rnLast('react').lc);
-    l.push({ g: 'now', t: stopped ? '<b>React release check</b> was stopped before anything ran' : '<b>React release check</b> can’t write its tickets', s: '<b>React check</b> can’t write', sub: nw(`${LC_FIELD}${lcOurs() ? ` ${LC_FIX}` : ''}`), go: lcOurs() ? '' : 'Change', open: 'lcchange', tone: stopped ? 'err' : 'wait' });
+    l.push({ g: 'now', t: stopped ? '<b>React release check</b> was stopped before anything ran' : '<b>React release check</b> can’t write its tickets', s: '<b>React check</b> can’t write', sub: nw(`${LC_FIELD} ${lcWho()}`.trim()), go: lcN8n() ? 'Open in n8n' : '', open: 'lcchange', tone: stopped ? 'err' : 'wait' });
   }
   if (RMOVED && !lcRow() && W.order.includes('react')) l.push({ g: 'set', t: '<b>React release check</b> reads a repository that moved', s: '<b>React check</b> repository moved', sub: nw(RMOVED_LINE), go: 'Open the workflow', open: 'wf:react', tone: 'wait' });
   if (!W.gone.langserve) l.push({ g: 'set', t: '<b>LangServe</b> can’t be found on GitHub', s: '<b>LangServe</b> not found', open: 'soft:langserve', tone: 'wait' });
   if (W.key) l.push({ g: 'set', t: '<b>Jira key</b> expires Friday', s: '<b>Jira key</b> expires Friday', open: 'key', tone: 'wait' });
   return l;
 }
-const needRow = (n) => `<div class="need" data-tone="${n.tone}"><span class="need-mark" aria-hidden="true">${n.tone === 'err' ? ICON.x : n.g === 'now' ? ICON.gate : ICON.alert}</span><div class="need-body"><p class="need-title">${n.t}</p>${n.sub ? `<p class="need-sub">${n.sub}</p>` : ''}</div>${n.go === '' ? '' : `<button class="btn sm" type="button" ${n.open === 'lcchange' ? 'data-lcchange' : `data-need="${n.open}"`} aria-label="${n.go || 'Open'}: ${n.t.replace(/<[^>]+>/g, '')}">${n.go === 'Change' ? nw('Change') : n.go || 'Open'}</button>`}</div>`;
+const needRow = (n) => `<div class="need" data-tone="${n.tone}"><span class="need-mark" aria-hidden="true">${n.tone === 'err' ? ICON.x : n.g === 'now' ? ICON.gate : ICON.alert}</span><div class="need-body"><p class="need-title">${n.t}</p>${n.sub ? `<p class="need-sub">${n.sub}</p>` : ''}</div>${n.go === '' ? '' : `<button class="btn sm" type="button" ${n.open === 'lcchange' ? 'data-lcchange' : `data-need="${n.open}"`} aria-label="${n.go || 'Open'}: ${n.t.replace(/<[^>]+>/g, '')}">${n.go === 'Open in n8n' ? nw('Open in n8n') : n.go || 'Open'}</button>`}</div>`;
 function needsHTML(l) {
   if (!l.length) return '<p class="calm-line">Nothing needs you.</p>';
   return `<div class="ng-l">${l.map(needRow).join('')}</div>`;
@@ -2171,8 +2205,8 @@ function wfStatus(id) {
   } else if (id === 'react' && lcOn()) {
     const r = rnLast('react');
     const kind = r && r.lc ? r.lc : 'nofit';
-    const fix = kind === 'nofit' && lcOurs() ? ` ${LC_FIX}` : '';
-    const btn = kind === 'nofit' ? (op && !lcOurs() ? go('Change', 'data-lcchange') : '') : go('Open the run', `data-open="lrun:${lcRunKey('react')}"`);
+    const fix = kind === 'nofit' && lcWho() ? ` ${lcWho()}` : '';
+    const btn = kind === 'nofit' ? (lcN8n() ? go('Open in n8n', 'data-lcchange') : '') : go('Open the run', `data-open="lrun:${lcRunKey('react')}"`);
     Object.assign(s, { line: nw(`${r && r.lc ? last : LC_FIELD}${fix}`), tone: r && r.lc ? 'err' : 'wait', btn, run: op, pause: op, change: op && kind !== 'nofit' });
   } else if (RMOVED && id === 'react' && ltone !== 'err') {
     Object.assign(s, { line: nw(RMOVED_LINE), btn: op ? go('Change', `data-change="${id}"`) : '', run: op, pause: op });
@@ -2264,14 +2298,14 @@ function patchLrun(el) {
   $('[data-live="lrun-sum"]', el).textContent = `Run history (${r.log.length} updates)`;
   $('[data-live="lrun-log"]', el).innerHTML = r.log.map(([x, y, c]) => `<li${c ? ` class="${c}"` : ''}><span class="t">${x}</span><span>${y}</span></li>`).join('');
 }
-/* A run the live check stopped can be started again with no new approval. Start again is the one button where a start may work: the key may be fixed or Jira may answer. Where the field is missing, Change is the one button for n8n's block, and Start again is quiet. */
+/* A run the live check stopped can be started again with no new approval. Start again is the one button where a start may work: the key may be fixed or Jira may answer. Where the field is missing, Open in n8n is the one button for n8n's block where this person may open the copy, and Start again is quiet. */
 const lcRunBtns = (r) => {
   if (!canEdit()) return '';
   const again = (cls) => `<button class="btn${cls}" type="button" data-lcagain="${r.wf}">${nw('Start again')}</button>`;
-  if (r.lc === 'nofit') return `${lcOurs() ? '' : `<button class="btn" type="button" data-lcchange>${nw('Change')}</button>`}${again(' ghost')}`;
+  if (r.lc === 'nofit') return `${lcN8n() ? `<button class="btn" type="button" data-lcchange>${nw('Open in n8n')}</button>` : ''}${again(' ghost')}`;
   return again('');
 };
-async function lcChange() { await goHome(); cin.value = LC_ASK; cin.focus(); }
+function lcChange() { openEditor('react'); }
 let RN = 0;
 /* Run now opens the run it starts, as the app does. A FastAPI run stops the same way while GitHub still doesn't answer. */
 async function runNow(id) {
@@ -2954,12 +2988,44 @@ function goHome() {
     thread.scrollTop = 0;
   });
 }
+/* The person menu (ADR 0069, proposed). In the sketch Alice is an Operator and an Admin, and Bob is an Approver.
+   Act as is for an Admin on a test environment. It keeps the platform's state and switches who the screens are for. */
+let ENV_TEST = true;
+let NOTIFY = 'teams';
+const ACT_PEOPLE = [{ u: 'bob', name: 'Bob', roles: 'Approver' }];
+function renderMe() {
+  const acting = !!W.actingFrom;
+  const admin = (W.actingFrom || W.user) === 'alice';
+  const [name, roles] = W.user === 'bob' ? ['Bob', 'Approver'] : ['Alice', W.maint ? 'Operator and Admin, n8n access' : 'Operator and Admin'];
+  const head = `<div class="me-head" role="none"><span class="person${W.user === 'bob' ? ' bob' : ''}" aria-hidden="true">${name[0]}</span><span><b>${name}</b><span class="small muted">${nw(roles)}</span>${acting ? `<span class="small muted">${nw(`Alice, acting as ${name}`)}</span>` : ''}</span></div>`;
+  const act = admin && ENV_TEST
+    ? `<span class="me-sep" role="separator"></span><div role="group" aria-labelledby="actL"><p class="me-sec" id="actL">${nw('Act as')}</p>${acting
+      ? `<button type="button" role="menuitem" data-actback>${nw('Back to me')}</button>`
+      : ACT_PEOPLE.map((p) => `<button type="button" role="menuitem" data-actas="${p.u}">${p.name}<span class="vh">, </span><span class="muted small">${p.roles}</span></button>`).join('')}</div>`
+    : '';
+  $('#meMenu').innerHTML = `${head}${act}<span class="me-sep" role="separator"></span><button type="button" role="menuitem" data-notify>${nw('My notifications')}</button><button type="button" role="menuitem" data-help>${nw('Help and tour')}</button><span class="me-sep" role="separator"></span><button type="button" role="menuitem" data-signout>${nw('Sign out')}</button>`;
+}
+function actAs(u) {
+  closeMenus();
+  press($('#tasks'), 'data-t', '');
+  scene(u ? { ...whoWorld(u, true), actingFrom: 'alice' } : whoWorld('alice', true), true);
+  $('#me').focus();
+}
+const NT_WORDS = { teams: 'Teams', email: 'Email', both: 'Teams and email' };
+function openNotify() {
+  const d = $('#ntDlg');
+  d.innerHTML = `<h2 id="ntH">${nw('My notifications')}</h2><p class="muted">${nw('Where we tell you about approvals waiting for you and workflows that stopped.')}</p><fieldset><legend class="vh">${nw('Tell me in')}</legend>${Object.entries(NT_WORDS).map(([k, t]) => `<label><input type="radio" name="nt" value="${k}"${k === NOTIFY ? ' checked' : ''}> ${nw(t)}</label>`).join('')}</fieldset><div class="pv-actions"><button class="btn" type="button" data-nt-save>${nw('Save')}</button><button class="btn ghost" type="button" data-nt-cancel>${nw('Cancel')}</button></div>`;
+  d.showModal();
+  $('input:checked', d).focus();
+}
 function setUser() {
   const bob = W.user === 'bob';
   app.dataset.user = W.user;
   $('#av').textContent = bob ? 'B' : 'A';
-  $('#who').textContent = bob ? 'Bob, Approver' : W.maint ? 'Alice, Operator, n8n access' : 'Alice, Operator';
-  $('#me').title = $('#who').textContent;
+  $('#who').textContent = bob ? 'Bob, Approver' : W.maint ? 'Alice, Operator and Admin, n8n access' : 'Alice, Operator and Admin';
+  $('#me').title = W.actingFrom ? `Alice, acting as ${$('#who').textContent}` : $('#who').textContent;
+  $('#me').classList.toggle('acting', !!W.actingFrom);
+  renderMe();
   $('#hi').textContent = bob ? 'Good morning, Bob' : 'Good morning, Alice';
   $('#heroH').textContent = bob ? needsHead() : 'What can I help you with today?';
   press($('#whoSeg'), 'data-u', bob ? 'bob' : W.maint ? 'maint' : 'alice');
@@ -3820,6 +3886,7 @@ GLYPH.nodes = '<path d="M37.6 39.5l3.8-2.3M37.6 39.5l3.8 2.3" stroke="#fff" stro
 Object.assign(ICON, {
   rec: '<svg viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="5.4" fill="none" stroke="currentColor" stroke-width="1.8"/><circle cx="8" cy="8" r="2.2" fill="currentColor"/></svg>',
   pen: '<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3.2 12.8l.7-3 6.8-6.8a1.4 1.4 0 0 1 2 0l.3.3a1.4 1.4 0 0 1 0 2l-6.8 6.8z" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/></svg>',
+  person: '<svg viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="5.6" r="2.8" fill="none" stroke="currentColor" stroke-width="1.7"/><path d="M2.8 14a5.2 5.2 0 0 1 10.4 0" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/></svg>',
   alert: '<svg viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="6" fill="none" stroke="currentColor" stroke-width="1.7"/><path d="M8 4.8v3.6M8 11v.2" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"/></svg>',
   up: '<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M5.2 7.2v6.3H3a.6.6 0 0 1-.6-.6V7.8a.6.6 0 0 1 .6-.6zM5.2 7.2l2.4-4.4a1.2 1.2 0 0 1 2.2.9l-.6 2.6h3.3a1.2 1.2 0 0 1 1.2 1.4l-.9 4.7a1.3 1.3 0 0 1-1.3 1.1H5.2" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"/></svg>',
 });
@@ -4787,11 +4854,13 @@ function setAppr(on, by = 'Bob') {
 }
 function renderApOff() {
   const el = $('#apoff');
-  el.hidden = APPR.on;
-  main.classList.toggle('has-apoff', !APPR.on);
-  if (APPR.on) { el.innerHTML = ''; return; }
+  const acting = W.actingFrom ? `<span class="ban">${ICON.person}<span>${nw(`<b>Acting as Bob, Approver.</b> What you do is recorded as Bob, with your name beside it.`)}</span><button class="linkbtn" type="button" data-actback>${nw('Back to me')}</button></span>` : '';
+  el.hidden = APPR.on && !acting;
+  main.classList.toggle('has-apoff', !el.hidden);
+  if (el.hidden) { el.innerHTML = ''; return; }
   const x = apOffBy();
-  el.innerHTML = `${ICON.alert}<span>${nw(`<b>Approval is off.</b> Workflows go live without an Approver.${x ? ` ${x.by} turned it off ${x.at}.` : ''}`)}</span>${W.user === 'bob' ? `<button class="linkbtn" type="button" data-apgo>${nw('Change it in Settings')}</button>` : ''}`;
+  const off = APPR.on ? '' : `<span class="ban">${ICON.alert}<span>${nw(`<b>Approval is off.</b> Workflows go live without an Approver.${x ? ` ${x.by} turned it off ${x.at}.` : ''}`)}</span>${W.user === 'bob' ? `<button class="linkbtn" type="button" data-apgo>${nw('Change it in Settings')}</button>` : ''}</span>`;
+  el.innerHTML = acting + off;
 }
 /* Jira's System key only reads; approved changes go through their own card (walk 4, minor 9). */
 function canDo(S, changesElsewhere = '') {
@@ -5146,7 +5215,7 @@ Object.assign(TASKS, {
     },
   },
   lcheck: {
-    start: () => { LC = { mode: 'found', block: 'ours' }; press($('#lcSeg'), 'data-lc', 'found'); press($('#lcbSeg'), 'data-lcb', 'ours'); scene({}, true); },
+    start: () => { LC = { mode: 'found', block: 'ours' }; press($('#lcSeg'), 'data-lc', 'found'); press($('#lcbSeg'), 'data-lcb', 'ours'); scene({ maint: true }, true); },
     async run() {
       await wait(600);
       toast('Jira’s daily check ran. Jira project MOCK now needs Component on new tickets.');
@@ -5156,6 +5225,7 @@ Object.assign(TASKS, {
       await tap(vis('[data-lcchange]'));
       await lcChange();
       await wait(1800);
+      closeEditor();
       setLC('nofit', 'n8n', 'alice');
       await wait(800);
       await showPage(`lrun:lcSeed`, false, 'chat');
@@ -5452,6 +5522,13 @@ app.addEventListener('click', (e) => {
   const inPage = !!pick('#page');
   closeMenus(pick('.menu-wrap'));
   if (pick('[data-menu]')) { const b = pick('[data-menu]'); const m = b.nextElementSibling; const open = m.hidden; m.hidden = !open; b.setAttribute('aria-expanded', String(open)); if (open) $('button', m)?.focus(); return; }
+  if (pick('[data-actas]')) { actAs(pick('[data-actas]').dataset.actas); return; }
+  if (pick('[data-actback]')) { actAs(null); return; }
+  if (pick('[data-notify]')) { closeMenus(); openNotify(); return; }
+  if (pick('[data-nt-save]')) { NOTIFY = $('#ntDlg input:checked').value; $('#ntDlg').close(); toast(`You’ll hear in ${NT_WORDS[NOTIFY]}.`); $('#me').focus(); return; }
+  if (pick('[data-nt-cancel]')) { $('#ntDlg').close(); $('#me').focus(); return; }
+  if (pick('[data-help]')) { closeMenus(); toast('Help and tour starts the tour. Its screens come with issue #519.'); $('#me').focus(); return; }
+  if (pick('[data-signout]')) { closeMenus(); toast('Signs you out. You sign in again with your Microsoft account.'); $('#me').focus(); return; }
   if (pick('[data-runnow]')) { quiet(runNow(pick('[data-runnow]').dataset.runnow)); return; }
   if (pick('[data-del]')) { askDelete(pick('[data-del]')); return; }
   if (pick('[data-del-cancel]')) { if (pick('#delDlg')) $('#delDlg').close(); else { if (paging) renderPage(); refresh(); } return; }
@@ -5669,6 +5746,8 @@ press($('#pracSeg'), 'data-prac', PRAC);
 $('#driftSeg').addEventListener('click', (e) => { const b = e.target.closest('button'); if (b) setDrift(b.dataset.drift === 'on'); });
 $('#apvSeg').addEventListener('click', (e) => { const b = e.target.closest('button'); if (b && (b.dataset.apv === 'on') !== APPR.on) setAppr(b.dataset.apv === 'on'); });
 press($('#apvSeg'), 'data-apv', 'on');
+press($('#envSeg'), 'data-env', 'test');
+$('#envSeg').addEventListener('click', (e) => { const b = e.target.closest('button'); if (!b) return; ENV_TEST = b.dataset.env === 'test'; press($('#envSeg'), 'data-env', b.dataset.env); if (!ENV_TEST && W.actingFrom) actAs(null); else renderMe(); });
 $('#testSeg').addEventListener('click', (e) => { const b = e.target.closest('button'); if (!b) return; TESTRES = b.dataset.test; press($('#testSeg'), 'data-test', TESTRES); });
 press($('#testSeg'), 'data-test', TESTRES);
 $('#tphSeg').addEventListener('click', (e) => { const b = e.target.closest('button'); if (!b) return; TP.hosts = b.dataset.tph === 'on'; TP.open = ''; TP.ask = ''; TP.msg = null; press($('#tphSeg'), 'data-tph', b.dataset.tph); refresh(); });

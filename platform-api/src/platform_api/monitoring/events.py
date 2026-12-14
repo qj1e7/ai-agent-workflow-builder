@@ -28,6 +28,7 @@ from platform_api.wire import (
     FailureReason,
     FailureStage,
     Leg,
+    LiveCheckStop,
     OwnError,
     RunOutcome,
     StepName,
@@ -215,6 +216,12 @@ class RunFailedData(WireModel):
         "platform refused, or the one n8n says failed. Null when no block is known, such as when "
         "n8n never took the start, and on runs from before.",
     )
+    live_check: LiveCheckStop | None = Field(
+        default=None,
+        description="What the live check found when it stopped the run (reason LiveCheck): a "
+        "write that no longer fits, a key the system refused, or no answer. Null for any other "
+        "stop, and on runs from before.",
+    )
     own_error: OwnError | None = Field(
         default=None,
         description="Where n8n says the block stopped on its own error: in its code, or in one "
@@ -238,6 +245,26 @@ class KeyRenewedData(WireModel):
     system: str = Field(description="As the version's deploy record names it.")
     by: str = Field(description="Who renewed the system's key last, by name.")
     at: datetime = Field(description="When that renewal was saved.")
+
+
+class LiveCheckAskedData(WireModel):
+    systems: list[str] = Field(
+        description="The systems the live check asked at the run's start, such as Jira, "
+        "as the account that makes each write (ADR 0067, section 5)."
+    )
+
+
+class LiveCheckStoppedData(WireModel):
+    result: LiveCheckStop = Field(
+        description="Why the live check stopped the run before any block of the workflow ran: "
+        "a write that doesn't fit, a key the system refused, or a system that didn't answer."
+    )
+    words: str = Field(description="The check's own line, as the run's stop says it.")
+    fields: list[str] = Field(
+        default_factory=list[str],
+        description="The required fields the write doesn't send, by the names Jira's create "
+        "metadata gave them, each capped. Empty when the stop isn't about a field.",
+    )
 
 
 class RunSkippedData(WireModel):
@@ -422,6 +449,20 @@ class KeyRenewed(_Envelope):
     data: KeyRenewedData
 
 
+class LiveCheckAsked(_Envelope):
+    """The live check at the run's start asked the systems its writes go to (ADR 0067)."""
+
+    kind: Literal["live_check_asked"] = "live_check_asked"
+    data: LiveCheckAskedData
+
+
+class LiveCheckStopped(_Envelope):
+    """The live check stopped the run before any block of the workflow ran (ADR 0067)."""
+
+    kind: Literal["live_check_stopped"] = "live_check_stopped"
+    data: LiveCheckStoppedData
+
+
 class RunSkipped(_Envelope):
     kind: Literal["run_skipped"] = "run_skipped"
     data: RunSkippedData
@@ -520,6 +561,8 @@ type ActivityEvent = Annotated[
     | RunRetried
     | ExecutionLinked
     | KeyRenewed
+    | LiveCheckAsked
+    | LiveCheckStopped
     | RunSkipped
     | RunExpired
     | ExecutionResumed

@@ -287,6 +287,7 @@
       "retryable": true,
       "message": "UpstreamUnavailable: Could not check LangGraph: GitHub had a problem three times in a row",
       "block": null,
+      "live_check": null,
       "own_error": null
     }
   }

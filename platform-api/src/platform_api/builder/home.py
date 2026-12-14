@@ -45,7 +45,7 @@ from platform_api.orchestration import (
     without_stops_of,
 )
 from platform_api.shared import ApprovalId, Principal, Role, RunId, UserId
-from platform_api.wire import FailureReason, RepoName, Trigger, WireModel
+from platform_api.wire import FailureReason, LiveCheckStop, RepoName, Trigger, WireModel
 
 SHOWN = 10
 """Each part of Needs you sends this many rows a page."""
@@ -103,6 +103,17 @@ class StoppedItem(WireModel):
         "workflow's row and its run say."
     )
     advice: Advice = Field(description="The AI troubleshooter's reason and what to do.")
+    live_check_words: str | None = Field(
+        default=None,
+        description="When the live check stopped the run (reason LiveCheck), the check's own "
+        "words for the stop, as the run page leads with them (ADR 0067). Else null.",
+    )
+    live_check_result: LiveCheckStop | None = Field(
+        default=None,
+        description="What the check found when it stopped the run, so the lead is chosen from "
+        "it and never from the words: a write that no longer fits, a key refused, or no answer "
+        "(a check that couldn't finish is no answer). Null when the check didn't stop the run.",
+    )
 
 
 class WaitingItem(WireModel):
@@ -541,6 +552,8 @@ def _stopped(stop: Stopped) -> StoppedItem:
         retryable=stop.retryable,
         what_happened=what_happened(stop.failure),
         advice=explain_failure(stop.failure, stop.retry),
+        live_check_words=stop.failure.message if stop.failure.reason == "LiveCheck" else None,
+        live_check_result=stop.failure.live_check if stop.failure.reason == "LiveCheck" else None,
     )
 
 
