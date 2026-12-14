@@ -307,8 +307,15 @@ def first_admins_from_env(env: Mapping[str, str]) -> tuple[str, str] | None:
 
 
 def _email_shaped(email: str) -> bool:
+    """The People list's own checks, so a first person is one it would also accept."""
     local, at, domain = email.partition("@")
-    return bool(at and local and "." in domain)
+    return (
+        bool(at and local and "." in domain)
+        and not domain.startswith(".")
+        and not domain.endswith(".")
+        and " " not in email
+        and len(email) <= 254
+    )
 
 
 def cosmos_from_env(env: Mapping[str, str]) -> CosmosSettings | None:

@@ -311,6 +311,10 @@ class People:
             lambda people, now: rules.first_admins(people, first_admins, now, new_person_id)
         )
 
+    async def empty(self) -> bool:
+        async with self._db.transaction("orchestration") as uow:
+            return await self._store.count(uow) == 0
+
     async def has_admin(self) -> bool:
         async with self._db.transaction("orchestration") as uow:
             return bool(rules.admins(await self._store.all(uow)))

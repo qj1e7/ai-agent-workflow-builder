@@ -97,6 +97,19 @@ def test_with_real_sign_in_the_platform_refuses_to_start_until_first_admins_is_s
     assert len(roles_on_the_list(postgres)) == 3
 
 
+def test_a_new_platform_with_only_first_admins_refuses_to_start_and_adds_nobody(
+    postgres: PostgresUrls,
+):
+    truncate_all(postgres.owner)
+    env = {**env_for(postgres), **OIDC, "FIRST_ADMINS": "mei@ncs.example,sam@ncs.example"}
+    with (
+        pytest.raises(ConfigError, match="The People list is empty. Set FIRST_OPERATOR"),
+        TestClient(create_app(env)),
+    ):
+        pass
+    assert roles_on_the_list(postgres) == {}
+
+
 def test_a_dev_stack_from_before_the_admin_role_starts_with_alice_and_bob_as_admins(
     postgres: PostgresUrls,
 ):

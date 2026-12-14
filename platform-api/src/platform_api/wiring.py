@@ -948,6 +948,11 @@ NO_ADMIN = (
     "Nobody holds the Admin role. Set FIRST_ADMINS to two work emails and start platform-api again."
 )
 """ADR 0069, section 6: platform-api doesn't start without an Admin."""
+ADMINS_ALONE = (
+    "The People list is empty. Set FIRST_OPERATOR and FIRST_APPROVERS with FIRST_ADMINS, so "
+    "the platform has an Operator and two Approvers, and start platform-api again."
+)
+"""Admins alone would fill the list, and FIRST_OPERATOR is only read while it is empty."""
 
 
 async def build(settings: Settings) -> Services:
@@ -968,6 +973,8 @@ async def build(settings: Settings) -> Services:
             await people.seed_dev(DEV_PEOPLE)
         case OidcAuth():
             await people.seed_first(settings.first_people)
+            if settings.first_admins is not None and await people.empty():
+                raise ConfigError(ADMINS_ALONE)
     await people.seed_admins(settings.first_admins)
     if not await people.has_admin():
         raise ConfigError(NO_ADMIN)
