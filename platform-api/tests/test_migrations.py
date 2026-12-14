@@ -1860,6 +1860,13 @@ def test_orchestration_migration_0049_closes_every_waiting_confirmation_once(
                     None,
                     "Dave was removed from the list, because Dave has no other role.",
                 ),
+                (
+                    "approval",
+                    "deploy",
+                    None,
+                    "The deploy turned approval back on, because one Approver turned it off "
+                    "under the old rules. Turning it off now takes two Admins.",
+                ),
             ]
             assert history(conn) == closed
             assert conn.execute("SELECT slot FROM orchestration.model_setting").fetchall() == []
@@ -1868,7 +1875,7 @@ def test_orchestration_migration_0049_closes_every_waiting_confirmation_once(
             ).fetchall() == [("dave",)]
             assert conn.execute(
                 "SELECT is_on, changed_by, confirmed_by FROM orchestration.approval_switch"
-            ).fetchall() == [(False, "bob", None)], "a switch already off stays off"
+            ).fetchall() == [(True, None, None)], "a switch one Approver turned off is on again"
             with pytest.raises(psycopg.errors.CheckViolation):
                 conn.execute(
                     "UPDATE orchestration.approval_switch SET changed_by = NULL, "

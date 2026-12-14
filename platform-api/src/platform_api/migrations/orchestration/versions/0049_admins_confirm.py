@@ -95,6 +95,24 @@ def upgrade() -> None:
         FROM dropped ORDER BY id;
     """)
 
+    # A switch already off was turned off by one Approver, under the old rules. Turning approval
+    # off now takes two Admins, so the switch-over turns it back on, and the history says so
+    # (ADR 0069, section 6). An Admin may ask to turn it off again. A switch already on is left
+    # as it is, so running this again changes nothing.
+    op.execute("""
+        WITH turned AS (
+            UPDATE orchestration.approval_switch
+            SET is_on = true, changed_by = NULL, changed_at = NULL, confirmed_by = NULL
+            WHERE NOT is_on
+            RETURNING id
+        )
+        INSERT INTO orchestration.settings_changes (changed_at, area, changed_by, summary)
+        SELECT now(), 'approval', 'deploy',
+            'The deploy turned approval back on, because one Approver turned it off under the '
+            || 'old rules. Turning it off now takes two Admins.'
+        FROM turned;
+    """)
+
 
 def downgrade() -> None:
     # The kinds this added go, with their lines of the settings history. What the switch-over
