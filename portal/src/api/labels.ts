@@ -72,6 +72,7 @@ export const runOutcomeLabel: Record<RunOutcome, string> = {
 export const roleLabel: Record<Role, string> = {
   operator: 'Operator',
   approver: 'Approver',
+  admin: 'Admin',
 }
 
 const connectorNames: Record<string, string> = {
@@ -124,8 +125,11 @@ export function objectNoun(operation: string): string {
   return parts.length > 1 ? (parts.at(-1) ?? '') : ''
 }
 
+/** "Operator", "Operator and Approver" or "Operator, Approver and Admin". */
 export function rolesLabel(roles: readonly Role[]): string {
-  return roles.map((role) => roleLabel[role]).join(' and ')
+  const names = roles.map((role) => roleLabel[role])
+  const last = names.pop()
+  return names.length > 0 ? `${names.join(', ')} and ${last}` : (last ?? '')
 }
 
 const plumbingKinds: ReadonlySet<ActivityKind> = new Set<ActivityKind>([

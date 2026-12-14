@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { connectorNamedIn, objectNoun, starterName } from './labels'
+import { connectorNamedIn, objectNoun, rolesLabel, starterName } from './labels'
 
 describe('connectorNamedIn', () => {
   it('finds the connector a block names as a whole word, in any case', () => {
@@ -30,5 +30,15 @@ describe('starterName', () => {
     expect(starterName('Alice', 'person')).toBe('Alice')
     expect(starterName('Alice', 'schedule')).toBe("Alice’s schedule")
     expect(starterName('Alice', undefined), 'a run from before schedules').toBe('Alice')
+  })
+})
+
+describe('rolesLabel', () => {
+  it('names a mix of roles in one order, as a sentence lists them', () => {
+    expect(rolesLabel([])).toBe('')
+    expect(rolesLabel(['approver'])).toBe('Approver')
+    expect(rolesLabel(['operator', 'approver'])).toBe('Operator and Approver')
+    expect(rolesLabel(['approver', 'admin'])).toBe('Approver and Admin')
+    expect(rolesLabel(['operator', 'approver', 'admin'])).toBe('Operator, Approver and Admin')
   })
 })

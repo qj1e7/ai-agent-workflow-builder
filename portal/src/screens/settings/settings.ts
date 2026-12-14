@@ -76,6 +76,7 @@ export const peopleRefusalWords: Record<PeopleRefusal, string> = {
   own_operator_role: 'You can’t take away your own Operator role. Ask another Operator.',
   last_operator: 'At least 1 person must stay an Operator, so someone can still change settings.',
   two_approvers: 'At least 2 people must be Approvers, so nobody has to approve their own work.',
+  two_admins: 'At least 2 people must stay Admins.',
   already_an_approver: 'This person is already an Approver.',
   already_asked: 'An Approver has already been asked to confirm this person.',
   confirmation_waiting: 'An Approver is still deciding on this person’s Approver role. Ask them to say not now first.',

@@ -65,7 +65,7 @@ test('alice signs in and sees her name, bob signs in at a deep link, and signing
   const alice = await signIn(browser, backend, 'alice', '/', info, 'oidc-01-sign-in-form')
   const rail = alice.page.getByRole('navigation', { name: 'Browse' })
   await expect(rail, 'the rail names the person the token belongs to').toContainText('Alice')
-  await expect(rail, 'the rail reads out her roles from the People list').toContainText('Operator and Approver')
+  await expect(rail, 'the rail reads out her roles from the People list').toContainText('Operator, Approver and Admin')
   await expect(alice.page.getByRole('main').getByText(/^Good (morning|afternoon|evening), Alice$/)).toBeVisible()
   await expect(alice.page.getByRole('button', { name: /Test controls/ }), 'real sign-in has no test controls').toHaveCount(0)
   await expect(alice.page.getByText('Act as'), 'real sign-in has no way to act as someone else').toHaveCount(0)
@@ -73,7 +73,7 @@ test('alice signs in and sees her name, bob signs in at a deep link, and signing
 
   const me = await backend.get<{ id: string; display: string; roles: string[]; on_list: boolean }>('alice', '/api/v1/me')
   expect(me.id, 'the platform matched the token to the seeded alice by email and gave her our own id').toMatch(/^per_/)
-  expect(me, 'alice is on the list with the roles the first deploy named').toMatchObject({ display: 'Alice', roles: ['operator', 'approver'], on_list: true })
+  expect(me, 'alice is on the list with the roles the first deploy named').toMatchObject({ display: 'Alice', roles: ['operator', 'approver', 'admin'], on_list: true })
   const people = await backend.get<{ people: { email: string; signed_in: boolean; operator: boolean; approver: boolean }[] }>('alice', '/api/v1/people')
   const seeded = people.people.map((p) => [p.email, p.operator, p.approver, p.signed_in]).sort()
   expect(seeded, 'the first deploy seeded alice and bob, and alice has now signed in').toEqual([
