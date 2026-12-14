@@ -14,8 +14,10 @@ from platform_api.builder.drafted_settings import (
     as_read_back,
     counted,
 )
-from platform_api.builder.team_defaults import DefaultKey, copied_into
+from platform_api.builder.team_defaults import DefaultKey, NotAnAdmin, copied_into
+from platform_api.db import Database
 from platform_api.orchestration import TYPE_OF, DrafterFacts, WorkflowPlan, guarded_by_asks
+from tests.support import ALICE
 from tests.test_checks_before_deploy import PlacesLab, places_lab
 from tests.test_drafted_layout import hacker_news, release_check
 from tests.test_drafted_workflows import Lab, drafted
@@ -278,3 +280,18 @@ def test_the_filled_in_line_does_not_repeat_the_tab_s_lead():
     from platform_api.builder.team_defaults_http import FILLED_IN
 
     assert FILLED_IN == "Filled in on every new draft."
+
+
+async def test_an_admin_whose_role_ended_before_the_write_cannot_change_a_default(
+    places_lab: PlacesLab, db: Database
+):
+    """The roles are read again at the moment of writing, not as the request came in (ADR
+    0069): Alice's request read her as an Admin, and her role ended before the write."""
+    async with db.transaction("orchestration") as uow:
+        await uow.conn.execute(
+            "UPDATE orchestration.people SET is_admin = false WHERE id = 'alice'"
+        )
+    defaults = places_lab.defaults
+    before = await defaults.values()
+    assert await defaults.change("approvers", TWO_APPROVERS, ALICE) == NotAnAdmin()
+    assert await defaults.values() == before

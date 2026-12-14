@@ -1,6 +1,6 @@
 # Set up Entra ID sign-in
 
-This guide is for the person who holds admin rights in the Entra tenant. When you finish, people sign in to the Portal with their work account. Entra only signs people in. Who is an Operator and who is an Approver is kept in the platform's own People list, which Operators manage in the Portal, and the first deploy names the first people through `FIRST_OPERATOR` and `FIRST_APPROVERS`. [ADR 0018](../adr/0018-sign-in-with-openid-connect.md) explains the sign-in and [ADR 0029](../adr/0029-entra-id-signs-people-in-and-the-platform-keeps-their-roles.md) and [ADR 0030](../adr/0030-operators-look-after-setup-and-the-first-deploy-names-the-first-people.md) explain the roles. Both role ADRs are still proposed.
+This guide is for the person who holds admin rights in the Entra tenant. When you finish, people sign in to the Portal with their work account. Entra only signs people in. Who is an Operator, an Approver or an Admin is kept in the platform's own People list, which Admins manage in the Portal (ADR 0069), and the first deploy names the first people through `FIRST_OPERATOR` and `FIRST_APPROVERS`. [ADR 0018](../adr/0018-sign-in-with-openid-connect.md) explains the sign-in and [ADR 0029](../adr/0029-entra-id-signs-people-in-and-the-platform-keeps-their-roles.md) and [ADR 0030](../adr/0030-operators-look-after-setup-and-the-first-deploy-names-the-first-people.md) explain the roles. Both role ADRs are still proposed.
 
 You register two apps. One is for platform-api, which the tokens are for. One is for the Portal, which signs people in. Keep them separate: platform-api does not check the kind of token it gets, and two registrations keep the Portal's ID token from ever passing as an access token for platform-api. In this guide the Portal's https address is `https://<portal-host>`. When you deploy to Azure, Azure picks that address as the first deploy creates the environment, and the deploy prints it. So for a first Azure deploy, register both apps, leave out the Portal's redirect URIs, and add them once the deploy has printed the address. [infra/README.md](../../infra/README.md#one-time-human-steps-before-the-first-deploy) lists that order.
 
@@ -14,7 +14,7 @@ You register two apps. One is for platform-api, which the tokens are for. One is
 
 ## Limit who can sign in
 
-platform-api adds nobody to the People list by itself: a person who signs in but is not on the list sees "Ask an Operator to add you", and an Operator adds them by their work email. Still, limit who can get a token at all, so a user name that is later given to someone else can never claim a record nobody has used yet.
+platform-api adds nobody to the People list by itself: a person who signs in but is not on the list sees "Ask an Admin to add you", and an Admin adds them by their work email. Still, limit who can get a token at all, so a user name that is later given to someone else can never claim a record nobody has used yet.
 
 1. Open **Enterprise applications** and select the platform-api app.
 2. In **Properties**, set **Assignment required** to **Yes**.
@@ -22,7 +22,7 @@ platform-api adds nobody to the People list by itself: a person who signs in but
 
 Nothing in Entra says who is an Operator or an Approver. A role change in the Portal takes effect on the person's next request.
 
-One trust assumption remains. An Operator adds a person by their work email, and platform-api matches that email to the token's user name (`preferred_username`, or `upn` in v1 tokens) on the person's first sign-in only. A tenant admin can rename a user before that first sign-in, and a renamed user could then claim a record meant for someone else. After the first sign-in only the account's object id counts, so a later rename changes nothing. platform-api refuses an issuer that serves every tenant (`common`, `organizations`, `consumers`), and a token whose `tid` names another tenant than the issuer. Keep the tenant's admins few, and ask people to sign in soon after they are added.
+One trust assumption remains. An Admin adds a person by their work email, and platform-api matches that email to the token's user name (`preferred_username`, or `upn` in v1 tokens) on the person's first sign-in only. A tenant admin can rename a user before that first sign-in, and a renamed user could then claim a record meant for someone else. After the first sign-in only the account's object id counts, so a later rename changes nothing. platform-api refuses an issuer that serves every tenant (`common`, `organizations`, `consumers`), and a token whose `tid` names another tenant than the issuer. Keep the tenant's admins few, and ask people to sign in soon after they are added.
 
 ## Register the app for the Portal
 
@@ -77,5 +77,5 @@ None of these values is a secret key, so none needs Key Vault. `first_operator` 
 
 1. Open `https://login.microsoftonline.com/<tenant-id>/v2.0/.well-known/openid-configuration` in a browser. Its `issuer` must equal `OIDC_ISSUER` exactly.
 2. Open the Portal as one of the people named in `FIRST_OPERATOR` or `FIRST_APPROVERS`. You should go to the Microsoft sign-in page and come back signed in, with your name and roles in the header. platform-api matched your token's user name to the email in the People list on this first sign-in, and from now on matches your account's object id alone.
-3. Open the Portal as an assigned person who is not on the list. You should see "Ask an Operator to add you". An Operator adds them under Settings, People and roles.
+3. Open the Portal as an assigned person who is not on the list. You should see "Ask an Admin to add you". An Admin adds them under Settings, People and roles.
 4. If the Portal keeps asking you to sign in again, the platform-api log names the reason it refused the token. The usual causes are a missing step 4 in the platform-api registration (the issuer is wrong), an `OIDC_AUDIENCE` set to the `api://` URI instead of the client ID, or a person with no assignment.

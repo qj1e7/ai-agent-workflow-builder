@@ -1,5 +1,6 @@
 """Settings, Systems over HTTP (ADR 0061, section 4, DG9). Everyone signed in sees the systems.
-Any Operator adds, renews or fixes one, with no approval. A key is sent once and never sent back."""
+Any Admin (ADR 0069) adds, renews or fixes one, with no approval. A key is sent once and never
+sent back."""
 
 from datetime import datetime
 from typing import Annotated, Final, Literal
@@ -16,7 +17,7 @@ from platform_api.orchestration.system_keys import (
     ApprovedChanges,
     CantKeep,
     CantRead,
-    NotAnOperator,
+    NotAnAdmin,
     Saved,
     SystemKeys,
     SystemRow,
@@ -276,7 +277,7 @@ async def put_system(
     match await keys.save(system, body.fields, principal):
         case None:
             raise HTTPException(status_code=404, detail=NO_SUCH_SYSTEM)
-        case NotAnOperator(words):
+        case NotAnAdmin(words):
             raise HTTPException(status_code=403, detail=words)
         case Refused(words) | NotPassed(words):
             raise HTTPException(status_code=422, detail=words)

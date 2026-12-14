@@ -102,7 +102,7 @@ PRACTICE_JIRA_PROJECT = "MOCK"
 
 type KeySystem = Literal["jira", "github", "slack"]
 """The systems whose key Key Vault can give through the platform's settings, the N8N_KEY_ secrets.
-Each becomes that system's System key at start, unless an Operator added the system on Settings,
+Each becomes that system's System key at start, unless an Admin added the system on Settings,
 Systems (DG9, orchestration/n8n_credentials.py)."""
 
 

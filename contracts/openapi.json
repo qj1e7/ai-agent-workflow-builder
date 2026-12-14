@@ -13104,7 +13104,7 @@
             "type": "string"
           },
           "message": {
-            "description": "For an Operator. For model_failing it is for whoever asked, in the words Settings, AI model shows, with its fix for an Operator and, for anyone else, who to ask.",
+            "description": "For an Operator. Its fix in Settings is for an Admin, and anyone else is told to ask one (ADR 0069). For model_failing it is for whoever asked, in the words Settings, AI model shows.",
             "title": "Message",
             "type": "string"
           },
@@ -25710,7 +25710,7 @@
                 }
               }
             },
-            "description": "Don't paste keys here. An Operator adds keys in Settings."
+            "description": "Don't paste keys here. An Admin adds keys in Settings."
           },
           "422": {
             "content": {

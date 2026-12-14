@@ -1034,6 +1034,26 @@ async def test_with_no_model_the_answer_is_the_plain_offline_one_and_the_starter
     ]
 
 
+async def test_with_no_model_an_operator_who_is_no_admin_is_told_to_ask_an_admin(front: Front):
+    """Only an Admin changes Settings (ADR 0069), so the fallback sends anyone else to one, as
+    the model_failing answer does."""
+    front.answers.result = NoModel()
+    r = await front.client.post(ANSWER, json={"text": FRIDAY}, headers=CAROL)
+    assert r.status_code == 200, r.text
+    assert r.json()["message"] == (
+        "No AI model is connected, so the Planner can’t read your task yet. Ask an Admin to "
+        "connect one in Settings, or start from the Software watchlist."
+    )
+    front.answers.result = ModelProblem(reason="key_refused", message="refused")
+    refused = (await front.client.post(ANSWER, json={"text": FRIDAY}, headers=CAROL)).json()
+    assert (refused["why"], "Ask an Admin to check the AI model" in refused["message"]) == (
+        "model_refused",
+        True,
+    )
+    alice = await say(front)
+    assert "Check the AI model in Settings, or" in str(alice["message"]), "Alice is an Admin"
+
+
 async def test_a_slow_model_gets_the_offline_answer_not_a_wait(
     front: Front, monkeypatch: pytest.MonkeyPatch
 ):

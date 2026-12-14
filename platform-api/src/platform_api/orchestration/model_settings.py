@@ -167,7 +167,7 @@ class AskerGone:
 
 @dataclass(frozen=True)
 class NoLongerAnAdmin:
-    message: str = "You are no longer an Admin, so the new address was not saved. Ask an Admin."
+    message: str = "You are no longer an Admin, so the AI model was not changed. Ask an Admin."
 
 
 @dataclass(frozen=True)
@@ -442,15 +442,13 @@ class ModelSettings:
                 by_name=principal.display,
                 at=uow.now,
             )
+            # The same order as a person leaving, who closes the address they saved (#59):
+            # People, then the confirmation, then the pending or active model. The role is read
+            # again here, at the moment of writing, because the model test above can take
+            # seconds (ADR 0069).
+            if not await self._admin_now(uow, principal):
+                return NoLongerAnAdmin()
             if known is None and not await self._store.confirmed(uow, host):
-                # The same order as a person leaving, who closes the address they saved (#59):
-                # People, then the confirmation, then the pending address. The role is read
-                # again here, because the model test above can take seconds.
-                await uow.conn.execute(confirmations.LOCK_PEOPLE)
-                if self._people is not None:
-                    roles = await self._people.roles_now(uow, principal.user_id)
-                    if roles is None or not may_change_settings(roles):
-                        return NoLongerAnAdmin()
                 await self._lock_confirmation_then_pending(uow)
                 await self._store.put(uow, "pending", stored)
                 asked = await _history.ask(
@@ -484,10 +482,12 @@ class ModelSettings:
                 )
             return Saved(answer, awaiting_confirmation=False)
 
-    async def turn_off(self, principal: Principal) -> SettingsOff | None:
+    async def turn_off(self, principal: Principal) -> SettingsOff | NoLongerAnAdmin | None:
         if self._box is None:
             return SettingsOff()
         async with self._db.transaction("orchestration") as uow:
+            if not await self._admin_now(uow, principal):
+                return NoLongerAnAdmin()
             if await self._store.load(uow, "active", lock=True) is None:
                 return None
             await self._store.remove(uow, "active")
@@ -499,6 +499,15 @@ class ModelSettings:
                 changed_by_real=real_of(principal),
             )
         return None
+
+    async def _admin_now(self, uow: UnitOfWork, principal: Principal) -> bool:
+        """Takes the People lock and reads the person's roles at this moment, so a change to the
+        model is written only by someone who is an Admin when it is written (ADR 0069)."""
+        await uow.conn.execute(confirmations.LOCK_PEOPLE)
+        if self._people is None:
+            return may_change_settings(principal.roles)
+        roles = await self._people.roles_now(uow, principal.user_id)
+        return roles is not None and may_change_settings(roles)
 
     async def decide(
         self,

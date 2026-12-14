@@ -44,7 +44,7 @@ from platform_api.orchestration import (
     deploy_link,
     without_stops_of,
 )
-from platform_api.shared import ApprovalId, Principal, Role, RunId, UserId
+from platform_api.shared import ApprovalId, Principal, Role, RunId, UserId, may_change_settings
 from platform_api.wire import FailureReason, RepoName, Trigger, WireModel
 
 SHOWN = 10
@@ -838,7 +838,7 @@ class Home:
         drafts = (await self._builder.list_drafts(viewer)).drafts if operator else []
         following = await self._requests.following_up(viewer, None)
         # Only an Admin can fix a connection in Settings (ADR 0069), so only an Admin is asked to.
-        admin = Role.ADMIN in viewer.roles
+        admin = may_change_settings(viewer.roles)
         connections = await self._connections.needing_attention() if admin else []
         addresses = await self._addresses.needing_attention() if operator else []
         replied = await self._requests.replied(viewer)

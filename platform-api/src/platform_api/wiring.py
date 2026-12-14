@@ -1194,7 +1194,9 @@ async def build(settings: Settings) -> Services:
     trace_scores = trace_scores_for(settings)
     # One fact for the card, the capabilities and the Planner's prompts (ADR 0054, PR 7).
     ready_here: tuple[PlatformReady, ...] = ("workflows.simulate",) if simulations.available else ()
-    team_defaults = TeamDefaults(db, places, jira_projects(settings), settings.team_time_zone.key)
+    team_defaults = TeamDefaults(
+        db, places, jira_projects(settings), settings.team_time_zone.key, people=people
+    )
     await team_defaults.seed(settings.watchlist_jira_project)
     drafted = DraftedWorkflows(
         db,

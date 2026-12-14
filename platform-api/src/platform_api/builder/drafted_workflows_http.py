@@ -72,7 +72,7 @@ def _refused(answer: object) -> None:
     "kept or sent. The same Idempotency-Key answers the drafted workflow it started.",
     responses={
         **OPERATORS_ONLY,
-        409: error_response("Don't paste keys here. An Operator adds keys in Settings."),
+        409: error_response("Don't paste keys here. An Admin adds keys in Settings."),
     },
 )
 async def start_drafting(

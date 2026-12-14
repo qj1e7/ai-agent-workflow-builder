@@ -210,7 +210,7 @@ async def places_lab_on(db: Database) -> AsyncIterator[PlacesLab]:
     channel, drafter, n8n = Channel(), Drafter(), N8n()
     sandbox, editors, facts = Sandbox(), Editors(), Facts()
     places = FakePlaces()
-    defaults = TeamDefaults(db, places, ["MOCK"], TEAM_TIME_ZONE.key)
+    defaults = TeamDefaults(db, places, ["MOCK"], TEAM_TIME_ZONE.key, people=people)
     await defaults.seed("MOCK")
     approvals = DeployApprovals(db, channel, people, "https://portal.example", TEAM_TIME_ZONE)
     drafted = DraftedWorkflows(
@@ -500,7 +500,7 @@ def test_a_stop_an_operator_clears_by_adding_a_system_leaves_the_words_to_its_ch
         Quoted("Post to Slack"),
         "Uses a system the platform has no key for",
         "",
-        NeedsASetting("An Operator adds Slack on Settings, Systems."),
+        NeedsASetting("An Admin adds Slack on Settings, Systems."),
         "",
     )
     no_teams = replace(no_slack, block=Quoted("Tell Teams"), clears=CantRun())

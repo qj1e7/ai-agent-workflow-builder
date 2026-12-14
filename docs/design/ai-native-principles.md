@@ -57,10 +57,10 @@ One capability registry decides what every screen says the platform can do. A ca
 
 - **Check:** for each claim on the screen, name the code or registry entry that makes it true.
 
-### 6. People approve each deploy to live, unless an Approver turned approval off
+### 6. People approve each deploy to live, unless two Admins turned approval off
 
 These are the product's safety rules, and no design may weaken them (AGENTS.md, ADR 0061):
-- A workflow goes live only through Deploy to live. With the approval switch on, the default, an Approver who is not a party approves that exact version first. While it is off, every screen says so.
+- A workflow goes live only through Deploy to live. With the approval switch on, the default, an Approver who is not a party approves that exact version first. An Admin turns the switch off, and a second Admin confirms (ADR 0069). While it is off, every screen says so.
 - A run waits for an Approver only at an Ask an Approver step the workflow has. The Operator chooses the step, and the switch never turns it off.
 - Nobody approves their own work, a deploy included. Two Approvers, one after the other, come through the step, as in the access review.
 - A deploy may be decided in Teams. Approve and deploy shows only to an Approver who may decide, and posts the same decision as the approval page. Any other Teams card only carries the request, and its button opens the approval page.

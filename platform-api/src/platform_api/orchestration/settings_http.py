@@ -336,9 +336,14 @@ async def save_model(
     responses={**SETTINGS_EDITORS_ONLY, 503: SETTINGS_OFF},
 )
 async def turn_model_off(principal: SettingsEditor, settings: CurrentModelSettings) -> Response:
-    if isinstance(off := await settings.turn_off(principal), SettingsOff):
-        raise HTTPException(status_code=503, detail=off.message)
-    return Response(status_code=204)
+    match await settings.turn_off(principal):
+        case SettingsOff(message):
+            raise HTTPException(status_code=503, detail=message)
+        case NoLongerAnAdmin(message):
+            # The role ended after the request was read: the 403 every Settings editor declares.
+            raise HTTPException(status_code=403, detail=message)
+        case None:
+            return Response(status_code=204)
 
 
 @router.post(

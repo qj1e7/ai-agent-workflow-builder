@@ -1278,7 +1278,7 @@ def _keys(flow: Flow, keys: Mapping[str, MadeKey]) -> Iterable[Finding]:
                     f"“{block.name}” has no key: the platform has none for it.",
                     clears=None
                     if added is None
-                    else NeedsASetting(f"An Operator adds {added} on Settings, Systems."),
+                    else NeedsASetting(f"An Admin adds {added} on Settings, Systems."),
                 )
             elif not any(
                 isinstance(named, dict) and named.get("id") in ours
@@ -2047,7 +2047,7 @@ code lays a version out and stops one that still breaks it, and every other stop
 
 
 def added_on_settings(block_type: str) -> str | None:
-    """The system an Operator adds on Settings, Systems for a block of this type, by the name the
+    """The system an Admin adds on Settings, Systems for a block of this type, by the name the
     page gives it, or None when nobody can there, as for a system that signs in through an app
     the platform doesn't have yet (walk 4, minor 8)."""
     for system in CATALOGUE.values():

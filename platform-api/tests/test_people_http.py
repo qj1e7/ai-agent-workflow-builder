@@ -30,6 +30,7 @@ from platform_api.settings import FirstPeople
 from platform_api.shared import DevIdentity, ExternalIdentity, Principal, Role, UserId
 from tests.conftest import PostgresUrls
 from tests.declared import declared_status
+from tests.support import ALICE as ALICE_AS_SHE_WAS
 from tests.support import LOCAL_ENV
 from tests.test_model_settings import FakeChecks
 from tests.test_orchestrator import open_harness, work_leg_to_approval
@@ -962,6 +963,52 @@ async def test_a_new_address_is_not_left_waiting_once_its_asker_is_no_longer_an_
     view = (await client.get("/api/v1/settings/model", headers=BOB)).json()
     assert view["pending"] is None
     assert [line for line in await history(client) if line["area"] == "model"] == []
+
+
+OPENAI = "https://api.openai.com/v1"
+
+
+async def test_an_admin_whose_role_ended_before_the_write_cannot_replace_the_model(
+    db: Database, client: httpx.AsyncClient, app: FastAPI, people: People
+):
+    """A known address needs no second Admin, so the save writes the active model at once. The
+    role is read again at that moment, not as the request came in (ADR 0069)."""
+    await confirmed_admin(client, "erin@example.test", "Erin")
+    app.state.model_settings = ModelSettings(
+        db,
+        LosesRoleDuringTheTest(client),  # type: ignore[arg-type]
+        KeyBox("test-settings-secret-not-real"),
+        people=people,
+    )
+    saved = await client.put(
+        "/api/v1/settings/model",
+        headers=ALICE,
+        json={"style": "openai", "base_url": OPENAI, "model": "gpt-x", "api_key": "k-x"},
+    )
+    assert (saved.status_code, saved.json()) == (409, {"detail": NoLongerAnAdmin().message})
+    view = (await client.get("/api/v1/settings/model", headers=BOB)).json()
+    assert view["active"] is None
+    assert [line for line in await history(client) if line["area"] == "model"] == []
+
+
+async def test_an_admin_whose_role_ended_before_the_write_cannot_turn_the_model_off(
+    client: httpx.AsyncClient, app: FastAPI
+):
+    saved = await client.put(
+        "/api/v1/settings/model",
+        headers=ALICE,
+        json={"style": "openai", "base_url": OPENAI, "model": "gpt-x", "api_key": "k-x"},
+    )
+    assert saved.json()["status"] == "saved", saved.text
+    await confirmed_admin(client, "erin@example.test", "Erin")
+    lost = await client.delete("/api/v1/people/alice/admin", headers=BOB)
+    assert lost.status_code == 200, lost.text
+    settings: ModelSettings = app.state.model_settings
+    # Alice as the request read her, an Admin, with the role already ended in the People list.
+    assert await settings.turn_off(ALICE_AS_SHE_WAS) == NoLongerAnAdmin()
+    view = (await client.get("/api/v1/settings/model", headers=BOB)).json()
+    assert view["active"]["model"] == "gpt-x"
+    assert await settings.turn_off(replace(ALICE_AS_SHE_WAS, user_id=UserId("bob"))) is None
 
 
 async def test_a_re_added_person_signs_in_afresh(client: httpx.AsyncClient, people: People):

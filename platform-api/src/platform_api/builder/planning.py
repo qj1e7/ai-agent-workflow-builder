@@ -305,3 +305,11 @@ FALLBACK_WORDS: Final[Mapping[FixedFallback, str]] = {
     "trouble": "The Planner couldn’t read your task just now. Try again, or start from the "
     "Software watchlist.",
 }
+ASK_AN_ADMIN_WORDS: Final[Mapping[Literal["no_model", "model_refused"], str]] = {
+    "no_model": "No AI model is connected, so the Planner can’t read your task yet. Ask an Admin "
+    "to connect one in Settings, or start from the Software watchlist.",
+    "model_refused": f"{MODEL_REFUSED}, so the Planner can’t read your task. Ask an Admin to "
+    "check the AI model in Settings, or start from the Software watchlist.",
+}
+"""The fallback for someone who can't change Settings: only an Admin can (ADR 0069), so they are
+sent to one, as `model_failing` does."""

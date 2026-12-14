@@ -1,4 +1,4 @@
-"""Settings, Systems (ADR 0061, section 4, DG9): any Operator adds, renews or fixes a system's key,
+"""Settings, Systems (ADR 0061, section 4, DG9): any Admin adds, renews or fixes a system's key,
 with no approval.
 
 The form is n8n's own description of the system's credential type, cached for the n8n version the
@@ -140,7 +140,7 @@ class Saved:
 
 
 @dataclass(frozen=True)
-class NotAnOperator:
+class NotAnAdmin:
     words: str = ONLY_ADMINS
 
 
@@ -154,7 +154,7 @@ class CantKeep:
     words: str = CANT_KEEP
 
 
-type Saving = Saved | Refused | NotPassed | TryLater | NotAnOperator | CantRead | CantKeep | None
+type Saving = Saved | Refused | NotPassed | TryLater | NotAnAdmin | CantRead | CantKeep | None
 
 
 _ROWS = """
@@ -297,7 +297,7 @@ class SystemKeys:
         async with self._db.transaction("orchestration") as uow:
             roles = await self._people.roles_now(uow, person.user_id)
         if roles is None or not may_change_settings(roles):
-            return NotAnOperator()
+            return NotAnAdmin()
         if not self._keys.keeps_keys:
             return CantKeep()
         drawn = await self.form(system_id)
