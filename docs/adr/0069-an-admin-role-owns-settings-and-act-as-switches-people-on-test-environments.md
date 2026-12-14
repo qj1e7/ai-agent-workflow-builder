@@ -4,7 +4,7 @@ status: proposed
 
 # An Admin role owns Settings, and Act as switches people on test environments
 
-Two problems led to this. To test as another role, a tester signs out of Entra and signs in again as someone else, every time, and that slows testing in every lane. And Operators both build workflows and change Settings: keys, people, roles and the AI model. The team lead wants one role to own Settings, so that building and setup are separate duties.
+Two problems led to this. To test as another role, a tester signs out of Entra and signs in again as someone else, every time, and that slows testing in every lane. And Operators both build workflows and change Settings: keys, people, roles and the AI model. The team wants one role to own Settings, so that building and setup are separate duties.
 
 This changes who may flip the approval switch and who confirms a new Approver. Both are parts of the approval gate, so `AGENTS.md` requires an ADR. It takes the option ADR 0030 rejected, an Admin role. It narrows ADR 0029 and ADR 0061, section 2, and makes an exception to ADR 0009 on test environments only.
 
@@ -19,7 +19,7 @@ Entra ID signs people in, and the People list gives them their roles, as ADR 002
 - **Operator.** Describes tasks, deploys workflows to live and starts runs. An Operator no longer changes Settings.
 - **Approver.** Decides deploy approvals and the requests of an Ask an Approver step. An Approver no longer flips the approval switch or confirms setup changes.
 - **Admin.** Owns all of Settings: People and roles, Systems and their keys, connections, the AI model, Teams posts, team defaults and the approval switch. Only an Admin changes them, and the API refuses anyone else. Everyone signed in still sees Settings, read-only.
-- **Any mix.** A person may hold any mix of the three roles. A mix never skips a rule: nobody approves their own work, and nobody confirms a change they asked for or that is about them.
+- **Any mix.** A person may hold any mix of the three roles. A mix never skips a rule: nobody approves their own work, and nobody confirms a change they asked for.
 - **No Viewer role.** Everyone on the People list can already read.
 - **One rule in code.** `may_change_settings(roles)` in `platform_api/shared.py` decides who may change Settings. PR #512 adds it, and it must merge first. The rule then moves from Operator to Admin in one place.
 
@@ -27,7 +27,7 @@ Entra ID signs people in, and the People list gives them their roles, as ADR 002
 
 - An Admin adds a person by their NCS email and picks their roles in the same step. There is no default role.
 - Making someone an Operator, or ending it, happens at once, with Undo, as ADR 0029 says for Operators today.
-- Making someone an Admin or an Approver waits until a second Admin confirms. The confirmer is neither the asker nor the person it is about. ADR 0030's confirmation record carries it. Until then, the person doesn't hold the role. The asker must still be an Admin when the second Admin confirms.
+- Making someone an Admin or an Approver waits until a second Admin confirms: any Admin other than the asker. When someone else asked, the person it is about may confirm, because two people still agree. So with only two Admins, either can give the other a role. ADR 0030's confirmation record carries it. Until then, the person doesn't hold the role. The asker must still be an Admin when the second Admin confirms.
 - A change to your own roles, Operator included, always waits for a second Admin. This replaces ADR 0029's "Nobody can remove their own Operator role".
 - Ending someone else's role happens at once and is logged, under ADR 0029's other rules, such as at least one Operator.
 - At least two people are Admins, and at least two are Approvers. A change that would leave fewer is refused, under the same lock ADR 0029 uses.
@@ -49,7 +49,7 @@ ADR 0070, still to be written, is to replace the switch with one control of thre
 - **Where.** Localhost and the Azure test environment. It stays off unless the deploy sets `ACT_AS=on`. platform-api then refuses to start unless the host of its own address, `PUBLIC_BASE_URL`, is on a short list in code: localhost and the Azure test environment's host. An environment name isn't enough, because a new deploy from the same Terraform folder is also named dev. Each Container Apps environment gets its own host, so a new environment, production included, never gets Act as unless someone adds its host to the list in code.
 - **How the chosen person travels.** The Portal sends the chosen person in one request header with every request. On every request, and every minute on an open event stream, platform-api checks three things: Act as is on, the real person holds the Admin role now, and the chosen person is still on the People list. If any check fails, it answers 403, and it never falls back to the real person. `GET /api/v1/me` returns both people.
 - **What the rules see.** The chosen person. One tester can draft as Carol and approve as Bob, which is the main flow to test, and can confirm a change as another Admin. This bends ADR 0009 and the rule that nobody approves their own work, because one real person plays both sides. That is the purpose of a test environment.
-- **What records keep.** Every record names both people. The existing "who" fields hold the chosen person, and a new field holds the real person. A record made later from an acted record, such as a scheduled run, copies its real person. The activity log and the traces carry it too. The Portal shows "Alice, acting as Carol".
+- **What records keep.** These records name both people: drafts and changes with their authors, fix and refinement requests, deploy requests, approvals, confirmations, runs, the activity log and the settings history. Their existing "who" fields hold the chosen person, and a new field holds the real person. Those are the records that decide who is a party, or that people read later to see who did what. A record made later from an acted record, such as a scheduled run, copies its real person. The traces carry it too. The Portal shows "Alice, acting as Carol".
 - **How the real person still counts.** When someone decides without acting as anyone, the real person behind each party counts as a party too. So Alice can't approve as herself a deploy she pressed as Carol.
 - **When it is turned off.** A deploy that turns Act as off closes every waiting request and confirmation made under it, and records them as closed by the deploy.
 - **Teams.** A Teams card's one button opens the Portal, so Act as applies to a decision made from a card. Every card, post and email sent while acting names both people. If a future card lets someone decide inside Teams, that decision is always the real person's.
@@ -66,7 +66,7 @@ ADR 0070, still to be written, is to replace the switch with one control of thre
 ## Considered options
 
 - **Our own passwords.** Rejected again, as in ADR 0029 (section 1).
-- **No Admin role, so Operators keep Settings (ADR 0030).** ADR 0030 rejected an Admin role because the sponsor didn't ask for it, and because one Admin becomes the person everyone waits for. The team lead now wants setup kept apart from building. With at least two Admins, and with the Admin role open to anyone alongside other roles, nobody waits on one person.
+- **No Admin role, so Operators keep Settings (ADR 0030).** ADR 0030 rejected an Admin role because the sponsor didn't ask for it, and because one Admin becomes the person everyone waits for. The team now wants setup kept apart from building. With at least two Admins, and with the Admin role open to anyone alongside other roles, nobody waits on one person.
 - **Approvers keep the approval switch.** ADR 0061 would stay as it is. But Settings would have two owners, and the switch is a setting. A second Admin's confirm still puts a second person on every move that lowers the check.
 - **A read-only Viewer role.** Everyone on the People list can already read.
 - **Act as wherever the environment's name is a test name.** The name is a value the deploy sets for itself, and the only Terraform environment defaults to dev. A sponsor trial built from that folder would get Act as.
@@ -86,6 +86,10 @@ ADR 0070, still to be written, is to replace the switch with one control of thre
   - `GLOSSARY.md`: new Admin and Act as entries. Operator loses "looks after Settings". Approver loses the switch and confirmations. Confirmation's "Any Approver may confirm" becomes "any other Admin". People list's "ask an Operator" becomes "ask an Admin".
 - **Words in the app.** "Ask an Operator to add you" becomes "Ask an Admin to add you". A refused Settings change says "Only an Admin can change Settings."
 - **Tests.** `tests/test_operators_only.py` gains an Admin category for Settings routes. The dev seed gains at least two Admins, chosen so the tests still have an Operator who isn't an Admin.
-- **Building order.** Act as comes first, because every lane tests with it. Then the Admin role and the second-Admin confirm. Then `may_change_settings` and the Portal's `canChangeSettings` move to Admin. The person menu (name and roles, Act as, My notifications, Help and tour, Sign out) is drawn in the chat-first sketch before it is built.
+- **Building order.** Act as needs the Admin role, and every lane tests with Act as, so:
+  1. The Admin role, `FIRST_ADMINS`, the start-up check and Admins in the dev seed. Settings stays with Operators.
+  2. Act as, in the person menu (name and roles, Act as, My notifications, Help and tour, Sign out), as drawn in the chat-first sketch (PR #522).
+  3. The second-Admin confirm, then `may_change_settings`, the Portal's `canChangeSettings` and the approval switch move to Admin.
+- **The deploy that brings step 1 must set `FIRST_ADMINS`,** or platform-api won't start. The setting joins `FIRST_OPERATOR` and `FIRST_APPROVERS` in `deploy/.env.example`, `deploy/make-env.sh`, `deploy/compose.yaml`, `deploy/compose.oidc.yaml`, the Terraform variables and `infra/README.md`.
 - **Team-level access** waits until all of this is built.
 - **If fewer than two Admins can sign in,** nobody can make a new Admin or turn approval off. A person with database rights restores one by following the runbook, as ADR 0030 says for Approvers, and the change is recorded in the settings history.
