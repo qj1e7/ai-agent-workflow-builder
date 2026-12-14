@@ -11060,6 +11060,14 @@
             "title": "Following Up Total",
             "type": "integer"
           },
+          "live_checks": {
+            "description": "For an Operator, each live workflow whose write the daily live check found no longer fits, confirmed by a second reading a few minutes later, with who can fix it (ADR 0067). One row for each workflow: a run the check stopped that is one of this person's stopped runs is part of its row, and not in stopped or stopped_total. Part of Needs you.",
+            "items": {
+              "$ref": "#/components/schemas/LiveCheckItem"
+            },
+            "title": "Live Checks",
+            "type": "array"
+          },
           "needs_next": {
             "anyOf": [
               {
@@ -11165,6 +11173,7 @@
           "coming_up",
           "workflows",
           "repositories_moved",
+          "live_checks",
           "fixes",
           "addresses",
           "connections"
@@ -11631,6 +11640,108 @@
           "declined"
         ],
         "type": "string"
+      },
+      "LiveCheckFixBy": {
+        "enum": [
+          "jira_admin",
+          "platform_team",
+          "n8n_copy"
+        ],
+        "type": "string"
+      },
+      "LiveCheckItem": {
+        "additionalProperties": false,
+        "properties": {
+          "live_check": {
+            "$ref": "#/components/schemas/LiveCheckView",
+            "description": "As the workflow's page has it."
+          },
+          "run_stopped": {
+            "description": "The run the live check stopped at its start (live_check.stopped_run_id) is one of this person's stopped runs, so it shows here, as part of this row, and not as a stopped run of its own: one item for the workflow (ADR 0066).",
+            "title": "Run Stopped",
+            "type": "boolean"
+          },
+          "use_case_id": {
+            "title": "Use Case Id",
+            "type": "string"
+          },
+          "use_case_name": {
+            "title": "Use Case Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "use_case_id",
+          "use_case_name",
+          "live_check",
+          "run_stopped"
+        ],
+        "title": "LiveCheckItem",
+        "type": "object"
+      },
+      "LiveCheckView": {
+        "additionalProperties": false,
+        "description": "A live workflow's write that no longer fits the real system, which a second reading a few\nminutes after the first confirmed (ADR 0067, section 4).",
+        "properties": {
+          "checked_at": {
+            "description": "When the reading these words are from was made.",
+            "format": "date-time",
+            "title": "Checked At",
+            "type": "string"
+          },
+          "confirmed_at": {
+            "description": "When a second reading agreed, which put the row on Needs you.",
+            "format": "date-time",
+            "title": "Confirmed At",
+            "type": "string"
+          },
+          "fields": {
+            "description": "The required fields the write doesn't send, by the names Jira's answer gave them, each on one line and at most 60 characters. Text from Jira, for people to read. Empty when the problem isn't a field.",
+            "items": {
+              "type": "string"
+            },
+            "title": "Fields",
+            "type": "array"
+          },
+          "first_seen_at": {
+            "description": "When a reading first found it.",
+            "format": "date-time",
+            "title": "First Seen At",
+            "type": "string"
+          },
+          "fix_by": {
+            "$ref": "#/components/schemas/LiveCheckFixBy",
+            "description": "Who can fix it (ADR 0067, section 8, as ADR 0066's 13 Dec amendment changed it). jira_admin: our own block, whose fields are set in code, so no change to the workflow can fix it; a Jira admin gives the field a default, takes it off the create screen, or lets the account create tickets there. platform_team: our own block, and Jira has no issue type by the name the platform's settings give. n8n_copy: one of n8n's own blocks, changed in the workflow's copy in n8n by someone the platform lets open it."
+          },
+          "stopped_run_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The run the live check stopped at its start, before anything ran. Home shows it as part of this row while it is in the person's stopped runs. Null when it stopped none since the last reading that fit.",
+            "title": "Stopped Run Id"
+          },
+          "words": {
+            "description": "What no longer fits, in the words a run the check stops says: \"Jira project SUP now needs Component on new tickets.\"",
+            "title": "Words",
+            "type": "string"
+          }
+        },
+        "required": [
+          "words",
+          "fields",
+          "fix_by",
+          "first_seen_at",
+          "confirmed_at",
+          "checked_at",
+          "stopped_run_id"
+        ],
+        "title": "LiveCheckView",
+        "type": "object"
       },
       "LostView": {
         "additionalProperties": false,
@@ -20747,6 +20858,17 @@
             },
             "title": "Left Out",
             "type": "array"
+          },
+          "live_check": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/LiveCheckView"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "While it is on, a write of its version in use that the daily live check found no longer fits, confirmed by a second reading (ADR 0067, section 4), with who can fix it. A reading that fits clears it. Null otherwise."
           },
           "made_in_n8n_by": {
             "anyOf": [

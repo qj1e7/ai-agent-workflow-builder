@@ -6,13 +6,14 @@ screen Jira gave, newer than the reuse time answers another check. Every other r
 as it is, with words chosen in code, and never reused.
 
 So that ten checks at once on two replicas ask Jira once, a replica claims the reading with a
-lease before it asks. The others wait for its Fits. Each call here is a short transaction of its
-own, never the run's."""
+lease before it asks. The others wait for its Fits while their own budget still leaves time to
+ask Jira themselves, and read the store once more before they say No answer (`live_checks`).
+Each call here is a short transaction of its own, never the run's."""
 
 from collections.abc import Mapping
 from dataclasses import dataclass
 from datetime import datetime
-from typing import Any, Literal
+from typing import Any, Final, Literal
 
 from platform_api.db import UnitOfWork, json
 from platform_api.jira_format import json_list, json_object
@@ -60,6 +61,9 @@ class Kept:
 
     state: KeptState
     words: str
+    issue_type_missing: bool = False
+    """A Doesn't fit because the project has no such issue type. Not kept: no such reading is
+    reused."""
 
 
 type Reading = Screen | Kept
@@ -71,18 +75,36 @@ def screen_of(meta: CreateMeta) -> Screen:
     )
 
 
+_READING: Final = (
+    "SELECT state, read_at, fields FROM orchestration.live_check_readings "
+    "WHERE identity = %s AND project = %s AND issue_type = %s"
+)
+
+
 class LiveCheckStore:
-    async def fits(self, uow: UnitOfWork, key: ReadingKey, since: datetime) -> Screen | None:
-        """The Fits reading read at `since` or later, or None."""
+    async def fits(
+        self, uow: UnitOfWork, key: ReadingKey, since: datetime, *, lock: bool = False
+    ) -> Screen | None:
+        """The Fits reading read at `since` or later, or None. With `lock`, the reading's row is
+        locked until the transaction ends, whatever it holds, so no other check keeps a reading
+        between this read and a save after it."""
+        query = _READING + " FOR UPDATE" if lock else _READING
         row = await (
-            await uow.conn.execute(
-                "SELECT fields FROM orchestration.live_check_readings "
-                "WHERE identity = %s AND project = %s AND issue_type = %s "
-                "AND state = 'fits' AND read_at >= %s",
-                (key.stored, key.project, key.issue_type, since),
-            )
+            await uow.conn.execute(query, (key.stored, key.project, key.issue_type))
         ).fetchone()
-        return None if row is None else _screen(row["fields"])
+        if row is None or row["state"] != "fits" or row["read_at"] < since:
+            return None
+        return _screen(row["fields"])
+
+    async def give_back(self, uow: UnitOfWork, key: ReadingKey, lease: datetime | None) -> None:
+        """Gives back `lease` if it is still this one's, and keeps the reading there."""
+        if lease is None:
+            return
+        await uow.conn.execute(
+            "UPDATE orchestration.live_check_readings SET leased_until = NULL "
+            "WHERE identity = %s AND project = %s AND issue_type = %s AND leased_until = %s",
+            (key.stored, key.project, key.issue_type, lease),
+        )
 
     async def claim(
         self, uow: UnitOfWork, key: ReadingKey, since: datetime, until: datetime

@@ -16,8 +16,10 @@ wait when there was no answer. The whole check has one time limit, and a line no
 then is No answer. A Fits reading of Jira from the last 10 minutes answers for any line of the same
 account, project and issue type, across replicas (live_check_store), but only with Fits: a line
 it doesn't fit is asked of Jira again, so a field Jira takes now is never refused from memory.
-A Data Center older than 8.4 is known for a day once its version is read, so its lines say Not
-checked without asking."""
+While another check asks Jira for the same reading, a check waits for it as long as its own time
+still leaves room for one ask, then asks Jira itself, and reads the store once more before it says
+No answer. A Data Center older than 8.4 is known for a day once its version is read, so its
+lines say Not checked without asking."""
 
 import asyncio
 import time
@@ -75,10 +77,13 @@ ALWAYS_SENT: Final = frozenset({"project", "issuetype"})
 @dataclass(frozen=True)
 class Limits:
     ask_seconds: float = 3.0
-    """Each try of one system, and the longest a check waits for another replica's reading."""
+    """Each try of one system."""
     total_seconds: float = 8.0
     retry_wait_seconds: float = 0.5
     poll_seconds: float = 0.1
+    last_read_seconds: float = 0.5
+    """Kept at the end of the whole check to read the store once more, so a Fits another check
+    kept meanwhile answers before No answer does, and to keep the reading."""
     reuse: timedelta = timedelta(minutes=10)
     old_jira_kept: timedelta = timedelta(days=1)
 
@@ -108,7 +113,11 @@ class Fits:
 class DoesntFit:
     words: str
     fields: tuple[str, ...] = ()
-    """The fields the words name, each capped, for the Needs you row."""
+    """The required fields the write doesn't send, by the names Jira's create metadata gave them,
+    each capped (`field_name`), for the Needs you row. Never a name from anywhere else."""
+    issue_type_missing: bool = False
+    """The project has no issue type by the line's name or id, so for our block only the platform
+    team can fix it (JIRA_ISSUE_TYPE, ADR 0067, section 8)."""
 
 
 @dataclass(frozen=True)
@@ -265,8 +274,10 @@ class LiveChecks:
         for line in lines:
             if not isinstance(line, NotCheckedLine):
                 groups.setdefault(_key(line), []).append(line)
+        ends = time.monotonic() + self._limits.total_seconds
         asks = {
-            key: asyncio.create_task(self._asking(group, fresh)) for key, group in groups.items()
+            key: asyncio.create_task(self._asking(group, fresh, ends))
+            for key, group in groups.items()
         }
         answers: dict[Hashable, Reading | LineResult] = {}
         if asks:
@@ -278,24 +289,29 @@ class LiveChecks:
         return LiveCheck(tuple((line, _result(line, answers)) for line in lines))
 
     def _asking(
-        self, group: Sequence[Asked], fresh: bool
+        self, group: Sequence[Asked], fresh: bool, ends: float
     ) -> Coroutine[None, None, Reading | LineResult]:
-        """One ask for every line of one key, which are all of one kind."""
+        """One ask for every line of one key, which are all of one kind, done by `ends`."""
         line = group[0]
         match line:
             case JiraNewTicket():
                 tickets = [each for each in group if isinstance(each, JiraNewTicket)]
-                return self._jira(line, tickets, fresh)
+                return self._jira(line, tickets, fresh, ends)
             case ConfluencePage():
                 return self._page(line.page_id)
             case ConfluenceSpace():
                 return self._space(line.space)
 
     async def _jira(
-        self, line: JiraNewTicket, judged: Sequence[JiraNewTicket], fresh: bool
+        self, line: JiraNewTicket, judged: Sequence[JiraNewTicket], fresh: bool, ends: float
     ) -> Reading | LineResult:
         """A kept Fits reading answers only while every line of this ask fits it (ADR 0067,
-        sections 3 and 5). One that a line doesn't fit is read again, as a fresh check reads."""
+        sections 3 and 5). One that a line doesn't fit is read again, as a fresh check reads.
+
+        While another check holds the lease, this one waits for its reading as long as the whole
+        check still has time for one ask of its own, then asks Jira itself: waiting is never No
+        answer. Before it says No answer, it reads the store once more, so a Fits the holder kept
+        meanwhile answers. No database connection is held while Jira is asked."""
         account = self._writer if line.asks_as == "writer" else await self._system_key()
         if account is None:
             return KeyRefused(words.KEY_REFUSED.format(system="Jira"))
@@ -305,7 +321,8 @@ class LiveChecks:
         limits = self._limits
         began = self._db.clock()
         since = began if fresh else began - limits.reuse
-        waited_until = time.monotonic() + limits.ask_seconds
+        asks_end = ends - limits.last_read_seconds
+        own_ask_at = asks_end - limits.ask_seconds
         lease = None
         while True:
             async with self._db.transaction("orchestration") as uow:
@@ -316,22 +333,35 @@ class LiveChecks:
                     since = began
                     continue
                 lease = await self._store.claim(uow, key, since, uow.now + limits.lease)
-            if lease is not None or time.monotonic() >= waited_until:
+            if lease is not None or time.monotonic() >= own_ask_at:
                 break
             await asyncio.sleep(limits.poll_seconds)
-        meta = await self._create_metadata(account, line)
-        if isinstance(meta, MetaNoAnswer):
+        meta = await self._create_metadata(account, line, asks_end)
+        if (
+            isinstance(meta, MetaNoAnswer)
+            and time.monotonic() + limits.retry_wait_seconds < asks_end
+        ):
             await self._sleep(limits.retry_wait_seconds)
-            meta = await self._create_metadata(account, line)
+            meta = await self._create_metadata(account, line, asks_end)
         reading = _reading(line, meta)
         if isinstance(meta, MetaNotOffered):
             self._old[account.identity] = self._db.clock()
         async with self._db.transaction("orchestration") as uow:
+            if isinstance(meta, MetaNoAnswer):
+                kept = await self._store.fits(uow, key, since, lock=True)
+                if kept is not None and (since == began or _fits_all(judged, kept)):
+                    await self._store.give_back(uow, key, lease)
+                    return kept
             await self._store.save(uow, key, reading, lease)
         return reading
 
-    async def _create_metadata(self, account: JiraAccount, line: JiraNewTicket) -> CreateMetaResult:
-        seconds = self._limits.ask_seconds
+    async def _create_metadata(
+        self, account: JiraAccount, line: JiraNewTicket, asks_end: float
+    ) -> CreateMetaResult:
+        """One try, for up to 3 seconds, and never past `asks_end`."""
+        seconds = min(self._limits.ask_seconds, asks_end - time.monotonic())
+        if seconds <= 0:
+            return MetaNoAnswer("timeout")
         try:
             async with asyncio.timeout(seconds):
                 return await account.jira.create_metadata(
@@ -434,7 +464,7 @@ def _reading(line: JiraNewTicket, meta: CreateMetaResult) -> Reading:
             return Kept("doesnt_fit", words.MAY_NOT_CREATE.format(project=project))
         case CreateMeta(issue_type=None):
             said = words.NO_ISSUE_TYPE.format(project=project, issue_type=issue_type)
-            return Kept("doesnt_fit", said)
+            return Kept("doesnt_fit", said, issue_type_missing=True)
         case CreateMeta():
             return screen_of(meta)
         case MetaRefused():
@@ -453,7 +483,7 @@ def _reading(line: JiraNewTicket, meta: CreateMetaResult) -> Reading:
 def _kept_result(kept: Kept) -> LineResult:
     match kept.state:
         case "doesnt_fit":
-            return DoesntFit(kept.words)
+            return DoesntFit(kept.words, issue_type_missing=kept.issue_type_missing)
         case "key_refused":
             return KeyRefused(kept.words)
         case "no_answer":
@@ -478,7 +508,7 @@ def _judged(line: JiraNewTicket, screen: Screen) -> LineResult:
         and not _may_send(line, field.field_id)
     ]
     extra = [
-        words.SHOWN_NAMES.get(field_id, field_id)
+        words.field_name(words.SHOWN_NAMES.get(field_id, field_id))
         for field_id in sorted(line.sends - on_screen - ALWAYS_SENT)
     ]
     said: list[str] = []
@@ -487,7 +517,7 @@ def _judged(line: JiraNewTicket, screen: Screen) -> LineResult:
     if extra:
         said.append(words.NO_LONGER_TAKES.format(project=line.project, fields=words.listed(extra)))
     if said:
-        return DoesntFit(" ".join(said), (*missing, *extra))
+        return DoesntFit(" ".join(said), tuple(missing))
     return Fits(line.not_checked)
 
 

@@ -22,6 +22,7 @@ from platform_api.orchestration import (
     Day,
     Grade,
     InputKind,
+    LiveCheckFixBy,
     RowKind,
     RowState,
     ScheduleHold,
@@ -333,6 +334,39 @@ class WentLiveView(WireModel):
     )
 
 
+class LiveCheckView(WireModel):
+    """A live workflow's write that no longer fits the real system, which a second reading a few
+    minutes after the first confirmed (ADR 0067, section 4)."""
+
+    words: str = Field(
+        description="What no longer fits, in the words a run the check stops says: "
+        '"Jira project SUP now needs Component on new tickets."'
+    )
+    fields: list[str] = Field(
+        description="The required fields the write doesn't send, by the names Jira's answer gave "
+        "them, each on one line and at most 60 characters. Text from Jira, for people to read. "
+        "Empty when the problem isn't a field."
+    )
+    fix_by: LiveCheckFixBy = Field(
+        description="Who can fix it (ADR 0067, section 8, as ADR 0066's 13 Dec amendment changed "
+        "it). jira_admin: our own block, whose fields are set in code, so no change to the "
+        "workflow can fix it; a Jira admin gives the field a default, takes it off the create "
+        "screen, or lets the account create tickets there. platform_team: our own block, and "
+        "Jira has no issue type by the name the platform's settings give. n8n_copy: one of n8n's "
+        "own blocks, changed in the workflow's copy in n8n by someone the platform lets open it."
+    )
+    first_seen_at: AwareDatetime = Field(description="When a reading first found it.")
+    confirmed_at: AwareDatetime = Field(
+        description="When a second reading agreed, which put the row on Needs you."
+    )
+    checked_at: AwareDatetime = Field(description="When the reading these words are from was made.")
+    stopped_run_id: RunId | None = Field(
+        description="The run the live check stopped at its start, before anything ran. Home shows "
+        "it as part of this row while it is in the person's stopped runs. Null when it stopped "
+        "none since the last reading that fit."
+    )
+
+
 class UseCaseView(WireModel):
     use_case_id: str
     version: int
@@ -479,6 +513,12 @@ class UseCaseView(WireModel):
         'that moved since it was approved, as a run read it: "facebook/react moved to '
         "react/react.\" It still reads the same repository, by GitHub's id (ADR 0065). Empty "
         "otherwise.",
+    )
+    live_check: LiveCheckView | None = Field(
+        default=None,
+        description="While it is on, a write of its version in use that the daily live check "
+        "found no longer fits, confirmed by a second reading (ADR 0067, section 4), with who can "
+        "fix it. A reading that fits clears it. Null otherwise.",
     )
     turned_off: OffBecause | None = Field(
         default=None,

@@ -38,6 +38,7 @@ from platform_api.builder.fix_parts import FixLayouts, FixParts
 from platform_api.builder.fixes import STALE, Fixes, FixSettings
 from platform_api.builder.held_before import HeldBefore
 from platform_api.builder.key_sweep import KeySweep
+from platform_api.builder.live_check_rows import LiveCheckRows
 from platform_api.builder.models import UseCaseView
 from platform_api.builder.n8n_draft import N8nNotReady, NotSafe
 from platform_api.builder.n8n_view import InN8nViews
@@ -122,6 +123,7 @@ from platform_api.orchestration.jira import JiraUnavailable, JiraWriteConnector,
 from platform_api.orchestration.jira_rest import JiraAuth, JiraRestAdapter
 from platform_api.orchestration.jira_tickets import JiraTickets, JqlSearch
 from platform_api.orchestration.keys_in_use import KeyInUse, KeysNow, SettingsKeys
+from platform_api.orchestration.live_check_daily import DailyLiveChecks
 from platform_api.orchestration.live_checks import JiraAccount, LiveChecks
 from platform_api.orchestration.model_settings import KeyBox, ModelSettings
 from platform_api.orchestration.n8n import N8nApi, N8nExecutions, N8nWorkflows
@@ -244,7 +246,9 @@ class Services:
     planner_deploys: PlannerDeploys
     redeploys: Redeploys
     live_checks: LiveChecks
-    """The live check (ADR 0067), built but called from nowhere yet."""
+    """The live check (ADR 0067): checks before deploy and the daily check call it."""
+    live_check_daily: DailyLiveChecks
+    """Once a day for each live workflow (ADR 0067, section 4), beside the connection checks."""
     copier: Copier | None = None
     cosmos: CosmosEvents | None = None
     waker: N8nWaker | None = None
@@ -1230,6 +1234,7 @@ async def build(settings: Settings) -> Services:
         writes=places,
     )
     drafted.serve_deploys(deploys)
+    live_check_daily = DailyLiveChecks(live_checks, LiveCheckRows(db, deploys), db.clock)
     draft_tests = DraftTests(
         db, deploys, approval_switch, systems, BuilderTrials(builder, orchestrator)
     )
@@ -1399,6 +1404,7 @@ async def build(settings: Settings) -> Services:
         planner_deploys=planner_deploys,
         redeploys=redeploys,
         live_checks=live_checks,
+        live_check_daily=live_check_daily,
         copier=copier,
         cosmos=cosmos,
         waker=waker,
@@ -1465,6 +1471,9 @@ class Runner:
             self._tasks.append(asyncio.create_task(drain.drain_forever(self._stop)))
         self._tasks.append(
             asyncio.create_task(self._services.connections.check_forever(self._stop))
+        )
+        self._tasks.append(
+            asyncio.create_task(self._services.live_check_daily.check_forever(self._stop))
         )
         self._tasks.append(
             asyncio.create_task(self._services.deploy_approvals.work_forever(self._stop))
