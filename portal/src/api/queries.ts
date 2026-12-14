@@ -651,6 +651,13 @@ export function refusalOf(error: unknown): RefusalOut | null {
     : null
 }
 
+/** A yes the live check refused (409): its words say why the yes wasn't taken. The request stays open (ADR 0067, section 6). */
+export function liveCheckRefusalOf(error: unknown): RefusalOut | null {
+  if (!(error instanceof ApiError) || error.status !== 409) return null
+  const body = error.body as Partial<RefusalOut> | null
+  return body?.refusal === 'live_check' && typeof body.message === 'string' ? { refusal: 'live_check', message: body.message } : null
+}
+
 export function isConflict(error: unknown): boolean {
   return error instanceof ApiError && error.status === 409
 }
