@@ -27,6 +27,7 @@ from platform_api.monitoring import (
     ReadItem,
     user_actor,
 )
+from platform_api.orchestration import live_check_words
 from platform_api.orchestration.agents import (
     AgentRejected,
     AgentRuntime,
@@ -42,6 +43,7 @@ from platform_api.orchestration.agents import (
 )
 from platform_api.orchestration.cards import ReviewedCards, bind_cards, review_cards
 from platform_api.orchestration.dispatch import HeldWait, Sealer
+from platform_api.orchestration.live_check_run_start import RunStartChecks, StartChecked
 from platform_api.orchestration.n8n_call_book import (
     CLAIM_LEASE,
     CallBook,
@@ -83,6 +85,7 @@ from platform_api.orchestration.n8n_calls import (
     SELF_TEST_FAILS,
     START_TOO_LATE,
     START_USED,
+    STILL_CHECKING,
     TEST_RUN_STOPS,
     VERSION_FAILED,
     WATCHLIST_CHECKER,
@@ -304,6 +307,16 @@ class Admitted:
 
 
 @dataclass(frozen=True)
+class AtFirstCall:
+    """What a block's call found before it took a database connection for its answer (ADR 0067,
+    section 5): the live check of the deploy record its execution would run under, when the
+    execution isn't linked yet. None when there was nothing to check, as for an execution already
+    linked, a test run, or a held schedule's slot."""
+
+    checked: StartChecked | None = None
+
+
+@dataclass(frozen=True)
 class Writing:
     """A write the safety checker allowed, claimed by this call."""
 
@@ -458,6 +471,12 @@ class NodeCalls:
         self._self_tests = SelfTests()
         self._unlinked: Counter[str] = Counter()
         """How many sweeps in a row could not link each start's execution, by its nonce."""
+        self._live: RunStartChecks | None = None
+
+    def check_writes_with(self, live: RunStartChecks) -> None:
+        """The live check at a run's first call (ADR 0067, section 5), bound once the use case
+        builder's deploy records are built (wiring.py). Without it, no first call asks."""
+        self._live = live
 
     async def options(self, kind: OptionKind, of: Mapping[str, str]) -> list[NodeOption]:
         return await self._catalog.options(kind, of)
@@ -526,7 +545,7 @@ class NodeCalls:
         its failure, as its first call would have linked it, so the Portal shows the run that
         stopped."""
         execution = failed.execution_id
-        async with self._db.transaction("orchestration") as uow:
+        async with self._db.nesting("orchestration") as uow:
             await self._book.hold_execution(uow, execution)
             run_id = await self._book.linked_run(uow, execution) or await self._book.claimed_run(
                 uow, execution
@@ -749,7 +768,7 @@ class NodeCalls:
                     await self._book.lapse(uow, start.nonce)
             return None
         execution = found.execution_id
-        async with self._db.transaction("orchestration") as uow:
+        async with self._db.nesting("orchestration") as uow:
             await self._book.hold_execution(uow, execution)
             if await self._book.linked_run(uow, execution) is not None:
                 return None
@@ -870,8 +889,10 @@ class NodeCalls:
             facts, ran_as = named, named.running
         elif call.kind == "tell":
             facts = await self._n8n.execution(call.execution_id)
-        async with self._db.transaction("orchestration") as uow:
-            admitted = await self._admit(uow, call, ran_as)
+        first = await self._check_at_start(call, facts)
+        async with self._db.nesting("orchestration") as uow:
+            admitted = await self._admit(uow, call, ran_as, first)
+        await self._name_the_stop(call, first)
         if admitted == NOT_OURS:
             await self._take_off_if_deleted(call.execution_id)
         if not isinstance(admitted, Admitted):
@@ -904,10 +925,78 @@ class NodeCalls:
                 "could not take deleted workflow %s off in n8n: %s", facts.workflow_id, error
             )
 
+    async def _check_at_start(self, call: NodeCall, facts: ExecutionFacts | None) -> AtFirstCall:
+        """The live check a run's first call makes before any block of its workflow runs (ADR
+        0067, section 5), asked before the call takes the transaction that links the run, so no
+        connection, transaction or lock is held while a system is asked. A peek, which reads
+        only: an execution already linked, or ended quietly, asks nothing. Nor does a held
+        schedule's slot, which ends quietly first, or a version no record makes deployed, which
+        the link refuses or runs only as its deploy's test run, which writes nothing."""
+        if self._live is None:
+            return AtFirstCall()
+        async with self._db.transaction("orchestration") as uow:
+            linked = await self._book.linked_run(uow, call.execution_id)
+            quiet = await self._book.quiet(uow, call.execution_id)
+        if linked is not None or quiet is not None:
+            return AtFirstCall()
+        facts = facts or await self._n8n.execution(call.execution_id)
+        record = None if facts is None else await self._record_to_check(facts)
+        if record is None:
+            return AtFirstCall()
+        return AtFirstCall(await self._live.check(record))
+
+    async def _record_to_check(self, facts: ExecutionFacts) -> str | None:
+        """The deploy record an execution would run under, as its link finds it: a retry under
+        its original's record."""
+        own = await self._workflows.workflow(facts.workflow_id)
+        if not isinstance(own, OwnWorkflow):
+            return None
+        version_id, record = facts.version_id, None
+        if facts.retry_of is not None:
+            async with self._db.transaction("orchestration") as uow:
+                original = await self._book.ran(uow, facts.retry_of)
+            if original is not None:
+                version_id = version_id or original.version_id
+                record = original.record
+        elif facts.start_nonce is None and facts.mode == "trigger":
+            async with self._db.transaction("orchestration") as uow:
+                saved = await saved_schedule(uow.conn, own.spec.use_case_id)
+            if saved is not None and saved.held_words is not None:
+                return None
+        if version_id is None:
+            return None
+        version = await self._workflows.version(
+            facts.workflow_id, version_id, RanWith(facts.settings, record)
+        )
+        deployed = None if version is None else version.deployed
+        return None if deployed is None else deployed.record
+
+    async def _name_the_stop(self, call: NodeCall, first: AtFirstCall) -> None:
+        """Once the transaction that stopped a run at its first call has ended, the run is named
+        on its deploy record, so Home shows the record's row and the run as one item."""
+        checked = first.checked
+        if self._live is None or checked is None or checked.stop is None:
+            return
+        async with self._db.transaction("orchestration") as uow:
+            run_id = await self._book.linked_run(uow, call.execution_id)
+            ran = await self._book.ran(uow, call.execution_id)
+            record = None if run_id is None else await self._store.load_run(uow, run_id)
+        if record is None or ran is None or ran.record.record != checked.record:
+            return
+        match record.state:
+            case Failed(failure=failure) if failure.reason is FailureReason.LIVE_CHECK:
+                await self._live.stopped(checked.record, record.run_id)
+            case _:
+                pass
+
     async def _admit(
-        self, uow: UnitOfWork, call: NodeCall, ran_as: str | None = None
+        self,
+        uow: UnitOfWork,
+        call: NodeCall,
+        ran_as: str | None = None,
+        first: AtFirstCall | None = None,
     ) -> Admitted | CallResult:
-        linked = await self._linked_run(uow, call)
+        linked = await self._linked_run(uow, call, first)
         if not isinstance(linked, str):
             return linked
         run_id = linked
@@ -980,7 +1069,7 @@ class NodeCalls:
         a run in flight never reads a place an Operator moved since, under its old record (the
         Fable review of DG13, minor 2). A run no execution of ours is linked to is judged as
         before, with no record."""
-        async with self._db.transaction("orchestration") as uow:
+        async with self._db.nesting("orchestration") as uow:
             record = await self._store.load_run(uow, run_id)
             if record is None or not isinstance(record.state, Working):
                 return None
@@ -1044,7 +1133,9 @@ class NodeCalls:
                 pass
         return await self._refuse(uow, call, record.run_id, problem)
 
-    async def _linked_run(self, uow: UnitOfWork, call: NodeCall) -> RunId | CallResult:
+    async def _linked_run(
+        self, uow: UnitOfWork, call: NodeCall, first: AtFirstCall | None
+    ) -> RunId | CallResult:
         """The run a block's call is for, linking its execution on the first call. A call this
         block already had an answer or a refusal for gets that same one again."""
         await self._book.hold_execution(uow, call.execution_id)
@@ -1064,7 +1155,7 @@ class NodeCalls:
             facts = await self._n8n.execution(call.execution_id)
             if facts is None:
                 return NO_EXECUTION
-            linked = await self._link(uow, call.execution_id, facts, call.node_name)
+            linked = await self._link(uow, call.execution_id, facts, call.node_name, first)
             if isinstance(linked, TryLater):
                 return linked
             if isinstance(linked, NothingToRun):
@@ -1104,10 +1195,18 @@ class NodeCalls:
                 return _quiet(kind)
 
     async def _link(
-        self, uow: UnitOfWork, execution: N8nExecutionId, facts: ExecutionFacts, node: str | None
+        self,
+        uow: UnitOfWork,
+        execution: N8nExecutionId,
+        facts: ExecutionFacts,
+        node: str | None,
+        first: AtFirstCall | None = None,
     ) -> RunId | Refused | TryLater | NothingToRun:
         """The run an execution belongs to. `node` is the block whose call or failure links it,
-        and a start refused here stops its run at that block."""
+        and a start refused here stops its run at that block. `first`: the live check a block's
+        call made before it, which a scheduled run, Run now and n8n's retry meet at their first
+        call (ADR 0067, section 5). None for a link the sweep or a failure report makes, when no
+        block runs after it: the execution ended, or Run now checked before its start went."""
         quiet = await self._book.quiet(uow, execution)
         if quiet is not None:
             return NothingToRun(quiet)
@@ -1173,11 +1272,14 @@ class NodeCalls:
                             uow, execution, NothingToRun(saved.held_words)
                         )
                     joined = (*joined, *_one(None if saved is None else saved.owner))
-                return await linked(
+                if (unchecked := self._unchecked(first, found)) is not None:
+                    return unchecked
+                run_id = await linked(
                     await self._new_run(
                         uow, own, started_by, trigger, execution, facts.mode, joined
                     )
                 )
+                return await self._live_check_at_start(uow, run_id, first, found, node)
             case StopStart(issued, why):
                 record = await self._pending_for(uow, issued, execution)
                 if isinstance(record, Refused):
@@ -1189,6 +1291,9 @@ class NodeCalls:
                 await linked(record.run_id)
                 return why
             case ByStart(issued, joined):
+                test = issued.kind == "test"
+                if not test and (unchecked := self._unchecked(first, found)) is not None:
+                    return unchecked
                 record = await self._pending_for(uow, issued, execution)
                 if isinstance(record, Refused):
                     return record
@@ -1203,8 +1308,13 @@ class NodeCalls:
                     else pending.skip(execution, facts.mode, waiting)
                 )
                 await self._commit(uow, record, moved, joined=joined)
-                return await linked(record.run_id)
+                run_id = await linked(record.run_id)
+                if test:
+                    return run_id
+                return await self._live_check_at_start(uow, run_id, first, found, node)
             case ByRetry(run_id):
+                if (unchecked := self._unchecked(first, found)) is not None:
+                    return unchecked
                 record = await self._store.load_run(uow, run_id, lock=True)
                 assert record is not None
                 match rejoin(record.state, execution, facts.mode, uow.now):
@@ -1212,7 +1322,48 @@ class NodeCalls:
                         return refused
                     case Moved() as moved:
                         await self._commit(uow, record, moved)
-                        return await linked(run_id)
+                        await linked(run_id)
+                        return await self._live_check_at_start(uow, run_id, first, found, node)
+
+    def _unchecked(self, first: AtFirstCall | None, found: Linked) -> TryLater | None:
+        """A first call that would link a run under a record its live check didn't ask about is
+        asked again, and checks again first: no run goes on unchecked."""
+        if self._live is None or first is None or found.record is None:
+            return None
+        checked = first.checked
+        if checked is None or checked.record != found.record:
+            return STILL_CHECKING
+        return None
+
+    async def _live_check_at_start(
+        self,
+        uow: UnitOfWork,
+        run_id: RunId,
+        first: AtFirstCall | None,
+        found: Linked,
+        node: str | None,
+    ) -> RunId | Refused:
+        """The run's line of what the live check asked, and its stop when the result isn't Fits:
+        the run is recorded, and it stops before any block of the workflow runs, with the
+        result's words (ADR 0067, section 5). Nothing was read or written, so it can be retried,
+        and the retry is checked again. A run skipped for an earlier one runs nothing, so it
+        stays as it is."""
+        checked = None if first is None else first.checked
+        if self._live is None or checked is None or checked.record != found.record:
+            return run_id
+        record = await self._store.load_run(uow, run_id, lock=True)
+        assert record is not None
+        state = record.state
+        if not isinstance(state, Working | Acting):
+            return run_id
+        await self._activity.append(uow, run_id, checked.events(state.attempt))
+        stop = checked.stop
+        if stop is None:
+            return run_id
+        failure = Failure(FailureReason.LIVE_CHECK, stop.words, True, node, live_check=stop.result)
+        await self._commit(uow, record, state.fail(failure))
+        await self._store.cancel_outbox(uow, run_id)
+        return Refused(409, live_check_words.STOPPED.format(words=stop.words))
 
     async def _renewed_since(self, uow: UnitOfWork, deployed: Deployed) -> list[PendingEvent]:
         """A note for each system the record names whose key was renewed after the record took
@@ -1744,8 +1895,10 @@ class NodeCalls:
         proposal, checked against our records as it is made. The call says nothing about what."""
         if self._gateway is None:
             return TryLater("This platform has no write gateway, so it makes no changes.")
-        async with self._db.transaction("orchestration") as uow:
-            admitted = await self._admit_write(uow, call, self._gateway)
+        first = await self._check_at_start(call, None)
+        async with self._db.nesting("orchestration") as uow:
+            admitted = await self._admit_write(uow, call, self._gateway, first)
+        await self._name_the_stop(call, first)
         if not isinstance(admitted, Writing):
             return admitted
         carried = await self._gateway.execute(admitted.write)
@@ -1753,9 +1906,9 @@ class NodeCalls:
             return await self._finish_write(uow, admitted, call, carried)
 
     async def _admit_write(
-        self, uow: UnitOfWork, call: NodeCall, gateway: WriteGateway
+        self, uow: UnitOfWork, call: NodeCall, gateway: WriteGateway, first: AtFirstCall
     ) -> Writing | CallResult:
-        linked = await self._linked_run(uow, call)
+        linked = await self._linked_run(uow, call, first)
         if not isinstance(linked, str):
             return linked
         run_id = linked

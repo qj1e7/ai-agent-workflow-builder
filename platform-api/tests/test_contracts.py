@@ -46,7 +46,12 @@ from platform_api.builder.redeploys import DeployAgainView
 from platform_api.builder.simulation_views import UseCaseSimulationView
 from platform_api.builder.team_defaults_http import TeamDefaultIn, TeamDefaultsOut
 from platform_api.monitoring.agent_events import AgentEventPost
-from platform_api.monitoring.events import DeniedReason, WireVerdict, activity_events_adapter
+from platform_api.monitoring.events import (
+    DeniedReason,
+    RunFailedData,
+    WireVerdict,
+    activity_events_adapter,
+)
 from platform_api.monitoring.http import TroubleshootingOut
 from platform_api.orchestration.agents import (
     AgentCards,
@@ -146,6 +151,7 @@ PARSERS: dict[str, TypeAdapter[Any]] = {
     "runs/lost.json": activity_events_adapter,
     "runs/watchlist.json": activity_events_adapter,
     "runs/card.json": activity_events_adapter,
+    "runs/live-check.json": activity_events_adapter,
     "cards/tools.json": TypeAdapter(ToolList),
     "cards/list.json": TypeAdapter(CardList),
     "cards/check.json": TypeAdapter(CardChecked),
@@ -224,6 +230,7 @@ PARSERS: dict[str, TypeAdapter[Any]] = {
     "approvals/question.answered.json": TypeAdapter(QuestionView),
     "approvals/decision.approved.json": TypeAdapter(DecisionOut),
     "approvals/refusal.own_work.json": TypeAdapter(RefusalOut),
+    "approvals/refusal.live_check.json": TypeAdapter(RefusalOut),
     "approvals/decisions.bob.json": TypeAdapter(DecisionsView),
     "approvals/decisions.none.json": TypeAdapter(DecisionsView),
     "builder/templates.json": TypeAdapter(TemplateList),
@@ -313,6 +320,7 @@ PARSERS: dict[str, TypeAdapter[Any]] = {
     "builder/home.alice.json": TypeAdapter(HomeOut),
     "builder/home.alice.declined-test.json": TypeAdapter(HomeOut),
     "builder/home.alice.question.json": TypeAdapter(HomeOut),
+    "builder/home.alice.live-check.json": TypeAdapter(HomeOut),
     "builder/home.day-one.json": TypeAdapter(HomeOut),
     "internal/step-responses.json": TypeAdapter(list[StepResponseOut]),
     "stubs/dev-users.json": TypeAdapter(DevUsers),
@@ -460,6 +468,7 @@ PARSERS: dict[str, TypeAdapter[Any]] = {
             "link",
             "checks",
             "check-not-found",
+            "check-writes",
         )
     },
     "builder/drafted.answer.link.json": TypeAdapter(DraftAnswerIn),
@@ -544,7 +553,9 @@ def test_every_jira_answer_is_read_by_the_jira_fixture_tests():
     assert names and all(f'"{name}"' in read for name in names)
 
 
-@pytest.mark.parametrize("story", ["success", "failure", "rejected", "watchlist", "card"])
+@pytest.mark.parametrize(
+    "story", ["success", "failure", "rejected", "watchlist", "card", "live-check"]
+)
 def test_run_events_are_gapless_and_in_time_order(story: str):
     events = activity_events_adapter.validate_python(load(f"runs/{story}.json"))
     assert [e.seq for e in events] == list(range(1, len(events) + 1))
@@ -592,6 +603,11 @@ def test_stories_end_as_their_names_say():
     rejected = activity_events_adapter.validate_python(load("runs/rejected.json"))[-1]
     assert rejected.kind == "run_rejected"
     assert rejected.data.by == "bob"
+    live = activity_events_adapter.validate_python(load("runs/live-check.json"))
+    assert [e.kind for e in live][-3:] == ["live_check_asked", "live_check_stopped", "run_failed"]
+    stopped = live[-1].data
+    assert isinstance(stopped, RunFailedData)
+    assert (stopped.reason, stopped.retryable) == ("LiveCheck", True)
 
 
 def test_the_watchlist_fixtures_show_a_moved_and_a_not_found_repository():
@@ -676,6 +692,21 @@ def test_home_fixtures_follow_the_own_work_rule():
     assert (ask.started_by, waits.because) == ("alice", "started")
     assert alice.approvals == []
     assert (bob.stopped, bob.drafts) == ([], [])
+
+
+def test_a_run_the_live_check_stopped_is_one_item_with_its_workflow_s_row():
+    home = HomeOut.model_validate(load("builder/home.alice.live-check.json"))
+    (row,) = home.live_checks
+    assert row.run_stopped and row.live_check.stopped_run_id is not None
+    assert (home.stopped, home.stopped_total) == ([], 0)
+
+
+def test_a_yes_the_live_check_kept_out_names_the_field_and_says_it_wasn_t_taken():
+    refused = RefusalOut.model_validate(load("approvals/refusal.live_check.json"))
+    assert refused.refusal is Refusal.LIVE_CHECK
+    assert refused.message == (
+        "Jira project MOCK now needs Component/s on new tickets, so your yes wasn’t taken."
+    )
 
 
 def _literal_values(alias: TypeAliasType) -> set[str]:

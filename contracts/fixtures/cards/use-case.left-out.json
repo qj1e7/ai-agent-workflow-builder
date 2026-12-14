@@ -67,6 +67,7 @@
   "drafted_id": null,
   "digest": null,
   "repositories_moved": [],
+  "live_check": null,
   "turned_off": null,
   "deployed_with_approval_off": false,
   "went_live": null,

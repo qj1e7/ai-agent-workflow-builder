@@ -1,10 +1,13 @@
 import { useState } from 'react'
 import { useCacheScope, useErrorWords } from '../../api/context'
 import { useLatch } from '../../api/latch'
-import { isConflict, refusalOf, useDecide } from '../../api/queries'
+import { isConflict, liveCheckRefusalOf, refusalOf, useDecide } from '../../api/queries'
 import type { ApprovalStepView, ApprovalView, DecisionIn, DecisionView, Verdict } from '../../api/types'
 import type { Declined } from './runModel'
 import { CONFLICT_WORDS, declinedOfSteps, lockWords, type Party } from './words'
+
+/** What the page says after the live check refused a yes. */
+export const REQUEST_STAYS_OPEN = 'The request stays open.'
 
 export function openStep(approval: ApprovalView): ApprovalStepView | null {
   return approval.steps.find((step) => step.status === 'open') ?? null
@@ -128,7 +131,9 @@ export function useDecision(approval: ApprovalView | undefined, party: Party | n
   let error: string | null = null
   if (mine && mutation.isError) {
     const refusal = refusalOf(mutation.error)
+    const checked = liveCheckRefusalOf(mutation.error)
     if (refusal) error = lockWords(refusal.refusal, party)
+    else if (checked) error = `${checked.message} ${REQUEST_STAYS_OPEN}`
     else if (isConflict(mutation.error)) error = CONFLICT_WORDS
     else error = errorWords(mutation.error)
   }

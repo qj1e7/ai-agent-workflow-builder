@@ -28,7 +28,7 @@ from platform_api.monitoring import (
     next_step,
     user_actor,
 )
-from platform_api.orchestration import approvals
+from platform_api.orchestration import approvals, live_check_words
 from platform_api.orchestration.agents import (
     AgentRejected,
     AgentRuntime,
@@ -55,7 +55,6 @@ from platform_api.orchestration.approvals import (
     Ended,
     Invalid,
     Open,
-    Recorded,
     Refusal,
     Refused,
     Verdict,
@@ -90,6 +89,7 @@ from platform_api.orchestration.dispatch import (
     without_addresses,
 )
 from platform_api.orchestration.ended_tests import named
+from platform_api.orchestration.live_check_run_start import RunStartChecks
 from platform_api.orchestration.n8n_calls import (
     RETRY_UNREAD,
     Asked,
@@ -99,7 +99,11 @@ from platform_api.orchestration.n8n_calls import (
     RetryFrom,
     StartKind,
 )
-from platform_api.orchestration.n8n_starts import RunStarts, StoppedByTheCheck
+from platform_api.orchestration.n8n_starts import (
+    RunStarts,
+    StoppedByTheCheck,
+    StoppedByTheLiveCheck,
+)
 from platform_api.orchestration.person_runs import (
     NeedsYouReason,
     PersonRuns,
@@ -371,7 +375,23 @@ class NotFound:
     pass
 
 
-type DecisionResult = Decided | DecisionRefused | DecisionRace | NotFound
+@dataclass(frozen=True)
+class LiveCheckRefused:
+    """An Approver's yes the live check didn't let through (ADR 0067, section 6): no decision
+    was taken, nothing woke, and the request stays open."""
+
+    words: str
+
+
+type DecisionResult = Decided | DecisionRefused | DecisionRace | LiveCheckRefused | NotFound
+
+
+@dataclass(frozen=True)
+class _CheckTheYes:
+    """A yes the live check must see before it is taken, with nothing written yet: the deploy
+    record whose writes it asks, or None when the waiting run's record can't be found."""
+
+    record: str | None
 
 
 @dataclass(frozen=True)
@@ -778,11 +798,19 @@ class Orchestrator:
         self._landing = landing
         self._starts = starts
         self._retries: RetryChecks | None = None
+        self._live: RunStartChecks | None = None
         self._wake = asyncio.Event()
+        self._starting: set[asyncio.Task[None]] = set()
+        """The starts being sent, each in a task of its own (`_start_aside`)."""
 
     def serve_retries(self, checks: RetryChecks) -> None:
         """The node calls' side, bound once both are built."""
         self._retries = checks
+
+    def check_writes_with(self, live: RunStartChecks) -> None:
+        """The live check an Approver's yes waits for (ADR 0067, section 6), bound once the
+        deploy records are built."""
+        self._live = live
 
     async def start_run(
         self, spec: RunSpec, principal: Principal, idempotency_key: str
@@ -1190,69 +1218,152 @@ class Orchestrator:
         seen_digest: Digest,
         decline_reason: str | None = None,
     ) -> DecisionResult:
-        """The gate's rules decide alone. A reason only rides along on a decline it recorded."""
-        async with self._db.transaction("orchestration") as uow:
-            request = await self._store.load_approval(uow, approval_id)
-            if request is None:
-                return NotFound()
-            record = await self._store.load_run(uow, request.run_id, lock=True)
-            assert record is not None
-            # Read again under the run's lock, which the tick takes to end a request unanswered.
-            request = await self._store.load_approval(uow, approval_id)
-            assert request is not None
-            decisions = await self._store.load_decisions(uow, approval_id)
-            if self._people is not None:
-                roles = await self._people.roles_now(uow, principal.user_id)
-                principal = replace(principal, roles=roles or frozenset())
-            outcome = approvals.decide(
-                request, decisions, principal, step_index, verdict, seen_digest, uow.now
-            )
-            match outcome:
-                case Refused(reason):
-                    return DecisionRefused(reason)
-                case AlreadyRecorded(decision):
-                    return Decided(approval_status(request, decisions), decision, True)
-                case Recorded(decision):
-                    if decline_reason is not None and verdict is Verdict.DECLINE:
-                        decision = replace(decision, reason=decline_reason)
-                    try:
-                        await self._store.insert_decision(uow, decision)
-                    except DecisionConflict:
-                        return DecisionRace()
-                    all_decisions = (*decisions, decision)
-                    status = approval_status(request, all_decisions)
-                    decided = _decided(request, decision, principal.display)
-                    if not isinstance(record.state, AwaitingApproval):
-                        await self._activity.append(uow, record.run_id, [decided])
-                        return Decided(status, decision, False)
-                    if isinstance(status, Approved | Declined):
-                        await self._enqueue_outcome(
-                            uow, record, request, all_decisions, status, principal
-                        )
-                    held = await self._store.held_wait(uow, request.id)
-                    wake = wake_decision(request, all_decisions)
-                    if held is not None and wake is not None:
-                        await self._enqueue_wake(uow, record.run_id, request.id, wake)
-                    match status:
-                        case Approved() if held is not None:
-                            # n8n holds the wait, so the run acts only once n8n takes the yes.
-                            await self._activity.append(uow, record.run_id, [decided])
-                        case Approved():
-                            moved = record.state.approve(uow.now).preceded_by(decided)
-                            record = await self._commit(uow, record, moved)
-                            await self._store.record_leg_attempt(
-                                uow, record.run_id, Leg.ACT, 1, None
-                            )
-                            await self._enqueue_leg(uow, record, Leg.ACT, uow.now)
-                        case Declined(by, step):
-                            moved_r = record.state.reject(
-                                by, principal.display, step, decision.reason
-                            )
-                            await self._commit(uow, record, moved_r.preceded_by(decided))
-                        case Open() | Invalid() | Closed():
-                            await self._activity.append(uow, record.run_id, [decided])
-        self.nudge()
+        """The gate's rules decide alone. A reason only rides along on a decline it recorded.
+
+        A yes the rules would take on a run waiting at Ask an Approver first waits for the live
+        check of the deploy record the run runs under (ADR 0067, section 6). The check is asked
+        between two transactions, with no connection, transaction or lock held, and the yes is
+        judged again under the run's lock once it passes. Unless it passes, no decision is taken,
+        nothing wakes and the request stays open. A no is never checked."""
+        checked: str | None = None
+        # At most two goes and one check: the record a waiting run runs under never changes, so
+        # a second go that wants another check found a record it can't trust, and refuses.
+        for _ in range(2):
+            async with self._db.transaction("orchestration") as uow:
+                result = await self._decide(
+                    uow,
+                    approval_id,
+                    principal,
+                    step_index,
+                    verdict,
+                    seen_digest,
+                    decline_reason,
+                    checked,
+                )
+            if not isinstance(result, _CheckTheYes):
+                if isinstance(result, Decided) and not result.repeated:
+                    self.nudge()
+                return result
+            if checked is not None:
+                break
+            refused = await self._check_the_yes(approval_id, result.record)
+            if refused is not None:
+                return refused
+            checked = result.record
+        log.warning("approval %s: its run's record changed while the live check ran", approval_id)
+        return LiveCheckRefused(live_check_words.YES_CHECK_FAILED)
+
+    async def _decide(
+        self,
+        uow: UnitOfWork,
+        approval_id: ApprovalId,
+        principal: Principal,
+        step_index: int,
+        verdict: Verdict,
+        seen_digest: Digest,
+        decline_reason: str | None,
+        checked: str | None,
+    ) -> DecisionResult | _CheckTheYes:
+        """One go at the decision, in one transaction with the run locked. `checked` is the
+        record whose live check passed for this press, if one did."""
+        request = await self._store.load_approval(uow, approval_id)
+        if request is None:
+            return NotFound()
+        record = await self._store.load_run(uow, request.run_id, lock=True)
+        assert record is not None
+        # Read again under the run's lock, which the tick takes to end a request unanswered.
+        request = await self._store.load_approval(uow, approval_id)
+        assert request is not None
+        decisions = await self._store.load_decisions(uow, approval_id)
+        if self._people is not None:
+            roles = await self._people.roles_now(uow, principal.user_id)
+            principal = replace(principal, roles=roles or frozenset())
+        outcome = approvals.decide(
+            request, decisions, principal, step_index, verdict, seen_digest, uow.now
+        )
+        if isinstance(outcome, Refused):
+            return DecisionRefused(outcome.reason)
+        if isinstance(outcome, AlreadyRecorded):
+            return Decided(approval_status(request, decisions), outcome.decision, True)
+        decision = outcome.decision
+        if verdict is Verdict.APPROVE and isinstance(record.state, AwaitingApproval):
+            unchecked = await self._yes_to_check(uow, record, request.id, checked)
+            if unchecked is not None:
+                return unchecked
+        if decline_reason is not None and verdict is Verdict.DECLINE:
+            decision = replace(decision, reason=decline_reason)
+        try:
+            await self._store.insert_decision(uow, decision)
+        except DecisionConflict:
+            return DecisionRace()
+        all_decisions = (*decisions, decision)
+        status = approval_status(request, all_decisions)
+        decided = _decided(request, decision, principal.display)
+        if not isinstance(record.state, AwaitingApproval):
+            await self._activity.append(uow, record.run_id, [decided])
+            return Decided(status, decision, False)
+        if isinstance(status, Approved | Declined):
+            await self._enqueue_outcome(uow, record, request, all_decisions, status, principal)
+        held = await self._store.held_wait(uow, request.id)
+        wake = wake_decision(request, all_decisions)
+        if held is not None and wake is not None:
+            await self._enqueue_wake(uow, record.run_id, request.id, wake)
+        match status:
+            case Approved() if held is not None:
+                # n8n holds the wait, so the run acts only once n8n takes the yes.
+                await self._activity.append(uow, record.run_id, [decided])
+            case Approved():
+                moved = record.state.approve(uow.now).preceded_by(decided)
+                record = await self._commit(uow, record, moved)
+                await self._store.record_leg_attempt(uow, record.run_id, Leg.ACT, 1, None)
+                await self._enqueue_leg(uow, record, Leg.ACT, uow.now)
+            case Declined(by, step):
+                moved_r = record.state.reject(by, principal.display, step, decision.reason)
+                await self._commit(uow, record, moved_r.preceded_by(decided))
+            case Open() | Invalid() | Closed():
+                await self._activity.append(uow, record.run_id, [decided])
         return Decided(status, decision, False)
+
+    async def _yes_to_check(
+        self, uow: UnitOfWork, record: RunRecord, approval_id: ApprovalId, checked: str | None
+    ) -> _CheckTheYes | None:
+        """What the live check must still see before this yes is taken, or None once it has seen
+        it. A run of the old engine has no deploy record, so nothing asks it, as at a run's
+        start. A run n8n carries whose wait names no record can't be checked, so its yes is
+        refused, never taken unchecked."""
+        if self._live is None:
+            return None
+        under = await self._store.held_under(uow, approval_id)
+        if under is None:
+            return None if record.spec.n8n is None else _CheckTheYes(None)
+        if under.record is None or under.record != checked:
+            return _CheckTheYes(under.record)
+        return None
+
+    async def _check_the_yes(
+        self, approval_id: ApprovalId, record: str | None
+    ) -> LiveCheckRefused | None:
+        """The live check of the waiting run's record, asked afresh with no connection held. None
+        when every line fits or says Not checked. A record that can't be found, a check that
+        breaks or runs out of time, and every other result refuse the yes."""
+        if record is None or self._live is None:
+            log.warning("approval %s: no deploy record to check the approval against", approval_id)
+            return LiveCheckRefused(live_check_words.YES_CHECK_FAILED)
+        try:
+            checked = await self._live.check(record, fresh=True)
+        except Exception as error:
+            log.warning(
+                "approval %s: the live check broke: %s",
+                approval_id,
+                type(error).__name__,
+            )
+            return LiveCheckRefused(live_check_words.YES_CHECK_FAILED)
+        stop = checked.stop
+        if stop is None:
+            return None
+        return LiveCheckRefused(
+            live_check_words.yes_not_taken(stop.result, stop.words, stop.system)
+        )
 
     async def ask(
         self, approval_id: ApprovalId, principal: Principal, text: str, idempotency_key: str
@@ -1571,16 +1682,24 @@ class Orchestrator:
         self._wake.set()
 
     async def run_forever(self, stop: asyncio.Event) -> None:
+        """A tick never waits for the starts it set going, so a start's live check, which waits
+        on the real systems, never holds the next tick (ADR 0067, section 5)."""
         while not stop.is_set():
             try:
-                await self.tick()
+                await self._tick()
             except Exception:
                 log.exception("tick failed")
             self._wake.clear()
             with contextlib.suppress(TimeoutError):
                 await asyncio.wait_for(self._wake.wait(), self._retry.tick_interval.total_seconds())
+        await self._starts_sent()
 
     async def tick(self, now: datetime | None = None) -> None:
+        """One tick, which ends once the starts it set going were sent or stopped."""
+        await self._tick(now)
+        await self._starts_sent()
+
+    async def _tick(self, now: datetime | None = None) -> None:
         now = now or self._db.clock()
         async with self._db.transaction("orchestration") as uow:
             due = await self._store.take_due_outbox(uow, now, self._retry.lease, self._retry.batch)
@@ -1594,26 +1713,10 @@ class Orchestrator:
             if held is None:
                 log.info("another tick took outbox row %s, so this one leaves it", row.id)
                 continue
-            try:
-                await self._dispatch(held, now)
-            except Exception as error:
-                # One broken row must not stop the rest. It counts as a failed try, as a
-                # DispatchFailure does, so it waits, is given up after the usual tries, and its
-                # run hears so. Only the error's type is kept, as it may name an address.
-                log.error(
-                    "outbox row %s could not be sent: %s",
-                    row.id,
-                    without_addresses(traceback.format_exc()),
-                )
-                detail = f"the outbox could not send it ({type(error).__name__})"
-                try:
-                    await self._dispatch_failed(held, now, detail)
-                except Exception:
-                    log.error(
-                        "outbox row %s could not be retried: %s",
-                        row.id,
-                        without_addresses(traceback.format_exc()),
-                    )
+            if held.kind == START:
+                self._start_aside(held, now)
+            else:
+                await self._send(held, now)
         async with self._db.transaction("orchestration") as uow:
             overdue = await self._store.runs_past_deadline(uow, now)
         for run_id in overdue:
@@ -1622,6 +1725,41 @@ class Orchestrator:
             unanswered = await self._store.requests_past_expiry(uow, now)
         for run_id in unanswered:
             await self._expire_request(run_id, now)
+
+    def _start_aside(self, row: OutboxRow, now: datetime) -> None:
+        """A start is checked live before it is posted to n8n, which waits up to 10 seconds on
+        the real systems, so it is sent in a task of its own, and the rows behind it, such as a
+        wake after an Approver's yes, are not held. Its lease covers it: the check, n8n's read
+        and the post end well inside it, and no other tick takes the row meanwhile."""
+        task = asyncio.create_task(self._send(row, now))
+        self._starting.add(task)
+        task.add_done_callback(self._starting.discard)
+
+    async def _starts_sent(self) -> None:
+        while going := [task for task in self._starting if not task.done()]:
+            await asyncio.gather(*going, return_exceptions=True)
+
+    async def _send(self, row: OutboxRow, now: datetime) -> None:
+        try:
+            await self._dispatch(row, now)
+        except Exception as error:
+            # One broken row must not stop the rest. It counts as a failed try, as a
+            # DispatchFailure does, so it waits, is given up after the usual tries, and its run
+            # hears so. Only the error's type is kept, as it may name an address.
+            log.error(
+                "outbox row %s could not be sent: %s",
+                row.id,
+                without_addresses(traceback.format_exc()),
+            )
+            detail = f"the outbox could not send it ({type(error).__name__})"
+            try:
+                await self._dispatch_failed(row, now, detail)
+            except Exception:
+                log.error(
+                    "outbox row %s could not be retried: %s",
+                    row.id,
+                    without_addresses(traceback.format_exc()),
+                )
 
     async def _dispatch(self, row: OutboxRow, now: datetime) -> None:
         try:
@@ -1681,6 +1819,10 @@ class Orchestrator:
         except StoppedByTheCheck as stopped:
             await self._stopped_by_the_check(row, attempt, str(stopped))
             return
+        except StoppedByTheLiveCheck as stopped:
+            if await self._stopped_by_the_check(row, attempt, str(stopped), stopped):
+                await stopped.name_the_run(row.run_id)
+            return
         async with self._db.transaction("orchestration") as uow:
             await self._store.outbox_sent(uow, row.id)
             record = await self._store.load_run(uow, row.run_id, lock=True)
@@ -1695,18 +1837,37 @@ class Orchestrator:
                 case _:
                     pass
 
-    async def _stopped_by_the_check(self, row: OutboxRow, attempt: int, words: str) -> None:
+    async def _stopped_by_the_check(
+        self,
+        row: OutboxRow,
+        attempt: int,
+        words: str,
+        live: StoppedByTheLiveCheck | None = None,
+    ) -> bool:
         """The run stops as its first call would stop it, with the check's own words, and n8n
-        was asked for nothing."""
+        was asked for nothing. The live check's stop can be retried, and the retry is checked
+        again (ADR 0067, section 5). Whether the run stopped here."""
         async with self._db.transaction("orchestration") as uow:
             await self._store.outbox_give_up(uow, row.id, words)
             record = await self._store.load_run(uow, row.run_id, lock=True)
             if record is None or not _pending_at(record.state, attempt):
-                return
-            assert isinstance(record.state, Pending)
-            failure = Failure(FailureReason.SAFETY_DENIED, words, retryable=False)
-            await self._commit(uow, record, record.state.fail(failure))
+                return False
+            pending = record.state
+            assert isinstance(pending, Pending)
+            if live is None:
+                failure = Failure(FailureReason.SAFETY_DENIED, words, retryable=False)
+            else:
+                assert live.checked.stop is not None
+                failure = Failure(
+                    FailureReason.LIVE_CHECK,
+                    words,
+                    retryable=True,
+                    live_check=live.checked.stop.result,
+                )
+                await self._activity.append(uow, row.run_id, live.checked.events(pending.attempt))
+            await self._commit(uow, record, pending.fail(failure))
             await self._store.cancel_outbox(uow, row.run_id)
+        return True
 
     async def _dispatch_retry(self, row: OutboxRow) -> None:
         """n8n answers its retry only once the retry stops, so the outbox waits on it a while and

@@ -33,6 +33,7 @@ Where there is no sandbox n8n, as on Azure today, nothing is offered and the wor
 import asyncio
 import logging
 from collections.abc import Awaitable, Callable, Mapping, Sequence
+from contextlib import AsyncExitStack
 from copy import deepcopy
 from dataclasses import dataclass, replace
 from datetime import datetime, timedelta
@@ -44,9 +45,12 @@ from pydantic import Field
 from platform_api.builder.beside_deploys import NEWER_CAME_FIRST, NOT_TRIED, Beside, WentLive
 from platform_api.builder.card_store import CardLibrary
 from platform_api.builder.checks_before_deploy import (
+    ASK_NOW,
     Check,
     Places,
+    Writes,
     checks_wait,
+    read_writes,
     version_checks,
 )
 from platform_api.builder.deploys import Deploy, Deploys, Pressing, Stop
@@ -900,11 +904,17 @@ class Changes:
             return Forbidden(only_the_opener(names[row.opened_by]))
         team = await self._rules.todays_rules()
         changer = (await self._approvals.names([person.user_id]))[person.user_id]
-        async with self._db.transaction("builder") as uow:
+        async with AsyncExitStack() as held_lock:
+            uow = await held_lock.enter_async_context(self._db.transaction("builder"))
             await hold_workflow(uow.conn, f"change:{row.use_case_id}", alone=True)
             locked = await _row(uow.conn, change_id, lock=True)
             if locked is None or change_state(locked, False) != "open":
-                return await self._view_of(row, person)
+                # Another Done read it back while this one waited for the lock. Its page is drawn
+                # as it stands now, once the lock is let go, so its checks ask the systems about
+                # its writes holding nothing (#495).
+                await held_lock.aclose()
+                now = await self._settled(change_id)
+                return NotFound() if now is None else await self._view_of(now, person)
             if not await self._copies.give_back(change_id, row.base_digest, row.copy_id):
                 return Unavailable(NOT_READ)
             held = await self._copies.read(change_id, row.base_digest, row.copy_id)
@@ -1086,13 +1096,16 @@ class Changes:
         if row is None:
             return NotFound()
         await self._catch_up(row)
+        # Its writes are asked about before the lock, and the checks inside only look them up
+        # (#495).
+        writes = await read_writes(self._places, [row.document])
         async with self._db.holding("builder", f"change:{row.use_case_id}") as uow:
             found = await _row(uow.conn, change_id, lock=True)
             assert found is not None
             locked = await self._with_deploy(found)
             waits = await self._practice_waits(locked)
             state = change_state(locked, waits is not None)
-            checks = await self._checks(locked, state)
+            checks = await self._checks(locked, state, writes)
             why = await self._why_not_deploy(locked, state, checks, person, waits)
             if why is not None:
                 return Refused(why)
@@ -1404,13 +1417,32 @@ class Changes:
             return refused
         return await self._into_space(conn, row, held, editing.email) or refused
 
-    async def _checks(self, row: ChangeRow, state: ChangeState) -> tuple[Check, ...]:
-        """Checks before deploy (DG15), once it is checked and passes the safety check: each
-        place it reads or posts to and each system n8n's own blocks call, through the team's
-        keys."""
-        if state != "checked" or row.grade != "can_run" or row.document is None:
+    async def _checks(
+        self, row: ChangeRow, state: ChangeState, writes: Writes
+    ) -> tuple[Check, ...]:
+        """Checks before deploy (DG15), while a press would put it on its way live and it passes
+        the safety check: each place it reads or posts to, each system n8n's own blocks call,
+        through the team's keys, and each write."""
+        if row.grade != "can_run" or row.document is None:
             return ()
-        return await version_checks(self._places, row.document, await self._report(row))
+        if not await self._a_press_goes(row, state):
+            return ()
+        report = await self._report(row)
+        return await version_checks(self._places, row.document, report, writes=writes)
+
+    async def _a_press_goes(self, row: ChangeRow, state: ChangeState) -> bool:
+        """Whether a press now would put the change on its way live: once it is checked, while
+        its deploy waits for an Approver once approval is off, which the press withdraws
+        (`ends_at_a_press`), and once a step gave up, which the press tries again."""
+        match state:
+            case "checked":
+                return True
+            case "sent":
+                return await self._deploys.approval_off() is not None
+            case "approved" | "tried":
+                return row.deploy is not None and row.deploy.gave_up
+            case _:
+                return False
 
     async def _why_not_deploy(
         self,
@@ -1449,9 +1481,9 @@ class Changes:
             case "checked":
                 return checks_wait(checks)
             case "sent" if await self._deploys.approval_off() is not None:
-                return None
+                return checks_wait(checks)
             case "approved" | "tried" if deploy is not None and deploy.gave_up:
-                return None
+                return checks_wait(checks)
             case _:
                 return await self._said(row, state)
 
@@ -1654,7 +1686,10 @@ class Changes:
         assert row is not None
         return await self._view_of(row, viewer)
 
-    async def _view_of(self, row: ChangeRow, viewer: Principal) -> ChangeView:
+    async def _view_of(
+        self, row: ChangeRow, viewer: Principal, writes: Writes = ASK_NOW
+    ) -> ChangeView:
+        """`writes` is ASK_NOW for a caller that holds no connection."""
         await self._catch_up(row)
         operator = Role.OPERATOR in viewer.roles
         # Only a checked change offers Try again: a fresh one is tried at once, and from Deploy
@@ -1673,7 +1708,7 @@ class Changes:
             async with self._db.connection("builder") as conn:
                 base = await _version_document(conn, row.use_case_id, row.base_version)
             changes = changes_between(base, row.document)
-        checks = await self._checks(row, state)
+        checks = await self._checks(row, state, writes)
         why_not_deploy = await self._why_not_deploy(row, state, checks, viewer, waits)
         can_deploy = operator and why_not_deploy is None
         deploy = row.deploy

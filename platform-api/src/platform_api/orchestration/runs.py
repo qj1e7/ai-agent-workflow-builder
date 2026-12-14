@@ -42,7 +42,7 @@ from platform_api.shared import (
     named,
     stop_advice,
 )
-from platform_api.wire import ApprovalStepView, OwnError, StepOutcome, Trigger
+from platform_api.wire import ApprovalStepView, LiveCheckStop, OwnError, StepOutcome, Trigger
 from platform_api.wire import RunState as RunStateName
 
 
@@ -74,6 +74,9 @@ class FailureReason(Enum):
     UNBOUND_INTENT = "UnboundIntent"
     OUT_OF_ORDER_STEP = "OutOfOrderStep"
     STOPPED_BY_UPDATE = "StoppedByUpdate"
+    LIVE_CHECK = "LiveCheck"
+    """The live check at the run's start found a write that doesn't fit, a refused key, or no
+    answer, so no block of the workflow ran (ADR 0067, section 5). It can be retried."""
 
 
 class Stage(Enum):
@@ -136,6 +139,8 @@ class Failure:
     n8n says which block failed."""
     own_error: OwnError | None = None
     """Where n8n says that block's own error is, when it stopped on one."""
+    live_check: LiveCheckStop | None = None
+    """What the live check found, when it stopped the run (reason LiveCheck)."""
 
 
 @dataclass(frozen=True)
@@ -310,6 +315,7 @@ def failed_data(stage: Stage, failure: Failure) -> RunFailedData:
         message=failure.message,
         block=failure.block,
         own_error=failure.own_error,
+        live_check=failure.live_check,
     )
 
 

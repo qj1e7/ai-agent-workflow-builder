@@ -5,7 +5,7 @@ from fastapi import APIRouter, Depends, HTTPException, Request, Response
 from fastapi.responses import JSONResponse
 from pydantic import Field
 
-from platform_api.auth import OPERATORS_ONLY, SIGNED_IN, CurrentPrincipal
+from platform_api.auth import SETTINGS_EDITORS_ONLY, SIGNED_IN, CurrentPrincipal, SettingsEditor
 from platform_api.orchestration.confirmations import (
     HISTORY_SHOWN,
     Confirmation,
@@ -15,7 +15,6 @@ from platform_api.orchestration.confirmations import (
     DecideRefused,
     confirmation_summary,
 )
-from platform_api.orchestration.http import Operator
 from platform_api.orchestration.model_settings import (
     AddressDecided,
     NotAnApprover,
@@ -341,10 +340,10 @@ async def list_people(
     status_code=201,
     tags=["people"],
     response_model=PersonOut,
-    responses={**OPERATORS_ONLY, 409: RULE_REFUSED},
+    responses={**SETTINGS_EDITORS_ONLY, 409: RULE_REFUSED},
 )
 async def add_person(
-    body: AddPersonIn, principal: Operator, people: CurrentPeople, staff: CurrentStaff
+    body: AddPersonIn, principal: SettingsEditor, people: CurrentPeople, staff: CurrentStaff
 ) -> PersonOut | JSONResponse:
     return await _answer(
         await people.add(principal, body.email, body.display, body.operator, body.approver), staff
@@ -355,12 +354,12 @@ async def add_person(
     "/api/v1/people/{person_id}/operator",
     tags=["people"],
     response_model=PersonOut,
-    responses={**OPERATORS_ONLY, 404: NO_SUCH_PERSON, 409: RULE_REFUSED},
+    responses={**SETTINGS_EDITORS_ONLY, 404: NO_SUCH_PERSON, 409: RULE_REFUSED},
 )
 async def set_operator(
     person_id: UserId,
     body: OperatorIn,
-    principal: Operator,
+    principal: SettingsEditor,
     people: CurrentPeople,
     staff: CurrentStaff,
 ) -> PersonOut | JSONResponse:
@@ -374,12 +373,12 @@ async def set_operator(
     description="Gives or ends n8n access, which lets an Operator edit in n8n where "
     "one is linked (ADR 0058). The platform makes their account there when they ask for it, and "
     "ends it within a minute of their access ending. It never makes one in its own n8n.",
-    responses={**OPERATORS_ONLY, 404: NO_SUCH_PERSON, 409: RULE_REFUSED},
+    responses={**SETTINGS_EDITORS_ONLY, 404: NO_SUCH_PERSON, 409: RULE_REFUSED},
 )
 async def set_n8n_access(
     person_id: UserId,
     body: N8nAccessIn,
-    principal: Operator,
+    principal: SettingsEditor,
     people: CurrentPeople,
     staff: CurrentStaff,
 ) -> PersonOut | JSONResponse:
@@ -392,10 +391,10 @@ async def set_n8n_access(
     tags=["people"],
     response_model=PersonOut,
     description="Asks to make this person an Approver. Another Approver confirms it.",
-    responses={**OPERATORS_ONLY, 404: NO_SUCH_PERSON, 409: RULE_REFUSED},
+    responses={**SETTINGS_EDITORS_ONLY, 404: NO_SUCH_PERSON, 409: RULE_REFUSED},
 )
 async def ask_approver(
-    person_id: UserId, principal: Operator, people: CurrentPeople, staff: CurrentStaff
+    person_id: UserId, principal: SettingsEditor, people: CurrentPeople, staff: CurrentStaff
 ) -> PersonOut | JSONResponse:
     return await _answer(await people.ask_approver(principal, person_id), staff)
 
@@ -404,10 +403,10 @@ async def ask_approver(
     "/api/v1/people/{person_id}/approver",
     tags=["people"],
     response_model=PersonOut,
-    responses={**OPERATORS_ONLY, 404: NO_SUCH_PERSON, 409: RULE_REFUSED},
+    responses={**SETTINGS_EDITORS_ONLY, 404: NO_SUCH_PERSON, 409: RULE_REFUSED},
 )
 async def remove_approver(
-    person_id: UserId, principal: Operator, people: CurrentPeople, staff: CurrentStaff
+    person_id: UserId, principal: SettingsEditor, people: CurrentPeople, staff: CurrentStaff
 ) -> PersonOut | JSONResponse:
     return await _answer(await people.remove_approver(principal, person_id), staff)
 
@@ -417,9 +416,11 @@ async def remove_approver(
     status_code=204,
     tags=["people"],
     response_class=Response,
-    responses={**OPERATORS_ONLY, 404: NO_SUCH_PERSON, 409: RULE_REFUSED},
+    responses={**SETTINGS_EDITORS_ONLY, 404: NO_SUCH_PERSON, 409: RULE_REFUSED},
 )
-async def remove_person(person_id: UserId, principal: Operator, people: CurrentPeople) -> Response:
+async def remove_person(
+    person_id: UserId, principal: SettingsEditor, people: CurrentPeople
+) -> Response:
     outcome = await people.remove(principal, person_id)
     if isinstance(outcome, Person):
         return Response(status_code=204)

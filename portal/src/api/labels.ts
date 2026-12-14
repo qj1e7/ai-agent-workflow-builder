@@ -45,6 +45,7 @@ export const refusalLabel: Record<Refusal, string> = {
   not_open: 'This request is not open for a decision.',
   stale_digest: 'The request changed after you opened this page. Reload to see what will be written.',
   invalid_decisions: 'This approval has a problem. Ask a maintainer.',
+  live_check: 'The live check didn’t pass, so nothing was approved. The request stays open.',
 }
 
 export const approvalStepStatusLabel: Record<ApprovalStepStatus, string> = {

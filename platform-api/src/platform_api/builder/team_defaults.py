@@ -26,7 +26,7 @@ from platform_api.builder.drafted_settings import (
 from platform_api.builder.place_links import Named, NotAdded, Reach, ours_first
 from platform_api.db import Database
 from platform_api.orchestration import TYPE_OF, DrafterFacts, PlanSetting, WorkflowPlan
-from platform_api.shared import Principal, Role, UserId
+from platform_api.shared import Principal, UserId, may_change_settings
 
 type DefaultKey = Literal["jira_project", "approvers"]
 
@@ -171,7 +171,7 @@ class TeamDefaults:
     async def change(
         self, key: DefaultKey, value: str | None, person: Principal
     ) -> DefaultsNow | NotAnOperator | NotAChoice:
-        if Role.OPERATOR not in person.roles:
+        if not may_change_settings(person.roles):
             return NotAnOperator()
         if value is not None:
             offered, _ = await self.choices(key)

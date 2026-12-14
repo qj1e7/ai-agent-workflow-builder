@@ -7,9 +7,8 @@ from typing import Annotated, Final, Literal
 from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import Field
 
-from platform_api.auth import OPERATORS_ONLY, SIGNED_IN, CurrentPrincipal
+from platform_api.auth import SETTINGS_EDITORS_ONLY, SIGNED_IN, CurrentPrincipal, SettingsEditor
 from platform_api.orchestration.connections import CONNECTION_IDS, Connections
-from platform_api.orchestration.http import Operator
 from platform_api.orchestration.n8n_calls import NODE_WRITES
 from platform_api.orchestration.n8n_credentials import KeyState, NotPassed, TryLater
 from platform_api.orchestration.system_catalogue import FieldKind, Refused, SystemForm, SystemId
@@ -22,7 +21,7 @@ from platform_api.orchestration.system_keys import (
     SystemKeys,
     SystemRow,
 )
-from platform_api.shared import Role, UserId
+from platform_api.shared import UserId, may_change_settings
 from platform_api.wire import WireIn, WireModel, error_response
 
 router = APIRouter()
@@ -214,7 +213,7 @@ async def get_systems(principal: CurrentPrincipal, keys: CurrentSystemKeys) -> S
             )
             for o in now.offered
         ],
-        you_can_change=Role.OPERATOR in principal.roles,
+        you_can_change=may_change_settings(principal.roles),
         approved_changes=approved_changes_out(now.approved_changes),
     )
 
@@ -265,14 +264,14 @@ async def get_system_form(
         "platform's own is refused before n8n is asked. Any Operator may, with no approval."
     ),
     responses={
-        **OPERATORS_ONLY,
+        **SETTINGS_EDITORS_ONLY,
         404: error_response(NO_SUCH_SYSTEM),
         422: error_response("What was filled in, or n8n's test, says the key won't work"),
         503: error_response("n8n couldn't test it now, or the key can't be kept"),
     },
 )
 async def put_system(
-    system: str, body: SystemIn, principal: Operator, keys: CurrentSystemKeys
+    system: str, body: SystemIn, principal: SettingsEditor, keys: CurrentSystemKeys
 ) -> SavedOut:
     match await keys.save(system, body.fields, principal):
         case None:
@@ -295,13 +294,13 @@ async def put_system(
     "the platform also checks as a connection, such as Jira, is checked there too once its key "
     "was found, so Home's Needs you says the same.",
     responses={
-        **OPERATORS_ONLY,
+        **SETTINGS_EDITORS_ONLY,
         404: error_response(NOT_ADDED),
         503: error_response("n8n couldn't test it now"),
     },
 )
 async def check_system(
-    system: str, principal: Operator, keys: CurrentSystemKeys, request: Request
+    system: str, principal: SettingsEditor, keys: CurrentSystemKeys, request: Request
 ) -> SystemOut:
     checked = await keys.check(system)
     if checked is None:

@@ -127,7 +127,12 @@ type FailureReason = Literal[
     "UnboundIntent",
     "OutOfOrderStep",
     "StoppedByUpdate",
+    "LiveCheck",
 ]
+type LiveCheckStop = Literal["doesnt_fit", "key_refused", "no_answer"]
+"""Why the live check stopped a run at its start (ADR 0067, section 3): a write that doesn't fit,
+a key the system refused, or a system that didn't answer. A check that broke on our side says
+no_answer, as it ends by itself too."""
 type OwnError = Literal["code", "setting"]
 """Where n8n says a failed block's own error is: in its code, or in one of its settings, an
 expression in one included."""

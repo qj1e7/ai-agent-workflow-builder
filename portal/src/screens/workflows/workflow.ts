@@ -2,7 +2,7 @@ import { ApiError } from '../../api/client'
 import { againMoving } from '../../api/draftedQueries'
 import { lowerStart } from '../../api/labels'
 import { pressOnce, type Latch, type Outcome } from '../../api/latch'
-import type { Day, DeployAgainView, Me, RunView, UseCaseView, VersionSchedule, VersionView, WorkflowScheduleSave } from '../../api/types'
+import type { Day, DeployAgainView, LiveCheckView, Me, RunView, UseCaseView, VersionSchedule, VersionView, WorkflowScheduleSave } from '../../api/types'
 import { agentIdentity } from '../../ui/agents'
 import { andList, declinedOfSteps, declinedRecord, runPill, scheduleShort, stageWords, type NameOf, type NextRun, type StageFacts } from '../run/words'
 import { faceId } from '../agents/agents'
@@ -10,6 +10,7 @@ import { renewedWords } from '../settings/systems'
 import { heldWords, repeatWords, upgradeTicketWords } from '../software/software'
 import { againLines, curly, movedLine, proposalRule, type DeployLine } from '../drafted/drafted'
 import { DELETED_IN_N8N, madeWords, needsFix, needsFixBanner, UNKNOWN_PUBLISHER } from './n8nChange'
+import { livePageLine, opensInN8n } from '../liveCheckWords'
 import { STATE_LABEL, type WorkflowState } from './stateWords'
 import { lineWhen, nextRunAt, runWhen, scheduleZoneName, teamZone, zoneWords } from './times'
 
@@ -820,8 +821,10 @@ export function moreOf({ controls, nothingToRun, changeIsButton, mayChange, mayR
 
 export const CHANGE_WAITS = 'A change waits for approval.'
 
+export const OPEN_IN_N8N = 'Open in n8n'
+
 /** The one button of a workflow's page (ADR 0066, point 4): a banner action, Change, or Review of the change that waits. */
-export type PageButton = NonNullable<Banner['action']> | { readonly kind: 'change' } | { readonly kind: 'review'; readonly to: string }
+export type PageButton = NonNullable<Banner['action']> | { readonly kind: 'change' } | { readonly kind: 'review'; readonly to: string } | { readonly kind: 'n8n' }
 
 export interface PageFacts {
   readonly banner: Banner
@@ -831,6 +834,10 @@ export interface PageFacts {
   readonly mayChange: boolean
   /** The approval of a change that waits for an Approver, once one was sent. */
   readonly changeWaits: string | null
+  /** What a live workflow's write no longer fits, once the platform confirmed it (ADR 0067). */
+  readonly liveCheck?: LiveCheckView | null
+  /** Whether this person may open the workflow's copy in n8n, which is the one button for a block of n8n's. */
+  readonly mayOpenN8n?: boolean
 }
 
 /**
@@ -838,7 +845,11 @@ export interface PageFacts {
  * decide Review and its author none (the sketch's wfStatus). Else the banner's own sentence leads and its action is the button, and a
  * live workflow with nothing to open or fix has Change.
  */
-export function pageOf({ banner, viewer, state, mayChange, changeWaits }: PageFacts): { readonly line: string; readonly tone: BannerTone; readonly button: PageButton | null } {
+export function pageOf({ banner, viewer, state, mayChange, changeWaits, liveCheck = null, mayOpenN8n = false }: PageFacts): { readonly line: string; readonly tone: BannerTone; readonly button: PageButton | null } {
+  // A write that no longer fits leads, since each run stops at its first call (ADR 0067). Its one button is Open in n8n for n8n's block, and none for our block.
+  if (liveCheck && state === 'on') {
+    return { line: livePageLine(liveCheck, mayOpenN8n), tone: liveCheck.stopped_run_id ? 'bad' : 'wait', button: opensInN8n(liveCheck, mayOpenN8n) ? { kind: 'n8n' } : null }
+  }
   const calm = banner.action === null ? banner.tone === 'ok' : banner.action.kind === 'open' || banner.action.kind === 'decide'
   if (changeWaits !== null && state === 'on' && calm) {
     return { line: CHANGE_WAITS, tone: 'wait', button: viewer.approver && !viewer.operator ? { kind: 'review', to: changeWaits } : null }

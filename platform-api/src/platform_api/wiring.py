@@ -38,6 +38,7 @@ from platform_api.builder.fix_parts import FixLayouts, FixParts
 from platform_api.builder.fixes import STALE, Fixes, FixSettings
 from platform_api.builder.held_before import HeldBefore
 from platform_api.builder.key_sweep import KeySweep
+from platform_api.builder.live_check_rows import LiveCheckRows
 from platform_api.builder.models import UseCaseView
 from platform_api.builder.n8n_draft import N8nNotReady, NotSafe
 from platform_api.builder.n8n_view import InN8nViews
@@ -61,7 +62,7 @@ from platform_api.builder.use_case_simulations import UseCaseSimulations
 from platform_api.builder.watchlist import OnN8n
 from platform_api.builder.workflow_report import TellReach
 from platform_api.db import Database
-from platform_api.key_places import KeyPlaces
+from platform_api.key_places import KeyPlaces, LiveWrites
 from platform_api.legacy_n8n_drain import LegacyN8nDrain
 from platform_api.monitoring import (
     ActivityLog,
@@ -122,6 +123,8 @@ from platform_api.orchestration.jira import JiraUnavailable, JiraWriteConnector,
 from platform_api.orchestration.jira_rest import JiraAuth, JiraRestAdapter
 from platform_api.orchestration.jira_tickets import JiraTickets, JqlSearch
 from platform_api.orchestration.keys_in_use import KeyInUse, KeysNow, SettingsKeys
+from platform_api.orchestration.live_check_daily import DailyLiveChecks
+from platform_api.orchestration.live_check_run_start import RunStartChecks
 from platform_api.orchestration.live_checks import JiraAccount, LiveChecks
 from platform_api.orchestration.model_settings import KeyBox, ModelSettings
 from platform_api.orchestration.n8n import N8nApi, N8nExecutions, N8nWorkflows
@@ -244,7 +247,9 @@ class Services:
     planner_deploys: PlannerDeploys
     redeploys: Redeploys
     live_checks: LiveChecks
-    """The live check (ADR 0067), built but called from nowhere yet."""
+    """The live check (ADR 0067): checks before deploy and the daily check call it."""
+    live_check_daily: DailyLiveChecks
+    """Once a day for each live workflow (ADR 0067, section 4), beside the connection checks."""
     copier: Copier | None = None
     cosmos: CosmosEvents | None = None
     waker: N8nWaker | None = None
@@ -402,6 +407,7 @@ def install(app: FastAPI, services: Services) -> None:
     app.state.teams_setup = services.teams_setup
     app.state.jira = services.jira_reads
     app.state.practice_jira = services.practice_jira
+    app.state.live_check_daily = services.live_check_daily
     app.state.model_settings = services.model_settings
     app.state.connections = services.connections
     app.state.people = services.people
@@ -929,7 +935,7 @@ def live_checks_for(
     """The live check (ADR 0067). It asks as the account that makes each write: the write
     connector's for our block, and Jira's System key now for n8n's Jira block, with the identity
     connection checks give that key. Confluence is asked with the platform's own Confluence key,
-    the only one it has. Nothing calls it yet."""
+    the only one it has. Checks before deploy call it (`LiveWrites`)."""
     writer_id = writer_identity(settings)
     practice_at = jira_address(settings) if settings.jira.practice else None
     key_identity = system_identity("jira", reads, writer_id, practice_at)
@@ -1079,6 +1085,9 @@ async def build(settings: Settings) -> Services:
             follow_redirects=False,
         ),
     )
+    # ADR 0067: one live check for checks before deploy and, in later steps, a run's start, the
+    # daily check and an Approver's yes.
+    live_checks = live_checks_for(settings, db, jira, jira_reads, confluence)
     places = KeyPlaces(
         jira_reads,
         confluence,
@@ -1087,6 +1096,7 @@ async def build(settings: Settings) -> Services:
         system_keys,
         systems.held,
         practice=None if simulation_client is None else simulation_client.practice_hosts,
+        writes=LiveWrites(live_checks, settings.jira.issue_type),
     )
     builder = Builder(
         db,
@@ -1207,8 +1217,18 @@ async def build(settings: Settings) -> Services:
         builder,
         systems,
         repository_ids=GitHubRepositoryIds(github),
+        writes=places,
     )
     drafted.serve_deploys(deploys)
+    live_check_rows = LiveCheckRows(db, deploys)
+    live_check_daily = DailyLiveChecks(live_checks, live_check_rows, db.clock)
+    # ADR 0067, sections 5 and 6: a run's first call, Run now before its start goes, and an
+    # Approver's yes on a waiting run ask the live check of the record the run runs under.
+    run_start_checks = RunStartChecks(live_checks, live_check_rows, db.clock)
+    node_calls.check_writes_with(run_start_checks)
+    if starts is not None:
+        starts.check_writes_with(run_start_checks)
+    orchestrator.check_writes_with(run_start_checks)
     draft_tests = DraftTests(
         db, deploys, approval_switch, systems, BuilderTrials(builder, orchestrator)
     )
@@ -1377,7 +1397,8 @@ async def build(settings: Settings) -> Services:
         deploys=deploys,
         planner_deploys=planner_deploys,
         redeploys=redeploys,
-        live_checks=live_checks_for(settings, db, jira, jira_reads, confluence),
+        live_checks=live_checks,
+        live_check_daily=live_check_daily,
         copier=copier,
         cosmos=cosmos,
         waker=waker,
@@ -1444,6 +1465,9 @@ class Runner:
             self._tasks.append(asyncio.create_task(drain.drain_forever(self._stop)))
         self._tasks.append(
             asyncio.create_task(self._services.connections.check_forever(self._stop))
+        )
+        self._tasks.append(
+            asyncio.create_task(self._services.live_check_daily.check_forever(self._stop))
         )
         self._tasks.append(
             asyncio.create_task(self._services.deploy_approvals.work_forever(self._stop))

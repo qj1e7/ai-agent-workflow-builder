@@ -43,6 +43,9 @@ OTHER_SYSTEM: Final = (
     "Not checked. Only Jira and Confluence are checked, and “{block}” may write to {system}."
 )
 NAMED_BY_TITLE: Final = "Not checked. “{block}” names its Confluence page by its title."
+NO_PROJECT_NAMED: Final = (
+    "Not checked. “{block}” names no Jira project for the tickets it proposes."
+)
 OLD_JIRA: Final = (
     "Not checked. This Jira is older than 8.4, so it can’t say what a new ticket needs."
 )
@@ -52,6 +55,43 @@ PARTS_NOT_CHECKED: Final = "Fits. Not checked: {parts}."
 PART_SET_WHILE_RUNNING: Final = "{part}, set while the run runs"
 ADDING_PAGES: Final = "whether the account may add pages there"
 """A space a block adds pages to: only that it exists is checked (ADR 0067, section 2)."""
+
+TICKETS_FIT: Final = "New tickets in Jira project {project} fit"
+PAGE_FITS: Final = "Confluence page {page} can be updated"
+SPACE_FOUND: Final = "Confluence space {space} found"
+FITS_BUT: Final = "{fits}. Not checked: {parts}."
+CANT_CHECK: Final = "{system} didn’t answer, so I can’t check {what}."
+NEW_TICKETS: Final = "new tickets in Jira project {project}"
+PAGE: Final = "Confluence page {page}"
+NEW_PAGES: Final = "new pages in Confluence space {space}"
+"""A line among the checks before deploy, which no run is behind: what fits, and what a system
+that didn't answer leaves unchecked, as a place's line says it (ADR 0067, section 7)."""
+
+ASKED_TICKET: Final = "Asked Jira whether the ticket still fits."
+ASKED_TICKETS: Final = "Asked Jira whether the tickets still fit."
+ASKED: Final = "Asked {systems} whether the workflow’s writes still fit."
+STOPPED: Final = "Stopped by the live check. {words}"
+"""A run's start (ADR 0067, section 5): what the check asked, and the stop, as the run's activity
+and the refused block say them."""
+CHECK_FAILED: Final = "The live check couldn’t finish, so nothing ran."
+"""A run's start whose check broke or ran out of time on our side. It never passes (ADR 0067,
+section 5: a run that stops halfway is worse than one that doesn't start)."""
+
+YES_NOT_TAKEN: Final = "{what}, so your yes wasn’t taken."
+YES_KEY_REFUSED: Final = (
+    "{system} refused the key, so your yes wasn’t taken. Check it on Settings, Systems."
+)
+YES_CONFLUENCE_KEY_REFUSED: Final = (
+    "Confluence refused the key, so your yes wasn’t taken. Ask whoever set up the platform to "
+    "check it."
+)
+YES_NO_ANSWER: Final = "{system} didn’t answer, so your yes wasn’t taken. Try again in a minute."
+YES_CHECK_FAILED: Final = (
+    "The live check couldn’t finish, so your yes wasn’t taken. Try again in a minute."
+)
+"""An Approver's yes on a run waiting at Ask an Approver, which the live check didn't let through
+(ADR 0067, section 6). The request stays open, so each line says what to do before pressing
+Approve again."""
 
 SHOWN_NAMES: Final = {
     "summary": "Summary",
@@ -77,6 +117,29 @@ def field_name(name: str) -> str:
     if len(flat) <= FIELD_NAME_LIMIT:
         return flat
     return flat[: FIELD_NAME_LIMIT - 1].rstrip() + "…"
+
+
+def asked(systems: Sequence[str], tickets: int) -> str:
+    """What a run's start asked: of Jira only about new tickets, or of every system it asked."""
+    if list(systems) == ["Jira"] and tickets:
+        return ASKED_TICKET if tickets == 1 else ASKED_TICKETS
+    return ASKED.format(systems=listed(systems))
+
+
+def yes_not_taken(result: str, said: str, system: str | None) -> str:
+    """Why an Approver's yes wasn't taken, from the result that stopped the check, its line's
+    words and the system the line asks. No system means the check couldn't finish on our side."""
+    if system is None:
+        return YES_CHECK_FAILED
+    match result:
+        case "doesnt_fit":
+            return YES_NOT_TAKEN.format(what=said.removesuffix("."))
+        case "key_refused" if system == "Confluence":
+            return YES_CONFLUENCE_KEY_REFUSED
+        case "key_refused":
+            return YES_KEY_REFUSED.format(system=system)
+        case _:
+            return YES_NO_ANSWER.format(system=system)
 
 
 def listed(names: Sequence[str]) -> str:

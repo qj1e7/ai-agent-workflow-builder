@@ -2,6 +2,7 @@
 blocks use, read through the team's keys. Deploy to live waits until every line passes."""
 
 from collections.abc import AsyncIterator, Mapping, Sequence
+from contextlib import asynccontextmanager
 from dataclasses import dataclass, field, replace
 from typing import Any
 
@@ -11,14 +12,20 @@ import pytest
 from platform_api.app import create_app
 from platform_api.auth import DEV_PEOPLE
 from platform_api.builder.checks_before_deploy import (
+    ASK_NOW,
     REPO_WAITS,
     WAITS,
+    LiveLine,
     PlaceToCheck,
     SystemNow,
+    WriteChecks,
+    WriteReading,
     checks_for,
     checks_wait,
     place_check,
     places_named,
+    read_writes,
+    refusal,
     system_check,
     version_checks,
 )
@@ -33,6 +40,7 @@ from platform_api.orchestration.people_store import People
 from platform_api.orchestration.system_github import FOLLOWS_FOR
 from platform_api.shared import TEAM_TIME_ZONE
 from tests.conftest import PostgresUrls
+from tests.held_connections import AskedFree
 from tests.support import LOCAL_ENV
 from tests.test_drafted_workflows import (
     Channel,
@@ -88,9 +96,20 @@ class FakePlaces:
     asked: list[tuple[str, str]] = field(default_factory=list[tuple[str, str]])
     practice: frozenset[str] | None = frozenset()
     """The hosts only the sandbox reaches, or None as a sandbox that didn't answer."""
+    writes: WriteChecks | None = None
+    """What each write of a version checks as. None for a version with no write line, as every
+    test before ADR 0067 has."""
 
     async def practice_hosts(self) -> frozenset[str] | None:
         return self.practice
+
+    def write_lines(self, document: Mapping[str, Any]) -> list[dict[str, Any]]:
+        return [] if self.writes is None else self.writes.write_lines(document)
+
+    async def check_writes(
+        self, lines: Sequence[LiveLine], *, fresh: bool = False
+    ) -> Sequence[WriteReading]:
+        return [] if self.writes is None else await self.writes.check_writes(lines, fresh=fresh)
 
     async def host(self, kind: LinkKind) -> str | None:
         return self.hosts.get(kind)
@@ -111,6 +130,65 @@ class FakePlaces:
 
 
 @dataclass
+class FakeWrites:
+    """Each Propose a change's new ticket is a write line, and each project's line reads as a
+    test sets it, else it fits."""
+
+    read: dict[str, WriteReading] = field(default_factory=dict[str, WriteReading])
+    asked: list[list[str]] = field(default_factory=list[list[str]])
+
+    def write_lines(self, document: Mapping[str, Any]) -> list[dict[str, Any]]:
+        return [
+            {"kind": "jira_new_ticket", "system": "Jira", "project": node["parameters"]["place"]}
+            for node in document.get("nodes", [])
+            if node.get("type") == "CUSTOM.wabProposeChange"
+        ]
+
+    async def check_writes(
+        self, lines: Sequence[LiveLine], *, fresh: bool = False
+    ) -> Sequence[WriteReading]:
+        self.asked.append([line["project"] for line in lines])
+        return [self.reading(line["project"]) for line in lines]
+
+    def reading(self, project: str) -> WriteReading:
+        fits = WriteReading("fits", f"New tickets in Jira project {project} fit", "Jira")
+        return self.read.get(project, fits)
+
+
+UNFIT = WriteReading("doesnt_fit", "Jira project MOCK now needs Components on new tickets.", "Jira")
+FIT = WriteReading("fits", "New tickets in Jira project MOCK fit", "Jira")
+
+
+@dataclass
+class EveryVersionWrites:
+    """Every version writes new tickets to Jira project MOCK, and the line reads as `reading`."""
+
+    reading: WriteReading = UNFIT
+
+    def write_lines(self, document: Mapping[str, Any]) -> list[dict[str, Any]]:
+        line = {"kind": "jira_new_ticket", "system": "Jira", "project": "MOCK"}
+        return [line] if document.get("nodes") else []
+
+    async def check_writes(
+        self, lines: Sequence[LiveLine], *, fresh: bool = False
+    ) -> Sequence[WriteReading]:
+        return [self.reading for _ in lines]
+
+
+def fitting(places: FakePlaces) -> None:
+    """Every write of every version fits."""
+    places.writes = EveryVersionWrites(FIT)
+
+
+def unfit(places: FakePlaces) -> AskedFree:
+    """Every write of every version no longer fits, and the test fails if it is asked while a
+    connection is held (`tracked`)."""
+    asked = AskedFree(EveryVersionWrites())
+    places.writes = asked
+    return asked
+
+
+@dataclass
 class PlacesLab:
     lab: Lab
     places: FakePlaces
@@ -121,6 +199,12 @@ class PlacesLab:
 async def places_lab(postgres: PostgresUrls, db: Database) -> AsyncIterator[PlacesLab]:
     """The drafted workflows' lab of tests/test_drafted_workflows.py, with what the team's keys
     reach and the team's defaults."""
+    async with places_lab_on(db) as lab:
+        yield lab
+
+
+@asynccontextmanager
+async def places_lab_on(db: Database) -> AsyncIterator[PlacesLab]:
     people = People(db)
     assert await people.seed_dev(DEV_PEOPLE)
     channel, drafter, n8n = Channel(), Drafter(), N8n()
@@ -144,7 +228,7 @@ async def places_lab(postgres: PostgresUrls, db: Database) -> AsyncIterator[Plac
         defaults=defaults,
     )
     approvals.serve(drafted)
-    deploys, trials, switch = deploys_for(db, approvals, drafted, people)
+    deploys, trials, switch = deploys_for(db, approvals, drafted, people, places)
     app = create_app(LOCAL_ENV)
     app.state.people = people
     app.state.drafted = drafted
@@ -202,7 +286,7 @@ async def test_a_block_that_calls_a_practice_address_only_the_sandbox_reaches_st
     practice mock only the sandbox reaches, so the live n8n can't resolve it and its runs fail."""
     practice = calling("http://mock-github:8200/repos/langchain-ai/langgraph/releases")
     places = reaching(frozenset({"mock-github"}))
-    checks = await version_checks(places, practice, report_of(practice))
+    checks = await version_checks(places, practice, report_of(practice), writes=ASK_NOW)
     [line] = [c for c in checks if not c.passed]
     assert (line.state, line.setting) == ("not_found", None)
     assert line.words == (
@@ -213,10 +297,12 @@ async def test_a_block_that_calls_a_practice_address_only_the_sandbox_reaches_st
     assert checks_wait(checks) == "Fix 1 check first"
 
     real = calling("https://api.github.com/repos/langchain-ai/langgraph/releases")
-    assert all(c.passed for c in await version_checks(places, real, report_of(real)))
+    assert all(
+        c.passed for c in await version_checks(places, real, report_of(real), writes=ASK_NOW)
+    )
     [unsure] = [
         c
-        for c in await version_checks(reaching(None), practice, report_of(practice))
+        for c in await version_checks(reaching(None), practice, report_of(practice), writes=ASK_NOW)
         if not c.passed
     ]
     assert unsure.state == "no_answer"
@@ -240,7 +326,7 @@ async def test_while_the_sandbox_doesn_t_answer_deploy_to_live_says_why_once_for
     document["nodes"].append(fetch | {"parameters": {"url": "https://example.org/notes"}})
     unsure = [
         c
-        for c in await version_checks(reaching(None), document, report_of(document))
+        for c in await version_checks(reaching(None), document, report_of(document), writes=ASK_NOW)
         if not c.passed
     ]
 
@@ -447,3 +533,95 @@ def test_the_can_t_run_line_names_each_block_its_stop_is_in():
         "Can’t run on this platform as it is: a block nothing connects to (“Loose code” and "
         "“Stray”)."
     )
+
+
+def proposing(*projects: str) -> dict[str, Any]:
+    """The release check with a Propose a change for each project, each a write line."""
+    document = fastapi()
+    for project in projects:
+        document["nodes"].append(
+            {
+                "name": f"Propose in {project}",
+                "type": "CUSTOM.wabProposeChange",
+                "typeVersion": 1,
+                "position": [0, 0],
+                "parameters": {"action": "jira.create_ticket", "place": project, "title": "Up"},
+            }
+        )
+    return document
+
+
+NEEDS = "Jira project SUP now needs Components on new tickets."
+READS = ["GitHub repository fastapi/fastapi found", "Jira project MOCK found"]
+"""The release check's own lines, the places it reads, which come first."""
+
+
+async def test_each_write_gets_a_line_and_only_one_that_fits_or_isn_t_checked_passes():
+    """ADR 0067, section 7: Doesn't fit waits, Key refused is a key that isn't working, No
+    answer waits as a place's does, and Not checked passes."""
+    read = {
+        "SUP": WriteReading("doesnt_fit", NEEDS, "Jira"),
+        "OPS": WriteReading(
+            "key_refused", "Jira refused the key. Check it on Settings, Systems.", "Jira"
+        ),
+        "WEB": WriteReading(
+            "no_answer",
+            "Jira didn’t answer, so I can’t check new tickets in Jira project WEB.",
+            "Jira",
+        ),
+        "ANY": WriteReading(
+            "not_checked",
+            "Not checked. “Propose in ANY” sets its Jira project while the run runs.",
+            "Jira",
+        ),
+    }
+    places = reaching(frozenset())
+    places.writes = FakeWrites(read)
+    document = proposing("MOCK", "SUP", "OPS", "WEB", "ANY")
+
+    checks = await version_checks(places, document, report_of(document), writes=ASK_NOW)
+
+    written = [(c.system, c.state, c.words, c.passed) for c in checks[len(READS) :]]
+    assert written == [
+        ("Jira", "passed", "New tickets in Jira project MOCK fit", True),
+        ("Jira", "doesnt_fit", NEEDS, False),
+        ("Jira", "not_working", read["OPS"].words, False),
+        ("Jira", "no_answer", read["WEB"].words, False),
+        ("Jira", "not_checked", read["ANY"].words, True),
+    ]
+    assert checks_wait(checks) == "Fix 3 checks first"
+    assert refusal(checks) == " ".join(r.words for r in (read["SUP"], read["OPS"], read["WEB"]))
+    assert places.writes.asked == [["MOCK", "SUP", "OPS", "WEB", "ANY"]]
+
+
+async def test_a_version_read_before_the_lock_is_only_looked_up_inside_it():
+    """#495: the live check waits up to 8 seconds on Jira, so a way to live asks before it takes
+    a connection, and inside only looks each line up. A line the read didn't cover, as a version
+    that changed in between, says to try again and waits."""
+    places, writes = (
+        reaching(frozenset()),
+        FakeWrites({"SUP": WriteReading("doesnt_fit", NEEDS, "Jira")}),
+    )
+    places.writes = writes
+    before = await read_writes(places, [proposing("MOCK", "SUP"), proposing("MOCK"), None])
+    assert writes.asked == [["MOCK", "SUP"]], "each line once"
+
+    document = proposing("SUP", "OPS")
+    checks = await version_checks(places, document, report_of(document), writes=before)
+
+    assert writes.asked == [["MOCK", "SUP"]], "nothing asked inside"
+    assert [(c.state, c.words) for c in checks[len(READS) :]] == [
+        ("doesnt_fit", NEEDS),
+        ("no_answer", "The workflow changed while I checked what it writes to Jira. Try again."),
+    ]
+
+
+async def test_a_version_with_no_write_asks_nothing():
+    places = reaching(frozenset())
+    places.writes = writes = FakeWrites()
+    document = fastapi()
+
+    checks = await version_checks(places, document, report_of(document), writes=ASK_NOW)
+
+    assert [c.words for c in checks] == READS
+    assert writes.asked == []

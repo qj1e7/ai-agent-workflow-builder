@@ -4,7 +4,11 @@ Each write a live workflow makes is one line: our Make the approved changes bloc
 ticket, n8n's own Jira block's new ticket, and n8n's Confluence block's page update or new page.
 Every other write says Not checked, as does a part set while the run runs."""
 
+import json
+from pathlib import Path
 from typing import Any
+
+import pytest
 
 from platform_api.orchestration.live_check_lines import (
     ANY_CUSTOM_FIELD,
@@ -12,6 +16,8 @@ from platform_api.orchestration.live_check_lines import (
     ConfluenceSpace,
     JiraNewTicket,
     NotCheckedLine,
+    line_of,
+    lines_json,
     write_lines,
 )
 
@@ -19,6 +25,9 @@ JIRA = "n8n-nodes-base.jira"
 CONFLUENCE = "n8n-nodes-base.confluence"
 PROPOSE = "CUSTOM.wabProposeChange"
 MAKE = "CUSTOM.wabMakeApprovedChanges"
+AGENT = "CUSTOM.wabAgent"
+RELEASE_CHECK = Path(__file__).parent / "golden" / "n8n" / "release_check.json"
+"""The phase 1 release check as the layout stores it: our Agent, then Make the approved changes."""
 
 
 def block(name: str, type_: str, version: float = 1, **parameters: Any) -> dict[str, Any]:
@@ -102,6 +111,61 @@ def test_our_block_whose_project_is_set_while_the_run_runs_is_not_checked():
             words="Not checked. “Propose” sets its Jira project while the run runs.",
         ),
     )
+
+
+def agent(name: str, *inputs: tuple[str, str]) -> dict[str, Any]:
+    rows = [{"name": n, "value": v} for n, v in inputs]
+    return block(name, AGENT, agent="crd_version_checker", inputs={"input": rows})
+
+
+def test_the_release_check_s_agent_writes_the_same_ticket_as_propose_a_change():
+    """The release check's ticket is made by Make the approved changes from what our Agent
+    proposed, in the project its Jira project input names, as the writer. The agent writes the
+    details, so the description is set while the run runs."""
+    lines = write_lines(json.loads(RELEASE_CHECK.read_text()), "Task")
+
+    assert lines == (
+        JiraNewTicket(
+            blocks=("Compare",),
+            asks_as="writer",
+            project="MOCK",
+            issue_type="Task",
+            by="name",
+            sends=frozenset({"project", "issuetype", "summary", "labels"}),
+            maybe=frozenset({"description"}),
+            not_checked=("Description, set while the run runs",),
+        ),
+    )
+    (ours,) = write_lines(
+        document(propose("Compare", place="MOCK", body="={{ $json.notes }}"), block("Make", MAKE)),
+        "Task",
+    )
+    assert lines == (ours,), "the same line as Propose a change with its details set while running"
+
+
+def test_an_agent_whose_project_cant_be_read_is_not_checked_and_one_nobody_makes_writes_nothing():
+    lines = write_lines(
+        document(
+            agent("Reader", ("GitHub repository", "langchain-ai/langgraph")),
+            agent("Picks", ("Jira project", "={{ $json.project }}")),
+            block("Make", MAKE),
+        ),
+        "Task",
+    )
+
+    assert lines == (
+        NotCheckedLine(
+            blocks=("Reader",),
+            system="Jira",
+            words="Not checked. “Reader” names no Jira project for the tickets it proposes.",
+        ),
+        NotCheckedLine(
+            blocks=("Picks",),
+            system="Jira",
+            words="Not checked. “Picks” sets its Jira project while the run runs.",
+        ),
+    )
+    assert write_lines(document(agent("Alone", ("Jira project", "MOCK"))), "Task") == ()
 
 
 def test_two_proposals_of_the_same_ticket_are_one_line():
@@ -265,3 +329,42 @@ def test_every_other_system_says_not_checked():
         "Not checked. Only Jira and Confluence are checked, and “Issue” may write to GitHub."
     )
     assert all(isinstance(line, NotCheckedLine) for line in lines)
+
+
+def test_a_deploy_record_keeps_each_line_as_json_and_reads_it_back_the_same():
+    """PR 3: the deploy record keeps the lines its version had at the press (`live_lines`), so
+    later checks read one fixed set."""
+    lines = write_lines(
+        document(
+            propose(body="={{ $json.notes }}"),
+            block("Make", MAKE),
+            jira_create(additionalFields={"labels": ["wab"], "componentIds": ["10"]}),
+            block("Update", CONFLUENCE, resource="page", operation="update", page="4821"),
+            block("New page", CONFLUENCE, resource="page", operation="create", space="DOCS"),
+            block("Comment", JIRA, resource="issueComment", operation="add"),
+        ),
+        "Task",
+    )
+    kept = lines_json(lines)
+
+    assert tuple(line_of(line) for line in kept) == lines
+    assert [line["system"] for line in kept] == ["Jira", "Jira", "Confluence", "Confluence", "Jira"]
+    assert kept[0] == {
+        "kind": "jira_new_ticket",
+        "system": "Jira",
+        "blocks": ["Propose"],
+        "asks_as": "writer",
+        "project": "SUP",
+        "issue_type": "Task",
+        "by": "name",
+        "sends": ["issuetype", "labels", "project", "summary"],
+        "maybe": ["description"],
+        "not_checked": ["Description, set while the run runs"],
+    }
+    assert lines_json(tuple(line_of(line) for line in kept)) == kept, "the same JSON again"
+
+
+def test_a_line_kept_in_a_shape_this_release_doesnt_know_is_refused():
+    for kept in ({"kind": "servicenow_incident", "system": "ServiceNow"}, {"system": "Jira"}, {}):
+        with pytest.raises(ValueError):
+            line_of(kept)

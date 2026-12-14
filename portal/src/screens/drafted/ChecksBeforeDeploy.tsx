@@ -22,7 +22,9 @@ const STATES: Readonly<Record<State, { readonly mark: string; readonly ok: boole
   not_found: { mark: 'Not found', ok: false },
   not_added: { mark: 'Not added', ok: false },
   not_working: { mark: 'Not working', ok: false },
-  no_answer: { mark: 'Not checked', ok: false },
+  no_answer: { mark: 'No answer', ok: false },
+  doesnt_fit: { mark: 'Doesn’t fit', ok: false },
+  not_checked: { mark: 'Not checked', ok: true },
 }
 
 /** The lines to show: while a question is still open only the ones that fail, so the question stays the one thing to do. */

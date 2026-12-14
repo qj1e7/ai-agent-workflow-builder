@@ -14,10 +14,11 @@ import logging
 from collections.abc import Awaitable, Callable, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import datetime, timedelta
-from typing import Any
+from typing import Any, Protocol
 
 import httpx
 
+from platform_api.builder.checks_before_deploy import NOTHING_READ, WritesRead
 from platform_api.builder.deploys import Carrying, carry
 from platform_api.builder.held_before import HeldBefore
 from platform_api.builder.in_n8n import discard
@@ -101,7 +102,7 @@ class Restored:
 
 type Restore = Restored | NotSafe | N8nNotReady
 
-_ROW = """
+_READ = """
     SELECT u.use_case_id, u.owner, u.paused_at, u.paused_by, u.deleted_at, u.deleted_by,
            u.draft, u.changed_outside_at, u.changed_outside, u.engine, u.n8n_workflow_id,
            u.deleted_in_n8n_at, u.current_version, u.move_refused, u.restoring_in_n8n,
@@ -109,8 +110,9 @@ _ROW = """
     FROM builder.use_cases u
     JOIN builder.use_case_versions v
       ON v.use_case_id = u.use_case_id AND v.version = u.current_version
-    WHERE u.use_case_id = %s FOR UPDATE OF u
+    WHERE u.use_case_id = %s
 """
+_ROW = _READ + " FOR UPDATE OF u"
 _LEFT = """
     SELECT u.use_case_id FROM builder.use_cases u
     JOIN builder.use_case_versions v
@@ -125,6 +127,16 @@ _OWN = """
            OR (deleted_in_n8n_at >= %s AND n8n_workflow_id = ANY(%s)))
     ORDER BY created_at, use_case_id
 """
+
+
+class WhyNotLive(Protocol):
+    async def __call__(self, document: Mapping[str, Any], *, writes: WritesRead) -> str | None:
+        """The checks Deploy to live runs, with the writes read before the lock."""
+        ...
+
+
+type WritesOf = Callable[[Sequence[Mapping[str, Any]]], Awaitable[WritesRead]]
+"""The writes of these versions, asked about now: only where no connection is held."""
 
 
 async def _hold(uow: UnitOfWork, use_case_id: str) -> Mapping[str, Any] | None:
@@ -206,11 +218,13 @@ class Moves:
         watchlist: Watchlist | None = None,
         *,
         simulations: UseCaseSimulations,
-        why_not_live: Callable[[Mapping[str, Any]], Awaitable[str | None]] | None = None,
+        why_not_live: WhyNotLive | None = None,
+        writes_of: WritesOf | None = None,
     ) -> None:
         self._db = db
         self._why_not_live = why_not_live
         """The checks Deploy to live runs, which a move puts live only once they pass."""
+        self._writes_of = writes_of
         self._simulations = simulations
         self._zone = team_zone
         self._n8n = n8n
@@ -261,7 +275,9 @@ class Moves:
     async def move(self, use_case_id: str) -> Move | None:
         """Puts an agent workflow on an n8n workflow of its own, laid out from its version in use
         with its schedule in the Schedule Trigger, as a new version. Asking again changes
-        nothing. None when there is no such agent workflow to move."""
+        nothing. None when there is no such agent workflow to move. The writes of the layout it
+        would make are asked about before its lock (#495)."""
+        writes = await self._writes_before(use_case_id)
         async with self._db.transaction("builder") as uow:
             row = await _hold(uow, use_case_id)
             if row is None or row["deleted_at"] is not None or row["template"] != AGENT_CARDS.key:
@@ -283,7 +299,7 @@ class Moves:
                 await _says(uow, row, refusal_words(laid))
                 return laid
             if self._why_not_live is not None and (
-                refused := await self._why_not_live(laid.document)
+                refused := await self._why_not_live(laid.document, writes=writes)
             ):
                 await _says(uow, row, refused)
                 return HeldBefore(refused)
@@ -338,6 +354,19 @@ class Moves:
             "%s runs as n8n workflow %s from version %d", use_case_id, draft.workflow_id, version
         )
         return MovedToN8n(draft.workflow_id, version)
+
+    async def _writes_before(self, use_case_id: str) -> WritesRead:
+        """The layout a move would make, laid out once before the lock only to ask about its
+        writes. The move lays it out again under the lock and looks its writes up in this."""
+        if self._writes_of is None:
+            return NOTHING_READ
+        async with self._db.connection("builder") as conn:
+            row = await (await conn.execute(_READ, (use_case_id,))).fetchone()
+        if row is None or row["engine"] == "own" or row["template"] != AGENT_CARDS.key:
+            return NOTHING_READ
+        saved = await self._schedules.get(UseCaseId(use_case_id))
+        laid = await self._lay_out(use_case_id, row, None if saved is None else saved.schedule)
+        return await self._writes_of([laid.document] if isinstance(laid, Checked) else [])
 
     async def restore_all(self, asked_at: datetime, missing: Sequence[str]) -> dict[str, Restore]:
         """After n8n lost its database: each workflow n8n no longer holds is saved there again

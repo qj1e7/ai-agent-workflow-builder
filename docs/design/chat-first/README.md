@@ -26,7 +26,7 @@ The sketch now draws one way to build and four states. Turn on New words to see 
 - Every workflow is Draft, Waiting for approval, Live or Paused. "On" is now "Live".
 - Needs you is no longer a state. It is only Home's list. Its count shows on Home's rail item and nowhere else.
 - A workflow's last run is one line under its state. It turns red when the run stopped.
-- Each state has one main button. Draft: Send for approval (Deploy to live while the Approval switch is off), or Fix it when its practice check failed and a fix is offered (else Change), or Try again when nothing was tried, with Send anyway in More (Deploy anyway while approval is off). After the deploy's test run fails: Check again, for 7 days. Waiting for approval: none for the drafter, Review for an Approver. Live: Change, or Open the run when the last run stopped. When a live check doesn't fit (ADR 0067): Change for an n8n block's write, no button for our block's write, and Start again on the run page where a start may work. Paused by an Operator: Resume. Paused by the platform: Deploy to live again when a system changed, or Put back the approved version when the version changed outside.
+- Each state has one main button. Draft: Send for approval (Deploy to live while the Approval switch is off), or Fix it when its practice check failed and a fix is offered (else Change), or Try again when nothing was tried, with Send anyway in More (Deploy anyway while approval is off). After the deploy's test run fails: Check again, for 7 days. Waiting for approval: none for the drafter, Review for an Approver. Live: Change, or Open the run when the last run stopped. When a live check doesn't fit (ADR 0067): Open in n8n for an n8n block's write where this person may open the copy, no button otherwise and none for our block's write, and Start again on the run page where a start may work. Paused by an Operator: Resume. Paused by the platform: Deploy to live again when a system changed, or Put back the approved version when the version changed outside.
 
 ### Home
 
@@ -86,24 +86,24 @@ A live workflow's writes are checked against the real Jira each day, at the star
 
 ### What is drawn
 
-- **Needs you** on Home has one row for the workflow: "React release check can’t write its tickets". A run the check stopped changes the same row to "was stopped before anything ran". It is never two items. For n8n's own block the row's button is Change, which opens the Planner with the problem filled in. For our block there is no button, and the line says a Jira admin can give Component a default or take it off the create screen. A key refused or no answer raises no row.
-- **The workflow's page** says the same line and has the one button: Change for n8n's block, none for our block. For a key refused or no answer the one button is Open the run.
-- **The run page** for a run the check stopped has three lines, one for each result: "Stopped before anything ran. Jira project MOCK now needs Component on new tickets.", "Jira refused the key. Check it on Settings, Systems." and "Jira didn’t answer, so nothing ran." Nothing was read or changed. The first step shows "Stopped by the live check". Start again is the one button for a key refused or no answer. Where the field is missing, Change is the one button for n8n's block, Start again is quiet, and our block has only the quiet Start again. A new run is checked again and needs no new approval. Run now stops the same way.
+- **Needs you** on Home has one row for the workflow: "React release check can’t write its tickets". A run the check stopped changes the same row to "was stopped before anything ran". It is never two items. For n8n's own block the row's button is Open in n8n, only for a person the platform lets open the copy (ADR 0066, 13 Dec amendment). Anyone else has no button, and the line says "Someone with n8n access can change the step." For our block there is no button, and the line says a Jira admin can give Component a default or take it off the create screen. A key refused or no answer raises no row. A run the check stopped for one of those shows on Home as a stopped item: the check's own line, such as "Jira refused the key. Check it on Settings, Systems.", and one button, Start again, with See the run in its menu.
+- **The workflow's page** says the same line and has the one button: Open in n8n for n8n's block where this person may open the copy, none otherwise and none for our block. For a key refused or no answer the one button is Open the run.
+- **The run page** for a run the check stopped has three lines, one for each result: "Stopped before anything ran. Jira project MOCK now needs Component on new tickets.", "Jira refused the key. Check it on Settings, Systems." and "Jira didn’t answer, so nothing ran." Nothing was read or changed. The first step shows "Stopped by the live check". Start again is the one button for a key refused or no answer. Where the field is missing, Open in n8n is the one button for n8n's block where this person may open the copy, Start again is quiet, and our block has only the quiet Start again. A new run is checked again and needs no new approval. Run now stops the same way.
 - **Bob's approval page**: when he presses Approve and the check doesn't fit, a line says why and "The request stays open." The yes isn't taken. Approve stays the one button. The same page with the check passing approves as before.
 
 ### Where to click
 
 - Set "Live check of MOCK" to Fits, "Doesn’t fit, found today", "Doesn’t fit, run stopped", "Key refused" or "No answer". "React writes with" sets our block or n8n's block.
 - View as Bob, open the approval, and press Approve to see the refusal.
-- Play "A Jira project changed" walks the row for our block, the row for n8n's block, Change filling the Planner, the stopped run, and Bob's refused yes.
+- Play "A Jira project changed" walks the row for our block, the row for n8n's block, Open in n8n opening the copy, the stopped run, and Bob's refused yes.
 - The sketch draws the row for the React release check only. Any other live workflow that writes to MOCK would get its own row.
 
 ### New words
 
-- Buttons: Start again. Change (on the row and the run page) is new in those places.
-- Needs you: "React release check can’t write its tickets", "React release check was stopped before anything ran", "Jira project MOCK now needs Component on new tickets.", "A Jira admin can give Component a default or take it off the create screen."
+- Buttons: Start again. Open in n8n (on the row, the workflow’s page and the run page) is new in those places.
+- Needs you: "React release check can’t write its tickets", "React release check was stopped before anything ran", "Jira project MOCK now needs Component on new tickets.", "A Jira admin can give Component a default or take it off the create screen.", "Someone with n8n access can change the step."
 - Run page: "Stopped before anything ran. Jira project MOCK now needs Component on new tickets.", "Stopped by the live check", "Asked Jira whether the ticket still fits.", "Last run stopped before anything ran. Jira project MOCK now needs Component on new tickets.", "Last run stopped. Jira refused the key. Check it on Settings, Systems.", "Last run stopped. Jira didn’t answer, so nothing ran."
-- Approval: "Jira project MOCK now needs Component on new tickets, so your yes wasn’t taken.", "Jira didn’t answer, so your yes wasn’t taken. Try again in a minute.", "Jira refused the key, so your yes wasn’t taken. Check it on Settings, Systems." (this third line is not in the ADR, the team lead should say if it should read so), "The request stays open."
+- Approval: "Jira project MOCK now needs Component on new tickets, so your yes wasn’t taken.", "Jira didn’t answer, so your yes wasn’t taken. Try again in a minute.", "Jira refused the key, so your yes wasn’t taken. Check it on Settings, Systems.", "The request stays open."
 
 ## Matched to the app, 27 Nov 2026
 
