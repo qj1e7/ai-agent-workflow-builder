@@ -1,0 +1,56 @@
+name: record-jira-createmeta
+
+# ADR 0067. Records one Jira Cloud project's create metadata, scrubbed, as an artifact that a person
+# checks and then copies into contracts/fixtures/jira-createmeta/cloud/. Run by hand from the
+# Actions tab, or with gh workflow run. It only reads Jira, and it never commits or pushes.
+# docs/evidence/jira-createmeta/README.md says what the samples keep.
+on:
+  workflow_dispatch:
+    inputs:
+      project:
+        description: The Jira project's key.
+        required: true
+        default: SCRUM
+        type: string
+      issue_types:
+        description: The issue types to record fields for, by name, comma separated. Empty records every issue type in the project.
+        required: false
+        default: ''
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  record:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          persist-credentials: false
+
+      - name: The scrub keeps only its allow list, and the guard refuses a leak
+        run: python3 -I -B -m unittest discover -s scripts -p test_record_jira_createmeta.py
+
+      # The secrets reach the script only through its environment. It prints counts, statuses
+      # and its own words, never a secret or Jira's answers, and writes nothing when the scrubbed
+      # samples still hold the site, the account, the token or anything shaped like them.
+      - name: Record and scrub the create metadata
+        env:
+          JIRA_CONTRACT_URL: ${{ secrets.JIRA_URL }}
+          JIRA_CONTRACT_EMAIL: ${{ secrets.JIRA_USER }}
+          JIRA_CONTRACT_TOKEN: ${{ secrets.JIRA_API_TOKEN }}
+          JIRA_CONTRACT_FLAVOR: cloud
+          JIRA_CONTRACT_PROJECT: ${{ inputs.project }}
+          ISSUE_TYPES: ${{ inputs.issue_types }}
+          OUT: ${{ runner.temp }}/jira-createmeta
+        run: python3 -I -B scripts/record_jira_createmeta.py --issue-types "$ISSUE_TYPES" --out "$OUT"
+
+      - name: Keep the scrubbed samples for 7 days
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: jira-createmeta-cloud
+          path: ${{ runner.temp }}/jira-createmeta
+          retention-days: 7
+          if-no-files-found: error
