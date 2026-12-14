@@ -5,6 +5,11 @@
   its place names, of the issue type the platform's settings name (JIRA_ISSUE_TYPE), asked by
   name as the writer account. It sends the project, summary, issue type and labels, and the
   description when its details aren't empty, as the write does (jira_rest.create_issue).
+- Our Agent, made by Make the approved changes, is the same new Jira ticket in the project its
+  Jira project input names, where the card's write lands (cards.card_bindings). The agent writes
+  its details while the run runs, so the description is that part. Which card writes isn't in the
+  document, so each agent counts as one that may, and one that names no Jira project is Not
+  checked.
 - n8n's Jira block creating an issue is a new Jira ticket in the project and of the issue type it
   names by id, asked with Jira's System key. Its settings map to Jira's field ids.
 - n8n's Confluence block updating or appending to a page names the page by its id, and creating a
@@ -32,6 +37,9 @@ from platform_api.orchestration.system_catalogue import CATALOGUE
 from platform_api.orchestration.workflow_check import Block, read_flow
 
 PROPOSE: Final = "CUSTOM.wabProposeChange"
+AGENT: Final = "CUSTOM.wabAgent"
+PROJECT_INPUT: Final = "Jira project"
+"""The agent's input that names where its new tickets go, as a card's Jira tool names it."""
 MAKE: Final = "CUSTOM.wabMakeApprovedChanges"
 JIRA: Final = "n8n-nodes-base.jira"
 CONFLUENCE: Final = "n8n-nodes-base.confluence"
@@ -171,6 +179,8 @@ def _named(line: WriteLine, blocks: tuple[str, ...]) -> WriteLine:
 def _line(block: Block, issue_type: str, made: bool) -> WriteLine | None:
     if block.type == PROPOSE:
         return _ours(block, issue_type) if made else None
+    if block.type == AGENT:
+        return _agent(block, issue_type) if made else None
     if block.type == JIRA:
         return _n8n_jira(block)
     if block.type == CONFLUENCE:
@@ -208,6 +218,29 @@ def _ours(block: Block, issue_type: str) -> WriteLine:
         frozenset(sends),
         frozenset(maybe),
         tuple(parts),
+    )
+
+
+def _agent(block: Block, issue_type: str) -> WriteLine:
+    projects = [
+        found.get("value")
+        for row in json_list(json_object(block.parameters.get("inputs")).get("input"))
+        if (found := json_object(row)).get("name") == PROJECT_INPUT
+    ]
+    if len(projects) != 1:
+        return _not_checked(block, "Jira", words.NO_PROJECT_NAMED)
+    project = projects[0]
+    if not isinstance(project, str) or not project or _expression(project):
+        return _set_while_running(block, "Jira", "Jira project")
+    return JiraNewTicket(
+        (block.name,),
+        "writer",
+        project,
+        issue_type,
+        "name",
+        OURS_SENDS,
+        frozenset({"description"}),
+        (_part(words.SHOWN_NAMES["description"]),),
     )
 
 
