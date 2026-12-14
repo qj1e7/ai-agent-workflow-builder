@@ -246,7 +246,9 @@ function RunView({ run, useCase, live, fromApproval, detail }: RunViewProps) {
   const checked = failure?.reason === 'LiveCheck' ? shown.liveCheck : null
   const main = failure && checked ? (
     <DecisionArea label="Why it stopped">
-      <LiveCheckStop runId={run.run_id} stop={checked} retryable={failure.retryable} operator={story.stopped.me?.operator === true} />
+      <RunPlaceContext.Provider value={place}>
+        <LiveCheckStop runId={run.run_id} stop={checked} retryable={failure.retryable} operator={story.stopped.me?.operator === true} />
+      </RunPlaceContext.Provider>
     </DecisionArea>
   ) : failure ? (
     <DecisionArea label="Why it stopped">

@@ -600,7 +600,7 @@ describe('a run the live check stopped', () => {
 
   it('logs the asking and the stop in the platform’s words, and no second "The run stopped."', () => {
     const lines = liveModel.chat.flatMap((item) => (item.kind === 'liveCheck' ? [item.line] : []))
-    expect(lines).toEqual(['Asked Jira whether the ticket still fits.', 'Stopped by the live check. Jira project MOCK now needs Component/s on new tickets.'])
+    expect(lines).toEqual(['Asked Jira whether the ticket still fits.', 'Stopped before anything ran. Jira project MOCK now needs Component/s on new tickets.'])
     expect(liveModel.chat.some((item) => item.kind === 'stopped')).toBe(false)
     const said = liveModel.chat.filter((item) => item.kind === 'liveCheck').map((item) => lineOf(item, (id) => id, null))
     expect(said.map((line) => line.tone)).toEqual(['plain', 'bad'])

@@ -28,9 +28,13 @@ test.describe('Live check stops', () => {
     await connectMockModel(String(baseURL))
   })
 
+  let approvalCheck: string | null = null
+
   test.afterEach(async ({ backend }) => {
     await putRight(backend)
     await answering(backend, true)
+    if (approvalCheck) await backend.declineWaitingChecks(approvalCheck)
+    approvalCheck = null
   })
 
   test('LIVE-run: a run stopped for a missing field says so, ran nothing, and offers Start again quietly with no Fix it for me', async ({ browser, backend }, info) => {
@@ -70,12 +74,13 @@ test.describe('Live check stops', () => {
     await answering(backend, true)
     await stop.getByRole('button', { name: 'Start again', exact: true }).click()
     await expect(heading(page)).toBeVisible()
-    await expect.poll(async () => (await backend.run(runId)).state, { message: 'the retried run leaves Failed' }).not.toBe('failed')
+    await backend.waitToLeave(runId, 'failed')
     await context.close()
   })
 
   test('LIVE-approval: Bob presses Approve after the ticket stopped fitting, and the page says his yes was not taken and the request stays open', async ({ browser, backend }, info) => {
     const id = await liveWorkflow(backend, 'approval')
+    approvalCheck = id
     const runId = await backend.checkNow('alice', id)
     await backend.waitForState(runId, ['awaiting_approval'])
     const approvalId = await backend.approvalIdOf(runId)
@@ -93,6 +98,5 @@ test.describe('Live check stops', () => {
     await shot(page, info, 'live-check-approval-refused')
     assertClean(watch)
     await context.close()
-    await backend.post('bob', `/api/v1/approvals/${approvalId}/decisions`, { step: 0, verdict: 'decline', digest: (await backend.get<{ digest: string }>('bob', `/api/v1/approvals/${approvalId}`)).digest })
   })
 })

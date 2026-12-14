@@ -162,6 +162,11 @@ export interface ReadItem {
   readonly title?: string
 }
 
+/** The run's line for a stop by the live check: a field that is missing leads with what ran, and a refused key or no answer says itself (ADR 0067, section 5). */
+export function liveCheckLead(stop: LiveCheckStop): string {
+  return stop.result === 'doesnt_fit' ? `Stopped before anything ran. ${stop.words}` : stop.words
+}
+
 /** The live check's stop: its result and its own words (ADR 0067). */
 export interface LiveCheckStop {
   readonly result: DataOf<'live_check_stopped'>['result']
@@ -600,7 +605,7 @@ function apply(model: RunModel, event: RunEvent): RunModel {
       return say(model, { kind: 'liveCheck', seq: event.seq, at: event.at, line: event.summary, bad: false })
     // The run ran nothing, so the stop sits on the start step (ADR 0067, section 5).
     case 'live_check_stopped':
-      return say({ ...model, failedAt: { at: 'started' }, liveCheck: { result: event.data.result, words: event.data.words } }, { kind: 'liveCheck', seq: event.seq, at: event.at, line: event.summary, bad: true })
+      return say({ ...model, failedAt: { at: 'started' }, liveCheck: { result: event.data.result, words: event.data.words } }, { kind: 'liveCheck', seq: event.seq, at: event.at, line: liveCheckLead(event.data), bad: true })
     case 'leg_dispatched':
     case 'execution_linked':
     case 'execution_resumed':
