@@ -1515,7 +1515,7 @@ const RMOVED_LINE = 'facebook/react moved to react/react. It still reads the sam
 /* Live checks (ADR 0067, 13 Dec 2026). The real Jira says whether the writes of the React release check, which creates a ticket in MOCK, still fit.
    Four results: fits, nofit (the project needs a new field), refused (401) and silent (no answer). "found" is the daily check that raised the row before any run;
    "nofit" is a run the check stopped at its start. The row and the stopped run are one item. Our block's fields are set in code, so only a Jira admin can fix a new
-   required field and there is no button. For n8n's own block the button is Change, which opens the Planner with the problem filled in. */
+   required field and there is no button. For n8n’s own block the button is Open in n8n, only for a person the platform lets open the copy, and anyone else has no button (ADR 0066, 13 Dec amendment). */
 let LC = { mode: 'fits', block: 'ours' };
 const lcRes = () => (LC.mode === 'found' || LC.mode === 'nofit' ? 'nofit' : LC.mode);
 const lcOn = () => LC.mode !== 'fits';
