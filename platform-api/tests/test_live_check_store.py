@@ -122,6 +122,76 @@ async def test_a_fits_reading_answers_for_ten_minutes_and_each_line_is_judged_on
     assert len(asked(kit)) == 4
 
 
+WITH_DUE = JiraNewTicket(
+    ("Propose with a due date",),
+    "writer",
+    "MOCK",
+    "Task",
+    "name",
+    frozenset({"project", "issuetype", "summary", "labels", "duedate"}),
+)
+WITH_COMPONENTS = JiraNewTicket(
+    ("Propose with components",),
+    "writer",
+    "MOCK",
+    "Task",
+    "name",
+    frozenset({"project", "issuetype", "summary", "labels", "components"}),
+)
+
+
+async def test_a_kept_reading_answers_only_fits_so_a_field_put_back_on_the_screen_is_read_again(
+    db: Database,
+):
+    """ADR 0067, sections 3 and 5: only a Fits reading answers a later check. A kept screen that
+    a new line doesn't fit says nothing about Jira now, so Jira is asked again."""
+    kit = PracticeKit(db)
+    live = checks(db, kit)
+    kit.store.off_screen("MOCK", "Task", "duedate")
+    assert (await live.check([OURS])).passes
+    kit.store.reset_fields()
+
+    checked = await live.check([WITH_DUE])
+
+    assert checked.readings == ((WITH_DUE, Fits()),)
+    assert len(asked(kit)) == 4, "asked again"
+
+
+async def test_a_kept_reading_answers_only_fits_so_a_field_made_optional_is_read_again(
+    db: Database,
+):
+    kit = PracticeKit(db)
+    live = checks(db, kit)
+    kit.store.require_field("MOCK", "Task", "components")
+    assert (await live.check([WITH_COMPONENTS])).passes
+    kit.store.reset_fields()
+
+    checked = await live.check([OURS])
+
+    assert checked.readings == ((OURS, Fits()),)
+    assert len(asked(kit)) == 4, "asked again"
+
+
+async def test_lines_asked_again_are_all_judged_on_what_jira_says_now(db: Database):
+    kit = PracticeKit(db)
+    live = checks(db, kit)
+    kit.store.off_screen("MOCK", "Task", "duedate")
+    assert (await live.check([OURS])).passes
+    kit.store.require_field("MOCK", "Task", "components")
+
+    both = await live.check([WITH_DUE, OURS])
+
+    needs = "Jira project MOCK now needs Component/s on new tickets."
+    assert [result for _, result in both.readings] == [
+        DoesntFit(
+            f"{needs} Jira project MOCK no longer takes duedate on new tickets.",
+            ("Component/s", "duedate"),
+        ),
+        DoesntFit(needs, ("Component/s",)),
+    ]
+    assert len(asked(kit)) == 4, "one ask again for both lines"
+
+
 async def test_a_reading_that_doesnt_fit_is_kept_but_never_reused(db: Database):
     kit = PracticeKit(db)
     live = checks(db, kit)
