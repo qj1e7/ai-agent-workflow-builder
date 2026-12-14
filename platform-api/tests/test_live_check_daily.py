@@ -76,7 +76,8 @@ pytestmark = pytest.mark.anyio
 
 __all__ = ["lab"]
 
-NEEDS = "Jira project MOCK now needs Component/s on new tickets."
+FIELD = "Component/s"
+NEEDS = f"Jira project MOCK now needs {FIELD} on new tickets."
 AT = datetime.fromisoformat("2026-12-14T01:00:00+00:00")
 N8N_JIRA = JiraNewTicket(
     ("Create ticket",), "system_key", "10000", "10001", "id", frozenset({"summary"})
@@ -593,7 +594,11 @@ async def test_the_dev_route_confirms_a_doesnt_fit_at_once_for_an_operator_only(
     row = await live_check_of(lab, use_case_id)
     assert (row["words"], row["fix_by"]) == (NEEDS, "jira_admin")
     assert asked.fresh[-2:] == [True, True], "both readings ask Jira afresh"
-    assert [i["use_case_id"] for i in (await lab.home("alice"))["live_checks"]] == [use_case_id]
+    [item] = (await lab.home("alice"))["live_checks"]
+    assert item["use_case_id"] == use_case_id
+    said = item["live_check"]
+    # Home's row carries what no longer fits and who can fix it, as the workflow's page.
+    assert (said["words"], said["fix_by"], said["fields"]) == (NEEDS, "jira_admin", [FIELD])
 
     kit.store.reset_fields()
     lab.h.advance(timedelta(seconds=1))
