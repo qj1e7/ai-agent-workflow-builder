@@ -795,3 +795,16 @@ When the provider fails the saved AI model's calls, Settings, AI model says so w
 The sketch has no fallback answer, so its words are here. The provider's own words never show, only its status.
 
 New words: "The Planner can’t read your task.", "I can’t answer questions just now." and "Ask an Operator to fix the AI model in Settings."
+
+## The person menu and Act as, 15 Dec 2026 (ADR 0069, proposed)
+
+The round initial at the foot of the rail opens a menu: your name and roles, then Act as, My notifications, Help and tour, and Sign out last. On a narrow window it drops down from the top bar.
+
+- Act as is for an Admin on a test environment. In the sketch Alice is an Operator and an Admin. She picks Bob and sees the app as Bob without signing out. Every screen says "Acting as Bob, Approver." with "Back to me", and a gold ring shows round the initial.
+- The rules see Bob, so one person can draft as Alice and approve as Bob. What they do is recorded as Bob, with Alice's name beside it.
+- Set "Environment" to Production and Act as is gone. Bob isn't an Admin, so his menu never has it.
+- My notifications picks Teams, Email, or both. Help and tour starts the tour from #519. Sign out signs you out, and you sign in again with your Microsoft account.
+
+Act as and the Admin role wait for ADR 0069 to be accepted. Until then this is only a sketch.
+
+New words: "Act as", "Back to me", "Acting as Bob, Approver.", "My notifications", "Help and tour", "Operator and Admin".
