@@ -515,11 +515,34 @@ def render(recording: Recording, settings: Settings, today: str) -> dict[str, st
     }
 
 
+def diagnose(get: Get, settings: Settings) -> list[str]:
+    """Why a recording failed, in yes, no and counts only: the logs are public, so never a
+    project's key or name, the site or the account."""
+    lines = []
+    me = get(f"{settings.api}/myself", {})
+    lines.append(f"The account signs in: {'yes' if me.status == 200 else f'no ({me.status})'}.")
+    if me.status != 200:
+        return lines
+    project = get(f"{settings.api}/project/{settings.project}", {})
+    lines.append(
+        f"Project {settings.project} is visible to it: "
+        f"{'yes' if project.status == 200 else f'no ({project.status})'}."
+    )
+    if settings.flavor == "cloud":
+        seen = get(f"{settings.api}/project/search", {"maxResults": 1})
+        total = seen.body.get("total") if isinstance(seen.body, dict) else None
+        if seen.status == 200 and isinstance(total, int):
+            lines.append(f"It can see {total} project(s) in all.")
+    return lines
+
+
 def record_to(get: Get, settings: Settings, out: Path, wanted: Sequence[str]) -> int:
     try:
         recording = record(get, settings, wanted)
     except RecordError as error:
         print(f"Nothing was written. {error}", file=sys.stderr)
+        for line in diagnose(get, settings):
+            print(line, file=sys.stderr)
         return 1
     today = datetime.now(UTC).date().isoformat()
     texts = render(recording, settings, today)

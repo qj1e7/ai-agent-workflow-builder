@@ -315,6 +315,35 @@ class TheGuard(unittest.TestCase):
         self.assertEqual(rec.leaks({"x": "JIRA.ACME.TEST"}, dc), ["the site's host name"])
 
 
+class TheDiagnosis(unittest.TestCase):
+    def test_a_failed_recording_says_yes_no_and_a_count_never_a_key_or_site(self):
+        def jira(path: str, params: dict) -> rec.Answer:
+            if path.endswith("/myself"):
+                return rec.Answer(200, {"accountId": ACCOUNT_ID, "emailAddress": EMAIL})
+            if path.endswith("/project/search"):
+                return rec.Answer(200, {"total": 3, "values": [{"key": "PAY", "name": "Payments team"}]})
+            return rec.Answer(404, {"errorMessages": ["No project could be found with key 'SCRUM'."]})
+
+        with tempfile.TemporaryDirectory() as out:
+            code, said = quiet(rec.record_to, jira, settings(), Path(out), ())
+        self.assertEqual(code, 1)
+        self.assertIn("The account signs in: yes.", said)
+        self.assertIn("Project SCRUM is visible to it: no (404).", said)
+        self.assertIn("It can see 3 project(s) in all.", said)
+        for secret in (HOST, EMAIL, TOKEN, ACCOUNT_ID, "PAY", "Payments team"):
+            self.assertNotIn(secret, said)
+
+    def test_a_refused_key_stops_the_diagnosis_there(self):
+        def jira(path: str, params: dict) -> rec.Answer:
+            return rec.Answer(401, {})
+
+        with tempfile.TemporaryDirectory() as out:
+            code, said = quiet(rec.record_to, jira, settings(), Path(out), ())
+        self.assertEqual(code, 1)
+        self.assertIn("The account signs in: no (401).", said)
+        self.assertNotIn("visible", said)
+
+
 class TheRecording(unittest.TestCase):
     def test_a_cloud_recording_writes_the_fixture_layout_scrubbed(self):
         with tempfile.TemporaryDirectory() as out:
