@@ -1464,9 +1464,9 @@ class Fixes:
         return None
 
     async def _checks(self, row: FixRow) -> tuple[Check, ...]:
-        """Checks before deploy (DG15), while a press would start its deploy: each place the
-        fixed version's settings name and each system n8n's own blocks call."""
-        if fix_state(row, self._db.clock()) not in ("ready", "approved"):
+        """Checks before deploy (DG15), while a press would put it on its way live: each place
+        the fixed version's settings name, each system n8n's own blocks call, and each write."""
+        if not await self._a_press_goes(row, fix_state(row, self._db.clock())):
             return ()
         ran = await self._ran(row)
         if ran is None or row.plan is None or row.document is None:
@@ -1474,6 +1474,20 @@ class Fixes:
         sources = self._sources(row, ran)
         # Every caller reads them before it takes a connection or the fix's lock.
         return await self._drafted.checks_of(row.document, row.plan, sources, ASK_NOW)
+
+    async def _a_press_goes(self, row: FixRow, state: FixState) -> bool:
+        """Whether a press now would put the fix on its way live: once it is ready or approved,
+        while its deploy waits for an Approver once approval is off, which the press withdraws
+        (`ends_at_a_press`), and once a step gave up, which the press tries again."""
+        match state:
+            case "ready" | "approved":
+                return True
+            case "waiting":
+                return await self._deploys.approval_off() is not None
+            case "testing":
+                return row.deploy is not None and row.deploy.gave_up
+            case _:
+                return False
 
     async def _why_not_deploy(self, row: FixRow, checks: Sequence[Check]) -> str | None:
         state = fix_state(row, self._db.clock())
@@ -1485,9 +1499,9 @@ class Fixes:
             case "ready" | "approved":
                 return checks_wait(checks)
             case "waiting" if await self._deploys.approval_off() is not None:
-                return None
+                return checks_wait(checks)
             case "testing" if deploy is not None and deploy.gave_up:
-                return None
+                return checks_wait(checks)
             case "drafting" | "handed_back":
                 return YES_FIRST
             case _:

@@ -99,7 +99,7 @@ from tests.conftest import PostgresUrls
 from tests.held_connections import tracked
 from tests.support import FIXTURES, LOCAL_ENV
 from tests.test_block_errors import expression_stop, record_of, spike_cases, stop_of
-from tests.test_checks_before_deploy import REPO, UNFIT, FakePlaces, unfit
+from tests.test_checks_before_deploy import REPO, UNFIT, FakePlaces, fitting, unfit
 from tests.test_deploy_approvals import Channel
 from tests.test_drafted_layout import release_check
 from tests.test_drafted_workflows import (
@@ -1913,4 +1913,35 @@ async def test_deploy_to_live_on_a_fix_waits_while_a_write_doesn_t_fit(fix_lab: 
     )
     assert (shown["can_deploy"], shown["why_not_deploy"]) == (False, "Fix 1 check first")
     assert (refused.status_code, refused.json()["detail"]) == (409, "Fix 1 check first")
+    assert asked.asked
+
+
+async def test_a_press_with_approval_off_while_a_fix_waits_runs_its_write_lines(fix_lab: FixLab):
+    """A press that replaces the Approver's yes runs the checks a first press runs, so a field
+    that became required while the request waited keeps it waiting."""
+    from tests.support import BOB
+
+    await fix_lab.set_up_and_stop()
+    fitting(fix_lab.places)
+    waiting = await fix_lab.pressed()
+    asked = unfit(fix_lab.places)
+    assert fix_lab.lab.switch is not None
+    await fix_lab.lab.switch.turn_off(BOB, confirmed=True)
+
+    with tracked():
+        shown = await fix_lab.view(waiting["fix_id"])
+        refused = await fix_lab.deploy(waiting["fix_id"])
+
+    assert (shown["checks"][-1]["state"], shown["checks"][-1]["words"]) == (
+        "doesnt_fit",
+        UNFIT.words,
+    )
+    assert (shown["state"], shown["can_deploy"], shown["why_not_deploy"]) == (
+        "waiting",
+        False,
+        "Fix 1 check first",
+    )
+    assert (refused.status_code, refused.json()["detail"]) == (409, "Fix 1 check first")
+    deploy = await fix_lab.deploys.of_subject(waiting["fix_id"])
+    assert deploy is not None and deploy.state == "waiting", "the request stays"
     assert asked.asked

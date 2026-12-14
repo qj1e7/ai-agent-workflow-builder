@@ -33,6 +33,7 @@ Where there is no sandbox n8n, as on Azure today, nothing is offered and the wor
 import asyncio
 import logging
 from collections.abc import Awaitable, Callable, Mapping, Sequence
+from contextlib import AsyncExitStack
 from copy import deepcopy
 from dataclasses import dataclass, replace
 from datetime import datetime, timedelta
@@ -45,7 +46,6 @@ from platform_api.builder.beside_deploys import NEWER_CAME_FIRST, NOT_TRIED, Bes
 from platform_api.builder.card_store import CardLibrary
 from platform_api.builder.checks_before_deploy import (
     ASK_NOW,
-    NOTHING_READ,
     Check,
     Places,
     Writes,
@@ -906,12 +906,17 @@ class Changes:
             return Forbidden(only_the_opener(names[row.opened_by]))
         team = await self._rules.todays_rules()
         changer = (await self._approvals.names([person.user_id]))[person.user_id]
-        async with self._db.transaction("builder") as uow:
+        async with AsyncExitStack() as held_lock:
+            uow = await held_lock.enter_async_context(self._db.transaction("builder"))
             await hold_workflow(uow.conn, f"change:{row.use_case_id}", alone=True)
             locked = await _row(uow.conn, change_id, lock=True)
             if locked is None or change_state(locked, False) != "open":
-                # An open change draws no checks before deploy.
-                return await self._view_of(row, person, NOTHING_READ)
+                # Another Done read it back while this one waited for the lock. Its page is drawn
+                # as it stands now, once the lock is let go, so its checks ask the systems about
+                # its writes holding nothing (#495).
+                await held_lock.aclose()
+                now = await self._settled(change_id)
+                return NotFound() if now is None else await self._view_of(now, person)
             if not await self._copies.give_back(change_id, row.base_digest, row.copy_id):
                 return Unavailable(NOT_READ)
             held = await self._copies.read(change_id, row.base_digest, row.copy_id)
@@ -1417,13 +1422,29 @@ class Changes:
     async def _checks(
         self, row: ChangeRow, state: ChangeState, writes: Writes
     ) -> tuple[Check, ...]:
-        """Checks before deploy (DG15), once it is checked and passes the safety check: each
-        place it reads or posts to, each system n8n's own blocks call, through the team's keys,
-        and each write."""
-        if state != "checked" or row.grade != "can_run" or row.document is None:
+        """Checks before deploy (DG15), while a press would put it on its way live and it passes
+        the safety check: each place it reads or posts to, each system n8n's own blocks call,
+        through the team's keys, and each write."""
+        if row.grade != "can_run" or row.document is None:
+            return ()
+        if not await self._a_press_goes(row, state):
             return ()
         report = await self._report(row)
         return await version_checks(self._places, row.document, report, writes=writes)
+
+    async def _a_press_goes(self, row: ChangeRow, state: ChangeState) -> bool:
+        """Whether a press now would put the change on its way live: once it is checked, while
+        its deploy waits for an Approver once approval is off, which the press withdraws
+        (`ends_at_a_press`), and once a step gave up, which the press tries again."""
+        match state:
+            case "checked":
+                return True
+            case "sent":
+                return await self._deploys.approval_off() is not None
+            case "approved" | "tried":
+                return row.deploy is not None and row.deploy.gave_up
+            case _:
+                return False
 
     async def _why_not_deploy(
         self,
@@ -1462,9 +1483,9 @@ class Changes:
             case "checked":
                 return checks_wait(checks)
             case "sent" if await self._deploys.approval_off() is not None:
-                return None
+                return checks_wait(checks)
             case "approved" | "tried" if deploy is not None and deploy.gave_up:
-                return None
+                return checks_wait(checks)
             case _:
                 return await self._said(row, state)
 

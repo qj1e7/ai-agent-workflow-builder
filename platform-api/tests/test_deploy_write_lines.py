@@ -9,6 +9,8 @@ test fails when the check is asked while a database connection is held (#495).""
 import asyncio
 from collections.abc import AsyncIterator
 from contextlib import AsyncExitStack
+from dataclasses import replace
+from datetime import timedelta
 from typing import Any
 
 import httpx
@@ -21,13 +23,15 @@ from platform_api.key_places import LiveWrites
 from platform_api.migrations import downgrade, upgrade
 from platform_api.orchestration.dispatch import PRACTICE
 from platform_api.orchestration.jira_rest import JiraAuth, JiraRestAdapter
-from platform_api.orchestration.live_checks import JiraAccount, LiveChecks
+from platform_api.orchestration.live_checks import JiraAccount, Limits, LiveChecks
 from platform_api.practice_jira import PRACTICE_EMAIL, practice_token
 from platform_api.shared import ApprovalId
 from tests.conftest import PostgresUrls, truncate_all
 from tests.held_connections import AskedFree, tracked
 from tests.practice import BASE, SIGNING_KEY, PracticeKit, no_wait
+from tests.support import BOB
 from tests.test_checks_before_deploy import PlacesLab, places_lab, places_lab_on, ready
+from tests.test_deploys import given_up
 from tests.test_live_checks import FAST, Through
 
 pytestmark = pytest.mark.anyio
@@ -38,14 +42,19 @@ NEEDS = "Jira project MOCK now needs Component/s on new tickets."
 FITS = "New tickets in Jira project MOCK fit"
 
 
-def asked_of(lab: PlacesLab, kit: PracticeKit, jira: JiraRestAdapter | None = None) -> AskedFree:
+def asked_of(
+    lab: PlacesLab,
+    kit: PracticeKit,
+    jira: JiraRestAdapter | None = None,
+    limits: Limits = FAST,
+) -> AskedFree:
     """The live check as wiring builds it, asked of the practice Jira as the writer."""
 
     async def no_system_key() -> JiraAccount | None:
         return None
 
     writer = JiraAccount(PRACTICE, kit.jira if jira is None else jira)
-    live = LiveChecks(lab.lab.db, writer, no_system_key, None, limits=FAST, sleep=no_wait)
+    live = LiveChecks(lab.lab.db, writer, no_system_key, None, limits=limits, sleep=no_wait)
     asked = AskedFree(LiveWrites(live, "Task"))
     lab.places.writes = asked
     return asked
@@ -127,6 +136,72 @@ async def test_an_approver_s_yes_is_refused_while_a_write_doesn_t_fit_with_the_s
 
     kit.store.require_field("MOCK", "Task", "components", default=True)
     assert (await lab.approve(approval_id)).status_code == 201
+
+
+async def test_a_press_with_approval_off_while_a_request_waits_runs_the_write_lines(
+    places_lab: PlacesLab,
+):
+    """The press that replaces the Approver's yes. An Operator pressed and the write fit. While
+    the request waited, longer than a Fits reading is kept, Jira project MOCK began to need
+    Component/s, and an Approver turned approval off. Pressing again would withdraw the request
+    and go (`ends_at_a_press`), so it runs the checks a first press runs, and waits."""
+    lab = places_lab.lab
+    kit = PracticeKit(lab.db)
+    asked = asked_of(places_lab, kit, limits=replace(FAST, reuse=timedelta(0)))
+    view = await ready(lab)
+    pressed = await lab.deploy(view["drafted_id"], view["revision"])
+    assert pressed.status_code == 200, pressed.text
+    approval_id = pressed.json()["approval"]["approval_id"]
+    kit.store.require_field("MOCK", "Task", "components")
+    assert lab.switch is not None
+    await lab.switch.turn_off(BOB, confirmed=True)
+
+    with tracked():
+        waiting = await lab.mine(view["drafted_id"])
+        refused = await lab.deploy(view["drafted_id"], view["revision"])
+
+    assert written(waiting)[-1] == ("doesnt_fit", NEEDS)
+    assert (waiting["state"], waiting["can_deploy"], waiting["why_not_deploy"]) == (
+        "waiting",
+        False,
+        "Fix 1 check first",
+    )
+    assert (refused.status_code, refused.json()["detail"]) == (409, "Fix 1 check first")
+    assert (await deploy_of(places_lab, approval_id)).state == "waiting", "the request stays"
+    assert asked.asked[-1] == [lab_line(kit)]
+
+    kit.store.require_field("MOCK", "Task", "components", default=True)
+    went = await lab.deploy(view["drafted_id"], view["revision"])
+    assert went.status_code == 200, went.text
+    assert (await deploy_of(places_lab, approval_id)).state == "withdrawn"
+
+
+async def test_a_press_that_tries_a_stuck_deploy_again_runs_the_write_lines(
+    places_lab: PlacesLab,
+):
+    """A press tries a deploy whose step gave up again, and that can put the version live, so
+    it runs the checks a first press runs."""
+    lab = places_lab.lab
+    kit = PracticeKit(lab.db)
+    asked_of(places_lab, kit, limits=replace(FAST, reuse=timedelta(0)))
+    assert lab.switch is not None
+    await lab.switch.turn_off(BOB, confirmed=True)
+    view = await ready(lab)
+    lab.n8n.down = True
+    pressed = await lab.deploy(view["drafted_id"], view["revision"])
+    assert pressed.status_code == 200, pressed.text
+    await given_up(lab, lab.db)
+    lab.n8n.down = False
+    kit.store.require_field("MOCK", "Task", "components")
+
+    with tracked():
+        stuck = await lab.mine(view["drafted_id"])
+        refused = await lab.deploy(view["drafted_id"], view["revision"])
+
+    assert (stuck["state"], stuck["deploy"]["stuck"]) == ("deploying", True)
+    assert written(stuck)[-1] == ("doesnt_fit", NEEDS)
+    assert (stuck["can_deploy"], stuck["why_not_deploy"]) == (False, "Fix 1 check first")
+    assert (refused.status_code, refused.json()["detail"]) == (409, "Fix 1 check first")
 
 
 def lab_line(kit: PracticeKit) -> dict[str, Any]:

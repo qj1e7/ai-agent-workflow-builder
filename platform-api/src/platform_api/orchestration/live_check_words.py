@@ -43,6 +43,9 @@ OTHER_SYSTEM: Final = (
     "Not checked. Only Jira and Confluence are checked, and “{block}” may write to {system}."
 )
 NAMED_BY_TITLE: Final = "Not checked. “{block}” names its Confluence page by its title."
+NO_PROJECT_NAMED: Final = (
+    "Not checked. “{block}” names no Jira project for the tickets it proposes."
+)
 OLD_JIRA: Final = (
     "Not checked. This Jira is older than 8.4, so it can’t say what a new ticket needs."
 )
