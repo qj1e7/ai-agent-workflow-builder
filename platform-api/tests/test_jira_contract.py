@@ -28,17 +28,22 @@ from platform_api.orchestration.jira import (
     CLAIM_LEASE,
     CONNECTOR_DEADLINE,
     PRACTICE_SITE,
+    CreateMeta,
     IssueSearch,
     JiraFlavor,
     JiraIssue,
     JiraRefused,
     JiraUnavailable,
     JiraWriteConnector,
+    MetaForbidden,
+    MetaNoAnswer,
+    MetaNotOffered,
+    MetaRefused,
     NewIssue,
     jira_site,
     write_label,
 )
-from platform_api.orchestration.jira_rest import JiraAuth, JiraRestAdapter
+from platform_api.orchestration.jira_rest import META_CALL_SECONDS, JiraAuth, JiraRestAdapter
 from platform_api.orchestration.write_actions import (
     CONNECTOR_TIMEOUT,
     Site,
@@ -587,3 +592,121 @@ async def test_done_since_means_the_same_moment_in_jiras_own_time_zone(target: T
     assert (await target.jira.search(IssueSearch(project, (word,), done_since=later))).issues == []
     found = (await target.jira.search(IssueSearch(project, (word,), done_since=earlier))).issues
     assert [i.key for i in found] == [key]
+
+
+# Create metadata (ADR 0067): what the live check reads. Every test reads only.
+
+SENT = ("project", "summary", "issuetype", "description", "labels")
+"""The fields our Make the approved changes block sends with a new ticket."""
+
+
+async def task_meta(target: Target) -> CreateMeta:
+    meta = await target.jira.create_metadata(target.project, "Task")
+    assert isinstance(meta, CreateMeta), meta
+    return meta
+
+
+async def test_create_metadata_names_the_issue_type_and_every_field_our_block_sends(
+    target: Target,
+):
+    meta = await task_meta(target)
+    assert meta.issue_type is not None and meta.issue_type.name == "Task"
+    assert meta.issue_type in meta.issue_types
+    fields = {field.field_id: field for field in meta.fields}
+    assert set(SENT) <= set(fields)
+    assert (fields["summary"].required, fields["summary"].has_default) == (True, False)
+    assert fields["summary"].system == "summary"
+    for each in meta.fields:
+        assert each.field_id and each.name
+        assert isinstance(each.required, bool) and isinstance(each.has_default, bool)
+
+
+async def test_create_metadata_by_the_issue_types_id_is_the_same_as_by_its_name(target: Target):
+    meta = await task_meta(target)
+    assert meta.issue_type is not None
+    by_id = await target.jira.create_metadata(target.project, meta.issue_type.id, by="id")
+    assert by_id == meta
+
+
+async def test_a_required_reporter_is_filled_by_jira_so_a_create_without_it_is_made(
+    target: Target,
+):
+    reporter = next((f for f in (await task_meta(target)).fields if f.field_id == "reporter"), None)
+    assert reporter is None or reporter.system == "reporter"
+    key = await made(target, f"Made without a reporter {marker()}")
+    assert key.startswith(f"{target.project}-")
+
+
+async def test_an_issue_type_the_project_lacks_is_named_missing(target: Target):
+    meta = await target.jira.create_metadata(target.project, f"No such type {marker()}")
+    assert isinstance(meta, CreateMeta)
+    assert (meta.issue_type, meta.fields) == (None, ())
+    assert meta.issue_types
+
+
+async def test_a_project_that_does_not_exist_is_never_taken_to_fit(target: Target):
+    if target.practice is not None:
+        target.practice.drop_project("ZZWABNONE")
+    meta = await target.jira.create_metadata("ZZWABNONE", "Task")
+    assert not (isinstance(meta, CreateMeta) and meta.issue_type is not None), meta
+
+
+async def test_a_refused_key_is_key_refused_at_once(target: Target):
+    email = os.environ.get("JIRA_CONTRACT_EMAIL") or PRACTICE_EMAIL
+    jira = target.adapter(JiraAuth.of(target.flavor, f"wrong-{marker()}", email))
+    assert await jira.create_metadata(target.project, "Task") == MetaRefused()
+    assert target.waits.seconds == []
+
+
+async def test_create_metadata_reads_every_page(target: Target):
+    practice = target.needs_practice()
+    whole = await task_meta(target)
+    practice.createmeta_page_limit = 3
+    practice.calls.clear()
+    assert await task_meta(target) == whole
+    assert len(practice.calls) == -(-len(whole.issue_types) // 3) + -(-len(whole.fields) // 3)
+
+
+async def test_a_busy_jira_is_no_answer_at_once_whatever_its_retry_after(target: Target):
+    practice = target.needs_practice()
+    practice.fail_next(429, retry_after=30)
+    assert await target.jira.create_metadata(target.project, "Task") == MetaNoAnswer("busy", 429)
+    assert target.waits.seconds == []
+
+
+async def test_a_jira_that_is_down_is_no_answer_after_one_try(target: Target):
+    practice = target.needs_practice()
+    practice.fail_next(503, times=3)
+    assert await target.jira.create_metadata(target.project, "Task") == MetaNoAnswer("down", 503)
+    assert [practice.take_failure() is not None for _ in range(3)] == [True, True, False]
+    assert target.waits.seconds == []
+
+
+async def test_a_forbidden_create_check_is_forbidden(target: Target):
+    practice = target.needs_practice()
+    practice.fail_next(403)
+    assert await target.jira.create_metadata(target.project, "Task") == MetaForbidden()
+
+
+async def test_a_data_center_older_than_8_4_is_not_offered(target: Target):
+    practice = target.needs_practice()
+    if target.flavor != "datacenter":
+        pytest.skip("only Data Center below 8.4 lacks the call")
+    practice.server_version = "8.3.5"
+    assert await target.jira.create_metadata(target.project, "Task") == MetaNotOffered("8.3.5")
+
+
+async def test_a_create_check_that_never_answers_ends_in_its_own_time():
+    async def hang(request: httpx.Request) -> httpx.Response:
+        await asyncio.sleep(3600)
+        return httpx.Response(200)
+
+    async with httpx.AsyncClient(transport=httpx.MockTransport(hang)) as client:
+        jira = JiraRestAdapter(PRACTICE_BASE, "cloud", JiraAuth.bearer("t"), client)
+        started = asyncio.get_running_loop().time()
+        result = await asyncio.wait_for(
+            jira.create_metadata("MOCK", "Task", timeout=0.2), TIME_LIMIT
+        )
+    assert result == MetaNoAnswer("timeout")
+    assert asyncio.get_running_loop().time() - started < 2
+    assert META_CALL_SECONDS == 3.0

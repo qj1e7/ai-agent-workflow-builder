@@ -531,9 +531,10 @@ def test_the_watchlist_sends_the_tag_pattern_the_agent_api_was_recorded_with():
 
 
 def test_every_fixture_file_has_a_parser():
-    # jira/ holds Jira's own answers, not ours. test_jira_fixtures.py reads each of them.
+    # jira/ and jira-createmeta/ hold Jira's own answers, not ours. test_jira_fixtures.py and
+    # test_practice_jira_createmeta.py read each of them.
     files = [p.relative_to(FIXTURES) for p in FIXTURES.rglob("*.json")]
-    on_disk = {p.as_posix() for p in files if p.parts[0] != "jira"}
+    on_disk = {p.as_posix() for p in files if p.parts[0] not in {"jira", "jira-createmeta"}}
     assert on_disk == set(PARSERS)
 
 

@@ -49,8 +49,9 @@ The repository secrets `JIRA_URL`, `JIRA_USER` and `JIRA_API_TOKEN` hold a Jira 
 1. In GitHub, open Actions, then `record-jira-createmeta`, then Run workflow. Or run `gh workflow run record-jira-createmeta.yml -f project=SCRUM`.
 2. Give the project's key (default `SCRUM`) and, if you want only some, the issue type names, comma separated.
 3. When it passes, download the `jira-createmeta-cloud` artifact. GitHub keeps it for 7 days.
-4. Read every file before you use it. Then copy the files of its `cloud/` folder into `contracts/fixtures/jira-createmeta/cloud/` and set nothing else by hand.
-5. Note below where and when the sample was recorded.
+4. Read every file before you use it. Then copy the files of its `cloud/` folder into `contracts/fixtures/jira-createmeta/cloud/` and into the practice Jira's copy, `platform-api/src/platform_api/practice_jira/createmeta_samples/cloud/`. platform-api's image has no `contracts/` folder, so the practice Jira carries its own copy, and `tests/test_practice_jira_createmeta.py` fails when the two differ. Set nothing else by hand.
+5. Run the Jira contract tests and the practice Jira's tests. A recorded sample may show a shape the docs didn't, such as another paging envelope or how the reporter is marked. Fix the adapter or the practice Jira, not the sample.
+6. Note below where and when the sample was recorded, and change `source` in its `sample.json` only if the script didn't.
 
 The job has `contents: read` only. It doesn't commit or push. The repository is public, so anyone who can see its Actions can download the artifact: that is why only scrubbed samples are kept.
 
@@ -70,7 +71,17 @@ Then check and copy `datacenter/` the same way. On a Jira older than 8.4 the cre
 
 ## Samples on record
 
-| Flavor | Source | Recorded on | Where |
+Until a site is recorded, both flavors hold samples shaped from Atlassian's public documentation, marked `"source": "from docs"` in their `sample.json`. They were made by running the documented shapes through the same scrub, so a recorded sample replaces them file for file. Every value in them is made up or a Jira default, such as issue type ids, field names and which fields are required.
+
+| Flavor | Source | Recorded on | Where it came from |
 |---|---|---|---|
-| Cloud | none yet | | |
-| Data Center | none yet | | |
+| Cloud | from docs | | Jira Cloud REST v3 OpenAPI document (`swagger-v3.v3.json`), the operations "Get create metadata issue types for a project" and "Get create field metadata for a project and issue type id": the envelope `issueTypes` or `fields` with `startAt`, `maxResults` and `total`, and the fields' keys. |
+| Data Center | from docs | | Jira Data Center REST v2 reference for 8.4 and 9.12, `GET /issue/createmeta/{projectIdOrKey}/issuetypes` and `.../{issueTypeId}`, and the Data Center OpenAPI document (`jira_software_dc_10001_swagger.v3.json`) for the fields' keys. |
+
+What the docs don't settle, and the samples guess:
+
+- **Data Center's paging envelope.** The 9.12 reference names `start`, `size`, `last` and `values`. Answers that Jira users have posted show `startAt`, `maxResults`, `total`, `isLast` and `values`, and the samples follow those. The practice Jira and the adapter read either.
+- **An unknown project.** Data Center's reference says 400 for a project that doesn't exist or can't be seen (`unknown-project.400.json`). Cloud's names no answer, and the sample guesses 404 (`unknown-project.404.json`).
+- **An account that may only browse.** Data Center's reference says no data is returned without permission to create issues. Both samples guess an empty page with status 200 (`browse-only-issuetypes.200.json`, `browse-only-fields.200.json`). The recorder can't record these, as the job has one account, so they stay from docs until a second account records them by hand.
+- **The reporter.** The Cloud sample marks it required with a default. The Data Center sample marks it required with no default, the harder case: Jira fills it with the account making the ticket, so the live check must not count it as missing.
+- **The server version.** `serverinfo.200.json` says 9.12.0, a made-up but real Data Center version.

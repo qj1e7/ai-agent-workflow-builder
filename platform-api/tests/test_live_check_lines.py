@@ -1,0 +1,267 @@
+"""A version's write lines, read from its n8n document (ADR 0067, section 2).
+
+Each write a live workflow makes is one line: our Make the approved changes block's new Jira
+ticket, n8n's own Jira block's new ticket, and n8n's Confluence block's page update or new page.
+Every other write says Not checked, as does a part set while the run runs."""
+
+from typing import Any
+
+from platform_api.orchestration.live_check_lines import (
+    ANY_CUSTOM_FIELD,
+    ConfluencePage,
+    ConfluenceSpace,
+    JiraNewTicket,
+    NotCheckedLine,
+    write_lines,
+)
+
+JIRA = "n8n-nodes-base.jira"
+CONFLUENCE = "n8n-nodes-base.confluence"
+PROPOSE = "CUSTOM.wabProposeChange"
+MAKE = "CUSTOM.wabMakeApprovedChanges"
+
+
+def block(name: str, type_: str, version: float = 1, **parameters: Any) -> dict[str, Any]:
+    return {
+        "name": name,
+        "type": type_,
+        "typeVersion": version,
+        "parameters": parameters,
+        "position": [0, 0],
+    }
+
+
+def document(*blocks: dict[str, Any]) -> dict[str, Any]:
+    return {"nodes": list(blocks), "connections": {}}
+
+
+def locator(value: str, mode: str = "list") -> dict[str, Any]:
+    return {"__rl": True, "mode": mode, "value": value}
+
+
+def propose(name: str = "Propose", **parameters: Any) -> dict[str, Any]:
+    given = {"action": "jira.create_ticket", "place": "SUP", "title": "Upgrade", **parameters}
+    return block(name, PROPOSE, **given)
+
+
+def jira_create(name: str = "Create ticket", **parameters: Any) -> dict[str, Any]:
+    given = {
+        "project": locator("10000"),
+        "issueType": locator("10001"),
+        "summary": "Upgrade",
+        **parameters,
+    }
+    return block(name, JIRA, **given)
+
+
+def test_our_block_writes_a_ticket_as_the_writer_with_the_issue_type_by_its_name():
+    lines = write_lines(document(propose(body="Release notes."), block("Make", MAKE)), "Task")
+    assert lines == (
+        JiraNewTicket(
+            blocks=("Propose",),
+            asks_as="writer",
+            project="SUP",
+            issue_type="Task",
+            by="name",
+            sends=frozenset({"project", "issuetype", "summary", "labels", "description"}),
+        ),
+    )
+
+
+def test_our_block_sends_a_description_only_when_its_details_are_set():
+    (line,) = write_lines(document(propose(body=""), block("Make", MAKE)), "Story")
+    assert isinstance(line, JiraNewTicket)
+    assert line.issue_type == "Story"
+    assert line.sends == frozenset({"project", "issuetype", "summary", "labels"})
+
+
+def test_our_block_with_details_set_while_the_run_runs_leaves_that_part_not_checked():
+    (line,) = write_lines(document(propose(body="={{ $json.notes }}"), block("Make", MAKE)), "Task")
+    assert isinstance(line, JiraNewTicket)
+    assert "description" not in line.sends
+    assert line.maybe == frozenset({"description"})
+    assert line.not_checked == ("Description, set while the run runs",)
+
+
+def test_a_proposal_nobody_makes_and_a_turned_off_block_write_nothing():
+    assert write_lines(document(propose()), "Task") == ()
+    off = {**propose(), "disabled": True}
+    assert write_lines(document(off, block("Make", MAKE)), "Task") == ()
+    make_off = {**block("Make", MAKE), "disabled": True}
+    assert write_lines(document(propose(), make_off), "Task") == ()
+
+
+def test_our_block_whose_project_is_set_while_the_run_runs_is_not_checked():
+    lines = write_lines(
+        document(propose(place="={{ $json.project }}"), block("Make", MAKE)), "Task"
+    )
+    assert lines == (
+        NotCheckedLine(
+            blocks=("Propose",),
+            system="Jira",
+            words="Not checked. “Propose” sets its Jira project while the run runs.",
+        ),
+    )
+
+
+def test_two_proposals_of_the_same_ticket_are_one_line():
+    lines = write_lines(
+        document(propose("One", body="a"), propose("Two", body="b"), block("Make", MAKE)), "Task"
+    )
+    assert [line.blocks for line in lines] == [("One", "Two")]
+
+
+def test_n8ns_jira_block_maps_its_settings_to_jiras_field_ids_and_asks_with_the_system_key():
+    extra = {
+        "assignee": locator("abc"),
+        "description": "Notes",
+        "componentIds": ["10500"],
+        "customFieldsUi": {
+            "customFieldsValues": [{"fieldId": locator("customfield_10035"), "fieldValue": "x"}]
+        },
+        "labels": ["wab"],
+        "parentIssueKey": "SUP-1",
+        "priority": locator("3"),
+        "reporter": locator("abc"),
+        "updateHistory": True,
+    }
+    (line,) = write_lines(document(jira_create(additionalFields=extra)), "Task")
+    assert line == JiraNewTicket(
+        blocks=("Create ticket",),
+        asks_as="system_key",
+        project="10000",
+        issue_type="10001",
+        by="id",
+        sends=frozenset(
+            {
+                "project",
+                "issuetype",
+                "summary",
+                "assignee",
+                "description",
+                "components",
+                "customfield_10035",
+                "labels",
+                "parent",
+                "priority",
+                "reporter",
+            }
+        ),
+    )
+
+
+def test_n8ns_jira_block_left_at_its_defaults_creates_a_ticket():
+    plain = block("Create", JIRA, project=locator("10000", "id"), issueType="10001")
+    (line,) = write_lines(document(plain), "Task")
+    assert isinstance(line, JiraNewTicket)
+    assert (line.project, line.issue_type) == ("10000", "10001")
+    server = jira_create(additionalFields={"serverLabels": ["wab"]})
+    (labelled,) = write_lines(document(server), "Task")
+    assert isinstance(labelled, JiraNewTicket) and "labels" in labelled.sends
+
+
+def test_adr_test_5_a_project_set_while_the_run_runs_and_a_comment_are_not_checked():
+    """ADR 0067, test 5, the line half: both lines say Not checked."""
+    picked = jira_create("Pick", project=locator("={{ $json.project }}"))
+    typed = jira_create("Type", issueType=locator("={{ $json.type }}"))
+    comment = block("Comment", JIRA, resource="issueComment", operation="add", issueKey="SUP-1")
+    lines = write_lines(document(picked, typed, comment), "Task")
+    assert lines == (
+        NotCheckedLine(
+            ("Pick",), "Jira", "Not checked. “Pick” sets its Jira project while the run runs."
+        ),
+        NotCheckedLine(
+            ("Type",), "Jira", "Not checked. “Type” sets its issue type while the run runs."
+        ),
+        NotCheckedLine(
+            ("Comment",),
+            "Jira",
+            "Not checked. Only a new Jira ticket is checked, and “Comment” makes another change "
+            "in Jira.",
+        ),
+    )
+
+
+def test_a_custom_field_picked_while_the_run_runs_leaves_only_that_part_not_checked():
+    picked = {"customFieldsValues": [{"fieldId": locator("={{ $json.f }}"), "fieldValue": "x"}]}
+    (line,) = write_lines(document(jira_create(additionalFields={"customFieldsUi": picked})), "T")
+    assert isinstance(line, JiraNewTicket)
+    assert line.maybe == frozenset({ANY_CUSTOM_FIELD})
+    assert line.not_checked == ("a custom field, set while the run runs",)
+
+
+def test_reads_and_notices_make_no_line():
+    lines = write_lines(
+        document(
+            block("Get", JIRA, operation="get", issueKey="SUP-1"),
+            block("Read", "CUSTOM.wabRead", source="jira_tickets", place="SUP"),
+            block("Tell", "CUSTOM.wabTell"),
+            block("Page", CONFLUENCE, operation="get", page=locator("123")),
+        ),
+        "Task",
+    )
+    assert lines == ()
+
+
+def test_confluence_page_updates_name_the_page_and_a_new_page_names_its_space():
+    lines = write_lines(
+        document(
+            block("Update", CONFLUENCE, operation="update", page=locator("123", "id")),
+            block("Append", CONFLUENCE, operation="append", page=locator("456")),
+            block(
+                "By link",
+                CONFLUENCE,
+                operation="update",
+                page=locator("https://x.atlassian.net/wiki/spaces/D/pages/789/Plan", "url"),
+            ),
+            block("New", CONFLUENCE, space=locator("98432", "id")),
+        ),
+        "Task",
+    )
+    assert lines == (
+        ConfluencePage(("Update",), "123"),
+        ConfluencePage(("Append",), "456"),
+        ConfluencePage(("By link",), "789"),
+        ConfluenceSpace(("New",), "98432"),
+    )
+
+
+def test_confluence_pages_that_cant_be_named_and_other_changes_are_not_checked():
+    lines = write_lines(
+        document(
+            block("Picked", CONFLUENCE, operation="update", page=locator("={{ $json.id }}")),
+            block("Titled", CONFLUENCE, operation="update", page=locator("Plan", "title")),
+            block("Gone", CONFLUENCE, operation="delete", page=locator("123")),
+        ),
+        "Task",
+    )
+    assert [(line.blocks, line.words) for line in lines if isinstance(line, NotCheckedLine)] == [
+        (("Picked",), "Not checked. “Picked” sets its Confluence page while the run runs."),
+        (("Titled",), "Not checked. “Titled” names its Confluence page by its title."),
+        (
+            ("Gone",),
+            "Not checked. Only a page update or a new page is checked, and “Gone” makes another "
+            "change in Confluence.",
+        ),
+    ]
+
+
+def test_every_other_system_says_not_checked():
+    lines = write_lines(
+        document(
+            block("Issue", "n8n-nodes-base.github", operation="create", resource="issue"),
+            block("Ticket", "n8n-nodes-base.serviceNow", resource="incident", operation="create"),
+            block("Call", "n8n-nodes-base.httpRequest", 4.2, method="POST", url="https://x.io"),
+            block("Fetch", "n8n-nodes-base.httpRequest", 4.2, url="https://x.io"),
+        ),
+        "Task",
+    )
+    assert [(line.blocks, line.system) for line in lines] == [
+        (("Issue",), "GitHub"),
+        (("Ticket",), "ServiceNow"),
+        (("Call",), "the address it calls"),
+    ]
+    assert [line.words for line in lines if isinstance(line, NotCheckedLine)][0] == (
+        "Not checked. Only Jira and Confluence are checked, and “Issue” may write to GitHub."
+    )
+    assert all(isinstance(line, NotCheckedLine) for line in lines)
