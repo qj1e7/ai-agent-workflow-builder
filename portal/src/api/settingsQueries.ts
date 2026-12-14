@@ -14,13 +14,14 @@ const settingsKeys = {
   teamDefaults: (user: string) => ['team-defaults', user] as const,
 }
 
-export function usePeopleList(options?: { readonly staleTime?: number }) {
+export function usePeopleList(options?: { readonly staleTime?: number; readonly enabled?: boolean }) {
   const client = useApiClient()
   const user = useCacheScope()
   return useQuery({
     queryKey: settingsKeys.people(user),
     queryFn: async () => unwrap(await client.GET('/api/v1/people')).people,
     staleTime: options?.staleTime ?? 0,
+    enabled: options?.enabled ?? true,
   })
 }
 

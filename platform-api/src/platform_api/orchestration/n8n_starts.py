@@ -7,7 +7,8 @@ to n8n's run of the draft as the trigger's output, so the draft runs without bei
 first block's call links the execution to the run by that nonce (2.3), never by the start alone,
 or, when no block of ours calls, the sweep finds it by that nonce in n8n's own record. Before a
 start goes to the trigger, the version n8n runs live gets the check that first call makes, and
-none goes again while n8n holds an execution of the run's earlier start.
+none goes again while n8n holds an execution of the run's earlier start. Then the live check
+asks the real systems whether the version's writes still fit (ADR 0067, section 5).
 """
 
 import logging
@@ -20,6 +21,7 @@ import httpx
 from platform_api.db import Database
 from platform_api.monitoring import CannotRetry
 from platform_api.orchestration.dispatch import DispatchFailure, DispatchRefused
+from platform_api.orchestration.live_check_run_start import RunStartChecks, StartChecked
 from platform_api.orchestration.n8n import (
     DRAFT_RUN,
     N8nApi,
@@ -135,8 +137,9 @@ class RunStarts(Protocol):
     ) -> N8nExecutionId | None:
         """The execution of a test run, which n8n names at once. None for a start sent to the
         trigger, whose execution the first block's call names, or the sweep finds. Raises
-        DispatchFailure when n8n did not take it, to be tried again with a new nonce, and
-        StoppedByTheCheck, sending nothing, when the version n8n runs live may not run."""
+        DispatchFailure when n8n did not take it, to be tried again with a new nonce,
+        StoppedByTheCheck, sending nothing, when the version n8n runs live may not run, and
+        StoppedByTheLiveCheck, sending nothing, when its writes don't pass the live check."""
         ...
 
     async def retry(self, execution_id: N8nExecutionId, workflow_id: str) -> RetryRefused | None:
@@ -154,6 +157,22 @@ class RunStarts(Protocol):
 class StoppedByTheCheck(DispatchRefused):
     """The version n8n runs live may not run, by the check a run's first call makes, so its start
     is never sent and the run stops as that call would stop it."""
+
+
+class StoppedByTheLiveCheck(DispatchRefused):
+    """A write of the version n8n runs live doesn't fit the real system now, its key was refused,
+    or the system didn't answer, by the live check a run's first call makes (ADR 0067, section
+    5). The start is never sent, and the run stops with the check's words."""
+
+    def __init__(self, checked: StartChecked, live: RunStartChecks) -> None:
+        assert checked.stop is not None
+        super().__init__(checked.stop.words)
+        self.checked = checked
+        self._live = live
+
+    async def name_the_run(self, run_id: RunId) -> None:
+        """Names the stopped run on its deploy record, once it is stopped."""
+        await self._live.stopped(self.checked.record, run_id)
 
 
 class VersionCheck(Protocol):
@@ -180,10 +199,16 @@ class N8nStarts:
         self._secret = start_secret
         self._client = client
         self._versions: VersionCheck | None = None
+        self._live: RunStartChecks | None = None
 
     def check_versions_with(self, versions: VersionCheck) -> None:
         """The use case builder's side, bound once it is built (wiring.py)."""
         self._versions = versions
+
+    def check_writes_with(self, live: RunStartChecks) -> None:
+        """The live check (ADR 0067, section 5), bound once the deploy records are built
+        (wiring.py). Without it, no start asks."""
+        self._live = live
 
     async def start(
         self, run_id: RunId, target: N8nTarget, kind: StartKind
@@ -236,9 +261,11 @@ class N8nStarts:
         return False
 
     async def _check_live(self, workflow_id: str) -> None:
-        """The check a run's first call makes, on the version n8n runs live and the settings it
+        """The checks a run's first call makes, on the version n8n runs live and the settings it
         runs it with, made before the start is sent. Start from the Portal calls nothing, so a
-        version whose start leads to no block of ours would otherwise run unchecked (P1)."""
+        version whose start leads to no block of ours would otherwise run unchecked (P1). The
+        version check first, then the live check of the writes of the record that makes it
+        deployed, asked with no database connection held."""
         if self._versions is None:
             raise DispatchFailure("the platform can’t check yet which version n8n runs")
         try:
@@ -255,6 +282,11 @@ class N8nStarts:
         version = await self._versions.version(workflow_id, live.active_version_id, ran_with)
         if (problem := version_problem(counted_for(version, test=False))) is not None:
             raise StoppedByTheCheck(problem.detail)
+        deployed = None if version is None else version.deployed
+        if self._live is not None and deployed is not None:
+            checked = await self._live.check(deployed.record)
+            if checked.stop is not None:
+                raise StoppedByTheLiveCheck(checked, self._live)
 
     async def _run_draft(self, run_id: RunId, target: N8nTarget) -> N8nExecutionId:
         """The draft runs by hand, with the start item as the trigger's output (P7 Q3). It needs

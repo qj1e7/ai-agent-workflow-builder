@@ -1,11 +1,14 @@
 import type { ReactNode } from 'react'
+import { useActAs } from '../api/context'
+import { rolesLabel } from '../api/labels'
 import { canChangeSettings } from '../api/me'
 import { ME_REFRESH_MS, useMe } from '../api/queries'
 import { useApprovalSwitchReady } from '../api/settingsQueries'
 import type { ApprovalSwitchChange } from '../api/types'
 import { runWhen } from '../screens/workflows/times'
-import { IconAlert } from '../ui/icons'
+import { IconAlert, IconInfo } from '../ui/icons'
 import { Link } from '../ui/Link'
+import { useNavigate } from 'react-router'
 import styles from './ApprovalBanner.module.css'
 
 /** Who asked to turn approval off, who confirmed it and when, while it is off and the switch is built. The registry is asked only while approval is off. */
@@ -46,13 +49,44 @@ export function ApprovalBanner({ now }: { now: Date }) {
 }
 
 /**
+ * While an Admin acts as someone, a line on every screen says so, above the approval line. Back to me ends it and goes Home, as
+ * the person menu does.
+ */
+export function ActingBanner() {
+  const me = useMe(true, ME_REFRESH_MS).data
+  const act = useActAs()
+  const navigate = useNavigate()
+  if (!me?.real_person) return null
+  return (
+    <p className={styles['banner']} role="status" data-acting="">
+      <IconInfo size={15} />
+      <span>
+        <b>Acting as {me.display}, {rolesLabel(me.roles) || 'No role'}.</b> What you do is recorded as {me.display}, with your name beside it.
+      </span>
+      <button
+        type="button"
+        className={styles['go']}
+        onClick={() => {
+          act.choose(null)
+          void navigate('/')
+        }}
+      >
+        Back to me
+      </button>
+    </p>
+  )
+}
+
+/**
  * The column beside the rail: the banner above the page, outside `main`, so a page's one primary button is still counted in `main`
  * alone. While the banner is hidden the column draws no box, so every page lays out as it did before the banner.
  */
 export function ApprovalColumn({ now, children }: { now: Date; children: ReactNode }) {
-  const shown = useApprovalOff() !== null
+  const acting = useMe(true, ME_REFRESH_MS).data?.real_person != null
+  const shown = useApprovalOff() !== null || acting
   return (
     <div className={shown ? styles['column'] : styles['bare']}>
+      <ActingBanner />
       <ApprovalBanner now={now} />
       {children}
     </div>

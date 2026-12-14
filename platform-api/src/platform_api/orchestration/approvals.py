@@ -187,6 +187,10 @@ class Refusal(Enum):
     DECIDED_EARLIER_STEP = "decided_earlier_step"
     NOT_ELIGIBLE = "not_eligible"
     STALE_DIGEST = "stale_digest"
+    LIVE_CHECK = "live_check"
+    """The gate's rules never give it. The live check at an Approver's yes does, when a write of
+    the waiting run no longer fits, its system didn't answer or refused the key, or the check
+    couldn't finish (ADR 0067, section 6). The refusal carries the words that say which."""
 
 
 @dataclass(frozen=True)

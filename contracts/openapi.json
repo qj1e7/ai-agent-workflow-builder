@@ -241,6 +241,8 @@
             "fix_tried": "#/components/schemas/FixTried",
             "key_renewed": "#/components/schemas/KeyRenewed",
             "leg_dispatched": "#/components/schemas/LegDispatched",
+            "live_check_asked": "#/components/schemas/LiveCheckAsked",
+            "live_check_stopped": "#/components/schemas/LiveCheckStopped",
             "read": "#/components/schemas/Read",
             "run_created": "#/components/schemas/RunCreated",
             "run_expired": "#/components/schemas/RunExpired",
@@ -333,6 +335,12 @@
           },
           {
             "$ref": "#/components/schemas/KeyRenewed"
+          },
+          {
+            "$ref": "#/components/schemas/LiveCheckAsked"
+          },
+          {
+            "$ref": "#/components/schemas/LiveCheckStopped"
           },
           {
             "$ref": "#/components/schemas/RunSkipped"
@@ -8669,7 +8677,8 @@
           "SafetyDenied",
           "UnboundIntent",
           "OutOfOrderStep",
-          "StoppedByUpdate"
+          "StoppedByUpdate",
+          "LiveCheck"
         ],
         "type": "string"
       },
@@ -11813,6 +11822,70 @@
         ],
         "type": "string"
       },
+      "LiveCheckAsked": {
+        "additionalProperties": false,
+        "description": "The live check at the run's start asked the systems its writes go to (ADR 0067).",
+        "properties": {
+          "actor": {
+            "$ref": "#/components/schemas/Actor"
+          },
+          "data": {
+            "$ref": "#/components/schemas/LiveCheckAskedData"
+          },
+          "kind": {
+            "const": "live_check_asked",
+            "default": "live_check_asked",
+            "title": "Kind",
+            "type": "string"
+          },
+          "run_id": {
+            "title": "Run Id",
+            "type": "string"
+          },
+          "seq": {
+            "minimum": 1.0,
+            "title": "Seq",
+            "type": "integer"
+          },
+          "summary": {
+            "title": "Summary",
+            "type": "string"
+          },
+          "ts": {
+            "format": "date-time",
+            "title": "Ts",
+            "type": "string"
+          }
+        },
+        "required": [
+          "run_id",
+          "seq",
+          "ts",
+          "actor",
+          "summary",
+          "data"
+        ],
+        "title": "LiveCheckAsked",
+        "type": "object"
+      },
+      "LiveCheckAskedData": {
+        "additionalProperties": false,
+        "properties": {
+          "systems": {
+            "description": "The systems the live check asked at the run's start, such as Jira, as the account that makes each write (ADR 0067, section 5).",
+            "items": {
+              "type": "string"
+            },
+            "title": "Systems",
+            "type": "array"
+          }
+        },
+        "required": [
+          "systems"
+        ],
+        "title": "LiveCheckAskedData",
+        "type": "object"
+      },
       "LiveCheckFixBy": {
         "enum": [
           "jira_admin",
@@ -11849,6 +11922,88 @@
           "run_stopped"
         ],
         "title": "LiveCheckItem",
+        "type": "object"
+      },
+      "LiveCheckStop": {
+        "enum": [
+          "doesnt_fit",
+          "key_refused",
+          "no_answer"
+        ],
+        "type": "string"
+      },
+      "LiveCheckStopped": {
+        "additionalProperties": false,
+        "description": "The live check stopped the run before any block of the workflow ran (ADR 0067).",
+        "properties": {
+          "actor": {
+            "$ref": "#/components/schemas/Actor"
+          },
+          "data": {
+            "$ref": "#/components/schemas/LiveCheckStoppedData"
+          },
+          "kind": {
+            "const": "live_check_stopped",
+            "default": "live_check_stopped",
+            "title": "Kind",
+            "type": "string"
+          },
+          "run_id": {
+            "title": "Run Id",
+            "type": "string"
+          },
+          "seq": {
+            "minimum": 1.0,
+            "title": "Seq",
+            "type": "integer"
+          },
+          "summary": {
+            "title": "Summary",
+            "type": "string"
+          },
+          "ts": {
+            "format": "date-time",
+            "title": "Ts",
+            "type": "string"
+          }
+        },
+        "required": [
+          "run_id",
+          "seq",
+          "ts",
+          "actor",
+          "summary",
+          "data"
+        ],
+        "title": "LiveCheckStopped",
+        "type": "object"
+      },
+      "LiveCheckStoppedData": {
+        "additionalProperties": false,
+        "properties": {
+          "fields": {
+            "description": "The required fields the write doesn't send, by the names Jira's create metadata gave them, each capped. Empty when the stop isn't about a field.",
+            "items": {
+              "type": "string"
+            },
+            "title": "Fields",
+            "type": "array"
+          },
+          "result": {
+            "$ref": "#/components/schemas/LiveCheckStop",
+            "description": "Why the live check stopped the run before any block of the workflow ran: a write that doesn't fit, a key the system refused, or a system that didn't answer."
+          },
+          "words": {
+            "description": "The check's own line, as the run's stop says it.",
+            "title": "Words",
+            "type": "string"
+          }
+        },
+        "required": [
+          "result",
+          "words"
+        ],
+        "title": "LiveCheckStoppedData",
         "type": "object"
       },
       "LiveCheckView": {
@@ -15948,7 +16103,8 @@
           "own_work",
           "decided_earlier_step",
           "not_eligible",
-          "stale_digest"
+          "stale_digest",
+          "live_check"
         ],
         "title": "Refusal",
         "type": "string"
@@ -16973,6 +17129,17 @@
             ],
             "description": "The block the run stopped at, by its name in n8n: the block whose call the platform refused, or the one n8n says failed. Null when no block is known, such as when n8n never took the start, and on runs from before.",
             "title": "Block"
+          },
+          "live_check": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/LiveCheckStop"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "What the live check found when it stopped the run (reason LiveCheck): a write that no longer fits, a key the system refused, or no answer. Null for any other stop, and on runs from before."
           },
           "message": {
             "title": "Message",
@@ -18848,6 +19015,29 @@
           "advice": {
             "$ref": "#/components/schemas/Advice",
             "description": "The AI troubleshooter's reason and what to do."
+          },
+          "live_check_result": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/LiveCheckStop"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "What the check found when it stopped the run, so the lead is chosen from it and never from the words: a write that no longer fits, a key refused, or no answer (a check that couldn't finish is no answer). Null when the check didn't stop the run."
+          },
+          "live_check_words": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "When the live check stopped the run (reason LiveCheck), the check's own words for the stop, as the run page leads with them (ADR 0067). Else null.",
+            "title": "Live Check Words"
           },
           "reason": {
             "$ref": "#/components/schemas/FailureReason"
@@ -23935,11 +24125,19 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/ErrorBody"
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/RefusalOut"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ErrorBody"
+                    }
+                  ],
+                  "title": "Response 409 Decide Api V1 Approvals  Approval Id  Decisions Post"
                 }
               }
             },
-            "description": "Another Approver decided this step first"
+            "description": "Another Approver decided this step first, or the live check of the run's writes didn't pass, so nothing was approved and the request stays open (`live_check`, ADR 0067, section 6). Its message says why."
           },
           "422": {
             "content": {

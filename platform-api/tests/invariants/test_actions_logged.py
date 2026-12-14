@@ -365,6 +365,10 @@ ACTIONS: dict[str, ByPerson | ByThePlatform] = {
     "key_renewed": ByThePlatform(
         "a note at a run's first call of a renewal, which settings.systems logs with who made it"
     ),
+    "live_check_asked": ByThePlatform(
+        "the live check at a run's start, which only reads, as the account that makes the write"
+    ),
+    "live_check_stopped": ByThePlatform("the live check at a run's start"),
     "fix_handoff": ByThePlatform(FIX_AGENT),
     "fix_round": ByThePlatform(FIX_AGENT),
     "fix_proposed": ByThePlatform(FIX_AGENT),

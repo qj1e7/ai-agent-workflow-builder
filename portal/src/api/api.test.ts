@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { ApiError, createApiClient, unwrap } from './client'
 import { loadConfig, parseConfig, PortalConfigError } from './config'
-import { fetchEventPage, refusalOf } from './queries'
+import { fetchEventPage, isConflict, liveCheckRefusalOf, refusalOf } from './queries'
 import { authorizedFetch, createDevSession } from './session'
 
 const LIVE_DEV = { mode: 'live', signIn: { kind: 'dev' }, jiraBrowseUrl: null }
@@ -135,5 +135,14 @@ describe('the API client', () => {
     expect(error).toBeInstanceOf(ApiError)
     expect(refusalOf(error)?.refusal).toBe('own_work')
     expect((error as ApiError).message).toBe(message)
+  })
+
+  it('reads the live check’s own words from a 409, so a refused yes never says another Approver decided', () => {
+    const message = 'Jira project MOCK now needs Component/s on new tickets, so your yes wasn’t taken.'
+    expect(liveCheckRefusalOf(new ApiError(409, { refusal: 'live_check', message }))?.message).toBe(message)
+    const decidedFirst = new ApiError(409, { detail: 'decided' })
+    expect(liveCheckRefusalOf(decidedFirst)).toBeNull()
+    expect(isConflict(decidedFirst)).toBe(true)
+    expect(liveCheckRefusalOf(new ApiError(403, { refusal: 'live_check', message }))).toBeNull()
   })
 })

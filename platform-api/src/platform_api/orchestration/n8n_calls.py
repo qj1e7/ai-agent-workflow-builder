@@ -1097,6 +1097,10 @@ NO_EXECUTION = TryLater("n8n has no record of this execution yet.")
 ANOTHER_EXECUTION = Refused(409, "Another execution of this run is live.")
 CHANGED_CALL = Refused(409, "This block already called with other content in this execution.")
 BUSY = TryLater("Our platform is still answering this block.")
+STILL_CHECKING = TryLater("Our platform is still checking that this workflow’s writes fit.")
+"""A first call whose execution would run under a deploy record the live check didn't ask about
+before the call took its transaction, as when the record changed meanwhile. The call is asked
+again, and checks again first (ADR 0067, section 5)."""
 TEST_RUN_STOPS = Refused(409, TEST_PASSED)
 """A test run ends at Ask for a yes, with no exit taken (ENGINE-PLAN 2.3.3)."""
 NO_YES = Refused(403, "No approval for this run.")

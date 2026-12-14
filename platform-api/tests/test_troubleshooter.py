@@ -80,6 +80,10 @@ AGENTS_STOPPED = "The agents couldn’t finish this step."
 
 # Each stop as the platform writes it (orchestration's service.py and runs.py), with what the
 # person is told happened. That answer may hold only what the stop itself carries.
+LIVE_CHECK_STOPPED = (
+    "The live check stopped this try before any step ran, so it read and changed nothing."
+)
+
 STOPS: list[tuple[FailureStage, FailureReason, bool, str, str]] = [
     (
         "working",
@@ -277,6 +281,27 @@ STOPS: list[tuple[FailureStage, FailureReason, bool, str, str]] = [
         "not set.",
         "The run stopped before it asked for approval, because the platform can’t keep n8n’s "
         "resume address safe.",
+    ),
+    (
+        "working",
+        "LiveCheck",
+        True,
+        "Jira project MOCK now needs Component/s on new tickets.",
+        LIVE_CHECK_STOPPED,
+    ),
+    (
+        "pending",
+        "LiveCheck",
+        True,
+        "Jira didn’t answer, so nothing ran.",
+        LIVE_CHECK_STOPPED,
+    ),
+    (
+        "acting",
+        "LiveCheck",
+        True,
+        "Jira refused the key. Check it on Settings, Systems.",
+        LIVE_CHECK_STOPPED,
     ),
 ]
 
