@@ -7,6 +7,12 @@ its id, the number in its address, or a listed page (CONFLUENCE_PAGES) by its ti
 decides what Confluence lets it read. Only digits go into the address of a page that isn't
 listed. Confluence's REST API is the same on Atlassian Cloud and Data Center under the wiki's own
 address.
+
+For the live check (ADR 0067), it also asks whether a page a block updates still exists and the
+key may update it, and whether a space a block adds pages to still exists. Atlassian Cloud answers
+through REST v2 and Data Center through REST v1, and the settings say which: an email means Cloud.
+Those calls are the check's own: one try, no wait, a time limit, and a typed answer that keeps none
+of Confluence's words.
 """
 
 import asyncio
@@ -55,6 +61,65 @@ PAGE_ID: Final = re.compile(r"[0-9]{1,20}")
 LISTED: Final = 50
 """The most pages a pick list reads, those changed last first."""
 LIST_QUERY: Final = "type = page order by lastmodified desc"
+
+
+CHECK_SECONDS: Final = 3.0
+"""The longest one live check call may take (ADR 0067)."""
+
+
+@dataclass(frozen=True)
+class PageFound:
+    """The page exists for the key, which may update it or not."""
+
+    may_update: bool
+
+
+@dataclass(frozen=True)
+class SpaceFound:
+    """The space exists for the key. Whether it may add pages there isn't asked."""
+
+
+@dataclass(frozen=True)
+class SpaceNotAsked:
+    """A Data Center space named by a number, which its REST API can't look up."""
+
+
+@dataclass(frozen=True)
+class ConfluenceGone:
+    """Confluence can't find the page or the space for this key (400, 404 or 410)."""
+
+    status: int
+
+
+@dataclass(frozen=True)
+class ConfluenceKeyRefused:
+    """Confluence refused the key (401)."""
+
+
+@dataclass(frozen=True)
+class ConfluenceForbidden:
+    """Confluence answered 403: the key may not see it."""
+
+
+@dataclass(frozen=True)
+class ConfluenceNoAnswer:
+    """No answer that can be read in time: a timeout, no connection, a 429, a 5xx, or an answer
+    that isn't the page or the space."""
+
+    status: int | None = None
+
+
+type PageAccess = (
+    PageFound | ConfluenceGone | ConfluenceKeyRefused | ConfluenceForbidden | ConfluenceNoAnswer
+)
+type SpaceAccess = (
+    SpaceFound
+    | SpaceNotAsked
+    | ConfluenceGone
+    | ConfluenceKeyRefused
+    | ConfluenceForbidden
+    | ConfluenceNoAnswer
+)
 
 
 class ConfluenceError(Exception):
@@ -144,11 +209,15 @@ class ConfluenceRest:
         auth: str,
         client: httpx.AsyncClient,
         sleep: Sleep = asyncio.sleep,
+        *,
+        cloud: bool = False,
     ) -> None:
         self._base = base_url.rstrip("/")
         self._headers = {"Authorization": auth, "Accept": "application/json"}
         self._client = client
         self._sleep = sleep
+        self.cloud = cloud
+        """Atlassian Cloud, which the live check asks through REST v2, or Data Center."""
 
     async def check(self) -> ConfluenceReach:
         """Asks Confluence who the key is, once and with no retry. It reads no page."""
@@ -210,6 +279,75 @@ class ConfluenceRest:
             and isinstance(title := page.get("title"), str)
         ]
 
+    async def page_access(self, page_id: str, *, timeout: float = CHECK_SECONDS) -> PageAccess:
+        """Whether the page exists for the key, and whether the key may update it."""
+        quoted = quote(page_id, safe="")
+        if self.cloud:
+            path, params = f"/api/v2/pages/{quoted}", {"include-operations": "true"}
+        else:
+            path, params = f"/rest/api/content/{quoted}", {"expand": "operations"}
+        answer = await self._check_call(path, params, timeout)
+        if not isinstance(answer, dict):
+            return answer
+        listed = answer.get("operations")
+        if self.cloud:
+            listed = json_object(listed).get("results")
+        operations = (json_object(op) for op in json_list(listed))
+        return PageFound(any(op.get("operation") == "update" for op in operations))
+
+    async def space_access(self, space: str, *, timeout: float = CHECK_SECONDS) -> SpaceAccess:
+        """Whether the space, by its id or its key, exists for the key."""
+        quoted = quote(space, safe="")
+        by_id = PAGE_ID.fullmatch(space) is not None
+        if self.cloud and by_id:
+            answer = await self._check_call(f"/api/v2/spaces/{quoted}", {}, timeout)
+        elif self.cloud:
+            answer = await self._check_call("/api/v2/spaces", {"keys": space}, timeout)
+            if isinstance(answer, dict) and not json_list(answer.get("results")):
+                return ConfluenceGone(404)
+        elif by_id:
+            return SpaceNotAsked()
+        else:
+            answer = await self._check_call(f"/rest/api/space/{quoted}", {}, timeout)
+        return answer if not isinstance(answer, dict) else SpaceFound()
+
+    async def _check_call(
+        self, path: str, params: dict[str, str], timeout: float
+    ) -> (
+        dict[str, object]
+        | ConfluenceGone
+        | ConfluenceKeyRefused
+        | ConfluenceForbidden
+        | ConfluenceNoAnswer
+    ):
+        """One read for the live check: one try, no wait, at most `timeout` seconds."""
+        try:
+            async with asyncio.timeout(timeout):
+                response = await self._client.get(
+                    f"{self._base}{path}",
+                    params=params,
+                    headers=self._headers,
+                    follow_redirects=False,
+                    timeout=timeout,
+                )
+        except TimeoutError, httpx.HTTPError, httpx.InvalidURL:
+            return ConfluenceNoAnswer()
+        status = response.status_code
+        if status == 200:
+            try:
+                body: object = response.json()
+            except ValueError:
+                return ConfluenceNoAnswer(status)
+            answer = json_object(body)
+            return dict(answer) if isinstance(body, dict) else ConfluenceNoAnswer(200)
+        if status == 401:
+            return ConfluenceKeyRefused()
+        if status == 403:
+            return ConfluenceForbidden()
+        if status in {400, 404, 410}:
+            return ConfluenceGone(status)
+        return ConfluenceNoAnswer(status)
+
     async def _get(self, path: str, params: dict[str, str]) -> httpx.Response:
         """A read, so a busy or failing Confluence is tried again, three times at most."""
         for attempt in range(1, ATTEMPTS + 1):
@@ -263,6 +401,11 @@ class ConfluencePages:
     @property
     def connected(self) -> bool:
         return self._rest is not None
+
+    @property
+    def rest(self) -> ConfluenceRest | None:
+        """The adapter while Confluence is set up, for the live check's reads."""
+        return self._rest
 
     def find(self, named: str) -> str | None:
         """The id of the page named: a listed page by its id or its title, in any case and
@@ -327,5 +470,6 @@ def confluence_pages(settings: ConfluenceSettings) -> ConfluencePages:
     if settings.base_url is None:
         return ConfluencePages((), None)
     client = httpx.AsyncClient(timeout=TIMEOUT_SECONDS, follow_redirects=False)
-    rest = ConfluenceRest(settings.base_url, auth_header(settings), client)
+    cloud = settings.email is not None
+    rest = ConfluenceRest(settings.base_url, auth_header(settings), client, cloud=cloud)
     return ConfluencePages(settings.pages, rest, client)
