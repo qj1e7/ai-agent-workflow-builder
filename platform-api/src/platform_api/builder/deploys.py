@@ -1427,6 +1427,26 @@ async def live_checks_due(
     return [(_deploy(row), row["live_check"]) for row in rows]
 
 
+async def live_check_of_use_case(
+    conn: Connection, use_case_id: str, until: datetime
+) -> tuple[Deploy, object] | None:
+    """The record in use of one live workflow, with the state it keeps, claimed until `until`
+    as `live_checks_due` claims it, whether or not its reading is due. None when it has none."""
+    one = _LIVE_DUE.replace(
+        "WHERE COALESCE((d.live_check->>'due_at')::timestamptz, '-infinity') <= %(now)s",
+        "WHERE d.use_case_id = %(use_case_id)s",
+    ).replace("LIMIT %(limit)s", "LIMIT 1")
+    row = await (await conn.execute(one, {"use_case_id": use_case_id})).fetchone()
+    if row is None:
+        return None
+    await conn.execute(
+        "UPDATE builder.deploys SET live_check = COALESCE(live_check, '{}'::jsonb)"
+        " || jsonb_build_object('due_at', %s::text) WHERE deploy_id = %s",
+        (until.isoformat(), row["deploy_id"]),
+    )
+    return _deploy(row), row["live_check"]
+
+
 async def how_live(conn: Connection, use_case_ids: Sequence[str]) -> dict[str, HowLive]:
     """For each workflow whose version in use a record counts for, how that version went live,
     from the press the record was made by (`pressed_for`): approved by an Approver, or with

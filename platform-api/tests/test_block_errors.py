@@ -144,6 +144,7 @@ async def test_the_kept_run_can_be_retried_and_its_cause_is_inside_the_workflow(
         "message": f"“{CODE_BLOCK}” failed in n8n: Cannot read properties of undefined "
         "(reading 'map') [line 4].",
         "block": CODE_BLOCK,
+        "live_check": None,
     }
     assert stop.own_error == "code"
     assert inside_the_workflow(stop)
