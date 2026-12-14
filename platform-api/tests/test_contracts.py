@@ -230,6 +230,7 @@ PARSERS: dict[str, TypeAdapter[Any]] = {
     "approvals/question.answered.json": TypeAdapter(QuestionView),
     "approvals/decision.approved.json": TypeAdapter(DecisionOut),
     "approvals/refusal.own_work.json": TypeAdapter(RefusalOut),
+    "approvals/refusal.live_check.json": TypeAdapter(RefusalOut),
     "approvals/decisions.bob.json": TypeAdapter(DecisionsView),
     "approvals/decisions.none.json": TypeAdapter(DecisionsView),
     "builder/templates.json": TypeAdapter(TemplateList),
@@ -698,6 +699,14 @@ def test_a_run_the_live_check_stopped_is_one_item_with_its_workflow_s_row():
     (row,) = home.live_checks
     assert row.run_stopped and row.live_check.stopped_run_id is not None
     assert (home.stopped, home.stopped_total) == ([], 0)
+
+
+def test_a_yes_the_live_check_kept_out_names_the_field_and_says_it_wasn_t_taken():
+    refused = RefusalOut.model_validate(load("approvals/refusal.live_check.json"))
+    assert refused.refusal is Refusal.LIVE_CHECK
+    assert refused.message == (
+        "Jira project MOCK now needs Component/s on new tickets, so your yes wasn’t taken."
+    )
 
 
 def _literal_values(alias: TypeAliasType) -> set[str]:
