@@ -28,6 +28,7 @@ from platform_api.wire import (
     FailureReason,
     FailureStage,
     Leg,
+    LiveCheckStop,
     OwnError,
     RunOutcome,
     StepName,
@@ -221,6 +222,26 @@ class KeyRenewedData(WireModel):
     at: datetime = Field(description="When that renewal was saved.")
 
 
+class LiveCheckAskedData(WireModel):
+    systems: list[str] = Field(
+        description="The systems the live check asked at the run's start, such as Jira, "
+        "as the account that makes each write (ADR 0067, section 5)."
+    )
+
+
+class LiveCheckStoppedData(WireModel):
+    result: LiveCheckStop = Field(
+        description="Why the live check stopped the run before any block of the workflow ran: "
+        "a write that doesn't fit, a key the system refused, or a system that didn't answer."
+    )
+    words: str = Field(description="The check's own line, as the run's stop says it.")
+    fields: list[str] = Field(
+        default_factory=list[str],
+        description="The required fields the write doesn't send, by the names Jira's create "
+        "metadata gave them, each capped. Empty when the stop isn't about a field.",
+    )
+
+
 class RunSkippedData(WireModel):
     waiting_run_id: RunId = Field(
         description="The earlier run of the same workflow that is still waiting for approval."
@@ -403,6 +424,20 @@ class KeyRenewed(_Envelope):
     data: KeyRenewedData
 
 
+class LiveCheckAsked(_Envelope):
+    """The live check at the run's start asked the systems its writes go to (ADR 0067)."""
+
+    kind: Literal["live_check_asked"] = "live_check_asked"
+    data: LiveCheckAskedData
+
+
+class LiveCheckStopped(_Envelope):
+    """The live check stopped the run before any block of the workflow ran (ADR 0067)."""
+
+    kind: Literal["live_check_stopped"] = "live_check_stopped"
+    data: LiveCheckStoppedData
+
+
 class RunSkipped(_Envelope):
     kind: Literal["run_skipped"] = "run_skipped"
     data: RunSkippedData
@@ -501,6 +536,8 @@ type ActivityEvent = Annotated[
     | RunRetried
     | ExecutionLinked
     | KeyRenewed
+    | LiveCheckAsked
+    | LiveCheckStopped
     | RunSkipped
     | RunExpired
     | ExecutionResumed

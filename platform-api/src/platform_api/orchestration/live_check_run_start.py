@@ -1,0 +1,184 @@
+"""The live check at a run's start (ADR 0067, section 5): before any block of the workflow runs,
+the write lines of the deploy record the run runs under are asked of the real systems.
+
+- A run's first call asks it before the transaction that links the run, and Run now asks it
+  before the start is posted to n8n, so no database connection, transaction or lock is held while
+  a system is asked (`RunStartChecks.check`).
+- Only Fits, or lines that all say Not checked, let the run go on. Doesn't fit, Key refused and No
+  answer stop it, and so does a check that broke or ran out of time on our side: a failure never
+  passes.
+- A reading that lets the run go on clears the workflow's Needs you row, and one that stops it
+  names the run on the record, so Home shows the two as one item (`live_check_daily`).
+
+It only reads, calls no AI model, and asks as the account that makes each write (`LiveChecks`)."""
+
+import asyncio
+import logging
+from collections.abc import Mapping, Sequence
+from dataclasses import dataclass
+from datetime import datetime
+from typing import Any, Final, Protocol
+
+from platform_api.db import Clock
+from platform_api.monitoring import (
+    PLATFORM,
+    LiveCheckAskedData,
+    LiveCheckStoppedData,
+    PendingEvent,
+)
+from platform_api.orchestration import live_check_words as words
+from platform_api.orchestration.live_check_daily import Checks, LiveCheckFound
+from platform_api.orchestration.live_check_lines import JiraNewTicket, line_of
+from platform_api.orchestration.live_checks import (
+    LIMITS,
+    DoesntFit,
+    KeyRefused,
+    NotChecked,
+    Stop,
+)
+from platform_api.wire import LiveCheckStop
+
+log = logging.getLogger(__name__)
+
+OVERRUN_SECONDS: Final = 2.0
+"""How long past the check's own 8 seconds a start waits for its reads of our own database,
+before the check counts as not finished, which stops the run."""
+
+
+@dataclass(frozen=True)
+class Stopping:
+    """Why the live check stops a run, as the run and its block say it."""
+
+    result: LiveCheckStop
+    words: str
+    fields: tuple[str, ...] = ()
+
+
+@dataclass(frozen=True)
+class StartChecked:
+    """The live check of one deploy record at a run's start."""
+
+    record: str
+    stop: Stopping | None
+    """None when the run may go on: every line fits or says Not checked."""
+    asked: tuple[str, ...] = ()
+    """The systems it asked, oldest line first. Empty when it asked none."""
+    tickets: int = 0
+    """How many of its lines asked Jira about a new ticket."""
+
+    def events(self, attempt: int) -> list[PendingEvent]:
+        """What the run's activity says of it, once for each attempt of the run, so Run now's
+        check before its start and its first call's check say it once."""
+        said: list[PendingEvent] = []
+        if self.asked:
+            said.append(
+                PendingEvent(
+                    PLATFORM,
+                    "live_check_asked",
+                    words.asked(self.asked, self.tickets),
+                    LiveCheckAskedData(systems=list(self.asked)),
+                    dedupe_key=f"live_check_asked:{attempt}",
+                )
+            )
+        stop = self.stop
+        if stop is not None:
+            said.append(
+                PendingEvent(
+                    PLATFORM,
+                    "live_check_stopped",
+                    words.STOPPED.format(words=stop.words),
+                    LiveCheckStoppedData(
+                        result=stop.result, words=stop.words, fields=list(stop.fields)
+                    ),
+                    dedupe_key=f"live_check_stopped:{attempt}",
+                )
+            )
+        return said
+
+
+class RunStartRecords(Protocol):
+    """The use case builder's deploy records, which orchestration may not import."""
+
+    async def lines(self, record: str) -> Sequence[Mapping[str, Any]] | None:
+        """The record's write lines, as it keeps them (`live_check_lines.lines_json`). None when
+        there is no such record."""
+        ...
+
+    async def found(self, record: str, found: LiveCheckFound, now: datetime) -> None: ...
+
+    async def stopped(self, record: str, run_id: str) -> None: ...
+
+
+class RunStartChecks:
+    def __init__(
+        self,
+        checks: Checks,
+        records: RunStartRecords,
+        clock: Clock,
+        *,
+        limit_seconds: float = LIMITS.total_seconds + OVERRUN_SECONDS,
+    ) -> None:
+        self._checks = checks
+        self._records = records
+        self._clock = clock
+        self._limit = limit_seconds
+
+    async def check(self, record: str) -> StartChecked:
+        """The record's lines, asked of the real systems. Call it with no database connection
+        held: it takes its own short reads, then asks each system for up to 8 seconds in all."""
+        try:
+            async with asyncio.timeout(self._limit):
+                kept = await self._records.lines(record)
+                if kept is None:
+                    raise LookupError("no such deploy record")
+                checked = await self._checks.check([line_of(line) for line in kept])
+        except Exception as error:
+            log.warning(
+                "deploy %s: the live check at a run's start didn't finish, so the run stops: %s",
+                record,
+                type(error).__name__,
+            )
+            return StartChecked(record, Stopping("no_answer", words.CHECK_FAILED))
+        answered = [
+            (line, result)
+            for line, result in checked.readings
+            if not isinstance(result, NotChecked)
+        ]
+        asked = tuple(dict.fromkeys(line.system for line, _ in answered))
+        tickets = sum(1 for line, _ in answered if isinstance(line, JiraNewTicket))
+        stop = checked.stop
+        if stop is not None:
+            return StartChecked(record, _stopping(stop), asked, tickets)
+        if checked.readings:
+            try:
+                await self._records.found(record, "fits", self._clock())
+            except Exception as error:
+                log.warning(
+                    "deploy %s: a reading that fits could not clear its row: %s",
+                    record,
+                    type(error).__name__,
+                )
+        return StartChecked(record, None, asked, tickets)
+
+    async def stopped(self, record: str, run_id: str) -> None:
+        """Names the run the check stopped on its record, so Home shows the row and the run as
+        one item. The run is stopped either way."""
+        try:
+            await self._records.stopped(record, run_id)
+        except Exception as error:
+            log.warning(
+                "deploy %s: could not name run %s the live check stopped: %s",
+                record,
+                run_id,
+                type(error).__name__,
+            )
+
+
+def _stopping(stop: Stop) -> Stopping:
+    match stop:
+        case DoesntFit(words=said, fields=fields):
+            return Stopping("doesnt_fit", said, fields)
+        case KeyRefused(words=said):
+            return Stopping("key_refused", said)
+        case _:
+            return Stopping("no_answer", stop.words)

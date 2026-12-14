@@ -99,7 +99,11 @@ from platform_api.orchestration.n8n_calls import (
     RetryFrom,
     StartKind,
 )
-from platform_api.orchestration.n8n_starts import RunStarts, StoppedByTheCheck
+from platform_api.orchestration.n8n_starts import (
+    RunStarts,
+    StoppedByTheCheck,
+    StoppedByTheLiveCheck,
+)
 from platform_api.orchestration.person_runs import (
     NeedsYouReason,
     PersonRuns,
@@ -1681,6 +1685,10 @@ class Orchestrator:
         except StoppedByTheCheck as stopped:
             await self._stopped_by_the_check(row, attempt, str(stopped))
             return
+        except StoppedByTheLiveCheck as stopped:
+            if await self._stopped_by_the_check(row, attempt, str(stopped), stopped):
+                await stopped.name_the_run(row.run_id)
+            return
         async with self._db.transaction("orchestration") as uow:
             await self._store.outbox_sent(uow, row.id)
             record = await self._store.load_run(uow, row.run_id, lock=True)
@@ -1695,18 +1703,31 @@ class Orchestrator:
                 case _:
                     pass
 
-    async def _stopped_by_the_check(self, row: OutboxRow, attempt: int, words: str) -> None:
+    async def _stopped_by_the_check(
+        self,
+        row: OutboxRow,
+        attempt: int,
+        words: str,
+        live: StoppedByTheLiveCheck | None = None,
+    ) -> bool:
         """The run stops as its first call would stop it, with the check's own words, and n8n
-        was asked for nothing."""
+        was asked for nothing. The live check's stop can be retried, and the retry is checked
+        again (ADR 0067, section 5). Whether the run stopped here."""
         async with self._db.transaction("orchestration") as uow:
             await self._store.outbox_give_up(uow, row.id, words)
             record = await self._store.load_run(uow, row.run_id, lock=True)
             if record is None or not _pending_at(record.state, attempt):
-                return
-            assert isinstance(record.state, Pending)
-            failure = Failure(FailureReason.SAFETY_DENIED, words, retryable=False)
-            await self._commit(uow, record, record.state.fail(failure))
+                return False
+            pending = record.state
+            assert isinstance(pending, Pending)
+            if live is None:
+                failure = Failure(FailureReason.SAFETY_DENIED, words, retryable=False)
+            else:
+                failure = Failure(FailureReason.LIVE_CHECK, words, retryable=True)
+                await self._activity.append(uow, row.run_id, live.checked.events(pending.attempt))
+            await self._commit(uow, record, pending.fail(failure))
             await self._store.cancel_outbox(uow, row.run_id)
+        return True
 
     async def _dispatch_retry(self, row: OutboxRow) -> None:
         """n8n answers its retry only once the retry stops, so the outbox waits on it a while and

@@ -55,6 +55,7 @@ from platform_api.builder.fixes import (
     READY,
     SETTING,
     STALE,
+    STOPPED_BEFORE_ANY_STEP,
     TEST_FAILED,
     TESTING,
     VERSION_UNKNOWN,
@@ -1496,6 +1497,34 @@ async def test_a_stop_outside_the_workflow_is_offered_no_fix_and_a_start_is_refu
     # Where it is off, a stop it couldn't fix anyway is told why, not that it's off.
     fix_lab.fixes.settings = FixSettings(on=False, signing_key=KEY, platform_url="http://x")
     assert (await fix_lab.fixes.offer(RUN)).why_not == NOT_IN_THE_WORKFLOW
+
+
+@pytest.mark.parametrize(
+    "message",
+    [
+        "Jira project MOCK now needs Component/s on new tickets.",
+        "Jira refused the key. Check it on Settings, Systems.",
+        "Jira didn’t answer, so nothing ran.",
+    ],
+)
+async def test_a_live_check_stop_is_offered_no_fix_since_no_step_ran(fix_lab: FixLab, message: str):
+    """ADR 0067, section 8: Fix it for me needs a block that failed, and the live check stopped
+    the run before any block ran."""
+    stop = RunFailedData.model_validate(
+        {
+            "stage": "working",
+            "reason": "LiveCheck",
+            "retryable": True,
+            "message": message,
+            "block": "Record the run",
+        }
+    )
+    await fix_lab.set_up_and_stop(failed=stop)
+    offer = await fix_lab.fixes.offer(RUN)
+    assert (offer.can, offer.why_not, offer.instead) == (False, STOPPED_BEFORE_ANY_STEP, None)
+    refused = await fix_lab.ask(status=409)
+    assert refused["detail"] == STOPPED_BEFORE_ANY_STEP
+    assert fix_lab.runtime.started == []
 
 
 async def test_a_refused_fix_keeps_the_draft_its_cause_and_why_and_says_one_reason(

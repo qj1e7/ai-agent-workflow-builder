@@ -225,6 +225,7 @@ class Engine(Writes):
     trigger: Trigger
     records: N8nRecords
     api: N8nApi
+    starts: N8nStarts
     pinned: PinnedWorkflows
     sources: FakeSources
     switch: Switch
@@ -374,7 +375,7 @@ async def e(postgres: PostgresUrls) -> AsyncIterator[Engine]:
         orchestrator.serve_retries(calls)
         engine = Engine(h, reads, workflows, calls, waits, orchestrator, FakeLanding())
         engine.flaky, engine.trigger, engine.records = flaky, trigger, records
-        engine.api = api
+        engine.api, engine.starts = api, starts
         engine.pinned, engine.sources, engine.switch = workflows, sources, switch
         engine.failures, engine.flow = failures, flow
         yield engine

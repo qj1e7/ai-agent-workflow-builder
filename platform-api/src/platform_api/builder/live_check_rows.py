@@ -26,6 +26,8 @@ from platform_api.orchestration import (
 
 
 class KeptLines(Protocol):
+    async def get(self, deploy_id: str) -> Deploy | None: ...
+
     async def live_lines(self, deploy: Deploy) -> tuple[LiveLine, ...]:
         """The record's write lines, made from its version the first time a check needs them
         when it keeps none yet (`Deploys.live_lines`)."""
@@ -44,6 +46,23 @@ class LiveCheckRows:
             LiveCheckDue(deploy.deploy_id, await self._lines_of(deploy), live_check_state(kept))
             for deploy, kept in claimed
         ]
+
+    async def lines(self, record: str) -> tuple[LiveLine, ...] | None:
+        """The write lines of a record, as a run's start checks them (ADR 0067, section 5). None
+        when there is no such record. Read in a short transaction of its own, which has ended
+        before any system is asked."""
+        async with self._db.transaction("builder") as uow:
+            row = await (
+                await uow.conn.execute(
+                    "SELECT live_lines FROM builder.deploys WHERE deploy_id = %s", (record,)
+                )
+            ).fetchone()
+        if row is None:
+            return None
+        if row["live_lines"] is not None:
+            return tuple(row["live_lines"])
+        deploy = None if self._lines is None else await self._lines.get(record)
+        return () if deploy is None else await self._lines_of(deploy)
 
     async def _lines_of(self, deploy: Deploy) -> tuple[LiveLine, ...]:
         if deploy.live_lines is not None:

@@ -74,6 +74,9 @@ class FailureReason(Enum):
     UNBOUND_INTENT = "UnboundIntent"
     OUT_OF_ORDER_STEP = "OutOfOrderStep"
     STOPPED_BY_UPDATE = "StoppedByUpdate"
+    LIVE_CHECK = "LiveCheck"
+    """The live check at the run's start found a write that doesn't fit, a refused key, or no
+    answer, so no block of the workflow ran (ADR 0067, section 5). It can be retried."""
 
 
 class Stage(Enum):

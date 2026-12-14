@@ -1111,7 +1111,8 @@
         "SafetyDenied",
         "UnboundIntent",
         "OutOfOrderStep",
-        "StoppedByUpdate"
+        "StoppedByUpdate",
+        "LiveCheck"
       ],
       "type": "string"
     },
@@ -2017,6 +2018,152 @@
         "attempt"
       ],
       "title": "LegDispatchedData",
+      "type": "object"
+    },
+    "LiveCheckAsked": {
+      "additionalProperties": false,
+      "description": "The live check at the run's start asked the systems its writes go to (ADR 0067).",
+      "properties": {
+        "actor": {
+          "$ref": "#/$defs/Actor"
+        },
+        "data": {
+          "$ref": "#/$defs/LiveCheckAskedData"
+        },
+        "kind": {
+          "const": "live_check_asked",
+          "default": "live_check_asked",
+          "title": "Kind",
+          "type": "string"
+        },
+        "run_id": {
+          "title": "Run Id",
+          "type": "string"
+        },
+        "seq": {
+          "minimum": 1,
+          "title": "Seq",
+          "type": "integer"
+        },
+        "summary": {
+          "title": "Summary",
+          "type": "string"
+        },
+        "ts": {
+          "format": "date-time",
+          "title": "Ts",
+          "type": "string"
+        }
+      },
+      "required": [
+        "run_id",
+        "seq",
+        "ts",
+        "actor",
+        "summary",
+        "data"
+      ],
+      "title": "LiveCheckAsked",
+      "type": "object"
+    },
+    "LiveCheckAskedData": {
+      "additionalProperties": false,
+      "properties": {
+        "systems": {
+          "description": "The systems the live check asked at the run's start, such as Jira, as the account that makes each write (ADR 0067, section 5).",
+          "items": {
+            "type": "string"
+          },
+          "title": "Systems",
+          "type": "array"
+        }
+      },
+      "required": [
+        "systems"
+      ],
+      "title": "LiveCheckAskedData",
+      "type": "object"
+    },
+    "LiveCheckStop": {
+      "enum": [
+        "doesnt_fit",
+        "key_refused",
+        "no_answer"
+      ],
+      "type": "string"
+    },
+    "LiveCheckStopped": {
+      "additionalProperties": false,
+      "description": "The live check stopped the run before any block of the workflow ran (ADR 0067).",
+      "properties": {
+        "actor": {
+          "$ref": "#/$defs/Actor"
+        },
+        "data": {
+          "$ref": "#/$defs/LiveCheckStoppedData"
+        },
+        "kind": {
+          "const": "live_check_stopped",
+          "default": "live_check_stopped",
+          "title": "Kind",
+          "type": "string"
+        },
+        "run_id": {
+          "title": "Run Id",
+          "type": "string"
+        },
+        "seq": {
+          "minimum": 1,
+          "title": "Seq",
+          "type": "integer"
+        },
+        "summary": {
+          "title": "Summary",
+          "type": "string"
+        },
+        "ts": {
+          "format": "date-time",
+          "title": "Ts",
+          "type": "string"
+        }
+      },
+      "required": [
+        "run_id",
+        "seq",
+        "ts",
+        "actor",
+        "summary",
+        "data"
+      ],
+      "title": "LiveCheckStopped",
+      "type": "object"
+    },
+    "LiveCheckStoppedData": {
+      "additionalProperties": false,
+      "properties": {
+        "fields": {
+          "description": "The required fields the write doesn't send, by the names Jira's create metadata gave them, each capped. Empty when the stop isn't about a field.",
+          "items": {
+            "type": "string"
+          },
+          "title": "Fields",
+          "type": "array"
+        },
+        "result": {
+          "$ref": "#/$defs/LiveCheckStop",
+          "description": "Why the live check stopped the run before any block of the workflow ran: a write that doesn't fit, a key the system refused, or a system that didn't answer."
+        },
+        "words": {
+          "description": "The check's own line, as the run's stop says it.",
+          "title": "Words",
+          "type": "string"
+        }
+      },
+      "required": [
+        "result",
+        "words"
+      ],
+      "title": "LiveCheckStoppedData",
       "type": "object"
     },
     "OwnError": {
@@ -3391,6 +3538,8 @@
       "fix_tried": "#/$defs/FixTried",
       "key_renewed": "#/$defs/KeyRenewed",
       "leg_dispatched": "#/$defs/LegDispatched",
+      "live_check_asked": "#/$defs/LiveCheckAsked",
+      "live_check_stopped": "#/$defs/LiveCheckStopped",
       "read": "#/$defs/Read",
       "run_created": "#/$defs/RunCreated",
       "run_expired": "#/$defs/RunExpired",
@@ -3483,6 +3632,12 @@
     },
     {
       "$ref": "#/$defs/KeyRenewed"
+    },
+    {
+      "$ref": "#/$defs/LiveCheckAsked"
+    },
+    {
+      "$ref": "#/$defs/LiveCheckStopped"
     },
     {
       "$ref": "#/$defs/RunSkipped"

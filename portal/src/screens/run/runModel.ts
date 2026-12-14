@@ -585,6 +585,9 @@ function apply(model: RunModel, event: RunEvent): RunModel {
       return advanceTo({ ...model, phase: { state: 'expired' } }, { at: 'done' }, event)
     case 'run_lost':
       return advanceTo({ ...model, phase: { state: 'lost' } }, { at: 'done' }, event)
+    // The live check's lines are drawn with ADR 0067's run page; until then the stop shows as run_failed.
+    case 'live_check_asked':
+    case 'live_check_stopped':
     case 'leg_dispatched':
     case 'execution_linked':
     case 'execution_resumed':
