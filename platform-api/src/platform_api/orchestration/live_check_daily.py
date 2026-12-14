@@ -241,6 +241,11 @@ class LiveCheckRecords(Protocol):
         claimed until `until`, so no other replica takes it meanwhile."""
         ...
 
+    async def claim_use_case(self, use_case_id: str, until: datetime) -> LiveCheckDue | None:
+        """The record in use of one live workflow, claimed until `until` whether or not its
+        reading is due. None when it has none."""
+        ...
+
     async def found(self, record: str, found: LiveCheckFound, now: datetime) -> None:
         """Keeps on the record what a reading made at `now` found (`after_reading`)."""
         ...
@@ -290,13 +295,25 @@ class DailyLiveChecks:
                     )
             read += len(due)
 
-    async def _read(self, due: LiveCheckDue, now: datetime) -> None:
+    async def check_now(self, use_case_id: str) -> bool:
+        """Dev sign-in only: reads one workflow's record now, and again as if `CONFIRM_AFTER`
+        had passed, so a Doesn't fit becomes its row at once. It only reads. False when the
+        workflow has no record in use."""
+        at = self._clock()
+        for now in (at, at + CONFIRM_AFTER):
+            due = await self._records.claim_use_case(use_case_id, now + CLAIMED_FOR)
+            if due is None:
+                return False
+            await self._read(due, now, fresh=True)
+        return True
+
+    async def _read(self, due: LiveCheckDue, now: datetime, *, fresh: bool = False) -> None:
         try:
             lines = [line_of(line) for line in due.lines]
         except ValueError:
             log.warning("deploy %s: its write lines can't be read, so it isn't checked", due.record)
             await self._records.found(due.record, "no_answer", now)
             return
-        fresh = due.state is not None and due.state.confirming
+        fresh = fresh or (due.state is not None and due.state.confirming)
         checked = await self._checks.check(lines, fresh=fresh)
         await self._records.found(due.record, found_by(checked), now)

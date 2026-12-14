@@ -407,6 +407,7 @@ def install(app: FastAPI, services: Services) -> None:
     app.state.teams_setup = services.teams_setup
     app.state.jira = services.jira_reads
     app.state.practice_jira = services.practice_jira
+    app.state.live_check_daily = services.live_check_daily
     app.state.model_settings = services.model_settings
     app.state.connections = services.connections
     app.state.people = services.people

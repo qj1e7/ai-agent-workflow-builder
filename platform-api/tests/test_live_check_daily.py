@@ -17,6 +17,7 @@ from typing import Any
 import psycopg
 import pytest
 
+from platform_api.app import create_app
 from platform_api.builder.live_check_rows import LiveCheckRows
 from platform_api.db import Database, json
 from platform_api.migrations import downgrade, upgrade
@@ -55,8 +56,11 @@ from platform_api.orchestration.live_checks import (
 )
 from platform_api.shared import RunId
 from tests.conftest import PostgresUrls
+from tests.declared import ALICE
 from tests.held_connections import HELD, tracked
+from tests.oidc_support import OIDC_ENV
 from tests.practice import PracticeKit, no_wait
+from tests.support import LOCAL_ENV, TestClient
 from tests.test_home import Lab, lab, stopped_run, workflow
 from tests.test_live_check_store import SCALED, BusyJira
 from tests.test_live_checks import (
@@ -562,3 +566,45 @@ async def test_migration_0065_adds_the_live_check_of_a_deploy_and_takes_it_away(
         finally:
             upgrade("builder", postgres.owner)
         assert conn.execute(column).fetchone() == ("jsonb",)
+
+
+NOW_ROUTE = "/api/v1/dev/live-check/{}/now"
+
+
+async def test_the_dev_route_confirms_a_doesnt_fit_at_once_for_an_operator_only(lab: Lab):
+    db = lab.h.db
+    kit = PracticeKit(db)
+    use_case_id = await workflow(lab)
+    await live_record(lab, use_case_id)
+    loop, asked = daily(db, kit)
+    lab.app.state.live_check_daily = loop
+    route = NOW_ROUTE.format(use_case_id)
+
+    assert (await lab.client.post(route)).status_code == 401
+    assert (await lab.call("bob", "POST", route)).status_code == 403
+    assert (await lab.call("alice", "POST", NOW_ROUTE.format("uc_none"))).status_code == 404
+
+    assert (await lab.call("alice", "POST", route)).status_code == 204
+    assert await live_check_of(lab, use_case_id) is None, "a write that fits is no row"
+
+    kit.store.require_field("MOCK", "Task", "components")
+    lab.h.advance(timedelta(seconds=1))  # the test clock stands still, a reading is fresh after it
+    assert (await lab.call("alice", "POST", route)).status_code == 204
+    row = await live_check_of(lab, use_case_id)
+    assert (row["words"], row["fix_by"]) == (NEEDS, "jira_admin")
+    assert asked.fresh[-2:] == [True, True], "both readings ask Jira afresh"
+    assert [i["use_case_id"] for i in (await lab.home("alice"))["live_checks"]] == [use_case_id]
+
+    kit.store.reset_fields()
+    lab.h.advance(timedelta(seconds=1))
+    assert (await lab.call("alice", "POST", route)).status_code == 204
+    assert await live_check_of(lab, use_case_id) is None, "a reading that fits clears the row"
+
+
+def test_the_live_check_dev_route_is_there_only_with_dev_sign_in_and_the_practice_jira():
+    route = NOW_ROUTE.format("uc_1")
+    real_jira = {**LOCAL_ENV, "JIRA_BASE_URL": "https://jira.example.com"}
+    real_jira["JIRA_API_TOKEN"] = "pat-1"
+    assert TestClient(create_app(real_jira)).post(route, headers=ALICE).status_code == 404
+    assert TestClient(create_app(OIDC_ENV)).post(route).status_code == 404
+    assert route not in create_app(LOCAL_ENV).openapi()["paths"]

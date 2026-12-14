@@ -13,7 +13,7 @@ from typing import Final, Protocol
 from psycopg.rows import DictRow
 
 from platform_api.builder.checks_before_deploy import LiveLine
-from platform_api.builder.deploys import Deploy, live_checks_due
+from platform_api.builder.deploys import Deploy, live_check_of_use_case, live_checks_due
 from platform_api.db import Database, UnitOfWork, json
 from platform_api.orchestration import (
     LiveCheckDue,
@@ -54,6 +54,15 @@ class LiveCheckRows:
             LiveCheckDue(deploy.deploy_id, await self._lines_of(deploy), live_check_state(kept))
             for deploy, kept in claimed
         ]
+
+    async def claim_use_case(self, use_case_id: str, until: datetime) -> LiveCheckDue | None:
+        """The record in use of one live workflow, claimed until `until`, due or not."""
+        async with self._db.transaction("builder") as uow:
+            claimed = await live_check_of_use_case(uow.conn, use_case_id, until)
+        if claimed is None:
+            return None
+        deploy, kept = claimed
+        return LiveCheckDue(deploy.deploy_id, await self._lines_of(deploy), live_check_state(kept))
 
     async def lines(self, record: str) -> tuple[LiveLine, ...] | None:
         """The write lines of a record, as a run's start checks them (ADR 0067, section 5). None
