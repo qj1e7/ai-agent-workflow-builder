@@ -460,6 +460,7 @@ PARSERS: dict[str, TypeAdapter[Any]] = {
             "link",
             "checks",
             "check-not-found",
+            "check-writes",
         )
     },
     "builder/drafted.answer.link.json": TypeAdapter(DraftAnswerIn),

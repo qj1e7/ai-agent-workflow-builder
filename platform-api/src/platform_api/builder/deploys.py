@@ -31,7 +31,7 @@ from pydantic import TypeAdapter
 
 from platform_api.builder.asked_steps import ask_steps, write_approvers
 from platform_api.builder.card_store import CardLibrary
-from platform_api.builder.checks_before_deploy import places_named
+from platform_api.builder.checks_before_deploy import LiveLine, WriteLines, places_named
 from platform_api.builder.versions import SCHEDULE_TYPE, run_digest, same_settings
 from platform_api.builder.workflow_report import (
     EachRun,
@@ -320,6 +320,10 @@ class Deploy:
     repositories: RepositoryPins | None = None
     """GitHub's id for each repository the version reads (ADR 0065). None until the worker records
     them, which the move waits for."""
+    live_lines: tuple[LiveLine, ...] | None = None
+    """The version's write lines as the live check made them at the press (ADR 0067), which every
+    later check reads. None for a record from before, and a carried one, until a check first
+    needs them (`Deploys.live_lines`)."""
 
 
 @dataclass(frozen=True)
@@ -491,6 +495,7 @@ class Deploys:
         systems: Systems,
         retry: RetryPolicy = RETRY_POLICY,
         repository_ids: RepositoryIds | None = None,
+        writes: WriteLines | None = None,
     ) -> None:
         self._db = db
         self._approvals = approvals
@@ -502,6 +507,8 @@ class Deploys:
         self._retry = retry
         self._repository_ids = repository_ids
         """With none, the platform reads no GitHub repository by its id, as before ADR 0065."""
+        self._writes = writes
+        """What makes a version's write lines (ADR 0067). With none, a record keeps none."""
         self._cards = CardLibrary(db)
         self._targets: list[_Served] = []
         self._wake = asyncio.Event()
@@ -546,7 +553,10 @@ class Deploys:
                 going = None
             if going is None:
                 described = await self._describe(pressing.document)
-                await _insert(uow, deploy_id, pressing, person, off, described)
+                lines = (
+                    None if self._writes is None else self._writes.write_lines(pressing.document)
+                )
+                await _insert(uow, deploy_id, pressing, person, off, described, lines)
             elif going.gave_up or going.held_for_a_press:
                 await _again(uow.conn, going, person.user_id, uow.now)
         self.nudge()
@@ -563,6 +573,24 @@ class Deploys:
         if off is None:
             deploy = await self._send(deploy, pressing.ask)
         return deploy
+
+    async def live_lines(self, deploy: Deploy) -> tuple[LiveLine, ...]:
+        """The write lines the record keeps, made at its press (ADR 0067). A record from before
+        keeps none, nor does a carried one, so the first check that needs them makes them from
+        the version the record names and keeps them. None to check when that version can't be
+        read again, as the move then stops it."""
+        if deploy.live_lines is not None:
+            return deploy.live_lines
+        if self._writes is None or (document := await self._document(deploy)) is None:
+            return ()
+        lines = self._writes.write_lines(document)
+        async with self._db.transaction("builder") as uow:
+            await uow.conn.execute(
+                "UPDATE builder.deploys SET live_lines = %s"
+                " WHERE deploy_id = %s AND live_lines IS NULL",
+                (json(lines), deploy.deploy_id),
+            )
+        return tuple(lines)
 
     async def decided(self, approval_id: ApprovalId) -> None:
         """The deploy approval has an answer, or ended: the deploy follows it now."""
@@ -1838,12 +1866,13 @@ async def _insert(
     person: Principal,
     off: ApprovalOffFlip | None,
     described: Described,
+    live_lines: Sequence[LiveLine] | None,
 ) -> None:
     await uow.conn.execute(
         "INSERT INTO builder.deploys (deploy_id, use_case_id, subject_id, revision,"
         " digest, state, pressed_by, pressed_at, approval, approval_off_by,"
-        " approval_off_at, systems, writes, asks, next_at)"
-        " VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)",
+        " approval_off_at, systems, writes, asks, next_at, live_lines)"
+        " VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)",
         (
             deploy_id,
             pressing.use_case_id,
@@ -1860,6 +1889,7 @@ async def _insert(
             _writes_json(described.writes),
             _asks_json(described.asks),
             None if off is None else uow.now,
+            None if live_lines is None else json(list(live_lines)),
         ),
     )
     await _log(uow.conn, deploy_id, "pressed", person.user_id, uow.now)
@@ -2087,4 +2117,5 @@ def _deploy(row: Mapping[str, Any]) -> Deploy:
         systems_before=None if row["systems_before"] is None else _places(row["systems_before"]),
         press_again=row["press_again"],
         repositories=pins_of(row["repositories"]),
+        live_lines=None if row["live_lines"] is None else tuple(row["live_lines"]),
     )

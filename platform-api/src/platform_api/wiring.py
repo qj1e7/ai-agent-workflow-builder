@@ -61,7 +61,7 @@ from platform_api.builder.use_case_simulations import UseCaseSimulations
 from platform_api.builder.watchlist import OnN8n
 from platform_api.builder.workflow_report import TellReach
 from platform_api.db import Database
-from platform_api.key_places import KeyPlaces
+from platform_api.key_places import KeyPlaces, LiveWrites
 from platform_api.legacy_n8n_drain import LegacyN8nDrain
 from platform_api.monitoring import (
     ActivityLog,
@@ -118,10 +118,11 @@ from platform_api.orchestration.dispatch import (
     identity_of,
 )
 from platform_api.orchestration.ended_tests import EndedTestRuns, KeptExecutions
-from platform_api.orchestration.jira import JiraWriteConnector, jira_site
+from platform_api.orchestration.jira import JiraUnavailable, JiraWriteConnector, jira_site
 from platform_api.orchestration.jira_rest import JiraAuth, JiraRestAdapter
 from platform_api.orchestration.jira_tickets import JiraTickets, JqlSearch
 from platform_api.orchestration.keys_in_use import KeyInUse, KeysNow, SettingsKeys
+from platform_api.orchestration.live_checks import JiraAccount, LiveChecks
 from platform_api.orchestration.model_settings import KeyBox, ModelSettings
 from platform_api.orchestration.n8n import N8nApi, N8nExecutions, N8nWorkflows
 from platform_api.orchestration.n8n_call_service import NodeCalls
@@ -242,6 +243,8 @@ class Services:
     deploys: Deploys
     planner_deploys: PlannerDeploys
     redeploys: Redeploys
+    live_checks: LiveChecks
+    """The live check (ADR 0067), built but called from nowhere yet."""
     copier: Copier | None = None
     cosmos: CosmosEvents | None = None
     waker: N8nWaker | None = None
@@ -875,17 +878,7 @@ def connections_for(
     read with (DG13), and Jira also with `jira`, the write connector's account for approved
     changes."""
     jira_settings = settings.jira
-    writer_identity = (
-        PRACTICE
-        if jira_settings.base_url is None
-        else identity_of(
-            "jira",
-            jira_settings.base_url,
-            jira_settings.flavor,
-            jira_settings.email or "",
-            jira_settings.token or "",
-        )
-    )
+    writer = writer_identity(settings)
     practice_jira = jira_address(settings) if jira_settings.practice else None
     teams = Entry(
         "teams",
@@ -900,7 +893,7 @@ def connections_for(
             Entry(
                 "jira",
                 "Jira",
-                system_identity("jira", reads, writer_identity, practice_jira),
+                system_identity("jira", reads, writer, practice_jira),
                 Checked(system_jira_probe(reads, jira, key_hint(jira_settings.token), key_hint)),
             ),
             Entry(
@@ -915,6 +908,40 @@ def connections_for(
         ],
     )
     return connections, WatchedChannel(channel, connections)
+
+
+def writer_identity(settings: Settings) -> Identity:
+    """The write connector's account: the practice copy, or a one-way fingerprint of
+    JIRA_BASE_URL and its account and token."""
+    jira = settings.jira
+    if jira.base_url is None:
+        return PRACTICE
+    return identity_of("jira", jira.base_url, jira.flavor, jira.email or "", jira.token or "")
+
+
+def live_checks_for(
+    settings: Settings,
+    db: Database,
+    writer: JiraRestAdapter,
+    reads: SystemJira,
+    confluence: ConfluencePages,
+) -> LiveChecks:
+    """The live check (ADR 0067). It asks as the account that makes each write: the write
+    connector's for our block, and Jira's System key now for n8n's Jira block, with the identity
+    connection checks give that key. Confluence is asked with the platform's own Confluence key,
+    the only one it has. Checks before deploy call it (`LiveWrites`)."""
+    writer_id = writer_identity(settings)
+    practice_at = jira_address(settings) if settings.jira.practice else None
+    key_identity = system_identity("jira", reads, writer_id, practice_at)
+
+    async def system_key() -> JiraAccount | None:
+        try:
+            jira = await reads.now()
+        except JiraUnavailable:
+            return None
+        return JiraAccount(await key_identity(), jira)
+
+    return LiveChecks(db, JiraAccount(writer_id, writer), system_key, confluence.rest)
 
 
 async def build(settings: Settings) -> Services:
@@ -1052,6 +1079,9 @@ async def build(settings: Settings) -> Services:
             follow_redirects=False,
         ),
     )
+    # ADR 0067: one live check for checks before deploy and, in later steps, a run's start, the
+    # daily check and an Approver's yes.
+    live_checks = live_checks_for(settings, db, jira, jira_reads, confluence)
     places = KeyPlaces(
         jira_reads,
         confluence,
@@ -1060,6 +1090,7 @@ async def build(settings: Settings) -> Services:
         system_keys,
         systems.held,
         practice=None if simulation_client is None else simulation_client.practice_hosts,
+        writes=LiveWrites(live_checks, settings.jira.issue_type),
     )
     builder = Builder(
         db,
@@ -1180,6 +1211,7 @@ async def build(settings: Settings) -> Services:
         builder,
         systems,
         repository_ids=GitHubRepositoryIds(github),
+        writes=places,
     )
     drafted.serve_deploys(deploys)
     draft_tests = DraftTests(
@@ -1350,6 +1382,7 @@ async def build(settings: Settings) -> Services:
         deploys=deploys,
         planner_deploys=planner_deploys,
         redeploys=redeploys,
+        live_checks=live_checks,
         copier=copier,
         cosmos=cosmos,
         waker=waker,

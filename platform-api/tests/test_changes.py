@@ -80,6 +80,7 @@ from platform_api.orchestration.teams import SUMMARY_LIMIT
 from platform_api.shared import TEAM_TIME_ZONE, ApprovalId, RunId
 from platform_api.wiring import BuilderTrials, BuilderTries
 from tests.conftest import PostgresUrls
+from tests.held_connections import tracked
 from tests.support import (
     BOB,
     PRESSES_AT_ONCE,
@@ -90,7 +91,7 @@ from tests.support import (
     pressed_at_once,
     stopped_before_it_was_kept,
 )
-from tests.test_checks_before_deploy import REPO, FakePlaces
+from tests.test_checks_before_deploy import REPO, UNFIT, FakePlaces, fitting, unfit
 from tests.test_deploy_approvals import Channel
 from tests.test_drafted_layout import ERROR_WORKFLOW, ZONE, checked, hacker_news
 from tests.test_drafted_simulations import READER_CARD, Cards, Driver, case, simulated
@@ -1845,3 +1846,77 @@ async def test_presses_at_the_same_moment_are_each_answered_and_make_one_request
     db = c.v.own.lab.h.db
     assert len(await deploy_requests(db, change["change_id"])) == 1
     assert await deploys_of(db, change["change_id"]) == 1
+
+
+async def test_deploy_to_live_on_a_change_waits_while_a_write_doesn_t_fit(v: Versions):
+    """ADR 0067, section 7: the changed version's write gets a line, asked before the press
+    takes the change's lock or a connection (#495)."""
+    places = FakePlaces()
+    c = lab_of(v, Sandbox(), places=places)
+    use_case_id, _ = await c.live()
+    change = await c.open(use_case_id)
+    c.edit(change, at_seven_thirty)
+    asked = unfit(places)
+
+    with tracked():
+        done = await c.done(change)
+        refused = await c.press(change)
+
+    assert (done["checks"][-1]["state"], done["checks"][-1]["words"]) == ("doesnt_fit", UNFIT.words)
+    assert (done["can_deploy"], done["why_not_deploy"]) == (False, "Fix 1 check first")
+    assert (refused.status_code, refused.json()["detail"]) == (409, "Fix 1 check first")
+    assert await c.deploys.of_subject(change["change_id"]) is None
+    assert asked.asked
+
+
+async def test_a_press_with_approval_off_while_a_change_waits_runs_its_write_lines(v: Versions):
+    """A press that replaces the Approver's yes withdraws the request and goes (`ends_at_a_press`),
+    so it runs the checks a first press runs. Here a field became required while the request
+    waited, and the press waits with the line that names it."""
+    places = FakePlaces()
+    c = lab_of(v, Sandbox(), places=places)
+    fitting(places)
+    _, _, sent = await c.sent()
+    asked = unfit(places)
+    await c.switch.turn_off(BOB, confirmed=True)
+
+    with tracked():
+        shown = await c.change(sent["change_id"])
+        refused = await c.press(sent)
+
+    assert (shown["checks"][-1]["state"], shown["checks"][-1]["words"]) == (
+        "doesnt_fit",
+        UNFIT.words,
+    )
+    assert (shown["state"], shown["can_deploy"], shown["why_not_deploy"]) == (
+        "sent",
+        False,
+        "Fix 1 check first",
+    )
+    assert (refused.status_code, refused.json()["detail"]) == (409, "Fix 1 check first")
+    assert (await c.deploy_of(sent["change_id"])).state == "waiting", "the request stays"
+    assert asked.asked
+
+
+async def test_a_done_that_waited_for_another_draws_the_change_with_its_write_lines(v: Versions):
+    """Two Dones at the same moment. The one that waits for the change's lock finds it read back,
+    and draws its page once it lets go of the lock, so its checks ask about its write (#495)
+    rather than say the workflow changed while they were checked."""
+    places = FakePlaces()
+    c = lab_of(v, Sandbox(), places=places)
+    use_case_id, _ = await c.live()
+    change = await c.open(use_case_id)
+    c.edit(change, at_seven_thirty)
+    unfit(places)
+    path = f"/api/v1/changes/{change['change_id']}/done"
+
+    with tracked():
+        answers = await asyncio.gather(*(c.call("alice", "POST", path) for _ in range(2)))
+
+    for answer in answers:
+        assert answer.status_code == 200, answer.text
+        shown = answer.json()
+        assert shown["state"] == "checked"
+        assert [(x["state"], x["words"]) for x in shown["checks"]][-1:] == [
+            ("doesnt_fit", UNFIT.words)
+        ]

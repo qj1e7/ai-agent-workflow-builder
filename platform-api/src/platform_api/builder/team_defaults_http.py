@@ -4,8 +4,7 @@ from typing import Annotated, Final, Literal
 from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import Field
 
-from platform_api.auth import OPERATORS_ONLY, SIGNED_IN, CurrentPrincipal
-from platform_api.builder.http import operators_only
+from platform_api.auth import SETTINGS_EDITORS_ONLY, SIGNED_IN, CurrentPrincipal, SettingsEditor
 from platform_api.builder.team_defaults import (
     KEYS,
     LABELS,
@@ -14,18 +13,15 @@ from platform_api.builder.team_defaults import (
     NotAnOperator,
     TeamDefaults,
 )
-from platform_api.shared import Principal, Role
+from platform_api.shared import Principal, may_change_settings
 from platform_api.wire import WireIn, WireModel, error_response
 
 router = APIRouter(prefix="/api/v1", tags=["builder"])
 
-CHANGE_DEFAULTS: Final = "Only an Operator can change the team’s defaults."
 FILLED_IN: Final = "Filled in on every new draft."
 ASKED: Final = "The Planner asks each time."
 TEAMS_CHANNEL: Final = "Workflows post to one Teams channel, so there is nothing to pick yet."
 TIME_ZONE: Final = "The platform’s settings set it, and every workflow runs on it."
-
-Changer = Annotated[Principal, Depends(operators_only(CHANGE_DEFAULTS))]
 
 
 class DefaultChoiceOut(WireModel):
@@ -72,7 +68,7 @@ CurrentDefaults = Annotated[TeamDefaults, Depends(current_defaults)]
 
 
 async def _out(defaults: TeamDefaults, now: DefaultsNow, viewer: Principal) -> TeamDefaultsOut:
-    can = Role.OPERATOR in viewer.roles
+    can = may_change_settings(viewer.roles)
     rows: list[TeamDefaultOut] = []
     for key in KEYS:
         offered, why = await defaults.choices(key)
@@ -144,12 +140,12 @@ async def read_team_defaults(
     description="Set one default to one of its choices, or to Ask each time (null). Any Operator, "
     "with no approval. The change is kept with who made it. It changes no live workflow: only a "
     "draft made after it copies it in. 409 when the value isn't one of the row's choices.",
-    responses={**OPERATORS_ONLY, 409: error_response(NotAChoice().words)},
+    responses={**SETTINGS_EDITORS_ONLY, 409: error_response(NotAChoice().words)},
 )
 async def change_team_default(
     key: Literal["jira_project", "approvers"],
     body: TeamDefaultIn,
-    principal: Changer,
+    principal: SettingsEditor,
     defaults: CurrentDefaults,
 ) -> TeamDefaultsOut:
     match await defaults.change(key, body.value, principal):

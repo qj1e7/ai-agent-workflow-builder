@@ -37,6 +37,7 @@ from platform_api.orchestration.runs import AwaitingApproval, Leg, Outcome, Step
 from platform_api.shared import N8nExecutionId, RunId
 from tests import test_builder_lifecycle
 from tests.fake_n8n import FakeN8n
+from tests.held_connections import tracked
 from tests.support import BOB, NOW
 from tests.test_builder_lifecycle import (
     ALICE_ID,
@@ -47,7 +48,7 @@ from tests.test_builder_lifecycle import (
     versions,
 )
 from tests.test_card_runs import output, ticket
-from tests.test_checks_before_deploy import REPO, FakePlaces
+from tests.test_checks_before_deploy import REPO, UNFIT, FakePlaces, fitting, unfit
 from tests.test_n8n_builder import Drafts, LabLike, Planner, planner_for, with_n8n
 
 pytestmark = pytest.mark.anyio
@@ -720,3 +721,47 @@ async def test_deploy_to_live_on_a_layout_waits_until_every_check_passes(lab: La
     assert pressed.status_code == 200, pressed.text
     assert pressed.json()["checks"] == [], "nothing to check once its deploy is on its way"
     await planner.drafted.settle()
+
+
+async def test_deploy_to_live_on_a_layout_waits_while_a_write_doesn_t_fit(lab: Lab):
+    """ADR 0067, section 7: its write gets a line, asked before the press takes the workflow's
+    lock or a connection (#495)."""
+    n8n, places = FakeN8n(), FakePlaces()
+    with_n8n(lab, Drafts(n8n, lab.h.db))
+    planner = planner_for(lab, n8n, places=places)
+    use_case_id = await set_up_in(planner)
+    asked = unfit(places)
+
+    with tracked():
+        view = await planner.read(use_case_id)
+        refused = await planner.press(use_case_id)
+
+    assert (view["checks"][-1]["state"], view["checks"][-1]["words"]) == ("doesnt_fit", UNFIT.words)
+    assert (view["can_deploy"], view["why_not_deploy"]) == (False, "Fix 1 check first")
+    assert (refused.status_code, refused.json()["detail"]) == (409, "Fix 1 check first")
+    assert len(asked.asked) == 2
+
+
+async def test_a_press_with_approval_off_while_a_layout_waits_runs_its_write_lines(lab: Lab):
+    """A press that replaces the Approver's yes runs the checks a first press runs, so a field
+    that became required while the request waited keeps it waiting."""
+    n8n, places = FakeN8n(), FakePlaces()
+    with_n8n(lab, Drafts(n8n, lab.h.db))
+    planner = planner_for(lab, n8n, places=places)
+    use_case_id = await set_up_in(planner)
+    fitting(places)
+    pressed = await planner.press(use_case_id)
+    assert pressed.status_code == 200, pressed.text
+    asked = unfit(places)
+    await planner.switch.turn_off(BOB, confirmed=True)
+
+    with tracked():
+        view = await planner.read(use_case_id)
+        refused = await planner.press(use_case_id)
+
+    assert (view["checks"][-1]["state"], view["checks"][-1]["words"]) == ("doesnt_fit", UNFIT.words)
+    assert (view["can_deploy"], view["why_not_deploy"]) == (False, "Fix 1 check first")
+    assert (refused.status_code, refused.json()["detail"]) == (409, "Fix 1 check first")
+    going = await planner.deploys.going(use_case_id)
+    assert going is not None and going.state == "waiting", "the request stays"
+    assert asked.asked

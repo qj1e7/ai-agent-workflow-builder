@@ -8,7 +8,7 @@ from typing import Final, Literal
 
 from pydantic import Field
 
-from platform_api.builder.checks_before_deploy import Check
+from platform_api.builder.checks_before_deploy import Check, CheckState
 from platform_api.builder.drafted_settings import Asking, How, SettingNow, asking, shown
 from platform_api.builder.explain import Segment, WorkflowExplained, segments
 from platform_api.builder.models import ApprovalStepView, N8nBlockView
@@ -219,9 +219,15 @@ class DraftSettingView(WireModel):
 
 
 class CheckView(WireModel):
-    """One line of Checks before deploy (DG14), read against the real system, read only."""
+    """One line of Checks before deploy (DG14), read against the real system, read only. A
+    write's line says whether the write still fits (ADR 0067, section 7): doesnt_fit waits, and
+    not_checked passes, as passed does."""
 
-    state: Literal["passed", "not_found", "not_added", "not_working", "no_answer"]
+    state: CheckState = Field(
+        description="passed and not_checked pass. not_found, not_added, not_working, no_answer "
+        "and doesnt_fit wait, each with its words. A write's line that the system refused the "
+        "key for is not_working."
+    )
     words: str
     system: str = Field(description="As the workflow report names it, as Slack.")
     system_id: str | None = Field(

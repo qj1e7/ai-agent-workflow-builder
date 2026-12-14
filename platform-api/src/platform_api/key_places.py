@@ -1,6 +1,7 @@
 """What the team's keys on Settings, Systems reach, for a draft's questions, a pasted link and
 the checks before deploy (DG14). Every call only reads, and an Operator's key is called only
-through the vetted transport, as the readers below already do (DG13).
+through the vetted transport, as the readers below already do (DG13). Whether each write still
+fits is the live check's to say (ADR 0067, section 7), as the account that makes the write.
 
 It joins the use case builder's ports to orchestration's readers, so it sits beside the wiring,
 outside both contexts."""
@@ -8,14 +9,22 @@ outside both contexts."""
 import time
 from collections.abc import Awaitable, Callable, Mapping, Sequence
 from dataclasses import dataclass, field
-from typing import Final
+from typing import Any, Final
 from urllib.parse import urlsplit
 
-from platform_api.builder.checks_before_deploy import WAITS, SystemNow
+from platform_api.builder.checks_before_deploy import (
+    WAITS,
+    LiveLine,
+    SystemNow,
+    WriteChecks,
+    WriteReading,
+)
 from platform_api.builder.deploys import SystemPlace
 from platform_api.builder.place_links import Found, LinkKind, Named, NotAdded, PlaceKind, Unreached
 from platform_api.orchestration.confluence_rest import ConfluenceError, ConfluencePages
 from platform_api.orchestration.jira import JiraError
+from platform_api.orchestration.live_check_lines import line_of, lines_json, write_lines
+from platform_api.orchestration.live_checks import LiveChecks, outcome_of, said_before_deploy
 from platform_api.orchestration.slack_channels import SlackChannels
 from platform_api.orchestration.system_catalogue import CATALOGUE, NeedsSetup
 from platform_api.orchestration.system_github import (
@@ -27,6 +36,35 @@ from platform_api.orchestration.system_github import (
 )
 from platform_api.orchestration.system_jira import SystemJira
 from platform_api.orchestration.system_keys import SystemKeys
+from platform_api.orchestration.workflow_check import Unreadable
+
+
+@dataclass(frozen=True)
+class LiveWrites:
+    """Checks before deploy's write lines, asked through the live check: our block's new tickets
+    as the writer account, of the issue type the platform's settings name (JIRA_ISSUE_TYPE), and
+    n8n's own blocks' writes with their system's key (ADR 0067, sections 2 and 7)."""
+
+    live: LiveChecks
+    issue_type: str
+
+    def write_lines(self, document: Mapping[str, Any]) -> list[dict[str, Any]]:
+        """A document that isn't an n8n workflow's shape writes nothing the check can name, and
+        the safety checker refuses it anyway."""
+        try:
+            return lines_json(write_lines(document, self.issue_type))
+        except Unreadable:
+            return []
+
+    async def check_writes(
+        self, lines: Sequence[LiveLine], *, fresh: bool = False
+    ) -> tuple[WriteReading, ...]:
+        checked = await self.live.check([line_of(line) for line in lines], fresh=fresh)
+        return tuple(
+            WriteReading(outcome_of(result), said_before_deploy(line, result), line.system)
+            for line, result in checked.readings
+        )
+
 
 KEPT_FOR: Final = 30.0
 """How long a place found, or found missing, is kept, in seconds, so a card that refreshes
@@ -54,9 +92,19 @@ class KeyPlaces:
         default=None, kw_only=True
     )
     """The sandbox's practice hosts, from its gateway. None with no sandbox, so there are none."""
+    writes: WriteChecks | None = field(default=None, kw_only=True)
+    """Whether each write still fits (`LiveWrites`). None asks about no write."""
 
     async def practice_hosts(self) -> frozenset[str] | None:
         return frozenset() if self.practice is None else await self.practice()
+
+    def write_lines(self, document: Mapping[str, Any]) -> list[dict[str, Any]]:
+        return [] if self.writes is None else self.writes.write_lines(document)
+
+    async def check_writes(
+        self, lines: Sequence[LiveLine], *, fresh: bool = False
+    ) -> Sequence[WriteReading]:
+        return () if self.writes is None else await self.writes.check_writes(lines, fresh=fresh)
 
     async def host(self, kind: LinkKind) -> str | None:
         name = {"jira_project": "Jira", "confluence_page": "Confluence", "repository": "GitHub"}

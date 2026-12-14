@@ -7,7 +7,7 @@ from fastapi import APIRouter, FastAPI, Header
 from fastapi.dependencies.models import Dependant
 from fastapi.routing import APIRoute, RouteContext, iter_route_contexts
 
-from platform_api.auth import OPERATORS_ONLY, SIGNED_IN, CurrentPrincipal
+from platform_api.auth import OPERATORS_ONLY, SIGNED_IN, CurrentPrincipal, require_settings_editor
 from platform_api.builder.http import Operator, operators_only
 from platform_api.db import Database
 from platform_api.orchestration.http import require_operator
@@ -19,8 +19,15 @@ from tests.support import TestClient
 
 CHANGES = frozenset({"POST", "PUT", "PATCH", "DELETE"})
 OPERATOR_CHECKS = frozenset(
-    check.__code__ for check in (operators_only(""), require_operator, practice_jira_operator)
+    check.__code__
+    for check in (
+        operators_only(""),
+        require_operator,
+        require_settings_editor,
+        practice_jira_operator,
+    )
 )
+SETTINGS_PREFIXES = ("/api/v1/settings", "/api/v1/people")
 # platform-api is reachable from the internet in Azure. Outside /api/v1 there are only n8n's and
 # the agent runtime's calls, each keyed by a header, the practice Jira with its own token,
 # health and the docs. A new prefix, such as /api/v2, fails until someone judges it.
@@ -159,6 +166,16 @@ def not_refused(app: FastAPI) -> dict[str, int]:
     }
 
 
+def settings_changes_without_the_settings_check(app: FastAPI) -> list[str]:
+    return [
+        f"{method} {path}"
+        for method, path, route in changes(app)
+        if path.startswith(SETTINGS_PREFIXES)
+        and (method, path) not in OPEN_TO
+        and require_settings_editor not in set(calls(route.dependant))
+    ]
+
+
 def outside_the_known_prefixes(app: FastAPI) -> list[str]:
     return [
         f"{sorted(route.methods or set())} {route.path}"
@@ -213,6 +230,11 @@ def test_the_allow_list_names_only_changes_that_need_no_operator(app: FastAPI):
 
 def test_an_approver_is_refused_every_change_not_open_to_others(app: FastAPI):
     assert not_refused(app) == {}
+
+
+def test_every_settings_change_asks_who_may_change_settings(app: FastAPI):
+    assert len([path for _, path, _ in changes(app) if path.startswith(SETTINGS_PREFIXES)]) >= 17
+    assert settings_changes_without_the_settings_check(app) == []
 
 
 def test_every_route_outside_api_v1_is_a_service_call_health_or_the_docs(app: FastAPI):

@@ -5,7 +5,7 @@ from dataclasses import dataclass, replace
 from datetime import datetime
 from enum import Enum
 
-from platform_api.shared import Principal, Role, SeedPerson, UserId
+from platform_api.shared import Principal, Role, SeedPerson, UserId, may_change_settings
 
 DEPLOY = UserId("deploy")
 MIN_OPERATORS = 1
@@ -138,7 +138,7 @@ def _same_email(a: str, b: str) -> bool:
 
 
 def _an_operator(actor: Person) -> Refused | None:
-    if not (actor.on_list and actor.is_operator):
+    if not (actor.on_list and may_change_settings(actor.roles)):
         return Refused(PeopleRefusal.NOT_AN_OPERATOR)
     return None
 

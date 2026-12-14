@@ -18,6 +18,7 @@ from platform_api.shared import (
     Role,
     SeedPerson,
     UserId,
+    may_change_settings,
 )
 from platform_api.wire import Responses, WireModel, error_response
 
@@ -307,6 +308,21 @@ OPERATORS_ONLY: Responses = {
     **SIGNED_IN,
     403: error_response("Only an Operator can do this, or the person is not on the People list"),
 }
+SETTINGS_EDITORS_ONLY: Responses = {
+    **SIGNED_IN,
+    403: error_response("Only an Operator can do this, or the person is not on the People list"),
+}
+
+
+def require_settings_editor(principal: CurrentPrincipal) -> Principal:
+    if not may_change_settings(principal.roles):
+        raise HTTPException(
+            status_code=403, detail="Only an Operator can do this. Ask an Operator on the team."
+        )
+    return principal
+
+
+SettingsEditor = Annotated[Principal, Depends(require_settings_editor)]
 
 
 def _without_default(schema: dict[str, Any]) -> None:

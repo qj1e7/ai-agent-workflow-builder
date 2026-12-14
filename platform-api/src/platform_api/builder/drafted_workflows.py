@@ -33,9 +33,15 @@ from psycopg.types.json import Jsonb
 from platform_api.builder.card_store import CardLibrary
 from platform_api.builder.cards import library_card
 from platform_api.builder.checks_before_deploy import (
+    ASK_NOW,
+    NOTHING_READ,
     Check,
     Places,
+    Writes,
     checks_wait,
+    lines_checked,
+    read_writes,
+    refusal,
     version_checks,
 )
 from platform_api.builder.deploys import (
@@ -1153,6 +1159,7 @@ class DraftedWorkflows:
             await uow.conn.execute(
                 "SELECT pg_advisory_xact_lock(hashtext(%s))", (f"drafted.start:{owner.user_id}",)
             )
+            started: str | None = None
             if idempotency_key is not None or same_words_within is not None:
                 row = await (
                     await uow.conn.execute(
@@ -1174,17 +1181,25 @@ class DraftedWorkflows:
                     )
                 ).fetchone()
                 if row is not None:
-                    drafted_id = str(row["drafted_id"])
-                    kept = await _kept(uow.conn, drafted_id)
-                    assert kept is not None
-                    return await self._view(kept, owner)
+                    started = str(row["drafted_id"])
             drafted_id = new_id("dw")
-            await uow.conn.execute(
-                "INSERT INTO builder.drafted_workflows (drafted_id, owner, created_at,"
-                " use_case_id, idempotency_key, left_out) VALUES (%s, %s, %s, %s, %s, %s)",
-                (drafted_id, owner.user_id, uow.now, new_id("uc"), idempotency_key, list(left_out)),
-            )
-            await _begin(uow.conn, drafted_id, 1, owner.user_id, words, uow.now)
+            if started is None:
+                await uow.conn.execute(
+                    "INSERT INTO builder.drafted_workflows (drafted_id, owner, created_at,"
+                    " use_case_id, idempotency_key, left_out) VALUES (%s, %s, %s, %s, %s, %s)",
+                    (
+                        drafted_id,
+                        owner.user_id,
+                        uow.now,
+                        new_id("uc"),
+                        idempotency_key,
+                        list(left_out),
+                    ),
+                )
+                await _begin(uow.conn, drafted_id, 1, owner.user_id, words, uow.now)
+        if started is not None:
+            # Viewed once the transaction ends: its checks may ask Jira (#495).
+            return await self._viewed(started, owner)
         self._draft_in_the_background(drafted_id, 1)
         return await self._viewed(drafted_id, owner)
 
@@ -1230,7 +1245,7 @@ class DraftedWorkflows:
             return None
         self._ensure_copy(kept)
         self._ensure_open_copy(kept)
-        return await self._view(kept, viewer)
+        return await self._view(kept, viewer, ASK_NOW)
 
     async def listed(self, person: Principal, use_case_id: str | None = None) -> DraftedListView:
         """The drafted workflows not set up yet that the person described, the newest saved
@@ -1361,14 +1376,19 @@ class DraftedWorkflows:
         nothing. Its parties are everyone who described it, changed it or answered its questions,
         and the person who pressed. With approval off, a press while an Approver's yes is still
         awaited withdraws that request and goes. `drawn` is the digest of the version the
-        workflow's page drew, which must be the revision pressed."""
+        workflow's page drew, which must be the revision pressed. Its writes are asked about
+        before the lock, and the checks inside only look them up (#495)."""
+        async with self._db.connection("builder") as conn:
+            before = await _kept(conn, drafted_id)
+        newest = None if before is None else before.newest.document
+        writes = await read_writes(self._places, [newest])
         async with self._db.holding("builder", f"drafted:{drafted_id}") as uow:
             kept = await _kept(uow.conn, drafted_id)
             if kept is None:
                 return NotFound()
             if self._deploys is None:
                 return Refused(NO_DEPLOYS)
-            view = await self._view(kept, person)
+            view = await self._view(kept, person, writes)
             if revision != kept.newest.number:
                 return Refused(NEWER_BELOW)
             if not view.can_deploy:
@@ -1490,7 +1510,8 @@ class DraftedWorkflows:
             if kept is None:
                 return NotFound()
             if kept.in_n8n is not None and kept.in_n8n.by == person.user_id:
-                return await self._view(kept, person)
+                # A draft open in n8n draws no checks before deploy.
+                return await self._view(kept, person, NOTHING_READ)
             if (refused := await self._not_a_draft(kept, person, revision)) is not None:
                 return refused
             newest = kept.newest
@@ -1696,7 +1717,8 @@ class DraftedWorkflows:
                 names = await self._approvals.names([kept.owner])
                 return Forbidden(only_the_drafter(names[kept.owner]))
             if kept.discarded_at is not None:
-                return await self._view(kept, person)
+                # A discarded draft draws no checks before deploy.
+                return await self._view(kept, person, NOTHING_READ)
             if kept.set_up_at is not None:
                 return Refused(SET_UP_ALREADY)
             if self._drafting_now(kept.newest):
@@ -1783,7 +1805,8 @@ class DraftedWorkflows:
             return Refused(opened_by(names[held.by], held.since, self._zone))
         if revision != kept.newest.number:
             return Refused(NEWER_BELOW)
-        view = await self._view(kept, person)
+        # Only its state is read, under the caller's lock, so its writes aren't asked about.
+        view = await self._view(kept, person, NOTHING_READ)
         if view.state != "draft":
             return Refused(_not_now(view.state) or COULDNT_DRAFT)
         if kept.set_up_at is not None and view.moved_revision is None:
@@ -2010,6 +2033,8 @@ class DraftedWorkflows:
                 return held
             if held is not None:
                 return Forbidden(held)
+            if (unfit := await self._writes_unfit(ApprovalId(approval_id))) is not None:
+                return Forbidden(unfit)
         decided = await self._approvals.decide(
             ApprovalId(approval_id), viewer, verdict, Digest(decision.digest), decision.reason
         )
@@ -2401,7 +2426,7 @@ class DraftedWorkflows:
             return Refused(NEWER_BELOW)
         if not self._simulations.available:
             return Refused(NO_SIMULATION)
-        shown = await self._view(kept, person)
+        shown = await self._view(kept, person, ASK_NOW)
         simulation = shown.simulation
         draft = _to_try_again(kept, shown.state)
         if simulation is None or not simulation.can_try_again:
@@ -2514,6 +2539,21 @@ class DraftedWorkflows:
             and viewer.user_id in await deploys.tell_connectors(deploy)
         )
 
+    async def _writes_unfit(self, approval_id: ApprovalId) -> str | None:
+        """Why a yes would put live a version whose first run the live check would stop (ADR
+        0067, section 7): each write line of the press that doesn't pass, in the words its line
+        has beside Deploy to live. Asked before the gate's lock, with no connection held (#495),
+        so a yes that comes as the systems answer is the gate's to take or refuse."""
+        deploys = self._deploys
+        if deploys is None or self._places is None:
+            return None
+        deploy = await deploys.of_approval(approval_id)
+        if deploy is None:
+            return None
+        lines = await deploys.live_lines(deploy)
+        # Fresh: a yes is a decision, so a Fits read before the press doesn't answer for it.
+        return refusal(await lines_checked(self._places, lines, fresh=True))
+
     async def _held_now(self, approval_id: str) -> str | None | NotFound:
         """Why a yes would be taken on a revision today's rules wouldn't deploy."""
         state = await self._approvals.get(ApprovalId(approval_id))
@@ -2580,7 +2620,11 @@ class DraftedWorkflows:
             sent=viewer.user_id == deploy.pressed_by,
         )
 
-    async def _view(self, kept: Kept, viewer: Principal | None = None) -> DraftedWorkflowView:
+    async def _view(
+        self, kept: Kept, viewer: Principal | None, writes: Writes
+    ) -> DraftedWorkflowView:
+        """`writes` is what a read before the caller's lock found of its writes, or ASK_NOW for
+        a caller that holds no connection."""
         newest = kept.newest
         latest = await self._latest(kept)
         mine = _of_newest(kept, latest)
@@ -2660,9 +2704,16 @@ class DraftedWorkflows:
             # Deploy to live again asks an Approver again, under the same rules.
             lived = "draft"
         editing = lived == "draft" and kept.in_n8n is None
+        # A press goes live from two more states: one waiting for an Approver once approval is
+        # off, which withdraws the request (`ends_at_a_press`), and one whose step gave up. Each
+        # runs the checks a draft's press runs, so no press puts a version live unchecked.
+        goes_at_once = lived == "waiting" and off and kept.in_n8n is None
+        stuck = mine is not None and mine.gave_up and kept.in_n8n is None
         checks = (
-            await version_checks(self._places, newest.document, report, checked.settings)
-            if editing
+            await version_checks(
+                self._places, newest.document, report, checked.settings, writes=writes
+            )
+            if editing or goes_at_once or stuck
             else ()
         )
         wanted = any(asks_for_approval(r.words) for r in kept.revisions if r.made_by != "answer")
@@ -2714,10 +2765,8 @@ class DraftedWorkflows:
                 to_try_again,
             )
         )
-        stuck = mine is not None and mine.gave_up and kept.in_n8n is None
-        deployable = stuck or (
-            (editing or (lived == "waiting" and off and kept.in_n8n is None)) and why is None
-        )
+        stuck_waits = checks_wait(checks) if stuck else None
+        deployable = (stuck and stuck_waits is None) or ((editing or goes_at_once) and why is None)
         return base.model_copy(
             update={
                 "state": lived,
@@ -2747,8 +2796,10 @@ class DraftedWorkflows:
                 and Role.OPERATOR in viewer.roles,
                 "why_not_deploy": None
                 if deployable
+                else stuck_waits
+                if stuck
                 else why
-                if lived == "draft"
+                if lived == "draft" or goes_at_once
                 else await self._waiting(request, kept, mine, viewer)
                 if lived == "waiting"
                 else _not_now(lived),
@@ -2769,12 +2820,12 @@ class DraftedWorkflows:
         )
 
     async def checks_of(
-        self, document: Mapping[str, Any], plan: WorkflowPlan, sources: Sources
+        self, document: Mapping[str, Any], plan: WorkflowPlan, sources: Sources, writes: Writes
     ) -> tuple[Check, ...]:
         """Checks before deploy of a version laid out from a drafted plan, as a fix's (DG15):
-        each place its settings name, and each system n8n's own blocks call."""
+        each place its settings name, each system n8n's own blocks call, and each write."""
         report, settings, _ = await self._report(document, plan, sources, None)
-        return await version_checks(self._places, document, report, settings)
+        return await version_checks(self._places, document, report, settings, writes=writes)
 
     async def _in_n8n_view(self, kept: Kept, viewer: Principal | None) -> DraftedInN8nView | None:
         held = kept.in_n8n
