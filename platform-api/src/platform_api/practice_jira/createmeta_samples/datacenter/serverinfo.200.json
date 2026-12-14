@@ -1,0 +1,9 @@
+{
+  "version": "9.12.0",
+  "versionNumbers": [
+    9,
+    12,
+    0
+  ],
+  "deploymentType": "Server"
+}

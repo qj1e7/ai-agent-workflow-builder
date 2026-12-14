@@ -131,6 +131,7 @@ OTHER_PATHS = (
     "//internal/v1/n8n/options",
     "/practice-jira/browse/MOCK-1",
     "/api/v1/dev/practice-jira/answering",
+    "/api/v1/dev/practice-jira/fields",
 )
 
 
