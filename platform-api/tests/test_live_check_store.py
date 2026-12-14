@@ -2,11 +2,13 @@
 answers the next check, across every replica, and nothing else is ever reused.
 
 Readings are keyed by the account asked, the project and the issue type. One replica claims the
-reading with a lease, and the others wait up to the 3 second budget for its Fits."""
+reading with a lease, and the others wait for its Fits while the check's budget still leaves time
+to ask Jira themselves. Before a check says No answer, it reads the store once more."""
 
 import asyncio
 from collections.abc import AsyncIterator
 from datetime import datetime, timedelta
+from typing import Literal
 
 import psycopg
 import pytest
@@ -14,7 +16,7 @@ import pytest
 from platform_api.db import Database
 from platform_api.migrations import downgrade, upgrade
 from platform_api.orchestration.dispatch import PRACTICE
-from platform_api.orchestration.jira import CreateMeta
+from platform_api.orchestration.jira import CreateMeta, CreateMetaResult, MetaNoAnswer
 from platform_api.orchestration.live_check_lines import JiraNewTicket
 from platform_api.orchestration.live_check_store import LiveCheckStore, ReadingKey, screen_of
 from platform_api.orchestration.live_checks import (
@@ -262,6 +264,99 @@ async def test_a_check_asks_jira_itself_when_the_lease_ends_or_its_wait_does(db:
     live = LiveChecks(db, JiraAccount(PRACTICE, kit.jira), system_key, None, limits=short)
     assert (await live.check([line])).readings == ((line, Fits()),)
     assert len(asked(kit)) == 4
+
+
+class BusyJira:
+    """The practice Jira, busy the way a real one gets at 8:00. Its first `slow` answers each
+    take `first` seconds, longer than one ask may wait, and it answers 429 to an ask made while
+    another is still open."""
+
+    def __init__(self, kit: PracticeKit, first: float, slow: int = 1) -> None:
+        self._kit = kit
+        self._first = first
+        self._slow = slow
+        self.asked = 0
+        self.open = 0
+        self.busy = 0
+        self.asking = asyncio.Event()
+
+    async def create_metadata(
+        self,
+        project: str,
+        issue_type: str,
+        *,
+        by: Literal["name", "id"] = "name",
+        timeout: float = 3.0,
+    ) -> CreateMetaResult:
+        self.asked += 1
+        self.asking.set()
+        if self.open:
+            self.busy += 1
+            return MetaNoAnswer("busy", 429)
+        self.open += 1
+        try:
+            if self.asked <= self._slow:
+                await asyncio.sleep(self._first)
+            return await self._kit.jira.create_metadata(project, issue_type, by=by, timeout=timeout)
+        finally:
+            self.open -= 1
+
+
+SCALED = Limits(
+    ask_seconds=0.6,
+    total_seconds=1.6,
+    retry_wait_seconds=0.1,
+    poll_seconds=0.01,
+    last_read_seconds=0.1,
+)
+"""ADR 0067's 3 seconds an ask, 8 the whole check and half a second between tries, a fifth as
+long, so the test takes under 2 seconds."""
+
+
+async def test_ten_checks_at_once_on_a_slow_jira_wait_for_the_one_that_asks(db: Database):
+    """ADR 0067, test 6, on a Jira whose first answer takes longer than one ask may wait. The
+    check holding the lease gets no answer, waits and asks again, and keeps its Fits while the
+    whole check still has time. The nine others wait for that Fits: none asks Jira itself, so
+    none gets Jira's 429 and none says No answer."""
+    kit = PracticeKit(db)
+    busy = BusyJira(kit, first=SCALED.ask_seconds * 1.5)
+
+    async def system_key() -> JiraAccount | None:
+        return None
+
+    def replica() -> LiveChecks:
+        return LiveChecks(db, JiraAccount(PRACTICE, busy), system_key, None, limits=SCALED)
+
+    replicas = (replica(), replica())
+    lines = (OURS, WITH_DETAILS)
+    results = await asyncio.gather(*(replicas[n % 2].check([lines[n % 2]]) for n in range(10)))
+    assert [result.stop for result in results] == [None] * 10
+    assert (busy.asked, busy.busy) == (2, 0), "one check asked, twice: its first try timed out"
+
+
+async def test_a_check_reads_the_store_again_before_it_says_no_answer(db: Database):
+    """Another replica holds the lease and doesn't answer in time, so the check asks Jira itself,
+    and Jira doesn't answer it either. The holder's Fits lands meanwhile, so the check takes it
+    and doesn't say No answer."""
+    kit = PracticeKit(db)
+    store = LiveCheckStore()
+    async with db.transaction("orchestration") as uow:
+        lease = await store.claim(uow, KEY, uow.now, uow.now + timedelta(minutes=5))
+    assert lease is not None
+    silent = BusyJira(kit, first=60.0, slow=10)
+
+    async def system_key() -> JiraAccount | None:
+        return None
+
+    live = LiveChecks(db, JiraAccount(PRACTICE, silent), system_key, None, limits=SCALED)
+    waiting = asyncio.create_task(live.check([OURS]))
+    await asyncio.wait_for(silent.asking.wait(), SCALED.total_seconds)
+    meta = await kit.jira.create_metadata("MOCK", "Task")
+    assert isinstance(meta, CreateMeta)
+    async with db.transaction("orchestration") as uow:
+        await store.save(uow, KEY, screen_of(meta), lease)
+    assert (await waiting).readings == ((OURS, Fits()),)
+    assert silent.asked == 1
 
 
 async def test_the_readings_table_comes_and_goes_with_migration_0046_and_is_orchestrations(

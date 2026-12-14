@@ -22,7 +22,7 @@ from platform_api.db import Database, json
 from platform_api.migrations import downgrade, upgrade
 from platform_api.orchestration import live_check_daily
 from platform_api.orchestration.confluence_rest import ConfluenceRest
-from platform_api.orchestration.dispatch import Identity
+from platform_api.orchestration.dispatch import PRACTICE, Identity
 from platform_api.orchestration.jira import CreateMeta, MetaField, MetaIssueType
 from platform_api.orchestration.live_check_daily import (
     CONFIRM_AFTER,
@@ -58,6 +58,7 @@ from tests.conftest import PostgresUrls
 from tests.held_connections import HELD, tracked
 from tests.practice import PracticeKit, no_wait
 from tests.test_home import Lab, lab, stopped_run, workflow
+from tests.test_live_check_store import SCALED, BusyJira
 from tests.test_live_checks import (
     FAST,
     NOT_FOUND,
@@ -446,6 +447,34 @@ async def test_only_a_live_workflow_s_record_in_use_is_checked(lab: Lab):
     loop, _ = daily(db, kit)
 
     assert await later(lab, loop) == 0
+
+
+async def test_a_deploy_s_check_waits_for_the_daily_reading_that_holds_the_lease(lab: Lab):
+    """The daily check holds the reading's lease while a slow Jira answers it on its second try.
+    A deploy's check of the same write meanwhile waits for that Fits: the deploy isn't refused
+    with No answer, and Jira is asked by one check."""
+    db = lab.h.db
+    kit = PracticeKit(db)
+    busy = BusyJira(kit, first=SCALED.ask_seconds * 1.5)
+    use_case_id = await workflow(lab)
+    await live_record(lab, use_case_id)
+
+    async def no_key() -> JiraAccount | None:
+        return None
+
+    def replica() -> LiveChecks:
+        return LiveChecks(db, JiraAccount(PRACTICE, busy), no_key, None, limits=SCALED)
+
+    loop = DailyLiveChecks(Asked(replica()), LiveCheckRows(db), db.clock)
+    round_ = asyncio.create_task(loop.check_due())
+    await asyncio.wait_for(busy.asking.wait(), SCALED.total_seconds)
+
+    deploy = await replica().check([OURS])
+
+    assert deploy.readings == ((OURS, Fits()),)
+    assert await round_ == 1
+    assert (busy.asked, busy.busy) == (2, 0), "the daily check asked, twice"
+    assert await live_check_of(lab, use_case_id) is None
 
 
 async def test_a_claimed_record_is_due_again_if_its_replica_stops(lab: Lab):
