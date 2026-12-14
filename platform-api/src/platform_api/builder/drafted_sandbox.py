@@ -215,7 +215,7 @@ def sent_back_words(findings: tuple[str, ...]) -> str:
     0051, section 1, step 6): n8n's words, with the plan as it stands."""
     said = " ".join(_sentence(f[:SENT_CHARS]) for f in findings[:FINDINGS_SENT])
     return (
-        f"The sandbox n8n refused this draft. n8n said: {said} Change the plan so n8n takes it, "
+        f"n8n refused this draft. n8n said: {said} Change the plan so n8n takes it, "
         "and keep the rest as it is."
     )
 

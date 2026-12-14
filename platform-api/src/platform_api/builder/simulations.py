@@ -59,14 +59,14 @@ from platform_api.orchestration import (
 
 log = logging.getLogger(__name__)
 
-NO_SIMULATION: Final = "Practice systems aren’t available here."
-SIMULATING: Final = "Trying it on practice systems."
+NO_SIMULATION: Final = "Practice copies aren’t available here."
+SIMULATING: Final = "Trying it on practice copies."
 """The running state's one wording, which the card shows too."""
-NOT_FINISHED: Final = "It didn’t finish on practice systems in time, so there is no result."
+NOT_FINISHED: Final = "It didn’t finish on practice copies in time, so there is no result."
 """A try past its limit, in the card's words."""
-NOTHING_TO_TRY: Final = "There’s nothing to try again on practice systems."
+NOTHING_TO_TRY: Final = "There’s nothing to try again on practice copies."
 ON_ITS_WAY: Final = "It’s on its way to live, so its practice result stays as it is."
-TESTED_SINCE: Final = "Deploy to live tested it since, so it isn’t tried on practice systems again."
+TESTED_SINCE: Final = "Deploy to live tested it since, so it isn’t tried on practice copies again."
 NOT_REACHED: Final = "No case reached it."
 """Why practice didn't run a step it could have run: no case's run got that far."""
 

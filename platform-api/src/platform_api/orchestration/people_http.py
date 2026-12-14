@@ -71,9 +71,9 @@ class PersonOut(WireModel):
         "who is no Approver holds it, and gaining the Approver role ends it."
     )
     n8n_account: N8nAccountState = Field(
-        description="This person's account in the sandbox n8n, where people edit (ADR 0058), as "
-        "the sandbox last answered. invited: they have not set its password yet. none: there is "
-        "none, as without n8n access, where no sandbox n8n is linked, or before they first look "
+        description="This person's account in n8n, where people edit (ADR 0058), as "
+        "n8n last answered. invited: they have not set its password yet. none: there is "
+        "none, as without n8n access, where no practice n8n is linked, or before they first look "
         "at their n8n access."
     )
     added_by: UserId
@@ -172,7 +172,7 @@ class MyN8nOut(WireModel):
     can_open: bool = Field(description="Whether you can open n8n's editor now.")
     why_not: str | None = Field(description="Why not, in words to show. Null when you can.")
     editor_url: str | None = Field(
-        description="n8n's editor, while you can open it: the sandbox n8n's where one is linked."
+        description="n8n's editor, while you can open it: n8n's where one is linked."
     )
     login: str | None = Field(
         description="The email you sign in to that n8n with. Null without n8n access, before "
@@ -305,7 +305,7 @@ async def _answer(
     tags=["people"],
     response_model=MyN8nOut,
     description="Your own account in the n8n where people edit, and the link to set its password "
-    "while you have not used it. Where a sandbox n8n is linked, that is the sandbox n8n, and "
+    "while you have not used it. Where a practice n8n is linked, that is n8n, and "
     "asking makes your account there when you have none (ADR 0058, decision 3). Where none is, "
     "editing in n8n is not available, and why_not says so (decision 6).",
     responses=SIGNED_IN,
@@ -370,7 +370,7 @@ async def set_operator(
     "/api/v1/people/{person_id}/n8n-access",
     tags=["people"],
     response_model=PersonOut,
-    description="Gives or ends n8n access, which lets an Operator edit in the sandbox n8n where "
+    description="Gives or ends n8n access, which lets an Operator edit in n8n where "
     "one is linked (ADR 0058). The platform makes their account there when they ask for it, and "
     "ends it within a minute of their access ending. It never makes one in its own n8n.",
     responses={**SETTINGS_EDITORS_ONLY, 404: NO_SUCH_PERSON, 409: RULE_REFUSED},

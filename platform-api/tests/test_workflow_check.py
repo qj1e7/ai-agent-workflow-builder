@@ -2120,7 +2120,7 @@ def test_each_block_a_test_run_would_run_for_real_is_pinned_as_skipped(name: str
 
     pinned = pin_for_tests(document)
 
-    assert pinned["pinData"] == {name: [{"json": {"skipped": f"{name} skipped in the test run."}}]}
+    assert pinned["pinData"] == {name: [{"json": {"skipped": f"{name} skipped in the check."}}]}
     assert unpinned_for_tests(pinned) == []
     assert "pinData" not in document, "the document it was given is left as it was"
 
@@ -2141,7 +2141,7 @@ def test_a_pin_already_there_is_kept_and_only_the_missing_ones_are_added() -> No
 
     assert pin_for_tests(document)["pinData"] == {
         "Code": [{"json": {"made": "up"}}],
-        "Wait": [{"json": {"skipped": "Wait skipped in the test run."}}],
+        "Wait": [{"json": {"skipped": "Wait skipped in the check."}}],
     }
 
 

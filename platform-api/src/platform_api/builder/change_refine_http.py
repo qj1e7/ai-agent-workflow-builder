@@ -153,7 +153,7 @@ async def change_refine_scenarios(
 @router.post(
     "/simulations",
     response_model=FixSimulationOut,
-    description="Runs a plan in the scenarios given on practice systems, and grades each run, "
+    description="Runs a plan in the scenarios given on practice copies, and grades each run, "
     "with what it reached.",
     responses={**REFUSED, 422: error_response("The version or a scenario can't be simulated")},
 )

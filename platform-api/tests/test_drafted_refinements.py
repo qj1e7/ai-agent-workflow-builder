@@ -230,7 +230,7 @@ async def test_an_operator_is_offered_a_refinement_once_a_case_failed(lab: Lab):
     assert view["simulation"]["state"] == "done"
     offer = view["refinement"]
     assert offer["state"] == "offered" and offer["can_start"] is True
-    assert offer["said"].startswith("A case failed on practice systems.")
+    assert offer["said"].startswith("A case failed on practice copies.")
     assert (await lab.bench.read(view["drafted_id"], "bob"))["refinement"] is None
 
 
@@ -382,7 +382,7 @@ async def test_a_test_run_of_the_same_revision_never_offers_refine_it_again(lab:
     ran = await lab.bench.again(drafted_id, view["revision"])
     assert ran.status_code == 200, ran.text
     await lab.bench.drafted.settle()
-    assert len(lab.bench.driver.versions) == 2, "tried again on practice systems"
+    assert len(lab.bench.driver.versions) == 2, "tried again on practice copies"
 
     shown = (await lab.bench.read(drafted_id, "alice"))["refinement"]
     assert (shown["state"], shown["can_start"]) == ("gave_up", False)

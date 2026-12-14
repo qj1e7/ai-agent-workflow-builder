@@ -278,7 +278,7 @@
       },
       {
         "rule": "test_runs_not_kept",
-        "words": "Turned on keeping test runs."
+        "words": "Turned on keeping checks."
       },
       {
         "rule": "progress_not_saved",

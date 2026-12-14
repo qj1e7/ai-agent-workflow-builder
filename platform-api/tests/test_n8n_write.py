@@ -664,7 +664,7 @@ async def test_a_test_run_ends_at_its_first_write_passed_with_what_it_would_make
     run = await w.run()
     assert isinstance(run.state, Succeeded) and run.state.outcome is Outcome.TEST_PASSED
     events = await w.h.log.read_after(run_id, 0)
-    assert events[-1].summary == "Test run passed. It would make 1 change. Nothing was written."
+    assert events[-1].summary == "Check passed. It would make 1 change. Nothing was written."
     assert await w.tickets() == []
 
 
@@ -697,7 +697,7 @@ async def test_a_test_run_counts_only_what_its_write_would_make_with_no_request(
 
     assert answer == WouldMake(1)
     events = await w.h.log.read_after(run_id, 0)
-    assert events[-1].summary == "Test run passed. It would make 1 change. Nothing was written."
+    assert events[-1].summary == "Check passed. It would make 1 change. Nothing was written."
     proposed = next(e for e in events if e.kind == "write_action_proposed")
     assert "Left out, it needs an Approver to approve it: Create Jira ticket in MOCK: B." in (
         proposed.summary
