@@ -8,7 +8,9 @@
       "confirmed_by": "bob",
       "confirmed_by_name": "Bob",
       "confirmation_id": "cfm_01JD4VE",
-      "summary": "Bob confirmed Dave as an Approver, as Alice asked."
+      "summary": "Bob confirmed Dave as an Approver, as Alice asked.",
+      "by_real": null,
+      "confirmed_by_real": null
     },
     {
       "at": "2026-11-09T03:41:00Z",
@@ -18,7 +20,9 @@
       "confirmed_by": null,
       "confirmed_by_name": null,
       "confirmation_id": "cfm_01JD4VE",
-      "summary": "Alice asked to make Dave an Approver. Another Approver must confirm."
+      "summary": "Alice asked to make Dave an Approver. Another Approver must confirm.",
+      "by_real": null,
+      "confirmed_by_real": null
     },
     {
       "at": "2026-11-09T03:40:00Z",
@@ -28,7 +32,9 @@
       "confirmed_by": null,
       "confirmed_by_name": null,
       "confirmation_id": null,
-      "summary": "Alice added Dave (per_01JD4VE@example.test) as an Operator."
+      "summary": "Alice added Dave (per_01JD4VE@example.test) as an Operator.",
+      "by_real": null,
+      "confirmed_by_real": null
     },
     {
       "at": "2026-11-02T06:00:00Z",
@@ -38,7 +44,9 @@
       "confirmed_by": null,
       "confirmed_by_name": null,
       "confirmation_id": null,
-      "summary": "The deploy put Alice (alice@example.test, Operator, Approver and Admin), Bob (bob@example.test, Approver and Admin) and Carol (carol@example.test, Operator) on the list."
+      "summary": "The deploy put Alice (alice@example.test, Operator, Approver and Admin), Bob (bob@example.test, Approver and Admin) and Carol (carol@example.test, Operator) on the list.",
+      "by_real": null,
+      "confirmed_by_real": null
     }
   ]
 }

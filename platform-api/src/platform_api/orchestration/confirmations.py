@@ -175,6 +175,10 @@ class SettingsChange:
     confirmed_by: UserId | None
     confirmation_id: ConfirmationId | None
     summary: str
+    changed_by_real: UserId | None = None
+    """The person really signed in while they acted as changed_by (ADR 0069, section 5)."""
+    confirmed_by_real: UserId | None = None
+    """The person really signed in while they acted as confirmed_by."""
 
 
 def _confirmation(row: Mapping[str, Any]) -> Confirmation:
@@ -292,20 +296,49 @@ class ConfirmationStore:
         summary: str,
         confirmed_by: UserId | None = None,
         confirmation_id: ConfirmationId | None = None,
+        *,
+        changed_by_real: UserId | None,
+        confirmed_by_real: UserId | None = None,
     ) -> None:
+        """One line of the settings history. changed_by_real and confirmed_by_real are the people
+        really signed in while they acted as changed_by and confirmed_by (ADR 0069, section 5),
+        None when nobody acted. Every caller says which, so none leaves it out by mistake."""
         await uow.conn.execute(
             "INSERT INTO orchestration.settings_changes "
-            "(changed_at, area, changed_by, confirmed_by, confirmation_id, summary) "
-            "VALUES (%s, %s, %s, %s, %s, %s)",
-            (uow.now, area, changed_by, confirmed_by, confirmation_id, summary),
+            "(changed_at, area, changed_by, confirmed_by, confirmation_id, summary, "
+            "changed_by_real, confirmed_by_real) "
+            "VALUES (%s, %s, %s, %s, %s, %s, %s, %s)",
+            (
+                uow.now,
+                area,
+                changed_by,
+                confirmed_by,
+                confirmation_id,
+                summary,
+                changed_by_real,
+                confirmed_by_real,
+            ),
         )
+
+    async def asked_real(self, uow: UnitOfWork, confirmation: Confirmation) -> UserId | None:
+        """The person really signed in when the confirmation was asked for, from the asker's
+        newest line about it, so the line of its decision names the asker as that line did."""
+        row = await (
+            await uow.conn.execute(
+                "SELECT changed_by_real FROM orchestration.settings_changes "
+                "WHERE confirmation_id = %s AND changed_by = %s ORDER BY id DESC LIMIT 1",
+                (confirmation.id, confirmation.asked_by),
+            )
+        ).fetchone()
+        return None if row is None else _user(row["changed_by_real"])
 
     async def changes(
         self, uow: UnitOfWork, area: Area | None = None, limit: int = HISTORY_SHOWN
     ) -> list[SettingsChange]:
         rows = await (
             await uow.conn.execute(
-                "SELECT changed_at, area, changed_by, confirmed_by, confirmation_id, summary "
+                "SELECT changed_at, area, changed_by, confirmed_by, confirmation_id, summary, "
+                "changed_by_real, confirmed_by_real "
                 "FROM orchestration.settings_changes "
                 "WHERE %s::text IS NULL OR area = %s ORDER BY id DESC LIMIT %s",
                 (area, area, limit),
@@ -323,6 +356,12 @@ class ConfirmationStore:
                     else None
                 ),
                 summary=r["summary"],
+                changed_by_real=_user(r["changed_by_real"]),
+                confirmed_by_real=_user(r["confirmed_by_real"]),
             )
             for r in rows
         ]
+
+
+def _user(value: str | None) -> UserId | None:
+    return None if value is None else UserId(value)

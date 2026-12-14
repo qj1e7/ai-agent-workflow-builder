@@ -391,6 +391,17 @@
           },
           "kind": {
             "$ref": "#/components/schemas/ActorKind"
+          },
+          "real": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/RealActor"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The person really signed in, while they acted as this person on a test environment (ADR 0069, section 5). Null otherwise. The summary then names both, as \"Alice, acting as Carol, ...\"."
           }
         },
         "required": [
@@ -12017,6 +12028,18 @@
             "title": "By",
             "type": "string"
           },
+          "by_real": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The person really signed in while they acted as `by` on a test environment (ADR 0069, section 5). Null when nobody acted.",
+            "title": "By Real"
+          },
           "confirmed_by": {
             "anyOf": [
               {
@@ -12028,6 +12051,18 @@
             ],
             "description": "The Approver who decided it, when a second person was needed.",
             "title": "Confirmed By"
+          },
+          "confirmed_by_real": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The person really signed in while they acted as `confirmed_by`. Null when nobody acted.",
+            "title": "Confirmed By Real"
           },
           "summary": {
             "title": "Summary",
@@ -15458,6 +15493,26 @@
         "title": "ReadinessCheck",
         "type": "object"
       },
+      "RealActor": {
+        "additionalProperties": false,
+        "description": "The person really signed in, while an Admin acts as the actor on a test environment.",
+        "properties": {
+          "display": {
+            "title": "Display",
+            "type": "string"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "display"
+        ],
+        "title": "RealActor",
+        "type": "object"
+      },
       "RealPerson": {
         "additionalProperties": false,
         "properties": {
@@ -17775,7 +17830,20 @@
                 "type": "null"
               }
             ],
+            "description": "Their name, or \"Alice, acting as Carol\" while someone acted as them.",
             "title": "By Name"
+          },
+          "by_real": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The person really signed in while they acted as `by` on a test environment (ADR 0069, section 5). Null when nobody acted.",
+            "title": "By Real"
           },
           "confirmation_id": {
             "anyOf": [
@@ -17809,7 +17877,20 @@
                 "type": "null"
               }
             ],
+            "description": "Their name, or \"Alice, acting as Carol\" while someone acted as them.",
             "title": "Confirmed By Name"
+          },
+          "confirmed_by_real": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The person really signed in while they acted as `confirmed_by`. Null when nobody acted.",
+            "title": "Confirmed By Real"
           },
           "summary": {
             "title": "Summary",

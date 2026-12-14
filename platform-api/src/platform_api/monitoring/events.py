@@ -21,7 +21,7 @@ from platform_api.monitoring.fix_events import (
     FixStartedData,
     FixTriedData,
 )
-from platform_api.shared import ApprovalId, ProposalId, RunId, UserId
+from platform_api.shared import ApprovalId, Principal, ProposalId, RunId, UserId, acting_name
 from platform_api.wire import (
     ApprovalStepView,
     ApproverRef,
@@ -60,10 +60,29 @@ type ToldStatus = Literal[
 ]
 
 
+class RealActor(WireModel):
+    """The person really signed in, while an Admin acts as the actor on a test environment."""
+
+    id: UserId
+    display: str
+
+
 class Actor(WireModel):
     kind: ActorKind
     id: str
     display: str
+    real: RealActor | None = Field(
+        default=None,
+        description="The person really signed in, while they acted as this person on a test "
+        "environment (ADR 0069, section 5). Null otherwise. The summary then names both, as "
+        '"Alice, acting as Carol, ...".',
+    )
+
+    @property
+    def subject(self) -> str:
+        """Who did it, as a summary starts: "Alice, acting as Carol," while acting."""
+        real = None if self.real is None else self.real.display
+        return acting_name(self.display, real) + ("" if real is None else ",")
 
 
 class ActionLine(WireModel):
@@ -541,6 +560,17 @@ COORDINATOR = Actor(kind="agent", id="coordinator", display="AI troubleshooter")
 
 def user_actor(user_id: UserId, display: str) -> Actor:
     return Actor(kind="user", id=user_id, display=display)
+
+
+def person_actor(person: Principal) -> Actor:
+    """The person a request works as, with the person really signed in beside them while acting."""
+    real = person.real
+    return Actor(
+        kind="user",
+        id=person.user_id,
+        display=person.display,
+        real=None if real is None else RealActor(id=real.user_id, display=real.display),
+    )
 
 
 def agent_actor(agent_id: str, display: str) -> Actor:

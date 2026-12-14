@@ -1730,3 +1730,41 @@ def test_orchestration_migration_0047_adds_the_admin_role_off_and_a_downgrade_dr
         finally:
             upgrade("orchestration", postgres.owner)
             conn.execute("DELETE FROM orchestration.people")
+
+
+def test_orchestration_migration_0048_adds_the_real_people_empty_and_a_downgrade_drops_them(
+    postgres: PostgresUrls,
+):
+    def columns(conn: psycopg.Connection[tuple[object, ...]]) -> list[object]:
+        rows = conn.execute(
+            "SELECT column_name FROM information_schema.columns WHERE table_schema = "
+            "'orchestration' AND table_name = 'settings_changes' AND column_name LIKE '%_real'"
+            " ORDER BY column_name"
+        ).fetchall()
+        return [r[0] for r in rows]
+
+    with psycopg.connect(postgres.owner, autocommit=True) as conn:
+        conn.execute("DELETE FROM orchestration.settings_changes")
+        try:
+            downgrade("orchestration", postgres.owner, "0047")
+            assert columns(conn) == []
+            conn.execute(
+                "INSERT INTO orchestration.settings_changes (changed_at, area, changed_by,"
+                " summary) VALUES (%s, 'people', 'alice', 'Alice added Dave.')",
+                (NOW,),
+            )
+            upgrade("orchestration", postgres.owner)
+            assert columns(conn) == ["changed_by_real", "confirmed_by_real"]
+            assert conn.execute(
+                "SELECT changed_by, changed_by_real, confirmed_by_real"
+                " FROM orchestration.settings_changes"
+            ).fetchall() == [("alice", None, None)]
+            with pytest.raises(psycopg.errors.CheckViolation):
+                conn.execute(
+                    "INSERT INTO orchestration.settings_changes (changed_at, area, changed_by,"
+                    " summary, confirmed_by_real) VALUES (%s, 'people', 'alice', 'x', 'bob')",
+                    (NOW,),
+                )
+        finally:
+            upgrade("orchestration", postgres.owner)
+            conn.execute("DELETE FROM orchestration.settings_changes")

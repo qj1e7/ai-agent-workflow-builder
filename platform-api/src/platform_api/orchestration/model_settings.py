@@ -23,7 +23,7 @@ from platform_api.orchestration.agents import (
     ModelTestResult,
 )
 from platform_api.orchestration.service import RolesNow
-from platform_api.shared import Principal, UserId, may_change_settings, new_id
+from platform_api.shared import Principal, UserId, may_change_settings, new_id, real_of
 
 log = logging.getLogger(__name__)
 
@@ -105,6 +105,9 @@ class ModelChange:
     by: UserId
     summary: str
     confirmed_by: UserId | None = None
+    by_real: UserId | None = None
+    """The person really signed in while they acted as by (ADR 0069, section 5)."""
+    confirmed_by_real: UserId | None = None
 
 
 @dataclass(frozen=True)
@@ -246,7 +249,14 @@ class ModelStore:
 
     async def changes(self, uow: UnitOfWork) -> list[ModelChange]:
         return [
-            ModelChange(c.at, c.changed_by, c.summary, c.confirmed_by)
+            ModelChange(
+                c.at,
+                c.changed_by,
+                c.summary,
+                c.confirmed_by,
+                c.changed_by_real,
+                c.confirmed_by_real,
+            )
             for c in await _history.changes(uow, "model", CHANGES_SHOWN)
         ]
 
@@ -264,7 +274,12 @@ async def _lock_waiting(
 
 
 async def close_address_asked_by(
-    uow: UnitOfWork, asker: UserId, asker_name: str, closed_by: UserId, why: str
+    uow: UnitOfWork,
+    asker: UserId,
+    asker_name: str,
+    closed_by: UserId,
+    closed_by_real: UserId | None,
+    why: str,
 ) -> None:
     """Closes the waiting address if the asker saved it, and deletes its key, when the asker
     leaves the list or stops being an Operator. Nobody then confirms a change whose author is
@@ -283,6 +298,7 @@ async def close_address_asked_by(
         f"{asker_name}’s request to use {model} at {host} was closed, because {asker_name} "
         f"{why}. Its key was deleted.",
         confirmation_id=waiting.id,
+        changed_by_real=closed_by_real,
     )
 
 
@@ -446,13 +462,16 @@ class ModelSettings:
                     f"{principal.display} asked to use {model} at {host}. "
                     "An Approver must confirm the new address.",
                     confirmation_id=asked.id,
+                    changed_by_real=real_of(principal),
                 )
                 return Saved(answer, awaiting_confirmation=True)
             before = await self._store.load(uow, "active", lock=True)
             await self._store.put(uow, "active", stored)
             summary = _change_summary(principal.display, before, stored, not use_saved_key)
             if summary is not None:
-                await _history.record_change(uow, "model", principal.user_id, summary)
+                await _history.record_change(
+                    uow, "model", principal.user_id, summary, changed_by_real=real_of(principal)
+                )
             return Saved(answer, awaiting_confirmation=False)
 
     async def turn_off(self, principal: Principal) -> SettingsOff | None:
@@ -467,6 +486,7 @@ class ModelSettings:
                 "model",
                 principal.user_id,
                 f"{principal.display} turned the AI model off, and the saved key was deleted.",
+                changed_by_real=real_of(principal),
             )
         return None
 
@@ -524,6 +544,8 @@ class ModelSettings:
                 summary,
                 confirmed_by=principal.user_id,
                 confirmation_id=waiting.id,
+                changed_by_real=await _history.asked_real(uow, waiting),
+                confirmed_by_real=real_of(principal),
             )
             return AddressDecided(confirmed=confirm)
 

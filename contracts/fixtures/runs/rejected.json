@@ -6,7 +6,8 @@
     "actor": {
       "kind": "user",
       "id": "alice",
-      "display": "Alice"
+      "display": "Alice",
+      "real": null
     },
     "summary": "Alice started a run of the Software watchlist.",
     "kind": "run_created",
@@ -24,7 +25,8 @@
     "actor": {
       "kind": "platform",
       "id": "platform",
-      "display": "Platform"
+      "display": "Platform",
+      "real": null
     },
     "summary": "The work leg was queued for the workflow engine (attempt 1).",
     "kind": "leg_dispatched",
@@ -40,7 +42,8 @@
     "actor": {
       "kind": "workflow",
       "id": "n8n",
-      "display": "Workflow engine"
+      "display": "Workflow engine",
+      "real": null
     },
     "summary": "Workflow step run_agents started (n8n execution 44).",
     "kind": "step_started",
@@ -57,7 +60,8 @@
     "actor": {
       "kind": "agent",
       "id": "planner",
-      "display": "Planner"
+      "display": "Planner",
+      "real": null
     },
     "summary": "Planner brought in Version checker to read the source of LangGraph.",
     "kind": "agent_joined",
@@ -76,7 +80,8 @@
     "actor": {
       "kind": "agent",
       "id": "planner",
-      "display": "Planner"
+      "display": "Planner",
+      "real": null
     },
     "summary": "Planner asked Version checker to check LangGraph for new releases.",
     "kind": "agent_message",
@@ -100,7 +105,8 @@
     "actor": {
       "kind": "agent",
       "id": "version_checker",
-      "display": "Version checker"
+      "display": "Version checker",
+      "real": null
     },
     "summary": "Version checker is reading the releases of LangGraph.",
     "kind": "agent_step_started",
@@ -115,7 +121,8 @@
     "actor": {
       "kind": "agent",
       "id": "version_checker",
-      "display": "Version checker"
+      "display": "Version checker",
+      "real": null
     },
     "summary": "Version checker read LangGraph. 2 releases newer than 1.2.14.",
     "kind": "agent_step_finished",
@@ -137,7 +144,8 @@
     "actor": {
       "kind": "agent",
       "id": "version_checker",
-      "display": "Version checker"
+      "display": "Version checker",
+      "real": null
     },
     "summary": "Version checker reported that LangGraph is behind and suggested one ticket.",
     "kind": "agent_message",
@@ -159,7 +167,8 @@
     "actor": {
       "kind": "agent",
       "id": "planner",
-      "display": "Planner"
+      "display": "Planner",
+      "real": null
     },
     "summary": "Planner agreed and will propose the ticket for approval.",
     "kind": "agent_message",
@@ -183,7 +192,8 @@
     "actor": {
       "kind": "agent",
       "id": "planner",
-      "display": "Planner"
+      "display": "Planner",
+      "real": null
     },
     "summary": "The agents proposed 1 write action: create a Jira ticket in MOCK.",
     "kind": "write_action_proposed",
@@ -206,7 +216,8 @@
     "actor": {
       "kind": "workflow",
       "id": "n8n",
-      "display": "Workflow engine"
+      "display": "Workflow engine",
+      "real": null
     },
     "summary": "Workflow step run_agents finished: LangGraph has a new release: 1.2.16.",
     "kind": "step_finished",
@@ -225,7 +236,8 @@
     "actor": {
       "kind": "workflow",
       "id": "n8n",
-      "display": "Workflow engine"
+      "display": "Workflow engine",
+      "real": null
     },
     "summary": "Workflow step ask_approval started (n8n execution 44).",
     "kind": "step_started",
@@ -242,7 +254,8 @@
     "actor": {
       "kind": "platform",
       "id": "platform",
-      "display": "Platform"
+      "display": "Platform",
+      "real": null
     },
     "summary": "Approval requested. Waiting for the Team approver.",
     "kind": "approval_requested",
@@ -271,7 +284,8 @@
     "actor": {
       "kind": "workflow",
       "id": "n8n",
-      "display": "Workflow engine"
+      "display": "Workflow engine",
+      "real": null
     },
     "summary": "Workflow step ask_approval finished. The work leg ends here.",
     "kind": "step_finished",
@@ -290,7 +304,8 @@
     "actor": {
       "kind": "platform",
       "id": "platform",
-      "display": "Platform"
+      "display": "Platform",
+      "real": null
     },
     "summary": "The approval request was posted to the Teams channel CODESparks Ops.",
     "kind": "approval_announced",
@@ -316,7 +331,8 @@
     "actor": {
       "kind": "user",
       "id": "bob",
-      "display": "Bob"
+      "display": "Bob",
+      "real": null
     },
     "summary": "Bob declined the request (Team approver).",
     "kind": "approval_decided",
@@ -335,7 +351,8 @@
     "actor": {
       "kind": "platform",
       "id": "platform",
-      "display": "Platform"
+      "display": "Platform",
+      "real": null
     },
     "summary": "Bob declined the request. Nothing was written. Reason: Wrong version.",
     "kind": "run_rejected",

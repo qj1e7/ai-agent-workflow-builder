@@ -33,7 +33,9 @@ from platform_api.shared import (
     Role,
     SeedPerson,
     UserId,
+    acting_name,
     new_id,
+    real_of,
 )
 
 log = logging.getLogger(__name__)
@@ -334,7 +336,9 @@ class People:
                     await self._store.save(uow, person)
                 else:
                     await self._store.insert(uow, person)
-            await self._confirmations.record_change(uow, "people", rules.DEPLOY, made.summary)
+            await self._confirmations.record_change(
+                uow, "people", rules.DEPLOY, made.summary, changed_by_real=None
+            )
             log.info("The deploy made %d people Admins", len(made.people))
             return True
 
@@ -347,7 +351,7 @@ class People:
             for person in people:
                 await self._store.insert(uow, person)
             await self._confirmations.record_change(
-                uow, "people", rules.DEPLOY, rules.seed_summary(people)
+                uow, "people", rules.DEPLOY, rules.seed_summary(people), changed_by_real=None
             )
             log.info("Seeded the People list with %d people", len(people))
             return True
@@ -388,6 +392,7 @@ class People:
                 me.id,
                 outcome.summary,
                 confirmation_id=confirmation.id if confirmation else None,
+                changed_by_real=real_of(actor),
             )
             return PersonRow(person, confirmation)
 
@@ -414,7 +419,12 @@ class People:
             confirmation = await self._ask(uow, me, person)
             assert outcome.summary is not None
             await self._confirmations.record_change(
-                uow, "people", me.id, outcome.summary, confirmation_id=confirmation.id
+                uow,
+                "people",
+                me.id,
+                outcome.summary,
+                confirmation_id=confirmation.id,
+                changed_by_real=real_of(actor),
             )
             return PersonRow(person, confirmation)
 
@@ -454,8 +464,10 @@ class People:
                 return outcome
             assert outcome.summary is not None
             await self._store.save(uow, outcome.person)
-            await self._close_stale(uow, me, people, person, removed=True)
-            await self._confirmations.record_change(uow, "people", me.id, outcome.summary)
+            await self._close_stale(uow, me, real_of(actor), people, person, removed=True)
+            await self._confirmations.record_change(
+                uow, "people", me.id, outcome.summary, changed_by_real=real_of(actor)
+            )
             return outcome.person
 
     async def _change(self, actor: Principal, person_id: str, rule: Rule) -> ChangeResult:
@@ -478,13 +490,22 @@ class People:
                 return outcome.person
             await self._store.save(uow, outcome.person)
             if person.is_operator and not outcome.person.is_operator:
-                await self._close_stale(uow, me, people, person, removed=False)
-            await self._confirmations.record_change(uow, "people", me.id, outcome.summary)
+                await self._close_stale(uow, me, real_of(actor), people, person, removed=False)
+            await self._confirmations.record_change(
+                uow, "people", me.id, outcome.summary, changed_by_real=real_of(actor)
+            )
             return outcome.person
 
     async def _close_stale(
-        self, uow: UnitOfWork, me: Person, people: Sequence[Person], left: Person, removed: bool
+        self,
+        uow: UnitOfWork,
+        me: Person,
+        me_real: UserId | None,
+        people: Sequence[Person],
+        left: Person,
+        removed: bool,
     ) -> None:
+        """me_real is the person really signed in while they act as me (ADR 0069)."""
         why = "left the list" if removed else "is no longer an Operator"
         for c in await self._confirmations.open_ones(uow):
             if c.kind is not ConfirmationKind.APPROVER or c.about is None:
@@ -505,19 +526,23 @@ class People:
                 continue
             await self._confirmations.close(uow, c.id, me.id)
             await self._confirmations.record_change(
-                uow, "people", me.id, summary, confirmation_id=c.id
+                uow, "people", me.id, summary, confirmation_id=c.id, changed_by_real=me_real
             )
             if about is not None and about.id != left.id:
-                await self._drop_if_roleless(uow, me.id, about)
-        await close_address_asked_by(uow, left.id, left.display, me.id, why)
+                await self._drop_if_roleless(uow, me.id, me_real, about)
+        await close_address_asked_by(uow, left.id, left.display, me.id, me_real, why)
 
-    async def _drop_if_roleless(self, uow: UnitOfWork, by: UserId, person: Person) -> None:
+    async def _drop_if_roleless(
+        self, uow: UnitOfWork, by: UserId, by_real: UserId | None, person: Person
+    ) -> None:
         dropped = rules.drop_if_roleless(person, await self._pending(uow), uow.now)
         if dropped is None:
             return
         assert dropped.summary is not None
         await self._store.save(uow, dropped.person)
-        await self._confirmations.record_change(uow, "people", by, dropped.summary)
+        await self._confirmations.record_change(
+            uow, "people", by, dropped.summary, changed_by_real=by_real
+        )
 
     async def _pending(self, uow: UnitOfWork) -> frozenset[UserId]:
         return frozenset(
@@ -637,21 +662,30 @@ class People:
                 summary,
                 confirmed_by=fresh.user_id,
                 confirmation_id=confirmation.id,
+                changed_by_real=await self._confirmations.asked_real(uow, confirmation),
+                confirmed_by_real=real_of(decider),
             )
-            await self._drop_if_roleless(uow, fresh.user_id, about)
+            await self._drop_if_roleless(uow, fresh.user_id, real_of(decider), about)
             return Decided(outcome, about)
 
     async def history(self, limit: int) -> list[HistoryLine]:
+        """Each line names its people as they are on the list now, and while someone acted as
+        one of them, the person really signed in too: "Alice, acting as Carol"."""
         async with self._db.transaction("orchestration") as uow:
             people = {p.id: p for p in await self._store.all(uow)}
             changes = await self._confirmations.changes(uow, limit=limit)
+
+        def named(who: UserId | None, real: UserId | None) -> str | None:
+            if who is None or who not in people:
+                return None
+            shown = people[real].display if real is not None and real in people else real
+            return acting_name(people[who].display, shown)
+
         return [
             HistoryLine(
                 c,
-                people[c.changed_by].display if c.changed_by in people else None,
-                people[c.confirmed_by].display
-                if c.confirmed_by is not None and c.confirmed_by in people
-                else None,
+                named(c.changed_by, c.changed_by_real),
+                named(c.confirmed_by, c.confirmed_by_real),
             )
             for c in changes
         ]

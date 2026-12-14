@@ -355,7 +355,7 @@ class Failed:
         return PendingEvent(
             by,
             "run_retried",
-            f"{by.display} retried the run. n8n picks it up at the block that stopped.",
+            f"{by.subject} retried the run. n8n picks it up at the block that stopped.",
             RunRetriedData(leg=leg.value, attempt=self.resume.attempt),
         )
 
@@ -368,7 +368,7 @@ class Failed:
                 retried = PendingEvent(
                     by,
                     "run_retried",
-                    f"{by.display} retried the run. It starts again in n8n.",
+                    f"{by.subject} retried the run. It starts again in n8n.",
                     RunRetriedData(leg=Leg.WORK.value, attempt=attempt),
                 )
                 return Moved(pending, (retried,))
@@ -380,7 +380,7 @@ def _retried(by: Actor, leg: Leg, attempt: int) -> tuple[PendingEvent, ...]:
     retried = PendingEvent(
         by,
         "run_retried",
-        f"{by.display} retried the run. The {leg.value} leg starts again (attempt {attempt}).",
+        f"{by.subject} retried the run. The {leg.value} leg starts again (attempt {attempt}).",
         RunRetriedData(leg=leg.value, attempt=attempt),
     )
     return (retried, _leg_dispatched(leg, attempt))
@@ -612,6 +612,8 @@ class AwaitingApproval:
     def reject(
         self, by: UserId, by_display: str, step: int, reason: str | None = None
     ) -> Moved[Rejected]:
+        """by_display names the decliner as the summary starts, "Alice, acting as Bob," while
+        Alice acts as Bob."""
         because = f" Reason: {sentence(reason)}" if reason else ""
         rejected = PendingEvent(
             PLATFORM,
@@ -1015,7 +1017,7 @@ def run_created(
     trigger: Trigger = "person",
 ) -> PendingEvent:
     summary = (
-        f"{by.display} started a run of the {use_case_name}."
+        f"{by.subject} started a run of the {use_case_name}."
         if trigger == "person"
         else f"{by.display}’s schedule started a check of the {use_case_name}."
     )

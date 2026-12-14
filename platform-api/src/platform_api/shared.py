@@ -156,6 +156,18 @@ class Principal:
     read the fields above, which are the chosen person's."""
 
 
+def real_of(person: Principal) -> UserId | None:
+    """The id of the person really signed in while they act as this one, else None. A record
+    keeps it beside the chosen person's id (ADR 0069, section 5)."""
+    return None if person.real is None else person.real.user_id
+
+
+def acting_name(display: str, real_display: str | None) -> str:
+    """A name as a record shows it: "Alice, acting as Carol" while Alice acts as Carol, else the
+    name alone."""
+    return display if real_display is None else f"{real_display}, acting as {display}"
+
+
 @dataclass(frozen=True)
 class DevIdentity:
     """Local mode: X-Dev-User carries our person id."""
