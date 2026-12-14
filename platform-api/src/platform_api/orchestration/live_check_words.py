@@ -1,0 +1,86 @@
+"""The words of the live check (ADR 0067), in one place, so the run's stop, the Approver's page,
+checks before deploy and the Needs you row say the same thing.
+
+The three lines a run shows are ADR 0067's table, word for word. A name Jira gives, such as a
+field's, goes in only as capped data (`field_name`): it comes from Jira's create metadata answer,
+never from an error, and a system's own error text never goes in at all.
+
+Pure."""
+
+import re
+from collections.abc import Sequence
+from typing import Final
+
+FIELD_NAME_LIMIT: Final = 60
+"""The most characters of a field's name from Jira that a line repeats (ADR 0067, ADR 0055)."""
+
+KEY_REFUSED: Final = "{system} refused the key. Check it on Settings, Systems."
+NO_ANSWER: Final = "{system} didn’t answer, so nothing ran."
+CONFLUENCE_KEY_REFUSED: Final = (
+    "Confluence refused the key. Ask whoever set up the platform to check it."
+)
+"""Confluence's key comes from the platform's settings, not Settings, Systems, so the line says
+who can check it."""
+
+NEEDS: Final = "Jira project {project} now needs {fields} on new tickets."
+NO_LONGER_TAKES: Final = "Jira project {project} no longer takes {fields} on new tickets."
+NO_ISSUE_TYPE: Final = "Jira project {project} has no issue type {issue_type} now."
+MAY_NOT_CREATE: Final = "The Jira account may not create tickets in project {project} now."
+NOT_FOUND: Final = "Jira can’t find project {project} or its issue type {issue_type} now."
+PAGE_GONE: Final = "Confluence page {page} can’t be found now."
+MAY_NOT_UPDATE: Final = "The Confluence account may not update page {page} now."
+SPACE_GONE: Final = "Confluence space {space} can’t be found now."
+
+SET_WHILE_RUNNING: Final = "Not checked. “{block}” sets its {part} while the run runs."
+OTHER_JIRA_CHANGE: Final = (
+    "Not checked. Only a new Jira ticket is checked, and “{block}” makes another change in Jira."
+)
+OTHER_CONFLUENCE_CHANGE: Final = (
+    "Not checked. Only a page update or a new page is checked, and “{block}” makes another "
+    "change in Confluence."
+)
+OTHER_SYSTEM: Final = (
+    "Not checked. Only Jira and Confluence are checked, and “{block}” may write to {system}."
+)
+NAMED_BY_TITLE: Final = "Not checked. “{block}” names its Confluence page by its title."
+OLD_JIRA: Final = (
+    "Not checked. This Jira is older than 8.4, so it can’t say what a new ticket needs."
+)
+NO_CONFLUENCE: Final = "Not checked. Confluence isn’t connected to the platform."
+SPACE_BY_NUMBER: Final = "Not checked. Confluence can’t look up space {space} by its number."
+PARTS_NOT_CHECKED: Final = "Fits. Not checked: {parts}."
+PART_SET_WHILE_RUNNING: Final = "{part}, set while the run runs"
+ADDING_PAGES: Final = "whether the account may add pages there"
+"""A space a block adds pages to: only that it exists is checked (ADR 0067, section 2)."""
+
+SHOWN_NAMES: Final = {
+    "summary": "Summary",
+    "description": "Description",
+    "labels": "Labels",
+    "components": "Components",
+    "priority": "Priority",
+    "assignee": "Assignee",
+    "reporter": "Reporter",
+    "parent": "Parent",
+    "project": "Project",
+    "issuetype": "Issue type",
+}
+"""Names for the fields a write sends, for a field Jira's answer no longer lists. A custom field
+is named by its id."""
+
+_UNSHOWN: Final = re.compile(r"[\x00-\x1f\x7f  ]+")
+
+
+def field_name(name: str) -> str:
+    """A field's name from Jira's answer, on one line and at most FIELD_NAME_LIMIT characters."""
+    flat = " ".join(_UNSHOWN.sub(" ", name).split())
+    if len(flat) <= FIELD_NAME_LIMIT:
+        return flat
+    return flat[: FIELD_NAME_LIMIT - 1].rstrip() + "…"
+
+
+def listed(names: Sequence[str]) -> str:
+    """Names as a sentence lists them: A, A and B, or A, B and C."""
+    if len(names) <= 1:
+        return "".join(names)
+    return f"{', '.join(names[:-1])} and {names[-1]}"
