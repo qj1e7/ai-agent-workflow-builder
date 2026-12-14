@@ -48,8 +48,9 @@ The Portal app has no client secret. It uses PKCE, which needs no secret.
 | `OIDC_SCOPE` | Portal | `openid profile offline_access api://<api-client-id>/access_as_user` |
 | `FIRST_OPERATOR` | platform-api | the work email of the first Operator |
 | `FIRST_APPROVERS` | platform-api | the work emails of the first two Approvers, separated by a comma. They must be two different people. The first Operator may be one of them |
+| `FIRST_ADMINS` | platform-api | the work emails of the first two Admins, separated by a comma. Two different people, who may also be the first Operator or Approvers (ADR 0069) |
 
-`FIRST_OPERATOR` and `FIRST_APPROVERS` are read only while the People list is empty. After that platform-api ignores them, so a later deploy cannot hand out roles. If both are unset on an empty list, platform-api starts and logs a warning, and nobody can sign in until they are set.
+`FIRST_ADMINS` is read only while nobody on the People list is an Admin, and platform-api refuses to start while nobody is one and it is unset. `FIRST_OPERATOR` and `FIRST_APPROVERS` are read only while the People list is empty. After that platform-api ignores them, so a later deploy cannot hand out roles. If both are unset on an empty list, platform-api starts and logs a warning, and nobody can sign in until they are set.
 
 `OIDC_JWKS_URL` is optional. Leave it unset, and platform-api reads the key address from the issuer's discovery document.
 
@@ -66,6 +67,7 @@ The Terraform variables that feed these settings are:
 | `oidc_scope` | `OIDC_SCOPE` |
 | `first_operator` | `FIRST_OPERATOR`. Empty by default. Set it and `first_approvers` together, or leave both empty |
 | `first_approvers` | `FIRST_APPROVERS`. Empty by default. Terraform refuses a value that does not name two different people |
+| `first_admins` | `FIRST_ADMINS`. Empty by default. Terraform refuses a value that does not name two different people |
 
 Terraform sets the other two settings itself, with no variable. `AUTH_MODE` is always `oidc`, because dev mode refuses to start anywhere but localhost. `PUBLIC_BASE_URL` is the Portal's address, `https://portal.<domain>`, built from the Container Apps environment's default domain, which nobody knows before the first deploy. The deploy workflow fills each variable from the `azure-dev` environment's setting of the same name in capitals, such as `OIDC_SCOPE`.
 

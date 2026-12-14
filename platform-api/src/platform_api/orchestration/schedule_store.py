@@ -62,7 +62,8 @@ class SavedSchedule:
 
 
 _WITH_OWNER = (
-    "SELECT s.*, p.is_operator AS owner_is_operator, p.is_approver AS owner_is_approver "
+    "SELECT s.*, p.is_operator AS owner_is_operator, p.is_approver AS owner_is_approver, "
+    "p.is_admin AS owner_is_admin "
     "FROM {source} s LEFT JOIN orchestration.people p "
     "ON p.id = s.owner_id AND p.removed_at IS NULL"
 )
@@ -77,7 +78,11 @@ def _saved(row: Mapping[str, Any]) -> SavedSchedule:
         UserId(row["owner_id"]),
         row["owner_name"],
         row["saved_at"],
-        roles_from(row["owner_is_operator"], row["owner_is_approver"]) if on_list else None,
+        (
+            roles_from(row["owner_is_operator"], row["owner_is_approver"], row["owner_is_admin"])
+            if on_list
+            else None
+        ),
     )
 
 
