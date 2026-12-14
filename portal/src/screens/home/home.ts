@@ -1,11 +1,11 @@
 import { andList, crossedWords, upperFirst, type Left } from './card'
 import { connectorLabel, starterName } from '../../api/labels'
-import type { AddressItem, CapabilitiesView, FixItem, RepositoryMovedItem, PlannerAnswerIn, ApprovalItem, ConfirmationItem, ConnectionItem, DeclinedItem, DraftItem, FollowingUpItem, HomeOut, QuestionItem, DeployApprovalItem, StoppedItem, WaitingItem } from '../../api/types'
+import type { AddressItem, CapabilitiesView, FixItem, LiveCheckItem, RepositoryMovedItem, PlannerAnswerIn, ApprovalItem, ConfirmationItem, ConnectionItem, DeclinedItem, DraftItem, FollowingUpItem, HomeOut, QuestionItem, DeployApprovalItem, StoppedItem, WaitingItem } from '../../api/types'
 import { deployTitle } from '../drafted/drafted'
 import { count, declineTail, factsOf, stageWords, withCurrentNames } from '../run/words'
 import { requestKindWords, requestPath } from '../workflows/requests'
 import { movedHeadline, notFoundHeadline, softwarePath } from '../software/software'
-import { lineWhen, runWhen, STILL_READS, TURN_IT_BACK_ON } from '../workflows/workflow'
+import { liveCheckLine, lineWhen, OPEN_IN_N8N, runWhen, STILL_READS, TURN_IT_BACK_ON } from '../workflows/workflow'
 import type { PanelItem } from '../../ui/sidePanel'
 import { TEST_AGAIN } from '../run/testAgain'
 
@@ -18,6 +18,7 @@ export type Need =
   | { readonly kind: 'address'; readonly key: string; readonly at: string; readonly item: AddressItem }
   | { readonly kind: 'fix'; readonly key: string; readonly at: string; readonly item: FixItem }
   | { readonly kind: 'moved'; readonly key: string; readonly at: string; readonly item: RepositoryMovedItem }
+  | { readonly kind: 'live_check'; readonly key: string; readonly at: string; readonly item: LiveCheckItem }
   | { readonly kind: 'confirmation'; readonly key: string; readonly at: string; readonly item: ConfirmationItem }
   | { readonly kind: 'deploy'; readonly key: string; readonly at: string; readonly item: DeployApprovalItem }
   | { readonly kind: 'stopped'; readonly key: string; readonly at: string; readonly item: StoppedItem }
@@ -30,7 +31,7 @@ export interface Needs {
   readonly total: number
 }
 
-const KIND_ORDER: Record<Need['kind'], number> = { stopped: 0, approval: 1, deploy: 1, question: 2, fix: 2, declined: 3, connection: 4, address: 5, moved: 5, confirmation: 6, reply: 7 }
+const KIND_ORDER: Record<Need['kind'], number> = { stopped: 0, approval: 1, deploy: 1, question: 2, fix: 2, live_check: 2, declined: 3, connection: 4, address: 5, moved: 5, confirmation: 6, reply: 7 }
 
 /** Needs you is one list with no headings (ADR 0066, point 5). Inside it, what to act on comes before what to set up. */
 export type NeedGroup = 'now' | 'set'
@@ -47,6 +48,7 @@ export function groupOf(need: Need): NeedGroup {
     case 'declined':
     case 'question':
     case 'fix':
+    case 'live_check':
     case 'reply':
       return 'now'
     case 'connection':
@@ -80,6 +82,7 @@ export const needsTotal = (home: HomeOut) =>
   home.connections.length +
   home.addresses.length +
   home.repositories_moved.length +
+  home.live_checks.length +
   home.replied.length
 
 /** The runs Needs you on Workflows offers an action on, so the list of workflows under it need not offer the same run again. */
@@ -94,6 +97,7 @@ export function needsOf(home: HomeOut, limit = Infinity): Needs {
     ...home.fixes.map((item): Need => ({ kind: 'fix', key: `fix:${item.use_case_id}`, at: '', item })),
     ...home.addresses.map((item): Need => ({ kind: 'address', key: `address:${item.software_id}`, at: item.checked_at ?? '', item })),
     ...home.repositories_moved.map((item): Need => ({ kind: 'moved', key: `moved:${item.use_case_id}`, at: '', item })),
+    ...home.live_checks.map((item): Need => ({ kind: 'live_check', key: `live_check:${item.use_case_id}`, at: item.live_check.confirmed_at, item })),
     ...home.confirmations.map((item): Need => ({ kind: 'confirmation', key: `confirmation:${item.confirmation_id}`, at: item.asked_at, item })),
     ...home.deploy_approvals.map((item): Need => ({ kind: 'deploy', key: `deploy:${item.approval_id}`, at: item.sent_at, item })),
     ...home.stopped.map((item): Need => ({ kind: 'stopped', key: `stopped:${item.run_id}`, at: item.stopped_at, item })),
@@ -271,6 +275,15 @@ function movedWords(item: RepositoryMovedItem): ItemWords {
   return { tone: 'wait', title: `${item.use_case_name} reads a repository that moved`, meta: 'Repository moved', lines: item.lines, note: STILL_READS, why: null }
 }
 
+/**
+ * One row for a workflow whose write no longer fits (ADR 0067). A run the check stopped is part of this row, so it says so. The meta holds
+ * what no longer fits and who can fix it, so the row and the workflow's page say the same sentence.
+ */
+function liveCheckWords(item: LiveCheckItem, mayOpenN8n: boolean): ItemWords {
+  const title = item.run_stopped ? `${item.use_case_name} was stopped before anything ran` : `${item.use_case_name} can’t write its tickets`
+  return { tone: item.run_stopped ? 'bad' : 'wait', title, meta: liveCheckLine(item.live_check, mayOpenN8n), lines: [], note: null, why: null }
+}
+
 function addressWords(item: AddressItem): ItemWords {
   return {
     tone: 'bad',
@@ -337,8 +350,10 @@ function replyWords(item: FollowingUpItem, now: Date): ItemWords {
   }
 }
 
-export function wordsOf(need: Need, now: Date, modelOff = false): ItemWords {
+export function wordsOf(need: Need, now: Date, modelOff = false, mayOpenN8n = false): ItemWords {
   switch (need.kind) {
+    case 'live_check':
+      return liveCheckWords(need.item, mayOpenN8n)
     case 'approval':
       return approvalWords(need.item, now)
     case 'connection':
@@ -420,6 +435,8 @@ export function lineOf(need: Need, now: Date): NeedLine {
         : line('wait', need.item.name, 'can’t be found on GitHub', 'not found')
     case 'moved':
       return line('wait', need.item.use_case_name, 'reads a repository that moved', 'repository moved')
+    case 'live_check':
+      return need.item.run_stopped ? line('err', need.item.use_case_name, 'was stopped before anything ran', 'stopped before it ran') : line('wait', need.item.use_case_name, 'can’t write its tickets', 'can’t write')
     case 'fix':
       return turnedOff(need.item.why) ? line('err', need.item.use_case_name, 'was turned off', 'turned off') : line('err', need.item.use_case_name, 'needs a fix')
     case 'confirmation':
@@ -440,6 +457,7 @@ export type Action =
   | { readonly kind: 'open'; readonly label: string; readonly to: string; readonly item?: PanelItem }
   | { readonly kind: 'retry'; readonly label: string; readonly runId: string }
   | { readonly kind: 'test'; readonly label: string; readonly useCaseId: string }
+  | { readonly kind: 'n8n'; readonly label: string; readonly useCaseId: string }
 
 const runItem = (runId: string): PanelItem => ({ kind: 'run', id: runId })
 export const approvalItem = (runId: string): PanelItem => ({ kind: 'approval', id: runId })
@@ -448,8 +466,11 @@ export const approvalItem = (runId: string): PanelItem => ({ kind: 'approval', i
  * The buttons of an item. `moved` names the press for a workflow turned off because a system it uses moved, as `movedPress` reads
  * the platform's deploy-again answer: Turn it back on until it has answered.
  */
-export function actionsOf(need: Need, modelOff = false, moved: string = TURN_IT_BACK_ON): readonly Action[] {
+export function actionsOf(need: Need, modelOff = false, moved: string = TURN_IT_BACK_ON, mayOpenN8n = false): readonly Action[] {
   switch (need.kind) {
+    // Our block has no button, and a person who can't open the copy has none, as the workflow's page (ADR 0066, 13 Dec amendment, point 1).
+    case 'live_check':
+      return need.item.live_check.fix_by === 'n8n_copy' && mayOpenN8n ? [{ kind: 'n8n', label: OPEN_IN_N8N, useCaseId: need.item.use_case_id }] : []
     case 'approval':
       return [{ kind: 'open', label: 'Review and decide', to: `/runs/${need.item.run_id}`, item: approvalItem(need.item.run_id) }]
     case 'deploy':
@@ -482,6 +503,7 @@ const fixLabel = (why: FixItem['why'], moved: string): string => (why === 'syste
 /** Where Open on the pinned line goes: the item's own page, which is the first thing its row offers that opens a page. */
 export function openPathOf(need: Need): string {
   const open = actionsOf(need).find((action) => action.kind === 'open')
+  if (need.kind === 'live_check') return `/workflows/${need.item.use_case_id}`
   return open?.to ?? (need.kind === 'stopped' ? `/runs/${need.item.run_id}` : '/workflows')
 }
 
@@ -504,6 +526,7 @@ export function panelItemOf(need: Need): PanelItem | null {
     case 'confirmation':
     case 'fix':
     case 'moved':
+    case 'live_check':
     case 'deploy':
     case 'reply':
       return null

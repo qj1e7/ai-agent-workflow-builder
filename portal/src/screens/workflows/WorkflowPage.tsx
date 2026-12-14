@@ -55,6 +55,7 @@ import {
   movedBanner,
   nextRunWords,
   ownWorkRule,
+  OPEN_IN_N8N,
   pageOf,
   placeOf,
   CHANGE_WAITS,
@@ -247,12 +248,14 @@ function WorkflowView({ useCase, me, now, onReread }: ViewProps) {
   const waitsForMe = isDraft && useCase.deploy_waiting === true && useCase.drafted_id != null && !viewer.operator
   const deciding = useHome({ enabled: waitsForMe }).data?.deploy_approvals.find((item) => item.drafted_id === useCase.drafted_id)
   const waiting = offer?.change && offer.change.state === 'sent' ? offer.change : null
-  const page = pageOf({ banner, viewer, state: useCase.state, mayChange, changeWaits: !isDraft && waiting?.approval_id ? changeLink(waiting.approval_id) : null })
+  const mayOpenN8n = n8nAccess && offer !== null && offer.can_change
+  const page = pageOf({ banner, viewer, state: useCase.state, mayChange, changeWaits: !isDraft && waiting?.approval_id ? changeLink(waiting.approval_id) : null, liveCheck: useCase.live_check ?? null, mayOpenN8n })
   // A draft's one button is the Planner's card's, from useDraft, so only a workflow that isn't a draft has a page button here.
   const button = isDraft ? null : page.button
   // A change's Done or Deploy to live takes the main button only where the page has none of its own.
   const changeLeads = offer !== null && leadingPress(offer.change) !== null && (isDraft ? !leadsThePage(banner.action) : button === null)
-  const canOpenN8n = n8nAccess && offer !== null && offer.can_change
+  // Open in n8n is the page's button when the live check says so, so it is not in More too (principle 7).
+  const canOpenN8n = mayOpenN8n && button?.kind !== 'n8n'
   const mayRollBack = viewer.operator && !isDraft && useCase.version >= 2
 
   // Roll back goes to a version, so it opens History at the versions, where each one has its own Roll back.
@@ -334,7 +337,7 @@ function WorkflowView({ useCase, me, now, onReread }: ViewProps) {
     change: { key: 'change', label: 'Change', onSelect: () => void navigate(changePath(id)) },
     roll: { key: 'roll', label: 'Roll back', onSelect: () => setRollBacks((times) => times + 1) },
     withdraw: { key: 'withdraw', label: 'Withdraw', onSelect: () => setWithdrawing(true) },
-    n8n: { key: 'n8n', label: 'Open in n8n', icon: IconExternal, onSelect: () => openSandbox.press() },
+    n8n: { key: 'n8n', label: OPEN_IN_N8N, icon: IconExternal, onSelect: () => openSandbox.press() },
     delete: {
       key: 'delete',
       label: 'Delete',
@@ -376,7 +379,7 @@ function WorkflowView({ useCase, me, now, onReread }: ViewProps) {
             <PageButtonView
               button={button}
               busy={{ resuming: move.isPending, republishing: rollback.isPending || saveAgain.isPending, deployingAgain: deployAgain.isPending }}
-              act={{ resume: () => pauseOrResume('resume'), republish, putBack, deployAgain: deployLiveAgain }}
+              act={{ resume: () => pauseOrResume('resume'), republish, putBack, deployAgain: deployLiveAgain, openN8n: openSandbox.press }}
               to={{ run: (runId) => `/runs/${runId}`, change: changePath(id) }}
             />
           ) : null}
@@ -496,6 +499,7 @@ interface PageButtonProps {
     readonly republish: (action: Extract<NonNullable<Banner['action']>, { kind: 'undo' | 'resave' }>) => void
     readonly putBack: () => void
     readonly deployAgain: () => void
+    readonly openN8n: () => void
   }
   readonly to: { readonly run: (runId: string) => string; readonly change: string }
 }
@@ -543,6 +547,13 @@ function PageButtonView({ button, busy, act, to }: PageButtonProps) {
       return (
         <Button variant="primary" loading={busy.deployingAgain} onClick={act.deployAgain}>
           {DEPLOY_AGAIN}
+        </Button>
+      )
+    case 'n8n':
+      return (
+        <Button variant="primary" icon={IconExternal} onClick={act.openN8n}>
+          {OPEN_IN_N8N}
+          <span className="visually-hidden"> (opens in a new tab)</span>
         </Button>
       )
     case 'review':

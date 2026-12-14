@@ -5,6 +5,7 @@ import { MemoryRouter } from 'react-router'
 import { describe, expect, it } from 'vitest'
 import aliceHome from '../../../../contracts/fixtures/builder/home.alice.json'
 import bobHome from '../../../../contracts/fixtures/builder/home.bob.json'
+import liveCheckHome from '../../../../contracts/fixtures/builder/home.alice.live-check.json'
 import againReady from '../../../../contracts/fixtures/builder/deploy-again.ready.json'
 import againChangedInN8n from '../../../../contracts/fixtures/builder/deploy-again.changed-in-n8n.json'
 import { ApiProvider } from '../../api/context'
@@ -96,5 +97,16 @@ describe('an item that is leaving', () => {
     const arriving = render(<WaitingRow item={ALICE.waiting_on_others[0]!} now={NOW} motion={{ ...STILL, arrive: true, stagger: 2 }} />)
     expect(arriving).toMatch(/<li class="[^"]*_arrive_[^"]*"[^>]*style="--i:2"/)
     expect(render(<DraftRow draft={ALICE.drafts[0]!} now={NOW} arrive={false} stagger={0} />)).not.toMatch(/_arrive_/)
+  })
+})
+
+describe('a live workflow whose write no longer fits (ADR 0067)', () => {
+  const stoppedRow = needsOf({ ...ALICE, stopped: [], stopped_total: 0, live_checks: [(liveCheckHome as HomeOut).live_checks[0]!] }).shown.find((need) => need.kind === 'live_check') as Need
+
+  it('is one row that says the run was stopped, what no longer fits and who can fix it, with no button for our block', () => {
+    const html = render(<NeedItem need={stoppedRow} card now={NOW} motion={STILL} />)
+    expect(text(html)).toContain('Software watchlist was stopped before anything ran')
+    expect(text(html)).toContain('Jira project SUP now needs Component/s on new tickets. A Jira admin can give Component/s a default or take it off the create screen.')
+    expect(controls(html)).toEqual([])
   })
 })

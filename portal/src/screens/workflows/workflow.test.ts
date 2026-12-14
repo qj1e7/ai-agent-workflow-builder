@@ -26,7 +26,7 @@ import heldSchedule from '../../../../contracts/fixtures/watchlist/schedule.held
 import { ApiError } from '../../api/client'
 import { errorWords } from '../../api/errors'
 import { createLatch } from '../../api/latch'
-import type { DeployAgainView, RunView, ScheduleHold, ScheduleView, UseCaseView, VersionSchedule, VersionView, WatchlistView, WorkflowChangeOut } from '../../api/types'
+import type { DeployAgainView, LiveCheckView, RunView, ScheduleHold, ScheduleView, UseCaseView, VersionSchedule, VersionView, WatchlistView, WorkflowChangeOut } from '../../api/types'
 import { placeAfterRedraw } from '../../ui/focus'
 import { nextCheckWords } from '../software/software'
 import {
@@ -1331,5 +1331,28 @@ describe('the More menu of a workflow page', () => {
   it('leaves Run now out for a watchlist with nothing to check, and Pause out for a paused workflow', () => {
     expect(moreOf({ ...facts, nothingToRun: true })).not.toContain('run')
     expect(moreOf({ ...facts, controls: ['resume', 'delete'] })).toEqual(['change', 'roll', 'withdraw', 'n8n', 'delete'])
+  })
+})
+
+describe('the page of a live workflow whose write no longer fits (ADR 0067)', () => {
+  const live = { tone: 'ok', text: 'Live. Next run Mon 9 Nov, 9:00.', action: null } as const
+  const check: LiveCheckView = { words: 'Jira project SUP now needs Component on new tickets.', fields: ['Component'], fix_by: 'jira_admin', first_seen_at: '2026-12-14T01:00:00Z', confirmed_at: '2026-12-14T01:05:00Z', checked_at: '2026-12-14T01:05:00Z', stopped_run_id: null }
+  const page = (liveCheck: LiveCheckView, mayOpenN8n = false, state: 'on' | 'paused' = 'on') =>
+    pageOf({ banner: live, viewer: ALICE, state, mayChange: true, changeWaits: null, liveCheck, mayOpenN8n })
+
+  it('says what no longer fits and who can fix our block, with no button', () => {
+    expect(page(check)).toEqual({ line: 'Jira project SUP now needs Component on new tickets. A Jira admin can give Component a default or take it off the create screen.', tone: 'wait', button: null })
+    expect(page({ ...check, fields: [], fix_by: 'platform_team' }).line).toBe('Jira project SUP now needs Component on new tickets. The platform team can fix it.')
+  })
+
+  it('gives n8n’s block Open in n8n where the copy opens, and else no button and who can help', () => {
+    const n8n: LiveCheckView = { ...check, fix_by: 'n8n_copy' }
+    expect(page(n8n, true)).toEqual({ line: 'Jira project SUP now needs Component on new tickets.', tone: 'wait', button: { kind: 'n8n' } })
+    expect(page(n8n)).toEqual({ line: 'Jira project SUP now needs Component on new tickets. Someone with n8n access can change the step.', tone: 'wait', button: null })
+  })
+
+  it('is red when the check stopped a run, and says nothing while the workflow is paused', () => {
+    expect(page({ ...check, stopped_run_id: 'run_1' }).tone).toBe('bad')
+    expect(page(check, false, 'paused').line).toBe(live.text)
   })
 })

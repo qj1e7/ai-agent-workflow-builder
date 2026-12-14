@@ -2,7 +2,7 @@ import { ApiError } from '../../api/client'
 import { againMoving } from '../../api/draftedQueries'
 import { lowerStart } from '../../api/labels'
 import { pressOnce, type Latch, type Outcome } from '../../api/latch'
-import type { Day, DeployAgainView, Me, RunView, UseCaseView, VersionSchedule, VersionView, WorkflowScheduleSave } from '../../api/types'
+import type { Day, DeployAgainView, LiveCheckView, Me, RunView, UseCaseView, VersionSchedule, VersionView, WorkflowScheduleSave } from '../../api/types'
 import { agentIdentity } from '../../ui/agents'
 import { andList, declinedOfSteps, declinedRecord, runPill, scheduleShort, stageWords, type NameOf, type NextRun, type StageFacts } from '../run/words'
 import { faceId } from '../agents/agents'
@@ -820,8 +820,29 @@ export function moreOf({ controls, nothingToRun, changeIsButton, mayChange, mayR
 
 export const CHANGE_WAITS = 'A change waits for approval.'
 
+export const OPEN_IN_N8N = 'Open in n8n'
+
+/**
+ * Who can fix a write that no longer fits (ADR 0067, point 8, as ADR 0066's 13 Dec amendment changed it). Our block's fields are set in
+ * code, so a Jira admin or the platform team fixes it. n8n's block is fixed in the workflow's copy in n8n, so a person the platform lets
+ * open it gets Open in n8n and no line, and anyone else is told who can help.
+ */
+export function liveCheckWho(check: Pick<LiveCheckView, 'fix_by' | 'fields'>, mayOpenN8n: boolean): string | null {
+  switch (check.fix_by) {
+    case 'jira_admin':
+      return check.fields.length > 0 ? `A Jira admin can give ${andList(check.fields)} a default or take it off the create screen.` : 'A Jira admin can fix it.'
+    case 'platform_team':
+      return 'The platform team can fix it.'
+    case 'n8n_copy':
+      return mayOpenN8n ? null : 'Someone with n8n access can change the step.'
+  }
+}
+
+/** What no longer fits and who can fix it, as one sentence for the workflow's page, its Needs you row and a person's chat. */
+export const liveCheckLine = (check: Pick<LiveCheckView, 'words' | 'fix_by' | 'fields'>, mayOpenN8n: boolean): string => [check.words, liveCheckWho(check, mayOpenN8n)].filter(Boolean).join(' ')
+
 /** The one button of a workflow's page (ADR 0066, point 4): a banner action, Change, or Review of the change that waits. */
-export type PageButton = NonNullable<Banner['action']> | { readonly kind: 'change' } | { readonly kind: 'review'; readonly to: string }
+export type PageButton = NonNullable<Banner['action']> | { readonly kind: 'change' } | { readonly kind: 'review'; readonly to: string } | { readonly kind: 'n8n' }
 
 export interface PageFacts {
   readonly banner: Banner
@@ -831,6 +852,10 @@ export interface PageFacts {
   readonly mayChange: boolean
   /** The approval of a change that waits for an Approver, once one was sent. */
   readonly changeWaits: string | null
+  /** What a live workflow's write no longer fits, once the platform confirmed it (ADR 0067). */
+  readonly liveCheck?: LiveCheckView | null
+  /** Whether this person may open the workflow's copy in n8n, which is the one button for a block of n8n's. */
+  readonly mayOpenN8n?: boolean
 }
 
 /**
@@ -838,7 +863,11 @@ export interface PageFacts {
  * decide Review and its author none (the sketch's wfStatus). Else the banner's own sentence leads and its action is the button, and a
  * live workflow with nothing to open or fix has Change.
  */
-export function pageOf({ banner, viewer, state, mayChange, changeWaits }: PageFacts): { readonly line: string; readonly tone: BannerTone; readonly button: PageButton | null } {
+export function pageOf({ banner, viewer, state, mayChange, changeWaits, liveCheck = null, mayOpenN8n = false }: PageFacts): { readonly line: string; readonly tone: BannerTone; readonly button: PageButton | null } {
+  // A write that no longer fits leads, since each run stops at its first call (ADR 0067). Its one button is Open in n8n for n8n's block, and none for our block.
+  if (liveCheck && state === 'on') {
+    return { line: liveCheckLine(liveCheck, mayOpenN8n), tone: liveCheck.stopped_run_id ? 'bad' : 'wait', button: liveCheck.fix_by === 'n8n_copy' && mayOpenN8n && viewer.operator ? { kind: 'n8n' } : null }
+  }
   const calm = banner.action === null ? banner.tone === 'ok' : banner.action.kind === 'open' || banner.action.kind === 'decide'
   if (changeWaits !== null && state === 'on' && calm) {
     return { line: CHANGE_WAITS, tone: 'wait', button: viewer.approver && !viewer.operator ? { kind: 'review', to: changeWaits } : null }
