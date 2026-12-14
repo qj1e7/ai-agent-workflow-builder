@@ -482,6 +482,15 @@ variable "first_admins" {
   }
 }
 
+# Act as (ADR 0069, section 5). Off unless the deploy turns it on. platform-api refuses to start
+# with it on unless the Portal's host is on its short list in code, so a new environment built
+# from this folder never gets it by accident.
+variable "act_as" {
+  description = "Turn on Act as, so an Admin can switch people from the person menu (ACT_AS). Only for the Azure test environment, whose Portal host is on platform-api's list."
+  type        = bool
+  default     = false
+}
+
 variable "cosmos_serverless" {
   description = "False makes the Cosmos DB account on the free tier, which a subscription may have once. True makes it serverless, which has no free tier and bills each request. Use true only when the free tier is refused (ADR 0031)."
   type        = bool
