@@ -150,6 +150,8 @@ export type ChatItem = { readonly seq: number; readonly at: RunTime } & (
   | { readonly kind: 'read'; readonly line: string; readonly block: string; readonly found: number; readonly items: readonly ReadItem[] }
   /** A key the version uses was renewed after it was deployed, in the platform's own words. A renewal pauses nothing, so this only says it. */
   | { readonly kind: 'renewed'; readonly line: string }
+  /** The live check at the run's start asked a system whether the writes still fit, or stopped the run, in the platform's own words (ADR 0067). */
+  | { readonly kind: 'liveCheck'; readonly line: string; readonly bad: boolean }
   /** A step of a fix, in the sentence the platform wrote from its fields. The speaker is the agent, or nobody for who asked. */
   | { readonly kind: 'fix'; readonly speaker: AgentRef | null; readonly text: string; readonly tone: 'plain' | 'bad' | 'wait' }
 )
@@ -158,6 +160,12 @@ export type ChatItem = { readonly seq: number; readonly at: RunTime } & (
 export interface ReadItem {
   readonly key: string
   readonly title?: string
+}
+
+/** The live check's stop: its result and its own words (ADR 0067). */
+export interface LiveCheckStop {
+  readonly result: DataOf<'live_check_stopped'>['result']
+  readonly words: string
 }
 
 /** A spot the run reached, and when. */
@@ -181,6 +189,8 @@ export interface RunModel {
   readonly failedAt: Spot | null
   /** The block the run stopped at, by its name in n8n, when the stop names one. */
   readonly stoppedBlock: string | null
+  /** Why the live check stopped the run before any block ran, from its own event. A retry forgets it. */
+  readonly liveCheck: LiveCheckStop | null
   readonly approvalId: string | null
   readonly steps: readonly ApprovalStep[]
   readonly proposed: number
@@ -251,6 +261,7 @@ export const emptyModel: RunModel = {
   agents: [],
   failedAt: null,
   stoppedBlock: null,
+  liveCheck: null,
   approvalId: null,
   steps: [],
   proposed: 0,
@@ -393,6 +404,7 @@ function retried(model: RunModel, event: EventOf<'run_retried'>): RunModel {
     ...model,
     failedAt: null,
     stoppedBlock: null,
+  liveCheck: null,
     retriedBy: by === null || model.retriedBy.includes(by) ? model.retriedBy : [...model.retriedBy, by],
     spot,
     spotSeq: event.seq,
@@ -550,10 +562,9 @@ function apply(model: RunModel, event: RunEvent): RunModel {
     }
     case 'run_failed': {
       const { stage, reason, retryable, message } = event.data
-      return say(
-        { ...model, failedAt: failedSpot(model, stage), stoppedBlock: event.data.block ?? null, phase: { state: 'failed', stage, reason, retryable, message } },
-        { kind: 'stopped', seq: event.seq, at: event.at, stage },
-      )
+      const failed: RunModel = { ...model, failedAt: failedSpot(model, stage), stoppedBlock: event.data.block ?? null, phase: { state: 'failed', stage, reason, retryable, message } }
+      // The live check's own line already said it, so the log does not add "The run stopped."
+      return reason === 'LiveCheck' && model.liveCheck !== null ? failed : say(failed, { kind: 'stopped', seq: event.seq, at: event.at, stage })
     }
     case 'run_retried':
       return retried(model, event)
@@ -585,9 +596,11 @@ function apply(model: RunModel, event: RunEvent): RunModel {
       return advanceTo({ ...model, phase: { state: 'expired' } }, { at: 'done' }, event)
     case 'run_lost':
       return advanceTo({ ...model, phase: { state: 'lost' } }, { at: 'done' }, event)
-    // The live check's lines are drawn with ADR 0067's run page; until then the stop shows as run_failed.
     case 'live_check_asked':
+      return say(model, { kind: 'liveCheck', seq: event.seq, at: event.at, line: event.summary, bad: false })
+    // The run ran nothing, so the stop sits on the start step (ADR 0067, section 5).
     case 'live_check_stopped':
+      return say({ ...model, failedAt: { at: 'started' }, liveCheck: { result: event.data.result, words: event.data.words } }, { kind: 'liveCheck', seq: event.seq, at: event.at, line: event.summary, bad: true })
     case 'leg_dispatched':
     case 'execution_linked':
     case 'execution_resumed':
@@ -748,6 +761,9 @@ function stoppedStationOf(stations: readonly Skeleton[], plan: readonly PlanBloc
   return Math.max(0, stations.findIndex((station) => station.key !== 'trigger' && station.label === block))
 }
 
+/** What the first step says when the live check stopped the run. */
+export const LIVE_CHECK_STEP = 'Stopped by the live check'
+
 /** What a step says when a test run stopped at it. A test run stops at the Ask an Approver step by design, so this is no failure. */
 export const TEST_STOPS_HERE = 'The check stops here and asks nobody.'
 
@@ -843,6 +859,7 @@ function sentUnder(model: RunModel): Under | null {
 
 function underOf(model: RunModel, stations: readonly Skeleton[], index: number, state: StepState): Under | null {
   const at = stations[index]?.spot.at
+  if (at === 'started' && state === 'err' && model.liveCheck !== null) return { kind: 'note', text: LIVE_CHECK_STEP }
   if (at === 'gate' && state === 'wait') return sentUnder(model)
   if (state === 'now') {
     const since = sinceOf(model, stations, index)

@@ -25,6 +25,7 @@ import { useLiveRun, type LiveRun } from './liveRun'
 import { Outcome, StopAnswers, StopNext } from './Outcome'
 import { useQuestions } from './questions'
 import { RunDecision } from './RunDecision'
+import { LiveCheckStop } from './LiveCheckStop'
 import { RunStage } from './RunStage'
 import { RunBody } from './RunBody'
 import { stoppedAt } from './stage'
@@ -242,7 +243,12 @@ function RunView({ run, useCase, live, fromApproval, detail }: RunViewProps) {
   /** A stop puts the AI troubleshooter's card under the stage, in the stage's column, as the sketch does. Without a drawn stage it stays in the side column. */
   const at = stoppedAt(stations)
   const stoppedBelow = failure !== null && at !== null
-  const main = failure ? (
+  const checked = failure?.reason === 'LiveCheck' ? shown.liveCheck : null
+  const main = failure && checked ? (
+    <DecisionArea label="Why it stopped">
+      <LiveCheckStop runId={run.run_id} stop={checked} retryable={failure.retryable} operator={story.stopped.me?.operator === true} />
+    </DecisionArea>
+  ) : failure ? (
     <DecisionArea label="Why it stopped">
       <TroubleCard face={troubleFace} at={at}>
         <StopAnswers failure={failure} {...story.stopped} safeId={safeId} named />
