@@ -1515,7 +1515,7 @@ const RMOVED_LINE = 'facebook/react moved to react/react. It still reads the sam
 /* Live checks (ADR 0067, 13 Dec 2026). The real Jira says whether the writes of the React release check, which creates a ticket in MOCK, still fit.
    Four results: fits, nofit (the project needs a new field), refused (401) and silent (no answer). "found" is the daily check that raised the row before any run;
    "nofit" is a run the check stopped at its start. The row and the stopped run are one item. Our block's fields are set in code, so only a Jira admin can fix a new
-   required field and there is no button. For n8n's own block the button is Change, which opens the Planner with the problem filled in. */
+   required field and there is no button. For n8n’s own block the button is Open in n8n, only for a person the platform lets open the copy, and anyone else has no button (ADR 0066, 13 Dec amendment). */
 let LC = { mode: 'fits', block: 'ours' };
 const lcRes = () => (LC.mode === 'found' || LC.mode === 'nofit' ? 'nofit' : LC.mode);
 const lcOn = () => LC.mode !== 'fits';
@@ -1523,14 +1523,17 @@ const lcRow = () => LC.mode === 'found' || LC.mode === 'nofit';
 const lcOurs = () => LC.block === 'ours';
 const LC_FIELD = 'Jira project MOCK now needs Component on new tickets.';
 const LC_FIX = 'A Jira admin can give Component a default or take it off the create screen.';
+const LC_N8N_FIX = 'Someone with n8n access can change the step.';
+/* n8n’s block: Open in n8n for people the platform lets open the copy (ADR 0066, 13 Dec amendment). Anyone else gets no button, and the line says who can help. */
+const lcN8n = () => !lcOurs() && canEdit() && W.maint && sbxOn();
+const lcWho = () => (lcOurs() ? LC_FIX : lcN8n() ? '' : LC_N8N_FIX);
 const LC_LINES = { nofit: LC_FIELD, refused: 'Jira refused the key. Check it on Settings, Systems.', silent: 'Jira didn’t answer, so nothing ran.' };
 const LC_YES = { nofit: 'Jira project MOCK now needs Component on new tickets, so your yes wasn’t taken.', refused: 'Jira refused the key, so your yes wasn’t taken. Check it on Settings, Systems.', silent: 'Jira didn’t answer, so your yes wasn’t taken. Try again in a minute.' };
-const LC_ASK = `${LC_FIELD} Change React release check so each new ticket sets Component.`;
 const lcFields = (res) => ({
   lc: res, state: 'stopped', pill: ['Stopped', 'err'], kind: 'Today’s run, 8:00', first: 'Daily 8:00', steps: stepsOf('react'), states: { when: 'err' },
   lead: res === 'nofit' ? `Stopped before anything ran. ${LC_FIELD}` : LC_LINES[res],
   lastLine: res === 'nofit' ? `Last run stopped before anything ran. ${LC_FIELD}` : `Last run stopped. ${LC_LINES[res]}`,
-  where: res === 'nofit' && lcOurs() ? nw(LC_FIX) : '', items: [], changed: 'Nothing was read or changed.',
+  where: res === 'nofit' && lcWho() ? nw(lcWho()) : '', items: [], changed: 'Nothing was read or changed.',
   notes: { when: { tone: 'err', text: nw('Stopped by the live check') } },
   log: [['8:00:00', 'Started on schedule.'], ['8:00:01', nw('Asked Jira whether the ticket still fits.')], ['8:00:02', nw(res === 'nofit' ? `Stopped before anything ran. ${LC_FIELD}` : LC_LINES[res]), 'bad']],
 });
@@ -1590,14 +1593,14 @@ function needs() {
   if (W.order.includes('fastapi') && W.stage === 'stopped' && !W.paused.fastapi) l.push({ g: 'now', t: '<b>FastAPI release check</b> stopped at 8:00', s: '<b>FastAPI check</b> stopped', sub: stopWhy(), go: 'Open the run', open: 'run', tone: 'err' });
   if (lcRow() && W.order.includes('react') && !W.paused.react) {
     const stopped = !!(rnLast('react') && rnLast('react').lc);
-    l.push({ g: 'now', t: stopped ? '<b>React release check</b> was stopped before anything ran' : '<b>React release check</b> can’t write its tickets', s: '<b>React check</b> can’t write', sub: nw(`${LC_FIELD}${lcOurs() ? ` ${LC_FIX}` : ''}`), go: lcOurs() ? '' : 'Change', open: 'lcchange', tone: stopped ? 'err' : 'wait' });
+    l.push({ g: 'now', t: stopped ? '<b>React release check</b> was stopped before anything ran' : '<b>React release check</b> can’t write its tickets', s: '<b>React check</b> can’t write', sub: nw(`${LC_FIELD} ${lcWho()}`.trim()), go: lcN8n() ? 'Open in n8n' : '', open: 'lcchange', tone: stopped ? 'err' : 'wait' });
   }
   if (RMOVED && !lcRow() && W.order.includes('react')) l.push({ g: 'set', t: '<b>React release check</b> reads a repository that moved', s: '<b>React check</b> repository moved', sub: nw(RMOVED_LINE), go: 'Open the workflow', open: 'wf:react', tone: 'wait' });
   if (!W.gone.langserve) l.push({ g: 'set', t: '<b>LangServe</b> can’t be found on GitHub', s: '<b>LangServe</b> not found', open: 'soft:langserve', tone: 'wait' });
   if (W.key) l.push({ g: 'set', t: '<b>Jira key</b> expires Friday', s: '<b>Jira key</b> expires Friday', open: 'key', tone: 'wait' });
   return l;
 }
-const needRow = (n) => `<div class="need" data-tone="${n.tone}"><span class="need-mark" aria-hidden="true">${n.tone === 'err' ? ICON.x : n.g === 'now' ? ICON.gate : ICON.alert}</span><div class="need-body"><p class="need-title">${n.t}</p>${n.sub ? `<p class="need-sub">${n.sub}</p>` : ''}</div>${n.go === '' ? '' : `<button class="btn sm" type="button" ${n.open === 'lcchange' ? 'data-lcchange' : `data-need="${n.open}"`} aria-label="${n.go || 'Open'}: ${n.t.replace(/<[^>]+>/g, '')}">${n.go === 'Change' ? nw('Change') : n.go || 'Open'}</button>`}</div>`;
+const needRow = (n) => `<div class="need" data-tone="${n.tone}"><span class="need-mark" aria-hidden="true">${n.tone === 'err' ? ICON.x : n.g === 'now' ? ICON.gate : ICON.alert}</span><div class="need-body"><p class="need-title">${n.t}</p>${n.sub ? `<p class="need-sub">${n.sub}</p>` : ''}</div>${n.go === '' ? '' : `<button class="btn sm" type="button" ${n.open === 'lcchange' ? 'data-lcchange' : `data-need="${n.open}"`} aria-label="${n.go || 'Open'}: ${n.t.replace(/<[^>]+>/g, '')}">${n.go === 'Open in n8n' ? nw('Open in n8n') : n.go || 'Open'}</button>`}</div>`;
 function needsHTML(l) {
   if (!l.length) return '<p class="calm-line">Nothing needs you.</p>';
   return `<div class="ng-l">${l.map(needRow).join('')}</div>`;
@@ -2171,8 +2174,8 @@ function wfStatus(id) {
   } else if (id === 'react' && lcOn()) {
     const r = rnLast('react');
     const kind = r && r.lc ? r.lc : 'nofit';
-    const fix = kind === 'nofit' && lcOurs() ? ` ${LC_FIX}` : '';
-    const btn = kind === 'nofit' ? (op && !lcOurs() ? go('Change', 'data-lcchange') : '') : go('Open the run', `data-open="lrun:${lcRunKey('react')}"`);
+    const fix = kind === 'nofit' && lcWho() ? ` ${lcWho()}` : '';
+    const btn = kind === 'nofit' ? (lcN8n() ? go('Open in n8n', 'data-lcchange') : '') : go('Open the run', `data-open="lrun:${lcRunKey('react')}"`);
     Object.assign(s, { line: nw(`${r && r.lc ? last : LC_FIELD}${fix}`), tone: r && r.lc ? 'err' : 'wait', btn, run: op, pause: op, change: op && kind !== 'nofit' });
   } else if (RMOVED && id === 'react' && ltone !== 'err') {
     Object.assign(s, { line: nw(RMOVED_LINE), btn: op ? go('Change', `data-change="${id}"`) : '', run: op, pause: op });
@@ -2264,14 +2267,14 @@ function patchLrun(el) {
   $('[data-live="lrun-sum"]', el).textContent = `Run history (${r.log.length} updates)`;
   $('[data-live="lrun-log"]', el).innerHTML = r.log.map(([x, y, c]) => `<li${c ? ` class="${c}"` : ''}><span class="t">${x}</span><span>${y}</span></li>`).join('');
 }
-/* A run the live check stopped can be started again with no new approval. Start again is the one button where a start may work: the key may be fixed or Jira may answer. Where the field is missing, Change is the one button for n8n's block, and Start again is quiet. */
+/* A run the live check stopped can be started again with no new approval. Start again is the one button where a start may work: the key may be fixed or Jira may answer. Where the field is missing, Open in n8n is the one button for n8n's block where this person may open the copy, and Start again is quiet. */
 const lcRunBtns = (r) => {
   if (!canEdit()) return '';
   const again = (cls) => `<button class="btn${cls}" type="button" data-lcagain="${r.wf}">${nw('Start again')}</button>`;
-  if (r.lc === 'nofit') return `${lcOurs() ? '' : `<button class="btn" type="button" data-lcchange>${nw('Change')}</button>`}${again(' ghost')}`;
+  if (r.lc === 'nofit') return `${lcN8n() ? `<button class="btn" type="button" data-lcchange>${nw('Open in n8n')}</button>` : ''}${again(' ghost')}`;
   return again('');
 };
-async function lcChange() { await goHome(); cin.value = LC_ASK; cin.focus(); }
+function lcChange() { openEditor('react'); }
 let RN = 0;
 /* Run now opens the run it starts, as the app does. A FastAPI run stops the same way while GitHub still doesn't answer. */
 async function runNow(id) {
@@ -5146,7 +5149,7 @@ Object.assign(TASKS, {
     },
   },
   lcheck: {
-    start: () => { LC = { mode: 'found', block: 'ours' }; press($('#lcSeg'), 'data-lc', 'found'); press($('#lcbSeg'), 'data-lcb', 'ours'); scene({}, true); },
+    start: () => { LC = { mode: 'found', block: 'ours' }; press($('#lcSeg'), 'data-lc', 'found'); press($('#lcbSeg'), 'data-lcb', 'ours'); scene({ maint: true }, true); },
     async run() {
       await wait(600);
       toast('Jira’s daily check ran. Jira project MOCK now needs Component on new tickets.');
@@ -5156,6 +5159,7 @@ Object.assign(TASKS, {
       await tap(vis('[data-lcchange]'));
       await lcChange();
       await wait(1800);
+      closeEditor();
       setLC('nofit', 'n8n', 'alice');
       await wait(800);
       await showPage(`lrun:lcSeed`, false, 'chat');

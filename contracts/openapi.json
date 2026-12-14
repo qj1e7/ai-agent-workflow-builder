@@ -18713,6 +18713,18 @@
             "$ref": "#/components/schemas/Advice",
             "description": "The AI troubleshooter's reason and what to do."
           },
+          "live_check_words": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "When the live check stopped the run (reason LiveCheck), the check's own words for the stop, as the run page leads with them (ADR 0067). Else null.",
+            "title": "Live Check Words"
+          },
           "reason": {
             "$ref": "#/components/schemas/FailureReason"
           },
