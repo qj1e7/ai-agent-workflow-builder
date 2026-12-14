@@ -715,8 +715,30 @@ describe('a live workflow whose write no longer fits (ADR 0067)', () => {
     expect(wordsOf(need(n8n), NOW).meta).toBe('Jira project SUP now needs Component on new tickets. Someone with n8n access can change the step.')
   })
 
+  it('says the short line in the sketch’s words when the check stopped a run', () => {
+    expect(lineOf(need(row({ run_stopped: true })), NOW).short).toBe('stopped before anything ran')
+  })
+
   it('opens the workflow from its tile', () => {
     expect(openPathOf(need(row()))).toBe('/workflows/uc_react')
     expect(panelItemOf(need(row()))).toBeNull()
+  })
+})
+
+describe('a run the live check stopped, with no row to say it (ADR 0067)', () => {
+  const stop = (what: string, over: Partial<StoppedItem> = {}): Need => ({ kind: 'stopped', key: 'stopped:run_01JB9', at: STOP.stopped_at, item: { ...STOP, reason: 'LiveCheck', retryable: true, what_happened: 'The live check stopped this try before any step ran, so it read and changed nothing.', live_check_words: what, ...over } })
+
+  it('says the live check’s lead, as the run page does, and not the AI troubleshooter’s advice', () => {
+    expect(wordsOf(stop('Jira refused the key. Check it on Settings, Systems.'), NOW).note).toBe('Jira refused the key. Check it on Settings, Systems.')
+    expect(wordsOf(stop('Jira didn’t answer, so nothing ran.'), NOW).note).toBe('Jira didn’t answer, so nothing ran.')
+    expect(wordsOf(stop('Jira project MOCK now needs Component on new tickets.'), NOW).note).toBe('Stopped before anything ran. Jira project MOCK now needs Component on new tickets.')
+  })
+
+  it('has Start again as its one button, with See the run beside it, and leaves Retry the run for other stops', () => {
+    expect(actionsOf(stop('x'))).toEqual([
+      { kind: 'retry', label: 'Start again', runId: 'run_01JB9' },
+      { kind: 'open', label: 'See the run', to: '/runs/run_01JB9', item: { kind: 'run', id: 'run_01JB9' } },
+    ])
+    expect(actionsOf({ ...stop('x'), item: { ...STOP, retryable: true } } as Need)[0]).toMatchObject({ label: 'Retry the run' })
   })
 })

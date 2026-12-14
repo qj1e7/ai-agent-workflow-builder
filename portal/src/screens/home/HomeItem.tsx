@@ -7,7 +7,8 @@ import { useLatch } from '../../api/latch'
 import { newIdempotencyKey } from '../../api/idempotency'
 import { RetriedFirst, useMe, useModelOff, useRetry, useStartRun, type RetryAfter } from '../../api/queries'
 import { useDisplayName } from '../../api/people'
-import type { DraftItem, WaitingItem } from '../../api/types'
+import { useWorkflowChange } from '../../api/changeQueries'
+import type { DraftItem, Me, WaitingItem } from '../../api/types'
 import { AgentFace } from '../../ui/AgentFace'
 import { Button, ButtonLink } from '../../ui/Button'
 import { cx } from '../../ui/cx'
@@ -16,9 +17,11 @@ import { OpenButton, OpenLink } from '../../ui/OpenItem'
 import { useAfterPanelAction, useShownInPanel } from '../../ui/sidePanel'
 import { useRunPlace } from '../run/place'
 import { pressTestAgain } from '../run/testAgain'
+import { mayOpenInN8n } from '../liveCheckWords'
 import { useOpenSandbox } from '../workflows/Change'
+import { sandboxOf } from '../workflows/sandboxChange'
 import { WithN8nLogin } from '../workflows/N8nLoginHint'
-import { movedPress, movedStep } from '../workflows/workflow'
+import { movedPress, movedStep, viewerOf } from '../workflows/workflow'
 import { draftPath } from './card'
 import { useNote } from './ChatProvider'
 import { actionsOf, CONNECT_ABOVE, draftWords, isModelNeed, lineOf, movedStepOf, NO_MODEL_TITLE, openPathOf, panelItemOf, retriedFirstWords, retryProblem, waitingWords, wordsOf, type Action, type Need, type Tone } from './home'
@@ -180,10 +183,19 @@ interface NeedProps {
   readonly motion: Motion
 }
 
+/** Whether this person may open the workflow's copy in n8n, by the rule the workflow's page uses. Only asked for a live check row of n8n's block. */
+function useMayOpenInN8n(useCaseId: string | null, me: Me | undefined): boolean {
+  const n8nAccess = me?.n8n_access === true
+  const operator = me ? viewerOf(me).operator : false
+  const sandbox = sandboxOf(useWorkflowChange(useCaseId ?? '', { enabled: useCaseId !== null && n8nAccess && operator }))
+  return mayOpenInN8n({ n8nAccess, operator, canChange: sandbox.kind === 'offered' && sandbox.offer.can_change })
+}
+
 export function NeedItem({ need, card, quiet = false, connectAbove = false, now, motion }: NeedProps) {
   const titleId = useId()
   const modelOff = useModelOff()
-  const mayOpenN8n = useMe().data?.n8n_access === true
+  const me = useMe().data
+  const mayOpenN8n = useMayOpenInN8n(need.kind === 'live_check' && need.item.live_check.fix_by === 'n8n_copy' ? need.item.use_case_id : null, me)
   const pointsUp = connectAbove && modelOff && isModelNeed(need)
   const words = pointsUp ? { ...wordsOf(need, now, modelOff, mayOpenN8n), title: NO_MODEL_TITLE, meta: CONNECT_ABOVE, note: null } : wordsOf(need, now, modelOff, mayOpenN8n)
   const moved = useMovedPress(need)

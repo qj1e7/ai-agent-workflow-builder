@@ -608,3 +608,20 @@ def test_the_live_check_dev_route_is_there_only_with_dev_sign_in_and_the_practic
     assert TestClient(create_app(real_jira)).post(route, headers=ALICE).status_code == 404
     assert TestClient(create_app(OIDC_ENV)).post(route).status_code == 404
     assert route not in create_app(LOCAL_ENV).openapi()["paths"]
+
+
+def test_home_s_stopped_item_carries_the_check_s_words_for_a_run_the_check_stopped():
+    from platform_api.builder.home import _stopped
+    from platform_api.monitoring.events import RunFailedData
+    from platform_api.orchestration.person_runs import RunFacts, Stopped
+    from platform_api.shared import RunId, UseCaseId, UserId
+
+    said = "Jira refused the key. Check it on Settings, Systems."
+    facts = RunFacts(RunId("run_1"), UseCaseId("uc_1"), "React", UserId("alice"), "manual", AT)  # pyright: ignore[reportArgumentType]
+
+    def item(reason: str, message: str):
+        failure = RunFailedData(stage="pending", reason=reason, retryable=True, message=message)  # pyright: ignore[reportArgumentType]
+        return _stopped(Stopped(facts, AT, failure, None))
+
+    assert item("LiveCheck", said).live_check_words == said
+    assert item("AgentError", "GitHub had a problem").live_check_words is None

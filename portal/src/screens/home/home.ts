@@ -5,7 +5,8 @@ import { deployTitle } from '../drafted/drafted'
 import { count, declineTail, factsOf, stageWords, withCurrentNames } from '../run/words'
 import { requestKindWords, requestPath } from '../workflows/requests'
 import { movedHeadline, notFoundHeadline, softwarePath } from '../software/software'
-import { liveCheckLine, lineWhen, OPEN_IN_N8N, runWhen, STILL_READS, TURN_IT_BACK_ON } from '../workflows/workflow'
+import { liveCheckLine, START_AGAIN, stopLead } from '../liveCheckWords'
+import { lineWhen, OPEN_IN_N8N, runWhen, STILL_READS, TURN_IT_BACK_ON } from '../workflows/workflow'
 import type { PanelItem } from '../../ui/sidePanel'
 import { TEST_AGAIN } from '../run/testAgain'
 
@@ -296,6 +297,8 @@ function addressWords(item: AddressItem): ItemWords {
 }
 
 function stoppedWords(item: StoppedItem, now: Date, modelOff: boolean): ItemWords {
+  // A run the live check stopped says the check's lead, as its run page does, and nothing about a retry that may stop again (ADR 0067).
+  if (item.reason === 'LiveCheck' && item.live_check_words) return { tone: 'bad', title: `${item.use_case_name} stopped`, meta: runWhen(item.stopped_at, now), lines: [], note: stopLead(item.live_check_words), why: null }
   return {
     tone: 'bad',
     title: `${item.use_case_name} stopped`,
@@ -436,7 +439,7 @@ export function lineOf(need: Need, now: Date): NeedLine {
     case 'moved':
       return line('wait', need.item.use_case_name, 'reads a repository that moved', 'repository moved')
     case 'live_check':
-      return need.item.run_stopped ? line('err', need.item.use_case_name, 'was stopped before anything ran', 'stopped before it ran') : line('wait', need.item.use_case_name, 'can’t write its tickets', 'can’t write')
+      return need.item.run_stopped ? line('err', need.item.use_case_name, 'was stopped before anything ran', 'stopped before anything ran') : line('wait', need.item.use_case_name, 'can’t write its tickets', 'can’t write')
     case 'fix':
       return turnedOff(need.item.why) ? line('err', need.item.use_case_name, 'was turned off', 'turned off') : line('err', need.item.use_case_name, 'needs a fix')
     case 'confirmation':
@@ -488,7 +491,7 @@ export function actionsOf(need: Need, modelOff = false, moved: string = TURN_IT_
     case 'confirmation':
       return [{ kind: 'open', label: 'Review in Settings', to: need.item.kind === 'approver' ? '/settings?tab=people' : '/settings?tab=model' }]
     case 'stopped':
-      return stoppedActions(need.item.run_id, need.item.retryable, modelOff)
+      return stoppedActions(need.item.run_id, need.item.retryable, modelOff, need.item.reason === 'LiveCheck')
     case 'declined':
       return declinedActions(need.item, modelOff)
     case 'question':
@@ -566,12 +569,12 @@ export function declinedActions(item: DeclinedItem, modelOff = false): readonly 
  * A stopped run offers Retry when the platform says it can be retried, and always a way to read why it stopped.
  * With no AI model a retry would fail again, so the run waits and only the reading stays (spec 5.4).
  */
-export function stoppedActions(runId: string, retryable: boolean, modelOff = false): readonly Action[] {
+export function stoppedActions(runId: string, retryable: boolean, modelOff = false, byLiveCheck = false): readonly Action[] {
   const item = runItem(runId)
   if (retryable && modelOff) return [{ kind: 'open', label: 'See the run', to: `/runs/${runId}`, item }]
   return retryable
     ? [
-        { kind: 'retry', label: 'Retry the run', runId },
+        { kind: 'retry', label: byLiveCheck ? START_AGAIN : 'Retry the run', runId },
         { kind: 'open', label: 'See the run', to: `/runs/${runId}`, item },
       ]
     : [{ kind: 'open', label: 'See why it stopped', to: `/runs/${runId}`, item }]

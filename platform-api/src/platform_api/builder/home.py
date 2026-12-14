@@ -103,6 +103,11 @@ class StoppedItem(WireModel):
         "workflow's row and its run say."
     )
     advice: Advice = Field(description="The AI troubleshooter's reason and what to do.")
+    live_check_words: str | None = Field(
+        default=None,
+        description="When the live check stopped the run (reason LiveCheck), the check's own "
+        "words for the stop, as the run page leads with them (ADR 0067). Else null.",
+    )
 
 
 class WaitingItem(WireModel):
@@ -541,6 +546,7 @@ def _stopped(stop: Stopped) -> StoppedItem:
         retryable=stop.retryable,
         what_happened=what_happened(stop.failure),
         advice=explain_failure(stop.failure, stop.retry),
+        live_check_words=stop.failure.message if stop.failure.reason == "LiveCheck" else None,
     )
 
 

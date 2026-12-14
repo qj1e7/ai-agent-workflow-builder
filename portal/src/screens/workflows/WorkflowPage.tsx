@@ -34,6 +34,7 @@ import { useDraft } from './DraftActions'
 import { UseCaseSimulation } from './UseCaseSimulation'
 import { ChangeBanner, useOpenSandbox, WithdrawChange } from './Change'
 import { changeLink, leadingPress, sandboxOf } from './sandboxChange'
+import { mayOpenInN8n } from '../liveCheckWords'
 import { DEPLOY_AGAIN } from '../drafted/drafted'
 import { useWorkflowChange } from '../../api/changeQueries'
 import { useHome } from '../../api/homeQueries'
@@ -248,7 +249,7 @@ function WorkflowView({ useCase, me, now, onReread }: ViewProps) {
   const waitsForMe = isDraft && useCase.deploy_waiting === true && useCase.drafted_id != null && !viewer.operator
   const deciding = useHome({ enabled: waitsForMe }).data?.deploy_approvals.find((item) => item.drafted_id === useCase.drafted_id)
   const waiting = offer?.change && offer.change.state === 'sent' ? offer.change : null
-  const mayOpenN8n = n8nAccess && offer !== null && offer.can_change
+  const mayOpenN8n = mayOpenInN8n({ n8nAccess, operator: viewer.operator, canChange: offer?.can_change === true })
   const page = pageOf({ banner, viewer, state: useCase.state, mayChange, changeWaits: !isDraft && waiting?.approval_id ? changeLink(waiting.approval_id) : null, liveCheck: useCase.live_check ?? null, mayOpenN8n })
   // A draft's one button is the Planner's card's, from useDraft, so only a workflow that isn't a draft has a page button here.
   const button = isDraft ? null : page.button

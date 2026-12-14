@@ -1351,6 +1351,12 @@ describe('the page of a live workflow whose write no longer fits (ADR 0067)', ()
     expect(page(n8n)).toEqual({ line: 'Jira project SUP now needs Component on new tickets. Someone with n8n access can change the step.', tone: 'wait', button: null })
   })
 
+  it('starts with the stop when the check stopped a run, then what no longer fits and who can fix it', () => {
+    const stopped = page({ ...check, stopped_run_id: 'run_1' })
+    expect(stopped.line).toBe('Last run stopped before anything ran. Jira project SUP now needs Component on new tickets. A Jira admin can give Component a default or take it off the create screen.')
+    expect(page({ ...check, fix_by: 'n8n_copy', stopped_run_id: 'run_1' }, true).line).toBe('Last run stopped before anything ran. Jira project SUP now needs Component on new tickets.')
+  })
+
   it('is red when the check stopped a run, and says nothing while the workflow is paused', () => {
     expect(page({ ...check, stopped_run_id: 'run_1' }).tone).toBe('bad')
     expect(page(check, false, 'paused').line).toBe(live.text)
