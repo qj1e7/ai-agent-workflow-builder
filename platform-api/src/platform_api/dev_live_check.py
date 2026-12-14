@@ -3,24 +3,14 @@
 It sits beside the practice Jira's dev routes and is there only where they are: with dev sign-in
 and the practice Jira."""
 
-from typing import Annotated
+from fastapi import APIRouter, HTTPException, Request, Response
 
-from fastapi import APIRouter, Depends, HTTPException, Request, Response
-
-from platform_api.auth import OPERATORS_ONLY, CurrentPrincipal
+from platform_api.auth import OPERATORS_ONLY
+from platform_api.orchestration.http import Operator
 from platform_api.orchestration.live_check_daily import DailyLiveChecks
-from platform_api.shared import Principal, Role
 from platform_api.wire import error_response
 
 dev_router = APIRouter(tags=["dev"])
-
-
-def _operator(principal: CurrentPrincipal) -> Principal:
-    if Role.OPERATOR not in principal.roles:
-        raise HTTPException(
-            status_code=403, detail="Only an Operator can do this. Ask an Operator on the team."
-        )
-    return principal
 
 
 @dev_router.post(
@@ -35,9 +25,7 @@ def _operator(principal: CurrentPrincipal) -> Principal:
     response_class=Response,
     include_in_schema=False,
 )
-async def check_live_check_now(
-    use_case_id: str, principal: Annotated[Principal, Depends(_operator)], request: Request
-) -> None:
+async def check_live_check_now(use_case_id: str, principal: Operator, request: Request) -> None:
     daily: DailyLiveChecks = request.app.state.live_check_daily
     if not await daily.check_now(use_case_id):
         raise HTTPException(status_code=404, detail="That workflow is not live.")
