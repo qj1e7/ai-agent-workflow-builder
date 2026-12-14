@@ -80,6 +80,7 @@ async def test_neither_who_set_the_time_nor_whose_change_moved_it_approves_a_sch
     change = await c.open(use_case_id, "carol")
     c.edit(change, at_seven_thirty)
     await c.done(change, "carol")
+    await c.simulations.settle()
     deployed = await c.deploy(change, "carol")
     assert (await c.decide(deployed["approval_id"], "bob")).status_code == 201
     c.trials.answer = Passed()
@@ -158,6 +159,8 @@ async def carol_s_change_moves_the_time_dave_took_over(c: ChangeLab) -> tuple[st
     change = await c.open(use_case_id, "carol")
     c.edit(change, at_seven_thirty)
     await c.done(change, "carol")
+    # Done starts the change's practice trial, and Deploy to live waits for it (#489).
+    await c.simulations.settle()
     deployed = await c.deploy(change, "carol")
     assert (await c.decide(deployed["approval_id"], "bob")).status_code == 201
     c.trials.answer = Passed()
