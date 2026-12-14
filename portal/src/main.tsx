@@ -3,6 +3,7 @@ import { StrictMode, type ReactNode } from 'react'
 import { createRoot } from 'react-dom/client'
 import { BrowserRouter } from 'react-router'
 import { App } from './App'
+import { createActAs, withActAs } from './api/actAs'
 import { ApiError } from './api/client'
 import { loadConfig, PortalConfigError, type PortalConfig } from './api/config'
 import { ApiProvider } from './api/context'
@@ -41,10 +42,12 @@ async function start(): Promise<void> {
   const config = await loadConfig()
   const boot = await chooseSession(config)
   if (boot.kind === 'redirecting') return
+  // One tab's Act as, laid over whichever sign-in this is (ADR 0069).
+  const session = withActAs(boot.session, createActAs())
   mount(
     <ErrorBoundary>
       <QueryClientProvider client={queryClient}>
-        <ApiProvider session={boot.session} platformFetch={(input, init) => window.fetch(input, init)}>
+        <ApiProvider session={session} platformFetch={(input, init) => window.fetch(input, init)}>
           <TicketLinksProvider config={config}>
             <BrowserRouter>
               <SignInGate>

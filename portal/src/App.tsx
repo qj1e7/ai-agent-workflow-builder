@@ -1,5 +1,7 @@
-import { useEffect, useRef } from 'react'
+import { useQueryClient } from '@tanstack/react-query'
+import { useEffect, useMemo, useRef } from 'react'
 import { useLocation } from 'react-router'
+import { useActAs } from './api/context'
 import { isOperator } from './api/me'
 import { useMe } from './api/queries'
 import { useNow } from './api/ticking'
@@ -14,6 +16,7 @@ import { Rail } from './shell/Rail'
 import { AppRoutes } from './shell/routes'
 import { TestControls } from './shell/TestControls'
 import { ErrorBoundary } from './ui/ErrorBoundary'
+import { Toast } from './ui/Toast'
 import { useFromChat } from './ui/fromChat'
 import { SoftwareLinksProvider } from './ui/softwareLinks'
 import styles from './shell/Shell.module.css'
@@ -53,6 +56,25 @@ function skipToMain(): void {
   target?.focus()
 }
 
+/**
+ * Choosing or ending Act as makes every earlier answer stale, so nothing one person read is shown for the other. The new person's
+ * reads have their own cache keys. When the platform ends Act as, its words show once, and the screens are the real person's.
+ */
+function ActAsNotice() {
+  const { id, refusal, clearRefusal } = useActAs()
+  const queryClient = useQueryClient()
+  const first = useRef(true)
+  useEffect(() => {
+    if (first.current) {
+      first.current = false
+      return
+    }
+    void queryClient.invalidateQueries({ refetchType: 'none' })
+  }, [id, queryClient])
+  const message = useMemo(() => (refusal ? { id: refusal.id, text: refusal.words } : null), [refusal])
+  return <Toast message={message} onDismiss={clearRefusal} />
+}
+
 const WALL_CLOCK = () => new Date()
 
 export function App({ now = WALL_CLOCK }: { now?: () => Date }) {
@@ -87,6 +109,7 @@ export function App({ now = WALL_CLOCK }: { now?: () => Date }) {
           </main>
         </ApprovalColumn>
       </div>
+      <ActAsNotice />
       <TestControls />
     </ChatProvider>
   )

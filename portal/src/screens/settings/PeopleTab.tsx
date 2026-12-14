@@ -370,7 +370,7 @@ export function PersonRow({ person, me, operator, confirmation, askedByName, bus
       ) : (
         <p className={styles['rolesText']}>{rolesWords(person)}</p>
       )}
-      {me?.id === person.id && person.n8n_access ? <MyN8nLine /> : null}
+      {(me?.real_person?.id ?? me?.id) === person.id && person.n8n_access ? <MyN8nLine /> : null}
       {asking ? (
         <div className={styles['rowNote']}>
           <ConfirmLine
