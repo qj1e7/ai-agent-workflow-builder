@@ -545,7 +545,7 @@ class NodeCalls:
         its failure, as its first call would have linked it, so the Portal shows the run that
         stopped."""
         execution = failed.execution_id
-        async with self._db.transaction("orchestration") as uow:
+        async with self._db.nesting("orchestration") as uow:
             await self._book.hold_execution(uow, execution)
             run_id = await self._book.linked_run(uow, execution) or await self._book.claimed_run(
                 uow, execution
@@ -768,7 +768,7 @@ class NodeCalls:
                     await self._book.lapse(uow, start.nonce)
             return None
         execution = found.execution_id
-        async with self._db.transaction("orchestration") as uow:
+        async with self._db.nesting("orchestration") as uow:
             await self._book.hold_execution(uow, execution)
             if await self._book.linked_run(uow, execution) is not None:
                 return None
@@ -890,7 +890,7 @@ class NodeCalls:
         elif call.kind == "tell":
             facts = await self._n8n.execution(call.execution_id)
         first = await self._check_at_start(call, facts)
-        async with self._db.transaction("orchestration") as uow:
+        async with self._db.nesting("orchestration") as uow:
             admitted = await self._admit(uow, call, ran_as, first)
         await self._name_the_stop(call, first)
         if admitted == NOT_OURS:
@@ -1069,7 +1069,7 @@ class NodeCalls:
         a run in flight never reads a place an Operator moved since, under its old record (the
         Fable review of DG13, minor 2). A run no execution of ours is linked to is judged as
         before, with no record."""
-        async with self._db.transaction("orchestration") as uow:
+        async with self._db.nesting("orchestration") as uow:
             record = await self._store.load_run(uow, run_id)
             if record is None or not isinstance(record.state, Working):
                 return None
@@ -1896,7 +1896,7 @@ class NodeCalls:
         if self._gateway is None:
             return TryLater("This platform has no write gateway, so it makes no changes.")
         first = await self._check_at_start(call, None)
-        async with self._db.transaction("orchestration") as uow:
+        async with self._db.nesting("orchestration") as uow:
             admitted = await self._admit_write(uow, call, self._gateway, first)
         await self._name_the_stop(call, first)
         if not isinstance(admitted, Writing):

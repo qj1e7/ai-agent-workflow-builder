@@ -1275,26 +1275,28 @@ class Builder:
                             log.exception("after a schedule saved on draft %s", use_case_id)
                 return await self.get_use_case(use_case_id, principal)
 
-    async def todays_rules(self) -> Team:
+    async def todays_rules(self, conn: Connection | None = None) -> Team:
         error_workflow = None if self._n8n is None else await self._n8n.error_workflow_id()
         tell = await self._tell.now()
         return Team(
             error_workflow,
             self._zone,
-            await self.facts.known(),
+            await self.facts.known(conn),
             tell_flow=tell.flow,
             tell_in_practice=tell.in_practice,
         )
 
-    async def why_not_live(self, document: Mapping[str, Any], *, writes: WritesRead) -> str | None:
+    async def why_not_live(
+        self, document: Mapping[str, Any], conn: Connection | None = None, *, writes: WritesRead
+    ) -> str | None:
         """Why a version can't go live as it is: the checks Deploy to live runs, for each other
-        way a version goes live here (walk 6, M1). Each way holds the workflow's lock here, so
-        its writes are only looked up in `writes`, which it read before the lock
-        (`writes_before`, #495)."""
+        way a version goes live here (walk 6, M1). Read on `conn` when the caller holds one.
+        Each way holds the workflow's lock here, so its writes are only looked up in `writes`,
+        which it read before the lock (`writes_before`, #495)."""
         if self._places is None:
             return None
-        library = {c.card_id: c for c in await self._cards.list()}
-        report = workflow_report(SetUp("n8n", document, library), await self.todays_rules())
+        library = {c.card_id: c for c in await self._cards.list(conn)}
+        report = workflow_report(SetUp("n8n", document, library), await self.todays_rules(conn))
         return await why_not_live(self._places, document, report, writes=writes)
 
     async def writes_before(self, use_case_id: str, *versions: int) -> WritesRead:
@@ -1892,10 +1894,12 @@ class Builder:
 
         A move that `puts_live` the version in use without a deploy, as Resume and Restore do,
         asks about its writes before it takes the lock (#495). Any other move takes it off, or
-        puts live what Deploy to live checked, so it asks nothing and stays instant."""
+        puts live what Deploy to live checked, so it asks nothing and stays instant. A move then
+        waits its turn before it takes a connection, and reads only on that one while it holds
+        the lock. Under the DAST scan, moves waiting for the lock held every connection, while
+        the move that held it waited for one more, and the pool ran out (#495)."""
         writes = await self.writes_before(use_case_id) if puts_live else NOTHING_READ
-        async with self._db.transaction("builder") as uow:
-            await hold_workflow(uow.conn, use_case_id, alone=True)
+        async with self._db.holding("builder", use_case_id) as uow:
             row = await (
                 await uow.conn.execute(
                     "SELECT u.paused_at, u.paused_by, u.deleted_at, u.deleted_by, u.draft,"
@@ -1931,7 +1935,9 @@ class Builder:
                     and deployed is None
                     and is_on(after)
                     and not is_on(before)
-                    and (refused := await self.why_not_live(row["document"], writes=writes))
+                    and (
+                        refused := await self.why_not_live(row["document"], uow.conn, writes=writes)
+                    )
                     is not None
                 ):
                     # Deploy to live's own turn on ran them at its press.
@@ -1950,7 +1956,7 @@ class Builder:
                         return back
                     row = back
                 if _own(row) and is_on(after) != is_on(before):
-                    if (refused := await self._follow_in_n8n(row, after)) is not None:
+                    if (refused := await self._follow_in_n8n(row, after, uow.conn)) is not None:
                         return refused
                     if is_on(after):
                         await _mark_published(uow, use_case_id, row["current_version"], by)
@@ -2173,7 +2179,7 @@ class Builder:
         return row is not None
 
     async def _stopped_in_n8n(
-        self, workflow_id: str, version_id: str
+        self, workflow_id: str, version_id: str, conn: Connection
     ) -> NotSafe | N8nNotReady | None:
         """The version as n8n holds it, checked again now, just before it goes live: the keys the
         platform holds may have changed since it was graded, so a stop n8n would run past or
@@ -2186,11 +2192,11 @@ class Builder:
             version = None
         if version is None:
             return N8nNotReady(NOT_SHOWN)
-        known = await self.facts.known()
+        known = await self.facts.known(conn)
         return NotSafe() if platform_stops(version, known.keys, known.addresses) else None
 
     async def _follow_in_n8n(
-        self, row: Mapping[str, Any], after: Lifecycle
+        self, row: Mapping[str, Any], after: Lifecycle, conn: Connection
     ) -> N8nNotReady | NotSafe | None:
         """Puts the version on live in n8n, or takes the workflow off. A delete takes it off as
         best it can: a deleted use case's runs are refused at their first call whatever n8n
@@ -2206,7 +2212,7 @@ class Builder:
             return N8nNotReady("This version is not saved in n8n. Change when it runs to save it.")
         if is_on(after) and row["grade"] != "can_run":
             return NotSafe()
-        if is_on(after) and (refused := await self._stopped_in_n8n(workflow_id, version_id)):
+        if is_on(after) and (refused := await self._stopped_in_n8n(workflow_id, version_id, conn)):
             return refused
         try:
             if is_on(after):

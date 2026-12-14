@@ -10,7 +10,7 @@ from typing import Any
 
 from platform_api.builder.cards import STARTER_CARDS, STARTERS, card_view, sorted_for_library
 from platform_api.builder.models import CardDefinition, CardView
-from platform_api.db import Database, UnitOfWork, json
+from platform_api.db import Connection, Database, UnitOfWork, json
 from platform_api.shared import Principal, UserId, new_id
 
 _CURRENT = """
@@ -68,10 +68,14 @@ class CardLibrary:
     def __init__(self, db: Database) -> None:
         self._db = db
 
-    async def list(self) -> list[CardView]:
-        """Every card at its current version, starters first, then the team's by name."""
-        async with self._db.connection("builder") as conn:
-            rows = await (await conn.execute(_CURRENT)).fetchall()
+    async def list(self, conn: Connection | None = None) -> list[CardView]:
+        """Every card at its current version, starters first, then the team's by name. Read on
+        `conn` when the caller holds one, so a caller that holds a workflow's lock never waits
+        for a second connection while others wait for that lock with theirs (#495)."""
+        if conn is None:
+            async with self._db.connection("builder") as own:
+                return await self.list(own)
+        rows = await (await conn.execute(_CURRENT)).fetchall()
         return sorted_for_library(STARTER_CARDS, (_card(row) for row in rows))
 
     async def get(self, card_id: str) -> CardView | None:
