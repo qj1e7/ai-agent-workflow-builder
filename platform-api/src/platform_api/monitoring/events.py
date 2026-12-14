@@ -197,6 +197,12 @@ class RunFailedData(WireModel):
         "platform refused, or the one n8n says failed. Null when no block is known, such as when "
         "n8n never took the start, and on runs from before.",
     )
+    live_check: LiveCheckStop | None = Field(
+        default=None,
+        description="What the live check found when it stopped the run (reason LiveCheck): a "
+        "write that no longer fits, a key the system refused, or no answer. Null for any other "
+        "stop, and on runs from before.",
+    )
     own_error: OwnError | None = Field(
         default=None,
         description="Where n8n says the block stopped on its own error: in its code, or in one "

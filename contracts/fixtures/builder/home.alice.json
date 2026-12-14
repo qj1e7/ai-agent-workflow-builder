@@ -18,7 +18,8 @@
         "suggested_action": "retry",
         "suggestion": "Retry the run. If it fails again, check whether that service is up."
       },
-      "live_check_words": null
+      "live_check_words": null,
+      "live_check_result": null
     }
   ],
   "stopped_total": 1,

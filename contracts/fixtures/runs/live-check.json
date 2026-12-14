@@ -86,6 +86,7 @@
       "retryable": true,
       "message": "Jira project MOCK now needs Component/s on new tickets.",
       "block": "Record the run",
+      "live_check": "doesnt_fit",
       "own_error": null
     }
   }

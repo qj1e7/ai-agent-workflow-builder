@@ -58,7 +58,7 @@ describe('a row after the card', () => {
 })
 
 describe('a run the live check stopped, with no row yet (ADR 0067)', () => {
-  const stopped = { ...STOPPED, item: { ...STOPPED.item, reason: 'LiveCheck', retryable: true, live_check_words: 'Jira refused the key. Check it on Settings, Systems.' } } as Need
+  const stopped = { ...STOPPED, item: { ...STOPPED.item, reason: 'LiveCheck', retryable: true, live_check_words: 'Jira refused the key. Check it on Settings, Systems.', live_check_result: 'key_refused' } } as Need
 
   it('says the check’s lead and offers Start again as its one button', () => {
     const html = render(<NeedItem need={stopped} card={false} now={NOW} motion={STILL} />)

@@ -1857,7 +1857,13 @@ class Orchestrator:
             if live is None:
                 failure = Failure(FailureReason.SAFETY_DENIED, words, retryable=False)
             else:
-                failure = Failure(FailureReason.LIVE_CHECK, words, retryable=True)
+                assert live.checked.stop is not None
+                failure = Failure(
+                    FailureReason.LIVE_CHECK,
+                    words,
+                    retryable=True,
+                    live_check=live.checked.stop.result,
+                )
                 await self._activity.append(uow, row.run_id, live.checked.events(pending.attempt))
             await self._commit(uow, record, pending.fail(failure))
             await self._store.cancel_outbox(uow, row.run_id)

@@ -298,7 +298,7 @@ function addressWords(item: AddressItem): ItemWords {
 
 function stoppedWords(item: StoppedItem, now: Date, modelOff: boolean): ItemWords {
   // A run the live check stopped says the check's lead, as its run page does, and nothing about a retry that may stop again (ADR 0067).
-  if (item.reason === 'LiveCheck' && item.live_check_words) return { tone: 'bad', title: `${item.use_case_name} stopped`, meta: runWhen(item.stopped_at, now), lines: [], note: stopLead(item.live_check_words), why: null }
+  if (item.reason === 'LiveCheck' && item.live_check_words) return { tone: 'bad', title: `${item.use_case_name} stopped`, meta: runWhen(item.stopped_at, now), lines: [], note: stopLead({ result: item.live_check_result ?? 'no_answer', words: item.live_check_words }), why: null }
   return {
     tone: 'bad',
     title: `${item.use_case_name} stopped`,

@@ -1360,7 +1360,7 @@ class NodeCalls:
         stop = checked.stop
         if stop is None:
             return run_id
-        failure = Failure(FailureReason.LIVE_CHECK, stop.words, True, node)
+        failure = Failure(FailureReason.LIVE_CHECK, stop.words, True, node, live_check=stop.result)
         await self._commit(uow, record, state.fail(failure))
         await self._store.cancel_outbox(uow, run_id)
         return Refused(409, live_check_words.STOPPED.format(words=stop.words))
