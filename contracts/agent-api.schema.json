@@ -2787,7 +2787,7 @@
       "description": "Something the drafter would read holds the shape of a key: the words, the team's facts or\nthe current plan. So no model read any of it (ADR 0051, section 5).",
       "properties": {
         "message": {
-          "default": "Don\u2019t paste keys here. An Operator adds keys in Settings.",
+          "default": "Don\u2019t paste keys here. An Admin adds keys in Settings.",
           "title": "Message",
           "type": "string"
         },
@@ -6077,7 +6077,7 @@
     },
     "WriteKeyFact": {
       "additionalProperties": false,
-      "description": "A write key an Operator added in Settings: its name and the system it writes to. Never its\nsecret.",
+      "description": "A write key an Admin added in Settings: its name and the system it writes to. Never its\nsecret.",
       "properties": {
         "name": {
           "maxLength": 80,
