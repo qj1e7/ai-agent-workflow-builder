@@ -23,7 +23,7 @@ from platform_api.orchestration.agents import (
     ModelTestResult,
 )
 from platform_api.orchestration.service import RolesNow
-from platform_api.shared import Principal, Role, UserId, new_id
+from platform_api.shared import Principal, UserId, may_change_settings, new_id
 
 log = logging.getLogger(__name__)
 
@@ -423,7 +423,7 @@ class ModelSettings:
                 await uow.conn.execute(confirmations.LOCK_PEOPLE)
                 if self._people is not None:
                     roles = await self._people.roles_now(uow, principal.user_id)
-                    if roles is None or Role.OPERATOR not in roles:
+                    if roles is None or not may_change_settings(roles):
                         return NoLongerAnOperator()
                 await self._lock_confirmation_then_pending(uow)
                 await self._store.put(uow, "pending", stored)

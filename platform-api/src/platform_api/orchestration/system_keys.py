@@ -56,7 +56,7 @@ from platform_api.orchestration.system_catalogue import (
 from platform_api.orchestration.system_catalogue import (
     Database as DatabaseAddress,
 )
-from platform_api.shared import Principal, Role, UserId
+from platform_api.shared import Principal, UserId, may_change_settings
 
 log = logging.getLogger(__name__)
 
@@ -296,7 +296,7 @@ class SystemKeys:
     async def _save(self, system_id: str, given: Mapping[str, object], person: Principal) -> Saving:
         async with self._db.transaction("orchestration") as uow:
             roles = await self._people.roles_now(uow, person.user_id)
-        if roles is None or Role.OPERATOR not in roles:
+        if roles is None or not may_change_settings(roles):
             return NotAnOperator()
         if not self._keys.keeps_keys:
             return CantKeep()
