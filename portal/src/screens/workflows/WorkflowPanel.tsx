@@ -65,7 +65,9 @@ function Summary({ useCase, me, now }: { useCase: UseCaseView; me: Me; now: Date
   // Resume is beside Pause, so the banner leaves it out. One primary action for the state.
   // Undo, Save the schedule again, Put back and Deploy to live again are on the workflow's page, so the panel shows none that it can't run.
   const kind = whole.action?.kind
-  const banner = kind === 'resume' || kind === 'undo' || kind === 'resave' || kind === 'putback' || kind === 'deployagain' ? { ...whole, action: null } : whole
+  const quiet = kind === 'resume' || kind === 'undo' || kind === 'resave' || kind === 'putback' || kind === 'deployagain' ? { ...whole, action: null } : whole
+  // A write that no longer fits leads here as on the page, and its fix is on the page, so the panel says only what no longer fits (principle 7).
+  const banner = useCase.live_check && useCase.state === 'on' ? { tone: useCase.live_check.stopped_run_id ? ('bad' as const) : ('wait' as const), text: useCase.live_check.words, action: null } : quiet
   return (
     <>
       <div>

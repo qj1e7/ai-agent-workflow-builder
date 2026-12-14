@@ -4,7 +4,7 @@ import bobHome from '../../../../contracts/fixtures/builder/home.bob.json'
 import dayOne from '../../../../contracts/fixtures/builder/home.day-one.json'
 import declinedTest from '../../../../contracts/fixtures/builder/home.alice.declined-test.json'
 import questionForAlice from '../../../../contracts/fixtures/builder/home.alice.question.json'
-import type { AddressItem, ApprovalItem, ConnectionItem, FollowingUpItem, HomeOut, NeedsPage, ReplyView, StoppedItem, WaitingItem } from '../../api/types'
+import type { AddressItem, ApprovalItem, ConnectionItem, FollowingUpItem, HomeOut, LiveCheckItem, NeedsPage, ReplyView, StoppedItem, WaitingItem } from '../../api/types'
 import { withNeedsPages } from '../../api/homeQueries'
 import capabilities from '../../../../contracts/fixtures/planner/capabilities.json'
 import missingRepo from '../../../../contracts/fixtures/troubleshooting/missing-repo.json'
@@ -678,5 +678,67 @@ describe('a live workflow whose GitHub repository moved (ADR 0065)', () => {
     expect(lineOf(need, NOW)).toEqual({ tone: 'wait', subject: 'React release check', rest: 'reads a repository that moved', short: 'repository moved' })
     expect(wordsOf(need, NOW)).toMatchObject({ title: 'React release check reads a repository that moved', lines: ['facebook/react moved to react/react.'], note: 'It still reads the same repository.' })
     expect(actionsOf(need)).toEqual([{ kind: 'open', label: 'Open the workflow', to: '/workflows/uc_react' }])
+  })
+})
+
+describe('a live workflow whose write no longer fits (ADR 0067)', () => {
+  const check: LiveCheckItem['live_check'] = { words: 'Jira project SUP now needs Component on new tickets.', fields: ['Component'], fix_by: 'jira_admin', first_seen_at: '2026-12-14T01:00:00Z', confirmed_at: '2026-12-14T01:05:00Z', checked_at: '2026-12-14T01:05:00Z', stopped_run_id: null } as const
+  const row = (over: Partial<LiveCheckItem> = {}): LiveCheckItem => ({ use_case_id: 'uc_react', use_case_name: 'React release check', live_check: check, run_stopped: false, ...over })
+  const home = (item: LiveCheckItem): HomeOut => ({ ...ALICE, stopped: [], stopped_total: 0, live_checks: [item] })
+  const need = (item: LiveCheckItem) => needsOf(home(item)).shown.find((n) => n.key === 'live_check:uc_react') as Need
+
+  it('is one Do now row that says the workflow can’t write its tickets, and counts once', () => {
+    expect(needsTotal(home(row()))).toBe(needsTotal({ ...ALICE, stopped: [], stopped_total: 0 }) + 1)
+    expect(groupOf(need(row()))).toBe('now')
+    expect(lineOf(need(row()), NOW)).toEqual({ tone: 'wait', subject: 'React release check', rest: 'can’t write its tickets', short: 'can’t write' })
+    expect(wordsOf(need(row()), NOW).title).toBe('React release check can’t write its tickets')
+  })
+
+  it('says it was stopped before anything ran, as the same row, when the check stopped a run', () => {
+    const stopped = row({ run_stopped: true })
+    expect(wordsOf(need(stopped), NOW)).toMatchObject({ tone: 'bad', title: 'React release check was stopped before anything ran' })
+    expect(lineOf(need(stopped), NOW).tone).toBe('err')
+  })
+
+  it('names who can fix our block, and gives it no button', () => {
+    expect(wordsOf(need(row()), NOW).meta).toBe('Jira project SUP now needs Component on new tickets. A Jira admin can give Component a default or take it off the create screen.')
+    expect(actionsOf(need(row()), false, undefined, true)).toEqual([])
+    const missing = row({ live_check: { ...check, fields: [], fix_by: 'platform_team' } })
+    expect(wordsOf(need(missing), NOW).meta).toBe('Jira project SUP now needs Component on new tickets. The platform team can fix it.')
+  })
+
+  it('gives n8n’s block Open in n8n where this person may open the copy, and else no button and who can help', () => {
+    const n8n = row({ live_check: { ...check, fix_by: 'n8n_copy' } })
+    expect(actionsOf(need(n8n), false, undefined, true)).toEqual([{ kind: 'n8n', label: 'Open in n8n', useCaseId: 'uc_react' }])
+    expect(wordsOf(need(n8n), NOW, false, true).meta).toBe('Jira project SUP now needs Component on new tickets.')
+    expect(actionsOf(need(n8n))).toEqual([])
+    expect(wordsOf(need(n8n), NOW).meta).toBe('Jira project SUP now needs Component on new tickets. Someone with n8n access can change the step.')
+  })
+
+  it('says the short line in the sketch’s words when the check stopped a run', () => {
+    expect(lineOf(need(row({ run_stopped: true })), NOW).short).toBe('stopped before anything ran')
+  })
+
+  it('opens the workflow from its tile', () => {
+    expect(openPathOf(need(row()))).toBe('/workflows/uc_react')
+    expect(panelItemOf(need(row()))).toBeNull()
+  })
+})
+
+describe('a run the live check stopped, with no row to say it (ADR 0067)', () => {
+  const stop = (what: string, result: StoppedItem['live_check_result'] = 'no_answer', over: Partial<StoppedItem> = {}): Need => ({ kind: 'stopped', key: 'stopped:run_01JB9', at: STOP.stopped_at, item: { ...STOP, reason: 'LiveCheck', retryable: true, what_happened: 'The live check stopped this try before any step ran, so it read and changed nothing.', live_check_words: what, live_check_result: result, ...over } })
+
+  it('says the live check’s lead, as the run page does, and not the AI troubleshooter’s advice', () => {
+    expect(wordsOf(stop('Jira refused the key. Check it on Settings, Systems.', 'key_refused'), NOW).note).toBe('Jira refused the key. Check it on Settings, Systems.')
+    expect(wordsOf(stop('Jira didn’t answer, so nothing ran.'), NOW).note).toBe('Jira didn’t answer, so nothing ran.')
+    expect(wordsOf(stop('Jira project MOCK now needs Component on new tickets.', 'doesnt_fit'), NOW).note).toBe('Stopped before anything ran. Jira project MOCK now needs Component on new tickets.')
+  })
+
+  it('has Start again as its one button, with See the run beside it, and leaves Retry the run for other stops', () => {
+    expect(actionsOf(stop('x'))).toEqual([
+      { kind: 'retry', label: 'Start again', runId: 'run_01JB9' },
+      { kind: 'open', label: 'See the run', to: '/runs/run_01JB9', item: { kind: 'run', id: 'run_01JB9' } },
+    ])
+    expect(actionsOf({ ...stop('x'), item: { ...STOP, retryable: true } } as Need)[0]).toMatchObject({ label: 'Retry the run' })
   })
 })
