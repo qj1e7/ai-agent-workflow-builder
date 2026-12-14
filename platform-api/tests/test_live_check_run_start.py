@@ -13,8 +13,10 @@ from dataclasses import dataclass, field, replace
 from datetime import datetime, timedelta
 from typing import Any
 
+import psycopg
 import pytest
 
+from platform_api.builder.deploys import Deploy
 from platform_api.builder.live_check_rows import LiveCheckRows
 from platform_api.monitoring import CanRetry, RunFailedData, explain_failure
 from platform_api.orchestration.live_check_daily import LiveCheckFound
@@ -25,7 +27,7 @@ from platform_api.orchestration.live_check_lines import (
     write_lines,
 )
 from platform_api.orchestration.live_check_run_start import RunStartChecks, StartChecked, Stopping
-from platform_api.orchestration.live_checks import LIMITS, LiveCheck
+from platform_api.orchestration.live_checks import LIMITS, DoesntFit, Fits, LiveCheck
 from platform_api.orchestration.n8n_calls import (
     STILL_CHECKING,
     ExecutionFacts,
@@ -262,6 +264,7 @@ async def test_adr_test_5_lines_that_say_not_checked_let_the_run_go_on(t: Calls)
     assert isinstance(run.state, Working)
     assert await t.kinds(run.run_id) == ["run_created", "execution_linked"], "nothing was asked"
     assert createmeta_calls(checked.kit) == []
+    assert checked.records.cleared == [], "nothing was read, so the row and the daily check stay"
 
 
 async def test_a_workflow_that_writes_nothing_asks_nothing_and_goes_on(t: Calls):
@@ -625,4 +628,81 @@ async def test_a_run_s_start_reads_the_lines_its_record_keeps(lab: Lab):
         await uow.conn.execute(
             "UPDATE builder.deploys SET live_lines = NULL WHERE deploy_id = %s", (record,)
         )
-    assert await rows.lines(record) == (), "none to check when none can be made"
+    assert await rows.lines(record) is None, "none can be made here: the check stops the run"
+
+
+class Vanished:
+    """The record is deleted between the first read of its row and the second."""
+
+    async def get(self, deploy_id: str) -> Deploy | None:
+        return None
+
+    async def live_lines(self, deploy: Deploy) -> tuple[Any, ...]:
+        raise AssertionError("never made for a record that is gone")
+
+
+async def test_a_record_gone_between_its_two_reads_stops_the_run(lab: Lab):
+    record = await live_record(lab, await workflow(lab))
+    async with lab.h.db.transaction("builder") as uow:
+        await uow.conn.execute(
+            "UPDATE builder.deploys SET live_lines = NULL WHERE deploy_id = %s", (record,)
+        )
+    rows = LiveCheckRows(lab.h.db, Vanished())
+    assert await rows.lines(record) is None, "never an empty list, which passes"
+
+    kit = PracticeKit(lab.h.db)
+    checked = await RunStartChecks(Asked(checks(lab.h.db, kit)), rows, lab.h.db.clock).check(record)
+    assert checked.stop == Stopping("no_answer", "The live check couldn’t finish, so nothing ran.")
+    assert list(kit.store.calls) == [], "nothing was asked"
+
+
+# A held record row never stalls a run's start, nor turns its stop into a pass.
+
+
+@dataclass
+class Read:
+    """The live check, as it reads this record's one line."""
+
+    result: Fits | DoesntFit
+
+    async def check(self, lines: Sequence[WriteLine], *, fresh: bool = False) -> LiveCheck:
+        return LiveCheck(tuple((line, self.result) for line in lines))
+
+
+@pytest.mark.parametrize(
+    ("read", "stop"),
+    [
+        (Fits(), None),
+        (DoesntFit(NEEDS, ("components",)), Stopping("doesnt_fit", NEEDS, ("components",))),
+    ],
+    ids=["fits", "doesnt_fit"],
+)
+async def test_a_held_record_row_never_stalls_the_start_or_changes_its_result(
+    lab: Lab, read: Fits | DoesntFit, stop: Stopping | None
+):
+    record = await live_record(lab, await workflow(lab))
+    rows = LiveCheckRows(lab.h.db, row_wait=timedelta(milliseconds=200))
+    start = RunStartChecks(Read(read), rows, lab.h.db.clock)
+    held, release = asyncio.Event(), asyncio.Event()
+
+    async def deploy_holds_the_row() -> None:
+        async with lab.h.db.transaction("builder") as uow:
+            await uow.conn.execute(
+                "SELECT 1 FROM builder.deploys WHERE deploy_id = %s FOR UPDATE", (record,)
+            )
+            held.set()
+            await release.wait()
+
+    holder = asyncio.create_task(deploy_holds_the_row())
+    try:
+        await held.wait()
+        async with asyncio.timeout(3):
+            checked = await start.check(record)
+            await start.stopped(record, "run_1")
+            with pytest.raises(psycopg.errors.LockNotAvailable):
+                await rows.found(record, "fits", lab.h.db.clock())
+    finally:
+        release.set()
+        await holder
+
+    assert checked.stop == stop, "the check's own result, whatever the row's wait"

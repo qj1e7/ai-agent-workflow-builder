@@ -7,8 +7,10 @@ the write lines of the deploy record the run runs under are asked of the real sy
 - Only Fits, or lines that all say Not checked, let the run go on. Doesn't fit, Key refused and No
   answer stop it, and so does a check that broke or ran out of time on our side: a failure never
   passes.
-- A reading that lets the run go on clears the workflow's Needs you row, and one that stops it
-  names the run on the record, so Home shows the two as one item (`live_check_daily`).
+- A reading that lets the run go on clears the workflow's Needs you row, when at least one of its
+  lines was answered by a system, and one that stops it names the run on the record, so Home
+  shows the two as one item (`live_check_daily`). Both wait only briefly for the record's row,
+  and neither changes what the check found.
 
 It only reads, calls no AI model, and asks as the account that makes each write (`LiveChecks`)."""
 
@@ -149,7 +151,9 @@ class RunStartChecks:
         stop = checked.stop
         if stop is not None:
             return StartChecked(record, _stopping(stop), asked, tickets)
-        if checked.readings:
+        if answered:
+            # Only a reading a system answered clears the row and moves the daily check on. Not
+            # checked lines read nothing, so they leave both as they are.
             try:
                 await self._records.found(record, "fits", self._clock())
             except Exception as error:
@@ -162,7 +166,8 @@ class RunStartChecks:
 
     async def stopped(self, record: str, run_id: str) -> None:
         """Names the run the check stopped on its record, so Home shows the row and the run as
-        one item. The run is stopped either way."""
+        one item. The run is stopped either way, and a record row held too long leaves it
+        unnamed."""
         try:
             await self._records.stopped(record, run_id)
         except Exception as error:
