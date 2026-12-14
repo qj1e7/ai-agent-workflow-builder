@@ -1250,7 +1250,7 @@ class Orchestrator:
             if refused is not None:
                 return refused
             checked = result.record
-        log.warning("approval %s: its run's record changed while its yes was checked", approval_id)
+        log.warning("approval %s: its run's record changed while the live check ran", approval_id)
         return LiveCheckRefused(live_check_words.YES_CHECK_FAILED)
 
     async def _decide(
@@ -1347,13 +1347,13 @@ class Orchestrator:
         when every line fits or says Not checked. A record that can't be found, a check that
         breaks or runs out of time, and every other result refuse the yes."""
         if record is None or self._live is None:
-            log.warning("approval %s: no deploy record to check its yes against", approval_id)
+            log.warning("approval %s: no deploy record to check the approval against", approval_id)
             return LiveCheckRefused(live_check_words.YES_CHECK_FAILED)
         try:
             checked = await self._live.check(record, fresh=True)
         except Exception as error:
             log.warning(
-                "approval %s: the live check of its yes broke: %s",
+                "approval %s: the live check broke: %s",
                 approval_id,
                 type(error).__name__,
             )

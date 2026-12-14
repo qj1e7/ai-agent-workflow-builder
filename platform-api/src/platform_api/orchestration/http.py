@@ -808,7 +808,7 @@ async def get_approval(
         409: {
             "model": RefusalOut | ErrorBody,
             "description": "Another Approver decided this step first, or the live check of the "
-            "run's writes didn't pass, so the yes wasn't taken and the request stays open "
+            "run's writes didn't pass, so nothing was approved and the request stays open "
             "(`live_check`, ADR 0067, section 6). Its message says why.",
         },
     },

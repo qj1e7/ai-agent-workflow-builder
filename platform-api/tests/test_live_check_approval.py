@@ -14,7 +14,6 @@ from datetime import timedelta
 from typing import Any
 
 import pytest
-from fastapi.testclient import TestClient
 
 from platform_api.app import create_app
 from platform_api.orchestration import live_check_words as words
@@ -32,7 +31,7 @@ from platform_api.orchestration.service import (
 from platform_api.orchestration.store import HeldUnder, Store
 from tests.held_connections import HELD, tracked
 from tests.practice import PracticeKit
-from tests.support import ALICE, BOB, LOCAL_ENV
+from tests.support import ALICE, BOB, LOCAL_ENV, TestClient
 from tests.test_live_check_daily import Asked
 from tests.test_live_check_lines import JIRA, block, document, jira_create, locator
 from tests.test_live_check_run_start import NEEDS, Live, Records, live_check
