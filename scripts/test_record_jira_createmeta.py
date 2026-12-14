@@ -454,6 +454,22 @@ class TheSettings(unittest.TestCase):
             with self.subTest(value=value):
                 self.assertIsInstance(rec.Settings.read({**base, "JIRA_CONTRACT_URL": value}), list)
 
+    def test_a_cloud_page_address_keeps_only_its_site(self):
+        base = {
+            "JIRA_CONTRACT_FLAVOR": "cloud",
+            "JIRA_CONTRACT_TOKEN": TOKEN,
+            "JIRA_CONTRACT_EMAIL": EMAIL,
+            "JIRA_CONTRACT_PROJECT": "SCRUM",
+        }
+        page = "https://" + HOST + "/jira/software/projects/SCRUM/boards/1"
+        settings = rec.Settings.read({**base, "JIRA_CONTRACT_URL": page})
+        self.assertIsInstance(settings, rec.Settings)
+        self.assertEqual(settings.url, "https://" + HOST)
+        center = rec.Settings.read(
+            {**base, "JIRA_CONTRACT_FLAVOR": "datacenter", "JIRA_CONTRACT_URL": "https://" + HOST + "/jira"}
+        )
+        self.assertEqual(center.url, "https://" + HOST + "/jira", "a Data Center context path stays")
+
     def test_a_wrong_address_says_which_part_is_wrong_never_the_value(self):
         base = {
             "JIRA_CONTRACT_FLAVOR": "cloud",

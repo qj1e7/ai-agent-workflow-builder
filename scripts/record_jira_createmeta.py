@@ -178,6 +178,10 @@ class Settings:
             problems.append("JIRA_CONTRACT_PROJECT is missing.")
         elif _PROJECT.match(project) is None:
             problems.append("JIRA_CONTRACT_PROJECT must be a Jira project key, such as SCRUM.")
+        if not problems and flavor == "cloud" and (parts.path or "").strip("/"):
+            # Jira Cloud's API sits at the site root, so a saved page address such as a board
+            # keeps only its site.
+            url = f"https://{parts.netloc}"
         return problems or cls(url, flavor, token, email, project)
 
     @property
@@ -255,7 +259,12 @@ def read_pages(get: Get, path: str) -> Pages:
         start = len(items)
         answer = get(path, {"startAt": start, "maxResults": PAGE_SIZE})
         if answer.status != 200:
-            raise RecordError(f"Jira answered {answer.status} to a createmeta call.")
+            hint = (
+                " Check that the project key is right and the account can create issues in it."
+                if answer.status == 404
+                else ""
+            )
+            raise RecordError(f"Jira answered {answer.status} to a createmeta call.{hint}")
         body = answer.body if isinstance(answer.body, dict) else {}
         keys = tuple(k for k in LIST_KEYS if isinstance(body.get(k), list))
         if not keys:
