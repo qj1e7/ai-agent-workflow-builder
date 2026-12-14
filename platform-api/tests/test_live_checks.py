@@ -189,7 +189,7 @@ async def test_a_field_the_write_sends_that_left_the_screen_doesnt_fit(db: Datab
     assert reading[1] == DoesntFit(
         "Jira project MOCK now needs Due Date on new tickets. "
         "Jira project MOCK no longer takes Labels on new tickets.",
-        ("Due Date", "Labels"),
+        ("Due Date",),
     )
 
 
@@ -208,7 +208,7 @@ async def test_a_missing_issue_type_project_or_create_permission_doesnt_fit(db: 
     kit.store.drop_project("GONE")
     checked = await checks(db, kit).check([OURS, ours_in("GONE")])
     assert [result for _, result in checked.readings] == [
-        DoesntFit("Jira project MOCK has no issue type Task now."),
+        DoesntFit("Jira project MOCK has no issue type Task now.", issue_type_missing=True),
         DoesntFit("Jira can’t find project GONE or its issue type Task now."),
     ]
     kit.store.fail_next(403)
@@ -296,7 +296,9 @@ async def test_the_first_stop_is_a_line_that_doesnt_fit_then_a_refused_key_then_
     unusable = await checks(db, kit).check([OURS, n8ns("datacenter")])
     assert [result for _, result in unusable.readings] == [Fits(), KEY_REFUSED]
     both = await checks(db, kit).check([n8ns("datacenter"), ours_in("GONE")])
-    assert both.stop == DoesntFit("Jira project GONE has no issue type Task now.")
+    assert both.stop == DoesntFit(
+        "Jira project GONE has no issue type Task now.", issue_type_missing=True
+    )
 
 
 @pytest.fixture

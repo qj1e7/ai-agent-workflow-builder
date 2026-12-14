@@ -185,7 +185,7 @@ async def test_lines_asked_again_are_all_judged_on_what_jira_says_now(db: Databa
     assert [result for _, result in both.readings] == [
         DoesntFit(
             f"{needs} Jira project MOCK no longer takes duedate on new tickets.",
-            ("Component/s", "duedate"),
+            ("Component/s",),
         ),
         DoesntFit(needs, ("Component/s",)),
     ]
@@ -197,7 +197,9 @@ async def test_a_reading_that_doesnt_fit_is_kept_but_never_reused(db: Database):
     live = checks(db, kit)
     kit.store.drop_issue_type("MOCK", "Task")
     first = await live.check([OURS])
-    assert first.stop == DoesntFit("Jira project MOCK has no issue type Task now.")
+    assert first.stop == DoesntFit(
+        "Jira project MOCK has no issue type Task now.", issue_type_missing=True
+    )
     async with db.transaction("orchestration") as uow:
         row = await (
             await uow.conn.execute(

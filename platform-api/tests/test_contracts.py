@@ -313,6 +313,7 @@ PARSERS: dict[str, TypeAdapter[Any]] = {
     "builder/home.alice.json": TypeAdapter(HomeOut),
     "builder/home.alice.declined-test.json": TypeAdapter(HomeOut),
     "builder/home.alice.question.json": TypeAdapter(HomeOut),
+    "builder/home.alice.live-check.json": TypeAdapter(HomeOut),
     "builder/home.day-one.json": TypeAdapter(HomeOut),
     "internal/step-responses.json": TypeAdapter(list[StepResponseOut]),
     "stubs/dev-users.json": TypeAdapter(DevUsers),
@@ -677,6 +678,13 @@ def test_home_fixtures_follow_the_own_work_rule():
     assert (ask.started_by, waits.because) == ("alice", "started")
     assert alice.approvals == []
     assert (bob.stopped, bob.drafts) == ([], [])
+
+
+def test_a_run_the_live_check_stopped_is_one_item_with_its_workflow_s_row():
+    home = HomeOut.model_validate(load("builder/home.alice.live-check.json"))
+    (row,) = home.live_checks
+    assert row.run_stopped and row.live_check.stopped_run_id is not None
+    assert (home.stopped, home.stopped_total) == ([], 0)
 
 
 def _literal_values(alias: TypeAliasType) -> set[str]:

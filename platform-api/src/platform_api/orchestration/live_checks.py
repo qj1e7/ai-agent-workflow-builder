@@ -108,7 +108,11 @@ class Fits:
 class DoesntFit:
     words: str
     fields: tuple[str, ...] = ()
-    """The fields the words name, each capped, for the Needs you row."""
+    """The required fields the write doesn't send, by the names Jira's create metadata gave them,
+    each capped (`field_name`), for the Needs you row. Never a name from anywhere else."""
+    issue_type_missing: bool = False
+    """The project has no issue type by the line's name or id, so for our block only the platform
+    team can fix it (JIRA_ISSUE_TYPE, ADR 0067, section 8)."""
 
 
 @dataclass(frozen=True)
@@ -434,7 +438,7 @@ def _reading(line: JiraNewTicket, meta: CreateMetaResult) -> Reading:
             return Kept("doesnt_fit", words.MAY_NOT_CREATE.format(project=project))
         case CreateMeta(issue_type=None):
             said = words.NO_ISSUE_TYPE.format(project=project, issue_type=issue_type)
-            return Kept("doesnt_fit", said)
+            return Kept("doesnt_fit", said, issue_type_missing=True)
         case CreateMeta():
             return screen_of(meta)
         case MetaRefused():
@@ -453,7 +457,7 @@ def _reading(line: JiraNewTicket, meta: CreateMetaResult) -> Reading:
 def _kept_result(kept: Kept) -> LineResult:
     match kept.state:
         case "doesnt_fit":
-            return DoesntFit(kept.words)
+            return DoesntFit(kept.words, issue_type_missing=kept.issue_type_missing)
         case "key_refused":
             return KeyRefused(kept.words)
         case "no_answer":
@@ -478,7 +482,7 @@ def _judged(line: JiraNewTicket, screen: Screen) -> LineResult:
         and not _may_send(line, field.field_id)
     ]
     extra = [
-        words.SHOWN_NAMES.get(field_id, field_id)
+        words.field_name(words.SHOWN_NAMES.get(field_id, field_id))
         for field_id in sorted(line.sends - on_screen - ALWAYS_SENT)
     ]
     said: list[str] = []
@@ -487,7 +491,7 @@ def _judged(line: JiraNewTicket, screen: Screen) -> LineResult:
     if extra:
         said.append(words.NO_LONGER_TAKES.format(project=line.project, fields=words.listed(extra)))
     if said:
-        return DoesntFit(" ".join(said), (*missing, *extra))
+        return DoesntFit(" ".join(said), tuple(missing))
     return Fits(line.not_checked)
 
 

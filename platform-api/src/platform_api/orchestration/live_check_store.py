@@ -60,6 +60,9 @@ class Kept:
 
     state: KeptState
     words: str
+    issue_type_missing: bool = False
+    """A Doesn't fit because the project has no such issue type. Not kept: no such reading is
+    reused."""
 
 
 type Reading = Screen | Kept

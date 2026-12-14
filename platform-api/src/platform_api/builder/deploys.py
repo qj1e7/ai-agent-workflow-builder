@@ -53,6 +53,7 @@ from platform_api.orchestration import (
     DeployAsk,
     Ended,
     Linked,
+    LiveCheckRow,
     RanWith,
     RepositoryPins,
     RetryPolicy,
@@ -62,6 +63,7 @@ from platform_api.orchestration import (
     TryAgain,
     asked_before_writes,
     fed_by,
+    live_check_state,
     moved,
     pins_json,
     pins_of,
@@ -1375,6 +1377,54 @@ async def repositories_moved(conn: Connection, use_case_ids: Sequence[str]) -> d
         if lines:
             found[row["use_case_id"]] = lines
     return found
+
+
+async def live_check_rows(conn: Connection, use_case_ids: Sequence[str]) -> dict[str, LiveCheckRow]:
+    """For each workflow whose record in use has a live check row, a Doesn't fit a second reading
+    confirmed (ADR 0067, section 4), that row."""
+    found: dict[str, LiveCheckRow] = {}
+    for row in await (await conn.execute(_IN_USE, (list(use_case_ids),))).fetchall():
+        state = live_check_state(row["live_check"])
+        if state is not None and (raised := state.row) is not None:
+            found[row["use_case_id"]] = raised
+    return found
+
+
+_LIVE_DUE: Final = """
+    WITH in_use AS (
+        SELECT DISTINCT ON (u.use_case_id) d.deploy_id FROM builder.use_cases u
+        JOIN builder.use_case_versions v
+          ON v.use_case_id = u.use_case_id AND v.version = u.current_version
+        JOIN builder.deploys d ON d.use_case_id = u.use_case_id AND d.state IN ('on', 'carried')
+          AND (d.run_digest = v.digest OR d.run_digest IS NULL AND d.version = u.current_version)
+        WHERE NOT u.draft AND u.paused_at IS NULL AND u.changed_outside_at IS NULL
+          AND u.deleted_at IS NULL AND u.deleted_in_n8n_at IS NULL
+        ORDER BY u.use_case_id, d.pressed_at DESC, d.deploy_id DESC
+    )
+    SELECT d.* FROM builder.deploys d JOIN in_use USING (deploy_id)
+    WHERE COALESCE((d.live_check->>'due_at')::timestamptz, '-infinity') <= %(now)s
+    ORDER BY COALESCE((d.live_check->>'due_at')::timestamptz, '-infinity'), d.deploy_id
+    LIMIT %(limit)s
+    FOR UPDATE OF d SKIP LOCKED
+"""
+"""The records in use of live workflows whose daily live check is due, as `_IN_USE` finds the
+record in use. One another replica holds is skipped."""
+
+
+async def live_checks_due(
+    conn: Connection, now: datetime, until: datetime, limit: int
+) -> list[tuple[Deploy, object]]:
+    """At most `limit` records in use of live workflows whose daily live check is due at `now`,
+    with the state each keeps, claimed until `until`: their due time moves there in the same
+    transaction, so another replica takes none of them meanwhile (ADR 0067, section 4)."""
+    rows = await (await conn.execute(_LIVE_DUE, {"now": now, "limit": limit})).fetchall()
+    if rows:
+        await conn.execute(
+            "UPDATE builder.deploys SET live_check = COALESCE(live_check, '{}'::jsonb)"
+            " || jsonb_build_object('due_at', %s::text) WHERE deploy_id = ANY(%s)",
+            (until.isoformat(), [row["deploy_id"] for row in rows]),
+        )
+    return [(_deploy(row), row["live_check"]) for row in rows]
 
 
 async def how_live(conn: Connection, use_case_ids: Sequence[str]) -> dict[str, HowLive]:

@@ -38,6 +38,7 @@ from platform_api.builder.deploys import (
     counted,
     how_live,
     keys_renewed,
+    live_check_rows,
     never_deployed,
     repositories_moved,
     waiting_for_an_approver,
@@ -86,6 +87,7 @@ from platform_api.builder.models import (
     DraftView,
     KeyRenewedView,
     LastRunView,
+    LiveCheckView,
     OffBecause,
     PlanOut,
     RepublishIn,
@@ -198,6 +200,7 @@ from platform_api.orchestration import (
     ChangedInN8n,
     Expected,
     Grade,
+    LiveCheckRow,
     N8nDrafts,
     N8nError,
     N8nTarget,
@@ -226,7 +229,7 @@ from platform_api.orchestration import (
     workflow_digest,
     write_tools_used,
 )
-from platform_api.shared import TEAM_TIME_ZONE, Principal, Role, UseCaseId, UserId, new_id
+from platform_api.shared import TEAM_TIME_ZONE, Principal, Role, RunId, UseCaseId, UserId, new_id
 
 log = logging.getLogger(__name__)
 
@@ -436,6 +439,7 @@ def _view(
     drafted_id: str | None = None,
     deploy_waiting: bool = False,
     repos_moved: Sequence[str] = (),
+    live_check: LiveCheckRow | None = None,
 ) -> UseCaseView:
     template = TEMPLATES[row["template"]]
     lifecycle = lifecycle_of(row)
@@ -491,6 +495,22 @@ def _view(
         digest=None if row["document"] is None else workflow_digest(row["document"]),
         deploy_waiting=deploy_waiting and state == "draft",
         repositories_moved=list(repos_moved) if state == "on" else [],
+        live_check=_live_check(live_check) if state == "on" else None,
+    )
+
+
+def _live_check(row: LiveCheckRow | None) -> LiveCheckView | None:
+    if row is None:
+        return None
+    problem = row.problem
+    return LiveCheckView(
+        words=problem.words,
+        fields=list(problem.fields),
+        fix_by=problem.fix_by,
+        first_seen_at=row.first_seen_at,
+        confirmed_at=row.confirmed_at,
+        checked_at=row.checked_at,
+        stopped_run_id=None if row.stopped_run is None else RunId(row.stopped_run),
     )
 
 
@@ -955,6 +975,7 @@ class Builder:
         async with self._db.connection("builder") as conn:
             live = await how_live(conn, [row["use_case_id"] for row in rows])
             repos_moved = await repositories_moved(conn, [row["use_case_id"] for row in rows])
+            checked = await live_check_rows(conn, [row["use_case_id"] for row in rows])
             drafts = [row["use_case_id"] for row in rows if row["draft"]]
             drafted = await _set_up_from(conn, drafts)
             waiting = await waiting_for_an_approver(conn, drafts)
@@ -974,6 +995,7 @@ class Builder:
                 drafted.get(row["use_case_id"]),
                 row["use_case_id"] in waiting,
                 repos_moved.get(row["use_case_id"], []),
+                checked.get(row["use_case_id"]),
             )
             for row in rows
         ]
