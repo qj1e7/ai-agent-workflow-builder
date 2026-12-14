@@ -119,6 +119,11 @@ jobs:
         if: matrix.project == 'e2e'
         working-directory: .
         run: python3 -I -B -m unittest discover -s scripts -p test_local_up.py
+      # ADR 0067. The record-jira-createmeta job runs these too, before it reads Jira.
+      - name: The Jira create metadata recorder keeps only its allow list and refuses a leak
+        if: matrix.project == 'e2e'
+        working-directory: .
+        run: python3 -I -B -m unittest discover -s scripts -p test_record_jira_createmeta.py
 
       - name: Check import rules
         if: matrix.project == 'platform-api'
