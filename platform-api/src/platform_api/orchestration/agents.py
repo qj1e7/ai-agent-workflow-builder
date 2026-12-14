@@ -1475,13 +1475,24 @@ RUNTIME_ANSWERS_IN_SECONDS = 1.0
 """Past the time a cause request gives the runtime, for its answer to come back."""
 DRAFT_WAIT_SECONDS = 200.0
 """The drafter stops itself at 170 seconds (ADR 0051, amended for step 5), with room to answer."""
+IDLE_CONNECTION_SECONDS = 2.0
+"""How long an idle connection to the agent runtime is kept for the next call. uvicorn there
+closes one after 5 idle seconds, its default, and a call sent on it just then gets no answer
+(#494). So the client lets it go first, with room for a slow event loop."""
 
 
 class HttpAgentRuntime:
     def __init__(self, base_url: str, api_key: str, client: httpx.AsyncClient | None = None):
         self._base_url = base_url.rstrip("/")
         self._api_key = api_key
-        self._client = client or httpx.AsyncClient(timeout=AGENT_TIMEOUT_SECONDS)
+        self._client = client or httpx.AsyncClient(
+            timeout=AGENT_TIMEOUT_SECONDS,
+            limits=httpx.Limits(
+                max_connections=100,
+                max_keepalive_connections=20,
+                keepalive_expiry=IDLE_CONNECTION_SECONDS,
+            ),
+        )
         self._watch: ModelCallWatch | None = None
 
     def watch_model_calls(self, watch: ModelCallWatch) -> None:
@@ -1656,6 +1667,8 @@ class HttpAgentRuntime:
                 timeout=timeout,
             )
         except httpx.HTTPError as error:
+            # Only the type: the error can quote the body, which holds a key.
+            log.warning("the agent runtime did not answer %s: %s", path, type(error).__name__)
             return AgentUnavailable(f"The agent runtime did not answer: {type(error).__name__}")
         if response.status_code >= 500:
             return AgentUnavailable(f"The agent runtime answered {response.status_code}")
