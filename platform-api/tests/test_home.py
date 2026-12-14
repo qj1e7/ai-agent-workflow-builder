@@ -102,6 +102,7 @@ EMPTY = {
     "fixes": [],
     "addresses": [],
     "repositories_moved": [],
+    "live_checks": [],
     "connections": [],
 }
 

@@ -1,4 +1,5 @@
-from collections.abc import Awaitable, Callable, Mapping, Sequence
+from collections.abc import Awaitable, Callable, Collection, Mapping, Sequence
+from dataclasses import replace
 from datetime import datetime
 from typing import Protocol
 
@@ -9,6 +10,7 @@ from platform_api.builder.models import (
     DeploySubject,
     DraftView,
     FixReason,
+    LiveCheckView,
     UseCaseView,
     WatchedSoftwareView,
     fix_of,
@@ -256,6 +258,57 @@ def moved_items(use_cases: Sequence[UseCaseView], operator: bool) -> list[Reposi
     ]
 
 
+class LiveCheckItem(WireModel):
+    use_case_id: str
+    use_case_name: str
+    live_check: LiveCheckView = Field(description="As the workflow's page has it.")
+    run_stopped: bool = Field(
+        description="The run the live check stopped at its start (live_check.stopped_run_id) is "
+        "one of this person's stopped runs, so it shows here, as part of this row, and not as a "
+        "stopped run of its own: one item for the workflow (ADR 0066)."
+    )
+
+
+def stops_in_rows(
+    use_cases: Sequence[UseCaseView], runs: PersonRuns, operator: bool
+) -> frozenset[RunId]:
+    """The stopped runs an Operator's live check rows show as part of them, which Needs you then
+    lists only there (ADR 0067, section 4: a run the check stopped and the row are one item)."""
+    if not operator:
+        return frozenset()
+    stopped = {s.run.run_id for s in runs.stopped}
+    return frozenset(
+        run
+        for u in use_cases
+        if u.live_check is not None
+        and (run := u.live_check.stopped_run_id) is not None
+        and run in stopped
+    )
+
+
+def without_runs(runs: PersonRuns, in_rows: Collection[RunId]) -> PersonRuns:
+    return replace(runs, stopped=tuple(s for s in runs.stopped if s.run.run_id not in in_rows))
+
+
+def live_check_items(
+    use_cases: Sequence[UseCaseView], in_rows: Collection[RunId], operator: bool
+) -> list[LiveCheckItem]:
+    """For an Operator, each live workflow whose write no longer fits, confirmed by a second
+    reading, with who can fix it (ADR 0067, section 8)."""
+    if not operator:
+        return []
+    return [
+        LiveCheckItem(
+            use_case_id=u.use_case_id,
+            use_case_name=u.name,
+            live_check=check,
+            run_stopped=check.stopped_run_id is not None and check.stopped_run_id in in_rows,
+        )
+        for u in use_cases
+        if (check := u.live_check) is not None
+    ]
+
+
 class AddressItem(WireModel):
     software_id: str
     name: str
@@ -378,6 +431,13 @@ class HomeOut(WireModel):
         description="For an Operator, each workflow whose version in use reads a GitHub "
         "repository that moved since it was approved, in the words its page says. It still "
         "reads the same repository, by GitHub's id (ADR 0065). Part of Needs you.",
+    )
+    live_checks: list[LiveCheckItem] = Field(
+        description="For an Operator, each live workflow whose write the daily live check found "
+        "no longer fits, confirmed by a second reading a few minutes later, with who can fix it "
+        "(ADR 0067). One row for each workflow: a run the check stopped that is one of this "
+        "person's stopped runs is part of its row, and not in stopped or stopped_total. Part of "
+        "Needs you.",
     )
     fixes: list[FixItem] = Field(
         description="Workflows that can't run, which this person has a button for: a version "
@@ -722,6 +782,8 @@ class Home:
         use_cases = (await self._builder.list_use_cases()).use_cases
         live = {u.use_case_id for u in use_cases}
         runs = without_stops_of(await self._runs.runs_for(viewer), stops_wait_in(use_cases))
+        operator = Role.OPERATOR in viewer.roles
+        runs = without_runs(runs, stops_in_rows(use_cases, runs, operator))
         return await self._tested_again(
             _needs_page(runs, live, await self._names(), after), use_cases
         )
@@ -756,9 +818,12 @@ class Home:
             reverse=True,
         )
         use_cases = (await self._builder.list_use_cases()).use_cases
+        operator = Role.OPERATOR in viewer.roles
+        shown = without_stops_of(runs, stops_wait_in(use_cases))
+        in_rows = stops_in_rows(use_cases, shown, operator)
         needs = await self._tested_again(
             _needs_page(
-                without_stops_of(runs, stops_wait_in(use_cases)),
+                without_runs(shown, in_rows),
                 {u.use_case_id for u in use_cases},
                 names,
                 None,
@@ -766,7 +831,6 @@ class Home:
             use_cases,
         )
         waiting = _waiting_page(runs, None)
-        operator = Role.OPERATOR in viewer.roles
         drafts = (await self._builder.list_drafts(viewer)).drafts if operator else []
         following = await self._requests.following_up(viewer, None)
         connections = await self._connections.needing_attention() if operator else []
@@ -798,6 +862,7 @@ class Home:
             workflows=len(use_cases) + drafted,
             fixes=fix_items(use_cases, operator),
             repositories_moved=moved_items(use_cases, operator),
+            live_checks=live_check_items(use_cases, in_rows, operator),
             addresses=[_address(a) for a in addresses],
             connections=[_connection(c) for c in connections],
         )
