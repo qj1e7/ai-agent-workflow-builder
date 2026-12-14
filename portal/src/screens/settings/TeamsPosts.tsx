@@ -232,8 +232,8 @@ function TeamsPostRow({ row, label, view, now, open, said, onOpen, onClose }: Ro
 }
 
 /**
- * Teams posts, on Settings, Systems (ADR 0063): where the platform's own cards go. Any Operator connects each with no approval, and
- * every save sends a test post first. An Approver who isn't an Operator reads it with no button (principle 9). No address is ever on it.
+ * Teams posts, on Settings, Systems (ADR 0063): where the platform's own cards go. Any Admin connects each with no approval (ADR 0069),
+ * and every save sends a test post first. Anyone who isn't an Admin reads it with no button (principle 9). No address is ever on it.
  */
 export function TeamsPostsCard({ view, now, opened = null, onFormOpen }: { view: TeamsPostsView; now: Date; opened?: PostsKind | null; onFormOpen?: ((open: boolean) => void) | undefined }) {
   const [open, setOpen] = useState<PostsKind | null>(opened)

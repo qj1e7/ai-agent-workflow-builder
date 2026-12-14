@@ -187,8 +187,9 @@ test('Test controls act as Bob, and Bob can open Settings', async ({ page }, inf
 
   await page.getByRole('link', { name: 'Settings', exact: true }).click()
   await expect(heading(page)).toHaveText('Settings')
-  // Settings opens on Systems, which tells an Approver what Operators do there. 05-settings checks every tab is read-only for him.
-  await expect(page.getByRole('main')).toContainText('Everyone can see if a system works. Operators add, update and fix them.')
+  // Settings opens on Systems. Bob is one of the seed's two Admins (ADR 0069), so it tells him he may change them. 05-settings checks
+  // every tab is read-only for Carol, an Operator who is no Admin.
+  await expect(page.getByRole('main')).toContainText('Any Admin can add, update or fix a system.')
   await shot(page, info, 'p1-06-settings-approver')
 })
 

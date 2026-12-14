@@ -1,32 +1,36 @@
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react'
 import { useCacheScope } from '../../api/context'
 import { useLatch } from '../../api/latch'
-import { useAddPerson, useAskApprover, useConfirmations, useDecideConfirmation, useMyN8n, usePeopleList, useRemoveApprover, useSetN8nAccess, useSetOperator } from '../../api/settingsQueries'
-import type { ConfirmationOut, Me, PersonOut } from '../../api/types'
+import { useAddPerson, useChangeRole, useConfirmations, useDecideConfirmation, useMyN8n, usePeopleList, useSetN8nAccess, useSetOperator } from '../../api/settingsQueries'
+import type { ConfirmationOut, Me, PersonOut, Role } from '../../api/types'
 import { Button } from '../../ui/Button'
 import { ConfirmLine } from '../../ui/ConfirmLine'
 import { focusIfFocusFell } from '../../ui/focus'
 import { personTone } from '../../ui/personTone'
 import {
   addedWords,
-  approverConfirmationsByPerson,
-  approverRemovedWords,
-  askedApproverWords,
+  askedRoleWords,
   canChangeSettings,
   canChangeN8nAccess,
-  decidedApproverWords,
+  confirmationsById,
+  decidedRoleWords,
   n8nAccessWords,
-  ONLY_OPERATORS_WORDS,
+  ONLY_ADMINS_WORDS,
   operatorChangeWords,
   peopleRefusalOf,
-  pendingApproverFor,
+  pendingDecisionFor,
+  pendingRole,
+  pendingRoleWords,
   personStatusWords,
   removalQuestion,
+  ROLE_NAMES,
   ROLE_RULES,
+  roleRemovedWords,
   rolesWords,
   saidAfterListChange,
   saidAfterRefusal,
   undoneWords,
+  type PendingRole,
   type PeopleNotice,
   type PeopleSaid,
   type Removal,
@@ -38,10 +42,12 @@ import { Pill } from '../../ui/Pill'
 const NOTICE_ID = 'people-notice'
 const PROBLEM_ID = 'people-problem'
 const LEFT_ID = 'people-left'
-export const PEOPLE_LEAD = 'Operators set up workflows and change settings. Approvers approve or decline changes. People sign in with their NCS account.'
+export const PEOPLE_LEAD =
+  'Operators set up workflows. Approvers approve or decline changes. Admins change settings and who has which role. People sign in with their NCS account.'
 
 const operatorBoxId = (personId: string) => `person-${personId}-operator`
 const approverBoxId = (personId: string) => `person-${personId}-approver`
+const adminBoxId = (personId: string) => `person-${personId}-admin`
 const n8nBoxId = (personId: string) => `person-${personId}-n8n`
 const rowErrorId = (personId: string) => `person-${personId}-error`
 
@@ -50,8 +56,9 @@ interface Asking {
   readonly removal: Removal
 }
 
-const boxOfRemoval = ({ personId, removal }: Asking) => (removal === 'approver' ? approverBoxId(personId) : n8nBoxId(personId))
-const stillHeld = (person: PersonOut, removal: Removal) => (removal === 'approver' ? person.approver : person.n8n_access)
+const BOX_OF_REMOVAL: Record<Removal, (personId: string) => string> = { approver: approverBoxId, admin: adminBoxId, n8n: n8nBoxId }
+const boxOfRemoval = ({ personId, removal }: Asking) => BOX_OF_REMOVAL[removal](personId)
+const stillHeld = (person: PersonOut, removal: Removal) => (removal === 'n8n' ? person.n8n_access : person[removal])
 
 const NOTHING_SAID: PeopleSaid = { notice: null, problem: null, left: null }
 
@@ -63,8 +70,10 @@ interface Settled {
 
 interface Busy {
   readonly personId: string
-  readonly act: 'operator' | 'approver' | 'n8n' | 'confirm' | 'not_now' | 'undo'
+  readonly act: 'operator' | 'approver' | 'admin' | 'n8n' | 'confirm' | 'not_now' | 'undo'
   readonly to?: boolean
+  /** The confirmation a Confirm or Not now is for, as a row may have more than one waiting. */
+  readonly confirmationId?: string
 }
 
 export function PeopleTab({ me }: { me: Me | undefined }) {
@@ -102,10 +111,9 @@ interface PanelProps {
 
 export function PeoplePanel({ people, confirmations, me }: PanelProps) {
   const words = useSettingsWords()
-  const operator = canChangeSettings(me)
+  const admin = canChangeSettings(me)
   const setOperator = useSetOperator()
-  const askApprover = useAskApprover()
-  const removeApprover = useRemoveApprover()
+  const changeRole = useChangeRole()
   const setN8nAccess = useSetN8nAccess()
   const decide = useDecideConfirmation()
   const latch = useLatch()
@@ -122,7 +130,7 @@ export function PeoplePanel({ people, confirmations, me }: PanelProps) {
   const { notice, problem, left } = said
   const tell = (next: PeopleNotice) => setSaid((now) => ({ notice: next, problem: null, left: now.left }))
 
-  const waiting = approverConfirmationsByPerson(confirmations)
+  const waiting = confirmationsById(confirmations)
   const names = new Map(people.map((person) => [person.id, person.display]))
   const noticeHasRow = notice !== null && people.some((person) => person.id === notice.personId)
   // A row that left the list takes its own error with it, so that error moves to the page.
@@ -141,9 +149,9 @@ export function PeoplePanel({ people, confirmations, me }: PanelProps) {
     asked.current = asking
   }, [asking])
 
-  function change(person: PersonOut, act: Busy['act'], to: boolean | undefined, send: (done: Settled) => void, after: () => void) {
+  function change(person: PersonOut, act: Busy['act'], to: boolean | undefined, send: (done: Settled) => void, after: () => void, confirmationId?: string) {
     latch.run((settled) => {
-      setBusy(to === undefined ? { personId: person.id, act } : { personId: person.id, act, to })
+      setBusy({ personId: person.id, act, ...(to === undefined ? {} : { to }), ...(confirmationId === undefined ? {} : { confirmationId }) })
       setSaid((now) => ({ notice: now.notice, problem: null, left: null }))
       send({
         onSuccess: after,
@@ -160,9 +168,16 @@ export function PeoplePanel({ people, confirmations, me }: PanelProps) {
   }
 
   function onOperator(person: PersonOut, to: boolean) {
-    change(person, 'operator', to, (done) => setOperator.mutate({ personId: person.id, operator: to }, done), () =>
-      tell({ personId: person.id, words: operatorChangeWords(person.display, to), undo: { name: person.display, operator: !to } }),
-    )
+    // A change to your own Operator role waits for a second Admin, so it has no Undo (ADR 0069, section 3).
+    const own = me?.id === person.id
+    change(person, 'operator', to, (done) => setOperator.mutate({ personId: person.id, operator: to }, done), () => {
+      if (own) {
+        tell({ personId: person.id, words: askedRoleWords(person.display, 'operator', to, true), undo: null })
+        focus(NOTICE_ID)
+        return
+      }
+      tell({ personId: person.id, words: operatorChangeWords(person.display, to), undo: { name: person.display, operator: !to } })
+    })
   }
 
   function onN8nAccess(person: PersonOut, to: boolean) {
@@ -185,31 +200,32 @@ export function PeoplePanel({ people, confirmations, me }: PanelProps) {
     focus(boxOfRemoval(closed))
   }
 
-  function onApprover(person: PersonOut, to: boolean) {
+  /** Giving an Approver's or an Admin's role, and ending your own, waits for a second Admin. Ending someone else's is at once. */
+  function onRole(person: PersonOut, role: 'approver' | 'admin', to: boolean) {
+    const own = me?.id === person.id
     const send = (done: Settled) => {
-      if (to) {
-        askApprover.mutate(person.id, done)
-        return
-      }
-      closeQuestion({ personId: person.id, removal: 'approver' })
-      removeApprover.mutate(person.id, done)
+      if (!to) closeQuestion({ personId: person.id, removal: role })
+      changeRole.mutate({ personId: person.id, role, on: to }, done)
     }
-    change(person, 'approver', to, send, () => {
-      tell({ personId: person.id, words: to ? askedApproverWords(person.display) : approverRemovedWords(person.display), undo: null })
+    change(person, role, to, send, () => {
+      const waits = to || own
+      tell({ personId: person.id, words: waits ? askedRoleWords(person.display, role, to, own) : roleRemovedWords(person.display, role), undo: null })
       // The box is disabled while the request waits, so focus would otherwise fall to the page.
       focus(NOTICE_ID)
     })
   }
 
-  function onDecide(person: PersonOut, confirmation: ConfirmationOut, verdict: 'confirm' | 'not_now') {
-    change(person, verdict, undefined, (done) => decide.mutate({ confirmationId: confirmation.confirmation_id, verdict, digest: confirmation.digest }, done), () => {
-      tell({ personId: person.id, words: decidedApproverWords(person.display, verdict === 'confirm'), undo: null })
+  function onDecide(person: PersonOut, confirmation: ConfirmationOut, pending: PendingRole, verdict: 'confirm' | 'not_now') {
+    const send = (done: Settled) => decide.mutate({ confirmationId: confirmation.confirmation_id, verdict, digest: confirmation.digest }, done)
+    const after = () => {
+      tell({ personId: person.id, words: decidedRoleWords(person.display, pending.role, pending.on, verdict === 'confirm'), undo: null })
       focus(NOTICE_ID)
-    })
+    }
+    change(person, verdict, undefined, send, after, confirmation.confirmation_id)
   }
 
-  function onAdded(person: PersonOut, askedApprover: boolean) {
-    tell({ personId: person.id, words: addedWords(person.display, askedApprover), undo: null })
+  function onAdded(person: PersonOut, asked: readonly Role[]) {
+    tell({ personId: person.id, words: addedWords(person.display, asked), undo: null })
     focus(NOTICE_ID)
   }
 
@@ -219,7 +235,7 @@ export function PeoplePanel({ people, confirmations, me }: PanelProps) {
     return (
       <div id={NOTICE_ID} tabIndex={-1} className={styles['said']}>
         <span>{notice.words}</span>
-        {undo && person && operator ? (
+        {undo && person && admin ? (
           <Button loading={busy?.act === 'undo'} onClick={() => onUndo(person, undo)}>
             Undo
           </Button>
@@ -234,7 +250,7 @@ export function PeoplePanel({ people, confirmations, me }: PanelProps) {
         People
       </h2>
       <p className={styles['note']}>{PEOPLE_LEAD}</p>
-      {operator ? null : <p className={styles['note']}>{ONLY_OPERATORS_WORDS}</p>}
+      {admin ? null : <p className={styles['note']}>{ONLY_ADMINS_WORDS}</p>}
       <p className="visually-hidden" role="status">
         {problem?.words ?? notice?.words ?? ''}
       </p>
@@ -258,20 +274,20 @@ export function PeoplePanel({ people, confirmations, me }: PanelProps) {
             key={person.id}
             person={person}
             me={me}
-            operator={operator}
-            confirmation={waiting.get(person.id)}
-            askedByName={names.get(person.pending_approver?.asked_by ?? '') ?? 'an Operator'}
+            admin={admin}
+            confirmations={waiting}
+            names={names}
             busy={busy?.personId === person.id ? busy : null}
             changeInFlight={busy !== null}
             problem={problem?.personId === person.id ? problem.words : null}
             notice={notice?.personId === person.id ? noticeFor(person) : null}
             asking={asking?.personId === person.id ? asking.removal : null}
             onOperator={(to) => onOperator(person, to)}
-            onApprover={(to) => onApprover(person, to)}
+            onRole={(role, to) => onRole(person, role, to)}
             onAsk={(removal) => setAsking({ personId: person.id, removal })}
             onKeep={(removal) => closeQuestion({ personId: person.id, removal })}
             onN8nAccess={(to) => onN8nAccess(person, to)}
-            onDecide={(confirmation, verdict) => onDecide(person, confirmation, verdict)}
+            onDecide={(confirmation, pending, verdict) => onDecide(person, confirmation, pending, verdict)}
           />
         ))}
       </ul>
@@ -280,7 +296,7 @@ export function PeoplePanel({ people, confirmations, me }: PanelProps) {
           <li key={rule}>{rule}</li>
         ))}
       </ul>
-      {operator ? <AddPerson onAdded={onAdded} /> : null}
+      {admin ? <AddPerson onAdded={onAdded} /> : null}
       <History area="people" />
     </section>
   )
@@ -289,32 +305,50 @@ export function PeoplePanel({ people, confirmations, me }: PanelProps) {
 export interface RowProps {
   person: PersonOut
   me: Me | undefined
-  operator: boolean
-  confirmation: ConfirmationOut | undefined
-  askedByName: string
+  admin: boolean
+  confirmations: ReadonlyMap<string, ConfirmationOut>
+  names: ReadonlyMap<string, string>
   busy: Busy | null
   changeInFlight: boolean
   problem: string | null
   notice: ReactNode
   asking: Removal | null
   onOperator: (to: boolean) => void
-  onApprover: (to: boolean) => void
+  onRole: (role: 'approver' | 'admin', to: boolean) => void
   onN8nAccess: (to: boolean) => void
-  onDecide: (confirmation: ConfirmationOut, verdict: 'confirm' | 'not_now') => void
+  onDecide: (confirmation: ConfirmationOut, pending: PendingRole, verdict: 'confirm' | 'not_now') => void
   onAsk: (removal: Removal) => void
   onKeep: (removal: Removal) => void
 }
 
-export function PersonRow({ person, me, operator, confirmation, askedByName, busy, changeInFlight, problem, notice, asking, onOperator, onApprover, onN8nAccess, onDecide, onAsk, onKeep }: RowProps) {
+/** A box shows the change that waits, so a waiting grant is ticked and a waiting end is not, and it can't be changed until it is decided. */
+function tickedNow(busy: Busy | null, act: Busy['act'], held: boolean, pending: PendingRole | null): boolean {
+  if (busy?.act === act && busy.to !== undefined) return busy.to
+  return pending ? pending.on : held
+}
+
+export function PersonRow({ person, me, admin, confirmations, names, busy, changeInFlight, problem, notice, asking, onOperator, onRole, onN8nAccess, onDecide, onAsk, onKeep }: RowProps) {
   const tone = personTone(person.display)
-  const status = personStatusWords(person, me?.id === person.id)
-  const pending = person.pending_approver !== null
-  const operatorTicked = busy?.act === 'operator' && busy.to !== undefined ? busy.to : person.operator
-  const approverTicked = busy?.act === 'approver' && busy.to !== undefined ? busy.to : person.approver || pending
+  const own = me?.id === person.id
+  const status = personStatusWords(person, own)
+  const waiting = { operator: pendingRole(person, 'operator'), approver: pendingRole(person, 'approver'), admin: pendingRole(person, 'admin') }
   const n8nTicked = busy?.act === 'n8n' && busy.to !== undefined ? busy.to : person.n8n_access
   const n8nAllowed = canChangeN8nAccess(person)
   const describedBy = problem ? rowErrorId(person.id) : undefined
-  const can = pending ? pendingApproverFor(confirmation, person, me, confirmation?.asked_by_name ?? askedByName) : null
+  const roleBox = (role: 'approver' | 'admin', id: string) => (
+    <label className={`${styles['check']} ${styles['roleSlot']}`}>
+      <input
+        type="checkbox"
+        id={id}
+        checked={tickedNow(busy, role, person[role], waiting[role])}
+        disabled={waiting[role] !== null}
+        aria-describedby={describedBy}
+        onChange={(event) => (event.target.checked ? onRole(role, true) : onAsk(role))}
+      />
+      {ROLE_NAMES[role]}
+      <span className="visually-hidden"> for {person.display}</span>
+    </label>
+  )
 
   return (
     <li className={styles['person']}>
@@ -324,34 +358,26 @@ export function PersonRow({ person, me, operator, confirmation, askedByName, bus
       <div className={styles['who']}>
         <b>
           {person.display}
-          {me?.id === person.id ? <span className={styles['tag']}>You</span> : null}
+          {own ? <span className={styles['tag']}>You</span> : null}
         </b>
         <span className={styles['small']}>{person.email}</span>
         {status ? <span className={styles['small']}>{status}</span> : null}
       </div>
-      {operator ? (
+      {admin ? (
         <div className={styles['roles']}>
           <label className={`${styles['check']} ${styles['roleSlot']}`}>
             <input
               type="checkbox"
               id={operatorBoxId(person.id)}
-              checked={operatorTicked}
+              checked={tickedNow(busy, 'operator', person.operator, waiting.operator)}
+              disabled={waiting.operator !== null}
               aria-describedby={describedBy}
               onChange={(event) => onOperator(event.target.checked)}
             />
             Operator<span className="visually-hidden"> for {person.display}</span>
           </label>
-          <label className={`${styles['check']} ${styles['roleSlot']}`}>
-            <input
-              type="checkbox"
-              id={approverBoxId(person.id)}
-              checked={approverTicked}
-              disabled={pending}
-              aria-describedby={describedBy}
-              onChange={(event) => (event.target.checked ? onApprover(true) : onAsk('approver'))}
-            />
-            Approver<span className="visually-hidden"> for {person.display}</span>
-          </label>
+          {roleBox('approver', approverBoxId(person.id))}
+          {roleBox('admin', adminBoxId(person.id))}
           {n8nAllowed ? (
             <label className={`${styles['check']} ${styles['roleSlot']}`}>
               <input
@@ -370,36 +396,30 @@ export function PersonRow({ person, me, operator, confirmation, askedByName, bus
       ) : (
         <p className={styles['rolesText']}>{rolesWords(person)}</p>
       )}
-      {me?.id === person.id && person.n8n_access ? <MyN8nLine /> : null}
+      {own && person.n8n_access ? <MyN8nLine /> : null}
       {asking ? (
         <div className={styles['rowNote']}>
           <ConfirmLine
-            {...removalQuestion(person, asking)}
+            {...removalQuestion(person, asking, own)}
             keep="Keep it"
             busy={changeInFlight}
             onKeep={() => onKeep(asking)}
-            onYes={() => (asking === 'approver' ? onApprover(false) : onN8nAccess(false))}
+            onYes={() => (asking === 'n8n' ? onN8nAccess(false) : onRole(asking, false))}
           />
         </div>
       ) : null}
-      {pending ? (
-        <div className={styles['rowNote']}>
-          <Pill tone="wait">Approver: waiting for another Approver to confirm</Pill>
-          {can && can.can !== 'decide' ? <span className={styles['small']}>{can.words}</span> : null}
-          {confirmation && (can?.can === 'decide' || can?.can === 'not_now_only') ? (
-            <span className={styles['buttons']}>
-              <Button loading={busy?.act === 'not_now'} onClick={() => onDecide(confirmation, 'not_now')}>
-                Not now<span className="visually-hidden"> for {person.display}</span>
-              </Button>
-              {can.can === 'decide' ? (
-                <Button variant="approve" loading={busy?.act === 'confirm'} onClick={() => onDecide(confirmation, 'confirm')}>
-                  Confirm<span className="visually-hidden"> {person.display} as an Approver</span>
-                </Button>
-              ) : null}
-            </span>
-          ) : null}
-        </div>
-      ) : null}
+      {person.pending_roles.map((pending) => (
+        <WaitingRole
+          key={pending.confirmation_id}
+          person={person}
+          pending={pending}
+          confirmation={confirmations.get(pending.confirmation_id)}
+          me={me}
+          askedByName={names.get(pending.asked_by) ?? 'an Admin'}
+          busy={busy?.confirmationId === pending.confirmation_id ? busy : null}
+          onDecide={onDecide}
+        />
+      ))}
       {problem ? (
         <div className={styles['rowNote']}>
           <FieldError id={rowErrorId(person.id)} words={problem} />
@@ -407,6 +427,41 @@ export function PersonRow({ person, me, operator, confirmation, askedByName, bus
       ) : null}
       {notice ? <div className={styles['rowNote']}>{notice}</div> : null}
     </li>
+  )
+}
+
+interface WaitingRoleProps {
+  person: PersonOut
+  pending: PendingRole
+  confirmation: ConfirmationOut | undefined
+  me: Me | undefined
+  askedByName: string
+  busy: Busy | null
+  onDecide: RowProps['onDecide']
+}
+
+/** One role change that waits for a second Admin, with Confirm and Not now for an Admin who may decide it. */
+export function WaitingRole({ person, pending, confirmation, me, askedByName, busy, onDecide }: WaitingRoleProps) {
+  const can = pendingDecisionFor(confirmation, pending, me, confirmation?.asked_by_name ?? askedByName)
+  const role = ROLE_NAMES[pending.role]
+  const what = pending.on ? `${person.display} as an ${role}` : `the end of ${person.display}’s ${role} role`
+  return (
+    <div className={styles['rowNote']}>
+      <Pill tone="wait">{pendingRoleWords(pending)}</Pill>
+      {can.can !== 'decide' ? <span className={styles['small']}>{can.words}</span> : null}
+      {confirmation && (can.can === 'decide' || can.can === 'not_now_only') ? (
+        <span className={styles['buttons']}>
+          <Button loading={busy?.act === 'not_now'} onClick={() => onDecide(confirmation, pending, 'not_now')}>
+            Not now<span className="visually-hidden"> to {what}</span>
+          </Button>
+          {can.can === 'decide' ? (
+            <Button variant="approve" loading={busy?.act === 'confirm'} onClick={() => onDecide(confirmation, pending, 'confirm')}>
+              Confirm<span className="visually-hidden"> {what}</span>
+            </Button>
+          ) : null}
+        </span>
+      ) : null}
+    </div>
   )
 }
 
@@ -435,7 +490,7 @@ type AddField = 'email' | 'display' | 'roles' | 'form'
 const ADD_IDS: Record<AddField, string> = { email: 'add-email', display: 'add-name', roles: 'add-operator', form: 'add-submit' }
 const addErrorId = (field: AddField) => `add-${field}-error`
 
-function AddPerson({ onAdded }: { onAdded: (person: PersonOut, askedApprover: boolean) => void }) {
+function AddPerson({ onAdded }: { onAdded: (person: PersonOut, asked: readonly Role[]) => void }) {
   const words = useSettingsWords()
   const add = useAddPerson()
   const latch = useLatch()
@@ -444,6 +499,7 @@ function AddPerson({ onAdded }: { onAdded: (person: PersonOut, askedApprover: bo
   const [display, setDisplay] = useState('')
   const [operator, setOperator] = useState(true)
   const [approver, setApprover] = useState(false)
+  const [adminRole, setAdminRole] = useState(false)
   const [errors, setErrors] = useState<Partial<Record<AddField, string>>>({})
 
   function fail(next: Partial<Record<AddField, string>>) {
@@ -457,7 +513,7 @@ function AddPerson({ onAdded }: { onAdded: (person: PersonOut, askedApprover: bo
     const problems: Partial<Record<AddField, string>> = {}
     if (!email.trim()) problems.email = 'Type the person’s work email.'
     if (!display.trim()) problems.display = 'Type the person’s name.'
-    if (!operator && !approver) problems.roles = 'Choose at least one role.'
+    if (!operator && !approver && !adminRole) problems.roles = 'Choose at least one role.'
     if (Object.keys(problems).length > 0) {
       fail(problems)
       return
@@ -465,14 +521,15 @@ function AddPerson({ onAdded }: { onAdded: (person: PersonOut, askedApprover: bo
     latch.run((settled) => {
       setErrors({})
       add.mutate(
-        { email: email.trim(), display: display.trim(), operator, approver },
+        { email: email.trim(), display: display.trim(), operator, approver, admin: adminRole },
         {
           onSuccess: (person) => {
             setEmail('')
             setDisplay('')
             setOperator(true)
             setApprover(false)
-            onAdded(person, approver)
+            setAdminRole(false)
+            onAdded(person, person.pending_roles.filter((pending) => pending.on).map((pending) => pending.role))
           },
           onError: (error) => {
             const refusal = peopleRefusalOf(error)
@@ -537,9 +594,13 @@ function AddPerson({ onAdded }: { onAdded: (person: PersonOut, askedApprover: bo
             <input type="checkbox" checked={approver} onChange={(event) => setApprover(event.target.checked)} />
             Approver
           </label>
+          <label className={styles['check']}>
+            <input type="checkbox" checked={adminRole} onChange={(event) => setAdminRole(event.target.checked)} />
+            Admin
+          </label>
         </div>
         <span className={styles['help']} id="add-roles-help">
-          The Approver role starts once another Approver confirms it.
+          The Approver and Admin roles start once a second Admin confirms them.
         </span>
         <FieldError id={addErrorId('roles')} words={errors.roles} />
       </fieldset>

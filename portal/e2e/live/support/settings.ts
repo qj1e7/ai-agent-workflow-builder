@@ -11,13 +11,13 @@ export interface Person {
   email: string
   operator: boolean
   approver: boolean
-  pending_approver: { confirmation_id: string; asked_by: string } | null
+  pending_roles: { role: 'approver' | 'admin' | 'operator'; on: boolean; confirmation_id: string; asked_by: string }[]
   signed_in: boolean
 }
 
 export interface Confirmation {
   confirmation_id: string
-  kind: 'approver' | 'model_address'
+  kind: 'approver' | 'admin' | 'operator' | 'model_address' | 'approval_off'
   about: { id: string } | null
   digest: string
   you_can_decide: boolean
@@ -144,7 +144,7 @@ export function personRow(page: Page, email: string): Locator {
   return page.getByRole('list', { name: 'People on the list' }).getByRole('listitem').filter({ hasText: email })
 }
 
-export const roleBox = (page: Page, role: 'Operator' | 'Approver', name: string): Locator => page.getByRole('checkbox', { name: `${role} for ${name}`, exact: true })
+export const roleBox = (page: Page, role: 'Operator' | 'Approver' | 'Admin', name: string): Locator => page.getByRole('checkbox', { name: `${role} for ${name}`, exact: true })
 
 export async function connectAndSave(page: Page, { address = MOCK_MODEL_URL, key, model = MOCK_MODEL }: { address?: string; key: string; model?: string }): Promise<void> {
   await page.getByLabel('Provider').selectOption('other')

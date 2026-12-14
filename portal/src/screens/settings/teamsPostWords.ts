@@ -12,8 +12,8 @@ export const TEAMS_POSTS: readonly (readonly [PostsKind, string])[] = [
 
 export const TEAMS_POSTS_TITLE = 'Teams posts'
 export const TEAMS_POSTS_LEAD = 'The platform’s own cards in Teams. A workflow’s own Teams steps use their own Microsoft Teams key, set in Systems.'
-export const TEAMS_POSTS_OPERATORS = 'Any Operator can connect these. Each save sends a test post first. Nobody sees an address after it is saved.'
-export const TEAMS_POSTS_READ_ONLY = 'Operators connect these.'
+export const TEAMS_POSTS_OPERATORS = 'Any Admin can connect these. Each save sends a test post first. Nobody sees an address after it is saved.'
+export const TEAMS_POSTS_READ_ONLY = 'Admins connect these.'
 export const PASTE_IT = 'Paste the address from your flow’s first step.'
 export const REQUESTS_EMPTY = 'Leave empty to use the approval requests channel.'
 export const KEEP_SAVED = 'Leave empty to keep the saved one'

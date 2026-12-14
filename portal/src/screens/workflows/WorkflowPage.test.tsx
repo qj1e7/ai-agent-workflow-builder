@@ -55,7 +55,7 @@ import { saveScheduleOptions } from '../../api/workflowQueries'
 const noSandbox = noSandboxFixture as WorkflowChangeOut
 const canChange = canChangeFixture as WorkflowChangeOut
 
-const ALICE: Me = { id: 'alice', display: 'Alice', roles: ['operator', 'approver'] }
+const ALICE: Me = { id: 'alice', display: 'Alice', roles: ['operator', 'approver', 'admin'] }
 const BOB: Me = { id: 'bob', display: 'Bob', roles: ['approver'] }
 const TEAM = (peopleList.people as PersonOut[]).filter((person) => ['alice', 'bob', 'carol'].includes(person.id))
 

@@ -622,7 +622,7 @@ describe('a refusal', () => {
   it('sends the person to Settings for the approval switch once, with no button (walk 5, B4-02)', () => {
     const reply = refusedSwitch as PlannerReply
     const said = `${text(draw(reply, { leftovers: true }))} ${text(draw(reply))}`
-    expect(said.split('Only an Approver can change this in Settings, Approval.'), 'the crossed part says it, so the card does not again').toHaveLength(2)
+    expect(said.split('Only an Admin can change this in Settings, Approval.'), 'the crossed part says it, so the card does not again').toHaveLength(2)
     expect(buttons(draw(reply))).toEqual([])
   })
 
@@ -877,7 +877,7 @@ describe('an Approver’s answers in the chat (spec 5.3)', () => {
 
   it('says what Settings says while the provider fails the model’s calls, and to ask an Operator, with nothing to press (#476)', () => {
     const html = ask(modelFailingBob as OfflineReply)
-    expect(answerOf(html)).toBe('I can’t answer questions just now. AI Singapore gateway answered 400 to the last call. Ask an Operator to fix the AI model in Settings.')
+    expect(answerOf(html)).toBe('I can’t answer questions just now. AI Singapore gateway answered 400 to the last call. Ask an Admin to fix the AI model in Settings.')
     expect(buttons(html)).toEqual([])
   })
 

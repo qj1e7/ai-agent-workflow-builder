@@ -25,10 +25,10 @@ const BASE_URL = process.env['BASE_URL'] ?? 'http://localhost:8080'
 const WCAG_22_AA = ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa']
 const PERF_PEOPLE = 30
 
-const ONLY_OPERATORS = 'Only Operators change settings.'
+const ONLY_ADMINS = 'Only Admins change settings.'
 const NOT_SIGNED_IN = 'Hasn’t signed in yet'
 const TWO_APPROVERS = 'At least 2 people must be Approvers, so nobody has to approve their own work.'
-const REMOVE_BOB = 'Remove Bob as an Approver? Another Approver has to confirm before they can approve again.'
+const REMOVE_BOB = 'Remove Bob as an Approver? It ends now. Making them an Approver again needs a second Admin.'
 const SUMMARY_TASK = 'Every Friday summarise the tickets we finished in MOCK.'
 const WIDE_PENDING = 'wide-pending@example.test'
 // The same mock model under a second name (deploy/compose.e2e.yaml), so lane 2 can enter an address the platform has
@@ -171,7 +171,7 @@ test('@lane1 alice connects the mock model, tests and saves it, and only the key
   })
 })
 
-test('@lane2 with no model runs get 409; with a model in use, carol enters an address not on the known list, it waits for an Approver, and runs keep the model in use', async ({ browser }) => {
+test('@lane2 with no model runs get 409; with a model in use, alice enters an address not on the known list, it waits for a second Admin, and runs keep the model in use', async ({ browser }) => {
   test.setTimeout(300_000)
   await withApi(async (api) => {
     const fresh = await api.model('alice')
@@ -186,17 +186,17 @@ test('@lane2 with no model runs get 409; with a model in use, carol enters an ad
     await alice.context.close()
     const before = await api.model('alice')
     expect(before.active?.base_url, 'the first address is in use').toBe(MOCK_MODEL_URL)
-    expect(before.pending, 'nothing waits before carol').toBeNull()
+    expect(before.pending, 'nothing waits before alice asks again').toBeNull()
 
-    const { context, page, watch } = await as(browser, 'carol')
+    const { context, page, watch } = await as(browser, 'alice')
     await openSettings(page)
     await connectAndSave(page, { address: SECOND_MODEL_URL, key: freshKey('lane2') })
     const waiting = page.locator('#model-waiting')
     await expect(waiting, 'the platform has never confirmed the second address, so it waits').toBeVisible()
-    await expect(waiting).toContainText('A new address is waiting for an Approver')
-    await expect(waiting).toContainText('Entered by Carol')
+    await expect(waiting).toContainText('A new address is waiting for a second Admin')
+    await expect(waiting).toContainText('Entered by Alice')
     await expect(waiting.getByRole('button', { name: 'Confirm address' })).toHaveCount(0)
-    await expect(settingsTab(page, 'Advanced'), 'carol entered it and cannot confirm it, so the tab does not say it needs her').not.toContainText('needs you')
+    await expect(settingsTab(page, 'Advanced'), 'alice entered it and cannot confirm it, so the tab does not say it needs her').not.toContainText('needs you')
     await expect(page.locator('#model-now'), 'the page still names the model in use').toContainText(MOCK_MODEL)
     await shotTo(page, 2, 'p10-pending-address.png')
     const after = await api.model('alice')
@@ -208,7 +208,7 @@ test('@lane2 with no model runs get 409; with a model in use, carol enters an ad
     expect(noModel.plan.status, `with no model the Planner answers 409: ${JSON.stringify(noModel.plan.body)}`).toBe(409)
     expect(noModel.run.status, `with no model an agent run answers 409: ${JSON.stringify(noModel.run.body)}`).toBe(409)
     expect(JSON.stringify(noModel.run.body)).toContain('Connect an AI model in Settings to run agents.')
-    expect(after.pending?.by).toBe('carol')
+    expect(after.pending?.by).toBe('alice')
     expect(after.pending?.base_url).toBe(SECOND_MODEL_URL)
     expect(after.active, 'runs keep the model in use').toEqual(before.active)
     expect(runs.plan.status, `the Planner answers with the model in use: ${JSON.stringify(runs.plan.body)}`).toBe(200)
@@ -216,15 +216,15 @@ test('@lane2 with no model runs get 409; with a model in use, carol enters an ad
     expect(runs.run.status, `an agent run starts with the model in use: ${JSON.stringify(runs.run.body)}`).toBe(201)
     expect(served?.state, `the run did its work with the model in use: ${JSON.stringify(served)}`).toMatch(/^(awaiting_approval|succeeded)$/)
     expect(still.active, 'the run left the model in use as it was').toEqual(before.active)
-    expect(still.pending?.base_url, 'carol’s address still waits').toBe(SECOND_MODEL_URL)
+    expect(still.pending?.base_url, 'alice’s new address still waits').toBe(SECOND_MODEL_URL)
     assertClean(watch)
     await context.close()
   })
 })
 
-test('@lane3 bob confirms carol’s address, the Planner and agent runs use the new model, and the history names both', async ({ browser }) => {
+test('@lane3 bob, a second Admin, confirms alice’s address, the Planner and agent runs use the new model, and the history names both', async ({ browser }) => {
   await withApi(async (api) => {
-    expect((await api.model('bob')).pending?.by, 'run lane 2 on this stack first').toBe('carol')
+    expect((await api.model('bob')).pending?.by, 'run lane 2 on this stack first').toBe('alice')
     const { context, page, watch } = await as(browser, 'bob')
     await openSettings(page)
     await expect(settingsTab(page, 'Advanced')).toContainText('needs you')
@@ -232,15 +232,15 @@ test('@lane3 bob confirms carol’s address, the Planner and agent runs use the 
     await expect(page.locator('#model-now')).toContainText(`Confirmed. Runs now use ${MOCK_MODEL}.`)
     await expect(page.locator('#model-now')).toBeFocused()
     await page.getByText(/^Change history/).click()
-    await expect(page.locator('details')).toContainText('Asked by Carol, decided by Bob.')
+    await expect(page.locator('details')).toContainText('Asked by Alice, decided by Bob.')
     await shotTo(page, 3, 'p10-address-confirmed.png')
     const model = await api.model('alice')
     const history = await api.history('alice')
     const runs = await runsNow(api, 'lane3')
     save(3, 'p10-address-confirmed.json', { active: model.active, pending: model.pending, history: history.filter((line) => line.area === 'model'), runs })
-    expect(model.active?.base_url, 'carol’s address is the one in use now').toBe(SECOND_MODEL_URL)
+    expect(model.active?.base_url, 'alice’s new address is the one in use now').toBe(SECOND_MODEL_URL)
     expect(model.pending).toBeNull()
-    expect(history.some((line) => line.area === 'model' && line.by === 'carol' && line.confirmed_by === 'bob')).toBe(true)
+    expect(history.some((line) => line.area === 'model' && line.by === 'alice' && line.confirmed_by === 'bob')).toBe(true)
     expect(runs.plan.status, `the Planner answers with the confirmed model: ${JSON.stringify(runs.plan.body)}`).toBe(200)
     expect(runs.plan.body.decision, 'the Planner made a decision').toBeTruthy()
     expect(runs.run.status, `an agent run starts with the confirmed model: ${JSON.stringify(runs.run.body)}`).toBe(201)
@@ -279,10 +279,10 @@ test('@lane5 alice ticks Approver for dave, and bob confirms it in Settings', as
     const alice = await as(browser, 'alice')
     await openSettings(alice.page, 'people')
     await roleBox(alice.page, 'Approver', 'Dave').click()
-    await expect(alice.page.locator('#people-notice')).toContainText('Another Approver must confirm Dave as an Approver.')
+    await expect(alice.page.locator('#people-notice')).toContainText('A second Admin must confirm Dave as an Approver.')
     await expect(alice.page.locator('#people-notice'), 'the box is disabled now, so focus moves to the notice').toBeFocused()
-    await expect(personRow(alice.page, 'dave@example.test')).toContainText('Approver: waiting for another Approver to confirm')
-    await expect(personRow(alice.page, 'dave@example.test')).toContainText('Asked by you, so another Approver must confirm it.')
+    await expect(personRow(alice.page, 'dave@example.test')).toContainText('Approver: waiting for a second Admin to confirm')
+    await expect(personRow(alice.page, 'dave@example.test')).toContainText('Asked by you, so a second Admin must confirm it.')
     await shotTo(alice.page, 5, 'p10-confirm-approver-asked.png')
     assertClean(alice.watch)
     await alice.context.close()
@@ -297,12 +297,12 @@ test('@lane5 alice ticks Approver for dave, and bob confirms it in Settings', as
     await expect(bob.page.locator('#people-notice')).toContainText('Dave is now an Approver.')
     await expect(bob.page.locator('#people-notice')).toBeFocused()
     await expect(roleBox(bob.page, 'Approver', 'Dave')).toBeChecked()
-    await expect(row).not.toContainText('waiting for another Approver')
+    await expect(row).not.toContainText('waiting for a second Admin')
     await shotTo(bob.page, 5, 'p10-confirm-approver-done.png')
     const dave = await api.person('dave@example.test')
     save(5, 'p10-confirm-approver.json', { dave, history: (await api.history()).filter((line) => line.area === 'people').slice(0, 3) })
     expect(dave?.approver).toBe(true)
-    expect(dave?.pending_approver).toBeNull()
+    expect(dave?.pending_roles).toEqual([])
     assertClean(bob.watch)
     await bob.context.close()
   })
@@ -383,17 +383,17 @@ async function readOnlyState(page: Page) {
 
 async function expectReadOnly(page: Page, tab: 'model' | 'people') {
   await openSettings(page, tab)
-  await expect(page.getByRole('main')).toContainText(ONLY_OPERATORS)
+  await expect(page.getByRole('main')).toContainText(ONLY_ADMINS)
   const state = await readOnlyState(page)
-  expect(state.forms, `${tab}: no form for bob`).toBe(0)
-  expect(state.fields.filter((f) => !f.disabled), `${tab}: fields bob could change`).toEqual([])
+  expect(state.forms, `${tab}: no form for carol`).toBe(0)
+  expect(state.fields.filter((f) => !f.disabled), `${tab}: fields carol could change`).toEqual([])
   const decisions = state.buttons.filter((name) => !/^(AI model|People and permissions)/.test(name))
   expect(decisions.every((name) => /^(Confirm|Not now)/.test(name)), `${tab}: buttons other than the tabs and a decision: ${decisions.join(', ')}`).toBe(true)
   return { ...state, decisions }
 }
 
-test('@lane8 bob sees every control read-only, and the page says only Operators change settings', async ({ browser }) => {
-  const { context, page, watch } = await as(browser, 'bob')
+test('@lane8 carol, an Operator who is no Admin, sees every control read-only, and the page says only Admins change settings', async ({ browser }) => {
+  const { context, page, watch } = await as(browser, 'carol')
   const states: Record<string, unknown> = {}
   for (const tab of ['model', 'people'] as const) {
     states[tab] = await expectReadOnly(page, tab)
@@ -401,14 +401,13 @@ test('@lane8 bob sees every control read-only, and the page says only Operators 
   }
   await withApi(async (api) => {
     await api.ensurePerson(WIDE_PENDING, 'Wide Pending', { operator: true, approver: true })
-    expect((await api.confirmations('bob')).filter((c) => c.kind === 'approver' && c.you_can_decide).length, 'a request waits for bob').toBeGreaterThan(0)
+    expect((await api.confirmations('bob')).filter((c) => c.kind === 'approver' && c.you_can_decide).length, 'a request waits for an Admin').toBeGreaterThan(0)
   })
   const waiting = await expectReadOnly(page, 'people')
   states['people-with-a-request-waiting'] = waiting
   await shotTo(page, 8, 'p10-read-only-waiting.png')
   save(8, 'p10-read-only.json', states)
-  expect(waiting.decisions.some((name) => name.startsWith('Confirm')), 'bob can confirm the waiting request').toBe(true)
-  expect(waiting.decisions.some((name) => name.startsWith('Not now')), 'bob can say not now to the waiting request').toBe(true)
+  expect(waiting.decisions, 'only an Admin decides a waiting request (ADR 0069)').toEqual([])
   assertClean(watch)
   await context.close()
 })
@@ -455,7 +454,7 @@ test('@lane11 who left the People list is said on its own line, beside a notice 
       if (approver && !person.approver) await api.confirmApprover(person.id)
       return person
     }
-    const remove = async (person: Person) => (await api.send('carol', 'DELETE', `/api/v1/people/${person.id}`)).status
+    const remove = async (person: Person) => (await api.send('bob', 'DELETE', `/api/v1/people/${person.id}`)).status
     const ivan = await add('Ivan')
     // Hana is an Approver too, so she keeps a role when alice unticks Operator.
     const hana = await add('Hana', true)
@@ -473,13 +472,13 @@ test('@lane11 who left the People list is said on its own line, beside a notice 
     await openSettings(page, 'people')
     await expect(personRow(page, ivan.email)).toBeVisible()
 
-    // a. Nothing was said. carol removes Ivan, and alice comes back to the tab.
+    // a. Nothing was said. bob removes Ivan, and alice comes back to the tab.
     out['a-quiet'] = { removed: await remove(ivan) }
     await returnToTab(page)
     await expect(leftLine(page)).toContainText(leftWords(ivan))
     out['a-quiet'] = { ...(out['a-quiet'] as object), said: await said(page), row: await personRow(page, ivan.email).count() }
 
-    // b. alice unticks Hana's Operator role, so focus is on Hana's box and the notice has Undo. Then carol removes Hana.
+    // b. alice unticks Hana's Operator role, so focus is on Hana's box and the notice has Undo. Then bob removes Hana.
     const hanaBox = roleBox(page, 'Operator', hana.display)
     await hanaBox.click()
     await expect(page.locator('#people-notice')).toContainText(`${hana.display} is no longer an Operator.`)
@@ -491,7 +490,7 @@ test('@lane11 who left the People list is said on its own line, beside a notice 
     out['b-focused-row-leaves'] = { removed: bRemoved, before: bBefore, said: await said(page), row: await personRow(page, hana.email).count() }
     await shotTo(page, 11, 'p10-left-focused-row.png')
 
-    // c. carol removes Gina, then alice ticks Approver for Gina before the list is read again.
+    // c. bob removes Gina, then alice ticks Approver for Gina before the list is read again.
     const cRemoved = await remove(gina)
     await roleBox(page, 'Approver', gina.display).click()
     // One line on the page says it, the left line or the page-level problem. A hidden status line reads it out.
@@ -505,7 +504,7 @@ test('@lane11 who left the People list is said on its own line, beside a notice 
     await expect(leftLine(page)).toContainText(leftWords(jack, kim, lee))
     out['d-three-leave'] = { removed: dRemoved, said: await said(page) }
 
-    // e. carol removes Ned, and alice adds Zed: "Added Zed" stays, and the left line names Ned.
+    // e. bob removes Ned, and alice adds Zed: "Added Zed" stays, and the left line names Ned.
     const eRemoved = await remove(ned)
     await page.getByLabel('Work email').fill(`zed-${tag}@example.test`)
     await page.getByLabel('Name', { exact: true }).fill(`Zed ${tag}`)
@@ -516,7 +515,7 @@ test('@lane11 who left the People list is said on its own line, beside a notice 
     out['e-own-add-finds-a-removal'] = { removed: eRemoved, said: await said(page), nedRow: await personRow(page, ned.email).count() }
     await shotTo(page, 11, 'p10-left-beside-added.png')
 
-    // f. bob's Approver box is refused (two Approvers at least), then carol removes Pat.
+    // f. bob's Approver box is refused (two Approvers at least), then bob removes Pat.
     const bobBox = roleBox(page, 'Approver', 'Bob')
     await bobBox.click()
     await personRow(page, 'bob@example.test').getByRole('button', { name: 'Yes, remove Approver' }).click()
@@ -581,7 +580,7 @@ test('@signin-not-on-list carol signs in with real sign-in, is not on the list, 
   await expect(username, 'a signed-out person goes to the identity provider').toBeVisible({ timeout: 60_000 })
   await username.fill('carol')
   await page.locator('input[type="submit"]').click()
-  await expect(h1(page)).toHaveText('Ask an Operator to add you', { timeout: 30_000 })
+  await expect(h1(page)).toHaveText('Ask an Admin to add you', { timeout: 30_000 })
   const atSettings = {
     url: page.url(),
     main: await page.getByRole('main').innerText(),
@@ -591,7 +590,7 @@ test('@signin-not-on-list carol signs in with real sign-in, is not on the list, 
   }
   await shotTo(page, 'signin', 'p10-not-on-list.png')
   await page.goto('/settings?tab=people')
-  await expect(h1(page)).toHaveText('Ask an Operator to add you')
+  await expect(h1(page)).toHaveText('Ask an Admin to add you')
   const atPeople = { url: page.url(), tabs: await page.getByRole('group', { name: 'Settings sections' }).count(), checkboxes: await page.getByRole('checkbox').count() }
   const token = tokens.at(-1) ?? ''
   const http = await request.newContext({ baseURL: BASE_URL })
@@ -832,7 +831,7 @@ test('@review-video alice connects a model and asks for a new Approver, and bob 
     await settingsTab(page, 'People').click()
     await page.waitForTimeout(1_500)
     await roleBox(page, 'Approver', 'Mei Ling').click()
-    await expect(page.locator('#people-notice')).toContainText('Another Approver must confirm Mei Ling as an Approver.')
+    await expect(page.locator('#people-notice')).toContainText('A second Admin must confirm Mei Ling as an Approver.')
     await page.waitForTimeout(4_000)
     await page.getByRole('button', { name: 'Test controls' }).click()
     await page.getByRole('region', { name: 'Test controls' }).getByRole('button', { name: 'Bob' }).click()

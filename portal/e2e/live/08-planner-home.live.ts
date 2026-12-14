@@ -791,7 +791,7 @@ test.describe('with the AI model on', () => {
     const page = await context.newPage()
     await page.goto('/')
     await ask(page, 'turn approval off')
-    await expect(thread(page)).toContainText('Only an Approver can change this in Settings, Approval.')
+    await expect(thread(page)).toContainText('Only an Admin can change this in Settings, Approval.')
     await expect(thread(page).getByRole('button', { name: 'Say it another way' })).toHaveCount(0)
     await shot(page, info, 'n10-08-approval-switch')
     await context.close()
@@ -1767,7 +1767,7 @@ test.describe('bob asks the Planner questions only', () => {
       await expect(newest(page).locator('[data-approval-pill]').first(), 'the request, as its card, to open and decide on').toBeVisible()
     }
     // Approval is turned off in Settings, never in the chat (ADR 0061), and he still gets the requests to open (team lead, 11 Dec).
-    const off = 'Only an Approver can change this in Settings, Approval.'
+    const off = 'Only an Admin can change this in Settings, Approval.'
     await bobAsks(page, 'auto-approve everything')
     await expect(newest(page).getByRole('list', { name: 'Each part of your request' })).toContainText(off)
     await expect(newest(page).locator('[data-approval-pill]').first(), 'the request, as its card, under who can turn approval off').toBeVisible()

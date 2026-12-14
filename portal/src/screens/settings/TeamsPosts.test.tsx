@@ -60,10 +60,10 @@ describe('Settings, Systems, Teams posts (ADR 0063)', () => {
     expect(buttons(html)).toContain('Test and save')
   })
 
-  it('shows an Approver who isn’t an Operator the card with no dead button (principle 9)', () => {
+  it('shows anyone who isn’t an Admin the card with no dead button (principle 9)', () => {
     const html = draw({ ...VIEW, can_change: false })
     expect(buttons(html)).toEqual([])
-    expect(text(html)).toContain('Operators connect these.')
+    expect(text(html)).toContain('Admins connect these.')
   })
 
   it('offers no Connect or Change while the team’s environment isn’t named, and says who must name it', () => {

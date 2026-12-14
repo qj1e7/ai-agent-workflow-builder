@@ -11,7 +11,7 @@ import { PeopleTab } from './PeopleTab'
 import { systemsNeedYou } from './systems'
 import { SystemsTab } from './SystemsTab'
 import { TeamDefaultsTab } from './TeamDefaultsTab'
-import { HOW_IT_WORKS_OPERATORS_ONLY, modelNeedsYou, needsYou, sectionFrom, settingsTabsFor, tabFrom, type SettingsTab } from './settings'
+import { HOW_IT_WORKS_OPERATORS_ONLY, modelNeedsYou, needsYou, PEOPLE_TAB_KINDS, sectionFrom, settingsTabsFor, tabFrom, type SettingsTab } from './settings'
 import styles from './Settings.module.css'
 
 function useNeedsAttention(): Record<Exclude<SettingsTab, 'how'>, boolean> {
@@ -21,7 +21,7 @@ function useNeedsAttention(): Record<Exclude<SettingsTab, 'how'>, boolean> {
   const systems = useSystems().data
   return {
     connections: systemsNeedYou(systems?.added),
-    people: needsYou(confirmations, 'approver'),
+    people: needsYou(confirmations, PEOPLE_TAB_KINDS),
     advanced: modelNeedsYou(model, me),
   }
 }
@@ -74,7 +74,7 @@ export function SettingsTabs({ now = new Date() }: { now?: Date }) {
           </div>
           {approvalReady ? (
             <div id="settings-approval">
-              <ApprovalTab />
+              <ApprovalTab myId={me?.id} />
             </div>
           ) : null}
         </div>

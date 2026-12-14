@@ -138,7 +138,7 @@ describe('the sentence for each answer', () => {
 
   it('reads out an ask to turn approval off, whose crossed part is its only sentence, so the region never keeps the answer before', () => {
     const reply = refusedSwitch as PlannerReply
-    expect(readOut(reply, sayOf(reply))).toBe('Only an Approver can change this in Settings, Approval.')
+    expect(readOut(reply, sayOf(reply))).toBe('Only an Admin can change this in Settings, Approval.')
     expect(readOut(refused as PlannerReply, 'I can’t do that part.'), 'a sentence on the page is read as it is').toBe('I can’t do that part.')
     expect(readOut({ trace_id: null, answer: 'ideas', parts: [] }, null), 'an answer that says its own sentence later').toBeNull()
   })

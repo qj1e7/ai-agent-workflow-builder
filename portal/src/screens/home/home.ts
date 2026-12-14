@@ -199,14 +199,38 @@ function deployWords(item: DeployApprovalItem): ItemWords {
   return { tone: 'wait', title: item.name, meta: deployTitle(item.kind, item.sent_by_name, item.made_by_name ?? null), lines: [], note: null, why: null }
 }
 
+type RoleKind = Extract<ConfirmationItem['kind'], 'approver' | 'admin' | 'operator'>
+
+const ROLE_WORDS: Record<RoleKind, { readonly a: string; readonly name: string; readonly note: string | null }> = {
+  approver: { a: 'an Approver', name: 'Approver', note: 'Approvers can approve changes in Jira, Teams and other systems.' },
+  admin: { a: 'an Admin', name: 'Admin', note: 'Admins change Settings and confirm each other’s setup changes.' },
+  operator: { a: 'an Operator', name: 'Operator', note: null },
+}
+
+const isRoleKind = (kind: ConfirmationItem['kind']): kind is RoleKind => kind in ROLE_WORDS
+
+/** Where Settings reviews a confirmation: the address on the AI model tab, the switch in its own section, a role on People. */
+function confirmationPath(kind: ConfirmationItem['kind']): string {
+  if (kind === 'model_address') return '/settings?tab=model'
+  return kind === 'approval_off' ? '/settings?tab=approval' : '/settings?tab=people'
+}
+
 function confirmationWords(item: ConfirmationItem, now: Date): ItemWords {
-  if (item.kind === 'approver') {
+  const meta = `Asked by ${item.asked_by_name}, ${runWhen(item.asked_at, now)}`
+  if (isRoleKind(item.kind)) {
+    const role = ROLE_WORDS[item.kind]
+    const name = item.about_name ?? 'a new person'
+    // Ending a role waits only when it is the asker's own (ADR 0069), so it reads as giving it up.
+    const title = item.on ? `Confirm ${name} as ${role.a}` : `Confirm ${name} giving up the ${role.name} role`
+    return { tone: 'tool', title, meta, lines: [], note: item.on ? role.note : null, why: null }
+  }
+  if (item.kind === 'approval_off') {
     return {
       tone: 'tool',
-      title: `Confirm ${item.about_name ?? 'a new person'} as an Approver`,
-      meta: `Asked by ${item.asked_by_name}, ${runWhen(item.asked_at, now)}`,
+      title: 'Confirm turning approval off',
+      meta,
       lines: [],
-      note: 'Approvers can approve changes in Jira, Teams and other systems.',
+      note: 'Deploy to live would no longer wait for an Approver. The request ends after 24 hours.',
       why: null,
     }
   }
@@ -394,6 +418,16 @@ export const onDay = (iso: string, now: Date): string => {
 
 const line = (tone: LineTone, subject: string, rest: string, short = rest): NeedLine => ({ tone, subject, rest, short })
 
+function confirmationLine(item: ConfirmationItem): NeedLine {
+  if (isRoleKind(item.kind)) {
+    const role = ROLE_WORDS[item.kind]
+    const name = item.about_name ?? 'A new person'
+    return item.on ? line('wait', name, `waits to be confirmed as ${role.a}`, 'waits to be confirmed') : line('wait', name, `asked to give up the ${role.name} role`, 'waits to be confirmed')
+  }
+  if (item.kind === 'approval_off') return line('wait', item.asked_by_name, 'asked to turn approval off', 'waits to be confirmed')
+  return line('wait', 'A new AI model address', 'waits to be confirmed')
+}
+
 function connectionLine(item: ConnectionItem, now: Date): NeedLine {
   if (item.state === 'working' && item.expires_at) return line('wait', `${item.name} key`, `expires ${onDay(item.expires_at, now)}`)
   return line(item.state === 'working' ? 'wait' : 'err', item.name, CONNECTION_STATE[item.state])
@@ -423,9 +457,7 @@ export function lineOf(need: Need, now: Date): NeedLine {
     case 'fix':
       return turnedOff(need.item.why) ? line('err', need.item.use_case_name, 'was turned off', 'turned off') : line('err', need.item.use_case_name, 'needs a fix')
     case 'confirmation':
-      return need.item.kind === 'approver'
-        ? line('wait', need.item.about_name ?? 'A new person', 'waits to be confirmed as an Approver', 'waits to be confirmed')
-        : line('wait', 'A new AI model address', 'waits to be confirmed')
+      return confirmationLine(need.item)
     case 'declined':
       return line('wait', need.item.declined_by_name ?? 'An Approver', `declined your check of ${need.item.use_case_name}`, 'declined your check')
     case 'question':
@@ -465,7 +497,7 @@ export function actionsOf(need: Need, modelOff = false, moved: string = TURN_IT_
     case 'fix':
       return [{ kind: 'open', label: fixLabel(need.item.why, moved), to: `/workflows/${need.item.use_case_id}` }]
     case 'confirmation':
-      return [{ kind: 'open', label: 'Review in Settings', to: need.item.kind === 'approver' ? '/settings?tab=people' : '/settings?tab=model' }]
+      return [{ kind: 'open', label: 'Review in Settings', to: confirmationPath(need.item.kind) }]
     case 'stopped':
       return stoppedActions(need.item.run_id, need.item.retryable, modelOff)
     case 'declined':

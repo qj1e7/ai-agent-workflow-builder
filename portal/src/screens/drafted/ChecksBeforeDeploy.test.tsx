@@ -13,7 +13,7 @@ import { ChecksBeforeDeploy, checksShown, SystemFix } from './ChecksBeforeDeploy
 
 const CHECKS = checks as DraftedWorkflowView
 const NOT_FOUND = notFound as DraftedWorkflowView
-const OPERATOR: Me = { id: 'alice', display: 'Alice', roles: ['operator'], on_list: true }
+const OPERATOR: Me = { id: 'alice', display: 'Alice', roles: ['operator', 'admin'], on_list: true }
 const APPROVER: Me = { id: 'bob', display: 'Bob', roles: ['approver'], on_list: true }
 
 const text = (html: string) => html.replace(/<[^>]*>/g, ' ').replaceAll('&#x27;', "'").replace(/\s+/g, ' ').trim()
@@ -41,7 +41,7 @@ function fix(open: boolean, me: Me = OPERATOR): string {
   return renderToStaticMarkup(
     <QueryClientProvider client={queryClient}>
       <ApiProvider session={session} platformFetch={fetch} origin="http://portal.test">
-        <SystemFix check={check} operator={me.roles.includes('operator')} open={open} onToggle={() => undefined} onCancel={() => undefined} onDone={() => undefined} />
+        <SystemFix check={check} admin={me.roles.includes('admin')} open={open} onToggle={() => undefined} onCancel={() => undefined} onDone={() => undefined} />
       </ApiProvider>
     </QueryClientProvider>,
   )
@@ -73,7 +73,7 @@ describe('Checks before deploy', () => {
     const fixing = renderToStaticMarkup(
       <QueryClientProvider client={new QueryClient()}>
         <ApiProvider session={createDevSession(null)} platformFetch={fetch} origin="http://portal.test">
-          <SystemFix check={{ ...CHECKS.checks![1]!, state: 'not_working' }} operator open onToggle={() => undefined} onCancel={() => undefined} onDone={() => undefined} />
+          <SystemFix check={{ ...CHECKS.checks![1]!, state: 'not_working' }} admin open onToggle={() => undefined} onCancel={() => undefined} onDone={() => undefined} />
         </ApiProvider>
       </QueryClientProvider>,
     )
@@ -83,7 +83,9 @@ describe('Checks before deploy', () => {
   it('says who can add it to anyone else, and shows no button', () => {
     const html = render(CHECKS, APPROVER)
     expect(buttons(html)).toEqual([])
-    expect(text(html)).toContain('Operators add, update and fix systems.')
+    expect(text(html)).toContain('Admins add, update and fix systems.')
+    const operatorOnly = render(CHECKS, { ...OPERATOR, roles: ['operator'] })
+    expect(buttons(operatorOnly)).toEqual([])
   })
 
   it('says Fix for a system that is not working', () => {
