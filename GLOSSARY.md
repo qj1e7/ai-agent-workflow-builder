@@ -112,7 +112,7 @@ An Approver's approval of one Deploy to live, bound to that exact version. One A
 _Avoid_: Set-up approval, one-time check, sign-off
 
 **Approval switch**:
-The team's one setting that decides whether Deploy to live waits for a deploy approval. It is on by default. Only an Approver may turn it off, alone and after a confirm. Every change to it is logged with who made it, and while it is off every screen says so. It never turns off an Ask an Approver step (ADR 0061).
+The team's one setting that decides whether Deploy to live waits for a deploy approval. It is on by default. An Admin turns it off, and a second Admin confirms (ADR 0069). Every change to it is logged with who made it, and while it is off every screen says so. It never turns off an Ask an Approver step (ADR 0061).
 _Avoid_: Approval toggle, bypass
 
 **Risk note**:
@@ -599,21 +599,29 @@ The zone the team works in, Singapore unless the setting `TEAM_TIME_ZONE` names 
 _Avoid_: Server time, UTC day
 
 **Confirmation**:
-A second person's approval of a setup change before it takes effect, such as making someone an Approver or using a new AI model address. Any Approver may confirm, except the person who asked and the person it is about.
+A second person's approval of a setup change before it takes effect, such as making someone an Approver or using a new AI model address. Any other Admin may confirm, but never the person who asked (ADR 0069).
 _Avoid_: Approval (that is for a run's proposal), sign-off
 
 ### Roles
 
 **Operator**:
-A support staff member who describes tasks, deploys workflows to live and starts runs, and looks after Settings: the AI model, the systems and their keys, and the People list. An Operator adds people, makes someone an Operator or stops them being one at once, and asks for a new Approver. Nobody can remove their own Operator role.
+A support staff member who describes tasks, deploys workflows to live and starts runs. An Operator doesn't change Settings (ADR 0069).
 
 **Approver**:
-A person who decides deploy approvals and the requests of an Ask an Approver step, who alone may turn the approval switch off, and who confirms a new Approver and a new AI model address. An Approver can never approve their own work, and never confirms a change they asked for or that is about them. At least two people are Approvers.
+A person who decides deploy approvals and the requests of an Ask an Approver step. An Approver can never approve their own work. At least two people are Approvers.
+
+**Admin**:
+A person who owns Settings: the People list and roles, the systems and their keys, the AI model, Teams posts, team defaults and the approval switch. Only an Admin changes them. Making someone an Admin or an Approver, a new AI model address, and turning approval off each wait for a second Admin. At least two people are Admins. A person may hold any mix of Operator, Approver and Admin (ADR 0069).
+_Avoid_: Owner, superuser
+
+**Act as**:
+An Admin, on a test environment only, using the app as another person on the People list without signing out. Every screen says so, the rules see the chosen person, and records name both people, as "Alice, acting as Carol" (ADR 0069).
+_Avoid_: Impersonate, log in as, view as
 
 **People list**:
-The platform's own record of who may use it and which roles they hold. Sign-in only says who someone is; the People list gives them their roles. Someone who signs in but is not on it is told to ask an Operator.
+The platform's own record of who may use it and which roles they hold. Sign-in only says who someone is; the People list gives them their roles. Someone who signs in but is not on it is told to ask an Admin.
 _Avoid_: Users, accounts, app roles
 
 **n8n access**:
-A mark on an Operator in the People list that lets them see a workflow's n8n blocks and edit copies in the sandbox n8n, where a sandbox is linked. Only Operators can have it, because what they change there can become a workflow, and Approvers never can: gaining the Approver role ends it. The platform makes the person's account in the sandbox n8n with the same email, and never one in the platform's own n8n. Everyone else sees the workflow's plain steps. It is not a third role (ADR 0043, ADR 0058).
-_Avoid_: n8n role, admin
+A mark on an Operator in the People list that lets them see a workflow's n8n blocks and edit copies in the sandbox n8n, where a sandbox is linked. Only Operators can have it, because what they change there can become a workflow, and Approvers never can: gaining the Approver role ends it. The platform makes the person's account in the sandbox n8n with the same email, and never one in the platform's own n8n. Everyone else sees the workflow's plain steps. It is not a role (ADR 0043, ADR 0058).
+_Avoid_: n8n role, n8n admin

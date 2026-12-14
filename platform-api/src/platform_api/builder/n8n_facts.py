@@ -26,7 +26,7 @@ from platform_api.builder.draft_tests import DraftTests
 from platform_api.builder.lifecycle import is_on, lifecycle_of
 from platform_api.builder.templates import SOFTWARE_WATCHLIST, TAG_PATTERN
 from platform_api.builder.versions import authors_from
-from platform_api.db import Database
+from platform_api.db import Connection, Database
 from platform_api.orchestration import (
     GITHUB_RELEASES,
     REPO_INPUT,
@@ -196,12 +196,13 @@ class BuilderWorkflowFacts:
         """Where a Read block reads: GitHub's releases here, and each other source with its own
         reader. A run's reads, the editor's options and the draft card's lists all ask these."""
 
-    async def known(self) -> KnownOptions:
+    async def known(self, conn: Connection | None = None) -> KnownOptions:
         """What the editor's agent and change lists hold now, and the keys the platform made in
         n8n, the only ones a block may name. A Read names any place its source's key reaches, so
         no read place is here (DG13). The agents that can propose a change are the Watchlist
-        checker and each card with a write tool."""
-        cards = await self._cards.list()
+        checker and each card with a write tool. The agents are read on `conn`, a builder
+        connection the caller holds, when it gives one."""
+        cards = await self._cards.list(conn)
         agents = {WATCHLIST_CHECKER.id: [], **{c.card_id: card_spec(c).inputs for c in cards}}
         proposes = [WATCHLIST_CHECKER.id, *(c.card_id for c in cards if write_tools_used(c.tools))]
         keys = {} if self._keys is None else await self._keys.made()
