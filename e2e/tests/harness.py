@@ -21,6 +21,8 @@ DATABASE_URL = os.environ.get("E2E_DATABASE_URL", "")
 WAIT_SECONDS = float(os.environ.get("E2E_WAIT_SECONDS", "90"))
 
 TERMINAL_STATES = frozenset({"succeeded", "rejected", "failed"})
+PASSES = frozenset({"passed", "not_checked"})
+"""The states of a line in Checks before deploy that let Deploy to live go."""
 TERMINAL_EVENTS = frozenset({"run_succeeded", "run_rejected", "run_failed"})
 
 OUR_VERSION = "1.2.14"
@@ -146,7 +148,11 @@ class Api:
         """Deploy to live for a Planner layout, approved by Bob when an Approver is asked, and
         followed until the deploy ends."""
         path = f"/api/v1/use-cases/{use_case_id}/deploy"
-        pressed = self.post(user, path, expect=(200,)).json()
+        press = self.post(user, path, expect=(200, 409))
+        if press.status_code == 409:
+            waiting = [c for c in self.get(user, path)["checks"] if c["state"] not in PASSES]
+            fail(f"Deploy to live of {use_case_id} as {user}: {press.text[:300]!r}. {waiting=}")
+        pressed = press.json()
         link = pressed["approval_link"]
         if link is not None:
             approval_id = link.rsplit("/", 1)[1]
