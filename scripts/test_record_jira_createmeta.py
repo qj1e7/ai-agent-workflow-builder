@@ -445,7 +445,7 @@ class TheSettings(unittest.TestCase):
             "JIRA_CONTRACT_EMAIL": EMAIL,
             "JIRA_CONTRACT_PROJECT": "SCRUM",
         }
-        for value in (HOST, HOST + "/", " " + HOST + " "):
+        for value in (HOST, HOST + "/", " " + HOST + " ", '"https://' + HOST + '"', "'https://" + HOST + "'", "<https://" + HOST + ">", "JIRA_URL=https://" + HOST, "\ufeffhttps://" + HOST):
             with self.subTest(value=value):
                 settings = rec.Settings.read({**base, "JIRA_CONTRACT_URL": value})
                 self.assertIsInstance(settings, rec.Settings)
@@ -465,6 +465,8 @@ class TheSettings(unittest.TestCase):
         self.assertEqual(said, ["JIRA_CONTRACT_URL must start with https://, not http://."])
         said = rec.Settings.read({**base, "JIRA_CONTRACT_URL": "https://me@" + HOST})
         self.assertEqual(said, ["JIRA_CONTRACT_URL must have no user name in it."])
+        said = rec.Settings.read({**base, "JIRA_CONTRACT_URL": "`http://" + HOST})
+        self.assertEqual(said, ["JIRA_CONTRACT_URL must start with https:// (check for a stray character before it)."])
 
 
 class Redirects(BaseHTTPRequestHandler):

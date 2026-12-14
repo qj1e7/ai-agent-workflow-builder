@@ -132,7 +132,12 @@ class Settings:
     @classmethod
     def read(cls, env: Mapping[str, str]) -> Settings | list[str]:
         """The settings, or what is missing or wrong, by name and never by value."""
-        url = env.get("JIRA_CONTRACT_URL", "").strip().rstrip("/")
+        url = env.get("JIRA_CONTRACT_URL", "").strip()
+        if "https://" in url:
+            # A secret saved with something around the address, such as quotes, brackets, a
+            # NAME= in front or an unseen character: the address is what starts at https://.
+            url = url[url.index("https://") :].rstrip("\"'>").strip()
+        url = url.rstrip("/")
         if url and "://" not in url:
             url = "https://" + url  # a site saved as its bare name, such as example.atlassian.net
         flavor = env.get("JIRA_CONTRACT_FLAVOR", "").strip().lower()
@@ -143,6 +148,10 @@ class Settings:
         parts = urllib.parse.urlsplit(url)
         if not url:
             problems.append("JIRA_CONTRACT_URL is missing.")
+        elif not parts.scheme:
+            problems.append(
+                "JIRA_CONTRACT_URL must start with https:// (check for a stray character before it)."
+            )
         elif parts.scheme != "https":
             problems.append(f"JIRA_CONTRACT_URL must start with https://, not {parts.scheme}://.")
         elif "@" in parts.netloc:
