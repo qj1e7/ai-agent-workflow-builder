@@ -11,6 +11,8 @@ the write lines of the deploy record the run runs under are asked of the real sy
   lines was answered by a system, and one that stops it names the run on the record, so Home
   shows the two as one item (`live_check_daily`). Both wait only briefly for the record's row,
   and neither changes what the check found.
+- An Approver's yes on a run waiting at Ask an Approver asks the same check of the run's record,
+  afresh, before the yes is taken (ADR 0067, section 6, `Orchestrator.decide`).
 
 It only reads, calls no AI model, and asks as the account that makes each write (`LiveChecks`)."""
 
@@ -54,6 +56,8 @@ class Stopping:
     result: LiveCheckStop
     words: str
     fields: tuple[str, ...] = ()
+    system: str | None = None
+    """The system whose line stopped it, or None when the check couldn't finish on our side."""
 
 
 @dataclass(frozen=True)
@@ -125,18 +129,20 @@ class RunStartChecks:
         self._clock = clock
         self._limit = limit_seconds
 
-    async def check(self, record: str) -> StartChecked:
+    async def check(self, record: str, *, fresh: bool = False) -> StartChecked:
         """The record's lines, asked of the real systems. Call it with no database connection
-        held: it takes its own short reads, then asks each system for up to 8 seconds in all."""
+        held: it takes its own short reads, then asks each system for up to 8 seconds in all.
+        `fresh` lets no Fits reading from before this check answer it, as an Approver's yes
+        asks (ADR 0067, section 6)."""
         try:
             async with asyncio.timeout(self._limit):
                 kept = await self._records.lines(record)
                 if kept is None:
                     raise LookupError("no such deploy record")
-                checked = await self._checks.check([line_of(line) for line in kept])
+                checked = await self._checks.check([line_of(line) for line in kept], fresh=fresh)
         except Exception as error:
             log.warning(
-                "deploy %s: the live check at a run's start didn't finish, so the run stops: %s",
+                "deploy %s: the live check didn't finish, so it doesn't pass: %s",
                 record,
                 type(error).__name__,
             )
@@ -150,7 +156,8 @@ class RunStartChecks:
         tickets = sum(1 for line, _ in answered if isinstance(line, JiraNewTicket))
         stop = checked.stop
         if stop is not None:
-            return StartChecked(record, _stopping(stop), asked, tickets)
+            system = next((line.system for line, said in checked.readings if said is stop), None)
+            return StartChecked(record, _stopping(stop, system), asked, tickets)
         if answered:
             # Only a reading a system answered clears the row and moves the daily check on. Not
             # checked lines read nothing, so they leave both as they are.
@@ -179,11 +186,11 @@ class RunStartChecks:
             )
 
 
-def _stopping(stop: Stop) -> Stopping:
+def _stopping(stop: Stop, system: str | None) -> Stopping:
     match stop:
         case DoesntFit(words=said, fields=fields):
-            return Stopping("doesnt_fit", said, fields)
+            return Stopping("doesnt_fit", said, fields, system)
         case KeyRefused(words=said):
-            return Stopping("key_refused", said)
+            return Stopping("key_refused", said, system=system)
         case _:
-            return Stopping("no_answer", stop.words)
+            return Stopping("no_answer", stop.words, system=system)

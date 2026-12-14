@@ -1221,12 +1221,13 @@ async def build(settings: Settings) -> Services:
     drafted.serve_deploys(deploys)
     live_check_rows = LiveCheckRows(db, deploys)
     live_check_daily = DailyLiveChecks(live_checks, live_check_rows, db.clock)
-    # ADR 0067, section 5: a run's first call, and Run now before its start goes, ask the live
-    # check of the record the run runs under.
+    # ADR 0067, sections 5 and 6: a run's first call, Run now before its start goes, and an
+    # Approver's yes on a waiting run ask the live check of the record the run runs under.
     run_start_checks = RunStartChecks(live_checks, live_check_rows, db.clock)
     node_calls.check_writes_with(run_start_checks)
     if starts is not None:
         starts.check_writes_with(run_start_checks)
+    orchestrator.check_writes_with(run_start_checks)
     draft_tests = DraftTests(
         db, deploys, approval_switch, systems, BuilderTrials(builder, orchestrator)
     )

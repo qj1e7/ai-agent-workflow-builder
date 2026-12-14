@@ -77,6 +77,22 @@ CHECK_FAILED: Final = "The live check couldn’t finish, so nothing ran."
 """A run's start whose check broke or ran out of time on our side. It never passes (ADR 0067,
 section 5: a run that stops halfway is worse than one that doesn't start)."""
 
+YES_NOT_TAKEN: Final = "{what}, so your yes wasn’t taken."
+YES_KEY_REFUSED: Final = (
+    "{system} refused the key, so your yes wasn’t taken. Check it on Settings, Systems."
+)
+YES_CONFLUENCE_KEY_REFUSED: Final = (
+    "Confluence refused the key, so your yes wasn’t taken. Ask whoever set up the platform to "
+    "check it."
+)
+YES_NO_ANSWER: Final = "{system} didn’t answer, so your yes wasn’t taken. Try again in a minute."
+YES_CHECK_FAILED: Final = (
+    "The live check couldn’t finish, so your yes wasn’t taken. Try again in a minute."
+)
+"""An Approver's yes on a run waiting at Ask an Approver, which the live check didn't let through
+(ADR 0067, section 6). The request stays open, so each line says what to do before pressing
+Approve again."""
+
 SHOWN_NAMES: Final = {
     "summary": "Summary",
     "description": "Description",
@@ -108,6 +124,22 @@ def asked(systems: Sequence[str], tickets: int) -> str:
     if list(systems) == ["Jira"] and tickets:
         return ASKED_TICKET if tickets == 1 else ASKED_TICKETS
     return ASKED.format(systems=listed(systems))
+
+
+def yes_not_taken(result: str, said: str, system: str | None) -> str:
+    """Why an Approver's yes wasn't taken, from the result that stopped the check, its line's
+    words and the system the line asks. No system means the check couldn't finish on our side."""
+    if system is None:
+        return YES_CHECK_FAILED
+    match result:
+        case "doesnt_fit":
+            return YES_NOT_TAKEN.format(what=said.removesuffix("."))
+        case "key_refused" if system == "Confluence":
+            return YES_CONFLUENCE_KEY_REFUSED
+        case "key_refused":
+            return YES_KEY_REFUSED.format(system=system)
+        case _:
+            return YES_NO_ANSWER.format(system=system)
 
 
 def listed(names: Sequence[str]) -> str:
