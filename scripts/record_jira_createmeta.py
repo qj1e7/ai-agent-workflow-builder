@@ -99,6 +99,8 @@ _WORD = re.compile(r"^[A-Za-z][A-Za-z0-9_-]{0,39}$")
 _OPERATION = re.compile(r"^[a-z]{1,20}$")
 _CUSTOM_TYPE = re.compile(r"^[A-Za-z0-9._:-]{1,160}$")
 _VERSION = re.compile(r"^[0-9]{1,4}(?:\.[0-9]{1,6}){1,3}(?:-[A-Za-z0-9]{1,20})?$")
+_EMAIL = re.compile(r"[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}")
+"""The first email address in a value, such as inside [me@x.com](mailto:me@x.com)."""
 _ADDRESS = re.compile(r"https://[^\s\[\]()<>\"'`]+")
 """The first https address in a value, up to a space, bracket, quote or angle bracket."""
 _PROJECT = re.compile(r"^[A-Z][A-Z0-9_]{1,254}$")
@@ -144,8 +146,10 @@ class Settings:
         if url and "://" not in url:
             url = "https://" + url  # a site saved as its bare name, such as example.atlassian.net
         flavor = env.get("JIRA_CONTRACT_FLAVOR", "").strip().lower()
-        token = env.get("JIRA_CONTRACT_TOKEN", "").strip()
-        email = env.get("JIRA_CONTRACT_EMAIL", "").strip() or None
+        token = env.get("JIRA_CONTRACT_TOKEN", "").strip().strip("\"'`").strip()
+        email_found = _EMAIL.search(env.get("JIRA_CONTRACT_EMAIL", ""))
+        # An email saved as a markdown or mailto link keeps only the address.
+        email = email_found.group(0) if email_found is not None else None
         project = env.get("JIRA_CONTRACT_PROJECT", "").strip()
         problems = []
         try:

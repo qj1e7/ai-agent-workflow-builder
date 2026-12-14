@@ -315,6 +315,22 @@ class TheGuard(unittest.TestCase):
         self.assertEqual(rec.leaks({"x": "JIRA.ACME.TEST"}, dc), ["the site's host name"])
 
 
+class TheCredentials(unittest.TestCase):
+    def test_an_email_saved_as_a_link_and_a_quoted_token_are_read_plain(self):
+        base = {
+            "JIRA_CONTRACT_URL": URL,
+            "JIRA_CONTRACT_FLAVOR": "cloud",
+            "JIRA_CONTRACT_PROJECT": "SCRUM",
+        }
+        for email in (EMAIL, f"[{EMAIL}](mailto:{EMAIL})", f"mailto:{EMAIL}", f" <{EMAIL}> "):
+            with self.subTest(email=email):
+                read = rec.Settings.read({**base, "JIRA_CONTRACT_EMAIL": email, "JIRA_CONTRACT_TOKEN": f"`{TOKEN}`"})
+                self.assertIsInstance(read, rec.Settings)
+                self.assertEqual((read.email, read.token), (EMAIL, TOKEN))
+        said = rec.Settings.read({**base, "JIRA_CONTRACT_EMAIL": "not an address", "JIRA_CONTRACT_TOKEN": TOKEN})
+        self.assertIn("JIRA_CONTRACT_EMAIL is missing, and Cloud needs it.", said)
+
+
 class TheDiagnosis(unittest.TestCase):
     def test_a_failed_recording_says_yes_no_and_a_count_never_a_key_or_site(self):
         def jira(path: str, params: dict) -> rec.Answer:
