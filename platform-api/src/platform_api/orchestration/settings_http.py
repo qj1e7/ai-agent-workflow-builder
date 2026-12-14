@@ -4,7 +4,13 @@ from typing import Annotated, Literal, Self
 from fastapi import APIRouter, Depends, HTTPException, Request, Response
 from pydantic import Field, model_validator
 
-from platform_api.auth import OPERATORS_ONLY, SIGNED_IN, ApprovalSwitchChange, CurrentPrincipal
+from platform_api.auth import (
+    SETTINGS_EDITORS_ONLY,
+    SIGNED_IN,
+    ApprovalSwitchChange,
+    CurrentPrincipal,
+    SettingsEditor,
+)
 from platform_api.orchestration.agents import ConnectResult, ModelProblem, ModelStyle
 from platform_api.orchestration.approval_switch import (
     ApprovalSwitch,
@@ -19,7 +25,7 @@ from platform_api.orchestration.connections import (
     Connections,
     ConnectionState,
 )
-from platform_api.orchestration.http import Operator, current_connections
+from platform_api.orchestration.http import current_connections
 from platform_api.orchestration.model_settings import (
     KNOWN_PROVIDERS,
     AddressDecided,
@@ -39,7 +45,7 @@ from platform_api.orchestration.model_settings import (
 )
 from platform_api.orchestration.teams_setup import Connected, TeamsSetup
 from platform_api.settings import Settings
-from platform_api.shared import Principal, Role, UserId
+from platform_api.shared import Principal, Role, UserId, may_change_settings
 from platform_api.wire import WireIn, WireModel, error_response
 
 router = APIRouter()
@@ -245,7 +251,7 @@ def view_of(state: SettingsState, principal: Principal) -> ModelSettingsView:
     return ModelSettingsView(
         available=state.available,
         unavailable_message=None if state.available else SettingsOff().message,
-        you_can_change=state.available and Role.OPERATOR in principal.roles,
+        you_can_change=state.available and may_change_settings(principal.roles),
         active=_model_out(state.active) if state.active is not None else None,
         pending=pending,
         providers=[
@@ -268,10 +274,10 @@ async def get_model_settings(
 @router.post(
     "/api/v1/settings/model/connect",
     tags=["settings"],
-    responses={**OPERATORS_ONLY, 409: WRONG_SAVED_KEY, 502: RUNTIME_DOWN, 503: SETTINGS_OFF},
+    responses={**SETTINGS_EDITORS_ONLY, 409: WRONG_SAVED_KEY, 502: RUNTIME_DOWN, 503: SETTINGS_OFF},
 )
 async def connect_model(
-    body: ConnectIn, principal: Operator, settings: CurrentModelSettings
+    body: ConnectIn, principal: SettingsEditor, settings: CurrentModelSettings
 ) -> ConnectResult:
     result = await settings.connect(
         principal, body.provider_id, body.base_url, body.api_key, body.use_saved_key
@@ -290,9 +296,11 @@ async def connect_model(
 @router.put(
     "/api/v1/settings/model",
     tags=["settings"],
-    responses={**OPERATORS_ONLY, 409: SAVE_REFUSED, 502: RUNTIME_DOWN, 503: SETTINGS_OFF},
+    responses={**SETTINGS_EDITORS_ONLY, 409: SAVE_REFUSED, 502: RUNTIME_DOWN, 503: SETTINGS_OFF},
 )
-async def save_model(body: SaveIn, principal: Operator, settings: CurrentModelSettings) -> SaveOut:
+async def save_model(
+    body: SaveIn, principal: SettingsEditor, settings: CurrentModelSettings
+) -> SaveOut:
     result = await settings.save(
         principal, body.style, body.base_url, body.model, body.api_key, body.use_saved_key
     )
@@ -315,9 +323,9 @@ async def save_model(body: SaveIn, principal: Operator, settings: CurrentModelSe
     "/api/v1/settings/model",
     status_code=204,
     tags=["settings"],
-    responses={**OPERATORS_ONLY, 503: SETTINGS_OFF},
+    responses={**SETTINGS_EDITORS_ONLY, 503: SETTINGS_OFF},
 )
-async def turn_model_off(principal: Operator, settings: CurrentModelSettings) -> Response:
+async def turn_model_off(principal: SettingsEditor, settings: CurrentModelSettings) -> Response:
     if isinstance(off := await settings.turn_off(principal), SettingsOff):
         raise HTTPException(status_code=503, detail=off.message)
     return Response(status_code=204)
@@ -397,7 +405,7 @@ async def get_connections(
     setup: TeamsSetup | None = getattr(request.app.state, "teams_setup", None)
     return ConnectionsView(
         connections=[connection_out(c) for c in await connections.view()],
-        you_can_check=Role.OPERATOR in principal.roles,
+        you_can_check=may_change_settings(principal.roles),
         tell=await tell_out(settings, setup),
     )
 
@@ -409,10 +417,10 @@ async def get_connections(
         "Checks one connection now and keeps the result. A check only reads: it never writes "
         "to Jira, GitHub or Teams."
     ),
-    responses={**OPERATORS_ONLY, 404: error_response("No such connection")},
+    responses={**SETTINGS_EDITORS_ONLY, 404: error_response("No such connection")},
 )
 async def check_connection(
-    connection: str, principal: Operator, connections: CurrentConnections
+    connection: str, principal: SettingsEditor, connections: CurrentConnections
 ) -> ConnectionOut:
     checked = await connections.check_now(connection)
     if checked is None:
