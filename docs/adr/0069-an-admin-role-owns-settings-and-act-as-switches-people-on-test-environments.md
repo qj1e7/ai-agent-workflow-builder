@@ -1,5 +1,5 @@
 ---
-status: proposed
+status: accepted
 ---
 
 # An Admin role owns Settings, and Act as switches people on test environments
