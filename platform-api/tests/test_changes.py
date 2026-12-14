@@ -1897,3 +1897,26 @@ async def test_a_press_with_approval_off_while_a_change_waits_runs_its_write_lin
     assert (await c.deploy_of(sent["change_id"])).state == "waiting", "the request stays"
     assert asked.asked
 
+
+async def test_a_done_that_waited_for_another_draws_the_change_with_its_write_lines(v: Versions):
+    """Two Dones at the same moment. The one that waits for the change's lock finds it read back,
+    and draws its page once it lets go of the lock, so its checks ask about its write (#495)
+    rather than say the workflow changed while they were checked."""
+    places = FakePlaces()
+    c = lab_of(v, Sandbox(), places=places)
+    use_case_id, _ = await c.live()
+    change = await c.open(use_case_id)
+    c.edit(change, at_seven_thirty)
+    unfit(places)
+    path = f"/api/v1/changes/{change['change_id']}/done"
+
+    with tracked():
+        answers = await asyncio.gather(*(c.call("alice", "POST", path) for _ in range(2)))
+
+    for answer in answers:
+        assert answer.status_code == 200, answer.text
+        shown = answer.json()
+        assert shown["state"] == "checked"
+        assert [(x["state"], x["words"]) for x in shown["checks"]][-1:] == [
+            ("doesnt_fit", UNFIT.words)
+        ]
