@@ -99,6 +99,8 @@ _WORD = re.compile(r"^[A-Za-z][A-Za-z0-9_-]{0,39}$")
 _OPERATION = re.compile(r"^[a-z]{1,20}$")
 _CUSTOM_TYPE = re.compile(r"^[A-Za-z0-9._:-]{1,160}$")
 _VERSION = re.compile(r"^[0-9]{1,4}(?:\.[0-9]{1,6}){1,3}(?:-[A-Za-z0-9]{1,20})?$")
+_ADDRESS = re.compile(r"https://[^\s\[\]()<>\"'`]+")
+"""The first https address in a value, up to a space, bracket, quote or angle bracket."""
 _PROJECT = re.compile(r"^[A-Z][A-Z0-9_]{1,254}$")
 _EMAIL_SHAPE = re.compile(r"[^@\s\"']+@[^@\s\"']+\.[A-Za-z]{2,}")
 _ACCOUNT_ID_SHAPE = re.compile(
@@ -133,10 +135,11 @@ class Settings:
     def read(cls, env: Mapping[str, str]) -> Settings | list[str]:
         """The settings, or what is missing or wrong, by name and never by value."""
         url = env.get("JIRA_CONTRACT_URL", "").strip()
-        if "https://" in url:
-            # A secret saved with something around the address, such as quotes, brackets, a
-            # NAME= in front or an unseen character: the address is what starts at https://.
-            url = url[url.index("https://") :].rstrip("\"'>").strip()
+        found = _ADDRESS.search(url)
+        if found is not None:
+            # A secret saved with something around the address, such as quotes, a markdown
+            # link, NAME= in front or an unseen character: take the first https address.
+            url = found.group(0)
         url = url.rstrip("/")
         if url and "://" not in url:
             url = "https://" + url  # a site saved as its bare name, such as example.atlassian.net
@@ -145,7 +148,10 @@ class Settings:
         email = env.get("JIRA_CONTRACT_EMAIL", "").strip() or None
         project = env.get("JIRA_CONTRACT_PROJECT", "").strip()
         problems = []
-        parts = urllib.parse.urlsplit(url)
+        try:
+            parts = urllib.parse.urlsplit(url)
+        except ValueError:
+            return ["JIRA_CONTRACT_URL can't be read as an address."]
         if not url:
             problems.append("JIRA_CONTRACT_URL is missing.")
         elif not parts.scheme:
