@@ -44,9 +44,13 @@ from pydantic import Field
 from platform_api.builder.beside_deploys import NEWER_CAME_FIRST, NOT_TRIED, Beside, WentLive
 from platform_api.builder.card_store import CardLibrary
 from platform_api.builder.checks_before_deploy import (
+    ASK_NOW,
+    NOTHING_READ,
     Check,
     Places,
+    Writes,
     checks_wait,
+    read_writes,
     version_checks,
 )
 from platform_api.builder.deploys import Deploy, Deploys, Pressing, Stop
@@ -906,7 +910,8 @@ class Changes:
             await hold_workflow(uow.conn, f"change:{row.use_case_id}", alone=True)
             locked = await _row(uow.conn, change_id, lock=True)
             if locked is None or change_state(locked, False) != "open":
-                return await self._view_of(row, person)
+                # An open change draws no checks before deploy.
+                return await self._view_of(row, person, NOTHING_READ)
             if not await self._copies.give_back(change_id, row.base_digest, row.copy_id):
                 return Unavailable(NOT_READ)
             held = await self._copies.read(change_id, row.base_digest, row.copy_id)
@@ -1088,13 +1093,16 @@ class Changes:
         if row is None:
             return NotFound()
         await self._catch_up(row)
+        # Its writes are asked about before the lock, and the checks inside only look them up
+        # (#495).
+        writes = await read_writes(self._places, [row.document])
         async with self._db.holding("builder", f"change:{row.use_case_id}") as uow:
             found = await _row(uow.conn, change_id, lock=True)
             assert found is not None
             locked = await self._with_deploy(found)
             waits = await self._practice_waits(locked)
             state = change_state(locked, waits is not None)
-            checks = await self._checks(locked, state)
+            checks = await self._checks(locked, state, writes)
             why = await self._why_not_deploy(locked, state, checks, person, waits)
             if why is not None:
                 return Refused(why)
@@ -1406,13 +1414,16 @@ class Changes:
             return refused
         return await self._into_space(conn, row, held, editing.email) or refused
 
-    async def _checks(self, row: ChangeRow, state: ChangeState) -> tuple[Check, ...]:
+    async def _checks(
+        self, row: ChangeRow, state: ChangeState, writes: Writes
+    ) -> tuple[Check, ...]:
         """Checks before deploy (DG15), once it is checked and passes the safety check: each
-        place it reads or posts to and each system n8n's own blocks call, through the team's
-        keys."""
+        place it reads or posts to, each system n8n's own blocks call, through the team's keys,
+        and each write."""
         if state != "checked" or row.grade != "can_run" or row.document is None:
             return ()
-        return await version_checks(self._places, row.document, await self._report(row))
+        report = await self._report(row)
+        return await version_checks(self._places, row.document, report, writes=writes)
 
     async def _why_not_deploy(
         self,
@@ -1656,7 +1667,10 @@ class Changes:
         assert row is not None
         return await self._view_of(row, viewer)
 
-    async def _view_of(self, row: ChangeRow, viewer: Principal) -> ChangeView:
+    async def _view_of(
+        self, row: ChangeRow, viewer: Principal, writes: Writes = ASK_NOW
+    ) -> ChangeView:
+        """`writes` is ASK_NOW for a caller that holds no connection."""
         await self._catch_up(row)
         operator = Role.OPERATOR in viewer.roles
         # Only a checked change offers Try again: a fresh one is tried at once, and from Deploy
@@ -1675,7 +1689,7 @@ class Changes:
             async with self._db.connection("builder") as conn:
                 base = await _version_document(conn, row.use_case_id, row.base_version)
             changes = changes_between(base, row.document)
-        checks = await self._checks(row, state)
+        checks = await self._checks(row, state, writes)
         why_not_deploy = await self._why_not_deploy(row, state, checks, viewer, waits)
         can_deploy = operator and why_not_deploy is None
         deploy = row.deploy

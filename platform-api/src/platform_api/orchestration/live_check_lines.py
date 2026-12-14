@@ -15,12 +15,15 @@
 A value set while the run runs can't be checked first. In the project, the issue type, the page
 or the space, it makes the whole line Not checked. Anywhere else only that part is.
 
+A deploy record keeps its version's lines as JSON (`lines_json`, builder.deploys.live_lines), so
+every later check reads the set its press had (`line_of`).
+
 Pure."""
 
 import re
-from collections.abc import Iterable, Mapping
+from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
-from typing import Any, Final, Literal
+from typing import Any, Final, Literal, cast, get_args
 
 from platform_api.jira_format import json_list, json_object
 from platform_api.orchestration import live_check_words as words
@@ -78,6 +81,7 @@ SYSTEM_OF: Final[Mapping[str, str]] = {
 }
 
 type AsksAs = Literal["writer", "system_key"]
+type AskedBy = Literal["name", "id"]
 
 
 @dataclass(frozen=True)
@@ -90,7 +94,7 @@ class JiraNewTicket:
     project: str
     """A project key for our block, an id for n8n's."""
     issue_type: str
-    by: Literal["name", "id"]
+    by: AskedBy
     sends: frozenset[str]
     """The Jira field ids the write sends."""
     maybe: frozenset[str] = frozenset()
@@ -353,3 +357,77 @@ def _located(value: object) -> str | None:
 
 def _expression(value: str) -> bool:
     return value.startswith("=") or "{{" in value
+
+
+def lines_json(lines: Sequence[WriteLine]) -> list[dict[str, Any]]:
+    """The lines as a deploy record keeps them. Each names its system, the one part the use case
+    builder reads."""
+    return [line_json(line) for line in lines]
+
+
+def line_json(line: WriteLine) -> dict[str, Any]:
+    kept: dict[str, Any] = {"system": line.system, "blocks": list(line.blocks)}
+    match line:
+        case JiraNewTicket():
+            return {
+                "kind": "jira_new_ticket",
+                **kept,
+                "asks_as": line.asks_as,
+                "project": line.project,
+                "issue_type": line.issue_type,
+                "by": line.by,
+                "sends": sorted(line.sends),
+                "maybe": sorted(line.maybe),
+                "not_checked": list(line.not_checked),
+            }
+        case ConfluencePage():
+            return {"kind": "confluence_page", **kept, "page_id": line.page_id}
+        case ConfluenceSpace():
+            return {"kind": "confluence_space", **kept, "space": line.space}
+        case NotCheckedLine():
+            return {"kind": "not_checked", **kept, "words": line.words}
+
+
+def line_of(kept: Mapping[str, Any]) -> WriteLine:
+    """A line as a deploy record keeps it. Raises ValueError for a shape this release doesn't
+    know, so no line is ever read as another."""
+    blocks = tuple(_texts(kept.get("blocks")))
+    match kept.get("kind"):
+        case "jira_new_ticket":
+            return JiraNewTicket(
+                blocks,
+                _one_of(kept.get("asks_as"), get_args(AsksAs.__value__)),
+                _text(kept.get("project")),
+                _text(kept.get("issue_type")),
+                _one_of(kept.get("by"), get_args(AskedBy.__value__)),
+                frozenset(_texts(kept.get("sends"))),
+                frozenset(_texts(kept.get("maybe"))),
+                tuple(_texts(kept.get("not_checked"))),
+            )
+        case "confluence_page":
+            return ConfluencePage(blocks, _text(kept.get("page_id")))
+        case "confluence_space":
+            return ConfluenceSpace(blocks, _text(kept.get("space")))
+        case "not_checked":
+            return NotCheckedLine(blocks, _text(kept.get("system")), _text(kept.get("words")))
+        case other:
+            raise ValueError(f"no write line of kind {other!r}")
+
+
+def _text(value: object) -> str:
+    if not isinstance(value, str):
+        raise ValueError("a write line’s part isn’t text")
+    return value
+
+
+def _texts(value: object) -> list[str]:
+    if not isinstance(value, list):
+        raise ValueError("a write line’s list isn’t a list")
+    return [_text(item) for item in cast(list[object], value)]
+
+
+def _one_of[T: str](value: object, allowed: tuple[T, ...]) -> T:
+    found = next((a for a in allowed if a == value), None)
+    if found is None:
+        raise ValueError(f"a write line names {value!r}")
+    return found

@@ -6,12 +6,16 @@ Every other write says Not checked, as does a part set while the run runs."""
 
 from typing import Any
 
+import pytest
+
 from platform_api.orchestration.live_check_lines import (
     ANY_CUSTOM_FIELD,
     ConfluencePage,
     ConfluenceSpace,
     JiraNewTicket,
     NotCheckedLine,
+    line_of,
+    lines_json,
     write_lines,
 )
 
@@ -265,3 +269,42 @@ def test_every_other_system_says_not_checked():
         "Not checked. Only Jira and Confluence are checked, and “Issue” may write to GitHub."
     )
     assert all(isinstance(line, NotCheckedLine) for line in lines)
+
+
+def test_a_deploy_record_keeps_each_line_as_json_and_reads_it_back_the_same():
+    """PR 3: the deploy record keeps the lines its version had at the press (`live_lines`), so
+    later checks read one fixed set."""
+    lines = write_lines(
+        document(
+            propose(body="={{ $json.notes }}"),
+            block("Make", MAKE),
+            jira_create(additionalFields={"labels": ["wab"], "componentIds": ["10"]}),
+            block("Update", CONFLUENCE, resource="page", operation="update", page="4821"),
+            block("New page", CONFLUENCE, resource="page", operation="create", space="DOCS"),
+            block("Comment", JIRA, resource="issueComment", operation="add"),
+        ),
+        "Task",
+    )
+    kept = lines_json(lines)
+
+    assert tuple(line_of(line) for line in kept) == lines
+    assert [line["system"] for line in kept] == ["Jira", "Jira", "Confluence", "Confluence", "Jira"]
+    assert kept[0] == {
+        "kind": "jira_new_ticket",
+        "system": "Jira",
+        "blocks": ["Propose"],
+        "asks_as": "writer",
+        "project": "SUP",
+        "issue_type": "Task",
+        "by": "name",
+        "sends": ["issuetype", "labels", "project", "summary"],
+        "maybe": ["description"],
+        "not_checked": ["Description, set while the run runs"],
+    }
+    assert lines_json(tuple(line_of(line) for line in kept)) == kept, "the same JSON again"
+
+
+def test_a_line_kept_in_a_shape_this_release_doesnt_know_is_refused():
+    for kept in ({"kind": "servicenow_incident", "system": "ServiceNow"}, {"system": "Jira"}, {}):
+        with pytest.raises(ValueError):
+            line_of(kept)

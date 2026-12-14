@@ -96,9 +96,10 @@ from platform_api.orchestration.deploy_approvals import DeployApprovals
 from platform_api.orchestration.people_store import People
 from platform_api.shared import TEAM_TIME_ZONE, Principal, Role, RunId, SeedPerson, UserId
 from tests.conftest import PostgresUrls
+from tests.held_connections import tracked
 from tests.support import FIXTURES, LOCAL_ENV
 from tests.test_block_errors import expression_stop, record_of, spike_cases, stop_of
-from tests.test_checks_before_deploy import REPO, FakePlaces
+from tests.test_checks_before_deploy import REPO, UNFIT, FakePlaces, unfit
 from tests.test_deploy_approvals import Channel
 from tests.test_drafted_layout import release_check
 from tests.test_drafted_workflows import (
@@ -1893,3 +1894,23 @@ def workflow_digest_of(document: dict[str, Any]) -> str:
     from platform_api.orchestration import workflow_digest
 
     return workflow_digest(document)
+
+
+async def test_deploy_to_live_on_a_fix_waits_while_a_write_doesn_t_fit(fix_lab: FixLab):
+    """ADR 0067, section 7: the fixed version's write gets a line, asked before the press takes
+    the fix's lock or a connection (#495)."""
+    await fix_lab.set_up_and_stop()
+    ready = await fix_lab.handed_in()
+    asked = unfit(fix_lab.places)
+
+    with tracked():
+        shown = await fix_lab.view(ready["fix_id"])
+        refused = await fix_lab.deploy(ready["fix_id"])
+
+    assert (shown["checks"][-1]["state"], shown["checks"][-1]["words"]) == (
+        "doesnt_fit",
+        UNFIT.words,
+    )
+    assert (shown["can_deploy"], shown["why_not_deploy"]) == (False, "Fix 1 check first")
+    assert (refused.status_code, refused.json()["detail"]) == (409, "Fix 1 check first")
+    assert asked.asked

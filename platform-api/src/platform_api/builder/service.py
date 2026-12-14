@@ -18,7 +18,13 @@ from platform_api.builder.cards import (
     plan_for_cards,
     tool_list,
 )
-from platform_api.builder.checks_before_deploy import Places, why_not_live
+from platform_api.builder.checks_before_deploy import (
+    NOTHING_READ,
+    Places,
+    WritesRead,
+    read_writes,
+    why_not_live,
+)
 from platform_api.builder.deploys import (
     AFTER_THE_MOVE,
     GOING,
@@ -249,6 +255,15 @@ _IN_N8N = (
 )
 """Read once the use case's row is locked. Locking it joined to its version would drop the row
 when a save waited on the lock had moved the current version on."""
+_MAY_GO_LIVE: Final = """
+    SELECT v.document FROM builder.use_case_versions v
+    JOIN builder.use_cases u ON u.use_case_id = v.use_case_id
+    WHERE v.use_case_id = %s AND NOT u.draft AND u.engine = 'own' AND v.document IS NOT NULL
+    AND (v.version = u.current_version OR v.version = ANY(%s))
+"""
+"""The versions a way to live other than Deploy to live may put live: the version in use, which
+Save schedule, Undo, Put back, Resume and Restore put live with at most its schedule changed, and
+any version a roll back names."""
 
 
 @dataclass(frozen=True)
@@ -522,9 +537,9 @@ class Relaid:
 class WayBack(Protocol):
     """Deploy to live again's answer (`redeploys.Redeploys`), as Put back names the way back."""
 
-    async def way_back(self, use_case_id: str) -> str | None:
+    async def way_back(self, use_case_id: str, writes: WritesRead) -> str | None:
         """The one next step for a workflow off for a system that moved, or None while there is
-        no answer."""
+        no answer. `writes` is what the caller read of the version's writes before its lock."""
         ...
 
 
@@ -841,6 +856,7 @@ class Builder:
                 watchlist,
                 simulations=self.simulations,
                 why_not_live=self.why_not_live,
+                writes_of=self.writes_of,
             )
         )
         """The moves off the shared run workflow, and Restore to n8n (ENGINE-PLAN 2.6, E10)."""
@@ -1057,6 +1073,7 @@ class Builder:
             lambda state, _template, _now: resume(state),
             principal.user_id,
             Recorded("resume", principal.user_id, via),
+            puts_live=True,
         )
         return await self._after(use_case_id, principal, moved)
 
@@ -1070,7 +1087,10 @@ class Builder:
             if await _an_own_draft(conn, use_case_id):
                 return NotDeployed()
         moved = await self._move(
-            use_case_id, lambda state, _template, _now: turn_on(state), principal.user_id
+            use_case_id,
+            lambda state, _template, _now: turn_on(state),
+            principal.user_id,
+            puts_live=True,
         )
         return await self._after(use_case_id, principal, moved)
 
@@ -1170,7 +1190,10 @@ class Builder:
         self, use_case_id: str, principal: Principal
     ) -> UseCaseView | TooLate | N8nNotReady | NotSafe | HeldBefore | None:
         moved = await self._move(
-            use_case_id, lambda state, _, now: restore(state, now), principal.user_id
+            use_case_id,
+            lambda state, _, now: restore(state, now),
+            principal.user_id,
+            puts_live=True,
         )
         match moved:
             case TooLate() | N8nNotReady() | NotSafe() | HeldBefore():
@@ -1241,14 +1264,33 @@ class Builder:
             tell_in_practice=tell.in_practice,
         )
 
-    async def why_not_live(self, document: Mapping[str, Any]) -> str | None:
+    async def why_not_live(self, document: Mapping[str, Any], *, writes: WritesRead) -> str | None:
         """Why a version can't go live as it is: the checks Deploy to live runs, for each other
-        way a version goes live here (walk 6, M1)."""
+        way a version goes live here (walk 6, M1). Each way holds the workflow's lock here, so
+        its writes are only looked up in `writes`, which it read before the lock
+        (`writes_before`, #495)."""
         if self._places is None:
             return None
         library = {c.card_id: c for c in await self._cards.list()}
         report = workflow_report(SetUp("n8n", document, library), await self.todays_rules())
-        return await why_not_live(self._places, document, report)
+        return await why_not_live(self._places, document, report, writes=writes)
+
+    async def writes_before(self, use_case_id: str, *versions: int) -> WritesRead:
+        """The writes of each version a way to live may put live, the version in use and any it
+        names, asked about before the way takes a connection or the workflow's lock (ADR 0067,
+        section 7, and #495). A draft, or a workflow not on its own n8n workflow, goes live only
+        through Deploy to live, so nothing is asked."""
+        if self._places is None:
+            return NOTHING_READ
+        async with self._db.connection("builder") as conn:
+            rows = await (
+                await conn.execute(_MAY_GO_LIVE, (use_case_id, list(versions)))
+            ).fetchall()
+        return await self.writes_of([row["document"] for row in rows])
+
+    async def writes_of(self, documents: Sequence[Mapping[str, Any]]) -> WritesRead:
+        """The writes of these versions, asked about now: only where no connection is held."""
+        return await read_writes(self._places, documents)
 
     async def list_versions(self, use_case_id: str) -> VersionList | None:
         async with self._db.connection("builder") as conn:
@@ -1325,7 +1367,9 @@ class Builder:
         in use, and Undo puts back the version before as it was, so neither drops a step an
         Approver approved (ADR 0058, point 4). The result is graded and written to n8n under the
         version compare before anything here: live when it is on, as a draft else. Each version
-        keeps what n8n holds of it, so what runs is what was checked."""
+        keeps what n8n holds of it, so what runs is what was checked. Its writes are asked about
+        before the lock (#495)."""
+        writes = await self.writes_before(use_case_id)
         async with self._db.transaction("builder") as uow:
             # A delete holds this lock alone, so it waits until the schedule is stored, and a
             # delete that came first is seen here. The row lock puts changes in turn.
@@ -1377,10 +1421,10 @@ class Builder:
                 elif decided.undid is not None:
                     if await counted(uow.conn, use_case_id, run_digest(target)) is None:
                         return NotApproved()
-                    if (refused := await self.why_not_live(target)) is not None:
+                    if (refused := await self.why_not_live(target, writes=writes)) is not None:
                         return HeldBefore(refused)
                 elif target != row["document"]:
-                    if (refused := await self.why_not_live(target)) is not None:
+                    if (refused := await self.why_not_live(target, writes=writes)) is not None:
                         return HeldBefore(refused)
                     assert self._n8n is not None
                     if (error_workflow := await self._n8n.error_workflow_id()) is None:
@@ -1502,6 +1546,7 @@ class Builder:
             use_case_id,
             principal,
             body,
+            version,
             back_to,
             lambda v: v.made is not None and v.made.back_to == version,
             lambda by: Made("rolled_back", by, body.via, version),
@@ -1512,6 +1557,7 @@ class Builder:
         use_case_id: str,
         principal: Principal,
         body: RepublishIn,
+        named: int,
         pick: Callable[
             [Sequence[Version], bool], tuple[Version, Held] | NoSuchVersion | NotApproved
         ],
@@ -1525,8 +1571,10 @@ class Builder:
         once done, it answers the same.
 
         A roll back puts back only a version that is deployed, whose record then makes it
-        deployed again."""
+        deployed again. The writes of the version it names are asked about before the lock
+        (#495)."""
         claimed: Claimed | None = None
+        writes = await self.writes_before(use_case_id, named)
         async with self._db.transaction("builder") as uow:
             await hold_workflow(uow.conn, use_case_id, alone=True)
             row = await (
@@ -1553,7 +1601,7 @@ class Builder:
             if not stale and held != current.held:
                 if await counted(uow.conn, use_case_id, run_digest(held.document)) is None:
                     return NotApproved()
-                if (refused := await self.why_not_live(held.document)) is not None:
+                if (refused := await self.why_not_live(held.document, writes=writes)) is not None:
                     return HeldBefore(refused)
                 live = is_on(state)
                 put = await self._put_in_use(use_case_id, row, current, source, held, live)
@@ -1592,6 +1640,7 @@ class Builder:
         done, it answers the same."""
         if self._n8n is None:
             return N8nNotReady(NOT_CONNECTED)
+        writes = await self.writes_before(use_case_id)
         async with self._db.transaction("builder") as uow:
             await hold_workflow(uow.conn, use_case_id, alone=True)
             row = await (
@@ -1603,7 +1652,9 @@ class Builder:
             if isinstance(state, Deleted):
                 return None
             if isinstance(state, ChangedOutside):
-                refused = await self._put_back(uow, use_case_id, row, state, principal.user_id, via)
+                refused = await self._put_back(
+                    uow, use_case_id, row, state, principal.user_id, via, writes
+                )
                 if refused is not None:
                     return refused
             elif not await _put_back_last(uow, use_case_id):
@@ -1618,6 +1669,7 @@ class Builder:
         state: ChangedOutside,
         by: UserId,
         via: Via,
+        writes: WritesRead,
     ) -> PutBackRefused | None:
         if row["deleted_in_n8n_at"] is not None:
             return DeletedInN8n()
@@ -1644,8 +1696,8 @@ class Builder:
         ):
             # Put back writes the same version, whose record names the old address or account,
             # so its runs would stop at their first call. Only Deploy to live records the new.
-            return HeldBefore(await self._after_moved(use_case_id, moved))
-        if (refused := await self.why_not_live(kept.document)) is not None:
+            return HeldBefore(await self._after_moved(use_case_id, moved, writes))
+        if (refused := await self.why_not_live(kept.document, writes=writes)) is not None:
             return HeldBefore(refused)
         after = went_live(state)
         live = is_on(after)
@@ -1681,11 +1733,12 @@ class Builder:
         await _record(uow, use_case_id, Recorded("put_back", by, via))
         return None
 
-    async def _after_moved(self, use_case_id: str, moved: Sequence[str]) -> str:
+    async def _after_moved(self, use_case_id: str, moved: Sequence[str], writes: WritesRead) -> str:
         """Why Put back can't, for a workflow off for a system that moved: what moved, then the
         step Deploy to live again's answer leaves (`WayBack`), so Put back never names a step
         that answer refuses, as Deploy to live again itself while a check refuses it."""
-        step = None if self._way_back is None else await self._way_back.way_back(use_case_id)
+        way_back = self._way_back
+        step = None if way_back is None else await way_back.way_back(use_case_id, writes)
         return what_moved(moved) if step is None else f"{what_moved(moved)} {step}"
 
     async def _write_approved(
@@ -1807,11 +1860,18 @@ class Builder:
         by: UserId,
         recorded: Recorded | None = None,
         deployed: DeployedVersion | None = None,
+        *,
+        puts_live: bool = False,
     ) -> Moved | N8nNotReady | NotSafe | HeldBefore | None:
         """An own workflow's n8n state follows the move before it is recorded: on is published
         with every trigger live, anything else is off. The lock is held across n8n's answer, so
         moves of one workflow never cross there either. With `deployed`, the version in use must
-        be that one, read under the same lock."""
+        be that one, read under the same lock.
+
+        A move that `puts_live` the version in use without a deploy, as Resume and Restore do,
+        asks about its writes before it takes the lock (#495). Any other move takes it off, or
+        puts live what Deploy to live checked, so it asks nothing and stays instant."""
+        writes = await self.writes_before(use_case_id) if puts_live else NOTHING_READ
         async with self._db.transaction("builder") as uow:
             await hold_workflow(uow.conn, use_case_id, alone=True)
             row = await (
@@ -1849,7 +1909,8 @@ class Builder:
                     and deployed is None
                     and is_on(after)
                     and not is_on(before)
-                    and (refused := await self.why_not_live(row["document"])) is not None
+                    and (refused := await self.why_not_live(row["document"], writes=writes))
+                    is not None
                 ):
                     # Deploy to live's own turn on ran them at its press.
                     return HeldBefore(refused)

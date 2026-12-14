@@ -20,9 +20,12 @@ from pydantic import Field
 
 from platform_api.builder.card_store import CardLibrary
 from platform_api.builder.checks_before_deploy import (
+    ASK_NOW,
     Check,
     Places,
+    Writes,
     checks_wait,
+    read_writes,
     version_checks,
 )
 from platform_api.builder.deploys import (
@@ -231,20 +234,24 @@ class PlannerDeploys:
             if layout is None:
                 return None
             held = await held_before(conn, use_case_id)
-        return await self._viewed(layout, None if held is None else held.words, viewer)
+        return await self._viewed(layout, None if held is None else held.words, viewer, ASK_NOW)
 
     async def press(
         self, use_case_id: str, person: Principal, drawn: str | None = None
     ) -> PlannerDeployView | Refused | NotFound:
         """Deploy to live, while the layout may go. Its parties are the person who set it up and
         the person who pressed. `drawn` is the digest of the version the page drew, which must be
-        the version it puts live: a draft in n8n changes its version in place."""
+        the version it puts live: a draft in n8n changes its version in place. Its writes are
+        asked about before the lock, and the checks inside only look them up (#495)."""
+        async with self._db.connection("builder") as conn:
+            before = await _layout(conn, use_case_id)
+        writes = await read_writes(self._places, [None if before is None else before.document])
         async with self._db.holding("builder", use_case_id) as uow:
             layout = await _layout(uow.conn, use_case_id)
             if layout is None:
                 return NotFound()
             held = await held_before(uow.conn, use_case_id)
-            view = await self._viewed(layout, None if held is None else held.words, person)
+            view = await self._viewed(layout, None if held is None else held.words, person, writes)
             if not view.can_deploy:
                 return Refused(view.why_not_deploy or DEPLOYING)
             if drawn is not None and drawn != workflow_digest(layout.document):
@@ -265,7 +272,7 @@ class PlannerDeploys:
         return found
 
     async def _viewed(
-        self, layout: Layout, held: str | None, viewer: Principal
+        self, layout: Layout, held: str | None, viewer: Principal, writes: Writes
     ) -> PlannerDeployView:
         latest = await self._deploys.latest(layout.use_case_id)
         going = await self._deploys.going(layout.use_case_id)
@@ -281,7 +288,7 @@ class PlannerDeploys:
             why_not = DEPLOYING
         checks: tuple[Check, ...] = ()
         if layout.draft and why_not is None and going is None:
-            checks = await self._checks(layout)
+            checks = await self._checks(layout, writes)
             why_not = checks_wait(checks)
         waiting = going if going is not None and going.state == "waiting" else None
         if latest is not None and _of_what_it_no_longer_is(latest, layout):
@@ -314,11 +321,11 @@ class PlannerDeploys:
             sent=viewer.user_id == going.pressed_by,
         )
 
-    async def _checks(self, layout: Layout) -> tuple[Check, ...]:
+    async def _checks(self, layout: Layout, writes: Writes) -> tuple[Check, ...]:
         """Checks before deploy (DG15), each place its agents read and each system n8n's own
-        blocks call, through the team's keys."""
+        blocks call, through the team's keys, and each write."""
         report = await _report(self._cards, self._rules, layout)
-        return await version_checks(self._places, layout.document, report)
+        return await version_checks(self._places, layout.document, report, writes=writes)
 
     async def _ask(self, layout: Layout, by: UserId) -> DeployAsk:
         report = await _explained(self._cards, self._rules, layout)

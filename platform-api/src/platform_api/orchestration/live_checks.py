@@ -125,6 +125,7 @@ class NotChecked:
 
 
 type LineResult = Fits | DoesntFit | KeyRefused | NoAnswer | NotChecked
+type Outcome = Literal["fits", "doesnt_fit", "key_refused", "no_answer", "not_checked"]
 type Stop = DoesntFit | KeyRefused | NoAnswer
 STOP_ORDER: Final = (DoesntFit, KeyRefused, NoAnswer)
 """Which result a stopped check gives first: what someone must change, then a key, then an
@@ -148,6 +149,59 @@ class LiveCheck:
                 if isinstance(result, kind):
                     return result
         return None
+
+
+def outcome_of(result: LineResult) -> Outcome:
+    match result:
+        case Fits():
+            return "fits"
+        case DoesntFit():
+            return "doesnt_fit"
+        case KeyRefused():
+            return "key_refused"
+        case NoAnswer():
+            return "no_answer"
+        case NotChecked():
+            return "not_checked"
+
+
+def said_before_deploy(line: WriteLine, result: LineResult) -> str:
+    """A line's result among the checks before deploy (ADR 0067, section 7). Doesn't fit, Key
+    refused and Not checked say what a run's line says. A line that fits says what fits, and No
+    answer says what it couldn't check, since no run is behind it."""
+    match result:
+        case Fits(not_checked=()):
+            return _fits(line)
+        case Fits(not_checked=parts):
+            return words.FITS_BUT.format(fits=_fits(line), parts=words.listed(parts))
+        case NoAnswer():
+            return words.CANT_CHECK.format(system=line.system, what=_what(line))
+        case DoesntFit(words=said) | KeyRefused(words=said) | NotChecked(words=said):
+            return said
+
+
+def _fits(line: WriteLine) -> str:
+    match line:
+        case JiraNewTicket():
+            return words.TICKETS_FIT.format(project=line.project)
+        case ConfluencePage():
+            return words.PAGE_FITS.format(page=line.page_id)
+        case ConfluenceSpace():
+            return words.SPACE_FOUND.format(space=line.space)
+        case NotCheckedLine():
+            return line.words
+
+
+def _what(line: WriteLine) -> str:
+    match line:
+        case JiraNewTicket():
+            return words.NEW_TICKETS.format(project=line.project)
+        case ConfluencePage():
+            return words.PAGE.format(page=line.page_id)
+        case ConfluenceSpace():
+            return words.NEW_PAGES.format(space=line.space)
+        case NotCheckedLine():
+            return line.system
 
 
 class CreateMetadata(Protocol):

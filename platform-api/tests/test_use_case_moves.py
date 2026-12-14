@@ -50,9 +50,10 @@ from platform_api.orchestration.watch_store import WatchFacts
 from platform_api.shared import N8nExecutionId, Principal, RunId, UseCaseId
 from tests.conftest import PostgresUrls
 from tests.fake_n8n import FakeN8n
+from tests.held_connections import tracked
 from tests.support import ALICE, BOB, CAROL, SPEC, TEAM_ZONE, schedule_owners_listed
 from tests.test_builder_lifecycle import Lab, ModelConnected
-from tests.test_checks_before_deploy import FakePlaces
+from tests.test_checks_before_deploy import UNFIT, FakePlaces, unfit
 from tests.test_drafted_workflows import HELD
 from tests.test_n8n_builder import BODY, ERROR_WORKFLOW, WRITES, as_linked, lab
 from tests.test_n8n_calls import DEPLOYED
@@ -266,6 +267,24 @@ async def test_the_move_runs_the_checks_deploy_to_live_runs_and_says_why_it_stay
     assert (await m.use_case(use_case_id))["engine"] != "own"
     view = await m.builder.get_use_case(use_case_id)
     assert view is not None and view.move_refused == gone
+
+
+async def test_the_move_waits_while_a_write_of_its_layout_doesn_t_fit(
+    lab: Lab, postgres: PostgresUrls
+):
+    """ADR 0067, section 7: the layout it would put live is asked about before the move takes
+    its lock or a connection (#495), and looked up under it."""
+    places = FakePlaces()
+    m = moving(lab, postgres.owner, places=places)
+    use_case_id = await m.shared()
+    asked = unfit(places)
+
+    with tracked():
+        moved = await m.moves.move(use_case_id)
+
+    assert moved == HeldBefore(UNFIT.words)
+    assert (await m.use_case(use_case_id))["engine"] != "own"
+    assert len(asked.asked) == 1
 
 
 async def test_safety_a_moved_workflow_asks_for_a_yes_before_its_write(m: Moving):

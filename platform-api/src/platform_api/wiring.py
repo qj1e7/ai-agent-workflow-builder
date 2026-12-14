@@ -61,7 +61,7 @@ from platform_api.builder.use_case_simulations import UseCaseSimulations
 from platform_api.builder.watchlist import OnN8n
 from platform_api.builder.workflow_report import TellReach
 from platform_api.db import Database
-from platform_api.key_places import KeyPlaces
+from platform_api.key_places import KeyPlaces, LiveWrites
 from platform_api.legacy_n8n_drain import LegacyN8nDrain
 from platform_api.monitoring import (
     ActivityLog,
@@ -929,7 +929,7 @@ def live_checks_for(
     """The live check (ADR 0067). It asks as the account that makes each write: the write
     connector's for our block, and Jira's System key now for n8n's Jira block, with the identity
     connection checks give that key. Confluence is asked with the platform's own Confluence key,
-    the only one it has. Nothing calls it yet."""
+    the only one it has. Checks before deploy call it (`LiveWrites`)."""
     writer_id = writer_identity(settings)
     practice_at = jira_address(settings) if settings.jira.practice else None
     key_identity = system_identity("jira", reads, writer_id, practice_at)
@@ -1079,6 +1079,9 @@ async def build(settings: Settings) -> Services:
             follow_redirects=False,
         ),
     )
+    # ADR 0067: one live check for checks before deploy and, in later steps, a run's start, the
+    # daily check and an Approver's yes.
+    live_checks = live_checks_for(settings, db, jira, jira_reads, confluence)
     places = KeyPlaces(
         jira_reads,
         confluence,
@@ -1087,6 +1090,7 @@ async def build(settings: Settings) -> Services:
         system_keys,
         systems.held,
         practice=None if simulation_client is None else simulation_client.practice_hosts,
+        writes=LiveWrites(live_checks, settings.jira.issue_type),
     )
     builder = Builder(
         db,
@@ -1207,6 +1211,7 @@ async def build(settings: Settings) -> Services:
         builder,
         systems,
         repository_ids=GitHubRepositoryIds(github),
+        writes=places,
     )
     drafted.serve_deploys(deploys)
     draft_tests = DraftTests(
@@ -1377,7 +1382,7 @@ async def build(settings: Settings) -> Services:
         deploys=deploys,
         planner_deploys=planner_deploys,
         redeploys=redeploys,
-        live_checks=live_checks_for(settings, db, jira, jira_reads, confluence),
+        live_checks=live_checks,
         copier=copier,
         cosmos=cosmos,
         waker=waker,

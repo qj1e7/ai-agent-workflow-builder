@@ -80,6 +80,7 @@ from platform_api.orchestration.teams import SUMMARY_LIMIT
 from platform_api.shared import TEAM_TIME_ZONE, ApprovalId, RunId
 from platform_api.wiring import BuilderTrials, BuilderTries
 from tests.conftest import PostgresUrls
+from tests.held_connections import tracked
 from tests.support import (
     BOB,
     PRESSES_AT_ONCE,
@@ -90,7 +91,7 @@ from tests.support import (
     pressed_at_once,
     stopped_before_it_was_kept,
 )
-from tests.test_checks_before_deploy import REPO, FakePlaces
+from tests.test_checks_before_deploy import REPO, UNFIT, FakePlaces, unfit
 from tests.test_deploy_approvals import Channel
 from tests.test_drafted_layout import ERROR_WORKFLOW, ZONE, checked, hacker_news
 from tests.test_drafted_simulations import READER_CARD, Cards, Driver, case, simulated
@@ -1845,3 +1846,24 @@ async def test_presses_at_the_same_moment_are_each_answered_and_make_one_request
     db = c.v.own.lab.h.db
     assert len(await deploy_requests(db, change["change_id"])) == 1
     assert await deploys_of(db, change["change_id"]) == 1
+
+
+async def test_deploy_to_live_on_a_change_waits_while_a_write_doesn_t_fit(v: Versions):
+    """ADR 0067, section 7: the changed version's write gets a line, asked before the press
+    takes the change's lock or a connection (#495)."""
+    places = FakePlaces()
+    c = lab_of(v, Sandbox(), places=places)
+    use_case_id, _ = await c.live()
+    change = await c.open(use_case_id)
+    c.edit(change, at_seven_thirty)
+    asked = unfit(places)
+
+    with tracked():
+        done = await c.done(change)
+        refused = await c.press(change)
+
+    assert (done["checks"][-1]["state"], done["checks"][-1]["words"]) == ("doesnt_fit", UNFIT.words)
+    assert (done["can_deploy"], done["why_not_deploy"]) == (False, "Fix 1 check first")
+    assert (refused.status_code, refused.json()["detail"]) == (409, "Fix 1 check first")
+    assert await c.deploys.of_subject(change["change_id"]) is None
+    assert asked.asked

@@ -43,7 +43,7 @@ from pydantic import Field, JsonValue, ValidationError
 
 from platform_api.builder.beside_deploys import NEWER_CAME_FIRST, NOT_TRIED, Beside, WentLive
 from platform_api.builder.changes import CHANGE_PREFIX, in_short_of
-from platform_api.builder.checks_before_deploy import Check, checks_wait
+from platform_api.builder.checks_before_deploy import ASK_NOW, Check, checks_wait
 from platform_api.builder.deploys import AFTER_THE_MOVE, NEXT, Deploy, Deploys, Pressing, Stop
 from platform_api.builder.drafted_settings import (
     PLACEHOLDER,
@@ -1472,7 +1472,8 @@ class Fixes:
         if ran is None or row.plan is None or row.document is None:
             return ()
         sources = self._sources(row, ran)
-        return await self._drafted.checks_of(row.document, row.plan, sources)
+        # Every caller reads them before it takes a connection or the fix's lock.
+        return await self._drafted.checks_of(row.document, row.plan, sources, ASK_NOW)
 
     async def _why_not_deploy(self, row: FixRow, checks: Sequence[Check]) -> str | None:
         state = fix_state(row, self._db.clock())

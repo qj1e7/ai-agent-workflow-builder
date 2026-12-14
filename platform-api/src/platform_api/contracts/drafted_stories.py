@@ -547,6 +547,28 @@ def drafted_fixtures() -> dict[str, WireModel]:
                 )
             ],
         ),
+        "builder/drafted.check-writes.json": _view(
+            "monday 09:00",
+            can_deploy=False,
+            why_not_deploy=fix_first(1),
+            checks=[
+                CheckView(
+                    state="doesnt_fit",
+                    words="Jira project MOCK now needs Component/s on new tickets.",
+                    system="Jira",
+                    system_id=None,
+                    setting=None,
+                ),
+                CheckView(
+                    state="not_checked",
+                    words="Not checked. This Jira is older than 8.4, so it can’t say what a new "
+                    "ticket needs.",
+                    system="Jira",
+                    system_id=None,
+                    setting=None,
+                ),
+            ],
+        ),
         "builder/place-choices.github_repo.json": PlaceChoicesOut(
             kind="github_repo",
             choices=[
