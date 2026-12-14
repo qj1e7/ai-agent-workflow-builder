@@ -732,7 +732,10 @@ class Read:
     ("read", "stop"),
     [
         (Fits(), None),
-        (DoesntFit(NEEDS, ("components",)), Stopping("doesnt_fit", NEEDS, ("components",))),
+        (
+            DoesntFit(NEEDS, ("components",)),
+            Stopping("doesnt_fit", NEEDS, ("components",), "Jira"),
+        ),
     ],
     ids=["fits", "doesnt_fit"],
 )

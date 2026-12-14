@@ -1,6 +1,7 @@
 """A scheduled run the live check stopped at its first call (ADR 0067, section 5): Jira project
 MOCK now needs Component/s on new tickets, so the run is recorded and stops before any block of
-the workflow runs, and it can be retried."""
+the workflow runs, and it can be retried. And Bob's yes on a run waiting at Ask an Approver, which
+the same change keeps from being taken (section 6)."""
 
 from datetime import UTC, datetime
 
@@ -21,6 +22,9 @@ from platform_api.monitoring.events import (
     RunCreatedData,
     RunFailed,
 )
+from platform_api.orchestration import live_check_words
+from platform_api.orchestration.approvals import Refusal
+from platform_api.orchestration.http import RefusalOut
 from platform_api.orchestration.live_check_run_start import StartChecked, Stopping
 from platform_api.orchestration.runs import Failure, FailureReason, Stage, run_failed
 from platform_api.shared import RunId, UserId
@@ -65,5 +69,15 @@ def live_check_events() -> Timeline:
     return tl
 
 
+YES_NOT_TAKEN = RefusalOut(
+    refusal=Refusal.LIVE_CHECK,
+    message=live_check_words.yes_not_taken("doesnt_fit", NEEDS, "Jira"),
+)
+"""The answer to Bob's Approve, 409: the yes wasn't taken and the request stays open."""
+
+
 def live_check_fixtures() -> dict[str, WireModel | list[WireModel]]:
-    return {"runs/live-check.json": list(live_check_events().events)}
+    return {
+        "runs/live-check.json": list(live_check_events().events),
+        "approvals/refusal.live_check.json": YES_NOT_TAKEN,
+    }
