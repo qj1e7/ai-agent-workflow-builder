@@ -6,7 +6,7 @@ from platform_api.app import create_app
 from tests.support import LOCAL_ENV, TestClient
 
 SIGNED_OUT = {"/healthz", "/healthz/ready", "/api/v1/dev/users"}
-SIGN_IN = [{"DevUser": []}, {"OidcBearer": []}]
+SIGN_IN = [{"DevUser": []}, {"OidcBearer": []}, {"ActAs": []}]
 
 
 @pytest.fixture(scope="module")
@@ -64,19 +64,17 @@ def admits_error_body(response: dict[str, Any]) -> bool:
     return body == ERROR_BODY or ERROR_BODY in body.get("anyOf", [])
 
 
-def test_every_signed_in_route_but_me_declares_the_403_for_someone_not_on_the_list(
+def test_every_signed_in_route_declares_the_403_for_someone_not_on_the_list_or_act_as(
     schema: dict[str, Any],
 ):
     missing = [
         f"{method.upper()} {path}"
         for path, method, op in operations(schema)
-        if op.get("security")
-        and path != "/api/v1/me"
-        and not admits_error_body(op["responses"].get("403", {}))
+        if op.get("security") and not admits_error_body(op["responses"].get("403", {}))
     ]
     assert missing == []
-    me = schema["paths"]["/api/v1/me"]["get"]["responses"]
-    assert "403" not in me
+    me = schema["paths"]["/api/v1/me"]["get"]["responses"]["403"]["description"]
+    assert me.startswith("Act as was refused"), "me answers someone not on the list with 200"
 
 
 def test_a_signed_in_route_answers_401_without_the_header():

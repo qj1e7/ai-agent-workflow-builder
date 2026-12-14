@@ -360,6 +360,7 @@ PARSERS: dict[str, TypeAdapter[Any]] = {
     "settings/approval.on.in.json": TypeAdapter(ApprovalSwitchIn),
     "settings/history.approval.json": TypeAdapter(SettingsHistoryOut),
     "settings/me.approval_off.json": TypeAdapter(Me),
+    "settings/me.acting.json": TypeAdapter(Me),
     "settings/team-defaults.alice.json": TypeAdapter(TeamDefaultsOut),
     "settings/team-defaults.bob.json": TypeAdapter(TeamDefaultsOut),
     "settings/team-default.in.json": TypeAdapter(TeamDefaultIn),

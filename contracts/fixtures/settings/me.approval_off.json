@@ -12,5 +12,7 @@
     "by": "bob",
     "by_name": "Bob",
     "at": "2026-12-03T02:12:00Z"
-  }
+  },
+  "real_person": null,
+  "can_act_as": false
 }

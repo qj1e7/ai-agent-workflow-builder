@@ -1,6 +1,6 @@
 from datetime import UTC, datetime
 
-from platform_api.auth import ApprovalSwitchChange, Me
+from platform_api.auth import ApprovalSwitchChange, Me, RealPerson
 from platform_api.builder.drafted_settings import ANY_APPROVER, TWO_APPROVERS
 from platform_api.builder.team_defaults_http import (
     ASKED as ASKED_EACH_TIME,
@@ -429,6 +429,13 @@ def settings_fixtures() -> dict[str, WireModel]:
             display=ALICE.display,
             roles=[Role.OPERATOR, Role.APPROVER],
             approval_off=ApprovalSwitchChange(by=BOB.user_id, by_name=BOB.display, at=APPROVAL_OFF),
+        ),
+        "settings/me.acting.json": Me(
+            id=CAROL.user_id,
+            display=CAROL.display,
+            roles=[Role.OPERATOR],
+            real_person=RealPerson(id=ALICE.user_id, display=ALICE.display),
+            can_act_as=True,
         ),
         "settings/connections.json": connections_view(),
         "settings/connection.checked.json": connections_view().connections[0],

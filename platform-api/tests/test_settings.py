@@ -378,6 +378,54 @@ def test_fix_it_for_me_stays_off_unless_its_setting_is_on():
         settings_from_env({**LOCAL_ENV, "FIX_MODEL": "yes"})
 
 
+AZURE_TEST_PORTAL = "https://portal.grayforest-1e5c8193.eastasia.azurecontainerapps.io"
+OIDC = {**LOCAL_ENV, "AUTH_MODE": "oidc", "OIDC_ISSUER": "https://idp.test", "OIDC_AUDIENCE": "a"}
+
+
+@pytest.mark.parametrize("raw", [None, "", "  ", "off", "OFF"])
+def test_act_as_is_off_unless_its_setting_is_on(raw: str | None):
+    env = {} if raw is None else {"ACT_AS": raw}
+    assert settings_from_env({**LOCAL_ENV, **env}).act_as is False
+
+
+@pytest.mark.parametrize(
+    "env",
+    [
+        pytest.param(LOCAL_ENV, id="dev on localhost"),
+        pytest.param({**LOCAL_ENV, "PUBLIC_BASE_URL": "http://127.0.0.1:8080"}, id="127.0.0.1"),
+        pytest.param({**OIDC, "PUBLIC_BASE_URL": "http://localhost:8080"}, id="oidc locally"),
+        pytest.param({**OIDC, "PUBLIC_BASE_URL": AZURE_TEST_PORTAL}, id="the Azure test portal"),
+        pytest.param({**OIDC, "PUBLIC_BASE_URL": AZURE_TEST_PORTAL + "/"}, id="with a slash"),
+    ],
+)
+def test_act_as_turns_on_where_the_portal_is_a_test_environment(env: dict[str, str]):
+    assert settings_from_env({**env, "ACT_AS": "on"}).act_as is True
+
+
+@pytest.mark.parametrize(
+    "url",
+    [
+        pytest.param("https://portal.example.test", id="another portal"),
+        pytest.param(
+            "https://platform-api.grayforest-1e5c8193.eastasia.azurecontainerapps.io",
+            id="the API's host, not the Portal's",
+        ),
+        pytest.param(AZURE_TEST_PORTAL.replace("grayforest", "greenfield"), id="a new environment"),
+        pytest.param(AZURE_TEST_PORTAL + ".evil.test", id="a longer host"),
+        pytest.param("https://evil.test/portal.grayforest-1e5c8193", id="the host in the path"),
+    ],
+)
+def test_act_as_on_refuses_to_start_where_the_portal_is_no_test_environment(url: str):
+    with pytest.raises(ConfigError, match="ACT_AS=on only works"):
+        settings_from_env({**OIDC, "PUBLIC_BASE_URL": url, "ACT_AS": "on"})
+
+
+@pytest.mark.parametrize("raw", ["yes", "true", "1", "on please"])
+def test_act_as_takes_only_on_or_off(raw: str):
+    with pytest.raises(ConfigError, match="ACT_AS takes on or off"):
+        settings_from_env({**LOCAL_ENV, "ACT_AS": raw})
+
+
 def test_the_model_writes_and_explains_cases_only_when_its_setting_is_on():
     env = {
         **LOCAL_ENV,

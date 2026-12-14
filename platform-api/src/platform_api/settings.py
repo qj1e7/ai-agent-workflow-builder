@@ -257,6 +257,9 @@ class Settings:
     """EXECUTIONS_DATA_MAX_AGE, in hours, as n8n reads it: how long n8n keeps an execution, and
     so how long the platform keeps its copy of an ended test run's execution it deleted in n8n
     (ADR 0061, amended 6 Dec 2026, B1). n8n's own default, 336, when unset."""
+    act_as: bool = False
+    """ACT_AS. On, an Admin may act as anyone on the People list (ADR 0069, section 5). It turns
+    on only where PUBLIC_BASE_URL's host is in ACT_AS_HOSTS."""
     platform_services: tuple[str, ...] = ()
     """PLATFORM_SERVICES, the names of the stack's other services that no setting names, such
     as the Portal and Langfuse's stores, so the platform's own addresses hold them too (DG-NET).
@@ -427,6 +430,33 @@ def practice_systems_from_env(env: Mapping[str, str]) -> bool:
             return False
         case other:
             raise ConfigError(f"PRACTICE_SYSTEMS takes on or off, not {other!r}.")
+
+
+ACT_AS_HOSTS: Final = frozenset(
+    {"localhost", "127.0.0.1", "portal.grayforest-1e5c8193.eastasia.azurecontainerapps.io"}
+)
+"""The hosts of PUBLIC_BASE_URL, the Portal's address, where ACT_AS may be on: this machine and
+the Azure test environment's Portal. A deploy can't add one, since each Container Apps
+environment gets its own host and a new one, production included, must never get Act as by its
+settings alone. Adding a host is a change in code on purpose (ADR 0069, section 5)."""
+
+
+def act_as_from_env(env: Mapping[str, str], public_base_url: str) -> bool:
+    """Off unless ACT_AS is on, and on only on a test environment's host, never by its name."""
+    match env.get("ACT_AS", "").strip().lower() or "off":
+        case "off":
+            return False
+        case "on":
+            host = urlsplit(public_base_url).hostname
+            if host not in ACT_AS_HOSTS:
+                raise ConfigError(
+                    "ACT_AS=on only works where the host of PUBLIC_BASE_URL is a test "
+                    f"environment, one of {', '.join(sorted(ACT_AS_HOSTS))}, not {host!r}. Adding "
+                    "a host is a change in code (ADR 0069, section 5)."
+                )
+            return True
+        case other:
+            raise ConfigError(f"ACT_AS takes on or off, not {other!r}.")
 
 
 def watchlist_jira_project_from_env(env: Mapping[str, str]) -> str:
@@ -709,6 +739,7 @@ def settings_from_env(env: Mapping[str, str]) -> Settings:
         platform_services=platform_services_from_env(env),
         private_system_hosts=private_system_hosts_from_env(env),
         n8n_execution_age=n8n_execution_age_from_env(env),
+        act_as=act_as_from_env(env, public_base_url),
     )
 
 

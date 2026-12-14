@@ -116,6 +116,10 @@ def create_app(env: Mapping[str, str] | None = None) -> FastAPI:
     settings = settings_from_env(os.environ if env is None else env)
     if (editor_off := sandbox_editor_off_warning(settings)) is not None:
         logging.getLogger("platform_api").warning(editor_off)
+    if settings.act_as:
+        logging.getLogger("platform_api").warning(
+            "ACT_AS is on: an Admin may act as anyone on the People list (ADR 0069, section 5)."
+        )
     app = FastAPI(
         title="AI workflow builder platform API",
         version="0.1.0",

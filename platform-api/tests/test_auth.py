@@ -170,6 +170,8 @@ def test_dev_mode_rejects_missing_or_unknown_user(headers: dict[str, str]):
                 "n8n_access": False,
                 "time_zone": "Asia/Singapore",
                 "approval_off": None,
+                "real_person": None,
+                "can_act_as": False,
             },
         ),
         (
@@ -182,6 +184,8 @@ def test_dev_mode_rejects_missing_or_unknown_user(headers: dict[str, str]):
                 "n8n_access": False,
                 "time_zone": "Asia/Singapore",
                 "approval_off": None,
+                "real_person": None,
+                "can_act_as": False,
             },
         ),
     ],

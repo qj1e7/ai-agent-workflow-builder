@@ -312,13 +312,17 @@ async def _answer(
     description="Your own account in the n8n where people edit, and the link to set its password "
     "while you have not used it. Where a sandbox n8n is linked, that is the sandbox n8n, and "
     "asking makes your account there when you have none (ADR 0058, decision 3). Where none is, "
-    "editing in n8n is not available, and why_not says so (decision 6).",
+    "editing in n8n is not available, and why_not says so (decision 6). While an Admin acts as "
+    "someone, it is still the Admin's own account, since n8n's editor has its own sign-in (ADR "
+    "0069, section 5).",
     responses=SIGNED_IN,
 )
 async def my_n8n(
     principal: CurrentPrincipal, editing: Annotated[SandboxStaff, Depends(current_n8n_editing)]
 ) -> JSONResponse:
-    mine = await editing.mine(principal.user_id)
+    # n8n's editor has its own sign-in, which stays the real person's under Act as (ADR 0069).
+    me = (principal.real or principal).user_id
+    mine = await editing.mine(me)
     body = MyN8nOut(
         access=mine.access,
         account=mine.account,
@@ -326,7 +330,7 @@ async def my_n8n(
         can_open=mine.can_open,
         why_not=mine.why_not,
         editor_url=mine.editor_url,
-        login=await editing.login_of(principal.user_id),
+        login=await editing.login_of(me),
     )
     return JSONResponse(body.model_dump(mode="json"), headers={"Cache-Control": "no-store"})
 
@@ -336,7 +340,8 @@ async def list_people(
     principal: CurrentPrincipal, people: CurrentPeople, staff: CurrentStaff
 ) -> PeopleOut:
     rows = await people.list_people()
-    accounts = await _accounts(staff, principal.user_id)
+    # The viewer's row waits as long as their own n8n line, which is the real person's.
+    accounts = await _accounts(staff, (principal.real or principal).user_id)
     return PeopleOut(people=[person_out(row, accounts.get(row.person.id, "none")) for row in rows])
 
 
