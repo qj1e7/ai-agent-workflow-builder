@@ -1,3 +1,4 @@
+import logging
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass, replace
 from datetime import datetime
@@ -23,6 +24,8 @@ from platform_api.shared import (
     may_change_settings,
 )
 from platform_api.wire import Responses, WireModel, error_response
+
+log = logging.getLogger(__name__)
 
 LOCAL_HOSTS = frozenset({"localhost", "127.0.0.1"})
 # Entra's issuers that serve every tenant at once. A user name is only unique within one tenant.
@@ -348,7 +351,31 @@ async def current_sign_in(
     chosen = sent[0]
     if person is not None and chosen == person.user_id:
         return SignedIn(identity, person)
-    return SignedIn(identity, await _acting_as(request, directory, person, chosen))
+    acting = await _acting_as(request, directory, person, chosen)
+    _log_an_acted_change(request, acting)
+    return SignedIn(identity, acting)
+
+
+CHANGES: frozenset[str] = frozenset({"POST", "PUT", "PATCH", "DELETE"})
+"""The methods that change something, so an acted request of one is logged."""
+
+
+def _log_an_acted_change(request: Request, acting: Principal) -> None:
+    """One line for each request that changes something while an Admin acts as someone (ADR
+    0069, section 5; AGENTS.md: log who was really acting). It names the two people's ids, the
+    method and the route's path as the code declares it, never the body, the query or the ids
+    in the address."""
+    if request.method not in CHANGES or acting.real is None:
+        return
+    route = request.scope.get("route")
+    path = getattr(route, "path", None)
+    log.info(
+        "Act as: %s, acting as %s, sent %s %s",
+        acting.real.user_id,
+        acting.user_id,
+        request.method,
+        path if isinstance(path, str) else "an unknown route",
+    )
 
 
 CurrentSignIn = Annotated[SignedIn, Depends(current_sign_in)]
