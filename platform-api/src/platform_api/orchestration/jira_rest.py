@@ -18,12 +18,21 @@ import httpx
 
 from platform_api.jira_format import from_adf, from_wiki, json_list, json_object, to_adf, to_wiki
 from platform_api.orchestration.jira import (
+    CreateMeta,
+    CreateMetaResult,
     IssueSearch,
     JiraFlavor,
     JiraIssue,
     JiraProject,
     JiraRefused,
     JiraUnavailable,
+    MetaField,
+    MetaForbidden,
+    MetaGone,
+    MetaIssueType,
+    MetaNoAnswer,
+    MetaNotOffered,
+    MetaRefused,
     NewIssue,
     SearchResult,
     TicketStatus,
@@ -45,6 +54,16 @@ FIELDS: Final = (
 )
 KEYS_PER_SEARCH: Final = 50
 _RETRY_STATUSES: Final = frozenset({429, 500, 502, 503, 504})
+META_CALL_SECONDS: Final = 3.0
+"""The longest one create metadata call may take (ADR 0067). The live check gives up after it."""
+META_PAGE_SIZE: Final = 50
+"""Jira's default page on both flavors, so every Jira takes it."""
+META_MAX_PAGES: Final = 20
+"""A Jira still paging after this many pages answers nothing the check can read."""
+OLDEST_CREATEMETA: Final = (8, 4)
+"""Data Center's create metadata for one issue type came in Jira 8.4."""
+_META_LISTS: Final = ("issueTypes", "fields", "values", "results")
+"""Where a createmeta page holds its items: Cloud's issueTypes and fields, Data Center's values."""
 
 
 @dataclass(frozen=True)
@@ -142,6 +161,39 @@ def _messages(response: httpx.Response) -> str:
     parts = [str(message) for message in json_list(body.get("errorMessages")) if message]
     parts.extend(f"{name}: {text}" for name, text in json_object(body.get("errors")).items())
     return _one_line("; ".join(parts), 300)
+
+
+def _meta_issue_type(raw: object) -> MetaIssueType | None:
+    item = json_object(raw)
+    id_, name = item.get("id"), item.get("name")
+    if isinstance(id_, int) and not isinstance(id_, bool):
+        id_ = str(id_)
+    if not isinstance(id_, str) or not id_ or not isinstance(name, str):
+        return None
+    return MetaIssueType(id_, name)
+
+
+def _text(value: object) -> str | None:
+    return value if isinstance(value, str) and value else None
+
+
+def _meta_field(raw: object) -> MetaField | None:
+    item = json_object(raw)
+    field_id = _text(item.get("fieldId")) or _text(item.get("key"))
+    if field_id is None:
+        return None
+    schema = json_object(item.get("schema"))
+    operations = json_list(item.get("operations"))
+    return MetaField(
+        field_id=field_id,
+        name=_text(item.get("name")) or field_id,
+        required=item.get("required") is True,
+        has_default=item.get("hasDefaultValue") is True,
+        operations=tuple(op for op in operations if isinstance(op, str)),
+        schema_type=_text(schema.get("type")),
+        system=_text(schema.get("system")),
+        custom=_text(schema.get("custom")),
+    )
 
 
 def _wait(response: httpx.Response | None) -> float:
@@ -270,6 +322,108 @@ class JiraRestAdapter:
         if response.status_code == 200 and self._account(_body(response)) is not None:
             return "working"
         return "not_answering"
+
+    async def create_metadata(
+        self,
+        project: str,
+        issue_type: str,
+        *,
+        by: Literal["name", "id"] = "name",
+        timeout: float = META_CALL_SECONDS,
+    ) -> CreateMetaResult:
+        """What Jira's create screen asks of a new ticket of this issue type in this project, for
+        the live check (ADR 0067). It reads the project's issue types and that issue type's
+        fields, every page. Its calls are its own: one try each, no wait for Retry-After, and at
+        most `timeout` seconds each. It never raises, and it keeps none of Jira's words."""
+        base = f"/issue/createmeta/{quote(project, safe='')}/issuetypes"
+        listed = await self._meta_pages(base, timeout)
+        if isinstance(listed, MetaGone) and listed.status == 404 and self.flavor == "datacenter":
+            return await self._older_than_createmeta(timeout) or listed
+        if not isinstance(listed, list):
+            return listed
+        types = tuple(t for raw in listed if (t := _meta_issue_type(raw)) is not None)
+        wanted = next((t for t in types if (t.name if by == "name" else t.id) == issue_type), None)
+        if wanted is None:
+            return CreateMeta(types, None, ())
+        fields = await self._meta_pages(f"{base}/{quote(wanted.id, safe='')}", timeout)
+        if not isinstance(fields, list):
+            return fields
+        return CreateMeta(
+            types, wanted, tuple(f for raw in fields if (f := _meta_field(raw)) is not None)
+        )
+
+    async def _meta_call(
+        self, path: str, params: Mapping[str, int], timeout: float
+    ) -> Mapping[str, object] | MetaRefused | MetaForbidden | MetaGone | MetaNoAnswer:
+        try:
+            async with asyncio.timeout(timeout):
+                response = await self._client.get(
+                    f"{self._api}{path}",
+                    params=params,
+                    headers={"Authorization": self._auth.header, "Accept": "application/json"},
+                    follow_redirects=False,
+                    timeout=timeout,
+                )
+        except TimeoutError, httpx.TimeoutException:
+            return MetaNoAnswer("timeout")
+        except httpx.HTTPError, httpx.InvalidURL:
+            return MetaNoAnswer("unreachable")
+        status = response.status_code
+        if status == 200:
+            try:
+                body: object = response.json()
+            except ValueError:
+                return MetaNoAnswer("unreadable", status)
+            answer = json_object(body)
+            return answer if isinstance(body, dict) else MetaNoAnswer("unreadable", status)
+        if status == 401:
+            return MetaRefused()
+        if status == 403:
+            return MetaForbidden()
+        if status in {400, 404, 410}:
+            return MetaGone(status)
+        if status == 429:
+            return MetaNoAnswer("busy", status)
+        if status >= 500:
+            return MetaNoAnswer("down", status)
+        return MetaNoAnswer("unreadable", status)
+
+    async def _meta_pages(
+        self, path: str, timeout: float
+    ) -> list[object] | MetaRefused | MetaForbidden | MetaGone | MetaNoAnswer:
+        """Every item of a paged createmeta answer. Cloud pages by total, Data Center by isLast."""
+        items: list[object] = []
+        for _ in range(META_MAX_PAGES):
+            page = await self._meta_call(
+                path, {"startAt": len(items), "maxResults": META_PAGE_SIZE}, timeout
+            )
+            if not isinstance(page, Mapping):
+                return page
+            listed = [k for k in _META_LISTS if isinstance(page.get(k), list)]
+            chunk = json_list(page[listed[0]]) if listed else None
+            if chunk is None:
+                return MetaNoAnswer("unreadable", 200)
+            items.extend(chunk)
+            total = page.get("total")
+            last = page.get("isLast", page.get("last"))
+            if not chunk or last is True or (isinstance(total, int) and len(items) >= total):
+                return items
+            if last is None and not isinstance(total, int) and len(chunk) < META_PAGE_SIZE:
+                return items
+        return MetaNoAnswer("unreadable", 200)
+
+    async def _older_than_createmeta(self, timeout: float) -> MetaNotOffered | None:
+        """A Data Center Jira older than 8.4, whose answer to the createmeta call is 404."""
+        info = await self._meta_call("/serverInfo", {}, timeout)
+        if not isinstance(info, Mapping):
+            return None
+        numbers = [n for n in json_list(info.get("versionNumbers")) if isinstance(n, int)]
+        version = info.get("version")
+        if len(numbers) >= 2 and tuple(numbers[:2]) < OLDEST_CREATEMETA:
+            return MetaNotOffered(
+                version if isinstance(version, str) else ".".join(map(str, numbers))
+            )
+        return None
 
     async def whoami(self) -> str:
         """The platform's own Jira account, from Jira's /myself. Asked once."""

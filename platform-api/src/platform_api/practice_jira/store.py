@@ -10,6 +10,7 @@ from datetime import datetime
 from typing import Any
 
 from platform_api.db import Connection, Database
+from platform_api.practice_jira.createmeta import Flavor, items, sample
 from platform_api.shared import TicketStatus
 
 PRACTICE_EMAIL = "practice@platform.invalid"
@@ -115,6 +116,18 @@ class PracticeJira:
         self.calls: deque[str] = deque(maxlen=200)
         """The latest signed-in REST calls, as "GET /rest/api/2/search", so a test can see what
         was asked. Bounded, because the practice Jira may be reached from outside."""
+        self.server_version: str | None = None
+        """For tests: the Data Center version /serverInfo answers instead of the sample's. Below
+        8.4 the create metadata calls are missing, as on an older Jira (ADR 0067)."""
+        self.createmeta_page_limit: int | None = None
+        """For tests: the most items a create metadata page holds, whatever was asked, as a real
+        Jira may send fewer than asked."""
+        self._screens: dict[tuple[str, str], dict[str, dict[str, bool] | None]] = {}
+        """Changes to the samples' create screens, by project and issue type name: a field made
+        required, or None for a field taken off the screen. In memory, like fail_next."""
+        self._dropped: dict[str, set[str]] = {}
+        self.dropped_projects: set[str] = set()
+        """Projects a test took away. Every other project whose key Jira would allow exists."""
 
     def fail_next(self, status: int, times: int = 1, retry_after: int | None = None) -> None:
         """Answers the next calls with this status, as a busy or broken Jira would. For tests."""
@@ -122,6 +135,62 @@ class PracticeJira:
 
     def take_failure(self) -> Failure | None:
         return self._failures.pop(0) if self._failures else None
+
+    def require_field(
+        self, project: str, issue_type: str, field: str, default: bool = False
+    ) -> None:
+        """Puts a field on the project's create screen for the issue type and makes it required,
+        as a Jira admin may. With a default, Jira fills it when a create leaves it out. For tests
+        and the dev route (ADR 0067)."""
+        changes = self._screens.setdefault((project, issue_type), {})
+        changes[field] = {"required": True, "hasDefaultValue": default}
+
+    def off_screen(self, project: str, issue_type: str, field: str) -> None:
+        """Takes a field off the project's create screen for the issue type."""
+        self._screens.setdefault((project, issue_type), {})[field] = None
+
+    def drop_issue_type(self, project: str, name: str) -> None:
+        """Takes an issue type out of the project's list, as a changed issue type scheme does."""
+        self._dropped.setdefault(project, set()).add(name)
+
+    def drop_project(self, project: str) -> None:
+        """Takes a project away, as an admin who deletes or archives it does."""
+        self.dropped_projects.add(project)
+
+    def reset_fields(self) -> None:
+        """Every project, its issue types and its create screens as the samples have them."""
+        self._screens.clear()
+        self._dropped.clear()
+        self.dropped_projects.clear()
+
+    def issue_types(self, flavor: Flavor, project: str) -> list[dict[str, Any]]:
+        """The issue types the platform's account may create in the project."""
+        dropped = self._dropped.get(project, set())
+        listed = items(sample(flavor).issue_types.body)
+        return [t for t in listed if t.get("name") not in dropped]
+
+    def fields(
+        self, flavor: Flavor, project: str, issue_type: Mapping[str, Any]
+    ) -> list[dict[str, Any]]:
+        """The project's create screen for the issue type, with the changes a test made."""
+        listed = items(sample(flavor).fields_of(issue_type).body)
+        changes = self._screens.get((project, str(issue_type.get("name"))), {})
+        screen: list[dict[str, Any]] = []
+        for field in listed:
+            change = changes.get(field.get("fieldId", ""), {})
+            if change is not None:
+                screen.append({**field, **change})
+        known = {field.get("fieldId") for field in listed}
+        keyed = any("key" in field for field in listed)
+        for field_id, change in changes.items():
+            if field_id not in known and change is not None:
+                added: dict[str, Any] = {"fieldId": field_id, "name": field_id, **change}
+                screen.append(
+                    added
+                    | ({"key": field_id} if keyed else {})
+                    | {"operations": ["set"], "schema": {"type": "any"}}
+                )
+        return screen
 
     def now(self) -> datetime:
         return self._db.clock()
