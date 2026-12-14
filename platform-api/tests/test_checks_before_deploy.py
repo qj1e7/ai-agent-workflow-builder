@@ -156,6 +156,7 @@ class FakeWrites:
 
 
 UNFIT = WriteReading("doesnt_fit", "Jira project MOCK now needs Components on new tickets.", "Jira")
+FIT = WriteReading("fits", "New tickets in Jira project MOCK fit", "Jira")
 
 
 @dataclass
@@ -172,6 +173,11 @@ class EveryVersionWrites:
         self, lines: Sequence[LiveLine], *, fresh: bool = False
     ) -> Sequence[WriteReading]:
         return [self.reading for _ in lines]
+
+
+def fitting(places: FakePlaces) -> None:
+    """Every write of every version fits."""
+    places.writes = EveryVersionWrites(FIT)
 
 
 def unfit(places: FakePlaces) -> AskedFree:

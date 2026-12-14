@@ -2704,11 +2704,16 @@ class DraftedWorkflows:
             # Deploy to live again asks an Approver again, under the same rules.
             lived = "draft"
         editing = lived == "draft" and kept.in_n8n is None
+        # A press goes live from two more states: one waiting for an Approver once approval is
+        # off, which withdraws the request (`ends_at_a_press`), and one whose step gave up. Each
+        # runs the checks a draft's press runs, so no press puts a version live unchecked.
+        goes_at_once = lived == "waiting" and off and kept.in_n8n is None
+        stuck = mine is not None and mine.gave_up and kept.in_n8n is None
         checks = (
             await version_checks(
                 self._places, newest.document, report, checked.settings, writes=writes
             )
-            if editing
+            if editing or goes_at_once or stuck
             else ()
         )
         wanted = any(asks_for_approval(r.words) for r in kept.revisions if r.made_by != "answer")
@@ -2760,10 +2765,8 @@ class DraftedWorkflows:
                 to_try_again,
             )
         )
-        stuck = mine is not None and mine.gave_up and kept.in_n8n is None
-        deployable = stuck or (
-            (editing or (lived == "waiting" and off and kept.in_n8n is None)) and why is None
-        )
+        stuck_waits = checks_wait(checks) if stuck else None
+        deployable = (stuck and stuck_waits is None) or ((editing or goes_at_once) and why is None)
         return base.model_copy(
             update={
                 "state": lived,
@@ -2793,8 +2796,10 @@ class DraftedWorkflows:
                 and Role.OPERATOR in viewer.roles,
                 "why_not_deploy": None
                 if deployable
+                else stuck_waits
+                if stuck
                 else why
-                if lived == "draft"
+                if lived == "draft" or goes_at_once
                 else await self._waiting(request, kept, mine, viewer)
                 if lived == "waiting"
                 else _not_now(lived),

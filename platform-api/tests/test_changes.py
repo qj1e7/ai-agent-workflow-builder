@@ -91,7 +91,7 @@ from tests.support import (
     pressed_at_once,
     stopped_before_it_was_kept,
 )
-from tests.test_checks_before_deploy import REPO, UNFIT, FakePlaces, unfit
+from tests.test_checks_before_deploy import REPO, UNFIT, FakePlaces, fitting, unfit
 from tests.test_deploy_approvals import Channel
 from tests.test_drafted_layout import ERROR_WORKFLOW, ZONE, checked, hacker_news
 from tests.test_drafted_simulations import READER_CARD, Cards, Driver, case, simulated
@@ -1867,3 +1867,33 @@ async def test_deploy_to_live_on_a_change_waits_while_a_write_doesn_t_fit(v: Ver
     assert (refused.status_code, refused.json()["detail"]) == (409, "Fix 1 check first")
     assert await c.deploys.of_subject(change["change_id"]) is None
     assert asked.asked
+
+
+async def test_a_press_with_approval_off_while_a_change_waits_runs_its_write_lines(v: Versions):
+    """A press that replaces the Approver's yes withdraws the request and goes (`ends_at_a_press`),
+    so it runs the checks a first press runs. Here a field became required while the request
+    waited, and the press waits with the line that names it."""
+    places = FakePlaces()
+    c = lab_of(v, Sandbox(), places=places)
+    fitting(places)
+    _, _, sent = await c.sent()
+    asked = unfit(places)
+    await c.switch.turn_off(BOB, confirmed=True)
+
+    with tracked():
+        shown = await c.change(sent["change_id"])
+        refused = await c.press(sent)
+
+    assert (shown["checks"][-1]["state"], shown["checks"][-1]["words"]) == (
+        "doesnt_fit",
+        UNFIT.words,
+    )
+    assert (shown["state"], shown["can_deploy"], shown["why_not_deploy"]) == (
+        "sent",
+        False,
+        "Fix 1 check first",
+    )
+    assert (refused.status_code, refused.json()["detail"]) == (409, "Fix 1 check first")
+    assert (await c.deploy_of(sent["change_id"])).state == "waiting", "the request stays"
+    assert asked.asked
+

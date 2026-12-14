@@ -287,7 +287,10 @@ class PlannerDeploys:
         elif going is not None and going.state != "waiting" and not going.gave_up:
             why_not = DEPLOYING
         checks: tuple[Check, ...] = ()
-        if layout.draft and why_not is None and going is None:
+        # Whatever is left goes at a press: nothing on its way, one waiting for an Approver once
+        # approval is off, which the press withdraws (`ends_at_a_press`), or one that gave up,
+        # which it tries again. So each runs the checks.
+        if layout.draft and why_not is None:
             checks = await self._checks(layout, writes)
             why_not = checks_wait(checks)
         waiting = going if going is not None and going.state == "waiting" else None
