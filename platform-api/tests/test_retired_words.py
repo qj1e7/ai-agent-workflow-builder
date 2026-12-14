@@ -49,9 +49,15 @@ LEGACY = "legacy_words.py"
 back (ADR 0066 changes what is written, never what is already saved). Nothing says them to a
 person."""
 
-NOT_OURS: dict[str, set[str]] = {"practice_jira/http.py": {"Summary"}}
+NOT_OURS: dict[str, set[str]] = {
+    "practice_jira/http.py": {"Summary"},
+    "practice_jira/createmeta_samples/cloud/fields-task.200.json": {"Summary"},
+    "practice_jira/createmeta_samples/datacenter/fields-task.200.json": {"Summary"},
+    "orchestration/live_check_words.py": {"Summary"},
+}
 """Words a module says because another system does. The practice Jira copies Jira's REST answers,
-and "Summary" is the name of Jira's own field there, in the error it gives for a long one. The
+and "Summary" is the name of Jira's own field there, in the error it gives for a long one and in
+the recorded create metadata. The live check names that same Jira field the way Jira does. The
 Portal's tab called Summary is what ADR 0066 retired."""
 
 STILL_HERE: dict[str, set[str]] = {}
