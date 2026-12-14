@@ -783,6 +783,8 @@ class Orchestrator:
         self._starts = starts
         self._retries: RetryChecks | None = None
         self._wake = asyncio.Event()
+        self._starting: set[asyncio.Task[None]] = set()
+        """The starts being sent, each in a task of its own (`_start_aside`)."""
 
     def serve_retries(self, checks: RetryChecks) -> None:
         """The node calls' side, bound once both are built."""
@@ -1575,16 +1577,24 @@ class Orchestrator:
         self._wake.set()
 
     async def run_forever(self, stop: asyncio.Event) -> None:
+        """A tick never waits for the starts it set going, so a start's live check, which waits
+        on the real systems, never holds the next tick (ADR 0067, section 5)."""
         while not stop.is_set():
             try:
-                await self.tick()
+                await self._tick()
             except Exception:
                 log.exception("tick failed")
             self._wake.clear()
             with contextlib.suppress(TimeoutError):
                 await asyncio.wait_for(self._wake.wait(), self._retry.tick_interval.total_seconds())
+        await self._starts_sent()
 
     async def tick(self, now: datetime | None = None) -> None:
+        """One tick, which ends once the starts it set going were sent or stopped."""
+        await self._tick(now)
+        await self._starts_sent()
+
+    async def _tick(self, now: datetime | None = None) -> None:
         now = now or self._db.clock()
         async with self._db.transaction("orchestration") as uow:
             due = await self._store.take_due_outbox(uow, now, self._retry.lease, self._retry.batch)
@@ -1598,26 +1608,10 @@ class Orchestrator:
             if held is None:
                 log.info("another tick took outbox row %s, so this one leaves it", row.id)
                 continue
-            try:
-                await self._dispatch(held, now)
-            except Exception as error:
-                # One broken row must not stop the rest. It counts as a failed try, as a
-                # DispatchFailure does, so it waits, is given up after the usual tries, and its
-                # run hears so. Only the error's type is kept, as it may name an address.
-                log.error(
-                    "outbox row %s could not be sent: %s",
-                    row.id,
-                    without_addresses(traceback.format_exc()),
-                )
-                detail = f"the outbox could not send it ({type(error).__name__})"
-                try:
-                    await self._dispatch_failed(held, now, detail)
-                except Exception:
-                    log.error(
-                        "outbox row %s could not be retried: %s",
-                        row.id,
-                        without_addresses(traceback.format_exc()),
-                    )
+            if held.kind == START:
+                self._start_aside(held, now)
+            else:
+                await self._send(held, now)
         async with self._db.transaction("orchestration") as uow:
             overdue = await self._store.runs_past_deadline(uow, now)
         for run_id in overdue:
@@ -1626,6 +1620,41 @@ class Orchestrator:
             unanswered = await self._store.requests_past_expiry(uow, now)
         for run_id in unanswered:
             await self._expire_request(run_id, now)
+
+    def _start_aside(self, row: OutboxRow, now: datetime) -> None:
+        """A start is checked live before it is posted to n8n, which waits up to 10 seconds on
+        the real systems, so it is sent in a task of its own, and the rows behind it, such as a
+        wake after an Approver's yes, are not held. Its lease covers it: the check, n8n's read
+        and the post end well inside it, and no other tick takes the row meanwhile."""
+        task = asyncio.create_task(self._send(row, now))
+        self._starting.add(task)
+        task.add_done_callback(self._starting.discard)
+
+    async def _starts_sent(self) -> None:
+        while going := [task for task in self._starting if not task.done()]:
+            await asyncio.gather(*going, return_exceptions=True)
+
+    async def _send(self, row: OutboxRow, now: datetime) -> None:
+        try:
+            await self._dispatch(row, now)
+        except Exception as error:
+            # One broken row must not stop the rest. It counts as a failed try, as a
+            # DispatchFailure does, so it waits, is given up after the usual tries, and its run
+            # hears so. Only the error's type is kept, as it may name an address.
+            log.error(
+                "outbox row %s could not be sent: %s",
+                row.id,
+                without_addresses(traceback.format_exc()),
+            )
+            detail = f"the outbox could not send it ({type(error).__name__})"
+            try:
+                await self._dispatch_failed(row, now, detail)
+            except Exception:
+                log.error(
+                    "outbox row %s could not be retried: %s",
+                    row.id,
+                    without_addresses(traceback.format_exc()),
+                )
 
     async def _dispatch(self, row: OutboxRow, now: datetime) -> None:
         try:

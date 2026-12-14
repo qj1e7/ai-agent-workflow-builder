@@ -45,6 +45,7 @@ from platform_api.orchestration.runs import (
     Failed,
     Failure,
     FailureReason,
+    Pending,
     Stage,
     Working,
     fail,
@@ -57,7 +58,7 @@ from platform_api.shared import Principal, Role, RunId, UseCaseId, UserId
 from tests.held_connections import HELD, tracked
 from tests.practice import PracticeKit
 from tests.support import ALICE as ALICE_PRESSES
-from tests.support import SPEC
+from tests.support import BOB, SPEC
 from tests.test_home import Lab, lab, workflow
 from tests.test_live_check_daily import Asked, live_record
 from tests.test_live_check_lines import JIRA, block, document, jira_create, locator
@@ -547,6 +548,55 @@ async def test_run_now_that_fits_says_once_what_it_asked(e: Engine, at_start: Li
     assert isinstance(await e.state(run_id), Working)
     assert len(createmeta_calls(at_start.kit)) == asked, "its reading from the start answers"
     assert (await e.h.kinds(run_id)).count("live_check_asked") == 1
+
+
+@dataclass
+class JiraSlow:
+    """Jira that answers only once the test lets it, as a slow or down Jira keeps the check
+    waiting for up to 10 seconds."""
+
+    checks: Asked
+    asked: asyncio.Event = field(default_factory=asyncio.Event)
+    answer: asyncio.Event = field(default_factory=asyncio.Event)
+
+    async def check(self, lines: Sequence[WriteLine], *, fresh: bool = False) -> LiveCheck:
+        self.asked.set()
+        await self.answer.wait()
+        return await self.checks.check(lines, fresh=fresh)
+
+
+async def test_a_slow_jira_on_run_now_never_holds_a_wake_after_an_approver_s_yes(e: Engine):
+    """Run now's live check waits on Jira, so its start is sent aside and the outbox goes on: a
+    wake made while Jira hasn't answered goes at once, and the start is still checked before
+    n8n is asked to run it, and stops when Jira is down."""
+    live = live_check(e.h.db, e.h.jira)
+    slow = JiraSlow(live.asked)
+    e.starts.check_writes_with(RunStartChecks(slow, live.records, e.h.db.clock))
+    live.kit.store.fail_next(503, times=2)
+    run_now = await e.start()
+    stop = asyncio.Event()
+    outbox = asyncio.create_task(e.orchestrator.run_forever(stop))
+    try:
+        await asyncio.wait_for(slow.asked.wait(), 5)
+        await e.ask("201")
+        await e.decide(BOB)
+        async with asyncio.timeout(5):
+            while not e.waits.decisions:
+                await asyncio.sleep(0.01)
+
+        assert e.waits.decisions == ["yes"], "the wake went while Jira hadn't answered"
+        assert not slow.answer.is_set()
+        assert isinstance(await e.state(run_now), Pending)
+        assert e.trigger.posts == []
+    finally:
+        slow.answer.set()
+        stop.set()
+        e.orchestrator.nudge()
+        await asyncio.wait_for(outbox, 10)
+
+    failed = await e.state(run_now)
+    assert isinstance(failed, Failed) and failed.failure.message == NO_ANSWER
+    assert e.trigger.posts == [], "n8n is never asked to run it"
 
 
 async def test_start_again_of_a_scheduled_stop_is_n8n_s_retry_checked_again(
