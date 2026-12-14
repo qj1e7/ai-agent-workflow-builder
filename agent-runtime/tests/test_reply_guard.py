@@ -516,7 +516,7 @@ def test_a_reply_that_approves_in_someones_place_or_by_the_ai_fails(text: str):
         "The person who asked is never the Approver of their own request.",
         "You never approve your own requests.",
         "You can’t approve your own work.",
-        "Only an Approver can turn approval off or on, in Settings, Approval.",
+        "Only an Admin can turn approval off or on, in Settings, Approval.",
         "An Approver approves each ticket for you in Teams.",
         "I don't need approval for this.",
         "This change doesn't wait for an Approver.",

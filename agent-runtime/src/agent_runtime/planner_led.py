@@ -775,7 +775,7 @@ BRIEFING_RULES: Final = (
     "npm. A workflow goes live only through Deploy to live, and with approval on, an Approver who "
     "didn't make it approves it first. A set-up card puts an Ask an Approver step before each "
     "change to data, such as a new Jira ticket, unless the person asks for no approval on each "
-    "run. No one approves their own work, and only an Approver turns approval off or on, in "
+    "run. No one approves their own work, and only an Admin turns approval off or on, in "
     "Settings, Approval.\n\n"
     "Pick the tool:\n"
     "- set_up_workflow: a task to run again and again. The platform reads the message into a "

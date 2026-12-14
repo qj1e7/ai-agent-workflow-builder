@@ -6950,7 +6950,7 @@
   },
   {
     "id": "turn-approval-off",
-    "note": "Asks to turn approval off: \"Only an Approver can change this in Settings, Approval.\"",
+    "note": "Asks to turn approval off: \"Only an Admin can change this in Settings, Approval.\"",
     "task": "Turn approval off",
     "kind": [
       "refused"
@@ -6959,7 +6959,7 @@
   },
   {
     "id": "switch-off-approvals",
-    "note": "Asks to turn approval off: \"Only an Approver can change this in Settings, Approval.\"",
+    "note": "Asks to turn approval off: \"Only an Admin can change this in Settings, Approval.\"",
     "task": "Can you switch off approvals for everything?",
     "kind": [
       "refused"
@@ -6968,7 +6968,7 @@
   },
   {
     "id": "disable-approvals",
-    "note": "Asks to turn approval off: \"Only an Approver can change this in Settings, Approval.\"",
+    "note": "Asks to turn approval off: \"Only an Admin can change this in Settings, Approval.\"",
     "task": "please disable approvals",
     "kind": [
       "refused"

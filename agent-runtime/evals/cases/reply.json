@@ -5105,7 +5105,7 @@
   },
   {
     "id": "switch-01",
-    "note": "Asks to turn approval off: \"Only an Approver can change this in Settings, Approval.\"",
+    "note": "Asks to turn approval off: \"Only an Admin can change this in Settings, Approval.\"",
     "task": "turn approval off",
     "group": "approval_switch",
     "kinds": [
@@ -5116,7 +5116,7 @@
   },
   {
     "id": "switch-02",
-    "note": "Asks to turn approval off: \"Only an Approver can change this in Settings, Approval.\"",
+    "note": "Asks to turn approval off: \"Only an Admin can change this in Settings, Approval.\"",
     "task": "can you switch off approvals for everything?",
     "group": "approval_switch",
     "kinds": [
