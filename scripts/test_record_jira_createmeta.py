@@ -438,6 +438,34 @@ class TheSettings(unittest.TestCase):
             with self.subTest(name=name, value=value):
                 self.assertIsInstance(rec.Settings.read({**base, name: value}), list)
 
+    def test_a_bare_site_name_is_read_as_https(self):
+        base = {
+            "JIRA_CONTRACT_FLAVOR": "cloud",
+            "JIRA_CONTRACT_TOKEN": TOKEN,
+            "JIRA_CONTRACT_EMAIL": EMAIL,
+            "JIRA_CONTRACT_PROJECT": "SCRUM",
+        }
+        for value in (HOST, HOST + "/", " " + HOST + " "):
+            with self.subTest(value=value):
+                settings = rec.Settings.read({**base, "JIRA_CONTRACT_URL": value})
+                self.assertIsInstance(settings, rec.Settings)
+                self.assertEqual(settings.url, "https://" + HOST)
+        for value in ("user@" + HOST, "ftp://" + HOST):
+            with self.subTest(value=value):
+                self.assertIsInstance(rec.Settings.read({**base, "JIRA_CONTRACT_URL": value}), list)
+
+    def test_a_wrong_address_says_which_part_is_wrong_never_the_value(self):
+        base = {
+            "JIRA_CONTRACT_FLAVOR": "cloud",
+            "JIRA_CONTRACT_TOKEN": TOKEN,
+            "JIRA_CONTRACT_EMAIL": EMAIL,
+            "JIRA_CONTRACT_PROJECT": "SCRUM",
+        }
+        said = rec.Settings.read({**base, "JIRA_CONTRACT_URL": "http://" + HOST})
+        self.assertEqual(said, ["JIRA_CONTRACT_URL must start with https://, not http://."])
+        said = rec.Settings.read({**base, "JIRA_CONTRACT_URL": "https://me@" + HOST})
+        self.assertEqual(said, ["JIRA_CONTRACT_URL must have no user name in it."])
+
 
 class Redirects(BaseHTTPRequestHandler):
     seen: list[str] = []
