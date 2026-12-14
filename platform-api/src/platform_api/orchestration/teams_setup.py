@@ -38,7 +38,7 @@ from platform_api.orchestration.teams_flows import (
     mark_of,
     read_flow,
 )
-from platform_api.shared import Principal, Role, UserId
+from platform_api.shared import Principal, Role, UserId, may_change_settings
 
 log = logging.getLogger(__name__)
 
@@ -469,10 +469,10 @@ class TeamsSetup:
             for row in rows
         ]
 
-    async def is_operator(self, person: Principal) -> bool:
+    async def may_change_settings_now(self, person: Principal) -> bool:
         async with self._db.transaction("orchestration") as uow:
             roles = await self._people.roles_now(uow, person.user_id)
-        return roles is not None and Role.OPERATOR in roles
+        return roles is not None and may_change_settings(roles)
 
     def _posting(self, kind: PostsKind, row: Mapping[str, Any] | None) -> Posting:
         if row is None:
@@ -522,7 +522,7 @@ class TeamsSetup:
         return saving
 
     async def _save(self, kind: PostsKind, given: TeamsGiven, person: Principal) -> Saving:
-        if not await self.is_operator(person):
+        if not await self.may_change_settings_now(person):
             return Refused(ONLY_OPERATORS, "not_operator", "not_operator")
         if self._vault is None:
             return Refused(CANT_KEEP, "cant_keep", "cant_keep")
