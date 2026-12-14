@@ -1,7 +1,7 @@
 import re
 import secrets
 import time
-from collections.abc import Sequence
+from collections.abc import Collection, Sequence
 from dataclasses import dataclass
 from datetime import date, datetime
 from datetime import time as clock_time
@@ -121,6 +121,11 @@ def stop_advice(at_write_step: bool) -> str:
 class Role(Enum):
     OPERATOR = "operator"
     APPROVER = "approver"
+
+
+def may_change_settings(roles: Collection[Role]) -> bool:
+    """Who may change Settings. Every Settings route, flag and re-check asks this one rule."""
+    return Role.OPERATOR in roles
 
 
 @dataclass(frozen=True)

@@ -99,6 +99,10 @@ _WORD = re.compile(r"^[A-Za-z][A-Za-z0-9_-]{0,39}$")
 _OPERATION = re.compile(r"^[a-z]{1,20}$")
 _CUSTOM_TYPE = re.compile(r"^[A-Za-z0-9._:-]{1,160}$")
 _VERSION = re.compile(r"^[0-9]{1,4}(?:\.[0-9]{1,6}){1,3}(?:-[A-Za-z0-9]{1,20})?$")
+_EMAIL = re.compile(r"[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}")
+"""The first email address in a value, such as inside [me@x.com](mailto:me@x.com)."""
+_ADDRESS = re.compile(r"https://[^\s\[\]()<>\"'`]+")
+"""The first https address in a value, up to a space, bracket, quote or angle bracket."""
 _PROJECT = re.compile(r"^[A-Z][A-Z0-9_]{1,254}$")
 _EMAIL_SHAPE = re.compile(r"[^@\s\"']+@[^@\s\"']+\.[A-Za-z]{2,}")
 _ACCOUNT_ID_SHAPE = re.compile(
@@ -132,17 +136,38 @@ class Settings:
     @classmethod
     def read(cls, env: Mapping[str, str]) -> Settings | list[str]:
         """The settings, or what is missing or wrong, by name and never by value."""
-        url = env.get("JIRA_CONTRACT_URL", "").strip().rstrip("/")
+        url = env.get("JIRA_CONTRACT_URL", "").strip()
+        found = _ADDRESS.search(url)
+        if found is not None:
+            # A secret saved with something around the address, such as quotes, a markdown
+            # link, NAME= in front or an unseen character: take the first https address.
+            url = found.group(0)
+        url = url.rstrip("/")
+        if url and "://" not in url:
+            url = "https://" + url  # a site saved as its bare name, such as example.atlassian.net
         flavor = env.get("JIRA_CONTRACT_FLAVOR", "").strip().lower()
-        token = env.get("JIRA_CONTRACT_TOKEN", "").strip()
-        email = env.get("JIRA_CONTRACT_EMAIL", "").strip() or None
+        token = env.get("JIRA_CONTRACT_TOKEN", "").strip().strip("\"'`").strip()
+        email_found = _EMAIL.search(env.get("JIRA_CONTRACT_EMAIL", ""))
+        # An email saved as a markdown or mailto link keeps only the address.
+        email = email_found.group(0) if email_found is not None else None
         project = env.get("JIRA_CONTRACT_PROJECT", "").strip()
         problems = []
-        parts = urllib.parse.urlsplit(url)
+        try:
+            parts = urllib.parse.urlsplit(url)
+        except ValueError:
+            return ["JIRA_CONTRACT_URL can't be read as an address."]
         if not url:
             problems.append("JIRA_CONTRACT_URL is missing.")
-        elif parts.scheme != "https" or not parts.hostname or "@" in parts.netloc:
-            problems.append("JIRA_CONTRACT_URL must be an https address with no user in it.")
+        elif not parts.scheme:
+            problems.append(
+                "JIRA_CONTRACT_URL must start with https:// (check for a stray character before it)."
+            )
+        elif parts.scheme != "https":
+            problems.append(f"JIRA_CONTRACT_URL must start with https://, not {parts.scheme}://.")
+        elif "@" in parts.netloc:
+            problems.append("JIRA_CONTRACT_URL must have no user name in it.")
+        elif not parts.hostname:
+            problems.append("JIRA_CONTRACT_URL has no site name.")
         elif parts.query or parts.fragment:
             problems.append("JIRA_CONTRACT_URL must have no query or fragment.")
         if not flavor:
@@ -157,6 +182,10 @@ class Settings:
             problems.append("JIRA_CONTRACT_PROJECT is missing.")
         elif _PROJECT.match(project) is None:
             problems.append("JIRA_CONTRACT_PROJECT must be a Jira project key, such as SCRUM.")
+        if not problems and flavor == "cloud" and (parts.path or "").strip("/"):
+            # Jira Cloud's API sits at the site root, so a saved page address such as a board
+            # keeps only its site.
+            url = f"https://{parts.netloc}"
         return problems or cls(url, flavor, token, email, project)
 
     @property
@@ -234,7 +263,12 @@ def read_pages(get: Get, path: str) -> Pages:
         start = len(items)
         answer = get(path, {"startAt": start, "maxResults": PAGE_SIZE})
         if answer.status != 200:
-            raise RecordError(f"Jira answered {answer.status} to a createmeta call.")
+            hint = (
+                " Check that the project key is right and the account can create issues in it."
+                if answer.status == 404
+                else ""
+            )
+            raise RecordError(f"Jira answered {answer.status} to a createmeta call.{hint}")
         body = answer.body if isinstance(answer.body, dict) else {}
         keys = tuple(k for k in LIST_KEYS if isinstance(body.get(k), list))
         if not keys:
@@ -485,11 +519,34 @@ def render(recording: Recording, settings: Settings, today: str) -> dict[str, st
     }
 
 
+def diagnose(get: Get, settings: Settings) -> list[str]:
+    """Why a recording failed, in yes, no and counts only: the logs are public, so never a
+    project's key or name, the site or the account."""
+    lines = []
+    me = get(f"{settings.api}/myself", {})
+    lines.append(f"The account signs in: {'yes' if me.status == 200 else f'no ({me.status})'}.")
+    if me.status != 200:
+        return lines
+    project = get(f"{settings.api}/project/{settings.project}", {})
+    lines.append(
+        f"Project {settings.project} is visible to it: "
+        f"{'yes' if project.status == 200 else f'no ({project.status})'}."
+    )
+    if settings.flavor == "cloud":
+        seen = get(f"{settings.api}/project/search", {"maxResults": 1})
+        total = seen.body.get("total") if isinstance(seen.body, dict) else None
+        if seen.status == 200 and isinstance(total, int):
+            lines.append(f"It can see {total} project(s) in all.")
+    return lines
+
+
 def record_to(get: Get, settings: Settings, out: Path, wanted: Sequence[str]) -> int:
     try:
         recording = record(get, settings, wanted)
     except RecordError as error:
         print(f"Nothing was written. {error}", file=sys.stderr)
+        for line in diagnose(get, settings):
+            print(line, file=sys.stderr)
         return 1
     today = datetime.now(UTC).date().isoformat()
     texts = render(recording, settings, today)

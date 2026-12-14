@@ -14,8 +14,10 @@ Use the names in `GLOSSARY.md`. Never use the old themed names (Flint, Forge, St
 
 ## Current focus
 
-As of 8 Nov 2026, phase 1, before the presentation, is software versioning only. Home is its front door.
-The general workflow builder is frozen. It keeps working but gets no new general abilities, agent library features, team requests or set-up card changes until the access review starts.
+As of 14 Dec 2026, work runs in four lanes, each owned by one teammate: Connections, Smarter approvals, Fix without a technical person, and Platform, access and rubric. Small ideas sit in a shared pool. The general workflow builder is open for this work.
+
+- Each lane's GitHub issue is its brief: its scope, its first deliverable, its reserved ADR number, and the rules while the lanes run in parallel. Work inside your issue's scope.
+- Two lanes change the product safety rules below: ADR 0069 (Admin role and Act as) and ADR 0070 (approval control). Until each is accepted, the rules below stand as written and code follows them.
 
 ## Architecture
 
